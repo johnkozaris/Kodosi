@@ -17,7 +17,8 @@ public extension EnvironmentValues {
 extension EnvironmentValues {
     @Entry var chatCanvas: ChatCanvas?
     @Entry var chatDraft: SessionChat?
-    @Entry var chatFindTarget: String?
+    @Entry var chatFindHit: ChatFindHit?
+    var chatFindTarget: String? { chatFindHit?.target }
     @Entry var chatFindQuery: String?
     @Entry var chatSessionOpener: ChatSessionOpener?
 }
@@ -137,6 +138,7 @@ struct ChatFindHit: Equatable {
     let row: String
     let target: String
     var matchesLabel = false
+    var filePath: String?
 
     @MainActor
     func matches(_ query: String, in chat: SessionChat) -> Bool {
@@ -155,6 +157,13 @@ extension ChatRow {
             items.compactMap { item in
                 switch item.body {
                 case let .tool(tool):
+                    if case let .change(files)? = tool.detail {
+                        let found = files.first { file in
+                            contains(file.path) || (file.display.map(contains) ?? false) || file.lines.contains { contains($0.text) }
+                        }
+                        guard found != nil || contains(tool.name) || contains(tool.target) else { return nil }
+                        return ChatFindHit(row: id, target: item.id, filePath: found?.path)
+                    }
                     if streaming, tool.liveText != nil {
                         let header = if case let .command(command, _, _)? = tool.detail {
                             command
@@ -194,12 +203,11 @@ private extension ChatTool {
     var searchWords: [String] {
         let fields: [String] = switch detail {
         case let .command(command, output, _): [command, output]
-        case let .change(files): files.flatMap { [$0.path] + $0.lines.map(\.text) }
         case let .output(text), let .plan(text): [text]
         case let .question(questions, answers): questions.map(\.question) + answers
         case let .agent(name, _, doing, said, children): [name, doing?.target ?? "", said] + children.flatMap { [$0.name, $0.model, $0.text] }
         case let .mcp(call): [call.server, call.tool, call.input, call.output, call.error]
-        case nil: []
+        case .change, nil: []
         }
         return [name, target] + fields
     }

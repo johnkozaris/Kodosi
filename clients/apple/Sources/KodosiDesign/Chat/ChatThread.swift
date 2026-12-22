@@ -115,6 +115,7 @@ private struct ChatTranscript: View {
     @Binding var finding: Bool
     @Binding var query: String
     @State private var match: ChatFindSelection?
+    @State private var openedThought: String?
     @State private var following = true
     @State private var endShown = true
     @State private var position = ScrollPosition(edge: .bottom)
@@ -138,7 +139,7 @@ private struct ChatTranscript: View {
                                     ForEach(part.lines) { line in
                                         lineView(line, waiting: line.id == starting, latest: line.id == latest)
                                             .environment(\.chatFindQuery, hit?.row == line.id ? query : nil)
-                                            .environment(\.chatFindTarget, hit?.row == line.id ? hit?.target : nil)
+                                            .environment(\.chatFindHit, hit?.row == line.id ? hit : nil)
                                             .chatFindOutline(hit?.target == line.id)
                                     }
                                 }
@@ -227,13 +228,13 @@ private struct ChatTranscript: View {
         case let .day(date):
             ProjectDayDivider(date: date)
         case let .row(row, lead):
+            let content = ChatRowView(row: row, me: me, peers: chat.peers, latest: latest, hold: hold,
+                                      openedThought: $openedThought).equatable()
             if row.isAgents {
-                AgentTurnPart(agent: agent, lead: lead, time: row.date) {
-                    ChatRowView(row: row, me: me, peers: chat.peers, latest: latest, hold: hold).equatable()
-                }
+                AgentTurnPart(agent: agent, lead: lead, time: row.date) { content }
             } else {
                 let other = line.person?.by.map { me != nil && $0.id != me } ?? false
-                ChatRowView(row: row, me: me, peers: chat.peers, latest: latest, hold: hold).equatable()
+                content
                     .overlay(alignment: other ? .bottomLeading : .bottomTrailing) {
                         if waiting {
                             let status = Text("Waiting for \(agent.label)", bundle: .module)
@@ -312,6 +313,7 @@ struct ChatRowView: View, Equatable {
     let peers: [ChatPeer]
     let latest: Bool
     let hold: () -> Void
+    @Binding var openedThought: String?
     @State private var hovered = false
     @FocusState private var actionsFocused: Bool
 
@@ -390,14 +392,16 @@ struct ChatRowView: View, Equatable {
             .padding(.top, 8)
             .onHover { hovered = $0 }
         case let .reasoning(text):
-            ThinkingDisclosure(text: text, live: true, writing: chat?.writing(row.id), reveal: findTarget == row.id, hold: hold)
-                .padding(.top, 5).accessibilityIdentifier("chat.reasoning")
+            ThinkingDisclosure(text: text, live: true, writing: chat?.writing(row.id), reveal: findTarget == row.id, hold: hold) { expanded in
+                openedThought = expanded ? row.id : nil
+            }
+            .padding(.top, 5).accessibilityIdentifier("chat.reasoning")
         case let .canvasFile(key, name):
             ChatCanvasResult(key: key, name: name).padding(.top, 5)
         case let .sources(values):
             ChatSources(rowId: row.id, sources: values, hold: hold).padding(.top, 4)
         case let .work(items, trail):
-            ChatWork(items: items, trail: trail, hold: hold).padding(.top, 4)
+            ChatWork(items: items, trail: trail, hold: hold, openedThought: $openedThought).padding(.top, 4)
         case let .pictures(pictures, text):
             ChatShownPictures(pictures: pictures, text: text).padding(.top, 8).padding(.bottom, 4)
         case let .end(end, words):

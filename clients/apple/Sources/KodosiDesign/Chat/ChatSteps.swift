@@ -77,10 +77,17 @@ private enum TrailRailEntry: Identifiable {
 
 struct ChatWork: View {
     @Environment(\.theme) private var theme
-    @Environment(\.chatFindTarget) private var findTarget
+    @Environment(\.chatFindHit) private var findHit
     let items: [ChatItem]
     let trail: ChatTrail
     let hold: () -> Void
+    @Binding var openedThought: String?
+    private var findTarget: String? { findHit?.target }
+    private var foldedThought: Bool {
+        guard let openedThought else { return false }
+        return items.contains { $0.id == openedThought }
+    }
+
     @State private var open = false
     @State private var railOpen = false
     @State private var thoughtOpen = false
@@ -98,46 +105,16 @@ struct ChatWork: View {
         let showRail = !hasChips || railOpen
 
         VStack(alignment: .leading, spacing: 6) {
-            Button {
-                hold()
-                open.toggle()
-            } label: {
-                HStack(alignment: .center, spacing: 6) {
-                    Image(icon: .disclosure).font(mac: 8, ios: .caption2, weight: .bold)
-                        .rotationEffect(.degrees(open ? 90 : 0)).foregroundStyle(theme.colors.inkFaint)
-                    if trail.asking {
-                        StatusSign(form: .question, size: 10).accessibilityHidden(true)
-                        Text("Needs your answer", bundle: .module)
-                            .appTextStyle(.footnote).foregroundStyle(theme.colors.accent)
-                            .lineLimit(1)
-                    } else if thoughtOnly {
-                        Text("Thought", bundle: .module)
-                            .appTextStyle(.footnote).foregroundStyle(theme.colors.inkFaint)
-                            .lineLimit(1)
-                    } else {
-                        Text(verbatim: Self.headerSummary(steps: trail.steps, decisions: trail.decisions))
-                            .appTextStyle(.footnote).foregroundStyle(theme.colors.inkFaint)
-                            .lineLimit(1)
-                    }
-                    if trail.failed > 0 {
-                        Circle().fill(theme.colors.caution).frame(width: 6, height: 6).accessibilityHidden(true)
-                        Text("\(trail.failed) failed", bundle: .module)
-                            .appTextStyle(.footnote).foregroundStyle(theme.colors.caution)
-                            .lineLimit(1).fixedSize()
-                    }
-                    if trail.ms >= 1000 {
-                        Text(verbatim: ChatWords.duration(trail.ms))
-                            .appTextStyle(.footnote).foregroundStyle(theme.colors.inkFaint)
-                            .lineLimit(1).fixedSize()
-                    }
-                    Spacer(minLength: 0)
+            TrailHeader(open: $open, failed: trail.failed, duration: trail.ms >= 1000 ? ChatWords.duration(trail.ms) : nil, hold: hold) {
+                if trail.asking {
+                    StatusSign(form: .question, size: 10).accessibilityHidden(true)
+                    Text("Needs your answer", bundle: .module)
+                        .appTextStyle(.footnote).foregroundStyle(theme.colors.accent).lineLimit(1)
+                } else {
+                    TrailSummary(steps: trail.steps, decisions: trail.decisions, hasThought: thoughtOnly)
+                        .foregroundStyle(theme.colors.inkFaint)
                 }
-                .controlHeight(26).touchTarget(Rectangle())
             }
-            .buttonStyle(.plain)
-            .accessibilityValue(open ? Text("Expanded", bundle: .module) : Text("Collapsed", bundle: .module))
-            .help(open ? Text("Hide the steps", bundle: .module) : Text("Show the steps", bundle: .module))
-            .accessibilityHint(open ? Text("Hide the steps", bundle: .module) : Text("Show the steps", bundle: .module))
 
             ChatWorkPictures(items: items, showReferences: !open || !showRail)
 
@@ -198,23 +175,7 @@ struct ChatWork: View {
                                     Text("\(trail.helpers) helpers", bundle: .module)
                                 }
                             }
-                            if trail.steps > 0 {
-                                Button {
-                                    hold()
-                                    railOpen.toggle()
-                                } label: {
-                                    HStack(spacing: 4) {
-                                        Text(railOpen ? String(localized: "Hide steps", bundle: .module)
-                                            : String(localized: "All \(trail.steps) steps", bundle: .module))
-                                            .appTextStyle(.caption)
-                                        Image(icon: .disclosure).font(mac: 7.5, ios: .caption2, weight: .bold)
-                                            .rotationEffect(.degrees(railOpen ? 90 : 0))
-                                    }
-                                    .foregroundStyle(theme.colors.inkFaint)
-                                    .padding(.horizontal, 8).controlHeight(26).touchTarget(Rectangle())
-                                }
-                                .buttonStyle(.plain)
-                            }
+                            AllStepsButton(open: $railOpen, count: trail.steps, hold: hold)
                         }
                     }
 
@@ -228,12 +189,12 @@ struct ChatWork: View {
                     }
 
                     if filesOpen, !changedFiles.isEmpty {
-                        ChangedFilesExplorer(files: changedFiles, findTarget: findTarget, hold: hold)
+                        ChangedFilesExplorer(files: changedFiles, findTarget: findHit?.filePath, hold: hold)
                             .transition(.opacity)
                     }
 
                     if showRail, trail.steps > 0 {
-                        VStack(alignment: .leading, spacing: 2) {
+                        StepRail {
                             ForEach(TrailRailEntry.entries(items, batches: trail.batches)) { entry in
                                 switch entry {
                                 case let .item(item):
@@ -241,18 +202,10 @@ struct ChatWork: View {
                                         .chatFindOutline(item.id == findTarget)
                                 case let .fileBatch(_, batchItems, batchFiles):
                                     ChatFileBatchLine(files: batchFiles, added: entry.added, removed: entry.removed,
-                                                      matchedItem: batchItems.first { $0.id == findTarget }, hold: hold)
+                                                      match: batchItems.contains { $0.id == findTarget } ? findHit : nil, hold: hold)
                                 }
                             }
                         }
-                        .padding(.leading, 15)
-                        .background(alignment: .leading) {
-                            Rectangle().fill(theme.colors.hairline).frame(width: 1)
-                                .padding(.leading, 10)
-                                .padding(.vertical, 14)
-                        }
-                        .padding(.bottom, 4)
-                        .transition(.opacity)
                     }
                 }
                 .transition(.opacity)
@@ -262,8 +215,14 @@ struct ChatWork: View {
         .animation(theme.motion.snappy, value: railOpen)
         .animation(theme.motion.snappy, value: thoughtOpen)
         .animation(theme.motion.snappy, value: filesOpen)
-        .onChange(of: findTarget, initial: true) { _, target in
-            guard let target, let matched = items.first(where: { $0.id == target }) else { return }
+        .onChange(of: foldedThought, initial: true) { _, folded in
+            guard folded else { return }
+            open = true
+            thoughtOpen = true
+            openedThought = nil
+        }
+        .onChange(of: findHit, initial: true) { _, hit in
+            guard let hit, let matched = items.first(where: { $0.id == hit.target }) else { return }
             attention = nil
             open = true
             if case .reasoning = matched.body {
@@ -271,78 +230,6 @@ struct ChatWork: View {
             } else {
                 railOpen = true
             }
-        }
-    }
-
-    static func headerSummary(steps: Int, decisions: Int, hasThought: Bool = false) -> String {
-        if steps == 0, decisions == 0, hasThought {
-            return String(localized: "Thought", bundle: .module)
-        }
-        if steps == 0, decisions > 0 {
-            return String(localized: "\(decisions) decisions", bundle: .module)
-        }
-        let stepsWords = String(localized: "\(steps) steps", bundle: .module)
-        guard decisions > 0 else { return stepsWords }
-        let decWords = String(localized: "\(decisions) decisions", bundle: .module)
-        return "\(stepsWords), \(decWords)"
-    }
-}
-
-struct TrailChip<Label: View>: View {
-    @Environment(\.theme) private var theme
-    let active: Bool
-    var caution = false
-    let action: () -> Void
-    @ContentBuilder let label: () -> Label
-
-    var body: some View {
-        Button(action: action) {
-            HStack(spacing: 5) {
-                label()
-            }
-            .appTextStyle(.caption)
-            .foregroundStyle(caution ? theme.colors.caution : active ? theme.colors.ink : theme.colors.inkMuted)
-            .padding(.horizontal, 10)
-            .controlHeight(26)
-            .raisedCapsule(fill: active ? theme.colors.lifted : theme.colors.raised)
-            .touchTarget(Capsule())
-        }
-        .buttonStyle(.plain)
-    }
-}
-
-struct RailBadge<Content: View>: View {
-    @Environment(\.theme) private var theme
-    var halo: Color?
-    @ContentBuilder let content: () -> Content
-
-    var body: some View {
-        content()
-            .frame(width: 20, height: 20)
-            .padding(2)
-            .background(halo ?? theme.colors.chat, in: RoundedRectangle(cornerRadius: Radius.xs + 2, style: .continuous))
-            .padding(.leading, -17)
-    }
-}
-
-struct RailIconBadge: View {
-    @Environment(\.theme) private var theme
-    let symbol: KodosiIcon
-    var sign: StatusSign.Form?
-    var halo: Color?
-
-    var body: some View {
-        RailBadge(halo: halo) {
-            Group {
-                if let sign {
-                    StatusSign(form: sign, size: 10)
-                } else {
-                    Image(icon: symbol).font(mac: 9.5, ios: .caption2, weight: .semibold)
-                        .foregroundStyle(theme.colors.inkMuted).accessibilityHidden(true)
-                }
-            }
-            .frame(width: 20, height: 20)
-            .raised(Radius.xs, fill: theme.colors.raised)
         }
     }
 }
@@ -424,12 +311,7 @@ struct ChatStepLine: View {
                     .rotationEffect(.degrees(open ? 90 : 0)).foregroundStyle(theme.colors.inkFaint)
             }
         }
-        #if os(iOS)
-        .frame(minHeight: 38)
-        #else
-        .frame(minHeight: 28)
-        #endif
-        .contentShape(Rectangle())
+        .stepLineTarget()
     }
 
     private static func code(_ tool: ChatTool) -> Bool {

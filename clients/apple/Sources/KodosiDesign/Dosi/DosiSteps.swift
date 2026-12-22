@@ -125,61 +125,29 @@ struct DosiWork: View {
         let showRail = !hasChips || railOpen
 
         VStack(alignment: .leading, spacing: 6) {
-            Button {
-                hold()
-                open.toggle()
-            } label: {
-                HStack(spacing: 6) {
-                    Image(icon: .disclosure)
-                        .font(mac: 8, ios: .caption2, weight: .bold)
-                        .rotationEffect(.degrees(open ? 90 : 0))
-                        .foregroundStyle(theme.colors.inkFaint)
-                    if !marks.isEmpty {
-                        HStack(spacing: -4) {
-                            ForEach(marks.enumerated(), id: \.offset) { _, tool in
-                                DosiMini(target: tool.target, action: tool.action)
-                                    .overlay {
-                                        RoundedRectangle(cornerRadius: 4.2, style: .continuous)
-                                            .stroke(theme.colors.ground, lineWidth: 1.5)
-                                    }
-                            }
+            TrailHeader(open: $open, failed: work.failed, duration: !work.running && work.seconds > 0 ? "\(work.seconds)s" : nil, hold: hold) {
+                if !marks.isEmpty {
+                    HStack(spacing: -4) {
+                        ForEach(marks.enumerated(), id: \.offset) { _, tool in
+                            DosiMini(target: tool.target, action: tool.action)
+                                .overlay {
+                                    RoundedRectangle(cornerRadius: 4.2, style: .continuous)
+                                        .stroke(theme.colors.ground, lineWidth: 1.5)
+                                }
                         }
                     }
-                    if work.running {
-                        Spinner(size: 10)
-                        Text(DosiWords.summary(tools.map(\.1)))
-                            .appTextStyle(.footnote)
-                            .foregroundStyle(theme.colors.ink)
-                            .lineLimit(1)
-                    } else {
-                        Text(ChatWork.headerSummary(steps: tools.count, decisions: decisions.count, hasThought: !reasoningTexts.isEmpty))
-                            .appTextStyle(.footnote)
-                            .foregroundStyle(theme.colors.inkMuted)
-                            .lineLimit(1)
-                    }
-                    if work.failed > 0 {
-                        HStack(spacing: 4) {
-                            Circle().fill(theme.colors.caution).frame(width: 6, height: 6)
-                            Text("\(work.failed) failed", bundle: .module)
-                                .appTextStyle(.footnote)
-                                .foregroundStyle(theme.colors.caution)
-                        }
-                        .fixedSize()
-                    }
-                    if !work.running, work.seconds > 0 {
-                        Text(verbatim: "\(work.seconds)s")
-                            .appTextStyle(.footnote)
-                            .foregroundStyle(theme.colors.inkFaint)
-                            .fixedSize()
-                    }
-                    Spacer(minLength: 0)
                 }
-                .controlHeight(26).touchTarget(Rectangle())
+                if work.running {
+                    Spinner(size: 10)
+                    Text(DosiWords.summary(tools.map(\.1)))
+                        .appTextStyle(.footnote)
+                        .foregroundStyle(theme.colors.ink)
+                        .lineLimit(1)
+                } else {
+                    TrailSummary(steps: tools.count, decisions: decisions.count, hasThought: !reasoningTexts.isEmpty)
+                        .foregroundStyle(theme.colors.inkMuted)
+                }
             }
-            .buttonStyle(.plain)
-            .accessibilityValue(open ? Text("Expanded", bundle: .module) : Text("Collapsed", bundle: .module))
-            .help(open ? Text("Hide the steps", bundle: .module) : Text("Show the steps", bundle: .module))
-            .accessibilityHint(open ? Text("Hide the steps", bundle: .module) : Text("Show the steps", bundle: .module))
 
             if open {
                 VStack(alignment: .leading, spacing: 8) {
@@ -237,23 +205,7 @@ struct DosiWork: View {
                                     Text("Changed \(changed.count) files", bundle: .module)
                                 }
                             }
-                            if !rail.isEmpty {
-                                Button {
-                                    hold()
-                                    railOpen.toggle()
-                                } label: {
-                                    HStack(spacing: 4) {
-                                        Text(railOpen ? String(localized: "Hide steps", bundle: .module)
-                                            : String(localized: "All \(tools.isEmpty ? rail.count : tools.count) steps", bundle: .module))
-                                            .appTextStyle(.caption)
-                                        Image(icon: .disclosure).font(mac: 7.5, ios: .caption2, weight: .bold)
-                                            .rotationEffect(.degrees(railOpen ? 90 : 0))
-                                    }
-                                    .foregroundStyle(theme.colors.inkFaint)
-                                    .padding(.horizontal, 8).controlHeight(26).touchTarget(Rectangle())
-                                }
-                                .buttonStyle(.plain)
-                            }
+                            AllStepsButton(open: $railOpen, count: tools.isEmpty ? rail.count : tools.count, hold: hold)
                         }
                     }
 
@@ -303,19 +255,11 @@ struct DosiWork: View {
                     }
 
                     if showRail, !rail.isEmpty {
-                        VStack(alignment: .leading, spacing: 2) {
+                        StepRail {
                             ForEach(rail) { item in
                                 DosiStepLine(item: item, hold: hold, showAttention: item.id == attention)
                             }
                         }
-                        .padding(.leading, 15)
-                        .background(alignment: .leading) {
-                            Rectangle().fill(theme.colors.hairline).frame(width: 1)
-                                .padding(.leading, 10)
-                                .padding(.vertical, 14)
-                        }
-                        .padding(.bottom, 4)
-                        .transition(.opacity)
                     }
                 }
                 .transition(.opacity)
@@ -392,12 +336,7 @@ struct DosiStepLine: View {
                         .foregroundStyle(theme.colors.inkFaint)
                 }
             }
-            #if os(iOS)
-            .frame(minHeight: 38)
-            #else
-            .frame(minHeight: 28)
-            #endif
-            .contentShape(Rectangle())
+            .stepLineTarget()
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 8) {
                     if hasOutput || canOpen {

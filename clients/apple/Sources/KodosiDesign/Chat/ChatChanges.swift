@@ -53,17 +53,9 @@ struct ChatFileBatchLine: View {
     let files: [ChangedFileEntry]
     let added: Int
     let removed: Int
-    let matchedItem: ChatItem?
+    let match: ChatFindHit?
     let hold: () -> Void
     @State private var open = false
-
-    private var matchedPath: String? {
-        guard let item = matchedItem,
-              case let .tool(tool) = item.body,
-              case let .change(files)? = tool.detail
-        else { return nil }
-        return files.first?.path
-    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -85,22 +77,17 @@ struct ChatFileBatchLine: View {
                     Image(icon: .disclosure).font(mac: 8, ios: .caption2, weight: .bold)
                         .rotationEffect(.degrees(open ? 90 : 0)).foregroundStyle(theme.colors.inkFaint)
                 }
-                #if os(iOS)
-                .frame(minHeight: 38)
-                #else
-                .frame(minHeight: 28)
-                #endif
-                .contentShape(Rectangle())
+                .stepLineTarget()
             }
             .buttonStyle(.plain)
-            .chatFindOutline(matchedItem != nil)
+            .chatFindOutline(match != nil)
             if open {
-                ChangedFilesExplorer(files: files, findTarget: matchedPath, hold: hold).padding(.leading, 18).padding(.bottom, 6)
+                ChangedFilesExplorer(files: files, findTarget: match?.filePath, hold: hold).padding(.leading, 18).padding(.bottom, 6)
             }
         }
         .animation(theme.motion.snappy, value: open)
-        .onChange(of: matchedItem?.id, initial: true) { _, id in
-            if id != nil {
+        .onChange(of: match, initial: true) { _, match in
+            if match != nil {
                 open = true
             }
         }
@@ -115,6 +102,7 @@ struct ChangedFilesExplorer: View {
     @State private var filter = ""
     @State private var scope = ""
     @State private var openedId: String?
+    @State private var position = ScrollPosition()
 
     var body: some View {
         if files.count == 1, let only = files.first {
@@ -199,7 +187,9 @@ struct ChangedFilesExplorer: View {
                             }
                         }
                     }
+                    .scrollTargetLayout()
                 }
+                .scrollPosition($position)
                 .frame(maxHeight: 220).fixedSize(horizontal: false, vertical: true)
             }
             .padding(.leading, 10)
@@ -207,10 +197,13 @@ struct ChangedFilesExplorer: View {
                 Rectangle().fill(theme.colors.hairline).frame(width: 1).padding(.leading, 2)
             }
             .onChange(of: findTarget, initial: true) { _, target in
-                guard let target else { return }
-                if let hit = files.first(where: { $0.id == target || $0.path == target }) {
-                    openedId = hit.id
+                guard let target, let hit = files.first(where: { $0.path == target }) else { return }
+                if !filtered.contains(where: { $0.id == hit.id }) {
+                    scope = ""
+                    filter = ""
                 }
+                openedId = hit.id
+                position.scrollTo(id: hit.id, anchor: .center)
             }
         }
     }

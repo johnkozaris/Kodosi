@@ -23,6 +23,7 @@ struct ThinkingDisclosure: View {
     var seconds: Int?
     var reveal = false
     var hold: (() -> Void)?
+    var onToggle: ((Bool) -> Void)?
     @State private var userOpen: Bool?
 
     private var shown: Bool {
@@ -33,7 +34,9 @@ struct ThinkingDisclosure: View {
         VStack(alignment: .leading, spacing: 5) {
             Button {
                 hold?()
-                userOpen = !shown
+                let expanded = !shown
+                userOpen = expanded
+                onToggle?(expanded)
             } label: {
                 HStack(spacing: 6) {
                     Image(icon: .disclosure).font(mac: 8, ios: .caption2, weight: .bold)

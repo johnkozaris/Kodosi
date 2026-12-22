@@ -236,7 +236,7 @@ public struct DosiThread: View {
                     }
                     .animation(theme.motion.fade, value: welcome)
                 }
-                .environment(\.chatFindTarget, hit?.target)
+                .environment(\.chatFindHit, hit)
                 .environment(\.lastDosiReply, lastReply)
                 .followsEnd($following, position: $position, holding: $finding) {
                     if restoringEarlier { restoringEarlier = false }
