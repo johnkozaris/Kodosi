@@ -4269,32 +4269,8 @@
         <translation>빠른 모드</translation>
     </message>
     <message>
-        <source>Quiet</source>
-        <translation>간결</translation>
-    </message>
-    <message>
-        <source>Detailed</source>
-        <translation>자세히</translation>
-    </message>
-    <message>
-        <source>Standard</source>
-        <translation>표준</translation>
-    </message>
-    <message>
         <source>Default</source>
         <translation>기본값</translation>
-    </message>
-    <message>
-        <source>Unrestricted</source>
-        <translation>제한 없음</translation>
-    </message>
-    <message>
-        <source>Auto</source>
-        <translation>자동</translation>
-    </message>
-    <message>
-        <source>Ask</source>
-        <translation>묻기</translation>
     </message>
     <message>
         <source>%1, after this turn</source>

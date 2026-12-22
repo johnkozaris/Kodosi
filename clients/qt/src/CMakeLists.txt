@@ -409,6 +409,7 @@ qt_add_qml_module(kodosi-ui
         qml/Dosi/DosiPanel.qml
         qml/Dosi/DosiQuestion.qml
         qml/Dosi/DosiRow.qml
+        qml/Dosi/DosiSidebarFace.qml
         qml/Dosi/DosiSteps.qml
         qml/Dosi/DosiThread.qml
         qml/Dosi/DosiTouch.qml
@@ -520,6 +521,7 @@ qt_add_qml_module(kodosi-ui
         qml/Workbench/CanvasScreen.qml
         qml/Workbench/DocumentViews.qml
         qml/Workbench/CanvasStage.qml
+        qml/Workbench/ChoiceStrip.qml
         qml/Workbench/ClipboardReadDialog.qml
         qml/Workbench/CloseSessionDialog.qml
         qml/Workbench/ContextMeter.qml

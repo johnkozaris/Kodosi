@@ -15,7 +15,7 @@ QtObject {
     }
 
     function permissionLabel(id: string): string {
-        return id === "unrestricted" ? qsTr("Unrestricted") : id === "auto" ? qsTr("Auto") : qsTr("Ask")
+        return id === "unrestricted" ? qsTr("Unrestricted") : id === "auto" ? qsTr("Auto") : id === "ask" ? qsTr("Ask") : ""
     }
 
     function permissionDetail(agent: string, id: string): string {
@@ -31,7 +31,7 @@ QtObject {
     }
 
     function outputLabel(id: string): string {
-        return id === "quiet" ? qsTr("Quiet") : id === "detailed" ? qsTr("Detailed") : qsTr("Standard")
+        return id === "quiet" ? qsTr("Quiet") : id === "detailed" ? qsTr("Detailed") : id === "standard" ? qsTr("Standard") : ""
     }
 
     function outputDetail(id: string): string {

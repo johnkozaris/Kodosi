@@ -4290,32 +4290,8 @@
         <translation>Modalità veloce</translation>
     </message>
     <message>
-        <source>Quiet</source>
-        <translation>Essenziale</translation>
-    </message>
-    <message>
-        <source>Detailed</source>
-        <translation>Dettagliata</translation>
-    </message>
-    <message>
-        <source>Standard</source>
-        <translation>Standard</translation>
-    </message>
-    <message>
         <source>Default</source>
         <translation>Predefinito</translation>
-    </message>
-    <message>
-        <source>Unrestricted</source>
-        <translation>Accesso totale</translation>
-    </message>
-    <message>
-        <source>Auto</source>
-        <translation>Auto</translation>
-    </message>
-    <message>
-        <source>Ask</source>
-        <translation>Chiedi</translation>
     </message>
     <message>
         <source>%1, after this turn</source>

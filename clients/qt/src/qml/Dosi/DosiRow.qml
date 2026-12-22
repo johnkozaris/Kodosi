@@ -7,32 +7,7 @@ import QtQuick.Layouts
 import Kodosi.Models 1.0 as Models
 
 Item {
-    id: root
-
-
-    readonly property bool unseen: Models.Dosi.unseen
-    readonly property bool asking: Models.Dosi.asking
-    property bool cuedUnseen: false
-    property bool cuedAsking: false
-    property int reacts: 0
-
-    function cueUp(): void {
-        if (asking && !cuedAsking)
-            faceCue.rings += 1
-        else if (unseen && !cuedUnseen && !asking)
-            reacts += 1
-        cuedAsking = asking
-        cuedUnseen = unseen
-    }
-
     implicitHeight: head.y + head.height
-
-    Component.onCompleted: {
-        cuedAsking = asking
-        cuedUnseen = unseen
-    }
-    onUnseenChanged: Qt.callLater(cueUp)
-    onAskingChanged: Qt.callLater(cueUp)
 
     Rectangle {
         x: 8
@@ -76,33 +51,10 @@ Item {
         contentItem: RowLayout {
             spacing: 9
 
-            DosiFace {
+            DosiSidebarFace {
                 id: face
-
-                readonly property point look: Fold.look(face, !Models.Dosi.busy)
-
                 Layout.leftMargin: 7
-                size: 20
-                mood: Models.Dosi.mood
-                lookX: look.x
-                lookY: look.y
-                reacts: root.reacts
-                opacity: faceSpot.hidden ? 0 : 1
-
-                FoldSpot {
-                    id: faceSpot
-                    anchors.fill: parent
-                    key: "face"
-                    place: "row"
-                }
-                Cue {
-                    id: faceCue
-                    anchors.centerIn: parent
-                    width: face.headWidth
-                    height: face.size
-                    radius: face.headCorner
-                    ringColor: KodosiTheme.accent
-                }
+                place: "row"
             }
             RowLayout {
                 Layout.fillWidth: true
@@ -118,7 +70,7 @@ Item {
                 RollingText {
                     Layout.fillWidth: true
                     text: Models.Dosi.line
-                    color: root.asking || root.unseen || head.hovered ? KodosiTheme.ink : KodosiTheme.inkMuted
+                    color: face.asking || face.unseen || head.hovered ? KodosiTheme.ink : KodosiTheme.inkMuted
                     font.family: "monospace"
                     font.pixelSize: KodosiTheme.fontFootnote
                     elide: Text.ElideRight
@@ -164,11 +116,11 @@ Item {
                     }
                 }
                 StatusSign {
-                    visible: root.asking
+                    visible: face.asking
                     session: ({ sign: "question", asks: true, signLabel: qsTr("Dosi has a question") })
                 }
                 NewDot {
-                    visible: !root.asking && root.unseen
+                    visible: !face.asking && face.unseen
                 }
             }
         }

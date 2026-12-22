@@ -4290,32 +4290,8 @@
         <translation>Γρήγορη λειτουργία</translation>
     </message>
     <message>
-        <source>Quiet</source>
-        <translation>Λιτή</translation>
-    </message>
-    <message>
-        <source>Detailed</source>
-        <translation>Αναλυτική</translation>
-    </message>
-    <message>
-        <source>Standard</source>
-        <translation>Κανονική</translation>
-    </message>
-    <message>
         <source>Default</source>
         <translation>Προεπιλογή</translation>
-    </message>
-    <message>
-        <source>Unrestricted</source>
-        <translation>Απεριόριστα</translation>
-    </message>
-    <message>
-        <source>Auto</source>
-        <translation>Αυτόματα</translation>
-    </message>
-    <message>
-        <source>Ask</source>
-        <translation>Ερώτηση</translation>
     </message>
     <message>
         <source>%1, after this turn</source>

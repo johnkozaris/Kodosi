@@ -200,25 +200,21 @@ KMenu {
         readonly property var knownPermissions: changesModes ? info.permissions || [] : []
         readonly property var permissionOptions: ["ask", "auto", "unrestricted"]
             .filter(id => knownPermissions.includes(id) || (live.permissions || []).includes(id) || id === permissions)
-            .map(id => ({ id: id, label: permissionLabel(id), enabled: (live.permissions || []).includes(id),
+            .map(id => ({ id: id, label: AgentOptions.permissionLabel(id), enabled: (live.permissions || []).includes(id),
                 detail: (live.permissions || []).includes(id) ? "" : qsTr("Only at start") }))
         readonly property var knownOutputs: output.length > 0 ? info.outputs || [] : []
         readonly property var outputOptions: ["quiet", "standard", "detailed"]
             .filter(id => knownOutputs.includes(id) || id === output)
-            .map(id => ({ id: id, label: outputLabel(id), enabled: false, detail: id === output ? "" : qsTr("Only at start") }))
+            .map(id => ({ id: id, label: AgentOptions.outputLabel(id), enabled: false, detail: id === output ? "" : qsTr("Only at start") }))
         readonly property string modelHint: shownValue(modelLabel(model), pending.model !== undefined)
         readonly property string effortHint: shownValue(effort.length > 0 ? Models.DesktopSettings.effortLabel(effort) : "",
             pending.effort !== undefined)
         readonly property string contextHint: shownValue(contextLabel, pending.context !== undefined)
         readonly property string fastTitle: shownValue(qsTr("Fast mode"), pending.fast !== undefined)
-        readonly property string permissionsHint: shownValue(permissionLabel(permissions), pending.permissions !== undefined)
-        readonly property string outputHint: outputLabel(output)
+        readonly property string permissionsHint: shownValue(AgentOptions.permissionLabel(permissions), pending.permissions !== undefined)
+        readonly property string outputHint: AgentOptions.outputLabel(output)
         readonly property string keepingNote: note(live.keeps === true)
         readonly property string turnNote: note(false)
-
-        function outputLabel(id: string): string {
-            return id === "quiet" ? qsTr("Quiet") : id === "detailed" ? qsTr("Detailed") : id === "standard" ? qsTr("Standard") : ""
-        }
 
         function loadModels(): void {
             if (root.agentOnly && changesModel)
@@ -228,9 +224,6 @@ KMenu {
             if (id.length === 0)
                 return qsTr("Default")
             return ((models ? models.models || [] : []).find(option => option.id === id) || { label: id }).label
-        }
-        function permissionLabel(id: string): string {
-            return id === "unrestricted" ? qsTr("Unrestricted") : id === "auto" ? qsTr("Auto") : id === "ask" ? qsTr("Ask") : ""
         }
         function shownValue(value: string, waits: bool): string {
             return waits ? qsTr("%1, after this turn").arg(value) : value

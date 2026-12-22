@@ -4269,32 +4269,8 @@
         <translation>快速模式</translation>
     </message>
     <message>
-        <source>Quiet</source>
-        <translation>简洁</translation>
-    </message>
-    <message>
-        <source>Detailed</source>
-        <translation>详细</translation>
-    </message>
-    <message>
-        <source>Standard</source>
-        <translation>标准</translation>
-    </message>
-    <message>
         <source>Default</source>
         <translation>默认</translation>
-    </message>
-    <message>
-        <source>Unrestricted</source>
-        <translation>不受限制</translation>
-    </message>
-    <message>
-        <source>Auto</source>
-        <translation>自动</translation>
-    </message>
-    <message>
-        <source>Ask</source>
-        <translation>询问</translation>
     </message>
     <message>
         <source>%1, after this turn</source>

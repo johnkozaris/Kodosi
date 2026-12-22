@@ -4290,32 +4290,8 @@
         <translation>Schnellmodus</translation>
     </message>
     <message>
-        <source>Quiet</source>
-        <translation>Knapp</translation>
-    </message>
-    <message>
-        <source>Detailed</source>
-        <translation>Ausführlich</translation>
-    </message>
-    <message>
-        <source>Standard</source>
-        <translation>Standard</translation>
-    </message>
-    <message>
         <source>Default</source>
         <translation>Standard</translation>
-    </message>
-    <message>
-        <source>Unrestricted</source>
-        <translation>Vollzugriff</translation>
-    </message>
-    <message>
-        <source>Auto</source>
-        <translation>Auto</translation>
-    </message>
-    <message>
-        <source>Ask</source>
-        <translation>Fragen</translation>
     </message>
     <message>
         <source>%1, after this turn</source>

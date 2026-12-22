@@ -4290,32 +4290,8 @@
         <translation>Mode rapide</translation>
     </message>
     <message>
-        <source>Quiet</source>
-        <translation>Discrète</translation>
-    </message>
-    <message>
-        <source>Detailed</source>
-        <translation>Détaillée</translation>
-    </message>
-    <message>
-        <source>Standard</source>
-        <translation>Standard</translation>
-    </message>
-    <message>
         <source>Default</source>
         <translation>Par défaut</translation>
-    </message>
-    <message>
-        <source>Unrestricted</source>
-        <translation>Accès total</translation>
-    </message>
-    <message>
-        <source>Auto</source>
-        <translation>Auto</translation>
-    </message>
-    <message>
-        <source>Ask</source>
-        <translation>Demander</translation>
     </message>
     <message>
         <source>%1, after this turn</source>

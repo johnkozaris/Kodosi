@@ -4269,32 +4269,8 @@
         <translation>高速モード</translation>
     </message>
     <message>
-        <source>Quiet</source>
-        <translation>簡潔</translation>
-    </message>
-    <message>
-        <source>Detailed</source>
-        <translation>詳細</translation>
-    </message>
-    <message>
-        <source>Standard</source>
-        <translation>標準</translation>
-    </message>
-    <message>
         <source>Default</source>
         <translation>デフォルト</translation>
-    </message>
-    <message>
-        <source>Unrestricted</source>
-        <translation>制限なし</translation>
-    </message>
-    <message>
-        <source>Auto</source>
-        <translation>自動</translation>
-    </message>
-    <message>
-        <source>Ask</source>
-        <translation>確認</translation>
     </message>
     <message>
         <source>%1, after this turn</source>
