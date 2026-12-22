@@ -679,9 +679,6 @@ impl LocalActor {
         let mut buffer = vec![0_u8; READ_BYTES];
         let mut upkeep = tokio::time::Instant::now() + BUSY_UPKEEP;
         let mut host_open = true;
-        let mut canvas_open = true;
-        let mut chat_open = true;
-        let mut look_open = true;
         let reason = loop {
             if self.cancellation.is_cancelled() {
                 break text!("The session stopped.");
@@ -702,14 +699,9 @@ impl LocalActor {
                     false
                 },
                 Some(_) = self.saving.join_next(), if !self.saving.is_empty() => false,
-                changed = self.canvas_state.changed(), if canvas_open => {
-                    canvas_open = changed.is_ok();
-                    self.canvas_due = true;
-                    self.publish_view();
-                    false
-                }
-                changed = self.chat_linked.changed(), if chat_open => { chat_open = changed.is_ok(); self.publish_view(); false }
-                changed = self.host_look.changed(), if look_open => { if changed.is_ok() { self.follow_look().await; } else { look_open = false; } false }
+                Ok(()) = self.canvas_state.changed() => { self.canvas_due = true; self.publish_view(); false }
+                Ok(()) = self.chat_linked.changed() => { self.publish_view(); false }
+                Ok(()) = self.host_look.changed() => { self.follow_look().await; false }
                 // The host adds to the record too. The mark stays for the next upkeep, which sends it.
                 Ok(()) = self.published.changed(), if !self.published.has_changed().unwrap_or(true) => { self.published.mark_changed(); false }
                 transfer = self.reader.transfer(&mut buffer, input.as_deref()) => match transfer {
