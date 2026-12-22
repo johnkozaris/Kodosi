@@ -277,6 +277,7 @@ impl Runtime {
         self.here.look.saved().await;
         self.here.power.saved().await;
         self.here.launcher.saved().await;
+        self.here.recent.saved().await;
     }
 
     /// Keeps session creation serialized with the bounded IPC reply. A failed write drops the
