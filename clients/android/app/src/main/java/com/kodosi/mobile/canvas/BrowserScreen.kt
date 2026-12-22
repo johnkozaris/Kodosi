@@ -177,7 +177,6 @@ fun BrowserScreen(
     val failure by feed.failure.collectAsStateWithLifecycle()
     val undecodable by feed.undecodable.collectAsStateWithLifecycle()
     val addressFocus = remember { FocusRequester() }
-    var addressFocused by remember { mutableStateOf(false) }
     var view by remember(feed) { mutableStateOf<BrowserSurface?>(null) }
     var explaining by remember { mutableStateOf(false) }
     var signInHelp by remember { mutableStateOf(false) }
@@ -227,6 +226,7 @@ fun BrowserScreen(
     val active = tabs.indexOfFirst { it.active }
     val tab = tabs.getOrNull(active)
     val address = remember(feed) { BrowserAddress(tab) }
+    val addressFocused = address.focused
     val zoom = remember(feed, tab?.id, tab?.url) { mutableStateOf(VideoZoom()) }
     val page = IntSize(window.number("width")?.toInt() ?: 0, window.number("height")?.toInt() ?: 0)
     LaunchedEffect(active, tabs.size, tabs.getOrNull(active)) {
@@ -278,14 +278,13 @@ fun BrowserScreen(
     } else {
         emptyList()
     }
-    val currentAddress = tab?.url.orEmpty()
-    val shownText = address.state.text.toString()
-    val site = remember(shownText) { pageHost(shownText, includePort = true) }
+    // The host and the lock must describe the same tab, even while navigation is pending.
+    val currentAddress = tab.pageAddress
+    val addressEmpty = if (addressFocused) address.state.text.isEmpty() else currentAddress.isEmpty()
+    val site = remember(currentAddress) { pageHost(currentAddress, includePort = true) }
     val open: (String) -> Unit = {
         if (awake) {
-            address.place(it)
             feed.input(fields("kind" to "open", "address" to it))
-            addressFocused = false
             focus.clearFocus()
             keyboard?.hide()
             view?.requestFocus()
@@ -372,10 +371,10 @@ fun BrowserScreen(
                     BasicTextField(
                         address.state,
                         lineLimits = TextFieldLineLimits.SingleLine,
-                        outputTransformation = if (!addressFocused && site != null) {
-                            OutputTransformation { replace(0, length, site) }
-                        } else {
+                        outputTransformation = if (addressFocused) {
                             null
+                        } else {
+                            OutputTransformation { replace(0, length, site ?: currentAddress) }
                         },
                         enabled = awake || addressFocused,
                         textStyle = KodosiType.footnote.copy(color = colors.ink),
@@ -388,7 +387,7 @@ fun BrowserScreen(
                             )
                             .padding(horizontal = 10.dp, vertical = 9.dp)
                             .focusRequester(addressFocus)
-                            .onFocusChanged { addressFocused = it.isFocused }
+                            .onFocusChanged { address.focus(it.isFocused, tab) }
                             .semantics { contentDescription = addressLabel },
                         keyboardOptions = KeyboardOptions(
                             keyboardType = KeyboardType.Uri,
@@ -404,7 +403,7 @@ fun BrowserScreen(
                                 AppIcon(
                                     if (addressFocused) {
                                         AppSymbol.SEARCH
-                                    } else if (currentAddress.startsWith("https://", true)) {
+                                    } else if (site != null && currentAddress.startsWith("https://", true)) {
                                         AppSymbol.LOCK
                                     } else {
                                         AppSymbol.WEB
@@ -413,7 +412,7 @@ fun BrowserScreen(
                                     tint = colors.inkFaint
                                 )
                                 Box(Modifier.weight(1f)) {
-                                    if (address.state.text.isEmpty()) {
+                                    if (addressEmpty) {
                                         Text(
                                             addressLabel,
                                             style = KodosiType.footnote,
@@ -451,7 +450,6 @@ fun BrowserScreen(
             }
             if (addressFocused) {
                 ActionIcon(AppSymbol.CLOSE, R.string.cancel, {
-                    address.place(currentAddress)
                     focus.clearFocus()
                     keyboard?.hide()
                 })
@@ -742,7 +740,7 @@ internal class BrowserSurface(context: Context, private val feed: BrowserFeed) :
     }
 
     fun keepStill() {
-        val surface = video.holder.surface
+        val surface = video.holder.surface ?: return
         if (!surface.isValid || !feed.shows(surface)) return
         val still = feed.beginStill(video.width, video.height) ?: return
         val requested = runCatching {

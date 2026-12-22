@@ -14,8 +14,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldLineLimits
-import androidx.compose.foundation.text.input.rememberTextFieldState
-import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -120,14 +118,8 @@ internal fun TakeoverBar(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val live = remember(active, feed) { Takeover(context, model, control, active, feed, scope) }
-    val draft = rememberTextFieldState()
-    val hasWords = draft.text.isNotBlank()
-    LaunchedEffect(live, hasWords) { if (hasWords) live.editing() }
-    val send = {
-        live.submit(draft.text.toString())
-        draft.setTextAndPlaceCursorAtEnd("")
-    }
+    val live = remember(control, active, feed) { Takeover(context, model, control, active, feed, scope) }
+    LaunchedEffect(live, live.draft.text) { live.editing() }
     var requested by remember(active) { mutableStateOf(false) }
     var microphone by remember(active) { mutableStateOf(false) }
     val denied = stringResource(R.string.talk_allow_microphone)
@@ -164,13 +156,13 @@ internal fun TakeoverBar(
         Column(Modifier.weight(1f)) {
             if (!microphone) {
                 KodosiField(
-                    draft,
+                    live.draft,
                     Modifier.fillMaxWidth(),
                     placeholder = stringResource(R.string.takeover_prompt),
                     compact = true,
                     lineLimits = TextFieldLineLimits.SingleLine,
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-                    onKeyboardAction = { send() }
+                    onKeyboardAction = { live.submit() }
                 )
             }
             if (live.status.isNotEmpty() || microphone) {
@@ -182,10 +174,10 @@ internal fun TakeoverBar(
                 )
             }
         }
-        if (!microphone && hasWords) {
-            KodosiSendKey(true, false, send)
-        } else if (live.checking) {
+        if (live.checking) {
             ActionIcon(AppSymbol.STOP, R.string.cancel, live::cancel)
+        } else if (!microphone && live.draft.text.isNotBlank()) {
+            KodosiSendKey(live.canSubmit, false, live::submit)
         }
         if (!microphoneBusy && remember(context) { SpeechRecognizer.isOnDeviceRecognitionAvailable(context) }) {
             ActionIcon(AppSymbol.MIC, if (microphone) R.string.talk_stop else R.string.talk, {

@@ -4,6 +4,8 @@ import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
 import android.os.SystemClock
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.clearText
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -26,6 +28,7 @@ import kotlinx.coroutines.launch
 import kotlinx.serialization.json.encodeToJsonElement
 
 private const val FRESH_MS = 8_000L
+private const val MAX_WORD_BYTES = 512
 private const val PAUSE_MS = 350L
 private val spaces = Regex("\\s+")
 
@@ -52,8 +55,10 @@ internal class Takeover(
         private set
     var listening by mutableStateOf(false)
         private set
-    var checking by mutableStateOf(false)
-        private set
+    val draft = TextFieldState()
+    private var submitted by mutableStateOf<String?>(null)
+    val checking: Boolean get() = submitted != null
+    val canSubmit: Boolean get() = !checking && valid(draft.text.toString())
     private val hearing = SpeechHearing(context, this)
     private val detector = TalkVoice()
     private var ended = false
@@ -128,11 +133,11 @@ internal class Takeover(
     private fun interrupt() {
         turn++
         decision?.cancel()
-        checking = false
+        submitted = null
     }
 
     fun editing() {
-        if (!checking) return
+        if (!checking || submitted == draft.text.toString()) return
         interrupt()
         status = ""
     }
@@ -232,34 +237,38 @@ internal class Takeover(
         val start = onset ?: return
         val late = interrupted || settling?.let { now - it >= 1_500L } == true
         discard()
-        if (late || now - start >= FRESH_MS || words.none(Char::isLetterOrDigit) ||
-            words.encodeToByteArray().size > 512 || words.any(Char::isISOControl)
-        ) {
-            return
-        }
+        if (late || now - start >= FRESH_MS || words.none(Char::isLetterOrDigit) || !valid(words)) return
         lastWord = now
         submit(words, now)
     }
 
-    fun submit(words: String, spokenAt: Long? = null) {
-        if (!available() || words.isBlank() || words.encodeToByteArray().size > 512 ||
-            words.any(Char::isISOControl)
-        ) {
-            return
-        }
+    private fun valid(words: String) =
+        words.length <= MAX_WORD_BYTES && words.isNotBlank() && words.none(Char::isISOControl) &&
+            words.encodeToByteArray().size <= MAX_WORD_BYTES
+
+    fun submit() {
+        if (canSubmit) submit(draft.text.toString(), null)
+    }
+
+    private fun submit(words: String, spokenAt: Long?) {
+        if (!available()) return uncertain()
         interrupt()
         when (normalized(words)) {
             "stop control", normalized(stop) -> return control.stop()
-            "stop", "cancel", "clear", normalized(cancelWord) -> return cancel()
+
+            "stop", "cancel", "clear", normalized(cancelWord) -> {
+                if (spokenAt == null) draft.clearText()
+                return cancel()
+            }
         }
         val expected = turn
-        checking = true
+        submitted = words
         decision = scope.launch {
             try {
-                resolve(words.trim(), spokenAt)
+                resolve(words, spokenAt)
                 press?.join()
             } finally {
-                if (expected == turn) checking = false
+                if (expected == turn) submitted = null
             }
         }
     }
@@ -267,7 +276,8 @@ internal class Takeover(
     private suspend fun resolve(words: String, spokenAt: Long?) {
         status = context.getString(R.string.checking_wake)
         val expires = (spokenAt ?: SystemClock.uptimeMillis()) + FRESH_MS
-        fun fresh() = available() && SystemClock.uptimeMillis() < expires
+        val typed = words.takeIf { spokenAt == null }
+        fun fresh() = available() && SystemClock.uptimeMillis() < expires && matchesDraft(typed)
         try {
             // A submitted press is not replayable. Wait for its receipt before reading again.
             press?.join()
@@ -275,7 +285,7 @@ internal class Takeover(
             val read = control.liveRequest(
                 grant,
                 "liveRead",
-                "words" to words,
+                "words" to words.trim(),
                 "previous" to last?.let { RuntimeJson.encodeToJsonElement(it) }
             )
             if (spokenAt != null) delay(spokenAt + PAUSE_MS - SystemClock.uptimeMillis())
@@ -290,7 +300,7 @@ internal class Takeover(
                 status = context.getString(R.string.takeover_no_match)
                 return
             }
-            send(choice, expires)
+            send(choice, expires, typed)
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
@@ -298,12 +308,14 @@ internal class Takeover(
         }
     }
 
-    private fun send(button: DesktopState.Control, expires: Long) {
+    private fun matchesDraft(typed: String?) = typed == null || draft.text.toString() == typed
+
+    private fun send(button: DesktopState.Control, expires: Long, typed: String?) {
         val expected = turn
         status = context.getString(R.string.checking_wake)
         press = scope.launch {
-            if (expected != turn || !available()) return@launch
-            if (SystemClock.uptimeMillis() >= expires) return@launch uncertain()
+            if (expected != turn || !matchesDraft(typed)) return@launch
+            if (!available() || SystemClock.uptimeMillis() >= expires) return@launch uncertain()
             val receipt = try {
                 control.liveRequest(grant, "liveAct", "reference" to button.reference)
             } catch (cancelled: CancellationException) {
@@ -311,12 +323,17 @@ internal class Takeover(
             } catch (_: Exception) {
                 null
             }
-            if (expected != turn || !available()) return@launch
+            if (expected != turn || !matchesDraft(typed)) return@launch
+            if (!available()) return@launch uncertain()
             val result = when (receipt?.result) {
                 "pointed" -> R.string.control_pointing
                 "sent" -> R.string.control_sent
                 "verified", "unchanged" -> R.string.verified
                 else -> return@launch uncertain()
+            }
+            if (typed != null) {
+                submitted = null
+                draft.clearText()
             }
             last = button
             status = "${context.getString(result)} · ${button.label}"
