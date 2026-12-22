@@ -317,7 +317,7 @@ native worker and Kodosi pointer as the CLI.
 The [native host](../runtime/src/desktop/host/live.rs) interprets both typed instructions and
 final speech. A partial transcript can warm a window read but cannot authorize input. An exact
 match needs no model. The owner can resolve other phrases with Foundation Models on the Mac or,
-by choice, [Copilot Decisions](../runtime/src/agents/decisions.rs) on the session host. The
+by choice, [Copilot Decisions](../runtime/src/agents/host/decisions.rs) on the session host. The
 matcher receives only the target phrase and eligible labels, never the text to type into a field.
 The host binds the action to that observation, rechecks the control's identity and consumes its
 reference once, within eight seconds.
