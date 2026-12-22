@@ -34,115 +34,28 @@ const NEW_TABLE: &str = concat!(
     r#"</w:tblBorders></w:tblPr>"#,
 );
 
-const RUN_ORDER: &[&str] = &[
-    "rStyle",
-    "rFonts",
-    "b",
-    "bCs",
-    "i",
-    "iCs",
-    "caps",
-    "smallCaps",
-    "strike",
-    "dstrike",
-    "outline",
-    "shadow",
-    "emboss",
-    "imprint",
-    "noProof",
-    "snapToGrid",
-    "vanish",
-    "webHidden",
-    "color",
-    "spacing",
-    "w",
-    "kern",
-    "position",
-    "sz",
-    "szCs",
-    "highlight",
-    "u",
-    "effect",
-    "bdr",
-    "shd",
-    "fitText",
-    "vertAlign",
-    "rtl",
-    "cs",
-    "em",
-    "lang",
-    "eastAsianLayout",
-    "specVanish",
-    "oMath",
-];
-const PARAGRAPH_ORDER: &[&str] = &[
-    "pStyle",
-    "keepNext",
-    "keepLines",
-    "pageBreakBefore",
-    "framePr",
-    "widowControl",
-    "numPr",
-    "suppressLineNumbers",
-    "pBdr",
-    "shd",
-    "tabs",
-    "suppressAutoHyphens",
-    "kinsoku",
-    "wordWrap",
-    "overflowPunct",
-    "topLinePunct",
-    "autoSpaceDE",
-    "autoSpaceDN",
-    "bidi",
-    "adjustRightInd",
-    "snapToGrid",
-    "spacing",
-    "ind",
-    "contextualSpacing",
-    "mirrorIndents",
-    "suppressOverlap",
-    "jc",
-    "textDirection",
-    "textAlignment",
-    "textboxTightWrap",
-    "outlineLvl",
-    "divId",
-    "cnfStyle",
-    "rPr",
-    "sectPr",
-    "pPrChange",
-];
-const CELL_ORDER: &[&str] = &[
-    "cnfStyle",
-    "tcW",
-    "gridSpan",
-    "hMerge",
-    "vMerge",
-    "tcBorders",
-    "shd",
-    "noWrap",
-    "tcMar",
-    "textDirection",
-    "tcFitText",
-    "vAlign",
-    "hideMark",
-    "headers",
-    "cellIns",
-    "cellDel",
-    "cellMerge",
-    "tcPrChange",
-];
+// The schema of a Word file asks for the properties in this order.
+const RUN_ORDER: &str = "\
+    rStyle rFonts b bCs i iCs caps smallCaps strike dstrike outline shadow emboss imprint \
+    noProof snapToGrid vanish webHidden color spacing w kern position sz szCs highlight u \
+    effect bdr shd fitText vertAlign rtl cs em lang eastAsianLayout specVanish oMath";
+const PARAGRAPH_ORDER: &str = "\
+    pStyle keepNext keepLines pageBreakBefore framePr widowControl numPr suppressLineNumbers \
+    pBdr shd tabs suppressAutoHyphens kinsoku wordWrap overflowPunct topLinePunct \
+    autoSpaceDE autoSpaceDN bidi adjustRightInd snapToGrid spacing ind contextualSpacing \
+    mirrorIndents suppressOverlap jc textDirection textAlignment textboxTightWrap outlineLvl \
+    divId cnfStyle rPr sectPr pPrChange";
+const CELL_ORDER: &str = "\
+    cnfStyle tcW gridSpan hMerge vMerge tcBorders shd noWrap tcMar textDirection tcFitText \
+    vAlign hideMark headers cellIns cellDel cellMerge tcPrChange";
 
 fn failed(error: impl std::fmt::Display) -> Unwritable {
     Unwritable(error.to_string())
 }
 
-fn rank(order: &[&str], name: &str) -> usize {
-    order
-        .iter()
-        .position(|known| *known == name)
-        .unwrap_or(order.len())
+fn rank(order: &str, name: &str) -> usize {
+    let place = order.split(' ').position(|known| known == name);
+    place.unwrap_or(usize::MAX)
 }
 
 struct Out<'m> {
@@ -812,11 +725,10 @@ pub(crate) fn look_properties(look: &ParagraphLook) -> String {
 
 fn add_paragraph_look(look: &ParagraphLook, children: &mut Vec<(usize, String)>) {
     let mut add = |name: &str, xml: String| children.push((rank(PARAGRAPH_ORDER, name), xml));
-    if let Some(style) = &look.style {
-        add(
-            "pStyle",
-            format!(r#"<w:pStyle w:val="{}"/>"#, escape(style)),
-        );
+    for (name, value) in [("pStyle", &look.style), ("jc", &look.align)] {
+        if let Some(value) = value {
+            add(name, format!(r#"<w:{name} w:val="{}"/>"#, escape(value)));
+        }
     }
     if let Some(list) = &look.list {
         add(
@@ -829,19 +741,14 @@ fn add_paragraph_look(look: &ParagraphLook, children: &mut Vec<(usize, String)>)
         );
     }
     if let Some(line) = &look.line {
+        let line = escape(line);
         add(
             "spacing",
-            format!(
-                r#"<w:spacing w:line="{}" w:lineRule="auto"/>"#,
-                escape(line)
-            ),
+            format!(r#"<w:spacing w:line="{line}" w:lineRule="auto"/>"#),
         );
     }
     if let Some(indent) = &look.indent {
         add("ind", format!(r#"<w:ind w:left="{}"/>"#, escape(indent)));
-    }
-    if let Some(align) = &look.align {
-        add("jc", format!(r#"<w:jc w:val="{}"/>"#, escape(align)));
     }
 }
 
@@ -854,40 +761,29 @@ fn add_run_look(look: &RunLook, children: &mut Vec<(usize, String)>) {
             format!(r#"<w:rFonts w:ascii="{font}" w:hAnsi="{font}"/>"#),
         );
     }
-    if look.bold {
-        add("b", "<w:b/>".to_owned());
+    for (name, on) in [
+        ("b", look.bold),
+        ("i", look.italic),
+        ("strike", look.strike),
+    ] {
+        if on {
+            add(name, format!("<w:{name}/>"));
+        }
     }
-    if look.italic {
-        add("i", "<w:i/>".to_owned());
-    }
-    if look.strike {
-        add("strike", "<w:strike/>".to_owned());
-    }
-    if let Some(color) = &look.color {
-        add("color", format!(r#"<w:color w:val="{}"/>"#, escape(color)));
-    }
-    if let Some(size) = &look.size {
-        add("sz", format!(r#"<w:sz w:val="{}"/>"#, escape(size)));
-    }
-    if let Some(highlight) = &look.highlight {
-        add(
-            "highlight",
-            format!(r#"<w:highlight w:val="{}"/>"#, escape(highlight)),
-        );
-    }
-    if look.underline {
-        add("u", r#"<w:u w:val="single"/>"#.to_owned());
-    }
-    if look.superscript {
-        add(
+    let raised = look.superscript.then_some("superscript");
+    for (name, value) in [
+        ("color", look.color.as_deref()),
+        ("sz", look.size.as_deref()),
+        ("highlight", look.highlight.as_deref()),
+        ("u", look.underline.then_some("single")),
+        (
             "vertAlign",
-            r#"<w:vertAlign w:val="superscript"/>"#.to_owned(),
-        );
-    } else if look.subscript {
-        add(
-            "vertAlign",
-            r#"<w:vertAlign w:val="subscript"/>"#.to_owned(),
-        );
+            raised.or(look.subscript.then_some("subscript")),
+        ),
+    ] {
+        if let Some(value) = value {
+            add(name, format!(r#"<w:{name} w:val="{}"/>"#, escape(value)));
+        }
     }
 }
 

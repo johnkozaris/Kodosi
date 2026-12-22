@@ -32,44 +32,18 @@ const STYLES_KIND: &str =
     "http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles";
 const STYLES_TYPE: &str = "application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml";
 const SHEET_MAIN: &str = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
-const AFTER_MERGES: [&str; 22] = [
-    "phoneticPr",
-    "conditionalFormatting",
-    "dataValidations",
-    "hyperlinks",
-    "printOptions",
-    "pageMargins",
-    "pageSetup",
-    "headerFooter",
-    "rowBreaks",
-    "colBreaks",
-    "customProperties",
-    "cellWatches",
-    "ignoredErrors",
-    "smartTags",
-    "drawing",
-    "legacyDrawing",
-    "legacyDrawingHF",
-    "picture",
-    "oleObjects",
-    "controls",
-    "tableParts",
-    "extLst",
-];
+// What the schema of a sheet and of a workbook puts after the element that goes in.
+const AFTER_MERGES: &str = "\
+    phoneticPr conditionalFormatting dataValidations hyperlinks printOptions pageMargins \
+    pageSetup headerFooter rowBreaks colBreaks customProperties cellWatches ignoredErrors \
+    smartTags drawing legacyDrawing legacyDrawingHF picture oleObjects controls tableParts \
+    extLst";
 
-const AFTER_VIEWS: [&str; 3] = ["sheetFormatPr", "cols", "sheetData"];
+const AFTER_VIEWS: &str = "sheetFormatPr cols sheetData";
 
-const AFTER_CALCULATION: [&str; 9] = [
-    "oleSize",
-    "customWorkbookViews",
-    "pivotCaches",
-    "smartTagPr",
-    "smartTagTypes",
-    "webPublishing",
-    "fileRecoveryPr",
-    "webPublishObjects",
-    "extLst",
-];
+const AFTER_CALCULATION: &str = "\
+    oleSize customWorkbookViews pivotCaches smartTagPr smartTagTypes webPublishing \
+    fileRecoveryPr webPublishObjects extLst";
 
 fn failed(error: impl std::fmt::Display) -> Unwritable {
     Unwritable(error.to_string())
@@ -489,12 +463,7 @@ fn panes_edit(root: Xml<'_, '_>, sheet: &Sheet) -> Option<Edit> {
     if let Some(views) = views {
         return Some((views.range(), text));
     }
-    let at = root
-        .children()
-        .filter(Xml::is_element)
-        .find(|element| AFTER_VIEWS.contains(&element.tag_name().name()))?
-        .range()
-        .start;
+    let at = place_before(root, AFTER_VIEWS);
     Some((at..at, text))
 }
 
@@ -517,14 +486,7 @@ fn merges_edit(root: Xml<'_, '_>, sheet: &Sheet) -> Option<Edit> {
     if let Some(merges) = child(root, "mergeCells") {
         return Some((merges.range(), text));
     }
-    let at = root
-        .children()
-        .filter(Xml::is_element)
-        .find(|element| AFTER_MERGES.contains(&element.tag_name().name()))
-        .map_or_else(
-            || appended(root, String::new()).0.start,
-            |element| element.range().start,
-        );
+    let at = place_before(root, AFTER_MERGES);
     Some((at..at, text))
 }
 
@@ -776,14 +738,7 @@ fn recalculation_edit(package: &mut Edits<'_>, recalculation: Recalculation) -> 
             (at..at, r#" fullCalcOnLoad="1""#.to_owned())
         }
         (None, _) => {
-            let at = root
-                .children()
-                .filter(Xml::is_element)
-                .find(|element| AFTER_CALCULATION.contains(&element.tag_name().name()))
-                .map_or_else(
-                    || appended(root, String::new()).0.start,
-                    |element| element.range().start,
-                );
+            let at = place_before(root, AFTER_CALCULATION);
             (at..at, r#"<calcPr fullCalcOnLoad="1"/>"#.to_owned())
         }
     };
@@ -791,29 +746,39 @@ fn recalculation_edit(package: &mut Edits<'_>, recalculation: Recalculation) -> 
     Ok(())
 }
 
+/// Where an element goes that the schema puts before the ones of these names.
+fn place_before(root: Xml<'_, '_>, names: &str) -> usize {
+    root.children()
+        .filter(Xml::is_element)
+        .find(|element| {
+            names
+                .split(' ')
+                .any(|name| name == element.tag_name().name())
+        })
+        .map_or_else(
+            || appended(root, String::new()).0.start,
+            |element| element.range().start,
+        )
+}
+
 fn font_xml(look: &Look, (font, size): (&str, f64)) -> String {
     let mut xml = String::from("<font>");
-    if look.bold {
-        xml.push_str("<b/>");
-    }
-    if look.italic {
-        xml.push_str("<i/>");
-    }
-    if look.strike {
-        xml.push_str("<strike/>");
-    }
-    if look.underline {
-        xml.push_str("<u/>");
+    for (name, on) in [
+        ("b", look.bold),
+        ("i", look.italic),
+        ("strike", look.strike),
+        ("u", look.underline),
+    ] {
+        if on {
+            let _ = write!(xml, "<{name}/>");
+        }
     }
     let _ = write!(xml, r#"<sz val="{}"/>"#, look.size.unwrap_or(size));
     if let Some(color) = &look.color {
         let _ = write!(xml, r#"<color rgb="FF{}"/>"#, escape(color));
     }
-    let _ = write!(
-        xml,
-        r#"<name val="{}"/></font>"#,
-        escape(look.font.as_deref().unwrap_or(font))
-    );
+    let name = escape(look.font.as_deref().unwrap_or(font));
+    let _ = write!(xml, r#"<name val="{name}"/></font>"#);
     xml
 }
 
