@@ -82,7 +82,6 @@ import com.kodosi.mobile.ui.PageHeader
 import com.kodosi.mobile.ui.PersonAvatar
 import com.kodosi.mobile.ui.SegmentOption
 import com.kodosi.mobile.ui.SegmentedPill
-import com.kodosi.mobile.ui.SelectableWords
 import com.kodosi.mobile.ui.SwitchRow
 import com.kodosi.mobile.ui.TextEntryDialog
 import com.kodosi.mobile.ui.TileTint
@@ -124,8 +123,8 @@ internal fun SettingsScreen(
     var approving by remember { mutableStateOf(false) }
     var checked by remember { mutableStateOf<Pair<String, String>?>(null) }
     var removing by remember { mutableStateOf<Device?>(null) }
-    var recovery by remember { mutableStateOf<String?>(null) }
-    var creatingRecovery by remember { mutableStateOf(false) }
+    var recovery by remember(account.userId) { mutableStateOf<String?>(null) }
+    var creatingRecovery by remember(account.userId) { mutableStateOf(false) }
     var scanning by remember { mutableStateOf(false) }
     val links = LocalLinkOpener.current
     var canLock by remember { mutableStateOf(AppLock.canLock(activity)) }
@@ -851,7 +850,8 @@ internal fun SettingsScreen(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
                     Text(stringResource(R.string.keep_recovery_key))
-                    SelectableWords(key)
+                    // Copy only through the action that marks the clipboard content sensitive.
+                    Text(key, style = KodosiType.body, color = colors.ink)
                 }
             },
             dismissButton = {

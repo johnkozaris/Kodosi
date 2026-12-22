@@ -23,33 +23,37 @@ import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicSecureTextField
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.text.input.TextFieldLineLimits
-import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.TextObfuscationMode
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -70,7 +74,6 @@ import com.kodosi.mobile.ui.CodeScanWords
 import com.kodosi.mobile.ui.ErrorNote
 import com.kodosi.mobile.ui.KodosiButton
 import com.kodosi.mobile.ui.KodosiDialog
-import com.kodosi.mobile.ui.KodosiField
 import com.kodosi.mobile.ui.KodosiTextButton
 import com.kodosi.mobile.ui.KodosiTheme
 import com.kodosi.mobile.ui.KodosiType
@@ -85,6 +88,7 @@ import com.kodosi.mobile.ui.Wordmark
 import com.kodosi.mobile.ui.canScanCodes
 import com.kodosi.mobile.ui.fade
 import com.kodosi.mobile.ui.raised
+import com.kodosi.mobile.ui.well
 
 @Composable
 fun OnboardingScreen(account: AccountStore, openSignIn: (String) -> Unit, notes: (() -> Unit)?) {
@@ -140,7 +144,7 @@ fun OnboardingScreen(account: AccountStore, openSignIn: (String) -> Unit, notes:
 
                     SignInStage.Finalizing -> ProgressCaption(stringResource(R.string.signing_in))
 
-                    is SignInStage.TrustingDevice -> TrustThisPhone(account, stage.trust)
+                    is SignInStage.TrustingDevice -> key(state.userId) { TrustThisPhone(account, stage.trust) }
                 }
             }
         }
@@ -353,7 +357,7 @@ private fun TrustThisPhone(account: AccountStore, trust: DeviceTrust) {
 private fun TrustChoices(account: AccountStore, reset: () -> Unit) {
     val context = LocalContext.current
     val camera = remember(context) { canScanCodes(context) }
-    var entering by rememberSaveable { mutableStateOf(false) }
+    var entering by remember { mutableStateOf(false) }
     var scanning by remember { mutableStateOf(false) }
     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
         if (camera) {
@@ -412,20 +416,29 @@ private fun TrustChoices(account: AccountStore, reset: () -> Unit) {
 
 @Composable
 private fun RecoveryKeyField(recover: (String) -> Unit) {
-    val key = rememberTextFieldState()
+    val key = remember { TextFieldState() }
+    val colors = KodosiTheme.colors
+    val label = stringResource(R.string.recovery_key)
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        KodosiField(
-            key,
-            lineLimits = TextFieldLineLimits.SingleLine,
-            placeholder = stringResource(R.string.recovery_key),
-            textStyle = KodosiType.callout.copy(fontFamily = FontFamily.Monospace),
+        BasicSecureTextField(
+            state = key,
+            textObfuscationMode = TextObfuscationMode.Hidden,
+            textStyle = KodosiType.callout.copy(fontFamily = FontFamily.Monospace, color = colors.ink),
+            cursorBrush = SolidColor(colors.accent),
             keyboardOptions = KeyboardOptions(
                 capitalization = KeyboardCapitalization.Characters,
                 autoCorrectEnabled = false,
+                keyboardType = KeyboardType.Password,
                 imeAction = ImeAction.Go
             ),
             onKeyboardAction = { if (key.text.isNotBlank()) recover(key.text.toString()) },
-            modifier = Modifier.fillMaxWidth()
+            modifier = Modifier.fillMaxWidth().well(colors).padding(14.dp).semantics { contentDescription = label },
+            decorator = { input ->
+                Box {
+                    if (key.text.isEmpty()) Text(label, style = KodosiType.callout, color = colors.inkMuted)
+                    input()
+                }
+            }
         )
         KodosiButton(
             stringResource(R.string.approve),

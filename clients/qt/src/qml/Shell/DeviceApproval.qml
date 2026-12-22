@@ -20,6 +20,10 @@ ColumnLayout {
 
     spacing: 16
 
+    onVisibleChanged: if (!visible) recovering = false
+    onWaitingChanged: if (waiting) recovering = false
+    onResetWaitsChanged: if (resetWaits) recovering = false
+
     EmptyState {
         Layout.fillWidth: true
         title: root.waiting ? qsTr("Scan or type this code on one of your devices") : qsTr("Approve this computer")
@@ -93,36 +97,46 @@ ColumnLayout {
             onClicked: Models.Devices.stopReset()
         }
     }
-    RowLayout {
+    Loader {
         Layout.alignment: Qt.AlignHCenter
         Layout.fillWidth: true
         Layout.maximumWidth: 468
-        visible: root.recovering && !root.waiting
-        spacing: 8
+        active: root.recovering
+        visible: active
 
-        KTextField {
-            id: recoveryKeyField
+        sourceComponent: RowLayout {
+            spacing: 8
 
-            Accessible.id: objectName
-            Accessible.name: qsTr("Recovery key")
-            Layout.fillWidth: true
-            Layout.preferredHeight: 30
-            font.family: "monospace"
-            objectName: "panel.settings.recovery-key"
-            placeholderText: qsTr("Recovery key")
-            onAccepted: recover.clicked()
-        }
-        KButton {
-            id: recover
+            KTextField {
+                id: recoveryKeyField
 
-            Accessible.id: objectName
-            compact: true
-            variant: KButton.Primary
-            enabled: recoveryKeyField.text.trim().length > 0
-            objectName: "panel.settings.recover"
-            text: qsTr("Approve")
+                Accessible.id: objectName
+                Accessible.name: qsTr("Recovery key")
+                Layout.fillWidth: true
+                Layout.preferredHeight: 30
+                echoMode: TextInput.Password
+                passwordMaskDelay: 0
+                inputMethodHints: Qt.ImhHiddenText | Qt.ImhSensitiveData | Qt.ImhNoPredictiveText
+                font.family: "monospace"
+                objectName: "panel.settings.recovery-key"
+                placeholderText: qsTr("Recovery key")
+                onAccepted: if (recover.enabled) recover.clicked()
+            }
+            KButton {
+                id: recover
 
-            onClicked: Models.Devices.useRecoveryKey(recoveryKeyField.text.trim())
+                Accessible.id: objectName
+                compact: true
+                variant: KButton.Primary
+                enabled: recoveryKeyField.text.trim().length > 0
+                objectName: "panel.settings.recover"
+                text: qsTr("Approve")
+
+                onClicked: {
+                    Models.Devices.useRecoveryKey(recoveryKeyField.text.trim());
+                    root.recovering = false;
+                }
+            }
         }
     }
     PlainLabel {
@@ -135,14 +149,9 @@ ColumnLayout {
         wrapMode: Text.WordWrap
     }
     Connections {
-        function onChanged() {
-            if (Models.Devices.localDeviceEnrolled) {
-                root.recovering = false;
-                recoveryKeyField.clear();
-            }
-        }
+        function onAccountDataCleared() { root.recovering = false; }
 
-        target: Models.Devices
+        target: Models.AppState
     }
     KDialog {
         id: startFresh

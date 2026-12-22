@@ -226,6 +226,8 @@ ColumnLayout {
             if (Models.Devices.newRecoveryKey.length > 0 && !newRecoveryKey.opened) {
                 root.copied = false;
                 newRecoveryKey.open();
+            } else if (Models.Devices.newRecoveryKey.length === 0 && newRecoveryKey.visible) {
+                newRecoveryKey.close();
             }
             if (Models.Devices.checkedLabel.length > 0 && !approveChecked.opened)
                 approveChecked.open();
@@ -395,7 +397,8 @@ ColumnLayout {
                 text: qsTr("Keep it in a safe place, such as a password manager. It approves a new device when you have no other device. Kodosi does not show it again.")
                 wrapMode: Text.WordWrap
             }
-            KReadOnlyText {
+            // Selection copy would bypass the sensitive clipboard formats.
+            PlainLabel {
                 Accessible.id: objectName
                 Accessible.name: qsTr("Recovery key")
                 Layout.fillWidth: true
@@ -405,6 +408,7 @@ ColumnLayout {
                 horizontalAlignment: Text.AlignHCenter
                 objectName: "panel.settings.recovery-key.text"
                 text: Models.Devices.newRecoveryKey
+                wrapMode: Text.WrapAnywhere
             }
             KButton {
                 Accessible.id: objectName

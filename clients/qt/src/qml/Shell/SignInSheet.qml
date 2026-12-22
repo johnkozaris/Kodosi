@@ -49,6 +49,7 @@ KPopover {
     y: parent ? (parent.height - height) / 2 : 0
 
     onAboutToShow: Models.AppState.clearError()
+    onAboutToHide: approval.recovering = false
     onOpened: contentItem.forceActiveFocus()
     onIdleChanged: {
         if (idle)
@@ -112,6 +113,8 @@ KPopover {
                 onClicked: Models.DesktopFiles.openWebUrl(Models.Account.signInPage)
             }
             DeviceApproval {
+                id: approval
+
                 Layout.fillWidth: true
                 visible: root.stage === "computer"
             }

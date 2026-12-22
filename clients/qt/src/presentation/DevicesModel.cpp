@@ -1,4 +1,5 @@
 #include "presentation/DevicesModel.hpp"
+#include "platform/ClipboardPrivacy.hpp"
 #include "presentation/Workspace.hpp"
 
 #include <algorithm>
@@ -275,11 +276,11 @@ void DevicesModel::useRecoveryKey(const QString& key)
 void DevicesModel::copyNewRecoveryKey()
 {
     auto* application = qobject_cast<QGuiApplication*>(QCoreApplication::instance());
-    if (!application)
+    if (!application || m_newRecoveryKey.isEmpty())
         return;
     auto* data = new QMimeData;
     data->setText(m_newRecoveryKey);
-    data->setData(QStringLiteral("x-kde-passwordManagerHint"), QByteArrayLiteral("secret"));
+    clipboard::markPrivate(*data);
     application->clipboard()->setMimeData(data, QClipboard::Clipboard);
 }
 

@@ -152,6 +152,7 @@ qt_add_library(kodosi-desktop-integration STATIC
     platform/NotificationText.hpp
     platform/Presence.cpp
     platform/Presence.hpp
+    platform/ClipboardPrivacy.hpp
     platform/System.hpp
     ${KODOSI_PLATFORM_SOURCES}
 )
