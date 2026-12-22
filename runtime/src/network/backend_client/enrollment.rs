@@ -246,8 +246,7 @@ impl BackendClient {
         if let Err(error) = self.relist_friends(&self.credentials()?).await {
             tracing::warn!(%error, "the friends were not listed again after starting fresh");
         }
-        let mut events = vec![self.ready_event(&credentials.user_id, true)];
-        events.extend(self.device_events().await?);
+        let mut events = self.enrollment_events().await?;
         events.push(self.session_event().await?);
         Ok(events)
     }

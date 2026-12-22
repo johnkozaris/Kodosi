@@ -143,8 +143,7 @@ impl BackendClient {
                 "The recovery key could not approve this device."
             )));
         }
-        let mut events = vec![self.ready_event(&credentials.user_id, true)];
-        events.extend(self.device_events().await?);
+        let mut events = self.enrollment_events().await?;
         events.push(self.session_event().await?);
         Ok(events)
     }
