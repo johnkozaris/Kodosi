@@ -56,7 +56,6 @@ proptest::proptest! {
 async fn a_working_agent_gets_the_project_message_that_names_its_terminal_unless_it_asks() {
     use crate::terminal::{ProgramState, ProgramStatus};
     let (mut runtime, storage) = registry_fixture();
-    let mut changes = changes_of(&mut runtime);
     let (id, terminal, project) = shared_agent(&mut runtime, storage.path()).await;
     let snapshot = |messages: Value| json!({"projectId": project, "messages": messages});
     runtime.note_mentions(&snapshot(
@@ -188,14 +187,14 @@ async fn a_working_agent_gets_the_project_message_that_names_its_terminal_unless
     );
 
     // The test entry and the underlying PTY must both be ready for messages.
-    timeout(Duration::from_secs(10), async {
-        while !matches!(changes.recv().await.unwrap(),
-            SessionChange::Status { id: who, status: Some(status) }
-                if who == id && status.state == ProgramState::Working)
-        {}
-    })
-    .await
-    .unwrap();
+    let mut record = terminal.record.subscribe();
+    let working = record.wait_for(|record| {
+        record
+            .status
+            .as_ref()
+            .is_some_and(|status| status.state == ProgramState::Working)
+    });
+    drop(timeout(Duration::from_secs(10), working).await.unwrap());
     let mut subscription = terminal.subscribe().await.unwrap();
     set(&mut runtime, ProgramState::Working);
     runtime.tell_mentions();

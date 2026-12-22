@@ -348,14 +348,16 @@ impl Runtime {
                         .desktop
                         .copilot(&self.launcher, source);
                     local.account_folder = folder;
-                    local.entry.program_account = account;
-                    local.describe(|record| record.account = account);
                     let settings = local.ran(agent, settings.changed(&local.changed));
-                    if !settings.is_empty() {
-                        local.set_settings(settings);
-                    }
+                    local.describe(|record| {
+                        record.account = account;
+                        if !settings.is_empty() {
+                            record.settings = Some(Box::new(settings));
+                        }
+                    });
                     local.entry.program_outside = outside;
                     local.entry.program_note = note.filter(|_| local.entry.face.is_none());
+                    self.hear_terminal(id);
                     self.publish_catalog();
                 }
             }
@@ -630,7 +632,9 @@ impl Runtime {
             Completion::Canvas { command, result } if current => match result {
                 Ok(answer) => {
                     #[cfg(feature = "host")]
-                    self.sync_canvas(command.session_id().unwrap_or_default());
+                    if let Some(Ok(id)) = command.session_id().map(Uuid::parse_str) {
+                        self.hear_terminal(id);
+                    }
                     let mut value = super::events::answer(&command, Ok(()));
                     value["answer"] = json!(answer);
                     self.emit(value);

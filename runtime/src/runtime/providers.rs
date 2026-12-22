@@ -24,11 +24,16 @@ fn folder_word(folder: &Path, home: Option<&Path>) -> String {
 }
 
 impl Runtime {
-    pub(super) fn find_account(&mut self, id: Uuid, program: Option<&str>) {
-        let Some(agent) = program.and_then(crate::agents::Agent::named) else {
+    pub(super) fn find_account(&mut self, id: Uuid) {
+        let Some(local) = self.local.get(&id) else {
             return;
         };
-        let Some(local) = self.local.get(&id) else {
+        let Some(agent) = local
+            .entry
+            .program
+            .as_deref()
+            .and_then(crate::agents::Agent::named)
+        else {
             return;
         };
         let terminal = local.terminal.clone();

@@ -189,13 +189,10 @@ impl Runtime {
     }
 
     fn show_pending(&mut self, id: Uuid) {
-        let pending = self.agent_changes.pending(id);
-        if let Some(local) = self.local.get_mut(&id)
-            && local.entry.program_pending != pending
-        {
-            local.entry.program_pending.clone_from(&pending);
-            local.describe(|record| record.pending = pending.map(Box::new));
-            self.publish_catalog();
+        let pending = self.agent_changes.pending(id).map(Box::new);
+        if let Some(local) = self.local.get(&id) {
+            local.describe(|record| record.pending = pending);
+            self.hear_terminal(id);
         }
     }
 
@@ -268,21 +265,17 @@ impl Runtime {
         if !current {
             return;
         }
-        self.show_pending(id);
         if result.is_ok()
             && let Some(local) = self.local.get_mut(&id)
         {
             local.changed = local.changed.changed(&part);
             local.conversation.choices_changed();
-            let settings = local
-                .entry
-                .program_settings
-                .clone()
-                .unwrap_or_default()
-                .changed(&part);
-            local.set_settings(settings);
-            self.publish_catalog();
+            local.describe(|record| {
+                let settings = record.settings.get_or_insert_default();
+                **settings = settings.changed(&part);
+            });
         }
+        self.show_pending(id);
         self.spawn(async {
             tokio::time::sleep(SPACING).await;
             Completion::AgentChangeDue

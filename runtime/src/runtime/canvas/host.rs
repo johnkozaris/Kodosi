@@ -17,23 +17,6 @@ use crate::{
 };
 
 impl Runtime {
-    pub(in crate::runtime) fn sync_canvas(&mut self, id: &str) {
-        let Ok(id) = Uuid::parse_str(id) else {
-            return;
-        };
-        if self.sync_dosi_canvas(id) {
-            return;
-        }
-        let Some(local) = self.local.get_mut(&id) else {
-            return;
-        };
-        let canvas = local.terminal.canvas.current();
-        if local.entry.canvas != canvas {
-            local.entry.canvas = canvas;
-            self.publish_catalog();
-        }
-    }
-
     /// The canvas of a session on this computer, with the names of the session and its agent.
     fn own_canvas(&self, id: Uuid) -> Result<(CanvasHandle, String, Option<String>)> {
         if let Some(dosi) = self.dosi_canvas.as_ref().filter(|canvas| canvas.id == id) {

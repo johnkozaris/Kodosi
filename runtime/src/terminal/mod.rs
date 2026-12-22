@@ -73,31 +73,15 @@ pub(crate) enum SessionChange {
         id: Uuid,
         instance_id: Uuid,
     },
+    /// The record of a terminal here has news, or Dosi's canvas changed.
     #[cfg(feature = "host")]
-    Presence {
+    Changed {
         id: Uuid,
-        users: Vec<String>,
-    },
-    #[cfg(feature = "host")]
-    Cwd {
-        id: Uuid,
-        path: std::path::PathBuf,
-        repository_dir: Option<std::path::PathBuf>,
-    },
-    #[cfg(feature = "host")]
-    Program {
-        id: Uuid,
-        program: Option<String>,
     },
     #[cfg(feature = "host")]
     AgentChange {
         id: Uuid,
         change: crate::agents::AgentSettings,
-    },
-    #[cfg(feature = "host")]
-    Title {
-        id: Uuid,
-        title: Option<String>,
     },
     #[cfg(feature = "host")]
     Bell {
@@ -108,45 +92,14 @@ pub(crate) enum SessionChange {
         id: Uuid,
     },
     #[cfg(feature = "host")]
-    Status {
-        id: Uuid,
-        status: Option<ProgramStatus>,
-    },
-    #[cfg(feature = "host")]
-    Context {
-        id: Uuid,
-        context: Option<TerminalContext>,
-    },
-    #[cfg(feature = "host")]
     Notification {
         id: Uuid,
         title: String,
         body: String,
     },
     #[cfg(feature = "host")]
-    Prompt {
-        id: Uuid,
-        prompt: bool,
-    },
-    #[cfg(feature = "host")]
     LineEnded {
         id: Uuid,
-    },
-    #[cfg(feature = "host")]
-    Canvas {
-        id: Uuid,
-    },
-    #[cfg(feature = "host")]
-    Chat {
-        id: Uuid,
-        face: Option<TerminalFace>,
-        helpers: u8,
-        runs: Option<AgentRuns>,
-    },
-    #[cfg(feature = "host")]
-    Stopped {
-        id: Uuid,
-        stopped: bool,
     },
     #[cfg(feature = "host")]
     ShowChanges {

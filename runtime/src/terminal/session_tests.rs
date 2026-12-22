@@ -390,15 +390,14 @@ fn real_terminal() -> (LocalActor, tempfile::TempDir) {
         host_stop_reply: None,
         published: record.subscribe(),
         record,
+        prompt: watch::Sender::new(false),
+        unheard: false,
         clear_line: "\x05\x15",
         shell: "zsh".to_owned(),
         start: None,
         typed_line: None,
         output_at: None,
-        prompt: false,
         viewers: crate::canvas::Viewers::of(canvas.clone()),
-        local_view: false,
-        presence_due: false,
         observed_directory: None,
         title: None,
         status: ProgramStatusRecords::default(),
@@ -436,7 +435,8 @@ async fn a_dropped_terminal_view_releases_its_size_and_presence_without_unsubscr
     let (reply, result) = oneshot::channel();
     actor.local_resize(connection, size, true, reply).await;
     result.await.unwrap().unwrap();
-    assert!(actor.local_view && actor.views.size_holder().is_some());
+    assert_eq!(actor.connected_users(), ["owner"]);
+    assert!(actor.views.size_holder().is_some());
 
     drop(view);
     assert!(actor.maintain().await.is_none());
@@ -468,11 +468,12 @@ async fn a_full_queue_does_not_forget_who_views_the_terminal() {
         heard.recv().await,
         Some(SessionChange::Bell { .. })
     ));
-    assert!(actor.maintain().await.is_none());
+    actor.ring();
     assert!(matches!(
         heard.recv().await,
-        Some(SessionChange::Presence { users, .. }) if users == ["ana"]
+        Some(SessionChange::Changed { .. })
     ));
+    assert_eq!(actor.record.borrow().connected_users, ["ana"]);
     actor.cancellation.cancel();
     drop(heard);
     actor.run().await;
@@ -651,25 +652,25 @@ async fn a_program_on_this_computer_never_watches_its_screen() {
     session.close().await.expect("close");
 }
 
-async fn next_status(changes: &mut mpsc::Receiver<SessionChange>) -> Option<ProgramStatus> {
-    tokio::time::timeout(Duration::from_secs(5), async {
-        loop {
-            if let Some(SessionChange::Status { status, .. }) = changes.recv().await {
-                break status;
-            }
-        }
-    })
-    .await
-    .expect("program status change")
+async fn status(session: &TerminalSession) -> ProgramStatus {
+    let mut record = session.record.subscribe();
+    let told = record.wait_for(|record| record.status.is_some());
+    tokio::time::timeout(Duration::from_secs(5), told)
+        .await
+        .expect("program status")
+        .expect("open terminal")
+        .status
+        .clone()
+        .expect("status")
 }
 
 #[tokio::test]
 async fn meeting_notes_cannot_answer_a_question_or_go_to_a_different_agent() {
     use crate::agents::Agent;
-    let (session, mut changes, _root) =
+    let (session, _changes, _root) =
         shell("printf '\\033]7501;state=blocked:kind=permission:app=codex\\007'; exec /bin/cat")
             .await;
-    next_status(&mut changes).await.expect("waiting");
+    status(&session).await;
     let request = Bytes::from_static(b"write meeting notes");
     assert!(matches!(
         session
@@ -686,11 +687,11 @@ async fn meeting_notes_cannot_answer_a_question_or_go_to_a_different_agent() {
 
 #[tokio::test]
 async fn a_delayed_agent_can_tell_the_end_of_a_message_from_enter() {
-    let (session, mut changes, _root) = shell(
+    let (session, _changes, _root) = shell(
         "stty raw -echo; printf '\\033[?2004h\\033]7501;state=idle:app=codex\\007'; exec /bin/cat",
     )
     .await;
-    next_status(&mut changes).await.expect("ready");
+    status(&session).await;
     let mut viewer = session.subscribe().await.expect("subscribe");
     let connection = Uuid::now_v7();
     let authorization = CancellationToken::new();
@@ -735,11 +736,11 @@ async fn a_delayed_agent_can_tell_the_end_of_a_message_from_enter() {
 
 #[tokio::test]
 async fn typing_in_a_restored_session_cancels_its_automatic_enter() {
-    let (session, mut changes, _root) =
+    let (session, _changes, _root) =
         shell("printf '\\033]7501;state=idle:app=claude-code\\007'; exec /bin/cat").await;
     let mut viewer = session.subscribe().await.expect("subscribe");
     let resume = session.await_resume().expect("arm continuation");
-    next_status(&mut changes).await.expect("ready");
+    status(&session).await;
     let delivery = Uuid::now_v7();
     session
         .resume_input(Bytes::from_static(b"Continue"), resume.clone(), delivery)
@@ -773,7 +774,19 @@ async fn a_program_status_report_reaches_the_host_and_the_people_who_view_the_te
         title: None,
         message: Some("Allow?".to_owned()),
     };
-    assert_eq!(next_status(&mut changes).await, Some(expected.clone()));
+    let heard = tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            assert!(matches!(
+                changes.recv().await,
+                Some(SessionChange::Changed { .. })
+            ));
+            if session.record.borrow().status.is_some() {
+                break;
+            }
+        }
+    });
+    heard.await.expect("news for the host");
+    assert_eq!(session.record.borrow().status, Some(expected.clone()));
     let metadata = tokio::time::timeout(Duration::from_secs(5), async {
         loop {
             if let Ok(PublishedFrame::Metadata(metadata)) = output.recv().await
@@ -790,22 +803,19 @@ async fn a_program_status_report_reaches_the_host_and_the_people_who_view_the_te
     session.close().await.expect("close");
 }
 
-async fn next_prompt(changes: &mut mpsc::Receiver<SessionChange>) -> bool {
-    tokio::time::timeout(Duration::from_secs(5), async {
-        loop {
-            if let Some(SessionChange::Prompt { prompt, .. }) = changes.recv().await {
-                break prompt;
-            }
-        }
-    })
-    .await
-    .expect("prompt change")
+async fn at_prompt(session: &TerminalSession, expected: bool) {
+    let mut prompt = session.prompt.clone();
+    let told = prompt.wait_for(|prompt| *prompt == expected);
+    tokio::time::timeout(Duration::from_secs(5), told)
+        .await
+        .expect("prompt change")
+        .expect("open terminal");
 }
 
 #[tokio::test]
 async fn a_command_runs_only_while_the_shell_is_at_its_prompt() {
     let root = tempfile::tempdir().expect("temp cwd");
-    let (changes, mut changes_receiver) = mpsc::channel(128);
+    let (changes, _changes) = mpsc::channel(128);
     let session = TerminalSession::spawn(
         Uuid::now_v7(),
         Uuid::now_v7(),
@@ -828,7 +838,7 @@ async fn a_command_runs_only_while_the_shell_is_at_its_prompt() {
     )
     .await
     .expect("interactive shell");
-    assert!(next_prompt(&mut changes_receiver).await);
+    at_prompt(&session, true).await;
 
     let subscription = session.subscribe().await.expect("subscribe");
     session
@@ -841,18 +851,13 @@ async fn a_command_runs_only_while_the_shell_is_at_its_prompt() {
         .run("printf '\\033]7501;state=done:msg=UmFu\\007'".to_owned())
         .await
         .expect("run at the prompt");
-    assert_eq!(
-        next_status(&mut changes_receiver)
-            .await
-            .and_then(|status| status.message),
-        Some("Ran".to_owned())
-    );
+    assert_eq!(status(&session).await.message, Some("Ran".to_owned()));
 
     session
         .run("sleep 30".to_owned())
         .await
         .expect("start a program");
-    assert!(!next_prompt(&mut changes_receiver).await);
+    at_prompt(&session, false).await;
     assert!(session.run("printf no".to_owned()).await.is_err());
     session.close().await.expect("close");
     drop(session);

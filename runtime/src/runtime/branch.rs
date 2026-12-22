@@ -194,12 +194,11 @@ impl Runtime {
         if local.entry.changes == changes {
             return;
         }
-        local.entry.changes = changes;
         local
             .terminal
             .record
             .send_modify(|record| record.changes = changes);
-        self.publish_catalog();
+        self.hear_terminal(id);
     }
 
     pub(super) fn changes_shown(

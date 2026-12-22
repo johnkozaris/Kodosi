@@ -130,6 +130,7 @@ pub(crate) struct TerminalSession {
     pub canvas: CanvasHandle,
     pub chat: ChatHandle,
     pub record: watch::Sender<TerminalMetadata>,
+    pub prompt: watch::Receiver<bool>,
     mailbox: Mailbox<Request>,
     pub host_requests: mpsc::Sender<HostRequest>,
     output: broadcast::Sender<PublishedFrame>,
@@ -364,15 +365,14 @@ struct LocalActor {
     host_stop_reply: Option<oneshot::Sender<std::result::Result<serde_json::Value, Text>>>,
     record: watch::Sender<TerminalMetadata>,
     published: watch::Receiver<TerminalMetadata>,
+    prompt: watch::Sender<bool>,
+    unheard: bool,
     clear_line: &'static str,
     shell: String,
     start: Option<StartLine>,
     typed_line: Option<TypedLine>,
     output_at: Option<tokio::time::Instant>,
-    prompt: bool,
     viewers: crate::canvas::Viewers,
-    local_view: bool,
-    presence_due: bool,
     observed_directory: Option<PathBuf>,
     title: Option<String>,
     status: ProgramStatusRecords,
@@ -400,7 +400,7 @@ impl LocalActor {
 
     async fn maintain(&mut self) -> Option<Text> {
         self.subscribers.prune();
-        self.refresh_presence();
+        self.tell_presence();
         self.type_start_line();
         if self.subscribers.caught_up() && tokio::time::Instant::now() >= self.next_refresh {
             match self.checkpoint().await {
@@ -416,12 +416,12 @@ impl LocalActor {
             self.observe_foreground();
         }
         self.follow_look().await;
-        self.publish_status();
-        self.publish_context();
-        self.publish_canvas();
-        self.publish_screen();
-        self.publish_chat();
-        self.publish_title();
+        self.tell_status();
+        self.tell_context();
+        self.tell_canvas();
+        self.tell_screen();
+        self.tell_chat();
+        self.tell_title();
         self.publish();
         for controller in self.views.gone() {
             if let Some(reason) = self.release(controller).await {
@@ -466,14 +466,14 @@ impl LocalActor {
                     self.title = (!title.trim().is_empty()).then_some(title);
                 }
                 TerminalEffect::Bell => {
-                    drop(self.changes.try_send(SessionChange::Bell { id: self.id }));
+                    drop(self.send(SessionChange::Bell { id: self.id }));
                 }
                 TerminalEffect::ProgramStatus(report) => {
                     let writer = *writer.get_or_insert_with(|| self.pty.foreground_process_group());
                     self.check_status_owner(writer);
                     self.status.apply(report);
                     self.status_program = writer;
-                    self.publish_status();
+                    self.tell_status();
                     self.forget_stop_when_working();
                 }
                 TerminalEffect::Progress(report) => {
@@ -481,22 +481,22 @@ impl LocalActor {
                     self.check_status_owner(writer);
                     self.status.apply_progress(report);
                     self.status_program = writer;
-                    self.publish_status();
+                    self.tell_status();
                     self.forget_stop_when_working();
                 }
                 TerminalEffect::Reset => {
                     self.line = None;
                     self.status.reset();
-                    self.publish_status();
+                    self.tell_status();
                 }
                 TerminalEffect::Context(signal) => {
                     let writer = *writer.get_or_insert_with(|| self.pty.foreground_process_group());
                     self.contexts.apply(signal, writer);
-                    self.publish_context();
+                    self.tell_context();
                 }
                 TerminalEffect::DesktopNotification { title, body } => {
                     if !self.reports_wait() {
-                        drop(self.changes.try_send(SessionChange::Notification {
+                        drop(self.send(SessionChange::Notification {
                             id: self.id,
                             title,
                             body,
@@ -521,7 +521,7 @@ impl LocalActor {
                 if let Err(Ok(subscription)) = reply.send(result) {
                     self.subscribers.remove(subscription.connection_id);
                 }
-                self.refresh_presence();
+                self.tell_presence();
             }
             Request::Checkpoint { connection, reply } => {
                 if reply.is_closed() {
@@ -532,7 +532,7 @@ impl LocalActor {
             }
             Request::Unsubscribe(connection) => {
                 self.subscribers.remove(connection);
-                self.refresh_presence();
+                self.tell_presence();
                 return self.release(Controller::Local(connection)).await;
             }
             Request::Input { connection, write } => {
@@ -725,6 +725,7 @@ impl LocalActor {
                 },
                 () = tokio::time::sleep_until(upkeep) => { if let Some(reason) = self.maintain().await { break reason; } true }
             };
+            self.ring();
             let now = tokio::time::Instant::now();
             upkeep = if !kept_up {
                 upkeep.min(now + BUSY_UPKEEP)
@@ -765,6 +766,7 @@ impl LocalActor {
                 _ => break,
             }
         }
+        self.ring();
         let reason = completion.as_ref().err().map_or_else(
             || reason.clone(),
             |error| text!("{reason} {error}", reason = &reason, error = error),

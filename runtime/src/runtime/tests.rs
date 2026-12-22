@@ -1181,7 +1181,6 @@ async fn shared_agent(runtime: &mut Runtime, storage: &Path) -> (Uuid, TerminalS
             wanted: None,
             conversation: restore::Conversation::default(),
             changed: crate::agents::AgentSettings::default(),
-            runs: None,
             account_folder: None,
             marked: watch::channel(None).0,
             files: (Uuid::now_v7(), PathBuf::new()),

@@ -101,7 +101,7 @@ impl Actor {
                 room = telling.reserve(), if self.untold => {
                     let Ok(room) = room else { break };
                     self.untold = false;
-                    room.send(SessionChange::Canvas { id: self.id });
+                    room.send(SessionChange::Changed { id: self.id });
                 }
             }
         }

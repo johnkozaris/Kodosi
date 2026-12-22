@@ -31,11 +31,9 @@ impl Viewers {
         self.owner = owner;
     }
 
-    pub(crate) fn prune(&mut self) -> bool {
-        let before = self.connected.len();
+    pub(crate) fn prune(&mut self) {
         self.connected
             .retain(|_, (_, _, lifetime)| !lifetime.is_cancelled());
-        before != self.connected.len()
     }
 
     pub(crate) fn connect(

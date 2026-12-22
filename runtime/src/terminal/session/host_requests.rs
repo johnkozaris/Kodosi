@@ -31,8 +31,9 @@ impl LocalActor {
             }
             HostRequest::ResetPresence { owner } => {
                 self.viewers.reset(owner);
-                self.local_view = self.subscribers.has_active();
-                self.publish_presence();
+                self.tell_presence();
+                // A new publication has nothing yet, so it gets the record even without news.
+                self.published.mark_changed();
             }
             HostRequest::Connected {
                 connection_id,
@@ -44,7 +45,7 @@ impl LocalActor {
                     .viewers
                     .connect(connection_id, user_id, device_id, lifetime)
                 {
-                    self.publish_presence();
+                    self.tell_presence();
                 }
             }
             HostRequest::Document {
@@ -57,7 +58,7 @@ impl LocalActor {
                 self.line
                     .take_if(|(line, _)| line.connection == Some(connection_id));
                 self.viewers.disconnect(connection_id);
-                self.publish_presence();
+                self.tell_presence();
                 return self.release(Controller::Remote(connection_id)).await;
             }
             HostRequest::Control {
@@ -240,14 +241,11 @@ impl LocalActor {
             TerminalControl::Agent { change } => self.change_agent(*change),
             TerminalControl::Seen => {
                 if self.viewers.owns(connection_id) {
-                    drop(self.changes.try_send(SessionChange::Seen { id: self.id }));
+                    drop(self.send(SessionChange::Seen { id: self.id }));
                 }
                 Ok(())
             }
-            TerminalControl::Changes => self
-                .changes
-                .try_send(SessionChange::ShowChanges { id: self.id })
-                .map_err(|_| Error::Busy),
+            TerminalControl::Changes => self.send(SessionChange::ShowChanges { id: self.id }),
         };
         let reason = result.as_ref().err().map(Error::text);
         drop(

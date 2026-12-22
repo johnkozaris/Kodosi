@@ -1,18 +1,24 @@
 //! What a session reports about itself.
 
 use serde_json::json;
+#[cfg(feature = "host")]
+use uuid::Uuid;
 
 use super::Runtime;
 #[cfg(feature = "host")]
 use super::entry::calls;
+#[cfg(feature = "host")]
 use crate::{
-    protocol::SessionEntry,
+    agents::{Agent, AgentSettings},
+    terminal::{ProgramState, ProgramStatus},
+};
+use crate::{
+    protocol::{SessionEntry, SessionKind},
     terminal::{SessionChange, TerminalMetadata},
 };
 
-/// Puts what a terminal says about itself into its entry, and answers whether that changed the entry.
-fn apply(entry: &mut SessionEntry, record: TerminalMetadata) -> bool {
-    let before = entry.clone();
+/// Puts what a terminal says about itself into its entry.
+fn apply(entry: &mut SessionEntry, record: TerminalMetadata) {
     let owner = entry.is_owner;
     entry.connected_users = record.connected_users;
     entry.working_dir = record.directory;
@@ -30,7 +36,7 @@ fn apply(entry: &mut SessionEntry, record: TerminalMetadata) -> bool {
     entry.program_pending = record.pending.map(|pending| *pending);
     entry.program_status = record.status;
     entry.context = record.context;
-    entry.shows_screen = owner && record.screen_available;
+    entry.shows_screen = owner && entry.kind == SessionKind::Remote && record.screen_available;
     entry.canvas = record.canvas.map(|canvas| crate::canvas::Canvas {
         screen: canvas.screen.filter(|_| owner),
         desktop_revision: canvas.desktop_revision.filter(|_| owner),
@@ -41,10 +47,74 @@ fn apply(entry: &mut SessionEntry, record: TerminalMetadata) -> bool {
     entry.look = record.look;
     entry.stopped = record.stopped;
     entry.changes = record.changes;
-    *entry != before
 }
 
 impl Runtime {
+    /// Takes over what a terminal here says about itself, and does what follows from it.
+    #[cfg(feature = "host")]
+    pub(super) fn hear_terminal(&mut self, id: Uuid) {
+        if self.sync_dosi_canvas(id) {
+            return;
+        }
+        let Some(local) = self.local.get_mut(&id) else {
+            return;
+        };
+        let before = local.entry.clone();
+        let mut record = local.terminal.record.borrow().clone();
+        // The terminal takes these two over in its own time, and the list shows them at once.
+        record.canvas = local.terminal.canvas.current().map(Box::new);
+        record.look = self.look.now();
+        apply(&mut local.entry, record);
+        local.entry.repository = local.entry.repository_dir.is_some();
+        local.entry.prompt = *local.terminal.prompt.borrow();
+        let entry = &mut local.entry;
+        let other_program = entry.program != before.program;
+        if other_program {
+            let ended_quiet = (before.program.as_deref() == Some(Agent::Copilot.name()))
+                .then(|| self.launcher.quiet_settings_of(id))
+                .flatten();
+            local.conversation.program_changed(
+                entry.program.is_none(),
+                tokio::time::Instant::now(),
+                ended_quiet.clone(),
+            );
+            if ended_quiet.is_some() {
+                self.launcher.release_quiet(id);
+            }
+            local.terminal.chat.forget_app_plan();
+            local.terminal.canvas.desktop.copilot(&self.launcher, None);
+            local.account_folder = None;
+            local.changed = AgentSettings::default();
+            entry.program_outside = false;
+            entry.program_note = None;
+            self.agent_changes.forget(id);
+        }
+        if entry.face.is_some() {
+            entry.program_note = None;
+        }
+        if *entry == before {
+            return;
+        }
+        let works = |status: Option<&ProgramStatus>| {
+            status.is_some_and(|status| status.state == ProgramState::Working)
+        };
+        let other_status = entry.program_status != before.program_status;
+        let ended_turn =
+            works(before.program_status.as_ref()) && !works(entry.program_status.as_ref());
+        self.publish_catalog();
+        if other_program {
+            self.find_account(id);
+        }
+        if other_status {
+            self.tell_mentions();
+            self.type_agent_changes();
+            self.continue_restored();
+        }
+        if ended_turn {
+            self.count_branch(id);
+        }
+    }
+
     pub(super) fn change(&mut self, change: SessionChange) {
         match change {
             SessionChange::RemoteEnded { id, instance_id } => {
@@ -60,70 +130,11 @@ impl Runtime {
                 }
             }
             #[cfg(feature = "host")]
-            SessionChange::Presence { id, users } => {
-                if let Some(local) = self.local.get_mut(&id) {
-                    local.entry.connected_users = users;
-                    self.publish_catalog();
-                }
-            }
-            #[cfg(feature = "host")]
-            SessionChange::Cwd {
-                id,
-                path,
-                repository_dir,
-            } => {
-                if let Some(local) = self.local.get_mut(&id) {
-                    local.entry.repository = repository_dir.is_some();
-                    local.entry.repository_dir =
-                        repository_dir.map(|folder| folder.to_string_lossy().into_owned());
-                    local.entry.working_dir = Some(path.to_string_lossy().into_owned());
-                    self.publish_catalog();
-                }
-            }
-            #[cfg(feature = "host")]
-            SessionChange::Program { id, program } => {
-                if let Some(local) = self.local.get_mut(&id) {
-                    let copilot = Some(crate::agents::Agent::Copilot.name());
-                    let ended_quiet = (local.entry.program.as_deref() == copilot
-                        && program.as_deref() != copilot)
-                        .then(|| self.launcher.quiet_settings_of(id))
-                        .flatten();
-                    local.conversation.program_changed(
-                        program.is_none(),
-                        tokio::time::Instant::now(),
-                        ended_quiet.clone(),
-                    );
-                    if ended_quiet.is_some() {
-                        self.launcher.release_quiet(id);
-                    }
-                    local.entry.program.clone_from(&program);
-                    local.terminal.chat.forget_app_plan();
-                    local.entry.program_account = None;
-                    local.account_folder = None;
-                    local.terminal.canvas.desktop.copilot(&self.launcher, None);
-                    local.entry.program_outside = false;
-                    local.entry.program_note = None;
-                    local.entry.program_settings = None;
-                    local.entry.program_live =
-                        crate::agents::live_of(program.as_deref(), local.entry.face, None);
-                    local.entry.program_pending = None;
-                    local.changed = crate::agents::AgentSettings::default();
-                    self.agent_changes.forget(id);
-                    self.publish_catalog();
-                    self.find_account(id, program.as_deref());
-                }
-            }
+            SessionChange::Changed { id } => self.hear_terminal(id),
             #[cfg(feature = "host")]
             SessionChange::AgentChange { id, change } => {
                 if let Err(error) = self.change_agent_here(id, &change) {
                     tracing::debug!(%id, error = %error.text(), "a change of the agent stays undone");
-                }
-            }
-            #[cfg(feature = "host")]
-            SessionChange::Prompt { id, prompt } => {
-                if let Some(local) = self.local.get_mut(&id) {
-                    local.entry.prompt = prompt;
-                    self.publish_catalog();
                 }
             }
             #[cfg(feature = "host")]
@@ -135,13 +146,6 @@ impl Runtime {
                     .is_some_and(|local| local.entry.program.as_deref() != copilot)
                 {
                     self.launcher.release_quiet(id);
-                }
-            }
-            #[cfg(feature = "host")]
-            SessionChange::Title { id, title } => {
-                if let Some(local) = self.local.get_mut(&id) {
-                    local.entry.title = title;
-                    self.publish_catalog();
                 }
             }
             #[cfg(feature = "host")]
@@ -163,78 +167,7 @@ impl Runtime {
                 }
             }
             #[cfg(feature = "host")]
-            SessionChange::Status { id, status } => {
-                if let Some(local) = self.local.get_mut(&id) {
-                    let working = |status: Option<&crate::terminal::ProgramStatus>| {
-                        status.is_some_and(|status| {
-                            status.state == crate::terminal::ProgramState::Working
-                        })
-                    };
-                    let ended_turn =
-                        working(local.entry.program_status.as_ref()) && !working(status.as_ref());
-                    local.entry.program_status = status;
-                    self.publish_catalog();
-                    self.tell_mentions();
-                    self.type_agent_changes();
-                    self.continue_restored();
-                    if ended_turn {
-                        self.count_branch(id);
-                    }
-                }
-            }
-            #[cfg(feature = "host")]
-            SessionChange::Context { id, context } => {
-                if let Some(local) = self.local.get_mut(&id) {
-                    local.entry.context = context;
-                    self.publish_catalog();
-                }
-            }
-            #[cfg(feature = "host")]
-            SessionChange::Canvas { id } => self.sync_canvas(&id.to_string()),
-            #[cfg(feature = "host")]
-            SessionChange::Stopped { id, stopped } => {
-                if let Some(local) = self.local.get_mut(&id)
-                    && local.entry.stopped != stopped
-                {
-                    local.entry.stopped = stopped;
-                    self.publish_catalog();
-                }
-            }
-            #[cfg(feature = "host")]
             SessionChange::ShowChanges { id } => self.show_changes_here(id),
-            #[cfg(feature = "host")]
-            SessionChange::Chat {
-                id,
-                face,
-                helpers,
-                runs,
-            } => {
-                let Some(local) = self.local.get_mut(&id) else {
-                    return;
-                };
-                let shown = (local.entry.face, local.entry.helpers) != (face, helpers);
-                if shown {
-                    local.entry.face = face;
-                    local.entry.helpers = helpers;
-                    local.entry.program_live = crate::agents::live_of(
-                        local.entry.program.as_deref(),
-                        face,
-                        local.entry.program_settings.as_ref(),
-                    );
-                    if face.is_some() {
-                        local.entry.program_note = None;
-                    }
-                }
-                let ran = if local.runs == runs {
-                    false
-                } else {
-                    local.runs = runs;
-                    local.take_runs()
-                };
-                if shown || ran {
-                    self.publish_catalog();
-                }
-            }
             #[cfg(feature = "host")]
             SessionChange::Notification { id, title, body } => {
                 let key = id.to_string();
@@ -268,9 +201,12 @@ impl Runtime {
             } => {
                 if self.current(id, incarnation, instance_id)
                     && let Some(entry) = self.remotes.get_mut(&id)
-                    && apply(entry, metadata)
                 {
-                    self.publish_catalog();
+                    let before = entry.clone();
+                    apply(entry, metadata);
+                    if *entry != before {
+                        self.publish_catalog();
+                    }
                 }
             }
             SessionChange::RemoteInterrupted {

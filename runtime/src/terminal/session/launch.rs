@@ -69,6 +69,7 @@ impl TerminalSession {
             look,
             ..TerminalMetadata::default()
         });
+        let (prompt, at_prompt) = watch::channel(false);
         let input_budget = Arc::new(Semaphore::new(MOST_WAITING_INPUT));
         let canvas_state = canvas.state();
         let screen_state = canvas.screen_state();
@@ -78,6 +79,7 @@ impl TerminalSession {
             canvas: canvas.clone(),
             chat: chat.clone(),
             record: record.clone(),
+            prompt: at_prompt,
             mailbox,
             host_requests,
             output: output.clone(),
@@ -110,15 +112,14 @@ impl TerminalSession {
             host_stop_reply: None,
             record,
             published,
+            prompt,
+            unheard: false,
             clear_line,
             shell,
             start: None,
             typed_line: None,
             output_at: None,
-            prompt: false,
             viewers: crate::canvas::Viewers::of(canvas.clone()),
-            local_view: false,
-            presence_due: false,
             observed_directory: None,
             title: None,
             status: ProgramStatusRecords::default(),

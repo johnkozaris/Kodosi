@@ -256,7 +256,6 @@ async fn create_session(
             cleanup,
             terminal: None,
             opens_chat: false,
-            repository_dir: crate::worktree::main_repository(&directory),
             directory,
             worktree,
         };
@@ -496,12 +495,10 @@ impl Runtime {
                 let unfinished = restored
                     .as_ref()
                     .and_then(|saved| self.restore.unfinished(saved));
+                let repository_dir = terminal.record.borrow().repository_dir.clone();
                 let entry = SessionEntry {
-                    repository: started.repository_dir.is_some(),
-                    repository_dir: started
-                        .repository_dir
-                        .as_ref()
-                        .map(|folder| folder.to_string_lossy().into_owned()),
+                    repository: repository_dir.is_some(),
+                    repository_dir,
                     project_id: project_id.clone(),
                     restored_from: restored.as_ref().map(|saved| saved.id.to_string()),
                     ..SessionEntry::started(
@@ -559,7 +556,6 @@ impl Runtime {
                         wanted,
                         conversation: super::restore::Conversation::default(),
                         changed: crate::agents::AgentSettings::default(),
-                        runs: None,
                         account_folder: None,
                         marked: tokio::sync::watch::channel(None).0,
                         files: (files, folder),
@@ -579,6 +575,7 @@ impl Runtime {
                 self.apply_wanted();
                 self.publish_catalog();
                 self.emit(created);
+                self.hear_terminal(id);
                 self.publish_locals();
             }
             Err(error) => self.error(&command, &error),

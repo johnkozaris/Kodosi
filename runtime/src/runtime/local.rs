@@ -13,7 +13,7 @@ use crate::{
     Command,
     network::LocalPublication,
     protocol::{SessionEntry, SessionStatus},
-    terminal::{TerminalMetadata, TerminalSession},
+    terminal::{ChatAgent, TerminalMetadata, TerminalSession},
 };
 
 pub(super) struct Local {
@@ -26,7 +26,6 @@ pub(super) struct Local {
     pub(super) wanted: Option<restore::Sharing>,
     pub(super) conversation: restore::Conversation,
     pub(super) changed: crate::agents::AgentSettings,
-    pub(super) runs: Option<crate::terminal::AgentRuns>,
     pub(super) account_folder: Option<PathBuf>,
     pub(super) marked: watch::Sender<Option<crate::terminal::Waiting>>,
     pub(super) files: (Uuid, PathBuf),
@@ -69,51 +68,24 @@ impl Local {
         agent: crate::agents::Agent,
         settings: crate::agents::AgentSettings,
     ) -> crate::agents::AgentSettings {
-        match self.runs.as_ref().filter(|runs| runs.agent == agent) {
-            Some(runs) => settings.ran(&runs.settings),
-            None => settings,
+        match self.terminal.chat.linked().borrow().as_ref() {
+            Some(ChatAgent {
+                runs: Some(runs), ..
+            }) if runs.agent == agent => settings.ran(&runs.settings),
+            _ => settings,
         }
     }
 
-    pub(super) fn take_runs(&mut self) -> bool {
-        let Some(agent) = self
-            .entry
-            .program
-            .as_deref()
-            .and_then(crate::agents::Agent::named)
-        else {
-            return false;
-        };
-        let settings = self.ran(
-            agent,
-            self.entry.program_settings.clone().unwrap_or_default(),
-        );
-        if self.entry.program_settings.as_ref() == Some(&settings) {
-            return false;
-        }
-        self.set_settings(settings);
-        true
-    }
-
-    pub(super) fn set_settings(&mut self, settings: crate::agents::AgentSettings) {
-        self.entry.program_live = crate::agents::live_of(
-            self.entry.program.as_deref(),
-            self.entry.face,
-            Some(&settings),
-        );
-        self.entry.program_settings = Some(settings.clone());
-        self.describe(|record| record.settings = Some(Box::new(settings)));
-    }
-
-    /// Adds what this computer knows about the program to the record that viewers get, unless
-    /// another program runs by now.
+    /// Adds what this computer knows about the program to the terminal's record, unless another
+    /// program runs by now.
     pub(super) fn describe(&self, change: impl FnOnce(&mut TerminalMetadata)) {
         self.terminal.record.send_if_modified(|record| {
-            let same = record.program == self.entry.program;
-            if same {
-                change(record);
+            if record.program != self.entry.program {
+                return false;
             }
-            same
+            let before = record.clone();
+            change(record);
+            *record != before
         });
     }
 
@@ -180,7 +152,6 @@ pub(super) struct StartedSession {
     pub(super) terminal: Option<TerminalSession>,
     pub(super) opens_chat: bool,
     pub(super) directory: PathBuf,
-    pub(super) repository_dir: Option<PathBuf>,
     pub(super) worktree: Option<crate::worktree::Worktree>,
 }
 

@@ -178,7 +178,6 @@ async fn a_restored_terminal_rejoins_its_project_for_its_account_and_leaves_a_re
             wanted: restore::Sharing::of(Some(&"owner".to_owned()), Some(&chosen), &[]),
             conversation: restore::Conversation::default(),
             changed: crate::agents::AgentSettings::default(),
-            runs: None,
             account_folder: None,
             marked: watch::channel(None).0,
             files: (Uuid::now_v7(), PathBuf::new()),
