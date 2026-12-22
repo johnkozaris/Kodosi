@@ -13,7 +13,19 @@ import {
   monthLabel,
   weekdayLetters,
 } from "./dates";
-import { arrange, button, composingKey, icon, iconButton, label, make, moveFocus } from "./dom";
+import {
+  arrange,
+  button,
+  composingKey,
+  dropZone,
+  icon,
+  iconButton,
+  isOpen,
+  label,
+  make,
+  moveFocus,
+  popover,
+} from "./dom";
 import { appendHighlighted } from "./inline";
 import { extractPreview } from "./lines";
 import { samePage } from "./list";
@@ -148,8 +160,18 @@ type DaySummary = Pick<DayEntry, "title" | "preview" | "openTasks" | "hasInk">;
 
 export class Sidebar {
   readonly root = make("aside", "sidebar");
-  readonly filterPopover = make("div", "popover filter-popover");
-  readonly categoryPopover = make("div", "popover cat-menu-popover");
+  readonly filterPopover = popover(
+    "notes-filter",
+    say("Filter notes"),
+    () => this.drawFilters(),
+    "filter-popover",
+  );
+  readonly categoryPopover = popover(
+    "notes-categories",
+    say("Categories"),
+    () => this.drawCategories(),
+    "cat-menu-popover",
+  );
   readonly filter: SidebarFilter = {
     query: "",
     date: "all",
@@ -192,7 +214,6 @@ export class Sidebar {
   private calYear = new Date().getFullYear();
   private calMonth = new Date().getMonth();
   private syncedCalDay = "";
-  private dragDepth = 0;
   private lastData: SidebarData | undefined;
   private lastCalTabDay = "";
   private readonly rows = new Map<string, NoteRow>();
@@ -257,10 +278,6 @@ export class Sidebar {
     close.addEventListener("click", hooks.close);
     this.headRow.append(this.modeTrack, this.searchToggleBtn, close);
 
-    this.categoryPopover.id = "notes-categories";
-    this.categoryPopover.popover = "auto";
-    this.categoryPopover.setAttribute("role", "dialog");
-    this.categoryPopover.setAttribute("aria-label", say("Categories"));
     this.catPickerBtn.setAttribute("popovertarget", this.categoryPopover.id);
 
     const newLhs = make("span", "new-wide-lhs");
@@ -282,10 +299,6 @@ export class Sidebar {
     this.clearSearchBtn.hidden = true;
     searchWrap.append(searchIcon, this.searchInput, this.clearSearchBtn);
 
-    this.filterPopover.id = "notes-filter";
-    this.filterPopover.popover = "auto";
-    this.filterPopover.setAttribute("role", "dialog");
-    this.filterPopover.setAttribute("aria-label", say("Filter notes"));
     this.footFilterBtn.setAttribute("popovertarget", this.filterPopover.id);
 
     this.searchRow.append(searchWrap);
@@ -314,32 +327,17 @@ export class Sidebar {
 
     this.root.append(this.headRow, this.notesPane, this.calPane);
 
-    this.root.addEventListener("dragenter", (event) => {
-      if (!event.dataTransfer?.types.includes("Files")) return;
-      event.preventDefault();
-      this.dragDepth += 1;
-      this.root.classList.add("drop-target");
-    });
-    this.root.addEventListener("dragover", (event) => {
-      if (!event.dataTransfer?.types.includes("Files")) return;
-      event.preventDefault();
-    });
-    this.root.addEventListener("dragleave", () => {
-      this.dragDepth = Math.max(0, this.dragDepth - 1);
-      if (this.dragDepth === 0) this.root.classList.remove("drop-target");
-    });
-    this.root.addEventListener("drop", (event) => {
-      this.dragDepth = 0;
-      this.root.classList.remove("drop-target");
-      const files = event.dataTransfer?.files ? [...event.dataTransfer.files] : [];
-      const mdFiles = files.filter(
-        (f) => /\.(md|markdown|txt)$/i.test(f.name) || f.type.startsWith("text/"),
-      );
-      if (!mdFiles.length) return;
-      event.preventDefault();
-      event.stopPropagation();
-      this.hooks.droppedMarkdown(mdFiles);
-    });
+    dropZone(
+      this.root,
+      (over) => this.root.classList.toggle("drop-target", over),
+      (files) => {
+        const notes = files.filter(
+          ({ name, type }) => /\.(md|markdown|txt)$/i.test(name) || type.startsWith("text/"),
+        );
+        if (notes.length) this.hooks.droppedMarkdown(notes);
+        return notes.length > 0;
+      },
+    );
 
     const commitSearch = () => {
       if (this.filter.query !== this.searchInput.value) this.setQuery(this.searchInput.value);
@@ -375,10 +373,6 @@ export class Sidebar {
 
     this.newBtn.addEventListener("click", () => this.hooks.created(this.activeCategory));
 
-    this.categoryPopover.addEventListener("beforetoggle", (event) => {
-      if (event.newState === "open") this.drawCategoryPopover();
-    });
-
     this.todayBanner.addEventListener("click", () => {
       if (!this.lastData) return;
       const d = dateOf(this.lastData.today);
@@ -390,10 +384,6 @@ export class Sidebar {
       if (!this.lastData) return;
       event.preventDefault();
       this.hooks.contextMenu(`day:${this.lastData.today}`, event.clientX, event.clientY);
-    });
-
-    this.filterPopover.addEventListener("beforetoggle", (event) => {
-      if (event.newState === "open") this.drawFilterPopover();
     });
 
     this.list.addEventListener("keydown", (event) => {
@@ -538,8 +528,8 @@ export class Sidebar {
       filtered.length === 1 ? say("1 note") : say("{count} notes", { count: filtered.length });
     this.countEl.textContent = countText;
 
-    if (this.filterPopover.matches(":popover-open")) this.drawFilterPopover();
-    if (this.categoryPopover.matches(":popover-open")) this.drawCategoryPopover();
+    if (isOpen(this.filterPopover)) this.drawFilters();
+    if (isOpen(this.categoryPopover)) this.drawCategories();
   }
 
   private drawCategoryPickerButton(): void {
@@ -556,7 +546,7 @@ export class Sidebar {
     );
   }
 
-  private drawCategoryPopover(): void {
+  private drawCategories(): void {
     const parts: HTMLElement[] = [make("div", "pop-heading", say("Categories"))];
     const list = make("div", "cat-pop-list");
 
@@ -1041,7 +1031,7 @@ export class Sidebar {
         : say("{count} days written", { count: allDays.length });
   }
 
-  private drawFilterPopover(): void {
+  private drawFilters(): void {
     const section = (heading: string, pills: HTMLElement[]) => {
       const box = make("div", "pop-section");
       box.append(make("div", "pop-heading", heading));

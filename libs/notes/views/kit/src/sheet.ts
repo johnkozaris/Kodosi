@@ -22,7 +22,7 @@ import {
 import { Book } from "./book";
 import { type ContextAction, ContextMenu } from "./contextmenu";
 import { dateOf, dayOf, formatFullDateTime, formatShortTime, later, mondayOf } from "./dates";
-import { button, composingKey, make } from "./dom";
+import { button, composingKey, dropZone, isOpen, make } from "./dom";
 import { Editor } from "./editor";
 import { Gallery, isSketch } from "./gallery";
 import { Handover, type InkHost } from "./handover";
@@ -34,13 +34,7 @@ import { readSketch } from "./pencil";
 import { type SharePayload, SharePopover, type ShareTarget } from "./share";
 import { type RailMode, Sidebar } from "./sidebar";
 import { listenForTaps } from "./taps";
-import {
-  EditorChrome,
-  type InlineFormat,
-  type InsertAction,
-  SelectionBubble,
-  SlashMenu,
-} from "./toolbar";
+import { BLOCKS, EditorChrome, type InsertAction, SelectionBubble, SlashMenu } from "./toolbar";
 import { Toolbox } from "./toolbox";
 import { Week } from "./week";
 
@@ -160,7 +154,6 @@ export class Sheet {
   private toolsAtBottom = false;
   private savingInk = false;
   private stylusSeen = false;
-  private dragDepth = 0;
   private targets: readonly ShareTarget[] | undefined;
   private rightClickSelection = "";
   private silence: ReturnType<typeof setTimeout> | undefined;
@@ -262,12 +255,12 @@ export class Sheet {
         },
       },
       (action) => this.runBlockAction(action, false),
-      (fmt) => this.runInlineFormat(fmt),
+      (fmt) => this.editor.applyInline(fmt),
     );
 
     this.bubble = new SelectionBubble(
       (fmt) => {
-        this.runInlineFormat(fmt);
+        this.editor.applyInline(fmt);
         this.bubble.hide();
       },
       () => {
@@ -277,7 +270,7 @@ export class Sheet {
       },
       () => {
         this.bubble.hide();
-        this.sharePopover.openForSelection();
+        this.sharePopover.root.showPopover();
       },
     );
 
@@ -444,7 +437,7 @@ export class Sheet {
   }
 
   private get openPicker(): HTMLElement | undefined {
-    return this.popovers.find((popover) => popover.matches(":popover-open"));
+    return this.popovers.find(isOpen);
   }
 
   private overlayChanged(): void {
@@ -559,28 +552,16 @@ export class Sheet {
       this.pen?.resume();
     });
 
-    this.paper.addEventListener("dragenter", (event) => {
-      if (!event.dataTransfer?.types.includes("Files")) return;
-      event.preventDefault();
-      this.dragDepth += 1;
-      this.dropOverlay.hidden = false;
-    });
-    this.paper.addEventListener("dragover", (event) => {
-      if (!event.dataTransfer?.types.includes("Files")) return;
-      event.preventDefault();
-    });
-    this.paper.addEventListener("dragleave", () => {
-      this.dragDepth = Math.max(0, this.dragDepth - 1);
-      if (this.dragDepth === 0) this.dropOverlay.hidden = true;
-    });
-    this.paper.addEventListener("drop", (event) => {
-      this.dragDepth = 0;
-      this.dropOverlay.hidden = true;
-      const files = event.dataTransfer?.files ? [...event.dataTransfer.files] : [];
-      if (!files.length) return;
-      event.preventDefault();
-      void this.book.transfer(this.attachBrowserFiles(files));
-    });
+    dropZone(
+      this.paper,
+      (over) => {
+        this.dropOverlay.hidden = !over;
+      },
+      (files) => {
+        if (files.length) void this.book.transfer(this.attachBrowserFiles(files));
+        return files.length > 0;
+      },
+    );
 
     document.addEventListener("keydown", (event) => this.onGlobalKey(event));
 
@@ -1259,10 +1240,6 @@ export class Sheet {
     this.chrome.setActiveKind(this.editor.activeKind());
   }
 
-  private runInlineFormat(fmt: InlineFormat): void {
-    this.editor.applyInline(fmt);
-  }
-
   private updateSelectionUI(): void {
     this.chrome.setActiveKind(this.editor.activeKind());
     const rect = this.editor.selectionRect();
@@ -1597,38 +1574,30 @@ export class Sheet {
         onSend: (target, immediate) => void this.sendToTarget(target, { ...payload, immediate }),
         actions: [
           { icon: "copy", label: say("Copy"), run: () => void this.copy(selected) },
-          { icon: "format", label: say("Bold"), run: () => this.runInlineFormat("bold") },
-          { icon: "format", label: say("Italic"), run: () => this.runInlineFormat("italic") },
-          { icon: "code", label: say("Inline code"), run: () => this.runInlineFormat("code") },
+          { icon: "format", label: say("Bold"), run: () => this.editor.applyInline("bold") },
+          { icon: "format", label: say("Italic"), run: () => this.editor.applyInline("italic") },
+          { icon: "code", label: say("Inline code"), run: () => this.editor.applyInline("code") },
         ],
       });
       return;
     }
 
     const payload = this.buildPayload("note");
-    const actions: ContextAction[] = [
-      { icon: "copy", label: say("Copy as Markdown"), run: () => void this.copy(payload.text) },
-      { icon: "checklist", label: say("Checklist"), run: () => this.runBlockAction("open", false) },
-      { icon: "table", label: say("Table"), run: () => this.runBlockAction("table", false) },
-      {
-        icon: "codeBlock",
-        label: say("Code block"),
-        run: () => this.runBlockAction("code", false),
-      },
-      { icon: "pen", label: say("Sketch"), run: () => this.runBlockAction("ink", false) },
-      {
-        icon: "attach",
-        label: say("Attach file"),
-        run: () => void this.book.transfer(this.triggerFilePick()),
-      },
-    ];
+    const blocks = (["open", "table", "code", "ink", "file"] as const).map((action) => ({
+      icon: BLOCKS[action].icon,
+      label: BLOCKS[action].title(),
+      run: () => this.runBlockAction(action, false),
+    }));
     this.contextMenu.show({
       x,
       y,
       heading: say("Send note to agent"),
       targets: this.targets,
       onSend: (target, immediate) => void this.sendToTarget(target, { ...payload, immediate }),
-      actions,
+      actions: [
+        { icon: "copy", label: say("Copy as Markdown"), run: () => void this.copy(payload.text) },
+        ...blocks,
+      ],
     });
   }
 
