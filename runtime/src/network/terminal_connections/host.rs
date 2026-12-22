@@ -1119,22 +1119,10 @@ impl<'a, T: Transport> Stream<'a, T> {
             Ok(PublishedFrame::Metadata(current)) => self.metadata = Some(current),
             Ok(PublishedFrame::BootstrapBarrier { .. }) => {}
             Ok(PublishedFrame::Raw { sequence, bytes }) => {
-                if !self.live {
-                    return None;
-                }
-                let expected = self.next_waiting();
-                if sequence < expected {
-                    return None;
-                }
-                if sequence != expected {
-                    self.behind();
+                if !self.admit(sequence) {
                     return None;
                 }
                 self.output_at = tokio::time::Instant::now();
-                if self.waiting_bytes > self.window() {
-                    self.behind();
-                    return None;
-                }
                 self.waiting_bytes += bytes.len();
                 self.waiting.push_back(Waiting::Output { sequence, bytes });
             }
@@ -1144,7 +1132,7 @@ impl<'a, T: Transport> Stream<'a, T> {
                 cell,
                 at_sequence,
             }) => {
-                if self.live && at_sequence >= self.next_waiting() {
+                if self.admit(at_sequence) {
                     self.waiting.push_back(Waiting::Resize {
                         rows,
                         cols,
@@ -1173,15 +1161,26 @@ impl<'a, T: Transport> Stream<'a, T> {
         None
     }
 
-    fn next_waiting(&self) -> u64 {
-        self.waiting
-            .iter()
-            .rev()
-            .find_map(|waiting| match waiting {
-                Waiting::Output { sequence, .. } => Some(sequence + 1),
-                Waiting::Resize { .. } => None,
-            })
-            .unwrap_or(self.next_sequence)
+    fn admit(&mut self, sequence: u64) -> bool {
+        if !self.terminal || !self.live {
+            return false;
+        }
+        let expected = match self.waiting.back() {
+            Some(Waiting::Output { sequence, .. }) => sequence + 1,
+            Some(Waiting::Resize { at_sequence, .. }) => *at_sequence,
+            None => self.next_sequence,
+        };
+        if sequence < expected {
+            return false;
+        }
+        // Resizes affect wrapping even without output. Preserve their order until
+        // the queue fills, then restore the screen with a fresh snapshot.
+        let queued = self.waiting_bytes + self.waiting.len() * size_of::<Waiting>();
+        if sequence != expected || queued >= self.window() {
+            self.behind();
+            return false;
+        }
+        true
     }
 
     async fn drain(&mut self) -> Result<()> {

@@ -458,6 +458,47 @@ async fn a_continuous_canvas_transfer_can_grow_past_the_initial_window() {
     assert!(stream.pacer.window() > initial);
 }
 
+#[tokio::test]
+async fn a_stalled_viewer_replaces_a_resize_backlog_with_an_ordered_snapshot() {
+    let (requests, _commands) = mpsc::channel(4);
+    let (_viewer, _frames, mut stream) = stream_pair(&requests).await;
+    stream.live = true;
+    let resize = |at_sequence| {
+        Ok(PublishedFrame::Resize {
+            rows: 25,
+            cols: 80,
+            cell: Default::default(),
+            at_sequence,
+        })
+    };
+    stream.published(resize(0));
+    stream.published(Ok(PublishedFrame::Raw {
+        sequence: 0,
+        bytes: Bytes::from_static(b"typing"),
+    }));
+    stream.published(resize(1));
+    assert!(matches!(
+        stream.next_frame(),
+        Some(Frame::Resize { at_sequence: 0, .. })
+    ));
+    assert!(matches!(
+        stream.next_frame(),
+        Some(Frame::Output {
+            first_sequence: 0,
+            ..
+        })
+    ));
+    assert!(matches!(
+        stream.next_frame(),
+        Some(Frame::Resize { at_sequence: 1, .. })
+    ));
+    for _ in 0..stream.window() / size_of::<Waiting>() + 2 {
+        stream.published(resize(1));
+    }
+    assert!(stream.waiting.is_empty());
+    assert!(stream.snapshot_at().is_some());
+}
+
 #[tokio::test(start_paused = true)]
 async fn terminal_output_gives_a_ready_canvas_a_turn_before_the_next_burst() {
     let (requests, mut commands) = mpsc::channel(4);
