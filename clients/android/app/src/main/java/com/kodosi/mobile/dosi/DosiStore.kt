@@ -2,6 +2,7 @@ package com.kodosi.mobile.dosi
 
 import androidx.compose.foundation.text.input.clearText
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.kodosi.mobile.account.AccountState
@@ -153,15 +154,16 @@ class DosiStore(private val commands: CommandSink, private val scope: CoroutineS
         var latest: DosiItem? = null
     }
 
-    private val growing = HashMap<String, Growing>()
+    // A reconnect can replace live writers while the visible rows remain identical.
+    private val growing = mutableStateMapOf<String, Growing>()
 
     fun writing(id: String): ChatWriting? = growing[id]?.writing
 
-    private fun grows(item: DosiItem): Boolean {
+    private fun updateWriting(item: DosiItem): Boolean {
         val known = growing[item.id] ?: return false
         val words = item.growingWords ?: return false
-        val had = known.writing.text
-        if (had.isEmpty() || !words.startsWith(had) || item.withoutWords() != known.rest) return false
+        // The row plan depends on whether there are words. ChatWriting handles corrections too.
+        if (words.isEmpty() != known.writing.text.isEmpty() || item.withoutWords() != known.rest) return false
         known.latest = item
         known.writing.set(words)
         return true
@@ -238,7 +240,7 @@ class DosiStore(private val commands: CommandSink, private val scope: CoroutineS
 
             "dosi.item" -> {
                 val item = event.value<DosiItem>("item")
-                if (grows(item)) return
+                if (updateWriting(item)) return
                 state.update {
                     val items = it.items.current(1)
                     val index = items.indexOfLast { old -> old.id == item.id }
