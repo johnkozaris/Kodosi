@@ -21,7 +21,9 @@ use super::{
     files::{self, Files, Showing, Stamp, key_of},
     render,
     screen::ScreenHost,
+    viewers::not_the_owner,
 };
+use crate::desktop::Viewer;
 use crate::documents::{DocumentAction, DocumentHost, RenderArguments};
 use crate::terminal::SentFile;
 use crate::text::Text;
@@ -261,19 +263,19 @@ impl CanvasHandle {
         .await
     }
 
+    /// `owner` says where the owner of this computer asks from. Anyone else has none.
     pub(crate) async fn document(
         &self,
         key: &str,
         view: String,
         person: String,
         name: String,
-        local: bool,
+        owner: Option<Viewer>,
     ) -> Result<PipeEnds, Text> {
-        if key == crate::desktop::WINDOW_PIPE && local {
-            return self
-                .desktop
-                .watch(crate::desktop::Viewer::Local, person, name)
-                .await;
+        let local = matches!(owner, Some(Viewer::Local));
+        if key == crate::desktop::WINDOW_PIPE {
+            let owner = owner.ok_or_else(not_the_owner)?;
+            return self.desktop.watch(owner, person, name).await;
         }
         if key == SCREEN_PIPE {
             if local {
@@ -281,6 +283,7 @@ impl CanvasHandle {
                     "Only the other devices of this computer's owner watch its screen."
                 ));
             }
+            owner.ok_or_else(not_the_owner)?;
             if self.state.borrow().screen.is_none() {
                 return Err(text!("This computer's screen is not on the canvas."));
             }
@@ -413,13 +416,23 @@ impl CanvasHandle {
     }
 
     pub(crate) async fn request(&self, request: CanvasRequest) -> Result<CanvasAnswer, Text> {
-        if let CanvasRequest::Desktop { intent } = request {
-            return Ok(self
-                .desktop
-                .owner(crate::desktop::Viewer::Local, intent)
-                .await);
+        self.request_from(Some(Viewer::Local), request).await
+    }
+
+    pub(crate) async fn request_from(
+        &self,
+        owner: Option<Viewer>,
+        request: CanvasRequest,
+    ) -> Result<CanvasAnswer, Text> {
+        match (request, owner) {
+            (CanvasRequest::Desktop { .. } | CanvasRequest::ShowScreen, None) => {
+                Err(not_the_owner())
+            }
+            (CanvasRequest::Desktop { intent }, Some(owner)) => {
+                Ok(self.desktop.owner(owner, intent).await)
+            }
+            (request, _) => self.ask(|reply| Job::Request { request, reply }).await,
         }
-        self.ask(|reply| Job::Request { request, reply }).await
     }
 
     pub(crate) async fn attach(&self, file: SentFile, page: bool) -> Result<String, Text> {

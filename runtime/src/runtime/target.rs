@@ -103,7 +103,10 @@ impl CanvasTarget {
                 Box::pin(async move {
                     match chat.filter(|_| key == crate::chat::CHAT_PIPE) {
                         Some(chat) => chat.attach(person, name).await,
-                        None => canvas.document(&key, view, person, name, true).await,
+                        None => {
+                            let owner = Some(crate::desktop::Viewer::Local);
+                            canvas.document(&key, view, person, name, owner).await
+                        }
                     }
                     .map_err(Error::Text)
                 })

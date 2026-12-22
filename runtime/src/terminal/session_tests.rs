@@ -620,7 +620,7 @@ async fn a_program_on_this_computer_never_watches_its_screen() {
             Uuid::now_v7().to_string(),
             Uuid::now_v7().to_string(),
             "Ana".to_owned(),
-            true,
+            Some(crate::desktop::Viewer::Local),
         )
         .await;
     assert_eq!(

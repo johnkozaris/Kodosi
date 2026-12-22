@@ -4,12 +4,8 @@ use tokio::sync::oneshot;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
-use super::{CanvasHandle, CanvasRequest, PipeEnds, SCREEN_PIPE};
-use crate::{
-    desktop::{Viewer, WINDOW_PIPE},
-    terminal::SentFile,
-    text::Text,
-};
+use super::{CanvasHandle, CanvasRequest, PipeEnds};
+use crate::{desktop::Viewer, terminal::SentFile, text::Text};
 
 type Reply<T> = oneshot::Sender<Result<T, Text>>;
 
@@ -102,26 +98,11 @@ impl Viewers {
     }
 
     pub(crate) fn open(&self, connection: Uuid, key: String, name: String, reply: Reply<PipeEnds>) {
-        if key == WINDOW_PIPE {
-            let Some(owner) = self.owner_device(connection) else {
-                drop(reply.send(Err(not_the_owner())));
-                return;
-            };
-            let desktop = self.canvas.desktop.clone();
-            let person = self.person(connection);
-            tokio::spawn(async move {
-                drop(reply.send(desktop.watch(owner, person, name).await));
-            });
-            return;
-        }
-        if key == SCREEN_PIPE && !self.owns(connection) {
-            drop(reply.send(Err(not_the_owner())));
-            return;
-        }
         let (canvas, person) = (self.canvas.clone(), self.person(connection));
+        let owner = self.owner_device(connection);
         tokio::spawn(async move {
             let ends = canvas
-                .document(&key, connection.to_string(), person, name, false)
+                .document(&key, connection.to_string(), person, name, owner)
                 .await;
             drop(reply.send(ends));
         });
@@ -133,25 +114,10 @@ impl Viewers {
         request: CanvasRequest,
         reply: Reply<serde_json::Value>,
     ) {
-        if let CanvasRequest::Desktop { intent } = request {
-            let Some(owner) = self.owner_device(connection) else {
-                drop(reply.send(Err(not_the_owner())));
-                return;
-            };
-            let desktop = self.canvas.desktop.clone();
-            tokio::spawn(async move {
-                let answer = desktop.owner(owner, intent).await;
-                drop(reply.send(serde_json::to_value(answer).map_err(|_| not_the_owner())));
-            });
-            return;
-        }
-        if request == CanvasRequest::ShowScreen && !self.owns(connection) {
-            drop(reply.send(Err(not_the_owner())));
-            return;
-        }
-        let canvas = self.canvas.clone();
+        let (canvas, owner) = (self.canvas.clone(), self.owner_device(connection));
         tokio::spawn(async move {
-            let answer = canvas.request(request).await.and_then(|answer| {
+            let answer = canvas.request_from(owner, request).await;
+            let answer = answer.and_then(|answer| {
                 serde_json::to_value(answer).map_err(|error| Text::plain(error.to_string()))
             });
             drop(reply.send(answer));
@@ -170,6 +136,6 @@ impl Viewers {
     }
 }
 
-fn not_the_owner() -> Text {
+pub(super) fn not_the_owner() -> Text {
     text!("Only the devices of this computer's owner watch its screen.")
 }
