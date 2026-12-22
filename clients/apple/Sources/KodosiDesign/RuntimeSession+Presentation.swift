@@ -36,6 +36,17 @@ public extension RuntimeSession {
         return activity
     }
 
+    var projectSharingLabel: String? {
+        guard projectId != nil else { return nil }
+        return projectName.map { String(localized: "Shared with project \($0)", bundle: .module) }
+            ?? String(localized: "Shared with a project", bundle: .module)
+    }
+
+    func ownerAccessLabel(_ personName: (String) -> String) -> String {
+        if let projectSharingLabel { return projectSharingLabel }
+        return sharedWith.isEmpty ? String(localized: "Only you and your devices", bundle: .module) : sharedWith.map(personName).joined(separator: ", ")
+    }
+
     var placeLabel: String? {
         guard let place else { return nil }
         return switch place.kind {

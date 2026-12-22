@@ -390,6 +390,11 @@ bool SessionActionsModel::command(
     }
     values.insert(QStringLiteral("sessionId"), id);
     values.insert(QStringLiteral("expectedRuntimeIncarnationId"), session->incarnationId);
+    if (type == QStringLiteral("session.attachProject")) {
+        values.insert(QStringLiteral("expectedProjectId"),
+            session->projectId.isEmpty() ? QJsonValue(QJsonValue::Null) : QJsonValue(session->projectId));
+        values.insert(QStringLiteral("expectedUserIds"), QJsonArray::fromStringList(session->sharedWith));
+    }
     return !m_workspace.sendTracked(
         Workspace::PendingDomain::Session, std::move(type), std::move(values), id, std::move(projectId)).isEmpty();
 }

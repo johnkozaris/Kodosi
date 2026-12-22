@@ -103,13 +103,11 @@ struct SessionDetailsView: View {
             ListRow(String(localized: "Shared by \(current.ownerName ?? current.hostLabel)"),
                     subtitle: current.projectName.map { String(localized: "In \($0)") }, symbol: .shared, tint: TileTint.blue)
         } else {
-            let names = current.sharedWith.map(deps.personName)
-            let title = current.projectName.map { String(localized: "Shared with project \($0)") }
-                ?? (names.isEmpty ? String(localized: "Only you and your devices") : names.joined(separator: ", "))
+            let title = current.ownerAccessLabel(deps.personName)
             ListRow(title, subtitle: String(localized: "Encrypted end to end"), symbol: .shared, tint: TileTint.blue) {
                 Button("Share…") { sharing = true }
                     .buttonStyle(.kodosi(.tinted, size: .small))
-                    .kodosiPopover(isPresented: $sharing) { SessionSharingPopover(session: current) }
+                    .kodosiPopover(isPresented: $sharing) { SessionSharingPopover(sessionId: current.id) }
             }
         }
     }

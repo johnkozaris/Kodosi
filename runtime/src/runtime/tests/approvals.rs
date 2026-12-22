@@ -82,6 +82,8 @@ fn attach(terminal: &RemoteSession, project: Uuid) -> Command {
         session_id: terminal.id.to_string(),
         expected_runtime_incarnation_id: terminal.incarnation_id.to_string(),
         project_id: Some(project.to_string()),
+        expected_project_id: terminal.project_id.map(|project| project.to_string()),
+        expected_user_ids: terminal.shared_with.clone(),
     }
 }
 
@@ -161,6 +163,36 @@ fn sharing_fixture() -> Sharing {
         terminal,
         events,
     }
+}
+
+#[tokio::test]
+async fn project_changes_only_apply_to_the_audience_the_owner_reviewed() {
+    let Sharing {
+        mut runtime,
+        mut terminal,
+        ben,
+        ..
+    } = sharing_fixture();
+    let command = attach(&terminal, Uuid::now_v7());
+    assert_eq!(runtime.membership_checks(&command).unwrap(), terminal.id);
+    terminal.shared_with = vec![ben];
+    runtime.replace_remotes(vec![terminal.clone()]);
+    assert!(matches!(
+        runtime.membership_checks(&command),
+        Err(Error::Refused(_))
+    ));
+
+    terminal.project_id = Some(Uuid::now_v7());
+    let mut detach = attach(&terminal, Uuid::now_v7());
+    if let Command::AttachSession { project_id, .. } = &mut detach {
+        *project_id = None;
+    }
+    terminal.project_id = Some(Uuid::now_v7());
+    runtime.replace_remotes(vec![terminal]);
+    assert!(matches!(
+        runtime.membership_checks(&detach),
+        Err(Error::Refused(_))
+    ));
 }
 
 #[tokio::test]
@@ -1783,7 +1815,7 @@ async fn browser_scope_follows_the_last_share_even_when_the_project_update_arriv
     assert!(*shared.borrow(), "detaching has not succeeded yet");
 
     let scope = runtime.scope.clone();
-    let mut finish = |command: Command| {
+    let finish = |runtime: &mut Runtime, command: Command| {
         runtime.network_completed(
             &scope,
             &command,
@@ -1797,23 +1829,49 @@ async fn browser_scope_follows_the_last_share_even_when_the_project_update_arriv
             }),
         );
     };
-    finish(Command::AttachSession {
-        request_id: Uuid::now_v7().to_string(),
-        session_id: id.to_string(),
-        expected_runtime_incarnation_id: incarnation.to_string(),
-        project_id: None,
-    });
-    assert!(!*shared.borrow(), "the session left the project");
-    for users in [vec!["friend".to_owned()], vec![]] {
-        let expected = !users.is_empty();
-        finish(Command::ShareSession {
+    finish(
+        &mut runtime,
+        Command::AttachSession {
             request_id: Uuid::now_v7().to_string(),
             session_id: id.to_string(),
             expected_runtime_incarnation_id: incarnation.to_string(),
-            user_ids: users,
-            expected_user_ids: None,
-        });
-        assert_eq!(*shared.borrow(), expected);
+            project_id: None,
+            expected_project_id: None,
+            expected_user_ids: vec![],
+        },
+    );
+    assert!(!*shared.borrow(), "the session left the project");
+    for users in [vec!["friend".to_owned()], vec![]] {
+        let expected = !users.is_empty();
+        let mut confirmed = project(None, 2);
+        confirmed["sharedWith"] = json!(users);
+        runtime.sharing_changed(&confirmed);
+        finish(
+            &mut runtime,
+            Command::ShareSession {
+                request_id: Uuid::now_v7().to_string(),
+                session_id: id.to_string(),
+                expected_runtime_incarnation_id: incarnation.to_string(),
+                user_ids: vec!["friend".into()],
+                expected_user_ids: None,
+            },
+        );
+        assert_eq!(
+            *shared.borrow(),
+            expected,
+            "the admitted audience wins over the requested one"
+        );
+        runtime.replace_remotes(vec![RemoteSession {
+            id,
+            incarnation_id: incarnation,
+            shared_with: vec![],
+            ..my_terminal("laptop")
+        }]);
+        assert_eq!(
+            *shared.borrow(),
+            expected,
+            "a late list cannot make an admitted viewer private"
+        );
     }
     terminal.close().await.unwrap();
 }
@@ -1880,6 +1938,8 @@ async fn a_question_counts_the_project_of_a_terminal_here_as_this_computer_keeps
         session_id: id.to_string(),
         expected_runtime_incarnation_id: runtime.local[&id].terminal.incarnation_id.to_string(),
         project_id: Some(team.to_string()),
+        expected_project_id: Some(team.to_string()),
+        expected_user_ids: vec![],
     };
     assert_eq!(
         question(&runtime, &sharing::Facts::default(), &again),

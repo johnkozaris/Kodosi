@@ -305,17 +305,6 @@ final class SessionStore {
         act("session.leave", on: session)
     }
 
-    func share(_ session: RuntimeSession, inProject projectId: String?) async throws {
-        try await mutate("session.attachProject", session: session, fields: ["projectId": projectId.map(JSONValue.string) ?? .null])
-    }
-
-    func share(_ session: RuntimeSession, with people: Set<String>, expected: Set<String>) async throws {
-        try await mutate("session.share", session: session, fields: [
-            "userIds": .array(people.sorted().map(JSONValue.string)),
-            "expectedUserIds": .array(expected.sorted().map(JSONValue.string)),
-        ])
-    }
-
     private func act(_ operation: String, on session: RuntimeSession, fields: [String: JSONValue] = [:]) {
         Task {
             do {

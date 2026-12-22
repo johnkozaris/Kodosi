@@ -6,12 +6,12 @@ import UserNotifications
 
 enum ShareTarget {
     case dosi(DosiComputer)
-    case session(RuntimeSession)
+    case session(SessionAudience, name: String)
 
     var title: String {
         switch self {
         case let .dosi(computer): "Dosi · \(computer.name)"
-        case let .session(session): session.name
+        case let .session(_, name): name
         }
     }
 }
@@ -74,7 +74,7 @@ extension AppModel {
     func chooseShareTarget(_ target: ShareTarget) {
         guard inFront, sendingShare == nil else { return }
         switch target {
-        case let .session(session):
+        case let .session(session, _):
             shareRoute = .session(session.id)
         case let .dosi(computer):
             guard canChooseDosi(computer) else { return }
@@ -86,6 +86,12 @@ extension AppModel {
     func canChooseDosi(_ computer: DosiComputer) -> Bool {
         !dosi.sending && dosiTalk.phase == .off &&
             (dosiComputer?.device == computer.device || dosi.draft.isEmpty && dosi.attachments.isEmpty)
+    }
+
+    private func reviewedSession(_ expected: SessionAudience) -> RuntimeSession? {
+        guard let session = sessions.session(expected.id), !session.hidden, !session.isDosi, session.canOpen,
+              session.audience == expected else { return nil }
+        return session
     }
 
     func shareAction(for target: ShareTarget, files: Bool) -> ShareAction {
@@ -102,10 +108,8 @@ extension AppModel {
                 return dosiAway(computer) ? .unavailable(String(localized: "\(computer.name) is offline")) : connecting
             }
             return .dosi(conversation: dosi.snapshot?.conversation?.id)
-        case let .session(chosen):
-            guard let session = sessions.session(chosen.id), !session.hidden, !session.isDosi, session.canOpen,
-                  session.incarnationId == chosen.incarnationId, session.hostDeviceId == chosen.hostDeviceId,
-                  session.ownerUserId == chosen.ownerUserId else { return changed }
+        case let .session(chosen, _):
+            guard let session = reviewedSession(chosen) else { return changed }
             if session.hostOffline || session.unreachable(online: account.online) { return .unavailable(session.statusLabel(online: account.online)) }
             guard session.canControl, !session.waitsForConnection, session.startingChat != true,
                   sessions.watchingSessionId == session.id else { return connecting }
@@ -136,13 +140,22 @@ extension AppModel {
         marked.attempted = target.title
         try saveShare(marked)
         let text = item.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        // Writing pictures to disk can suspend after the user has reviewed who will receive them.
+        @MainActor func stillCurrent() -> Bool {
+            guard case let .session(expected, _) = target, let session = reviewedSession(expected), session.canControl else { return false }
+            switch action {
+            case .message: return session.shownFace == .chat
+            case let .paste(program): return session.shownFace == .terminal && session.program == program
+            default: return false
+            }
+        }
         do {
             switch (target, action) {
-            case let (.session(session), .message(destination)):
-                try await sessions.chats.chat(session.id).sendShared(text, attachments: attachments, to: destination)
-            case let (.session(session), .paste):
+            case let (.session(session, _), .message(destination)):
+                try await sessions.chats.chat(session.id).sendShared(text, attachments: attachments, to: destination, stillCurrent: stillCurrent)
+            case let (.session(session, _), .paste):
                 try await commands.paste(into: session.id, incarnation: session.incarnationId, text: text,
-                                         pictures: attachments.pictures.map(\.data), files: attachments.files.map(\.url))
+                                         pictures: attachments.pictures.map(\.data), files: attachments.files.map(\.url), stillCurrent: stillCurrent)
             case let (.dosi(computer), .dosi):
                 try await dosi.send(text, context: DosiContext(), to: computer,
                                     pictures: attachments.pictures.map(\.data), files: attachments.files.map(\.url))

@@ -403,7 +403,9 @@ public final class SessionChat {
         }
     }
 
-    public func sendShared(_ text: String, attachments: DraftAttachments, to expected: String) async throws {
+    public func sendShared(
+        _ text: String, attachments: DraftAttachments, to expected: String, stillCurrent: @MainActor @Sendable () -> Bool,
+    ) async throws {
         guard messageDestination == expected, let link else { throw RuntimeError.unavailable }
         attach()
         sendingAttachments = attachments
@@ -415,6 +417,9 @@ public final class SessionChat {
         }
         try await link.sendMessage(UUIDv7.generate(), text, destination: expected, pictures: attachments.pictures.map(\.data),
                                    files: attachments.files.map(\.url), literal: true)
+        {
+            destination == expected && canWriteMessage && stillCurrent()
+        }
     }
 
     public func write(_ words: String, focus: Bool = true) {

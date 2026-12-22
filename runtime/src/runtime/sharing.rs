@@ -1402,7 +1402,7 @@ impl Runtime {
         }
     }
 
-    fn owned_terminal(&self, id: Uuid) -> Option<&SessionEntry> {
+    pub(super) fn owned_terminal(&self, id: Uuid) -> Option<&SessionEntry> {
         #[cfg(feature = "host")]
         if let Some(local) = self.local.get(&id) {
             return Some(&local.entry);

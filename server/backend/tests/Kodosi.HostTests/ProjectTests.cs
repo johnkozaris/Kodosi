@@ -99,7 +99,7 @@ public sealed class ProjectTests(PostgresFixture postgres)
         await store.Sessions.EndAsync(review.Id, ben.User.Id, ben.Device.Id, review.Incarnation, ct);
         Assert.Equal(2, await HeardAsync());
         await store.Sessions.AttachAsync(deploy.Id, ben.User.Id, ben.Approved,
-            new(deploy.Incarnation, null, ben.ProjectChoice(deploy.Id, deploy.Incarnation, null, 1)), ct);
+            new(deploy.Incarnation, 1, null, ben.ProjectChoice(deploy.Id, deploy.Incarnation, null, 1)), ct);
         Assert.Equal(1, await HeardAsync());
 
         await store.BefriendAsync(cara, ben);

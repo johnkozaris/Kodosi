@@ -137,7 +137,7 @@ public sealed class SessionService(KodosiDbContext db, ConnectionDirectory conne
     {
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         if (body.ProjectId is { } projectId) ProjectService.RefuseHidden(await projects.RequireMemberForUpdateAsync(projectId, userId, ct));
-        var session = Ordinary(await OwnerAsync(id, userId, ct)); Incarnation(session, body.IncarnationId);
+        var session = Ordinary(await OwnerAsync(id, userId, ct)); Match(session, body.IncarnationId, body.ExpectedRevision);
         if (body.Choice.History != await ProjectHistoryAsync(body.ProjectId, ct))
             throw ApiException.Conflict("This session's project changed; refresh before retrying.");
         var signature = ProjectSignature(session, device, body);
@@ -333,7 +333,7 @@ public sealed class SessionService(KodosiDbContext db, ConnectionDirectory conne
     public sealed record CreateSession(Guid Id, Guid IncarnationId, string Name, string HostDeviceId, string HostName, Guid? ProjectId,
         Guid? RestoredFrom = null, bool Dosi = false);
     public sealed record RenameSession(Guid IncarnationId, long ExpectedRevision, string Name);
-    public sealed record AttachSession(Guid IncarnationId, Guid? ProjectId, ProjectChoiceWrite Choice);
+    public sealed record AttachSession(Guid IncarnationId, long ExpectedRevision, Guid? ProjectId, ProjectChoiceWrite Choice);
     public sealed record ProjectChoiceWrite(string DeviceId, long Sequence, string Signature, string History);
     public sealed record ShareSession(Guid IncarnationId, long ExpectedRevision, Guid[] UserIds);
     public sealed record LeaveSession(Guid IncarnationId, long ExpectedRevision);

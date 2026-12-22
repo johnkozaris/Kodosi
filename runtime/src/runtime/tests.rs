@@ -2875,6 +2875,8 @@ async fn the_browser_uses_the_owners_sign_ins_only_while_the_session_is_private(
             session_id: id.to_string(),
             expected_runtime_incarnation_id: incarnation.to_string(),
             project_id: project_id.clone(),
+            expected_project_id: runtime.local[&id].entry.project_id.clone(),
+            expected_user_ids: vec![],
         };
         runtime.administering.insert(id);
         runtime.sharing_changed(&json!({

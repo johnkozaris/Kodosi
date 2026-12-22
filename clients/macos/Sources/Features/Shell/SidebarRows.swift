@@ -312,9 +312,7 @@ struct SidebarSessionRow: View {
     }
 
     private var sharing: String? {
-        if session.projectId != nil {
-            return session.projectName.map { String(localized: "Shared with project \($0)") } ?? String(localized: "Shared with a project")
-        }
+        if let label = session.projectSharingLabel { return label }
         return session.isOwner && !session.sharedWith.isEmpty ? String(localized: "Shared") : nil
     }
 

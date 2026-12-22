@@ -135,6 +135,16 @@ class SessionStore(private val commands: CommandSink) {
         commands.perform("session.changes", target(session), accepted)
     }
 
+    suspend fun attach(session: RuntimeSession, projectId: String?) = act(
+        "session.attachProject",
+        session,
+        fields(
+            "projectId" to projectId,
+            "expectedProjectId" to session.projectId,
+            "expectedUserIds" to session.sharedWith
+        )
+    )
+
     suspend fun act(
         operation: String,
         session: RuntimeSession,

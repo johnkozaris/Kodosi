@@ -463,14 +463,13 @@ async fn share_session(
         .or_else(this_session)
         .ok_or_else(|| Error::Invalid("Choose a session.".into()))?;
     let id = context.session_id(&reference)?;
-    let event = request(
-        client,
-        context,
-        json!({"type":"session.attachProject","requestId":Uuid::now_v7(),"sessionId":id,
-        "expectedRuntimeIncarnationId":context.incarnation(id)?,"projectId":project}),
-        json_output,
-    )
-    .await?;
+    let session = context.session(id)?;
+    let command = json!({
+        "type":"session.attachProject","requestId":Uuid::now_v7(),"sessionId":id,
+        "expectedRuntimeIncarnationId":context.incarnation(id)?,"projectId":project,
+        "expectedProjectId":session["projectId"],"expectedUserIds":session["sharedWith"]
+    });
+    let event = request(client, context, command, json_output).await?;
     let text = if project.is_some() {
         "The session is shared with the project."
     } else {

@@ -65,7 +65,6 @@ import com.kodosi.mobile.people.BlockDialog
 import com.kodosi.mobile.people.Person
 import com.kodosi.mobile.people.ReportDialog
 import com.kodosi.mobile.runtime.Refused
-import com.kodosi.mobile.runtime.fields
 import com.kodosi.mobile.sessions.AgentKind
 import com.kodosi.mobile.sessions.RuntimeSession
 import com.kodosi.mobile.sessions.SessionCard
@@ -605,7 +604,7 @@ private fun ProjectSessions(model: AppModel, projectId: String, terminal: (Strin
         failure = null
         scope.launch {
             try {
-                model.sessions.act("session.attachProject", session, fields("projectId" to projectId))
+                model.sessions.attach(session, projectId)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Refused) {

@@ -88,7 +88,6 @@ pub(crate) fn not_published() -> crate::text::Text {
 pub(crate) fn hosted_elsewhere() -> crate::text::Text {
     text!("Only the computer that hosts this session can change it.")
 }
-#[cfg(feature = "host")]
 pub(crate) fn sharing_changed() -> crate::text::Text {
     text!("The sharing of this session changed. Open sharing again before you save.")
 }
@@ -3853,10 +3852,6 @@ impl Runtime {
                 local.entry.project_name = remote.project_name.clone().filter(|_| {
                     local.entry.project_id == remote.project_id.map(|id| id.to_string())
                 });
-                local
-                    .entry
-                    .shared_with
-                    .retain(|user| remote.shared_with.contains(user));
                 self.rename_here(remote.id, &remote.name);
             }
         }

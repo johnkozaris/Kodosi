@@ -119,7 +119,7 @@ struct AgentLauncher: View {
     }
 
     private var ready: Bool {
-        guard available else { return false }
+        guard available, projectId == nil || projectName != nil else { return false }
         guard let info else { return choice.agent == nil }
         return !info.installed || plan.start != nil
     }
@@ -133,8 +133,9 @@ struct AgentLauncher: View {
     }
 
     private var sharedMembers: [ProjectMemberEntry] {
-        guard let projectId else { return [] }
-        return (deps.projects.details[projectId]?.members ?? []).filter { $0.userId != deps.projects.userId }
+        guard let projectId, let members = deps.projects.details[projectId]?.members else { return [] }
+        let eligible = deps.people.eligibleFriendIds
+        return members.filter { eligible.contains($0.userId) }
     }
 
     private var sharedPeople: [AvatarStack.Person] {
@@ -399,6 +400,7 @@ struct AgentLauncher: View {
 
     private var bottomStrip: some View {
         let offline = !available || (!deps.account.online && deps.account.hasOtherDevices)
+        let sharedMembers = sharedMembers
         let shared = projectName != nil && !sharedMembers.isEmpty
         let separate = plan.offersBothViews
         return VStack(spacing: 0) {
@@ -473,7 +475,7 @@ struct AgentLauncher: View {
         return Group {
             if let id = projectId {
                 LauncherPopKey(
-                    title: projectName ?? String(localized: "Project"),
+                    title: deps.projects.selectionLabel(id),
                     maxWidth: crowded ? 68 : compact ? 92 : 132,
                     open: menu == .project,
                     identifier: "launcher.project",
@@ -481,6 +483,7 @@ struct AgentLauncher: View {
                 ) {
                     ProjectSigil(key: id, size: 15)
                 } accessory: {
+                    let sharedPeople = sharedPeople
                     if !sharedPeople.isEmpty {
                         AvatarStack(people: sharedPeople, size: 15, limit: crowded ? 1 : compact ? 2 : 3, ring: ink.band)
                     }

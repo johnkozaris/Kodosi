@@ -1,6 +1,6 @@
 {
-  "apiContractVersion": 47,
-  "oldestApiContractVersion": 47,
+  "apiContractVersion": 48,
+  "oldestApiContractVersion": 48,
   "authContractVersion": 1,
   "compatibility": {
     "range": "the server serves each client whose apiContractVersion is from oldestApiContractVersion to apiContractVersion, and whose authContractVersion is equal",
@@ -62,7 +62,7 @@
       "hostDeviceId"
     ],
     "reuseAfterEnd": false,
-    "membershipMutation": "replace chosen friend IDs with expected authorizationRevision",
+    "membershipMutation": "authorizationRevision starts at 1. Replacing the chosen friend IDs or changing project requires the reviewed authorizationRevision",
     "revocation": "advance the revision; close the relay pipes of removed people and devices at once; tell the host",
     "inputReplayOnReconnect": false,
     "historicalMutationReceipts": false,
@@ -74,7 +74,7 @@
     "dosi": "POST /api/sessions takes dosi: true for the session that a computer keeps for Dosi, which has a canvas and no terminal, belongs to no project and replaces no session; it ends the earlier one of that computer and does not count toward the open terminals of its owner; only the devices of its owner can use it; GET /api/sessions gives it to them with dosi: true after the other terminals; the server refuses to rename it, share it, put it in a project, hide it, mark it unread and take a close request for it"
   },
   "terminalProject": {
-    "choice": "PUT /api/sessions/{id}/project takes {incarnationId, projectId, choice: {deviceId, sequence, signature, history}}: the calling device signs with ML-DSA-65 kodosi-terminal-room-v2 and the length-prefixed owner account id, terminal id, incarnation id, project id (empty for no project), history (the lowercase hex SHA-256 of the body of the newest key state of the project that the device read, empty for no project), 8-byte big-endian sequence and its own device id; the server refuses a history that is not the one of its newest key state of the project",
+    "choice": "PUT /api/sessions/{id}/project takes {incarnationId, expectedRevision, projectId, choice: {deviceId, sequence, signature, history}}. The server requires the reviewed authorizationRevision to match expectedRevision. The calling device signs with ML-DSA-65 kodosi-terminal-room-v2 and the length-prefixed owner account id, terminal id, incarnation id, project id (empty for no project), history (the lowercase hex SHA-256 of the body of the newest key state of the project that the device read, empty for no project), 8-byte big-endian sequence and its own device id; the server refuses a history that is not the one of its newest key state of the project",
     "sequence": "greater than the projectSequence of the terminal; a device signs the larger of projectSequence + 1 and the Unix time in milliseconds",
     "read": "GET /api/sessions and GET /api/sessions/{id} give projectSequence and projectChoice {deviceId, signature, history}: the last signed choice, or null when the terminal got its project at its start or the server took it out of its project",
     "host": "the hosting device takes a project for its terminal only with a valid choice of an approved device of the owner, not the recovery key, whose sequence is greater than the last one that it took and whose history is the hash of a key state in the history of the project that it reads; it takes the terminal out of a project without one"

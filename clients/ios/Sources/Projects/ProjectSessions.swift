@@ -167,15 +167,11 @@ struct ProjectSessions: View {
         guard moving == nil else { return }
         let sessions = model.sessions
         let projects = model.projects
-        guard let current = sessions.session(session.id), current.incarnationId == session.incarnationId else {
-            model.notices.show(String(localized: "This session changed. Try again."))
-            return
-        }
         moving = session.id
         Task {
             defer { moving = nil }
             do {
-                try await sessions.share(current, inProject: project)
+                try await projects.attach(session.audience, to: project, current: sessions.session(session.id))
                 if project != nil {
                     added += 1
                 }

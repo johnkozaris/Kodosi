@@ -8,18 +8,20 @@ import Kodosi.Models 1.0 as Models
 KPopover {
     id: root
 
-    property string sessionId: ""
     property var session: ({})
     property var people: []
-    property var originalPeople: []
+    readonly property var originalPeople: session.sharedWith || []
     property string projectId: ""
     readonly property string currentProjectId: session.projectId || ""
     readonly property bool accountReady: Models.Account.signedIn && Models.Devices.localDeviceEnrolled
-    readonly property bool changed: projectId !== currentProjectId || people.slice().sort().join() !== originalPeople.slice().sort().join()
+    readonly property bool changed: projectId !== currentProjectId || !samePeople(people, originalPeople)
+    readonly property var friends: visible ? Models.People.friends : []
+    readonly property var projects: visible ? Models.Projects.projects : []
+    readonly property bool canSave: accountReady && changed && validAudience() && !Models.SessionActions.busy
     readonly property var here: (session.connectedUsers || []).filter(user => user !== Models.Account.userId)
     readonly property string actionTitle: {
         if (projectId !== currentProjectId) {
-            const target = Models.Projects.projects.find(entry => entry.id === projectId)
+            const target = projects.find(entry => entry.id === projectId)
             return target ? qsTr("Share with project %1").arg(target.name) : qsTr("Stop sharing")
         }
         if (!changed && (projectId.length > 0 || people.length > 0))
@@ -31,14 +33,42 @@ KPopover {
         return qsTr("Share with %1 people").arg(people.length)
     }
 
-    function openSession(id: string): void {
-        sessionId = id;
-        session = Models.Sessions.presentationForSession(id);
-        originalPeople = (session.sharedWith || []).slice();
+    function samePeople(a: var, b: var): bool {
+        return a.slice().sort().join() === b.slice().sort().join();
+    }
+    function resetChoices(): void {
         people = originalPeople.slice();
         projectId = currentProjectId;
+    }
+    function openSession(id: string): void {
+        session = Models.Sessions.presentationForSession(id);
+        if (!session.isOwner)
+            return;
+        resetChoices();
         open();
     }
+    function refresh(): bool {
+        const live = Models.Sessions.presentationForSession(session.id);
+        if (!live.isOwner || live.incarnationId !== session.incarnationId || live.ownerUserId !== session.ownerUserId
+                || live.computerId !== session.computerId) {
+            close();
+            return false;
+        }
+        const same = live.projectId === currentProjectId && samePeople(live.sharedWith, originalPeople);
+        session = live;
+        if (!same)
+            resetChoices();
+        return same;
+    }
+    function validAudience(): bool {
+        if (projectId !== currentProjectId)
+            return !projectId || projects.some(p => p.id === projectId);
+        return people.every(id => originalPeople.includes(id)
+            || friends.some(p => p.userId === id && p.identityState !== "changed"));
+    }
+    onFriendsChanged: if (!validAudience()) resetChoices()
+    onProjectsChanged: if (!validAudience()) resetChoices()
+
     function toggle(userId: string): void {
         const next = people.slice();
         const index = next.indexOf(userId);
@@ -49,9 +79,11 @@ KPopover {
         people = next;
     }
     function save(): void {
+        if (!visible || !canSave || !refresh())
+            return;
         const sent = projectId !== currentProjectId
-            ? Models.SessionActions.attachProject(sessionId, projectId)
-            : Models.SessionActions.share(sessionId, people, originalPeople);
+            ? Models.SessionActions.attachProject(session.id, projectId)
+            : Models.SessionActions.share(session.id, people, originalPeople);
         if (sent)
             close();
     }
@@ -92,13 +124,9 @@ KPopover {
     }
 
     Connections {
-        function onModelReset() {
-            root.session = Models.Sessions.presentationForSession(root.sessionId);
-            if (!root.session.id)
-                root.close();
-        }
-
         target: Models.Sessions
+        enabled: root.visible
+        function onModelReset() { root.refresh() }
     }
     contentItem: ColumnLayout {
         spacing: 18
@@ -151,14 +179,14 @@ KPopover {
         }
         ColumnLayout {
             Layout.fillWidth: true
-            visible: root.accountReady && Models.Projects.projects.length > 0
+            visible: root.accountReady && root.projects.length > 0
             spacing: 8
 
             PlainLabel { text: qsTr("A project"); color: KodosiTheme.inkFaint; font.pixelSize: KodosiTheme.fontCaption; font.weight: Font.Medium }
             Choices {
                 id: projectChoices
                 Repeater {
-                    model: Models.Projects.projects
+                    model: root.projects
 
                     AbstractButton {
                         id: chip
@@ -216,7 +244,7 @@ KPopover {
 
             PlainLabel { text: qsTr("Friends"); color: KodosiTheme.inkFaint; font.pixelSize: KodosiTheme.fontCaption; font.weight: Font.Medium }
             KButton {
-                visible: Models.People.friends.length === 0
+                visible: root.friends.length === 0
                 iconName: "share"
                 text: qsTr("Add a friend")
                 onClicked: { root.close(); Models.DesktopState.activeView = Models.DesktopState.People; }
@@ -224,7 +252,7 @@ KPopover {
             Choices {
                 id: friendChoices
                 Repeater {
-                    model: Models.People.friends
+                    model: root.friends
 
                     AbstractButton {
                         id: friend
@@ -301,7 +329,7 @@ KPopover {
             variant: KButton.Primary
             large: true
             text: root.actionTitle
-            enabled: root.changed && !Models.SessionActions.busy
+            enabled: root.canSave
             objectName: "sharing.save"
             Accessible.id: objectName
             onClicked: root.save()

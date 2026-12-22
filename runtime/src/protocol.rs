@@ -19,6 +19,11 @@ fn is_bare_key(choice: &str) -> bool {
         && characters.next().is_none()
 }
 
+// Membership is a set. Reordering it during a refresh must not invalidate an owner's review.
+pub(crate) fn same_participants(current: &[String], expected: &[String]) -> bool {
+    current.len() == expected.len() && expected.iter().all(|person| current.contains(person))
+}
+
 fn validate_participants(users: &[String]) -> Result<()> {
     if users.len() > 64 {
         return Err(Error::Invalid("too many shared participants".into()));
@@ -32,7 +37,7 @@ fn validate_participants(users: &[String]) -> Result<()> {
     Ok(())
 }
 
-pub const VERSION: u32 = 158;
+pub const VERSION: u32 = 159;
 include!(concat!(env!("OUT_DIR"), "/protocol_contract.rs"));
 pub const MAX_COMMAND_BYTES: usize = 2 * 1024 * 1024;
 const MOST_WINDOW_WORDS: usize = 512;
@@ -640,6 +645,10 @@ pub enum Command {
         expected_runtime_incarnation_id: String,
         #[serde(rename = "projectId")]
         project_id: Option<String>,
+        #[serde(rename = "expectedProjectId")]
+        expected_project_id: Option<String>,
+        #[serde(rename = "expectedUserIds")]
+        expected_user_ids: Vec<String>,
     },
     #[serde(rename = "sharing.answer")]
     AnswerSharing {
@@ -4152,6 +4161,16 @@ impl Command {
                     }
                 }
             }
+            Self::AttachSession {
+                expected_project_id,
+                expected_user_ids,
+                ..
+            } => {
+                if let Some(project) = expected_project_id {
+                    parse_id(project)?;
+                }
+                validate_participants(expected_user_ids)?;
+            }
             Self::ShareSession {
                 user_ids,
                 expected_user_ids,
@@ -4560,7 +4579,7 @@ pub(crate) mod tests {
             json!({"type":"screen.allow","requestId":ID,"allowed":true}),
             json!({"type":"session.share","requestId":ID,"sessionId":ID,"expectedRuntimeIncarnationId":ID,"userIds":[ID]}),
             json!({"type":"session.share","requestId":ID,"sessionId":ID,"expectedRuntimeIncarnationId":ID,"userIds":[ID],"expectedUserIds":[]}),
-            json!({"type":"session.attachProject","requestId":ID,"sessionId":ID,"expectedRuntimeIncarnationId":ID,"projectId":null}),
+            json!({"type":"session.attachProject","requestId":ID,"sessionId":ID,"expectedRuntimeIncarnationId":ID,"projectId":null,"expectedProjectId":null,"expectedUserIds":[]}),
             json!({"type":"sharing.answer","requestId":ID,"approvalId":ID,"allow":true}),
             json!({"type":"session.hide","requestId":ID,"sessionId":ID,"expectedRuntimeIncarnationId":ID}),
             json!({"type":"session.face","requestId":ID,"sessionId":ID,"face":"chat"}),

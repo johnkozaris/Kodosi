@@ -29,6 +29,18 @@ public final class PeopleStore {
         friends.isEmpty && incoming.isEmpty && outgoing.isEmpty
     }
 
+    public var eligibleFriendIds: Set<String> {
+        Set(friends.lazy.filter { !$0.identityChanged }.map(\.userId))
+    }
+
+    public func share(_ expected: SessionAudience, with users: Set<String>, current: RuntimeSession?) async throws {
+        guard expected.projectId == nil, current?.status != .offline,
+              users.subtracting(expected.people).isSubset(of: eligibleFriendIds) else { throw RuntimeError.unavailable }
+        try await commands.share("session.share", expected: expected, current: current, fields: [
+            "userIds": .array(users.sorted().map(JSONValue.string)),
+        ])
+    }
+
     public func reset(userId: String?) {
         self.userId = userId
         friends = []

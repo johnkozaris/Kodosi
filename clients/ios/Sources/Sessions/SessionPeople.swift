@@ -12,8 +12,4 @@ extension AppModel {
     func personName(_ id: String) -> String {
         people.name(of: id, account: account, projects: projects) ?? String(localized: "Guest")
     }
-
-    func sharedNames(of session: RuntimeSession) -> [String] {
-        session.sharedWith.map { personName($0) }
-    }
 }

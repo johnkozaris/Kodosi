@@ -16,19 +16,13 @@ public extension ProjectStore {
     }
 }
 
-public struct ProjectChoice: View {
+struct ProjectChoice: View {
     @Environment(\.theme) private var theme
     let name: String
     let key: String
     let selected: Bool
 
-    public init(name: String, key: String, selected: Bool) {
-        self.name = name
-        self.key = key
-        self.selected = selected
-    }
-
-    public var body: some View {
+    var body: some View {
         HStack(spacing: 7) {
             ProjectSigil(key: key, size: 18)
             Text(name).appTextStyle(.footnote).fontWeight(.medium).lineLimit(1)
@@ -93,5 +87,28 @@ public struct FriendChoice: View {
         .frame(width: 60)
         #endif
         .padding(.top, 4).opacity(blocked ? 0.45 : 1)
+    }
+}
+
+public struct ChangedIdentityNote: View {
+    @Environment(\.theme) private var theme
+    let name: String
+
+    public init(name: String) {
+        self.name = name
+    }
+
+    public var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(spacing: 6) {
+                Circle().fill(theme.colors.caution).frame(width: 6, height: 6)
+                Text(name).appTextStyle(.caption).foregroundStyle(theme.colors.ink)
+            }
+            Text("Their identity changed. Trust them in Friends first.", bundle: .module)
+                .appTextStyle(.caption).fontWeight(.regular)
+                .foregroundStyle(theme.colors.inkMuted)
+                .padding(.leading, 12)
+        }
+        .accessibilityElement(children: .combine)
     }
 }

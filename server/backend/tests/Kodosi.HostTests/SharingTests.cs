@@ -155,7 +155,7 @@ public sealed class SharingTests(PostgresFixture postgres)
         {
             () => store.Sessions.RenameAsync(id, owner.User.Id, new(incarnation, 1, "Other"), ct),
             () => store.Sessions.ShareAsync(id, owner.User.Id, owner.Device.Id, new(incarnation, 1, [friend.User.Id]), ct),
-            () => store.Sessions.AttachAsync(id, owner.User.Id, owner.Approved, new(incarnation, project, owner.ProjectChoice(id, incarnation, project, 1, history)), ct),
+            () => store.Sessions.AttachAsync(id, owner.User.Id, owner.Approved, new(incarnation, 1, project, owner.ProjectChoice(id, incarnation, project, 1, history)), ct),
             () => store.Sessions.HideAsync(id, owner.User.Id, new(incarnation), ct),
             () => store.Sessions.MarkUnreadAsync(id, owner.User.Id, true, ct),
             () => store.Sessions.RequestCloseAsync(id, owner.User.Id, owner.Approved, new(incarnation, owner.Device.Id, signature), ct),
@@ -265,16 +265,20 @@ public sealed class SharingTests(PostgresFixture postgres)
         var shared = await store.Sessions.ShareAsync(id, owner.User.Id, owner.Device.Id, new(incarnation, 1, [friend.User.Id]), TestContext.Current.CancellationToken);
         var renamed = await store.Sessions.RenameAsync(id, owner.User.Id, new(incarnation, shared.AuthorizationRevision, "Renamed"), TestContext.Current.CancellationToken);
         Assert.Equal("Renamed", renamed.Name);
-        Assert.Equal(project, (await store.Sessions.AttachAsync(id, owner.User.Id, owner.Approved,
-            new(incarnation, project, owner.ProjectChoice(id, incarnation, project, 1, history)), TestContext.Current.CancellationToken)).ProjectId);
+        var choice = owner.ProjectChoice(id, incarnation, project, 1, history);
+        Assert.Equal(409, (await Assert.ThrowsAsync<ApiException>(() => store.Sessions.AttachAsync(id, owner.User.Id, owner.Approved,
+            new(incarnation, 1, project, choice), TestContext.Current.CancellationToken))).Status);
+        var attached = await store.Sessions.AttachAsync(id, owner.User.Id, owner.Approved,
+            new(incarnation, shared.AuthorizationRevision, project, choice), TestContext.Current.CancellationToken);
+        Assert.Equal(project, attached.ProjectId);
         Assert.Null((await store.Sessions.AttachAsync(id, owner.User.Id, owner.Approved,
-            new(incarnation, null, owner.ProjectChoice(id, incarnation, null, 2)), TestContext.Current.CancellationToken)).ProjectId);
+            new(incarnation, attached.AuthorizationRevision, null, owner.ProjectChoice(id, incarnation, null, 2)), TestContext.Current.CancellationToken)).ProjectId);
         Assert.Equal(403, (await Assert.ThrowsAsync<ApiException>(() => store.Sessions.ShareAsync(id, owner.User.Id, second.DeviceId,
             new(incarnation, shared.AuthorizationRevision, []), TestContext.Current.CancellationToken))).Status);
         Assert.Equal(404, (await Assert.ThrowsAsync<ApiException>(() => store.Sessions.RenameAsync(id, friend.User.Id,
             new(incarnation, shared.AuthorizationRevision, "Not allowed"), TestContext.Current.CancellationToken))).Status);
         Assert.Equal(404, (await Assert.ThrowsAsync<ApiException>(() => store.Sessions.AttachAsync(id, friend.User.Id, friend.Approved,
-            new(incarnation, project, friend.ProjectChoice(id, incarnation, project, 3)), TestContext.Current.CancellationToken))).Status);
+            new(incarnation, shared.AuthorizationRevision, project, friend.ProjectChoice(id, incarnation, project, 3)), TestContext.Current.CancellationToken))).Status);
         Assert.Equal(403, (await Assert.ThrowsAsync<ApiException>(() => store.Sessions.CreateAsync(owner.User.Id, owner.Approved,
             new(Guid.CreateVersion7(), Guid.CreateVersion7(), "Elsewhere", second.DeviceId, "Second", null), TestContext.Current.CancellationToken))).Status);
         foreach (var (person, device) in new[] { (owner.User.Id, second.DeviceId), (friend.User.Id, friend.Device.Id) })
@@ -293,8 +297,13 @@ public sealed class SharingTests(PostgresFixture postgres)
         await store.Projects.CreateAsync(owner.User.Id, new(project, "Project"), ct);
         var history = await store.KeyProjectAsync(project);
         await store.Sessions.CreateAsync(owner.User.Id, owner.Approved, new(id, incarnation, "Terminal", owner.Device.Id, "Host", null), ct);
-        Task<SessionService.SessionDto> Attach(Guid? target, SessionService.ProjectChoiceWrite choice) =>
-            store.Sessions.AttachAsync(id, owner.User.Id, owner.Approved, new(incarnation, target, choice), ct);
+        long revision = 1;
+        async Task<SessionService.SessionDto> Attach(Guid? target, SessionService.ProjectChoiceWrite choice)
+        {
+            var result = await store.Sessions.AttachAsync(id, owner.User.Id, owner.Approved, new(incarnation, revision, target, choice), ct);
+            revision = result.AuthorizationRevision;
+            return result;
+        }
         var stranger = new DeviceFixture(owner.User.Id, owner.Device.Id);
         var forged = new SessionService.ProjectChoiceWrite(owner.Device.Id, 5,
             Convert.ToBase64String(stranger.Sign(Proofs.SessionProject(owner.User.Id, id, incarnation, project, history, 5, owner.Device.Id))), history);

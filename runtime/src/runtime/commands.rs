@@ -1,8 +1,6 @@
 use bytes::Bytes;
 use serde_json::{Value, json};
 #[cfg(feature = "host")]
-use std::collections::BTreeSet;
-#[cfg(feature = "host")]
 use std::path::Path;
 use std::{borrow::Cow, collections::HashSet, path::PathBuf, time::Duration};
 #[cfg(feature = "host")]
@@ -19,13 +17,13 @@ use super::{Local, StartedSession};
 use crate::{
     Command, Error, Result,
     network::BackendReply,
-    protocol::{AppLifecycle, PowerBusy, parse_id},
+    protocol::{AppLifecycle, PowerBusy, SessionEntry, parse_id, same_participants},
 };
 #[cfg(feature = "host")]
 use crate::{
     Config,
     agents::{AgentStart, Launch, Launcher, RunningAgent},
-    protocol::{SessionEntry, SessionStatus},
+    protocol::SessionStatus,
     provider::{self, ConversationIdentity},
     terminal::{SessionChange, TerminalSession},
 };
@@ -1404,25 +1402,34 @@ impl Runtime {
     pub(super) fn membership_checks(&mut self, command: &Command) -> Result<Uuid> {
         let id = self.command_session(command)?;
         match command {
-            #[cfg(feature = "host")]
             Command::ShareSession {
                 expected_user_ids, ..
-            } if self.local.contains_key(&id) => {
-                if let Some(expected) = expected_user_ids
-                    && self.local.get(&id).is_some_and(|local| {
-                        expected.iter().collect::<BTreeSet<_>>()
-                            != local.entry.shared_with.iter().collect::<BTreeSet<_>>()
-                    })
+            } => {
+                if !self.hosts(&id) {
+                    return Err(Error::Refused(super::hosted_elsewhere()));
+                }
+                let session = self.require_owner(id)?;
+                if session.project_id.is_some()
+                    || expected_user_ids
+                        .as_ref()
+                        .is_some_and(|expected| !same_participants(&session.shared_with, expected))
                 {
                     return Err(Error::Refused(super::sharing_changed()));
                 }
+                #[cfg(feature = "host")]
                 self.require_publication(id)?;
             }
-            Command::ShareSession { .. } => {
-                return Err(Error::Refused(super::hosted_elsewhere()));
-            }
-            Command::AttachSession { .. } => {
-                self.require_owner(id)?;
+            Command::AttachSession {
+                expected_project_id,
+                expected_user_ids,
+                ..
+            } => {
+                let session = self.require_owner(id)?;
+                if session.project_id != *expected_project_id
+                    || !same_participants(&session.shared_with, expected_user_ids)
+                {
+                    return Err(Error::Refused(super::sharing_changed()));
+                }
                 #[cfg(feature = "host")]
                 self.require_publication(id)?;
             }
@@ -1459,8 +1466,8 @@ impl Runtime {
         Ok(())
     }
 
-    fn require_owner(&self, id: Uuid) -> Result<()> {
-        (self.hosts(&id) || self.remotes.get(&id).is_some_and(|entry| entry.is_owner))
+    fn require_owner(&self, id: Uuid) -> Result<&SessionEntry> {
+        self.owned_terminal(id)
             .ok_or_else(|| Error::Refused(text!("Only the owner can change this session.")))
     }
 
@@ -2392,10 +2399,7 @@ impl Runtime {
         if let Some(local) = self.local.get_mut(&id) {
             match command {
                 Command::RenameSession { name, .. } => self.rename_here(id, name),
-                Command::ShareSession { user_ids, .. } => {
-                    local.entry.shared_with.clone_from(user_ids);
-                    local.wanted = None;
-                }
+                Command::ShareSession { .. } => local.wanted = None,
                 Command::AttachSession { project_id, .. } => {
                     local.set_project(id, project_id.clone(), &mut self.mentions);
                     local.wanted = None;

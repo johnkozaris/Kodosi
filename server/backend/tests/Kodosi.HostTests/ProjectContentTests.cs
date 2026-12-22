@@ -194,7 +194,7 @@ public sealed class ProjectContentTests(PostgresFixture postgres)
         var removing = removal.Projects.RemoveMemberAsync(project,alice.Approved,bob.User.Id,ct);
         await pause.Reached.Task.WaitAsync(TimeSpan.FromSeconds(5),ct);
         var attaching = attachment.Sessions.AttachAsync(session, bob.User.Id, bob.Approved,
-            new(incarnation, project, bob.ProjectChoice(session, incarnation, project, 1, history)), ct);
+            new(incarnation, 1, project, bob.ProjectChoice(session, incarnation, project, 1, history)), ct);
         try {
             await store.AssertWaitsForALockAsync(attaching);
         } finally { pause.Resume.TrySetResult(); }

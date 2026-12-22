@@ -377,7 +377,7 @@ private struct SessionActions: View {
                     deps.workbench.sharingSessionId = nil
                 }
             })) {
-                SessionSharingPopover(session: session).chromeScope()
+                SessionSharingPopover(sessionId: session.id).chromeScope()
             }
         }
     }

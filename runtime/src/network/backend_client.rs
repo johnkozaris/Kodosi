@@ -826,14 +826,16 @@ impl BackendClient {
                 if operation == "session.rename" {
                     let _response:Value=self.inner.http.device(Method::PATCH,&format!("api/sessions/{id}"),&credentials,Some(json!({"incarnationId":current.incarnation_id,"expectedRevision":current.authorization_revision,"name":wire::text(&args,"name")?}))).await?;
                 } else {
-                    let project = args
-                        .get("projectId")
-                        .and_then(Value::as_str)
-                        .map(|project| {
-                            Uuid::parse_str(project)
-                                .map_err(|_| invalid("Invalid project identity."))
-                        })
-                        .transpose()?;
+                    let previous: Option<Uuid> =
+                        serde_json::from_value(args["expectedProjectId"].clone())?;
+                    let people: Vec<String> =
+                        serde_json::from_value(args["expectedUserIds"].clone())?;
+                    if current.project_id != previous
+                        || !crate::protocol::same_participants(&current.shared_with, &people)
+                    {
+                        return Err(Error::Text(crate::runtime::sharing_changed()));
+                    }
+                    let project: Option<Uuid> = serde_json::from_value(args["projectId"].clone())?;
                     let history = if let Some(project) = project {
                         self.refresh_project_keys(
                             &credentials,
@@ -847,7 +849,15 @@ impl BackendClient {
                         String::new()
                     };
                     let choice = Self::project_choice(&credentials, &current, project, &history)?;
-                    let _response:Value=self.inner.http.device(Method::PUT,&format!("api/sessions/{id}/project"),&credentials,Some(json!({"incarnationId":current.incarnation_id,"projectId":project,"choice":choice}))).await?;
+                    self.inner.http.device::<SessionDto>(
+                        Method::PUT,
+                        &format!("api/sessions/{id}/project"),
+                        &credentials,
+                        Some(json!({
+                            "incarnationId":current.incarnation_id, "expectedRevision":current.authorization_revision,
+                            "projectId":project, "choice":choice
+                        })),
+                    ).await?;
                 }
                 events.push(self.session_event().await?);
                 events.push(session_result(operation, &args));

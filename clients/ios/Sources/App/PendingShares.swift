@@ -213,7 +213,7 @@ private struct ShareReview: View {
                 .disabled(!model.canChooseDosi(computer))
             }
             ForEach(sessions) { session in
-                row(.session(session), subtitle: context(session), id: session.id) {
+                row(.session(session.audience, name: session.name), subtitle: context(session), id: session.id) {
                     AgentMark(kind: session.agent, account: session.programAccount, size: 26)
                 }
                 .disabled(session.hostOffline)
@@ -231,7 +231,9 @@ private struct ShareReview: View {
         if let folder = session.folderName, folder != session.name { parts.append(folder) }
         if !session.isOwner, let owner = session.ownerName {
             parts.append(String(localized: "Shared by \(owner)"))
-        } else if !session.sharedWith.isEmpty || session.projectId != nil {
+        } else if let project = session.projectSharingLabel {
+            parts.append(project)
+        } else if !session.isOwner || !session.sharedWith.isEmpty {
             parts.append(String(localized: "Shared"))
         }
         if session.hostOffline { parts.append(String(localized: "Offline")) }
@@ -280,7 +282,7 @@ private struct ShareReview: View {
                 HStack {
                     VStack(alignment: .leading) {
                         Text(verbatim: place.title).appTextStyle(.headline)
-                        if case let .session(session) = place {
+                        if case let .session(chosen, _) = place, let session = model.sessions.session(chosen.id) {
                             Text(verbatim: context(session)).appTextStyle(.footnote).foregroundStyle(theme.colors.inkMuted)
                         }
                     }

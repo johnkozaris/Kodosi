@@ -161,12 +161,14 @@ public final class DocumentLink: Sendable {
     }
 
     @MainActor
-    public func sendMessage(_ id: String, _ text: String, destination: String, pictures: [Data], files: [URL],
-                            literal: Bool = false, promptFor: (agent: String, incarnation: String)? = nil) async throws
-    {
+    public func sendMessage(
+        _ id: String, _ text: String, destination: String, pictures: [Data], files: [URL],
+        literal: Bool = false, promptFor: (agent: String, incarnation: String)? = nil,
+        stillCurrent: @MainActor @Sendable () -> Bool = { true },
+    ) async throws {
         guard let pipe = readyPipe, commands.account == account else { throw RuntimeError.unavailable }
         @MainActor func send(_ written: [URL]) async throws {
-            guard readyPipe == pipe, commands.account == account else { throw RuntimeError.unavailable }
+            guard readyPipe == pipe, commands.account == account, stillCurrent() else { throw RuntimeError.unavailable }
             var fields: [String: JSONValue] = [
                 "pipe": .string(pipe), "messageId": .string(id), "text": .string(text),
                 "destination": .string(destination),

@@ -295,7 +295,7 @@ mod tests {
         let behind = submit(
             &pending,
             json!({"type":"session.attachProject","sessionId":session,
-            "expectedRuntimeIncarnationId":incarnation,"projectId":null}),
+            "expectedRuntimeIncarnationId":incarnation,"projectId":null,"expectedProjectId":null,"expectedUserIds":[]}),
         );
         pending.deliver(
             &state,

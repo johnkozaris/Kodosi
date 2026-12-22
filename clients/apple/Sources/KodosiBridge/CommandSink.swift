@@ -158,19 +158,36 @@ public final class CommandSink {
     public func mutate(
         _ operation: String, session target: RuntimeSession, current: RuntimeSession?, fields: [String: JSONValue] = [:],
     ) async throws {
-        guard let current, current.incarnationId == target.incarnationId else {
-            throw RuntimeError.operation(String(localized: "This session changed. Try again.", bundle: .module))
+        guard let current, current.id == target.id, current.incarnationId == target.incarnationId else {
+            throw RuntimeError.sessionChanged
         }
+        try await mutate(operation, validated: current, fields: fields)
+    }
+
+    func share(_ operation: String, expected: SessionAudience, current: RuntimeSession?, fields: [String: JSONValue]) async throws {
+        guard let current, current.canOpen, current.isOwner, current.audience == expected else {
+            throw RuntimeError.sessionChanged
+        }
+        var fields = fields
+        fields["expectedUserIds"] = .array(expected.people.sorted().map(JSONValue.string))
+        try await mutate(operation, validated: current, fields: fields)
+    }
+
+    private func mutate(_ operation: String, validated current: RuntimeSession, fields: [String: JSONValue]) async throws {
         var fields = fields
         fields["sessionId"] = .string(current.id)
         fields["expectedRuntimeIncarnationId"] = .string(current.incarnationId)
         _ = try await request(operation, fields)
     }
 
-    public func paste(into sessionId: String, incarnation: String, text: String = "", pictures: [Data] = [], files: [URL] = []) async throws {
+    public func paste(
+        into sessionId: String, incarnation: String, text: String = "", pictures: [Data] = [], files: [URL] = [],
+        stillCurrent: @MainActor @Sendable () -> Bool = { true },
+    ) async throws {
         let owner = account
         @MainActor func paste(_ written: [URL]) async throws {
             guard account == owner else { throw RuntimeError.accountChanged }
+            guard stillCurrent() else { throw RuntimeError.unavailable }
             _ = try await request("session.paste", [
                 "sessionId": .string(sessionId), "expectedRuntimeIncarnationId": .string(incarnation), "text": .string(text),
                 "pictures": .array(written.map { .string($0.path) }), "files": .array(files.map { .string($0.path) }),

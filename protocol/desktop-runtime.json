@@ -10544,8 +10544,24 @@
               }
             ]
           },
+          "expectedProjectId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "expectedRuntimeIncarnationId": {
             "type": "string"
+          },
+          "expectedUserIds": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
           },
           "projectId": {
             "anyOf": [
@@ -10573,7 +10589,8 @@
           "type",
           "requestId",
           "sessionId",
-          "expectedRuntimeIncarnationId"
+          "expectedRuntimeIncarnationId",
+          "expectedUserIds"
         ],
         "type": "object"
       },
@@ -31149,7 +31166,7 @@
     ]
   },
   "ffiAbiVersion": 19,
-  "protocolVersion": 158,
+  "protocolVersion": 159,
   "terminal": {
     "checkpointMaxBytes": 281018368,
     "checkpointSchema": 6,

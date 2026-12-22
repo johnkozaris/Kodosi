@@ -80,10 +80,6 @@ import com.kodosi.mobile.ui.well
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
-private data class ProjectPick(val projectId: String?)
-
-private data class PeoplePick(val had: Set<String>, val chosen: Set<String>)
-
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SharingSheet(model: AppModel, session: RuntimeSession, dismiss: () -> Unit, addFriend: () -> Unit) {
@@ -162,17 +158,23 @@ private fun OwnerChoices(
     val projects by model.projects.state.collectAsStateWithLifecycle()
     val people by model.people.state.collectAsStateWithLifecycle()
     val account by model.account.state.collectAsStateWithLifecycle()
-    var projectPick by remember { mutableStateOf<ProjectPick?>(null) }
-    var peoplePick by remember { mutableStateOf<PeoplePick?>(null) }
     var failure by remember { mutableStateOf<String?>(null) }
     var sent by remember { mutableStateOf<RuntimeSession?>(null) }
     val session = sent ?: live
-    val projectId = projectPick.let { pick -> if (pick == null) session.projectId else pick.projectId }
-    val shared = session.sharedWith.toSet()
-    val had = peoplePick?.had ?: shared
-    val chosen = peoplePick?.chosen ?: shared
+    val had = session.sharedWith.toSet()
+    var projectId by remember(session.id, session.incarnationId, session.projectId, had) {
+        mutableStateOf(session.projectId)
+    }
+    var chosen by remember(session.id, session.incarnationId, session.projectId, had) {
+        mutableStateOf(had)
+    }
     val projectChanged = projectId != session.projectId
     val changed = projectChanged || chosen != had
+    val eligible = if (projectChanged) {
+        projectId == null || projects.projects.any { it.id == projectId }
+    } else {
+        (chosen - had).all { id -> people.friends.any { it.userId == id && it.identityState != "changed" } }
+    }
     Unfolding(projects.projects.isNotEmpty()) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             SectionLabel(stringResource(R.string.a_project))
@@ -184,8 +186,8 @@ private fun OwnerChoices(
                 projects.projects.forEach { project ->
                     val selected = projectId == project.id
                     ProjectChoice(project, selected, enabled = !saving) {
-                        projectPick = ProjectPick(if (selected) null else project.id)
-                        if (!selected) peoplePick = null
+                        projectId = if (selected) null else project.id
+                        chosen = had
                         failure = null
                     }
                 }
@@ -216,10 +218,7 @@ private fun OwnerChoices(
                             friend.name,
                             selected,
                             { on ->
-                                val pick = peoplePick ?: PeoplePick(shared, shared)
-                                peoplePick = pick.copy(
-                                    chosen = if (on) pick.chosen + friend.userId else pick.chosen - friend.userId
-                                )
+                                chosen = if (on) chosen + friend.userId else chosen - friend.userId
                                 failure = null
                             },
                             modifier = Modifier.alpha(if (blocked) 0.5f else 1f),
@@ -245,18 +244,20 @@ private fun OwnerChoices(
             saveTitle(projectId, projectChanged, changed, had, chosen, projects.projects, people.friends)
         },
         onClick = {
-            sent = live
+            val target = projectId
+            val users = chosen.sorted()
+            sent = session
             setSaving(true)
             failure = null
             scope.launch {
                 try {
                     if (projectChanged) {
-                        model.sessions.act("session.attachProject", live, fields("projectId" to projectId))
+                        model.sessions.attach(session, target)
                     } else {
                         model.sessions.act(
                             "session.share",
-                            live,
-                            fields("userIds" to chosen.sorted(), "expectedUserIds" to had.sorted())
+                            session,
+                            fields("userIds" to users, "expectedUserIds" to had.sorted())
                         )
                     }
                     close()
@@ -271,7 +272,7 @@ private fun OwnerChoices(
                 setSaving(false)
             }
         },
-        enabled = changed && account.online && !saving,
+        enabled = changed && eligible && account.online && !saving,
         size = ButtonSize.LARGE,
         modifier = Modifier.fillMaxWidth()
     )
