@@ -2,14 +2,6 @@ import KodosiBridge
 import KodosiDesign
 import SwiftUI
 
-struct PromptCursor: View {
-    let line: String
-
-    var body: some View {
-        CursorBlock(width: 9, height: 18, blink: .typing).id(line)
-    }
-}
-
 struct AgentTabs: View {
     struct Item: Identifiable, Equatable {
         let id: String

@@ -3,53 +3,17 @@
     import KodosiBridge
     import SwiftUI
 
-    /// SwiftUI can propose several widths per edit. Measuring must not rewrap or scroll the live editor.
-    @MainActor
-    public final class ComposerMeasurement {
-        private let container = NSTextContainer(size: .zero)
-
-        public convenience init(_ view: NSTextView) {
-            self.init(view.textStorage)
-        }
-
-        init(_ storage: NSTextStorage?) {
-            container.lineFragmentPadding = 0
-            let layout = NSLayoutManager()
-            layout.backgroundLayoutEnabled = false
-            layout.addTextContainer(container)
-            storage?.addLayoutManager(layout)
-        }
-
-        public func height(width: CGFloat, lineHeight: CGFloat, lines: Int) -> CGFloat {
-            let limit = ceil(lineHeight * CGFloat(lines))
-            guard let text = container.layoutManager?.textStorage?.string else { return lineHeight }
-            if text.utf8.count > 2048 { return limit }
-            return min(limit, max(lineHeight, height(width: width, lines: lines)))
-        }
-
-        func height(width: CGFloat, lines: Int = 0) -> CGFloat {
-            guard let layout = layout(width: width, lines: lines) else { return 0 }
-            let bottom = max(layout.usedRect(for: container).maxY, layout.extraLineFragmentRect.maxY)
-            return ceil(bottom)
-        }
-
-        func lineMiddle(at character: Int, width: CGFloat) -> CGFloat {
-            guard let layout = layout(width: width, lines: 0) else { return 0 }
-            let glyph = layout.glyphIndexForCharacter(at: character)
-            return layout.lineFragmentUsedRect(forGlyphAt: glyph, effectiveRange: nil).midY
-        }
-
-        private func layout(width: CGFloat, lines: Int) -> NSLayoutManager? {
-            guard let layout = container.layoutManager else { return nil }
-            let size = NSSize(width: min(width, .greatestFiniteMagnitude), height: .greatestFiniteMagnitude)
-            if container.containerSize != size { container.containerSize = size }
-            container.maximumNumberOfLines = lines
-            layout.ensureLayout(for: container)
-            return layout
-        }
-    }
-
     public struct ComposerTextField: NSViewRepresentable {
+        public enum Style: Equatable {
+            case message, prompt, command
+        }
+
+        public static let launcherRowHeight: CGFloat = 24
+
+        public static func commandFont(_ theme: AppTheme) -> NSFont {
+            .monospacedSystemFont(ofSize: theme.scaled(13), weight: .medium)
+        }
+
         public struct FocusRequest: Equatable, Sendable {
             private var sequence: Int
             private(set) var take = true
@@ -66,25 +30,27 @@
 
         @Environment(\.theme) private var theme
         @Environment(\.chatDraft) private var chat
-        @Binding public var text: String
-        public let placeholder: String
-        public let enabled: Bool
-        public let maxLines: Int
-        public let identifier: String
-        public let accessibilityLabelText: String?
-        public let isFocused: Bool
-        public let focusRequest: FocusRequest
-        public let caretRequest: (utf16: Int, token: Int)?
-        public let onFocusChange: (Bool) -> Void
-        public let onCaretChange: (Int?) -> Void
-        public let onSubmit: () -> Void
-        public let onTab: () -> Bool
-        public let onMove: (Int) -> Bool
-        public let onEscape: () -> Bool
+        @Binding private var text: String
+        private let style: Style
+        private let placeholder: String
+        private let enabled: Bool
+        private let maxLines: Int
+        private let identifier: String
+        private let accessibilityLabelText: String?
+        private let isFocused: Bool
+        private let focusRequest: FocusRequest
+        private let caretRequest: (utf16: Int, token: Int)?
+        private let onFocusChange: (Bool) -> Void
+        private let onCaretChange: (Int?) -> Void
+        private let onSubmit: () -> Void
+        private let onTab: () -> Bool
+        private let onMove: (Int) -> Bool
+        private let onEscape: () -> Bool
 
         public init(
             text: Binding<String>,
             placeholder: String,
+            style: Style = .message,
             enabled: Bool = true,
             maxLines: Int = 8,
             identifier: String,
@@ -100,6 +66,7 @@
             onEscape: @escaping () -> Bool = { false },
         ) {
             _text = text
+            self.style = style
             self.placeholder = placeholder
             self.enabled = enabled
             self.maxLines = maxLines
@@ -135,9 +102,9 @@
             view.minSize = .zero
             view.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
             view.textContainer?.lineFragmentPadding = 0
-            view.textContainer?.widthTracksTextView = true
+            view.textContainer?.widthTracksTextView = style != .command
             view.textContainer?.heightTracksTextView = false
-            view.layoutManager?.allowsNonContiguousLayout = true
+            view.layoutManager?.allowsNonContiguousLayout = style == .message
             view.allowsUndo = true
             view.isAutomaticQuoteSubstitutionEnabled = false
             view.isAutomaticDashSubstitutionEnabled = false
@@ -153,20 +120,18 @@
             let coordinator = context.coordinator
             coordinator.parent = self
             let view = scroll.textView
-            view.maxLines = maxLines
-            view.fit(theme)
+            view.fit(theme, style: style, maxLines: maxLines)
             view.textColor = NSColor(enabled ? theme.colors.ink : theme.colors.inkFaint)
-            view.insertionPointColor = NSColor(theme.colors.accent)
             view.selectedTextAttributes = [.backgroundColor: NSColor(theme.colors.accent.opacity(0.32))]
             view.placeholderColor = NSColor(theme.colors.inkFaint)
             view.placeholder = placeholder
             let usable = enabled && context.environment.isEnabled
             // A click on a chat that is not in use can still select it, but only the one in use takes input.
-            let editable = usable && context.environment.chatInUse
+            let editable = usable && (style != .message || context.environment.chatInUse)
             let closes = view.isEditable && !editable
             view.isEditable = editable
             view.isSelectable = usable
-            view.attachments = usable && context.environment.onScreen ? context.environment.composerAttachments : nil
+            view.attachments = style == .message && usable && context.environment.onScreen ? context.environment.composerAttachments : nil
             view.setAccessibilityIdentifier(identifier)
             view.setAccessibilityLabel(accessibilityLabelText ?? placeholder)
             view.setAccessibilityPlaceholderValue(placeholder)
@@ -206,7 +171,7 @@
             let width = max(40, proposal.width ?? 260)
             let view = scroll.textView
             let natural = view.measuredHeight(forWidth: width)
-            let height = min(natural, max(view.minimumHeight, proposal.height ?? natural))
+            let height = style == .message ? min(natural, max(view.minimumHeight, proposal.height ?? natural)) : natural
             return CGSize(width: width, height: height)
         }
 
@@ -234,7 +199,7 @@
             func applyDraft(to view: NSTextView) {
                 guard !updatingFromView else { return }
                 let text = parent.text
-                let next = parent.chat?.replyTarget
+                let next = parent.style == .message ? parent.chat?.replyTarget : nil
                 guard view.string != text || target != next else { return }
                 // Undo never brings back words that were written for something else.
                 target = next
@@ -272,12 +237,15 @@
             }
 
             public func textView(_ view: NSTextView, shouldChangeTextIn range: NSRange, replacementString text: String?) -> Bool {
-                guard let text, text.contains(where: { $0 == "\r" || $0 == "\u{000B}" || $0 == "\u{000C}" || $0 == "\u{0085}" || $0 == "\u{2028}" || $0 == "\u{2029}" }) else {
-                    return true
+                guard let text, text.unicodeScalars.contains(where: { $0 == "\t" || CharacterSet.newlines.contains($0) }) else { return true }
+                let clean: String
+                if parent.style == .command {
+                    clean = text.replacing(/[\v\t]+/, with: " ")
+                } else {
+                    let words = text.replacing(/\r\n|[\r\u{000B}\u{000C}\u{0085}\u{2028}\u{2029}]/, with: "\n")
+                    clean = parent.style == .prompt ? words.replacing(/\t+/, with: " ") : words
                 }
-                let clean = text
-                    .replacing("\r\n", with: "\n")
-                    .replacing(/[\r\u{000B}\u{000C}\u{0085}\u{2028}\u{2029}]/, with: "\n")
+                guard text != clean else { return true }
                 view.breakUndoCoalescing()
                 view.insertText(clean, replacementRange: range)
                 return false
@@ -289,7 +257,7 @@
                 parent.text = view.string
                 updatingFromView = false
                 reportCaret(view)
-                view.needsDisplay = true
+                view.wakeCaret()
                 (view.enclosingScrollView as? ComposerScrollView)?.scheduleLayoutSync(remeasure: true)
             }
 
@@ -303,7 +271,7 @@
                 case #selector(NSResponder.insertNewline(_:)), #selector(NSResponder.insertNewlineIgnoringFieldEditor(_:)):
                     guard let view = view as? ComposerTextView, view.ownsKeyboard else { return true }
                     let modifiers = view.keyModifiers
-                    if modifiers.contains(.shift) || modifiers.contains(.option) {
+                    if parent.style != .command, modifiers.contains(.shift) || modifiers.contains(.option) {
                         view.insertNewlineIgnoringFieldEditor(nil)
                     } else {
                         parent.onSubmit()
@@ -312,247 +280,24 @@
                     }
                     return true
                 case #selector(NSResponder.insertTab(_:)):
-                    return parent.onTab()
+                    if parent.style == .message { return parent.onTab() }
+                    view.window?.selectNextKeyView(nil)
+                    return true
+                case #selector(NSResponder.insertBacktab(_:)) where parent.style != .message:
+                    view.window?.selectPreviousKeyView(nil)
+                    return true
                 case #selector(NSResponder.moveUp(_:)):
                     return parent.onMove(-1)
                 case #selector(NSResponder.moveDown(_:)):
                     return parent.onMove(1)
                 case #selector(NSResponder.cancelOperation(_:)):
-                    return parent.onEscape()
+                    if parent.style == .message { return parent.onEscape() }
+                    guard !view.string.isEmpty else { return false }
+                    view.insertText("", replacementRange: NSRange(location: 0, length: view.string.utf16.count))
+                    return true
                 default:
                     return false
                 }
-            }
-        }
-    }
-
-    public final class ComposerScrollView: NSScrollView {
-        let textView = ComposerTextView(usingTextLayoutManager: false)
-        private var lastMeasuredHeight: CGFloat = 0
-        private var pendingWidthSync = false
-        private var pendingRemeasure = false
-        private var pendingFocus = false
-
-        override init(frame frameRect: NSRect) {
-            super.init(frame: frameRect)
-            drawsBackground = false
-            borderType = .noBorder
-            hasHorizontalScroller = false
-            hasVerticalScroller = true
-            autohidesScrollers = true
-            scrollerStyle = .overlay
-            textView.autoresizingMask = [.width]
-            documentView = textView
-        }
-
-        @available(*, unavailable)
-        required init?(coder _: NSCoder) {
-            fatalError("init(coder:) has not been implemented")
-        }
-
-        override public func viewDidMoveToWindow() {
-            super.viewDidMoveToWindow()
-            if pendingFocus, window != nil {
-                applyPendingFocus()
-            }
-        }
-
-        func requestFocusWhenAttached() {
-            pendingFocus = true
-            if window != nil {
-                applyPendingFocus()
-            }
-        }
-
-        func cancelPendingFocus() {
-            pendingFocus = false
-        }
-
-        private func applyPendingFocus() {
-            DispatchQueue.main.async { [weak self] in
-                guard let self, pendingFocus, textView.isEditable, let window else { return }
-                pendingFocus = false
-                if window.firstResponder !== textView {
-                    window.makeFirstResponder(textView)
-                }
-            }
-        }
-
-        func scheduleLayoutSync(remeasure: Bool) {
-            if remeasure {
-                pendingRemeasure = true
-            }
-            guard !pendingWidthSync else { return }
-            pendingWidthSync = true
-            DispatchQueue.main.async { [weak self] in
-                guard let self else { return }
-                let shouldRemeasure = pendingRemeasure
-                pendingWidthSync = false
-                pendingRemeasure = false
-                syncDocumentWidth()
-                if shouldRemeasure {
-                    if needsSwiftUIRemeasure() {
-                        invalidateIntrinsicContentSize()
-                    }
-                    textView.scrollRangeToVisible(textView.selectedRange())
-                }
-            }
-        }
-
-        override public func layout() {
-            super.layout()
-            let width = contentSize.width
-            guard width > 0 else { return }
-            let needsResize = abs(textView.frame.width - width) > 0.5
-                || textView.frame.height < contentSize.height
-                || (textView.textContainer.map { abs($0.containerSize.width - width) > 0.5 } ?? false)
-            if needsResize {
-                scheduleLayoutSync(remeasure: false)
-            }
-        }
-
-        func needsSwiftUIRemeasure() -> Bool {
-            let width = max(40, contentSize.width)
-            let next = textView.measuredHeight(forWidth: width)
-            if abs(next - lastMeasuredHeight) > 0.5 {
-                lastMeasuredHeight = next
-                return true
-            }
-            return false
-        }
-
-        func syncDocumentWidth() {
-            if scrollerStyle != .overlay {
-                scrollerStyle = .overlay
-            }
-            let width = contentSize.width
-            guard width > 0 else { return }
-            if abs(textView.frame.width - width) > 0.5 || textView.frame.height < contentSize.height {
-                let height = max(textView.frame.height, contentSize.height)
-                textView.frame = NSRect(origin: .zero, size: NSSize(width: width, height: height))
-            }
-            if let container = textView.textContainer, abs(container.containerSize.width - width) > 0.5 {
-                container.containerSize = NSSize(width: width, height: .greatestFiniteMagnitude)
-            }
-        }
-    }
-
-    public final class ComposerTextView: NSTextView {
-        var maxLines = 8
-        var onFocusChange: ((Bool) -> Void)?
-        weak var attachments: DraftAttachments?
-        private(set) var keyModifiers: NSEvent.ModifierFlags = []
-
-        override public func keyDown(with event: NSEvent) {
-            // A replayed key can differ from NSApp.currentEvent.
-            let previous = keyModifiers
-            keyModifiers = event.modifierFlags
-            defer { keyModifiers = previous }
-            super.keyDown(with: event)
-        }
-
-        public func acceptsInput(for draft: DraftAttachments) -> Bool {
-            ownsKeyboard && attachments === draft
-        }
-
-        var ownsKeyboard: Bool {
-            guard isEditable, !isHiddenOrHasHiddenAncestor, let window else { return false }
-            return window.isKeyWindow && window.firstResponder === self
-        }
-
-        override public func paste(_ sender: Any?) {
-            guard ownsKeyboard else { return }
-            super.paste(sender)
-        }
-
-        override public var readablePasteboardTypes: [NSPasteboard.PasteboardType] {
-            guard isEditable, attachments != nil else { return super.readablePasteboardTypes }
-            return [.fileURL] + super.readablePasteboardTypes + DraftAttachments.pictureTypes
-        }
-
-        override public func readSelection(from board: NSPasteboard, type: NSPasteboard.PasteboardType) -> Bool {
-            if type == .fileURL || DraftAttachments.pictureTypes.contains(type) {
-                guard ownsKeyboard else { return false }
-                return attach(from: board)
-            }
-            return super.readSelection(from: board, type: type)
-        }
-
-        override public func performDragOperation(_ sender: any NSDraggingInfo) -> Bool {
-            // A drop targets the field under the pointer, even in a window without keyboard focus.
-            attach(from: sender.draggingPasteboard) || super.performDragOperation(sender)
-        }
-
-        private func attach(from board: NSPasteboard) -> Bool {
-            isSelectable && !isHiddenOrHasHiddenAncestor && attachments?.attach(from: board) == true
-        }
-
-        var placeholder = "" {
-            didSet {
-                if placeholder != oldValue {
-                    needsDisplay = true
-                }
-            }
-        }
-
-        var placeholderColor = NSColor.secondaryLabelColor {
-            didSet {
-                if placeholderColor != oldValue {
-                    needsDisplay = true
-                }
-            }
-        }
-
-        private var fittedFont: NSFont?
-        private var lineHeight: CGFloat = 18
-
-        private lazy var measurement = ComposerMeasurement(self)
-
-        func fit(_ theme: AppTheme) {
-            let next = KodosiFont.native(theme.appFont, size: theme.scaled(14), weight: .regular)
-            guard next != fittedFont else { return }
-            fittedFont = next
-            font = next
-            lineHeight = max(16, ceil(layoutManager?.defaultLineHeight(for: next) ?? next.pointSize * 1.3))
-            typingAttributes = [.font: next, .foregroundColor: NSColor(theme.colors.ink)]
-            needsDisplay = true
-        }
-
-        var minimumHeight: CGFloat {
-            lineHeight + textContainerInset.height * 2
-        }
-
-        override public func scrollToVisible(_ rect: NSRect) -> Bool {
-            guard let scroll = enclosingScrollView, frame.height > scroll.contentSize.height else { return false }
-            return super.scrollToVisible(rect)
-        }
-
-        func measuredHeight(forWidth width: CGFloat) -> CGFloat {
-            measurement.height(width: width, lineHeight: lineHeight, lines: maxLines) + textContainerInset.height * 2
-        }
-
-        override public func becomeFirstResponder() -> Bool {
-            let ok = super.becomeFirstResponder()
-            if ok {
-                onFocusChange?(true)
-            }
-            return ok
-        }
-
-        override public func resignFirstResponder() -> Bool {
-            let ok = super.resignFirstResponder()
-            if ok {
-                onFocusChange?(false)
-            }
-            return ok
-        }
-
-        override public func draw(_ dirtyRect: NSRect) {
-            super.draw(dirtyRect)
-            if string.isEmpty, !placeholder.isEmpty {
-                let origin = textContainerOrigin
-                let font = fittedFont ?? font ?? NSFont.systemFont(ofSize: 14)
-                (placeholder as NSString).draw(at: origin, withAttributes: [.font: font, .foregroundColor: placeholderColor])
             }
         }
     }

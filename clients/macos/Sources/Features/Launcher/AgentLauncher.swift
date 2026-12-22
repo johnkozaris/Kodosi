@@ -279,14 +279,14 @@ struct AgentLauncher: View {
             folderKey.disabled(!available)
             if let info, info.installed {
                 Text(verbatim: "❯")
-                    .font(Font(PromptTextView.font(terminalTheme) as CTFont))
+                    .font(Font(ComposerTextField.commandFont(terminalTheme) as CTFont))
                     .foregroundStyle(ink.accent)
                     .padding(.leading, 4)
                     .fixedSize()
                     .layoutPriority(1)
                     .accessibilityHidden(true)
                 Text(verbatim: info.program)
-                    .font(Font(PromptTextView.font(terminalTheme) as CTFont))
+                    .font(Font(ComposerTextField.commandFont(terminalTheme) as CTFont))
                     .foregroundStyle(info.kind.commandInk(in: terminalTheme))
                     .fixedSize()
                     .layoutPriority(1)
@@ -309,35 +309,37 @@ struct AgentLauncher: View {
                     Text(verbatim: info.install)
                         .foregroundStyle(ink.inkMuted)
                         .lineLimit(2)
-                    PromptCursor(line: info.install)
+                    CursorBlock(width: 9, height: 18, blink: .typing).id(info.install)
                 }
-                .font(Font(PromptTextView.font(terminalTheme) as CTFont))
+                .font(Font(ComposerTextField.commandFont(terminalTheme) as CTFont))
             } else if let info {
-                PromptField(
+                ComposerTextField(
                     text: input(\.prompt),
-                    hint: String(localized: "Ask \(info.kind.label)…"),
-                    label: String(localized: "First prompt"),
-                    monospaced: false,
-                    focus: focus + focusRequest,
-                    submit: start,
+                    placeholder: String(localized: "Ask \(info.kind.label)…"),
+                    style: .prompt,
+                    maxLines: 9,
+                    identifier: "launcher.prompt",
+                    accessibilityLabel: String(localized: "First prompt"),
+                    focusRequest: .init(focus + focusRequest),
+                    onSubmit: start,
                 )
-                .accessibilityIdentifier("launcher.prompt")
             } else {
                 HStack(alignment: .top, spacing: 7) {
                     Text(verbatim: "❯")
-                        .font(Font(PromptTextView.font(terminalTheme) as CTFont))
+                        .font(Font(ComposerTextField.commandFont(terminalTheme) as CTFont))
                         .foregroundStyle(ink.accent)
-                        .controlHeight(PromptTextView.rowHeight)
+                        .controlHeight(ComposerTextField.launcherRowHeight)
                         .accessibilityHidden(true)
-                    PromptField(
+                    ComposerTextField(
                         text: input(\.command),
-                        hint: String(localized: "Type a command"),
-                        label: String(localized: "Command"),
-                        monospaced: true,
-                        focus: focus + focusRequest,
-                        submit: start,
+                        placeholder: String(localized: "Type a command"),
+                        style: .command,
+                        maxLines: 5,
+                        identifier: "launcher.prompt",
+                        accessibilityLabel: String(localized: "Command"),
+                        focusRequest: .init(focus + focusRequest),
+                        onSubmit: start,
                     )
-                    .accessibilityIdentifier("launcher.prompt")
                 }
             }
         }
