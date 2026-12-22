@@ -5,17 +5,16 @@ import { cn } from "../../parts/cn";
 import { rule } from "../../parts/rows";
 import { QuietLink } from "../../parts/text";
 import { PersonCheckRow, usePersonCheck } from "../captcha";
+import { say } from "../i18n";
 import { Stage } from "../stage";
 import type { Page } from "./props";
 
 export function CheckPage({
   kcContext,
-  i18n,
 }: Page<"turnstile-form.ftl" | "turnstile-registration-form.ftl">) {
   const { url } = kcContext;
-  const { msgStr } = i18n;
   const form = "kc-turnstile-form";
-  const check = usePersonCheck(kcContext, form, i18n);
+  const check = usePersonCheck(kcContext, form);
   const body = useRef<HTMLFormElement>(null);
   const reset = "isResetFlow" in kcContext && kcContext.isResetFlow;
   const joins =
@@ -30,16 +29,15 @@ export function CheckPage({
   return (
     <Stage
       kcContext={kcContext}
-      i18n={i18n}
-      title={msgStr(reset ? "kdsForgotTitle" : joins ? "kdsJoinTitle" : "kdsSignIn")}
-      lead={msgStr("kdsPersonCheckLead")}
+      title={say(reset ? "kdsForgotTitle" : joins ? "kdsJoinTitle" : "kdsSignIn")}
+      lead={say("kdsPersonCheckLead")}
       wrong={stopped}
       quiet={check.refused}
       waits={!check.passed && !check.failed}
-      below={<QuietLink href={url.loginUrl}>{msgStr("kdsBackToSignIn")}</QuietLink>}
+      below={<QuietLink href={url.loginUrl}>{say("kdsBackToSignIn")}</QuietLink>}
     >
       <form ref={body} id={form} action={url.loginAction} method="post" onSubmit={check.hold}>
-        <PersonCheckRow check={check} i18n={i18n} />
+        <PersonCheckRow check={check} />
         <div className={cn(rule, "p-3")}>
           <button
             type="submit"
@@ -48,7 +46,7 @@ export function CheckPage({
             value="true"
             className={buttonClass({ variant: "primary", size: "lg", className: "w-full" })}
           >
-            {msgStr("kdsContinue")}
+            {say("kdsContinue")}
           </button>
         </div>
       </form>

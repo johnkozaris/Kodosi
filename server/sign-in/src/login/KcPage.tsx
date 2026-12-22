@@ -1,7 +1,7 @@
 import { lazy } from "react";
 
 import { Opening } from "../frame/opening";
-import { type I18n, useI18n } from "./i18n";
+import { say, speak } from "./i18n";
 import type { KcContext } from "./KcContext";
 import { DeviceCode, Grant } from "./pages/device";
 import { NewPasskey, Passkey, PasskeyFailed } from "./pages/passkey";
@@ -10,39 +10,39 @@ import { Login, LoginPassword, LoginUsername, PasskeyAtName } from "./pages/sign
 const AccountActions = lazy(() => import("./AccountActions"));
 
 export default function KcPage({ kcContext }: { kcContext: KcContext }) {
-  const { i18n } = useI18n({ kcContext });
+  speak(kcContext);
   return (
     <Opening
-      problem={i18n.msgStr("kdsErrorTitle")}
-      action={i18n.msgStr("kdsBackToSignIn")}
+      problem={say("kdsErrorTitle")}
+      action={say("kdsBackToSignIn")}
       href={kcContext.url.loginRestartFlowUrl || kcContext.url.loginUrl}
     >
-      <Route kcContext={kcContext} i18n={i18n} />
+      <Route kcContext={kcContext} />
     </Opening>
   );
 }
 
-function Route({ kcContext, i18n }: { kcContext: KcContext; i18n: I18n }) {
+function Route({ kcContext }: { kcContext: KcContext }) {
   switch (kcContext.pageId) {
     case "login.ftl":
-      return <Login kcContext={kcContext} i18n={i18n} />;
+      return <Login kcContext={kcContext} />;
     case "login-username.ftl":
-      return <LoginUsername kcContext={kcContext} i18n={i18n} />;
+      return <LoginUsername kcContext={kcContext} />;
     case "login-password.ftl":
-      return <LoginPassword kcContext={kcContext} i18n={i18n} />;
+      return <LoginPassword kcContext={kcContext} />;
     case "login-oauth2-device-verify-user-code.ftl":
-      return <DeviceCode kcContext={kcContext} i18n={i18n} />;
+      return <DeviceCode kcContext={kcContext} />;
     case "login-oauth-grant.ftl":
-      return <Grant kcContext={kcContext} i18n={i18n} />;
+      return <Grant kcContext={kcContext} />;
     case "webauthn-authenticate.ftl":
-      return <Passkey kcContext={kcContext} i18n={i18n} />;
+      return <Passkey kcContext={kcContext} />;
     case "login-passkeys-conditional-authenticate.ftl":
-      return <PasskeyAtName kcContext={kcContext} i18n={i18n} />;
+      return <PasskeyAtName kcContext={kcContext} />;
     case "webauthn-register.ftl":
-      return <NewPasskey kcContext={kcContext} i18n={i18n} />;
+      return <NewPasskey kcContext={kcContext} />;
     case "webauthn-error.ftl":
-      return <PasskeyFailed kcContext={kcContext} i18n={i18n} />;
+      return <PasskeyFailed kcContext={kcContext} />;
     default:
-      return <AccountActions kcContext={kcContext} i18n={i18n} />;
+      return <AccountActions kcContext={kcContext} />;
   }
 }

@@ -3,6 +3,7 @@ import { use, useMemo } from "react";
 import { buttonClass } from "../../parts/button";
 import { cn } from "../../parts/cn";
 import { rule } from "../../parts/rows";
+import { say } from "../i18n";
 import { Stage } from "../stage";
 import type { Page } from "./props";
 
@@ -18,15 +19,13 @@ export function useTerms(text: string) {
   return useMemo(() => module?.sanitizeTerms(text), [module, text]);
 }
 
-export function Terms({ kcContext, i18n }: Page<"terms.ftl">) {
+export function Terms({ kcContext }: Page<"terms.ftl">) {
   const { url } = kcContext;
-  const { msgStr } = i18n;
-  const terms = useTerms(msgStr("termsText").trim());
+  const terms = useTerms(say("termsText").trim());
   return (
     <Stage
       kcContext={kcContext}
-      i18n={i18n}
-      title={msgStr("kdsTermsTitle")}
+      title={say("kdsTermsTitle")}
       quiet={kcContext.message?.type === "warning"}
       wide
     >
@@ -48,7 +47,7 @@ export function Terms({ kcContext, i18n }: Page<"terms.ftl">) {
           value="true"
           className={buttonClass({ variant: "ghost" })}
         >
-          {msgStr("kdsDecline")}
+          {say("kdsDecline")}
         </button>
         <button
           type="submit"
@@ -57,7 +56,7 @@ export function Terms({ kcContext, i18n }: Page<"terms.ftl">) {
           value="true"
           className={buttonClass({ variant: "primary", className: "px-6" })}
         >
-          {msgStr("kdsAccept")}
+          {say("kdsAccept")}
         </button>
       </form>
     </Stage>

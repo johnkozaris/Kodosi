@@ -5,6 +5,7 @@ import { CodeCells } from "../../parts/code";
 import { ActionRow, Go, TextRow } from "../../parts/rows";
 import { QuietLink, quietLink } from "../../parts/text";
 import { IconTile } from "../../parts/tile";
+import { say } from "../i18n";
 import { Stage } from "../stage";
 import type { Page } from "./props";
 
@@ -64,17 +65,15 @@ function useResend(seconds: number, resent: boolean) {
   };
 }
 
-export function Email({ kcContext, i18n }: Page<"kodosi-email.ftl">) {
+export function Email({ kcContext }: Page<"kodosi-email.ftl">) {
   const { url, messagesPerField, kodosiFlow, kodosiEmail, kodosiBack } = kcContext;
-  const { msgStr } = i18n;
   const wrong = messagesPerField.existsError("email");
   const form = "kodosi-email-form";
   return (
     <Stage
       kcContext={kcContext}
-      i18n={i18n}
-      title={msgStr("kdsEmailTitle")}
-      lead={msgStr("kdsEmailLead")}
+      title={say("kdsEmailTitle")}
+      lead={say("kdsEmailLead")}
       wrong={wrong}
       problem={wrong ? messagesPerField.get("email") : undefined}
       quiet={wrong}
@@ -82,11 +81,11 @@ export function Email({ kcContext, i18n }: Page<"kodosi-email.ftl">) {
         <>
           {kodosiBack && (
             <button type="submit" form={form} name="back" value="true" className={quietLink}>
-              {msgStr("kdsBack")}
+              {say("kdsBack")}
             </button>
           )}
           {kodosiFlow === "sign-up" && (
-            <QuietLink href={url.loginUrl}>{msgStr("kdsHaveAccount")}</QuietLink>
+            <QuietLink href={url.loginUrl}>{say("kdsHaveAccount")}</QuietLink>
           )}
         </>
       }
@@ -96,22 +95,21 @@ export function Email({ kcContext, i18n }: Page<"kodosi-email.ftl">) {
           id="email"
           name="email"
           type="email"
-          label={msgStr("kdsEmail")}
+          label={say("kdsEmail")}
           defaultValue={kodosiEmail ?? ""}
           autoFocus
           autoComplete="email"
           required
           aria-invalid={wrong}
-          end={<Go label={msgStr("kdsSendCode")} />}
+          end={<Go label={say("kdsSendCode")} />}
         />
       </form>
     </Stage>
   );
 }
 
-export function MailCode({ kcContext, i18n }: Page<"kodosi-code.ftl">) {
+export function MailCode({ kcContext }: Page<"kodosi-code.ftl">) {
   const { url, messagesPerField, kodosiLogin, kodosiFlow, kodosiEmail, kodosiDigits } = kcContext;
-  const { msgStr } = i18n;
   const reset = kodosiFlow === "reset";
   const recipient = reset ? kodosiLogin : kodosiEmail;
   const wrong = messagesPerField.existsError("code");
@@ -119,13 +117,13 @@ export function MailCode({ kcContext, i18n }: Page<"kodosi-code.ftl">) {
   const inbox = inboxOf(recipient);
   const { wait, sent } = useResend(kcContext.kodosiWait, kcContext.kodosiResent);
 
-  const later = <span className="tabular-nums">{msgStr("kdsSendAgainIn", `${wait}`)}</span>;
+  const later = <span className="tabular-nums">{say("kdsSendAgainIn", `${wait}`)}</span>;
   const resend = sent ? (
     <ActionRow
       type="button"
       disabled
       tile={<IconTile tint="green" icon={<Check />} />}
-      title={<span className="pop inline-block">{msgStr("kdsSentAgain")}</span>}
+      title={<span className="pop inline-block">{say("kdsSentAgain")}</span>}
       detail={wait > 0 && later}
     />
   ) : wait > 0 ? (
@@ -133,7 +131,7 @@ export function MailCode({ kcContext, i18n }: Page<"kodosi-code.ftl">) {
       type="button"
       disabled
       tile={<IconTile tint="teal" icon={<Mail />} />}
-      title={msgStr("kdsSendNewCode")}
+      title={say("kdsSendNewCode")}
       detail={later}
     />
   ) : (
@@ -141,25 +139,24 @@ export function MailCode({ kcContext, i18n }: Page<"kodosi-code.ftl">) {
       name="resend"
       value="true"
       tile={<IconTile tint="teal" icon={<Mail />} />}
-      title={msgStr("kdsSendNewCode")}
+      title={say("kdsSendNewCode")}
     />
   );
 
   return (
     <Stage
       kcContext={kcContext}
-      i18n={i18n}
-      title={msgStr("kdsMailCodeTitle")}
-      lead={recipient && msgStr(reset ? "kdsMailCodeLeadReset" : "kdsMailCodeLead", recipient)}
+      title={say("kdsMailCodeTitle")}
+      lead={recipient && say(reset ? "kdsMailCodeLeadReset" : "kdsMailCodeLead", recipient)}
       wrong={wrong}
       problem={wrong ? messagesPerField.get("code") : undefined}
       quiet={wrong}
       below={
         reset ? (
-          <QuietLink href={url.loginUrl}>{msgStr("kdsBackToSignIn")}</QuietLink>
+          <QuietLink href={url.loginUrl}>{say("kdsBackToSignIn")}</QuietLink>
         ) : (
           <button type="submit" form={form} name="other" value="true" className={quietLink}>
-            {msgStr("kdsOtherEmail")}
+            {say("kdsOtherEmail")}
           </button>
         )
       }
@@ -170,7 +167,7 @@ export function MailCode({ kcContext, i18n }: Page<"kodosi-code.ftl">) {
           name="code"
           length={kodosiDigits}
           half
-          label={msgStr("kdsMailCode")}
+          label={say("kdsMailCode")}
           invalid={wrong}
           autoFocus
         />
@@ -180,7 +177,7 @@ export function MailCode({ kcContext, i18n }: Page<"kodosi-code.ftl">) {
             target="_blank"
             rel="noreferrer"
             tile={<IconTile tint="teal" icon={<Mail />} waits />}
-            title={msgStr("kdsOpenMail", inbox.name)}
+            title={say("kdsOpenMail", inbox.name)}
             end={<SquareArrowUpRightExit className="size-4 shrink-0 text-ink-faint" />}
           />
         )}

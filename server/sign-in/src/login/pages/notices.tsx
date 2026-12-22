@@ -13,95 +13,82 @@ import { useEffect } from "react";
 import { buttonClass } from "../../parts/button";
 import { cn } from "../../parts/cn";
 import { ActionRow, rule } from "../../parts/rows";
-import { plain, QuietLink, quietLink } from "../../parts/text";
+import { QuietLink, quietLink } from "../../parts/text";
 import { IconTile } from "../../parts/tile";
 import { dropCode } from "../device";
-import { isMessage } from "../i18n";
+import { isMessage, plain, say, sayKey } from "../i18n";
 import { Stage } from "../stage";
 import type { Page } from "./props";
 
-function Connected({ kcContext, i18n }: Page<"info.ftl">) {
-  const { msgStr } = i18n;
+function Connected({ kcContext }: Page<"info.ftl">) {
   useEffect(dropCode, []);
   return (
     <Stage
       kcContext={kcContext}
-      i18n={i18n}
-      title={msgStr("kdsDoneTitle")}
-      lead={msgStr("kdsDoneLead")}
+      title={say("kdsDoneTitle")}
+      lead={say("kdsDoneLead")}
       sign="done"
       banner
       quiet
       foot={
         <p className="rise font-mono text-caption text-ink-muted [animation-delay:0.5s]">
-          {msgStr("kdsTagline")}
+          {say("kdsTagline")}
         </p>
       }
     />
   );
 }
 
-function Deleted({ kcContext, i18n }: Page<"info.ftl">) {
-  const { msgStr } = i18n;
+function Deleted({ kcContext }: Page<"info.ftl">) {
   useEffect(dropCode, []);
   return (
     <Stage
       kcContext={kcContext}
-      i18n={i18n}
-      title={msgStr("kdsDeletedTitle")}
-      lead={msgStr("kdsDeletedLead")}
+      title={say("kdsDeletedTitle")}
+      lead={say("kdsDeletedLead")}
       quiet
     />
   );
 }
 
-function Denied({ kcContext, i18n }: Page<"info.ftl" | "error.ftl">) {
-  const { msgStr } = i18n;
+function Denied({ kcContext }: Page<"info.ftl" | "error.ftl">) {
   useEffect(dropCode, []);
   return (
-    <Stage
-      kcContext={kcContext}
-      i18n={i18n}
-      title={msgStr("kdsDeniedTitle")}
-      lead={msgStr("kdsDeniedLead")}
-      quiet
-    />
+    <Stage kcContext={kcContext} title={say("kdsDeniedTitle")} lead={say("kdsDeniedLead")} quiet />
   );
 }
 
-export function Info({ kcContext, i18n }: Page<"info.ftl">) {
+export function Info({ kcContext }: Page<"info.ftl">) {
   const { messageHeader, message, requiredActions, skipLink, pageRedirectUri, actionUri } =
     kcContext;
   const client = kcContext.client as typeof kcContext.client | undefined;
-  const { msgStr, advancedMsgStr } = i18n;
-  if (isMessage(i18n, messageHeader, "oauth2DeviceVerificationCompleteHeader"))
-    return <Connected kcContext={kcContext} i18n={i18n} />;
-  if (isMessage(i18n, message.summary, "userDeletedSuccessfully"))
-    return <Deleted kcContext={kcContext} i18n={i18n} />;
-  if (isMessage(i18n, message.summary, "oauth2DeviceConsentDeniedMessage"))
-    return <Denied kcContext={kcContext} i18n={i18n} />;
+  if (isMessage(messageHeader, "oauth2DeviceVerificationCompleteHeader"))
+    return <Connected kcContext={kcContext} />;
+  if (isMessage(message.summary, "userDeletedSuccessfully"))
+    return <Deleted kcContext={kcContext} />;
+  if (isMessage(message.summary, "oauth2DeviceConsentDeniedMessage"))
+    return <Denied kcContext={kcContext} />;
 
-  const failed = isMessage(i18n, messageHeader, "oauth2DeviceVerificationFailedHeader");
-  const program = client?.name ? advancedMsgStr(client.name) : "Kodosi";
-  const steps = requiredActions?.map((step) => advancedMsgStr(`requiredAction.${step}`)).join(", ");
+  const failed = isMessage(messageHeader, "oauth2DeviceVerificationFailedHeader");
+  const program = client?.name ? sayKey(client.name) : "Kodosi";
+  const steps = requiredActions?.map((step) => sayKey(`requiredAction.${step}`)).join(", ");
   const on = skipLink
     ? undefined
     : pageRedirectUri
-      ? { href: pageRedirectUri, label: msgStr("kdsBackTo", program) }
+      ? { href: pageRedirectUri, label: say("kdsBackTo", program) }
       : actionUri
-        ? { href: actionUri, label: msgStr("kdsContinue") }
+        ? { href: actionUri, label: say("kdsContinue") }
         : client?.baseUrl
-          ? { href: client.baseUrl, label: msgStr("kdsBackTo", program) }
+          ? { href: client.baseUrl, label: say("kdsBackTo", program) }
           : undefined;
-  const said = plain(messageHeader ? advancedMsgStr(messageHeader) : message.summary).trim();
+  const said = plain(messageHeader ? sayKey(messageHeader) : message.summary).trim();
   const short = said.length <= 34;
-  const title = short ? said.replace(/\.$/, "") : msgStr(on ? "kdsOneMoreStep" : "kdsNoteTitle");
+  const title = short ? said.replace(/\.$/, "") : say(on ? "kdsOneMoreStep" : "kdsNoteTitle");
   const more = messageHeader ? plain(message.summary) : steps;
   const out = location.pathname.includes("/openid-connect/logout");
   return (
     <Stage
       kcContext={kcContext}
-      i18n={i18n}
       title={title}
       lead={short ? more : [said, more].filter(Boolean).join(" ")}
       {...(failed
@@ -122,17 +109,15 @@ export function Info({ kcContext, i18n }: Page<"info.ftl">) {
   );
 }
 
-export function Failure({ kcContext, i18n }: Page<"error.ftl">) {
+export function Failure({ kcContext }: Page<"error.ftl">) {
   const { message, client, skipLink } = kcContext;
-  const { msgStr, advancedMsgStr } = i18n;
   useEffect(dropCode, []);
-  if (isMessage(i18n, message.summary, "oauth2DeviceConsentDeniedMessage"))
-    return <Denied kcContext={kcContext} i18n={i18n} />;
+  if (isMessage(message.summary, "oauth2DeviceConsentDeniedMessage"))
+    return <Denied kcContext={kcContext} />;
   return (
     <Stage
       kcContext={kcContext}
-      i18n={i18n}
-      title={msgStr("kdsErrorTitle")}
+      title={say("kdsErrorTitle")}
       lead={plain(message.summary)}
       sign="failed"
       quiet
@@ -142,48 +127,45 @@ export function Failure({ kcContext, i18n }: Page<"error.ftl">) {
           href={client.baseUrl}
           id="backToApplication"
           tile={<IconTile tint="copper" icon={<ArrowRight />} />}
-          title={msgStr("kdsBackTo", client.name ? advancedMsgStr(client.name) : "Kodosi")}
+          title={say("kdsBackTo", client.name ? sayKey(client.name) : "Kodosi")}
         />
       )}
     </Stage>
   );
 }
 
-export function Expired({ kcContext, i18n }: Page<"login-page-expired.ftl">) {
+export function Expired({ kcContext }: Page<"login-page-expired.ftl">) {
   const { url } = kcContext;
-  const { msgStr } = i18n;
   return (
-    <Stage kcContext={kcContext} i18n={i18n} title={msgStr("kdsExpiredTitle")}>
+    <Stage kcContext={kcContext} title={say("kdsExpiredTitle")}>
       <ActionRow
         href={url.loginRestartFlowUrl}
         id="loginRestartLink"
         tile={<IconTile tint="copper" icon={<RotateCcw />} />}
-        title={msgStr("kdsStartAgain")}
+        title={say("kdsStartAgain")}
       />
       <ActionRow
         href={url.loginAction}
         id="loginContinueLink"
         tile={<IconTile tint="shell" icon={<ArrowRight />} />}
-        title={msgStr("kdsContinueWhere")}
+        title={say("kdsContinueWhere")}
       />
     </Stage>
   );
 }
 
-export function SignOut({ kcContext, i18n }: Page<"logout-confirm.ftl">) {
+export function SignOut({ kcContext }: Page<"logout-confirm.ftl">) {
   const { url, logoutConfirm } = kcContext;
   const client = kcContext.client as typeof kcContext.client | undefined;
-  const { msgStr, advancedMsgStr } = i18n;
   return (
     <Stage
       kcContext={kcContext}
-      i18n={i18n}
-      title={msgStr("kdsSignOutTitle")}
+      title={say("kdsSignOutTitle")}
       below={
         !logoutConfirm.skipLink &&
         client?.baseUrl && (
           <QuietLink href={client.baseUrl}>
-            {msgStr("kdsBackTo", client.name ? advancedMsgStr(client.name) : "Kodosi")}
+            {say("kdsBackTo", client.name ? sayKey(client.name) : "Kodosi")}
           </QuietLink>
         )
       }
@@ -194,7 +176,7 @@ export function SignOut({ kcContext, i18n }: Page<"logout-confirm.ftl">) {
           id="kc-logout"
           value="true"
           tile={<IconTile tint="shell" icon={<LogOut />} />}
-          title={msgStr("kdsSignOut")}
+          title={say("kdsSignOut")}
         />
         <input type="hidden" name="session_code" value={logoutConfirm.code} />
       </form>
@@ -202,19 +184,17 @@ export function SignOut({ kcContext, i18n }: Page<"logout-confirm.ftl">) {
   );
 }
 
-export function RemoveWay({ kcContext, i18n }: Page<"delete-credential.ftl">) {
+export function RemoveWay({ kcContext }: Page<"delete-credential.ftl">) {
   const { url, credentialLabel } = kcContext;
-  const { msgStr } = i18n;
   const form = "kc-delete-credential";
   return (
     <Stage
       kcContext={kcContext}
-      i18n={i18n}
-      tab={msgStr("kdsRemove")}
-      title={msgStr("kdsRemoveTitle", credentialLabel)}
+      tab={say("kdsRemove")}
+      title={say("kdsRemoveTitle", credentialLabel)}
       below={
         <button type="submit" form={form} name="cancel-aia" value="true" className={quietLink}>
-          {msgStr("kdsCancel")}
+          {say("kdsCancel")}
         </button>
       }
     >
@@ -224,33 +204,31 @@ export function RemoveWay({ kcContext, i18n }: Page<"delete-credential.ftl">) {
           id="kc-accept"
           value="true"
           tile={<IconTile tint="red" icon={<Trash />} />}
-          title={msgStr("kdsRemove")}
+          title={say("kdsRemove")}
         />
       </form>
     </Stage>
   );
 }
 
-export function DeleteAccount({ kcContext, i18n }: Page<"delete-account-confirm.ftl">) {
+export function DeleteAccount({ kcContext }: Page<"delete-account-confirm.ftl">) {
   const { url, triggered_from_aia } = kcContext;
-  const { msgStr } = i18n;
   const form = "kc-delete-account";
   const lines = [
-    { icon: UserRoundX, text: msgStr("kdsDeleteGoes") },
-    { icon: DoorClosed, text: msgStr("kdsDeleteProjects") },
-    { icon: MessageSquareText, text: msgStr("kdsDeleteWords") },
-    { icon: SquareTerminal, text: msgStr("kdsDeleteSessions") },
+    { icon: UserRoundX, text: say("kdsDeleteGoes") },
+    { icon: DoorClosed, text: say("kdsDeleteProjects") },
+    { icon: MessageSquareText, text: say("kdsDeleteWords") },
+    { icon: SquareTerminal, text: say("kdsDeleteSessions") },
   ];
   return (
     <Stage
       kcContext={kcContext}
-      i18n={i18n}
-      title={msgStr("kdsDeleteTitle")}
-      lead={msgStr("kdsDeleteLead")}
+      title={say("kdsDeleteTitle")}
+      lead={say("kdsDeleteLead")}
       below={
         triggered_from_aia && (
           <button type="submit" form={form} name="cancel-aia" value="true" className={quietLink}>
-            {msgStr("kdsKeepAccount")}
+            {say("kdsKeepAccount")}
           </button>
         )
       }
@@ -279,7 +257,7 @@ export function DeleteAccount({ kcContext, i18n }: Page<"delete-account-confirm.
           className={buttonClass({ variant: "danger", size: "lg", className: "w-full" })}
         >
           <Trash />
-          {msgStr("kdsDelete")}
+          {say("kdsDelete")}
         </button>
       </form>
     </Stage>

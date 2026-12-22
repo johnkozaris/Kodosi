@@ -3,7 +3,7 @@ import { type SubmitEvent, useCallback, useEffect, useRef, useState } from "reac
 
 import { cn } from "../parts/cn";
 import { RowAction, rule } from "../parts/rows";
-import { type I18n, isMessage } from "./i18n";
+import { isMessage, say } from "./i18n";
 import type { KcContext } from "./KcContext";
 
 interface PersonCheck {
@@ -95,7 +95,7 @@ interface Widgets {
   grecaptcha?: { reset(id?: number): void };
 }
 
-export function usePersonCheck(kcContext: KcContext, form: string, i18n: I18n) {
+export function usePersonCheck(kcContext: KcContext, form: string) {
   const config = personCheckOf(kcContext);
   const [passed, setPassed] = useState(!config?.widget);
   const [failed, setFailed] = useState(false);
@@ -177,9 +177,9 @@ export function usePersonCheck(kcContext: KcContext, form: string, i18n: I18n) {
 
   const { message } = kcContext;
   const refused =
-    message?.type === "error" && REFUSALS.some((key) => isMessage(i18n, message.summary, key));
+    message?.type === "error" && REFUSALS.some((key) => isMessage(message.summary, key));
   const problem = failed
-    ? i18n.msgStr("kdsCheckFailed")
+    ? say("kdsCheckFailed")
     : refused && !retried
       ? message.summary
       : undefined;
@@ -200,13 +200,7 @@ export function askOnPress(config: PersonCheck | null) {
   };
 }
 
-export function PersonCheckRow({
-  check,
-  i18n,
-}: {
-  check: ReturnType<typeof usePersonCheck>;
-  i18n: I18n;
-}) {
+export function PersonCheckRow({ check }: { check: ReturnType<typeof usePersonCheck> }) {
   const { config, problem } = check;
   const box = useRef<HTMLDivElement>(null);
   const [shown, setShown] = useState(false);
@@ -225,10 +219,7 @@ export function PersonCheckRow({
 
   if (!config?.widget) return null;
   return (
-    <fieldset
-      aria-label={i18n.msgStr("kdsNotRobot")}
-      className={cn("min-w-0", (shown || problem) && rule)}
-    >
+    <fieldset aria-label={say("kdsNotRobot")} className={cn("min-w-0", (shown || problem) && rule)}>
       <div className={cn(shown && "flex justify-center px-3 py-3")}>
         <div
           ref={box}
@@ -274,7 +265,7 @@ export function PersonCheckRow({
           <RowAction onClick={check.retry}>
             <span className="inline-flex items-center gap-1.5">
               <RotateCw className="size-3.5" strokeWidth={2.4} />
-              {i18n.msgStr("kdsTryAgain")}
+              {say("kdsTryAgain")}
             </span>
           </RowAction>
         </div>

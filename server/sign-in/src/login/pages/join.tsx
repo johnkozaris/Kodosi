@@ -16,7 +16,7 @@ import {
 } from "../../parts/rows";
 import { QuietLink, quietLink } from "../../parts/text";
 import { askOnPress, PersonCheckRow, usePersonCheck } from "../captcha";
-import type { I18n } from "../i18n";
+import { say, sayKey } from "../i18n";
 import { Stage } from "../stage";
 import { meetsPolicy, PolicyTags } from "./policy";
 import type { Page } from "./props";
@@ -39,19 +39,18 @@ function plainProfile(kcContext: Joins["kcContext"]): boolean {
   );
 }
 
-function labelOf(i18n: I18n, attribute: Attribute): string {
-  const { msgStr, advancedMsgStr } = i18n;
+function labelOf(attribute: Attribute): string {
   switch (attribute.name) {
     case "firstName":
-      return msgStr("kdsFirstName");
+      return say("kdsFirstName");
     case "lastName":
-      return msgStr("kdsLastName");
+      return say("kdsLastName");
     case "email":
-      return msgStr("kdsEmail");
+      return say("kdsEmail");
     case "username":
-      return msgStr("kdsUsername");
+      return say("kdsUsername");
     default:
-      return advancedMsgStr(attribute.displayName ?? attribute.name);
+      return sayKey(attribute.displayName ?? attribute.name);
   }
 }
 
@@ -59,9 +58,9 @@ function asHandle(typed: string): string {
   return typed.replace(/^@+/, "").replace(/\s+/g, "").toLowerCase();
 }
 
-function patternWords(i18n: I18n, attribute: Attribute): string {
+function patternWords(attribute: Attribute): string {
   const words = attribute.validators.pattern?.["error-message"];
-  return words ? i18n.advancedMsgStr(words) : i18n.msgStr("kdsBadCharacters");
+  return words ? sayKey(words) : say("kdsBadCharacters");
 }
 
 function breaksPattern(attribute: Attribute, typed: string): boolean {
@@ -74,18 +73,17 @@ function breaksPattern(attribute: Attribute, typed: string): boolean {
   }
 }
 
-function problemOf(i18n: I18n, attribute: Attribute, value: string): string | null {
-  const { msgStr } = i18n;
+function problemOf(attribute: Attribute, value: string): string | null {
   const typed = value.trim();
-  if (!typed) return attribute.required ? msgStr("kdsFill") : null;
+  if (!typed) return attribute.required ? say("kdsFill") : null;
   const { length, email } = attribute.validators;
   if ((email || attribute.name === "email") && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(typed))
-    return msgStr("kdsBadEmail");
-  if (breaksPattern(attribute, typed)) return patternWords(i18n, attribute);
+    return say("kdsBadEmail");
+  if (breaksPattern(attribute, typed)) return patternWords(attribute);
   const min = Number(length?.min ?? 0);
   const max = Number(length?.max ?? 0);
   if (typed.length < min || (max > 0 && typed.length > max))
-    return max > 0 ? msgStr("kdsBadLength", `${min}`, `${max}`) : msgStr("kdsTooShort", `${min}`);
+    return max > 0 ? say("kdsBadLength", `${min}`, `${max}`) : say("kdsTooShort", `${min}`);
   return null;
 }
 
@@ -132,12 +130,11 @@ type JoiningProps = Joins & {
 
 function Joining(props: JoiningProps) {
   if (plainProfile(props.kcContext)) return <Steps {...props} />;
-  return <Other kcContext={props.kcContext} i18n={props.i18n} />;
+  return <Other kcContext={props.kcContext} />;
 }
 
 function Steps({
   kcContext,
-  i18n,
   form,
   action,
   finish,
@@ -147,7 +144,6 @@ function Steps({
   below,
 }: JoiningProps) {
   const { profile, messagesPerField, isAppInitiatedAction, message } = kcContext;
-  const { msgStr } = i18n;
   const attributes = Object.values(profile.attributesByName);
   const handleAttribute = attributes.find((one) => one.name === "username" && !one.readOnly);
   const language = attributes.find((one) => one.name === "locale");
@@ -175,7 +171,7 @@ function Steps({
   const [reads, setReads] = useState(false);
   const again = useRef<HTMLInputElement>(null);
   const handleField = useRef<HTMLInputElement>(null);
-  const check = usePersonCheck(kcContext, form, i18n);
+  const check = usePersonCheck(kcContext, form);
 
   const refusedAt = attributes.find((one) => messagesPerField.existsError(one.name));
   const secretRefused = messagesPerField.existsError("password", "password-confirm");
@@ -201,9 +197,9 @@ function Steps({
   const handleBreaks = !!handleAttribute && breaksPattern(handleAttribute, handle);
   useEffect(() => {
     handleField.current?.setCustomValidity(
-      handleBreaks && handleAttribute ? patternWords(i18n, handleAttribute) : "",
+      handleBreaks && handleAttribute ? patternWords(handleAttribute) : "",
     );
-  }, [handleBreaks, handleAttribute, i18n]);
+  }, [handleBreaks, handleAttribute]);
 
   const go = (to: StepId) => {
     moved.current = true;
@@ -219,12 +215,12 @@ function Steps({
     const fields =
       step === "handle" ? [handleAttribute as Attribute] : step === "details" ? details : [];
     for (const attribute of fields) {
-      const text = problemOf(i18n, attribute, values[attribute.name] ?? "");
+      const text = problemOf(attribute, values[attribute.name] ?? "");
       if (text) return refuse(attribute.name, text);
     }
-    if (step === "password" && !secret) return refuse("password", msgStr("kdsFill"));
+    if (step === "password" && !secret) return refuse("password", say("kdsFill"));
     if (step === last && terms && !accepted)
-      return refuse("termsAccepted", msgStr("termsAcceptanceRequired"));
+      return refuse("termsAccepted", say("termsAcceptanceRequired"));
     return true;
   };
   const next = () => {
@@ -248,11 +244,11 @@ function Steps({
   const wrongField = found?.field ?? refusedAt?.name ?? (secretRefused ? "password" : undefined);
   const title =
     step === "handle"
-      ? msgStr("kdsHandleTitle")
+      ? say("kdsHandleTitle")
       : step === "details"
         ? detailsTitle
-        : msgStr("kdsPasswordTitle");
-  const policy = useTerms(terms ? msgStr("termsText") : "");
+        : say("kdsPasswordTitle");
+  const policy = useTerms(terms ? say("termsText") : "");
   const termsText = policy?.html;
   const termsShort = termsText && policy.short;
 
@@ -265,7 +261,7 @@ function Steps({
             name="termsAccepted"
             label={
               <>
-                {msgStr("kdsAcceptTerms")}
+                {say("kdsAcceptTerms")}
                 {termsShort && (
                   <span
                     className="prose-terms mt-0.5 block text-footnote text-ink-muted"
@@ -283,7 +279,7 @@ function Steps({
                     }}
                     className={cn(quietLink, "ml-2")}
                   >
-                    {msgStr("kdsReadTerms")}
+                    {say("kdsReadTerms")}
                   </button>
                 )}
               </>
@@ -304,7 +300,7 @@ function Steps({
           )}
         </>
       )}
-      <PersonCheckRow check={check} i18n={i18n} />
+      <PersonCheckRow check={check} />
       <div className={cn(rule, "p-3")}>
         <button
           type="submit"
@@ -324,16 +320,15 @@ function Steps({
   return (
     <Stage
       kcContext={kcContext}
-      i18n={i18n}
       title={title}
       lead={
         step === "handle"
-          ? msgStr("kdsHandleLead")
+          ? say("kdsHandleLead")
           : (name || handle) && (
               <PersonChip
                 name={name}
                 handle={handle}
-                label={msgStr("kdsBack")}
+                label={say("kdsBack")}
                 onPress={() => go(steps[0] as StepId)}
               />
             )
@@ -351,13 +346,13 @@ function Steps({
               className={quietLink}
               onClick={() => go(steps[steps.indexOf(step) - 1] as StepId)}
             >
-              {msgStr("kdsBack")}
+              {say("kdsBack")}
             </button>
           )}
           {below}
           {isAppInitiatedAction && (
             <button type="submit" form={form} name="cancel-aia" value="true" className={quietLink}>
-              {msgStr("kdsCancel")}
+              {say("kdsCancel")}
             </button>
           )}
         </>
@@ -396,10 +391,10 @@ function Steps({
                   id="username"
                   name="username"
                   className="handle-input"
-                  aria-label={msgStr("kdsUsername")}
+                  aria-label={say("kdsUsername")}
                   aria-invalid={wrongField === "username" || handleBreaks || undefined}
                   aria-describedby={handleBreaks ? "handle-rule" : undefined}
-                  placeholder={msgStr("kdsHandleSample")}
+                  placeholder={say("kdsHandleSample")}
                   value={handle}
                   onChange={(event) => change("username", asHandle(event.target.value))}
                   onKeyDown={enter}
@@ -414,7 +409,7 @@ function Steps({
                 />
               </label>
               {last === "handle" ? null : (
-                <Go type="button" label={msgStr("kdsNext")} onClick={next} />
+                <Go type="button" label={say("kdsNext")} onClick={next} />
               )}
             </div>
             <div aria-live="polite">
@@ -423,7 +418,7 @@ function Steps({
                   id="handle-rule"
                   className={cn(rule, "resolve px-[18px] py-2.5 text-footnote text-caution")}
                 >
-                  {patternWords(i18n, handleAttribute)}
+                  {patternWords(handleAttribute)}
                 </p>
               )}
             </div>
@@ -439,7 +434,7 @@ function Steps({
                     key="email"
                     id="email"
                     name="email"
-                    label={labelOf(i18n, attribute)}
+                    label={labelOf(attribute)}
                     value={confirmed}
                     readOnly
                     tabIndex={-1}
@@ -454,7 +449,7 @@ function Steps({
                   key={attribute.name}
                   id={attribute.name}
                   name={attribute.name}
-                  label={labelOf(i18n, attribute)}
+                  label={labelOf(attribute)}
                   type={attribute.annotations.inputType?.replace("html5-", "") ?? "text"}
                   value={value}
                   onChange={(event) => change(attribute.name, event.target.value)}
@@ -467,8 +462,8 @@ function Steps({
                   end={
                     optional || arrow ? (
                       <>
-                        {optional && <Optional label={msgStr("kdsOptional")} />}
-                        {arrow && <Go type="button" label={msgStr("kdsNext")} onClick={next} />}
+                        {optional && <Optional label={say("kdsOptional")} />}
+                        {arrow && <Go type="button" label={say("kdsNext")} onClick={next} />}
                       </>
                     ) : undefined
                   }
@@ -491,24 +486,23 @@ function Steps({
             <PasswordRow
               id="password"
               name="password"
-              label={msgStr("kdsPassword")}
+              label={say("kdsPassword")}
               autoComplete="new-password"
               autoFocus={step === "password"}
               required
               aria-invalid={wrongField === "password" || undefined}
               value={secret}
               onChange={(event) => setSecret(event.target.value)}
-              fits={meetsPolicy(i18n, password.policies, secret, {
+              fits={meetsPolicy(password.policies, secret, {
                 username: handle,
                 email: values.email,
               })}
-              show={msgStr("kdsShowPassword")}
-              hide={msgStr("kdsHidePassword")}
-              capsLock={msgStr("kdsCapsLock")}
+              show={say("kdsShowPassword")}
+              hide={say("kdsHidePassword")}
+              capsLock={say("kdsCapsLock")}
             />
             <input ref={again} type="hidden" id="password-confirm" name="password-confirm" />
             <PolicyTags
-              i18n={i18n}
               policies={password.policies}
               password={secret}
               username={handle}
@@ -523,60 +517,58 @@ function Steps({
 }
 
 export function Register(props: Page<"register.ftl">) {
-  const { kcContext, i18n } = props;
-  const { msgStr } = i18n;
+  const { kcContext } = props;
   return (
     <Joining
       {...props}
       form="kc-register-form"
       action={kcContext.url.registrationAction}
-      finish={msgStr("kdsMake")}
-      detailsTitle={msgStr("kdsDetailsTitle")}
+      finish={say("kdsMake")}
+      detailsTitle={say("kdsDetailsTitle")}
       {...(kcContext.passwordRequired
         ? { password: { policies: kcContext.passwordPolicies } }
         : {})}
-      below={<QuietLink href={kcContext.url.loginUrl}>{msgStr("kdsHaveAccount")}</QuietLink>}
+      below={<QuietLink href={kcContext.url.loginUrl}>{say("kdsHaveAccount")}</QuietLink>}
     />
   );
 }
 
 export function Welcome(props: Page<"login-update-profile.ftl">) {
-  const { kcContext, i18n } = props;
+  const { kcContext } = props;
   return (
     <Joining
       {...props}
       form="kc-update-profile-form"
       action={kcContext.url.loginAction}
-      finish={i18n.msgStr("kdsSave")}
-      detailsTitle={i18n.msgStr("kdsCheckDetailsTitle")}
+      finish={say("kdsSave")}
+      detailsTitle={say("kdsCheckDetailsTitle")}
     />
   );
 }
 
 export function ReviewProfile(props: Page<"idp-review-user-profile.ftl">) {
-  const { kcContext, i18n } = props;
+  const { kcContext } = props;
   return (
     <Joining
       {...props}
       form="kc-idp-review-profile-form"
       action={kcContext.url.loginAction}
-      finish={i18n.msgStr("kdsContinue")}
-      detailsTitle={i18n.msgStr("kdsCheckDetailsTitle")}
+      finish={say("kdsContinue")}
+      detailsTitle={say("kdsCheckDetailsTitle")}
     />
   );
 }
 
 export function NewEmail(props: Page<"update-email.ftl">) {
-  const { kcContext, i18n } = props;
-  const { msgStr } = i18n;
+  const { kcContext } = props;
   return (
     <Joining
       {...props}
       form="kc-update-email-form"
       action={kcContext.url.loginAction}
-      finish={msgStr("kdsSave")}
-      detailsTitle={msgStr("kdsNewEmailTitle")}
-      extra={<SignOutOthers shown label={msgStr("kdsSignOutOthers")} />}
+      finish={say("kdsSave")}
+      detailsTitle={say("kdsNewEmailTitle")}
+      extra={<SignOutOthers shown label={say("kdsSignOutOthers")} />}
     />
   );
 }

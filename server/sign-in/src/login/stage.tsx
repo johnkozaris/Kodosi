@@ -21,7 +21,7 @@ import { Languages } from "../parts/languages";
 import { Legal } from "../parts/legal";
 import { IdentityRow, Note, quietLink } from "../parts/text";
 import { isInjection } from "./captcha";
-import type { I18n } from "./i18n";
+import { i18n, say } from "./i18n";
 import type { KcContext } from "./KcContext";
 
 function Sign({ form }: { form: "done" | "failed" }) {
@@ -41,7 +41,6 @@ function Sign({ form }: { form: "done" | "failed" }) {
 
 export function Stage({
   kcContext,
-  i18n,
   tab,
   title,
   lead,
@@ -58,7 +57,7 @@ export function Stage({
   children,
 }: {
   kcContext: KcContext;
-  i18n: I18n;
+
   tab?: string;
   title: ReactNode;
   lead?: ReactNode;
@@ -75,13 +74,12 @@ export function Stage({
   children?: ReactNode;
 }) {
   const { url, message, auth, isAppInitiatedAction } = kcContext;
-  const { msgStr } = i18n;
   const shell = useRef<HTMLDivElement>(null);
   const [busy, setBusy] = useState(false);
   const retryTimer = useRef(0);
   const [answered, setAnswered] = useState<string | null>(null);
   const cursor = useCursor({ busy: busy || !!waits });
-  const name = tab ?? (typeof title === "string" ? title : msgStr("kdsSignIn"));
+  const name = tab ?? (typeof title === "string" ? title : say("kdsSignIn"));
 
   const said =
     !quiet && message && (message.type !== "warning" || !isAppInitiatedAction)
@@ -211,7 +209,7 @@ export function Stage({
         foot ?? (
           <>
             <Languages
-              label={msgStr("kdsLanguage")}
+              label={say("kdsLanguage")}
               current={i18n.currentLanguage.languageTag}
               languages={i18n.enabledLanguages.map(({ languageTag, label, href }) => ({
                 tag: languageTag,
@@ -221,8 +219,8 @@ export function Stage({
             />
             <Legal
               links={[
-                { label: msgStr("kdsTerms"), href: kcContext.properties.KODOSI_TERMS_URL },
-                { label: msgStr("kdsPrivacy"), href: kcContext.properties.KODOSI_PRIVACY_URL },
+                { label: say("kdsTerms"), href: kcContext.properties.KODOSI_TERMS_URL },
+                { label: say("kdsPrivacy"), href: kcContext.properties.KODOSI_PRIVACY_URL },
               ]}
             />
           </>
@@ -264,7 +262,7 @@ export function Stage({
               <IdentityRow
                 name={auth.attemptedUsername}
                 restart={url.loginRestartFlowUrl}
-                restartLabel={msgStr("kdsNotYou")}
+                restartLabel={say("kdsNotYou")}
               />
             )}
             {children}
@@ -289,7 +287,7 @@ export function Stage({
             <form action={url.loginAction} method="post">
               <input type="hidden" name="tryAnotherWay" value="on" />
               <button type="submit" className={quietLink}>
-                {msgStr("kdsAnotherWay")}
+                {say("kdsAnotherWay")}
               </button>
             </form>
           )}

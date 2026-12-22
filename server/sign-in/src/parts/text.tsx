@@ -1,13 +1,10 @@
 import { X } from "lucide-react";
 import type { ComponentProps, ReactNode } from "react";
 
+import { plain } from "../login/i18n";
 import { buttonClass } from "./button";
 import { cn } from "./cn";
 import { Avatar } from "./person";
-
-export function plain(html: string): string {
-  return new DOMParser().parseFromString(html, "text/html").body.textContent ?? "";
-}
 
 export const NOTE_ID = "page-note";
 

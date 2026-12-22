@@ -1,6 +1,5 @@
 import { lazy } from "react";
 
-import type { I18n } from "./i18n";
 import type { KcContext } from "./KcContext";
 import { CheckPage } from "./pages/check";
 import { LinkAccount, ReplaceLink, Ways } from "./pages/choices";
@@ -13,56 +12,56 @@ import { Terms } from "./pages/terms";
 
 const Other = lazy(() => import("./pages/other"));
 
-export default function AccountActions({ kcContext, i18n }: { kcContext: KcContext; i18n: I18n }) {
+export default function AccountActions({ kcContext }: { kcContext: KcContext }) {
   switch (kcContext.pageId) {
     case "register.ftl":
-      return <Register kcContext={kcContext} i18n={i18n} />;
+      return <Register kcContext={kcContext} />;
     case "login-update-profile.ftl":
-      return <Welcome kcContext={kcContext} i18n={i18n} />;
+      return <Welcome kcContext={kcContext} />;
     case "idp-review-user-profile.ftl":
-      return <ReviewProfile kcContext={kcContext} i18n={i18n} />;
+      return <ReviewProfile kcContext={kcContext} />;
     case "update-email.ftl":
-      return <NewEmail kcContext={kcContext} i18n={i18n} />;
+      return <NewEmail kcContext={kcContext} />;
     case "login-reset-password.ftl":
-      return <ResetPassword kcContext={kcContext} i18n={i18n} />;
+      return <ResetPassword kcContext={kcContext} />;
     case "login-update-password.ftl":
-      return <UpdatePassword kcContext={kcContext} i18n={i18n} />;
+      return <UpdatePassword kcContext={kcContext} />;
     case "kodosi-email.ftl":
-      return <Email kcContext={kcContext} i18n={i18n} />;
+      return <Email kcContext={kcContext} />;
     case "kodosi-code.ftl":
-      return <MailCode kcContext={kcContext} i18n={i18n} />;
+      return <MailCode kcContext={kcContext} />;
     case "login-otp.ftl":
-      return <Otp kcContext={kcContext} i18n={i18n} />;
+      return <Otp kcContext={kcContext} />;
     case "login-config-totp.ftl":
-      return <ConfigTotp kcContext={kcContext} i18n={i18n} />;
+      return <ConfigTotp kcContext={kcContext} />;
     case "login-recovery-authn-code-input.ftl":
-      return <RecoveryInput kcContext={kcContext} i18n={i18n} />;
+      return <RecoveryInput kcContext={kcContext} />;
     case "login-recovery-authn-code-config.ftl":
-      return <RecoveryConfig kcContext={kcContext} i18n={i18n} />;
+      return <RecoveryConfig kcContext={kcContext} />;
     case "select-authenticator.ftl":
-      return <Ways kcContext={kcContext} i18n={i18n} />;
+      return <Ways kcContext={kcContext} />;
     case "login-idp-link-confirm.ftl":
-      return <LinkAccount kcContext={kcContext} i18n={i18n} />;
+      return <LinkAccount kcContext={kcContext} />;
     case "login-idp-link-confirm-override.ftl":
-      return <ReplaceLink kcContext={kcContext} i18n={i18n} />;
+      return <ReplaceLink kcContext={kcContext} />;
     case "info.ftl":
-      return <Info kcContext={kcContext} i18n={i18n} />;
+      return <Info kcContext={kcContext} />;
     case "error.ftl":
-      return <Failure kcContext={kcContext} i18n={i18n} />;
+      return <Failure kcContext={kcContext} />;
     case "login-page-expired.ftl":
-      return <Expired kcContext={kcContext} i18n={i18n} />;
+      return <Expired kcContext={kcContext} />;
     case "logout-confirm.ftl":
-      return <SignOut kcContext={kcContext} i18n={i18n} />;
+      return <SignOut kcContext={kcContext} />;
     case "delete-credential.ftl":
-      return <RemoveWay kcContext={kcContext} i18n={i18n} />;
+      return <RemoveWay kcContext={kcContext} />;
     case "delete-account-confirm.ftl":
-      return <DeleteAccount kcContext={kcContext} i18n={i18n} />;
+      return <DeleteAccount kcContext={kcContext} />;
     case "turnstile-form.ftl":
     case "turnstile-registration-form.ftl":
-      return <CheckPage kcContext={kcContext} i18n={i18n} />;
+      return <CheckPage kcContext={kcContext} />;
     case "terms.ftl":
-      return <Terms kcContext={kcContext} i18n={i18n} />;
+      return <Terms kcContext={kcContext} />;
     default:
-      return <Other kcContext={kcContext} i18n={i18n} />;
+      return <Other kcContext={kcContext} />;
   }
 }

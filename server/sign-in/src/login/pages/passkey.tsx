@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from "react";
 import { ActionRow, composingKey, SignOutOthers, TextRow } from "../../parts/rows";
 import { quietLink } from "../../parts/text";
 import { IconTile } from "../../parts/tile";
+import { i18n, say } from "../i18n";
 import { Stage } from "../stage";
 import type { Page } from "./props";
 
@@ -33,25 +34,19 @@ export function PasskeyForms({ action, known }: { action: string; known?: string
   );
 }
 
-export function Passkey({ kcContext, i18n }: Page<"webauthn-authenticate.ftl">) {
+export function Passkey({ kcContext }: Page<"webauthn-authenticate.ftl">) {
   const { url, authenticators } = kcContext;
-  const { msgStr } = i18n;
   const [asks, setAsks] = useState(false);
   usePasskey({ authButtonId: PASSKEY_BUTTON, kcContext, i18n });
   return (
-    <Stage
-      kcContext={kcContext}
-      i18n={i18n}
-      title={msgStr("kdsPasskeyTitle")}
-      lead={msgStr("kdsPasskeyLead")}
-    >
+    <Stage kcContext={kcContext} title={say("kdsPasskeyTitle")} lead={say("kdsPasskeyLead")}>
       <ActionRow
         id={PASSKEY_BUTTON}
         type="button"
         onClick={() => setAsks(true)}
         tile={<IconTile tint="copper" icon={<FingerprintPattern />} waits={asks} />}
-        title={msgStr("kdsPasskeyUse")}
-        detail={asks ? msgStr("kdsPasskeyWaiting") : undefined}
+        title={say("kdsPasskeyUse")}
+        detail={asks ? say("kdsPasskeyWaiting") : undefined}
       />
       <PasskeyForms
         action={url.loginAction}
@@ -68,9 +63,8 @@ function computerName(): string {
   return "";
 }
 
-export function NewPasskey({ kcContext, i18n }: Page<"webauthn-register.ftl">) {
+export function NewPasskey({ kcContext }: Page<"webauthn-register.ftl">) {
   const { url, isSetRetry, isAppInitiatedAction } = kcContext;
-  const { msgStr } = i18n;
   const [asks, setAsks] = useState(false);
   const name = useRef<HTMLInputElement>(null);
   useNewPasskey({ authButtonId: PASSKEY_BUTTON, kcContext, i18n });
@@ -84,9 +78,8 @@ export function NewPasskey({ kcContext, i18n }: Page<"webauthn-register.ftl">) {
   return (
     <Stage
       kcContext={kcContext}
-      i18n={i18n}
-      title={msgStr("kdsPasskeyNewTitle")}
-      lead={msgStr("kdsPasskeyNewLead")}
+      title={say("kdsPasskeyNewTitle")}
+      lead={say("kdsPasskeyNewLead")}
       quiet={kcContext.message?.type === "warning"}
       below={
         !isSetRetry &&
@@ -99,7 +92,7 @@ export function NewPasskey({ kcContext, i18n }: Page<"webauthn-register.ftl">) {
               value="true"
               className={quietLink}
             >
-              {msgStr("kdsNotNow")}
+              {say("kdsNotNow")}
             </button>
           </form>
         )
@@ -109,7 +102,7 @@ export function NewPasskey({ kcContext, i18n }: Page<"webauthn-register.ftl">) {
         <TextRow
           ref={name}
           id="passkey-name"
-          label={msgStr("kdsPasskeyName")}
+          label={say("kdsPasskeyName")}
           defaultValue={computerName()}
           autoComplete="off"
           maxLength={64}
@@ -124,10 +117,10 @@ export function NewPasskey({ kcContext, i18n }: Page<"webauthn-register.ftl">) {
           type="button"
           onClick={() => setAsks(true)}
           tile={<IconTile tint="copper" icon={<FingerprintPattern />} waits={asks} />}
-          title={msgStr("kdsPasskeyCreate")}
-          detail={asks ? msgStr("kdsPasskeyWaiting") : undefined}
+          title={say("kdsPasskeyCreate")}
+          detail={asks ? say("kdsPasskeyWaiting") : undefined}
         />
-        <SignOutOthers shown={!!isAppInitiatedAction} label={msgStr("kdsSignOutOthers")} />
+        <SignOutOthers shown={!!isAppInitiatedAction} label={say("kdsSignOutOthers")} />
         <input type="hidden" id="clientDataJSON" name="clientDataJSON" />
         <input type="hidden" id="attestationObject" name="attestationObject" />
         <input type="hidden" id="publicKeyCredentialId" name="publicKeyCredentialId" />
@@ -140,14 +133,12 @@ export function NewPasskey({ kcContext, i18n }: Page<"webauthn-register.ftl">) {
   );
 }
 
-export function PasskeyFailed({ kcContext, i18n }: Page<"webauthn-error.ftl">) {
+export function PasskeyFailed({ kcContext }: Page<"webauthn-error.ftl">) {
   const { url, isAppInitiatedAction, execution } = kcContext;
-  const { msgStr } = i18n;
   return (
     <Stage
       kcContext={kcContext}
-      i18n={i18n}
-      title={msgStr("kdsPasskeyFailedTitle")}
+      title={say("kdsPasskeyFailedTitle")}
       sign="failed"
       below={
         isAppInitiatedAction && (
@@ -159,7 +150,7 @@ export function PasskeyFailed({ kcContext, i18n }: Page<"webauthn-error.ftl">) {
               value="true"
               className={quietLink}
             >
-              {msgStr("kdsCancel")}
+              {say("kdsCancel")}
             </button>
           </form>
         )
@@ -169,7 +160,7 @@ export function PasskeyFailed({ kcContext, i18n }: Page<"webauthn-error.ftl">) {
         <ActionRow
           id="kc-try-again"
           tile={<IconTile tint="copper" icon={<RotateCw />} />}
-          title={msgStr("kdsTryAgain")}
+          title={say("kdsTryAgain")}
         />
         <input type="hidden" id="executionValue" name="authenticationExecution" value={execution} />
         <input type="hidden" id="isSetRetry" name="isSetRetry" value="retry" />

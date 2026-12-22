@@ -4,34 +4,32 @@ import { useRef, useState } from "react";
 import { Go, PasswordRow, SignOutOthers, TextRow } from "../../parts/rows";
 import { QuietLink, quietLink } from "../../parts/text";
 import { PersonCheckRow, usePersonCheck } from "../captcha";
-import { nameLabel } from "../i18n";
+import { nameLabel, say } from "../i18n";
 import { Stage } from "../stage";
 import { meetsPolicy, PolicyTags } from "./policy";
 import type { Page } from "./props";
 
-export function ResetPassword({ kcContext, i18n }: Page<"login-reset-password.ftl">) {
+export function ResetPassword({ kcContext }: Page<"login-reset-password.ftl">) {
   const { url, realm, auth, messagesPerField } = kcContext;
-  const { msgStr } = i18n;
   const wrong = messagesPerField.existsError("username");
   const form = "kc-reset-password-form";
-  const check = usePersonCheck(kcContext, form, i18n);
+  const check = usePersonCheck(kcContext, form);
   return (
     <Stage
       kcContext={kcContext}
-      i18n={i18n}
-      title={msgStr("kdsForgotTitle")}
-      lead={msgStr("kdsForgotLead")}
+      title={say("kdsForgotTitle")}
+      lead={say("kdsForgotLead")}
       wrong={wrong || (check.refused && !check.retried)}
       problem={wrong ? messagesPerField.get("username") : undefined}
       quiet={wrong || check.refused}
       waits={check.held}
-      below={<QuietLink href={url.loginUrl}>{msgStr("kdsBackToSignIn")}</QuietLink>}
+      below={<QuietLink href={url.loginUrl}>{say("kdsBackToSignIn")}</QuietLink>}
     >
       <form id={form} action={url.loginAction} method="post" noValidate onSubmit={check.hold}>
         <TextRow
           id="username"
           name="username"
-          label={nameLabel(i18n, realm)}
+          label={nameLabel(realm)}
           defaultValue={auth?.attemptedUsername ?? ""}
           autoFocus
           autoComplete="username"
@@ -39,17 +37,16 @@ export function ResetPassword({ kcContext, i18n }: Page<"login-reset-password.ft
           spellCheck={false}
           required
           aria-invalid={wrong}
-          end={<Go label={msgStr("kdsSendCode")} />}
+          end={<Go label={say("kdsSendCode")} />}
         />
-        <PersonCheckRow check={check} i18n={i18n} />
+        <PersonCheckRow check={check} />
       </form>
     </Stage>
   );
 }
 
-export function UpdatePassword({ kcContext, i18n }: Page<"login-update-password.ftl">) {
+export function UpdatePassword({ kcContext }: Page<"login-update-password.ftl">) {
   const { url, messagesPerField, isAppInitiatedAction } = kcContext;
-  const { msgStr } = i18n;
   const [password, setPassword] = useState("");
   const again = useRef<HTMLInputElement>(null);
   const wrong = messagesPerField.existsError("password", "password-confirm");
@@ -62,15 +59,14 @@ export function UpdatePassword({ kcContext, i18n }: Page<"login-update-password.
   return (
     <Stage
       kcContext={kcContext}
-      i18n={i18n}
-      title={msgStr("kdsPasswordTitle")}
+      title={say("kdsPasswordTitle")}
       wrong={wrong}
       problem={wrong ? messagesPerField.getFirstError("password", "password-confirm") : undefined}
       quiet={wrong || kcContext.message?.type === "warning"}
       below={
         isAppInitiatedAction && (
           <button type="submit" form={form} name="cancel-aia" value="true" className={quietLink}>
-            {msgStr("kdsCancel")}
+            {say("kdsCancel")}
           </button>
         )
       }
@@ -88,26 +84,21 @@ export function UpdatePassword({ kcContext, i18n }: Page<"login-update-password.
         <PasswordRow
           id="password-new"
           name="password-new"
-          label={msgStr("kdsNewPassword")}
+          label={say("kdsNewPassword")}
           autoComplete="new-password"
           autoFocus
           required
           aria-invalid={wrong}
           onChange={(event) => setPassword(event.target.value)}
-          fits={meetsPolicy(i18n, passwordPolicies, password, person)}
-          show={msgStr("kdsShowPassword")}
-          hide={msgStr("kdsHidePassword")}
-          capsLock={msgStr("kdsCapsLock")}
-          end={<Go label={msgStr("kdsSavePassword")} />}
+          fits={meetsPolicy(passwordPolicies, password, person)}
+          show={say("kdsShowPassword")}
+          hide={say("kdsHidePassword")}
+          capsLock={say("kdsCapsLock")}
+          end={<Go label={say("kdsSavePassword")} />}
         />
         <input ref={again} type="hidden" id="password-confirm" name="password-confirm" />
-        <PolicyTags
-          i18n={i18n}
-          policies={passwordPolicies}
-          password={password}
-          username={person.username}
-        />
-        <SignOutOthers shown={!!isAppInitiatedAction} label={msgStr("kdsSignOutOthers")} />
+        <PolicyTags policies={passwordPolicies} password={password} username={person.username} />
+        <SignOutOthers shown={!!isAppInitiatedAction} label={say("kdsSignOutOthers")} />
       </form>
     </Stage>
   );

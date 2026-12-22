@@ -1,9 +1,6 @@
 import { i18nBuilder } from "keycloakify/login/i18n/noJsx";
-import { useEffect, useState } from "react";
 
 import type { ThemeName } from "../kc.gen";
-import { plain } from "../parts/text";
-import type { KcContext } from "./KcContext";
 
 const { getI18n, ofTypeI18n } = i18nBuilder
   .withThemeName<ThemeName>()
@@ -2522,49 +2519,45 @@ const { getI18n, ofTypeI18n } = i18nBuilder
   })
   .build();
 
-export type I18n = typeof ofTypeI18n;
+type Key = Parameters<typeof ofTypeI18n.msgStr>[0];
 
-export function useI18n({ kcContext }: { kcContext: KcContext }): { i18n: I18n } {
-  const { i18n, prI18n_currentLanguage: later } = getI18n({ kcContext });
-  const [words, setWords] = useState(i18n);
-  useEffect(() => {
-    let here = true;
-    void later
-      ?.catch(() => i18n)
-      .then((loaded) => {
-        if (here) setWords(loaded);
-      });
-    return () => {
-      here = false;
-    };
-  }, [later, i18n]);
-  return { i18n: words };
+/** The language of this document. A different language is a different page load. */
+export let i18n: typeof ofTypeI18n;
+
+/** Pages say words of this file or words that Keycloak sent, so they never wait for Keycloakify's. */
+export function speak(kcContext: Parameters<typeof getI18n>[0]["kcContext"]) {
+  i18n = { ...getI18n({ kcContext }).i18n, isFetchingTranslations: false };
 }
 
-export function nameLabel(
-  i18n: I18n,
-  realm: { loginWithEmailAllowed: boolean; registrationEmailAsUsername: boolean },
-): string {
-  if (!realm.loginWithEmailAllowed) return i18n.msgStr("kdsUsername");
-  return i18n.msgStr(realm.registrationEmailAsUsername ? "kdsEmail" : "kdsUsernameOrEmail");
+export function say(key: Key, ...values: (string | number)[]): string {
+  return i18n.msgStr(key, ...values.map(String));
 }
 
-type Key = Parameters<I18n["msgStr"]>[0];
-
-export function isMessage(i18n: I18n, text: string | undefined, key: string): boolean {
-  if (!text) return false;
-  if (text === key) return true;
-  const words = i18n.msgStr(key as Key);
-  return words !== key && plain(text) === plain(words);
+/** The words for a key that Keycloak sent, such as `${profileScopeConsentText}`, or its text. */
+export function sayKey(key: string): string {
+  return i18n.advancedMsgStr(key);
 }
 
-export function valueIn(
-  i18n: I18n,
-  text: string | undefined,
-  key: string,
-  ...values: string[]
-): string | undefined {
-  const [before = "", after = ""] = i18n.msgStr(key as Key, ...values, "\u0000").split("\u0000");
+export function plain(html: string): string {
+  return new DOMParser().parseFromString(html, "text/html").body.textContent ?? "";
+}
+
+export function nameLabel(realm: {
+  loginWithEmailAllowed: boolean;
+  registrationEmailAsUsername: boolean;
+}): string {
+  if (!realm.loginWithEmailAllowed) return say("kdsUsername");
+  return say(realm.registrationEmailAsUsername ? "kdsEmail" : "kdsUsernameOrEmail");
+}
+
+/** Whether a text of Keycloak is the message with this key. */
+export function isMessage(text: string | undefined, key: Key): boolean {
+  return !!text && (text === key || plain(text) === plain(say(key)));
+}
+
+/** The value that Keycloak put into the last gap of a message. */
+export function valueIn(text: string | undefined, key: Key, ...values: string[]) {
+  const [before = "", after = ""] = say(key, ...values, "\u0000").split("\u0000");
   const said = plain(text ?? "").trim();
   if (!before || !said.startsWith(before) || !said.endsWith(after)) return undefined;
   return said.slice(before.length, said.length - after.length);

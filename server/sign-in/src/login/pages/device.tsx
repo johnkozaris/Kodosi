@@ -7,23 +7,22 @@ import { CodeCells, CodeTiles } from "../../parts/code";
 import { rule } from "../../parts/rows";
 import { QuietLink } from "../../parts/text";
 import { codeFromApp, dropCode, heldCode, keepCode } from "../device";
+import { say, sayKey } from "../i18n";
 import { Stage } from "../stage";
 import type { Page } from "./props";
 
 const FIELD = "device_user_code";
 
-export function DeviceCode({ kcContext, i18n }: Page<"login-oauth2-device-verify-user-code.ftl">) {
+export function DeviceCode({ kcContext }: Page<"login-oauth2-device-verify-user-code.ftl">) {
   const { url, message } = kcContext;
-  const { msgStr } = i18n;
   const wrong = message?.type === "error";
   const [fromApp] = useState(() => (wrong ? null : codeFromApp()));
   useEffect(dropCode, []);
   return (
     <Stage
       kcContext={kcContext}
-      i18n={i18n}
-      title={msgStr("kdsDeviceTitle")}
-      lead={msgStr("kdsDeviceLead")}
+      title={say("kdsDeviceTitle")}
+      lead={say("kdsDeviceLead")}
       wrong={wrong}
       problem={wrong ? message.summary : undefined}
       quiet={wrong}
@@ -44,7 +43,7 @@ export function DeviceCode({ kcContext, i18n }: Page<"login-oauth2-device-verify
           length={8}
           kind="letters"
           half
-          label={msgStr("kdsCodeFromApp")}
+          label={say("kdsCodeFromApp")}
           invalid={wrong}
           given={fromApp}
           autoFocus={!fromApp}
@@ -54,34 +53,28 @@ export function DeviceCode({ kcContext, i18n }: Page<"login-oauth2-device-verify
   );
 }
 
-export function Grant({ kcContext, i18n }: Page<"login-oauth-grant.ftl">) {
+export function Grant({ kcContext }: Page<"login-oauth-grant.ftl">) {
   const { url, oauth, client } = kcContext;
-  const { msgStr, advancedMsgStr } = i18n;
-  const program = client.name ? advancedMsgStr(client.name) : client.clientId;
+  const program = client.name ? sayKey(client.name) : client.clientId;
   const app = client.attributes["oauth2.device.authorization.grant.enabled"] === "true";
   const code = app ? heldCode() : null;
   const { tosUri, policyUri } = client.attributes;
   return (
     <Stage
       kcContext={kcContext}
-      i18n={i18n}
-      title={
-        code ? msgStr("kdsCheckTitle") : msgStr(app ? "kdsConnectTitle" : "kdsGrantTitle", program)
-      }
-      lead={
-        code ? msgStr("kdsCheckLead", program) : app ? msgStr("kdsConnectLead", program) : undefined
-      }
+      title={code ? say("kdsCheckTitle") : say(app ? "kdsConnectTitle" : "kdsGrantTitle", program)}
+      lead={code ? say("kdsCheckLead", program) : app ? say("kdsConnectLead", program) : undefined}
       below={
         (tosUri || policyUri) && (
           <span className="flex gap-5">
             {tosUri && (
               <QuietLink href={tosUri} target="_blank" rel="noreferrer">
-                {msgStr("oauthGrantTos")}
+                {say("oauthGrantTos")}
               </QuietLink>
             )}
             {policyUri && (
               <QuietLink href={policyUri} target="_blank" rel="noreferrer">
-                {msgStr("oauthGrantPolicy")}
+                {say("oauthGrantPolicy")}
               </QuietLink>
             )}
           </span>
@@ -90,11 +83,11 @@ export function Grant({ kcContext, i18n }: Page<"login-oauth-grant.ftl">) {
     >
       {code && (
         <div className="flex justify-center px-4 pt-7 pb-3">
-          <CodeTiles code={code} label={msgStr("kdsCodeFromApp")} />
+          <CodeTiles code={code} label={say("kdsCodeFromApp")} />
         </div>
       )}
       <div className="px-[18px] pt-4 pb-3.5">
-        <p className="text-footnote text-ink-muted">{msgStr("kdsGets", program)}</p>
+        <p className="text-footnote text-ink-muted">{say("kdsGets", program)}</p>
         <ul className="mt-1.5">
           {oauth.clientScopesRequested.map((scope) => (
             <li
@@ -103,7 +96,7 @@ export function Grant({ kcContext, i18n }: Page<"login-oauth-grant.ftl">) {
             >
               <Check className="mt-[3px] size-4 shrink-0 text-ink-faint" strokeWidth={2.4} />
               <span>
-                {advancedMsgStr(scope.consentScreenText)}
+                {sayKey(scope.consentScreenText)}
                 {scope.dynamicScopeParameter && (
                   <span className="text-ink-muted">: {scope.dynamicScopeParameter}</span>
                 )}
@@ -125,7 +118,7 @@ export function Grant({ kcContext, i18n }: Page<"login-oauth-grant.ftl">) {
           value="true"
           className={buttonClass({ variant: "ghost" })}
         >
-          {msgStr(code ? "kdsNotSame" : "kdsCancel")}
+          {say(code ? "kdsNotSame" : "kdsCancel")}
         </button>{" "}
         {/* Without autofocus, a stray keypress cannot connect a computer. */}
         <button
@@ -135,7 +128,7 @@ export function Grant({ kcContext, i18n }: Page<"login-oauth-grant.ftl">) {
           value="true"
           className={buttonClass({ variant: "primary", className: "px-6" })}
         >
-          {msgStr(app ? "kdsConnect" : "kdsGrantAllow")}
+          {say(app ? "kdsConnect" : "kdsGrantAllow")}
         </button>
       </form>
     </Stage>
