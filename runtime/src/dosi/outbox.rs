@@ -35,6 +35,15 @@ pub(super) struct Failed {
     pub notice: DosiItem,
 }
 
+pub(super) struct Retired {
+    /// What came back before.
+    pub earlier: VecDeque<Failed>,
+    /// Answers without a receipt.
+    pub answers: BTreeMap<String, Failed>,
+    /// Typed messages, with whether they may have arrived.
+    pub typed: Vec<(DosiItem, bool)>,
+}
+
 #[derive(Default, Serialize, Deserialize)]
 struct Saved<Failures = VecDeque<Failed>, Requests = VecDeque<DosiRecord>> {
     failed: Failures,
@@ -435,9 +444,8 @@ impl Outbox {
         }
     }
 
-    /// Nothing goes to a chat before `id` any more. Returns what came back earlier and what was typed for such a
-    /// chat, with whether that may have arrived. The caller saves what it keeps of both with `fail`.
-    pub(super) fn retire(&mut self, id: &str) -> (VecDeque<Failed>, Vec<(DosiItem, bool)>) {
+    /// Nothing goes to a chat before `id` any more. The caller saves what it keeps of the rest with `fail`.
+    pub(super) fn retire(&mut self, id: &str) -> Retired {
         let mut typed = Vec::new();
         let skip = usize::from(self.head == Head::Retired);
         for i in (skip..self.pending.len()).rev() {
@@ -457,11 +465,14 @@ impl Outbox {
             self.remove(i);
         }
         typed.reverse();
-        self.failed
-            .extend(std::mem::take(&mut self.answers).into_values());
-        let earlier = std::mem::take(&mut self.failed);
-        self.checkpoint_due |= !earlier.is_empty() || !typed.is_empty();
-        (earlier, typed)
+        let retired = Retired {
+            earlier: std::mem::take(&mut self.failed),
+            answers: std::mem::take(&mut self.answers),
+            typed,
+        };
+        self.checkpoint_due |=
+            !retired.earlier.is_empty() || !retired.answers.is_empty() || !retired.typed.is_empty();
+        retired
     }
 
     pub(super) fn recovered(&mut self, begin: Option<String>) -> Option<String> {

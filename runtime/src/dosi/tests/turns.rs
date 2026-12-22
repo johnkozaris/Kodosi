@@ -1705,6 +1705,27 @@ async fn a_remote_answer_is_tried_until_its_receipt_and_after_a_restart_only_ret
 }
 
 #[tokio::test]
+async fn a_new_chat_gives_back_an_answer_that_is_still_on_its_way() {
+    let server = Arc::new(Mutex::new(Server::default()));
+    let user = Uuid::now_v7();
+    let mut studio = Rig::shared(&server, user, "Studio");
+    let question = studio.question("Which folder?").await;
+    let mut phone = Phone::new(&server, user);
+    phone
+        .viewer
+        .answer(
+            &question.id,
+            vec!["custom folder".into()],
+            &mut Output::default(),
+        )
+        .unwrap();
+    assert!(phone.reject(true).write.is_none());
+    phone.viewer.renew(&mut Output::default()).unwrap();
+    assert_eq!(people(&phone.items()), ["custom folder"]);
+    assert!(phone.items().iter().any(failed));
+}
+
+#[tokio::test]
 async fn a_question_receipt_owns_the_answer_even_when_read_and_write_complete_out_of_order() {
     for sync_first in [true, false] {
         let server = Arc::new(Mutex::new(Server::default()));

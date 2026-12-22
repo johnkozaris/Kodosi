@@ -462,8 +462,9 @@ impl Chat {
         let mut failures = Vec::new();
         let mut attempted = None;
         if raised && let Log::Shared(shared) = &mut self.log {
-            let (earlier, typed) = shared.outbox.retire(&current.id);
-            for failed in earlier.into_iter().filter(|_| !cleared) {
+            let retired = shared.outbox.retire(&current.id);
+            let earlier = retired.earlier.into_iter().filter(|_| !cleared);
+            for failed in earlier.chain(retired.answers.into_values()) {
                 let notice = DosiItem {
                     id: Uuid::now_v7().to_string(),
                     at: conversation::now(),
@@ -471,7 +472,7 @@ impl Chat {
                 };
                 failures.push(Self::give_back(current, failed.item, notice, out));
             }
-            for (item, sent) in typed {
+            for (item, sent) in retired.typed {
                 if sent {
                     attempted = Some(item.turn.clone());
                 }
