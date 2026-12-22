@@ -190,10 +190,7 @@ class ScreenFeed(
 
     @Serializable
     enum class Away {
-        @SerialName("locked")
         LOCKED,
-
-        @SerialName("asleep")
         ASLEEP,
 
         @SerialName("anotherAccount")

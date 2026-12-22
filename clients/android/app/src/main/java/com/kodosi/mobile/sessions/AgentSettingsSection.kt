@@ -14,7 +14,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.kodosi.mobile.AppModel
 import com.kodosi.mobile.R
-import com.kodosi.mobile.runtime.RuntimeJson
 import com.kodosi.mobile.runtime.failureOf
 import com.kodosi.mobile.runtime.fields
 import com.kodosi.mobile.ui.AgentMark
@@ -59,7 +58,7 @@ internal fun AgentSettingsSection(model: AppModel, session: RuntimeSession) {
                 model.sessions.act(
                     "session.agent",
                     session,
-                    fields("change" to RuntimeJson.encodeToJsonElement(AgentSettings.serializer(), choice))
+                    fields("change" to choice.fields())
                 )
             }
             changing = false

@@ -32,7 +32,6 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonObject
 
@@ -52,16 +51,7 @@ internal class DosiTalk(
     enum class Phase { OFF, STARTING, ON }
 
     @Serializable
-    enum class Turn {
-        @SerialName("listening")
-        LISTENING,
-
-        @SerialName("thinking")
-        THINKING,
-
-        @SerialName("speaking")
-        SPEAKING
-    }
+    enum class Turn { LISTENING, THINKING, SPEAKING }
 
     @Serializable
     data class Shown(val phase: Turn, val words: String, val heard: Boolean, val saying: String, val low: Boolean)

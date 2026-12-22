@@ -21,6 +21,7 @@ private fun element(value: Any?): JsonElement = when (value) {
     null -> JsonNull
     is JsonElement -> value
     is String -> JsonPrimitive(value)
+    is Enum<*> -> JsonPrimitive(value.name.lowercase())
     is Boolean -> JsonPrimitive(value)
     is Number -> JsonPrimitive(value)
     is Iterable<*> -> JsonArray(value.map(::element))

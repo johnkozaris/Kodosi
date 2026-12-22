@@ -56,8 +56,8 @@ data class AgentPick(
         "model" to model,
         "effort" to effort,
         "context" to context,
-        "permissions" to permissions?.let { RuntimeJson.encodeToJsonElement(AgentPermissions.serializer(), it) },
-        "output" to output?.let { RuntimeJson.encodeToJsonElement(AgentOutput.serializer(), it) },
+        "permissions" to permissions,
+        "output" to output,
         "fast" to fast,
         "chat" to chat
     )

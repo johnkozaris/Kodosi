@@ -15,6 +15,8 @@ import kotlinx.serialization.json.longOrNull
 @OptIn(ExperimentalSerializationApi::class)
 val RuntimeJson = Json {
     ignoreUnknownKeys = true
+    // The contract writes the values of an enum in lower case.
+    decodeEnumsCaseInsensitive = true
     // Decoding errors go to the logs, and debug info would add chat and terminal text to them.
     exceptionsWithDebugInfo = false
 }

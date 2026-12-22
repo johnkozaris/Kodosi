@@ -1,31 +1,15 @@
 package com.kodosi.mobile.sessions
 
-import kotlinx.serialization.SerialName
+import com.kodosi.mobile.runtime.fields
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
 
 @Serializable
-enum class AgentPermissions {
-    @SerialName("ask")
-    ASK,
-
-    @SerialName("auto")
-    AUTO,
-
-    @SerialName("unrestricted")
-    UNRESTRICTED
-}
+enum class AgentPermissions { ASK, AUTO, UNRESTRICTED }
 
 @Serializable
-enum class AgentOutput {
-    @SerialName("quiet")
-    QUIET,
-
-    @SerialName("standard")
-    STANDARD,
-
-    @SerialName("detailed")
-    DETAILED
-}
+enum class AgentOutput { QUIET, STANDARD, DETAILED }
 
 @Serializable
 data class AgentSettings(
@@ -36,6 +20,18 @@ data class AgentSettings(
     val output: AgentOutput? = null,
     val fast: Boolean? = null
 ) {
+    /** Only what was chosen. */
+    fun fields(): JsonObject = JsonObject(
+        fields(
+            "model" to model,
+            "effort" to effort,
+            "context" to context,
+            "permissions" to permissions,
+            "output" to output,
+            "fast" to fast
+        ).filterValues { it != JsonNull }
+    )
+
     fun applying(pending: AgentSettings): AgentSettings {
         val sameModel = pending.model == null
         return AgentSettings(

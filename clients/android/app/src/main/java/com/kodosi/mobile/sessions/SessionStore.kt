@@ -109,13 +109,7 @@ class SessionStore(private val commands: CommandSink) {
     }
 
     fun pick(face: SessionFace, sessionId: String) {
-        commands.perform(
-            "session.face",
-            mapOf(
-                "sessionId" to JsonPrimitive(sessionId),
-                "face" to RuntimeJson.encodeToJsonElement(SessionFace.serializer(), face)
-            )
-        )
+        commands.perform("session.face", fields("sessionId" to sessionId, "face" to face))
     }
 
     fun markUnread(sessionId: String, unread: Boolean) {

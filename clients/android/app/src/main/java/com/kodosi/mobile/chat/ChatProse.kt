@@ -83,7 +83,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.withContext
-import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.decodeFromString
@@ -105,49 +104,13 @@ internal data class ProseBlock(
     val rows: List<List<List<ProseRun>>> = emptyList()
 ) {
     @Serializable
-    enum class Kind {
-        @SerialName("text")
-        TEXT,
-
-        @SerialName("heading")
-        HEADING,
-
-        @SerialName("code")
-        CODE,
-
-        @SerialName("table")
-        TABLE,
-
-        @SerialName("rule")
-        RULE
-    }
+    enum class Kind { TEXT, HEADING, CODE, TABLE, RULE }
 
     @Serializable
-    enum class Mark {
-        @SerialName("bullet")
-        BULLET,
-
-        @SerialName("number")
-        NUMBER,
-
-        @SerialName("done")
-        DONE,
-
-        @SerialName("todo")
-        TODO
-    }
+    enum class Mark { BULLET, NUMBER, DONE, TODO }
 
     @Serializable
-    enum class Side {
-        @SerialName("start")
-        START,
-
-        @SerialName("center")
-        CENTER,
-
-        @SerialName("end")
-        END
-    }
+    enum class Side { START, CENTER, END }
 
     fun continues(before: ProseBlock): Boolean {
         val list = lists.firstOrNull() ?: return false
