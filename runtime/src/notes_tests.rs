@@ -111,6 +111,11 @@ impl Device {
         self.hear(|frame| frame["type"] == "saved").await;
     }
 
+    async fn full(&mut self) -> bool {
+        let room = self.hear(|frame| frame["type"] == "room").await;
+        room["full"].as_bool().unwrap()
+    }
+
     fn heard_file(&self, server: &NotesServer) -> PathBuf {
         let folder = self.root.path().join(FOLDER);
         folder.join(format!("{}.heard.json", server.user()))
@@ -178,6 +183,29 @@ async fn two_devices_that_wrote_the_same_day_while_apart_keep_both_writings() {
 }
 
 #[tokio::test]
+async fn a_server_or_a_device_that_lost_the_notes_gets_them_again() {
+    let server = NotesServer::start().await;
+    let mut mac = Device::sign_in(&server).await;
+    mac.write("Finish the total").await;
+    until("the server has the note", || server.versions() == [1]).await;
+
+    server.lose_the_notes();
+    mac.notebook.project_changed(None);
+    until("the server has the note again", || server.versions() == [1]).await;
+    assert_eq!(mac.text().await, "Finish the total");
+
+    let mut phone = Device::sign_in(&server).await;
+    until_text("the phone has the note", &mut phone, "Finish the total").await;
+    phone.start_again_without_the_notebook(&server).await;
+    until_text(
+        "the phone has the note again",
+        &mut phone,
+        "Finish the total",
+    )
+    .await;
+}
+
+#[tokio::test]
 async fn a_note_that_a_device_heard_of_and_has_no_longer_merges_with_what_the_person_writes() {
     let server = NotesServer::start().await;
     let mut mac = Device::sign_in(&server).await;
@@ -229,6 +257,26 @@ async fn the_devices_of_a_person_who_started_fresh_bring_all_their_notes_to_a_ne
 }
 
 #[tokio::test]
+async fn a_full_project_is_not_gone_and_gets_the_note_once_it_has_room() {
+    let server = NotesServer::start().await;
+    let mut mac = Device::sign_in(&server).await;
+    until("the Mac read the empty project", || mac.read_the_project()).await;
+
+    server.fill(true);
+    mac.write("Finish the total").await;
+    assert!(mac.full().await);
+    assert_eq!(server.refused_as_full(), 1);
+
+    server.fill(false);
+    mac.notebook.project_changed(None);
+    assert!(!mac.full().await);
+    assert_eq!(server.versions(), [1]);
+    assert_eq!(server.made(), 1);
+    let read = mac.network.notes_read(server.user(), None).await.unwrap();
+    assert_eq!(read.units.len(), 1);
+}
+
+#[tokio::test]
 async fn notes_that_a_computer_kept_without_an_account_join_the_account_that_signs_in() {
     let server = NotesServer::start().await;
     let writing = |name| {
@@ -257,6 +305,34 @@ async fn notes_that_a_computer_kept_without_an_account_join_the_account_that_sig
     mac.notebook.project_changed(None);
     until_text("the Mac has both writings", &mut mac, &both).await;
     assert!(!laptop.root.path().join(FOLDER).join(LOCAL).exists());
+}
+
+#[tokio::test]
+async fn a_notebook_stays_open_after_sign_out_and_sends_what_it_took_at_the_next_sign_in() {
+    let server = NotesServer::start().await;
+    let mut mac = Device::sign_in(&server).await;
+    mac.write("Finish the total").await;
+    mac.hear(|frame| frame["type"] == "sync" && frame["unsent"] == false)
+        .await;
+    assert_eq!(server.versions(), [1]);
+
+    let open = mac.notebook.state();
+    mac.signed_out();
+    assert_eq!(mac.notebook.state(), open);
+    mac.write("Finish the total\n[ ] Ask Leo").await;
+    let waits = mac
+        .hear(|frame| frame["type"] == "sync" && frame["unsent"] == true)
+        .await;
+    assert_eq!(waits["reach"], "signIn");
+    assert_eq!(server.versions(), [1]);
+
+    mac.signed_in(&server);
+    assert_eq!(mac.notebook.state(), open);
+    until("the server has the change", || server.versions() == [2]).await;
+    let sent = mac
+        .hear(|frame| frame["type"] == "sync" && frame["unsent"] == false)
+        .await;
+    assert_eq!(sent["reach"], "synced");
 }
 
 #[tokio::test]
@@ -330,6 +406,20 @@ async fn an_account_that_waits_for_approval_writes_into_no_other_accounts_notebo
 
     mac.signed_in(&ana);
     assert_eq!(mac.text().await, "Finish the total");
+}
+
+#[tokio::test]
+async fn a_write_that_a_stopped_sync_left_without_an_answer_goes_out_at_the_next_sign_in() {
+    let server = NotesServer::start().await;
+    let mut mac = Device::sign_in(&server).await;
+    until("the Mac read the empty project", || mac.read_the_project()).await;
+    mac.signed_out();
+    mac.write("Finish the total").await;
+    let desk = Arc::clone(&mac.notebook.open.as_ref().unwrap().desk);
+    desk.work(Notes::push).await.unwrap();
+
+    mac.signed_in(&server);
+    until("the server has the note", || server.versions() == [1]).await;
 }
 
 #[tokio::test]

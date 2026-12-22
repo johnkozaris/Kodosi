@@ -189,7 +189,7 @@ impl Session {
         request: &str,
         tool: Tool,
     ) -> Result<Reply, &'static str> {
-        if !self.private(program) || !tool.valid() {
+        if !self.private(program) || !tool.is_valid() {
             return Err("refused");
         }
         let (active, route) = {

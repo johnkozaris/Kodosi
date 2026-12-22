@@ -2,6 +2,8 @@ use std::path::PathBuf;
 
 use base64::Engine as _;
 
+use crate::protocol::check::Checked as _;
+
 use super::{
     Canvas, CanvasAnswer, CanvasHandle, CanvasOpen, CanvasRequest, PART_BYTES, browser_agent,
     files::{Files, examine_all},

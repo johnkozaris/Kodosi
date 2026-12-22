@@ -8,7 +8,7 @@ use uuid::Uuid;
 use crate::{
     Command, EventBody,
     network::BackendClient,
-    protocol::{WakeDetails, WakeMedium, WakeSetting, WakeSignal, WakeTest},
+    protocol::{WakeDetails, WakeMedium, WakeSetting, WakeSignal, WakeTest, check::Checked as _},
     text::Text,
 };
 
@@ -418,7 +418,7 @@ impl Rouse {
             Some(Ok(EventBody::PowerResult {
                 wake: Some(details),
                 ..
-            })) if details.validate().is_ok() => Tested::Recorded(details),
+            })) if details.is_valid() => Tested::Recorded(details),
             Some(Ok(EventBody::PowerError { message, .. })) => Tested::Refused(message),
             _ => Tested::Roused(roused),
         }

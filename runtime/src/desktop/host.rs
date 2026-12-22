@@ -32,6 +32,7 @@ use crate::{
     canvas::{CanvasAnswer, PipeEnds, pipe, screen::ScreenHost},
     local_host,
     network::BackendClient,
+    protocol::check::{self, Checked as _},
     text::Text,
 };
 
@@ -87,6 +88,10 @@ fn window_caption(source: &Source) -> String {
         .filter(|c| !c.is_control())
         .take(256)
         .collect()
+}
+
+fn short(text: &str) -> bool {
+    check::words(text, "text", super::MOST_WORDS).is_ok()
 }
 
 fn lock<T>(value: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -271,7 +276,7 @@ impl Session {
 
     async fn native_owner(&self, viewer: Viewer, intent: Intent) -> CanvasAnswer {
         let remote = matches!(viewer, Viewer::Remote { .. });
-        let answer = if self.closed() || !viewer.live() || !intent.valid() {
+        let answer = if self.closed() || !viewer.live() || !intent.is_valid() {
             Err("refused")
         } else if remote
             && !self.watchable()

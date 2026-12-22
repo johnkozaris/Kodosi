@@ -54,10 +54,7 @@ impl Desk {
         request["requestId"] = json!(own);
         let mut answer = match self.call_command(request, &own).await {
             Ok(answer) => answer,
-            Err(error) => {
-                let area = operation.split('.').next().unwrap_or_default();
-                json!({"type":format!("{area}.error"),"operation":operation,"message":error.text()})
-            }
+            Err(error) => crate::protocol::refusal(&own, &operation, &error.text()),
         };
         answer["requestId"] = asked;
         answer

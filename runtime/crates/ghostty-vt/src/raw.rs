@@ -1,4 +1,4 @@
-#![allow(clippy::wildcard_imports, non_upper_case_globals)]
+#![allow(unsafe_code, non_upper_case_globals)]
 
 use std::{
     ffi::c_void,
@@ -10,7 +10,7 @@ use std::{
     slice,
 };
 
-use crate::*;
+use ghostty_vt_sys::*;
 
 const SNAPSHOT_ENVELOPE: &[u8] = b"GHOSTSNP\x01\x00";
 const SNAPSHOT_RECORD_HEADER_BYTES: usize = 10;

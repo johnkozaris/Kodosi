@@ -92,7 +92,7 @@ fn live_controls(controls: &[::desktop::Control]) -> Vec<LiveControl> {
     for c in controls {
         let role = c.role.to_ascii_lowercase();
         let label = c.label.trim();
-        if c.read_only || label.len() > 160 || !super::super::short(label) {
+        if c.read_only || label.len() > 160 || !short(label) {
             continue;
         }
         let kind = match role.trim_start_matches("ax") {
@@ -224,7 +224,7 @@ fn instruction(words: &str) -> Option<(Action, String)> {
             after(&["click ", "press ", "tap ", "select "]).unwrap_or(&text),
         )
     };
-    super::super::short(name).then(|| (change, name.to_owned()))
+    short(name).then(|| (change, name.to_owned()))
 }
 
 pub(super) struct Proposal {

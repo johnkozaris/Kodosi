@@ -102,8 +102,8 @@ impl Desktop {
                     .as_ref()
                     .is_some_and(|me| me.enrolled && me.device_id != **device)
                     && online.contains(*device)
-                    && super::super::short(device)
-                    && super::super::short(name)
+                    && short(device)
+                    && short(name)
             })
             .take(64)
             .map(|(device, name)| DesktopComputer {
@@ -155,7 +155,7 @@ impl Listener {
                 Some(PipeEnds { sender, receiver })
             }
             WindowLink::View { run, seat, name } => {
-                if seat.is_nil() || !super::super::short(&name) {
+                if seat.is_nil() || !short(&name) {
                     return None;
                 }
                 let channel = {
@@ -184,7 +184,7 @@ impl Listener {
 async fn respond(session: &Session, origin: &Origin, id: Uuid, request: Request) -> Option<Update> {
     let value = match request {
         Request::Owner { seat, intent } => {
-            if !intent.valid()
+            if !intent.is_valid()
                 || matches!(
                     intent,
                     Intent::LiveReady { .. }
@@ -197,7 +197,7 @@ async fn respond(session: &Session, origin: &Origin, id: Uuid, request: Request)
             session.native_owner(origin.viewer(seat)?, intent).await
         }
         Request::Agent { request, tool } => {
-            if !super::super::short(&request) {
+            if !short(&request) {
                 return None;
             }
             let result = if session.watchable() {
@@ -445,7 +445,7 @@ impl Route {
             )
             .await?;
         match answer {
-            CanvasAnswer::Desktop { mut state } if viewer.live() && state.valid() => {
+            CanvasAnswer::Desktop { mut state } if viewer.live() && state.is_valid() => {
                 state.computer = Some(self.computer.clone());
                 Ok(state)
             }
@@ -530,7 +530,7 @@ async fn drive(
                         let mut held = lock(&host.run);
                         let Some(run) = held.as_mut().filter(|r| Arc::ptr_eq(&r.channel, &channel)) else { continue };
                         let Some(route) = run.route.as_mut().filter(|r| r.local == local) else { continue };
-                        if state.run.as_deref() != Some(&run.id) || !state.valid()
+                        if state.run.as_deref() != Some(&run.id) || !state.is_valid()
                             || state.mine && seat.is_none()
                             || !state.controls.is_empty() || state.choice.is_some() || state.target.is_some() { break; }
                         if state.revision <= run.state.revision { continue; }
@@ -603,7 +603,7 @@ impl Session {
         {
             self.channel.live.replace_turn(&viewer, run, *generation);
         }
-        let result = if self.closed() || self.shared() || !viewer.live() || !intent.valid() {
+        let result = if self.closed() || self.shared() || !viewer.live() || !intent.is_valid() {
             Err("refused")
         } else {
             match intent {

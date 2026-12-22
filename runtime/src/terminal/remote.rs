@@ -27,6 +27,7 @@ use super::{
     Board, CellPixels, Checkpoint, ControlFrame, DataFrame, SentFile, SessionChange, Subscription,
     TYPING, Terminal, TerminalSize, Told, ViewSize, someone_typing,
 };
+use crate::protocol::check::Checked as _;
 use crate::{
     Error, Result,
     network::{

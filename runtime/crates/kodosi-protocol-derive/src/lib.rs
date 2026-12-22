@@ -1,4 +1,6 @@
-//! Keep dispatch and reply correlation tied to the same fields Serde puts on the wire.
+//! Keep dispatch, reply correlation and limits tied to the same fields Serde puts on the wire.
+mod checked;
+
 use proc_macro::TokenStream;
 use quote::{format_ident, quote};
 use syn::{Data, DeriveInput, Error, Field, LitStr, Type, parse_macro_input};
@@ -21,6 +23,11 @@ pub fn command(input: TokenStream) -> TokenStream {
 #[proc_macro_derive(Event)]
 pub fn event(input: TokenStream) -> TokenStream {
     accessors(parse_macro_input!(input), false).unwrap_or_else(compile_error)
+}
+
+#[proc_macro_derive(Checked, attributes(check))]
+pub fn checked(input: TokenStream) -> TokenStream {
+    checked::derive(&parse_macro_input!(input)).unwrap_or_else(compile_error)
 }
 
 fn compile_error(error: Error) -> TokenStream {

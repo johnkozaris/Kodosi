@@ -17,7 +17,7 @@ use uuid::Uuid;
 
 use super::{
     BROWSER_PIPE, BrowserAction, BrowserHighlight, BrowserState, BrowserTab, CanvasBrowser,
-    MOST_TABS, MOST_TITLE, MOST_URL,
+    MOST_ID, MOST_TABS, MOST_TITLE, MOST_URL,
     browser_agent::{self, History},
     cut, files,
     handle::Reply,
@@ -132,7 +132,7 @@ impl Browser {
             .iter()
             .take(MOST_TABS)
             .map(|tab| BrowserTab {
-                id: cut(&tab.id, 64),
+                id: cut(&tab.id, MOST_ID),
                 title: cut(&tab.title, MOST_TITLE),
                 url: cut(&tab.address, MOST_URL),
                 active: tab.active,
@@ -495,7 +495,7 @@ impl Task {
         };
         browser.marked = Some(marked);
         browser.listed.highlight = Some(BrowserHighlight {
-            agent: cut(&action.agent, 64),
+            agent: cut(&action.agent, MOST_ID),
             x,
             y,
             width,

@@ -39,6 +39,7 @@ struct State {
     hold_write_reply: Option<oneshot::Receiver<()>>,
     conflicts: usize,
     full: bool,
+    refused_as_full: usize,
     unapproved: bool,
 }
 
@@ -122,6 +123,7 @@ impl State {
             );
         }
         if self.full {
+            self.refused_as_full += 1;
             return (
                 403,
                 json!({"error": "This project is full, because its tasks and repositories use all of its space. Make a new project to continue.",
@@ -302,8 +304,18 @@ impl NotesServer {
         self.kept.state().full = full;
     }
 
+    pub(crate) fn refused_as_full(&self) -> usize {
+        self.kept.state().refused_as_full
+    }
+
     fn unapprove(&self, unapproved: bool) {
         self.kept.state().unapproved = unapproved;
+    }
+
+    pub(crate) fn lose_the_notes(&self) {
+        let mut state = self.kept.state();
+        state.items.clear();
+        state.sequence = 0;
     }
 
     pub(crate) fn lose_the_project(&self) {

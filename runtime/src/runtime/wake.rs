@@ -14,7 +14,8 @@ use super::{MAX_JOBS, Runtime, asking::Question, saver::Saver};
 use crate::{
     Command, Error, EventBody, Result,
     protocol::{
-        Away, ComputerPower, ComputerSystem, KeepAwake, PowerBusy, WakeDetails, WakeProof, WakeTest,
+        Away, ComputerPower, ComputerSystem, KeepAwake, PowerBusy, WakeDetails, WakeProof,
+        WakeTest, check::Checked as _,
     },
     text::Text,
     wake::{self, Hosts, OwnNetwork, Rouse, Roused, Tested, WakeAbility},
@@ -125,7 +126,7 @@ fn details_of(answer: Value) -> Result<WakeDetails> {
             wake: Some(details),
             ..
         }) => {
-            details.validate()?;
+            details.check()?;
             Ok(details)
         }
         Ok(EventBody::PowerError { message, .. }) => Err(Error::Refused(message)),

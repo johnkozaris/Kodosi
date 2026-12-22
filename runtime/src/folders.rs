@@ -5,7 +5,7 @@ use std::{
 
 use crate::{
     Error, Result,
-    protocol::{FolderList, directory_input},
+    protocol::{FolderList, check::directory},
     runtime::saver::read_json,
 };
 
@@ -32,7 +32,7 @@ impl Recent {
 
     pub(crate) fn remember(&mut self, folder: &str) {
         if self.folders.first().is_some_and(|first| first == folder)
-            || directory_input(folder).is_err()
+            || directory(folder, "folder").is_err()
         {
             return;
         }
@@ -59,7 +59,7 @@ fn append_unique(recent: &mut Vec<String>, folders: impl IntoIterator<Item = Str
         if recent.len() == RECENT {
             break;
         }
-        if !recent.contains(&folder) && directory_input(&folder).is_ok() {
+        if !recent.contains(&folder) && directory(&folder, "folder").is_ok() {
             recent.push(folder);
         }
     }
