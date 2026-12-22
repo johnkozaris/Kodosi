@@ -378,14 +378,9 @@ async fn review(
         }
         if !identities.contains_key(&viewer.user) {
             let project = publication.sharing.read().await.local.project_id;
-            let identity =
-                if let Some(project) = project.filter(|_| viewer.user != credentials.user_id) {
-                    network
-                        .project_identity(credentials, project, &viewer.user)
-                        .await
-                } else {
-                    network.fetch_identity_with(credentials, &viewer.user).await
-                };
+            let identity = network
+                .current_identity(credentials, project, &viewer.user)
+                .await;
             identities.insert(viewer.user.clone(), identity);
         }
         match &identities[&viewer.user] {
@@ -421,10 +416,12 @@ async fn close_when_asked(
     if access(network, publication, credentials, &request.user_id)
         .await
         .is_some()
-        && !crate::identity::recovery::is_recovery_device(&request.device_id)
     {
-        let device = (request.user_id.as_str(), request.device_id.as_str());
-        match device_key(network, publication, credentials, device).await {
+        let project = publication.sharing.read().await.local.project_id;
+        match network
+            .device_key(credentials, project, &request.user_id, &request.device_id)
+            .await
+        {
             Ok(key) => {
                 if key.is_some_and(|public| {
                     crate::network::backend_client::close_signature_holds(&dto, &public)
@@ -608,10 +605,8 @@ async fn admit(
     let checked = access(network, publication, credentials, user)
         .await
         .ok_or_else(|| refuse("access", text!("This session is not shared with you.")))?;
-    if crate::identity::recovery::is_recovery_device(device) {
-        return Err(refuse("access", text!("This device is not approved.")));
-    }
-    match device_key(network, publication, credentials, (user, device)).await {
+    let project = publication.sharing.read().await.local.project_id;
+    match network.device_key(credentials, project, user, device).await {
         Ok(Some(approved)) if approved == key => Ok(checked),
         Ok(_) => Err(refuse("access", text!("This device is not approved."))),
         Err(Error::Trust(_)) => Err(refuse(
@@ -622,34 +617,6 @@ async fn admit(
             "busy",
             text!("The session's computer could not check this device. Try again."),
         )),
-    }
-}
-
-async fn device_key(
-    network: &BackendClient,
-    publication: &Publication,
-    credentials: &Credentials,
-    (user, device): (&str, &str),
-) -> Result<Option<Vec<u8>>> {
-    let key = |identity: crate::identity::pins::VerifiedIdentity| {
-        identity
-            .devices
-            .get(device)
-            .map(|certificate| certificate.sig_public_key.clone())
-    };
-    let project = publication.sharing.read().await.local.project_id;
-    if let Some(project) = project.filter(|_| user != credentials.user_id) {
-        return network
-            .project_identity(credentials, project, user)
-            .await
-            .map(key);
-    }
-    match network.known_identity(credentials, user).await.map(key)? {
-        Some(known) => Ok(Some(known)),
-        None => network
-            .fetch_identity_with(credentials, user)
-            .await
-            .map(key),
     }
 }
 

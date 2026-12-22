@@ -380,6 +380,44 @@ impl BackendClient {
         }
     }
 
+    /// The devices of a person as they are now. In a project, the project says who that person is.
+    pub(crate) async fn current_identity(
+        &self,
+        credentials: &Credentials,
+        project: Option<Uuid>,
+        user: &str,
+    ) -> Result<VerifiedIdentity> {
+        match project.filter(|_| user != credentials.user_id) {
+            Some(project) => self.project_identity(credentials, project, user).await,
+            None => self.fetch_identity_with(credentials, user).await,
+        }
+    }
+
+    /// The key of an approved device. A device that is not known yet is looked up again.
+    pub(crate) async fn device_key(
+        &self,
+        credentials: &Credentials,
+        project: Option<Uuid>,
+        user: &str,
+        device: &str,
+    ) -> Result<Option<Vec<u8>>> {
+        if identity::recovery::is_recovery_device(device) {
+            return Ok(None);
+        }
+        let key = |identity: VerifiedIdentity| {
+            let certificate = identity.devices.get(device)?;
+            Some(certificate.sig_public_key.clone())
+        };
+        if project.is_none() || user == credentials.user_id {
+            let known = self.known_identity(credentials, user).await?;
+            if let Some(known) = key(known) {
+                return Ok(Some(known));
+            }
+        }
+        let current = self.current_identity(credentials, project, user).await?;
+        Ok(key(current))
+    }
+
     pub(super) fn kept_identity(
         &self,
         credentials: &Credentials,

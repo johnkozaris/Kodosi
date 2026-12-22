@@ -210,33 +210,15 @@ async fn open(
     let pipe = network.inner.link.open(dto.id, dto.incarnation_id).await?;
     let id = pipe.id();
     let (route, paths) = Route::new(pipe, Role::Viewer);
-    let host_key = |owner: &crate::identity::pins::VerifiedIdentity| {
-        owner
-            .devices
-            .get(&dto.host_device_id)
-            .map(|certificate| certificate.sig_public_key.clone())
-    };
-    let known = if let Some(project) = dto
-        .project_id
-        .filter(|_| dto.owner_user_id != credentials.user_id)
-    {
-        network
-            .project_identity(credentials, project, &dto.owner_user_id)
-            .await?
-    } else {
-        network
-            .known_identity(credentials, &dto.owner_user_id)
-            .await?
-    };
-    let public = match host_key(&known) {
-        Some(public) => public,
-        None => host_key(
-            &network
-                .fetch_identity_with(credentials, &dto.owner_user_id)
-                .await?,
+    let public = network
+        .device_key(
+            credentials,
+            dto.project_id,
+            &dto.owner_user_id,
+            &dto.host_device_id,
         )
-        .ok_or_else(|| Error::Trust(text!("The hosting device is not approved.")))?,
-    };
+        .await?
+        .ok_or_else(|| Error::Trust(text!("The hosting device is not approved.")))?;
     let mut channel = Channel::connect(
         route,
         &*network.channel_keys(credentials)?,
@@ -304,18 +286,9 @@ async fn host_trusted(
     if current.incarnation_id != dto.incarnation_id {
         return Err(Error::Stale);
     }
-    let owner = if let Some(project) = dto
-        .project_id
-        .filter(|_| dto.owner_user_id != credentials.user_id)
-    {
-        network
-            .project_identity(&current_credentials, project, &dto.owner_user_id)
-            .await?
-    } else {
-        network
-            .fetch_identity_with(&current_credentials, &dto.owner_user_id)
-            .await?
-    };
+    let owner = network
+        .current_identity(&current_credentials, dto.project_id, &dto.owner_user_id)
+        .await?;
     if owner
         .devices
         .get(&dto.host_device_id)

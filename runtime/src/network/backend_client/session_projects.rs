@@ -50,30 +50,13 @@ impl BackendClient {
         let Some(choice) = &dto.project_choice else {
             return false;
         };
-        if dto.owner_user_id != credentials.user_id
-            || crate::identity::recovery::is_recovery_device(&choice.device_id)
-        {
+        if dto.owner_user_id != credentials.user_id {
             return false;
         }
-        let key = |identity: crate::identity::pins::VerifiedIdentity| {
-            identity
-                .devices
-                .get(&choice.device_id)
-                .map(|certificate| certificate.sig_public_key.clone())
-        };
-        let mut public = self
-            .known_identity(credentials, &credentials.user_id)
-            .await
-            .ok()
-            .and_then(key);
-        if public.is_none() {
-            public = self
-                .fetch_identity_with(credentials, &credentials.user_id)
-                .await
-                .ok()
-                .and_then(key);
-        }
-        if !public.is_some_and(|public| signature_holds(dto, &public)) {
+        let key = self
+            .device_key(credentials, None, &credentials.user_id, &choice.device_id)
+            .await;
+        if !key.is_ok_and(|key| key.is_some_and(|public| signature_holds(dto, &public))) {
             return false;
         }
         match dto.project_id {

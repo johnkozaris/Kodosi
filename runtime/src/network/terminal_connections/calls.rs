@@ -7,7 +7,7 @@ use futures_util::stream::FuturesUnordered;
 use super::{channel::Channel, link::Pipe, wire::Frame, *};
 #[cfg(feature = "host")]
 use super::{link::Caller, wire::Refuse};
-use crate::{identity::pins::VerifiedIdentity, text::Text};
+use crate::text::Text;
 
 #[cfg(feature = "host")]
 mod window;
@@ -195,23 +195,10 @@ async fn connect(
     if device == credentials.keys.device_id {
         return Err(Error::Text(text!("This is the computer that you use now.")));
     }
-    let key = |identity: &VerifiedIdentity| {
-        identity
-            .devices
-            .get(device)
-            .filter(|_| !crate::identity::recovery::is_recovery_device(device))
-            .map(|certificate| certificate.sig_public_key.clone())
-    };
-    let known = network
-        .known_identity(credentials, &credentials.user_id)
-        .await?;
-    let key = match key(&known) {
-        Some(key) => key,
-        None => key(&network
-            .fetch_identity_with(credentials, &credentials.user_id)
-            .await?)
-        .ok_or_else(|| Error::Trust(text!("That computer is not an approved device of yours.")))?,
-    };
+    let key = network
+        .device_key(credentials, None, &credentials.user_id, device)
+        .await?
+        .ok_or_else(|| Error::Trust(text!("That computer is not an approved device of yours.")))?;
     let pipe = network.inner.link.call(device).await?;
     Channel::connect(pipe, &*network.channel_keys(credentials)?, device, &key).await
 }
@@ -284,24 +271,14 @@ async fn admit(
         code: code.to_owned(),
         message,
     };
-    if user != credentials.user_id || crate::identity::recovery::is_recovery_device(device) {
+    if user != credentials.user_id {
         return Err(refuse(
             "access",
             text!("Only your own devices can use this computer."),
         ));
     }
-    let approved = |identity: &VerifiedIdentity| {
-        identity
-            .devices
-            .get(device)
-            .is_some_and(|certificate| certificate.sig_public_key == key)
-    };
-    let mut identity = network.known_identity(credentials, user).await;
-    if identity.as_ref().is_ok_and(|identity| !approved(identity)) {
-        identity = network.fetch_identity_with(credentials, user).await;
-    }
-    match identity {
-        Ok(identity) if approved(&identity) => Ok(()),
+    match network.device_key(credentials, None, user, device).await {
+        Ok(Some(approved)) if approved == key => Ok(()),
         Err(error) if error.unanswered() => Err(refuse(
             "busy",
             text!("The other computer could not check this device. Try again."),

@@ -5,6 +5,7 @@ use crate::{
     identity::{
         device_cert::DeviceCertificate,
         keys::DeviceKeys,
+        pins::VerifiedIdentity,
         signed_device_list::{DeviceListEntry, SignedDeviceList},
     },
     network::BackendConfig,
