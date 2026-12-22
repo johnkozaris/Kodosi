@@ -1,3 +1,6 @@
+<#-- A mail is written once, in html/. Its file in text/ includes that one and gets its own layout. -->
+<#import .main_template_name?keep_before("/") + "/template.ftl" as layout>
+
 <#function moment>
 <#return event.date?string("yyyy-MM-dd HH:mm zzz")>
 </#function>
