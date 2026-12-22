@@ -420,9 +420,8 @@ impl BackendClient {
             return Ok(());
         };
         let resolved = |outcome: &str| {
-            self.emit_for(
-                credentials.generation,
-                Some(credentials.user_id.clone()),
+            self.emit_as(
+                &credentials,
                 json!({"type":"devices.link.selfResolved","outcome":outcome}),
             );
         };
@@ -488,17 +487,9 @@ impl BackendClient {
             }
         }
         resolved("approved");
-        self.emit_for(
-            credentials.generation,
-            Some(credentials.user_id.clone()),
-            self.ready_event(&credentials.user_id, true),
-        );
+        self.emit_as(&credentials, self.ready_event(&credentials.user_id, true));
         for event in self.device_events().await? {
-            self.emit_for(
-                credentials.generation,
-                Some(credentials.user_id.clone()),
-                event,
-            );
+            self.emit_as(&credentials, event);
         }
         Ok(())
     }
@@ -664,11 +655,7 @@ impl BackendClient {
             self.device_events().await?
         };
         for event in events {
-            self.emit_for(
-                credentials.generation,
-                Some(credentials.user_id.clone()),
-                event,
-            );
+            self.emit_as(&credentials, event);
         }
         Ok(())
     }
@@ -715,11 +702,7 @@ impl BackendClient {
             }
         };
         self.end_offer(&offer).await;
-        self.emit_for(
-            credentials.generation,
-            Some(credentials.user_id.clone()),
-            outcome,
-        );
+        self.emit_as(&credentials, outcome);
     }
 
     async fn approve(&self, credentials: &Credentials, pending: LinkedDevice) -> Result<String> {

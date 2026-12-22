@@ -318,11 +318,7 @@ impl BackendClient {
             self.inner.enrollment_checked.store(now, Ordering::Release);
             if self.credentials()?.enrolled != credentials.enrolled {
                 for event in self.enrollment_events().await? {
-                    self.emit_for(
-                        credentials.generation,
-                        Some(credentials.user_id.clone()),
-                        event,
-                    );
+                    self.emit_as(&credentials, event);
                 }
             }
         }

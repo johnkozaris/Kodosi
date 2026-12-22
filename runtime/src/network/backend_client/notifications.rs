@@ -314,8 +314,7 @@ impl BackendClient {
     ) -> Result<()> {
         waiting.told_at_once(self, admitted);
         self.check_credentials(admitted)?;
-        let emit =
-            |event| self.emit_for(admitted.generation, Some(admitted.user_id.clone()), event);
+        let emit = |event| self.emit_as(admitted, event);
         let mut again = None;
         for surface in ["sessions", "devices", "friends"] {
             if !waiting.surfaces.contains(surface) {
@@ -427,8 +426,7 @@ impl BackendClient {
                 return Err(error);
             }
         };
-        let emit =
-            |event| self.emit_for(admitted.generation, Some(admitted.user_id.clone()), event);
+        let emit = |event| self.emit_as(admitted, event);
         emit(catalog);
         let whole = scope == Scope::All;
         let scope = match scope {
@@ -472,19 +470,14 @@ impl BackendClient {
         if let Some(hosts) = &mut hosts {
             hosts.retain(|device| *device != admitted.keys.device_id);
         }
-        self.emit_for(
-            admitted.generation,
-            Some(admitted.user_id.clone()),
-            json!({"type":"network.hosts","deviceIds":hosts}),
-        );
+        self.emit_as(admitted, json!({"type":"network.hosts","deviceIds":hosts}));
     }
 
     fn emit_elsewhere(&self, admitted: &Credentials, elsewhere: Option<Elsewhere>) {
         let heard = elsewhere.is_some();
         let elsewhere = elsewhere.unwrap_or_default();
-        self.emit_for(
-            admitted.generation,
-            Some(admitted.user_id.clone()),
+        self.emit_as(
+            admitted,
             json!({"type":"network.presence","kodosi":elsewhere.kodosi,"here":elsewhere.here,
                 "heard":heard}),
         );

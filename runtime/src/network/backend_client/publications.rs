@@ -169,7 +169,7 @@ impl BackendClient {
     // Send in the same order as the writes. The raw session list can arrive late.
     fn report_sharing(&self, credentials: &Credentials, sharing: &Sharing) {
         let info = &sharing.local;
-        self.emit_for(credentials.generation, Some(credentials.user_id.clone()), json!({
+        self.emit_as(credentials, json!({
             "type":"network.sharing", "sessionId":info.session_id, "incarnationId":info.incarnation_id,
             "sharedWith":sharing.shown(), "projectId":info.project_id, "projectSequence":info.project_sequence
         }));
@@ -303,7 +303,7 @@ impl BackendClient {
         if changed {
             let credentials = self.credentials()?;
             let event = self.session_event().await?;
-            self.emit_for(credentials.generation, Some(credentials.user_id), event);
+            self.emit_as(&credentials, event);
         }
         failure.map_or(Ok(()), Err)
     }

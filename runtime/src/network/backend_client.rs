@@ -928,6 +928,14 @@ impl BackendClient {
         })
     }
 
+    fn emit_as(&self, credentials: &Credentials, event: Value) {
+        self.emit_for(
+            credentials.generation,
+            Some(credentials.user_id.clone()),
+            event,
+        );
+    }
+
     pub(crate) fn emit_for(&self, generation: u64, user_id: Option<String>, event: Value) {
         let _outcome = self.inner.events.send(BackendEvent {
             generation,

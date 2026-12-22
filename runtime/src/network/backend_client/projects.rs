@@ -2199,11 +2199,7 @@ impl BackendClient {
             let current = self.show_project(&credentials, project).await?;
             let event = json!({"type":"project.snapshot", "content":current});
             if page.is_err() {
-                self.emit_for(
-                    credentials.generation,
-                    Some(credentials.user_id.clone()),
-                    event,
-                );
+                self.emit_as(&credentials, event);
             } else {
                 events.push(event);
             }
@@ -2277,9 +2273,8 @@ impl BackendClient {
                         .is_ok()
                         && let Ok(view) = this.show_project(&credentials, project).await
                     {
-                        this.emit_for(
-                            credentials.generation,
-                            Some(credentials.user_id.clone()),
+                        this.emit_as(
+                            &credentials,
                             json!({"type":"project.snapshot","content":view}),
                         );
                     }
