@@ -22,6 +22,7 @@ KPopover {
     property size loaded: Qt.size(0, 0)
     property bool whole: false
     property bool copied: false
+    property double copyRequest: 0
     readonly property bool sized: picture !== null && picture.width > 0 && picture.height > 0
     readonly property size natural: sized ? Qt.size(picture.width / stage.pixelRatio, picture.height / stage.pixelRatio) : loaded
     readonly property real fitScale: natural.width > 0 && natural.height > 0
@@ -83,12 +84,31 @@ KPopover {
         root.panY = root.clamp(root.panY + dy, root.reachY)
     }
     function copy(): void {
-        if (!root.whole)
+        if (!root.whole || !root.opened)
             return
-        Models.Chats.copyPicture(root.chat.sessionId, root.shown)
-        root.copied = true
-        copiedFor.restart()
-        stage.Accessible.announce(qsTr("Copied"))
+        copied = false
+        copyRequest = Models.Chats.copyPicture(chat.sessionId, shown)
+    }
+    function cancelCopy(): void {
+        if (copyRequest)
+            Models.Chats.cancelPictureCopy(copyRequest)
+        copyRequest = 0
+        copied = false
+    }
+    Connections {
+        target: root.chat
+        function onConversationChanged() { root.close() }
+    }
+    Connections {
+        target: Models.Chats
+        function onPictureCopied(request: int) {
+            if (root.copyRequest !== request)
+                return
+            root.copyRequest = 0
+            root.copied = true
+            copiedFor.restart()
+            stage.Accessible.announce(qsTr("Copied"))
+        }
     }
 
     parent: Overlay.overlay
@@ -109,8 +129,10 @@ KPopover {
         root.panY = 0
         root.loaded = Qt.size(0, 0)
         root.whole = false
-        root.copied = false
+        cancelCopy()
     }
+    onAboutToHide: cancelCopy()
+    Component.onDestruction: cancelCopy()
     onChatChanged: root.close()
     onClosed: root.shown = ""
 
@@ -374,12 +396,14 @@ KPopover {
                 }
             }
         }
-        Raised {
-            anchors.left: parent.left
-            anchors.leftMargin: 16
+        component PictureArrow: Raised {
+            id: arrow
+
+            required property bool back
+
             anchors.verticalCenter: box.verticalCenter
             width: 44
-            height: 44
+            height: width
             radius: height / 2
             visible: root.count > 1
             look: root.look
@@ -388,37 +412,24 @@ KPopover {
 
             KIconButton {
                 anchors.centerIn: parent
-                glyph: "chevron-left"
+                glyph: arrow.back ? "chevron-left" : "chevron-right"
                 size: 36
-                enabled: root.index > 0
+                enabled: arrow.back ? root.index > 0 : root.index >= 0 && root.index < root.count - 1
                 terminalLook: root.look
-                objectName: "chat.picture.previous"
-                Accessible.name: qsTr("Previous picture")
-                onClicked: root.step(-1)
+                objectName: arrow.back ? "chat.picture.previous" : "chat.picture.next"
+                Accessible.name: arrow.back ? qsTr("Previous picture") : qsTr("Next picture")
+                onClicked: root.step(arrow.back ? -1 : 1)
             }
         }
-        Raised {
+        PictureArrow {
+            anchors.left: parent.left
+            anchors.leftMargin: 16
+            back: true
+        }
+        PictureArrow {
             anchors.right: parent.right
             anchors.rightMargin: 16
-            anchors.verticalCenter: box.verticalCenter
-            width: 44
-            height: 44
-            radius: height / 2
-            visible: root.count > 1
-            look: root.look
-            fill: root.look.lifted
-            elevation: 2
-
-            KIconButton {
-                anchors.centerIn: parent
-                glyph: "chevron-right"
-                size: 36
-                enabled: root.index >= 0 && root.index < root.count - 1
-                terminalLook: root.look
-                objectName: "chat.picture.next"
-                Accessible.name: qsTr("Next picture")
-                onClicked: root.step(1)
-            }
+            back: false
         }
         Raised {
             id: captionPill

@@ -13,6 +13,7 @@
 #include <QGuiApplication>
 #include <QImageReader>
 #include <QJsonDocument>
+#include <QMimeData>
 #include <QThreadPool>
 #include <QUuid>
 
@@ -525,6 +526,9 @@ SessionChats::SessionChats(CanvasDocuments& documents, SessionCatalogModel& sess
             chat->pipeClosed();
     });
     connect(&sessions, &SessionCatalogModel::authoritativeSnapshotApplied, this, &SessionChats::forgetClosed);
+    // A copy in another view or application supersedes an unfinished download.
+    if (qobject_cast<QGuiApplication*>(QCoreApplication::instance()))
+        connect(QGuiApplication::clipboard(), &QClipboard::dataChanged, this, [this] { ++m_copyRequest; });
 }
 
 SessionChat* SessionChats::chat(const QString& sessionId)
@@ -565,6 +569,7 @@ void SessionChats::apply(const QJsonObject& event)
 
 void SessionChats::abandonPending(const QString& reason)
 {
+    ++m_copyRequest;
     for (auto* chat : std::as_const(m_chats))
         chat->abandonSend(reason);
     for (const auto& done : std::exchange(m_pictureRequests, {}))
@@ -579,6 +584,7 @@ void SessionChats::reopenWatched()
 
 void SessionChats::reset()
 {
+    ++m_copyRequest;
     // The catalog has changed account. A tile can still be waiting for QML to detach.
     for (auto* chat : std::exchange(m_chats, {}))
         chat->retire();
@@ -607,23 +613,36 @@ void SessionChats::pictureFile(const QString& sessionId, const QString& name, bo
     m_pictureRequests.insert(request, std::move(done));
 }
 
-void SessionChats::copyPicture(const QString& sessionId, const QString& name)
+quint32 SessionChats::copyPicture(const QString& sessionId, const QString& name)
 {
-    pictureFile(sessionId, name, false, [](const QString& file) {
-        if (file.isEmpty())
+    const auto request = ++m_copyRequest;
+    pictureFile(sessionId, name, false, [this, request, chat = QPointer(m_chats.value(sessionId))](const QString& file) {
+        if (file.isEmpty() || request != m_copyRequest || !chat)
             return;
-        QThreadPool::globalInstance()->start([file] {
+        QThreadPool::globalInstance()->start([owner = QPointer(this), request, chat, file] {
             QImageReader reader(file);
             reader.setAutoTransform(true);
             auto picture = reader.read();
-            if (picture.isNull()) {
-                qInfo().noquote() << "A picture of a chat could not be read:" << reader.errorString();
+            if (picture.isNull())
                 return;
-            }
-            QMetaObject::invokeMethod(QCoreApplication::instance(),
-                [picture = std::move(picture)] { QGuiApplication::clipboard()->setImage(picture); });
+            QMetaObject::invokeMethod(QCoreApplication::instance(), [owner, request, chat, picture = std::move(picture)] {
+                if (!owner || request != owner->m_copyRequest || !chat || owner->m_chats.value(chat->sessionId()) != chat)
+                    return;
+                auto* clipboard = QGuiApplication::clipboard();
+                clipboard->setImage(picture);
+                const auto* data = clipboard->mimeData();
+                if (owner && data && data->hasImage())
+                    emit owner->pictureCopied(request);
+            });
         });
     });
+    return request;
+}
+
+void SessionChats::cancelPictureCopy(quint32 request)
+{
+    if (request == m_copyRequest)
+        ++m_copyRequest;
 }
 
 void SessionChats::savePicture(const QString& sessionId, const QString& name)

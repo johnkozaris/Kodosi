@@ -339,12 +339,14 @@ public:
     void reset();
     void forgetClosed();
     void pictureFile(const QString& sessionId, const QString& name, bool smallCopy, std::function<void(const QString&)> done);
-    Q_INVOKABLE void copyPicture(const QString& sessionId, const QString& name);
+    Q_INVOKABLE quint32 copyPicture(const QString& sessionId, const QString& name);
+    Q_INVOKABLE void cancelPictureCopy(quint32 request);
     Q_INVOKABLE void savePicture(const QString& sessionId, const QString& name);
     Q_INVOKABLE void sendAlone(const QString& request, const QString& sessionId, const QString& incarnation, const QString& agent,
         const QString& words);
 
 signals:
+    void pictureCopied(quint32 request);
     void copyReady(const QString& name, const QByteArray& content);
     void aloneSent(const QString& request, bool sent);
 
@@ -354,6 +356,7 @@ private:
     CanvasDocuments& m_documents;
     SessionCatalogModel& m_sessions;
     QHash<QString, SessionChat*> m_chats;
+    quint32 m_copyRequest = 0;
     QHash<QString, std::function<void(const QString&)>> m_pictureRequests;
 };
 
