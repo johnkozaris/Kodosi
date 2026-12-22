@@ -1,3 +1,6 @@
+//! Writes English words the way they are said, for the voice on this device: numbers, dates, names
+//! of files, short forms.
+
 const ONES: [&str; 20] = [
     "zero",
     "one",
@@ -311,10 +314,6 @@ fn ordinal(number: u64) -> String {
     }
 }
 
-fn each_sign(signs: &str) -> String {
-    spell(signs)
-}
-
 fn each_digit(digits: &str) -> String {
     digits
         .bytes()
@@ -591,6 +590,33 @@ fn measure(text: &str) -> Option<String> {
         rest = &rest[letters..];
     }
     (!parts.is_empty()).then(|| parts.join(" "))
+}
+
+fn percent(text: &str) -> Option<String> {
+    let numbers = text.strip_suffix('%')?;
+    let said = range(numbers).or_else(|| Some(Number::read(numbers)?.said()))?;
+    Some(format!("{said} percent"))
+}
+
+fn range(text: &str) -> Option<String> {
+    let (from, to) = text.split_once(['-', '\u{2013}'])?;
+    let (from, to) = (Number::read(from)?, Number::read(to)?);
+    Some(format!("{} to {}", from.said(), to.said()))
+}
+
+/// A range, a part of a whole, or a size.
+fn two_numbers(text: &str) -> Option<String> {
+    let part = || {
+        let (part, whole) = text.split_once('/')?;
+        let (part, whole) = (Number::read(part)?, Number::read(whole)?);
+        Some(format!("{} of {}", part.said(), whole.said()))
+    };
+    let size = || {
+        let (width, height) = text.split_once(['x', '\u{d7}'])?;
+        let sizes = all_digits(width) && all_digits(height);
+        sizes.then(|| format!("{} by {}", label(width), label(height)))
+    };
+    range(text).or_else(part).or_else(size)
 }
 
 fn version(text: &str) -> Option<String> {
@@ -976,22 +1002,9 @@ impl Said {
             }
             return 1 + usize::from(half.is_some());
         }
-        if let Some(money) = money(bare) {
-            self.push(money);
+        if let Some(said) = money(bare).or_else(|| percent(bare)) {
+            self.push(said);
             return 1;
-        }
-        if let Some(percent) = bare.strip_suffix('%') {
-            let range = percent
-                .split_once(['-', '\u{2013}'])
-                .and_then(|(from, to)| Some((Number::read(from)?, Number::read(to)?)));
-            if let Some((from, to)) = range {
-                self.push(format!("{} to {} percent", from.said(), to.said()));
-                return 1;
-            }
-            if let Some(percent) = Number::read(percent) {
-                self.push(format!("{} percent", percent.said()));
-                return 1;
-            }
         }
         if let Some(digits) = bare.strip_prefix('#').filter(|digits| all_digits(digits)) {
             if self.follows_a_mark() {
@@ -1013,7 +1026,7 @@ impl Said {
             self.last_word()
                 .is_some_and(|word| BEFORE_A_YEAR.contains(&&*word.to_lowercase()))
         }) {
-            self.push(year_words(year));
+            self.push(self::year(year));
             return 1;
         }
         if let Some(version) = version(bare) {
@@ -1062,53 +1075,15 @@ impl Said {
             }
             return 1;
         }
-        if let Some(measure) = measure(bare) {
-            self.push(measure);
-            return 1;
-        }
-        if let Some((from, to)) = bare
-            .split_once(['-', '\u{2013}'])
-            .and_then(|(from, to)| Some((Number::read(from)?, Number::read(to)?)))
-        {
-            self.push(format!("{} to {}", from.said(), to.said()));
-            return 1;
-        }
-        if let Some((part, whole)) = bare
-            .split_once('/')
-            .and_then(|(part, whole)| Some((Number::read(part)?, Number::read(whole)?)))
-        {
-            self.push(format!("{} of {}", part.said(), whole.said()));
-            return 1;
-        }
-        if let Some((width, height)) = bare
-            .split_once(['x', '\u{d7}'])
-            .filter(|(width, height)| all_digits(width) && all_digits(height))
-        {
-            self.push(format!("{} by {}", label(width), label(height)));
-            return 1;
-        }
-        if let Some(said) = sign(bare) {
-            self.push(said);
-            return 1;
-        }
         let place = bare.split_once('#').map_or(bare, |(place, _)| place);
-        if let Some(path) = path(place) {
-            self.push(path);
-            return 1;
-        }
-        if let Some(file) = file(place) {
-            self.push(file);
-            return 1;
-        }
-        if is_commit(bare) {
-            self.push(each_sign(&bare[..4]));
-            return 1;
-        }
-        if let Some(letters) = pointed_letters(bare) {
-            self.push(letters);
-            return 1;
-        }
-        self.push(written(bare, code));
+        let said = measure(bare)
+            .or_else(|| two_numbers(bare))
+            .or_else(|| sign(bare).map(str::to_owned))
+            .or_else(|| path(place))
+            .or_else(|| file(place))
+            .or_else(|| is_commit(bare).then(|| spell(&bare[..4])))
+            .or_else(|| pointed_letters(bare));
+        self.push(said.unwrap_or_else(|| written(bare, code)));
         1
     }
 
@@ -1128,17 +1103,13 @@ impl Said {
     ) -> usize {
         let said = format!("{month} {}", ordinal(day));
         if let Some(year) = year_token.and_then(calendar_year) {
-            self.dated(format!("{said}, {}", year_words(year)), after);
+            self.dated(format!("{said}, {}", self::year(year)), after);
             1
         } else {
             self.push(said);
             0
         }
     }
-}
-
-fn year_words(number: u64) -> String {
-    year(number)
 }
 
 fn ends_a_time(word: &str) -> bool {

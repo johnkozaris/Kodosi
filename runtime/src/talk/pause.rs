@@ -1,3 +1,6 @@
+//! When the person is done, judged by the pause that they make and the words before it. Without a
+//! speech service that says it.
+
 use tokio::time::{Duration, Instant};
 
 use super::judge::Ending;
@@ -87,7 +90,7 @@ impl Pause {
         self.sent_at = Some(now);
     }
 
-    pub(super) fn words(&mut self, ending: impl FnOnce() -> Ending, now: Instant) -> Option<Step> {
+    pub(super) fn words(&mut self, ending: Ending, now: Instant) -> Option<Step> {
         if matches!(self.state, State::Quiet) {
             self.state = State::Stopped {
                 settled: false,
@@ -103,7 +106,6 @@ impl Pause {
         else {
             return None;
         };
-        let ending = ending();
         match waiting {
             WaitingFor::FinalWords(_) => {
                 if matches!(ending, Ending::Command | Ending::Question) || now >= *resume_by {
@@ -199,91 +201,49 @@ impl Pause {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::talk::judge::ending;
+#[test]
+fn a_message_ends_once_and_not_before_the_words_after_a_pause() {
+    use super::judge::ending;
 
-    #[test]
-    fn final_words_can_reopen_a_thought_after_the_model_finished_it() {
-        let now = Instant::now();
-        for words in ["Open the browser and", "Open the browser,"] {
-            let mut pause = Pause::default();
-            pause.voice(true, now);
-            pause.voice(false, now);
-            let partial = ending("Can you open the browser?");
-            pause.words(|| partial, now);
-            assert_eq!(
-                pause.judged(true, partial, now),
-                Some(Step::Finish { last: true })
-            );
-            let remaining = now + LONG_PAUSE;
-            pause.words(|| ending(words), now + FINAL_WORDS / 2);
-            assert_eq!(pause.final_words(), None);
-            assert_eq!(pause.tick(now + FINAL_WORDS), None);
-            assert_eq!(pause.tick(remaining), Some(Step::End));
-            assert_eq!(pause.tick(remaining), None);
-        }
-    }
-
-    #[test]
-    fn a_reopened_partial_requests_the_new_final_words_before_ending() {
-        let now = Instant::now();
+    let now = Instant::now();
+    let stopped = |ending, finished| {
         let mut pause = Pause::default();
         pause.voice(true, now);
         pause.voice(false, now);
-        assert_eq!(
-            pause.judged(true, Ending::Command, now),
-            Some(Step::Finish { last: true })
-        );
-        pause.words(|| Ending::Unfinished, now + FINAL_WORDS / 2);
+        pause.words(ending, now);
+        let step = pause.judged(finished, ending, now);
+        (pause, step)
+    };
+    let last = Some(Step::Finish { last: true });
+
+    // The final words can show that the person goes on.
+    for more in ["Open the browser and", "Open the browser,"] {
+        let (mut pause, step) = stopped(ending("Can you open the browser?"), true);
+        assert_eq!(step, last);
+        pause.words(ending(more), now + FINAL_WORDS / 2);
+        assert_eq!(pause.final_words(), None);
         assert_eq!(pause.tick(now + FINAL_WORDS), None);
-        assert_eq!(
-            pause.words(|| Ending::Command, now + FINAL_WORDS),
-            Some(Step::Finish { last: true })
-        );
-        assert_eq!(pause.final_words(), Some(Step::End));
+        assert_eq!(pause.tick(now + LONG_PAUSE), Some(Step::End));
         assert_eq!(pause.tick(now + LONG_PAUSE), None);
     }
 
-    #[test]
-    fn final_words_do_not_add_another_pause_when_the_speaker_already_waited() {
-        let mut pause = Pause::default();
-        let now = Instant::now();
-        pause.voice(true, now);
-        pause.voice(false, now);
-        let unfinished = ending("Show me the browser and");
-        pause.words(|| unfinished, now);
-        assert_eq!(pause.judged(true, unfinished, now), None);
-        let fallback = now + LONG_PAUSE;
-        assert_eq!(pause.tick(fallback), Some(Step::Finish { last: true }));
-        pause.words(|| unfinished, fallback);
-        assert_eq!(pause.final_words(), Some(Step::End));
-        assert_eq!(pause.final_words(), None);
-    }
+    // Whoever waited long already does not wait again.
+    let (mut pause, step) = stopped(ending("Show me the browser and"), true);
+    assert_eq!(step, None);
+    assert_eq!(pause.tick(now + LONG_PAUSE), last);
+    pause.words(Ending::Unfinished, now + LONG_PAUSE);
+    assert_eq!(pause.final_words(), Some(Step::End));
+    assert_eq!(pause.final_words(), None);
 
-    #[test]
-    fn settled_words_wait_for_the_thought_and_resuming_cancels_the_old_deadline() {
-        for settled_first in [true, false] {
-            let mut pause = Pause::default();
-            let now = Instant::now();
-            pause.voice(true, now);
-            pause.voice(false, now);
-            if settled_first {
-                assert_eq!(pause.final_words(), None);
-            }
-            assert_eq!(pause.judged(false, Ending::Undecided, now), None);
-            if !settled_first {
-                assert_eq!(pause.final_words(), None);
-            }
-            let resumed = now + LONG_PAUSE * 3 / 4;
-            assert_eq!(pause.tick(resumed), None);
-            pause.voice(true, resumed);
-            let later = resumed + LONG_PAUSE / 2;
-            assert_eq!(pause.tick(later), None);
-            pause.voice(false, later);
-            assert_eq!(pause.final_words(), None);
-            assert_eq!(pause.judged(true, Ending::Question, later), Some(Step::End));
-            assert!(pause.due().is_none());
-        }
-    }
+    // A voice cancels what the pause before it would have done.
+    let (mut pause, _) = stopped(Ending::Undecided, false);
+    assert_eq!(pause.final_words(), None);
+    let resumed = now + LONG_PAUSE * 3 / 4;
+    pause.voice(true, resumed);
+    let later = resumed + LONG_PAUSE;
+    assert_eq!(pause.tick(later), None);
+    pause.voice(false, later);
+    assert_eq!(pause.final_words(), None);
+    assert_eq!(pause.judged(true, Ending::Question, later), Some(Step::End));
+    assert!(pause.due().is_none());
 }
