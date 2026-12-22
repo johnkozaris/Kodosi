@@ -9,7 +9,8 @@ use uuid::Uuid;
 use super::{
     BrowserAction, BrowserDoing, CanvasAnswer,
     browser::{Browser, Marked, Opened, closed, stopped},
-    browser_agent::{BrowserCommand, History, Run, blocked, refused_error},
+    browser_agent::{History, Run, blocked},
+    browser_command::{BrowserCommand, refused_error},
     handle::CanvasHandle,
     measure::Page,
 };

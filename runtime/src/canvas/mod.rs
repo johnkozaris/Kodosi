@@ -14,6 +14,8 @@ mod browser;
 #[cfg(feature = "host")]
 mod browser_agent;
 #[cfg(feature = "host")]
+mod browser_command;
+#[cfg(feature = "host")]
 mod driving;
 #[cfg(feature = "host")]
 mod engine;
@@ -44,7 +46,7 @@ pub mod view;
 mod viewers;
 
 #[cfg(feature = "host")]
-pub(crate) use browser_agent::BrowserCommand;
+pub(crate) use browser_command::BrowserCommand;
 #[cfg(feature = "host")]
 pub(crate) use files::MOST_PAGE_SOURCE;
 #[cfg(feature = "host")]
