@@ -1244,13 +1244,13 @@ fn codex_never_routes_on_the_first_of_two_loaded_roots_or_a_late_turn_start() {
     play.take(&json!({"k":"hello","agent":"codex"}));
     play.take(&json!({"k":"reply","tag":"loaded","r":{"data":["old","current"]}}));
     for id in ["old", "current"] {
-        play.take(&json!({"k":"reply","tag":"read","r":{"thread":{"id":id,"ephemeral":false}}}));
+        play.take(&json!({"k":"reply","tag":format!("root:{id}"),"r":{"thread":{"id":id,"ephemeral":false}}}));
         assert_eq!(play.agent.conversation(), None);
     }
     open_thread(&mut play, "current");
     play.take(&json!({"k":"hello","agent":"codex"}));
     play.take(&json!({"k":"reply","tag":"loaded","r":{"data":["a","b","c","d","e","f","g","h","current"]}}));
-    play.take(&json!({"k":"reply","tag":"read","r":{"thread":{"id":"current","ephemeral":false}}}));
+    play.take(&json!({"k":"reply","tag":"root:current","r":{"thread":{"id":"current","ephemeral":false}}}));
     assert_eq!(play.agent.conversation(), Some("current"));
     codex_note(&mut play, "turn/started", json!({"turn":{"id":"done"}}));
     codex_note(
@@ -1271,6 +1271,25 @@ fn codex_never_routes_on_the_first_of_two_loaded_roots_or_a_late_turn_start() {
             .iter()
             .any(|c| c["m"] == "turn/interrupt" && c["p"]["turnId"] == "live")
     );
+}
+
+#[test]
+fn codex_opens_the_only_root_when_another_loaded_thread_cannot_be_read() {
+    let mut play = Play::new(Box::new(Codex::default()));
+    play.take(&json!({"k":"hello","agent":"codex"}));
+    play.take(&json!({"k":"reply","tag":"loaded","r":{"data":["current","gone"]}}));
+    let calls = play.agent.commands(&mut play.chat);
+    for call in calls.iter().filter(|call| call["m"] == "thread/read") {
+        let id = &call["p"]["threadId"];
+        let mut reply = json!({"k":"reply","tag":call["tag"]});
+        if id == "gone" {
+            reply["e"] = json!({"message":"thread not loaded"});
+        } else {
+            reply["r"] = json!({"thread":{"id":id,"ephemeral":false}});
+        }
+        play.take(&reply);
+    }
+    assert_eq!(play.agent.conversation(), Some("current"));
 }
 
 #[test]

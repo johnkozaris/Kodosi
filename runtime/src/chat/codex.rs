@@ -76,11 +76,10 @@ fn is_root(thread: &Value) -> bool {
 }
 
 impl Startup {
-    fn read(&mut self, thread: &Value) -> Option<Value> {
-        let id = text(thread, "id");
+    fn read(&mut self, id: &str, thread: Option<&Value>) -> Option<Value> {
         let index = self.pending.iter().position(|waiting| waiting == id)?;
         self.pending.swap_remove(index);
-        if is_root(thread) {
+        if let Some(thread) = thread.filter(|thread| is_root(thread)) {
             if self.root.is_some() {
                 *self = Self::default();
                 return None;
@@ -370,7 +369,7 @@ impl Codex {
                 };
                 for thread in &pending {
                     self.call(
-                        "read",
+                        &format!("root:{thread}"),
                         "thread/read",
                         &json!({"threadId": thread,"includeTurns":false}),
                     );
@@ -380,8 +379,9 @@ impl Codex {
                     root: None,
                 };
             }
-            ("read", Some(result)) if name.is_empty() => {
-                if let Some(thread) = self.startup.read(&result["thread"]) {
+            ("root", result) => {
+                let thread = result.map(|result| &result["thread"]);
+                if let Some(thread) = self.startup.read(name, thread) {
                     self.consider(chat, &thread, 0);
                 }
             }
