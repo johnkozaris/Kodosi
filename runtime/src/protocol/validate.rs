@@ -32,104 +32,12 @@ fn validate_participants(users: &[String]) -> Result<()> {
 
 impl Command {
     fn validate_resource_ids(&self) -> Result<()> {
-        match self {
-            Self::RenameSession {
-                expected_runtime_incarnation_id,
-                ..
-            }
-            | Self::CloseSession {
-                expected_runtime_incarnation_id,
-                ..
-            }
-            | Self::InterruptSession {
-                expected_runtime_incarnation_id,
-                ..
-            }
-            | Self::ContinueSession {
-                expected_runtime_incarnation_id,
-                ..
-            }
-            | Self::ShowChanges {
-                expected_runtime_incarnation_id,
-                ..
-            }
-            | Self::RunInSession {
-                expected_runtime_incarnation_id,
-                ..
-            }
-            | Self::Input {
-                expected_runtime_incarnation_id,
-                ..
-            }
-            | Self::Paste {
-                expected_runtime_incarnation_id,
-                ..
-            }
-            | Self::Message {
-                expected_runtime_incarnation_id,
-                ..
-            }
-            | Self::Read {
-                expected_runtime_incarnation_id,
-                ..
-            }
-            | Self::ShareSession {
-                expected_runtime_incarnation_id,
-                ..
-            }
-            | Self::LeaveSession {
-                expected_runtime_incarnation_id,
-                ..
-            }
-            | Self::HideSession {
-                expected_runtime_incarnation_id,
-                ..
-            }
-            | Self::AttachSession {
-                expected_runtime_incarnation_id,
-                ..
-            }
-            | Self::Focus {
-                expected_runtime_incarnation_id,
-                ..
-            }
-            | Self::Blur {
-                expected_runtime_incarnation_id,
-                ..
-            } => {
-                parse_id(expected_runtime_incarnation_id)?;
-            }
-            _ => {}
+        let ids = [self.session_id(), self.incarnation_id(), self.project_id()];
+        for id in ids.into_iter().flatten() {
+            parse_id(id)?;
         }
         match self {
-            Self::AttachSession {
-                project_id: Some(project_id),
-                ..
-            }
-            | Self::ListRepositories {
-                project_id: Some(project_id),
-                ..
-            }
-            | Self::RenameProject { project_id, .. }
-            | Self::DeleteProject { project_id, .. }
-            | Self::OpenProject { project_id, .. }
-            | Self::ShowProject { project_id, .. }
-            | Self::SeeProject { project_id, .. }
-            | Self::MarkProject { project_id, .. }
-            | Self::LeaveProject { project_id, .. } => {
-                parse_id(project_id)?;
-            }
-            Self::InviteProject {
-                project_id,
-                user_id,
-                ..
-            }
-            | Self::RemoveProjectMember {
-                project_id,
-                user_id,
-                ..
-            } => {
-                parse_id(project_id)?;
+            Self::InviteProject { user_id, .. } | Self::RemoveProjectMember { user_id, .. } => {
                 parse_id(user_id)?;
             }
             Self::AcceptProject { invitation_id, .. }
@@ -186,12 +94,7 @@ impl Command {
 
     fn validate_canvas(&self) -> Result<()> {
         match self {
-            Self::CanvasDesktop {
-                tool,
-                expected_runtime_incarnation_id,
-                ..
-            } => {
-                parse_id(expected_runtime_incarnation_id)?;
+            Self::CanvasDesktop { tool, .. } => {
                 if !tool.valid() {
                     return Err(Error::Invalid("Invalid desktop request.".into()));
                 }
@@ -517,17 +420,10 @@ impl Command {
     }
 
     pub fn validate(&self) -> Result<()> {
-        if let Self::ActInProject {
-            project_id, action, ..
-        } = self
-        {
-            parse_id(project_id)?;
+        if let Self::ActInProject { action, .. } = self {
             action.validate()?;
         }
         parse_id(self.request_id())?;
-        if let Some(id) = self.session_id() {
-            parse_id(id)?;
-        }
         match self {
             Self::CreateSession { name, .. } if name.is_empty() => {}
             Self::CreateSession { name, .. }
@@ -614,12 +510,7 @@ impl Command {
                     text(agent, "agent", 64)?;
                 }
             }
-            Self::ChangeAgent {
-                expected_runtime_incarnation_id,
-                change,
-                ..
-            } => {
-                parse_id(expected_runtime_incarnation_id)?;
+            Self::ChangeAgent { change, .. } => {
                 if change.is_empty() || !change.is_valid() {
                     return Err(Error::Invalid(
                         "Change the model, effort, context window, fast mode, permissions or output of the agent."

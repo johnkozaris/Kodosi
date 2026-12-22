@@ -996,40 +996,4 @@ impl Command {
                 | Self::RecordWakeTest { .. }
         )
     }
-
-    pub fn session_id(&self) -> Option<&str> {
-        match self {
-            Self::RenameSession { session_id, .. }
-            | Self::CloseSession { session_id, .. }
-            | Self::InterruptSession { session_id, .. }
-            | Self::ContinueSession { session_id, .. }
-            | Self::ShowChanges { session_id, .. }
-            | Self::RunInSession { session_id, .. }
-            | Self::Input { session_id, .. }
-            | Self::Paste { session_id, .. }
-            | Self::Message { session_id, .. }
-            | Self::ChangeAgent { session_id, .. }
-            | Self::Read { session_id, .. }
-            | Self::Show { session_id, .. }
-            | Self::OpenRemote { session_id, .. }
-            | Self::DisconnectRemote { session_id, .. }
-            | Self::ShareSession { session_id, .. }
-            | Self::LeaveSession { session_id, .. }
-            | Self::HideSession { session_id, .. }
-            | Self::PickFace { session_id, .. }
-            | Self::MarkSession { session_id, .. }
-            | Self::AttachSession { session_id, .. }
-            | Self::CanvasShow { session_id, .. }
-            | Self::CanvasBrowse { session_id, .. }
-            | Self::CanvasDesktop { session_id, .. }
-            | Self::CanvasAsk { session_id, .. }
-            | Self::CanvasAttach { session_id, .. }
-            | Self::CanvasDocument { session_id, .. }
-            | Self::DocumentOpen { session_id, .. }
-            | Self::Resize { session_id, .. }
-            | Self::Focus { session_id, .. }
-            | Self::Blur { session_id, .. } => Some(session_id),
-            _ => None,
-        }
-    }
 }

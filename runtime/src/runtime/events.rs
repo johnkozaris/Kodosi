@@ -31,19 +31,10 @@ pub(super) fn answer(command: &Command, outcome: std::result::Result<(), &Error>
             value
         }
     };
-    if let Some(session) = command.session_id() {
-        value["sessionId"] = json!(session);
-    }
-    match command {
-        Command::ActInProject { project_id, .. }
-        | Command::RenameProject { project_id, .. }
-        | Command::DeleteProject { project_id, .. }
-        | Command::OpenProject { project_id, .. }
-        | Command::MarkProject { project_id, .. }
-        | Command::InviteProject { project_id, .. }
-        | Command::RemoveProjectMember { project_id, .. }
-        | Command::LeaveProject { project_id, .. } => value["projectId"] = json!(project_id),
-        _ => {}
+    match (area, command.session_id(), command.project_id()) {
+        ("project", _, Some(project)) => value["projectId"] = json!(project),
+        ("chat", ..) | (_, None, _) => {}
+        (_, Some(session), _) => value["sessionId"] = json!(session),
     }
     value
 }

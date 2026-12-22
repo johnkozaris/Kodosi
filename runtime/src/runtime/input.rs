@@ -8,7 +8,7 @@ use tokio::sync::{OwnedSemaphorePermit, oneshot};
 use uuid::Uuid;
 
 use super::{Runtime, completion::Completion, target::TerminalTarget};
-use crate::{Command, Error, Result, protocol::parse_id};
+use crate::{Command, Error, Result};
 
 const MAX_TYPING: usize = 32;
 
@@ -222,18 +222,10 @@ impl Runtime {
     }
 
     pub(super) fn send_input(&mut self, command: &Command) -> Result<()> {
-        let Command::Input {
-            session_id,
-            expected_runtime_incarnation_id,
-            text,
-            enter,
-            ..
-        } = command
-        else {
+        let Command::Input { text, enter, .. } = command else {
             return Err(Error::Invalid("expected terminal input".to_owned()));
         };
-        let id = parse_id(session_id)?;
-        self.check_incarnation(id, parse_id(expected_runtime_incarnation_id)?)?;
+        let id = self.command_session(command)?;
         self.reachable(id)?;
         self.job_capacity()?;
         let target = self.target(id)?;
@@ -247,16 +239,7 @@ impl Runtime {
     }
 
     pub(super) fn paste(&mut self, command: &Command) -> Result<()> {
-        let Command::Paste {
-            session_id,
-            expected_runtime_incarnation_id,
-            ..
-        } = command
-        else {
-            return Err(Error::Invalid("expected a paste".to_owned()));
-        };
-        let id = parse_id(session_id)?;
-        self.check_incarnation(id, parse_id(expected_runtime_incarnation_id)?)?;
+        let id = self.command_session(command)?;
         self.reachable(id)?;
         self.job_capacity()?;
         let target = self.target(id)?;
@@ -279,8 +262,6 @@ impl Runtime {
     #[cfg(feature = "host")]
     pub(super) fn send_message(&mut self, command: &Command) -> Result<()> {
         let Command::Message {
-            session_id,
-            expected_runtime_incarnation_id,
             text,
             from_session_id,
             agent,
@@ -289,11 +270,13 @@ impl Runtime {
         else {
             return Err(Error::Invalid("expected a message".to_owned()));
         };
-        let id = parse_id(session_id)?;
-        self.check_incarnation(id, parse_id(expected_runtime_incarnation_id)?)?;
+        let id = self.command_session(command)?;
         self.reachable(id)?;
         self.job_capacity()?;
-        let from = from_session_id.as_deref().map(parse_id).transpose()?;
+        let from = from_session_id
+            .as_deref()
+            .map(crate::protocol::parse_id)
+            .transpose()?;
         if from == Some(id) {
             return Err(Error::Invalid(
                 "This is your own session. Send the message to another session.".to_owned(),
@@ -328,34 +311,14 @@ impl Runtime {
         connection: Uuid,
     ) -> Result<std::pin::Pin<Box<dyn Future<Output = Result<()>> + Send>>> {
         self.job_capacity()?;
-        let (session_id, incarnation_id) = match &command {
-            Command::Resize {
-                session_id,
-                identity,
-                ..
-            } => (session_id, &identity.expected_runtime_incarnation_id),
-            Command::Focus {
-                session_id,
-                expected_runtime_incarnation_id,
-                ..
-            }
-            | Command::Blur {
-                session_id,
-                expected_runtime_incarnation_id,
-                ..
-            } => (session_id, expected_runtime_incarnation_id),
-            _ => return Err(Error::Invalid("expected terminal control".to_owned())),
-        };
-        let id = parse_id(session_id)?;
-        self.check_incarnation(id, parse_id(incarnation_id)?)?;
-        let target = self.target(id)?;
+        let target = || self.target(self.command_session(command)?);
         match command {
             Command::Resize { identity, .. } => {
                 let (size, geometry) = identity.geometry()?;
-                Ok(target.resize(connection, size, Some(geometry), false))
+                Ok(target()?.resize(connection, size, Some(geometry), false))
             }
-            Command::Focus { returning, .. } => Ok(target.focus(connection, true, *returning)),
-            Command::Blur { .. } => Ok(target.focus(connection, false, false)),
+            Command::Focus { returning, .. } => Ok(target()?.focus(connection, true, *returning)),
+            Command::Blur { .. } => Ok(target()?.focus(connection, false, false)),
             _ => Err(Error::Invalid("expected terminal control".to_owned())),
         }
     }

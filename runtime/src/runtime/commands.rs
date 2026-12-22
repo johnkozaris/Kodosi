@@ -515,8 +515,6 @@ impl Runtime {
 
     fn read(&mut self, command: &Command) -> Result<()> {
         let Command::Read {
-            session_id,
-            expected_runtime_incarnation_id,
             history,
             conversation,
             ..
@@ -524,8 +522,7 @@ impl Runtime {
         else {
             return Err(Error::Invalid("expected a terminal read".to_owned()));
         };
-        let id = parse_id(session_id)?;
-        self.check_incarnation(id, parse_id(expected_runtime_incarnation_id)?)?;
+        let id = self.command_session(command)?;
         self.reachable(id)?;
         self.job_capacity()?;
         let target = self.target(id)?;
@@ -562,17 +559,10 @@ impl Runtime {
     }
 
     fn change_agent(&mut self, command: &Command) -> Result<()> {
-        let Command::ChangeAgent {
-            session_id,
-            expected_runtime_incarnation_id,
-            change,
-            ..
-        } = command
-        else {
+        let Command::ChangeAgent { change, .. } = command else {
             return Err(Error::Invalid("expected a change of the agent".to_owned()));
         };
-        let id = parse_id(session_id)?;
-        self.check_incarnation(id, parse_id(expected_runtime_incarnation_id)?)?;
+        let id = self.command_session(command)?;
         self.reachable(id)?;
         #[cfg(feature = "host")]
         if self.hosts(&id) {
@@ -586,60 +576,11 @@ impl Runtime {
         Ok(())
     }
 
+    /// The session of a command, if it still runs as the person saw it.
     pub(super) fn command_session(&self, command: &Command) -> Result<Uuid> {
-        let (Command::RenameSession {
-            session_id: id,
-            expected_runtime_incarnation_id: incarnation,
-            ..
-        }
-        | Command::CloseSession {
-            session_id: id,
-            expected_runtime_incarnation_id: incarnation,
-            ..
-        }
-        | Command::InterruptSession {
-            session_id: id,
-            expected_runtime_incarnation_id: incarnation,
-            ..
-        }
-        | Command::ContinueSession {
-            session_id: id,
-            expected_runtime_incarnation_id: incarnation,
-            ..
-        }
-        | Command::ShowChanges {
-            session_id: id,
-            expected_runtime_incarnation_id: incarnation,
-            ..
-        }
-        | Command::RunInSession {
-            session_id: id,
-            expected_runtime_incarnation_id: incarnation,
-            ..
-        }
-        | Command::ShareSession {
-            session_id: id,
-            expected_runtime_incarnation_id: incarnation,
-            ..
-        }
-        | Command::AttachSession {
-            session_id: id,
-            expected_runtime_incarnation_id: incarnation,
-            ..
-        }
-        | Command::LeaveSession {
-            session_id: id,
-            expected_runtime_incarnation_id: incarnation,
-            ..
-        }
-        | Command::HideSession {
-            session_id: id,
-            expected_runtime_incarnation_id: incarnation,
-            ..
-        }) = command
-        else {
+        let (Some(id), Some(incarnation)) = (command.session_id(), command.incarnation_id()) else {
             return Err(Error::Invalid(
-                "expected current session mutation".to_owned(),
+                "expected a command for one running session".to_owned(),
             ));
         };
         let id = parse_id(id)?;
