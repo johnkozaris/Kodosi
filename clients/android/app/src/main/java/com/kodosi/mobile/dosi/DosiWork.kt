@@ -230,39 +230,34 @@ private fun dosiSaidRes(action: String, running: Boolean): Pair<Int, Int> = when
     else -> dosiDeedRes(action, running)
 }
 
-private fun DosiItem.toolSymbol(): AppSymbol = when (targetRef()?.kind) {
+private fun targetSymbol(kind: String?): AppSymbol? = when (kind) {
     "url" -> AppSymbol.WEB
-
     "file" -> AppSymbol.FILE
-
     "query" -> AppSymbol.SEARCH
-
     "command" -> AppSymbol.PROMPT
-
     "terminal", "terminals" -> AppSymbol.TERMINAL
-
     "project", "projects" -> AppSymbol.PROJECTS
-
     "agent" -> AppSymbol.AGENTS
+    else -> null
+}
 
-    else -> when (body.string("action")) {
-        "read" -> AppSymbol.FILE
-        "type" -> AppSymbol.KEYBOARD
-        "start" -> AppSymbol.TERMINAL
-        "interrupt" -> AppSymbol.STOP
-        "close" -> AppSymbol.CLOSE
-        "show" -> AppSymbol.CANVAS
-        "wait" -> AppSymbol.CLOCK
-        "post" -> AppSymbol.CHATS
-        "run" -> AppSymbol.PROMPT
-        "write" -> AppSymbol.COMPOSE
-        "edit" -> AppSymbol.PENCIL
-        "search" -> AppSymbol.SEARCH
-        "fetch" -> AppSymbol.WEB
-        "plan" -> AppSymbol.TASKS
-        "delegate" -> AppSymbol.AGENTS
-        else -> AppSymbol.TOOLS
-    }
+private fun DosiItem.toolSymbol(): AppSymbol = targetSymbol(targetRef()?.kind) ?: when (body.string("action")) {
+    "read" -> AppSymbol.FILE
+    "type" -> AppSymbol.KEYBOARD
+    "start" -> AppSymbol.TERMINAL
+    "interrupt" -> AppSymbol.STOP
+    "close" -> AppSymbol.CLOSE
+    "show" -> AppSymbol.CANVAS
+    "wait" -> AppSymbol.CLOCK
+    "post" -> AppSymbol.CHATS
+    "run" -> AppSymbol.PROMPT
+    "write" -> AppSymbol.COMPOSE
+    "edit" -> AppSymbol.PENCIL
+    "search" -> AppSymbol.SEARCH
+    "fetch" -> AppSymbol.WEB
+    "plan" -> AppSymbol.TASKS
+    "delegate" -> AppSymbol.AGENTS
+    else -> AppSymbol.TOOLS
 }
 
 private fun List<RuntimeSession>.matchSession(ref: String): RuntimeSession? =
@@ -681,7 +676,11 @@ private fun DosiMiniMark(ref: DosiTargetRef, sessions: List<RuntimeSession>, pro
 
             else -> {
                 Box(Modifier.size(size.dp).background(colors.lifted), contentAlignment = Alignment.Center) {
-                    AppIcon(AppSymbol.TOOLS, Modifier.size((size - 5).dp), tint = colors.inkMuted)
+                    AppIcon(
+                        targetSymbol(ref.kind) ?: AppSymbol.TOOLS,
+                        Modifier.size((size - 5).dp),
+                        tint = colors.inkMuted
+                    )
                 }
             }
         }
@@ -936,14 +935,19 @@ internal fun DosiNoticeView(tone: String, text: String?) {
                         tint = colors.caution,
                         solid = true
                     )
+                    // An unsent message has no other title than its reason.
                     Text(
-                        stringResource(if (tone == "signIn") R.string.dosi_sign_in else R.string.dosi_stopped),
+                        when (tone) {
+                            "unsent" -> text.orEmpty()
+                            "signIn" -> stringResource(R.string.dosi_sign_in)
+                            else -> stringResource(R.string.dosi_stopped)
+                        },
                         style = KodosiType.subhead,
                         fontWeight = FontWeight.SemiBold,
                         color = colors.ink
                     )
                 }
-                if (!text.isNullOrBlank()) {
+                if (tone != "unsent" && !text.isNullOrBlank()) {
                     SelectableWords(text)
                 }
             }

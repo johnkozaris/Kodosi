@@ -69,7 +69,7 @@ fn line(item: &DosiItem, now: i64) -> Option<String> {
                     text.as_deref().unwrap_or("no reason")
                 )
             }
-            DosiTone::Fresh => return None,
+            DosiTone::Fresh | DosiTone::Unsent => return None,
         },
     };
     Some(clip(&format!("[{}] {body}", age(now, item.at)), MAX_LINE))

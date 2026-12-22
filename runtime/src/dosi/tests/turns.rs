@@ -552,7 +552,7 @@ fn failed(item: &DosiItem) -> bool {
     matches!(
         &item.body,
         DosiBody::Notice {
-            tone: DosiTone::Failed,
+            tone: DosiTone::Failed | DosiTone::Unsent,
             ..
         }
     )

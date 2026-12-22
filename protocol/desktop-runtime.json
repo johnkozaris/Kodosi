@@ -26888,6 +26888,9 @@
                                 },
                                 {
                                   "const": "fresh"
+                                },
+                                {
+                                  "const": "unsent"
                                 }
                               ]
                             }
@@ -27696,6 +27699,9 @@
                           },
                           {
                             "const": "fresh"
+                          },
+                          {
+                            "const": "unsent"
                           }
                         ]
                       }
@@ -29457,6 +29463,9 @@
                                         },
                                         {
                                           "const": "fresh"
+                                        },
+                                        {
+                                          "const": "unsent"
                                         }
                                       ]
                                     }
@@ -29968,6 +29977,9 @@
                                     },
                                     {
                                       "const": "fresh"
+                                    },
+                                    {
+                                      "const": "unsent"
                                     }
                                   ]
                                 }

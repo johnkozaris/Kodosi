@@ -216,7 +216,7 @@ impl DosiItem {
             turn: turn.to_owned(),
             at: conversation::now(),
             body: DosiBody::Notice {
-                tone: super::DosiTone::Failed,
+                tone: super::DosiTone::Unsent,
                 text: Some(conversation::clip(&reason.to_string(), 2000)),
             },
             computer: None,

@@ -161,7 +161,7 @@ impl Answers {
             DosiBody::Notice { tone, .. } => {
                 let reply = match tone {
                     DosiTone::Stopped => Some(Reply::Stopped { turn: turn() }),
-                    DosiTone::Failed | DosiTone::SignIn => Some(Reply::Text {
+                    DosiTone::Failed | DosiTone::SignIn | DosiTone::Unsent => Some(Reply::Text {
                         turn: turn(),
                         message: item.id.clone(),
                         more: FAILED.to_owned(),

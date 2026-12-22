@@ -460,6 +460,8 @@ pub enum DosiTone {
     Failed,
     SignIn,
     Fresh,
+    /// Words that did not get where they should. The text says all of it.
+    Unsent,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]

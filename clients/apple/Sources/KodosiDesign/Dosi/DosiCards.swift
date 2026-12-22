@@ -133,21 +133,30 @@ struct DosiNoticeView: View {
             .raisedCapsule(fill: theme.colors.raised)
     }
 
+    /// An unsent message has no other title than its reason.
+    private var title: Text {
+        switch notice.tone {
+        case .unsent: Text(notice.text ?? "")
+        case .signIn: Text("Dosi needs you to sign in", bundle: .module)
+        default: Text("Dosi stopped", bundle: .module)
+        }
+    }
+
     var body: some View {
         switch notice.tone {
         case .stopped:
             mark("Stopped")
         case .fresh:
             mark("Fresh start").tip(Text("After a long silence, Dosi's agent starts fresh. Dosi keeps its memory.", bundle: .module))
-        case .failed, .signIn:
+        case .failed, .signIn, .unsent:
             VStack(alignment: .leading, spacing: 7) {
                 HStack(spacing: 8) {
                     Image(icon: notice.tone == .signIn ? .key.fill : .warning.fill)
                         .font(mac: 12, ios: .footnote, weight: .semibold).foregroundStyle(theme.colors.caution)
-                    Text(notice.tone == .signIn ? "Dosi needs you to sign in" : "Dosi stopped", bundle: .module)
+                    title.textSelection(.enabled)
                         .font(mac: 12, ios: .subheadline, weight: .semibold).foregroundStyle(theme.colors.ink)
                 }
-                if let text = notice.text, !text.isEmpty {
+                if notice.tone != .unsent, let text = notice.text, !text.isEmpty {
                     Text(text).appTextStyle(.footnote).foregroundStyle(theme.colors.inkMuted).textSelection(.enabled)
                 }
                 if notice.tone == .signIn, currentHere, let openSettings = place.openSettings {

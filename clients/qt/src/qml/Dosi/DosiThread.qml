@@ -466,6 +466,9 @@ Item {
                     }
                     Item {
                         id: card
+
+                        readonly property bool unsent: entry.row.tone === "unsent"
+
                         visible: !parent.stopped
                         width: parent.width
                         height: cardColumn.implicitHeight + 22
@@ -495,7 +498,11 @@ Item {
                                 }
                                 PlainLabel {
                                     anchors.verticalCenter: parent.verticalCenter
-                                    text: entry.row.tone === "signIn" ? qsTr("Dosi needs you to sign in") : qsTr("Dosi stopped")
+                                    // An unsent message has no other title than its reason.
+                                    width: Math.min(implicitWidth, cardColumn.width - x)
+                                    text: card.unsent ? entry.row.text || "" : entry.row.tone === "signIn" ? qsTr("Dosi needs you to sign in")
+                                        : qsTr("Dosi stopped")
+                                    wrapMode: Text.Wrap
                                     color: KodosiTheme.ink
                                     font.pixelSize: KodosiTheme.fontFootnote
                                     font.weight: Font.DemiBold
@@ -503,7 +510,7 @@ Item {
                             }
                             KReadOnlyText {
                                 width: parent.width
-                                visible: (entry.row.text || "").length > 0
+                                visible: !card.unsent && (entry.row.text || "").length > 0
                                 text: entry.row.text || ""
                                 color: KodosiTheme.inkMuted
                                 font.pixelSize: KodosiTheme.fontFootnote

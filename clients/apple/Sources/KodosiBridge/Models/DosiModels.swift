@@ -168,7 +168,7 @@ public struct DosiQuestion: Decodable, Equatable, Sendable {
 
 public struct DosiNotice: Decodable, Equatable, Sendable {
     public enum Tone: String, Decodable, Sendable {
-        case stopped, failed, signIn, fresh
+        case stopped, failed, signIn, fresh, unsent
     }
 
     public let tone: Tone

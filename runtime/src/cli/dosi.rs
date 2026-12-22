@@ -224,6 +224,7 @@ fn line(body: &DosiBody) -> Option<String> {
                 "(After a long silence, Dosi's agent starts fresh here.)".to_owned()
             }
             (DosiTone::SignIn, Some(reason)) => format!("(Sign in to the agent: {reason})"),
+            (DosiTone::Unsent, Some(reason)) => format!("({reason})"),
             (_, Some(reason)) => format!("(Failed: {reason})"),
             (_, None) => "(Failed)".to_owned(),
         },
