@@ -1,21 +1,19 @@
 use super::*;
 use crate::identity::{
-    device_cert::{SignedDeviceCertificate, build_cert_for, build_self_cert},
+    device_cert::{build_cert_for, build_self_cert},
     keys::DeviceKeys,
-    signed_device_list::{
-        DeviceListEntry, SignedDeviceListEnvelope, build_bootstrap_list, build_replacement_list,
-    },
-    wire_codec::MAX_SIGNED_DEVICE_LIST_BODY_LEN,
+    signed_device_list::{DeviceListEntry, build_bootstrap_list, build_replacement_list},
+    wire_codec::{MAX_SIGNED_DEVICE_LIST_BODY_LEN, Signed},
 };
 
-fn certificate(signed: SignedDeviceCertificate) -> CertificateEnvelope {
+fn certificate(signed: Signed) -> CertificateEnvelope {
     CertificateEnvelope {
         certificate: BASE64.encode(signed.body_bytes),
         certificate_signature: BASE64.encode(signed.signature),
     }
 }
 
-fn list(signed: SignedDeviceListEnvelope) -> DeviceListEnvelope {
+fn list(signed: Signed) -> DeviceListEnvelope {
     DeviceListEnvelope {
         body: BASE64.encode(signed.body_bytes),
         signature: BASE64.encode(signed.signature),

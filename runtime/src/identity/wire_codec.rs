@@ -1,4 +1,6 @@
-use crate::network::{Error, Result};
+use aws_lc_rs::signature::PqdsaKeyPair;
+
+use crate::network::{Result, crypto, invalid};
 
 pub(super) const MAX_FIELD_LEN: u32 = 65_536;
 pub(crate) const USER_ID_LEN: usize = 36;
@@ -29,16 +31,13 @@ impl LpWriter {
     }
 
     pub(crate) fn write_lp_bytes(&mut self, bytes: &[u8]) -> Result<()> {
-        let len_u32 = u32::try_from(bytes.len()).map_err(|_| Error::Invalid {
-            reason: format!("{} field exceeds u32 length prefix", self.context),
-        })?;
+        let len_u32 = u32::try_from(bytes.len())
+            .map_err(|_| invalid(format!("{} field exceeds u32 length prefix", self.context)))?;
         if len_u32 > MAX_FIELD_LEN {
-            return Err(Error::Invalid {
-                reason: format!(
-                    "{} field length {len_u32} exceeds MAX_FIELD_LEN ({MAX_FIELD_LEN})",
-                    self.context
-                ),
-            });
+            return Err(invalid(format!(
+                "{} field length {len_u32} exceeds MAX_FIELD_LEN ({MAX_FIELD_LEN})",
+                self.context
+            )));
         }
         self.out.extend_from_slice(&len_u32.to_be_bytes());
         self.out.extend_from_slice(bytes);
@@ -75,9 +74,7 @@ impl<'a> LpReader<'a> {
         let (value, rest) = self
             .rest
             .split_first_chunk()
-            .ok_or_else(|| Error::Invalid {
-                reason: format!("{}: truncated u32", self.context),
-            })?;
+            .ok_or_else(|| invalid(format!("{}: truncated u32", self.context)))?;
         self.rest = rest;
         Ok(u32::from_be_bytes(*value))
     }
@@ -86,9 +83,7 @@ impl<'a> LpReader<'a> {
         let (value, rest) = self
             .rest
             .split_first_chunk()
-            .ok_or_else(|| Error::Invalid {
-                reason: format!("{}: truncated u64", self.context),
-            })?;
+            .ok_or_else(|| invalid(format!("{}: truncated u64", self.context)))?;
         self.rest = rest;
         Ok(u64::from_be_bytes(*value))
     }
@@ -96,45 +91,58 @@ impl<'a> LpReader<'a> {
     pub(super) fn read_lp_bytes(&mut self) -> Result<Vec<u8>> {
         let len = self.read_u32_be()?;
         if len > MAX_FIELD_LEN {
-            return Err(Error::Invalid {
-                reason: format!(
-                    "{}: field length {len} exceeds MAX_FIELD_LEN ({MAX_FIELD_LEN})",
-                    self.context
-                ),
-            });
+            return Err(invalid(format!(
+                "{}: field length {len} exceeds MAX_FIELD_LEN ({MAX_FIELD_LEN})",
+                self.context
+            )));
         }
-        let (field, rest) =
-            self.rest
-                .split_at_checked(len as usize)
-                .ok_or_else(|| Error::Invalid {
-                    reason: format!("{}: truncated field", self.context),
-                })?;
+        let (field, rest) = self
+            .rest
+            .split_at_checked(len as usize)
+            .ok_or_else(|| invalid(format!("{}: truncated field", self.context)))?;
         self.rest = rest;
         Ok(field.to_vec())
     }
 
     pub(super) fn read_lp_str(&mut self) -> Result<String> {
         let bytes = self.read_lp_bytes()?;
-        String::from_utf8(bytes).map_err(|_| Error::Invalid {
-            reason: format!("{}: invalid UTF-8 in string field", self.context),
-        })
+        String::from_utf8(bytes)
+            .map_err(|_| invalid(format!("{}: invalid UTF-8 in string field", self.context)))
     }
 
     pub(super) fn expect_consumed(&self) -> Result<()> {
-        self.rest.is_empty().ok_or_else(|| Error::Invalid {
-            reason: format!("{}: trailing bytes after parse", self.context),
-        })
+        self.rest
+            .is_empty()
+            .ok_or_else(|| invalid(format!("{}: trailing bytes after parse", self.context)))
     }
 }
 
 pub(super) fn validate_canonical_user_id(context: &'static str, value: &str) -> Result<()> {
-    let parsed = uuid::Uuid::parse_str(value).map_err(|_| Error::Invalid {
-        reason: format!("{context}: user_id must be a canonical lowercase UUID"),
+    let parsed = uuid::Uuid::parse_str(value).map_err(|_| {
+        invalid(format!(
+            "{context}: user_id must be a canonical lowercase UUID"
+        ))
     })?;
     if value.len() != USER_ID_LEN || parsed.hyphenated().to_string() != value {
-        return Err(Error::Invalid {
-            reason: format!("{context}: user_id must be a canonical lowercase UUID"),
-        });
+        return Err(invalid(format!(
+            "{context}: user_id must be a canonical lowercase UUID"
+        )));
+    }
+    Ok(())
+}
+
+/// Text that is not blank, has no space around it, and is not too long.
+pub(super) fn validate_canonical_text(
+    context: &'static str,
+    field: &str,
+    value: &str,
+    most_utf16_units: usize,
+) -> Result<()> {
+    if value.trim() != value || value.is_empty() || value.encode_utf16().count() > most_utf16_units
+    {
+        return Err(invalid(format!(
+            "{context}: {field} must be canonical non-blank text of at most {most_utf16_units} UTF-16 code units"
+        )));
     }
     Ok(())
 }
@@ -144,26 +152,14 @@ pub(super) fn validate_canonical_device_id(
     field: &str,
     value: &str,
 ) -> Result<()> {
-    if value.trim() != value
-        || value.is_empty()
-        || value.encode_utf16().count() > DEVICE_ID_MAX_UTF16_CODE_UNITS
-    {
-        return Err(Error::Invalid {
-            reason: format!(
-                "{context}: {field} must be canonical non-blank text of at most {DEVICE_ID_MAX_UTF16_CODE_UNITS} UTF-16 code units"
-            ),
-        });
-    }
-    Ok(())
+    validate_canonical_text(context, field, value, DEVICE_ID_MAX_UTF16_CODE_UNITS)
 }
 
 pub(super) fn reject_zero_expiry(context: &'static str, expires_at_ms: Option<u64>) -> Result<()> {
     if expires_at_ms == Some(0) {
-        return Err(Error::Invalid {
-            reason: format!(
-                "{context}: expires_at_ms = Some(0) is reserved as the no-expiry sentinel; pass None instead"
-            ),
-        });
+        return Err(invalid(format!(
+            "{context}: expires_at_ms = Some(0) is reserved as the no-expiry sentinel; pass None instead"
+        )));
     }
     Ok(())
 }
@@ -179,19 +175,41 @@ pub(super) fn validate_timestamps(
         ("expires_at_ms", expires_at_ms),
     ] {
         if value.is_some_and(|value| value > MAX_UNIX_TIME_MILLISECONDS) {
-            return Err(Error::Invalid {
-                reason: format!(
-                    "{context}: {field} exceeds MAX_UNIX_TIME_MILLISECONDS ({MAX_UNIX_TIME_MILLISECONDS})"
-                ),
-            });
+            return Err(invalid(format!(
+                "{context}: {field} exceeds MAX_UNIX_TIME_MILLISECONDS ({MAX_UNIX_TIME_MILLISECONDS})"
+            )));
         }
     }
     if expires_at_ms.is_some_and(|expires| expires <= issued_at_ms) {
-        return Err(Error::Invalid {
-            reason: format!("{context}: expires_at_ms must be greater than issued_at_ms"),
-        });
+        return Err(invalid(format!(
+            "{context}: expires_at_ms must be greater than issued_at_ms"
+        )));
     }
     Ok(())
+}
+
+/// A body with the signature of a device over it.
+#[derive(Debug, Clone)]
+pub(crate) struct Signed {
+    pub(crate) body_bytes: Vec<u8>,
+    pub(crate) signature: Vec<u8>,
+}
+
+impl Signed {
+    /// `domain` keeps the signature from standing for anything else.
+    pub(super) fn by(signer: &PqdsaKeyPair, domain: &[u8], body_bytes: Vec<u8>) -> Result<Self> {
+        let signature = crypto::sign(signer, &[domain, &body_bytes].concat())?;
+        Ok(Self {
+            body_bytes,
+            signature,
+        })
+    }
+}
+
+pub(super) fn check_length(context: &str, body: &[u8], most: usize) -> Result<()> {
+    let length = body.len();
+    (length <= most)
+        .ok_or_else(|| invalid(format!("{context}: body length {length} exceeds {most}")))
 }
 
 pub(super) fn encode_expiry(expires_at_ms: Option<u64>) -> u64 {
