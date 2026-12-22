@@ -206,16 +206,6 @@ impl BackendClient {
             .ok_or(Error::Stale)
     }
 
-    pub(super) fn oidc(&self) -> Result<Oidc> {
-        Ok(Oidc::new(
-            self.inner.http.client.clone(),
-            &self.inner.config.issuer,
-            self.inner.config.client_id.clone(),
-            &self.inner.config.scopes,
-        )?
-        .with_cache(Arc::clone(&self.inner.oidc_discovery)))
-    }
-
     /// Renews the token shortly before it ends. Others who need it wait for the same renewal.
     pub(super) async fn renew_token(&self) -> Result<()> {
         let account = self.credentials()?.account;
@@ -225,7 +215,7 @@ impl BackendClient {
             return Ok(());
         };
         if kept.tokens.expires_at <= identity::now_ms() + RENEW_BEFORE_MS {
-            let tokens = self.oidc()?.refresh(&kept.tokens).await?;
+            let tokens = self.inner.oidc.refresh(&kept.tokens).await?;
             let token = Zeroizing::new(tokens.access_token.clone());
             self.update_credentials(&account, |current| current.token = token)?;
             account.state().renewed = true;

@@ -29,7 +29,7 @@ use crate::identity::{
     friends::FriendLists,
     keys::DeviceKeys,
     loopback::{self, Loopback},
-    oidc::{APP_REDIRECT, BrowserLogin, DiscoveryCache, Oidc, Tokens},
+    oidc::{APP_REDIRECT, BrowserLogin, Oidc, Tokens},
     pins::{IdentityBundle, Pins, VerifiedIdentity},
     qr_code,
     signed_device_list::{DeviceListEntry, build_bootstrap_list, build_replacement_list},
@@ -49,7 +49,7 @@ pub(crate) struct Inner {
     pub(crate) operations: AsyncRwLock<()>,
     kept: Mutex<Kept>,
     friends_sync: Mutex<()>,
-    oidc_discovery: DiscoveryCache,
+    oidc: Oidc,
     pub(crate) events: broadcast::Sender<BackendEvent>,
     pub(crate) shutdown: CancellationToken,
     initialized: AtomicBool,
@@ -124,6 +124,12 @@ const PAUSE_WAIT: Duration = Duration::from_secs(1);
 impl BackendClient {
     pub(crate) fn new(config: BackendConfig) -> Result<Self> {
         let http = Arc::new(Http::new(config.api_url.clone())?);
+        let oidc = Oidc::new(
+            http.client.clone(),
+            &config.issuer,
+            config.client_id.clone(),
+            &config.scopes,
+        )?;
         let pins = Pins::load(config.data_root.join("network/device-pins.json"))?;
         let friend_lists = FriendLists::load(config.data_root.join("network/friend-lists.json"))?;
         let blocked_devices =
@@ -157,7 +163,7 @@ impl BackendClient {
                     blocked_devices,
                 }),
                 friends_sync: Mutex::new(()),
-                oidc_discovery: Arc::default(),
+                oidc,
                 events,
                 initialized: AtomicBool::new(false),
                 link: Arc::default(),

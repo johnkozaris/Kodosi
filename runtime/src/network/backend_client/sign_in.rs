@@ -85,7 +85,7 @@ impl BackendClient {
                 Error::SignedOut
             })?;
             if tokens.expires_at <= identity::now_ms() + 60_000 {
-                tokens = self.oidc()?.refresh(&tokens).await?;
+                tokens = self.inner.oidc.refresh(&tokens).await?;
             }
             self.finish_login(account, tokens, &cancel).await
         }
@@ -299,7 +299,7 @@ impl BackendClient {
                 return Ok(None);
             }
         }
-        let oidc = self.oidc()?;
+        let oidc = &self.inner.oidc;
         let this = self.clone();
         let request = request.to_owned();
         let listener = match browser {
@@ -307,8 +307,8 @@ impl BackendClient {
                 let (login, account) = self.challenge(&cancel, oidc.start()).await?;
                 let event = json!({"type":"auth.device_code","requestId":request,"userCode":login.user_code,"verificationUri":login.code_page()});
                 tokio::spawn(async move {
-                    this.complete_login(account, oidc.poll(login), cancel, request)
-                        .await;
+                    let tokens = this.inner.oidc.poll(login);
+                    this.complete_login(account, tokens, cancel, request).await;
                 });
                 return Ok(Some(event));
             }
@@ -330,7 +330,7 @@ impl BackendClient {
                         tokio::time::timeout(SIGN_IN_LIFE, listener.answer(&login))
                             .await
                             .map_err(|_| took_too_long())??;
-                    let tokens = oidc.redeem(&login, &answer).await;
+                    let tokens = this.inner.oidc.redeem(&login, &answer).await;
                     let outcome = tokens.as_ref().map(|_| ()).map_err(Error::text);
                     loopback::finish(stream, outcome, language).await;
                     tokens
@@ -366,10 +366,9 @@ impl BackendClient {
         if tokio::time::Instant::now() > page.until {
             return Err(took_too_long());
         }
-        let oidc = self.oidc()?;
         let this = self.clone();
         tokio::spawn(async move {
-            let tokens = oidc.redeem(&page.login, &answer);
+            let tokens = this.inner.oidc.redeem(&page.login, &answer);
             this.complete_login(page.account, tokens, cancel, page.request)
                 .await;
         });

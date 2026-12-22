@@ -1,7 +1,4 @@
-use std::{
-    sync::{Arc, Mutex},
-    time::Duration,
-};
+use std::{sync::Mutex, time::Duration};
 
 use aws_lc_rs::digest::{SHA256, digest};
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
@@ -14,21 +11,19 @@ use crate::network::{Error, Result, invalid};
 const MAX_REPLY: usize = 256 * 1024;
 const DISCOVERY_LIFE: Duration = Duration::from_hours(1);
 
-pub(crate) type DiscoveryCache = Arc<Mutex<Option<(tokio::time::Instant, Discovery)>>>;
-
-#[derive(Clone)]
+/// The sign-in service.
 pub(crate) struct Oidc {
     client: Client,
     issuer: Url,
     client_id: String,
     scope: String,
-    discovery: DiscoveryCache,
+    discovery: Mutex<Option<(tokio::time::Instant, Discovery)>>,
 }
 
 pub(crate) const APP_REDIRECT: &str = "com.kodosi:/auth";
 
 #[derive(Clone, Deserialize)]
-pub(crate) struct Discovery {
+struct Discovery {
     issuer: String,
     authorization_endpoint: String,
     token_endpoint: String,
@@ -172,13 +167,8 @@ impl Oidc {
             issuer,
             client_id,
             scope: scopes.join(" "),
-            discovery: Arc::default(),
+            discovery: Mutex::new(None),
         })
-    }
-
-    pub(crate) fn with_cache(mut self, discovery: DiscoveryCache) -> Self {
-        self.discovery = discovery;
-        self
     }
 
     fn clear_discovery(&self) {
@@ -224,6 +214,19 @@ impl Oidc {
         Ok(discovery)
     }
 
+    /// The answer to a form, and the failure that its status names.
+    async fn post(
+        &self,
+        endpoint: &str,
+        form: &[(&str, &str)],
+    ) -> Result<(Option<reqwest::Error>, Zeroizing<Vec<u8>>)> {
+        let sent = self.client.post(endpoint).form(form).send().await;
+        let response = sent.inspect_err(|_| self.clear_discovery())?;
+        let failure = response.error_for_status_ref().err();
+        let answer = read_bounded(response, MAX_REPLY).await?;
+        Ok((failure, Zeroizing::new(answer)))
+    }
+
     pub(crate) async fn start(&self) -> Result<DeviceLogin> {
         let discovery = self.discover().await?;
         let verifier = random_text()?;
@@ -234,16 +237,14 @@ impl Oidc {
             ("code_challenge", challenge.as_str()),
             ("code_challenge_method", "S256"),
         ];
-        let response = self
-            .client
-            .post(&discovery.device_authorization_endpoint)
-            .form(&form)
-            .send()
-            .await
-            .and_then(reqwest::Response::error_for_status)
-            .inspect_err(|_| self.clear_discovery())?;
-        let mut login: DeviceLogin =
-            serde_json::from_slice(&read_bounded(response, MAX_REPLY).await?)?;
+        let (failure, answer) = self
+            .post(&discovery.device_authorization_endpoint, &form)
+            .await?;
+        if let Some(failure) = failure {
+            self.clear_discovery();
+            return Err(failure.into());
+        }
+        let mut login: DeviceLogin = serde_json::from_slice(&answer)?;
         let page = Url::parse(&login.verification_uri)
             .map_err(|_| invalid("Invalid verification URL."))?;
         validate_url(&page)?;
@@ -276,26 +277,20 @@ impl Oidc {
     }
 
     async fn poll_device(&self, login: DeviceLogin) -> Result<Tokens> {
+        let form = [
+            ("grant_type", "urn:ietf:params:oauth:grant-type:device_code"),
+            ("device_code", login.device_code.as_str()),
+            ("client_id", self.client_id.as_str()),
+            ("code_verifier", login.verifier.as_str()),
+        ];
         let mut interval = login.interval.unwrap_or(5).clamp(1, 60);
         loop {
             tokio::time::sleep(Duration::from_secs(interval)).await;
-            let response = self
-                .client
-                .post(&login.token_endpoint)
-                .form(&[
-                    ("grant_type", "urn:ietf:params:oauth:grant-type:device_code"),
-                    ("device_code", login.device_code.as_str()),
-                    ("client_id", self.client_id.as_str()),
-                    ("code_verifier", login.verifier.as_str()),
-                ])
-                .send()
-                .await?;
-            let status = response.status();
-            let bytes = Zeroizing::new(read_bounded(response, MAX_REPLY).await?);
-            if status.is_success() {
-                return tokens(&bytes, None);
+            let (failure, answer) = self.post(&login.token_endpoint, &form).await?;
+            if failure.is_none() {
+                return tokens(&answer, None);
             }
-            let error = serde_json::from_slice::<serde_json::Value>(&bytes)?;
+            let error = serde_json::from_slice::<serde_json::Value>(&answer)?;
             match error.get("error").and_then(serde_json::Value::as_str) {
                 Some("authorization_pending") => {}
                 Some("slow_down") => interval = (interval + 5).min(60),
@@ -347,25 +342,18 @@ impl Oidc {
 
     pub(crate) async fn redeem(&self, login: &BrowserLogin, answer: &Url) -> Result<Tokens> {
         let code = login.code(answer)?;
-        let response = self
-            .client
-            .post(&login.token_endpoint)
-            .form(&[
-                ("grant_type", "authorization_code"),
-                ("code", code.as_str()),
-                ("redirect_uri", login.redirect_uri.as_str()),
-                ("client_id", self.client_id.as_str()),
-                ("code_verifier", login.verifier.as_str()),
-            ])
-            .send()
-            .await
-            .inspect_err(|_| self.clear_discovery())?;
-        let status = response.status();
-        let bytes = Zeroizing::new(read_bounded(response, MAX_REPLY).await?);
-        if status.is_success() {
-            return tokens(&bytes, None);
+        let form = [
+            ("grant_type", "authorization_code"),
+            ("code", code.as_str()),
+            ("redirect_uri", login.redirect_uri.as_str()),
+            ("client_id", self.client_id.as_str()),
+            ("code_verifier", login.verifier.as_str()),
+        ];
+        let (failure, answer) = self.post(&login.token_endpoint, &form).await?;
+        if failure.is_none() {
+            return tokens(&answer, None);
         }
-        if grant_ended(&bytes) {
+        if grant_ended(&answer) {
             return Err(Error::Text(text!(
                 "The sign-in has expired. Sign in again."
             )));
@@ -378,24 +366,17 @@ impl Oidc {
 
     pub(crate) async fn refresh(&self, previous: &Tokens) -> Result<Tokens> {
         let refresh = previous.refresh_token.as_deref().ok_or(Error::SignedOut)?;
-        let discovery = self.discover().await?;
-        let response = self
-            .client
-            .post(&discovery.token_endpoint)
-            .form(&[
-                ("grant_type", "refresh_token"),
-                ("refresh_token", refresh),
-                ("client_id", self.client_id.as_str()),
-            ])
-            .send()
-            .await
-            .inspect_err(|_| self.clear_discovery())?;
-        let failure = response.error_for_status_ref().err();
-        let bytes = Zeroizing::new(read_bounded(response, MAX_REPLY).await?);
+        let form = [
+            ("grant_type", "refresh_token"),
+            ("refresh_token", refresh),
+            ("client_id", self.client_id.as_str()),
+        ];
+        let endpoint = self.discover().await?.token_endpoint;
+        let (failure, answer) = self.post(&endpoint, &form).await?;
         let Some(failure) = failure else {
-            return tokens(&bytes, Some(refresh));
+            return tokens(&answer, Some(refresh));
         };
-        if grant_ended(&bytes) {
+        if grant_ended(&answer) {
             return Err(Error::SignedOut);
         }
         self.clear_discovery();
