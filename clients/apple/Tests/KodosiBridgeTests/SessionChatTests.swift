@@ -59,6 +59,19 @@ final class SessionChatTests {
         return try (#require(command["key"] as? String), #require(draft["text"] as? String))
     }
 
+    @Test func `words left by a send stay literal when they begin with a slash`() async throws {
+        try await open()
+        try show(UUIDv7.generate(), key: nil)
+        chat.draft = "Check it"
+        try #require(chat.submit())
+        let sent = try await log.next("chat.send")
+        chat.write("/review")
+        let accepted = try documentEvent("chat.result", ["requestId": #require(sent["requestId"]), "operation": "chat.send"])
+        #expect(commands.receive(accepted) == .caller)
+        try await waitForUpdate { !self.chat.sending }
+        #expect(chat.draft == "/review" && chat.literalDraft)
+    }
+
     @Test func `words from before the chat was open never replace its unsent message`() throws {
         let first = String(repeating: "ab", count: 32)
         let second = String(repeating: "cd", count: 32)

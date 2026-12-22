@@ -1031,6 +1031,8 @@ private slots:
             QCOMPARE(open.chat->draft(), expected);
         };
         send(QStringLiteral("Look and"), QStringLiteral("and"));
+        send(QStringLiteral("Look /review"), QStringLiteral("/review"));
+        QVERIFY(open.chat->literalDraft());
         send(QStringLiteral("Look  indented"), QStringLiteral("  indented"));
         send(QStringLiteral("Look\n\tcode"), QStringLiteral("\n\tcode"));
         send(QStringLiteral("A new draft"), QStringLiteral("A new draft"));

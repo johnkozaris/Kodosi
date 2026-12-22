@@ -68,9 +68,13 @@ public final class SessionChat {
             return .object(fields)
         }
 
+        /// A slash exposed by an insertion or a receipt is part of the message.
+        func withInsertedText(_ words: String) -> Self {
+            Self(text: words, literal: words.drop(while: \.isWhitespace).first == "/", quote: quote)
+        }
+
         func appending(_ words: String) -> Self {
-            let joined = TalkWords.joined(text, words)
-            return Self(text: joined, literal: joined.drop(while: \.isWhitespace).first == "/", quote: quote)
+            withInsertedText(TalkWords.joined(text, words))
         }
     }
 
@@ -362,8 +366,7 @@ public final class SessionChat {
                     if remaining.first == " ", remaining.dropFirst().first?.isWhitespace != true {
                         remaining = remaining.dropFirst()
                     }
-                    next.text = String(remaining)
-                    next.literal = false
+                    next = next.withInsertedText(String(remaining))
                 }
                 editMessage(next)
             } catch {

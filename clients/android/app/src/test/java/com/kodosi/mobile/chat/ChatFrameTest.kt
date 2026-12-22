@@ -395,6 +395,12 @@ class ChatFrameTest {
         sent.reply("chat.send")
         testScheduler.runCurrent()
         assertEquals("and", chat.draft.text.toString())
+        assertTrue(chat.submit(ChatTarget("one")))
+        chat.write("/review")
+        sent.reply("chat.send")
+        testScheduler.runCurrent()
+        assertEquals("/review", chat.draft.text.toString())
+        assertTrue(chat.literalDraft)
     }
 
     @Test

@@ -264,9 +264,12 @@ class SessionChat internal constructor(
 
     private fun appendWords(words: String) {
         if (words.isEmpty()) return
-        val next = joinedWords(draft.text.toString(), words)
-        draft.setTextAndPlaceCursorAtEnd(next)
-        literalText = next.trim().takeIf { it.startsWith("/") }
+        draft.setTextAndPlaceCursorAtEnd(joinedWords(draft.text.toString(), words))
+        keepInsertedTextLiteral()
+    }
+
+    private fun keepInsertedTextLiteral() {
+        literalText = draft.text.toString().trim().takeIf { it.startsWith("/") }
     }
 
     internal var focusDraft by mutableStateOf(false)
@@ -536,6 +539,7 @@ class SessionChat internal constructor(
                     val space = currentText.getOrNull(typed.length) == ' ' &&
                         currentText.getOrNull(typed.length + 1)?.isWhitespace() != true
                     draft.edit { replace(0, if (space) typed.length + 1 else typed.length, "") }
+                    keepInsertedTextLiteral()
                 }
                 batch.discard(sent)
                 submitted.tryEmit(destination)
