@@ -68,6 +68,10 @@ pub(crate) fn apply(
             }
         }
         Change::Group { changes }
+    } else if is_behind(&change, since) {
+        return Err(Refused::Behind(
+            "The text moved. Move the steps and send them again.".to_owned(),
+        ));
     } else {
         stage(&mut copy, change, since)?
     };
@@ -77,11 +81,6 @@ pub(crate) fn apply(
 }
 
 fn stage(model: &mut Model, change: Change, since: &[Ordered<Change>]) -> Result<Change, Refused> {
-    if is_behind(&change, since) {
-        return Err(Refused::Behind(
-            "The text moved. Move the steps and send them again.".to_owned(),
-        ));
-    }
     let change = past_removals(model, change, since);
     let change = returning(model, change);
     apply_one(model, &change)?;

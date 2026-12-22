@@ -180,6 +180,45 @@ fn replacements_in_a_batch_use_the_text_left_by_the_previous_edit() {
 }
 
 #[test]
+fn a_replacement_uses_the_words_that_someone_else_just_wrote() {
+    let mut model = read(&deck());
+    let shape = |text: &str| Op::SetText {
+        slide: "256".to_owned(),
+        shape: "2".to_owned(),
+        text: text.to_owned(),
+    };
+    let change = apply_change(
+        &mut model,
+        Change::Ops {
+            ops: vec![shape("First plan for Q3")],
+        },
+    )
+    .unwrap();
+    let since = [document::Ordered {
+        rev: 2,
+        author: "Ana".to_owned(),
+        client: "ana".to_owned(),
+        seq: 1,
+        change,
+    }];
+    let mut agent = |op: Op| {
+        let change = Change::Ops { ops: vec![op] };
+        Pptx::apply(&mut model, change, &since, &mut Assets::default())
+    };
+    let replace = Op::ReplaceText {
+        find: "Q3".to_owned(),
+        with: "Q4".to_owned(),
+        slide: None,
+    };
+    assert!(agent(replace).is_ok());
+    assert!(matches!(agent(shape("Second")), Err(Refused::Behind(_))));
+    assert_eq!(
+        listing(&model)["slides"][0]["shapes"][0]["text"],
+        "First plan for Q4"
+    );
+}
+
+#[test]
 fn an_empty_search_refuses_the_whole_batch() {
     let file = deck();
     let mut model = read(&file);
