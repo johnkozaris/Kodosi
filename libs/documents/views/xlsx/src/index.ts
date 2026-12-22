@@ -58,16 +58,13 @@ import sheetsCoreEnUS from "@univerjs/preset-sheets-core/locales/en-US";
 import {
   BooleanNumber,
   createUniver,
-  DateSystem,
   Direction,
   type ICellData,
   ICommandService,
   IContextService,
   type IFreeze,
   type IRange,
-  type IStyleData,
   IUndoRedoService,
-  type IWorkbookData,
   LifecycleStages,
   LocaleType,
   mergeLocales,
@@ -75,7 +72,7 @@ import {
   RANGE_TYPE,
 } from "@univerjs/presets";
 import { createElement, Pencil } from "lucide";
-import { type CellUpdate, cellOf, cellPatch, cellValue, wholeColumns } from "./cells";
+import { type CellUpdate, cellPatch, wholeColumns } from "./cells";
 import "@univerjs/preset-sheets-core/lib/index.css";
 import { language } from "@documents/words";
 import { XlsxBar } from "./bar";
@@ -88,7 +85,6 @@ import {
   type LinkTarget,
   linkAt,
   linksOf,
-  type Merge,
   moveChange,
   moveFrozen,
   moveLine,
@@ -108,19 +104,34 @@ import {
 import { SheetControl } from "./control";
 import { fromUniver, type Look, toUniver } from "./look";
 import { visibleMark } from "./marks";
+import {
+  type CellReader,
+  cellsOf,
+  characterWidth,
+  frozenOf,
+  isFrozen,
+  type LineInfo,
+  lineRange,
+  MIN_COLUMNS,
+  MIN_ROWS,
+  mergeOf,
+  mergeRange,
+  NOTHING_FROZEN,
+  PIXELS_PER_POINT,
+  perLine,
+  pixelWidth,
+  sized,
+  univerFreeze,
+  WORKBOOK,
+  wholeCell,
+  workbookData,
+} from "./workbook";
 import "./xlsx.css";
-
-interface CellReader {
-  look(row: number, column: number): CellChange;
-  formula(row: number, column: number): string | null;
-}
 
 interface Mutation {
   id: string;
   params: object;
 }
-
-type LineInfo = Record<string, { h?: number; w?: number } | undefined> | undefined;
 
 interface Selections {
   subUnitId: string;
@@ -159,21 +170,11 @@ const translation = await UNIVER_CHOICE?.[1]().catch(console.error);
 const UNIVER_LOCALE = translation && UNIVER_CHOICE ? UNIVER_CHOICE[0] : LocaleType.EN_US;
 const UNIVER_WORDS = translation ? translation.default : sheetsCoreEnUS;
 
-const WORKBOOK = "workbook";
 const REMOTE = { fromCollab: true };
-const SPARE_ROWS = 100;
-const SPARE_COLUMNS = 10;
-const MIN_ROWS = 200;
-const MIN_COLUMNS = 26;
-const PIXELS_PER_CHARACTER = 7;
-const WIDTH_PADDING = 5;
-const PIXELS_PER_POINT = 4 / 3;
 const PAUSE_MS = 150;
 const MOST_PAUSES = 60;
 
 const MENU = { "sheet.contextMenu.permission": { hidden: true } };
-const NOTHING_FROZEN: Frozen = { top: 0, left: 0, rows: 0, columns: 0 };
-
 const STRUCTURE = {
   rows: {
     insert: InsertRowMutation.id,
@@ -195,51 +196,6 @@ const STRUCTURE = {
   },
 } as const;
 
-function pixelWidth(characters: number): number {
-  return Math.round(characters * PIXELS_PER_CHARACTER + WIDTH_PADDING);
-}
-
-function characterWidth(pixels: number): number {
-  return (pixels - WIDTH_PADDING) / PIXELS_PER_CHARACTER;
-}
-
-function frozenOf({ startRow, startColumn, ySplit, xSplit }: IFreeze): Frozen {
-  return {
-    top: ySplit > 0 ? Math.max(startRow - ySplit, 0) : 0,
-    left: xSplit > 0 ? Math.max(startColumn - xSplit, 0) : 0,
-    rows: ySplit,
-    columns: xSplit,
-  };
-}
-
-function univerFreeze({ top, left, rows, columns }: Frozen): IFreeze {
-  return {
-    startRow: rows > 0 ? top + rows : -1,
-    startColumn: columns > 0 ? left + columns : -1,
-    ySplit: rows,
-    xSplit: columns,
-  };
-}
-
-function isFrozen({ rows, columns }: Frozen): boolean {
-  return rows > 0 || columns > 0;
-}
-
-function lineData(
-  sizes: Record<string, number>,
-  size: (value: number) => object,
-  hidden: readonly number[],
-  styles: Record<string, number> = {},
-): Record<string, object> {
-  const data: Record<string, object> = Object.fromEntries(
-    Object.entries(sizes).map(([line, value]) => [line, size(value)]),
-  );
-  for (const line of hidden) data[line] = { ...data[line], hd: BooleanNumber.TRUE };
-  for (const [line, style] of Object.entries(styles))
-    data[line] = { ...data[line], s: String(style) };
-  return data;
-}
-
 function keepLinesInPlace(renders: IRenderManagerService): void {
   const moves = renders.getRenderUnitById(WORKBOOK)?.with(HeaderMoveRenderController);
   moves?.interceptor.intercept(
@@ -249,131 +205,6 @@ function keepLinesInPlace(renders: IRenderManagerService): void {
       handler: () => false,
     },
   );
-}
-
-function lineRange(kind: "rows" | "columns", line: number): IRange {
-  return kind === "rows"
-    ? { startRow: line, endRow: line, startColumn: 0, endColumn: 0 }
-    : { startRow: 0, endRow: 0, startColumn: line, endColumn: line };
-}
-
-function workbookData(snapshot: Snapshot): IWorkbookData {
-  const styles: Record<string, IStyleData> = {
-    normal: { ff: snapshot.defaultFont.name, fs: snapshot.defaultFont.size },
-  };
-  for (const [index, look] of snapshot.looks.entries()) styles[String(index)] = toUniver(look);
-  const sheets: IWorkbookData["sheets"] = {};
-  for (const sheet of snapshot.sheets) {
-    const cellData: Record<string, Record<string, ICellData>> = {};
-    for (const [row, cells] of Object.entries(sheet.cells)) {
-      cellData[row] = Object.fromEntries(
-        Object.entries(cells).map(([column, cell]) => [column, cellOf(cell)]),
-      );
-    }
-    sheets[sheet.id] = {
-      id: sheet.id,
-      name: sheet.name,
-      defaultStyle: "normal",
-      rowCount: Math.max(sheet.rows + SPARE_ROWS, MIN_ROWS),
-      columnCount: Math.max(sheet.columns + SPARE_COLUMNS, MIN_COLUMNS),
-      cellData,
-      mergeData: sheet.merges.map(mergeRange),
-      columnData: lineData(
-        sheet.widths,
-        (width) => ({ w: pixelWidth(width) }),
-        sheet.hiddenColumns,
-        sheet.columnStyles,
-      ),
-      rowData: lineData(
-        sheet.heights,
-        (height) => ({ h: height * PIXELS_PER_POINT, ia: BooleanNumber.FALSE }),
-        sheet.hiddenRows,
-      ),
-      freeze: univerFreeze(sheet.frozen),
-    };
-  }
-  return {
-    id: WORKBOOK,
-    name: WORKBOOK,
-    appVersion: "1",
-    locale: LocaleType.EN_US,
-    dateSystem: snapshot.date1904 ? DateSystem.Date1904 : DateSystem.Date1900,
-    sheetOrder: snapshot.sheets.map((sheet) => sheet.id),
-    styles,
-    sheets,
-  };
-}
-
-function mergeRange([startRow, startColumn, endRow, endColumn]: Merge): IRange {
-  return { startRow, startColumn, endRow, endColumn };
-}
-
-function mergeOf(range: IRange): Merge {
-  return [range.startRow, range.startColumn, range.endRow, range.endColumn];
-}
-
-function wholeCell(
-  row: number,
-  column: number,
-  cell: ICellData | null | undefined,
-  reader: CellReader,
-): CellChange {
-  return {
-    ...reader.look(row, column),
-    value: cellValue(cell),
-    formula: reader.formula(row, column),
-  };
-}
-
-function cellChange(
-  row: number,
-  column: number,
-  cell: ICellData | null,
-  reader: CellReader,
-): CellChange {
-  const change: CellChange = cell && "s" in cell ? reader.look(row, column) : { row, column };
-  if (cell === null || "v" in cell || cell.p) change.value = cellValue(cell);
-  if (cell === null || "f" in cell || "si" in cell) change.formula = reader.formula(row, column);
-  if (cell === null) change.style = null;
-  return change;
-}
-
-function cellsOf(
-  rows: Record<string, Record<string, ICellData | null>>,
-  reader: CellReader,
-): CellChange[] {
-  return Object.entries(rows).flatMap(([row, columns]) =>
-    Object.entries(columns).map(([column, cell]) =>
-      cellChange(Number(row), Number(column), cell, reader),
-    ),
-  );
-}
-
-function perLine<V>(
-  ranges: readonly IRange[],
-  kind: "rows" | "columns",
-  value: (line: number) => V | undefined,
-): Record<string, V> {
-  const [start, end] =
-    kind === "rows" ? (["startRow", "endRow"] as const) : (["startColumn", "endColumn"] as const);
-  const out: Record<string, V> = {};
-  for (const range of ranges) {
-    for (let line = range[start]; line <= range[end]; line++) {
-      const found = value(line);
-      if (found !== undefined) out[line] = found;
-    }
-  }
-  return out;
-}
-
-function sized(
-  size: number | Record<string, number | null | undefined>,
-  convert: (pixels: number) => number,
-): (line: number) => number | undefined {
-  return (line) => {
-    const pixels = typeof size === "number" ? size : size[line];
-    return typeof pixels === "number" ? convert(pixels) : undefined;
-  };
 }
 
 class XlsxEditor implements Editor, Pictures {
