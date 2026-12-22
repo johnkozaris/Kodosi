@@ -6,9 +6,13 @@ struct DosiPanel: View {
     @Environment(AppDependencies.self) private var deps
     @Environment(\.theme) private var theme
     @State private var composing = false
-    @State private var focusRequest = 0
+    @State private var focusRequest = ComposerTextField.FocusRequest()
     @State private var finding = false
     @FocusedValue(\.inDosiThread) private var inThread
+
+    private var focus: MessageFocus {
+        MessageFocus($composing, request: $focusRequest)
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -17,7 +21,7 @@ struct DosiPanel: View {
             if deps.listener.target == nil {
                 MeetingStatus().transition(AnyTransition.rise)
             }
-            DosiComposer(focused: $composing, focusRequest: $focusRequest)
+            DosiComposer(focus: focus)
         }
         .onChange(of: deps.workbench.findRequest) { _, target in
             guard target == .dosi else { return }
@@ -32,10 +36,10 @@ struct DosiPanel: View {
         .onChange(of: deps.workbench.dosiAsked, initial: true) { _, asked in
             guard asked else { return }
             deps.workbench.dosiAsked = false
-            focusRequest += 1
+            focus.take()
         }
         .keepsKeys(.dosi, words: deps.dosi.draft, focused: composing || inThread == true, enabled: deps.canAskDosi) {
-            if !finding { focusRequest += 1 }
+            if !finding { focus.take() }
         }
     }
 }

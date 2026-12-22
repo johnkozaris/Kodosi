@@ -75,11 +75,23 @@ public struct SessionChatView<ModelKey: View, BarKey: View>: View {
 
     private var dock: some View {
         #if os(macOS)
-            ChatDock(chat: chat, agent: writer, names: names, canChangeModel: canChangeModel, focused: $focused, focusRequest: $focusRequest, selectChat: selectChat,
+            ChatDock(chat: chat, agent: writer, names: names, canChangeModel: canChangeModel, focus: focus, selectChat: selectChat,
                      modelKey: modelKey, barKey: barKey, goOn: goOn, showTerminal: showTerminal, sent: sent)
         #else
-            ChatDock(chat: chat, agent: writer, names: names, canChangeModel: canChangeModel, focused: $focused, modelKey: modelKey,
+            ChatDock(chat: chat, agent: writer, names: names, canChangeModel: canChangeModel, focus: focus, modelKey: modelKey,
                      barKey: barKey, goOn: goOn, showTerminal: showTerminal, find: { finding.wrappedValue.toggle() }, sent: sent)
+        #endif
+    }
+
+    private var focus: MessageFocus {
+        #if os(macOS)
+            let focused = Binding(get: { focused }, set: { isFocused in
+                if isFocused { selectChat?() }
+                focused = isFocused
+            })
+            return MessageFocus(focused, request: $focusRequest)
+        #else
+            return MessageFocus($focused)
         #endif
     }
 
@@ -140,7 +152,7 @@ public struct SessionChatView<ModelKey: View, BarKey: View>: View {
         .task(id: ObjectIdentifier(chat)) { await chat.watch() }
         #if os(macOS)
             .onChange(of: takesKeys) { _, allowed in
-                if !allowed { focusRequest.request(false) }
+                if !allowed { focus.leave() }
             }
         #endif
             .onChange(of: chat.destination) { previous, _ in
@@ -155,10 +167,9 @@ public struct SessionChatView<ModelKey: View, BarKey: View>: View {
             .task(id: chat.canWrite ? keys : nil) {
                 guard keys != nil, chat.canWrite, !finding.wrappedValue, opened == nil, !Task.isCancelled else { return }
                 #if os(macOS)
-                    if takesKeys { focusRequest.request(true) }
-                #else
-                    focused = true
+                    guard takesKeys else { return }
                 #endif
+                focus.take()
             }
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("chat")
@@ -167,11 +178,7 @@ public struct SessionChatView<ModelKey: View, BarKey: View>: View {
     private func openPicture(_ picture: ChatPicture) {
         guard opened == nil, !picture.name.isEmpty else { return }
         refocus = focused
-        #if os(macOS)
-            focusRequest.request(false)
-        #else
-            focused = false
-        #endif
+        focus.leave()
         withTransaction(\.disablesAnimations, true) { opened = ChatPictureOpening(name: picture.name) }
     }
 
@@ -180,10 +187,9 @@ public struct SessionChatView<ModelKey: View, BarKey: View>: View {
         if refocus, chat.canCompose, !finding.wrappedValue {
             refocus = false
             #if os(macOS)
-                if takesKeys { focusRequest.request(true) }
-            #else
-                focused = true
+                guard takesKeys else { return }
             #endif
+            focus.take()
         }
     }
 }

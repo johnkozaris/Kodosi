@@ -124,11 +124,6 @@ public enum ProjectMentions {
         return String.Index(utf16Index, within: text)
     }
 
-    public static func query(in draft: String, utf16Caret: Int?) -> String? {
-        guard let utf16Caret, let caret = index(utf16Offset: utf16Caret, in: draft) else { return nil }
-        return query(in: draft, upTo: caret)
-    }
-
     public static func complete(_ draft: String, with target: ProjectMention) -> String {
         completion(in: draft, at: draft.endIndex, with: target).text
     }

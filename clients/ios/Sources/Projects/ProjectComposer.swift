@@ -8,12 +8,12 @@ struct ProjectComposer: View {
     @Environment(\.verticalSizeClass) private var height
     let projectId: String
     let targets: [ProjectMention]
-    @State private var completion = ProjectMentionCompletion()
+    @State private var mentions = MentionSearch()
     @FocusState private var focused: Bool
 
     var body: some View {
         @Bindable var state = model.projects.view(projectId)
-        let suggestions = completion.suggestions(in: state.message, focused: focused, targets: targets)
+        let found = mentions.found(in: state.message, focused: focused, targets: targets)
         let compact = height == .compact && focused
         let recovering = state.returnedPost != nil || state.failure != nil || state.readFailure != nil
         VStack(spacing: 8) {
@@ -29,27 +29,21 @@ struct ProjectComposer: View {
                 }
             }
             ComposerStack {
-                if !suggestions.isEmpty {
-                    ProjectMentionSuggestions(suggestions: suggestions, highlighted: completion.current(in: suggestions), identifier: "projects.mention") {
-                        completion.pick($0, in: &state.message)
+                if !found.isEmpty {
+                    ProjectMentionSuggestions(suggestions: found, highlighted: mentions.current(in: found), identifier: "projects.mention") {
+                        mentions.pick($0, in: &state.message)
                     }
                 }
                 HStack(alignment: .bottom, spacing: 4) {
                     IconButton(title: "Mention someone or a session", symbol: .at, identifier: "projects.composer.mention", size: 34) {
-                        completion.start(in: &state.message)
+                        mentions.start(in: &state.message)
                         focused = true
                     }
-                    TextField("Message the project", text: $state.message, axis: .vertical)
-                        .textFieldStyle(.plain)
-                        .tint(theme.colors.accent)
-                        .lineLimit(1 ... (compact ? 2 : 6))
-                        .appTextStyle(.body)
-                        .foregroundStyle(theme.colors.ink)
-                        .focused($focused)
-                        .padding(.vertical, 7)
-                        .accessibilityLabel(Text("Message the project"))
-                        .accessibilityIdentifier("projects.composer.input")
-                        .projectComposerKeys($completion, state: state, focused: focused, suggestions: suggestions, send: send)
+                    MessageField(
+                        String(localized: "Message the project"), text: $state.message, mentions: $mentions, targets: { targets },
+                        focus: MessageFocus($focused), lines: 6, identifier: "projects.composer.input", submit: send,
+                    )
+                    .padding(.vertical, 7)
                     if compact, recovering {
                         IconButton(title: "Hide keyboard", symbol: .hideKeyboard, identifier: "projects.composer.hide", size: 34) {
                             focused = false
@@ -69,7 +63,7 @@ struct ProjectComposer: View {
         .padding(.bottom, 8)
         .frame(maxWidth: 760)
         .frame(maxWidth: .infinity)
-        .animation(theme.motion.snappy, value: suggestions)
+        .animation(theme.motion.snappy, value: found)
         .animation(theme.motion.spring, value: state.failure)
         .onChange(of: height == .compact && recovering) { _, needsRoom in
             if needsRoom { focused = false }
@@ -89,7 +83,8 @@ struct ProjectComposer: View {
     }
 
     private func send() {
-        completion.sent()
+        guard model.projects.view(projectId).canPost else { return }
+        mentions.reset()
         model.projects.post(in: projectId)
     }
 }

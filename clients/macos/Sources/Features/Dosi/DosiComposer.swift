@@ -5,8 +5,7 @@ import SwiftUI
 struct DosiComposer: View {
     @Environment(AppDependencies.self) private var deps
     @Environment(\.theme) private var theme
-    @Binding var focused: Bool
-    @Binding var focusRequest: Int
+    let focus: MessageFocus
 
     private var draft: Binding<String> {
         Binding {
@@ -35,6 +34,7 @@ struct DosiComposer: View {
     var body: some View {
         let dosi = deps.dosi
         let talk = deps.dosiDictation
+        let focused = focus.isFocused
         let shape = RoundedRectangle(cornerRadius: 20, style: .continuous)
         VStack(alignment: .leading, spacing: 6) {
             DosiQueue(dosi)
@@ -63,7 +63,7 @@ struct DosiComposer: View {
                     Spacer()
                     Button("Cancel") {
                         talk.end(keepingWords: false)
-                        focusRequest += 1
+                        focus.take()
                     }
                     .buttonStyle(.kodosi(.secondary, size: .small))
                     .keyboardShortcut(.cancelAction)
@@ -75,12 +75,13 @@ struct DosiComposer: View {
                 LookingDosiFace(mood: dosi.mood(listening: focused), follows: !dosi.busy && !focused)
                     .fold(FoldPart.face)
                     .frame(width: 30, height: 30)
-                DosiInput(String(localized: "Ask Dosi"), text: draft, focused: $focused, focusRequest: focusRequest, enabled: deps.canAskDosi, submit: send) {
+                DosiInput(String(localized: "Ask Dosi"), text: draft, focus: focus, enabled: deps.canAskDosi, submit: send) {
                     if talk.phase == .off {
                         deps.workbench.closeDosi()
                     } else {
                         talk.end(keepingWords: false)
                     }
+                    return true
                 }
                 .arrive(delay: talk.phase == .off ? 0.12 : 0, rise: 0)
                 ChatAttachKey(dosi.attachments, enabled: deps.canAskDosi && !dosi.sending, identifier: "dosi.attach")
@@ -104,7 +105,7 @@ struct DosiComposer: View {
                     .opacity(focused ? 1 : 0)
             }
             .contentShape(shape)
-            .onTapGesture { focusRequest += 1 }
+            .onTapGesture(perform: focus.take)
         }
         .padding(.horizontal, 10).padding(.bottom, 10).padding(.top, 6)
         .task { await talk.findAvailable() }
@@ -126,7 +127,7 @@ struct DosiComposer: View {
     private func finishDictation() {
         Task {
             await deps.dosiDictation.finish()
-            focusRequest += 1
+            focus.take()
         }
     }
 

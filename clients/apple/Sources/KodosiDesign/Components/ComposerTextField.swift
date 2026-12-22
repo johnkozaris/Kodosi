@@ -22,7 +22,7 @@
                 self.sequence = sequence
             }
 
-            mutating func request(_ take: Bool) {
+            public mutating func request(_ take: Bool) {
                 sequence += 1
                 self.take = take
             }

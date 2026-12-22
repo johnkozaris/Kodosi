@@ -99,13 +99,13 @@ private let canvasNotes = CanvasItem(key: "notes.txt", name: "notes.txt", kind: 
     let utf8Idx = longUTF8.index(longUTF8.startIndex, offsetBy: 20)
     let shortCocoaChars: [unichar] = Array("αβγδε".utf16)
     let shortCocoa = NSString(characters: shortCocoaChars, length: shortCocoaChars.count) as String
-    #expect(ProjectMentionCompletion.caret(in: shortCocoa, selection: TextSelection(insertionPoint: utf8Idx)) == nil)
+    #expect(MentionSearch.caret(in: shortCocoa, selection: TextSelection(insertionPoint: utf8Idx)) == nil)
 
     let longCocoaChars: [unichar] = Array("αβγδε🎉🎉hello world".utf16)
     let longCocoa = NSString(characters: longCocoaChars, length: longCocoaChars.count) as String
     let utf16Idx = longCocoa.utf16.index(longCocoa.utf16.startIndex, offsetBy: 6)
-    #expect(ProjectMentionCompletion.caret(in: "🎉🎉", selection: TextSelection(insertionPoint: utf16Idx)) == nil)
-    #expect(ProjectMentionCompletion.caret(in: "", selection: TextSelection(insertionPoint: utf8Idx)) == nil)
+    #expect(MentionSearch.caret(in: "🎉🎉", selection: TextSelection(insertionPoint: utf16Idx)) == nil)
+    #expect(MentionSearch.caret(in: "", selection: TextSelection(insertionPoint: utf8Idx)) == nil)
 }
 
 @MainActor

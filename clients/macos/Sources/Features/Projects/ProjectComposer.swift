@@ -8,13 +8,16 @@ struct ProjectComposer: View {
     let projectId: String
     @Bindable var state: ProjectViewState
     let targets: [ProjectMention]
-    @State private var completion = ProjectMentionCompletion()
+    @State private var mentions = MentionSearch()
     @State private var focused = false
-    @State private var focusRequest = 0
+    @State private var focusRequest = ComposerTextField.FocusRequest()
+
+    private var focus: MessageFocus {
+        MessageFocus($focused, request: $focusRequest)
+    }
 
     var body: some View {
-        let query = completion.query(in: state.message, focused: focused)
-        let suggestions = completion.suggestions(for: query, targets: targets)
+        let found = mentions.found(in: state.message, focused: focused, targets: targets)
         VStack(spacing: 6) {
             if state.returnedPost != nil {
                 ProjectPostRecovery(state: state)
@@ -25,39 +28,21 @@ struct ProjectComposer: View {
                 }
                 .transition(AnyTransition.rise)
             }
-            if !suggestions.isEmpty {
-                ProjectMentionSuggestions(suggestions: suggestions, highlighted: completion.current(in: suggestions), identifier: "project.mention") {
-                    completion.pick($0, in: &state.message)
-                    focusRequest += 1
+            if !found.isEmpty {
+                ProjectMentionSuggestions(suggestions: found, highlighted: mentions.current(in: found), identifier: "project.mention") {
+                    mentions.pick($0, in: &state.message)
+                    focus.take()
                 }
             }
             HStack(alignment: .bottom, spacing: 4) {
                 IconButton(title: "Mention someone or a session", symbol: .at, identifier: "project.message.mention", size: 30) {
-                    completion.start(in: &state.message)
-                    focusRequest += 1
+                    mentions.start(in: &state.message)
+                    focus.take()
                     focused = true
                 }
-                ComposerTextField(
-                    text: $state.message,
-                    placeholder: String(localized: "Message the project"),
-                    maxLines: 6,
-                    identifier: "project.message.input",
-                    accessibilityLabel: String(localized: "Message the project"),
-                    isFocused: focused,
-                    focusRequest: .init(focusRequest),
-                    onFocusChange: { focused = $0 },
-                    onSubmit: {
-                        if completion.submit(&state.message, suggestions: suggestions), state.canPost {
-                            send()
-                        }
-                    },
-                    onTab: {
-                        guard let target = completion.current(in: suggestions) else { return false }
-                        completion.pick(target, in: &state.message)
-                        return true
-                    },
-                    onMove: { completion.move(by: $0, in: suggestions) },
-                    onEscape: { completion.dismiss(in: state.message, focused: focused) },
+                MessageField(
+                    String(localized: "Message the project"), text: $state.message, mentions: $mentions, targets: { targets }, focus: focus,
+                    lines: 6, identifier: "project.message.input", submit: send,
                 )
                 .padding(.vertical, 7)
                 SendKey(enabled: state.canPost, working: state.sending, action: send)
@@ -67,15 +52,15 @@ struct ProjectComposer: View {
             .composerField(focused: focused)
         }
         .padding(.horizontal, 10).padding(.bottom, 10).padding(.top, 4)
-        .onChange(of: query) { completion.queryChanged() }
-        .keepsKeys(.project, words: state.message, focused: focused) { focusRequest += 1 }
-        .animation(theme.motion.snappy, value: suggestions)
+        .keepsKeys(.project, words: state.message, focused: focused, restore: focus.take)
+        .animation(theme.motion.snappy, value: found)
         .animation(theme.motion.hover, value: focused)
         .animation(theme.motion.spring, value: state.failure ?? state.readFailure)
     }
 
     private func send() {
-        completion.sent()
+        guard state.canPost else { return }
+        mentions.reset()
         deps.projects.post(in: projectId)
     }
 }

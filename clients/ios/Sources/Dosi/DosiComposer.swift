@@ -96,7 +96,7 @@ struct DosiComposer: View {
         return HStack(alignment: .bottom, spacing: 4) {
             DosiFace(mood: dosi.mood(listening: focused.wrappedValue), size: 24)
                 .frame(width: 34, height: 34)
-            DosiInput(String(localized: "Ask Dosi"), text: $dosi.draft, focused: focused, enabled: connected, submit: send)
+            DosiInput(String(localized: "Ask Dosi"), text: $dosi.draft, focus: MessageFocus(focused), enabled: connected, submit: send)
             ChatAttachKey(dosi.attachments, enabled: connected && !dosi.sending, identifier: "dosi.attach")
                 .id(ObjectIdentifier(dosi.attachments))
             if model.dosiTalk.available, computer != nil, !model.talkingToWindow {
