@@ -1,0 +1,208 @@
+use super::*;
+
+pub(super) const HISTORY: usize = 20;
+pub(super) const HISTORY_PAGES: usize = 16;
+
+impl Codex {
+    pub(super) fn completed_items(&mut self, chat: &mut Chat, turn: &Value, at: u64) {
+        let mut missing = Vec::new();
+        for item in list(turn, "items") {
+            let kind = text(item, "type");
+            let Some(shown) = self.items.get(text(item, "id")) else {
+                if !matches!(
+                    kind,
+                    "userMessage" | "contextCompaction" | "subAgentActivity"
+                ) {
+                    missing.push(item);
+                }
+                continue;
+            };
+            let finish = matches!(kind, "agentMessage" | "reasoning" | "plan")
+                || (text(item, "status") != "inProgress"
+                    && chat.tool(shown).is_some_and(|tool| tool.state.is_open()));
+            if !missing.is_empty() && chat.body(shown).is_some() {
+                let mut prior = Self::default();
+                let rows = missing.drain(..);
+                chat.restore_history(|history| {
+                    history.before(shown);
+                    for row in rows {
+                        prior.item(&mut history.chat, row, at, true);
+                    }
+                });
+                if prior.plan.is_some() {
+                    self.plan = prior.plan.take();
+                }
+                self.adopt_history(chat, prior);
+            }
+            if finish {
+                self.item(chat, item, at, true);
+            }
+        }
+        for item in missing {
+            self.item(chat, item, at, true);
+        }
+    }
+
+    pub(super) fn request_history(&mut self, chat: &Chat, thread: &str) {
+        self.history_pages = 0;
+        self.history_page(chat, thread, None);
+    }
+
+    pub(super) fn history_page(&mut self, chat: &Chat, thread: &str, cursor: Option<&str>) {
+        self.call(
+            &format!("history:{}", chat.destination()),
+            "thread/turns/list",
+            &json!({
+                "threadId": thread,
+                "limit": HISTORY,
+                "cursor": cursor,
+                "itemsView": "full",
+                "sortDirection": "desc",
+            }),
+        );
+    }
+
+    fn recover_active_turn(&mut self, turns: &[&Value]) {
+        // History is newest first. A late page cannot revive an ended turn
+        // or substitute an older in-progress turn when the newest is stale.
+        let Some(&newest) = turns.first() else {
+            return;
+        };
+        let id = text(newest, "id");
+        let root = newest["rootTurnId"].as_str().unwrap_or(id);
+        if text(newest, "status") != "inProgress"
+            || id.is_empty()
+            || self.retired(id)
+            || self.retired(root)
+        {
+            return;
+        }
+        let mut active = turns
+            .iter()
+            .copied()
+            .filter(|turn| text(turn, "status") == "inProgress");
+        if active
+            .clone()
+            .any(|turn| text(turn, "id") == root && starts_review(turn))
+        {
+            self.enter_review(root);
+        }
+        if let Some(known) = &self.turn
+            && known.review
+        {
+            if known.id.is_none()
+                && let Some(worker) = active.find(|turn| {
+                    let id = text(turn, "id");
+                    known.review_root(text(turn, "rootTurnId"))
+                        && !id.is_empty()
+                        && !known.review_root(id)
+                        && !self.retired(id)
+                })
+            {
+                self.identify_turn(worker);
+            }
+        } else if self.accepts_turn(id) {
+            self.identify_turn(newest);
+        }
+    }
+
+    pub(super) fn history(&mut self, chat: &mut Chat, result: &Value) {
+        let mut prior = Self {
+            reverted_by: std::mem::take(&mut self.reverted_by),
+            ..Self::default()
+        };
+        let mut current = false;
+        let mut finished = Vec::new();
+        chat.restore_history(|history| {
+            let mut turns = list(result, "data").take(HISTORY).collect::<Vec<_>>();
+            if self.history_pages == 0 {
+                self.recover_active_turn(&turns);
+            }
+            while let Some(turn) = turns.pop() {
+                let active = text(turn, "status") == "inProgress";
+                let id = text(turn, "id");
+                if active
+                    && (self.history_pages != 0
+                        || !self.turn.as_ref().is_some_and(|known| known.includes(id)))
+                {
+                    continue;
+                }
+                prior.plan = None;
+                current = active;
+                // A new thread can first become resumable after local command replies.
+                if current && let Some(tail) = &self.command_tail {
+                    history.after(tail);
+                }
+                let at = turn["startedAt"]
+                    .as_u64()
+                    .unwrap_or_default()
+                    .saturating_mul(1000);
+                let mut overlap = false;
+                let mut items = list(turn, "items").peekable();
+                while let Some(item) = items.next() {
+                    if let Some(shown) = self.items.get(text(item, "id")) {
+                        if let Some(body) = history.after(shown) {
+                            overlap = true;
+                            if matches!(body, ChatBody::Text { live: true, .. })
+                                && text(item, "type") == "agentMessage"
+                                && (!active || item["completedAtMs"].is_u64())
+                            {
+                                finished.push((item, at));
+                            }
+                        }
+                        continue;
+                    }
+                    let at = item["startedAtMs"].as_u64().unwrap_or(at);
+                    let streaming = current
+                        && items.peek().is_none()
+                        && item["completedAtMs"].is_null()
+                        && matches!(text(item, "type"), "agentMessage" | "reasoning");
+                    let done = !streaming && (!active || text(item, "status") != "inProgress");
+                    prior.item(&mut history.chat, item, at, done);
+                }
+                if active {
+                    continue;
+                }
+                if self.turn.as_ref().is_some_and(|turn| turn.includes(id)) {
+                    return;
+                }
+                if text(turn, "status") == "interrupted"
+                    && let Some(next) = turns.last()
+                    && text(turn, "rootTurnId") == text(next, "id")
+                    && !text(next, "id").is_empty()
+                    && starts_review(next)
+                {
+                    continue;
+                }
+                if overlap || self.last_ended.as_deref() == Some(id) {
+                    history.after_turn();
+                    continue;
+                }
+                let ended = turn["completedAt"]
+                    .as_u64()
+                    .map_or(at, |seconds| seconds.saturating_mul(1000));
+                stop_open(&mut history.chat);
+                prior.end_turn(&mut history.chat, turn, ended);
+                prior.last_ended = words(turn, "id");
+            }
+        });
+        for (item, at) in finished {
+            self.message(chat, item, at, true);
+        }
+        if current && self.plan.is_none() {
+            self.plan = prior.plan.take();
+        }
+        self.reverted_by = std::mem::take(&mut prior.reverted_by);
+        self.adopt_history(chat, prior);
+    }
+
+    fn adopt_history(&mut self, chat: &mut Chat, prior: Self) {
+        self.restore_children(chat, prior.children);
+        for (id, shown) in prior.items {
+            remember(&mut self.items, chat, &id, shown);
+        }
+        if self.last_ended.is_none() {
+            self.last_ended = prior.last_ended;
+        }
+    }
+}
