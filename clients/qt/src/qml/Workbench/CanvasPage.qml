@@ -1,6 +1,5 @@
 import Kodosi 1.0
 import QtQuick
-import QtQuick.Controls.Basic
 import QtWebChannel
 import QtWebEngine
 import Kodosi.Models 1.0 as Models
@@ -113,7 +112,7 @@ LocalWebView {
 
         WebChannel.id: "page"
     }
-    AbstractButton {
+    KKey {
         readonly property bool offered: root.askTitle.length > 0 && root.selectedWords.length > 0
         readonly property real middle: (root.selectedPlace.x + root.selectedPlace.width / 2) * root.zoomFactor
 
@@ -129,7 +128,6 @@ LocalWebView {
         transformOrigin: Item.Bottom
         focusPolicy: Qt.NoFocus
         objectName: "canvas.page.ask"
-        Accessible.id: objectName
         Accessible.name: root.askTitle
         contentItem: Row {
             spacing: 7

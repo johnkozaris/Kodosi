@@ -1,7 +1,6 @@
 #include "presentation/ScreenSharingModel.hpp"
 #include "runtime/RuntimeBridge.hpp"
 
-#include <QJsonDocument>
 #include <QUuid>
 
 namespace kodosi {
@@ -28,7 +27,7 @@ void ScreenSharingModel::ask(const QString& type, QJsonObject fields)
     const auto request = QUuid::createUuidV7().toString(QUuid::WithoutBraces);
     fields.insert(QStringLiteral("type"), type);
     fields.insert(QStringLiteral("requestId"), request);
-    if (const auto sent = m_commands.send(QJsonDocument(fields).toJson(QJsonDocument::Compact)); !sent) {
+    if (const auto sent = m_commands.send(fields); !sent) {
         m_problem = sent.error().message;
         emit changed();
         return;

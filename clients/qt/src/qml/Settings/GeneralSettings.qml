@@ -1,7 +1,6 @@
 pragma ComponentBehavior: Bound
 import Kodosi 1.0
 import QtQuick
-import QtQuick.Controls.Basic
 import QtQuick.Layouts
 import Kodosi.Models 1.0 as Models
 
@@ -149,7 +148,6 @@ ColumnLayout {
             title: qsTr("Allow on this computer")
 
             KButton {
-                Accessible.id: objectName
                 compact: true
                 objectName: "settings.screen.allow"
                 text: qsTr("Allow…")
@@ -200,17 +198,15 @@ ColumnLayout {
                         { page: "support", title: qsTr("Support") }
                     ]
 
-                    AbstractButton {
+                    KKey {
                         id: link
 
                         required property var modelData
 
                         objectName: "panel.settingsView." + modelData.page
-                        Accessible.id: objectName
                         Accessible.name: modelData.title
                         Accessible.role: Accessible.Link
-                        activeFocusOnTab: true
-                        hoverEnabled: true
+                        underlined: true
                         padding: 0
                         bottomPadding: 6
                         topPadding: 6
@@ -227,14 +223,11 @@ ColumnLayout {
                             }
                             KIcon {
                                 anchors.verticalCenter: parent.verticalCenter
-                                width: KodosiTheme.scaled(11)
-                                height: KodosiTheme.scaled(11)
+                                size: KodosiTheme.scaled(11)
                                 name: "open"
                                 color: KodosiTheme.inkFaint
                             }
                         }
-
-                        KFocusIndicator { active: link.visualFocus }
 
                         onClicked: Qt.openUrlExternally("https://kodosi.com/" + modelData.page)
                     }

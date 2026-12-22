@@ -547,7 +547,7 @@ ApplicationWindow {
                     opacity: shown ? 1 : 0
                     visible: opacity > 0
                     identifier: "window.devices"
-                    sign: ({ sign: "hand", asks: true, signLabel: qsTr("Needs your approval") })
+                    sign: Models.Sessions.signNamed("hand")
                     text: window.deviceNotice
                     actionText: window.accountReady ? (Models.Devices.waitingReset.resetId !== undefined ? qsTr("Review…") : qsTr("Approve…"))
                         : Models.Devices.approvalCode.length > 0 ? qsTr("Show code") : qsTr("Open Settings")

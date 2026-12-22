@@ -5,12 +5,24 @@ TextArea {
     id: root
 
     property bool multiline: true
+    /// The words that the model keeps. What a person types goes out with edited.
+    property string draft: ""
+
     signal submitted()
+    signal edited(string words)
 
     wrapMode: TextEdit.Wrap
     textFormat: TextEdit.PlainText
     rightPadding: 10
     background: null
+    Accessible.id: objectName
+    onDraftChanged: {
+        if (text !== draft) {
+            text = draft
+            cursorPosition = length
+        }
+    }
+    onTextChanged: if (text !== draft) edited(text)
 
     function handleReturn(event: KeyEvent): void {
         if (multiline && (event.modifiers & Qt.AltModifier)) {

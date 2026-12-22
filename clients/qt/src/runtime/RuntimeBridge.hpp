@@ -71,7 +71,7 @@ class CommandDispatcher {
 public:
     using Result = std::expected<void, RuntimeFailure>;
     virtual ~CommandDispatcher() = default;
-    [[nodiscard]] virtual Result send(QByteArrayView json) = 0;
+    [[nodiscard]] virtual Result send(QJsonObject command) = 0;
 };
 
 class VideoSink {
@@ -173,7 +173,7 @@ public:
     void quit(bool update = false) noexcept;
     void stopHostAsync(StopPolicy policy, std::function<void(HostStop)> completion);
     // Callbacks can run synchronously under the runtime's lock, so holding a mutex they take across send() deadlocks.
-    [[nodiscard]] Result send(QByteArrayView json) override;
+    [[nodiscard]] Result send(QJsonObject command) override;
     void watch(const QString& pipe, std::shared_ptr<VideoSink> sink) override;
     void unwatch(const QString& pipe) override;
     [[nodiscard]] Result connectTerminal(const TerminalSubscription& subscription) override;

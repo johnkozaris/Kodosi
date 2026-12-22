@@ -123,8 +123,7 @@ Column {
                             anchors.right: parent.right
                             anchors.rightMargin: 6
                             y: block.firstBaseline - body.ascent + (body.height - height) / 2
-                            width: KodosiTheme.scaled(12)
-                            height: width
+                            size: KodosiTheme.scaled(12)
                             visible: listColumn.marked && (block.mark === "done" || block.mark === "todo")
                             name: block.mark === "done" ? "checked" : "checkbox"
                             solid: block.mark === "done"

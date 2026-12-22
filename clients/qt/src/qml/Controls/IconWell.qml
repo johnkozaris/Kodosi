@@ -13,8 +13,7 @@ Well {
 
     KIcon {
         anchors.centerIn: parent
-        width: 20
-        height: 20
+        size: 20
         name: root.iconName
         color: root.look.inkMuted
     }

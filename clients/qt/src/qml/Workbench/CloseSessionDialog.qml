@@ -11,7 +11,7 @@ KDialog {
 
     function ask(id: string, name: string): void {
         const session = Models.Sessions.presentationForSession(id);
-        if (session.kind === "remote" && session.status === "offline") {
+        if (session.away) {
             offline.ask([id], session.hostLabel || "");
             return;
         }

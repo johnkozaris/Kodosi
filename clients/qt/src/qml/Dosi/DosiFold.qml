@@ -165,8 +165,7 @@ Item {
 
                         KIcon {
                             anchors.centerIn: parent
-                            width: 13
-                            height: 13
+                            size: 13
                             visible: plane.key === "new"
                             name: "add"
                             color: KodosiTheme.accentInk

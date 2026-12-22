@@ -20,12 +20,8 @@ Item {
         return map;
     }
     readonly property var targets: Mentions.targets(Models.Projects.members, Models.Projects.sessionIds)
-    readonly property string query: editor.activeFocus && dismissed !== Mentions.query(editor.text) ? Mentions.query(editor.text) : ""
-    readonly property var suggestions: Mentions.suggestions(query, targets, Models.Account.userId)
-    readonly property bool canSend: !Models.Projects.busy && !returned && editor.text.trim().length > 0
+    readonly property bool canSend: !Models.Projects.busy && !returned && field.text.trim().length > 0
     property bool copied: false
-    property string dismissed: ""
-    property int highlighted: 0
 
     signal terminalRequested(string sessionId)
     signal blockAsked(string handle, string name)
@@ -40,18 +36,19 @@ Item {
         }
     }
     function send(): void {
-        dismissed = "";
-        Models.Projects.act({ type: "post", text: editor.text.trim() });
+        Models.Projects.act({ type: "post", text: field.text.trim() });
     }
-    function pick(target: var): void {
-        Models.Projects.setPresentation("message", Mentions.complete(editor.text, target));
-        editor.cursorPosition = editor.text.length;
-        highlighted = 0;
+
+    NamePicker {
+        id: names
+
+        editor: field
+        targets: root.targets
+        selfId: Models.Account.userId
     }
 
     objectName: "project.conversation"
     Accessible.id: objectName
-    onQueryChanged: highlighted = 0
     onVisibleChanged: {
         if (visible && root.presentation.followLatest !== false) {
             Qt.callLater(function() {
@@ -79,10 +76,7 @@ Item {
                 text: root.copied ? qsTr("Copied") : qsTr("Bring an agent")
                 Accessible.name: qsTr("Copy agent instructions")
                 objectName: "project.agent.instructions"
-                Accessible.id: objectName
-                ToolTip.visible: hovered
-                ToolTip.text: qsTr("Copy the instructions. Paste them into your agent.")
-                ToolTip.delay: Tip.delay
+                tip: qsTr("Copy the instructions. Paste them into your agent.")
                 onClicked: { Models.Projects.copyAgentInstructions(); root.copied = true; copiedTimer.restart(); }
             }
             KIconButton {
@@ -92,10 +86,6 @@ Item {
                 open: chatOptions.visible
                 Accessible.name: qsTr("Chat options")
                 objectName: "project.conversation.options"
-                Accessible.id: objectName
-                ToolTip.visible: hovered
-                ToolTip.text: qsTr("Chat options")
-                ToolTip.delay: Tip.delay
                 onClicked: chatOptions.visible ? chatOptions.close() : chatOptions.open()
 
                 KMenu {
@@ -293,8 +283,7 @@ Item {
                                     visible: entry.pending
                                     anchors.right: parent.right
                                     anchors.verticalCenter: parent.verticalCenter
-                                    width: KodosiTheme.scaled(12)
-                                    height: width
+                                    size: KodosiTheme.scaled(12)
                                     name: "clock"
                                     color: KodosiTheme.inkFaint
                                     Accessible.role: Accessible.StaticText
@@ -318,12 +307,12 @@ Item {
                                         font.pixelSize: KodosiTheme.fontCaption
                                     }
                                     PlainLabel { visible: entry.isAgent; text: qsTr("for %1").arg(entry.modelData.authorName); color: KodosiTheme.inkFaint; font.pixelSize: KodosiTheme.fontCaption }
-                                    AbstractButton {
+                                    KKey {
                                         id: chip
                                         visible: entry.terminal !== null
                                         implicitHeight: 18
                                         implicitWidth: chipLabel.implicitWidth + 14
-                                        hoverEnabled: true
+                                        radius: 9
                                         Accessible.name: qsTr("Open %1").arg(entry.terminal ? entry.terminal.name : "")
                                         contentItem: PlainLabel {
                                             id: chipLabel
@@ -391,16 +380,12 @@ Item {
                                         size: 26
                                         glyph: "copy"
                                         Accessible.name: qsTr("Copy")
-                                        ToolTip.visible: hovered
-                                        ToolTip.text: qsTr("Copy")
                                         onClicked: Models.DesktopFiles.copyText(entry.modelData.text)
                                     }
                                     KIconButton {
                                         size: 26
                                         glyph: "tasks"
                                         Accessible.name: qsTr("Make this a task")
-                                        ToolTip.visible: hovered
-                                        ToolTip.text: qsTr("Make this a task")
                                         enabled: !Models.Projects.busy
                                         onClicked: Models.Projects.act({ type: "createTask", title: entry.modelData.text.split("\n")[0].slice(0, 120), description: entry.modelData.text, repositoryIds: [] })
                                     }
@@ -471,7 +456,6 @@ Item {
                 text: unread > 0 ? qsTr("%n new", "", unread) : qsTr("Latest")
                 iconName: "arrow-down"
                 objectName: "project.messages.latest"
-                Accessible.id: objectName
                 onClicked: { transcript.positionViewAtEnd(); Models.Projects.setPresentation("followLatest", true); }
             }
         }
@@ -501,19 +485,17 @@ Item {
                 }
                 KButton {
                     objectName: "project.message.restore"
-                    Accessible.id: objectName
                     text: qsTr("Add to draft")
                     variant: KButton.Tinted
                     compact: true
                     onClicked: {
                         Models.Projects.resolvePost(true);
-                        editor.forceActiveFocus();
-                        editor.cursorPosition = editor.text.length;
+                        field.forceActiveFocus();
+                        field.cursorPosition = field.text.length;
                     }
                 }
                 KIconButton {
                     objectName: "project.message.remove"
-                    Accessible.id: objectName
                     Accessible.name: qsTranslate("ChatDock", "Remove")
                     glyph: "close"
                     size: 24
@@ -526,11 +508,11 @@ Item {
             Layout.leftMargin: 10
             Layout.rightMargin: 10
             Layout.bottomMargin: 6
-            visible: root.suggestions.length > 0
-            suggestions: root.suggestions
-            highlighted: root.highlighted
+            visible: names.list.length > 0
+            suggestions: names.list
+            highlighted: names.highlighted
             identifier: "project.mention"
-            onPicked: target => { root.pick(target); editor.forceActiveFocus(); }
+            onPicked: target => names.pick(target)
         }
         Item {
             Layout.fillWidth: true
@@ -538,9 +520,9 @@ Item {
             Layout.rightMargin: 10
             Layout.bottomMargin: 10
             Layout.topMargin: 4
-            implicitHeight: Math.min(150, Math.max(40, editor.implicitHeight + 10))
+            implicitHeight: Math.min(150, Math.max(40, field.implicitHeight + 10))
 
-            ComposerBox { anchors.fill: parent; focused: editor.activeFocus }
+            ComposerBox { anchors.fill: parent; focused: field.activeFocus }
             RowLayout {
                 anchors.fill: parent
                 anchors.margins: 5
@@ -552,13 +534,7 @@ Item {
                     glyph: "at"
                     Accessible.name: qsTr("Mention someone or a session")
                     objectName: "project.message.mention"
-                    Accessible.id: objectName
-                    onClicked: {
-                        root.dismissed = "";
-                        Models.Projects.setPresentation("message", Mentions.start(editor.text));
-                        editor.forceActiveFocus();
-                        editor.cursorPosition = editor.text.length;
-                    }
+                    onClicked: names.begin()
                 }
                 KScrollView {
                     Layout.fillWidth: true
@@ -566,12 +542,9 @@ Item {
                     contentWidth: availableWidth
 
                     ComposerInput {
-                        id: editor
-                        text: root.presentation.message || ""
-                        onTextChanged: {
-                            if (text !== (root.presentation.message || ""))
-                                Models.Projects.setPresentation("message", text);
-                        }
+                        id: field
+                        draft: root.presentation.message || ""
+                        onEdited: words => Models.Projects.setPresentation("message", words)
                         placeholderText: qsTr("Message the project")
                         color: KodosiTheme.ink
                         placeholderTextColor: KodosiTheme.inkFaint
@@ -584,28 +557,15 @@ Item {
                         bottomPadding: 6
                         leftPadding: 2
                         objectName: "project.message.input"
-                        Accessible.id: objectName
                         Accessible.name: qsTr("Message the project")
                         onSubmitted: {
-                            if (root.suggestions.length > 0)
-                                root.pick(root.suggestions[Math.min(root.highlighted, root.suggestions.length - 1)]);
-                            else if (root.canSend)
+                            if (!names.complete() && root.canSend)
                                 root.send();
                         }
-                        Keys.onPressed: event => {
-                            const choosing = root.suggestions.length > 0;
-                            if (choosing && event.key === Qt.Key_Tab) {
-                                root.pick(root.suggestions[Math.min(root.highlighted, root.suggestions.length - 1)]);
-                                event.accepted = true;
-                            } else if (choosing && (event.key === Qt.Key_Down || event.key === Qt.Key_Up)) {
-                                const count = root.suggestions.length;
-                                root.highlighted = (Math.min(root.highlighted, count - 1) + (event.key === Qt.Key_Down ? 1 : -1) + count) % count;
-                                event.accepted = true;
-                            } else if (choosing && event.key === Qt.Key_Escape) {
-                                root.dismissed = root.query;
-                                event.accepted = true;
-                            }
-                        }
+                        Keys.onTabPressed: event => event.accepted = names.complete()
+                        Keys.onUpPressed: event => event.accepted = names.move(-1)
+                        Keys.onDownPressed: event => event.accepted = names.move(1)
+                        Keys.onEscapePressed: event => event.accepted = names.dismiss()
                     }
                 }
                 ComposerActions {

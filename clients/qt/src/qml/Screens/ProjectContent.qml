@@ -101,7 +101,6 @@ Item {
                         leftPadding: 8
                         font.weight: Font.DemiBold
                         objectName: "project.rename"
-                        Accessible.id: objectName
                         Accessible.name: qsTr("Project name")
                         onVisibleChanged: {
                             if (visible) {
@@ -124,7 +123,7 @@ Item {
                     RowLayout {
                         spacing: 5
                         visible: !root.renaming
-                        KIcon { Layout.preferredWidth: KodosiTheme.scaled(10); Layout.preferredHeight: KodosiTheme.scaled(10); name: "lock"; solid: true; color: KodosiTheme.inkFaint }
+                        KIcon { size: KodosiTheme.scaled(10); name: "lock"; solid: true; color: KodosiTheme.inkFaint }
                         RollingText {
                             Layout.fillWidth: true
                             text: qsTr("%n people", "", root.members.length) + " · " + qsTr("%n sessions", "", root.sessionIds.length)
@@ -169,14 +168,13 @@ Item {
                     Accessible.name: qsTr("Project action failed")
                     onClicked: failure.open()
                 }
-                AbstractButton {
+                KKey {
                     id: peopleButton
                     implicitWidth: avatars.implicitWidth + 8
                     implicitHeight: 30
-                    hoverEnabled: true
+                    radius: 15
                     Accessible.name: qsTr("Project members")
                     objectName: "project.people"
-                    Accessible.id: objectName
                     contentItem: Item {
                         AvatarStack {
                             id: avatars
@@ -226,7 +224,6 @@ Item {
                                         visible: !member.self
                                         Accessible.name: qsTr("Options for %1").arg(member.fullName)
                                         objectName: "project.member.more." + member.modelData.userId
-                                        Accessible.id: objectName
                                         onClicked: memberMenu.popup(memberMore, 0, memberMore.height + 4)
 
                                         KMenu {
@@ -272,7 +269,6 @@ Item {
                                         text: qsTr("Invite")
                                         enabled: !Models.Projects.busy
                                         objectName: "project.invite." + candidate.modelData.userId
-                                        Accessible.id: objectName
                                         onClicked: Models.Projects.invite(candidate.modelData.userId)
                                     }
                                 }
@@ -296,9 +292,8 @@ Item {
                     Accessible.name: qsTr("Hide chat")
                     onClicked: Models.Projects.setPresentation("conversation", false)
                     objectName: "project.conversation.hide"
-                    Accessible.id: objectName
                 }
-                AbstractButton {
+                KKey {
                     id: conversationKey
 
                     readonly property var last: (root.content.messages || []).slice(-1)[0] || null
@@ -307,10 +302,9 @@ Item {
                     visible: !root.conversation
                     implicitHeight: 30
                     implicitWidth: keyRow.implicitWidth + (root.unread > 0 ? 14 : 10)
-                    hoverEnabled: true
-                    scale: pressed ? 0.96 : 1
+                    radius: height / 2
+                    give: 0.96
                     objectName: "project.conversation.toggle"
-                    Accessible.id: objectName
                     Accessible.name: qsTr("Show chat")
                     Accessible.description: root.unread > 0 ? qsTr("%n new messages", "", root.unread) : ""
                     background: Raised {
@@ -363,7 +357,6 @@ Item {
                     open: options.visible
                     Accessible.name: qsTr("Project options")
                     objectName: "project.options"
-                    Accessible.id: objectName
                     onClicked: options.visible ? options.close() : options.open()
 
                     KMenu {
@@ -376,7 +369,7 @@ Item {
                         KMenuItem { text: qsTr("Rename"); iconName: "edit"; enabled: root.owner; onTriggered: root.renaming = true }
                         KMenuItem { text: qsTr("Copy agent instructions"); iconName: "agent"; onTriggered: Models.Projects.copyAgentInstructions() }
                         KMenuItem { text: qsTr("Refresh"); iconName: "refresh"; onTriggered: Models.Projects.act({ type: "read" }) }
-                        MenuSeparator { contentItem: Rectangle { implicitHeight: 1; color: KodosiTheme.hairline } }
+                        KMenuSeparator {}
                         KMenuItem { text: root.owner ? qsTr("Delete project…") : qsTr("Leave project…"); iconName: root.owner ? "trash" : "leave"; destructive: true; onTriggered: remove.open() }
                     }
                 }
@@ -438,7 +431,7 @@ Item {
                                     anchors.rightMargin: friendOnlyNote.asked ? 12 : 6
                                     spacing: 10
 
-                                    KIcon { Layout.preferredWidth: KodosiTheme.scaled(14); Layout.preferredHeight: KodosiTheme.scaled(14); name: "friends"; color: KodosiTheme.inkMuted }
+                                    KIcon { size: KodosiTheme.scaled(14); name: "friends"; color: KodosiTheme.inkMuted }
                                     PlainLabel {
                                         Layout.fillWidth: true
                                         text: qsTr("%1 shares sessions here with friends only.").arg(friendOnlyNote.modelData.displayName || friendOnlyNote.modelData.handle)
@@ -457,7 +450,6 @@ Item {
                                         variant: KButton.Tinted
                                         text: qsTr("Add friend")
                                         objectName: "project.friendOnly.add." + friendOnlyNote.modelData.userId
-                                        Accessible.id: objectName
                                         onClicked: Models.People.befriend(friendOnlyNote.modelData.handle)
                                     }
                                 }
@@ -492,28 +484,25 @@ Item {
                                         Repeater {
                                             model: root.sessionIds.length
 
-                                            AbstractButton {
+                                            KKey {
                                                 id: tab
 
                                                 required property int index
                                                 readonly property string sessionId: root.sessionIds[index] || ""
                                                 readonly property var session: Models.Sessions.sessions.find(item => item.id === sessionId) || ({})
                                                 readonly property bool selected: root.shownTerminal === sessionId && terminal.active
-                                                readonly property var viewers: (session.connectedUsers || []).filter(user => user !== Models.Account.userId)
+                                                readonly property var viewers: Identity.viewers(session)
                                                 readonly property Look look: KodosiTheme.lookNamed(session.look)
 
                                                 height: 28
                                                 implicitWidth: tabRow.implicitWidth + 20
-                                                hoverEnabled: true
-                                                activeFocusOnTab: true
+                                                radius: height / 2
+                                                focusInk: look.accentStrong
+                                                tip: session.folderName ? qsTr("%1 on %2").arg(session.folderName, session.hostLabel || "") : session.hostLabel || ""
                                                 objectName: "project.terminal." + sessionId
-                                                Accessible.id: objectName
                                                 Accessible.name: session.name || qsTr("Session")
                                                 Accessible.role: Accessible.PageTab
                                                 Accessible.selected: selected
-                                                ToolTip.text: session.folderName ? qsTr("%1 on %2").arg(session.folderName, session.hostLabel || "") : session.hostLabel || ""
-                                                ToolTip.visible: hovered && ToolTip.text.length > 0
-                                                ToolTip.delay: Tip.delay
 
                                                 onSelectedChanged: {
                                                     if (selected)
@@ -572,18 +561,13 @@ Item {
                                             size: 28
                                             Accessible.name: qsTr("Add session")
                                             objectName: "project.terminal.add"
-                                            Accessible.id: objectName
                                             open: addMenu.visible
                                             onClicked: addMenu.popup(addButton, 0, addButton.height + 4)
 
                                             KMenu {
                                                 id: addMenu
                                                 KMenuItem { text: qsTr("New session"); iconName: "add"; objectName: "project.terminal.add.new"; onTriggered: root.newTerminal() }
-                                                MenuSeparator {
-                                                    visible: root.mine.length > 0
-                                                    height: visible ? implicitHeight : 0
-                                                    contentItem: Rectangle { implicitHeight: 1; color: KodosiTheme.hairline }
-                                                }
+                                                KMenuSeparator { visible: root.mine.length > 0 }
                                                 PlainLabel {
                                                     visible: root.mine.length > 0
                                                     height: visible ? implicitHeight : 0
@@ -695,13 +679,12 @@ Item {
                                     }
                                 }
 
-                                KButton { text: qsTr("New session"); iconName: "add"; variant: KButton.Primary; objectName: "project.terminal.new"; Accessible.id: objectName; onClicked: root.newTerminal() }
+                                KButton { text: qsTr("New session"); iconName: "add"; variant: KButton.Primary; objectName: "project.terminal.new"; onClicked: root.newTerminal() }
                                 KButton {
                                     id: shareMine
                                     visible: root.mine.length > 0
                                     text: qsTr("Share one of mine")
                                     objectName: "project.terminal.share"
-                                    Accessible.id: objectName
                                     onClicked: mineMenu.popup(shareMine, 0, shareMine.height + 4)
 
                                     KMenu {
@@ -741,22 +724,20 @@ Item {
                                         Repeater {
                                             model: root.sessionIds
 
-                                            AbstractButton {
+                                            KKey {
                                                 id: card
 
                                                 required property string modelData
                                                 readonly property var session: Models.Sessions.sessions.find(entry => entry.id === modelData) || ({})
-                                                readonly property var viewers: (session.connectedUsers || []).filter(user => user !== Models.Account.userId)
-                                                readonly property string summary: Models.Appearance.leadingSummary(session, Models.Appearance.summaryFirst)
+                                                readonly property var viewers: Identity.viewers(session)
+                                                readonly property string summary: Models.Appearance.summaryFirst ? session.summary || "" : ""
 
                                                 width: grid.cardWidth
                                                 height: 62
-                                                hoverEnabled: true
-                                                activeFocusOnTab: true
+                                                radius: KodosiTheme.radiusLg
+                                                give: 0.98
                                                 Accessible.name: session.name || ""
                                                 objectName: "project.open." + modelData
-                                                Accessible.id: objectName
-                                                scale: pressed ? 0.98 : 1
                                                 background: Raised { radius: KodosiTheme.radiusLg; fill: card.hovered ? KodosiTheme.lifted : KodosiTheme.raised; elevation: card.hovered ? 2 : 1 }
                                                 contentItem: RowLayout {
                                                     spacing: 12
@@ -767,7 +748,7 @@ Item {
                                                         PlainLabel { Layout.fillWidth: true; text: card.summary || card.session.name || ""; font.weight: Font.DemiBold; elide: Text.ElideRight }
                                                         RowLayout {
                                                             spacing: 5
-                                                            KIcon { Layout.preferredWidth: KodosiTheme.scaled(11); Layout.preferredHeight: KodosiTheme.scaled(11); name: Models.Devices.computerIcons[card.session.hostDeviceId || ""] || "machines"; color: KodosiTheme.inkFaint }
+                                                            KIcon { size: KodosiTheme.scaled(11); name: Models.Devices.computerIcons[card.session.hostDeviceId || ""] || "machines"; color: KodosiTheme.inkFaint }
                                                             ActivityLine {
                                                                 Layout.fillWidth: true
                                                                 session: card.session

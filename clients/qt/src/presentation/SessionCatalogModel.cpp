@@ -1,4 +1,7 @@
 #include "presentation/SessionCatalogModel.hpp"
+
+#include "presentation/DesktopSettings.hpp"
+
 #include <QCollator>
 #include <QHash>
 #include <QJsonArray>
@@ -9,6 +12,8 @@
 #include <limits>
 #include <tuple>
 #include <vector>
+
+using namespace Qt::StringLiterals;
 
 namespace kodosi {
 namespace {
@@ -43,14 +48,8 @@ QString withSlashes(QString path)
 }
 
 SessionCatalogModel::SessionCatalogModel(QObject* parent)
-    : QAbstractListModel(parent)
+    : QObject(parent)
 {
-    connect(this, &QAbstractItemModel::modelAboutToBeReset, this, [this] {
-        m_sessionsCache.reset();
-        m_listedCache.reset();
-        m_groupsCache.reset();
-    });
-    connect(this, &QAbstractItemModel::modelReset, this, &SessionCatalogModel::folderGroupsChanged);
 }
 QVariantList SessionCatalogModel::folderGroups() const
 {
@@ -144,12 +143,8 @@ QVariantList SessionCatalogModel::folderGroups() const
         return rest(a) < rest(b);
     });
     QVariantList result;
-    QString previous;
-    for (auto& entry : sorted) {
-        entry.group.insert(QStringLiteral("computerStart"), entry.computer != previous);
-        previous = entry.computer;
+    for (const auto& entry : sorted)
         result.append(entry.group);
-    }
     m_groupsCache = result;
     return result;
 }
@@ -169,8 +164,7 @@ void SessionCatalogModel::setFolderOrder(const QStringList& order)
     if (m_folderOrder == order)
         return;
     m_folderOrder = order;
-    m_groupsCache.reset();
-    emit folderGroupsChanged();
+    publish();
 }
 
 QVariantList SessionCatalogModel::listedSessions() const
@@ -245,7 +239,7 @@ QString SessionCatalogModel::attentionText(const QString& id) const
     if (!found || found->waiting.isEmpty())
         return {};
     const auto words = report(*found);
-    return words.isEmpty() ? signLabel(*found) : words;
+    return words.isEmpty() ? signLabel(sign(*found)) : words;
 }
 
 void SessionCatalogModel::receiveFile(const QJsonObject& event)
@@ -289,9 +283,8 @@ QString SessionCatalogModel::sign(const Session& session)
     return session.programKind == QStringLiteral("auth") ? QStringLiteral("key") : QStringLiteral("hand");
 }
 
-QString SessionCatalogModel::signLabel(const Session& session)
+QString SessionCatalogModel::signLabel(const QString& form)
 {
-    const auto form = sign(session);
     if (form == QStringLiteral("hand"))
         return tr("Needs your approval");
     if (form == QStringLiteral("question"))
@@ -301,6 +294,11 @@ QString SessionCatalogModel::signLabel(const Session& session)
     if (form == QStringLiteral("done"))
         return tr("Done");
     return form == QStringLiteral("failed") ? tr("Failed") : QString {};
+}
+
+QVariantMap SessionCatalogModel::signNamed(const QString& form)
+{
+    return { { QStringLiteral("sign"), form }, { QStringLiteral("signLabel"), signLabel(form) }, { QStringLiteral("asks"), true } };
 }
 
 QString SessionCatalogModel::report(const Session& session)
@@ -319,22 +317,6 @@ QString SessionCatalogModel::folderName(const QString& path)
     return parts.isEmpty() ? path : parts.last();
 }
 
-int SessionCatalogModel::rowCount(const QModelIndex& parent) const
-{
-    return parent.isValid() ? 0 : static_cast<int>(m_sessions.size());
-}
-QVariant SessionCatalogModel::data(const QModelIndex& index, int role) const
-{
-    if (!index.isValid() || index.row() < 0 || index.row() >= m_sessions.size())
-        return {};
-    const auto& s = m_sessions[index.row()];
-    switch (role) {
-    case SessionIdRole:
-        return s.id;
-    default:
-        return {};
-    }
-}
 QString SessionCatalogModel::computerOf(const Session& session)
 {
     if (!session.hostName.isEmpty())
@@ -402,14 +384,20 @@ QVariantMap SessionCatalogModel::fields(const Session& session) const
     const auto* s = &session;
     const auto p = presentation(session);
     const bool local = s->kind == QStringLiteral("local");
+    const bool noAccess = !p.canAttach;
+    const auto trouble = noAccess ? tr("No access") : !local && p.away ? tr("%1 is offline").arg(computerOf(*s)) : QString {};
+    const bool troubled = !trouble.isEmpty() || (s->connectionState == QStringLiteral("offline") && !s->message.isEmpty());
+    const bool reports = !troubled && s->connectionState != QStringLiteral("connecting") && s->status == QStringLiteral("running")
+        && DesktopSettings::agentOf(s->program) != QStringLiteral("shell");
     auto canvas = s->canvas;
     const bool desktop = canvas.contains(QStringLiteral("desktopRevision"));
     if (desktop)
         canvas.remove(QStringLiteral("desktopRevision"));
     return { { QStringLiteral("id"), s->id }, { QStringLiteral("incarnationId"), s->incarnationId }, { QStringLiteral("name"), s->name },
-        { QStringLiteral("activity"), s->activity }, { QStringLiteral("working"), s->working },
+        { QStringLiteral("activity"), s->activity }, { QStringLiteral("summary"), reports ? s->activity : QString {} },
+        { QStringLiteral("working"), s->working },
         { QStringLiteral("progress"), s->working ? s->programProgress : -1 },
-        { QStringLiteral("sign"), sign(session) }, { QStringLiteral("signLabel"), signLabel(session) },
+        { QStringLiteral("sign"), sign(session) }, { QStringLiteral("signLabel"), signLabel(sign(session)) },
         { QStringLiteral("asks"), s->waiting == QStringLiteral("blocked") },
         { QStringLiteral("folderName"), folderName(s->workingDirectory) },
         { QStringLiteral("hostLabel"), local ? tr("This computer") : computerOf(*s) },
@@ -427,6 +415,8 @@ QVariantMap SessionCatalogModel::fields(const Session& session) const
         { QStringLiteral("ownerName"), s->ownerName }, { QStringLiteral("projectId"), s->projectId },
         { QStringLiteral("projectName"), s->projectName }, { QStringLiteral("status"), s->status }, { QStringLiteral("message"), s->message },
         { QStringLiteral("connectionState"), s->connectionState }, { QStringLiteral("stalled"), !local && s->stalled },
+        { QStringLiteral("noAccess"), noAccess }, { QStringLiteral("away"), !local && p.away },
+        { QStringLiteral("trouble"), trouble }, { QStringLiteral("troubled"), troubled },
         { QStringLiteral("direct"), !local && s->direct }, { QStringLiteral("look"), s->look },
         { QStringLiteral("face"), s->face }, { QStringLiteral("shownFace"), s->shownFace },
         { QStringLiteral("canSwitchFace"), !s->face.isEmpty() || s->shownFace == QLatin1StringView("chat") },
@@ -441,354 +431,80 @@ QVariantMap SessionCatalogModel::fields(const Session& session) const
         { QStringLiteral("hasDesktopRun"), desktop },
         { QStringLiteral("canvas"), canvas.isEmpty() ? QVariant {} : QVariant(canvas) } };
 }
-std::optional<SessionCatalogModel::Session> SessionCatalogModel::decode(const QJsonObject& o)
+SessionCatalogModel::Session SessionCatalogModel::decode(const QJsonObject& o)
 {
-    auto text = [&](const char* key) { return o.value(QLatin1String(key)).toString(); };
-    Session s;
-    s.id = text("id");
-    s.incarnationId = text("incarnationId");
-    s.name = text("name");
-    s.kind = text("kind");
-    s.status = text("status");
-    s.connectionState = text("connectionState");
-    if (QUuid(s.id).isNull() || QUuid(s.incarnationId).isNull() || s.name.isEmpty()
-        || s.name.toUtf8().size() > 128
-        || (s.kind != QStringLiteral("local") && s.kind != QStringLiteral("remote"))
-        || !o.value(QStringLiteral("isOwner")).isBool()
-        || !QStringList { QStringLiteral("running"),
-            QStringLiteral("reconnecting"), QStringLiteral("offline"), QStringLiteral("closing") }
-            .contains(s.status)
-        || !QStringList { QStringLiteral("local"), QStringLiteral("connecting"), QStringLiteral("connected"),
-            QStringLiteral("offline"), QStringLiteral("blocked") }
-            .contains(s.connectionState)
-        || !o.value(QStringLiteral("sharedWith")).isArray())
-        return std::nullopt;
-    for (const auto* key : {"ownerUserId", "ownerName", "hostDeviceId", "hostName", "projectName", "message", "workingDir", "repositoryDir", "activity", "program", "programNote", "restoredFrom"}) {
-        const auto value = o.value(QLatin1String(key));
-        if (!value.isNull() && !value.isUndefined() && (!value.isString() || value.toString().size()>4096)) return std::nullopt;
-    }
-    if (o.value(QStringLiteral("sharedWith")).toArray().size()>256) return std::nullopt;
-    s.isOwner = o.value(QStringLiteral("isOwner")).toBool();
-    s.attention = o.value(QStringLiteral("attention")).toBool();
-    s.unread = o.value(QStringLiteral("unread")).toBool();
-    s.dosi = o.value(QStringLiteral("dosi")).toBool();
-    const auto hidden = o.value(QStringLiteral("hidden"));
-    if (!hidden.isUndefined() && !hidden.isBool())
-        return std::nullopt;
-    s.hidden = hidden.toBool();
-    s.workingDirectory = text("workingDir");
-    s.repositoryDirectory = text("repositoryDir");
-    s.program = text("program");
-    const auto working = o.value(QStringLiteral("working"));
-    const auto waiting = o.value(QStringLiteral("waiting"));
-    if ((!working.isUndefined() && !working.isBool())
-        || !QStringList { QString {}, QStringLiteral("blocked"), QStringLiteral("done"), QStringLiteral("error") }
-            .contains(waiting.toString())
-        || (!waiting.isUndefined() && !waiting.isNull() && !waiting.isString()))
-        return std::nullopt;
-    s.working = working.toBool();
-    s.waiting = waiting.toString();
-    s.activity = text("activity");
-    const auto account = o.value(QStringLiteral("programAccount"));
-    if (!account.isUndefined() && !account.isNull()) {
-        const auto place = account.toInt(-1);
-        if (!account.isDouble() || place < 0 || place > 255 || place != account.toDouble())
-            return std::nullopt;
-        s.programAccount = place;
-    }
-    const auto outside = o.value(QStringLiteral("programOutside"));
-    if (!outside.isUndefined() && !outside.isBool())
-        return std::nullopt;
-    s.programOutside = outside.toBool();
-    s.programNote = text("programNote");
-    const auto settings = decodeAgentSettings(o.value(QStringLiteral("programSettings")));
-    const auto pending = decodeAgentSettings(o.value(QStringLiteral("programPending")));
-    const auto live = decodeAgentLive(o.value(QStringLiteral("programLive")));
-    if (!settings || !pending || !live)
-        return std::nullopt;
-    s.programSettings = *settings;
-    s.programPending = *pending;
-    s.programLive = *live;
-    const auto repository = o.value(QStringLiteral("repository"));
-    if (!repository.isUndefined() && !repository.isBool())
-        return std::nullopt;
-    s.repository = repository.toBool();
-    const auto stalled = o.value(QStringLiteral("stalled"));
-    if (!stalled.isUndefined() && !stalled.isBool())
-        return std::nullopt;
-    s.stalled = stalled.toBool();
-    const auto direct = o.value(QStringLiteral("direct"));
-    if (!direct.isUndefined() && !direct.isBool())
-        return std::nullopt;
-    s.direct = direct.toBool();
-    const auto showsScreen = o.value(QStringLiteral("showsScreen"));
-    if (!showsScreen.isUndefined() && !showsScreen.isBool())
-        return std::nullopt;
-    s.showsScreen = showsScreen.toBool();
-    const auto stopped = o.value(QStringLiteral("stopped"));
-    if (!stopped.isUndefined() && !stopped.isBool())
-        return std::nullopt;
-    s.stopped = stopped.toBool();
-    const auto changes = o.value(QStringLiteral("changes"));
-    if (!changes.isUndefined() && !changes.isNull()) {
-        const auto lines = changes.toObject();
-        const auto added = lines.value(QStringLiteral("added"));
-        const auto removed = lines.value(QStringLiteral("removed"));
-        if (!changes.isObject() || !added.isDouble() || !removed.isDouble() || added.toDouble() < 0
-            || removed.toDouble() < 0 || added.toDouble() > 4294967295.0 || removed.toDouble() > 4294967295.0)
-            return std::nullopt;
-        s.added = static_cast<int>(std::min(added.toDouble(), 2147483647.0));
-        s.removed = static_cast<int>(std::min(removed.toDouble(), 2147483647.0));
-    }
-    const auto look = o.value(QStringLiteral("look"));
-    if (!look.isUndefined() && look != QJsonValue(QStringLiteral("dark")) && look != QJsonValue(QStringLiteral("light")))
-        return std::nullopt;
-    s.look = look.toString(QStringLiteral("dark"));
-    const auto face = o.value(QStringLiteral("face"));
-    if (!face.isUndefined() && !face.isNull() && face != QJsonValue(QStringLiteral("terminal")) && face != QJsonValue(QStringLiteral("chat")))
-        return std::nullopt;
-    s.face = face.toString();
-    const auto shownFace = o.value(QStringLiteral("shownFace"));
-    if (!shownFace.isUndefined() && shownFace != QJsonValue(QStringLiteral("terminal")) && shownFace != QJsonValue(QStringLiteral("chat")))
-        return std::nullopt;
-    s.shownFace = shownFace.toString(QStringLiteral("terminal"));
-    const auto startingChat = o.value(QStringLiteral("startingChat"));
-    if (!startingChat.isUndefined() && !startingChat.isBool())
-        return std::nullopt;
-    s.startingChat = startingChat.toBool();
-    const auto helpers = o.value(QStringLiteral("helpers"));
-    if (!helpers.isUndefined() && !helpers.isNull()) {
-        const auto count = helpers.toInt(-1);
-        if (!helpers.isDouble() || count < 0 || count > 255 || count != helpers.toDouble())
-            return std::nullopt;
-        s.helpers = count;
-    }
-    const auto reported = o.value(QStringLiteral("programStatus"));
-    if (!reported.isUndefined() && !reported.isNull()) {
-        if (!reported.isObject())
-            return std::nullopt;
-        const auto report = reported.toObject();
-        if (!QStringList { QStringLiteral("idle"), QStringLiteral("working"), QStringLiteral("done"),
-                QStringLiteral("blocked"), QStringLiteral("error") }
-                .contains(report.value(QStringLiteral("state")).toString()))
-            return std::nullopt;
-        for (const auto* key : {"kind", "title", "message"}) {
-            const auto value = report.value(QLatin1String(key));
-            if (!value.isUndefined() && (!value.isString() || value.toString().size() > 4096))
-                return std::nullopt;
-        }
-        s.programKind = report.value(QStringLiteral("kind")).toString();
-        s.programTitle = report.value(QStringLiteral("title")).toString();
-        s.programMessage = report.value(QStringLiteral("message")).toString();
-        const auto progress = report.value(QStringLiteral("progress"));
-        if (!progress.isUndefined()) {
-            if (!progress.isDouble() || progress.toInt(-1) < 0 || progress.toInt(-1) > 100)
-                return std::nullopt;
-            s.programProgress = progress.toInt();
-        }
-    }
-    const auto context = o.value(QStringLiteral("context"));
-    if (!context.isUndefined() && !context.isNull()) {
-        const auto reported = context.toObject();
-        const auto root = reported.value(QStringLiteral("root"));
-        const auto place = reported.value(QStringLiteral("place"));
-        if (!context.isObject() || !root.isBool() || (!place.isUndefined() && !place.isObject()))
-            return std::nullopt;
-        s.root = root.toBool();
-        if (place.isObject()) {
-            s.placeKind = place.toObject().value(QStringLiteral("kind")).toString();
-            s.placeName = place.toObject().value(QStringLiteral("name")).toString();
-            if (!QStringList { QStringLiteral("remote"), QStringLiteral("container"), QStringLiteral("vm") }
-                    .contains(s.placeKind)
-                || s.placeName.isEmpty() || s.placeName.size() > 4096)
-                return std::nullopt;
-        }
-    }
-    const auto connected = o.value(QStringLiteral("connectedUsers"));
-    if (!connected.isUndefined() && (!connected.isArray() || connected.toArray().size() > 128)) return std::nullopt;
-    for (const auto& user : connected.toArray()) {
-        if (!user.isString() || QUuid(user.toString()).isNull()) return std::nullopt;
-        s.connectedUsers.append(user.toString());
-    }
-    s.ownerUserId = text("ownerUserId");
-    s.ownerName = text("ownerName");
-    s.hostDeviceId = text("hostDeviceId");
-    s.hostName = text("hostName");
-    s.projectId = text("projectId");
-    s.projectName = text("projectName");
-    s.message = text("message");
-    s.restoredFrom = text("restoredFrom");
-    if (!s.restoredFrom.isEmpty() && QUuid(s.restoredFrom).isNull())
-        return std::nullopt;
-    for (const auto& v : o.value(QStringLiteral("sharedWith")).toArray()) {
-        if (!v.isString() || QUuid(v.toString()).isNull())
-            return std::nullopt;
-        s.sharedWith.append(v.toString());
-    }
-    const auto canvas = decodeCanvas(o.value(QStringLiteral("canvas")));
-    if (!canvas)
-        return std::nullopt;
-    s.canvas = *canvas;
-    return s;
-}
-std::optional<QVariantMap> SessionCatalogModel::decodeAgentSettings(const QJsonValue& value)
-{
-    if (value.isUndefined() || value.isNull())
-        return QVariantMap {};
-    if (!value.isObject())
-        return std::nullopt;
-    const auto settings = value.toObject();
-    const QStringList ids { QStringLiteral("model"), QStringLiteral("effort"), QStringLiteral("context") };
-    const QStringList permissions { QStringLiteral("ask"), QStringLiteral("auto"), QStringLiteral("unrestricted") };
-    const QStringList outputs { QStringLiteral("quiet"), QStringLiteral("standard"), QStringLiteral("detailed") };
-    QVariantMap decoded;
-    for (auto entry = settings.begin(); entry != settings.end(); ++entry) {
-        const auto key = entry.key();
-        const auto word = entry.value().toString();
-        const bool valid = key == QStringLiteral("fast") ? entry.value().isBool()
-            : entry.value().isString()
-                && (ids.contains(key) ? !word.isEmpty() && word.size() <= 128
-                    : key == QStringLiteral("permissions") ? permissions.contains(word)
-                    : key == QStringLiteral("output") && outputs.contains(word));
-        if (!valid)
-            return std::nullopt;
-        decoded.insert(key, entry.value().toVariant());
-    }
-    return decoded;
-}
-std::optional<QVariantMap> SessionCatalogModel::decodeAgentLive(const QJsonValue& value)
-{
-    if (value.isUndefined() || value.isNull())
-        return QVariantMap {};
-    const auto live = value.toObject();
-    const QStringList known { QStringLiteral("ask"), QStringLiteral("auto"), QStringLiteral("unrestricted") };
-    QStringList permissions;
-    for (const auto& entry : live.value(QStringLiteral("permissions")).toArray()) {
-        if (!known.contains(entry.toString()))
-            return std::nullopt;
-        permissions.append(entry.toString());
-    }
-    if (!value.isObject() || !live.value(QStringLiteral("model")).isBool() || !live.value(QStringLiteral("effort")).isBool()
-        || !live.value(QStringLiteral("context")).isBool() || !live.value(QStringLiteral("fast")).isBool()
-        || !live.value(QStringLiteral("keeps")).isBool() || !live.value(QStringLiteral("permissions")).isArray())
-        return std::nullopt;
-    return QVariantMap { { QStringLiteral("model"), live.value(QStringLiteral("model")).toBool() },
-        { QStringLiteral("effort"), live.value(QStringLiteral("effort")).toBool() },
-        { QStringLiteral("context"), live.value(QStringLiteral("context")).toBool() },
-        { QStringLiteral("fast"), live.value(QStringLiteral("fast")).toBool() },
-        { QStringLiteral("keeps"), live.value(QStringLiteral("keeps")).toBool() },
-        { QStringLiteral("permissions"), permissions } };
-}
-std::optional<QVariantMap> SessionCatalogModel::decodeCanvas(const QJsonValue& value)
-{
-    if (value.isUndefined() || value.isNull())
-        return QVariantMap {};
-    const auto canvas = value.toObject();
-    const auto count = [](const QJsonValue& number) { return number.isDouble() && number.toDouble() >= 0; };
-    const auto text = [](const QJsonValue& field, qsizetype most) {
-        return field.isString() && !field.toString().isEmpty() && field.toString().size() <= most;
+    const auto text = [&](QLatin1StringView key) { return o.value(key).toString(); };
+    const auto flag = [&](QLatin1StringView key) { return o.value(key).toBool(); };
+    const auto list = [&](QLatin1StringView key) { return o.value(key).toVariant().toStringList(); };
+    const auto map = [&](QLatin1StringView key) { return o.value(key).toObject().toVariantMap(); };
+    const auto report = o.value("programStatus"_L1).toObject();
+    const auto context = o.value("context"_L1).toObject();
+    const auto place = context.value("place"_L1).toObject();
+    const auto changes = o.value("changes"_L1).toObject();
+    const auto lines = [&](QLatin1StringView key) {
+        return static_cast<int>(std::min<qint64>(changes.value(key).toInteger(-1), std::numeric_limits<int>::max()));
     };
-    const auto items = canvas.value(QStringLiteral("items"));
-    if (!value.isObject() || !count(canvas.value(QStringLiteral("sequence")))
-        || (!items.isUndefined() && (!items.isArray() || items.toArray().size() > 20)))
-        return std::nullopt;
-    for (const auto& entry : items.toArray()) {
-        const auto item = entry.toObject();
-        const auto missing = item.value(QStringLiteral("missing"));
-        const auto preview = item.value(QStringLiteral("hasPreview"));
-        if (!entry.isObject() || !text(item.value(QStringLiteral("key")), 1024)
-            || !text(item.value(QStringLiteral("name")), 512) || (!preview.isUndefined() && !preview.isBool())
-            || !QStringList { QStringLiteral("page"), QStringLiteral("picture"), QStringLiteral("pdf"), QStringLiteral("document"),
-                                QStringLiteral("sheet"), QStringLiteral("presentation") }
-                    .contains(item.value(QStringLiteral("kind")).toString())
-            || !count(item.value(QStringLiteral("revision"))) || !count(item.value(QStringLiteral("bytes")))
-            || !count(item.value(QStringLiteral("changed"))) || (!missing.isUndefined() && !missing.isBool()))
-            return std::nullopt;
-    }
-    const auto mark = [&](const QString& name) {
-        const auto value = canvas.value(name);
-        return value.isUndefined() || value.isNull()
-            || (value.isObject() && text(value.toObject().value(QStringLiteral("key")), 1024)
-                && count(value.toObject().value(QStringLiteral("at"))));
+    return {
+        .id = text("id"_L1),
+        .incarnationId = text("incarnationId"_L1),
+        .name = text("name"_L1),
+        .program = text("program"_L1),
+        .programAccount = o.value("programAccount"_L1).toInt(-1),
+        .programOutside = flag("programOutside"_L1),
+        .programNote = text("programNote"_L1),
+        .programSettings = map("programSettings"_L1),
+        .programLive = map("programLive"_L1),
+        .programPending = map("programPending"_L1),
+        .working = flag("working"_L1),
+        .waiting = text("waiting"_L1),
+        .activity = text("activity"_L1),
+        .programKind = report.value("kind"_L1).toString(),
+        .programTitle = report.value("title"_L1).toString(),
+        .programMessage = report.value("message"_L1).toString(),
+        .programProgress = report.value("progress"_L1).toInt(-1),
+        .placeKind = place.value("kind"_L1).toString(),
+        .placeName = place.value("name"_L1).toString(),
+        .root = context.value("root"_L1).toBool(),
+        .repository = flag("repository"_L1),
+        .connectedUsers = list("connectedUsers"_L1),
+        .kind = text("kind"_L1),
+        .workingDirectory = text("workingDir"_L1),
+        .repositoryDirectory = text("repositoryDir"_L1),
+        .ownerUserId = text("ownerUserId"_L1),
+        .ownerName = text("ownerName"_L1),
+        .hostDeviceId = text("hostDeviceId"_L1),
+        .hostName = text("hostName"_L1),
+        .projectId = text("projectId"_L1),
+        .projectName = text("projectName"_L1),
+        .status = text("status"_L1),
+        .connectionState = text("connectionState"_L1),
+        .look = o.value("look"_L1).toString(QStringLiteral("dark")),
+        .face = text("face"_L1),
+        .shownFace = o.value("shownFace"_L1).toString(QStringLiteral("terminal")),
+        .startingChat = flag("startingChat"_L1),
+        .helpers = o.value("helpers"_L1).toInt(),
+        .stalled = flag("stalled"_L1),
+        .direct = flag("direct"_L1),
+        .showsScreen = flag("showsScreen"_L1),
+        .stopped = flag("stopped"_L1),
+        .added = lines("added"_L1),
+        .removed = lines("removed"_L1),
+        .message = text("message"_L1),
+        .sharedWith = list("sharedWith"_L1),
+        .restoredFrom = text("restoredFrom"_L1),
+        .canvas = map("canvas"_L1),
+        .isOwner = flag("isOwner"_L1),
+        .attention = flag("attention"_L1),
+        .unread = flag("unread"_L1),
+        .hidden = flag("hidden"_L1),
+        .dosi = flag("dosi"_L1),
     };
-    if (!mark(QStringLiteral("open")) || !mark(QStringLiteral("change")))
-        return std::nullopt;
-    const auto screen = canvas.value(QStringLiteral("screen"));
-    if (const auto desktop = canvas.value(QStringLiteral("desktopRevision")); !desktop.isUndefined() && !count(desktop))
-        return std::nullopt;
-    if (!screen.isUndefined() && !screen.isNull()
-        && (!screen.isObject() || !screen.toObject().value(QStringLiteral("shared")).isBool()))
-        return std::nullopt;
-    const auto browserValue = canvas.value(QStringLiteral("browser"));
-    if (!browserValue.isUndefined() && !browserValue.isNull()) {
-        const auto browser = browserValue.toObject();
-        const auto tabs = browser.value(QStringLiteral("tabs"));
-        const auto last = browser.value(QStringLiteral("last"));
-        const auto problem = browser.value(QStringLiteral("problem"));
-        const auto doing = browser.value(QStringLiteral("doing"));
-        const auto point = doing.toObject().value(QStringLiteral("point"));
-        const auto highlight = browser.value(QStringLiteral("highlight"));
-        if (!browserValue.isObject()
-            || !QStringList { QStringLiteral("starting"), QStringLiteral("awake"), QStringLiteral("asleep") }
-                    .contains(browser.value(QStringLiteral("state")).toString())
-            || !count(browser.value(QStringLiteral("changed"))) || !count(browser.value(QStringLiteral("width")))
-            || !count(browser.value(QStringLiteral("height")))
-            || (!tabs.isUndefined() && (!tabs.isArray() || tabs.toArray().size() > 10))
-            || (!last.isUndefined() && !last.isNull()
-                && (!last.isObject() || !text(last.toObject().value(QStringLiteral("agent")), 512)
-                    || !last.toObject().value(QStringLiteral("words")).isString()
-                    || last.toObject().value(QStringLiteral("words")).toString().size() > 512))
-            || (!problem.isUndefined() && !problem.isNull() && !text(problem, 1024))
-            || (!doing.isUndefined() && !doing.isNull()
-                && (!doing.isObject() || !text(doing.toObject().value(QStringLiteral("agent")), 512)
-                    || !QStringList { QStringLiteral("open"), QStringLiteral("click"), QStringLiteral("type"),
-                        QStringLiteral("scroll"), QStringLiteral("read"), QStringLiteral("wait"), QStringLiteral("other") }
-                            .contains(doing.toObject().value(QStringLiteral("kind")).toString())
-                    || (!point.isUndefined() && !point.isNull()
-                        && (!point.isObject() || !count(point.toObject().value(QStringLiteral("x")))
-                            || !count(point.toObject().value(QStringLiteral("y")))))))
-            || (!highlight.isUndefined() && !highlight.isNull()
-                && (!highlight.isObject() || !text(highlight.toObject().value(QStringLiteral("agent")), 512)
-                    || !count(highlight.toObject().value(QStringLiteral("x")))
-                    || !count(highlight.toObject().value(QStringLiteral("y")))
-                    || !count(highlight.toObject().value(QStringLiteral("width")))
-                    || highlight.toObject().value(QStringLiteral("width")).toInteger() <= 0
-                    || !count(highlight.toObject().value(QStringLiteral("height")))
-                    || highlight.toObject().value(QStringLiteral("height")).toInteger() <= 0
-                    || !count(highlight.toObject().value(QStringLiteral("at"))))))
-            return std::nullopt;
-        for (const auto& entry : tabs.toArray()) {
-            const auto tab = entry.toObject();
-            if (!entry.isObject() || !text(tab.value(QStringLiteral("id")), 512)
-                || !tab.value(QStringLiteral("title")).isString() || tab.value(QStringLiteral("title")).toString().size() > 512
-                || !tab.value(QStringLiteral("url")).isString() || tab.value(QStringLiteral("url")).toString().size() > 512
-                || !tab.value(QStringLiteral("active")).isBool())
-                return std::nullopt;
-        }
-    }
-    return canvas.toVariantMap();
 }
 void SessionCatalogModel::apply(const QJsonObject& event)
 {
-    if (event.value(QStringLiteral("type")).toString() != QStringLiteral("sessions.snapshot"))
-        return;
-    const auto type = QStringLiteral("sessions.snapshot");
-    if (!event.value(QStringLiteral("sessions")).isArray()
-        || event.value(QStringLiteral("sessions")).toArray().size() > 4096) {
-        m_faults.unreadable(type, QStringLiteral("its terminal list is missing or too long"));
-        return;
-    }
     QVector<Session> result;
-    QSet<QString> ids;
-    for (const auto& value : event.value(QStringLiteral("sessions")).toArray()) {
-        const auto s = decode(value.toObject());
-        if (!s || ids.contains(s->id)) {
-            m_faults.unreadable(type, QStringLiteral("terminal %1 of its list is invalid or repeats").arg(result.size()));
-            return;
-        }
-        ids.insert(s->id);
-        result.append(*s);
-    }
+    for (const auto& value : event.value(QStringLiteral("sessions")).toArray())
+        result.append(decode(value.toObject()));
     if (!m_arrangement.isEmpty())
         result = arranged(std::move(result), m_arrangement);
     QStringList attention;
@@ -811,13 +527,12 @@ void SessionCatalogModel::apply(const QJsonObject& event)
     const auto counted = m_sessions.size();
     const auto wasState = m_state;
     const auto hadError = !m_error.isEmpty();
-    beginResetModel();
     m_sessions = std::move(result);
     m_attention = std::move(attention);
     m_unseen = std::move(unseen);
     m_state = Loaded;
     m_error.clear();
-    endResetModel();
+    publish();
     if (attentionMoved)
         emit attentionChanged();
     if (m_sessions.size() != counted)
@@ -831,15 +546,8 @@ void SessionCatalogModel::apply(const QJsonObject& event)
 void SessionCatalogModel::applyDosiCanvases(const QJsonObject& event)
 {
     QVector<Session> result;
-    for (const auto& value : event.value(QStringLiteral("canvases")).toArray()) {
-        const auto canvas = decode(value.toObject());
-        if (!canvas) {
-            m_faults.unreadable(QStringLiteral("dosi.canvases"),
-                QStringLiteral("canvas %1 of its list is invalid").arg(result.size()));
-            return;
-        }
-        result.append(*canvas);
-    }
+    for (const auto& value : event.value(QStringLiteral("canvases")).toArray())
+        result.append(decode(value.toObject()));
     m_dosiCanvases = std::move(result);
     emit dosiCanvasesChanged();
 }
@@ -872,9 +580,15 @@ void SessionCatalogModel::reorder(const QStringList& ids)
 {
     if (m_state != Loaded)
         return;
-    beginResetModel();
     m_sessions = arranged(std::move(m_sessions), ids);
-    endResetModel();
+    publish();
+}
+void SessionCatalogModel::publish()
+{
+    m_sessionsCache.reset();
+    m_listedCache.reset();
+    m_groupsCache.reset();
+    emit changed();
 }
 bool SessionCatalogModel::samePresentation(const QVector<Session>& before, const QVector<Session>& after) const
 {
@@ -889,7 +603,6 @@ void SessionCatalogModel::resetRuntimeAuthority()
 {
     const bool hadTransfers = !m_sending.isEmpty();
     const bool hadViews = !m_views.isEmpty();
-    beginResetModel();
     m_sessions.clear();
     m_dosiCanvases.clear();
     m_sending.clear();
@@ -899,7 +612,7 @@ void SessionCatalogModel::resetRuntimeAuthority()
     m_unseen.clear();
     m_state = Loading;
     m_error.clear();
-    endResetModel();
+    publish();
     if (hadTransfers)
         emit sendingChanged();
     if (hadViews)

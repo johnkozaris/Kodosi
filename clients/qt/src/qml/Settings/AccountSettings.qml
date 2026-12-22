@@ -65,7 +65,6 @@ ColumnLayout {
             }
 
             KButton {
-                Accessible.id: objectName
                 variant: Models.Account.signedIn ? KButton.Secondary : KButton.Primary
                 enabled: !Models.Account.signingIn
                 working: Models.Account.signingIn
@@ -92,7 +91,6 @@ ColumnLayout {
                 : qsTr("Removes your account, devices and friends.")
 
             KButton {
-                Accessible.id: objectName
                 compact: true
                 visible: !Models.Account.deleting
                 variant: KButton.Danger
@@ -102,7 +100,6 @@ ColumnLayout {
                 onClicked: deleteConfirmation.open()
             }
             KButton {
-                Accessible.id: objectName
                 compact: true
                 visible: Models.Account.deleting
                 variant: KButton.Secondary
@@ -112,7 +109,6 @@ ColumnLayout {
                 onClicked: Models.DesktopFiles.openWebUrl(Models.Account.deletionUri)
             }
             KButton {
-                Accessible.id: objectName
                 compact: true
                 visible: Models.Account.deleting
                 variant: KButton.Ghost

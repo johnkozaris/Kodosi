@@ -2,7 +2,6 @@ pragma ComponentBehavior: Bound
 
 import Kodosi 1.0
 import QtQuick
-import QtQuick.Controls.Basic
 import QtQuick.Templates as T
 import Kodosi.Models 1.0 as Models
 
@@ -28,7 +27,7 @@ KScrollView {
         Repeater {
             model: root.files
 
-            AbstractButton {
+            KKey {
                 id: card
 
                 required property var modelData
@@ -36,9 +35,7 @@ KScrollView {
 
                 width: 104
                 height: 122
-                hoverEnabled: true
                 objectName: "canvas.card." + modelData.key
-                Accessible.id: objectName
                 Accessible.name: modelData.name
                 contentItem: Column {
                     spacing: 8

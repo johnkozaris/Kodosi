@@ -114,7 +114,6 @@ struct TerminalKernelSettings {
     TerminalCursorStyle cursorStyle = TerminalCursorStyle::Block;
     bool cursorBlink = false;
     std::size_t scrollbackLines = 10'000;
-    std::size_t scrollbackBytes = terminalScrollbackByteBudget(scrollbackLines);
     TerminalLook look = TerminalLook::Dark;
 
     bool operator==(const TerminalKernelSettings&) const = default;

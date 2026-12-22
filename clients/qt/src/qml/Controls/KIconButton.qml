@@ -1,8 +1,7 @@
 import Kodosi 1.0
 import QtQuick
-import QtQuick.Controls.Basic
 
-AbstractButton {
+KKey {
     id: root
 
     required property string glyph
@@ -15,25 +14,19 @@ AbstractButton {
     property color glyphColor: look.inkMuted
     readonly property color ink: look.ink
     readonly property bool lit: hovered && enabled
-    readonly property real radius: Math.min(KodosiTheme.radiusMd, size * 0.32)
 
-    activeFocusOnTab: true
-    hoverEnabled: true
     implicitWidth: size
     implicitHeight: size
-    scale: pressed && enabled ? 0.95 : 1
+    radius: Math.min(KodosiTheme.radiusMd, size * 0.32)
+    give: 0.95
+    tip: open ? "" : Accessible.name
+    focusInk: look.accentStrong
     Accessible.selected: active
-    ToolTip.text: Accessible.name
-    ToolTip.visible: hovered && !open && ToolTip.text.length > 0
-    ToolTip.delay: Tip.delay
-
-    Behavior on scale { NumberAnimation { duration: KodosiTheme.motionHover; easing.type: Easing.OutCubic } }
 
     contentItem: Item {
         KIcon {
             anchors.centerIn: parent
-            width: Math.round(root.size * 0.52)
-            height: width
+            size: Math.round(root.size * 0.52)
             name: root.glyph
             solid: root.active
             color: !root.enabled ? KodosiTheme.mix(root.look.inkFaint, root.terminalLook ? root.look.terminal : root.look.surface, 0.35)
@@ -66,13 +59,6 @@ AbstractButton {
             visible: opacity > 0
 
             Behavior on opacity { NumberAnimation { duration: KodosiTheme.motionHover } }
-        }
-        Rectangle {
-            anchors.fill: parent
-            radius: root.radius
-            color: "transparent"
-            border.width: root.visualFocus ? 1.5 : 0
-            border.color: root.look.accentStrong
         }
     }
 }

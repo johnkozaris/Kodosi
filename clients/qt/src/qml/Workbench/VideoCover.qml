@@ -102,7 +102,6 @@ Item {
             visible: card.retries
             text: qsTr("Try again")
             objectName: root.objectName + ".retry"
-            Accessible.id: objectName
             onClicked: root.retried()
         }
     }

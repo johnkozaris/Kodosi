@@ -268,8 +268,7 @@ KPopover {
                     KIcon {
                         anchors.centerIn: parent
                         visible: small.status === Image.Error && full.status === Image.Error
-                        width: 28
-                        height: 28
+                        size: 28
                         name: "picture"
                         color: root.look.inkMuted
                     }
@@ -363,7 +362,7 @@ KPopover {
                         objectName: "chat.picture.copy"
                         Accessible.name: qsTr("Copy picture")
                         Accessible.description: root.copied ? qsTr("Copied") : ""
-                        ToolTip.text: root.copied ? qsTr("Copied") : qsTr("Copy picture")
+                        tip: root.copied ? qsTr("Copied") : qsTr("Copy picture")
                         onClicked: root.copy()
                     }
                     KIconButton {

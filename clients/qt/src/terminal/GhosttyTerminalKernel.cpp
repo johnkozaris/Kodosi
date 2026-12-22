@@ -1,6 +1,7 @@
 #include "terminal/GhosttyTerminalKernel.hpp"
+#include "terminal/GhosttyCall.hpp"
 #include "terminal/GhosttyHandle.hpp"
-#include "terminal/TerminalImages.hpp"
+#include "terminal/TerminalFrameReader.hpp"
 
 #include <ghostty/vt.h>
 #include <kodosi_runtime.h>
@@ -12,7 +13,6 @@
 #include <cstddef>
 #include <chrono>
 #include <iterator>
-#include <limits>
 #include <mutex>
 #include <optional>
 #include <utility>
@@ -20,28 +20,28 @@
 namespace kodosi {
 namespace {
 
-constexpr qsizetype maximumVisibleCells = 1'048'576;
 constexpr std::chrono::seconds renderHoldLimit {1};
-constexpr std::size_t maximumGraphemeBytes = 4'096;
+constexpr std::size_t maximumKeyBytes = 4'096;
 constexpr std::size_t maximumHyperlinkBytes = 8'192;
 
-GhosttyTerminalKernel::Failure ghosttyFailure(QString operation, const GhosttyResult result)
+using Failure = GhosttyTerminalKernel::Failure;
+
+std::unexpected<Failure> needsCheckpoint(const QStringView action)
 {
-    return {
-        GhosttyTerminalKernel::Failure::Code::GhosttyRejected,
-        QStringLiteral("%1 failed with Ghostty result %2.").arg(operation, QString::number(result)),
-    };
+    return refused(Failure::Code::MissingCheckpoint, QStringLiteral("%1 requires a checkpoint.").arg(action));
 }
 
-QColor color(const GhosttyColorRgb value)
-{
-    return {value.r, value.g, value.b};
-}
-
-static_assert(static_cast<int>(TerminalCursorStyle::Bar) == GHOSTTY_CURSOR_STYLE_BAR);
-static_assert(static_cast<int>(TerminalCursorStyle::Block) == GHOSTTY_CURSOR_STYLE_BLOCK);
-static_assert(static_cast<int>(TerminalCursorStyle::Underline) == GHOSTTY_CURSOR_STYLE_UNDERLINE);
-static_assert(static_cast<int>(TerminalCursorStyle::HollowBlock) == GHOSTTY_CURSOR_STYLE_BLOCK_HOLLOW);
+static_assert(static_cast<int>(TerminalKeyAction::Release) == GHOSTTY_KEY_ACTION_RELEASE);
+static_assert(static_cast<int>(TerminalKeyAction::Press) == GHOSTTY_KEY_ACTION_PRESS);
+static_assert(static_cast<int>(TerminalKeyAction::Repeat) == GHOSTTY_KEY_ACTION_REPEAT);
+static_assert(static_cast<int>(TerminalMouseAction::Press) == GHOSTTY_MOUSE_ACTION_PRESS);
+static_assert(static_cast<int>(TerminalMouseAction::Release) == GHOSTTY_MOUSE_ACTION_RELEASE);
+static_assert(static_cast<int>(TerminalMouseAction::Motion) == GHOSTTY_MOUSE_ACTION_MOTION);
+static_assert(static_cast<int>(TerminalMouseButton::Left) == GHOSTTY_MOUSE_BUTTON_LEFT);
+static_assert(static_cast<int>(TerminalMouseButton::Right) == GHOSTTY_MOUSE_BUTTON_RIGHT);
+static_assert(static_cast<int>(TerminalMouseButton::Middle) == GHOSTTY_MOUSE_BUTTON_MIDDLE);
+static_assert(static_cast<int>(TerminalMouseButton::WheelUp) == GHOSTTY_MOUSE_BUTTON_FOUR);
+static_assert(static_cast<int>(TerminalMouseButton::WheelDown) == GHOSTTY_MOUSE_BUTTON_FIVE);
 
 constexpr std::size_t maximumClipboardReads = 8;
 
@@ -49,32 +49,6 @@ bool isTextMime(const QByteArrayView mime)
 {
     return mime == "text/plain" || mime == "text/plain;charset=utf-8" || mime == "UTF8_STRING"
         || mime == "TEXT" || mime == "STRING";
-}
-
-std::expected<QByteArray, GhosttyTerminalKernel::Failure> encodeInput(
-    const QString& operation,
-    const std::size_t limit,
-    auto encode,
-    auto... args)
-{
-    std::array<std::uint8_t, 64> buffer;
-    std::size_t written = 0;
-    auto result = encode(args..., buffer.data(), buffer.size(), &written);
-    if (result == GHOSTTY_SUCCESS && written <= buffer.size() && written <= limit) {
-        return QByteArray(reinterpret_cast<const char*>(buffer.data()), static_cast<qsizetype>(written));
-    }
-    if (result != GHOSTTY_OUT_OF_SPACE || written > limit || !std::in_range<qsizetype>(written)) {
-        return std::unexpected(ghosttyFailure(operation, result));
-    }
-
-    const auto required = written;
-    QByteArray encoded(static_cast<qsizetype>(required), Qt::Uninitialized);
-    result = encode(args..., reinterpret_cast<std::uint8_t*>(encoded.data()), required, &written);
-    if (result != GHOSTTY_SUCCESS || written > required) {
-        return std::unexpected(ghosttyFailure(operation, result));
-    }
-    encoded.resize(static_cast<qsizetype>(written));
-    return encoded;
 }
 
 using TerminalHandle = GhosttyHandle<GhosttyTerminal, ghostty_terminal_free>;
@@ -87,608 +61,14 @@ using MouseEncoderHandle = GhosttyHandle<GhosttyMouseEncoder, ghostty_mouse_enco
 using MouseEventHandle = GhosttyHandle<GhosttyMouseEvent, ghostty_mouse_event_free>;
 using SelectionGestureEventHandle = GhosttyHandle<GhosttySelectionGestureEvent, ghostty_selection_gesture_event_free>;
 using TrackedGridRefHandle = GhosttyHandle<GhosttyTrackedGridRef, ghostty_tracked_grid_ref_free>;
-using RowIteratorHandle = GhosttyHandle<GhosttyRenderStateRowIterator, ghostty_render_state_row_iterator_free>;
-using RowCellsHandle = GhosttyHandle<GhosttyRenderStateRowCells, ghostty_render_state_row_cells_free>;
 
-using FrameResult = GhosttyTerminalKernel::Result;
-
-std::optional<GhosttyKey> ghosttyKey(
-    const TerminalKey key,
-    const std::uint32_t unshiftedCodepoint)
+GhosttyMods ghosttyModifiers(const Qt::KeyboardModifiers modifiers)
 {
-    switch (key) {
-    case TerminalKey::Backquote:
-        return GHOSTTY_KEY_BACKQUOTE;
-    case TerminalKey::Backslash:
-        return GHOSTTY_KEY_BACKSLASH;
-    case TerminalKey::BracketLeft:
-        return GHOSTTY_KEY_BRACKET_LEFT;
-    case TerminalKey::BracketRight:
-        return GHOSTTY_KEY_BRACKET_RIGHT;
-    case TerminalKey::Comma:
-        return GHOSTTY_KEY_COMMA;
-    case TerminalKey::Digit:
-        if (unshiftedCodepoint >= '0' && unshiftedCodepoint <= '9') {
-            return static_cast<GhosttyKey>(
-                GHOSTTY_KEY_DIGIT_0 + unshiftedCodepoint - '0');
-        }
-        return std::nullopt;
-    case TerminalKey::Equal:
-        return GHOSTTY_KEY_EQUAL;
-    case TerminalKey::Minus:
-        return GHOSTTY_KEY_MINUS;
-    case TerminalKey::Period:
-        return GHOSTTY_KEY_PERIOD;
-    case TerminalKey::Quote:
-        return GHOSTTY_KEY_QUOTE;
-    case TerminalKey::Semicolon:
-        return GHOSTTY_KEY_SEMICOLON;
-    case TerminalKey::Slash:
-        return GHOSTTY_KEY_SLASH;
-    case TerminalKey::Space:
-        return GHOSTTY_KEY_SPACE;
-    case TerminalKey::NumpadDigit:
-        if (unshiftedCodepoint >= '0' && unshiftedCodepoint <= '9') {
-            return static_cast<GhosttyKey>(
-                GHOSTTY_KEY_NUMPAD_0 + unshiftedCodepoint - '0');
-        }
-        return std::nullopt;
-    case TerminalKey::NumpadAdd:
-        return GHOSTTY_KEY_NUMPAD_ADD;
-    case TerminalKey::NumpadSubtract:
-        return GHOSTTY_KEY_NUMPAD_SUBTRACT;
-    case TerminalKey::NumpadMultiply:
-        return GHOSTTY_KEY_NUMPAD_MULTIPLY;
-    case TerminalKey::NumpadDivide:
-        return GHOSTTY_KEY_NUMPAD_DIVIDE;
-    case TerminalKey::NumpadDecimal:
-        return GHOSTTY_KEY_NUMPAD_DECIMAL;
-    case TerminalKey::NumpadEnter:
-        return GHOSTTY_KEY_NUMPAD_ENTER;
-    case TerminalKey::NumpadEqual:
-        return GHOSTTY_KEY_NUMPAD_EQUAL;
-    case TerminalKey::Enter:
-        return GHOSTTY_KEY_ENTER;
-    case TerminalKey::Backspace:
-        return GHOSTTY_KEY_BACKSPACE;
-    case TerminalKey::Tab:
-        return GHOSTTY_KEY_TAB;
-    case TerminalKey::Escape:
-        return GHOSTTY_KEY_ESCAPE;
-    case TerminalKey::Home:
-        return GHOSTTY_KEY_HOME;
-    case TerminalKey::End:
-        return GHOSTTY_KEY_END;
-    case TerminalKey::Insert:
-        return GHOSTTY_KEY_INSERT;
-    case TerminalKey::Delete:
-        return GHOSTTY_KEY_DELETE;
-    case TerminalKey::PageUp:
-        return GHOSTTY_KEY_PAGE_UP;
-    case TerminalKey::PageDown:
-        return GHOSTTY_KEY_PAGE_DOWN;
-    case TerminalKey::ArrowUp:
-        return GHOSTTY_KEY_ARROW_UP;
-    case TerminalKey::ArrowDown:
-        return GHOSTTY_KEY_ARROW_DOWN;
-    case TerminalKey::ArrowLeft:
-        return GHOSTTY_KEY_ARROW_LEFT;
-    case TerminalKey::ArrowRight:
-        return GHOSTTY_KEY_ARROW_RIGHT;
-    case TerminalKey::Function:
-        if (unshiftedCodepoint >= 1 && unshiftedCodepoint <= 12) {
-            return static_cast<GhosttyKey>(
-                GHOSTTY_KEY_F1 + unshiftedCodepoint - 1);
-        }
-        return std::nullopt;
-    case TerminalKey::Character:
-        if (unshiftedCodepoint >= QLatin1Char('a').unicode()
-            && unshiftedCodepoint <= QLatin1Char('z').unicode()) {
-            return static_cast<GhosttyKey>(
-                GHOSTTY_KEY_A + unshiftedCodepoint - QLatin1Char('a').unicode());
-        }
-        return std::nullopt;
-    }
-    return std::nullopt;
-}
-
-GhosttyKeyAction ghosttyAction(const TerminalKeyAction action)
-{
-    switch (action) {
-    case TerminalKeyAction::Press:
-        return GHOSTTY_KEY_ACTION_PRESS;
-    case TerminalKeyAction::Repeat:
-        return GHOSTTY_KEY_ACTION_REPEAT;
-    case TerminalKeyAction::Release:
-        return GHOSTTY_KEY_ACTION_RELEASE;
-    }
-    return GHOSTTY_KEY_ACTION_PRESS;
-}
-
-GhosttyMods ghosttyModifiers(const TerminalModifiers modifiers)
-{
-    GhosttyMods result = 0;
-    if (modifiers.shift) {
-        result |= GHOSTTY_MODS_SHIFT;
-    }
-    if (modifiers.control) {
-        result |= GHOSTTY_MODS_CTRL;
-    }
-    if (modifiers.alt) {
-        result |= GHOSTTY_MODS_ALT;
-    }
-    if (modifiers.superKey) {
-        result |= GHOSTTY_MODS_SUPER;
-    }
-    return result;
-}
-
-GhosttyMouseAction ghosttyMouseAction(const TerminalMouseAction action)
-{
-    switch (action) {
-    case TerminalMouseAction::Press:
-        return GHOSTTY_MOUSE_ACTION_PRESS;
-    case TerminalMouseAction::Release:
-        return GHOSTTY_MOUSE_ACTION_RELEASE;
-    case TerminalMouseAction::Motion:
-        return GHOSTTY_MOUSE_ACTION_MOTION;
-    }
-    return GHOSTTY_MOUSE_ACTION_MOTION;
-}
-
-std::optional<GhosttyMouseButton> ghosttyMouseButton(
-    const TerminalMouseButton button)
-{
-    switch (button) {
-    case TerminalMouseButton::None:
-        return std::nullopt;
-    case TerminalMouseButton::Left:
-        return GHOSTTY_MOUSE_BUTTON_LEFT;
-    case TerminalMouseButton::Right:
-        return GHOSTTY_MOUSE_BUTTON_RIGHT;
-    case TerminalMouseButton::Middle:
-        return GHOSTTY_MOUSE_BUTTON_MIDDLE;
-    case TerminalMouseButton::WheelUp:
-        return GHOSTTY_MOUSE_BUTTON_FOUR;
-    case TerminalMouseButton::WheelDown:
-        return GHOSTTY_MOUSE_BUTTON_FIVE;
-    }
-    return std::nullopt;
-}
-
-std::expected<QString, GhosttyTerminalKernel::Failure> readGrapheme(
-    const GhosttyRenderStateRowCells cells)
-{
-    GhosttyBuffer buffer {};
-    const auto query = ghostty_render_state_row_cells_get(
-        cells,
-        GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_GRAPHEMES_UTF8,
-        &buffer);
-    if (query == GHOSTTY_SUCCESS && buffer.len == 0) {
-        return QString {};
-    }
-    if (query != GHOSTTY_OUT_OF_SPACE || buffer.len == 0
-        || buffer.len > maximumGraphemeBytes
-        || buffer.len > static_cast<std::size_t>(std::numeric_limits<qsizetype>::max())) {
-        return std::unexpected(ghosttyFailure(QStringLiteral("grapheme query"), query));
-    }
-
-    QByteArray utf8(static_cast<qsizetype>(buffer.len), Qt::Uninitialized);
-    buffer.ptr = reinterpret_cast<std::uint8_t*>(utf8.data());
-    buffer.cap = static_cast<std::size_t>(utf8.size());
-    buffer.len = 0;
-    const auto result = ghostty_render_state_row_cells_get(
-        cells,
-        GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_GRAPHEMES_UTF8,
-        &buffer);
-    if (result != GHOSTTY_SUCCESS || buffer.len > static_cast<std::size_t>(utf8.size())) {
-        return std::unexpected(ghosttyFailure(QStringLiteral("grapheme copy"), result));
-    }
-    utf8.resize(static_cast<qsizetype>(buffer.len));
-    return QString::fromUtf8(utf8);
-}
-
-struct CapturedView {
-    GhosttyTerminalScrollbar scrollbar {};
-    QVector<TerminalImagePlacement> images;
-    std::optional<std::chrono::steady_clock::time_point> refreshAt;
-    bool mouseTracking = false;
-    bool mouseShiftCapture = false;
-    std::optional<Qt::CursorShape> programPointer;
-};
-
-std::optional<Qt::CursorShape> programPointer(const GhosttyMouseShape shape)
-{
-    switch (shape) {
-    case GHOSTTY_MOUSE_SHAPE_TEXT:
-        return std::nullopt;
-    case GHOSTTY_MOUSE_SHAPE_DEFAULT:
-    case GHOSTTY_MOUSE_SHAPE_CONTEXT_MENU:
-    case GHOSTTY_MOUSE_SHAPE_ZOOM_IN:
-    case GHOSTTY_MOUSE_SHAPE_ZOOM_OUT:
-    case GHOSTTY_MOUSE_SHAPE_MAX_VALUE:
-        return Qt::ArrowCursor;
-    case GHOSTTY_MOUSE_SHAPE_HELP:
-        return Qt::WhatsThisCursor;
-    case GHOSTTY_MOUSE_SHAPE_POINTER:
-        return Qt::PointingHandCursor;
-    case GHOSTTY_MOUSE_SHAPE_PROGRESS:
-        return Qt::BusyCursor;
-    case GHOSTTY_MOUSE_SHAPE_WAIT:
-        return Qt::WaitCursor;
-    case GHOSTTY_MOUSE_SHAPE_CELL:
-    case GHOSTTY_MOUSE_SHAPE_CROSSHAIR:
-        return Qt::CrossCursor;
-    case GHOSTTY_MOUSE_SHAPE_VERTICAL_TEXT:
-        return Qt::IBeamCursor;
-    case GHOSTTY_MOUSE_SHAPE_ALIAS:
-        return Qt::DragLinkCursor;
-    case GHOSTTY_MOUSE_SHAPE_COPY:
-        return Qt::DragCopyCursor;
-    case GHOSTTY_MOUSE_SHAPE_MOVE:
-    case GHOSTTY_MOUSE_SHAPE_ALL_SCROLL:
-        return Qt::SizeAllCursor;
-    case GHOSTTY_MOUSE_SHAPE_NO_DROP:
-    case GHOSTTY_MOUSE_SHAPE_NOT_ALLOWED:
-        return Qt::ForbiddenCursor;
-    case GHOSTTY_MOUSE_SHAPE_GRAB:
-        return Qt::OpenHandCursor;
-    case GHOSTTY_MOUSE_SHAPE_GRABBING:
-        return Qt::ClosedHandCursor;
-    case GHOSTTY_MOUSE_SHAPE_COL_RESIZE:
-        return Qt::SplitHCursor;
-    case GHOSTTY_MOUSE_SHAPE_ROW_RESIZE:
-        return Qt::SplitVCursor;
-    case GHOSTTY_MOUSE_SHAPE_N_RESIZE:
-    case GHOSTTY_MOUSE_SHAPE_S_RESIZE:
-    case GHOSTTY_MOUSE_SHAPE_NS_RESIZE:
-        return Qt::SizeVerCursor;
-    case GHOSTTY_MOUSE_SHAPE_E_RESIZE:
-    case GHOSTTY_MOUSE_SHAPE_W_RESIZE:
-    case GHOSTTY_MOUSE_SHAPE_EW_RESIZE:
-        return Qt::SizeHorCursor;
-    case GHOSTTY_MOUSE_SHAPE_NE_RESIZE:
-    case GHOSTTY_MOUSE_SHAPE_SW_RESIZE:
-    case GHOSTTY_MOUSE_SHAPE_NESW_RESIZE:
-        return Qt::SizeBDiagCursor;
-    case GHOSTTY_MOUSE_SHAPE_NW_RESIZE:
-    case GHOSTTY_MOUSE_SHAPE_SE_RESIZE:
-    case GHOSTTY_MOUSE_SHAPE_NWSE_RESIZE:
-        return Qt::SizeFDiagCursor;
-    }
-    return Qt::ArrowCursor;
-}
-
-using ViewCapture = std::expected<CapturedView, GhosttyTerminalKernel::Failure>;
-
-std::optional<std::chrono::steady_clock::time_point> advanceImageAnimations(
-    const GhosttyTerminal terminal)
-{
-    using std::chrono::milliseconds;
-    using std::chrono::steady_clock;
-    GhosttyKittyGraphics graphics = nullptr;
-    const auto now = std::chrono::duration_cast<milliseconds>(
-        steady_clock::now().time_since_epoch());
-    std::uint64_t next = 0;
-    if (ghostty_terminal_get(terminal, GHOSTTY_TERMINAL_DATA_KITTY_GRAPHICS, &graphics)
-            != GHOSTTY_SUCCESS
-        || graphics == nullptr
-        || ghostty_kitty_graphics_animation_tick(
-               graphics, static_cast<std::uint64_t>(now.count()), &next)
-            != GHOSTTY_SUCCESS) {
-        return std::nullopt;
-    }
-    return steady_clock::time_point {milliseconds {next}};
-}
-
-ViewCapture captureView(
-    const GhosttyTerminal terminal,
-    const GhosttyRenderState renderState,
-    TerminalImages& images)
-{
-    const auto update = ghostty_render_state_update(renderState, terminal);
-    if (update != GHOSTTY_SUCCESS) {
-        return std::unexpected(ghosttyFailure(QStringLiteral("render-state update"), update));
-    }
-    GhosttyTerminalScrollbar scrollbar {};
-    bool mouseTracking = false;
-    GhosttyMouseShape mouseShape = GHOSTTY_MOUSE_SHAPE_TEXT;
-    const GhosttyTerminalData keys[] {
-        GHOSTTY_TERMINAL_DATA_SCROLLBAR,
-        GHOSTTY_TERMINAL_DATA_MOUSE_TRACKING,
-        GHOSTTY_TERMINAL_DATA_MOUSE_SHAPE,
-    };
-    void* values[] {&scrollbar, &mouseTracking, &mouseShape};
-    const auto result = ghostty_terminal_get_multi(terminal, std::size(keys), keys, values, nullptr);
-    if (result != GHOSTTY_SUCCESS) {
-        return std::unexpected(ghosttyFailure(QStringLiteral("terminal view metadata"), result));
-    }
-    bool mouseShiftCapture = false;
-    if (mouseTracking) {
-        const auto capture = ghostty_terminal_get(
-            terminal, GHOSTTY_TERMINAL_DATA_MOUSE_SHIFT_CAPTURE, &mouseShiftCapture);
-        if (capture != GHOSTTY_SUCCESS && capture != GHOSTTY_NO_VALUE) {
-            return std::unexpected(ghosttyFailure(QStringLiteral("terminal shift capture"), capture));
-        }
-    }
-    return CapturedView {
-        scrollbar,
-        images.capture(terminal, renderState),
-        std::nullopt,
-        mouseTracking,
-        mouseShiftCapture,
-        programPointer(mouseShape),
-    };
-}
-
-FrameResult buildFrame(
-    const GhosttyRenderState renderState,
-    const CapturedView& view,
-    const std::uint64_t nextSequence,
-    const std::uint64_t viewportRevision,
-    const std::uint64_t displayRevision)
-{
-    std::uint16_t columns = 0;
-    std::uint16_t rows = 0;
-    GhosttyRenderStateColors colors = GHOSTTY_INIT_SIZED(GhosttyRenderStateColors);
-    GhosttyRenderStateCursor cursor = GHOSTTY_INIT_SIZED(GhosttyRenderStateCursor);
-    const GhosttyRenderStateData keys[] {
-        GHOSTTY_RENDER_STATE_DATA_COLS,
-        GHOSTTY_RENDER_STATE_DATA_ROWS,
-        GHOSTTY_RENDER_STATE_DATA_COLORS,
-        GHOSTTY_RENDER_STATE_DATA_CURSOR,
-    };
-    void* values[] {&columns, &rows, &colors, &cursor};
-    std::size_t written = 0;
-    const auto stateResult = ghostty_render_state_get_multi(
-        renderState,
-        std::size(keys),
-        keys,
-        values,
-        &written);
-    if (stateResult != GHOSTTY_SUCCESS || written != std::size(keys)) {
-        return std::unexpected(
-            ghosttyFailure(QStringLiteral("render-state metadata"), stateResult));
-    }
-
-    const auto cellCount = static_cast<std::uint64_t>(columns) * rows;
-    if (cellCount > static_cast<std::uint64_t>(maximumVisibleCells)) {
-        return std::unexpected(GhosttyTerminalKernel::Failure {
-            GhosttyTerminalKernel::Failure::Code::ResourceLimit,
-            QStringLiteral("Terminal viewport exceeds the native renderer cell limit."),
-        });
-    }
-
-    auto frame = std::make_shared<TerminalFrame>();
-    frame->columns = columns;
-    frame->rows = rows;
-    frame->nextSequence = nextSequence;
-    frame->viewportRevision = viewportRevision;
-    frame->displayRevision = displayRevision;
-    frame->foreground = color(colors.foreground);
-    frame->background = color(colors.background);
-    frame->cursorColor = color(
-        colors.cursor_has_value ? colors.cursor : colors.foreground);
-    frame->cursor = {
-        .visible = cursor.visible && cursor.viewport_has_value,
-        .blinking = cursor.blinking,
-        .wideTail = cursor.wide_tail,
-        .column = cursor.viewport_has_value ? cursor.viewport_x : std::uint16_t {0},
-        .row = cursor.viewport_has_value ? cursor.viewport_y : std::uint16_t {0},
-        .style = static_cast<TerminalCursorStyle>(cursor.visual_style),
-    };
-    frame->scroll = {
-        .totalRows = view.scrollbar.total,
-        .viewportOffset = view.scrollbar.offset,
-        .viewportRows = view.scrollbar.len,
-    };
-    frame->images = view.images;
-    frame->refreshAt = view.refreshAt;
-    frame->mouseTracking = view.mouseTracking;
-    frame->mouseShiftCapture = view.mouseShiftCapture;
-    frame->programPointer = view.programPointer;
-    frame->cells.reserve(static_cast<qsizetype>(cellCount));
-    frame->wrappedRows.reserve(rows);
-
-    RowIteratorHandle rowsIterator;
-    auto result = ghostty_render_state_row_iterator_new(nullptr, std::out_ptr(rowsIterator));
-    if (result != GHOSTTY_SUCCESS) {
-        return std::unexpected(ghosttyFailure(QStringLiteral("row iterator creation"), result));
-    }
-    auto* iterator = rowsIterator.get();
-    result = ghostty_render_state_get(
-        renderState,
-        GHOSTTY_RENDER_STATE_DATA_ROW_ITERATOR,
-        &iterator);
-    if (result != GHOSTTY_SUCCESS) {
-        return std::unexpected(ghosttyFailure(QStringLiteral("row iterator binding"), result));
-    }
-
-    RowCellsHandle rowCells;
-    result = ghostty_render_state_row_cells_new(nullptr, std::out_ptr(rowCells));
-    if (result != GHOSTTY_SUCCESS) {
-        return std::unexpected(ghosttyFailure(QStringLiteral("cell iterator creation"), result));
-    }
-
-    auto* cells = rowCells.get();
-    std::uint16_t row = 0;
-    while (ghostty_render_state_row_iterator_next(iterator)) {
-        if (row >= rows) {
-            return std::unexpected(GhosttyTerminalKernel::Failure {
-                GhosttyTerminalKernel::Failure::Code::GhosttyRejected,
-                QStringLiteral("Ghostty render state yielded too many rows."),
-            });
-        }
-
-        GhosttyRenderStateRowSelection selection =
-            GHOSTTY_INIT_SIZED(GhosttyRenderStateRowSelection);
-        const auto selectionResult = ghostty_render_state_row_get(
-            iterator,
-            GHOSTTY_RENDER_STATE_ROW_DATA_SELECTION,
-            &selection);
-        if (selectionResult != GHOSTTY_SUCCESS && selectionResult != GHOSTTY_NO_VALUE) {
-            return std::unexpected(
-                ghosttyFailure(QStringLiteral("row selection"), selectionResult));
-        }
-
-        GhosttyRow rawRow = 0;
-        bool wrapped = false;
-        result = ghostty_render_state_row_get(
-            iterator,
-            GHOSTTY_RENDER_STATE_ROW_DATA_RAW,
-            &rawRow);
-        if (result == GHOSTTY_SUCCESS) {
-            result = ghostty_row_get(rawRow, GHOSTTY_ROW_DATA_WRAP, &wrapped);
-        }
-        if (result != GHOSTTY_SUCCESS) {
-            return std::unexpected(ghosttyFailure(QStringLiteral("row wrap"), result));
-        }
-        frame->wrappedRows.push_back(wrapped);
-
-        result = ghostty_render_state_row_get(
-            iterator,
-            GHOSTTY_RENDER_STATE_ROW_DATA_CELLS,
-            &cells);
-        if (result != GHOSTTY_SUCCESS) {
-            return std::unexpected(ghosttyFailure(QStringLiteral("row cells"), result));
-        }
-
-        std::uint16_t column = 0;
-        while (ghostty_render_state_row_cells_next(cells)) {
-            if (column >= columns) {
-                return std::unexpected(GhosttyTerminalKernel::Failure {
-                    GhosttyTerminalKernel::Failure::Code::GhosttyRejected,
-                    QStringLiteral("Ghostty render state yielded too many columns."),
-                });
-            }
-
-            auto grapheme = readGrapheme(cells);
-            if (!grapheme) {
-                return std::unexpected(grapheme.error());
-            }
-
-            GhosttyStyle style {};
-            result = ghostty_render_state_row_cells_get(
-                cells,
-                GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_STYLE,
-                &style);
-            if (result != GHOSTTY_SUCCESS) {
-                return std::unexpected(ghosttyFailure(QStringLiteral("cell style"), result));
-            }
-
-            GhosttyColorRgb foreground {};
-            const auto foregroundResult = ghostty_render_state_row_cells_get(
-                cells,
-                GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_FG_COLOR,
-                &foreground);
-            if (foregroundResult != GHOSTTY_SUCCESS && foregroundResult != GHOSTTY_NO_VALUE) {
-                return std::unexpected(
-                    ghosttyFailure(QStringLiteral("cell foreground"), foregroundResult));
-            }
-
-            GhosttyColorRgb background {};
-            const auto backgroundResult = ghostty_render_state_row_cells_get(
-                cells,
-                GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_BG_COLOR,
-                &background);
-            if (backgroundResult != GHOSTTY_SUCCESS && backgroundResult != GHOSTTY_NO_VALUE) {
-                return std::unexpected(
-                    ghosttyFailure(QStringLiteral("cell background"), backgroundResult));
-            }
-
-            GhosttyCell rawCell = 0;
-            result = ghostty_render_state_row_cells_get(
-                cells,
-                GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_RAW,
-                &rawCell);
-            if (result != GHOSTTY_SUCCESS) {
-                return std::unexpected(ghosttyFailure(QStringLiteral("raw cell"), result));
-            }
-            GhosttyCellWide wide = GHOSTTY_CELL_WIDE_NARROW;
-            result = ghostty_cell_get(rawCell, GHOSTTY_CELL_DATA_WIDE, &wide);
-            if (result != GHOSTTY_SUCCESS) {
-                return std::unexpected(ghosttyFailure(QStringLiteral("cell width"), result));
-            }
-            bool hyperlink = false;
-            result = ghostty_cell_get(rawCell, GHOSTTY_CELL_DATA_HAS_HYPERLINK, &hyperlink);
-            if (result != GHOSTTY_SUCCESS) {
-                return std::unexpected(ghosttyFailure(QStringLiteral("cell hyperlink"), result));
-            }
-
-            auto cellForeground = foregroundResult == GHOSTTY_SUCCESS
-                ? color(foreground)
-                : frame->foreground;
-            auto cellBackground = backgroundResult == GHOSTTY_SUCCESS
-                ? color(background)
-                : frame->background;
-            const auto styled = [&style](const GhosttyStyleFlags flag) {
-                return (style.flags & flag) != 0;
-            };
-            if (styled(GHOSTTY_STYLE_FLAG_INVERSE)) {
-                std::swap(cellForeground, cellBackground);
-            }
-            if (styled(GHOSTTY_STYLE_FLAG_FAINT)) {
-                cellForeground.setAlpha(160);
-            }
-
-            frame->cells.push_back({
-                .grapheme = styled(GHOSTTY_STYLE_FLAG_INVISIBLE) ? QString {} : *grapheme,
-                .foreground = cellForeground,
-                .background = cellBackground,
-                .bold = styled(GHOSTTY_STYLE_FLAG_BOLD),
-                .italic = styled(GHOSTTY_STYLE_FLAG_ITALIC),
-                .invisible = styled(GHOSTTY_STYLE_FLAG_INVISIBLE),
-                .strikethrough = styled(GHOSTTY_STYLE_FLAG_STRIKETHROUGH),
-                .overline = styled(GHOSTTY_STYLE_FLAG_OVERLINE),
-                .selected = selectionResult == GHOSTTY_SUCCESS
-                    && column >= selection.start_x
-                    && column <= selection.end_x,
-                .underline = GHOSTTY_STYLE_UNDERLINE(style),
-                .width = wide == GHOSTTY_CELL_WIDE_WIDE ? std::uint8_t {2}
-                    : (wide == GHOSTTY_CELL_WIDE_NARROW ? std::uint8_t {1}
-                                                       : std::uint8_t {0}),
-                .hyperlink = hyperlink,
-            });
-            ++column;
-        }
-        if (column != columns) {
-            return std::unexpected(GhosttyTerminalKernel::Failure {
-                GhosttyTerminalKernel::Failure::Code::GhosttyRejected,
-                QStringLiteral("Ghostty render row width does not match its metadata."),
-            });
-        }
-        ++row;
-    }
-    if (row != rows || frame->cells.size() != static_cast<qsizetype>(cellCount)) {
-        return std::unexpected(GhosttyTerminalKernel::Failure {
-            GhosttyTerminalKernel::Failure::Code::GhosttyRejected,
-            QStringLiteral("Ghostty render grid dimensions do not match its metadata."),
-        });
-    }
-
-    result = ghostty_render_state_clean(renderState);
-    if (result != GHOSTTY_SUCCESS) {
-        return std::unexpected(ghosttyFailure(QStringLiteral("render-state clean"), result));
-    }
-    return frame;
-}
-
-FrameResult extractFrame(
-    const GhosttyTerminal terminal,
-    const GhosttyRenderState renderState,
-    TerminalImages& images,
-    const std::uint64_t nextSequence,
-    const std::uint64_t viewportRevision,
-    const std::uint64_t displayRevision,
-    std::optional<std::chrono::steady_clock::time_point> holdUntil = {})
-{
-    const auto refreshAt = holdUntil ? holdUntil : advanceImageAnimations(terminal);
-    auto view = captureView(terminal, renderState, images);
-    if (!view) {
-        return std::unexpected(view.error());
-    }
-    view->refreshAt = refreshAt;
-    return buildFrame(renderState, *view, nextSequence, viewportRevision, displayRevision);
+    return static_cast<GhosttyMods>(
+        (modifiers.testFlag(Qt::ShiftModifier) ? GHOSTTY_MODS_SHIFT : 0)
+        | (modifiers.testFlag(Qt::ControlModifier) ? GHOSTTY_MODS_CTRL : 0)
+        | (modifiers.testFlag(Qt::AltModifier) ? GHOSTTY_MODS_ALT : 0)
+        | (modifiers.testFlag(Qt::MetaModifier) ? GHOSTTY_MODS_SUPER : 0));
 }
 
 GhosttyResult restoreSnapshotHistory(const GhosttySnapshotDecoder decoder, const std::size_t size)
@@ -752,7 +132,7 @@ GhosttyResult applyColors(const GhosttyTerminal terminal, const TerminalLook loo
     return result;
 }
 
-GhosttyTerminalKernel::ConfigureResult applySettings(
+std::expected<void, Failure> applySettings(
     const GhosttyTerminal terminal,
     const TerminalKernelSettings& settings)
 {
@@ -762,36 +142,33 @@ GhosttyTerminalKernel::ConfigureResult applySettings(
         GHOSTTY_TERMINAL_OPT_DEFAULT_CURSOR_STYLE,
         &cursorStyle);
     if (result != GHOSTTY_SUCCESS) {
-        return std::unexpected(
-            ghosttyFailure(QStringLiteral("default cursor style"), result));
+        return ghosttyFailed(u"default cursor style", result);
     }
+    const auto scrollbackBytes = terminalScrollbackByteBudget(settings.scrollbackLines);
     result = ghostty_terminal_set(
         terminal,
         GHOSTTY_TERMINAL_OPT_SCROLLBACK_MAX_BYTES,
-        &settings.scrollbackBytes);
+        &scrollbackBytes);
     if (result != GHOSTTY_SUCCESS) {
-        return std::unexpected(
-            ghosttyFailure(QStringLiteral("scrollback byte limit"), result));
+        return ghosttyFailed(u"scrollback byte limit", result);
     }
     result = ghostty_terminal_set(
         terminal,
         GHOSTTY_TERMINAL_OPT_DEFAULT_CURSOR_BLINK,
         &settings.cursorBlink);
     if (result != GHOSTTY_SUCCESS) {
-        return std::unexpected(
-            ghosttyFailure(QStringLiteral("default cursor blink"), result));
+        return ghosttyFailed(u"default cursor blink", result);
     }
     result = ghostty_terminal_set(
         terminal,
         GHOSTTY_TERMINAL_OPT_SCROLLBACK_MAX_LINES,
         &settings.scrollbackLines);
     if (result != GHOSTTY_SUCCESS) {
-        return std::unexpected(
-            ghosttyFailure(QStringLiteral("scrollback line limit"), result));
+        return ghosttyFailed(u"scrollback line limit", result);
     }
     result = applyColors(terminal, settings.look);
     if (result != GHOSTTY_SUCCESS) {
-        return std::unexpected(ghosttyFailure(QStringLiteral("terminal colors"), result));
+        return ghosttyFailed(u"terminal colors", result);
     }
     return {};
 }
@@ -905,7 +282,7 @@ public:
         impl.heldView = std::move(view);
     }
 
-    FrameResult present(FrameResult frame)
+    Result present(Result frame)
     {
         if (!frame) {
             failed = true;
@@ -917,19 +294,19 @@ public:
         return frame;
     }
 
-    FrameResult captureFrame()
+    Result captureFrame()
     {
         return present(extractFrame(terminal.get(), renderState.get(), images, nextSequence,
             viewportRevision, displayRevision, holdUntil));
     }
 
-    FrameResult repaint()
+    Result repaint()
     {
         ++displayRevision;
         return captureFrame();
     }
 
-    FrameResult outputFrame()
+    Result outputFrame()
     {
         if (!holdUntil || !outputHeldView)
             return captureFrame();
@@ -939,78 +316,28 @@ public:
             viewportRevision, displayRevision));
     }
 
-    std::optional<Failure> refuseSubscription(const TerminalSubscription& candidate, QStringView action) const
+    [[nodiscard]] bool ready() const { return terminal != nullptr && !failed; }
+
+    /// What the terminal holds is not known any more. Only a new checkpoint helps.
+    std::unexpected<Failure> broken(const QStringView operation, const GhosttyResult result)
     {
-        if (!admitted || failed)
-            return Failure { Failure::Code::MissingCheckpoint,
-                QStringLiteral("%1 requires an admitted checkpoint.").arg(action) };
-        if (candidate != subscription)
-            return Failure { Failure::Code::StaleSubscription,
-                QStringLiteral("%1 belongs to a stale subscription.").arg(action) };
-        return std::nullopt;
+        failed = true;
+        return ghosttyFailed(operation, result);
     }
 
-    std::optional<Failure> refuseRefresh(const TerminalSubscription& candidate, QStringView action = u"Terminal refresh") const
-    {
-        if (auto refusal = refuseSubscription(candidate, action))
-            return refusal;
-        if (viewportRevision == std::numeric_limits<std::uint64_t>::max()
-            || displayRevision == std::numeric_limits<std::uint64_t>::max()) {
-            return Failure {
-                Failure::Code::ResourceLimit,
-                QStringLiteral("Terminal display revision is exhausted."),
-            };
-        }
-        return std::nullopt;
-    }
-
-    Result moveViewport(const GhosttyTerminalScrollViewport& move)
-    {
-        GhosttyTerminalScrollbar before {};
-        auto result = ghostty_terminal_get(
-            terminal.get(),
-            GHOSTTY_TERMINAL_DATA_SCROLLBAR,
-            &before);
-        if (result != GHOSTTY_SUCCESS) {
-            failed = true;
-            return std::unexpected(ghosttyFailure(QStringLiteral("terminal scrollbar"), result));
-        }
-        ghostty_terminal_scroll_viewport(terminal.get(), move);
-        GhosttyTerminalScrollbar after {};
-        result = ghostty_terminal_get(
-            terminal.get(),
-            GHOSTTY_TERMINAL_DATA_SCROLLBAR,
-            &after);
-        if (result != GHOSTTY_SUCCESS) {
-            failed = true;
-            return std::unexpected(ghosttyFailure(QStringLiteral("terminal scrollbar"), result));
-        }
-        if (after.offset == before.offset) {
-            return currentFrame;
-        }
-        result = refreshSelection();
-        if (result != GHOSTTY_SUCCESS) {
-            failed = true;
-            return std::unexpected(ghosttyFailure(QStringLiteral("selection refresh"), result));
-        }
-        ++viewportRevision;
-        return repaint();
-    }
-
-    std::optional<Failure> releaseExpiredRenderHold()
+    std::expected<void, Failure> releaseExpiredRenderHold()
     {
         if (!holdUntil || std::chrono::steady_clock::now() < *holdUntil)
-            return std::nullopt;
+            return {};
         holdUntil.reset();
         const GhosttyTerminalModeConfig synchronizedOutput {
             .mode = GHOSTTY_MODE_SYNCHRONIZED_OUTPUT,
             .value = false,
         };
         const auto result = ghostty_terminal_set(terminal.get(), GHOSTTY_TERMINAL_OPT_MODE, &synchronizedOutput);
-        if (result == GHOSTTY_SUCCESS)
-            return std::nullopt;
-        failed = true;
-        return ghosttyFailure(QStringLiteral("render hold release"), result);
+        if (result != GHOSTTY_SUCCESS)
+            return broken(u"render hold release", result);
+        return {};
     }
 
     void forgetSelection()
@@ -1020,16 +347,24 @@ public:
         selectionRectangular = false;
     }
 
-    std::optional<GhosttyGridRef> viewportRef(const TerminalSelectionPointer& pointer) const
+    /// The cell that a person points at. The frame that they look at can be gone already.
+    std::expected<GhosttyGridRef, Failure> cellAt(
+        const std::uint64_t revision,
+        const std::uint16_t column,
+        const std::uint16_t row) const
     {
+        if (!ready()) {
+            return needsCheckpoint(u"A terminal cell");
+        }
         GhosttyPoint point {};
         point.tag = GHOSTTY_POINT_TAG_VIEWPORT;
-        point.value.coordinate = {pointer.column, pointer.row};
-        GhosttyGridRef ref {};
-        if (ghostty_terminal_grid_ref(terminal.get(), point, &ref) != GHOSTTY_SUCCESS) {
-            return std::nullopt;
+        point.value.coordinate = {column, row};
+        GhosttyGridRef cell {};
+        if (revision != viewportRevision || column >= currentFrame->columns || row >= currentFrame->rows
+            || ghostty_terminal_grid_ref(terminal.get(), point, &cell) != GHOSTTY_SUCCESS) {
+            return refused(Failure::Code::StaleFrame, QStringLiteral("The terminal does not show that cell now."));
         }
-        return ref;
+        return cell;
     }
 
     GhosttyResult track(TrackedGridRefHandle& handle, const GhosttyGridRef& ref)
@@ -1087,35 +422,6 @@ public:
         pressing = false;
     }
 
-    std::optional<Failure> refuseSelection(
-        const TerminalSubscription& candidate,
-        const std::uint64_t revision,
-        const TerminalSelectionPointer& pointer) const
-    {
-        if (auto refusal = refuseSubscription(candidate, u"Terminal selection"))
-            return refusal;
-        const auto* frame = currentFrame.get();
-        if (frame == nullptr || viewportRevision != revision) {
-            return Failure {
-                Failure::Code::StaleFrame,
-                QStringLiteral("Terminal selection does not match the displayed frame."),
-            };
-        }
-        if (pointer.column >= frame->columns || pointer.row >= frame->rows) {
-            return Failure {
-                Failure::Code::HitTestRace,
-                QStringLiteral("Terminal selection point no longer matches the viewport."),
-            };
-        }
-        if (displayRevision == std::numeric_limits<std::uint64_t>::max()) {
-            return Failure {
-                Failure::Code::ResourceLimit,
-                QStringLiteral("Terminal display revision is exhausted."),
-            };
-        }
-        return std::nullopt;
-    }
-
     Result applyGesture(const GhosttySelectionGestureEvent event)
     {
         GhosttySelection selection {};
@@ -1126,7 +432,7 @@ public:
             result = installSelection(nullptr);
         }
         if (result != GHOSTTY_SUCCESS) {
-            return std::unexpected(ghosttyFailure(QStringLiteral("selection install"), result));
+            return ghosttyFailed(u"selection install", result);
         }
         return repaint();
     }
@@ -1146,12 +452,7 @@ public:
                 &selection.end);
         }
         if (result == GHOSTTY_NO_VALUE) {
-            const auto clearResult = ghostty_terminal_set(
-                terminal.get(),
-                GHOSTTY_TERMINAL_OPT_SELECTION,
-                nullptr);
-            forgetSelection();
-            return clearResult;
+            return installSelection(nullptr);
         }
         if (result != GHOSTTY_SUCCESS) {
             return result;
@@ -1180,7 +481,6 @@ public:
     SelectionGestureEventHandle pressEvent;
     SelectionGestureEventHandle dragEvent;
     SelectionGestureEventHandle releaseEvent;
-    TerminalSubscription subscription;
     std::uint64_t nextSequence = 0;
     std::uint64_t viewportRevision = 0;
     std::uint64_t displayRevision = 0;
@@ -1193,7 +493,6 @@ public:
     TerminalClipboardOperations clipboard;
     bool selectionRectangular = false;
     bool pressing = false;
-    bool admitted = false;
     bool failed = false;
 };
 
@@ -1213,20 +512,10 @@ GhosttyTerminalKernel::Result GhosttyTerminalKernel::installCheckpoint(
         || checkpoint.snapshot.size() > KODOSI_TERMINAL_SNAPSHOT_MAX_BYTES
         || static_cast<std::uint64_t>(checkpoint.rows) * checkpoint.columns
             > static_cast<std::uint64_t>(maximumVisibleCells)) {
-        return std::unexpected(Failure {
-            Failure::Code::ResourceLimit,
-            QStringLiteral("Checkpoint dimensions or snapshot size are invalid."),
-        });
+        return refused(Failure::Code::ResourceLimit, QStringLiteral("Checkpoint dimensions or snapshot size are invalid."));
     }
 
     std::scoped_lock lock(m_impl->mutex);
-    if (m_impl->viewportRevision == std::numeric_limits<std::uint64_t>::max()
-        || m_impl->displayRevision == std::numeric_limits<std::uint64_t>::max()) {
-        return std::unexpected(Failure {
-            Failure::Code::ResourceLimit,
-            QStringLiteral("Terminal display revision is exhausted."),
-        });
-    }
     TerminalHandle candidateTerminal;
     SnapshotDecoderHandle decoder;
     const auto snapshotSize = static_cast<std::size_t>(checkpoint.snapshot.size());
@@ -1236,8 +525,7 @@ GhosttyTerminalKernel::Result GhosttyTerminalKernel::installCheckpoint(
         reinterpret_cast<const std::uint8_t*>(checkpoint.snapshot.constData()),
         snapshotSize);
     if (result != GHOSTTY_SUCCESS || decoder == nullptr) {
-        return std::unexpected(
-            ghosttyFailure(QStringLiteral("snapshot decoder creation"), result));
+        return ghosttyFailed(u"snapshot decoder creation", result);
     }
     const bool compressHistory = true;
     result = ghostty_snapshot_decoder_set(
@@ -1245,8 +533,7 @@ GhosttyTerminalKernel::Result GhosttyTerminalKernel::installCheckpoint(
         GHOSTTY_SNAPSHOT_DECODER_OPT_COMPRESS_HISTORY,
         &compressHistory);
     if (result != GHOSTTY_SUCCESS) {
-        return std::unexpected(
-            ghosttyFailure(QStringLiteral("snapshot history compression"), result));
+        return ghosttyFailed(u"snapshot history compression", result);
     }
     const std::uint64_t imageStorageLimit = KODOSI_TERMINAL_IMAGE_STORAGE_MAX_BYTES;
     result = ghostty_snapshot_decoder_set(
@@ -1254,24 +541,22 @@ GhosttyTerminalKernel::Result GhosttyTerminalKernel::installCheckpoint(
         GHOSTTY_SNAPSHOT_DECODER_OPT_KITTY_IMAGE_STORAGE_LIMIT,
         &imageStorageLimit);
     if (result != GHOSTTY_SUCCESS) {
-        return std::unexpected(
-            ghosttyFailure(QStringLiteral("snapshot image storage"), result));
+        return ghosttyFailed(u"snapshot image storage", result);
     }
     result = ghostty_snapshot_decoder_ready(decoder.get(), std::out_ptr(candidateTerminal));
     if (result != GHOSTTY_SUCCESS || candidateTerminal == nullptr) {
-        return std::unexpected(ghosttyFailure(QStringLiteral("snapshot restore"), result));
+        return ghosttyFailed(u"snapshot restore", result);
     }
     result = restoreSnapshotHistory(decoder.get(), snapshotSize);
     if (result != GHOSTTY_SUCCESS) {
-        return std::unexpected(ghosttyFailure(QStringLiteral("snapshot history restore"), result));
+        return ghosttyFailed(u"snapshot history restore", result);
     }
     result = ghostty_terminal_set(
         candidateTerminal.get(),
         GHOSTTY_TERMINAL_OPT_KITTY_IMAGE_STORAGE_LIMIT,
         &imageStorageLimit);
     if (result != GHOSTTY_SUCCESS) {
-        return std::unexpected(
-            ghosttyFailure(QStringLiteral("Kitty image storage"), result));
+        return ghosttyFailed(u"Kitty image storage", result);
     }
     const bool glyphProtocolEnabled = false;
     result = ghostty_terminal_set(
@@ -1279,12 +564,11 @@ GhosttyTerminalKernel::Result GhosttyTerminalKernel::installCheckpoint(
         GHOSTTY_TERMINAL_OPT_GLYPH_PROTOCOL,
         &glyphProtocolEnabled);
     if (result != GHOSTTY_SUCCESS) {
-        return std::unexpected(
-            ghosttyFailure(QStringLiteral("disable Glyph Protocol"), result));
+        return ghosttyFailed(u"disable Glyph Protocol", result);
     }
     result = m_impl->installCallbacks(candidateTerminal.get());
     if (result != GHOSTTY_SUCCESS) {
-        return std::unexpected(ghosttyFailure(QStringLiteral("terminal callbacks"), result));
+        return ghosttyFailed(u"terminal callbacks", result);
     }
 
     const bool resizePullsScrollback = !checkpoint.console;
@@ -1293,8 +577,7 @@ GhosttyTerminalKernel::Result GhosttyTerminalKernel::installCheckpoint(
         GHOSTTY_TERMINAL_OPT_RESIZE_PULL_SCROLLBACK,
         &resizePullsScrollback);
     if (result != GHOSTTY_SUCCESS) {
-        return std::unexpected(
-            ghosttyFailure(QStringLiteral("console resize rule"), result));
+        return ghosttyFailed(u"console resize rule", result);
     }
     if (auto configured = applySettings(candidateTerminal.get(), m_impl->settings);
         !configured) {
@@ -1304,7 +587,7 @@ GhosttyTerminalKernel::Result GhosttyTerminalKernel::installCheckpoint(
     RenderStateHandle candidateRenderState;
     result = ghostty_render_state_new(nullptr, std::out_ptr(candidateRenderState));
     if (result != GHOSTTY_SUCCESS || candidateRenderState == nullptr) {
-        return std::unexpected(ghosttyFailure(QStringLiteral("render-state creation"), result));
+        return ghosttyFailed(u"render-state creation", result);
     }
     const auto viewportRevision = m_impl->viewportRevision + 1;
     const auto displayRevision = m_impl->displayRevision + 1;
@@ -1321,21 +604,17 @@ GhosttyTerminalKernel::Result GhosttyTerminalKernel::installCheckpoint(
     }
     if ((*candidateFrame)->rows != checkpoint.rows
         || (*candidateFrame)->columns != checkpoint.columns) {
-        return std::unexpected(Failure {
-            Failure::Code::GhosttyRejected,
-            QStringLiteral("Snapshot dimensions do not match callback metadata."),
-        });
+        return refused(Failure::Code::GhosttyRejected, QStringLiteral("Snapshot dimensions do not match callback metadata."));
     }
     KeyEncoderHandle candidateKeyEncoder;
     result = ghostty_key_encoder_new(nullptr, std::out_ptr(candidateKeyEncoder));
     if (result != GHOSTTY_SUCCESS || candidateKeyEncoder == nullptr) {
-        return std::unexpected(ghosttyFailure(QStringLiteral("key encoder creation"), result));
+        return ghosttyFailed(u"key encoder creation", result);
     }
     MouseEncoderHandle candidateMouseEncoder;
     result = ghostty_mouse_encoder_new(nullptr, std::out_ptr(candidateMouseEncoder));
     if (result != GHOSTTY_SUCCESS || candidateMouseEncoder == nullptr) {
-        return std::unexpected(
-            ghosttyFailure(QStringLiteral("mouse encoder creation"), result));
+        return ghosttyFailed(u"mouse encoder creation", result);
     }
 
     m_impl->resetGesture();
@@ -1345,7 +624,6 @@ GhosttyTerminalKernel::Result GhosttyTerminalKernel::installCheckpoint(
     m_impl->keyEncoder.swap(candidateKeyEncoder);
     m_impl->mouseEncoder.swap(candidateMouseEncoder);
     m_impl->forgetSelection();
-    m_impl->subscription = checkpoint.subscription;
     m_impl->nextSequence = checkpoint.nextSequence;
     m_impl->viewportRevision = viewportRevision;
     m_impl->displayRevision = displayRevision;
@@ -1355,22 +633,17 @@ GhosttyTerminalKernel::Result GhosttyTerminalKernel::installCheckpoint(
     m_impl->heldView.reset();
     m_impl->outputHeldView.reset();
     m_impl->clipboard.clear();
-    m_impl->admitted = true;
     m_impl->failed = false;
     return m_impl->currentFrame;
 }
 
-std::expected<bool, GhosttyTerminalKernel::Failure> GhosttyTerminalKernel::writeData(const TerminalData& data)
+std::expected<bool, Failure> GhosttyTerminalKernel::writeData(const TerminalData& data)
 {
     std::scoped_lock lock(m_impl->mutex);
-    if (auto refusal = m_impl->refuseRefresh(data.subscription, u"Raw terminal data"))
-        return std::unexpected(std::move(*refusal));
-    if (data.sequence != m_impl->nextSequence
-        || m_impl->nextSequence == std::numeric_limits<std::uint64_t>::max()) {
-        return std::unexpected(Failure {
-            Failure::Code::SequenceMismatch,
-            QStringLiteral("Raw terminal data is not the next contiguous frame."),
-        });
+    if (!m_impl->ready())
+        return needsCheckpoint(u"Raw terminal data");
+    if (data.sequence != m_impl->nextSequence) {
+        return refused(Failure::Code::SequenceMismatch, QStringLiteral("Raw terminal data is not the next contiguous frame."));
     }
 
     ghostty_terminal_vt_write(
@@ -1383,17 +656,13 @@ std::expected<bool, GhosttyTerminalKernel::Failure> GhosttyTerminalKernel::write
         GHOSTTY_TERMINAL_DATA_VT_PROCESSING_ERROR,
         &processingFailed);
     if (status != GHOSTTY_SUCCESS || processingFailed) {
-        m_impl->failed = true;
-        return std::unexpected(ghosttyFailure(QStringLiteral("terminal write"), status));
+        return m_impl->broken(u"terminal write", status);
     }
-    const auto selectionResult = m_impl->refreshSelection();
-    if (selectionResult != GHOSTTY_SUCCESS) {
-        m_impl->failed = true;
-        return std::unexpected(
-            ghosttyFailure(QStringLiteral("selection refresh"), selectionResult));
+    if (const auto result = m_impl->refreshSelection(); result != GHOSTTY_SUCCESS) {
+        return m_impl->broken(u"selection refresh", result);
     }
-    if (auto failure = m_impl->releaseExpiredRenderHold())
-        return std::unexpected(std::move(*failure));
+    if (auto released = m_impl->releaseExpiredRenderHold(); !released)
+        return std::unexpected(std::move(released.error()));
     auto heldView = std::exchange(m_impl->heldView, std::nullopt);
 
     ++m_impl->nextSequence;
@@ -1410,11 +679,8 @@ std::expected<bool, GhosttyTerminalKernel::Failure> GhosttyTerminalKernel::write
 GhosttyTerminalKernel::Result GhosttyTerminalKernel::latestFrame()
 {
     std::scoped_lock lock(m_impl->mutex);
-    if (!m_impl->admitted) {
-        return std::unexpected(Failure {
-            Failure::Code::MissingCheckpoint,
-            QStringLiteral("The terminal frame requires an admitted checkpoint."),
-        });
+    if (m_impl->terminal == nullptr) {
+        return needsCheckpoint(u"The terminal frame");
     }
     if (m_impl->failed || !m_impl->outputPending) {
         return m_impl->currentFrame;
@@ -1447,7 +713,6 @@ void appendClipboardOperation(
 }
 
 GhosttyTerminalKernel::Result GhosttyTerminalKernel::applyResize(
-    const TerminalSubscription& subscription,
     const std::uint64_t atSequence,
     const std::uint16_t rows,
     const std::uint16_t columns,
@@ -1455,13 +720,10 @@ GhosttyTerminalKernel::Result GhosttyTerminalKernel::applyResize(
     const std::uint32_t cellHeight)
 {
     std::scoped_lock lock(m_impl->mutex);
-    if (auto refusal = m_impl->refuseRefresh(subscription, u"Terminal resize"))
-        return std::unexpected(std::move(*refusal));
+    if (!m_impl->ready())
+        return needsCheckpoint(u"Terminal resize");
     if (rows == 0 || columns == 0 || atSequence != m_impl->nextSequence) {
-        return std::unexpected(Failure {
-            Failure::Code::SequenceMismatch,
-            QStringLiteral("Terminal resize does not match the current sequence boundary."),
-        });
+        return refused(Failure::Code::SequenceMismatch, QStringLiteral("Terminal resize does not match the current sequence boundary."));
     }
 
     m_impl->resetGesture();
@@ -1472,47 +734,34 @@ GhosttyTerminalKernel::Result GhosttyTerminalKernel::applyResize(
         cellWidth,
         cellHeight);
     if (result != GHOSTTY_SUCCESS) {
-        return std::unexpected(ghosttyFailure(QStringLiteral("terminal resize"), result));
+        return ghosttyFailed(u"terminal resize", result);
     }
-    const auto selectionResult = m_impl->refreshSelection();
-    if (selectionResult != GHOSTTY_SUCCESS) {
-        m_impl->failed = true;
-        return std::unexpected(
-            ghosttyFailure(QStringLiteral("selection refresh"), selectionResult));
+    if (const auto result = m_impl->refreshSelection(); result != GHOSTTY_SUCCESS) {
+        return m_impl->broken(u"selection refresh", result);
     }
     ++m_impl->viewportRevision;
     return m_impl->repaint();
 }
 
-std::expected<QByteArray, GhosttyTerminalKernel::Failure>
-GhosttyTerminalKernel::encodeKey(
-    const TerminalSubscription& subscription,
+std::expected<QByteArray, Failure> GhosttyTerminalKernel::encodeKey(
     TerminalKeyEvent keyEvent)
 {
     std::scoped_lock lock(m_impl->mutex);
-    if (auto refusal = m_impl->refuseSubscription(subscription, u"Terminal key input"))
-        return std::unexpected(std::move(*refusal));
-    const auto rawKey = ghosttyKey(keyEvent.key, keyEvent.unshiftedCodepoint);
-    if (!rawKey) {
-        return std::unexpected(Failure {
-            Failure::Code::GhosttyRejected,
-            QStringLiteral("Terminal key is not supported by the native encoder."),
-        });
-    }
-
+    if (!m_impl->ready())
+        return needsCheckpoint(u"Terminal key input");
     auto result = ghostty_key_encoder_set_from_terminal(
         m_impl->keyEncoder.get(),
         m_impl->terminal.get());
     if (result != GHOSTTY_SUCCESS) {
-        return std::unexpected(ghosttyFailure(QStringLiteral("key encoder configuration"), result));
+        return ghosttyFailed(u"key encoder configuration", result);
     }
     KeyEventHandle event;
     result = ghostty_key_event_new(nullptr, std::out_ptr(event));
     if (result != GHOSTTY_SUCCESS || event == nullptr) {
-        return std::unexpected(ghosttyFailure(QStringLiteral("key event creation"), result));
+        return ghosttyFailed(u"key event creation", result);
     }
-    ghostty_key_event_set_action(event.get(), ghosttyAction(keyEvent.action));
-    ghostty_key_event_set_key(event.get(), *rawKey);
+    ghostty_key_event_set_action(event.get(), static_cast<GhosttyKeyAction>(keyEvent.action));
+    ghostty_key_event_set_key(event.get(), static_cast<GhosttyKey>(keyEvent.key.name));
     ghostty_key_event_set_mods(event.get(), ghosttyModifiers(keyEvent.modifiers));
     const auto utf8 = keyEvent.text.toUtf8();
     if (!utf8.isEmpty()) {
@@ -1523,28 +772,24 @@ GhosttyTerminalKernel::encodeKey(
                 .len = static_cast<std::size_t>(utf8.size()),
             });
     }
-    if (keyEvent.unshiftedCodepoint != 0) {
-        ghostty_key_event_set_unshifted_codepoint(
-            event.get(),
-            keyEvent.unshiftedCodepoint);
+    if (keyEvent.key.character != 0) {
+        ghostty_key_event_set_unshifted_codepoint(event.get(), keyEvent.key.character);
     }
 
-    return encodeInput(
-        QStringLiteral("key encoding"),
-        maximumGraphemeBytes,
+    return bytesOf(
+        u"key encoding",
+        maximumKeyBytes,
         ghostty_key_encoder_encode,
         m_impl->keyEncoder.get(),
         event.get());
 }
 
-std::expected<QByteArray, GhosttyTerminalKernel::Failure>
-GhosttyTerminalKernel::encodePaste(
-    const TerminalSubscription& subscription,
+std::expected<QByteArray, Failure> GhosttyTerminalKernel::encodePaste(
     QByteArray text)
 {
     std::scoped_lock lock(m_impl->mutex);
-    if (auto refusal = m_impl->refuseSubscription(subscription, u"Terminal paste"))
-        return std::unexpected(std::move(*refusal));
+    if (!m_impl->ready())
+        return needsCheckpoint(u"Terminal paste");
     if (text.isEmpty()) {
         return QByteArray {};
     }
@@ -1558,12 +803,11 @@ GhosttyTerminalKernel::encodePaste(
         GHOSTTY_TERMINAL_DATA_MODE,
         &bracketed);
     if (result != GHOSTTY_SUCCESS) {
-        return std::unexpected(
-            ghosttyFailure(QStringLiteral("bracketed paste mode"), result));
+        return ghosttyFailed(u"bracketed paste mode", result);
     }
 
-    return encodeInput(
-        QStringLiteral("paste encoding"),
+    return bytesOf(
+        u"paste encoding",
         KODOSI_MAX_FRAME_BYTES,
         ghostty_paste_encode,
         text.data(),
@@ -1571,28 +815,18 @@ GhosttyTerminalKernel::encodePaste(
         bracketed.value);
 }
 
-std::expected<QByteArray, GhosttyTerminalKernel::Failure>
-GhosttyTerminalKernel::encodeMouse(
-    const TerminalSubscription& subscription,
+std::expected<QByteArray, Failure> GhosttyTerminalKernel::encodeMouse(
     TerminalMouseEvent mouseEvent)
 {
     std::scoped_lock lock(m_impl->mutex);
-    if (auto refusal = m_impl->refuseSubscription(subscription, u"Terminal mouse input"))
-        return std::unexpected(std::move(*refusal));
-    if (m_impl->mouseEncoder == nullptr
-        || mouseEvent.screenWidth == 0 || mouseEvent.screenHeight == 0
-        || mouseEvent.cellWidth == 0 || mouseEvent.cellHeight == 0) {
-        return std::unexpected(Failure {
-            Failure::Code::ResourceLimit,
-            QStringLiteral("Terminal mouse geometry is unavailable."),
-        });
-    }
+    if (!m_impl->ready())
+        return needsCheckpoint(u"Terminal mouse input");
 
     auto result = ghostty_mouse_encoder_set_from_terminal(
         m_impl->mouseEncoder.get(),
         m_impl->terminal.get());
     if (result != GHOSTTY_SUCCESS) {
-        return std::unexpected(ghosttyFailure(QStringLiteral("mouse encoder configuration"), result));
+        return ghosttyFailed(u"mouse encoder configuration", result);
     }
     const GhosttyMouseEncoderSize size {
         .size = sizeof(GhosttyMouseEncoderSize),
@@ -1622,20 +856,13 @@ GhosttyTerminalKernel::encodeMouse(
     MouseEventHandle event;
     result = ghostty_mouse_event_new(nullptr, std::out_ptr(event));
     if (result != GHOSTTY_SUCCESS || event == nullptr) {
-        return std::unexpected(
-            ghosttyFailure(QStringLiteral("mouse event creation"), result));
+        return ghosttyFailed(u"mouse event creation", result);
     }
-    ghostty_mouse_event_set_action(
-        event.get(),
-        ghosttyMouseAction(mouseEvent.action));
-    if (const auto button = ghosttyMouseButton(mouseEvent.button)) {
-        ghostty_mouse_event_set_button(event.get(), *button);
-    } else {
-        ghostty_mouse_event_clear_button(event.get());
+    ghostty_mouse_event_set_action(event.get(), static_cast<GhosttyMouseAction>(mouseEvent.action));
+    if (mouseEvent.button != TerminalMouseButton::None) {
+        ghostty_mouse_event_set_button(event.get(), static_cast<GhosttyMouseButton>(mouseEvent.button));
     }
-    ghostty_mouse_event_set_mods(
-        event.get(),
-        ghosttyModifiers(mouseEvent.modifiers));
+    ghostty_mouse_event_set_mods(event.get(), ghosttyModifiers(mouseEvent.modifiers));
     ghostty_mouse_event_set_position(
         event.get(),
         {
@@ -1643,155 +870,87 @@ GhosttyTerminalKernel::encodeMouse(
             .y = mouseEvent.y,
         });
 
-    return encodeInput(
-        QStringLiteral("mouse encoding"),
+    return bytesOf(
+        u"mouse encoding",
         KODOSI_MAX_FRAME_BYTES,
         ghostty_mouse_encoder_encode,
         m_impl->mouseEncoder.get(),
         event.get());
 }
 
-GhosttyTerminalKernel::Result GhosttyTerminalKernel::scrollViewport(
-    const TerminalSubscription& subscription,
-    const int rows)
+GhosttyTerminalKernel::Result GhosttyTerminalKernel::scroll(const TerminalScroll scroll)
 {
     std::scoped_lock lock(m_impl->mutex);
-    if (auto refused = m_impl->refuseRefresh(subscription)) {
-        return std::unexpected(std::move(*refused));
+    if (!m_impl->ready())
+        return needsCheckpoint(u"Terminal scrolling");
+    GhosttyTerminalScrollViewport move {};
+    switch (scroll.by) {
+    case TerminalScroll::By::Rows:
+        move.tag = GHOSTTY_TERMINAL_SCROLL_VIEWPORT_DELTA;
+        move.value.delta = scroll.count;
+        break;
+    case TerminalScroll::By::Prompts:
+        move.tag = GHOSTTY_TERMINAL_SCROLL_VIEWPORT_DELTA_PROMPT;
+        move.value.delta_prompt = scroll.count;
+        break;
+    case TerminalScroll::By::ToTop:
+        move.tag = GHOSTTY_TERMINAL_SCROLL_VIEWPORT_TOP;
+        break;
+    case TerminalScroll::By::ToBottom:
+        move.tag = GHOSTTY_TERMINAL_SCROLL_VIEWPORT_BOTTOM;
+        break;
     }
-    return m_impl->moveViewport({
-        .tag = GHOSTTY_TERMINAL_SCROLL_VIEWPORT_DELTA,
-        .value = {.delta = static_cast<intptr_t>(rows)},
-    });
+    const auto terminal = m_impl->terminal.get();
+    GhosttyTerminalScrollbar before {};
+    GhosttyTerminalScrollbar after {};
+    auto result = ghostty_terminal_get(terminal, GHOSTTY_TERMINAL_DATA_SCROLLBAR, &before);
+    if (result == GHOSTTY_SUCCESS) {
+        ghostty_terminal_scroll_viewport(terminal, move);
+        result = ghostty_terminal_get(terminal, GHOSTTY_TERMINAL_DATA_SCROLLBAR, &after);
+    }
+    if (result != GHOSTTY_SUCCESS) {
+        return m_impl->broken(u"terminal scrollbar", result);
+    }
+    if (after.offset == before.offset) {
+        return m_impl->currentFrame;
+    }
+    result = m_impl->refreshSelection();
+    if (result != GHOSTTY_SUCCESS) {
+        return m_impl->broken(u"selection refresh", result);
+    }
+    ++m_impl->viewportRevision;
+    return m_impl->repaint();
 }
 
-GhosttyTerminalKernel::Result GhosttyTerminalKernel::scrollViewportToBottom(
-    const TerminalSubscription& subscription)
-{
-    std::scoped_lock lock(m_impl->mutex);
-    if (auto refused = m_impl->refuseRefresh(subscription)) {
-        return std::unexpected(std::move(*refused));
-    }
-    return m_impl->moveViewport({
-        .tag = GHOSTTY_TERMINAL_SCROLL_VIEWPORT_BOTTOM,
-        .value = {},
-    });
-}
-
-GhosttyTerminalKernel::Result GhosttyTerminalKernel::scrollViewportToTop(
-    const TerminalSubscription& subscription)
-{
-    std::scoped_lock lock(m_impl->mutex);
-    if (auto refused = m_impl->refuseRefresh(subscription)) {
-        return std::unexpected(std::move(*refused));
-    }
-    return m_impl->moveViewport({
-        .tag = GHOSTTY_TERMINAL_SCROLL_VIEWPORT_TOP,
-        .value = {},
-    });
-}
-
-GhosttyTerminalKernel::Result GhosttyTerminalKernel::jumpToPrompt(
-    const TerminalSubscription& subscription,
-    const int prompts)
-{
-    std::scoped_lock lock(m_impl->mutex);
-    if (auto refused = m_impl->refuseRefresh(subscription)) {
-        return std::unexpected(std::move(*refused));
-    }
-    return m_impl->moveViewport({
-        .tag = GHOSTTY_TERMINAL_SCROLL_VIEWPORT_DELTA_PROMPT,
-        .value = {.delta_prompt = static_cast<intptr_t>(prompts)},
-    });
-}
-
-std::expected<QString, GhosttyTerminalKernel::Failure>
-GhosttyTerminalKernel::linkAt(
-    const TerminalSubscription& subscription,
+std::expected<QString, Failure> GhosttyTerminalKernel::linkAt(
     const std::uint64_t viewportRevision,
     const std::uint16_t column,
     const std::uint16_t row)
 {
     std::scoped_lock lock(m_impl->mutex);
-    if (auto refusal = m_impl->refuseSubscription(subscription, u"Terminal link lookup"))
-        return std::unexpected(std::move(*refusal));
-    const auto* frame = m_impl->currentFrame.get();
-    if (frame == nullptr || m_impl->viewportRevision != viewportRevision) {
-        return std::unexpected(Failure {
-            Failure::Code::StaleFrame,
-            QStringLiteral("Terminal link lookup does not match the displayed frame."),
-        });
+    const auto cell = m_impl->cellAt(viewportRevision, column, row);
+    if (!cell) {
+        return std::unexpected(cell.error());
     }
-    if (column >= frame->columns || row >= frame->rows) {
-        return std::unexpected(Failure {
-            Failure::Code::ResourceLimit,
-            QStringLiteral("Terminal link lookup point is outside the viewport."),
-        });
+    const auto uri = bytesOf(u"link", maximumHyperlinkBytes, ghostty_grid_ref_hyperlink_uri, &*cell);
+    if (!uri) {
+        return std::unexpected(uri.error());
     }
-
-    GhosttyPoint point {};
-    point.tag = GHOSTTY_POINT_TAG_VIEWPORT;
-    point.value.coordinate = {column, row};
-    GhosttyGridRef reference {};
-    auto result = ghostty_terminal_grid_ref(
-        m_impl->terminal.get(),
-        point,
-        &reference);
-    if (result != GHOSTTY_SUCCESS) {
-        return std::unexpected(
-            ghosttyFailure(QStringLiteral("link grid reference"), result));
+    const auto link = QString::fromUtf8(*uri);
+    if (link.toUtf8() != *uri) {
+        return refused(Failure::Code::GhosttyRejected, QStringLiteral("Terminal link URI is not valid UTF-8."));
     }
-
-    std::size_t required = 0;
-    result = ghostty_grid_ref_hyperlink_uri(
-        &reference,
-        nullptr,
-        0,
-        &required);
-    if (result == GHOSTTY_SUCCESS && required == 0) {
-        return QString {};
-    }
-    if (result != GHOSTTY_OUT_OF_SPACE || required == 0
-        || required > maximumHyperlinkBytes
-        || required > static_cast<std::size_t>(std::numeric_limits<qsizetype>::max())) {
-        return std::unexpected(ghosttyFailure(QStringLiteral("link URI size"), result));
-    }
-    QByteArray uri(static_cast<qsizetype>(required), Qt::Uninitialized);
-    std::size_t written = 0;
-    result = ghostty_grid_ref_hyperlink_uri(
-        &reference,
-        reinterpret_cast<std::uint8_t*>(uri.data()),
-        static_cast<std::size_t>(uri.size()),
-        &written);
-    if (result != GHOSTTY_SUCCESS || written > static_cast<std::size_t>(uri.size())) {
-        return std::unexpected(ghosttyFailure(QStringLiteral("link URI copy"), result));
-    }
-    uri.resize(static_cast<qsizetype>(written));
-    const auto value = QString::fromUtf8(uri);
-    if (value.toUtf8() != uri) {
-        return std::unexpected(Failure {
-            Failure::Code::GhosttyRejected,
-            QStringLiteral("Terminal link URI is not valid UTF-8."),
-        });
-    }
-    return value;
+    return link;
 }
 
 GhosttyTerminalKernel::Result GhosttyTerminalKernel::pressSelection(
-    const TerminalSubscription& subscription,
     const std::uint64_t viewportRevision,
     const TerminalSelectionPress& press)
 {
     std::scoped_lock lock(m_impl->mutex);
-    if (auto refused = m_impl->refuseSelection(subscription, viewportRevision, press.pointer)) {
-        return std::unexpected(std::move(*refused));
-    }
-    const auto ref = m_impl->viewportRef(press.pointer);
-    if (!ref) {
-        return std::unexpected(Failure {
-            Failure::Code::HitTestRace,
-            QStringLiteral("Terminal selection point no longer matches the viewport."),
-        });
+    const auto cell = m_impl->cellAt(viewportRevision, press.pointer.column, press.pointer.row);
+    if (!cell) {
+        return std::unexpected(cell.error());
     }
     auto result = m_impl->prepareGesture();
     const GhosttySurfacePosition position {press.pointer.x, press.pointer.y};
@@ -1802,7 +961,7 @@ GhosttyTerminalKernel::Result GhosttyTerminalKernel::pressSelection(
     };
     const auto event = m_impl->pressEvent.get();
     const std::array<std::pair<GhosttySelectionGestureEventOption, const void*>, 6> options {{
-        {GHOSTTY_SELECTION_GESTURE_EVENT_OPT_REF, &*ref},
+        {GHOSTTY_SELECTION_GESTURE_EVENT_OPT_REF, &*cell},
         {GHOSTTY_SELECTION_GESTURE_EVENT_OPT_POSITION, &position},
         {GHOSTTY_SELECTION_GESTURE_EVENT_OPT_TIME_NS, press.timeNs == 0 ? nullptr : &press.timeNs},
         {GHOSTTY_SELECTION_GESTURE_EVENT_OPT_REPEAT_INTERVAL_NS, &press.repeatIntervalNs},
@@ -1815,7 +974,7 @@ GhosttyTerminalKernel::Result GhosttyTerminalKernel::pressSelection(
         }
     }
     if (result != GHOSTTY_SUCCESS) {
-        return std::unexpected(ghosttyFailure(QStringLiteral("selection press"), result));
+        return ghosttyFailed(u"selection press", result);
     }
     auto pressed = m_impl->applyGesture(event);
     m_impl->pressing = pressed.has_value();
@@ -1823,20 +982,16 @@ GhosttyTerminalKernel::Result GhosttyTerminalKernel::pressSelection(
 }
 
 GhosttyTerminalKernel::Result GhosttyTerminalKernel::dragSelection(
-    const TerminalSubscription& subscription,
     const std::uint64_t viewportRevision,
     const TerminalSelectionDrag& drag)
 {
     std::scoped_lock lock(m_impl->mutex);
-    if (auto refused = m_impl->refuseSelection(subscription, viewportRevision, drag.pointer)) {
-        return std::unexpected(std::move(*refused));
+    const auto cell = m_impl->cellAt(viewportRevision, drag.pointer.column, drag.pointer.row);
+    if (!cell) {
+        return std::unexpected(cell.error());
     }
-    const auto ref = m_impl->viewportRef(drag.pointer);
-    if (!m_impl->pressing || !ref) {
-        return std::unexpected(Failure {
-            Failure::Code::HitTestRace,
-            QStringLiteral("Terminal selection point or anchor is no longer available."),
-        });
+    if (!m_impl->pressing) {
+        return refused(Failure::Code::StaleFrame, QStringLiteral("The terminal changed since the selection began."));
     }
     const GhosttySurfacePosition position {drag.pointer.x, drag.pointer.y};
     const GhosttySelectionGestureGeometry geometry {
@@ -1847,7 +1002,7 @@ GhosttyTerminalKernel::Result GhosttyTerminalKernel::dragSelection(
     };
     const auto event = m_impl->dragEvent.get();
     const std::array<std::pair<GhosttySelectionGestureEventOption, const void*>, 4> options {{
-        {GHOSTTY_SELECTION_GESTURE_EVENT_OPT_REF, &*ref},
+        {GHOSTTY_SELECTION_GESTURE_EVENT_OPT_REF, &*cell},
         {GHOSTTY_SELECTION_GESTURE_EVENT_OPT_POSITION, &position},
         {GHOSTTY_SELECTION_GESTURE_EVENT_OPT_GEOMETRY, &geometry},
         {GHOSTTY_SELECTION_GESTURE_EVENT_OPT_RECTANGLE, &drag.rectangle},
@@ -1859,54 +1014,41 @@ GhosttyTerminalKernel::Result GhosttyTerminalKernel::dragSelection(
         }
     }
     if (result != GHOSTTY_SUCCESS) {
-        return std::unexpected(ghosttyFailure(QStringLiteral("selection drag"), result));
+        return ghosttyFailed(u"selection drag", result);
     }
     return m_impl->applyGesture(event);
 }
 
-void GhosttyTerminalKernel::releaseSelection(const TerminalSubscription& subscription)
+void GhosttyTerminalKernel::releaseSelection()
 {
     std::scoped_lock lock(m_impl->mutex);
-    if (subscription != m_impl->subscription || !std::exchange(m_impl->pressing, false)) {
+    if (!std::exchange(m_impl->pressing, false)) {
         return;
     }
     (void)ghostty_selection_gesture_event(
         m_impl->gesture, m_impl->terminal.get(), m_impl->releaseEvent.get(), nullptr);
 }
 
-GhosttyTerminalKernel::Result GhosttyTerminalKernel::clearSelection(
-    const TerminalSubscription& subscription)
+GhosttyTerminalKernel::Result GhosttyTerminalKernel::clearSelection()
 {
     std::scoped_lock lock(m_impl->mutex);
-    if (auto refusal = m_impl->refuseSubscription(subscription, u"Terminal selection"))
-        return std::unexpected(std::move(*refusal));
-    if (m_impl->displayRevision == std::numeric_limits<std::uint64_t>::max()) {
-        return std::unexpected(Failure {
-            Failure::Code::ResourceLimit,
-            QStringLiteral("Terminal display revision is exhausted."),
-        });
+    if (!m_impl->ready())
+        return needsCheckpoint(u"Terminal selection");
+    if (const auto result = m_impl->installSelection(nullptr); result != GHOSTTY_SUCCESS) {
+        return ghosttyFailed(u"selection clear", result);
     }
-    const auto result = ghostty_terminal_set(
-        m_impl->terminal.get(),
-        GHOSTTY_TERMINAL_OPT_SELECTION,
-        nullptr);
-    if (result != GHOSTTY_SUCCESS) {
-        return std::unexpected(ghosttyFailure(QStringLiteral("selection clear"), result));
-    }
-    m_impl->forgetSelection();
     m_impl->pressing = false;
     return m_impl->repaint();
 }
 
-GhosttyTerminalKernel::Result GhosttyTerminalKernel::refreshFrame(
-    const TerminalSubscription& subscription)
+GhosttyTerminalKernel::Result GhosttyTerminalKernel::refreshFrame()
 {
     std::scoped_lock lock(m_impl->mutex);
-    if (auto refused = m_impl->refuseRefresh(subscription))
-        return std::unexpected(std::move(*refused));
+    if (!m_impl->ready())
+        return needsCheckpoint(u"Terminal refresh");
     if (m_impl->holdUntil) {
-        if (auto failure = m_impl->releaseExpiredRenderHold())
-            return std::unexpected(std::move(*failure));
+        if (auto released = m_impl->releaseExpiredRenderHold(); !released)
+            return std::unexpected(std::move(released.error()));
         if (m_impl->holdUntil)
             return m_impl->currentFrame;
         ++m_impl->viewportRevision;
@@ -1914,12 +1056,11 @@ GhosttyTerminalKernel::Result GhosttyTerminalKernel::refreshFrame(
     return m_impl->repaint();
 }
 
-std::expected<QString, GhosttyTerminalKernel::Failure>
-GhosttyTerminalKernel::selectedText(const TerminalSubscription& subscription)
+std::expected<QString, Failure> GhosttyTerminalKernel::selectedText()
 {
     std::scoped_lock lock(m_impl->mutex);
-    if (auto refusal = m_impl->refuseSubscription(subscription, u"Terminal selection"))
-        return std::unexpected(std::move(*refusal));
+    if (!m_impl->ready())
+        return needsCheckpoint(u"Terminal selection");
     GhosttySelection selection {};
     auto result = ghostty_terminal_get(
         m_impl->terminal.get(),
@@ -1929,7 +1070,7 @@ GhosttyTerminalKernel::selectedText(const TerminalSubscription& subscription)
         return QString {};
     }
     if (result != GHOSTTY_SUCCESS) {
-        return std::unexpected(ghosttyFailure(QStringLiteral("selection"), result));
+        return ghosttyFailed(u"selection", result);
     }
     FormatterHandle formatter;
     result = ghostty_formatter_terminal_new(nullptr, std::out_ptr(formatter), m_impl->terminal.get());
@@ -1941,94 +1082,45 @@ GhosttyTerminalKernel::selectedText(const TerminalSubscription& subscription)
         result = ghostty_formatter_set(formatter.get(), GHOSTTY_FORMATTER_OPT_SELECTION, &selection);
     }
     if (result != GHOSTTY_SUCCESS) {
-        return std::unexpected(ghosttyFailure(QStringLiteral("selection formatter"), result));
+        return ghosttyFailed(u"selection formatter", result);
     }
-    std::size_t required = 0;
-    result = ghostty_formatter_format_buf(formatter.get(), nullptr, 0, &required);
-    if (result == GHOSTTY_SUCCESS) {
-        return QString {};
+    const auto text = bytesOf(u"selection copy", KODOSI_MAX_FRAME_BYTES, ghostty_formatter_format_buf, formatter.get());
+    if (!text) {
+        return std::unexpected(text.error());
     }
-    if (result != GHOSTTY_OUT_OF_SPACE || required > KODOSI_MAX_FRAME_BYTES) {
-        return std::unexpected(ghosttyFailure(QStringLiteral("selection size"), result));
-    }
-    QByteArray bytes(static_cast<qsizetype>(required), Qt::Uninitialized);
-    std::size_t written = 0;
-    result = ghostty_formatter_format_buf(
-        formatter.get(),
-        reinterpret_cast<std::uint8_t*>(bytes.data()),
-        static_cast<std::size_t>(bytes.size()),
-        &written);
-    if (result != GHOSTTY_SUCCESS || written > static_cast<std::size_t>(bytes.size())) {
-        return std::unexpected(ghosttyFailure(QStringLiteral("selection copy"), result));
-    }
-    bytes.resize(static_cast<qsizetype>(written));
-    return QString::fromUtf8(bytes);
+    return QString::fromUtf8(*text);
 }
 
-GhosttyTerminalKernel::ConfigureResult GhosttyTerminalKernel::configure(
-    TerminalKernelSettings settings)
-{
-    if (settings.scrollbackLines < static_cast<std::size_t>(terminalScrollbackLines.lowest)
-        || settings.scrollbackLines > static_cast<std::size_t>(terminalScrollbackLines.highest)
-        || settings.scrollbackBytes
-            != terminalScrollbackByteBudget(settings.scrollbackLines)) {
-        return std::unexpected(Failure {
-            Failure::Code::ResourceLimit,
-            QStringLiteral("Terminal settings are outside supported ranges."),
-        });
-    }
-    std::scoped_lock lock(m_impl->mutex);
-    if (settings == m_impl->settings) {
-        return std::optional<Frame> {};
-    }
-    const auto scrollbackChanged =
-        settings.scrollbackLines != m_impl->settings.scrollbackLines
-        || settings.scrollbackBytes != m_impl->settings.scrollbackBytes;
-    if (m_impl->admitted && !m_impl->failed) {
-        if ((scrollbackChanged && m_impl->viewportRevision == std::numeric_limits<std::uint64_t>::max())
-            || m_impl->displayRevision == std::numeric_limits<std::uint64_t>::max()) {
-            return std::unexpected(Failure {
-                Failure::Code::ResourceLimit,
-                QStringLiteral("Terminal display revision is exhausted."),
-            });
-        }
-        if (auto configured = applySettings(m_impl->terminal.get(), settings);
-            !configured) {
-            m_impl->failed = true;
-            return std::unexpected(std::move(configured.error()));
-        }
-        if (scrollbackChanged) {
-            const auto selectionResult = m_impl->refreshSelection();
-            if (selectionResult != GHOSTTY_SUCCESS) {
-                m_impl->failed = true;
-                return std::unexpected(
-                    ghosttyFailure(QStringLiteral("selection refresh"), selectionResult));
-            }
-            ++m_impl->viewportRevision;
-        }
-        m_impl->settings = settings;
-        return m_impl->repaint();
-    }
-    m_impl->settings = settings;
-    return std::optional<Frame> {};
-}
-
-GhosttyTerminalKernel::Frame GhosttyTerminalKernel::frame() const
+GhosttyTerminalKernel::Result GhosttyTerminalKernel::configure(const TerminalKernelSettings& settings)
 {
     std::scoped_lock lock(m_impl->mutex);
-    return m_impl->currentFrame;
+    const auto previous = std::exchange(m_impl->settings, settings);
+    if (settings == previous || !m_impl->ready()) {
+        return m_impl->currentFrame;
+    }
+    if (auto configured = applySettings(m_impl->terminal.get(), settings); !configured) {
+        m_impl->failed = true;
+        return std::unexpected(std::move(configured.error()));
+    }
+    if (settings.scrollbackLines != previous.scrollbackLines) {
+        if (const auto result = m_impl->refreshSelection(); result != GHOSTTY_SUCCESS) {
+            return m_impl->broken(u"selection refresh", result);
+        }
+        ++m_impl->viewportRevision;
+    }
+    return m_impl->repaint();
 }
 
 std::optional<std::uint64_t> GhosttyTerminalKernel::nextSequence() const
 {
     std::scoped_lock lock(m_impl->mutex);
-    return m_impl->admitted ? std::optional {m_impl->nextSequence} : std::nullopt;
+    return m_impl->terminal != nullptr ? std::optional {m_impl->nextSequence} : std::nullopt;
 }
 
 bool GhosttyTerminalKernel::compressHistory()
 {
     std::scoped_lock lock(m_impl->mutex);
-    if (!m_impl->admitted || m_impl->failed) {
+    if (!m_impl->ready()) {
         return false;
     }
     auto progress = GHOSTTY_TERMINAL_COMPRESSION_RESULT_COMPLETE;
@@ -2037,25 +1129,6 @@ bool GhosttyTerminalKernel::compressHistory()
         GHOSTTY_TERMINAL_COMPRESSION_MODE_INCREMENTAL,
         &progress);
     return result == GHOSTTY_SUCCESS && progress == GHOSTTY_TERMINAL_COMPRESSION_RESULT_PENDING;
-}
-
-GhosttyTerminalKernel::HistoryMemory GhosttyTerminalKernel::historyMemory() const
-{
-    std::scoped_lock lock(m_impl->mutex);
-    auto usage = GHOSTTY_INIT_SIZED(GhosttyTerminalMemoryUsage);
-    if (!m_impl->admitted
-        || ghostty_terminal_get(
-               m_impl->terminal.get(),
-               GHOSTTY_TERMINAL_DATA_MEMORY_USAGE,
-               &usage)
-            != GHOSTTY_SUCCESS) {
-        return {};
-    }
-    return {
-        .compressionSupported = usage.compression_supported,
-        .residentBytes = usage.primary_resident_bytes + usage.alternate_resident_bytes,
-        .compressedPages = usage.primary_compressed_pages + usage.alternate_compressed_pages,
-    };
 }
 
 }

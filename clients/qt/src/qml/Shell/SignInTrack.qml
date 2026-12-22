@@ -60,8 +60,7 @@ RowLayout {
             }
             KIcon {
                 anchors.centerIn: parent
-                width: KodosiTheme.scaled(18)
-                height: KodosiTheme.scaled(18)
+                size: KodosiTheme.scaled(18)
                 name: node.iconName
                 color: node.reached ? KodosiTheme.accentInk : node.active ? KodosiTheme.ink : KodosiTheme.inkFaint
             }

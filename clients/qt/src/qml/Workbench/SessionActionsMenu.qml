@@ -2,7 +2,6 @@ pragma ComponentBehavior: Bound
 
 import Kodosi 1.0
 import QtQuick
-import QtQuick.Controls.Basic
 import Kodosi.Models 1.0 as Models
 
 KMenu {
@@ -40,11 +39,7 @@ KMenu {
         hint: Models.Shortcuts.hints.findInChat
         onTriggered: root.findRequested()
     }
-    MenuSeparator {
-        visible: find.visible && !root.agentOnly
-        height: visible ? implicitHeight : 0
-        contentItem: Rectangle { implicitHeight: 1; color: KodosiTheme.hairline }
-    }
+    KMenuSeparator { visible: find.visible && !root.agentOnly }
     PlainLabel {
         visible: agentChanges.shown
         height: visible ? implicitHeight : 0

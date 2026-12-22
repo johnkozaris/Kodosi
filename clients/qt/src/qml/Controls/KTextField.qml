@@ -19,6 +19,7 @@ TextField {
     font.family: KodosiTheme.fontFamily
     font.pixelSize: compact ? KodosiTheme.fontFootnote : KodosiTheme.fontBody
     selectByMouse: true
+    Accessible.id: objectName
 
     background: Well {
         radius: root.compact ? KodosiTheme.radiusSm : KodosiTheme.radiusMd

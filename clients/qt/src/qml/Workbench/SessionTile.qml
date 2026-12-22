@@ -27,15 +27,13 @@ Item {
     property var session: ({})
     readonly property Look look: KodosiTheme.lookNamed(session.look)
     readonly property string sessionName: session.name || qsTr("Session")
-    readonly property var viewers: (session.connectedUsers || []).filter(user => user !== Models.Account.userId)
-    readonly property bool noAccess: session.connectionState === "blocked"
+    readonly property var viewers: Identity.viewers(session)
     readonly property bool closing: session.status === "closing"
-    readonly property bool away: session.kind === "remote" && session.status === "offline" && !noAccess
-    readonly property string awayText: qsTr("%1 is offline").arg(session.hostLabel || qsTr("Remote computer"))
+    readonly property bool away: session.away === true && !session.noAccess
     readonly property var power: away ? Models.Devices.power[session.hostDeviceId || ""] || ({}) : ({})
-    readonly property bool unreachable: session.kind === "remote" && !Models.Account.online && session.connectionState !== "blocked"
+    readonly property bool unreachable: Identity.unreachable(session)
     readonly property bool remoteConnected: session.kind === "remote" && session.connectionState === "connected"
-    readonly property string remoteState: !remoteConnected ? "" : unreachable ? qsTr("Offline") : away ? awayText : ""
+    readonly property string remoteState: !remoteConnected ? "" : unreachable ? qsTr("Offline") : session.trouble || ""
     readonly property bool lostComputer: remoteConnected && away && !unreachable
     readonly property bool waitsForConnection: remoteConnected && (session.status === "reconnecting" || session.stalled === true)
     readonly property string notice: remoteConnected && !away && session.status !== "reconnecting" ? session.message || "" : ""
@@ -43,10 +41,12 @@ Item {
     final readonly property bool chatting: shownFace === "chat" && (session.kind === "local" || session.connectionState === "connected")
     readonly property bool chatPending: chatting && (session.startingChat === true || closing)
     readonly property bool chatWritable: (chatView.item as SessionChatView)?.chat?.canWrite === true
+    /// Why no terminal is shown. The first reason that holds counts.
+    readonly property string absence: session.noAccess ? "noAccess" : closing ? "closing" : terminalError.length > 0 ? "failed"
+        : unreachable && !remoteConnected ? "unreachable" : away ? "away" : ""
     property string terminalError: ""
     property bool connectingLong: false
     property string terminalOperationError: ""
-    property string joinedUser: ""
 
     signal inspectSessionRequested(string sessionId)
     signal shareSessionRequested(string sessionId)
@@ -96,10 +96,8 @@ Item {
         session = Models.Sessions.presentationForSession(sessionId);
         reportShown();
         const added = viewers.find(user => before.indexOf(user) < 0);
-        if (added && componentReady) {
-            joinedUser = added;
-            join.restart();
-        }
+        if (added && componentReady)
+            joinCard.welcome(added);
     }
     function reportShown(): void {
         const id = shown && session.id === sessionId ? sessionId : "";
@@ -162,7 +160,7 @@ Item {
     }
 
     Connections {
-        function onModelReset() {
+        function onChanged() {
             root.refreshSession();
         }
 
@@ -229,25 +227,22 @@ Item {
                     size: 20
                     session: root.session
                 }
-                AbstractButton {
+                KKey {
                     id: nameButton
 
                     Layout.maximumWidth: Math.max(80, root.width * 0.4)
                     Layout.leftMargin: -6
                     Layout.rightMargin: -6
                     implicitHeight: KodosiTheme.scaled(24)
+                    focusInk: root.look.accentStrong
                     visible: !root.projectEmbedded && !root.renaming
                     enabled: root.session.isOwner === true
-                    hoverEnabled: true
+                    tip: enabled ? qsTr("Rename") : ""
                     leftPadding: 6
                     rightPadding: 6
                     objectName: root.objectName + ".name"
-                    Accessible.id: objectName
                     Accessible.name: root.sessionName
                     Accessible.description: enabled ? qsTr("Renames the session") : ""
-                    ToolTip.visible: hovered && enabled
-                    ToolTip.text: qsTr("Rename")
-                    ToolTip.delay: Tip.delay
                     onClicked: {
                         root.select();
                         root.renaming = true;
@@ -277,7 +272,6 @@ Item {
                     selectionColor: root.look.accent
                     selectedTextColor: root.look.accentInk
                     objectName: root.objectName + ".nameField"
-                    Accessible.id: objectName
                     Accessible.name: qsTr("Session name")
                     onVisibleChanged: {
                         if (visible) {
@@ -328,8 +322,7 @@ Item {
 
                     HoverHandler { id: locationHover }
                     KIcon {
-                        Layout.preferredWidth: KodosiTheme.scaled(11)
-                        Layout.preferredHeight: KodosiTheme.scaled(11)
+                        size: KodosiTheme.scaled(11)
                         visible: location.host.length > 0
                         name: Models.Devices.computerIcons[root.session.hostDeviceId || ""] || "machines"
                         color: root.look.inkMuted
@@ -342,8 +335,7 @@ Item {
                         font.weight: Font.Medium
                     }
                     KIcon {
-                        Layout.preferredWidth: KodosiTheme.scaled(13)
-                        Layout.preferredHeight: KodosiTheme.scaled(13)
+                        size: KodosiTheme.scaled(13)
                         Layout.leftMargin: -2
                         Layout.rightMargin: -2
                         visible: location.host.length > 0 && location.place.length > 0
@@ -351,8 +343,7 @@ Item {
                         color: root.look.inkFaint
                     }
                     KIcon {
-                        Layout.preferredWidth: KodosiTheme.scaled(11)
-                        Layout.preferredHeight: KodosiTheme.scaled(11)
+                        size: KodosiTheme.scaled(11)
                         visible: location.place.length > 0
                         name: location.placeGlyph
                         color: KodosiTheme.mix(root.look.ink, root.look.inkMuted, 0.35)
@@ -378,11 +369,8 @@ Item {
                     variant: KButton.Ghost
                     text: "+" + root.session.added + " \u2212" + root.session.removed
                     objectName: root.objectName + ".changes"
-                    Accessible.id: objectName
                     Accessible.name: qsTr("Lines added: %1. Lines removed: %2.").arg(root.session.added).arg(root.session.removed)
-                    ToolTip.text: qsTr("Show the changes")
-                    ToolTip.visible: hovered
-                    ToolTip.delay: Tip.delay
+                    tip: qsTr("Show the changes")
                     onClicked: {
                         if (Models.SessionActions.showChanges(root.sessionId))
                             root.canvasRequested("files");
@@ -421,7 +409,6 @@ Item {
                     compact: true
                     text: qsTr("Continue")
                     objectName: root.objectName + ".continue"
-                    Accessible.id: objectName
                     onClicked: Models.SessionActions.continueTask(root.sessionId)
                 }
                 HelperMarks {
@@ -444,7 +431,6 @@ Item {
                     Layout.maximumWidth: 420
                 }
                 KButton {
-                    Accessible.id: objectName
                     compact: true
                     enabled: root.power.canWake === true
                     objectName: root.objectName + ".state.wake"
@@ -457,7 +443,6 @@ Item {
                     onClicked: Models.Devices.wake(root.session.hostDeviceId)
                 }
                 KButton {
-                    Accessible.id: objectName
                     compact: true
                     objectName: root.objectName + ".state.retry"
                     terminalLook: root.look
@@ -515,7 +500,6 @@ Item {
                             size: 26
                             terminalLook: root.look
                             objectName: root.objectName + ".canvasToggle"
-                            Accessible.id: objectName
                             Accessible.name: qsTr("Canvas")
                             onClicked: root.canvasRequested("")
                         }
@@ -607,11 +591,11 @@ Item {
                 onTerminalReadyChanged: if (!terminal.terminalReady) clipboardRead.close()
                 onLinkQuestionRequested: (link, target) => linkReview.ask(link, target)
                 onLinkRefused: (target, reason) => linkReview.refuse(target, reason)
-                onOperationError: message => root.terminalOperationError = message
+                onOperationError: message => root.terminalOperationError = message || qsTr("Session action failed")
                 onPicturePasted: path => Models.SessionActions.pastePicture(root.sessionId, path)
                 onFilesPasted: paths => Models.SessionActions.pasteFiles(root.sessionId, paths)
                 onTerminalClosed: reason => root.terminalError = reason || qsTr("The session closed.")
-                onTerminalError: message => root.terminalError = message
+                onTerminalError: message => root.terminalError = message || qsTr("This session is not available now.")
             }
             Loader {
                 id: chatView
@@ -654,62 +638,15 @@ Item {
                 shown: root.waitsForConnection && terminal.terminalReady
                 objectName: root.objectName + ".reconnecting"
             }
-            Item {
-                id: fileCard
-                readonly property var file: root.session.kind === "remote" ? Models.Sessions.sending[root.sessionId] || null : null
-                property var shown: null
-                readonly property string host: root.session.hostLabel || ""
-                readonly property bool arrived: !!shown && shown.arrived
-                readonly property string label: shown && shown.name
-                    ? (arrived ? qsTr("%1 sent to %2").arg(shown.name, host) : qsTr("Sending %1 to %2").arg(shown.name, host))
-                    : (arrived ? qsTr("Picture sent to %1").arg(host) : qsTr("Sending picture to %1").arg(host))
-                readonly property string percent: shown ? qsTr("%1%").arg(Math.round(shown.fraction * 100)) : ""
+            SendingCard {
                 anchors.right: parent.right
                 anchors.bottom: parent.bottom
                 anchors.margins: 10
-                width: Math.min(fileRow.implicitWidth + 24, parent.width - 20)
-                height: KodosiTheme.scaled(34)
-                opacity: file ? 1 : 0
-                visible: opacity > 0
+                width: Math.min(implicitWidth, parent.width - 20)
+                sessionId: root.sessionId
+                session: root.session
+                look: root.look
                 objectName: root.objectName + ".file"
-                Accessible.role: Accessible.StaticText
-                Accessible.name: shown && !arrived ? label + " " + percent : label
-
-                onFileChanged: if (file) shown = file
-                Behavior on opacity { NumberAnimation { duration: KodosiTheme.reduceMotion ? 0 : KodosiTheme.motionFade } }
-
-                Raised {
-                    anchors.fill: parent
-                    radius: height / 2
-                    look: root.look
-                    fill: root.look.lifted
-                    elevation: 2
-                }
-                RowLayout {
-                    id: fileRow
-                    anchors.verticalCenter: parent.verticalCenter
-                    x: 10
-                    width: parent.width - 24
-                    spacing: 9
-
-                    ProgressRing {
-                        progress: fileCard.arrived ? 1 : fileCard.shown ? fileCard.shown.fraction : 0
-                        track: KodosiTheme.alpha(root.look.ink, 0.22)
-                    }
-                    PlainLabel {
-                        Layout.fillWidth: true
-                        text: fileCard.label
-                        color: root.look.ink
-                        font.pixelSize: KodosiTheme.fontFootnote
-                        elide: Text.ElideMiddle
-                    }
-                    RollingText {
-                        visible: !!fileCard.shown && !fileCard.arrived
-                        text: fileCard.percent
-                        color: root.look.inkMuted
-                        font.pixelSize: KodosiTheme.fontFootnote
-                    }
-                }
             }
             Connections {
                 target: Models.Sessions
@@ -720,8 +657,7 @@ Item {
             }
             Timer {
                 interval: 300
-                running: !terminal.terminalReady && root.terminalError.length === 0 && !root.away && !root.unreachable
-                    && !root.noAccess && !root.closing
+                running: !terminal.terminalReady && root.absence.length === 0
 
                 onRunningChanged: root.connectingLong = false
                 onTriggered: root.connectingLong = true
@@ -755,142 +691,16 @@ Item {
                         Accessible.ignored: false
                         Accessible.name: qsTr("Connecting to the session")
                     }
-                    PlainLabel {
+                    TileNotice {
                         Layout.fillWidth: true
-                        color: root.look.ink
-                        font.pixelSize: KodosiTheme.fontHeadline
-                        font.weight: Font.DemiBold
-                        horizontalAlignment: Text.AlignHCenter
-                        objectName: root.objectName + ".away"
-                        text: root.awayText
-                        visible: root.away && !root.unreachable && root.terminalError.length === 0
-                    }
-                    PlainLabel {
-                        Layout.fillWidth: true
-                        color: root.look.inkMuted
-                        font.pixelSize: KodosiTheme.fontFootnote
-                        horizontalAlignment: Text.AlignHCenter
-                        text: root.power.problem || qsTr("The session opens when its computer is back.")
-                        visible: root.away && !root.unreachable && root.terminalError.length === 0
-                        wrapMode: Text.WordWrap
-                    }
-                    KButton {
-                        Accessible.id: objectName
-                        Layout.alignment: Qt.AlignHCenter
-                        enabled: root.power.canWake === true
-                        objectName: root.objectName + ".wake"
-                        terminalLook: root.look
-                        text: root.power.busy === "waking" ? qsTr("Waking…") : qsTr("Wake")
-                        variant: KButton.Primary
-                        visible: root.away && !root.unreachable && root.terminalError.length === 0
-                            && root.power.away === "asleep"
-
-                        onClicked: Models.Devices.wake(root.session.hostDeviceId)
-                    }
-                    ColumnLayout {
-                        Layout.fillWidth: true
-                        spacing: 14
-                        visible: root.unreachable && !root.remoteConnected && root.terminalError.length === 0
-
-                        PlainLabel {
-                            Layout.fillWidth: true
-                            color: root.look.ink
-                            font.pixelSize: KodosiTheme.fontHeadline
-                            font.weight: Font.DemiBold
-                            horizontalAlignment: Text.AlignHCenter
-                            objectName: root.objectName + ".unreachable"
-                            text: qsTr("Offline")
-                        }
-                        PlainLabel {
-                            Layout.fillWidth: true
-                            color: root.look.inkMuted
-                            font.pixelSize: KodosiTheme.fontFootnote
-                            horizontalAlignment: Text.AlignHCenter
-                            text: qsTr("The session opens when the connection is back.")
-                            wrapMode: Text.WordWrap
-                        }
-                        KButton {
-                            Accessible.id: objectName
-                            Layout.alignment: Qt.AlignHCenter
-                            objectName: root.objectName + ".unreachable.retry"
-                            terminalLook: root.look
-                            text: qsTr("Try again")
-                            variant: KButton.Primary
-
-                            onClicked: Models.Account.retryConnection()
-                        }
-                    }
-                    ColumnLayout {
-                        Layout.fillWidth: true
-                        spacing: 14
-                        visible: root.noAccess
-
-                        PlainLabel {
-                            Layout.fillWidth: true
-                            color: root.look.ink
-                            font.pixelSize: KodosiTheme.fontHeadline
-                            font.weight: Font.DemiBold
-                            horizontalAlignment: Text.AlignHCenter
-                            objectName: root.objectName + ".noAccess"
-                            text: qsTr("No access")
-                        }
-                        PlainLabel {
-                            Layout.fillWidth: true
-                            color: root.look.inkMuted
-                            font.pixelSize: KodosiTheme.fontFootnote
-                            horizontalAlignment: Text.AlignHCenter
-                            text: root.session.message || ""
-                            visible: text.length > 0
-                            wrapMode: Text.WordWrap
-                        }
-                        KButton {
-                            Accessible.id: objectName
-                            Layout.alignment: Qt.AlignHCenter
-                            objectName: root.objectName + ".noAccess.devices"
-                            terminalLook: root.look
-                            text: qsTr("Open devices")
-
-                            onClicked: Models.DesktopState.showSettings(Models.DesktopState.Account)
-                        }
-                    }
-                    PlainLabel {
-                        Layout.fillWidth: true
-                        color: root.look.ink
-                        font.pixelSize: KodosiTheme.fontHeadline
-                        font.weight: Font.DemiBold
-                        horizontalAlignment: Text.AlignHCenter
-                        objectName: root.objectName + ".closing"
-                        text: qsTr("Closing")
-                        visible: root.closing && !root.noAccess
-                    }
-                    PlainLabel {
-                        Layout.fillWidth: true
-                        color: root.look.ink
-                        font.pixelSize: KodosiTheme.fontHeadline
-                        font.weight: Font.DemiBold
-                        horizontalAlignment: Text.AlignHCenter
-                        text: qsTr("This session is not available")
-                        visible: root.terminalError.length > 0 && !root.noAccess && !root.closing
-                    }
-                    PlainLabel {
-                        Layout.fillWidth: true
-                        color: root.look.inkMuted
-                        font.pixelSize: KodosiTheme.fontFootnote
-                        horizontalAlignment: Text.AlignHCenter
-                        text: root.terminalError
-                        visible: root.terminalError.length > 0 && !root.noAccess && !root.closing
-                        wrapMode: Text.WordWrap
-                    }
-                    KButton {
-                        Accessible.id: objectName
-                        Layout.alignment: Qt.AlignHCenter
-                        objectName: root.objectName + ".retry"
-                        terminalLook: root.look
-                        text: qsTr("Try again")
-                        variant: KButton.Primary
-                        visible: root.terminalError.length > 0 && !root.noAccess && !root.closing
-
-                        onClicked: {
+                        visible: root.absence.length > 0
+                        absence: root.absence
+                        session: root.session
+                        power: root.power
+                        error: root.terminalError
+                        look: root.look
+                        objectName: root.objectName + "." + root.absence
+                        onRetryRequested: {
                             root.terminalError = "";
                             const activated = root.projectEmbedded ? Models.SessionActions.activateInProject(root.sessionId) : Models.SessionActions.activate(root.sessionId);
                             if (activated && !Models.TerminalSurfaces.retry(terminal, root.sessionId))
@@ -900,67 +710,15 @@ Item {
                 }
             }
         }
-        Item {
-            id: outsideNote
-
-            readonly property bool outside: root.session.programOutside === true
-                && Models.DesktopState.notedOutside.indexOf(root.sessionId) < 0
-            readonly property string noteText: root.session.programNote || ""
-            readonly property bool hasProgramNote: !outside
-                && noteText.length > 0
-                && Models.DesktopState.dismissedNotes[root.sessionId] !== noteText
-            readonly property bool shown: outside || hasProgramNote
-
+        TileNote {
             Layout.fillWidth: true
             Layout.leftMargin: 5
             Layout.rightMargin: 5
             Layout.bottomMargin: 5
-            implicitHeight: Math.max(34, outsideRow.implicitHeight + 12)
-            visible: shown
-            opacity: shown ? 1 : 0
+            sessionId: root.sessionId
+            session: root.session
+            look: root.look
             objectName: root.objectName + (outside ? ".outside" : ".note")
-
-            Behavior on opacity { NumberAnimation { duration: KodosiTheme.motionFade; easing.type: Easing.OutCubic } }
-
-            Rectangle {
-                anchors.fill: parent
-                radius: KodosiTheme.radiusSm
-                color: root.look.raised
-            }
-            RowLayout {
-                id: outsideRow
-
-                anchors.fill: parent
-                anchors.leftMargin: 12
-                anchors.rightMargin: 6
-                spacing: 8
-
-                PlainLabel {
-                    Layout.fillWidth: true
-                    objectName: outsideNote.objectName + ".text"
-                    Accessible.id: objectName
-                    text: outsideNote.outside
-                        ? qsTr("%1 started by hand doesn't see Kodosi. Start it from Kodosi next time.")
-                            .arg(Models.DesktopSettings.agentLabel(root.session.program || ""))
-                        : outsideNote.noteText
-                    color: root.look.inkMuted
-                    font.pixelSize: KodosiTheme.fontFootnote
-                    wrapMode: Text.WordWrap
-                    maximumLineCount: outsideNote.outside ? 2 : 3
-                    elide: Text.ElideRight
-                }
-                KIconButton {
-                    objectName: outsideNote.objectName + ".dismiss"
-                    Accessible.id: objectName
-                    Accessible.name: qsTr("Dismiss")
-                    glyph: "close"
-                    size: 22
-                    terminalLook: root.look
-                    onClicked: outsideNote.outside
-                        ? Models.DesktopState.noteOutside(root.sessionId)
-                        : Models.DesktopState.dismissNote(root.sessionId, outsideNote.noteText)
-                }
-            }
         }
     }
     Rectangle {
@@ -1001,43 +759,14 @@ Item {
             Models.DesktopState.moveStaged(id, root.sessionId)
         }
     }
-    Item {
+    JoinCard {
         id: joinCard
+
         anchors.top: parent.top
         anchors.right: parent.right
         anchors.topMargin: 46
         anchors.rightMargin: 12
-        width: joinRow.implicitWidth + 24
-        height: 44
-        opacity: 0
-        visible: opacity > 0
-
-        Raised {
-            anchors.fill: parent
-            radius: KodosiTheme.radiusLg
-            look: root.look
-            fill: root.look.lifted
-            elevation: 2
-        }
-        RowLayout {
-            id: joinRow
-            anchors.verticalCenter: parent.verticalCenter
-            x: 9
-            spacing: 9
-
-            PersonAvatar { name: Identity.personName(root.joinedUser); key: root.joinedUser; size: 26 }
-            ColumnLayout {
-                spacing: 1
-                PlainLabel { text: qsTr("%1 joined").arg(Identity.personName(root.joinedUser)); color: root.look.ink; font.weight: Font.DemiBold }
-                PlainLabel { text: qsTr("Full control"); color: root.look.inkMuted; font.pixelSize: KodosiTheme.fontCaption }
-            }
-        }
-        SequentialAnimation {
-            id: join
-            NumberAnimation { target: joinCard; property: "opacity"; to: 1; duration: KodosiTheme.motionFade }
-            PauseAnimation { duration: 3200 }
-            NumberAnimation { target: joinCard; property: "opacity"; to: 0; duration: KodosiTheme.reduceMotion ? 0 : 500 }
-        }
+        look: root.look
     }
     KPopover {
         id: operationFailure
@@ -1062,7 +791,6 @@ Item {
         id: context
 
         KMenuItem {
-            Accessible.id: objectName
             enabled: terminal.hasSelection
             iconName: "copy"
             objectName: root.objectName + ".copy"
@@ -1071,7 +799,6 @@ Item {
             onTriggered: terminal.copySelectionToClipboard()
         }
         KMenuItem {
-            Accessible.id: objectName
             enabled: terminal.terminalReady
             iconName: "paste"
             objectName: root.objectName + ".paste"

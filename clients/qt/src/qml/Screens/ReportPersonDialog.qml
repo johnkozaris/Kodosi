@@ -65,7 +65,6 @@ KDialog {
             KButton {
                 id: sendReport
 
-                Accessible.id: objectName
                 DialogButtonBox.buttonRole: DialogButtonBox.AcceptRole
                 enabled: !Models.People.reporting
                 working: Models.People.reporting
@@ -74,7 +73,6 @@ KDialog {
                 variant: KButton.Danger
             }
             KButton {
-                Accessible.id: objectName
                 DialogButtonBox.buttonRole: DialogButtonBox.RejectRole
                 enabled: !Models.People.reporting
                 objectName: "panel.people.report.cancel"

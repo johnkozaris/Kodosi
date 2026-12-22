@@ -48,8 +48,7 @@ Flow {
 
                 x: root.gap
                 anchors.verticalCenter: parent.verticalCenter
-                width: root.mark
-                height: width
+                size: root.mark
                 name: "doc"
                 color: root.look.inkMuted
             }

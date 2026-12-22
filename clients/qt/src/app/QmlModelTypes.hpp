@@ -15,7 +15,7 @@
 #include "presentation/DesktopSettings.hpp"
 #include "presentation/DesktopStateModel.hpp"
 #include "presentation/DevicesModel.hpp"
-#include "presentation/DosiModel.hpp"
+#include "presentation/dosi/DosiModel.hpp"
 #include "presentation/KeyedListModel.hpp"
 #include "presentation/Notes.hpp"
 #include "presentation/PeopleModel.hpp"
@@ -36,53 +36,51 @@
 #include <QQmlEngine>
 #include <QtQml/qqmlregistration.h>
 namespace kodosi::qml {
-struct AppStateForeign {
-    Q_GADGET
-    QML_FOREIGN(kodosi::Workspace)
-    QML_NAMED_ELEMENT(AppState)
-    QML_SINGLETON
-    QML_UNCREATABLE("Kodosi provides it.")
-};
+/// Declares a model that main() provides as the QML singleton of that name. moc needs its full name.
+#define KODOSI_PROVIDED(Model, Name)                                                       \
+    struct Name##Foreign {                                                                 \
+        Q_GADGET                                                                           \
+        QML_FOREIGN(Model)                                                                 \
+        QML_NAMED_ELEMENT(Name)                                                            \
+        QML_SINGLETON                                                                      \
+        QML_UNCREATABLE("Kodosi provides it.")                                             \
+    };                                                                                     \
+    inline void provide(QQmlEngine& engine, Model& model)                                  \
+    {                                                                                      \
+        engine.setExternalSingletonInstance("Kodosi.Models", #Name, &model);               \
+    }
 
-struct AccountModelForeign {
-    Q_GADGET
-    QML_FOREIGN(kodosi::AccountModel)
-    QML_NAMED_ELEMENT(Account)
-    QML_SINGLETON
-    QML_UNCREATABLE("Kodosi provides it.")
-};
+KODOSI_PROVIDED(kodosi::Workspace, AppState)
+KODOSI_PROVIDED(kodosi::AccountModel, Account)
+KODOSI_PROVIDED(kodosi::PeopleModel, People)
+KODOSI_PROVIDED(kodosi::DevicesModel, Devices)
+KODOSI_PROVIDED(kodosi::ProjectsModel, Projects)
+KODOSI_PROVIDED(kodosi::DosiModel, Dosi)
+KODOSI_PROVIDED(kodosi::SessionActionsModel, SessionActions)
+KODOSI_PROVIDED(kodosi::SharingModel, Sharing)
+KODOSI_PROVIDED(kodosi::ConversationHistoryModel, ConversationHistory)
+KODOSI_PROVIDED(kodosi::ProviderFilesModel, ProviderFiles)
+KODOSI_PROVIDED(kodosi::AgentLauncherModel, Launcher)
+KODOSI_PROVIDED(kodosi::AppearanceModel, Appearance)
+KODOSI_PROVIDED(kodosi::DesktopSettings, DesktopSettings)
+KODOSI_PROVIDED(kodosi::DesktopStateModel, DesktopState)
+KODOSI_PROVIDED(kodosi::SessionCatalogModel, Sessions)
+KODOSI_PROVIDED(kodosi::ShortcutsModel, Shortcuts)
+KODOSI_PROVIDED(kodosi::SessionTilingLayoutModel, SessionTiling)
+KODOSI_PROVIDED(kodosi::DesktopFileIntegration, DesktopFiles)
+KODOSI_PROVIDED(kodosi::DesktopTray, Tray)
+KODOSI_PROVIDED(kodosi::ApplicationLifecycleModel, ApplicationLifecycle)
+KODOSI_PROVIDED(kodosi::TerminalSurfaceController, TerminalSurfaces)
+KODOSI_PROVIDED(kodosi::CanvasModel, Canvas)
+KODOSI_PROVIDED(kodosi::BrowserSettingsModel, BrowserSettings)
+KODOSI_PROVIDED(kodosi::ScreenSharingModel, ScreenSharing)
+KODOSI_PROVIDED(kodosi::CanvasDocuments, CanvasDocuments)
+KODOSI_PROVIDED(kodosi::Notes, Notes)
+KODOSI_PROVIDED(kodosi::SessionChats, Chats)
+KODOSI_PROVIDED(kodosi::ChatProse, Markdown)
+KODOSI_PROVIDED(kodosi::CanvasWeb, CanvasWeb)
 
-struct PeopleModelForeign {
-    Q_GADGET
-    QML_FOREIGN(kodosi::PeopleModel)
-    QML_NAMED_ELEMENT(People)
-    QML_SINGLETON
-    QML_UNCREATABLE("Kodosi provides it.")
-};
-
-struct DevicesModelForeign {
-    Q_GADGET
-    QML_FOREIGN(kodosi::DevicesModel)
-    QML_NAMED_ELEMENT(Devices)
-    QML_SINGLETON
-    QML_UNCREATABLE("Kodosi provides it.")
-};
-
-struct ProjectsModelForeign {
-    Q_GADGET
-    QML_FOREIGN(kodosi::ProjectsModel)
-    QML_NAMED_ELEMENT(Projects)
-    QML_SINGLETON
-    QML_UNCREATABLE("Kodosi provides it.")
-};
-
-struct DosiModelForeign {
-    Q_GADGET
-    QML_FOREIGN(kodosi::DosiModel)
-    QML_NAMED_ELEMENT(Dosi)
-    QML_SINGLETON
-    QML_UNCREATABLE("Kodosi provides it.")
-};
+#undef KODOSI_PROVIDED
 
 struct DosiFileForeign {
     Q_GADGET
@@ -91,195 +89,11 @@ struct DosiFileForeign {
     QML_UNCREATABLE("Kodosi provides it.")
 };
 
-struct SessionActionsModelForeign {
-    Q_GADGET
-    QML_FOREIGN(kodosi::SessionActionsModel)
-    QML_NAMED_ELEMENT(SessionActions)
-    QML_SINGLETON
-    QML_UNCREATABLE("Kodosi provides it.")
-};
-
-struct SharingModelForeign {
-    Q_GADGET
-    QML_FOREIGN(kodosi::SharingModel)
-    QML_NAMED_ELEMENT(Sharing)
-    QML_SINGLETON
-    QML_UNCREATABLE("Kodosi provides it.")
-};
-
-struct ConversationHistoryModelForeign {
-    Q_GADGET
-    QML_FOREIGN(kodosi::ConversationHistoryModel)
-    QML_NAMED_ELEMENT(ConversationHistory)
-    QML_SINGLETON
-    QML_UNCREATABLE("Kodosi provides it.")
-};
-
-struct ProviderFilesModelForeign {
-    Q_GADGET
-    QML_FOREIGN(kodosi::ProviderFilesModel)
-    QML_NAMED_ELEMENT(ProviderFiles)
-    QML_SINGLETON
-    QML_UNCREATABLE("Kodosi provides it.")
-};
-
-struct AgentLauncherModelForeign {
-    Q_GADGET
-    QML_FOREIGN(kodosi::AgentLauncherModel)
-    QML_NAMED_ELEMENT(Launcher)
-    QML_SINGLETON
-    QML_UNCREATABLE("Kodosi provides it.")
-};
-
-struct AppearanceModelForeign {
-    Q_GADGET
-    QML_FOREIGN(kodosi::AppearanceModel)
-    QML_NAMED_ELEMENT(Appearance)
-    QML_SINGLETON
-    QML_UNCREATABLE("Kodosi provides it.")
-};
-
-struct DesktopSettingsForeign {
-    Q_GADGET
-    QML_FOREIGN(kodosi::DesktopSettings)
-    QML_NAMED_ELEMENT(DesktopSettings)
-    QML_SINGLETON
-    QML_UNCREATABLE("Kodosi provides it.")
-};
-
-struct DesktopStateModelForeign {
-    Q_GADGET
-    QML_FOREIGN(kodosi::DesktopStateModel)
-    QML_NAMED_ELEMENT(DesktopState)
-    QML_SINGLETON
-    QML_UNCREATABLE("Kodosi provides it.")
-};
-
-struct SessionCatalogModelForeign {
-    Q_GADGET
-    QML_FOREIGN(kodosi::SessionCatalogModel)
-    QML_NAMED_ELEMENT(Sessions)
-    QML_SINGLETON
-    QML_UNCREATABLE("Kodosi provides it.")
-};
-
-struct ShortcutsModelForeign {
-    Q_GADGET
-    QML_FOREIGN(kodosi::ShortcutsModel)
-    QML_NAMED_ELEMENT(Shortcuts)
-    QML_SINGLETON
-    QML_UNCREATABLE("Kodosi provides it.")
-};
-
-struct SessionTilingLayoutModelForeign {
-    Q_GADGET
-    QML_FOREIGN(kodosi::SessionTilingLayoutModel)
-    QML_NAMED_ELEMENT(SessionTiling)
-    QML_SINGLETON
-    QML_UNCREATABLE("Kodosi provides it.")
-};
-
-struct DesktopFileIntegrationForeign {
-    Q_GADGET
-    QML_FOREIGN(kodosi::DesktopFileIntegration)
-    QML_NAMED_ELEMENT(DesktopFiles)
-    QML_SINGLETON
-    QML_UNCREATABLE("Kodosi provides it.")
-};
-
-struct DesktopTrayForeign {
-    Q_GADGET
-    QML_FOREIGN(kodosi::DesktopTray)
-    QML_NAMED_ELEMENT(Tray)
-    QML_SINGLETON
-    QML_UNCREATABLE("Kodosi provides it.")
-};
-
-struct ApplicationLifecycleModelForeign {
-    Q_GADGET
-    QML_FOREIGN(kodosi::ApplicationLifecycleModel)
-    QML_NAMED_ELEMENT(ApplicationLifecycle)
-    QML_SINGLETON
-    QML_UNCREATABLE("Kodosi provides it.")
-};
-
-struct TerminalSurfaceControllerForeign {
-    Q_GADGET
-    QML_FOREIGN(kodosi::TerminalSurfaceController)
-    QML_NAMED_ELEMENT(TerminalSurfaces)
-    QML_SINGLETON
-    QML_UNCREATABLE("Kodosi provides it.")
-};
-
-struct CanvasModelForeign {
-    Q_GADGET
-    QML_FOREIGN(kodosi::CanvasModel)
-    QML_NAMED_ELEMENT(Canvas)
-    QML_SINGLETON
-    QML_UNCREATABLE("Kodosi provides it.")
-};
-
-struct BrowserSettingsModelForeign {
-    Q_GADGET
-    QML_FOREIGN(kodosi::BrowserSettingsModel)
-    QML_NAMED_ELEMENT(BrowserSettings)
-    QML_SINGLETON
-    QML_UNCREATABLE("Kodosi provides it.")
-};
-
-struct ScreenSharingModelForeign {
-    Q_GADGET
-    QML_FOREIGN(kodosi::ScreenSharingModel)
-    QML_NAMED_ELEMENT(ScreenSharing)
-    QML_SINGLETON
-    QML_UNCREATABLE("Kodosi provides it.")
-};
-
-struct CanvasDocumentsForeign {
-    Q_GADGET
-    QML_FOREIGN(kodosi::CanvasDocuments)
-    QML_NAMED_ELEMENT(CanvasDocuments)
-    QML_SINGLETON
-    QML_UNCREATABLE("Kodosi provides it.")
-};
-
-struct NotesForeign {
-    Q_GADGET
-    QML_FOREIGN(kodosi::Notes)
-    QML_NAMED_ELEMENT(Notes)
-    QML_SINGLETON
-    QML_UNCREATABLE("Kodosi provides it.")
-};
-
-struct SessionChatsForeign {
-    Q_GADGET
-    QML_FOREIGN(kodosi::SessionChats)
-    QML_NAMED_ELEMENT(Chats)
-    QML_SINGLETON
-    QML_UNCREATABLE("Kodosi provides it.")
-};
-
 struct SessionChatForeign {
     Q_GADGET
     QML_FOREIGN(kodosi::SessionChat)
     QML_NAMED_ELEMENT(SessionChat)
     QML_UNCREATABLE("A session's chat comes from Chats.")
-};
-
-struct ChatProseForeign {
-    Q_GADGET
-    QML_FOREIGN(kodosi::ChatProse)
-    QML_NAMED_ELEMENT(Markdown)
-    QML_SINGLETON
-    QML_UNCREATABLE("Kodosi provides it.")
-};
-
-struct CanvasWebForeign {
-    Q_GADGET
-    QML_FOREIGN(kodosi::CanvasWeb)
-    QML_NAMED_ELEMENT(CanvasWeb)
-    QML_SINGLETON
-    QML_UNCREATABLE("Kodosi provides it.")
 };
 
 struct StreamVideoForeign {
@@ -317,16 +131,18 @@ struct KeyedListModelForeign {
     QML_FOREIGN(kodosi::KeyedListModel)
     QML_NAMED_ELEMENT(KeyedList)
 };
-template <typename Foreign> void provide(QQmlEngine& engine, QObject& instance)
-{
-    const auto& type = Foreign::staticMetaObject;
-    engine.setExternalSingletonInstance(
-        "Kodosi.Models", type.classInfo(type.indexOfClassInfo("QML.Element")).value(), &instance);
-}
 
-void provideModels(QQmlEngine&, Workspace&, ConversationHistoryModel&, ProviderFilesModel&,
-    AgentLauncherModel&, AppearanceModel&, DesktopSettings&,
-    DesktopStateModel&, SessionCatalogModel&, SessionTilingLayoutModel&, DesktopFileIntegration&,
-    ApplicationLifecycleModel&, TerminalSurfaceController&, DesktopTray&, CanvasModel&, CanvasDocuments&, Notes&,
-    CanvasWeb&, ShortcutsModel&, SessionChats&, ChatProse&, BrowserSettingsModel&, ScreenSharingModel&);
+struct DraftAttachmentsForeign {
+    Q_GADGET
+    QML_FOREIGN(kodosi::DraftAttachments)
+    QML_NAMED_ELEMENT(Attachments)
+    QML_UNCREATABLE("A draft has its own attachments.")
+};
+
+struct ChatTranscriptForeign {
+    Q_GADGET
+    QML_FOREIGN(kodosi::ChatTranscript)
+    QML_NAMED_ELEMENT(Transcript)
+    QML_UNCREATABLE("A conversation gives its own transcript.")
+};
 }

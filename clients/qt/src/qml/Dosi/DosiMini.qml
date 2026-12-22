@@ -96,8 +96,7 @@ Item {
 
             KIcon {
                 anchors.centerIn: parent
-                width: 9
-                height: 9
+                size: 9
                 name: root.glyph
                 color: KodosiTheme.inkMuted
             }

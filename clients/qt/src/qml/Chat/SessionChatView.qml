@@ -137,7 +137,7 @@ FocusScope {
 
         onDropped: drop => {
             drop.accept(Qt.CopyAction)
-            root.chat.addFiles(drop.urls)
+            root.chat.attachments.addFiles(drop.urls)
             dock.focusComposer()
         }
 

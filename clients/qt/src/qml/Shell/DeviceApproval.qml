@@ -58,7 +58,6 @@ ColumnLayout {
         rowSpacing: 8
 
         KButton {
-            Accessible.id: objectName
             Layout.fillWidth: root.narrow
             variant: root.waiting ? KButton.Ghost : KButton.Primary
             objectName: "panel.settings.enrollment"
@@ -68,7 +67,6 @@ ColumnLayout {
             onClicked: root.waiting ? Models.Devices.cancelApproval() : Models.Devices.requestApproval()
         }
         KButton {
-            Accessible.id: objectName
             Layout.fillWidth: root.narrow
             objectName: "panel.settings.use-recovery-key"
             text: qsTr("Use my recovery key")
@@ -77,7 +75,6 @@ ColumnLayout {
             onClicked: root.recovering = true
         }
         KButton {
-            Accessible.id: objectName
             Layout.fillWidth: root.narrow
             objectName: "panel.settings.start-fresh"
             text: root.resetWaits ? qsTr("Start fresh") : qsTr("Start fresh…")
@@ -87,7 +84,6 @@ ColumnLayout {
             onClicked: root.resetWaits ? Models.Devices.startFresh() : startFresh.open()
         }
         KButton {
-            Accessible.id: objectName
             Layout.fillWidth: root.narrow
             objectName: "panel.settings.stop-reset"
             text: qsTr("Do not start fresh")
@@ -110,7 +106,6 @@ ColumnLayout {
             KTextField {
                 id: recoveryKeyField
 
-                Accessible.id: objectName
                 Accessible.name: qsTr("Recovery key")
                 Layout.fillWidth: true
                 Layout.preferredHeight: 30
@@ -123,7 +118,6 @@ ColumnLayout {
             KButton {
                 id: recover
 
-                Accessible.id: objectName
                 compact: true
                 variant: KButton.Primary
                 enabled: recoveryKeyField.text.trim().length > 0

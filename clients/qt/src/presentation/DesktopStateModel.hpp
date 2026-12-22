@@ -28,7 +28,7 @@ class DesktopStateModel final : public QObject {
     Q_PROPERTY(bool dosiOpen READ dosiOpen WRITE setDosiOpen NOTIFY dosiOpenChanged FINAL)
     Q_PROPERTY(bool dosiCanvasShown READ dosiCanvasShown WRITE setDosiCanvasShown NOTIFY dosiCanvasChanged FINAL)
     Q_PROPERTY(QString dosiCanvasComputer READ dosiCanvasComputer WRITE setDosiCanvasComputer NOTIFY dosiCanvasChanged FINAL)
-    Q_PROPERTY(bool dosiTakesKeys READ dosiTakesKeys WRITE setDosiTakesKeys NOTIFY dosiTakesKeysChanged FINAL)
+    Q_PROPERTY(bool dosiTakesKeys READ dosiTakesKeys MEMBER m_dosiTakesKeys NOTIFY dosiTakesKeysChanged FINAL)
     Q_PROPERTY(bool dosiOn READ dosiOn NOTIFY dosiOnChanged FINAL)
     Q_PROPERTY(qreal sidebarWidth READ sidebarWidth NOTIFY sidebarWidthChanged FINAL)
     Q_PROPERTY(QString selectedSessionId READ selectedSessionId NOTIFY selectedSessionIdChanged FINAL)
@@ -82,9 +82,9 @@ public:
     qreal canvasWidth() const { return m_canvasWidth; }
     void setCanvasWide(bool value);
     void setCanvasWidth(qreal value);
-    Q_INVOKABLE void openCanvas(const QString& id, const QString& section = {});
+    void openCanvas(const QString& id, const QString& section = {});
     void hideCanvas();
-    Q_INVOKABLE void closeCanvas();
+    void closeCanvas();
     StageLayoutMode stageLayoutMode() const { return m_mode; }
     QString lastError() const { return m_error; }
     void setActiveView(ActiveView value);
@@ -102,7 +102,6 @@ public:
     void setDosiOpen(bool value);
     void setDosiCanvasShown(bool value);
     void setDosiCanvasComputer(const QString& value);
-    void setDosiTakesKeys(bool value);
     void setDosiOn(bool value);
     Q_INVOKABLE void openDosi();
     Q_INVOKABLE void toggleDosi();

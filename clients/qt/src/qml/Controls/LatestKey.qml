@@ -14,7 +14,6 @@ KButton {
     text: qsTr("Latest")
     opacity: shown ? 1 : 0
     visible: opacity > 0
-    Accessible.id: objectName
 
     Behavior on anchors.bottomMargin { NumberAnimation { duration: KodosiTheme.motionSpring; easing.type: Easing.OutBack; easing.overshoot: KodosiTheme.overshoot } }
     Behavior on opacity { NumberAnimation { duration: KodosiTheme.motionFade } }

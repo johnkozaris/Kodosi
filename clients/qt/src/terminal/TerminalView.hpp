@@ -13,6 +13,7 @@
 #include <QList>
 #include <QPoint>
 #include <QQuickItem>
+#include <QSet>
 #include <QStringList>
 #include <QTimer>
 #include <QUrl>
@@ -21,6 +22,7 @@
 #include <atomic>
 #include <cstdint>
 #include <deque>
+#include <functional>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -68,13 +70,8 @@ class TerminalView : public QQuickItem {
     Q_PROPERTY(bool dark READ dark WRITE setDark NOTIFY darkChanged FINAL)
     Q_PROPERTY(bool terminalReady READ terminalReady NOTIFY terminalReadyChanged FINAL)
     Q_PROPERTY(bool hasSelection READ hasSelection NOTIFY frameChanged FINAL)
-    Q_PROPERTY(
-        bool asksBeforeClipboardRead
-        READ asksBeforeClipboardRead
-        WRITE setAsksBeforeClipboardRead
-        NOTIFY asksBeforeClipboardReadChanged
-        FINAL)
-    Q_PROPERTY(QString otherComputer READ otherComputer WRITE setOtherComputer NOTIFY otherComputerChanged FINAL)
+    Q_PROPERTY(bool asksBeforeClipboardRead MEMBER m_asksBeforeClipboardRead NOTIFY asksBeforeClipboardReadChanged FINAL)
+    Q_PROPERTY(QString otherComputer MEMBER m_otherComputer NOTIFY otherComputerChanged FINAL)
 
 public:
     explicit TerminalView(QQuickItem* parent = nullptr);
@@ -82,24 +79,20 @@ public:
 
     [[nodiscard]] QString fontFamily() const;
     [[nodiscard]] int fontPixelSize() const noexcept;
-    [[nodiscard]] double lineHeight() const noexcept;
+    [[nodiscard]] double lineHeight() const noexcept { return m_lineHeight; }
     [[nodiscard]] QSizeF terminalCellSize() const;
     static void setAppKeys(const QList<QKeySequence>& keys);
     [[nodiscard]] static QJsonObject startSize(
         QSizeF view, const QString& fontFamily, int fontPixelSize, double lineHeight, qreal devicePixelRatio);
     [[nodiscard]] int cursorStyle() const noexcept;
-    [[nodiscard]] bool cursorBlink() const noexcept;
-    [[nodiscard]] int scrollbackLines() const noexcept;
-    [[nodiscard]] bool dark() const noexcept;
+    [[nodiscard]] bool cursorBlink() const noexcept { return m_cursorBlink; }
+    [[nodiscard]] int scrollbackLines() const noexcept { return m_scrollbackLines; }
+    [[nodiscard]] bool dark() const noexcept { return m_look == TerminalLook::Dark; }
     [[nodiscard]] qreal viewportScale() const;
     [[nodiscard]] QSizeF gridSize() const;
-    [[nodiscard]] bool terminalReady() const noexcept;
-    [[nodiscard]] bool canSendInput() const noexcept;
-    [[nodiscard]] bool canResize() const noexcept;
-    [[nodiscard]] bool readOnly() const noexcept;
+    [[nodiscard]] bool terminalReady() const noexcept { return m_frame != nullptr; }
+    [[nodiscard]] bool readOnly() const noexcept { return !m_canSendInput; }
     [[nodiscard]] bool hasSelection() const;
-    [[nodiscard]] bool asksBeforeClipboardRead() const noexcept;
-    [[nodiscard]] QString otherComputer() const;
     [[nodiscard]] QString accessibleText() const;
     [[nodiscard]] int accessibleCursorPosition() const;
     [[nodiscard]] std::pair<int, int> accessibleSelection() const;
@@ -112,9 +105,7 @@ public:
     void setCursorBlink(bool enabled);
     void setScrollbackLines(int lines);
     void setDark(bool dark);
-    void setTerminalInteraction(bool canSendInput, bool canResize);
-    void setAsksBeforeClipboardRead(bool asks);
-    void setOtherComputer(const QString& computer);
+    void setCanSendInput(bool canSendInput);
 
     [[nodiscard]] bool attach(
         TerminalSessionRegistry& registry,
@@ -182,12 +173,6 @@ private:
         ClampToViewport,
     };
 
-    enum class FocusOperation {
-        None,
-        Focus,
-        Blur,
-    };
-
     struct ViewGrid {
         std::uint16_t columns;
         std::uint16_t rows;
@@ -220,6 +205,7 @@ private:
     GhosttyTerminalKernel::Frame m_renderedFrame;
     TerminalSessionRegistry* m_registry = nullptr;
     TerminalCommandDispatcher* m_runtime = nullptr;
+    std::shared_ptr<GhosttyTerminalKernel> m_kernel;
     TerminalSubscription m_subscription;
     QString m_expectedRuntimeIncarnationId;
     qreal m_renderedDevicePixelRatio = 0.0;
@@ -236,12 +222,10 @@ private:
     bool m_focusClaimed = false;
     bool m_focusMovedHere = false;
     bool m_focusReturning = false;
-    bool m_focusRetryQueued = false;
-    FocusOperation m_focusRetryOperation = FocusOperation::None;
+    std::optional<bool> m_focusRetry;
     bool m_resizeRetryQueued = false;
     bool m_desiredFocus = false;
     bool m_canSendInput = false;
-    bool m_canResize = false;
     bool m_asksBeforeClipboardRead = true;
     QString m_otherComputer;
     std::deque<QByteArray> m_inputQueue;
@@ -250,7 +234,7 @@ private:
     [[nodiscard]] bool takesFiles(const QDropEvent& event) const;
     qsizetype m_queuedInputBytes = 0;
     bool m_inputRetryQueued = false;
-    std::uint8_t m_inputBackoffStep = 0;
+    std::size_t m_inputBackoffStep = 0;
     std::atomic<std::uint64_t> m_attachmentEpoch {0};
     detail::TerminalFrameMailbox m_frameMailbox;
     struct Closed {
@@ -266,29 +250,34 @@ private:
     std::uint64_t m_inputGeneration = 0;
     bool m_selecting = false;
     quint64 m_pressedAt = 0;
-    std::optional<int> m_historyKey;
     Qt::MouseButton m_reportedMouseButton = Qt::NoButton;
-    bool m_copyShortcutActive = false;
-    std::optional<int> m_pasteShortcutKey;
+    /// The keys that the app took. The program does not hear that they were let go.
+    QSet<int> m_takenKeys;
     std::optional<QString> m_pressedLink;
     std::optional<QPointF> m_hoverPosition;
     int m_wheelAngleRemainder = 0;
     qreal m_wheelPixelRemainder = 0.0;
-    std::atomic_bool m_renderPerformanceQueued = false;
-    std::atomic<std::uint64_t> m_renderPerformanceGeneration {1};
 
     void enqueueFrame(std::uint64_t epoch, GhosttyTerminalKernel::Frame frame);
     void enqueueOutput(std::uint64_t epoch);
     void enqueueGuiEvent(std::uint64_t epoch, GuiEvent event);
     void drainGuiEvents(std::uint64_t epoch);
     [[nodiscard]] bool interactionAvailable() const;
+    [[nodiscard]] bool takesInput() const { return m_canSendInput && terminalReady() && interactionAvailable(); }
     void watchWindow(QQuickWindow* window);
     void synchronizeInteraction();
     void clearPendingInput();
-    void queueRenderPerformance(qint64 durationMilliseconds, QString outcome);
+    /// Drops what is being composed here. A composition in another box stays.
+    void dropComposition();
+    /// Runs the work, unless the view shows another terminal by then.
+    void later(int milliseconds, std::function<void()> work);
     void drainFrame(std::uint64_t epoch);
     void presentFrame(GhosttyTerminalKernel::Frame frame);
-    void presentFailure(GhosttyTerminalKernel::Failure failure);
+    /// Shows the frame that the kernel made for this view, or says that the terminal cannot go on. A click on a
+    /// frame that is gone is neither.
+    bool show(GhosttyTerminalKernel::Result made);
+    void presentFailure(const GhosttyTerminalKernel::Failure& failure);
+    void refuse(const GhosttyTerminalKernel::Failure& failure);
     [[nodiscard]] TerminalSurfaceIdentity surfaceIdentity() const;
     void sendText(const QString& text);
     [[nodiscard]] auto clipboardTarget();
@@ -299,10 +288,11 @@ private:
     [[nodiscard]] bool enqueueInput(QByteArray bytes);
     static constexpr int inputBackoffMilliseconds[] {4, 8, 16, 32, 64};
     void drainInputQueue();
+    void drainInputQueueLater(int milliseconds);
     void sendFocus(bool focused, bool returning = false);
-    void dispatchFocus(FocusOperation operation);
-    void scheduleFocusRetry(FocusOperation operation);
-    void scheduleResizeRetry();
+    void dispatchFocus(bool focused);
+    void retryFocus(bool focused);
+    [[nodiscard]] bool blurWaits() const { return m_focusRetry == false; }
     void handleFocusOutcome(TerminalFocusOutcome outcome);
     void handleResizeOutcome(TerminalResizeOutcome outcome);
     void scheduleResize();
@@ -310,7 +300,7 @@ private:
     [[nodiscard]] std::optional<QPoint> terminalCellAt(
         const QPointF& position,
         CellHitTest hitTest = CellHitTest::Strict) const;
-    [[nodiscard]] std::optional<QString> linkAtCell(const QPoint& cell, bool reportFailure);
+    [[nodiscard]] std::optional<QString> linkAtCell(const QPoint& cell);
     [[nodiscard]] bool opensLinks(Qt::KeyboardModifiers modifiers) const;
     void activateLink(const QString& link);
     void updateHoverLink(const QPointF& position, Qt::KeyboardModifiers modifiers);

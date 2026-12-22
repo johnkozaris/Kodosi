@@ -30,12 +30,11 @@ Item {
         art: Well {
             width: 52
             height: 52
-            KIcon { anchors.centerIn: parent; width: 22; height: 22; name: "warning"; color: KodosiTheme.caution }
+            KIcon { anchors.centerIn: parent; size: 22; name: "warning"; color: KodosiTheme.caution }
         }
 
         KButton {
             objectName: "stage.sessions.error.retry"
-            Accessible.id: objectName
             variant: KButton.Primary
             iconName: "refresh"
             text: qsTr("Try again")

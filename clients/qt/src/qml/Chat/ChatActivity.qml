@@ -106,41 +106,20 @@ Flickable {
             y: 2
             width: parent.width - 20
 
-            AbstractButton {
+            KKey {
                 id: header
 
                 width: parent.width
                 implicitHeight: KodosiTheme.scaled(22)
-                hoverEnabled: true
-                activeFocusOnTab: true
+                tip: Accessible.description
+                focusInk: root.look.accentStrong
                 objectName: section.identifier
-                Accessible.role: Accessible.Button
                 Accessible.name: section.title
                 Accessible.description: section.hint
-                ToolTip.visible: hovered
-                ToolTip.text: Accessible.description
-                ToolTip.delay: Tip.delay
                 onClicked: section.open = !section.open
                 contentItem: section.summary
-                background: Rectangle {
-                    radius: KodosiTheme.radiusXs
-                    color: "transparent"
-                    border.width: header.visualFocus ? 1.5 : 0
-                    border.color: root.look.accentStrong
-                }
             }
         }
-    }
-
-    component Disclosure: KIcon {
-        required property bool expanded
-        Layout.preferredWidth: KodosiTheme.scaled(11)
-        Layout.preferredHeight: KodosiTheme.scaled(11)
-        name: "disclosure"
-        rotation: expanded ? 90 : 0
-        color: root.look.inkFaint
-
-        Behavior on rotation { NumberAnimation { duration: KodosiTheme.motionSnappy; easing.type: Easing.OutCubic } }
     }
 
     ColumnLayout {
@@ -163,8 +142,7 @@ Flickable {
                 spacing: 7
 
                 KIcon {
-                    Layout.preferredWidth: KodosiTheme.scaled(11)
-                    Layout.preferredHeight: KodosiTheme.scaled(11)
+                    size: KodosiTheme.scaled(11)
                     name: "tasks"
                     color: root.look.inkMuted
                 }
@@ -186,7 +164,7 @@ Flickable {
                     Layout.fillWidth: true
                     visible: tasks.open || tasks.current === null
                 }
-                Disclosure { expanded: tasks.open }
+                FoldTriangle { size: KodosiTheme.scaled(11); open: tasks.open; color: root.look.inkFaint }
             }
             Column {
                 width: parent.width
@@ -214,8 +192,7 @@ Flickable {
 
                             KIcon {
                                 anchors.centerIn: parent
-                                width: 12
-                                height: 12
+                                size: 12
                                 visible: task.modelData.state === "done"
                                 name: "check"
                                 color: root.look.ready
@@ -255,8 +232,7 @@ Flickable {
                 spacing: 7
 
                 KIcon {
-                    Layout.preferredWidth: KodosiTheme.scaled(11)
-                    Layout.preferredHeight: KodosiTheme.scaled(11)
+                    size: KodosiTheme.scaled(11)
                     name: "agents"
                     color: root.look.inkMuted
                 }
@@ -267,7 +243,7 @@ Flickable {
                     font.pixelSize: KodosiTheme.fontFootnote
                     elide: Text.ElideRight
                 }
-                Disclosure { expanded: helpers.open }
+                FoldTriangle { size: KodosiTheme.scaled(11); open: helpers.open; color: root.look.inkFaint }
             }
             Column {
                 width: parent.width
@@ -279,7 +255,7 @@ Flickable {
                 Repeater {
                     model: Models.KeyedList { values: helpers.open ? helpers.list : [] }
 
-                    AbstractButton {
+                    KKey {
                         id: helper
 
                         required property var modelData
@@ -302,19 +278,11 @@ Flickable {
                         Accessible.name: [name.length > 0 && task.length > 0 ? name + " · " + task : name + task, doing ? doing.target : "",
                             steps > 0 ? stepWords : "", says ? saidWords : ""].filter(part => part.length > 0).join(", ")
                         Accessible.description: !enabled ? "" : says ? qsTr("Hide what the helper said") : qsTr("Show what the helper said")
-                        ToolTip.visible: hovered
-                        ToolTip.text: Accessible.description
-                        ToolTip.delay: Tip.delay
+                        tip: Accessible.description
+                        focusGap: 3
+                        focusInk: root.look.accentStrong
                         onClicked: helpers.saying = says ? helpers.saying.filter(key => key !== modelData.id) : helpers.saying.concat([modelData.id])
 
-                        background: Rectangle {
-                            anchors.fill: parent
-                            anchors.margins: -3
-                            radius: KodosiTheme.radiusXs
-                            color: "transparent"
-                            border.width: helper.visualFocus ? 1.5 : 0
-                            border.color: root.look.accentStrong
-                        }
                         contentItem: Row {
                             id: helperRow
 
@@ -440,7 +408,6 @@ Flickable {
                     size: 22
                     terminalLook: root.look
                     objectName: "chat.queued.remove." + waiting.modelData.id
-                    Accessible.id: objectName
                     Accessible.name: qsTr("Remove")
                     onClicked: root.chat.unqueue(waiting.modelData.id)
                 }
@@ -481,8 +448,7 @@ Flickable {
 
                             x: 12
                             y: bubble.wordsTop + 3
-                            width: 10
-                            height: 10
+                            size: 10
                             name: waiting.terminal ? "terminal" : waiting.refusal.length > 0 ? "warning"
                                 : "clock"
                             color: !waiting.terminal && waiting.refusal.length > 0 ? root.look.caution : root.look.inkFaint
@@ -576,25 +542,22 @@ Flickable {
                         elide: Text.ElideRight
                         objectName: "chat.queued.refusal." + waiting.modelData.id
                     }
-                    AbstractButton {
+                    KKey {
                         id: showTerminal
 
                         anchors.right: parent.right
                         visible: waiting.terminal
                         implicitWidth: showRow.implicitWidth + 16
                         implicitHeight: KodosiTheme.scaled(20)
-                        hoverEnabled: true
-                        activeFocusOnTab: true
+                        radius: height / 2
+                        focusInk: root.look.accentStrong
                         objectName: "chat.queued.terminal"
-                        Accessible.role: Accessible.Button
                         Accessible.name: showWords.text
                         onClicked: root.terminalRequested()
 
                         background: Rectangle {
                             radius: height / 2
                             color: root.look.accentSoft
-                            border.width: showTerminal.visualFocus ? 1.5 : 0
-                            border.color: root.look.accentStrong
                         }
                         contentItem: Item {
                             Row {
@@ -605,8 +568,7 @@ Flickable {
 
                                 KIcon {
                                     anchors.verticalCenter: parent.verticalCenter
-                                    width: KodosiTheme.scaled(10)
-                                    height: KodosiTheme.scaled(10)
+                                    size: KodosiTheme.scaled(10)
                                     name: "terminal"
                                     color: showWords.color
                                 }

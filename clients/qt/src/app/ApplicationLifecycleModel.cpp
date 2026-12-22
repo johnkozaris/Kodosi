@@ -55,11 +55,6 @@ ApplicationLifecycleModel::state() const noexcept
     return m_state;
 }
 
-QString ApplicationLifecycleModel::errorText() const
-{
-    return m_errorText;
-}
-
 bool ApplicationLifecycleModel::hostForeground() const noexcept
 {
     return m_outdatedHost ? m_outdatedHost->foreground : m_runtime.hostForeground();

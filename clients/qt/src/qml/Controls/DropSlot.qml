@@ -50,8 +50,7 @@ Item {
 
             KIcon {
                 anchors.centerIn: parent
-                width: 18
-                height: 18
+                size: 18
                 name: "arrow-down"
                 color: KodosiTheme.accentInk
             }

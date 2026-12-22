@@ -69,6 +69,23 @@
     </message>
 </context>
 <context>
+    <name>ChatWords</name>
+    <message numerus="yes">
+        <source>%n decisions</source>
+        <translation>
+            <numerusform>%n decision</numerusform>
+            <numerusform>%n decisions</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%n steps</source>
+        <translation>
+            <numerusform>%n step</numerusform>
+            <numerusform>%n steps</numerusform>
+        </translation>
+    </message>
+</context>
+<context>
     <name>ChatWork</name>
     <message numerus="yes">
         <source>Filter %n files</source>
@@ -266,23 +283,6 @@
         <translation>
             <numerusform>Copied for %n site</numerusform>
             <numerusform>Copied for %n sites</numerusform>
-        </translation>
-    </message>
-</context>
-<context>
-    <name>kodosi::SessionChat</name>
-    <message numerus="yes">
-        <source>%n steps</source>
-        <translation>
-            <numerusform>%n step</numerusform>
-            <numerusform>%n steps</numerusform>
-        </translation>
-    </message>
-    <message numerus="yes">
-        <source>%n decisions</source>
-        <translation>
-            <numerusform>%n decision</numerusform>
-            <numerusform>%n decisions</numerusform>
         </translation>
     </message>
 </context>

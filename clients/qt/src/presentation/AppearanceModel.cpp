@@ -1,7 +1,5 @@
 #include "presentation/AppearanceModel.hpp"
 
-#include "presentation/DesktopSettings.hpp"
-
 #include <QAccessibilityHints>
 #include <QGuiApplication>
 #include <QStyleHints>
@@ -73,11 +71,6 @@ AppearanceModel::AppearanceModel(std::unique_ptr<QSettings> settings, QObject* p
     motion(accessibility->motionPreference());
 }
 
-AppearanceModel::Preference AppearanceModel::preference() const noexcept
-{
-    return m_preference;
-}
-
 namespace {
 quint64 stableHash(const QString& key)
 {
@@ -100,16 +93,6 @@ int AppearanceModel::stableBits(const QString& key)
     return static_cast<int>(stableHash(key) & 0xFFFFULL);
 }
 
-bool AppearanceModel::dark() const noexcept
-{
-    return m_dark;
-}
-
-bool AppearanceModel::keepsTerminalsDark() const noexcept
-{
-    return m_keepsTerminalsDark;
-}
-
 QString AppearanceModel::terminalLook() const
 {
     return m_dark || m_keepsTerminalsDark ? QStringLiteral("dark") : QStringLiteral("light");
@@ -120,37 +103,12 @@ bool AppearanceModel::reduceMotion() const noexcept
     return m_systemReducesMotion || m_reducesMotion;
 }
 
-bool AppearanceModel::systemReducesMotion() const noexcept
-{
-    return m_systemReducesMotion;
-}
-
-bool AppearanceModel::summaryFirst() const noexcept
-{
-    return m_summaryFirst;
-}
-
-AppearanceModel::TextSize AppearanceModel::textSize() const noexcept
-{
-    return m_textSize;
-}
-
-QString AppearanceModel::initialsFamily() const
-{
-    return m_initialsFamily;
-}
-
 void AppearanceModel::setInitialsFamily(const QString& family)
 {
     if (m_initialsFamily == family)
         return;
     m_initialsFamily = family;
     emit initialsFamilyChanged();
-}
-
-AppearanceModel::AppFont AppearanceModel::appFont() const noexcept
-{
-    return m_appFont;
 }
 
 QString AppearanceModel::fontFamily() const
@@ -180,24 +138,6 @@ qreal AppearanceModel::textScale() const noexcept
         return 1.16;
     }
     return 1;
-}
-
-QString AppearanceModel::leadingSummary(const QVariantMap& session, const bool summaryFirst)
-{
-    const auto connection = session.value(QStringLiteral("connectionState")).toString();
-    const auto status = session.value(QStringLiteral("status")).toString();
-    const bool troubled = connection == QStringLiteral("blocked") || status == QStringLiteral("offline")
-        || (connection == QStringLiteral("offline") && !session.value(QStringLiteral("message")).toString().isEmpty());
-    if (!summaryFirst || troubled || connection == QStringLiteral("connecting") || status != QStringLiteral("running")
-        || DesktopSettings::agentOf(session.value(QStringLiteral("program")).toString()) == QStringLiteral("shell")) {
-        return {};
-    }
-    return session.value(QStringLiteral("activity")).toString();
-}
-
-QString AppearanceModel::settingsError() const
-{
-    return m_settingsError;
 }
 
 bool AppearanceModel::setPreference(const int preference)

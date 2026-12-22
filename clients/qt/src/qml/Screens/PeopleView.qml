@@ -40,7 +40,6 @@ Item {
             large: true
             text: Models.Account.signedIn ? qsTr("Approve this device") : qsTr("Sign in")
             objectName: "panel.people.signIn"
-            Accessible.id: objectName
             onClicked: Models.DesktopState.signInRequested()
         }
     }
@@ -77,7 +76,7 @@ Item {
                         anchors.rightMargin: 5
                         spacing: 8
 
-                        KIcon { Layout.preferredWidth: KodosiTheme.scaled(14); Layout.preferredHeight: KodosiTheme.scaled(14); name: "person-add"; color: KodosiTheme.inkFaint }
+                        KIcon { size: KodosiTheme.scaled(14); name: "person-add"; color: KodosiTheme.inkFaint }
                         TextInput {
                             id: handle
                             Layout.fillWidth: true
@@ -96,7 +95,6 @@ Item {
                             PlainLabel { visible: handle.text.length === 0; text: qsTr("Add a friend by username or invite"); color: KodosiTheme.inkFaint }
                         }
                         KButton {
-                            Accessible.id: objectName
                             compact: true
                             variant: KButton.Primary
                             enabled: handle.text.trim().length > 0
@@ -108,7 +106,6 @@ Item {
                     }
                 }
                 KButton {
-                    Accessible.id: objectName
                     objectName: "panel.peopleView.copy-invite"
                     variant: KButton.Ghost
                     iconName: root.copied ? "check" : "copy"
@@ -162,7 +159,6 @@ Item {
                             PlainLabel { Layout.fillWidth: true; text: qsTr("Wants to be your friend"); color: KodosiTheme.inkMuted; font.pixelSize: KodosiTheme.fontFootnote; elide: Text.ElideRight }
                         }
                         KButton {
-                            Accessible.id: objectName
                             variant: KButton.Primary
                             objectName: "panel.peopleView.accept" + "." + incoming.modelData.userId
                             text: qsTr("Accept…")
@@ -170,7 +166,6 @@ Item {
                             onClicked: Models.People.accept(incoming.modelData.handle)
                         }
                         KButton {
-                            Accessible.id: objectName
                             objectName: "panel.peopleView.decline" + "." + incoming.modelData.userId
                             text: qsTr("Decline")
                             variant: KButton.Ghost
@@ -178,7 +173,6 @@ Item {
                             onClicked: Models.People.decline(incoming.modelData.handle)
                         }
                         KButton {
-                            Accessible.id: objectName
                             objectName: "panel.peopleView.block" + "." + incoming.modelData.userId
                             text: qsTr("Block…")
                             variant: KButton.Ghost
@@ -186,7 +180,6 @@ Item {
                             onClicked: blockPerson.ask(incoming.modelData.handle, incoming.fullName)
                         }
                         KButton {
-                            Accessible.id: objectName
                             objectName: "panel.peopleView.report" + "." + incoming.modelData.userId
                             text: qsTr("Report…")
                             variant: KButton.Ghost
@@ -226,7 +219,6 @@ Item {
                                 text: qsTr("Request sent to %1").arg(outgoing.modelData.displayName || outgoing.modelData.handle)
                             }
                             KIconButton {
-                                Accessible.id: objectName
                                 Accessible.name: qsTr("Cancel request")
                                 glyph: "close"
                                 size: 22
@@ -294,7 +286,6 @@ Item {
                                     KMenu {
                                         id: menu
                                         KMenuItem {
-                                            Accessible.id: objectName
                                             objectName: "panel.people.verify." + friend.modelData.userId
                                             text: qsTr("Verify…")
                                             iconName: "verified"
@@ -302,7 +293,6 @@ Item {
                                             onTriggered: friend.verifying = true
                                         }
                                         KMenuItem {
-                                            Accessible.id: objectName
                                             objectName: "panel.people.remove." + friend.modelData.userId
                                             text: qsTr("Remove…")
                                             iconName: "person-remove"
@@ -314,7 +304,6 @@ Item {
                                             }
                                         }
                                         KMenuItem {
-                                            Accessible.id: objectName
                                             objectName: "panel.people.block." + friend.modelData.userId
                                             text: qsTr("Block…")
                                             iconName: "block"
@@ -322,7 +311,6 @@ Item {
                                             onTriggered: blockPerson.ask(friend.modelData.handle, friend.fullName)
                                         }
                                         KMenuItem {
-                                            Accessible.id: objectName
                                             objectName: "panel.people.report." + friend.modelData.userId
                                             text: qsTr("Report…")
                                             iconName: "flag"
@@ -347,7 +335,6 @@ Item {
                                     wrapMode: Text.WordWrap
                                 }
                                 KButton {
-                                    Accessible.id: objectName
                                     compact: true
                                     variant: KButton.Tinted
                                     visible: friend.modelData.inviteNeeded !== true
@@ -357,7 +344,6 @@ Item {
                                     onClicked: Models.People.trust(friend.modelData.handle)
                                 }
                                 KButton {
-                                    Accessible.id: objectName
                                     compact: true
                                     variant: KButton.Tinted
                                     visible: friend.modelData.inviteNeeded === true && !friend.verifying
@@ -375,14 +361,12 @@ Item {
                                 KTextField {
                                     id: friendInvite
 
-                                    Accessible.id: objectName
                                     Accessible.name: qsTr("Invite of this friend")
                                     Layout.fillWidth: true
                                     objectName: "panel.people.invite." + friend.modelData.userId
                                     placeholderText: qsTr("Paste the invite they sent you")
                                 }
                                 KButton {
-                                    Accessible.id: objectName
                                     compact: true
                                     variant: KButton.Primary
                                     enabled: friendInvite.text.trim().length > 0
@@ -403,14 +387,14 @@ Item {
                                 Repeater {
                                     model: friend.shared
 
-                                    AbstractButton {
+                                    KKey {
                                         id: shared
 
                                         required property var modelData
 
                                         height: 28
                                         implicitWidth: sharedRow.implicitWidth + 18
-                                        hoverEnabled: true
+                                        radius: 14
                                         Accessible.name: qsTr("Open %1").arg(modelData.name)
                                         contentItem: Item {
                                             RowLayout {
@@ -453,7 +437,6 @@ Item {
                         PlainLabel { text: blocked.modelData.displayName || blocked.modelData.handle; elide: Text.ElideRight }
                         PlainLabel { Layout.fillWidth: true; text: "@" + blocked.modelData.handle; color: KodosiTheme.inkMuted; font.pixelSize: KodosiTheme.fontFootnote; elide: Text.ElideRight }
                         KButton {
-                            Accessible.id: objectName
                             compact: true
                             objectName: "panel.peopleView.unblock" + "." + blocked.modelData.userId
                             text: qsTr("Unblock")

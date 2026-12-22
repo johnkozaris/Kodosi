@@ -40,88 +40,6 @@ constexpr int wheelNotchAngle = 120;
 constexpr int rowsPerWheelNotch = 3;
 constexpr int wheelRowAngle = wheelNotchAngle / rowsPerWheelNotch;
 
-std::uint32_t unshiftedCodepoint(const int key)
-{
-    if (key >= Qt::Key_A && key <= Qt::Key_Z) {
-        return QLatin1Char('a').unicode() + key - Qt::Key_A;
-    }
-    if (key >= Qt::Key_0 && key <= Qt::Key_9) {
-        return QLatin1Char('0').unicode() + key - Qt::Key_0;
-    }
-    if (key >= Qt::Key_F1 && key <= Qt::Key_F12) {
-        return static_cast<std::uint32_t>(key - Qt::Key_F1 + 1);
-    }
-    switch (key) {
-    case Qt::Key_ParenRight:
-        return '0';
-    case Qt::Key_Exclam:
-        return '1';
-    case Qt::Key_At:
-        return '2';
-    case Qt::Key_NumberSign:
-        return '3';
-    case Qt::Key_Dollar:
-        return '4';
-    case Qt::Key_Percent:
-        return '5';
-    case Qt::Key_AsciiCircum:
-        return '6';
-    case Qt::Key_Ampersand:
-        return '7';
-    case Qt::Key_Asterisk:
-        return '8';
-    case Qt::Key_ParenLeft:
-        return '9';
-    case Qt::Key_QuoteLeft:
-    case Qt::Key_AsciiTilde:
-        return '`';
-    case Qt::Key_Backslash:
-    case Qt::Key_Bar:
-        return '\\';
-    case Qt::Key_BracketLeft:
-    case Qt::Key_BraceLeft:
-        return '[';
-    case Qt::Key_BracketRight:
-    case Qt::Key_BraceRight:
-        return ']';
-    case Qt::Key_Comma:
-    case Qt::Key_Less:
-        return ',';
-    case Qt::Key_Equal:
-    case Qt::Key_Plus:
-        return '=';
-    case Qt::Key_Minus:
-    case Qt::Key_Underscore:
-        return '-';
-    case Qt::Key_Period:
-    case Qt::Key_Greater:
-        return '.';
-    case Qt::Key_Apostrophe:
-    case Qt::Key_QuoteDbl:
-        return '\'';
-    case Qt::Key_Semicolon:
-    case Qt::Key_Colon:
-        return ';';
-    case Qt::Key_Slash:
-    case Qt::Key_Question:
-        return '/';
-    case Qt::Key_Space:
-        return ' ';
-    default:
-        return 0;
-    }
-}
-
-TerminalModifiers modifiers(const Qt::KeyboardModifiers value)
-{
-    return {
-        .shift = value.testFlag(Qt::ShiftModifier),
-        .control = value.testFlag(Qt::ControlModifier),
-        .alt = value.testFlag(Qt::AltModifier),
-        .superKey = value.testFlag(Qt::MetaModifier),
-    };
-}
-
 TerminalMouseButton mouseButton(const Qt::MouseButton button)
 {
     switch (button) {
@@ -136,170 +54,29 @@ TerminalMouseButton mouseButton(const Qt::MouseButton button)
     }
 }
 
-std::optional<TerminalKey> terminalKey(const QKeyEvent* event)
+std::optional<TerminalScroll> historyScroll(const QKeyEvent& event, const int page)
 {
-    const auto key = event->key();
-    if (event->modifiers().testFlag(Qt::KeypadModifier)) {
-        if (key >= Qt::Key_0 && key <= Qt::Key_9) {
-            return TerminalKey::NumpadDigit;
+    using enum TerminalScroll::By;
+    if (event.modifiers() == Qt::ShiftModifier) {
+        switch (event.key()) {
+        case Qt::Key_PageUp:
+            return TerminalScroll {Rows, -page};
+        case Qt::Key_PageDown:
+            return TerminalScroll {Rows, page};
+        case Qt::Key_Home:
+            return TerminalScroll {ToTop};
+        case Qt::Key_End:
+            return TerminalScroll {ToBottom};
         }
-        switch (key) {
-        case Qt::Key_Plus:
-            return TerminalKey::NumpadAdd;
-        case Qt::Key_Minus:
-            return TerminalKey::NumpadSubtract;
-        case Qt::Key_Asterisk:
-            return TerminalKey::NumpadMultiply;
-        case Qt::Key_Slash:
-            return TerminalKey::NumpadDivide;
-        case Qt::Key_Period:
-        case Qt::Key_Comma:
-            return TerminalKey::NumpadDecimal;
-        case Qt::Key_Enter:
-        case Qt::Key_Return:
-            return TerminalKey::NumpadEnter;
-        case Qt::Key_Equal:
-            return TerminalKey::NumpadEqual;
-        default:
-            break;
+    } else if (event.modifiers() == (Qt::ControlModifier | Qt::ShiftModifier)) {
+        switch (event.key()) {
+        case Qt::Key_Up:
+            return TerminalScroll {Prompts, -1};
+        case Qt::Key_Down:
+            return TerminalScroll {Prompts, 1};
         }
     }
-    switch (key) {
-    case Qt::Key_QuoteLeft:
-    case Qt::Key_AsciiTilde:
-        return TerminalKey::Backquote;
-    case Qt::Key_Backslash:
-    case Qt::Key_Bar:
-        return TerminalKey::Backslash;
-    case Qt::Key_BracketLeft:
-    case Qt::Key_BraceLeft:
-        return TerminalKey::BracketLeft;
-    case Qt::Key_BracketRight:
-    case Qt::Key_BraceRight:
-        return TerminalKey::BracketRight;
-    case Qt::Key_Comma:
-    case Qt::Key_Less:
-        return TerminalKey::Comma;
-    case Qt::Key_0:
-    case Qt::Key_ParenRight:
-    case Qt::Key_1:
-    case Qt::Key_Exclam:
-    case Qt::Key_2:
-    case Qt::Key_At:
-    case Qt::Key_3:
-    case Qt::Key_NumberSign:
-    case Qt::Key_4:
-    case Qt::Key_Dollar:
-    case Qt::Key_5:
-    case Qt::Key_Percent:
-    case Qt::Key_6:
-    case Qt::Key_AsciiCircum:
-    case Qt::Key_7:
-    case Qt::Key_Ampersand:
-    case Qt::Key_8:
-    case Qt::Key_Asterisk:
-    case Qt::Key_9:
-    case Qt::Key_ParenLeft:
-        return TerminalKey::Digit;
-    case Qt::Key_Equal:
-    case Qt::Key_Plus:
-        return TerminalKey::Equal;
-    case Qt::Key_Minus:
-    case Qt::Key_Underscore:
-        return TerminalKey::Minus;
-    case Qt::Key_Period:
-    case Qt::Key_Greater:
-        return TerminalKey::Period;
-    case Qt::Key_Apostrophe:
-    case Qt::Key_QuoteDbl:
-        return TerminalKey::Quote;
-    case Qt::Key_Semicolon:
-    case Qt::Key_Colon:
-        return TerminalKey::Semicolon;
-    case Qt::Key_Slash:
-    case Qt::Key_Question:
-        return TerminalKey::Slash;
-    case Qt::Key_Space:
-        return TerminalKey::Space;
-    case Qt::Key_Return:
-    case Qt::Key_Enter:
-        return TerminalKey::Enter;
-    case Qt::Key_Backspace:
-        return TerminalKey::Backspace;
-    case Qt::Key_Tab:
-    case Qt::Key_Backtab:
-        return TerminalKey::Tab;
-    case Qt::Key_Escape:
-        return TerminalKey::Escape;
-    case Qt::Key_Home:
-        return TerminalKey::Home;
-    case Qt::Key_End:
-        return TerminalKey::End;
-    case Qt::Key_Insert:
-        return TerminalKey::Insert;
-    case Qt::Key_Delete:
-        return TerminalKey::Delete;
-    case Qt::Key_PageUp:
-        return TerminalKey::PageUp;
-    case Qt::Key_PageDown:
-        return TerminalKey::PageDown;
-    case Qt::Key_Up:
-        return TerminalKey::ArrowUp;
-    case Qt::Key_Down:
-        return TerminalKey::ArrowDown;
-    case Qt::Key_Left:
-        return TerminalKey::ArrowLeft;
-    case Qt::Key_Right:
-        return TerminalKey::ArrowRight;
-    default:
-        if (key >= Qt::Key_F1 && key <= Qt::Key_F12) {
-            return TerminalKey::Function;
-        }
-        return key >= Qt::Key_A && key <= Qt::Key_Z
-            ? std::optional<TerminalKey> {TerminalKey::Character}
-            : std::nullopt;
-    }
-}
-
-enum class HistoryMove {
-    PageUp,
-    PageDown,
-    Top,
-    Bottom,
-};
-
-std::optional<HistoryMove> historyMove(const QKeyEvent* event)
-{
-    if (event->modifiers() != Qt::ShiftModifier) {
-        return std::nullopt;
-    }
-    switch (event->key()) {
-    case Qt::Key_PageUp:
-        return HistoryMove::PageUp;
-    case Qt::Key_PageDown:
-        return HistoryMove::PageDown;
-    case Qt::Key_Home:
-        return HistoryMove::Top;
-    case Qt::Key_End:
-        return HistoryMove::Bottom;
-    default:
-        return std::nullopt;
-    }
-}
-
-int promptJump(const QKeyEvent* event)
-{
-    if (event->modifiers() != (Qt::ControlModifier | Qt::ShiftModifier)) {
-        return 0;
-    }
-    switch (event->key()) {
-    case Qt::Key_Up:
-        return -1;
-    case Qt::Key_Down:
-        return 1;
-    default:
-        return 0;
-    }
+    return std::nullopt;
 }
 
 QSet<int>& appKeys()
@@ -363,44 +140,25 @@ bool TerminalView::event(QEvent* event)
 void TerminalView::keyPressEvent(QKeyEvent* event)
 {
     refreshHoverLink(event);
-    if (!interactionAvailable() || m_runtime == nullptr || m_registry == nullptr || !terminalReady()) {
+    if (!interactionAvailable() || !terminalReady()) {
         QQuickItem::keyPressEvent(event);
         return;
     }
     if (event->key() == Qt::Key_C
         && event->modifiers().testFlags(Qt::ControlModifier | Qt::ShiftModifier)
         && copySelection()) {
-        m_copyShortcutActive = true;
+        m_takenKeys.insert(event->key());
         event->accept();
         return;
     }
-    if (const auto prompts = promptJump(event); prompts != 0) {
-        if (auto jumped = m_registry->jumpToPrompt(surfaceIdentity(), prompts); !jumped) {
-            emit operationError(jumped.error().message);
-        }
-        event->accept();
-        return;
-    }
-    if (const auto move = historyMove(event)) {
-        if (!event->isAutoRepeat()) {
-            m_historyKey = event->key();
-        }
-        const auto page = m_frame == nullptr ? 1 : std::max(1, static_cast<int>(m_frame->rows));
-        auto moved = *move == HistoryMove::Top ? m_registry->scrollViewportToTop(surfaceIdentity())
-            : *move == HistoryMove::Bottom    ? m_registry->scrollViewportToBottom(surfaceIdentity())
-                                              : m_registry->scrollViewport(
-                                                    surfaceIdentity(),
-                                                    *move == HistoryMove::PageUp ? -page : page);
-        if (!moved) {
-            emit operationError(moved.error().message);
-        }
+    if (const auto scroll = historyScroll(*event, m_frame->rows)) {
+        m_takenKeys.insert(event->key());
+        show(m_kernel->scroll(*scroll));
         event->accept();
         return;
     }
     if (isPasteShortcut(event)) {
-        if (!event->isAutoRepeat()) {
-            m_pasteShortcutKey = event->key();
-        }
+        m_takenKeys.insert(event->key());
         if (m_canSendInput && !event->isAutoRepeat()) {
             pasteClipboard(event->key() == Qt::Key_Insert ? selectionOrClipboard() : QClipboard::Clipboard);
         }
@@ -449,21 +207,9 @@ void TerminalView::keyPressEvent(QKeyEvent* event)
 void TerminalView::keyReleaseEvent(QKeyEvent* event)
 {
     refreshHoverLink(event);
-    if (event->key() == Qt::Key_C && m_copyShortcutActive) {
-        m_copyShortcutActive = false;
-        event->accept();
-        return;
-    }
-    if (m_pasteShortcutKey && event->key() == *m_pasteShortcutKey) {
+    if (m_takenKeys.contains(event->key())) {
         if (!event->isAutoRepeat()) {
-            m_pasteShortcutKey.reset();
-        }
-        event->accept();
-        return;
-    }
-    if (m_historyKey && event->key() == *m_historyKey) {
-        if (!event->isAutoRepeat()) {
-            m_historyKey.reset();
+            m_takenKeys.remove(event->key());
         }
         event->accept();
         return;
@@ -472,7 +218,7 @@ void TerminalView::keyReleaseEvent(QKeyEvent* event)
         event->accept();
         return;
     }
-    if (!interactionAvailable() || !terminalReady() || !m_canSendInput) {
+    if (!takesInput()) {
         QQuickItem::keyReleaseEvent(event);
         return;
     }
@@ -485,7 +231,7 @@ void TerminalView::keyReleaseEvent(QKeyEvent* event)
 
 void TerminalView::inputMethodEvent(QInputMethodEvent* event)
 {
-    if (!interactionAvailable() || !terminalReady() || !m_canSendInput) {
+    if (!takesInput()) {
         QQuickItem::inputMethodEvent(event);
         return;
     }
@@ -503,8 +249,7 @@ QVariant TerminalView::inputMethodQuery(const Qt::InputMethodQuery query) const
 {
     switch (query) {
     case Qt::ImEnabled:
-        return interactionAvailable() && m_runtime != nullptr && terminalReady()
-            && m_canSendInput;
+        return takesInput();
     case Qt::ImFont:
         return m_font;
     case Qt::ImCursorRectangle:
@@ -565,7 +310,7 @@ void TerminalView::mousePressEvent(QMouseEvent* event)
         return;
     }
     if (opensLinks(event->modifiers())) {
-        if (auto link = linkAtCell(*cell, true)) {
+        if (auto link = linkAtCell(*cell)) {
             m_pressedLink = std::move(*link);
             m_selecting = false;
             event->accept();
@@ -629,7 +374,7 @@ void TerminalView::mouseReleaseEvent(QMouseEvent* event)
         const auto cell = terminalCellAt(
             event->position(),
             CellHitTest::Strict);
-        const auto released = cell ? linkAtCell(*cell, true) : std::nullopt;
+        const auto released = cell ? linkAtCell(*cell) : std::nullopt;
         if (released && *released == *pressed) {
             activateLink(*released);
         }
@@ -641,9 +386,7 @@ void TerminalView::mouseReleaseEvent(QMouseEvent* event)
         return;
     }
     dragSelection(event->position(), event->modifiers());
-    if (m_registry != nullptr) {
-        m_registry->releaseSelection(surfaceIdentity());
-    }
+    m_kernel->releaseSelection();
     m_selecting = false;
     if (selectionOrClipboard() == QClipboard::Selection) {
         (void)copySelection(QClipboard::Selection);
@@ -673,7 +416,7 @@ void TerminalView::hoverLeaveEvent(QHoverEvent* event)
 
 void TerminalView::wheelEvent(QWheelEvent* event)
 {
-    if (!interactionAvailable() || !terminalReady() || m_registry == nullptr
+    if (!interactionAvailable() || !terminalReady()
         || (event->pixelDelta().y() == 0 && event->angleDelta().y() == 0)) {
         QQuickItem::wheelEvent(event);
         return;
@@ -692,8 +435,7 @@ void TerminalView::wheelEvent(QWheelEvent* event)
             (void)report();
         return;
     }
-    if (auto scrolled = m_registry->scrollViewport(surfaceIdentity(), rows); !scrolled)
-        emit operationError(scrolled.error().message);
+    show(m_kernel->scroll({TerminalScroll::By::Rows, rows}));
 }
 
 bool TerminalView::sendMouseEvent(
@@ -703,8 +445,7 @@ bool TerminalView::sendMouseEvent(
     const Qt::KeyboardModifiers keyboardModifiers,
     const bool anyButtonPressed)
 {
-    if (!interactionAvailable() || !m_canSendInput || m_registry == nullptr || m_runtime == nullptr
-        || !terminalReady()) {
+    if (!takesInput()) {
         return false;
     }
     if (action != TerminalMouseAction::Release && keyboardModifiers.testFlag(Qt::ShiftModifier)
@@ -712,11 +453,8 @@ bool TerminalView::sendMouseEvent(
         return false;
     }
     const auto cellSize = terminalCellSize();
-    if (cellSize.width() <= 0 || cellSize.height() <= 0
-        || width() <= 0 || height() <= 0) {
-        emit operationError(
-            QStringLiteral("Terminal mouse geometry is unavailable."));
-        return true;
+    if (cellSize.isEmpty() || width() <= 0 || height() <= 0) {
+        return false;
     }
     auto point = gridPoint(position);
     const auto grid = gridSize();
@@ -727,26 +465,21 @@ bool TerminalView::sendMouseEvent(
     } else if (point.x() < 0 || point.y() < 0 || point.x() >= grid.width() || point.y() >= grid.height()) {
         return false;
     }
-    auto encoded = m_registry->encodeMouse(
-        surfaceIdentity(),
-        {
-            .action = action,
-            .button = button,
-            .modifiers = modifiers(keyboardModifiers),
-            .x = static_cast<float>(point.x()),
-            .y = static_cast<float>(point.y()),
-            .screenWidth = static_cast<std::uint32_t>(
-                std::ceil(grid.width())),
-            .screenHeight = static_cast<std::uint32_t>(
-                std::ceil(grid.height())),
-            .cellWidth = static_cast<std::uint32_t>(
-                std::ceil(cellSize.width())),
-            .cellHeight = static_cast<std::uint32_t>(
-                std::ceil(cellSize.height())),
-            .anyButtonPressed = anyButtonPressed,
-        });
+    const auto pixels = [](const qreal size) { return static_cast<std::uint32_t>(std::ceil(size)); };
+    auto encoded = m_kernel->encodeMouse({
+        .action = action,
+        .button = button,
+        .modifiers = keyboardModifiers,
+        .x = static_cast<float>(point.x()),
+        .y = static_cast<float>(point.y()),
+        .screenWidth = pixels(grid.width()),
+        .screenHeight = pixels(grid.height()),
+        .cellWidth = pixels(cellSize.width()),
+        .cellHeight = pixels(cellSize.height()),
+        .anyButtonPressed = anyButtonPressed,
+    });
     if (!encoded) {
-        emit operationError(encoded.error().message);
+        refuse(encoded.error());
         return true;
     }
     if (encoded->isEmpty()) {
@@ -758,9 +491,6 @@ bool TerminalView::sendMouseEvent(
 
 void TerminalView::sendText(const QString& text)
 {
-    if (!interactionAvailable() || !m_canSendInput || m_runtime == nullptr || text.isEmpty()) {
-        return;
-    }
     (void)enqueueInput(text.toUtf8());
 }
 
@@ -774,8 +504,7 @@ auto TerminalView::clipboardTarget()
 
 void TerminalView::pasteClipboard(const QClipboard::Mode mode)
 {
-    if (!interactionAvailable() || !m_canSendInput || m_registry == nullptr || m_runtime == nullptr
-        || !terminalReady()) {
+    if (!takesInput()) {
         return;
     }
     auto* clipboard = QGuiApplication::clipboard();
@@ -805,9 +534,9 @@ void TerminalView::pasteClipboard(const QClipboard::Mode mode)
     auto bytes = text.toUtf8();
     if (!roomForInput(bytes.size()))
         return;
-    auto encoded = m_registry->encodePaste(surfaceIdentity(), std::move(bytes));
+    auto encoded = m_kernel->encodePaste(std::move(bytes));
     if (!encoded) {
-        emit operationError(encoded.error().message);
+        refuse(encoded.error());
         return;
     }
     (void)enqueueInput(std::move(*encoded));
@@ -825,7 +554,7 @@ void TerminalView::pastePicture(const QMimeData& mime)
         const auto ready = picture != nullptr && readyPicture(*picture, file).has_value();
         QMetaObject::invokeMethod(QCoreApplication::instance(), [target, ready, file] {
             auto* view = target();
-            const auto current = view && view->interactionAvailable() && view->terminalReady() && view->m_canSendInput;
+            const auto current = view && view->takesInput();
             if (!current || !ready) {
                 removePictureFiles({ file });
                 if (current)
@@ -844,8 +573,7 @@ void TerminalView::pastePicture(const QMimeData& mime)
 
 bool TerminalView::takesFiles(const QDropEvent& event) const
 {
-    return interactionAvailable() && m_canSendInput && m_registry != nullptr && m_runtime != nullptr && terminalReady()
-        && event.possibleActions().testFlag(Qt::CopyAction) && event.mimeData() != nullptr
+    return takesInput() && event.possibleActions().testFlag(Qt::CopyAction) && event.mimeData() != nullptr
         && !localFiles(*event.mimeData()).isEmpty();
 }
 
@@ -882,6 +610,7 @@ void TerminalView::applyClipboard(const TerminalClipboardOperations& operations)
         return;
     }
     const auto current = clipboardTarget();
+    bool asks = false;
     for (const auto& operation : operations) {
         if (!current())
             return;
@@ -898,54 +627,38 @@ void TerminalView::applyClipboard(const TerminalClipboardOperations& operations)
                    && m_canSendInput && window()->isActive()) {
             m_clipboardRead = operation;
             if (m_asksBeforeClipboardRead) {
-                emit clipboardReadRequested();
+                asks = true;
             } else {
                 answerClipboardRead(true);
             }
         }
     }
+    if (asks && current()) {
+        emit clipboardReadRequested();
+    }
 }
 
 bool TerminalView::sendKey(QKeyEvent* event, const TerminalKeyAction action)
 {
-    const auto key = terminalKey(event);
-    if (!interactionAvailable() || !m_canSendInput || !key || m_registry == nullptr
-        || m_runtime == nullptr) {
+    const auto key = terminalKey(*event);
+    if (!key || !takesInput()) {
         return false;
     }
     auto text = event->text();
-    const auto unshifted = unshiftedCodepoint(event->key());
-    if (unshifted != 0 && !text.isEmpty()) {
-        const auto hasControlText = text.size() != 1
-            || text.front().unicode() < QLatin1Char(' ').unicode()
-            || text.front().unicode() == 0x7f;
-        if (hasControlText) {
-            auto character = QChar(static_cast<char16_t>(unshifted));
-            if (event->modifiers().testFlag(Qt::ShiftModifier)) {
-                character = character.toUpper();
-            }
-            text = QString(character);
-        }
-    } else if (*key != TerminalKey::Character && *key != TerminalKey::Digit
-        && *key != TerminalKey::Backquote && *key != TerminalKey::Backslash
-        && *key != TerminalKey::BracketLeft && *key != TerminalKey::BracketRight
-        && *key != TerminalKey::Comma && *key != TerminalKey::Equal
-        && *key != TerminalKey::Minus && *key != TerminalKey::Period
-        && *key != TerminalKey::Quote && *key != TerminalKey::Semicolon
-        && *key != TerminalKey::Slash && *key != TerminalKey::Space) {
+    if (key->character == 0) {
         text.clear();
+    } else if (!text.isEmpty() && (text.size() != 1 || text.front() < u' ' || text.front() == u'\x7f')) {
+        const QChar character(static_cast<char16_t>(key->character));
+        text = event->modifiers().testFlag(Qt::ShiftModifier) ? character.toUpper() : character;
     }
-    auto encoded = m_registry->encodeKey(
-        surfaceIdentity(),
-        {
-            .key = *key,
-            .action = action,
-            .text = std::move(text),
-            .unshiftedCodepoint = unshifted,
-            .modifiers = modifiers(event->modifiers()),
-        });
+    auto encoded = m_kernel->encodeKey({
+        .key = *key,
+        .action = action,
+        .text = std::move(text),
+        .modifiers = event->modifiers(),
+    });
     if (!encoded) {
-        emit operationError(encoded.error().message);
+        refuse(encoded.error());
         return true;
     }
     (void)enqueueInput(std::move(*encoded));
@@ -962,15 +675,8 @@ bool TerminalView::roomForInput(qsizetype bytes)
 
 bool TerminalView::enqueueInput(QByteArray bytes)
 {
-    if (!interactionAvailable() || !m_canSendInput || bytes.isEmpty() || m_registry == nullptr
-        || m_runtime == nullptr || !terminalReady()) {
-        return false;
-    }
-    if (!roomForInput(bytes.size()))
-        return false;
-    auto bottom = m_registry->scrollViewportToBottom(surfaceIdentity());
-    if (!bottom) {
-        emit operationError(bottom.error().message);
+    if (!takesInput() || bytes.isEmpty() || !roomForInput(bytes.size())
+        || !show(m_kernel->scroll({TerminalScroll::By::ToBottom}))) {
         return false;
     }
     m_queuedInputBytes += bytes.size();
@@ -981,12 +687,11 @@ bool TerminalView::enqueueInput(QByteArray bytes)
 
 void TerminalView::drainInputQueue()
 {
-    if (!interactionAvailable() || !m_canSendInput || m_runtime == nullptr
-        || m_inputRetryQueued) {
+    if (m_inputRetryQueued || !takesInput()) {
         return;
     }
     for (int sent = 0; sent < 64 && !m_inputQueue.empty(); ++sent) {
-        auto result = m_runtime->sendTerminalInput(
+        const auto result = m_runtime->sendTerminalInput(
             m_subscription,
             m_expectedRuntimeIncarnationId,
             m_inputQueue.front());
@@ -997,50 +702,31 @@ void TerminalView::drainInputQueue()
             continue;
         }
         if (result.error().ffiResult == KODOSI_FFI_BUSY) {
-            const auto step = std::min<std::size_t>(
-                m_inputBackoffStep,
-                std::size(inputBackoffMilliseconds) - 1);
-            const auto epoch = m_attachmentEpoch.load(std::memory_order_acquire);
-            const auto inputGeneration = m_inputGeneration;
-            m_inputRetryQueued = true;
-            m_inputBackoffStep = static_cast<std::uint8_t>(
-                std::min<std::size_t>(
-                    step + 1,
-                    std::size(inputBackoffMilliseconds) - 1));
-            QTimer::singleShot(
-                inputBackoffMilliseconds[step],
-                this,
-                [this, epoch, inputGeneration] {
-                    if (m_attachmentEpoch.load(std::memory_order_acquire) != epoch
-                        || m_inputGeneration != inputGeneration) {
-                        return;
-                    }
-                    m_inputRetryQueued = false;
-                    drainInputQueue();
-                });
+            const auto milliseconds = inputBackoffMilliseconds[m_inputBackoffStep];
+            m_inputBackoffStep = std::min(m_inputBackoffStep + 1, std::size(inputBackoffMilliseconds) - 1);
+            drainInputQueueLater(milliseconds);
             return;
         }
-
-        const auto message = result.error().message;
         m_inputQueue.clear();
         m_queuedInputBytes = 0;
         m_inputBackoffStep = 0;
-        emit operationError(message);
+        emit operationError(result.error().message);
         return;
     }
     if (!m_inputQueue.empty()) {
-        const auto epoch = m_attachmentEpoch.load(std::memory_order_acquire);
-        const auto inputGeneration = m_inputGeneration;
-        m_inputRetryQueued = true;
-        QTimer::singleShot(0, this, [this, epoch, inputGeneration] {
-            if (m_attachmentEpoch.load(std::memory_order_acquire) != epoch
-                || m_inputGeneration != inputGeneration) {
-                return;
-            }
+        drainInputQueueLater(0);
+    }
+}
+
+void TerminalView::drainInputQueueLater(const int milliseconds)
+{
+    m_inputRetryQueued = true;
+    later(milliseconds, [this, generation = m_inputGeneration] {
+        if (generation == m_inputGeneration) {
             m_inputRetryQueued = false;
             drainInputQueue();
-        });
-    }
+        }
+    });
 }
 
 std::optional<QPoint> TerminalView::terminalCellAt(
@@ -1074,24 +760,20 @@ std::optional<QPoint> TerminalView::terminalCellAt(
     return QPoint(column, row);
 }
 
-std::optional<QString> TerminalView::linkAtCell(const QPoint& cell, const bool reportFailure)
+std::optional<QString> TerminalView::linkAtCell(const QPoint& cell)
 {
-    if (m_registry == nullptr || !m_frame) {
+    if (!m_frame) {
         return std::nullopt;
     }
     const auto column = static_cast<std::uint16_t>(cell.x());
     const auto row = static_cast<std::uint16_t>(cell.y());
     if (const auto* shown = m_frame->cell(column, row); shown != nullptr && shown->hyperlink) {
-        auto value = m_registry->linkAt(surfaceIdentity(), m_frame->viewportRevision, column, row);
-        if (!value) {
-            if (reportFailure
-                && value.error().code != GhosttyTerminalKernel::Failure::Code::StaleFrame) {
-                emit operationError(value.error().message);
-            }
+        auto link = m_kernel->linkAt(m_frame->viewportRevision, column, row);
+        if (!link) {
             return std::nullopt;
         }
-        if (!value->isEmpty()) {
-            return *value;
+        if (!link->isEmpty()) {
+            return *link;
         }
     }
     return terminalTextLinkAt(*m_frame, column, row);
@@ -1137,7 +819,7 @@ void TerminalView::copyText(const QString& text)
 void TerminalView::updateHoverLink(const QPointF& position, const Qt::KeyboardModifiers modifiers)
 {
     const auto cell = opensLinks(modifiers) ? terminalCellAt(position, CellHitTest::Strict) : std::nullopt;
-    if (cell && linkAtCell(*cell, false)) {
+    if (cell && linkAtCell(*cell)) {
         setCursor(Qt::PointingHandCursor);
     } else {
         showTerminalPointer();
@@ -1224,13 +906,12 @@ TerminalSelectionPointer TerminalView::selectionPointer(const QPoint& cell, cons
 
 void TerminalView::pressSelection(const QMouseEvent* event, const QPoint& cell)
 {
-    if (m_registry == nullptr || m_frame == nullptr) {
+    if (m_frame == nullptr) {
         return;
     }
     constexpr std::uint64_t nanosecondsPerMillisecond = 1'000'000;
     const auto interval = std::max(0, QGuiApplication::styleHints()->mouseDoubleClickInterval());
-    auto selected = m_registry->pressSelection(
-        surfaceIdentity(),
+    m_selecting = show(m_kernel->pressSelection(
         m_frame->viewportRevision,
         {
             .pointer = selectionPointer(cell, event->position()),
@@ -1238,39 +919,26 @@ void TerminalView::pressSelection(const QMouseEvent* event, const QPoint& cell)
             .repeatIntervalNs = static_cast<std::uint64_t>(interval) * nanosecondsPerMillisecond,
             .repeatDistance = terminalCellSize().width() * devicePixelRatio(),
             .output = event->modifiers().testFlag(Qt::ControlModifier),
-        });
-    m_selecting = selected.has_value();
-    if (!selected && !selected.error().isRecoverableHitTestRace()) {
-        emit operationError(selected.error().message);
-    }
+        }));
 }
 
 void TerminalView::dragSelection(const QPointF& position, const Qt::KeyboardModifiers modifiers)
 {
     const auto cell = terminalCellAt(position, CellHitTest::ClampToViewport);
-    if (m_registry == nullptr || m_frame == nullptr || !cell) {
+    if (!cell) {
         return;
     }
     const auto size = terminalCellSize() * devicePixelRatio();
-    auto selected = m_registry->dragSelection(
-        surfaceIdentity(),
+    m_selecting = show(m_kernel->dragSelection(
         m_frame->viewportRevision,
         {
             .pointer = selectionPointer(*cell, position),
             .cellWidth = static_cast<std::uint32_t>(std::lround(size.width())),
             .screenHeight = static_cast<std::uint32_t>(std::lround(size.height() * m_frame->rows)),
             .rectangle = modifiers.testFlags(Qt::ControlModifier | Qt::AltModifier),
-        });
-    if (!selected) {
-        if (selected.error().isRecoverableHitTestRace()) {
-            m_selecting = false;
-            if (auto cleared = m_registry->clearSelection(surfaceIdentity());
-                !cleared) {
-                emit operationError(cleared.error().message);
-            }
-            return;
-        }
-        emit operationError(selected.error().message);
+        }));
+    if (!m_selecting) {
+        show(m_kernel->clearSelection());
     }
 }
 
@@ -1302,12 +970,12 @@ void TerminalView::answerClipboardRead(const bool allowed)
 
 bool TerminalView::copySelection(const QClipboard::Mode mode)
 {
-    if (m_registry == nullptr) {
+    if (m_kernel == nullptr) {
         return false;
     }
-    auto text = m_registry->selectedText(surfaceIdentity());
+    const auto text = m_kernel->selectedText();
     if (!text) {
-        emit operationError(text.error().message);
+        refuse(text.error());
         return true;
     }
     if (text->isEmpty()) {

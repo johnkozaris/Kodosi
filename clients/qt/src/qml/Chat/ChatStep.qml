@@ -12,7 +12,7 @@ Column {
     required property Models.SessionChat chat
     required property Look look
     readonly property var detail: step.detail || ({})
-    readonly property bool open: step.opens === true && chat.opened.indexOf(step.id) >= 0
+    readonly property bool open: step.opens === true && chat.thread.opened.includes(step.id)
 
     signal held()
     signal linkActivated(string link)
@@ -20,32 +20,24 @@ Column {
 
     spacing: 4
 
-    AbstractButton {
+    KKey {
         id: line
 
         width: root.width
         implicitHeight: KodosiTheme.scaled(24)
-        hoverEnabled: true
+        tip: root.step.target || ""
+        focusInk: root.look.accentStrong
         activeFocusOnTab: root.step.opens === true
         objectName: "chat.step." + root.step.id
         Accessible.role: root.step.opens ? Accessible.Button : Accessible.StaticText
         Accessible.name: [root.step.words, sign.label || stateWords.text].filter(Boolean).join(", ")
-        ToolTip.visible: hovered && (root.step.target || "").length > 0
-        ToolTip.text: root.step.target || ""
-        ToolTip.delay: Tip.delay
         onClicked: {
             if (!root.step.opens)
                 return
             root.held()
-            root.chat.toggle(root.step.id)
+            root.chat.thread.toggle(root.step.id)
         }
 
-        background: Rectangle {
-            radius: KodosiTheme.radiusXs
-            color: "transparent"
-            border.width: line.visualFocus ? 1.5 : 0
-            border.color: root.look.accentStrong
-        }
         contentItem: Item {
             StepMark {
                 x: -26
@@ -96,18 +88,13 @@ Column {
                     radius: 3
                     color: root.look.caution
                 }
-                KIcon {
+                FoldTriangle {
                     id: chevron
 
                     anchors.verticalCenter: parent.verticalCenter
                     visible: root.step.opens === true
-                    width: KodosiTheme.scaled(10)
-                    height: KodosiTheme.scaled(10)
-                    name: "disclosure"
-                    rotation: root.open ? 90 : 0
+                    open: root.open
                     color: root.look.inkFaint
-
-                    Behavior on rotation { NumberAnimation { duration: KodosiTheme.motionSnappy; easing.type: Easing.OutCubic } }
                 }
             }
         }
@@ -145,8 +132,7 @@ Column {
 
                     KIcon {
                         anchors.verticalCenter: parent.verticalCenter
-                        width: KodosiTheme.scaled(11)
-                        height: KodosiTheme.scaled(11)
+                        size: KodosiTheme.scaled(11)
                         name: "sync"
                         color: root.look.inkFaint
                     }
@@ -187,17 +173,10 @@ Column {
                                 font.family: "monospace"
                                 font.pixelSize: KodosiTheme.fontCaption
                             }
-                            PlainLabel {
-                                text: "+" + (fileBlock.modelData.added ?? 0)
-                                color: root.look.ready
-                                font.family: "monospace"
-                                font.pixelSize: KodosiTheme.fontCaption
-                            }
-                            PlainLabel {
-                                text: "−" + (fileBlock.modelData.removed ?? 0)
-                                color: root.look.danger
-                                font.family: "monospace"
-                                font.pixelSize: KodosiTheme.fontCaption
+                            ChangeCount {
+                                added: fileBlock.modelData.added ?? 0
+                                removed: fileBlock.modelData.removed ?? 0
+                                look: root.look
                             }
                         }
                         ChangeLines {

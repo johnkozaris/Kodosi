@@ -6,10 +6,6 @@
 #include <utility>
 
 namespace kodosi {
-namespace {
-constexpr qsizetype mostQuestions = 32;
-}
-
 SharingModel::SharingModel(Workspace& workspace)
     : m_workspace(workspace)
 {
@@ -55,10 +51,6 @@ void SharingModel::apply(const QString& type, const QJsonObject& event)
     if (id.isEmpty() || question.title.isEmpty() || question.message.isEmpty() || question.consent.isEmpty()
         || question.confirm.isEmpty() || (!asker.isString() && !asker.isNull()) || question.readSeconds < 0) {
         m_faults.unreadable(type, QStringLiteral("its question is incomplete"));
-        return;
-    }
-    if (m_questions.size() >= mostQuestions) {
-        m_faults.unreadable(type, QStringLiteral("%1 questions wait already").arg(mostQuestions));
         return;
     }
     const bool askedOutsideTheApp = !question.asker.isEmpty();

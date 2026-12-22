@@ -1,6 +1,8 @@
 #pragma once
 
 #include "presentation/chat/ChatProse.hpp"
+#include "presentation/dosi/DosiFile.hpp"
+#include "presentation/DraftAttachments.hpp"
 #include "presentation/KeyedListModel.hpp"
 
 #include <QByteArray>
@@ -21,58 +23,6 @@ namespace kodosi {
 class SessionCatalogModel;
 class Workspace;
 
-class DosiModel;
-
-class DosiFile final : public QObject {
-    Q_OBJECT
-    Q_PROPERTY(QString name READ name CONSTANT FINAL)
-    Q_PROPERTY(QString text READ text WRITE setText NOTIFY changed FINAL)
-    Q_PROPERTY(bool edited READ edited NOTIFY changed FINAL)
-    Q_PROPERTY(bool loaded READ loaded NOTIFY changed FINAL)
-    Q_PROPERTY(bool dirty READ dirty NOTIFY changed FINAL)
-    Q_PROPERTY(bool saving READ saving NOTIFY changed FINAL)
-    Q_PROPERTY(QString message READ message NOTIFY changed FINAL)
-
-public:
-    DosiFile(DosiModel& owner, QString name);
-
-    QString name() const { return m_name; }
-    QString text() const { return m_text; }
-    void setText(const QString& text);
-    bool edited() const { return m_stored && m_stored->edited; }
-    bool loaded() const { return m_stored.has_value(); }
-    bool dirty() const { return m_stored && (!m_problem.isEmpty() || m_text != m_stored->text); }
-    bool saving() const { return m_saving; }
-    QString message() const { return m_message.isEmpty() ? m_problem : m_message; }
-
-    Q_INVOKABLE void load(bool discardEdits = false);
-    Q_INVOKABLE void save();
-    Q_INVOKABLE void restore();
-
-signals:
-    void changed();
-
-private:
-    friend class DosiModel;
-    DosiModel& m_owner;
-    const QString m_name;
-    QString m_text;
-    struct Stored {
-        QString text;
-        QString revision;
-        bool edited;
-    };
-    std::optional<Stored> m_stored;
-    QString m_request;
-    QString m_message;
-    QString m_problem;
-    bool m_saving = false;
-
-    void submit(QJsonValue text);
-    void finish(const QJsonObject& event, const QString& submitted);
-    void clear();
-};
-
 class DosiModel final : public QObject {
     Q_OBJECT
     Q_PROPERTY(QString state READ state NOTIFY changed FINAL)
@@ -86,15 +36,14 @@ class DosiModel final : public QObject {
     Q_PROPERTY(bool empty READ empty NOTIFY changed FINAL)
     Q_PROPERTY(QString liveTurn READ liveTurn NOTIFY changed FINAL)
     Q_PROPERTY(bool pending READ pending NOTIFY changed FINAL)
-    Q_PROPERTY(kodosi::KeyedListModel* thread READ thread CONSTANT FINAL)
+    Q_PROPERTY(kodosi::ChatTranscript* thread READ thread CONSTANT FINAL)
     Q_PROPERTY(QVariantMap terminalQuestions READ terminalQuestions NOTIFY changed FINAL)
     Q_PROPERTY(QVariantMap touches READ touches NOTIFY touchesChanged FINAL)
     Q_PROPERTY(QVariantMap details READ details NOTIFY changed FINAL)
     Q_PROPERTY(kodosi::DosiFile* instructions READ instructions CONSTANT FINAL)
     Q_PROPERTY(kodosi::DosiFile* memory READ memory CONSTANT FINAL)
     Q_PROPERTY(QString draft READ draft WRITE setDraft NOTIFY draftChanged FINAL)
-    Q_PROPERTY(QStringList attachmentNames READ attachmentNames NOTIFY draftChanged FINAL)
-    Q_PROPERTY(quint64 draftVersion READ draftVersion NOTIFY draftChanged FINAL)
+    Q_PROPERTY(kodosi::DraftAttachments* attachments READ attachments CONSTANT FINAL)
     Q_PROPERTY(bool sending READ sending NOTIFY draftChanged FINAL)
     Q_PROPERTY(QVariantMap canvas READ canvas NOTIFY canvasChanged FINAL)
 
@@ -112,7 +61,7 @@ public:
     bool empty() const { return m_items.isEmpty(); }
     QString liveTurn() const;
     bool pending() const;
-    KeyedListModel* thread() { return &m_thread; }
+    ChatTranscript* thread() { return &m_thread; }
     Q_INVOKABLE [[nodiscard]] kodosi::KeyedListModel* prose(const QString& id) const { return m_thread.prose(id); }
     QVariantMap terminalQuestions() const { return m_terminalQuestions; }
     QVariantMap touches() const { return m_touches; }
@@ -121,13 +70,9 @@ public:
     DosiFile* memory() { return &m_memory; }
     QString draft() const { return m_draft; }
     void setDraft(const QString& draft);
-    QStringList attachmentNames() const;
-    quint64 draftVersion() const { return m_draftVersion; }
-    bool sending() const { return m_sending != nullptr; }
-    Q_INVOKABLE void addFiles(const QList<QUrl>& files, quint64 version);
-    Q_INVOKABLE bool addInk(const QString& encoded);
-    Q_INVOKABLE bool pasteFiles();
-    Q_INVOKABLE void removeFile(int index);
+    DraftAttachments* attachments() { return &m_attachments; }
+    bool sending() const { return m_attachments.sending(); }
+    void addPicked(const QList<QUrl>& files, quint64 version);
     QVariantMap canvas() const;
 
     Q_INVOKABLE void send(const QString& text = {});
@@ -157,20 +102,10 @@ private:
     friend class Workspace;
     friend class DosiFile;
 
-    /// The words and files of a message stay in the box until its receipt.
-    struct Submission {
-        QString words;
-        QStringList pictures;
-        ~Submission();
-    };
     struct Pending {
         QString operation;
         QString value;
         DosiFile* file = nullptr;
-    };
-    struct DraftFile {
-        QString path;
-        QByteArray ink;
     };
 
     Workspace& m_workspace;
@@ -186,10 +121,9 @@ private:
     QHash<QString, Pending> m_pending;
     QString m_seenTurn;
     QString m_draft;
-    QList<DraftFile> m_files;
-    std::shared_ptr<Submission> m_sending;
-    /// A new number retires the files that someone still picks for the account that left.
-    quint64 m_draftVersion = 0;
+    /// The words that are underway. They stay in the box until the receipt.
+    QString m_sentWords;
+    DraftAttachments m_attachments;
     bool m_primed = false;
     bool m_earlier = false;
     bool m_loadingEarlier = false;
@@ -213,7 +147,6 @@ private:
     QVariantMap workRow(const QJsonArray& indices, const QJsonObject& work, bool starts) const;
     QVariantMap row(const QVariantMap& item, bool starts, const QVariantMap& file) const;
     void reset();
-    qint64 attachmentBytes() const;
     void finishSend(bool accepted);
 };
 

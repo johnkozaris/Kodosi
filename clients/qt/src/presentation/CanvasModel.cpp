@@ -712,7 +712,7 @@ bool CanvasModel::attach(const QUrl& file, const Request& request)
         { QStringLiteral("requestId"), id }, { QStringLiteral("sessionId"), request.sessionId },
         { QStringLiteral("path"), QDir::toNativeSeparators(file.toLocalFile()) },
         { QStringLiteral("page"), request.asked == Asked::Give } };
-    if (const auto sent = m_commands.send(QJsonDocument(command).toJson(QJsonDocument::Compact)); !sent) {
+    if (const auto sent = m_commands.send(command); !sent) {
         emit problem(sent.error().message);
         return false;
     }
@@ -755,7 +755,7 @@ QString CanvasModel::ask(Asked asked, const QString& sessionId, QJsonObject requ
     const QJsonObject command { { QStringLiteral("type"), QStringLiteral("canvas.request") },
         { QStringLiteral("requestId"), id }, { QStringLiteral("sessionId"), sessionId },
         { QStringLiteral("request"), request } };
-    if (const auto sent = m_commands.send(QJsonDocument(command).toJson(QJsonDocument::Compact)); !sent)
+    if (const auto sent = m_commands.send(command); !sent)
         return sent.error().message;
     m_requests.insert(id, { asked, sessionId, key });
     return {};

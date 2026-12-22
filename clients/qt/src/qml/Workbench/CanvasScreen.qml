@@ -316,8 +316,7 @@ Item {
                         }
                         KIcon {
                             visible: marker.verified && !marker.box?.note
-                            implicitWidth: 12
-                            implicitHeight: 12
+                            size: 12
                             name: "check"
                             color: KodosiTheme.ready
                         }

@@ -78,7 +78,7 @@ void Notes::send(qulonglong notebook, const QString& frame)
     const QJsonObject command { { QStringLiteral("type"), QStringLiteral("notes.send") },
         { QStringLiteral("requestId"), QUuid::createUuidV7().toString(QUuid::WithoutBraces) },
         { QStringLiteral("notebook"), static_cast<qint64>(notebook) }, { QStringLiteral("frame"), frame } };
-    (void)m_commands.send(QJsonDocument(command).toJson(QJsonDocument::Compact));
+    (void)m_commands.send(command);
 }
 
 void Notes::add(const QString& words)

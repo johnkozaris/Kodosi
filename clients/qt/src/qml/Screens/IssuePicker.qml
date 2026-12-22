@@ -67,7 +67,7 @@ ColumnLayout {
         spacing: 1
         model: root.rows
         ScrollBar.vertical: KScrollBar {}
-        delegate: AbstractButton {
+        delegate: KKey {
             id: row
 
             required property var modelData
@@ -75,6 +75,7 @@ ColumnLayout {
 
             width: ListView.view.width
             height: modelData.failed ? caption.implicitHeight + 10 : modelData.header ? 28 : 34
+            radius: KodosiTheme.radiusMd
             hoverEnabled: !modelData.header
             enabled: !modelData.header && !imported
             Accessible.name: modelData.header ? modelData.name : imported ? qsTr("%1 is a task").arg(modelData.title) : qsTr("Add %1 to tasks").arg(modelData.title)
@@ -82,8 +83,7 @@ ColumnLayout {
                 spacing: 10
                 KIcon {
                     Layout.leftMargin: 8
-                    Layout.preferredWidth: row.modelData.header ? 11 : 13
-                    Layout.preferredHeight: row.modelData.header ? 11 : 13
+                    size: row.modelData.header ? 11 : 13
                     name: row.modelData.header ? "repository" : "issue"
                     color: row.modelData.header ? KodosiTheme.inkFaint : row.modelData.byNumber ? KodosiTheme.inkMuted : KodosiTheme.ready
                 }
@@ -106,8 +106,7 @@ ColumnLayout {
                 KIcon {
                     visible: !row.modelData.header
                     Layout.rightMargin: 8
-                    Layout.preferredWidth: KodosiTheme.scaled(12)
-                    Layout.preferredHeight: KodosiTheme.scaled(12)
+                    size: KodosiTheme.scaled(12)
                     name: row.imported ? "check" : "add"
                     color: row.imported ? KodosiTheme.ready : KodosiTheme.inkMuted
                 }

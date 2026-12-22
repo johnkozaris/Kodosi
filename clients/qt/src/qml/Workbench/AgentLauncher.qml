@@ -364,7 +364,7 @@ ColumnLayout {
                 Accessible.role: Accessible.PageTabList
                 Accessible.name: qsTr("Agents")
 
-                component Mark: AbstractButton {
+                component Mark: KKey {
                     id: mark
 
                     required property var modelData
@@ -372,18 +372,15 @@ ColumnLayout {
                     readonly property string title: modelData.kind === "shell" ? qsTr("Terminal") : Models.DesktopSettings.agentLabel(modelData.kind)
 
                     objectName: "launcher.agent." + (modelData.id || "shell")
-                    Accessible.id: objectName
                     Accessible.name: title
                     Accessible.role: Accessible.PageTab
                     Accessible.selected: selected
-                    ToolTip.visible: hovered && !selected
-                    ToolTip.delay: Tip.delay
-                    ToolTip.text: modelData.installed ? title : qsTr("%1 is not on this computer").arg(title)
-                    activeFocusOnTab: true
-                    hoverEnabled: true
+                    give: 0.96
+                    tip: !selected ? modelData.installed ? title : qsTr("%1 is not on this computer").arg(title) : ""
+                    radius: KodosiTheme.radiusSm
+                    focusInk: root.look.accent
                     height: tabsRow.height
                     width: markRow.implicitWidth + (selected ? 24 : 16)
-                    scale: pressed ? 0.96 : 1
                     clip: true
 
                     Behavior on width { NumberAnimation { duration: KodosiTheme.motionSnappy; easing.type: Easing.OutCubic } }
@@ -429,8 +426,6 @@ ColumnLayout {
                             height: parent.height - 4
                             radius: KodosiTheme.radiusSm
                             color: mark.hovered && !mark.selected ? root.look.bandHover : "transparent"
-                            border.width: mark.visualFocus ? 1.5 : 0
-                            border.color: root.look.accent
 
                             Behavior on color { ColorAnimation { duration: KodosiTheme.motionHover } }
                         }
@@ -449,18 +444,15 @@ ColumnLayout {
 
                     Mark {}
                 }
-                AbstractButton {
+                KKey {
                     id: more
 
                     visible: tabsRow.hidden > 0
                     objectName: "launcher.more"
-                    Accessible.id: objectName
                     Accessible.name: root.showsAll ? qsTr("Hide agents that are not on this computer") : qsTr("Show %1 more agents").arg(tabsRow.hidden)
-                    ToolTip.visible: hovered
-                    ToolTip.delay: Tip.delay
-                    ToolTip.text: Accessible.name
-                    activeFocusOnTab: true
-                    hoverEnabled: true
+                    tip: Accessible.name
+                    radius: KodosiTheme.radiusSm
+                    focusInk: root.look.accent
                     width: Math.max(30, folded.implicitWidth + 14)
                     height: tabsRow.height
                     onClicked: root.showsAll = !root.showsAll
@@ -470,8 +462,7 @@ ColumnLayout {
                         KIcon {
                             anchors.centerIn: parent
                             visible: root.showsAll
-                            width: 13
-                            height: 13
+                            size: 13
                             name: "chevron-left"
                             color: more.hovered ? root.look.ink : root.look.inkMuted
                         }
@@ -491,8 +482,6 @@ ColumnLayout {
                         height: parent.height - 4
                         radius: KodosiTheme.radiusSm
                         color: more.hovered ? root.look.bandHover : "transparent"
-                        border.width: more.visualFocus ? 1.5 : 0
-                        border.color: root.look.accent
                     }
                 }
                 Item {
@@ -522,7 +511,7 @@ ColumnLayout {
                 spacing: 5
                 objectName: "launcher.place"
 
-                AbstractButton {
+                KKey {
                     id: computerKey
 
                     readonly property bool open: root.menuKind === "computer"
@@ -530,24 +519,21 @@ ColumnLayout {
                     anchors.verticalCenter: parent.verticalCenter
                     visible: root.picksComputer
                     objectName: "launcher.computer"
-                    Accessible.id: objectName
                     Accessible.name: qsTr("Computer")
                     Accessible.description: root.computerName
-                    ToolTip.visible: hovered && !open
-                    ToolTip.delay: Tip.delay
-                    ToolTip.text: qsTr("Computer")
-                    activeFocusOnTab: true
-                    hoverEnabled: true
+                    give: 0.96
+                    tip: !open ? qsTr("Computer") : ""
+                    radius: KodosiTheme.radiusSm
+                    focusInk: root.look.accent
                     height: KodosiTheme.scaled(26)
                     leftPadding: 8
                     rightPadding: 8
-                    scale: pressed ? 0.96 : 1
                     onClicked: root.toggleMenu("computer")
 
                     contentItem: Row {
                         spacing: 5
 
-                        KIcon { anchors.verticalCenter: parent.verticalCenter; width: KodosiTheme.scaled(13); height: KodosiTheme.scaled(13); name: Models.Devices.computerIcons[root.computer] || "machines"; color: root.look.inkMuted }
+                        KIcon { anchors.verticalCenter: parent.verticalCenter; size: KodosiTheme.scaled(13); name: Models.Devices.computerIcons[root.computer] || "machines"; color: root.look.inkMuted }
                         PlainLabel {
                             anchors.verticalCenter: parent.verticalCenter
                             width: Math.min(implicitWidth, 150)
@@ -558,8 +544,7 @@ ColumnLayout {
                         }
                         KIcon {
                             anchors.verticalCenter: parent.verticalCenter
-                            width: KodosiTheme.scaled(11)
-                            height: KodosiTheme.scaled(11)
+                            size: KodosiTheme.scaled(11)
                             name: "chevron-down"
                             color: computerKey.open ? root.look.accent : root.look.inkMuted
                             rotation: computerKey.open ? 180 : 0
@@ -570,8 +555,6 @@ ColumnLayout {
                     background: Rectangle {
                         radius: KodosiTheme.radiusSm
                         color: computerKey.hovered || computerKey.open ? root.look.bandHover : "transparent"
-                        border.width: computerKey.visualFocus ? 1.5 : 0
-                        border.color: root.look.accent
 
                         Behavior on color { ColorAnimation { duration: KodosiTheme.motionHover } }
                     }
@@ -579,8 +562,7 @@ ColumnLayout {
                 KIcon {
                     anchors.verticalCenter: parent.verticalCenter
                     visible: !root.picksComputer
-                    width: KodosiTheme.scaled(13)
-                    height: KodosiTheme.scaled(13)
+                    size: KodosiTheme.scaled(13)
                     name: Models.Devices.computerIcons[""]
                     color: root.look.inkMuted
                 }
@@ -615,7 +597,6 @@ ColumnLayout {
                     variant: KButton.Ghost
                     text: qsTr("Try again")
                     objectName: "launcher.offline.retry"
-                    Accessible.id: objectName
 
                     onClicked: Models.Account.retryConnection()
                 }
@@ -626,7 +607,6 @@ ColumnLayout {
                     terminalLook: root.look
                     size: 26
                     objectName: "launcher.close"
-                    Accessible.id: objectName
                     Accessible.name: qsTr("Close")
 
                     onClicked: root.closeRequested()
@@ -689,12 +669,9 @@ ColumnLayout {
                         title: folderPicker.folderName(root.directory)
                         open: root.menuKind === "folder"
                         objectName: "launcher.folder"
-                        Accessible.id: objectName
                         Accessible.name: qsTr("Folder")
-                        ToolTip.visible: hovered && !open
-                        ToolTip.text: folderPicker.shown(root.directory)
-                        ToolTip.delay: Tip.delay
-                        glyph: KIcon { width: KodosiTheme.scaled(13); height: KodosiTheme.scaled(13); name: "folder"; solid: true; color: KodosiTheme.tileTeal }
+                        tip: open ? "" : folderPicker.shown(root.directory)
+                        glyph: KIcon { size: KodosiTheme.scaled(13); name: "folder"; solid: true; color: KodosiTheme.tileTeal }
                         onClicked: root.toggleMenu("folder")
                     }
                     Text {
@@ -732,12 +709,9 @@ ColumnLayout {
                         title: root.accountTitle(root.account)
                         open: root.menuKind === "account"
                         objectName: "launcher.account"
-                        Accessible.id: objectName
                         Accessible.name: qsTr("Account")
-                        ToolTip.visible: hovered && !open && ToolTip.text.length > 0
-                        ToolTip.text: [root.account ? root.account.identity || "" : "", root.accountUsage ? root.accountUsage.spoken : ""]
+                        tip: open ? "" : [root.account ? root.account.identity || "" : "", root.accountUsage ? root.accountUsage.spoken : ""]
                             .filter(part => part.length > 0).join("\n")
-                        ToolTip.delay: Tip.delay
                         glyph: AccountMark {
                             size: root.accountUsage || loading ? 20 : 16
                             Behavior on size { NumberAnimation { duration: KodosiTheme.motionSpring; easing.type: Easing.OutBack; easing.overshoot: KodosiTheme.overshoot } }
@@ -762,13 +736,12 @@ ColumnLayout {
                         loading: !root.modelSet && root.loadingModels
                         open: root.menuKind === "model"
                         objectName: "launcher.model"
-                        Accessible.id: objectName
                         Accessible.name: qsTr("Model and effort")
                         Accessible.description: [modelKey.title]
                             .concat(root.effortLevel >= 0 ? [Models.DesktopSettings.effortLabel(root.effortId)] : [])
                             .concat(root.contextLabel.length > 0 ? [root.contextLabel] : [])
                             .concat(root.fast ? [qsTr("Fast mode")] : []).join(", ")
-                        glyph: KIcon { width: KodosiTheme.scaled(13); height: KodosiTheme.scaled(13); name: "agent"; color: Identity.kindTint(root.agentId) }
+                        glyph: KIcon { size: KodosiTheme.scaled(13); name: "agent"; color: Identity.kindTint(root.agentId) }
                         accessoryShown: root.effortLevel >= 0 || root.contextLabel.length > 0 || root.fast
                         accessory: Row {
                             spacing: 5
@@ -793,8 +766,7 @@ ColumnLayout {
                             KIcon {
                                 anchors.verticalCenter: parent.verticalCenter
                                 visible: root.fast
-                                width: KodosiTheme.scaled(11)
-                                height: KodosiTheme.scaled(11)
+                                size: KodosiTheme.scaled(11)
                                 name: "bolt"
                                 solid: true
                                 color: root.look.accent
@@ -811,14 +783,12 @@ ColumnLayout {
                         quiet: root.permissions === root.defaultPermissions && root.output === root.defaultOutput && root.chat === root.offersChat
                         open: root.menuKind === "modes"
                         objectName: "launcher.modes"
-                        Accessible.id: objectName
                         Accessible.name: qsTr("More")
                         Accessible.description: [AgentOptions.permissionLabel(root.permissions)]
                             .concat(root.outputs.length === 0 ? [] : [AgentOptions.outputLabel(root.output)])
                             .concat(root.offersChat ? [root.chat ? qsTr("Chat") : qsTr("Terminal")] : []).join(", ")
                         glyph: KIcon {
-                            width: KodosiTheme.scaled(11)
-                            height: KodosiTheme.scaled(11)
+                            size: KodosiTheme.scaled(11)
                             name: "more"
                             color: root.permissions === "unrestricted" ? root.look.caution : Identity.kindTint(root.agentId)
                         }
@@ -863,7 +833,6 @@ ColumnLayout {
                         hint: root.hint
                         clearsOnEscape: !root.inSheet
                         objectName: "launcher.prompt"
-                        Accessible.id: objectName
                         Accessible.name: root.info ? qsTr("First prompt") : qsTr("Command")
                         onCommandChanged: root.showDraft()
                         onTextChanged: Models.DesktopState.editLauncher(command, text, root.computer, root.directory)
@@ -886,17 +855,13 @@ ColumnLayout {
             title: root.projectName
             open: root.menuKind === "project"
             objectName: "launcher.project"
-            Accessible.id: objectName
             Accessible.name: qsTr("Project")
-            ToolTip.visible: hovered && !open
-            ToolTip.text: Accessible.name
-            ToolTip.delay: Tip.delay
-            glyph: KIcon { width: KodosiTheme.scaled(14); height: width; name: "projects"; color: root.look.inkMuted }
+            tip: open ? "" : Accessible.name
+            glyph: KIcon { size: KodosiTheme.scaled(14); name: "projects"; color: root.look.inkMuted }
             onClicked: root.toggleMenu("project")
         }
         KButton {
             objectName: "launcher.start"
-            Accessible.id: objectName
             variant: KButton.Primary
             iconName: "return"
             iconTrailing: true
@@ -912,10 +877,7 @@ ColumnLayout {
             glyph: "history"
             size: 32
             objectName: "launcher.resume"
-            Accessible.id: objectName
             Accessible.name: qsTr("Resume a conversation")
-            ToolTip.visible: hovered
-            ToolTip.text: Accessible.name
             onClicked: root.resumeRequested()
         }
     }
@@ -1036,7 +998,6 @@ ColumnLayout {
                         Layout.fillWidth: true
                         placeholderText: qsTr("work, personal…")
                         objectName: "launcher.account.name"
-                        Accessible.id: objectName
                         Accessible.name: qsTr("Account name")
                         Keys.onEscapePressed: root.closeMenu()
                         onAccepted: newAccount.submit()
@@ -1047,7 +1008,6 @@ ColumnLayout {
                         working: root.launcher.addingAccount
                         enabled: newAccount.slug.length > 0 && !root.launcher.addingAccount
                         objectName: "launcher.account.add"
-                        Accessible.id: objectName
                         onClicked: newAccount.submit()
                     }
                 }
@@ -1166,8 +1126,7 @@ ColumnLayout {
                     spacing: 10
 
                     KIcon {
-                        Layout.preferredWidth: KodosiTheme.scaled(13)
-                        Layout.preferredHeight: KodosiTheme.scaled(13)
+                        size: KodosiTheme.scaled(13)
                         name: "bolt"
                         solid: true
                         color: root.fast ? KodosiTheme.accent : KodosiTheme.inkFaint
@@ -1195,7 +1154,6 @@ ColumnLayout {
                     KSwitch {
                         on: root.fast
                         objectName: "launcher.fast"
-                        Accessible.id: objectName
                         Accessible.name: qsTr("Fast mode")
                         Accessible.description: qsTr("Answers faster and costs more.")
                         onSwitched: wanted => root.launcher.choose("fast", root.info.agent, wanted)

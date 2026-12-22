@@ -89,7 +89,6 @@ ColumnLayout {
             title: root.reset.deviceLabel ?? ""
 
             KButton {
-                Accessible.id: objectName
                 compact: true
                 variant: KButton.Primary
                 objectName: "panel.settingsView.reset.stop"
@@ -121,7 +120,6 @@ ColumnLayout {
 
                 Tag { visible: deviceRow.self; text: qsTr("This computer"); tone: Tag.Accent }
                 KIconButton {
-                    Accessible.id: objectName
                     Accessible.name: qsTr("Remove…")
                     destructive: true
                     glyph: "minus-circle"
@@ -153,14 +151,13 @@ ColumnLayout {
                 title: modelData.deviceLabel
                 subtitle: qsTr("Waiting for approval")
 
-                StatusSign { session: ({ sign: "hand", asks: true, signLabel: qsTr("Needs your approval") }) }
+                StatusSign { session: Models.Sessions.signNamed("hand") }
             }
         }
         ListRow {
             title: qsTr("A new phone scans a code")
 
             KButton {
-                Accessible.id: objectName
                 compact: true
                 objectName: "panel.settingsView.offer-device"
                 text: qsTr("Show a code")
@@ -177,7 +174,6 @@ ColumnLayout {
             KTextField {
                 id: code
 
-                Accessible.id: objectName
                 Accessible.name: qsTr("Device approval code")
                 Layout.preferredWidth: 180
                 Layout.preferredHeight: 30
@@ -190,7 +186,6 @@ ColumnLayout {
             }
             KButton {
                 id: approve
-                Accessible.id: objectName
                 compact: true
                 variant: KButton.Primary
                 enabled: !Models.Devices.checking && code.text.trim().length > 0
@@ -215,7 +210,6 @@ ColumnLayout {
             title: qsTr("Recovery key")
 
             KButton {
-                Accessible.id: objectName
                 compact: true
                 objectName: "panel.settingsView.recovery-key"
                 text: Models.Devices.hasRecoveryKey ? qsTr("Make a new key…") : qsTr("Make a recovery key")
@@ -333,7 +327,6 @@ ColumnLayout {
                 wrapMode: Text.WordWrap
             }
             KButton {
-                Accessible.id: objectName
                 Layout.alignment: Qt.AlignHCenter
                 visible: offer.phase === "ended" || offer.phase === "failed"
                 variant: KButton.Primary
@@ -413,7 +406,6 @@ ColumnLayout {
                 wrapMode: Text.WrapAnywhere
             }
             KButton {
-                Accessible.id: objectName
                 Layout.alignment: Qt.AlignHCenter
                 iconName: root.copied ? "check" : "copy"
                 objectName: "panel.settings.recovery-key.copy"

@@ -13,11 +13,7 @@ Row {
 
         activeFocusOnTab: false
         focusPolicy: Qt.NoFocus
-        Accessible.id: objectName
         Accessible.name: label
-        ToolTip.visible: hovered
-        ToolTip.text: label
-        ToolTip.delay: Tip.delay
     }
 
     spacing: 4

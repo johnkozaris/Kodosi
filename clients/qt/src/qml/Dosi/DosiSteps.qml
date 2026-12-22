@@ -2,39 +2,35 @@ pragma ComponentBehavior: Bound
 
 import Kodosi 1.0
 import QtQuick
-import QtQuick.Controls.Basic
 import QtQuick.Layouts
 import Kodosi.Models 1.0 as Models
 
 Column {
     id: root
 
-    property var row: ({})
-    property string revealTarget: ""
-    property bool open: false
-    property bool railOpen: false
-    property bool thoughtOpen: false
-    property bool decisionsOpen: false
-    property bool filesOpen: false
-    property string attention: ""
-
+    required property var row
+    readonly property Models.Transcript thread: Models.Dosi.thread
+    readonly property bool open: thread.opened.includes(row.id)
+    readonly property bool railOpen: thread.opened.includes(row.id + ".rail")
+    readonly property bool thoughtOpen: thread.opened.includes(row.id + ".thought")
+    readonly property bool decisionsOpen: thread.opened.includes(row.id + ".decisions")
+    readonly property bool filesOpen: thread.opened.includes(row.id + ".files")
     readonly property var steps: row.steps || []
-    readonly property var marks: row.marks || []
     readonly property var touched: row.touched || []
     readonly property var thoughts: row.thoughts || []
     readonly property var decisions: row.decisions || []
     readonly property var changedFiles: row.changedFiles || []
-    readonly property int stepCount: row.stepCount || 0
-    readonly property int decisionCount: row.decisionCount || 0
     readonly property int failedCount: row.failedCount || 0
     readonly property bool running: row.running === true
-    readonly property string duration: row.duration || ""
     readonly property bool hasChips: failedCount > 0 || thoughts.length > 0 || touched.length > 0 || decisions.length > 0 || changedFiles.length > 0
-    readonly property bool showRail: !hasChips || railOpen
 
     signal held
     signal linkActivated(string link)
 
+    function toggle(id: string): void {
+        root.held()
+        root.thread.toggle(id)
+    }
     function reveal(tool: var): void {
         if (tool.onCanvas)
             Models.Dosi.show(tool.item, tool.canvasId, tool.key)
@@ -44,149 +40,61 @@ Column {
             Models.Dosi.open(tool.targetKind, tool.targetValue)
     }
 
-    function headerSummary(): string {
-        if (running && (row.summary || "").length > 0)
-            return row.summary
-        if (stepCount === 0 && decisionCount === 0 && thoughts.length > 0)
-            return qsTranslate("ChatWork", "Thought")
-        if (stepCount === 0 && decisionCount > 0)
-            return qsTranslate("kodosi::SessionChat", "%n decisions", "", decisionCount)
-        const s = qsTranslate("kodosi::SessionChat", "%n steps", "", stepCount)
-        return decisionCount > 0 ? s + ", " + qsTranslate("kodosi::SessionChat", "%n decisions", "", decisionCount) : s
-    }
-
-    function applyReveal(): void {
-        if (!revealTarget)
-            return
-        open = true
-        if (revealTarget === "thought") {
-            thoughtOpen = true
-            return
-        }
-        const matched = steps.find(step => step.id === revealTarget)
-        if (!matched)
-            return
-        if (matched.itemKind === "question")
-            decisionsOpen = true
-        else
-            railOpen = true
-    }
-
     spacing: 6
-    onRevealTargetChanged: applyReveal()
-    Component.onCompleted: applyReveal()
 
-    AbstractButton {
-        id: header
-
+    TrailHeader {
         width: Math.min(implicitWidth, root.width)
-        implicitWidth: headerRow.implicitWidth + 8
-        implicitHeight: Math.max(KodosiTheme.scaled(26), headerRow.implicitHeight + 4)
-        hoverEnabled: true
-        activeFocusOnTab: true
-        Accessible.role: Accessible.Button
-        Accessible.checkable: true
-        Accessible.checked: root.open
-        Accessible.name: root.headerSummary()
-        ToolTip.visible: hovered
-        ToolTip.text: root.open ? qsTr("Hide the steps") : qsTr("Show the steps")
-        ToolTip.delay: Tip.delay
-        onClicked: {
-            root.held()
-            root.open = !root.open
-        }
+        words: root.row.summary || ""
+        open: root.open
+        sign: root.running || (root.row.marks || []).length > 0 ? marks : null
+        failed: root.failedCount
+        duration: root.row.duration || ""
+        ink: root.running ? KodosiTheme.ink : KodosiTheme.inkMuted
+        onClicked: root.toggle(root.row.id)
 
-        background: Rectangle {
-            radius: KodosiTheme.radiusXs
-            color: header.hovered ? KodosiTheme.raised : "transparent"
-            border.width: header.visualFocus ? 1.5 : 0
-            border.color: KodosiTheme.accentStrong
-        }
-        contentItem: Row {
-            id: headerRow
-            x: 2
-            spacing: 6
+        Component {
+            id: marks
 
-            KIcon {
-                anchors.verticalCenter: parent.verticalCenter
-                width: KodosiTheme.scaled(9)
-                height: KodosiTheme.scaled(9)
-                name: "disclosure"
-                rotation: root.open ? 90 : 0
-                color: KodosiTheme.inkFaint
-
-                Behavior on rotation { NumberAnimation { duration: KodosiTheme.motionSnappy; easing.type: Easing.OutCubic } }
-            }
             Row {
-                visible: root.marks.length > 0
-                anchors.verticalCenter: parent.verticalCenter
-                spacing: -4
+                spacing: 6
 
-                Repeater {
-                    model: root.marks
+                Row {
+                    anchors.verticalCenter: parent.verticalCenter
+                    spacing: -4
 
-                    Item {
-                        id: mark
+                    Repeater {
+                        model: root.row.marks || []
 
-                        required property var modelData
-                        required property int index
+                        Item {
+                            id: mark
 
-                        z: -index
-                        width: mini.implicitWidth
-                        height: 14
+                            required property var modelData
+                            required property int index
 
-                        DosiMini {
-                            id: mini
-                            tool: mark.modelData
-                        }
-                        Rectangle {
-                            anchors.fill: parent
-                            anchors.margins: -1.5
-                            radius: 5.5
-                            color: "transparent"
-                            border.width: 1.5
-                            border.color: KodosiTheme.ground
+                            z: -index
+                            width: mini.implicitWidth
+                            height: 14
+
+                            DosiMini {
+                                id: mini
+                                tool: mark.modelData
+                            }
+                            Rectangle {
+                                anchors.fill: parent
+                                anchors.margins: -1.5
+                                radius: 5.5
+                                color: "transparent"
+                                border.width: 1.5
+                                border.color: KodosiTheme.ground
+                            }
                         }
                     }
                 }
-            }
-            Spinner {
-                visible: root.running
-                anchors.verticalCenter: parent.verticalCenter
-                size: 10
-            }
-            PlainLabel {
-                anchors.verticalCenter: parent.verticalCenter
-                text: root.headerSummary()
-                color: root.running ? KodosiTheme.ink : KodosiTheme.inkMuted
-                font.pixelSize: KodosiTheme.fontFootnote
-                elide: Text.ElideRight
-            }
-            Row {
-                visible: root.failedCount > 0
-                anchors.verticalCenter: parent.verticalCenter
-                spacing: 4
-
-                Rectangle {
+                Spinner {
+                    visible: root.running
                     anchors.verticalCenter: parent.verticalCenter
-                    width: 6
-                    height: 6
-                    radius: 3
-                    color: KodosiTheme.caution
+                    size: 10
                 }
-                PlainLabel {
-                    anchors.verticalCenter: parent.verticalCenter
-                    text: qsTranslate("ChatWork", "%n failed", "", root.failedCount)
-                    color: KodosiTheme.caution
-                    font.pixelSize: KodosiTheme.fontFootnote
-                }
-            }
-            PlainLabel {
-                visible: !root.running && root.duration.length > 0
-                anchors.verticalCenter: parent.verticalCenter
-                text: root.duration
-                color: KodosiTheme.inkFaint
-                font.pixelSize: KodosiTheme.fontFootnote
             }
         }
     }
@@ -204,184 +112,87 @@ Column {
             TrailChip {
                 visible: root.failedCount > 0
                 caution: true
-                dot: true
                 text: qsTranslate("ChatWork", "%n failed", "", root.failedCount)
                 onClicked: {
                     root.held()
-                    const first = root.steps.find(step => step.status === "failed")
-                    root.attention = first ? (first.id || "") : ""
-                    root.railOpen = true
+                    root.thread.open(root.row.id + ".rail")
+                    root.thread.open(root.steps.find(step => step.status === "failed")?.id ?? "")
                 }
             }
             TrailChip {
                 visible: root.thoughts.length > 0
                 active: root.thoughtOpen
                 text: qsTranslate("ChatWork", "Thought")
-                onClicked: {
-                    root.held()
-                    root.thoughtOpen = !root.thoughtOpen
-                }
+                onClicked: root.toggle(root.row.id + ".thought")
             }
             Repeater {
                 model: root.touched
 
-                AbstractButton {
-                    id: targetChip
+                TrailChip {
+                    id: target
 
                     required property var modelData
 
-                    implicitWidth: targetChipRow.implicitWidth + 18
-                    implicitHeight: KodosiTheme.scaled(26)
-                    hoverEnabled: true
-                    activeFocusOnTab: true
+                    opens: true
+                    text: modelData.label || modelData.value || ""
                     onClicked: Models.Dosi.open(modelData.kind, modelData.value)
 
-                    background: Raised {
-                        radius: height / 2
-                        fill: targetChip.hovered ? KodosiTheme.lifted : KodosiTheme.raised
-                    }
-                    contentItem: Row {
-                        id: targetChipRow
-                        anchors.centerIn: parent
-                        spacing: 6
-
-                        DosiMini {
-                            anchors.verticalCenter: parent.verticalCenter
-                            tool: targetChip.modelData.tool || ({})
-                        }
-                        PlainLabel {
-                            anchors.verticalCenter: parent.verticalCenter
-                            text: targetChip.modelData.label || targetChip.modelData.value || ""
-                            color: KodosiTheme.inkMuted
-                            font.pixelSize: KodosiTheme.fontCaption
-                        }
-                        KIcon {
-                            anchors.verticalCenter: parent.verticalCenter
-                            width: KodosiTheme.scaled(9)
-                            height: KodosiTheme.scaled(9)
-                            name: "open"
-                            color: KodosiTheme.inkFaint
-                        }
-                    }
+                    DosiMini { tool: target.modelData.tool || ({}) }
                 }
             }
             TrailChip {
                 visible: root.decisions.length > 0
                 active: root.decisionsOpen
-                iconName: "check"
-                readyIcon: true
-                text: qsTranslate("kodosi::SessionChat", "%n decisions", "", root.decisions.length)
-                onClicked: {
-                    root.held()
-                    root.decisionsOpen = !root.decisionsOpen
+                text: qsTranslate("ChatWords", "%n decisions", "", root.decisions.length)
+                onClicked: root.toggle(root.row.id + ".decisions")
+
+                KIcon {
+                    size: KodosiTheme.scaled(10)
+                    name: "check"
+                    color: KodosiTheme.ready
                 }
             }
             TrailChip {
                 visible: root.changedFiles.length > 0
                 active: root.filesOpen
                 text: qsTranslate("ChatWork", "Changed %n files", "", root.changedFiles.length)
-                onClicked: {
-                    root.held()
-                    root.filesOpen = !root.filesOpen
-                }
+                onClicked: root.toggle(root.row.id + ".files")
             }
-            AbstractButton {
-                id: allStepsBtn
-
+            TrailFold {
                 visible: root.steps.length > 0
-                implicitWidth: allStepsRow.implicitWidth + 14
-                implicitHeight: KodosiTheme.scaled(26)
-                hoverEnabled: true
-                activeFocusOnTab: true
-                onClicked: {
-                    root.held()
-                    root.railOpen = !root.railOpen
-                }
-
-                background: Rectangle { color: "transparent" }
-                contentItem: Row {
-                    id: allStepsRow
-                    anchors.centerIn: parent
-                    spacing: 4
-
-                    PlainLabel {
-                        anchors.verticalCenter: parent.verticalCenter
-                        text: root.railOpen ? qsTranslate("ChatWork", "Hide steps")
-                            : qsTranslate("ChatWork", "All %n steps", "", root.stepCount > 0 ? root.stepCount : root.steps.length)
-                        color: allStepsBtn.hovered ? KodosiTheme.inkMuted : KodosiTheme.inkFaint
-                        font.pixelSize: KodosiTheme.fontCaption
-                    }
-                    KIcon {
-                        anchors.verticalCenter: parent.verticalCenter
-                        width: KodosiTheme.scaled(8)
-                        height: KodosiTheme.scaled(8)
-                        name: "disclosure"
-                        rotation: root.railOpen ? 90 : 0
-                        color: KodosiTheme.inkFaint
-
-                        Behavior on rotation { NumberAnimation { duration: KodosiTheme.motionSnappy; easing.type: Easing.OutCubic } }
-                    }
-                }
+                open: root.railOpen
+                count: root.row.stepCount || 0
+                onClicked: root.toggle(root.row.id + ".rail")
             }
         }
 
-        Item {
-            visible: root.thoughtOpen && root.thoughts.length > 0
+        Loader {
+            active: root.thoughtOpen && root.thoughts.length > 0
+            visible: active
             width: parent.width
-            height: Math.min(160, thoughtText.implicitHeight + 20)
-
-            Well {
-                anchors.fill: parent
-                radius: KodosiTheme.radiusSm
-            }
-            Flickable {
-                anchors.fill: parent
-                anchors.margins: 10
-                clip: true
-                contentWidth: width
-                contentHeight: thoughtText.implicitHeight
-                boundsBehavior: Flickable.StopAtBounds
-                ScrollBar.vertical: KScrollBar {}
-
-                KReadOnlyText {
-                    id: thoughtText
-                    width: parent.width
-                    text: root.thoughts.join("\n\n")
-                    color: KodosiTheme.inkMuted
-                    font.pixelSize: KodosiTheme.fontFootnote
-                    wrapMode: Text.Wrap
-                }
-            }
+            sourceComponent: TrailThought { thoughts: root.thoughts }
         }
-
-        Item {
-            visible: root.decisionsOpen && root.decisions.length > 0
+        Loader {
+            active: root.decisionsOpen && root.decisions.length > 0
+            visible: active
             width: parent.width
-            height: decisionCol.implicitHeight + 20
-
-            Well {
-                anchors.fill: parent
-                radius: KodosiTheme.radiusSm
-            }
-            Column {
-                id: decisionCol
-                x: 10
-                y: 10
-                width: parent.width - 20
+            sourceComponent: Listed {
                 spacing: 6
 
                 Repeater {
                     model: root.decisions
 
                     Column {
-                        id: decItem
+                        id: decision
+
                         required property var modelData
-                        width: decisionCol.width
+
+                        width: parent.width
                         spacing: 2
 
                         PlainLabel {
                             width: parent.width
-                            text: decItem.modelData.question || ""
+                            text: decision.modelData.question || ""
                             color: KodosiTheme.inkFaint
                             font.pixelSize: KodosiTheme.fontCaption
                             wrapMode: Text.WordWrap
@@ -391,14 +202,13 @@ Column {
 
                             KIcon {
                                 anchors.verticalCenter: parent.verticalCenter
-                                width: 10
-                                height: 10
-                                name: decItem.modelData.skipped ? "empty" : "check"
-                                color: decItem.modelData.skipped ? KodosiTheme.inkFaint : KodosiTheme.ready
+                                size: 10
+                                name: decision.modelData.skipped ? "empty" : "check"
+                                color: decision.modelData.skipped ? KodosiTheme.inkFaint : KodosiTheme.ready
                             }
                             PlainLabel {
                                 anchors.verticalCenter: parent.verticalCenter
-                                text: decItem.modelData.answered || ""
+                                text: decision.modelData.answered || ""
                                 color: KodosiTheme.ink
                                 font.pixelSize: KodosiTheme.fontFootnote
                             }
@@ -407,21 +217,11 @@ Column {
                 }
             }
         }
-
-        Item {
-            visible: root.filesOpen && root.changedFiles.length > 0
+        Loader {
+            active: root.filesOpen && root.changedFiles.length > 0
+            visible: active
             width: parent.width
-            height: filesCol.implicitHeight + 20
-
-            Well {
-                anchors.fill: parent
-                radius: KodosiTheme.radiusSm
-            }
-            Column {
-                id: filesCol
-                x: 10
-                y: 10
-                width: parent.width - 20
+            sourceComponent: Listed {
                 spacing: 4
 
                 Repeater {
@@ -429,14 +229,15 @@ Column {
 
                     Row {
                         id: fileRow
+
                         required property var modelData
-                        width: filesCol.width
+
+                        width: parent.width
                         spacing: 6
 
                         KIcon {
                             anchors.verticalCenter: parent.verticalCenter
-                            width: 10
-                            height: 10
+                            size: 10
                             name: fileRow.modelData.action === "write" ? "compose" : "edit"
                             color: KodosiTheme.inkFaint
                         }
@@ -453,59 +254,49 @@ Column {
                 }
             }
         }
-
-        Item {
-            visible: root.showRail && root.steps.length > 0
+        StepRail {
+            visible: (!root.hasChips || root.railOpen) && root.steps.length > 0
             width: parent.width
-            height: railCol.implicitHeight + 4
 
-            Rectangle {
-                x: 10
-                y: 14
-                width: 1
-                height: Math.max(0, railCol.implicitHeight - 28)
-                color: KodosiTheme.hairline
-            }
-            Column {
-                id: railCol
-                x: 24
-                width: parent.width - 24
-                spacing: 2
+            Repeater {
+                model: root.open && (!root.hasChips || root.railOpen) ? root.steps : []
 
-                Repeater {
-                    model: root.open && root.showRail ? root.steps : []
+                StepLine {
+                    required property var modelData
 
-                    StepLine {
-                        required property var modelData
-                        width: railCol.width
-                        step: modelData
-                        autoOpen: modelData.id === root.attention || modelData.id === root.revealTarget
-                        onHeld: root.held()
-                        onReveal: root.reveal(modelData)
-                    }
+                    width: parent.width
+                    step: modelData
                 }
             }
+        }
+    }
+
+    component Listed: Well {
+        default property alias entries: list.data
+        property alias spacing: list.spacing
+
+        implicitHeight: list.implicitHeight + 20
+        radius: KodosiTheme.radiusSm
+
+        Column {
+            id: list
+
+            x: 10
+            y: 10
+            width: parent.width - 20
         }
     }
 
     component StepLine: Column {
         id: line
 
-        property var step: ({})
-        property bool autoOpen: false
-        property bool expanded: autoOpen && step.hasOutput === true
+        required property var step
         readonly property string itemKind: step.itemKind || "tool"
+        readonly property bool expanded: step.hasOutput === true && root.thread.opened.includes(step.id)
         readonly property bool failed: step.status === "failed"
         readonly property bool isSigil: step.targetKind === "terminal" || step.targetKind === "project" || step.targetKind === "agent"
 
-        signal held
-        signal reveal
-
         spacing: 4
-        onAutoOpenChanged: {
-            if (autoOpen && step.hasOutput === true)
-                expanded = true
-        }
 
         Item {
             visible: line.itemKind === "tool"
@@ -523,8 +314,7 @@ Column {
                 KIcon {
                     visible: line.failed
                     anchors.centerIn: parent
-                    width: 11
-                    height: 11
+                    size: 11
                     name: "warning"
                     solid: true
                     color: KodosiTheme.caution
@@ -532,8 +322,7 @@ Column {
                 KIcon {
                     visible: !line.failed && !line.isSigil
                     anchors.centerIn: parent
-                    width: 10
-                    height: 10
+                    size: 10
                     name: line.step.targetKind === "url" ? "web"
                         : line.step.targetKind === "file" ? "doc"
                         : line.step.targetKind === "query" ? "search"
@@ -547,23 +336,13 @@ Column {
                 anchors.fill: parent
                 spacing: 6
 
-                AbstractButton {
+                KKey {
                     Layout.fillWidth: true
                     Layout.fillHeight: true
                     enabled: line.step.hasOutput === true || line.step.openable === true
-                    hoverEnabled: true
+                    tip: line.step.targetValue || ""
                     Accessible.name: line.step.receipt || ""
-                    ToolTip.visible: hovered && !!(line.step.targetValue || "")
-                    ToolTip.text: line.step.targetValue || ""
-                    ToolTip.delay: Tip.delay
-                    onClicked: {
-                        if (line.step.hasOutput === true) {
-                            line.held()
-                            line.expanded = !line.expanded
-                        } else if (line.step.openable === true) {
-                            line.reveal()
-                        }
-                    }
+                    onClicked: line.step.hasOutput === true ? root.toggle(line.step.id) : root.reveal(line.step)
 
                     background: Rectangle { color: "transparent" }
                     contentItem: RowLayout {
@@ -588,34 +367,25 @@ Column {
                             radius: 3
                             color: KodosiTheme.caution
                         }
-                        KIcon {
+                        FoldTriangle {
                             visible: line.step.hasOutput === true
-                            Layout.preferredWidth: KodosiTheme.scaled(9)
-                            Layout.preferredHeight: KodosiTheme.scaled(9)
-                            name: "disclosure"
-                            rotation: line.expanded ? 90 : 0
-                            color: KodosiTheme.inkFaint
-
-                            Behavior on rotation { NumberAnimation { duration: KodosiTheme.motionSnappy; easing.type: Easing.OutCubic } }
+                            size: KodosiTheme.scaled(9)
+                            open: line.expanded
                         }
                     }
                 }
-                AbstractButton {
+                KKey {
                     visible: line.step.openable === true
                     implicitWidth: 22
                     implicitHeight: KodosiTheme.scaled(24)
-                    hoverEnabled: true
-                    ToolTip.visible: hovered && !!(line.step.targetValue || "")
-                    ToolTip.text: line.step.targetValue || ""
-                    ToolTip.delay: Tip.delay
-                    onClicked: line.reveal()
+                    tip: line.step.targetValue || ""
+                    onClicked: root.reveal(line.step)
 
                     background: Rectangle { color: "transparent" }
                     contentItem: Item {
                         KIcon {
                             anchors.centerIn: parent
-                            width: KodosiTheme.scaled(10)
-                            height: KodosiTheme.scaled(10)
+                            size: KodosiTheme.scaled(10)
                             name: "open"
                             color: KodosiTheme.inkFaint
                         }
@@ -624,7 +394,7 @@ Column {
             }
         }
         CodeWell {
-            visible: line.itemKind === "tool" && line.expanded && line.step.hasOutput === true
+            visible: line.expanded
             width: line.width
             output: line.step.output || ""
             look: KodosiTheme.look
@@ -645,8 +415,7 @@ Column {
             StepMark {
                 KIcon {
                     anchors.centerIn: parent
-                    width: 10
-                    height: 10
+                    size: 10
                     name: line.step.skipped ? "empty" : "check"
                     color: line.step.skipped ? KodosiTheme.inkFaint : KodosiTheme.ready
                 }

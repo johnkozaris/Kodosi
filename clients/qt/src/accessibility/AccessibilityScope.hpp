@@ -10,7 +10,7 @@ class AccessibilityScope : public QQuickItem {
 
 public:
     explicit AccessibilityScope(QQuickItem* parent = nullptr);
-    [[nodiscard]] bool suppressed() const noexcept;
+    [[nodiscard]] bool suppressed() const noexcept { return m_suppressed; }
     void setSuppressed(bool suppressed);
     [[nodiscard]] bool blocksAccessibility() const noexcept;
     [[nodiscard]] static bool isSuppressed(const QQuickItem* item) noexcept;

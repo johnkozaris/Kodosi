@@ -25,6 +25,7 @@ MenuItem {
     implicitHeight: visible ? 32 : 0
     leftPadding: 8
     rightPadding: 12
+    Accessible.id: objectName
 
     indicator: Item {}
     arrow: Item {}
@@ -47,8 +48,7 @@ MenuItem {
             }
             KIcon {
                 anchors.centerIn: parent
-                width: KodosiTheme.scaled(14)
-                height: KodosiTheme.scaled(14)
+                size: KodosiTheme.scaled(14)
                 visible: root.agent.length === 0 && root.image.length === 0
                 name: root.iconName
                 color: !root.enabled ? KodosiTheme.inkFaint : root.destructive ? KodosiTheme.danger : root.highlighted ? KodosiTheme.ink : KodosiTheme.inkMuted
@@ -91,15 +91,13 @@ MenuItem {
         }
         KIcon {
             visible: root.current
-            Layout.preferredWidth: KodosiTheme.scaled(12)
-            Layout.preferredHeight: KodosiTheme.scaled(12)
+            size: KodosiTheme.scaled(12)
             name: "check"
             color: KodosiTheme.accentStrong
         }
         KIcon {
             visible: !!root.subMenu
-            Layout.preferredWidth: KodosiTheme.scaled(11)
-            Layout.preferredHeight: KodosiTheme.scaled(11)
+            size: KodosiTheme.scaled(11)
             name: "chevron-right"
             color: root.highlighted ? KodosiTheme.inkMuted : KodosiTheme.inkFaint
         }

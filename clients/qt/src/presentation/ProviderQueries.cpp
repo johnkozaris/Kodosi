@@ -1,7 +1,6 @@
 #include "presentation/ProviderQueries.hpp"
 #include "runtime/RuntimeBridge.hpp"
 
-#include <QJsonDocument>
 #include <QUuid>
 
 #include <algorithm>
@@ -28,7 +27,7 @@ void ProviderQueries::request(const QString& operation, const QString& provider,
     m_pending.removeIf([&](const Pending& query) { return query.operation == operation; });
     m_pending.append({ operation, id, std::move(receive) });
     m_error.clear();
-    const auto sent = m_commands.send(QJsonDocument(fields).toJson(QJsonDocument::Compact));
+    const auto sent = m_commands.send(fields);
     if (!sent && m_pending.removeIf([&](const Pending& query) { return query.id == id; }))
         m_error = sent.error().message;
     emit statusChanged();

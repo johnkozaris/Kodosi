@@ -2,7 +2,6 @@ pragma ComponentBehavior: Bound
 
 import Kodosi 1.0
 import QtQuick
-import QtQuick.Controls.Basic
 
 /// The sections of Settings in one line: each with its picture beside its word, the chosen one raised.
 /// Where the line does not fit, the bar takes two rows of cells of one size.
@@ -34,7 +33,7 @@ Item {
     implicitHeight: 2 * inset + rows * cellHeight + (rows - 1) * gap
     Accessible.role: Accessible.PageTabList
 
-    component Cell: AbstractButton {
+    component Cell: KKey {
         id: cell
 
         required property var modelData
@@ -53,15 +52,11 @@ Item {
         width: root.wraps ? root.evenWidth : natural
         height: root.cellHeight
         objectName: "panel.settings." + modelData.key
-        Accessible.id: objectName
         Accessible.name: modelData.label
         Accessible.role: Accessible.PageTab
         Accessible.selected: selected
-        activeFocusOnTab: true
-        hoverEnabled: true
-        ToolTip.text: modelData.label
-        ToolTip.visible: hovered && word.truncated
-        ToolTip.delay: Tip.delay
+        tip: word.truncated ? modelData.label : ""
+        radius: height / 2
 
         contentItem: Item {
             Row {
@@ -72,8 +67,7 @@ Item {
 
                 KIcon {
                     anchors.verticalCenter: parent.verticalCenter
-                    width: KodosiTheme.scaled(12)
-                    height: KodosiTheme.scaled(12)
+                    size: KodosiTheme.scaled(12)
                     name: cell.modelData.icon
                     solid: cell.selected
                     color: cell.selected ? KodosiTheme.accentStrong : word.color
@@ -92,12 +86,6 @@ Item {
                     Behavior on color { ColorAnimation { duration: KodosiTheme.motionHover } }
                 }
             }
-        }
-        background: Rectangle {
-            radius: height / 2
-            color: "transparent"
-            border.width: cell.visualFocus ? 1.5 : 0
-            border.color: KodosiTheme.accentStrong
         }
 
         onClicked: root.picked(modelData.value)

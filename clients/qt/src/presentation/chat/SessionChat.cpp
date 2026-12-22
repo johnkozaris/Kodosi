@@ -1,6 +1,5 @@
 #include "presentation/chat/SessionChat.hpp"
 #include "presentation/chat/ChatItem.hpp"
-#include "presentation/AgentPictures.hpp"
 #include "presentation/CanvasDocuments.hpp"
 #include "presentation/chat/ChatWords.hpp"
 #include "presentation/SessionCatalogModel.hpp"
@@ -50,14 +49,13 @@ SessionChat::SessionChat(CanvasDocuments& documents, QString sessionId, QObject*
     connect(&m_aloneWait, &QTimer::timeout, this, [this] { finishAlone(false); });
     connect(this, &SessionChat::stateChanged, this, &SessionChat::deliverAlone);
     connect(this, &SessionChat::asksChanged, this, &SessionChat::picksChanged);
+    connect(&m_attachments, &DraftAttachments::refused, this, &SessionChat::refuse);
 }
 
 SessionChat::~SessionChat()
 {
     if (m_documents && !m_pipe.isEmpty())
         m_documents->close(m_pipe);
-    clearAttachments();
-    removePictureFiles(m_sent.pictures);
 }
 
 QString SessionChat::state() const
@@ -185,21 +183,6 @@ void SessionChat::set(const QString& key, const QString& value)
         shape();
         return;
     }
-}
-
-void SessionChat::toggle(const QString& id)
-{
-    if (!m_opened.removeOne(id))
-        m_opened.append(id);
-    emit openedChanged();
-}
-
-void SessionChat::ensureOpen(const QString& id)
-{
-    if (id.isEmpty() || m_opened.contains(id))
-        return;
-    m_opened.append(id);
-    emit openedChanged();
 }
 
 bool SessionChat::request(const QJsonObject& request)
@@ -536,11 +519,6 @@ QString SessionChats::modelName(const QString& model, const QVariantMap& models)
     return ChatWords::modelName(model, models);
 }
 
-QString SessionChats::modeIcon(const QString& mode)
-{
-    return ChatWords::modeIcon(mode);
-}
-
 void SessionChats::apply(const QJsonObject& event)
 {
     if (const auto done = m_pictureRequests.take(event.value(QStringLiteral("requestId")).toString())) {
@@ -596,7 +574,7 @@ void SessionChats::pictureFile(const QString& sessionId, const QString& name, bo
     const auto request = QUuid::createUuidV7().toString(QUuid::WithoutBraces);
     const QJsonObject asked { { QStringLiteral("type"), QStringLiteral("chat.picture") }, { QStringLiteral("requestId"), request },
         { QStringLiteral("pipe"), pipe }, { QStringLiteral("name"), name }, { QStringLiteral("small"), smallCopy } };
-    if (pipe.isEmpty() || !m_documents.commands().send(QJsonDocument(asked).toJson(QJsonDocument::Compact))) {
+    if (pipe.isEmpty() || !m_documents.commands().send(asked)) {
         done({});
         return;
     }

@@ -1,4 +1,4 @@
-#include "presentation/DosiWords.hpp"
+#include "presentation/dosi/DosiWords.hpp"
 
 #include <QHash>
 #include <QLocale>

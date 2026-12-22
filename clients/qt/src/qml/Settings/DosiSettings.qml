@@ -172,8 +172,7 @@ ColumnLayout {
 
                 KIcon {
                     anchors.verticalCenter: parent.verticalCenter
-                    width: KodosiTheme.scaled(11)
-                    height: KodosiTheme.scaled(11)
+                    size: KodosiTheme.scaled(11)
                     name: "check"
                     color: KodosiTheme.ready
                 }
@@ -283,7 +282,6 @@ ColumnLayout {
                         text: field.memory ? qsTr("Clear") : qsTr("Use the standard ones")
                         enabled: !field.file.saving
                         objectName: field.identifier + ".reset"
-                        Accessible.id: objectName
                         onClicked: field.file.restore()
                     }
                     KButton {
@@ -293,7 +291,6 @@ ColumnLayout {
                         text: qsTr("Save")
                         enabled: !field.file.saving && (!field.usage || field.usage.valid)
                         objectName: field.identifier + ".save"
-                        Accessible.id: objectName
                         onClicked: field.file.save()
                     }
                     KButton {
@@ -302,7 +299,6 @@ ColumnLayout {
                         text: field.editing ? qsTr("Done") : qsTr("Edit")
                         enabled: field.loaded
                         objectName: field.identifier + ".edit"
-                        Accessible.id: objectName
                         onClicked: {
                             field.editing = !field.editing
                             if (field.editing)
@@ -380,7 +376,6 @@ ColumnLayout {
                 text: field.file.dirty ? qsTr("Discard edits and reload") : qsTr("Try again")
                 enabled: !field.file.saving
                 objectName: field.identifier + ".reload"
-                Accessible.id: objectName
                 onClicked: field.file.load(true)
             }
         }
@@ -401,7 +396,6 @@ ColumnLayout {
                 text: qsTr("Open")
                 enabled: (root.details.folder || "").length > 0
                 objectName: "settings.dosi.folder"
-                Accessible.id: objectName
                 onClicked: Models.DesktopFiles.openPath(root.details.folder)
             }
         }
@@ -414,7 +408,6 @@ ColumnLayout {
                 text: newChat.actionText
                 enabled: newChat.available
                 objectName: "settings.dosi.renew"
-                Accessible.id: objectName
                 onClicked: newChat.open()
 
                 DosiNewChat { id: newChat }

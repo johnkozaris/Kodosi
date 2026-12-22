@@ -24,8 +24,7 @@ Item {
     KIcon {
         id: glyph
         anchors.verticalCenter: parent.verticalCenter
-        width: root.pixelSize
-        height: width
+        size: root.pixelSize
         name: root.kind === "container" || root.kind === "vm" ? "container" : "server"
         color: root.color
     }

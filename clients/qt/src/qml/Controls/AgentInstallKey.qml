@@ -33,7 +33,6 @@ Row {
         variant: KButton.Secondary
         text: qsTr("Install")
         objectName: root.identifier + ".install"
-        Accessible.id: objectName
         onClicked: root.launcher.installAgent(root.agent)
     }
 }

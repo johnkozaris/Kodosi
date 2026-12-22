@@ -70,7 +70,6 @@ ColumnLayout {
             compact: true
             enabled: Models.Shortcuts.changed
             objectName: "panel.settings.keyboard.reset"
-            Accessible.id: objectName
             text: qsTr("Reset all")
             onClicked: {
                 root.note = "";
@@ -112,7 +111,6 @@ ColumnLayout {
                             variant: root.recordingAction === row.modelData.action && root.recordingKey === modelData.sequence
                                 ? KButton.Tinted : KButton.Secondary
                             objectName: "panel.settings.keyboard." + row.modelData.action + "." + modelData.sequence
-                            Accessible.id: objectName
                             text: modelData.label
                             onClicked: root.record(row.modelData.action, modelData.sequence)
                         }
@@ -120,7 +118,6 @@ ColumnLayout {
                     KIconButton {
                         glyph: "add"
                         objectName: "panel.settings.keyboard." + row.modelData.action + ".add"
-                        Accessible.id: objectName
                         Accessible.name: qsTr("Add a key for %1").arg(row.modelData.title)
                         onClicked: root.record(row.modelData.action, "")
                     }

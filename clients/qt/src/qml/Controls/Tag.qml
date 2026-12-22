@@ -35,8 +35,7 @@ Rectangle {
 
         KIcon {
             visible: root.iconName.length > 0
-            Layout.preferredWidth: KodosiTheme.scaled(10)
-            Layout.preferredHeight: KodosiTheme.scaled(10)
+            size: KodosiTheme.scaled(10)
             name: root.iconName
             color: root.ink
         }

@@ -21,7 +21,7 @@ Switch {
     implicitWidth: 38
     implicitHeight: 22
     padding: 0
-    activeFocusOnTab: true
+    Accessible.id: objectName
 
     indicator: Rectangle {
         width: 38

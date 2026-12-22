@@ -118,26 +118,6 @@ QHash<int, QByteArray> SessionTilingLayoutModel::roleNames() const
     };
 }
 
-qreal SessionTilingLayoutModel::viewportWidth() const noexcept
-{
-    return m_viewportWidth;
-}
-
-qreal SessionTilingLayoutModel::viewportHeight() const noexcept
-{
-    return m_viewportHeight;
-}
-
-qreal SessionTilingLayoutModel::contentHeight() const noexcept
-{
-    return m_contentHeight;
-}
-
-qreal SessionTilingLayoutModel::accessibilityTextScale() const noexcept
-{
-    return m_accessibilityTextScale;
-}
-
 qreal SessionTilingLayoutModel::minimumTileHeight() const noexcept
 {
     return m_accessibilityTextScale >= accessibilityTextScaleThreshold

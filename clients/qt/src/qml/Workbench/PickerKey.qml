@@ -1,8 +1,7 @@
 import Kodosi 1.0
 import QtQuick
-import QtQuick.Controls.Basic
 
-AbstractButton {
+KKey {
     id: root
 
     property Look look: KodosiTheme.terminalLook
@@ -17,9 +16,9 @@ AbstractButton {
 
     implicitHeight: KodosiTheme.scaled(26)
     implicitWidth: row.implicitWidth + 18
-    hoverEnabled: true
-    activeFocusOnTab: true
-    scale: pressed ? 0.97 : 1
+    give: 0.97
+    underlined: true
+    focusInk: root.look.accent
     Accessible.role: Accessible.ButtonMenu
     Accessible.description: title
 
@@ -28,8 +27,6 @@ AbstractButton {
         if (ready && !KodosiTheme.reduceMotion)
             squash.restart()
     }
-
-    Behavior on scale { NumberAnimation { duration: KodosiTheme.motionHover; easing.type: Easing.OutCubic } }
 
     Squash {
         id: squash
@@ -80,8 +77,7 @@ AbstractButton {
             }
             KIcon {
                 anchors.verticalCenter: parent.verticalCenter
-                width: KodosiTheme.scaled(11)
-                height: KodosiTheme.scaled(11)
+                size: KodosiTheme.scaled(11)
                 name: "chevron-down"
                 color: root.open ? root.look.accentStrong : root.look.inkFaint
                 rotation: root.open ? 180 : 0
@@ -89,10 +85,5 @@ AbstractButton {
                 Behavior on rotation { NumberAnimation { duration: KodosiTheme.motionSnappy; easing.type: Easing.OutCubic } }
             }
         }
-    }
-
-    KFocusIndicator {
-        active: root.visualFocus
-        color: root.look.accent
     }
 }

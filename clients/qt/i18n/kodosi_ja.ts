@@ -838,10 +838,6 @@
         <translation>キャンバスには何も表示されていません。</translation>
     </message>
     <message>
-        <source>%1 is offline</source>
-        <translation>%1 はオフラインです</translation>
-    </message>
-    <message>
         <source>Connecting</source>
         <translation>接続中</translation>
     </message>
@@ -995,14 +991,6 @@
     <message>
         <source>Plan</source>
         <translation>計画</translation>
-    </message>
-    <message>
-        <source>Needs your answer</source>
-        <translation>回答が必要</translation>
-    </message>
-    <message>
-        <source>Needs your approval</source>
-        <translation>承認が必要</translation>
     </message>
     <message>
         <source>Allow once</source>
@@ -1453,6 +1441,20 @@
         <translation>ルール</translation>
     </message>
     <message>
+        <source>Thought</source>
+        <translation>思考</translation>
+    </message>
+    <message numerus="yes">
+        <source>%n steps</source>
+        <translation>
+            <numerusform>%n ステップ</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>%1, %2</source>
+        <translation>%1, %2</translation>
+    </message>
+    <message>
         <source>%1h</source>
         <translation>%1時間</translation>
     </message>
@@ -1473,6 +1475,12 @@
         <source>$</source>
         <comment>the sign of US dollars</comment>
         <translation>$</translation>
+    </message>
+    <message numerus="yes">
+        <source>%n decisions</source>
+        <translation>
+            <numerusform>%n件の決定</numerusform>
+        </translation>
     </message>
 </context>
 <context>
@@ -1762,10 +1770,6 @@
     <message>
         <source>Waiting for approval</source>
         <translation>承認待ち</translation>
-    </message>
-    <message>
-        <source>Needs your approval</source>
-        <translation>承認が必要</translation>
     </message>
     <message>
         <source>A new phone scans a code</source>
@@ -2188,14 +2192,6 @@
 </context>
 <context>
     <name>DosiSteps</name>
-    <message>
-        <source>Hide the steps</source>
-        <translation>ステップを非表示</translation>
-    </message>
-    <message>
-        <source>Show the steps</source>
-        <translation>ステップを表示</translation>
-    </message>
     <message>
         <source>Hide the output</source>
         <translation>出力を非表示</translation>
@@ -2864,14 +2860,6 @@
         <translation>スリープが解除されるまで、そのセッションは一時停止します。</translation>
     </message>
     <message>
-        <source>Done</source>
-        <translation>完了</translation>
-    </message>
-    <message>
-        <source>Failed</source>
-        <translation>失敗</translation>
-    </message>
-    <message>
         <source>Check for updates</source>
         <translation>アップデートを確認</translation>
     </message>
@@ -2937,10 +2925,6 @@
     <message>
         <source>Restart</source>
         <translation>再起動</translation>
-    </message>
-    <message>
-        <source>Needs your approval</source>
-        <translation>承認が必要</translation>
     </message>
     <message>
         <source>Approve…</source>
@@ -4088,14 +4072,6 @@
         <translation>セッション</translation>
     </message>
     <message>
-        <source>%1 is offline</source>
-        <translation>%1 はオフラインです</translation>
-    </message>
-    <message>
-        <source>Remote computer</source>
-        <translation>リモートコンピュータ</translation>
-    </message>
-    <message>
         <source>Offline</source>
         <translation>オフライン</translation>
     </message>
@@ -4230,10 +4206,6 @@
     <message>
         <source>Canvas</source>
         <translation>キャンバス</translation>
-    </message>
-    <message>
-        <source>No access</source>
-        <translation>アクセス権なし</translation>
     </message>
     <message>
         <source>Open devices</source>
@@ -4396,10 +4368,6 @@
         <translation>ピン留め済み</translation>
     </message>
     <message>
-        <source>Needs your approval</source>
-        <translation>承認が必要</translation>
-    </message>
-    <message>
         <source>Projects and sessions</source>
         <translation>プロジェクトとセッション</translation>
     </message>
@@ -4464,8 +4432,8 @@
         <translation>新着メッセージ</translation>
     </message>
     <message>
-        <source>More projects exist. Use Go to… to find them.</source>
-        <translation>ほかにもプロジェクトがあります。「移動…」で探せます。</translation>
+        <source>Some projects are not shown.</source>
+        <translation>一部のプロジェクトは表示されていません。</translation>
     </message>
     <message>
         <source>Unreads</source>
@@ -4534,10 +4502,6 @@
     <message>
         <source>Close sessions</source>
         <translation>セッションを閉じる</translation>
-    </message>
-    <message>
-        <source>Remote computer</source>
-        <translation>リモートコンピュータ</translation>
     </message>
     <message>
         <source>Offline</source>
@@ -5558,6 +5522,13 @@
     </message>
 </context>
 <context>
+    <name>kodosi::DraftAttachments</name>
+    <message>
+        <source>A message takes up to %1 files, %2 MB in all.</source>
+        <translation>1 つのメッセージに添付できるファイルは %1 個、合計 %2 MB までです。</translation>
+    </message>
+</context>
+<context>
     <name>kodosi::FreedesktopNotificationDriver</name>
     <message>
         <source>Open Kodosi</source>
@@ -5593,20 +5564,8 @@
         <translation>Kodosi はまだ起動中です。</translation>
     </message>
     <message>
-        <source>Sessions could not start.</source>
-        <translation>セッションを開始できませんでした。</translation>
-    </message>
-    <message>
         <source>The command is too large.</source>
         <translation>コマンドが大きすぎます。</translation>
-    </message>
-    <message>
-        <source>The command is invalid or contains duplicate fields.</source>
-        <translation>コマンドが無効か、重複したフィールドがあります。</translation>
-    </message>
-    <message>
-        <source>The command must not name the account.</source>
-        <translation>コマンドでアカウントを指定することはできません。</translation>
     </message>
     <message>
         <source>Command</source>
@@ -5639,6 +5598,10 @@
     <message>
         <source>Kodosi is not ready.</source>
         <translation>Kodosi の準備ができていません。</translation>
+    </message>
+    <message>
+        <source>Kodosi could not start.</source>
+        <translation>Kodosi を起動できませんでした。</translation>
     </message>
     <message>
         <source>%1 failed (%2).</source>
@@ -5734,6 +5697,14 @@
         <source>On %1</source>
         <translation>%1 上</translation>
     </message>
+    <message>
+        <source>No access</source>
+        <translation>アクセス権なし</translation>
+    </message>
+    <message>
+        <source>%1 is offline</source>
+        <translation>%1 はオフラインです</translation>
+    </message>
 </context>
 <context>
     <name>kodosi::SessionChat</name>
@@ -5789,33 +5760,9 @@
         <source>%1 of %2 tokens</source>
         <translation>%2 トークン中 %1</translation>
     </message>
-    <message numerus="yes">
-        <source>%n steps</source>
-        <translation>
-            <numerusform>%n ステップ</numerusform>
-        </translation>
-    </message>
     <message>
         <source>worked for %1</source>
         <translation>%1 作業</translation>
-    </message>
-    <message>
-        <source>A message takes up to %1 files, %2 MB in all.</source>
-        <translation>1 つのメッセージに添付できるファイルは %1 個、合計 %2 MB までです。</translation>
-    </message>
-    <message>
-        <source>Thought</source>
-        <translation>思考</translation>
-    </message>
-    <message>
-        <source>%1, %2</source>
-        <translation>%1, %2</translation>
-    </message>
-    <message numerus="yes">
-        <source>%n decisions</source>
-        <translation>
-            <numerusform>%n件の決定</numerusform>
-        </translation>
     </message>
 </context>
 <context>
@@ -5989,10 +5936,6 @@
     <message>
         <source>Kodosi could not focus the terminal.</source>
         <translation>Kodosi はターミナルにフォーカスできませんでした。</translation>
-    </message>
-    <message>
-        <source>The terminal is too large.</source>
-        <translation>ターミナルが大きすぎます。</translation>
     </message>
     <message>
         <source>The terminal input queue is full, so Kodosi did not take the input.</source>

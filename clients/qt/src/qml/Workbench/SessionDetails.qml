@@ -5,7 +5,7 @@ import QtQuick.Controls.Basic
 import QtQuick.Layouts
 import Kodosi.Models 1.0 as Models
 
-KPopover {
+KSheet {
     id: root
 
     property var session: ({})
@@ -28,19 +28,11 @@ KPopover {
         session = Models.Sessions.presentationForSession(sessionId);
     }
 
-    focus: true
-    modal: true
     objectName: "panel.sessionDetails"
     padding: 20
-    parent: Overlay.overlay
-    radius: KodosiTheme.radiusSheet
-    elevation: 3
-    width: Math.min(460, parent ? parent.width - 32 : 460)
-    x: parent ? (parent.width - width) / 2 : 0
-    y: parent ? (parent.height - height) / 2 : 0
 
     Connections {
-        function onModelReset() {
+        function onChanged() {
             root.refresh();
             if (!root.session.id)
                 root.close();
@@ -100,7 +92,6 @@ KPopover {
                 }
             }
             KIconButton {
-                Accessible.id: objectName
                 Accessible.name: qsTr("Close")
                 glyph: "close"
                 objectName: "panel.sessionDetails.close"
@@ -134,7 +125,6 @@ KPopover {
                 subtitle: root.session.displayDirectory || ""
 
                 KButton {
-                    Accessible.id: objectName
                     compact: true
                     objectName: "panel.sessionDetails.open-project-folder"
                     text: qsTr("Open")
@@ -150,7 +140,6 @@ KPopover {
                 subtitle: qsTr("Encrypted end to end")
 
                 KButton {
-                    Accessible.id: objectName
                     compact: true
                     variant: KButton.Tinted
                     objectName: "panel.sessionDetails.share"
@@ -163,7 +152,6 @@ KPopover {
                     }
                 }
                 KButton {
-                    Accessible.id: objectName
                     compact: true
                     variant: KButton.Ghost
                     objectName: "panel.sessionDetails.leave-shared-session"

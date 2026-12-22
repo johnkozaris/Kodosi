@@ -1,5 +1,4 @@
 #include "runtime/RuntimeBridge.hpp"
-#include "runtime/JsonEnvelope.hpp"
 #include <kodosi_runtime.h>
 
 #include <QDebug>
@@ -133,7 +132,7 @@ void RuntimeBridge::startAsync(std::function<void(Result)> completion)
                     } else {
                         current->m_activeGeneration.store(0, std::memory_order_release);
                         if (refusal.message.isEmpty())
-                            refusal.message = tr("Sessions could not start.");
+                            refusal.message = tr("Kodosi could not start.");
                         completion(std::unexpected(std::move(refusal)));
                     }
                 }, Qt::QueuedConnection);
@@ -184,40 +183,21 @@ void RuntimeBridge::stopHostAsync(StopPolicy policy, std::function<void(HostStop
     }).detach();
 }
 
-RuntimeBridge::Result RuntimeBridge::send(QByteArrayView json)
+RuntimeBridge::Result RuntimeBridge::send(QJsonObject command)
 {
     auto* handle = m_handle.load(std::memory_order_acquire);
     if (!handle)
         return std::unexpected(failure(KODOSI_FFI_RUNTIME_STOPPED, tr("Kodosi is not ready.")));
-    if (json.isEmpty() || json.size() > maximumEventBytes) {
-        return std::unexpected(failure(KODOSI_FFI_PAYLOAD_TOO_LARGE,
-            tr("The command is too large.")));
-    }
-    const QByteArray command(json.data(), json.size());
-    const auto fields = jsonObjectFields(command);
-    if (!fields) {
-        return std::unexpected(failure(KODOSI_FFI_DESER_FAILED, tr("The command is invalid or contains duplicate fields.")));
-    }
-    QByteArray bytes = QByteArrayLiteral("{\"accountUserId\":");
     {
         std::lock_guard lock(m_accountMutex);
-        bytes += m_accountUserId.isEmpty() ? QByteArrayLiteral("null") : jsonStringBytes(m_accountUserId);
-        bytes += QByteArrayLiteral(",\"accountEpoch\":") + QByteArray::number(m_accountEpoch);
+        command.insert(QStringLiteral("accountUserId"),
+            m_accountUserId.isEmpty() ? QJsonValue(QJsonValue::Null) : QJsonValue(m_accountUserId));
+        command.insert(QStringLiteral("accountEpoch"), static_cast<qint64>(m_accountEpoch));
     }
-    for (const auto& field : *fields) {
-        if (field.name == QStringLiteral("accountUserId") || field.name == QStringLiteral("accountEpoch")) {
-            return std::unexpected(failure(KODOSI_FFI_DESER_FAILED, tr("The command must not name the account.")));
-        }
-        bytes += ',' + jsonStringBytes(field.name) + ':';
-        bytes.append(field.value.data(), field.value.size());
-    }
-    bytes += '}';
+    const auto bytes = QJsonDocument(command).toJson(QJsonDocument::Compact);
     if (bytes.size() > maximumEventBytes)
         return std::unexpected(failure(KODOSI_FFI_PAYLOAD_TOO_LARGE, tr("The command is too large.")));
-    return terminalOperationResult(
-        kodosi_send_command(handle, reinterpret_cast<const std::uint8_t*>(bytes.constData()),
-            static_cast<std::uintptr_t>(bytes.size())),
-        tr("Command"));
+    return terminalOperationResult(kodosi_send_command(handle, runtimeBytes(bytes), runtimeSize(bytes)), tr("Command"));
 }
 
 void RuntimeBridge::watch(const QString& pipe, std::shared_ptr<VideoSink> sink)
@@ -389,7 +369,7 @@ void RuntimeBridge::catchUp(std::uint64_t generation)
     emit fellBehind(tr("Kodosi cannot tell if that worked. Check before you try again."));
     const QJsonObject resync { { QStringLiteral("type"), QStringLiteral("app.resync") },
         { QStringLiteral("requestId"), QUuid::createUuidV7().toString(QUuid::WithoutBraces) } };
-    if (const auto sent = send(QJsonDocument(resync).toJson(QJsonDocument::Compact)); !sent)
+    if (const auto sent = send(resync); !sent)
         qWarning().noquote() << "the app could not ask for its state again:" << sent.error().message;
 }
 void RuntimeBridge::deliverEvent(const QByteArray& payload)
@@ -404,32 +384,26 @@ void RuntimeBridge::deliverEvent(const QByteArray& payload)
     }
     const auto object = document.object();
     const auto type = object.value(QStringLiteral("type")).toString();
-    const auto fields = jsonObjectFields(payload, object);
-    std::optional<std::uint64_t> epoch;
-    if (fields) {
-        for (const auto& field : *fields) {
-            if (field.name == QStringLiteral("accountEpoch")) epoch = jsonUnsigned(field.value);
-        }
-    }
-    if (!fields || !epoch) {
-        m_faults.unreadable(type, fields ? QStringLiteral("its account epoch is missing or not a whole number")
-                                    : QStringLiteral("it repeats a field or has too many"));
+    const auto accountEpoch = object.value(QStringLiteral("accountEpoch")).toInteger(-1);
+    if (accountEpoch < 0) {
+        m_faults.unreadable(type, QStringLiteral("its account epoch is missing or not a whole number"));
         return;
     }
+    const auto epoch = static_cast<std::uint64_t>(accountEpoch);
     const auto user = object.value(QStringLiteral("accountUserId")).toString();
     if (!type.startsWith(QStringLiteral("notes."))) {
         std::lock_guard lock(m_accountMutex);
-        if (*epoch < m_accountEpoch)
+        if (epoch < m_accountEpoch)
             return;
-        if (*epoch > m_accountEpoch && type != QStringLiteral("auth.ready")
+        if (epoch > m_accountEpoch && type != QStringLiteral("auth.ready")
             && type != QStringLiteral("auth.required") && type != QStringLiteral("system.ready"))
             return;
-        if (*epoch == m_accountEpoch && user != m_accountUserId && type != QStringLiteral("auth.ready")
+        if (epoch == m_accountEpoch && user != m_accountUserId && type != QStringLiteral("auth.ready")
             && type != QStringLiteral("auth.required"))
             return;
         if (type == QStringLiteral("auth.ready") || type == QStringLiteral("auth.required")
             || type == QStringLiteral("system.ready")) {
-            m_accountEpoch = *epoch;
+            m_accountEpoch = epoch;
             m_accountUserId = user;
         }
     }
@@ -438,7 +412,7 @@ void RuntimeBridge::deliverEvent(const QByteArray& payload)
         if (std::exchange(m_hostForeground, foreground) != foreground)
             emit hostForegroundChanged();
     }
-    emit eventReceived(object, *epoch);
+    emit eventReceived(object, epoch);
 }
 RuntimeBridge* RuntimeBridge::resolve(void* userdata) noexcept
 {

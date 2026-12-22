@@ -838,10 +838,6 @@
         <translation>캔버스에 표시된 게 없어요.</translation>
     </message>
     <message>
-        <source>%1 is offline</source>
-        <translation>%1 오프라인</translation>
-    </message>
-    <message>
         <source>Connecting</source>
         <translation>연결 중</translation>
     </message>
@@ -995,14 +991,6 @@
     <message>
         <source>Plan</source>
         <translation>계획</translation>
-    </message>
-    <message>
-        <source>Needs your answer</source>
-        <translation>답변 필요</translation>
-    </message>
-    <message>
-        <source>Needs your approval</source>
-        <translation>승인 필요</translation>
     </message>
     <message>
         <source>Allow once</source>
@@ -1453,6 +1441,20 @@
         <translation>규칙</translation>
     </message>
     <message>
+        <source>Thought</source>
+        <translation>생각</translation>
+    </message>
+    <message numerus="yes">
+        <source>%n steps</source>
+        <translation>
+            <numerusform>%n단계</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>%1, %2</source>
+        <translation>%1, %2</translation>
+    </message>
+    <message>
         <source>%1h</source>
         <translation>%1시간</translation>
     </message>
@@ -1473,6 +1475,12 @@
         <source>$</source>
         <comment>the sign of US dollars</comment>
         <translation>US$</translation>
+    </message>
+    <message numerus="yes">
+        <source>%n decisions</source>
+        <translation>
+            <numerusform>결정 %n건</numerusform>
+        </translation>
     </message>
 </context>
 <context>
@@ -1762,10 +1770,6 @@
     <message>
         <source>Waiting for approval</source>
         <translation>승인 대기 중</translation>
-    </message>
-    <message>
-        <source>Needs your approval</source>
-        <translation>승인 필요</translation>
     </message>
     <message>
         <source>A new phone scans a code</source>
@@ -2188,14 +2192,6 @@
 </context>
 <context>
     <name>DosiSteps</name>
-    <message>
-        <source>Hide the steps</source>
-        <translation>단계 숨기기</translation>
-    </message>
-    <message>
-        <source>Show the steps</source>
-        <translation>단계 보기</translation>
-    </message>
     <message>
         <source>Hide the output</source>
         <translation>출력 숨기기</translation>
@@ -2864,14 +2860,6 @@
         <translation>깨어날 때까지 그 컴퓨터의 세션이 일시 정지돼요.</translation>
     </message>
     <message>
-        <source>Done</source>
-        <translation>완료</translation>
-    </message>
-    <message>
-        <source>Failed</source>
-        <translation>실패</translation>
-    </message>
-    <message>
         <source>Check for updates</source>
         <translation>업데이트 확인</translation>
     </message>
@@ -2937,10 +2925,6 @@
     <message>
         <source>Restart</source>
         <translation>다시 시작</translation>
-    </message>
-    <message>
-        <source>Needs your approval</source>
-        <translation>승인 필요</translation>
     </message>
     <message>
         <source>Approve…</source>
@@ -4088,14 +4072,6 @@
         <translation>세션</translation>
     </message>
     <message>
-        <source>%1 is offline</source>
-        <translation>%1 오프라인</translation>
-    </message>
-    <message>
-        <source>Remote computer</source>
-        <translation>원격 컴퓨터</translation>
-    </message>
-    <message>
         <source>Offline</source>
         <translation>오프라인</translation>
     </message>
@@ -4230,10 +4206,6 @@
     <message>
         <source>Canvas</source>
         <translation>캔버스</translation>
-    </message>
-    <message>
-        <source>No access</source>
-        <translation>접근 권한 없음</translation>
     </message>
     <message>
         <source>Open devices</source>
@@ -4396,10 +4368,6 @@
         <translation>고정됨</translation>
     </message>
     <message>
-        <source>Needs your approval</source>
-        <translation>승인 필요</translation>
-    </message>
-    <message>
         <source>Projects and sessions</source>
         <translation>프로젝트와 세션</translation>
     </message>
@@ -4464,8 +4432,8 @@
         <translation>새 메시지</translation>
     </message>
     <message>
-        <source>More projects exist. Use Go to… to find them.</source>
-        <translation>다른 프로젝트도 있어요. &apos;이동…&apos;으로 찾아보세요.</translation>
+        <source>Some projects are not shown.</source>
+        <translation>일부 프로젝트는 표시되지 않아요.</translation>
     </message>
     <message>
         <source>Unreads</source>
@@ -4534,10 +4502,6 @@
     <message>
         <source>Close sessions</source>
         <translation>세션 닫기</translation>
-    </message>
-    <message>
-        <source>Remote computer</source>
-        <translation>원격 컴퓨터</translation>
     </message>
     <message>
         <source>Offline</source>
@@ -5558,6 +5522,13 @@
     </message>
 </context>
 <context>
+    <name>kodosi::DraftAttachments</name>
+    <message>
+        <source>A message takes up to %1 files, %2 MB in all.</source>
+        <translation>한 메시지에는 파일을 %1개까지, 모두 합쳐 %2MB까지 넣을 수 있어요.</translation>
+    </message>
+</context>
+<context>
     <name>kodosi::FreedesktopNotificationDriver</name>
     <message>
         <source>Open Kodosi</source>
@@ -5593,20 +5564,8 @@
         <translation>Kodosi가 아직 시작 중이에요.</translation>
     </message>
     <message>
-        <source>Sessions could not start.</source>
-        <translation>세션을 시작하지 못했어요.</translation>
-    </message>
-    <message>
         <source>The command is too large.</source>
         <translation>명령이 너무 커요.</translation>
-    </message>
-    <message>
-        <source>The command is invalid or contains duplicate fields.</source>
-        <translation>명령이 올바르지 않거나 중복된 필드가 있어요.</translation>
-    </message>
-    <message>
-        <source>The command must not name the account.</source>
-        <translation>명령에서 계정을 지정할 수 없어요.</translation>
     </message>
     <message>
         <source>Command</source>
@@ -5639,6 +5598,10 @@
     <message>
         <source>Kodosi is not ready.</source>
         <translation>Kodosi가 아직 준비되지 않았어요.</translation>
+    </message>
+    <message>
+        <source>Kodosi could not start.</source>
+        <translation>Kodosi를 시작하지 못했어요.</translation>
     </message>
     <message>
         <source>%1 failed (%2).</source>
@@ -5734,6 +5697,14 @@
         <source>On %1</source>
         <translation>%1에서</translation>
     </message>
+    <message>
+        <source>No access</source>
+        <translation>접근 권한 없음</translation>
+    </message>
+    <message>
+        <source>%1 is offline</source>
+        <translation>%1 오프라인</translation>
+    </message>
 </context>
 <context>
     <name>kodosi::SessionChat</name>
@@ -5789,33 +5760,9 @@
         <source>%1 of %2 tokens</source>
         <translation>%2 토큰 중 %1</translation>
     </message>
-    <message numerus="yes">
-        <source>%n steps</source>
-        <translation>
-            <numerusform>%n단계</numerusform>
-        </translation>
-    </message>
     <message>
         <source>worked for %1</source>
         <translation>%1 동안 작업함</translation>
-    </message>
-    <message>
-        <source>A message takes up to %1 files, %2 MB in all.</source>
-        <translation>한 메시지에는 파일을 %1개까지, 모두 합쳐 %2MB까지 넣을 수 있어요.</translation>
-    </message>
-    <message>
-        <source>Thought</source>
-        <translation>생각</translation>
-    </message>
-    <message>
-        <source>%1, %2</source>
-        <translation>%1, %2</translation>
-    </message>
-    <message numerus="yes">
-        <source>%n decisions</source>
-        <translation>
-            <numerusform>결정 %n건</numerusform>
-        </translation>
     </message>
 </context>
 <context>
@@ -5989,10 +5936,6 @@
     <message>
         <source>Kodosi could not focus the terminal.</source>
         <translation>Kodosi가 터미널에 포커스를 두지 못했어요.</translation>
-    </message>
-    <message>
-        <source>The terminal is too large.</source>
-        <translation>터미널이 너무 커요.</translation>
     </message>
     <message>
         <source>The terminal input queue is full, so Kodosi did not take the input.</source>

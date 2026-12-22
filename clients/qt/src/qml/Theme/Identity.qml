@@ -36,6 +36,16 @@ QtObject {
         return member ? (member.displayName || member.handle) : qsTr("Someone")
     }
 
+    /// The people who are in a session now, without oneself.
+    function viewers(session: var): var {
+        return (session.connectedUsers || []).filter(user => user !== Models.Account.userId)
+    }
+
+    /// This computer has no connection, and the session runs on another one.
+    function unreachable(session: var): bool {
+        return session.kind === "remote" && !Models.Account.online && !session.noAccess
+    }
+
     function accountTint(kind: string, account: int): color {
         const shades = {
             "claude": ["#d97757", "#c4301c", "#d38a0f", "#6b3420", "#c9456b"],

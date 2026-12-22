@@ -29,15 +29,26 @@ private:
     qsizetype m_drawn = 0;
 };
 
-/// A message keeps the same model while its text grows. A removed row releases its text.
-class ChatTranscript final : public KeyedListModel {
+/// The rows of a conversation. A message keeps the same model while its text grows. A removed row releases its text.
+/// The rows and parts that a person opened stay open while the view draws anew.
+class ChatTranscript : public KeyedListModel {
+    Q_OBJECT
+    Q_PROPERTY(QStringList opened READ opened NOTIFY openedChanged FINAL)
 public:
     KeyedListModel* show(const QString& id, const QString& text, const QString& folder = {}, const QStringList& files = {});
     [[nodiscard]] KeyedListModel* prose(const QString& id) const { return m_prose.value(id); }
     void retain(const QSet<QString>& ids);
+    [[nodiscard]] QStringList opened() const { return m_opened; }
+    Q_INVOKABLE void toggle(const QString& id);
+    Q_INVOKABLE void open(const QString& id);
+    void closeAllBut(const QSet<QString>& ids);
+
+signals:
+    void openedChanged();
 
 private:
     QHash<QString, ProseReading*> m_prose;
+    QStringList m_opened;
 };
 
 class ChatProse final : public QObject {

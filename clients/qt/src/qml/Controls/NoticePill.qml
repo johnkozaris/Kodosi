@@ -44,7 +44,6 @@ Item {
             Accessible.id: objectName
         }
         KButton {
-            Accessible.id: objectName
             compact: true
             visible: root.actionText.length > 0
             text: root.actionText
@@ -53,7 +52,6 @@ Item {
             onClicked: root.actionClicked()
         }
         KIconButton {
-            Accessible.id: objectName
             Accessible.name: qsTr("Dismiss")
             glyph: "close"
             size: 26

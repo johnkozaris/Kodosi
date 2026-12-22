@@ -1,6 +1,6 @@
 #include "terminal/TerminalView.hpp"
+#include "logging/PerformanceSpan.hpp"
 #include "presentation/AgentPictures.hpp"
-#include "runtime/JsonEnvelope.hpp"
 
 #include <kodosi_runtime.h>
 
@@ -8,8 +8,6 @@
 #include <QFontDatabase>
 #include <QFocusEvent>
 #include <QGuiApplication>
-#include <QJsonArray>
-#include <QJsonDocument>
 #include <QKeyEvent>
 #include <QMetaObject>
 #include <QQuickWindow>
@@ -237,7 +235,7 @@ TerminalView::TerminalView(QQuickItem* parent)
     m_historyCompressionTimer.setObjectName(QStringLiteral("terminal.historyCompressionTimer"));
     m_historyCompressionTimer.setSingleShot(true);
     connect(&m_historyCompressionTimer, &QTimer::timeout, this, [this] {
-        if (m_registry != nullptr && m_registry->compressHistory(surfaceIdentity())) {
+        if (m_kernel != nullptr && m_kernel->compressHistory()) {
             m_historyCompressionTimer.start(0);
         }
     });
@@ -245,8 +243,8 @@ TerminalView::TerminalView(QQuickItem* parent)
     m_refreshTimer.setSingleShot(true);
     m_refreshTimer.setTimerType(Qt::PreciseTimer);
     connect(&m_refreshTimer, &QTimer::timeout, this, [this] {
-        if (m_registry != nullptr) {
-            (void)m_registry->refreshFrame(surfaceIdentity());
+        if (m_kernel != nullptr) {
+            show(m_kernel->refreshFrame());
         }
     });
     m_cursorBlinkTimer.setObjectName(QStringLiteral("terminal.cursorBlinkTimer"));
@@ -266,7 +264,6 @@ TerminalView::TerminalView(QQuickItem* parent)
 
 TerminalView::~TerminalView()
 {
-    m_renderPerformanceGeneration.fetch_add(1, std::memory_order_acq_rel);
     detach();
     removePictureFiles(QStringList(m_pictures.cbegin(), m_pictures.cend()));
 }
@@ -362,11 +359,6 @@ int TerminalView::fontPixelSize() const noexcept
     return m_font.pixelSize();
 }
 
-double TerminalView::lineHeight() const noexcept
-{
-    return m_lineHeight;
-}
-
 int TerminalView::cursorStyle() const noexcept
 {
     switch (m_cursorStyle) {
@@ -380,41 +372,6 @@ int TerminalView::cursorStyle() const noexcept
         return 0;
     }
     return 0;
-}
-
-bool TerminalView::cursorBlink() const noexcept
-{
-    return m_cursorBlink;
-}
-
-int TerminalView::scrollbackLines() const noexcept
-{
-    return m_scrollbackLines;
-}
-
-bool TerminalView::dark() const noexcept
-{
-    return m_look == TerminalLook::Dark;
-}
-
-bool TerminalView::terminalReady() const noexcept
-{
-    return m_frame != nullptr;
-}
-
-bool TerminalView::canSendInput() const noexcept
-{
-    return m_canSendInput;
-}
-
-bool TerminalView::canResize() const noexcept
-{
-    return m_canResize;
-}
-
-bool TerminalView::readOnly() const noexcept
-{
-    return !m_canSendInput;
 }
 
 bool TerminalView::hasSelection() const
@@ -431,34 +388,6 @@ bool TerminalView::copySelectionToClipboard()
 void TerminalView::pasteFromClipboard()
 {
     pasteClipboard();
-}
-
-bool TerminalView::asksBeforeClipboardRead() const noexcept
-{
-    return m_asksBeforeClipboardRead;
-}
-
-void TerminalView::setAsksBeforeClipboardRead(const bool asks)
-{
-    if (m_asksBeforeClipboardRead == asks) {
-        return;
-    }
-    m_asksBeforeClipboardRead = asks;
-    emit asksBeforeClipboardReadChanged();
-}
-
-QString TerminalView::otherComputer() const
-{
-    return m_otherComputer;
-}
-
-void TerminalView::setOtherComputer(const QString& computer)
-{
-    if (m_otherComputer == computer) {
-        return;
-    }
-    m_otherComputer = computer;
-    emit otherComputerChanged();
 }
 
 void TerminalView::setFontFamily(const QString& family)
@@ -548,68 +477,44 @@ void TerminalView::setDark(const bool dark)
     configureAttachedKernel();
 }
 
-void TerminalView::setTerminalInteraction(
-    const bool canSendInput,
-    const bool canResize)
+void TerminalView::setCanSendInput(const bool canSendInput)
 {
     Q_ASSERT(thread() == QThread::currentThread());
-    if (m_canSendInput == canSendInput
-        && m_canResize == canResize) {
+    if (m_canSendInput == canSendInput) {
         return;
     }
-    const auto wasReadOnly = readOnly();
-    const auto desiredFocus = m_desiredFocus;
-    const auto releaseFocus =
-        (m_canSendInput && !canSendInput)
-        && (m_focusClaimed || !m_pendingFocusRequestId.isEmpty()
-            || desiredFocus);
-    const auto gainedFocus =
-        !m_canSendInput && canSendInput && desiredFocus;
-    const auto gainedResize =
-        !m_canResize && canResize;
     m_canSendInput = canSendInput;
-    m_canResize = canResize;
     showTerminalPointer();
-    if (!m_canSendInput) {
-        clearPendingInput();
-        m_preedit.clear();
-        m_pasteShortcutKey.reset();
-        m_historyKey.reset();
-        if (auto* inputMethod = QGuiApplication::inputMethod()) {
-            inputMethod->reset();
-            inputMethod->update(Qt::ImEnabled | Qt::ImCursorRectangle);
+    if (canSendInput) {
+        if (m_desiredFocus && !blurWaits()) {
+            sendFocus(true);
         }
-    }
-    if (releaseFocus) {
-        sendFocus(false);
-        m_desiredFocus = desiredFocus;
-    }
-    if (gainedFocus && m_desiredFocus
-        && !(m_focusRetryQueued
-            && m_focusRetryOperation == FocusOperation::Blur)) {
-        sendFocus(true);
-    }
-    if (!m_canResize) {
+        scheduleResize();
+    } else {
+        clearPendingInput();
+        m_clipboardRead.reset();
+        m_takenKeys.clear();
+        dropComposition();
+        // The focus comes back with the right to type.
+        if (const auto desiredFocus = m_desiredFocus;
+            m_focusClaimed || !m_pendingFocusRequestId.isEmpty() || desiredFocus) {
+            sendFocus(false);
+            m_desiredFocus = desiredFocus;
+        }
         m_resizeRetryQueued = false;
         m_resize.reset();
-    } else if (gainedResize) {
-        scheduleResize();
     }
-    if (wasReadOnly != readOnly()) {
-        if (auto* accessible = qobject_cast<QQuickAccessibleAttached*>(
-                qmlAttachedPropertiesObject<QQuickAccessibleAttached>(
-                    this,
-                    true))) {
-            accessible->set_readOnly(readOnly());
-            accessible->set_editable(!readOnly());
-        }
-        if (QAccessible::isActive()) {
-            QAccessible::State changed;
-            changed.readOnly = true;
-            changed.editable = true;
-            QAccessibleStateChangeEvent event(this, changed);
-            QAccessible::updateAccessibility(&event);
-        }
+    if (auto* accessible = qobject_cast<QQuickAccessibleAttached*>(
+            qmlAttachedPropertiesObject<QQuickAccessibleAttached>(this, true))) {
+        accessible->set_readOnly(readOnly());
+        accessible->set_editable(!readOnly());
+    }
+    if (QAccessible::isActive()) {
+        QAccessible::State changed;
+        changed.readOnly = true;
+        changed.editable = true;
+        QAccessibleStateChangeEvent event(this, changed);
+        QAccessible::updateAccessibility(&event);
     }
     update();
 }
@@ -636,15 +541,12 @@ bool TerminalView::attach(
         return false;
     }
 
-    m_registry = &registry;
-    m_runtime = &runtime;
     m_subscription = std::move(subscription);
     m_expectedRuntimeIncarnationId = std::move(expectedRuntimeIncarnationId);
     m_surfaceGeneration = surfaceGeneration;
-    m_renderPerformanceGeneration.fetch_add(1, std::memory_order_acq_rel);
     const auto epoch = m_attachmentEpoch.fetch_add(1, std::memory_order_acq_rel) + 1;
     m_frameMailbox.reset(epoch);
-    const auto registered = m_registry->registerSurface(
+    const auto registered = registry.registerSurface(
         surfaceIdentity(),
         {
             .frameChanged = [this, epoch](auto frame) {
@@ -652,18 +554,15 @@ bool TerminalView::attach(
             },
             .outputChanged = [this, epoch] { enqueueOutput(epoch); },
             .failed = [this, epoch](auto failure) {
-                failure.message = failure.message.left(1024);
                 enqueueGuiEvent(epoch, std::move(failure));
             },
             .connectionCompleted = [this, epoch](std::int32_t result) {
                 enqueueGuiEvent(epoch, result);
             },
             .focusCompleted = [this, epoch](auto outcome) {
-                outcome.reason = outcome.reason.left(1024);
                 enqueueGuiEvent(epoch, std::move(outcome));
             },
             .resizeCompleted = [this, epoch](auto outcome) {
-                outcome.reason = outcome.reason.left(1024);
                 enqueueGuiEvent(epoch, std::move(outcome));
             },
             .closed = [this, epoch](QString reason) {
@@ -675,38 +574,31 @@ bool TerminalView::attach(
         },
         kernelSettings());
     if (!registered) {
-        m_registry = nullptr;
-        m_runtime = nullptr;
         return false;
     }
 
-    auto connected = registered->requiresConnection
-        ? m_runtime->connectTerminal(m_subscription)
+    const auto connected = registered->requiresConnection
+        ? runtime.connectTerminal(m_subscription)
         : registered->requiresRefresh
-        ? m_runtime->refreshTerminal(m_subscription)
+        ? runtime.refreshTerminal(m_subscription)
         : TerminalCommandDispatcher::Result {};
     if (!connected) {
-        const auto message = connected.error().message;
-        if (registered->requiresRefresh) {
-            m_registry->cancelSurfaceRefresh(surfaceIdentity());
-        }
-        (void)m_registry->unregisterSurface(surfaceIdentity());
-        m_registry = nullptr;
-        m_runtime = nullptr;
-        emit terminalError(message);
+        (void)registry.unregisterSurface(surfaceIdentity());
+        emit terminalError(connected.error().message);
         return false;
     }
+    m_registry = &registry;
+    m_runtime = &runtime;
+    m_kernel = registered->kernel;
     scheduleResize();
     return true;
 }
 
 void TerminalView::detach()
 {
-    m_renderPerformanceGeneration.fetch_add(1, std::memory_order_acq_rel);
     Q_ASSERT(thread() == QThread::currentThread());
     const auto priorAccessibleText = QAccessible::isActive() ? accessibleText() : QString {};
     const auto wasReady = terminalReady();
-    const auto ownsComposition = hasActiveFocus() && !m_preedit.isEmpty();
     if (m_runtime != nullptr && (m_focusClaimed || !m_pendingFocusRequestId.isEmpty())) {
         sendFocus(false);
     }
@@ -720,15 +612,12 @@ void TerminalView::detach()
         m_guiDrainQueued = false;
         m_guiOverflow = false;
     }
-    auto* registry = std::exchange(m_registry, nullptr);
-    auto* runtime = std::exchange(m_runtime, nullptr);
-    bool disconnectSubscription = false;
-    if (registry != nullptr) {
-        disconnectSubscription = registry->unregisterSurface(surfaceIdentity());
+    if (m_registry != nullptr && m_registry->unregisterSurface(surfaceIdentity()) && m_runtime->isRunning()) {
+        (void)m_runtime->disconnectTerminal(m_subscription);
     }
-    if (disconnectSubscription && runtime != nullptr && runtime->isRunning()) {
-        (void)runtime->disconnectTerminal(m_subscription);
-    }
+    m_registry = nullptr;
+    m_runtime = nullptr;
+    m_kernel.reset();
     m_subscription = {};
     m_expectedRuntimeIncarnationId.clear();
     m_surfaceGeneration = 0;
@@ -737,27 +626,19 @@ void TerminalView::detach()
     m_pendingFocusRequestId.clear();
     m_focusClaimed = false;
     m_frame.reset();
-    m_focusRetryQueued = false;
-    m_focusRetryOperation = FocusOperation::None;
+    m_focusRetry.reset();
     m_resizeRetryQueued = false;
     m_desiredFocus = false;
     clearPendingInput();
-    m_preedit.clear();
+    m_clipboardRead.reset();
     m_selecting = false;
     m_reportedMouseButton = Qt::NoButton;
-    m_copyShortcutActive = false;
-    m_pasteShortcutKey.reset();
-    m_historyKey.reset();
+    m_takenKeys.clear();
     m_pressedLink.reset();
     m_wheelAngleRemainder = 0;
     m_wheelPixelRemainder = 0.0;
     updateBlinkTimer();
-    if (auto* inputMethod = QGuiApplication::inputMethod()) {
-        if (ownsComposition) {
-            inputMethod->reset();
-        }
-        inputMethod->update(Qt::ImEnabled | Qt::ImCursorRectangle);
-    }
+    dropComposition();
     showTerminalPointer();
     forgetRaster();
     update();
@@ -773,7 +654,6 @@ void TerminalView::detach()
             QAccessible::updateAccessibility(&event);
         }
     }
-    update();
 }
 
 void TerminalView::geometryChange(const QRectF& newGeometry, const QRectF& oldGeometry)
@@ -799,9 +679,7 @@ void TerminalView::focusOutEvent(QFocusEvent* event)
 {
     m_focusMovedHere = false;
     sendFocus(false);
-    m_copyShortcutActive = false;
-    m_pasteShortcutKey.reset();
-    m_historyKey.reset();
+    m_takenKeys.clear();
     m_preedit.clear();
     updateBlinkTimer();
     update();
@@ -836,7 +714,6 @@ bool TerminalView::interactionAvailable() const
 void TerminalView::clearPendingInput()
 {
     ++m_inputGeneration;
-    m_clipboardRead.reset();
     m_inputQueue.clear();
     m_queuedInputBytes = 0;
     m_inputRetryQueued = false;
@@ -854,28 +731,33 @@ void TerminalView::synchronizeInteraction()
             inputMethod->update(Qt::ImEnabled | Qt::ImCursorRectangle);
         if (hasActiveFocus() && terminalReady()) {
             m_desiredFocus = true;
-            if (!(m_focusRetryQueued && m_focusRetryOperation == FocusOperation::Blur))
+            if (!blurWaits())
                 sendFocus(true);
         }
         return;
     }
     clearPendingInput();
-    const bool ownsComposition = hasActiveFocus() && !m_preedit.isEmpty();
-    m_preedit.clear();
-    m_pasteShortcutKey.reset();
-    m_historyKey.reset();
-    m_copyShortcutActive = false;
+    m_takenKeys.clear();
     m_pressedLink.reset();
     m_selecting = false;
     m_reportedMouseButton = Qt::NoButton;
     if (m_focusClaimed || !m_pendingFocusRequestId.isEmpty() || m_desiredFocus)
         sendFocus(false);
     m_desiredFocus = false;
+    dropComposition();
+    update();
+}
+
+void TerminalView::dropComposition()
+{
+    const auto composes = hasActiveFocus() && !m_preedit.isEmpty();
+    m_preedit.clear();
     if (auto* inputMethod = QGuiApplication::inputMethod()) {
-        if (ownsComposition) inputMethod->reset();
+        if (composes) {
+            inputMethod->reset();
+        }
         inputMethod->update(Qt::ImEnabled | Qt::ImCursorRectangle);
     }
-    update();
 }
 
 void TerminalView::enqueueGuiEvent(const std::uint64_t epoch, GuiEvent event)
@@ -924,7 +806,7 @@ void TerminalView::drainGuiEvents(const std::uint64_t epoch)
         std::visit([this, epoch](auto&& value) {
             using T = std::decay_t<decltype(value)>;
             if constexpr (std::is_same_v<T, GhosttyTerminalKernel::Failure>) {
-                presentFailure(std::move(value));
+                presentFailure(value);
             } else if constexpr (std::is_same_v<T, std::int32_t>) {
                 emit connectionCompleted(value == KODOSI_FFI_OK, value);
                 if (m_attachmentEpoch.load(std::memory_order_acquire) == epoch && value == KODOSI_FFI_OK) {
@@ -985,8 +867,9 @@ void TerminalView::drainFrame(const std::uint64_t epoch)
     if (m_frame != nullptr && !visible) {
         return;
     }
-    if (m_frameMailbox.takeOutput(epoch) && m_registry != nullptr) {
-        (void)m_registry->latestFrame(surfaceIdentity());
+    if (m_frameMailbox.takeOutput(epoch) && m_kernel != nullptr) {
+        ScopedPerformanceSpan span(QStringLiteral("frame.build"), 8);
+        show(m_kernel->latestFrame());
     }
     auto frame = m_frameMailbox.take(epoch);
     if (frame) {
@@ -1048,67 +931,61 @@ void TerminalView::presentFrame(GhosttyTerminalKernel::Frame frame)
     }
 }
 
+void TerminalView::later(const int milliseconds, std::function<void()> work)
+{
+    const auto epoch = m_attachmentEpoch.load(std::memory_order_acquire);
+    QTimer::singleShot(milliseconds, this, [this, epoch, work = std::move(work)] {
+        if (m_attachmentEpoch.load(std::memory_order_acquire) == epoch) {
+            work();
+        }
+    });
+}
+
 void TerminalView::sendFocus(const bool focused, const bool returning)
 {
     m_desiredFocus = focused;
     m_focusReturning = focused && returning;
-    dispatchFocus(
-        focused ? FocusOperation::Focus : FocusOperation::Blur);
+    dispatchFocus(focused);
 }
 
-void TerminalView::dispatchFocus(const FocusOperation operation)
+void TerminalView::dispatchFocus(const bool focused)
 {
-    const auto focused = operation == FocusOperation::Focus;
-    if (operation == FocusOperation::None) {
-        return;
-    }
-    if (focused && (!m_canSendInput || !interactionAvailable())) {
-        return;
-    }
     if (m_runtime == nullptr || !m_runtime->isRunning()) {
         return;
     }
-    if (focused && (m_focusClaimed || !m_pendingFocusRequestId.isEmpty())) {
+    if (focused && (!m_canSendInput || !interactionAvailable() || m_focusClaimed || !m_pendingFocusRequestId.isEmpty())) {
         return;
-    }
-    auto command = QByteArrayLiteral("{\"type\":");
-    command += jsonStringBytes(
-        focused ? QStringLiteral("session.focus") : QStringLiteral("session.blur"));
-    command += QByteArrayLiteral(",\"sessionId\":");
-    command += jsonStringBytes(m_subscription.sessionId);
-    command += QByteArrayLiteral(",\"clientId\":");
-    command += jsonStringBytes(m_subscription.subscriptionId);
-    command += QByteArrayLiteral(",\"subscriptionGeneration\":");
-    command += QByteArray::number(m_subscription.generation);
-    if (focused && m_focusReturning) {
-        command += QByteArrayLiteral(",\"returning\":true");
     }
     const auto requestId = QUuid::createUuidV7().toString(QUuid::WithoutBraces);
     if (focused) {
         m_pendingFocusRequestId = requestId;
     }
-    command += QByteArrayLiteral(",\"requestId\":");
-    command += jsonStringBytes(requestId);
-    command += QByteArrayLiteral(",\"expectedRuntimeIncarnationId\":");
-    command += jsonStringBytes(m_expectedRuntimeIncarnationId);
-    command += '}';
-    if (auto result = m_runtime->send(command); !result) {
+    QJsonObject command {
+        {QStringLiteral("type"), focused ? QStringLiteral("session.focus") : QStringLiteral("session.blur")},
+        {QStringLiteral("requestId"), requestId},
+        {QStringLiteral("sessionId"), m_subscription.sessionId},
+        {QStringLiteral("expectedRuntimeIncarnationId"), m_expectedRuntimeIncarnationId},
+        {QStringLiteral("clientId"), m_subscription.subscriptionId},
+        {QStringLiteral("subscriptionGeneration"), static_cast<qint64>(m_subscription.generation)},
+    };
+    if (focused && m_focusReturning) {
+        command.insert(QStringLiteral("returning"), true);
+    }
+    if (const auto result = m_runtime->send(command); !result) {
         if (focused) {
             m_pendingFocusRequestId.clear();
         }
         if (result.error().ffiResult == KODOSI_FFI_BUSY) {
-            scheduleFocusRetry(operation);
+            retryFocus(focused);
         } else {
-            m_focusRetryQueued = false;
-            m_focusRetryOperation = FocusOperation::None;
+            m_focusRetry.reset();
             if (result.error().ffiResult != KODOSI_FFI_SESSION_NOT_FOUND) {
                 emit operationError(result.error().message);
             }
         }
         return;
     }
-    m_focusRetryQueued = false;
-    m_focusRetryOperation = FocusOperation::None;
+    m_focusRetry.reset();
     if (!focused) {
         m_focusClaimed = false;
         m_pendingFocusRequestId.clear();
@@ -1118,47 +995,22 @@ void TerminalView::dispatchFocus(const FocusOperation operation)
     }
 }
 
-void TerminalView::scheduleFocusRetry(
-    const FocusOperation operation)
+void TerminalView::retryFocus(const bool focused)
 {
-    if (m_focusRetryQueued
-        && m_focusRetryOperation == operation) {
+    if (m_focusRetry == focused) {
         return;
     }
-    const auto epoch = m_attachmentEpoch.load(std::memory_order_acquire);
-    m_focusRetryQueued = true;
-    m_focusRetryOperation = operation;
-    QTimer::singleShot(16, this, [this, epoch] {
-        if (m_attachmentEpoch.load(std::memory_order_acquire) != epoch) {
-            return;
+    m_focusRetry = focused;
+    later(16, [this] {
+        if (const auto retry = std::exchange(m_focusRetry, std::nullopt)) {
+            dispatchFocus(*retry);
         }
-        const auto operation = m_focusRetryOperation;
-        m_focusRetryQueued = false;
-        m_focusRetryOperation = FocusOperation::None;
-        dispatchFocus(operation);
-    });
-}
-
-void TerminalView::scheduleResizeRetry()
-{
-    if (m_resizeRetryQueued) {
-        return;
-    }
-    const auto epoch = m_attachmentEpoch.load(std::memory_order_acquire);
-    m_resizeRetryQueued = true;
-    QTimer::singleShot(16, this, [this, epoch] {
-        if (m_attachmentEpoch.load(std::memory_order_acquire) != epoch) {
-            return;
-        }
-        m_resizeRetryQueued = false;
-        dispatchResize();
     });
 }
 
 void TerminalView::handleFocusOutcome(TerminalFocusOutcome outcome)
 {
-    if (outcome.requestId != m_pendingFocusRequestId
-        || outcome.runtimeIncarnationId != m_expectedRuntimeIncarnationId) {
+    if (outcome.requestId != m_pendingFocusRequestId) {
         return;
     }
     m_pendingFocusRequestId.clear();
@@ -1175,14 +1027,7 @@ void TerminalView::handleFocusOutcome(TerminalFocusOutcome outcome)
 
 void TerminalView::handleResizeOutcome(TerminalResizeOutcome outcome)
 {
-    // The registry has already checked that the pixel dimensions match the grid.
-    if (!m_resize || m_resize->requestId.isEmpty() || m_resize->requestId != outcome.requestId
-        || outcome.sessionId != m_subscription.sessionId
-        || outcome.subscriptionId != m_subscription.subscriptionId
-        || outcome.expectedRuntimeIncarnationId != m_expectedRuntimeIncarnationId
-        || outcome.subscriptionGeneration != m_subscription.generation
-        || outcome.surfaceGeneration != m_surfaceGeneration
-        || m_resize->grid != ViewGrid { outcome.columns, outcome.rows, outcome.cellWidthPixels, outcome.cellHeightPixels }) {
+    if (!m_resize || m_resize->requestId.isEmpty() || m_resize->requestId != outcome.requestId) {
         return;
     }
     if (outcome.applied)
@@ -1196,12 +1041,8 @@ void TerminalView::scheduleResize()
     if (m_resizeQueued || m_runtime == nullptr || m_frame == nullptr) {
         return;
     }
-    const auto epoch = m_attachmentEpoch.load(std::memory_order_acquire);
     m_resizeQueued = true;
-    QTimer::singleShot(0, this, [this, epoch] {
-        if (m_attachmentEpoch.load(std::memory_order_acquire) != epoch) {
-            return;
-        }
+    later(0, [this] {
         m_resizeQueued = false;
         dispatchResize();
     });
@@ -1210,7 +1051,7 @@ void TerminalView::scheduleResize()
 void TerminalView::dispatchResize()
 {
     if (m_runtime == nullptr || !m_runtime->isRunning() || m_surfaceGeneration == 0
-        || !m_canResize || !interactionAvailable()
+        || !m_canSendInput || !interactionAvailable()
         || width() <= 0.0 || height() <= 0.0) {
         return;
     }
@@ -1221,59 +1062,63 @@ void TerminalView::dispatchResize()
     const auto grid = gridOfView({width(), height()}, cell, devicePixelRatio());
     if (m_resize && m_resize->grid == grid)
         return;
-    const auto [columns, rows, cellWidthPixels, cellHeightPixels] = grid;
-    const auto widthProduct =
-        static_cast<std::uint64_t>(columns) * cellWidthPixels;
-    const auto heightProduct =
-        static_cast<std::uint64_t>(rows) * cellHeightPixels;
-    if (widthProduct > std::numeric_limits<std::uint32_t>::max()
-        || heightProduct > std::numeric_limits<std::uint32_t>::max()) {
-        emit operationError(tr("The terminal is too large."));
-        return;
-    }
-    const auto widthPixels = static_cast<std::uint32_t>(widthProduct);
-    const auto heightPixels = static_cast<std::uint32_t>(heightProduct);
     const auto requestId = QUuid::createUuidV7().toString(QUuid::WithoutBraces);
-    auto command = QByteArrayLiteral("{\"type\":\"session.resize\",\"sessionId\":");
-    command += jsonStringBytes(m_subscription.sessionId);
-    command += QByteArrayLiteral(",\"requestId\":");
-    command += jsonStringBytes(requestId);
-    command += QByteArrayLiteral(",\"expectedRuntimeIncarnationId\":");
-    command += jsonStringBytes(m_expectedRuntimeIncarnationId);
-    command += QByteArrayLiteral(",\"subscriptionId\":");
-    command += jsonStringBytes(m_subscription.subscriptionId);
-    command += QByteArrayLiteral(",\"subscriptionGeneration\":");
-    command += QByteArray::number(m_subscription.generation);
-    command += QByteArrayLiteral(",\"surfaceGeneration\":");
-    command += QByteArray::number(m_surfaceGeneration);
-    command += QByteArrayLiteral(",\"cols\":");
-    command += QByteArray::number(columns);
-    command += QByteArrayLiteral(",\"rows\":");
-    command += QByteArray::number(rows);
-    command += QByteArrayLiteral(",\"widthPixels\":");
-    command += QByteArray::number(widthPixels);
-    command += QByteArrayLiteral(",\"heightPixels\":");
-    command += QByteArray::number(heightPixels);
-    command += QByteArrayLiteral(",\"cellWidthPixels\":");
-    command += QByteArray::number(cellWidthPixels);
-    command += QByteArrayLiteral(",\"cellHeightPixels\":");
-    command += QByteArray::number(cellHeightPixels);
-    command += '}';
+    const QJsonObject command {
+        {QStringLiteral("type"), QStringLiteral("session.resize")},
+        {QStringLiteral("requestId"), requestId},
+        {QStringLiteral("sessionId"), m_subscription.sessionId},
+        {QStringLiteral("expectedRuntimeIncarnationId"), m_expectedRuntimeIncarnationId},
+        {QStringLiteral("subscriptionId"), m_subscription.subscriptionId},
+        {QStringLiteral("subscriptionGeneration"), static_cast<qint64>(m_subscription.generation)},
+        {QStringLiteral("surfaceGeneration"), static_cast<qint64>(m_surfaceGeneration)},
+        {QStringLiteral("cols"), grid.columns},
+        {QStringLiteral("rows"), grid.rows},
+        {QStringLiteral("widthPixels"), qint64 {grid.columns} * grid.cellWidthPixels},
+        {QStringLiteral("heightPixels"), qint64 {grid.rows} * grid.cellHeightPixels},
+        {QStringLiteral("cellWidthPixels"), qint64 {grid.cellWidthPixels}},
+        {QStringLiteral("cellHeightPixels"), qint64 {grid.cellHeightPixels}},
+    };
     m_resize = Resize { grid, requestId };
     if (auto result = m_runtime->send(command); !result) {
         m_resize.reset();
         if (result.error().ffiResult == KODOSI_FFI_BUSY) {
-            scheduleResizeRetry();
+            if (!std::exchange(m_resizeRetryQueued, true)) {
+                later(16, [this] {
+                    m_resizeRetryQueued = false;
+                    dispatchResize();
+                });
+            }
         } else if (result.error().ffiResult != KODOSI_FFI_SESSION_NOT_FOUND) {
             emit operationError(result.error().message);
         }
     }
 }
 
-void TerminalView::presentFailure(GhosttyTerminalKernel::Failure failure)
+bool TerminalView::show(GhosttyTerminalKernel::Result made)
+{
+    const auto epoch = m_attachmentEpoch.load(std::memory_order_acquire);
+    if (made) {
+        enqueueFrame(epoch, std::move(*made));
+        return true;
+    }
+    if (made.error().code != GhosttyTerminalKernel::Failure::Code::StaleFrame) {
+        enqueueGuiEvent(epoch, std::move(made.error()));
+    }
+    return false;
+}
+
+// The words of the kernel are for the log. The tile says it in the person's language.
+void TerminalView::presentFailure(const GhosttyTerminalKernel::Failure& failure)
 {
     Q_ASSERT(thread() == QThread::currentThread());
-    emit terminalError(std::move(failure.message));
+    qWarning().noquote() << "A terminal cannot go on:" << failure.message;
+    emit terminalError({});
+}
+
+void TerminalView::refuse(const GhosttyTerminalKernel::Failure& failure)
+{
+    qWarning().noquote() << "A terminal did not take the input:" << failure.message;
+    emit operationError({});
 }
 
 TerminalKernelSettings TerminalView::kernelSettings() const
@@ -1282,21 +1127,14 @@ TerminalKernelSettings TerminalView::kernelSettings() const
         .cursorStyle = m_cursorStyle,
         .cursorBlink = m_cursorBlink,
         .scrollbackLines = static_cast<std::size_t>(m_scrollbackLines),
-        .scrollbackBytes = terminalScrollbackByteBudget(
-            static_cast<std::size_t>(m_scrollbackLines)),
         .look = m_look,
     };
 }
 
 void TerminalView::configureAttachedKernel()
 {
-    if (m_registry == nullptr) {
-        return;
-    }
-    if (auto configured =
-            m_registry->configure(surfaceIdentity(), kernelSettings());
-        !configured) {
-        emit operationError(configured.error().message);
+    if (m_kernel != nullptr) {
+        show(m_kernel->configure(kernelSettings()));
     }
 }
 

@@ -110,8 +110,7 @@ Item {
         HoverHandler { id: markHover }
         KIcon {
             anchors.verticalCenter: parent.verticalCenter
-            width: KodosiTheme.scaled(12)
-            height: KodosiTheme.scaled(12)
+            size: KodosiTheme.scaled(12)
             name: mark.icon || "ask"
             color: mark.ink
         }
@@ -185,7 +184,7 @@ Item {
             ink: face.ink
         }
     }
-    component FactKey: AbstractButton {
+    component FactKey: KKey {
         id: key
 
         property bool open: false
@@ -195,10 +194,9 @@ Item {
 
         implicitWidth: marksRow.implicitWidth + 20
         implicitHeight: 30
-        hoverEnabled: true
-        activeFocusOnTab: true
+        underlined: true
+        focusInk: root.look.accent
         Accessible.role: Accessible.ButtonMenu
-        ToolTip.delay: Tip.delay
 
         background: Bezel {
             visible: key.lit
@@ -216,11 +214,6 @@ Item {
                 anchors.verticalCenter: parent.verticalCenter
                 spacing: 6
             }
-        }
-
-        KFocusIndicator {
-            active: key.visualFocus
-            color: root.look.accent
         }
     }
     component Fact: Item {
@@ -322,8 +315,7 @@ Item {
                     objectName: "stage.tile." + root.sessionId + ".chat.model"
                     Accessible.name: qsTr("Model")
                     Accessible.description: [root.modelName, root.effortWords, root.modeWords].filter(part => part.length > 0).join(", ")
-                    ToolTip.visible: hovered && !actions.visible
-                    ToolTip.text: keyFace.barsHovered ? root.effortWords : keyFace.modeHovered && !root.named ? root.modeWords : qsTr("Model")
+                    tip: actions.visible ? "" : keyFace.barsHovered ? root.effortWords : keyFace.modeHovered && !root.named ? root.modeWords : qsTr("Model")
                     marks: [
                         ModelFace {
                             id: keyFace
@@ -341,8 +333,7 @@ Item {
                         },
                         KIcon {
                             anchors.verticalCenter: parent.verticalCenter
-                            width: KodosiTheme.scaled(11)
-                            height: KodosiTheme.scaled(11)
+                            size: KodosiTheme.scaled(11)
                             name: "chevron-down"
                             color: modelKey.open ? root.look.accentStrong : root.look.inkFaint
                             rotation: modelKey.open ? 180 : 0
@@ -416,8 +407,7 @@ Item {
                     Accessible.description: [root.context ? qsTr("Context: %1% used").arg(root.facts.context) : "",
                         root.limit ? root.limit.spoken || "" : "", root.context || root.limit !== null ? root.facts.cost || "" : root.spentWords]
                         .filter(part => part.length > 0).join(", ")
-                    ToolTip.visible: hovered && !usage.visible
-                    ToolTip.text: qsTr("Usage")
+                    tip: usage.visible ? "" : qsTr("Usage")
                     marks: Row {
                         anchors.verticalCenter: parent.verticalCenter
                         spacing: 8
@@ -593,8 +583,7 @@ Item {
 
                                     KIcon {
                                         anchors.centerIn: parent
-                                        width: KodosiTheme.scaled(12)
-                                        height: KodosiTheme.scaled(12)
+                                        size: KodosiTheme.scaled(12)
                                         name: "cost"
                                         color: root.look.inkMuted
                                     }
@@ -635,12 +624,10 @@ Item {
                     open: settings.visible
                     objectName: "chat.settings.key"
                     Accessible.name: qsTr("Settings")
-                    ToolTip.visible: hovered && !settings.visible
-                    ToolTip.text: qsTr("Settings")
+                    tip: settings.visible ? "" : qsTr("Settings")
                     marks: KIcon {
                         anchors.verticalCenter: parent.verticalCenter
-                        width: KodosiTheme.scaled(13)
-                        height: KodosiTheme.scaled(13)
+                        size: KodosiTheme.scaled(13)
                         name: "settings"
                         color: settingsKey.ink
                     }
@@ -678,8 +665,7 @@ Item {
 
                     KIcon {
                         anchors.verticalCenter: parent.verticalCenter
-                        width: KodosiTheme.scaled(13)
-                        height: KodosiTheme.scaled(13)
+                        size: KodosiTheme.scaled(13)
                         name: "sync"
                         color: root.look.inkMuted
                     }

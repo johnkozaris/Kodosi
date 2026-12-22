@@ -76,16 +76,16 @@ Item {
         if (!line)
             return
         if (line.kind === "work") {
-            root.chat.ensureOpen(line.id)
+            root.chat.thread.open(line.id)
             if (target === line.id + ".thought") {
-                root.chat.ensureOpen(target)
+                root.chat.thread.open(target)
             } else if (target) {
-                root.chat.ensureOpen(line.id + ".rail")
+                root.chat.thread.open(line.id + ".rail")
                 const batch = line.railEntries?.find(entry => entry.kind === "fileBatch" && target.startsWith(entry.id + ":"))
-                root.chat.ensureOpen(batch?.id ?? target)
+                root.chat.thread.open(batch?.id ?? target)
             }
         } else if (line.kind === "reasoning" || line.kind === "sources") {
-            root.chat.ensureOpen(line.id)
+            root.chat.thread.open(line.id)
         }
     }
     function find(): void {
@@ -371,7 +371,7 @@ Item {
                 y: entry.kind === "day" ? 14 : entry.kind === "person" ? (entry.mine ? 18 : 16) : entry.agents ? (entry.lead ? 16 : 0) : 10
                 width: root.column
                 sourceComponent: entry.kind === "day" ? dayView
-                    : entry.kind === "person" ? (entry.line.relay ? relayView : entry.mine ? mineView : otherView)
+                    : entry.kind === "person" ? (entry.mine ? mineView : peerView)
                     : entry.agents ? agentView : entry.line.note === "reverted" ? revertedView : compactedView
 
                 HoverHandler { id: hover }
@@ -415,372 +415,15 @@ Item {
                 }
             }
             Component {
-                id: relayView
+                id: peerView
 
-                Item {
-                    id: relayed
-
-                    readonly property var relay: entry.line.relay || ({})
-                    readonly property bool isAgent: !!(relay.agentLabel || relay.agent)
-                    readonly property string agentKey: relay.agent || relay.agentLabel || ""
-                    readonly property string agentName: relay.agentLabel || relay.agent || ""
-                    readonly property string text: entry.line.text || ""
-                    readonly property var parts: Mentions.said(relayed.text,
-                        entry.line.mentions || [])
-                    readonly property color stripeColor: isAgent
-                        ? Identity.accountTint(Models.DesktopSettings.agentOf(agentKey), -1)
-                        : (relay.project || "").length > 0 ? root.look.accent : root.look.hairline
-
-                    implicitHeight: relayCol.implicitHeight
-                    Accessible.role: Accessible.StaticText
-                    Accessible.name: (relayed.relay.session || relayed.agentName || relayed.relay.person || "") + ": " + Mentions.plain(relayed.parts)
-
-                    Column {
-                        id: relayCol
-                        x: 36
-                        width: Math.max(0, parent.width - 36)
-                        spacing: 5
-
-                        Flow {
-                            anchors.right: parent.right
-                            width: Math.min(parent.width, implicitWidth)
-                            spacing: 6
-
-                            PlainLabel {
-                                height: KodosiTheme.scaled(22)
-                                verticalAlignment: Text.AlignVCenter
-                                text: relayed.isAgent
-                                    ? ((relayed.relay.person || "").length > 0
-                                        ? qsTr("Sent by %1’s").arg(relayed.relay.person || "")
-                                        : qsTr("Sent by your"))
-                                    : qsTr("Sent by")
-                                color: root.look.inkFaint
-                                font.pixelSize: KodosiTheme.fontCaption
-                            }
-                            AbstractButton {
-                                id: sessionChip
-                                visible: relayed.isAgent && (relayed.relay.session || "").length > 0
-                                enabled: (relayed.relay.sessionId || "").length > 0
-                                implicitWidth: sessionChipRow.implicitWidth + 16
-                                implicitHeight: KodosiTheme.scaled(22)
-                                hoverEnabled: true
-                                onClicked: {
-                                    if (relayed.relay.sessionId)
-                                        Models.SessionActions.activate(relayed.relay.sessionId)
-                                }
-
-                                background: Raised {
-                                    radius: height / 2
-                                    look: root.look
-                                    fill: sessionChip.enabled && sessionChip.hovered ? root.look.lifted : root.look.raised
-                                }
-                                contentItem: Row {
-                                    id: sessionChipRow
-                                    anchors.centerIn: parent
-                                    spacing: 5
-
-                                    AgentMark {
-                                        anchors.verticalCenter: parent.verticalCenter
-                                        size: 13
-                                        program: relayed.agentKey
-                                    }
-                                    PlainLabel {
-                                        anchors.verticalCenter: parent.verticalCenter
-                                        text: relayed.relay.session || ""
-                                        color: root.look.ink
-                                        font.pixelSize: KodosiTheme.fontCaption
-                                        font.weight: Font.DemiBold
-                                    }
-                                    KIcon {
-                                        visible: (relayed.relay.sessionId || "").length > 0
-                                        anchors.verticalCenter: parent.verticalCenter
-                                        width: KodosiTheme.scaled(9)
-                                        height: KodosiTheme.scaled(9)
-                                        name: "open"
-                                        color: root.look.inkFaint
-                                    }
-                                }
-                            }
-                            Item {
-                                visible: relayed.isAgent && !(relayed.relay.session || "").length
-                                width: agentChipRow.implicitWidth + 16
-                                height: KodosiTheme.scaled(22)
-
-                                Raised {
-                                    anchors.fill: parent
-                                    radius: height / 2
-                                    look: root.look
-                                    fill: root.look.raised
-                                }
-                                Row {
-                                    id: agentChipRow
-                                    anchors.centerIn: parent
-                                    spacing: 5
-
-                                    AgentMark {
-                                        anchors.verticalCenter: parent.verticalCenter
-                                        size: 13
-                                        program: relayed.agentKey
-                                    }
-                                    PlainLabel {
-                                        anchors.verticalCenter: parent.verticalCenter
-                                        text: relayed.agentName
-                                        color: root.look.ink
-                                        font.pixelSize: KodosiTheme.fontCaption
-                                        font.weight: Font.DemiBold
-                                    }
-                                }
-                            }
-                            Row {
-                                visible: !relayed.isAgent && (relayed.relay.count || 0) <= 1
-                                height: KodosiTheme.scaled(22)
-                                spacing: 5
-
-                                PersonAvatar {
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    name: relayed.relay.person || ""
-                                    key: relayed.relay.person || ""
-                                    size: 15
-                                }
-                                PlainLabel {
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    text: relayed.relay.person || ""
-                                    color: root.look.ink
-                                    font.pixelSize: KodosiTheme.fontCaption
-                                    font.weight: Font.DemiBold
-                                }
-                            }
-                            Item {
-                                visible: (relayed.relay.project || "").length > 0
-                                width: projectChipRow.implicitWidth + 16
-                                height: KodosiTheme.scaled(22)
-
-                                Raised {
-                                    anchors.fill: parent
-                                    radius: height / 2
-                                    look: root.look
-                                    fill: root.look.raised
-                                }
-                                Row {
-                                    id: projectChipRow
-                                    anchors.centerIn: parent
-                                    spacing: 5
-
-                                    ProjectSigil {
-                                        anchors.verticalCenter: parent.verticalCenter
-                                        key: relayed.relay.project || ""
-                                        size: 13
-                                    }
-                                    PlainLabel {
-                                        anchors.verticalCenter: parent.verticalCenter
-                                        text: relayed.relay.project || ""
-                                        color: root.look.inkMuted
-                                        font.pixelSize: KodosiTheme.fontCaption
-                                    }
-                                }
-                            }
-                            PlainLabel {
-                                visible: entry.line.at > 0
-                                height: KodosiTheme.scaled(22)
-                                verticalAlignment: Text.AlignVCenter
-                                text: new Date(entry.line.at).toLocaleTimeString(Qt.locale(), Locale.ShortFormat)
-                                color: root.look.inkFaint
-                                font.pixelSize: KodosiTheme.fontCaption2
-                            }
-                        }
-
-                        Item {
-                            anchors.right: parent.right
-                            width: Math.min(parent.width, Math.max(cardInner.implicitWidth + 27, 120))
-                            height: cardInner.implicitHeight + 16
-
-                            Raised {
-                                anchors.fill: parent
-                                radius: KodosiTheme.radiusLg
-                                look: root.look
-                                fill: root.look.raised
-                            }
-                            Rectangle {
-                                anchors.right: parent.right
-                                anchors.rightMargin: 4
-                                y: 8
-                                width: 3
-                                height: Math.max(0, parent.height - 16)
-                                radius: 1.5
-                                color: relayed.stripeColor
-                            }
-                            Column {
-                                id: cardInner
-                                x: 12
-                                y: 8
-                                width: Math.min(relayCol.width - 27, Math.max(batchTitle.visible ? batchTitle.implicitWidth : 0,
-                                    batchSub.visible ? batchSub.implicitWidth : 0, relayText.visible ? relayText.implicitWidth : 0))
-                                spacing: 4
-
-                                PlainLabel {
-                                    id: batchTitle
-                                    visible: (relayed.relay.count || 0) > 1
-                                    width: Math.min(implicitWidth, relayCol.width - 27)
-                                    text: qsTr("%1 messages in %2").arg(relayed.relay.count || 0).arg(relayed.relay.project || "")
-                                    color: root.look.ink
-                                    font.weight: Font.Medium
-                                    wrapMode: Text.WordWrap
-                                }
-                                PlainLabel {
-                                    id: batchSub
-                                    visible: (relayed.relay.count || 0) > 1 && (relayed.relay.person || "").length > 0
-                                    width: Math.min(implicitWidth, relayCol.width - 27)
-                                    text: relayed.relay.person || ""
-                                    color: root.look.inkMuted
-                                    font.pixelSize: KodosiTheme.fontFootnote
-                                    wrapMode: Text.WordWrap
-                                }
-                                MentionText {
-                                    id: relayText
-                                    visible: (relayed.relay.count || 0) <= 1 && relayed.text.length > 0
-                                    width: Math.min(implicitWidth, relayCol.width - 27)
-                                    text: Prose.styled(Mentions.html(relayed.parts, "", root.look), root.look)
-                                    parts: relayed.parts
-                                    look: root.look
-                                    Accessible.ignored: true
-                                    onLinkActivated: link => root.linkActivated(link)
-                                }
-                            }
-                            CopyKey {
-                                x: -width - 6
-                                anchors.bottom: parent.bottom
-                                anchors.bottomMargin: 5
-                                size: 22
-                                enabled: relayed.text.length > 0
-                                message: relayed.text
-                                shown: hover.hovered
-                                terminalLook: root.look
-                                objectName: "chat.message.copy." + entry.line.id
-                            }
-                        }
-
-                        ChatPictures {
-                            visible: (entry.line.pictures || []).length > 0
-                            anchors.right: parent.right
-                            chat: root.chat
-                            pictures: entry.line.pictures || []
-                            room: relayCol.width
-                            look: root.look
-                            onOpened: name => root.pictureOpened(name)
-                        }
-                        ChatFiles {
-                            visible: (entry.line.files || []).length > 0
-                            anchors.right: parent.right
-                            files: entry.line.files || []
-                            widest: relayCol.width
-                            look: root.look
-                        }
-                    }
-                }
-            }
-            Component {
-                id: otherView
-
-                Item {
-                    id: other
-
-                    readonly property string text: entry.line.text || ""
-                    readonly property var parts: Mentions.said(other.text,
-                        entry.line.mentions || [])
-
-                    implicitHeight: otherCol.implicitHeight
-                    Accessible.role: Accessible.StaticText
-                    Accessible.name: qsTr("%1: %2").arg(entry.line.byName || "", (handed.item as ChatHandOff)?.words ?? Mentions.plain(other.parts))
-
-                    Column {
-                        id: otherCol
-                        x: 48
-                        width: Math.max(0, parent.width - 48)
-                        spacing: 5
-
-                        Row {
-                            anchors.right: parent.right
-                            spacing: 5
-
-                            PlainLabel {
-                                anchors.verticalCenter: parent.verticalCenter
-                                text: qsTr("Sent by")
-                                color: root.look.inkFaint
-                                font.pixelSize: KodosiTheme.fontCaption
-                            }
-                            PersonAvatar {
-                                anchors.verticalCenter: parent.verticalCenter
-                                name: entry.line.byName || ""
-                                key: entry.line.byId || ""
-                                size: 15
-                            }
-                            PlainLabel {
-                                anchors.verticalCenter: parent.verticalCenter
-                                text: entry.line.byName || ""
-                                color: root.look.inkMuted
-                                font.pixelSize: KodosiTheme.fontCaption
-                                font.weight: Font.DemiBold
-                            }
-                            PlainLabel {
-                                anchors.verticalCenter: parent.verticalCenter
-                                visible: entry.line.at > 0
-                                text: new Date(entry.line.at).toLocaleTimeString(Qt.locale(), Locale.ShortFormat)
-                                color: root.look.inkFaint
-                                font.pixelSize: KodosiTheme.fontCaption2
-                            }
-                        }
-                        ChatPictures {
-                            id: tiles
-                            anchors.right: parent.right
-                            chat: root.chat
-                            pictures: entry.line.pictures || []
-                            room: otherCol.width
-                            look: root.look
-                            onOpened: name => root.pictureOpened(name)
-                        }
-                        Item {
-                            visible: handed.active || other.text.length > 0
-                            anchors.right: parent.right
-                            width: Math.min(otherCol.width, (handed.active ? handed.implicitWidth : words.implicitWidth) + 24)
-                            height: (handed.active ? handed.implicitHeight : words.implicitHeight) + 16
-
-                            Raised {
-                                anchors.fill: parent
-                                radius: KodosiTheme.radiusLg
-                                look: root.look
-                                fill: root.look.raised
-                            }
-                            MentionText {
-                                id: words
-                                x: 12
-                                y: 8
-                                width: Math.min(implicitWidth, otherCol.width - 24)
-                                visible: !handed.active && other.text.length > 0
-                                text: Prose.styled(Mentions.html(other.parts, "", root.look), root.look)
-                                parts: other.parts
-                                look: root.look
-                                Accessible.ignored: true
-                                onLinkActivated: link => root.linkActivated(link)
-                            }
-                            Loader {
-                                id: handed
-                                x: 12
-                                y: 8
-                                active: !!entry.line.handoff
-                                sourceComponent: ChatHandOff {
-                                    handoff: entry.line.handoff
-                                    look: root.look
-                                    widest: otherCol.width - 24
-                                }
-                            }
-                        }
-                        ChatFiles {
-                            anchors.right: parent.right
-                            files: entry.line.files || []
-                            widest: otherCol.width
-                            look: root.look
-                        }
-                    }
+                ChatPeerMessage {
+                    line: entry.line
+                    chat: root.chat
+                    look: root.look
+                    pointed: hover.hovered
+                    onLinkActivated: link => root.linkActivated(link)
+                    onPictureOpened: name => root.pictureOpened(name)
                 }
             }
             Component {
@@ -908,8 +551,7 @@ Item {
 
                         KIcon {
                             anchors.verticalCenter: parent.verticalCenter
-                            width: KodosiTheme.scaled(11)
-                            height: KodosiTheme.scaled(11)
+                            size: KodosiTheme.scaled(11)
                             name: "tasks"
                             color: root.look.inkMuted
                         }
@@ -982,14 +624,14 @@ Item {
 
                 ChatTrace {
                     shown: root.shown
-                    open: root.chat.opened.includes(entry.line.id)
+                    open: root.chat.thread.opened.includes(entry.line.id)
                     line: entry.line
                     look: root.look
                     available: entry.kind === "canvasFile" && root.canvasFiles.includes(entry.line.key)
                     onHeld: root.hold()
                     onToggleRequested: {
                         root.hold()
-                        root.chat.toggle(entry.line.id)
+                        root.chat.thread.toggle(entry.line.id)
                     }
                     onFileRequested: key => root.fileRequested(key)
                     onLinkActivated: link => root.linkActivated(link)
@@ -1046,8 +688,7 @@ Item {
                     spacing: 8
 
                     KIcon {
-                        width: KodosiTheme.scaled(13)
-                        height: KodosiTheme.scaled(13)
+                        size: KodosiTheme.scaled(13)
                         y: 12
                         name: notice.recap ? "text-append" : entry.line.note === "signedOut" ? "key" : "warning"
                         solid: !notice.recap

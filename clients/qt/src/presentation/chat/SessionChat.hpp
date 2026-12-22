@@ -1,6 +1,7 @@
 #pragma once
 
 #include "presentation/chat/ChatProse.hpp"
+#include "presentation/DraftAttachments.hpp"
 #include "presentation/KeyedListModel.hpp"
 
 #include <QByteArray>
@@ -32,7 +33,7 @@ class SessionChat final : public QObject {
     Q_OBJECT
     Q_PROPERTY(QString sessionId READ sessionId CONSTANT FINAL)
     Q_PROPERTY(bool loaded READ loaded NOTIFY threadChanged FINAL)
-    Q_PROPERTY(kodosi::KeyedListModel* thread READ thread CONSTANT FINAL)
+    Q_PROPERTY(kodosi::ChatTranscript* thread READ thread CONSTANT FINAL)
     Q_PROPERTY(bool empty READ empty NOTIFY threadChanged FINAL)
     Q_PROPERTY(QString state READ state NOTIFY stateChanged FINAL)
     Q_PROPERTY(bool working READ working NOTIFY stateChanged FINAL)
@@ -52,14 +53,10 @@ class SessionChat final : public QObject {
     Q_PROPERTY(QVariantList settings READ settings NOTIFY settingsChanged FINAL)
     Q_PROPERTY(QVariantList peers READ peers NOTIFY peersChanged FINAL)
     Q_PROPERTY(QString draft READ draft WRITE setDraft NOTIFY draftChanged FINAL)
-    Q_PROPERTY(quint64 draftVersion READ draftVersion NOTIFY attachedChanged FINAL)
     Q_PROPERTY(bool literalDraft READ literalDraft NOTIFY draftChanged FINAL)
-    Q_PROPERTY(QVariantList pictures READ pictures NOTIFY attachedChanged FINAL)
-    Q_PROPERTY(QVariantList files READ files NOTIFY attachedChanged FINAL)
-    Q_PROPERTY(int preparing READ preparing NOTIFY attachedChanged FINAL)
+    Q_PROPERTY(kodosi::DraftAttachments* attachments READ attachments CONSTANT FINAL)
     Q_PROPERTY(bool sending READ sending NOTIFY sendingChanged FINAL)
-    Q_PROPERTY(QString refusal READ refusal NOTIFY attachedChanged FINAL)
-    Q_PROPERTY(QStringList opened READ opened NOTIFY openedChanged FINAL)
+    Q_PROPERTY(QString refusal READ refusal NOTIFY refusalChanged FINAL)
     Q_PROPERTY(QVariantMap reading MEMBER m_reading FINAL)
 
 public:
@@ -70,7 +67,7 @@ public:
     [[nodiscard]] QString pipe() const { return m_pipe; }
     [[nodiscard]] bool watched() const { return m_watchers > 0; }
     [[nodiscard]] bool loaded() const { return m_chat.has_value(); }
-    [[nodiscard]] KeyedListModel* thread() { return &m_thread; }
+    [[nodiscard]] ChatTranscript* thread() { return &m_thread; }
     [[nodiscard]] QVariantList lines() const { return m_thread.values(); }
     Q_INVOKABLE [[nodiscard]] kodosi::KeyedListModel* prose(const QString& id) const { return m_thread.prose(id); }
     [[nodiscard]] bool empty() const { return m_empty; }
@@ -92,16 +89,12 @@ public:
     [[nodiscard]] QVariantList settings() const { return m_settings; }
     [[nodiscard]] QVariantList peers() const { return m_peers; }
     [[nodiscard]] QString draft() const;
-    [[nodiscard]] quint64 draftVersion() const { return m_draftVersion; }
     [[nodiscard]] bool literalDraft() const { return m_draft.literal; }
     void setDraft(const QString& draft);
     Q_INVOKABLE void write(const QString& words, bool replace = false);
-    [[nodiscard]] QVariantList pictures() const;
-    [[nodiscard]] QVariantList files() const;
-    [[nodiscard]] int preparing() const { return static_cast<int>(m_waiting.size()); }
+    [[nodiscard]] DraftAttachments* attachments() { return &m_attachments; }
     [[nodiscard]] bool sending() const { return !m_sent.request.isEmpty(); }
     [[nodiscard]] QString refusal() const { return m_refusal; }
-    [[nodiscard]] QStringList opened() const { return m_opened; }
 
     Q_INVOKABLE void watch(bool shown = true);
     Q_INVOKABLE void unwatch(bool shown = true);
@@ -110,12 +103,6 @@ public:
     void releaseIdleHistory();
     Q_INVOKABLE bool submit();
     void sendAlone(const QString& words, const QString& agent, const QString& incarnation, std::function<void(bool)> done);
-    Q_INVOKABLE bool pasteFiles();
-    Q_INVOKABLE bool canAddInk(const QString& encoded) const;
-    Q_INVOKABLE bool addInk(const QString& encoded);
-    Q_INVOKABLE void addFiles(const QList<QUrl>& files);
-    Q_INVOKABLE void removePicture(int index);
-    Q_INVOKABLE void removeFile(int index);
     Q_INVOKABLE void answer(quint32 version, const QVariantMap& answer);
     Q_INVOKABLE void pick(quint32 version, int index, const QStringList& values);
     Q_INVOKABLE void unqueue(const QString& id);
@@ -123,8 +110,6 @@ public:
     Q_INVOKABLE void stop();
     Q_INVOKABLE void askSettings();
     Q_INVOKABLE void set(const QString& key, const QString& value);
-    Q_INVOKABLE void toggle(const QString& id);
-    Q_INVOKABLE void ensureOpen(const QString& id);
     Q_INVOKABLE [[nodiscard]] QString control(const QString& draft) const;
     Q_INVOKABLE void showFiles(const QStringList& paths);
 
@@ -149,9 +134,8 @@ signals:
     void settingsChanged();
     void peersChanged();
     void draftChanged();
-    void attachedChanged();
+    void refusalChanged();
     void sendingChanged();
-    void openedChanged();
     void renewed();
     void conversationChanged();
 
@@ -186,20 +170,6 @@ private:
         qsizetype entry = -1;
         bool pending = false;
     };
-    struct Picture {
-        QString file;
-        qint64 bytes = 0;
-        QString thumbnail;
-    };
-    struct File {
-        QString path;
-        QString name;
-        qint64 bytes = 0;
-    };
-    struct Waiting {
-        std::function<std::unique_ptr<QIODevice>()> open;
-        QString file;
-    };
     struct Reply {
         enum class State { Editing, Sent, Unconfirmed };
 
@@ -221,13 +191,17 @@ private:
         [[nodiscard]] static Draft stored(const QJsonObject& value);
         [[nodiscard]] QJsonObject json() const;
     };
+    /// The same message keeps its id when it is sent again, so nobody gets it twice.
+    struct Message {
+        QString id;
+        Draft draft;
+        DraftAttachments::Contents attached;
+    };
     struct Sent {
         quint64 draftVersion = 0;
         QString request;
         Draft draft;
         QString draftKey;
-        QStringList pictures;
-        QStringList files;
     };
     struct Alone {
         QString words;
@@ -246,16 +220,7 @@ private:
     void saveDraft();
     void storeDraft(const QString& key, const QString& operation, QJsonObject fields);
     void finishSend(bool accepted, const QString& reason, bool notSent);
-    [[nodiscard]] bool addFilesOf(const QMimeData& mime);
-    void clearAttachments();
-    void prepare(Waiting waiting);
-    void prepareNext();
-    void take(const std::optional<Picture>& picture, const QString& file);
-    void attach(const QFileInfo& file);
-    [[nodiscard]] qsizetype attached() const;
-    [[nodiscard]] qint64 attachedBytes() const;
-    [[nodiscard]] QByteArray inkForDraft(const QString& encoded) const;
-    [[nodiscard]] static std::optional<Picture> ready(QIODevice& source, const QString& file);
+    void refuse(const QString& reason);
     bool request(const QJsonObject& request);
     bool acceptsWords() const;
     bool sendAnswer(const QVariantMap& answer);
@@ -290,20 +255,16 @@ private:
     QString m_failure;
     QList<Reply> m_replies;
     qsizetype m_current = 0;
-    quint64 m_draftVersion = 0;
     QString m_draftKey;
     /// The unsent message that this computer keeps for the conversation that the next frame names.
     QJsonObject m_storedDraft;
     Draft m_draft;
-    QString m_message;
-    QList<Picture> m_pictures;
-    QList<Waiting> m_waiting;
-    QList<File> m_files;
+    Message m_message;
+    DraftAttachments m_attachments;
     Sent m_sent;
     std::optional<Alone> m_alone;
     QTimer m_aloneWait;
     QString m_refusal;
-    QStringList m_opened;
     QHash<QString, Summary> m_summaries;
     QHash<QString, Written> m_written;
     QStringList m_shownFiles;
@@ -329,7 +290,6 @@ public:
 
     Q_INVOKABLE kodosi::SessionChat* chat(const QString& sessionId);
     Q_INVOKABLE [[nodiscard]] static QString modelName(const QString& model, const QVariantMap& models);
-    Q_INVOKABLE [[nodiscard]] static QString modeIcon(const QString& mode);
     void apply(const QJsonObject& event);
     void abandonPending(const QString& reason);
     void reopenWatched();

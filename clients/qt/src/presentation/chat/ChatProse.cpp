@@ -246,6 +246,25 @@ void ChatTranscript::retain(const QSet<QString>& ids)
     });
 }
 
+void ChatTranscript::toggle(const QString& id)
+{
+    if (!m_opened.removeOne(id))
+        m_opened.append(id);
+    emit openedChanged();
+}
+
+void ChatTranscript::open(const QString& id)
+{
+    if (!id.isEmpty() && !m_opened.contains(id))
+        toggle(id);
+}
+
+void ChatTranscript::closeAllBut(const QSet<QString>& ids)
+{
+    if (m_opened.removeIf([&ids](const QString& id) { return !ids.contains(id); }) > 0)
+        emit openedChanged();
+}
+
 ChatProse::Lines ChatProse::lines(const QString& text, const QString& folder, const QStringList& shown)
 {
     const auto plain = [](const QJsonArray& runs) {

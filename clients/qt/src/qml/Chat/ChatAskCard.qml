@@ -90,7 +90,7 @@ Item {
             spacing: 6
         }
         StatusSign {
-            session: ({ sign: header.sign, asks: true, signLabel: header.sign === "question" ? qsTr("Needs your answer") : qsTr("Needs your approval") })
+            session: Models.Sessions.signNamed(header.sign)
             size: 14
             look: header.look
         }
@@ -159,8 +159,7 @@ Item {
                 spacing: 5
 
                 KIcon {
-                    Layout.preferredWidth: KodosiTheme.scaled(11)
-                    Layout.preferredHeight: KodosiTheme.scaled(11)
+                    size: KodosiTheme.scaled(11)
                     name: "agents"
                     color: root.look.inkFaint
                 }
@@ -374,7 +373,7 @@ Item {
                                     Repeater {
                                         model: asked.modelData.options
 
-                                        AbstractButton {
+                                        KKey {
                                             id: option
 
                                             required property var modelData
@@ -382,9 +381,9 @@ Item {
 
                                             width: options.width
                                             implicitHeight: Math.max(28, optionText.implicitHeight + 14)
-                                            hoverEnabled: true
-                                            activeFocusOnTab: true
-                                            scale: pressed ? 0.98 : 1
+                                            give: 0.98
+                                            radius: KodosiTheme.radiusMd - 3
+                                            focusInk: root.look.accentStrong
                                             objectName: "chat.ask.option." + modelData.label
                                             Accessible.role: asked.modelData.multiple ? Accessible.CheckBox : Accessible.RadioButton
                                             Accessible.name: modelData.label
@@ -397,8 +396,6 @@ Item {
                                                 }
                                             }
                                             onClicked: card.choose(modelData.label, asked.index)
-
-                                            Behavior on scale { NumberAnimation { duration: KodosiTheme.motionHover; easing.type: Easing.OutCubic } }
 
                                             background: Item {
                                                 Raised {
@@ -415,8 +412,6 @@ Item {
                                                     anchors.fill: parent
                                                     radius: KodosiTheme.radiusMd - 3
                                                     color: KodosiTheme.alpha(root.look.ink, option.hovered && !option.on ? 0.05 : 0)
-                                                    border.width: option.visualFocus ? 1.5 : 0
-                                                    border.color: root.look.accentStrong
                                                 }
                                             }
                                             contentItem: Item {
@@ -451,8 +446,7 @@ Item {
                                                     anchors.rightMargin: 8
                                                     anchors.verticalCenter: parent.verticalCenter
                                                     visible: asked.modelData.multiple
-                                                    width: 16
-                                                    height: 16
+                                                    size: 16
                                                     name: option.on ? "done" : "circle"
                                                     solid: option.on
                                                     color: option.on ? root.look.accent : root.look.inkFaint

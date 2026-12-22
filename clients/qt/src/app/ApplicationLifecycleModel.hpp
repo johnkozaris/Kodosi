@@ -45,7 +45,7 @@ public:
         QObject* parent = nullptr);
 
     [[nodiscard]] State state() const noexcept;
-    [[nodiscard]] QString errorText() const;
+    [[nodiscard]] QString errorText() const { return m_errorText; }
     [[nodiscard]] bool hostOutdated() const noexcept { return m_outdatedHost.has_value(); }
     [[nodiscard]] bool hostForeground() const noexcept;
     [[nodiscard]] int hostSessions() const noexcept;

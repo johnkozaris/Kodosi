@@ -93,8 +93,7 @@ ColumnLayout {
                     }
                     KIcon {
                         visible: row.locked
-                        Layout.preferredWidth: KodosiTheme.scaled(10)
-                        Layout.preferredHeight: KodosiTheme.scaled(10)
+                        size: KodosiTheme.scaled(10)
                         name: "lock"
                         color: root.look.inkFaint
                         Accessible.role: Accessible.StaticText

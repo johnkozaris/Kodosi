@@ -8,8 +8,7 @@
 
 #include <algorithm>
 #include <array>
-#include <limits>
-#include <ranges>
+#include <utility>
 
 namespace kodosi {
 
@@ -28,406 +27,206 @@ TerminalSurfaceController::TerminalSurfaceController(
     TerminalSessionRegistry& registry,
     RuntimeBridge& runtime,
     SessionCatalogModel& sessions,
-    const qint64 checkpointAcquisitionTimeoutMs,
+    const int checkpointTimeoutMs,
     QObject* parent)
     : QObject(parent)
     , m_registry(registry)
     , m_runtime(runtime)
     , m_sessions(sessions)
-    , m_checkpointAcquisitionTimeoutMs(checkpointAcquisitionTimeoutMs)
+    , m_checkpointTimeoutMs(checkpointTimeoutMs)
 {
-    Q_ASSERT(checkpointAcquisitionTimeoutMs >= 0);
     m_attachmentRetryTimer.setSingleShot(true);
     m_attachmentRetryTimer.setInterval(250);
-    connect(
-        &m_attachmentRetryTimer,
-        &QTimer::timeout,
-        this,
-        &TerminalSurfaceController::retryPendingAttachments);
-    connect(
-        &runtime,
-        &RuntimeBridge::runningChanged,
-        this,
-        &TerminalSurfaceController::runtimeChanged);
-    connect(
-        &sessions,
-        &SessionCatalogModel::authoritativeSnapshotApplied,
-        this,
-        &TerminalSurfaceController::catalogSnapshotApplied);
-    connect(&sessions, &QAbstractItemModel::modelReset, this, [this] {
+    connect(&m_attachmentRetryTimer, &QTimer::timeout, this, &TerminalSurfaceController::retryPendingAttachments);
+    connect(&runtime, &RuntimeBridge::runningChanged, this, &TerminalSurfaceController::waitForCatalog);
+    connect(&sessions, &SessionCatalogModel::authoritativeSnapshotApplied, this, &TerminalSurfaceController::reconcile);
+    connect(&sessions, &SessionCatalogModel::changed, this, [this] {
         if (!m_sessions.hasAuthoritativeSnapshot()) {
-            reconcile();
+            waitForCatalog();
         }
     });
 }
 
-bool TerminalSurfaceController::bind(
-    TerminalView* view,
-    const QString& sessionId)
+bool TerminalSurfaceController::bind(TerminalView* view, const QString& sessionId)
 {
+    const auto reject = [&](const QString& reason) {
+        emit attachmentRejected(view, sessionId, reason);
+        return false;
+    };
     if (view == nullptr || sessionId.isEmpty()) {
-        emit attachmentRejected(
-            view,
-            sessionId,
-            tr("The selected session is invalid."));
-        return false;
+        return reject(tr("The selected session is invalid."));
     }
-    const auto currentIncarnation = m_sessions.incarnationForSession(sessionId);
-    const auto presentation =
-        m_sessions.presentationSession(sessionId);
-    if (!currentIncarnation && !m_waitingForFreshCatalog) {
-        emit attachmentRejected(
-            view,
-            sessionId,
-            tr("This session is no longer available."));
-        return false;
+    const auto incarnation = m_sessions.incarnationForSession(sessionId);
+    if (!incarnation && !m_waitingForFreshCatalog) {
+        return reject(tr("This session is no longer available."));
     }
-    if (presentation && !presentation->canAttach) {
-        emit attachmentRejected(
-            view,
-            sessionId,
-            tr("This session can no longer be shown."));
-        return false;
+    const auto session = m_sessions.presentationSession(sessionId);
+    if (session && !session->canAttach) {
+        return reject(tr("This session can no longer be shown."));
     }
-    const auto found = std::ranges::find_if(m_bindings, [&](const Binding& binding) {
-        return binding.view == view;
-    });
-    if (found == m_bindings.end()) {
-        m_bindings.push_back({
-            .view = view,
-            .sessionId = sessionId,
-            .runtimeIncarnationId = currentIncarnation.value_or(QString {}),
-            .subscription = {},
-            .connections = {},
-            .checkpointTimer = {},
-            .attached = false,
-        });
-        view->setTerminalInteraction(presentation && presentation->canType, presentation && presentation->canType);
-        auto& added = m_bindings.back();
-        added.connections[0] = connect(view, &QObject::destroyed, this, [this, view] {
-            for (auto binding = m_bindings.begin();
-                 binding != m_bindings.end();) {
-                if (binding->view != view && !binding->view.isNull()) {
-                    ++binding;
-                    continue;
-                }
-                cancelCheckpointTimeout(*binding);
-                for (auto& connection : binding->connections)
-                    disconnect(connection);
-                binding = m_bindings.erase(binding);
-            }
-        });
-        added.connections[1] = connect(
-            view,
-            &TerminalView::terminalReadyChanged,
-            this,
-            [this, view] {
-                const auto binding = std::ranges::find_if(
-                    m_bindings,
-                    [&](const Binding& value) { return value.view == view; });
-                if (binding == m_bindings.end()
-                    || !binding->attached || binding->view == nullptr
-                    || !binding->view->terminalReady()
-                    || binding->checkpointTimer == nullptr) {
-                    return;
-                }
-                cancelCheckpointTimeout(*binding);
-                emit attachmentReady(
-                    binding->view.data(),
-                    binding->sessionId);
-            });
-        added.connections[2] = connect(
-            view,
-            &TerminalView::connectionCompleted,
-            this,
-            [this, view](const bool connected, const std::int32_t result) {
-                const auto binding = std::ranges::find_if(
-                    m_bindings,
-                    [&](const Binding& value) { return value.view == view; });
-                if (binding == m_bindings.end()) {
-                    return;
-                }
-                if (connected) {
-                    binding->retryPending = false;
-                    if (binding->checkpointTimer == nullptr) {
-                        emit attachmentReady(
-                            binding->view.data(),
-                            binding->sessionId);
-                    }
-                    return;
-                }
-                cancelCheckpointTimeout(*binding);
-                binding->view->detach();
-                binding->subscription = {};
-                binding->surfaceGeneration = 0;
-                binding->attached = false;
-                const QString words = failureWords(result);
-                scheduleRemoteRetry(*binding, words.isEmpty() ? tr("The session could not connect.") : words);
-            });
-        added.connections[3] = connect(view, &TerminalView::terminalClosed, this, [this, view] {
-            const auto binding = std::ranges::find_if(
-                m_bindings,
-                [&](const Binding& value) { return value.view == view; });
-            if (binding != m_bindings.end()) {
-                cancelCheckpointTimeout(*binding);
-                binding->subscription = {};
-                binding->surfaceGeneration = 0;
-                binding->attached = false;
-            }
-        });
-        tryAttach(added);
-        return true;
+    auto* binding = bindingOf(view);
+    if (binding == nullptr) {
+        watch(view);
+        binding = &m_bindings.emplaceBack();
+        binding->view = view;
     }
-    if (found->sessionId == sessionId) {
-        found->view->setTerminalInteraction(presentation && presentation->canType, presentation && presentation->canType);
-        tryAttach(*found);
-        return true;
+    if (binding->sessionId != sessionId) {
+        release(*binding);
+        binding->sessionId = sessionId;
+        binding->runtimeIncarnationId = incarnation.value_or(QString {});
     }
-    cancelCheckpointTimeout(*found);
-    view->detach();
-    found->sessionId = sessionId;
-    found->runtimeIncarnationId = currentIncarnation.value_or(QString {});
-    found->subscription = {};
-    found->surfaceGeneration = 0;
-    found->retryPending = false;
-    found->attached = false;
-    found->view->setTerminalInteraction(presentation && presentation->canType, presentation && presentation->canType);
-    tryAttach(*found);
+    view->setCanSendInput(session && session->canType);
+    tryAttach(*binding);
     return true;
 }
 
-bool TerminalSurfaceController::retry(
-    TerminalView* view,
-    const QString& sessionId)
+bool TerminalSurfaceController::retry(TerminalView* view, const QString& sessionId)
 {
-    const auto currentIncarnation =
-        m_sessions.incarnationForSession(sessionId);
-    const auto presentation =
-        m_sessions.presentationSession(sessionId);
-    if (view == nullptr || sessionId.isEmpty() || !currentIncarnation
-        || !presentation || !presentation->canAttach) {
-        emit attachmentRejected(
-            view,
-            sessionId,
-            tr("This session is no longer available."));
+    const auto session = m_sessions.presentationSession(sessionId);
+    if (!session || !session->canAttach || !m_sessions.incarnationForSession(sessionId)) {
+        emit attachmentRejected(view, sessionId, tr("This session is no longer available."));
         return false;
     }
-    const auto found = std::ranges::find_if(m_bindings, [&](const Binding& binding) {
-        return binding.view == view;
-    });
-    if (found == m_bindings.end()) {
-        return bind(view, sessionId);
+    if (auto* binding = bindingOf(view)) {
+        release(*binding);
+        binding->sessionId.clear();
     }
-    cancelCheckpointTimeout(*found);
-    view->detach();
-    found->sessionId = sessionId;
-    found->runtimeIncarnationId = *currentIncarnation;
-    found->subscription = {};
-    found->surfaceGeneration = 0;
-    found->retryPending = false;
-    found->attached = false;
-    found->view->setTerminalInteraction(presentation->canType, presentation->canType);
-    tryAttach(*found);
-    return true;
+    return bind(view, sessionId);
 }
 
 void TerminalSurfaceController::detach(TerminalView* view)
 {
-    const auto found = std::ranges::find_if(m_bindings, [&](const Binding& binding) {
-        return binding.view == view;
-    });
-    if (found == m_bindings.end()) {
+    auto* binding = bindingOf(view);
+    if (binding == nullptr) {
         return;
     }
-    if (found->view != nullptr) {
-        cancelCheckpointTimeout(*found);
-        found->view->detach();
-    }
-    for (auto& connection : found->connections)
-        disconnect(connection);
-    m_bindings.erase(found);
+    release(*binding);
+    disconnect(view, nullptr, this, nullptr);
+    m_bindings.removeIf([view](const Binding& candidate) { return candidate.view == view; });
 }
 
-void TerminalSurfaceController::runtimeChanged()
+TerminalSurfaceController::Binding* TerminalSurfaceController::bindingOf(const TerminalView* view)
 {
-    m_attachmentRetryTimer.stop();
+    const auto found = std::ranges::find(m_bindings, view, &Binding::view);
+    return found == m_bindings.end() ? nullptr : &*found;
+}
+
+void TerminalSurfaceController::watch(TerminalView* view)
+{
+    connect(view, &QObject::destroyed, this, [this, view] {
+        m_bindings.removeIf([view](const Binding& binding) { return binding.view == view; });
+    });
+    connect(view, &TerminalView::terminalReadyChanged, this, [this, view] {
+        auto* binding = bindingOf(view);
+        if (binding != nullptr && view->terminalReady() && binding->checkpointTimer != nullptr) {
+            cancelCheckpointTimeout(*binding);
+            emit attachmentReady(view, binding->sessionId);
+        }
+    });
+    connect(view, &TerminalView::connectionCompleted, this, [this, view](const bool connected, const std::int32_t result) {
+        auto* binding = bindingOf(view);
+        if (binding == nullptr) {
+            return;
+        }
+        if (!connected) {
+            release(*binding);
+            const auto words = failureWords(result);
+            scheduleRemoteRetry(*binding, words.isEmpty() ? tr("The session could not connect.") : words);
+        } else if (binding->checkpointTimer == nullptr) {
+            emit attachmentReady(view, binding->sessionId);
+        }
+    });
+    connect(view, &TerminalView::terminalClosed, this, [this, view] {
+        if (auto* binding = bindingOf(view)) {
+            release(*binding);
+        }
+    });
+}
+
+void TerminalSurfaceController::release(Binding& binding)
+{
+    cancelCheckpointTimeout(binding);
+    binding.retryPending = false;
+    if (binding.attached()) {
+        binding.subscription = {};
+        binding.view->detach();
+    }
+}
+
+void TerminalSurfaceController::waitForCatalog()
+{
     m_waitingForFreshCatalog = true;
     for (auto& binding : m_bindings) {
-        cancelCheckpointTimeout(binding);
-        if (binding.view != nullptr) {
-            binding.view->detach();
-        }
+        binding.view->setCanSendInput(false);
+        release(binding);
         binding.runtimeIncarnationId.clear();
-        binding.subscription = {};
-        binding.surfaceGeneration = 0;
-        binding.retryPending = false;
-        binding.attached = false;
     }
-}
-
-void TerminalSurfaceController::catalogSnapshotApplied()
-{
-    reconcile();
 }
 
 void TerminalSurfaceController::reconcile()
 {
-    if (!m_sessions.hasAuthoritativeSnapshot()) {
-        m_waitingForFreshCatalog = true;
-        for (auto& binding : m_bindings) {
-            cancelCheckpointTimeout(binding);
-            if (binding.view != nullptr) {
-                binding.view->setTerminalInteraction(false, false);
-                binding.view->detach();
-            }
-            binding.runtimeIncarnationId.clear();
-            binding.subscription = {};
-            binding.surfaceGeneration = 0;
-            binding.retryPending = false;
-            binding.attached = false;
-        }
-        return;
-    }
     m_waitingForFreshCatalog = false;
-    for (auto binding = m_bindings.begin(); binding != m_bindings.end();) {
-        if (binding->view == nullptr) {
-            binding = m_bindings.erase(binding);
+    QVector<Binding> gone;
+    for (auto& binding : m_bindings) {
+        const auto incarnation = m_sessions.incarnationForSession(binding.sessionId);
+        const auto session = m_sessions.presentationSession(binding.sessionId);
+        if (!incarnation || !session || !session->canAttach) {
+            gone.push_back(binding);
             continue;
         }
-        const auto currentIncarnation =
-            m_sessions.incarnationForSession(binding->sessionId);
-        const auto presentation =
-            m_sessions.presentationSession(binding->sessionId);
-        if (!currentIncarnation || !presentation
-            || !presentation->canAttach) {
-            cancelCheckpointTimeout(*binding);
-            binding->view->detach();
-            binding->subscription = {};
-            binding->surfaceGeneration = 0;
-            emit attachmentRejected(
-                binding->view.data(),
-                binding->sessionId,
-                tr("This session was replaced or closed."));
-            for (auto& connection : binding->connections)
-                disconnect(connection);
-            binding = m_bindings.erase(binding);
-            continue;
+        binding.view->setCanSendInput(session->canType);
+        const auto connected = !session->isRemoteConnectable || session->canControl;
+        if (std::exchange(binding.runtimeConnected, connected) != connected) {
+            binding.retryPending = false;
         }
-        binding->view->setTerminalInteraction(presentation->canType, presentation->canType);
-        const auto connected = !presentation->isRemoteConnectable || presentation->canControl;
-        if (connected != binding->runtimeConnected) {
-            binding->runtimeConnected = connected;
-            binding->retryPending = false;
-            if (!connected) {
-                cancelCheckpointTimeout(*binding);
-                binding->view->detach();
-                binding->attached = false;
-                binding->subscription = {};
-            }
+        const auto restarted = std::exchange(binding.runtimeIncarnationId, *incarnation) != *incarnation;
+        if (restarted || !connected || !m_runtime.isRunning()) {
+            release(binding);
         }
-        if (binding->runtimeIncarnationId != *currentIncarnation) {
-            cancelCheckpointTimeout(*binding);
-            binding->view->detach();
-            binding->runtimeIncarnationId = *currentIncarnation;
-            binding->subscription = {};
-            binding->surfaceGeneration = 0;
-            binding->retryPending = false;
-            binding->attached = false;
-        }
-        if (!m_runtime.isRunning()) {
-            cancelCheckpointTimeout(*binding);
-            binding->view->detach();
-            binding->subscription = {};
-            binding->surfaceGeneration = 0;
-            binding->attached = false;
-            ++binding;
-            continue;
-        }
-        tryAttach(*binding);
-        ++binding;
+        tryAttach(binding);
+    }
+    for (const auto& binding : std::as_const(gone)) {
+        detach(binding.view);
+        emit attachmentRejected(binding.view, binding.sessionId, tr("This session was replaced or closed."));
     }
 }
 
 void TerminalSurfaceController::tryAttach(Binding& binding)
 {
-    const auto presentation = m_sessions.presentationSession(binding.sessionId);
-    if (presentation && presentation->isRemoteConnectable && (!presentation->canControl || presentation->away)) {
+    const auto session = m_sessions.presentationSession(binding.sessionId);
+    if (binding.attached() || binding.retryPending || !m_runtime.isRunning()
+        || m_waitingForFreshCatalog || binding.runtimeIncarnationId.isEmpty()
+        || (session && session->isRemoteConnectable && (!session->canControl || session->away))) {
         return;
     }
-    if (binding.attached || binding.retryPending
-        || binding.view == nullptr || !m_runtime.isRunning()
-        || m_waitingForFreshCatalog || binding.runtimeIncarnationId.isEmpty()) {
+    const auto shared = std::ranges::find_if(m_bindings, [&](const Binding& other) {
+        return other.attached() && other.sessionId == binding.sessionId
+            && other.runtimeIncarnationId == binding.runtimeIncarnationId;
+    });
+    const auto joins = shared != m_bindings.end();
+    const auto subscription = joins
+        ? shared->subscription
+        : TerminalSubscription {
+              .sessionId = binding.sessionId,
+              .subscriptionId = QUuid::createUuidV7().toString(QUuid::WithoutBraces),
+              .generation = ++m_nextSubscriptionGeneration,
+          };
+    if (!binding.view->attach(
+            m_registry, m_runtime, subscription, binding.runtimeIncarnationId, ++m_nextSurfaceGeneration)) {
+        scheduleRemoteRetry(binding, tr("The session could not connect."));
         return;
     }
-    if (m_nextSurfaceGeneration == std::numeric_limits<std::uint64_t>::max()) {
-        emit attachmentRejected(
-            binding.view.data(),
-            binding.sessionId,
-            QStringLiteral("The terminal surface generation is exhausted."));
-        return;
-    }
-    const auto shared = std::ranges::find_if(
-        m_bindings,
-        [&](const Binding& candidate) {
-            return &candidate != &binding && candidate.attached
-                && candidate.sessionId == binding.sessionId
-                && candidate.runtimeIncarnationId
-                    == binding.runtimeIncarnationId
-                && !candidate.subscription.subscriptionId.isEmpty();
-        });
-    TerminalSubscription subscription;
-    const auto sharedSubscription = shared != m_bindings.end();
-    if (sharedSubscription) {
-        subscription = shared->subscription;
-    } else {
-        if (m_nextSubscriptionGeneration
-            == std::numeric_limits<std::uint64_t>::max()) {
-            emit attachmentRejected(
-                binding.view.data(),
-                binding.sessionId,
-                QStringLiteral(
-                    "The terminal subscription generation is exhausted."));
-            return;
-        }
-        subscription = {
-            .sessionId = binding.sessionId,
-            .subscriptionId =
-                QUuid::createUuidV7().toString(QUuid::WithoutBraces),
-            .generation = ++m_nextSubscriptionGeneration,
-        };
-    }
-    const auto surfaceGeneration = ++m_nextSurfaceGeneration;
-    binding.attached = binding.view->attach(
-        m_registry,
-        m_runtime,
-        subscription,
-        binding.runtimeIncarnationId,
-        surfaceGeneration);
-    binding.subscription = binding.attached
-        ? std::move(subscription)
-        : TerminalSubscription {};
-    binding.surfaceGeneration =
-        binding.attached ? surfaceGeneration : 0;
-    if (!binding.attached) {
-        scheduleRemoteRetry(
-            binding,
-            tr("The session could not connect."));
-    } else if (sharedSubscription && !binding.view->terminalReady()) {
+    binding.subscription = subscription;
+    if (joins && !binding.view->terminalReady()) {
         armCheckpointTimeout(binding);
     }
 }
 
-void TerminalSurfaceController::scheduleRemoteRetry(
-    Binding& binding,
-    QString reason)
+void TerminalSurfaceController::scheduleRemoteRetry(Binding& binding, const QString& reason)
 {
-    const auto presentation =
-        m_sessions.presentationSession(binding.sessionId);
-    if (!presentation || !presentation->isRemoteConnectable) {
-        emit attachmentRejected(
-            binding.view.data(),
-            binding.sessionId,
-            std::move(reason));
+    const auto session = m_sessions.presentationSession(binding.sessionId);
+    if (!session || !session->isRemoteConnectable) {
+        emit attachmentRejected(binding.view, binding.sessionId, reason);
         return;
     }
     binding.retryPending = true;
@@ -439,68 +238,33 @@ void TerminalSurfaceController::scheduleRemoteRetry(
 void TerminalSurfaceController::retryPendingAttachments()
 {
     for (auto& binding : m_bindings) {
-        if (!binding.retryPending || binding.view == nullptr) {
-            continue;
+        if (std::exchange(binding.retryPending, false)) {
+            tryAttach(binding);
         }
-        binding.retryPending = false;
-        tryAttach(binding);
     }
 }
 
 void TerminalSurfaceController::armCheckpointTimeout(Binding& binding)
 {
-    cancelCheckpointTimeout(binding);
-    if (!binding.attached || binding.view == nullptr
-        || binding.subscription.subscriptionId.isEmpty()
-        || binding.surfaceGeneration == 0) {
-        return;
-    }
-    auto* timer = new QTimer(this);
+    auto* timer = new QTimer(binding.view);
     timer->setSingleShot(true);
-    timer->setInterval(static_cast<int>(std::clamp<qint64>(
-        m_checkpointAcquisitionTimeoutMs,
-        0,
-        std::numeric_limits<int>::max())));
     binding.checkpointTimer = timer;
-    const QPointer<TerminalView> view = binding.view;
-    const auto subscription = binding.subscription;
-    const auto surfaceGeneration = binding.surfaceGeneration;
-    connect(timer, &QTimer::timeout, this, [this, view, subscription, surfaceGeneration, timer] {
-        timer->deleteLater();
-        const auto binding = std::ranges::find_if(
-            m_bindings,
-            [&](const Binding& candidate) {
-                return candidate.view == view
-                    && candidate.attached
-                    && candidate.surfaceGeneration == surfaceGeneration
-                    && candidate.subscription == subscription;
-            });
-        if (binding == m_bindings.end() || binding->view == nullptr
-            || binding->view->terminalReady()) {
-            return;
+    connect(timer, &QTimer::timeout, this, [this, view = binding.view] {
+        if (auto* late = bindingOf(view)) {
+            release(*late);
+            emit attachmentRejected(view, late->sessionId, tr("The terminal's screen did not arrive in time."));
         }
-        binding->checkpointTimer = nullptr;
-        binding->view->detach();
-        binding->subscription = {};
-        binding->surfaceGeneration = 0;
-        binding->retryPending = false;
-        binding->attached = false;
-        emit attachmentRejected(
-            binding->view.data(),
-            binding->sessionId,
-            tr("The terminal's screen did not arrive in time."));
     });
-    timer->start();
+    timer->start(m_checkpointTimeoutMs);
 }
 
 void TerminalSurfaceController::cancelCheckpointTimeout(Binding& binding)
 {
-    if (binding.checkpointTimer == nullptr) {
-        return;
+    if (binding.checkpointTimer != nullptr) {
+        binding.checkpointTimer->stop();
+        binding.checkpointTimer->deleteLater();
+        binding.checkpointTimer = nullptr;
     }
-    binding.checkpointTimer->stop();
-    binding.checkpointTimer->deleteLater();
-    binding.checkpointTimer = nullptr;
 }
 
 }

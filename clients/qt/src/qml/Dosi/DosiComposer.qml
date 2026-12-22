@@ -9,45 +9,23 @@ import Kodosi.Models 1.0 as Models
 Item {
     id: root
 
-    readonly property bool typed: /\S/.test(Models.Dosi.draft) || Models.Dosi.attachmentNames.length > 0
+    readonly property bool typed: /\S/.test(Models.Dosi.draft) || !Models.Dosi.attachments.empty
     readonly property bool stops: Models.Dosi.busy && !typed
     readonly property bool focused: field.activeFocus
-    readonly property string fragment: focused && !Models.Dosi.asking ? Mentions.queryAt(field) : ""
-    readonly property var mentions: {
-        if (!fragment || fragment === dismissed)
-            return []
-        const agents = Models.Sessions.listedSessions.filter(session => !session.dosi && !session.stopped
-            && session.status === "running" && session.connectionState !== "blocked"
-            && Models.DesktopSettings.agentOf(session.program || "") !== "shell")
-        return Mentions.suggestions(fragment, agents.map(session => ({ id: session.id, name: session.name,
-            detail: session.hostLabel, program: session.program, kind: "terminal" })), "")
-    }
-    property int highlighted: 0
-    property string dismissed: ""
 
-    onFragmentChanged: {
-        highlighted = 0
-        dismissed = ""
-    }
-    function move(step: int): bool {
-        if (!mentions.length)
-            return false
-        highlighted = (Math.min(highlighted, mentions.length - 1) + step + mentions.length) % mentions.length
-        return true
-    }
-    function complete(): bool {
-        if (!mentions.length)
-            return false
-        Mentions.insertAt(field, mentions[Math.min(highlighted, mentions.length - 1)])
-        dismissed = root.fragment
-        return true
+    NamePicker {
+        id: names
+
+        editor: field
+        targets: Models.Sessions.listedSessions.filter(session => !session.dosi && !session.stopped
+            && session.status === "running" && !session.noAccess
+            && Models.DesktopSettings.agentOf(session.program || "") !== "shell").map(session => ({ id: session.id,
+                name: session.name, detail: session.hostLabel, program: session.program, kind: "terminal" }))
+        offers: root.focused && !Models.Dosi.asking
     }
 
     function focusField(): void {
         field.forceActiveFocus()
-    }
-    function toEnd(): void {
-        field.cursorPosition = field.length
     }
 
     implicitHeight: column.implicitHeight + 16
@@ -56,20 +34,14 @@ Item {
         anchors.fill: parent
         keys: ["text/uri-list"]
         onDropped: drop => {
-            if (drop.hasUrls && !Models.Dosi.sending) {
-                Models.Dosi.addFiles(drop.urls, Models.Dosi.draftVersion);
+            if (drop.hasUrls) {
+                Models.Dosi.attachments.addFiles(drop.urls);
                 drop.accept(Qt.CopyAction);
             }
         }
     }
 
     Connections {
-        function onDraftChanged() {
-            if (field.text === Models.Dosi.draft)
-                return
-            field.text = Models.Dosi.draft
-            root.toEnd()
-        }
         function onAsked() {
             field.forceActiveFocus()
             field.cursorPosition = field.length
@@ -108,12 +80,11 @@ Item {
             KIcon {
                 x: 10
                 y: (tray.rowHeight - height) / 2
-                width: 10
-                height: 10
+                size: 10
                 name: "clock"
                 color: KodosiTheme.inkFaint
             }
-            AbstractButton {
+            KKey {
                 id: queueKey
 
                 width: parent.width
@@ -122,10 +93,8 @@ Item {
                 leftPadding: 27
                 rightPadding: 10
                 checkable: true
-                activeFocusOnTab: true
-                hoverEnabled: true
+                underlined: true
                 objectName: "dosi.queue"
-                Accessible.id: objectName
                 text: qsTr("%n messages queued", "", queue.count)
                 Accessible.name: text
                 Accessible.description: checked ? qsTranslate("Sidebar", "Expanded") : qsTranslate("Sidebar", "Collapsed")
@@ -140,17 +109,11 @@ Item {
                         font.pixelSize: KodosiTheme.fontFootnote
                         elide: Text.ElideRight
                     }
-                    KIcon {
-                        Layout.preferredWidth: 10
-                        Layout.preferredHeight: 10
-                        name: "disclosure"
-                        rotation: queueKey.checked ? 90 : 0
-                        color: KodosiTheme.inkFaint
-
-                        Behavior on rotation { NumberAnimation { duration: KodosiTheme.motionSnappy; easing.type: Easing.OutCubic } }
+                    FoldTriangle {
+                        size: 10
+                        open: queueKey.checked
                     }
                 }
-                KFocusIndicator { active: queueKey.visualFocus }
             }
             ListView {
                 id: queue
@@ -199,7 +162,6 @@ Item {
                         glyph: "close"
                         size: 22
                         objectName: "dosi.queued.remove"
-                        Accessible.id: objectName
                         Accessible.name: qsTr("Do not send")
                         Accessible.description: preview.text
                         onVisualFocusChanged: if (visualFocus) queue.positionViewAtIndex(waiting.index, ListView.Contain)
@@ -244,46 +206,24 @@ Item {
                 variant: KButton.Ghost
                 compact: true
                 objectName: "dosi.retry"
-                Accessible.id: objectName
                 onClicked: Models.Account.retryConnection()
             }
         }
-        Flow {
-            visible: Models.Dosi.attachmentNames.length > 0
+        DraftTray {
             width: parent.width
-            spacing: 4
-            Repeater {
-                model: Models.Dosi.attachmentNames
-                Row {
-                    id: draftFile
-                    required property int index
-                    required property string modelData
-                    ChatFiles {
-                        files: [draftFile.modelData]
-                        widest: Math.max(50, column.width - 26)
-                    }
-                    KIconButton {
-                        glyph: "close"
-                        size: 22
-                        enabled: !Models.Dosi.sending
-                        Accessible.name: qsTranslate("ChatDock", "Remove")
-                        onClicked: Models.Dosi.removeFile(draftFile.index)
-                    }
-                }
-            }
+            height: implicitHeight
+            visible: !Models.Dosi.attachments.empty
+            attachments: Models.Dosi.attachments
+            identifier: "dosi.draft"
+            ground: KodosiTheme.ground
         }
         MentionList {
             width: column.width
-            visible: root.mentions.length > 0
-            suggestions: root.mentions
-            highlighted: root.highlighted
+            visible: names.list.length > 0
+            suggestions: names.list
+            highlighted: names.highlighted
             identifier: "dosi.mention"
-            onPicked: target => {
-                if (root.mentions.some(agent => agent.id === target.id && agent.name === target.name)) {
-                    Mentions.insertAt(field, target)
-                    root.dismissed = root.fragment
-                }
-            }
+            onPicked: target => names.pick(target)
         }
         Item {
             id: well
@@ -369,25 +309,22 @@ Item {
                         leftPadding: 2
                         enabled: Models.Dosi.state !== "unavailable"
                         objectName: "dosi.input"
-                        Accessible.id: objectName
                         Accessible.name: qsTr("Ask Dosi")
-                        Component.onCompleted: text = Models.Dosi.draft
-                        onTextChanged: Models.Dosi.draft = text
+                        draft: Models.Dosi.draft
+                        onEdited: words => Models.Dosi.draft = words
                         Keys.onPressed: event => {
                             if (event.matches(StandardKey.Paste))
-                                event.accepted = Models.Dosi.pasteFiles()
+                                event.accepted = Models.Dosi.attachments.paste()
                         }
                         onSubmitted: {
-                            if (!root.complete())
+                            if (!names.complete())
                                 Models.Dosi.send()
                         }
-                        Keys.onTabPressed: event => event.accepted = root.complete()
-                        Keys.onUpPressed: event => event.accepted = root.move(-1)
-                        Keys.onDownPressed: event => event.accepted = root.move(1)
+                        Keys.onTabPressed: event => event.accepted = names.complete()
+                        Keys.onUpPressed: event => event.accepted = names.move(-1)
+                        Keys.onDownPressed: event => event.accepted = names.move(1)
                         Keys.onEscapePressed: {
-                            if (root.mentions.length)
-                                root.dismissed = root.fragment
-                            else
+                            if (!names.dismiss())
                                 Models.DesktopState.dosiOpen = false
                         }
                     }
@@ -397,16 +334,15 @@ Item {
                     glyph: "add"
                     size: 30
                     objectName: "dosi.attach"
-                    Accessible.id: objectName
                     Accessible.name: qsTr("Attach files")
                     enabled: !Models.Dosi.sending && Models.Dosi.state !== "off" && Models.Dosi.state !== "unavailable"
-                    onClicked: Models.DesktopFiles.requestDosiFiles(Models.Dosi.draftVersion)
+                    onClicked: Models.DesktopFiles.requestDosiFiles(Models.Dosi.attachments.version)
                 }
                 ComposerActions {
                     Layout.alignment: Qt.AlignBottom
                     identifier: "dosi"
                     stops: root.stops
-                    ready: root.typed && !Models.Dosi.sending
+                    ready: root.typed && !Models.Dosi.sending && Models.Dosi.attachments.preparing === 0
                     busy: Models.Dosi.sending
                     stopHint: Models.Shortcuts.hints.stopDosi ? qsTr("Stop (%1)").arg(Models.Shortcuts.hints.stopDosi) : ""
                     onStop: Models.Dosi.stop()

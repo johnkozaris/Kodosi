@@ -13,9 +13,8 @@ Item {
     property bool thinking: false
     property bool settled: false
     readonly property var details: Models.Dosi.details
-    readonly property Models.KeyedList thread: Models.Dosi.thread
+    readonly property Models.Transcript thread: Models.Dosi.thread
     readonly property bool thinkingStarts: Models.Dosi.pending && (thread.count === 0 || thread.value(thread.count - 1)?.kind === "person")
-    property var opened: []
 
     signal composerRequested
 
@@ -30,24 +29,24 @@ Item {
             : [row.text, row.name, row.question, row.answered, ...(row.files || []), ...(row.options || []), ...(row.outputs || [])]
         if (topWords.some(has))
             hits.push(row.id || "")
-        for (const thought of row.thoughts || []) {
-            if (has(thought)) {
-                hits.push("thought")
-                break
-            }
-        }
+        if ((row.thoughts || []).some(has))
+            hits.push(row.id + ".thought")
         for (const step of row.steps || []) {
             if ([step.receipt, step.targetValue, step.output, step.text, step.question, step.answered].some(has))
                 hits.push(step.id || row.id || "")
         }
         return hits
     }
-    function revealHit(rowIndex: int): void {
-        if (rowIndex < 0 || rowIndex >= root.thread.count)
-            return
+    function revealHit(rowIndex: int, target: string): void {
         const row = root.thread.value(rowIndex)
-        if (row && row.id && !root.opened.includes(row.id))
-            root.opened = root.opened.concat([row.id])
+        if (!row)
+            return
+        root.thread.open(row.id)
+        const step = row.steps?.find(step => step.id === target)
+        if (step)
+            root.thread.open(row.id + (step.itemKind === "question" ? ".decisions" : ".rail"))
+        if (target !== row.id)
+            root.thread.open(target)
     }
 
     function think(): void {
@@ -83,8 +82,6 @@ Item {
                 root.following = true
                 root.settled = false
             }
-            if (root.opened.length)
-                root.opened = root.opened.filter(id => root.thread.indexOfKey(id) >= 0)
             root.think()
             if (!root.settled && root.thread.count > 0)
                 Qt.callLater(() => root.settled = true)
@@ -114,7 +111,7 @@ Item {
         onCurrentHitChanged: {
             if (currentHit) {
                 root.following = false
-                root.revealHit(currentHit.row)
+                root.revealHit(currentHit.row, currentHit.target)
                 Qt.callLater(() => { if (findBar.matchRow >= 0) list.positionViewAtIndex(findBar.matchRow, ListView.Center) })
             }
         }
@@ -180,7 +177,6 @@ Item {
                 text: qsTr("Earlier")
                 enabled: root.details.loadingEarlier !== true
                 objectName: "dosi.earlier"
-                Accessible.id: objectName
                 onClicked: {
                     root.following = false
                     Models.Dosi.loadEarlier()
@@ -231,8 +227,7 @@ Item {
 
                     KIcon {
                         anchors.verticalCenter: parent.verticalCenter
-                        width: KodosiTheme.scaled(11)
-                        height: KodosiTheme.scaled(11)
+                        size: KodosiTheme.scaled(11)
                         name: "machines"
                         color: KodosiTheme.inkFaint
                     }
@@ -351,8 +346,7 @@ Item {
 
                         KIcon {
                             anchors.verticalCenter: parent.verticalCenter
-                            width: KodosiTheme.scaled(10)
-                            height: KodosiTheme.scaled(10)
+                            size: KodosiTheme.scaled(10)
                             name: "clock"
                             color: KodosiTheme.inkFaint
                         }
@@ -368,7 +362,6 @@ Item {
                             size: 20
                             objectName: "dosi.waiting.remove"
                             visible: !entry.row.cancellation
-                            Accessible.id: objectName
                             Accessible.name: qsTr("Do not send")
                             onClicked: Models.Dosi.unqueue(entry.row.id)
                         }
@@ -410,13 +403,13 @@ Item {
                 ChatTrace {
                     shown: root.visible
                     line: entry.row
-                    open: root.opened.includes(entry.row.id)
+                    open: root.thread.opened.includes(entry.row.id)
                     available: !!entry.row.canvasId && !!entry.row.key
                     onHeld: root.following = false
                     look: KodosiTheme.look
                     onToggleRequested: {
                         root.following = false
-                        root.opened = open ? root.opened.filter(id => id !== entry.row.id) : root.opened.concat(entry.row.id)
+                        root.thread.toggle(entry.row.id)
                     }
                     onFileRequested: key => Models.Dosi.show(entry.row.id, entry.row.canvasId, key)
                 }
@@ -426,7 +419,6 @@ Item {
                 DosiSteps {
                     row: entry.row
                     onLinkActivated: link => linkReview.follow(link, entry.row.computer || "")
-                    revealTarget: entry.index === findBar.matchRow ? findBar.matchTarget : ""
                     onHeld: root.following = false
                 }
             }
@@ -491,8 +483,7 @@ Item {
 
                                 KIcon {
                                     anchors.verticalCenter: parent.verticalCenter
-                                    width: KodosiTheme.scaled(13)
-                                    height: KodosiTheme.scaled(13)
+                                    size: KodosiTheme.scaled(13)
                                     name: entry.row.tone === "signIn" ? "key" : "warning"
                                     solid: true
                                     color: KodosiTheme.caution

@@ -5,7 +5,7 @@ import QtQuick.Controls.Basic
 import QtQuick.Layouts
 import Kodosi.Models 1.0 as Models
 
-KPopover {
+KSheet {
     id: root
 
     property var session: ({})
@@ -18,7 +18,7 @@ KPopover {
     readonly property var friends: visible ? Models.People.friends : []
     readonly property var projects: visible ? Models.Projects.projects : []
     readonly property bool canSave: accountReady && changed && validAudience() && !Models.SessionActions.busy
-    readonly property var here: (session.connectedUsers || []).filter(user => user !== Models.Account.userId)
+    readonly property var here: Identity.viewers(session)
     readonly property string actionTitle: {
         if (projectId !== currentProjectId) {
             const target = projects.find(entry => entry.id === projectId)
@@ -88,17 +88,10 @@ KPopover {
             close();
     }
 
-    focus: true
-    modal: true
     objectName: "panel.share"
     padding: 20
-    parent: Overlay.overlay
-    radius: KodosiTheme.radiusSheet
-    elevation: 3
-    width: Math.min(380, parent ? parent.width - 32 : 380)
+    widest: 380
     height: Math.min(implicitHeight, parent ? parent.height - 32 : implicitHeight)
-    x: parent ? (parent.width - width) / 2 : 0
-    y: parent ? (parent.height - height) / 2 : 0
 
     component Choices: Flickable {
         id: choices
@@ -126,7 +119,7 @@ KPopover {
     Connections {
         target: Models.Sessions
         enabled: root.visible
-        function onModelReset() { root.refresh() }
+        function onChanged() { root.refresh() }
     }
     contentItem: ColumnLayout {
         spacing: 18
@@ -148,14 +141,13 @@ KPopover {
                 }
                 RowLayout {
                     spacing: 5
-                    KIcon { Layout.preferredWidth: KodosiTheme.scaled(11); Layout.preferredHeight: KodosiTheme.scaled(11); name: "lock"; solid: true }
+                    KIcon { size: KodosiTheme.scaled(11); name: "lock"; solid: true }
                     PlainLabel { text: qsTr("Encrypted end to end"); color: KodosiTheme.inkMuted; font.pixelSize: KodosiTheme.fontCaption; font.weight: Font.Medium }
                 }
             }
             KIconButton {
                 glyph: "close"
                 objectName: "sharing.close"
-                Accessible.id: objectName
                 Accessible.name: qsTr("Close")
                 onClicked: root.close()
             }
@@ -188,7 +180,7 @@ KPopover {
                 Repeater {
                     model: root.projects
 
-                    AbstractButton {
+                    KKey {
                         id: chip
 
                         required property var modelData
@@ -196,9 +188,9 @@ KPopover {
 
                         height: KodosiTheme.scaled(28)
                         implicitWidth: chipRow.implicitWidth + 16
-                        scale: pressed ? 0.96 : 1
+                        give: 0.96
+                        underlined: true
                         objectName: "sharing.project." + modelData.id
-                        Accessible.id: objectName
                         Accessible.name: modelData.name
                         Accessible.checkable: true
                         Accessible.checked: selected
@@ -211,7 +203,7 @@ KPopover {
                                 spacing: 7
                                 ProjectSigil { key: chip.modelData.id; size: 18 }
                                 PlainLabel { text: chip.modelData.name; color: chip.selected ? KodosiTheme.ink : KodosiTheme.inkMuted; font.pixelSize: KodosiTheme.fontFootnote; font.weight: Font.Medium }
-                                KIcon { visible: chip.selected; Layout.preferredWidth: KodosiTheme.scaled(12); Layout.preferredHeight: KodosiTheme.scaled(12); name: "check"; color: KodosiTheme.accentStrong }
+                                KIcon { visible: chip.selected; size: KodosiTheme.scaled(12); name: "check"; color: KodosiTheme.accentStrong }
                             }
                         }
                         background: Item {
@@ -231,8 +223,6 @@ KPopover {
                             root.projectId = selected ? "" : modelData.id;
                             root.people = root.originalPeople.slice();
                         }
-
-                        KFocusIndicator { active: chip.visualFocus }
                     }
                 }
             }
@@ -254,7 +244,7 @@ KPopover {
                 Repeater {
                     model: root.friends
 
-                    AbstractButton {
+                    KKey {
                         id: friend
 
                         required property var modelData
@@ -268,18 +258,15 @@ KPopover {
                         height: 66
                         enabled: !blocked
                         opacity: blocked ? 0.45 : 1
-                        scale: pressed ? 0.95 : 1
+                        give: 0.95
+                        tip: blocked ? blockedNote : label
+                        underlined: true
                         objectName: "sharing.friend." + modelData.userId
-                        Accessible.id: objectName
                         Accessible.name: label
                         Accessible.description: blocked ? blockedNote : ""
                         Accessible.checkable: true
                         Accessible.checked: selected
                         onVisualFocusChanged: if (visualFocus) friendChoices.positionViewAtChild(friend, Flickable.Contain)
-                        ToolTip.visible: hovered
-                        ToolTip.text: blocked ? blockedNote : label
-                        ToolTip.delay: Tip.delay
-                        hoverEnabled: true
                         contentItem: Item {
                             Rectangle {
                                 anchors.centerIn: avatar
@@ -302,7 +289,7 @@ KPopover {
                                 color: KodosiTheme.accent
                                 border.width: 2
                                 border.color: KodosiTheme.lifted
-                                KIcon { anchors.centerIn: parent; width: 10; height: 10; name: "check"; color: KodosiTheme.accentInk }
+                                KIcon { anchors.centerIn: parent; size: 10; name: "check"; color: KodosiTheme.accentInk }
                             }
                             PlainLabel {
                                 anchors.horizontalCenter: parent.horizontalCenter
@@ -317,8 +304,6 @@ KPopover {
                             }
                         }
                         onClicked: root.toggle(modelData.userId)
-
-                        KFocusIndicator { active: friend.visualFocus }
                     }
                 }
             }
@@ -331,7 +316,6 @@ KPopover {
             text: root.actionTitle
             enabled: root.canSave
             objectName: "sharing.save"
-            Accessible.id: objectName
             onClicked: root.save()
         }
         PlainLabel {

@@ -92,7 +92,6 @@ Item {
                         text: modelData
                         variant: root.row.multiple && root.picked.indexOf(modelData) >= 0 ? KButton.Tinted : KButton.Secondary
                         objectName: "dosi.answer." + modelData
-                        Accessible.id: objectName
                         onClicked: root.choose(modelData)
                     }
                 }
@@ -108,7 +107,6 @@ Item {
                     width: parent.width - (send.shown ? send.width + parent.spacing : 0)
                     placeholderText: qsTr("Something else")
                     objectName: "dosi.answer.own"
-                    Accessible.id: objectName
                     Accessible.name: placeholderText
                     onAccepted: root.send()
 
@@ -127,7 +125,6 @@ Item {
                     text: qsTr("Send")
                     enabled: root.choices.length > 0
                     objectName: "dosi.answer.send"
-                    Accessible.id: objectName
                     onClicked: root.send()
 
                     Behavior on opacity { NumberAnimation { duration: KodosiTheme.motionSnappy } }

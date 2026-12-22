@@ -5,7 +5,7 @@ import QtQuick.Controls.Basic
 import QtQuick.Layouts
 import Kodosi.Models 1.0 as Models
 
-KPopover {
+KSheet {
     id: root
 
     property string shown: ""
@@ -54,16 +54,9 @@ KPopover {
         open();
     }
 
-    focus: true
-    modal: true
     objectName: "panel.machines"
     padding: 0
-    parent: Overlay.overlay
-    radius: KodosiTheme.radiusSheet
-    elevation: 3
-    width: Math.min(listed ? 760 : 520, parent ? parent.width - 32 : 760)
-    x: parent ? (parent.width - width) / 2 : 0
-    y: parent ? (parent.height - height) / 2 : 0
+    widest: listed ? 760 : 520
 
     onAskedChanged: {
         syncWatch();
@@ -95,7 +88,6 @@ KPopover {
                 text: qsTr("Machines")
             }
             KIconButton {
-                Accessible.id: objectName
                 Accessible.name: qsTr("Close")
                 glyph: "close"
                 objectName: "panel.machines.close"
@@ -146,7 +138,7 @@ KPopover {
 
                         model: root.machines
 
-                        delegate: AbstractButton {
+                        delegate: KKey {
                             id: row
 
                             required property var modelData
@@ -162,7 +154,6 @@ KPopover {
                                 items.itemAt(row.index + step).forceActiveFocus(Qt.TabFocusReason);
                             }
 
-                            Accessible.id: objectName
                             Accessible.role: Accessible.ListItem
                             Accessible.name: modelData.label
                             Accessible.description: modelData.own === true ? "" : modelData.kind || ""
@@ -172,7 +163,7 @@ KPopover {
                             width: rows.width
                             height: 44
                             padding: 0
-                            hoverEnabled: true
+                            underlined: true
                             Keys.onUpPressed: row.go(-1)
                             Keys.onDownPressed: row.go(1)
 
@@ -199,8 +190,7 @@ KPopover {
                                 }
                                 KIcon {
                                     Layout.rightMargin: 12
-                                    Layout.preferredWidth: KodosiTheme.scaled(12)
-                                    Layout.preferredHeight: KodosiTheme.scaled(12)
+                                    size: KodosiTheme.scaled(12)
                                     visible: row.modelData.online !== true && row.power.busy !== "waking"
                                     name: row.power.away === "asleep" ? "asleep" : "offline"
                                     color: KodosiTheme.inkFaint
@@ -210,8 +200,6 @@ KPopover {
                                 radius: KodosiTheme.radiusLg
                                 color: KodosiTheme.alpha(KodosiTheme.ink, !row.selected && row.hovered ? 0.06 : 0)
                             }
-
-                            KFocusIndicator { active: row.visualFocus }
 
                             onClicked: root.shown = modelData.deviceId
                         }
@@ -276,7 +264,6 @@ KPopover {
                             objectName: "panel.machines.busy"
                         }
                         KButton {
-                            Accessible.id: objectName
                             objectName: "panel.machines.wake"
                             text: qsTr("Wake")
                             variant: KButton.Primary
@@ -285,7 +272,6 @@ KPopover {
                             onClicked: Models.Devices.wake(root.machine.deviceId)
                         }
                         KButton {
-                            Accessible.id: objectName
                             objectName: "panel.machines.sleep"
                             text: qsTr("Sleep…")
                             visible: root.canSleep
@@ -348,11 +334,10 @@ KPopover {
                             objectName: "panel.machines.wakes"
 
                             StatusSign {
-                                session: root.wake === "tested" ? ({ sign: "done", asks: true, signLabel: qsTr("Done") })
-                                    : root.wake === "blocked" ? ({ sign: "failed", asks: true, signLabel: qsTr("Failed") }) : null
+                                session: root.wake === "tested" ? Models.Sessions.signNamed("done")
+                                    : root.wake === "blocked" ? Models.Sessions.signNamed("failed") : null
                             }
                             KButton {
-                                Accessible.id: objectName
                                 compact: true
                                 objectName: "panel.machines.testWake"
                                 text: qsTr("Check…")
@@ -394,7 +379,6 @@ KPopover {
                                 objectName: "machines.agents.checking"
                             }
                             KButton {
-                                Accessible.id: objectName
                                 objectName: "machines.agents.checkUpdates"
                                 compact: true
                                 variant: KButton.Ghost
@@ -404,7 +388,6 @@ KPopover {
                                 onClicked: root.launcher.checkUpdates(true)
                             }
                             KButton {
-                                Accessible.id: objectName
                                 objectName: "machines.agents.updateAll"
                                 compact: true
                                 variant: KButton.Primary
@@ -476,7 +459,6 @@ KPopover {
                                         session: ({ sign: "done", asks: true, signLabel: qsTr("Up to date") })
                                     }
                                     KButton {
-                                        Accessible.id: objectName
                                         objectName: "machines.agent." + agentRow.agentId + ".update"
                                         compact: true
                                         variant: KButton.Secondary
@@ -518,7 +500,6 @@ KPopover {
                                 KButton {
                                     readonly property string command: failedRow.modelData.command || ""
 
-                                    Accessible.id: objectName
                                     objectName: "machines.agent." + (failedRow.modelData.agent || "") + ".retry"
                                     compact: true
                                     variant: KButton.Secondary

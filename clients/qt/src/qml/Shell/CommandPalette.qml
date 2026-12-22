@@ -6,7 +6,7 @@ import QtQuick.Controls.Basic
 import QtQuick.Layouts
 import Kodosi.Models 1.0 as Models
 
-KPopover {
+KSheet {
     id: root
 
     readonly property var results: {
@@ -80,14 +80,8 @@ KPopover {
     }
 
     objectName: "palette"
-    modal: true
-    focus: true
-    parent: Overlay.overlay
     width: Math.min(580, parent ? parent.width - 48 : 580)
-    x: parent ? (parent.width - width) / 2 : 0
     y: 96
-    radius: KodosiTheme.radiusSheet
-    elevation: 3
     fill: KodosiTheme.surface
     enter: null
     exit: null
@@ -117,7 +111,7 @@ KPopover {
                 anchors.rightMargin: 10
                 spacing: 10
 
-                KIcon { Layout.preferredWidth: KodosiTheme.scaled(15); Layout.preferredHeight: KodosiTheme.scaled(15); name: "search"; color: KodosiTheme.inkMuted }
+                KIcon { size: KodosiTheme.scaled(15); name: "search"; color: KodosiTheme.inkMuted }
                 TextInput {
                     id: query
                     Layout.fillWidth: true
@@ -184,7 +178,7 @@ KPopover {
                 verticalAlignment: Text.AlignBottom
                 bottomPadding: 4
             }
-            delegate: AbstractButton {
+            delegate: KKey {
                 id: entry
 
                 required property var modelData
@@ -193,9 +187,8 @@ KPopover {
 
                 width: ListView.view.width
                 height: 36
-                hoverEnabled: true
+                radius: KodosiTheme.radiusMd
                 objectName: "palette.item." + modelData.id
-                Accessible.id: objectName
                 Accessible.name: modelData.title
 
                 contentItem: RowLayout {
@@ -269,8 +262,7 @@ KPopover {
         }
         KIcon {
             anchors.centerIn: parent
-            width: KodosiTheme.scaled(11)
-            height: KodosiTheme.scaled(11)
+            size: KodosiTheme.scaled(11)
             visible: cap.glyph.length > 0
             name: cap.glyph
         }

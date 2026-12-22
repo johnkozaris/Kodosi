@@ -320,15 +320,16 @@ int main(int argc, char* argv[])
         launcher.resumeWatching();
     });
     QObject::connect(&files, &kodosi::DesktopFileIntegration::filesPicked, &workspace, &kodosi::Workspace::addFiles);
-    QObject::connect(&files, &kodosi::DesktopFileIntegration::dosiFilesPicked, &workspace.dosi(), &kodosi::DosiModel::addFiles);
+    QObject::connect(&files, &kodosi::DesktopFileIntegration::dosiFilesPicked, &workspace.dosi(), &kodosi::DosiModel::addPicked);
     QObject::connect(&files, &kodosi::DesktopFileIntegration::noteFilesPicked, &notes, &kodosi::Notes::read);
     QObject::connect(&canvas, &kodosi::CanvasModel::copyReady, &files, &kodosi::DesktopFileIntegration::saveCopy);
     QObject::connect(&chats, &kodosi::SessionChats::copyReady, &files, &kodosi::DesktopFileIntegration::saveCopy);
     QObject::connect(&canvas, &kodosi::CanvasModel::problem, &workspace, &kodosi::Workspace::setError);
     QQmlApplicationEngine engine;
-    kodosi::qml::provideModels(engine, workspace, history, providerFiles, launcher, appearance, desktopSettings,
-        desktop, sessions, tiling, files, lifecycle, surfaces, tray, canvas, documents, notes, canvasWeb, shortcuts, chats,
-        prose, browserSettings, screenSharing);
+    [&engine](auto&... models) { (kodosi::qml::provide(engine, models), ...); }(workspace, workspace.account(),
+        workspace.people(), workspace.devices(), workspace.projects(), workspace.dosi(), workspace.sessionActions(),
+        workspace.sharing(), history, providerFiles, launcher, appearance, desktopSettings, desktop, sessions, tiling, files,
+        lifecycle, surfaces, tray, canvas, documents, notes, canvasWeb, shortcuts, chats, prose, browserSettings, screenSharing);
     auto* chatImages = new kodosi::ChatImages(chats);
     engine.addImageProvider(QStringLiteral("canvas"), new kodosi::CanvasImages(canvas));
     engine.addImageProvider(QStringLiteral("chat"), chatImages);

@@ -21,7 +21,7 @@ Item {
     implicitHeight: 30
 
     // Keep distinct press targets. Only the current action accepts input during a fade.
-    component Action: AbstractButton {
+    component Action: KKey {
         id: key
 
         required property bool stopping
@@ -31,19 +31,16 @@ Item {
         enabled: current && (stopping || root.ready)
         visible: opacity > 0
         opacity: current ? 1 : 0
-        hoverEnabled: true
-        activeFocusOnTab: true
-        scale: pressed ? 0.95 : 1
+        give: 0.95
+        tip: enabled ? stopping && root.stopHint ? root.stopHint : Accessible.name : ""
+        radius: KodosiTheme.radiusMd
+        focusGap: 2
+        focusInk: root.look.accentStrong
         objectName: root.identifier + (stopping ? ".stop" : ".send")
-        Accessible.id: objectName
         Accessible.ignored: !current
         Accessible.name: stopping ? qsTranslate("StopKey", "Stop") : root.sendLabel
-        ToolTip.visible: hovered && enabled
-        ToolTip.text: stopping && root.stopHint ? root.stopHint : Accessible.name
-        ToolTip.delay: Tip.delay
 
         Behavior on opacity { NumberAnimation { duration: KodosiTheme.motionSnappy } }
-        Behavior on scale { NumberAnimation { duration: KodosiTheme.motionHover; easing.type: Easing.OutCubic } }
 
         background: Item {
             Rectangle {
@@ -62,20 +59,11 @@ Item {
 
                 Behavior on opacity { NumberAnimation { duration: KodosiTheme.motionSnappy } }
             }
-            Rectangle {
-                anchors.fill: parent
-                anchors.margins: -2
-                radius: KodosiTheme.radiusMd
-                color: "transparent"
-                border.width: key.visualFocus ? 1.5 : 0
-                border.color: root.look.accentStrong
-            }
         }
         contentItem: Item {
             KIcon {
                 anchors.centerIn: parent
-                width: 14
-                height: 14
+                size: 14
                 name: key.stopping ? "stop" : "send"
                 solid: key.stopping
                 color: key.stopping ? root.look.ink : root.ready ? root.look.accentInk : root.look.inkFaint

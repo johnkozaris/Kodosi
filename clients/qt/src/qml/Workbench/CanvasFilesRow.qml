@@ -2,7 +2,6 @@ pragma ComponentBehavior: Bound
 
 import Kodosi 1.0
 import QtQuick
-import QtQuick.Controls.Basic
 import QtQuick.Layouts
 import QtQuick.Templates as T
 import Kodosi.Models 1.0 as Models
@@ -22,24 +21,19 @@ RowLayout {
 
     spacing: 4
 
-    AbstractButton {
+    KKey {
         id: all
 
         Layout.preferredHeight: 24
         implicitWidth: 26
-        hoverEnabled: true
+        tip: Accessible.name
         objectName: "canvas.files.all"
-        Accessible.id: objectName
         Accessible.name: qsTr("All files")
         Accessible.selected: root.shelf
-        ToolTip.text: Accessible.name
-        ToolTip.visible: hovered
-        ToolTip.delay: Tip.delay
         contentItem: Item {
             KIcon {
                 anchors.centerIn: parent
-                width: KodosiTheme.scaled(12)
-                height: KodosiTheme.scaled(12)
+                size: KodosiTheme.scaled(12)
                 name: "grid"
                 color: root.shelf || all.hovered ? KodosiTheme.ink : KodosiTheme.inkMuted
             }
@@ -74,7 +68,7 @@ RowLayout {
             Repeater {
                 model: root.files.slice().reverse()
 
-                AbstractButton {
+                KKey {
                     id: tab
 
                     required property var modelData
@@ -93,15 +87,11 @@ RowLayout {
 
                     height: 24
                     implicitWidth: Math.min(220, tabRow.implicitWidth + 34)
-                    hoverEnabled: true
+                    tip: modelData.missing === true ? qsTr("%1 is missing").arg(modelData.key) : modelData.key
                     objectName: "canvas.file." + modelData.key
-                    Accessible.id: objectName
                     Accessible.name: modelData.name
                     Accessible.role: Accessible.PageTab
                     Accessible.selected: selected
-                    ToolTip.text: modelData.missing === true ? qsTr("%1 is missing").arg(modelData.key) : modelData.key
-                    ToolTip.visible: hovered
-                    ToolTip.delay: Tip.delay
 
                     contentItem: Item {
                         RowLayout {
@@ -113,8 +103,7 @@ RowLayout {
                             spacing: 5
 
                             KIcon {
-                                Layout.preferredWidth: KodosiTheme.scaled(12)
-                                Layout.preferredHeight: KodosiTheme.scaled(12)
+                                size: KodosiTheme.scaled(12)
                                 name: FileKinds.glyph(tab.modelData.kind)
                                 solid: tab.selected
                                 color: tab.selected ? KodosiTheme.accentStrong : KodosiTheme.inkFaint
@@ -132,13 +121,6 @@ RowLayout {
                     }
                     background: Item {
                         Raised { anchors.fill: parent; radius: KodosiTheme.radiusXs; visible: tab.selected }
-                        Rectangle {
-                            anchors.fill: parent
-                            radius: KodosiTheme.radiusXs
-                            color: "transparent"
-                            border.width: tab.visualFocus ? 1.5 : 0
-                            border.color: KodosiTheme.accentStrong
-                        }
                         BreathingDot { x: 2; y: 2; size: 6; color: KodosiTheme.glowOrange; visible: tab.fresh }
                     }
                     onClicked: Models.Canvas.pick(root.sessionId, modelData.key)
@@ -168,7 +150,6 @@ RowLayout {
         glyph: "add"
         size: 26
         objectName: "canvas.files.add"
-        Accessible.id: objectName
         Accessible.name: qsTr("Add a file…")
         onClicked: Models.DesktopFiles.requestFiles(root.sessionId)
     }

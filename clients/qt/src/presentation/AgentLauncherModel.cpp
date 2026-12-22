@@ -9,7 +9,6 @@
 
 #include <QDateTime>
 #include <QJsonArray>
-#include <QJsonDocument>
 #include <QPointer>
 #include <QTimer>
 #include <QUuid>
@@ -889,7 +888,7 @@ QString AgentLauncherModel::send(Request request, const QString& agent, QJsonObj
     values.insert(QStringLiteral("requestId"), requestId);
     if (!m_computer.isEmpty())
         values.insert(QStringLiteral("computer"), m_computer);
-    if (!m_commands.send(QJsonDocument(values).toJson(QJsonDocument::Compact))) {
+    if (!m_commands.send(values)) {
         if (request == Request::Account) {
             m_accountError = tr("Kodosi could not ask for a new account.");
             emit accountErrorChanged();

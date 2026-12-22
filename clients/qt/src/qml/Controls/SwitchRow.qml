@@ -13,7 +13,6 @@ ListRow {
     KSwitch {
         on: root.on
         objectName: root.identifier
-        Accessible.id: objectName
         Accessible.name: root.title
         Accessible.description: root.subtitle
         onSwitched: wanted => root.switched(wanted)

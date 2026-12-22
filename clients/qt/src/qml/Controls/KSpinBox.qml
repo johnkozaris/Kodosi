@@ -9,6 +9,7 @@ SpinBox {
     implicitWidth: 124
     editable: true
     hoverEnabled: true
+    Accessible.id: objectName
 
     contentItem: TextInput {
         z: 2
@@ -32,8 +33,7 @@ SpinBox {
 
         KIcon {
             anchors.centerIn: parent
-            width: 11
-            height: 11
+            size: 11
             name: "add"
             color: root.up.hovered ? KodosiTheme.ink : KodosiTheme.inkMuted
         }
@@ -44,8 +44,7 @@ SpinBox {
 
         KIcon {
             anchors.centerIn: parent
-            width: 11
-            height: 11
+            size: 11
             name: "remove"
             color: root.down.hovered ? KodosiTheme.ink : KodosiTheme.inkMuted
         }

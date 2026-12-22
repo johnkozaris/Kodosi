@@ -17,8 +17,7 @@ Row {
 
     KIcon {
         anchors.verticalCenter: parent.verticalCenter
-        width: KodosiTheme.scaled(12)
-        height: KodosiTheme.scaled(12)
+        size: KodosiTheme.scaled(12)
         name: "check"
         color: KodosiTheme.ready
     }

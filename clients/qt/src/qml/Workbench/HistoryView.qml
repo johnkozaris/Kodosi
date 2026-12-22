@@ -5,7 +5,7 @@ import QtQuick.Controls.Basic
 import QtQuick.Layouts
 import Kodosi.Models 1.0 as Models
 
-KPopover {
+KSheet {
     id: root
 
     readonly property var history: Models.ConversationHistory
@@ -18,17 +18,10 @@ KPopover {
         open();
     }
 
-    focus: true
     height: Math.min(640, parent ? parent.height - 32 : 640)
-    modal: true
     objectName: "panel.history"
     padding: 0
-    parent: Overlay.overlay
-    radius: KodosiTheme.radiusSheet
-    elevation: 3
-    width: Math.min(940, parent ? parent.width - 32 : 940)
-    x: parent ? (parent.width - width) / 2 : 0
-    y: parent ? (parent.height - height) / 2 : 0
+    widest: 940
 
     onClosed: {
         Models.DesktopFiles.cancelDirectory("history");
@@ -68,7 +61,6 @@ KPopover {
                 onActivated: value => Models.ConversationHistory.open(value, root.history.directory)
             }
             KButton {
-                Accessible.id: objectName
                 compact: true
                 iconName: "folder"
                 objectName: "panel.history.folder"
@@ -77,7 +69,6 @@ KPopover {
                 onClicked: Models.DesktopFiles.requestDirectory("history", root.history.directory)
             }
             KIconButton {
-                Accessible.id: objectName
                 Accessible.name: qsTr("All folders")
                 glyph: "close"
                 size: 24
@@ -86,7 +77,6 @@ KPopover {
                 onClicked: Models.ConversationHistory.open(root.history.provider, "")
             }
             KIconButton {
-                Accessible.id: objectName
                 Accessible.name: qsTr("Close")
                 glyph: "close"
                 objectName: "panel.history.close"
@@ -116,19 +106,18 @@ KPopover {
                     model: root.history.conversations
 
                     ScrollBar.vertical: KScrollBar {}
-                    delegate: AbstractButton {
+                    delegate: KKey {
                         id: conversation
 
                         required property var modelData
                         readonly property bool selected: root.selectedId === modelData.nativeConversationId
 
-                        Accessible.id: objectName
                         Accessible.name: title.text
                         Accessible.selected: selected
                         objectName: "panel.history.conversation." + modelData.nativeConversationId
                         width: conversations.width
                         height: Math.max(48, labels.implicitHeight + 20)
-                        hoverEnabled: true
+                        radius: KodosiTheme.radiusLg
 
                         contentItem: Item {
                             ColumnLayout {
@@ -151,7 +140,7 @@ KPopover {
                                 }
                                 RowLayout {
                                     spacing: 5
-                                    KIcon { Layout.preferredWidth: KodosiTheme.scaled(10); Layout.preferredHeight: KodosiTheme.scaled(10); name: "folder"; color: KodosiTheme.inkFaint }
+                                    KIcon { size: KodosiTheme.scaled(10); name: "folder"; color: KodosiTheme.inkFaint }
                                     PlainLabel {
                                         Layout.fillWidth: true
                                         text: Models.Sessions.folderName(conversation.modelData.workingDirectory)
@@ -180,7 +169,6 @@ KPopover {
                         KButton {
                             id: more
                             anchors.centerIn: parent
-                            Accessible.id: objectName
                             compact: true
                             variant: KButton.Ghost
                             enabled: !root.history.busy
@@ -211,7 +199,6 @@ KPopover {
                     spacing: 18
                     AgentMark { Layout.alignment: Qt.AlignHCenter; program: root.history.provider; size: 52; asleep: true }
                     KButton {
-                        Accessible.id: objectName
                         objectName: "panel.history.search-earlier"
                         text: qsTr("Look for older conversations")
                         enabled: !root.history.busy
@@ -284,7 +271,6 @@ KPopover {
                                     color: entry.tool ? KodosiTheme.inkMuted : KodosiTheme.ink
                                 }
                                 KButton {
-                                    Accessible.id: objectName
                                     compact: true
                                     variant: KButton.Ghost
                                     objectName: "panel.history.message." + entry.index + ".expand"
@@ -324,7 +310,6 @@ KPopover {
             spacing: 4
 
             KIconButton {
-                Accessible.id: objectName
                 Accessible.name: qsTr("Earlier")
                 glyph: "arrow-up"
                 size: 26
@@ -334,7 +319,6 @@ KPopover {
                 onClicked: Models.ConversationHistory.loadOlder()
             }
             KIconButton {
-                Accessible.id: objectName
                 Accessible.name: qsTr("Later")
                 glyph: "arrow-down"
                 size: 26
@@ -344,7 +328,6 @@ KPopover {
                 onClicked: Models.ConversationHistory.loadNewer()
             }
             KButton {
-                Accessible.id: objectName
                 compact: true
                 variant: KButton.Ghost
                 visible: root.selectedId.length > 0 && root.history.hasNewer
@@ -355,7 +338,6 @@ KPopover {
             }
             Item { Layout.fillWidth: true }
             KButton {
-                Accessible.id: objectName
                 variant: KButton.Primary
                 large: true
                 iconName: "play"

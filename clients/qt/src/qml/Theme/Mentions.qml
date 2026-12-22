@@ -81,19 +81,6 @@ QtObject {
         return result
     }
 
-    function query(text: string): string {
-        const start = Math.max(0, text.length - 42)
-        const window = start > 0 ? text.slice(start) : text
-        const rel = window.lastIndexOf("@")
-        if (rel < 0)
-            return ""
-        const at = start + rel
-        if (at > 0 && wordCharacter(text[at - 1]))
-            return ""
-        const fragment = text.substring(at + 1)
-        return fragment.length > 40 || fragment.indexOf("\n") >= 0 || fragment.split(" ").length > 3 ? "" : "@" + fragment
-    }
-
     function queryAt(field: TextEdit): string {
         if (field.selectionStart !== field.selectionEnd)
             return ""
@@ -111,12 +98,13 @@ QtObject {
     }
 
     function insertAt(field: TextEdit, target: var): void {
-        const at = field.cursorPosition
-        const before = field.text.slice(0, at)
-        const suffix = field.text.slice(at)
-        const prefix = complete(start(before), target)
-        field.text = (/^\s/.test(suffix) ? prefix.slice(0, -1) : prefix) + suffix
-        field.cursorPosition = prefix.length
+        const query = queryAt(field)
+        const before = field.text.slice(0, field.cursorPosition - query.length)
+        const after = field.text.slice(field.cursorPosition)
+        const gap = query.length > 0 || before.length === 0 || /\s$/.test(before) ? "" : " "
+        const words = before + gap + "@" + target.name
+        field.text = words + (/^\s/.test(after) ? "" : " ") + after
+        field.cursorPosition = words.length + 1
         field.forceActiveFocus()
     }
 
@@ -128,16 +116,5 @@ QtObject {
         const starting = candidates.filter(target => target.name.toLowerCase().startsWith(needle))
         return starting.concat(candidates.filter(target => !target.name.toLowerCase().startsWith(needle)
             && target.name.toLowerCase().includes(needle))).slice(0, 6)
-    }
-
-    function start(text: string): string {
-        if (query(text).length > 0)
-            return text
-        return text + (text.length === 0 || text.endsWith(" ") || text.endsWith("\n") ? "@" : " @")
-    }
-
-    function complete(text: string, target: var): string {
-        const at = text.lastIndexOf("@")
-        return (at < 0 ? text : text.substring(0, at)) + "@" + target.name + " "
     }
 }

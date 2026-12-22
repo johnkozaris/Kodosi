@@ -2,7 +2,6 @@ pragma ComponentBehavior: Bound
 
 import Kodosi 1.0
 import QtQuick
-import QtQuick.Controls.Basic
 import Kodosi.Models 1.0 as Models
 
 /// What a canvas holds and the way to each: Files with its count, Browser, and Screen where the session's
@@ -83,7 +82,7 @@ Item {
             tell("files", newest.name);
     }
 
-    component Key: AbstractButton {
+    component Key: KKey {
         id: key
 
         required property string modelData
@@ -106,18 +105,16 @@ Item {
 
         height: KodosiTheme.scaled(24)
         implicitWidth: Math.max(26, face.implicitWidth + (words.length > 0 ? 20 : 14))
+        radius: height / 2
+        focusInk: root.look.accentStrong
         visible: listed
         opacity: there || selected ? 1 : 0.5
-        hoverEnabled: true
+        tip: (!there || words.length === 0) ? Accessible.name : ""
         objectName: root.identifier + "." + kind
-        Accessible.id: objectName
         Accessible.name: there ? root.title(kind) : root.opening(kind)
         Accessible.description: counted ? number.text : ""
         Accessible.role: Accessible.PageTab
         Accessible.selected: selected
-        ToolTip.text: Accessible.name
-        ToolTip.visible: hovered && (!there || words.length === 0)
-        ToolTip.delay: Tip.delay
 
         Behavior on implicitWidth { NumberAnimation { duration: KodosiTheme.motionSnappy; easing.type: Easing.OutCubic } }
 
@@ -131,8 +128,7 @@ Item {
 
                 KIcon {
                     anchors.verticalCenter: parent.verticalCenter
-                    width: KodosiTheme.scaled(13)
-                    height: KodosiTheme.scaled(13)
+                    size: KodosiTheme.scaled(13)
                     name: root.icon(key.kind)
                     solid: key.selected
                     color: key.selected ? root.look.accentStrong : root.look.inkMuted

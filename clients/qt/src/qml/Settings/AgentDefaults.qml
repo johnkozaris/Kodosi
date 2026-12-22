@@ -111,7 +111,6 @@ ListGroup {
             working: !root.modelSet && root.loadingModels
             text: root.modelTitle
             objectName: "settings.agents.model"
-            Accessible.id: objectName
             Accessible.name: qsTr("Model and effort")
             Accessible.description: (root.effortLevel >= 0 ? [Models.DesktopSettings.effortLabel(root.effortId)] : [])
                 .concat(root.contextLabel.length > 0 ? [root.contextLabel] : []).join(", ")

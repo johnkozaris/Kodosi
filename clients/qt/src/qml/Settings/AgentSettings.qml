@@ -91,7 +91,6 @@ ColumnLayout {
 
                 Tag { visible: !fileRow.modelData.exists; text: qsTr("Not made yet") }
                 KButton {
-                    Accessible.id: objectName
                     compact: true
                     visible: fileRow.modelData.exists
                     objectName: "panel.settingsView.open" + "." + fileRow.modelData.label

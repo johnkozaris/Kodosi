@@ -45,8 +45,7 @@ Raised {
         spacing: 6
 
         KIcon {
-            Layout.preferredWidth: KodosiTheme.scaled(12)
-            Layout.preferredHeight: KodosiTheme.scaled(12)
+            size: KodosiTheme.scaled(12)
             name: root.copied ? "check" : "warning"
             color: root.copied ? KodosiTheme.darkLook.ready : KodosiTheme.darkLook.ink
         }

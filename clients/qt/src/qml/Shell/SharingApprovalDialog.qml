@@ -16,7 +16,6 @@ KDialog {
     property bool arrived: false
     property bool read: false
     property real readLeft: 1
-    property double readFrom: 0
     readonly property int readSeconds: shown.readSeconds ?? 0
     readonly property bool watched: opened && Application.state === Qt.ApplicationActive
     readonly property bool allowed: consent.checked && read
@@ -60,15 +59,9 @@ KDialog {
     }
     function countdown(): void {
         reading.stop();
-        reducedReading.stop();
         readLeft = read ? 0 : 1;
-        readFrom = Date.now();
-        if (watched && !read) {
-            if (KodosiTheme.reduceMotion)
-                reducedReading.start();
-            else
-                reading.start();
-        }
+        if (watched && !read)
+            reading.restart();
     }
     function arrive(): void {
         arrived = true;
@@ -125,22 +118,10 @@ KDialog {
     FrameAnimation {
         id: reading
         onTriggered: {
-            root.readLeft = Math.max(0, Math.min(1, 1 - (Date.now() - root.readFrom) / (root.readSeconds * 1000)));
-            if (root.readLeft === 0) {
-                reading.stop();
-                root.read = true;
-            }
-        }
-    }
-    Timer {
-        id: reducedReading
-        interval: 1000
-        repeat: true
-        onTriggered: {
-            const left = Math.max(0, Math.min(1, 1 - (Date.now() - root.readFrom) / (root.readSeconds * 1000)));
-            root.readLeft = root.readSeconds > 0 ? Math.ceil(left * root.readSeconds) / root.readSeconds : 0;
+            const left = Math.max(0, root.readSeconds - elapsedTime);
+            root.readLeft = (KodosiTheme.reduceMotion ? Math.ceil(left) : left) / root.readSeconds;
             if (left === 0) {
-                reducedReading.stop();
+                stop();
                 root.read = true;
             }
         }
@@ -201,8 +182,7 @@ KDialog {
                         id: shield
 
                         anchors.centerIn: parent
-                        width: 28
-                        height: 28
+                        size: 28
                         name: "shield-warning"
                         solid: true
                         color: KodosiTheme.dangerInk
@@ -225,8 +205,7 @@ KDialog {
                     KIcon {
                         Layout.alignment: Qt.AlignTop
                         Layout.topMargin: Math.max(0, (askerLine.height - height) / 2)
-                        Layout.preferredWidth: KodosiTheme.scaled(13)
-                        Layout.preferredHeight: KodosiTheme.scaled(13)
+                        size: KodosiTheme.scaled(13)
                         name: "terminal"
                         color: KodosiTheme.caution
                     }
@@ -369,7 +348,6 @@ KDialog {
                 id: cancel
 
                 objectName: "sharing.question.cancel"
-                Accessible.id: objectName
                 variant: KButton.Secondary
                 text: qsTranslate("QPlatformTheme", "Cancel")
                 onClicked: root.answer(false)
@@ -378,7 +356,6 @@ KDialog {
                 id: confirm
 
                 objectName: "sharing.question.confirm"
-                Accessible.id: objectName
                 variant: KButton.Danger
                 enabled: root.allowed
                 text: root.shown.confirm ?? ""

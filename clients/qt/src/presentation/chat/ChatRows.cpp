@@ -657,11 +657,8 @@ void SessionChat::Layout::work(SessionChat& session, const Row& row, QVariantMap
     QString summary;
     if (asking) {
         summary = QCoreApplication::translate("ChatStep", "Needs your answer");
-    } else if (stepCount == 0) {
-        summary = SessionChat::tr("Thought");
     } else {
-        const auto stepsText = SessionChat::tr("%n steps", "", stepCount);
-        summary = decisionsCount > 0 ? SessionChat::tr("%1, %2").arg(stepsText, SessionChat::tr("%n decisions", "", decisionsCount)) : stepsText;
+        summary = ChatWords::trail(stepCount, decisionsCount);
     }
     line.insert({
         { QStringLiteral("summary"), summary },
@@ -688,10 +685,7 @@ void SessionChat::shape()
     if (m_destination != m_chat->destination) {
         m_destination = m_chat->destination;
         m_reading.clear();
-        if (!m_opened.isEmpty()) {
-            m_opened.clear();
-            emit openedChanged();
-        }
+        m_thread.closeAllBut({});
         emit conversationChanged();
     }
     m_needsShape = m_visible == 0;
@@ -787,8 +781,7 @@ void SessionChat::shape()
         }
         out.lines.append(line);
     }
-    if (m_opened.removeIf([&out](const QString& id) { return !out.expandable.contains(id); }))
-        emit openedChanged();
+    m_thread.closeAllBut(out.expandable);
     if (!m_chat->now.isEmpty())
         out.lines.append(QVariantMap { { QStringLiteral("id"), QStringLiteral("now") }, { QStringLiteral("kind"), QStringLiteral("now") },
             { QStringLiteral("agents"), true }, { QStringLiteral("lead"), !agentBefore }, { QStringLiteral("at"), 0 },

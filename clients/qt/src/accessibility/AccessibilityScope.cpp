@@ -85,11 +85,6 @@ AccessibilityScope::AccessibilityScope(QQuickItem* parent)
     connect(this, &QQuickItem::parentChanged, this, &AccessibilityScope::publishAccessibilityChange);
 }
 
-bool AccessibilityScope::suppressed() const noexcept
-{
-    return m_suppressed;
-}
-
 void AccessibilityScope::setSuppressed(bool suppressed)
 {
     if (m_suppressed == suppressed)

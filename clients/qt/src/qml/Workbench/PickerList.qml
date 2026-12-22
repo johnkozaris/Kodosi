@@ -115,8 +115,7 @@ FocusScope {
         KIcon {
             x: 10
             anchors.verticalCenter: parent.verticalCenter
-            width: KodosiTheme.scaled(12)
-            height: width
+            size: KodosiTheme.scaled(12)
             name: "search"
             color: KodosiTheme.inkFaint
         }
@@ -178,8 +177,7 @@ FocusScope {
                 KIcon {
                     anchors.verticalCenter: parent.verticalCenter
                     visible: root.subfolders
-                    width: KodosiTheme.scaled(16)
-                    height: width
+                    size: KodosiTheme.scaled(16)
                     name: "folder"
                     color: KodosiTheme.inkMuted
                 }
@@ -276,8 +274,7 @@ FocusScope {
                 anchors.rightMargin: 10
                 anchors.verticalCenter: parent.verticalCenter
                 visible: row.modelData.current === true || root.subfolders
-                width: KodosiTheme.scaled(13)
-                height: KodosiTheme.scaled(13)
+                size: KodosiTheme.scaled(13)
                 name: root.subfolders ? "chevron-right" : "check"
                 color: root.subfolders ? KodosiTheme.inkFaint : KodosiTheme.accentStrong
             }

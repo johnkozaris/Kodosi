@@ -41,8 +41,7 @@ QSGNode* TerminalView::updatePaintNode(
     if (nodeNeedsTexture || !sameRaster || m_renderedFrame != m_frame
         || m_renderedOptions != options
         || !qFuzzyCompare(m_renderedViewportScale, scale)) {
-        QElapsedTimer rasterTimer;
-        rasterTimer.start();
+        ScopedPerformanceSpan span(QStringLiteral("frame.raster"), 16);
         const auto painted = sameRaster
             ? TerminalRasterizer::repaintChangedRows(
                   m_renderedImage,
@@ -68,9 +67,7 @@ QSGNode* TerminalView::updatePaintNode(
                 Qt::SmoothTransformation);
         }
         if (image.isNull()) {
-            queueRenderPerformance(
-                rasterTimer.elapsed(),
-                QStringLiteral("invalid"));
+            span.setOutcome(QStringLiteral("invalid"));
             forgetRaster();
             delete node;
             return nullptr;
@@ -80,14 +77,11 @@ QSGNode* TerminalView::updatePaintNode(
             m_frame->background.alpha() == 255 ? QQuickWindow::TextureIsOpaque
                                                : QQuickWindow::TextureHasAlphaChannel);
         if (texture == nullptr) {
-            queueRenderPerformance(
-                rasterTimer.elapsed(),
-                QStringLiteral("texture-failed"));
+            span.setOutcome(QStringLiteral("texture-failed"));
             forgetRaster();
             delete node;
             return nullptr;
         }
-        queueRenderPerformance(rasterTimer.elapsed(), QStringLiteral("ok"));
         node->setTexture(texture);
         m_renderedFrame = m_frame;
         m_renderedOptions = options;
@@ -105,51 +99,6 @@ void TerminalView::forgetRaster()
 {
     m_renderedFrame.reset();
     m_renderedImage = {};
-}
-
-void TerminalView::queueRenderPerformance(
-    const qint64 durationMilliseconds,
-    QString outcome)
-{
-    if (durationMilliseconds < 16
-        || m_renderPerformanceQueued.exchange(true, std::memory_order_acq_rel)) {
-        return;
-    }
-    const auto generation =
-        m_renderPerformanceGeneration.load(std::memory_order_acquire);
-    const QPointer<TerminalView> self(this);
-    QMetaObject::invokeMethod(
-        this,
-        [self,
-         generation,
-         durationMilliseconds = std::clamp<qint64>(
-             durationMilliseconds,
-             0,
-             60'000),
-         outcome = outcome.left(32)] {
-            if (self == nullptr) {
-                return;
-            }
-            if (self->m_renderPerformanceGeneration.load(
-                       std::memory_order_acquire)
-                    != generation) {
-                self->m_renderPerformanceQueued.store(
-                    false,
-                    std::memory_order_release);
-                return;
-            }
-            self->m_renderPerformanceQueued.store(
-                false,
-                std::memory_order_release);
-            qCInfo(kodosiPerformance).noquote()
-                << QStringLiteral(
-                       "category=terminal operation=frame.raster "
-                       "duration_ms=%1 outcome=%2")
-                       .arg(
-                           QString::number(durationMilliseconds),
-                           outcome);
-        },
-        Qt::QueuedConnection);
 }
 
 }

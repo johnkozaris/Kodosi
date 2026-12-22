@@ -1,8 +1,7 @@
 import Kodosi 1.0
 import QtQuick
-import QtQuick.Controls.Basic
 
-AbstractButton {
+KKey {
     id: root
 
     property real size: 16
@@ -10,13 +9,10 @@ AbstractButton {
 
     width: size
     height: size
-    hoverEnabled: true
-    scale: pressed ? 0.88 : 1
-    Accessible.id: objectName
+    give: 0.88
+    tip: Accessible.name
+    radius: width / 2
     Accessible.name: qsTr("Remove from canvas")
-    ToolTip.text: Accessible.name
-    ToolTip.visible: hovered
-    ToolTip.delay: Tip.delay
 
     contentItem: KIcon {
         name: "close"
@@ -26,8 +22,6 @@ AbstractButton {
         radius: width / 2
         color: root.backed ? Qt.tint(KodosiTheme.sheet, KodosiTheme.alpha(KodosiTheme.ink, root.hovered ? 0.14 : 0.08))
             : KodosiTheme.alpha(KodosiTheme.ink, root.hovered ? 0.14 : 0.08)
-        border.width: root.visualFocus ? 1.5 : 0
-        border.color: KodosiTheme.accentStrong
     }
     padding: size * 0.25
 }

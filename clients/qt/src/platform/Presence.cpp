@@ -4,7 +4,6 @@
 
 #include <QCoreApplication>
 #include <QEvent>
-#include <QJsonDocument>
 #include <QUuid>
 
 #include <utility>
@@ -136,7 +135,7 @@ void PresenceReporter::decide()
         { QStringLiteral("requestId"), QUuid::createUuidV7().toString(QUuid::WithoutBraces) },
         { QStringLiteral("state"), name(current.state) },
     };
-    if (!m_commands.send(QJsonDocument(command).toJson(QJsonDocument::Compact))) {
+    if (!m_commands.send(command)) {
         m_next.start(std::chrono::seconds(1));
         return;
     }

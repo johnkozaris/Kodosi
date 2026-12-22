@@ -39,7 +39,7 @@ Column {
     topPadding: 4
     spacing: 2
 
-    component TraceKey: AbstractButton {
+    component TraceKey: KKey {
         id: key
 
         property string glyph
@@ -51,20 +51,16 @@ Column {
         width: Math.min(root.width, implicitWidth)
         implicitWidth: face.implicitWidth + 8
         implicitHeight: Math.max(face.implicitHeight + 4, KodosiTheme.scaled(24))
-        hoverEnabled: true
+        focusInk: root.look.accentStrong
+        tip: detail
         activeFocusOnTab: enabled
         Accessible.name: text
         Accessible.description: detail
-        ToolTip.visible: hovered && detail.length > 0
-        ToolTip.text: detail
-        ToolTip.delay: Tip.delay
         leftPadding: 3
         rightPadding: 3
         background: Rectangle {
             radius: KodosiTheme.radiusXs
             color: key.hovered && key.enabled ? root.look.raised : "transparent"
-            border.width: key.visualFocus ? 1 : 0
-            border.color: root.look.accentStrong
         }
         contentItem: RowLayout {
             id: face
@@ -180,13 +176,11 @@ Column {
                 id: disclosure
                 active: root.outputs.length > 0
                 visible: active
-                sourceComponent: AbstractButton {
+                sourceComponent: KKey {
                     id: detBtn
                     implicitWidth: detLabel.implicitWidth + 12
                     implicitHeight: KodosiTheme.scaled(24)
-                    hoverEnabled: true
-                    activeFocusOnTab: true
-                    Accessible.role: Accessible.Button
+                    focusInk: root.look.accentStrong
                     Accessible.name: root.outputOpen ? qsTranslate("DosiSteps", "Hide the output") : qsTranslate("DosiSteps", "Show the output")
                     Accessible.checkable: true
                     Accessible.checked: root.outputOpen
@@ -250,7 +244,7 @@ Column {
                 Repeater {
                     model: root.sourcesList
 
-                    AbstractButton {
+                    KKey {
                         id: srcRow
                         required property var modelData
                         readonly property string url: modelData.url || ""
@@ -261,8 +255,8 @@ Column {
                         }
                         width: srcCol.width
                         implicitHeight: KodosiTheme.scaled(24)
+                        focusInk: root.look.accentStrong
                         enabled: validWeb
-                        hoverEnabled: true
                         activeFocusOnTab: validWeb
                         Accessible.role: validWeb ? Accessible.Link : Accessible.StaticText
                         Accessible.name: modelData.label || url

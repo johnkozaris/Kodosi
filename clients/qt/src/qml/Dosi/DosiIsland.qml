@@ -2,28 +2,21 @@ pragma ComponentBehavior: Bound
 
 import Kodosi 1.0
 import QtQuick
-import QtQuick.Controls.Basic
 import Kodosi.Models 1.0 as Models
 
-AbstractButton {
+KKey {
     id: root
 
     implicitWidth: 40
     implicitHeight: 40
-    hoverEnabled: true
-    activeFocusOnTab: true
+    give: 0.95
+    tip: Models.Dosi.line
+    underlined: true
     objectName: "sidebar.dosi"
-    Accessible.id: objectName
     Accessible.name: "Dosi"
     Accessible.description: Models.Dosi.line
-    ToolTip.visible: hovered
-    ToolTip.text: Models.Dosi.line
-    ToolTip.delay: Tip.delay
-    scale: pressed ? 0.95 : 1
 
     onClicked: Models.Dosi.state === "unavailable" ? Models.DesktopState.showSettings(Models.DesktopState.Dosi) : Models.DesktopState.openDosi()
-
-    Behavior on scale { NumberAnimation { duration: KodosiTheme.motionHover; easing.type: Easing.OutCubic } }
 
     background: Rectangle {
         radius: KodosiTheme.radiusLg
@@ -59,6 +52,4 @@ AbstractButton {
             }
         }
     }
-
-    KFocusIndicator { active: root.visualFocus }
 }

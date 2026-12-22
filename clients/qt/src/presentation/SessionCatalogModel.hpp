@@ -1,22 +1,20 @@
 #pragma once
 
-#include "runtime/RuntimeEventFaults.hpp"
-
-#include <QAbstractListModel>
 #include <QHash>
 #include <QJsonObject>
+#include <QObject>
 #include <QStringList>
 #include <QVariantMap>
 #include <optional>
 
 namespace kodosi {
 
-class SessionCatalogModel final : public QAbstractListModel {
+class SessionCatalogModel final : public QObject {
     Q_OBJECT
-    Q_PROPERTY(int count READ rowCount NOTIFY countChanged FINAL)
-    Q_PROPERTY(QVariantList folderGroups READ folderGroups NOTIFY folderGroupsChanged FINAL)
-    Q_PROPERTY(QVariantList sessions READ sessions NOTIFY folderGroupsChanged FINAL)
-    Q_PROPERTY(QVariantList listedSessions READ listedSessions NOTIFY folderGroupsChanged FINAL)
+    Q_PROPERTY(int count READ count NOTIFY countChanged FINAL)
+    Q_PROPERTY(QVariantList folderGroups READ folderGroups NOTIFY changed FINAL)
+    Q_PROPERTY(QVariantList sessions READ sessions NOTIFY changed FINAL)
+    Q_PROPERTY(QVariantList listedSessions READ listedSessions NOTIFY changed FINAL)
     Q_PROPERTY(QStringList unseen READ unseen NOTIFY attentionChanged FINAL)
     Q_PROPERTY(QVariantMap sending READ sending NOTIFY sendingChanged FINAL)
     Q_PROPERTY(AuthorityState authorityState READ authorityState NOTIFY authorityStateChanged FINAL)
@@ -90,9 +88,6 @@ public:
         bool canType = false;
         bool away = false;
     };
-    enum Role {
-        SessionIdRole = Qt::UserRole + 1,
-    };
     explicit SessionCatalogModel(QObject* parent = nullptr);
     [[nodiscard]] QVariantList folderGroups() const;
     [[nodiscard]] QVariantList sessions() const;
@@ -109,8 +104,8 @@ public:
     [[nodiscard]] bool waiting(const QString& id) const;
     [[nodiscard]] QString attentionText(const QString& id) const;
     Q_INVOKABLE [[nodiscard]] static QString folderName(const QString& path);
-    [[nodiscard]] int rowCount(const QModelIndex& parent = {}) const override;
-    [[nodiscard]] QVariant data(const QModelIndex&, int role) const override;
+    Q_INVOKABLE [[nodiscard]] static QVariantMap signNamed(const QString& form);
+    [[nodiscard]] int count() const { return static_cast<int>(m_sessions.size()); }
     [[nodiscard]] AuthorityState authorityState() const { return m_state; }
     [[nodiscard]] QString authorityError() const { return m_error; }
     [[nodiscard]] bool hasAuthoritativeSnapshot() const { return m_state == Loaded; }
@@ -132,7 +127,7 @@ public:
     void beginRefresh();
     void fail(QString error);
 signals:
-    void folderGroupsChanged();
+    void changed();
     void countChanged();
     void authorityStateChanged();
     void authoritativeSnapshotApplied();
@@ -159,19 +154,16 @@ private:
     QHash<QString, int> m_views;
     AuthorityState m_state = Loading;
     QString m_error;
-    RuntimeEventFaults m_faults;
-    [[nodiscard]] static std::optional<Session> decode(const QJsonObject& object);
-    [[nodiscard]] static std::optional<QVariantMap> decodeCanvas(const QJsonValue& value);
-    [[nodiscard]] static std::optional<QVariantMap> decodeAgentSettings(const QJsonValue& value);
-    [[nodiscard]] static std::optional<QVariantMap> decodeAgentLive(const QJsonValue& value);
+    [[nodiscard]] static Session decode(const QJsonObject& object);
     [[nodiscard]] static PresentationSession presentation(const Session& session);
     [[nodiscard]] static QString sign(const Session& session);
-    [[nodiscard]] static QString signLabel(const Session& session);
+    [[nodiscard]] static QString signLabel(const QString& form);
     [[nodiscard]] static QString report(const Session& session);
     [[nodiscard]] static QString placeLabel(const Session& session);
     [[nodiscard]] QVariantMap fields(const Session& session) const;
     [[nodiscard]] bool samePresentation(const QVector<Session>& before, const QVector<Session>& after) const;
     void reorder(const QStringList& ids);
+    void publish();
 };
 
 }

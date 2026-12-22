@@ -44,9 +44,9 @@ public:
     QList<QJsonObject> values;
     bool busy = false;
     QHash<QString, std::shared_ptr<kodosi::VideoSink>> watched;
-    Result send(QByteArrayView bytes) override
+    Result send(QJsonObject command) override
     {
-        values.append(QJsonDocument::fromJson(bytes.toByteArray()).object());
+        values.append(std::move(command));
         if (busy)
             return std::unexpected(kodosi::RuntimeFailure { KODOSI_FFI_BUSY, {}, {} });
         return {};
@@ -113,9 +113,9 @@ QJsonObject terminal(QJsonObject canvas)
     return entry;
 }
 
-QJsonObject canvas(int sequence, QJsonArray items)
+QJsonObject canvas(QJsonArray items)
 {
-    return { { QStringLiteral("sequence"), sequence }, { QStringLiteral("items"), items } };
+    return { { QStringLiteral("items"), items } };
 }
 
 QJsonObject answer(const Commands& commands, QJsonObject answer)
@@ -318,7 +318,7 @@ private slots:
         kodosi::SessionCatalogModel sessions;
         kodosi::CanvasModel model(commands, sessions);
         const auto announce = [&](int revision, int incarnation) {
-            auto entry = terminal({ { QStringLiteral("sequence"), 1 }, { QStringLiteral("desktopRevision"), revision } });
+            auto entry = terminal({ { QStringLiteral("desktopRevision"), revision } });
             entry.insert(QStringLiteral("incarnationId"), test::id(incarnation));
             sessions.apply(test::snapshot({ entry }));
         };
@@ -329,10 +329,10 @@ private slots:
             return answer(commands, { { QStringLiteral("answer"), QStringLiteral("desktop") }, { QStringLiteral("state"), state } });
         };
         announce(1, 100);
-        QSignalSpy resets(&sessions, &QAbstractItemModel::modelReset);
+        QSignalSpy changes(&sessions, &kodosi::SessionCatalogModel::changed);
         announce(2, 100);
         announce(3, 100);
-        QCOMPARE(resets.size(), 0);
+        QCOMPARE(changes.size(), 0);
         QCOMPARE(commands.count(QStringLiteral("canvas.request")), 1);
         model.apply(receipt(1));
         QVERIFY(model.desktopWindows().isEmpty());
@@ -356,7 +356,7 @@ private slots:
         kodosi::CanvasModel model(commands, sessions);
         const auto id = test::id(1);
         const auto key = QStringLiteral("/work/plan.html");
-        sessions.apply(test::snapshot({ terminal(canvas(3, { item(QStringLiteral("plan.html"), 3) })) }));
+        sessions.apply(test::snapshot({ terminal(canvas({ item(QStringLiteral("plan.html"), 3) })) }));
         QSignalSpy loaded(&model, &kodosi::CanvasModel::loaded);
         QVERIFY(!model.load(id, key));
         QCOMPARE(commands.request().value(QStringLiteral("type")).toString(), QStringLiteral("read"));
@@ -390,7 +390,7 @@ private slots:
             Commands commands;
             kodosi::SessionCatalogModel sessions;
             kodosi::CanvasModel model(commands, sessions);
-            sessions.apply(test::snapshot({ terminal(canvas(1, { item(QStringLiteral("plan.html"), 1) })) }));
+            sessions.apply(test::snapshot({ terminal(canvas({ item(QStringLiteral("plan.html"), 1) })) }));
             QSignalSpy failed(&model, &kodosi::CanvasModel::failed);
             QVERIFY(!model.load(id, key));
             model.apply(answer(commands, part(key, 1, 0, 4, QByteArrayLiteral("ab"))));

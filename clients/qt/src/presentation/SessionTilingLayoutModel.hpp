@@ -60,10 +60,10 @@ public:
     [[nodiscard]] QVariant data(const QModelIndex& index, int role) const override;
     [[nodiscard]] QHash<int, QByteArray> roleNames() const override;
 
-    [[nodiscard]] qreal viewportWidth() const noexcept;
-    [[nodiscard]] qreal viewportHeight() const noexcept;
-    [[nodiscard]] qreal contentHeight() const noexcept;
-    [[nodiscard]] qreal accessibilityTextScale() const noexcept;
+    [[nodiscard]] qreal viewportWidth() const noexcept { return m_viewportWidth; }
+    [[nodiscard]] qreal viewportHeight() const noexcept { return m_viewportHeight; }
+    [[nodiscard]] qreal contentHeight() const noexcept { return m_contentHeight; }
+    [[nodiscard]] qreal accessibilityTextScale() const noexcept { return m_accessibilityTextScale; }
     [[nodiscard]] QSizeF nextTerminalSize() const;
 
     void setViewportWidth(qreal width);

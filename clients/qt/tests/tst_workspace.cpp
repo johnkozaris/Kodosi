@@ -18,9 +18,9 @@
 class Commands final : public kodosi::CommandDispatcher {
 public:
     QList<QJsonObject> values;
-    Result send(QByteArrayView bytes) override
+    Result send(QJsonObject command) override
     {
-        values.append(QJsonDocument::fromJson(bytes.toByteArray()).object());
+        values.append(std::move(command));
         return {};
     }
 };
@@ -241,21 +241,21 @@ private slots:
         QFile file(f.root + QStringLiteral("/plan.txt"));
         QVERIFY(file.open(QIODevice::WriteOnly) && file.write("plan") == 4);
         file.close();
-        const QStringList attached { QStringLiteral("plan.txt") };
+        const QVariantList attached { QVariantMap { { QStringLiteral("name"), QStringLiteral("plan.txt") } } };
 
         chat(QStringLiteral("one"));
-        dosi.addFiles({ QUrl::fromLocalFile(file.fileName()) }, dosi.draftVersion());
+        dosi.attachments()->addFiles({ QUrl::fromLocalFile(file.fileName()) });
         dosi.setDraft(QStringLiteral("Compare this"));
         chat(QStringLiteral("two"));
         QCOMPARE(dosi.draft(), QStringLiteral("Compare this"));
-        QCOMPARE(dosi.attachmentNames(), attached);
+        QCOMPARE(dosi.attachments()->files(), attached);
 
         dosi.send();
         QTRY_COMPARE(sent().size(), 1);
         dosi.send();
         answer(QStringLiteral("dosi.error"));
         QCOMPARE(dosi.draft(), QStringLiteral("Compare this"));
-        QCOMPARE(dosi.attachmentNames(), attached);
+        QCOMPARE(dosi.attachments()->files(), attached);
         QCOMPARE(f.workspace.error(), QStringLiteral("Dosi is full"));
 
         dosi.send();
@@ -263,7 +263,7 @@ private slots:
         dosi.setDraft(QStringLiteral("Compare this and one more thing"));
         answer(QStringLiteral("dosi.result"));
         QCOMPARE(dosi.draft(), QStringLiteral("and one more thing"));
-        QVERIFY(dosi.attachmentNames().isEmpty() && !dosi.sending());
+        QVERIFY(dosi.attachments()->empty() && !dosi.sending());
     }
     void aDosiConflictKeepsTheLocalCopyAndOffersAnExplicitSave()
     {
@@ -284,6 +284,16 @@ private slots:
         QVERIFY(file->dirty() && !file->saving());
         file->save();
         QCOMPARE(f.commands.values.last().value(QStringLiteral("text")).toString(), QStringLiteral("Mine"));
+    }
+    void aPasteThatWasNotSentSaysWhy()
+    {
+        Fixture f;
+        QSignalSpy failed(&f.sessions, &kodosi::SessionCatalogModel::sendFailed);
+        f.workspace.apply({ { QStringLiteral("type"), QStringLiteral("session.error") },
+            { QStringLiteral("operation"), QStringLiteral("session.paste") }, { QStringLiteral("sessionId"), test::id(1) },
+            { QStringLiteral("cause"), QStringLiteral("notSent") }, { QStringLiteral("message"), QStringLiteral("Mini is away") } }, 1);
+        QCOMPARE(failed.size(), 1);
+        QCOMPARE(failed.first(), (QVariantList { test::id(1), QStringLiteral("Mini is away") }));
     }
     void accountChangeClearsViewsAndPending()
     {
@@ -638,7 +648,7 @@ private slots:
     {
         Fixture f;
         auto session = test::session(7);
-        const auto files = QJsonDocument::fromJson(R"({"sequence":2,"items":[
+        const auto files = QJsonDocument::fromJson(R"({"items":[
             {"key":"/one/report.md","name":"Report","kind":"document","revision":1,"bytes":3,"changed":1},
             {"key":"/two/report.md","name":"Report","kind":"document","revision":1,"bytes":3,"changed":2}
         ]})").object();
@@ -673,7 +683,7 @@ private slots:
         QCOMPARE(rows.at(0).toMap().value(QStringLiteral("name")).toString(), QStringLiteral("Report"));
         QCOMPARE(rows.at(0).toMap().value(QStringLiteral("key")).toString(), QStringLiteral("/one/report.md"));
         session.insert(QStringLiteral("workingDir"), QStringLiteral("/work/dosi"));
-        session.insert(QStringLiteral("canvas"), QJsonDocument::fromJson(R"({"sequence":3,"items":[
+        session.insert(QStringLiteral("canvas"), QJsonDocument::fromJson(R"({"items":[
             {"key":"/work/dosi/notes/overnight.html","name":"overnight.html","kind":"page","revision":1,"bytes":3,"changed":3}
         ]})").object());
         publish();
@@ -721,14 +731,15 @@ private slots:
         QImage line(64, 16, QImage::Format_RGB32);
         line.fill(Qt::blue);
         const auto ink = QString::fromLatin1(kodosi::pngBytes(line).toBase64());
-        QVERIFY(dosi.addInk(ink));
+        QVERIFY(dosi.attachments()->addInk(ink));
+        QTRY_COMPARE(dosi.attachments()->pictures().size(), 1);
         dosi.ask(QStringLiteral("Sketch"));
         QVERIFY(!dosi.sending());
         dosi.send(QStringLiteral("Only these words"));
         const auto separate = f.commands.values.last();
         QCOMPARE(separate.value(QStringLiteral("type")).toString(), QStringLiteral("dosi.send"));
         QVERIFY(!separate.contains(QStringLiteral("pictures")) && !separate.contains(QStringLiteral("files")));
-        QCOMPARE(dosi.attachmentNames().size(), 1);
+        QCOMPARE(dosi.attachments()->pictures().size(), 1);
         dosi.send();
         QTRY_VERIFY(f.commands.values.last().contains(QStringLiteral("pictures")));
         const auto draft = f.commands.values.last();
@@ -737,7 +748,7 @@ private slots:
         QCOMPARE(pictures.size(), 1);
         QCOMPARE(QImage(pictures.first().toString()).size(), line.size());
         f.workspace.apply(accountEvent({}, 2), 2);
-        QVERIFY(dosi.attachmentNames().isEmpty());
+        QVERIFY(dosi.attachments()->empty());
     }
 
     void dosiWorkingHereTracksLocalWorkAndIgnoresRemoteState()

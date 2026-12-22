@@ -42,7 +42,6 @@ Row {
         terminalLook: root.look
         open: actionsMenu.visible
         objectName: root.identifier + ".actions"
-        Accessible.id: objectName
         Accessible.name: qsTr("Actions")
         onClicked: actionsMenu.popup(actionsKey, actionsKey.width - actionsMenu.width, actionsKey.height + 4)
 
@@ -69,7 +68,6 @@ Row {
         terminalLook: root.look
         destructive: true
         objectName: root.identifier + ".close"
-        Accessible.id: objectName
         Accessible.name: qsTr("Close session")
         onClicked: root.closeRequested()
     }

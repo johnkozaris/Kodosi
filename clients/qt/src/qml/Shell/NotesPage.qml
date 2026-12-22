@@ -125,7 +125,7 @@ EditorWebView {
                 return;
             }
             if (target === "dosi") {
-                const there = root.targets.some(entry => entry.id === target) && (!ink.length || Models.Dosi.addInk(ink));
+                const there = root.targets.some(entry => entry.id === target) && (!ink.length || Models.Dosi.attachments.addInk(ink));
                 if (there && now) {
                     Models.Dosi.send(words);
                 } else if (there) {
@@ -145,7 +145,7 @@ EditorWebView {
                 return;
             }
             const chat = Models.Chats.chat(session.id);
-            if (ink.length && !chat.canAddInk(ink)) {
+            if (ink.length && !chat.attachments.canAddInk(ink)) {
                 bridge.sendAnswered(request, false);
                 return;
             }
@@ -164,7 +164,7 @@ EditorWebView {
                 }
                 Models.DesktopState.activeView = Models.DesktopState.Sessions;
             }
-            if (ink.length && !chat.addInk(ink)) {
+            if (ink.length && !chat.attachments.addInk(ink)) {
                 bridge.sendAnswered(request, false);
                 return;
             }

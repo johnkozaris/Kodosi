@@ -13,6 +13,7 @@ public:
     [[nodiscard]] static QString icon(const QString& kind);
     [[nodiscard]] static QString mode(const QString& mode);
     [[nodiscard]] static QString modeIcon(const QString& mode);
+    [[nodiscard]] static QString trail(int steps, int decisions);
     [[nodiscard]] static QString duration(qint64 ms);
     [[nodiscard]] static QString cost(double dollars);
     [[nodiscard]] static QString credits(double count);

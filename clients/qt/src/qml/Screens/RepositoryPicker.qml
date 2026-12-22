@@ -58,7 +58,7 @@ ColumnLayout {
             anchors.rightMargin: 6
             spacing: 10
 
-            KIcon { Layout.preferredWidth: KodosiTheme.scaled(14); Layout.preferredHeight: KodosiTheme.scaled(14); name: "key"; color: KodosiTheme.accentStrong }
+            KIcon { size: KodosiTheme.scaled(14); name: "key"; color: KodosiTheme.accentStrong }
             PlainLabel {
                 Layout.fillWidth: true
                 text: root.choices.github === "missing" ? qsTr("Install GitHub CLI to see your repositories") : qsTr("Connect GitHub to see your repositories")
@@ -71,7 +71,6 @@ ColumnLayout {
                 variant: KButton.Tinted
                 text: root.choices.github === "missing" ? qsTr("Get it") : qsTr("Connect")
                 objectName: "project.github.connect"
-                Accessible.id: objectName
                 onClicked: {
                     if (root.choices.github === "missing") {
                         Qt.openUrlExternally("https://cli.github.com")
@@ -91,7 +90,7 @@ ColumnLayout {
         spacing: 1
         model: (root.looksLikeAddress ? [{ name: root.words, url: root.words, address: true }] : []).concat(root.shown)
         ScrollBar.vertical: KScrollBar {}
-        delegate: AbstractButton {
+        delegate: KKey {
             id: row
 
             required property var modelData
@@ -99,10 +98,9 @@ ColumnLayout {
 
             width: ListView.view.width
             height: modelData.folder ? 44 : 36
-            hoverEnabled: true
+            radius: KodosiTheme.radiusMd
             enabled: !done
             objectName: "project.repository.choice." + (modelData.url || "")
-            Accessible.id: objectName
             Accessible.name: modelData.name || ""
             contentItem: RowLayout {
                 spacing: 10
@@ -125,8 +123,8 @@ ColumnLayout {
                         elide: Text.ElideMiddle
                     }
                 }
-                KIcon { visible: row.modelData.private === true; Layout.preferredWidth: KodosiTheme.scaled(11); Layout.preferredHeight: KodosiTheme.scaled(11); name: "lock"; solid: true; color: KodosiTheme.inkFaint }
-                KIcon { visible: row.done; Layout.rightMargin: 8; Layout.preferredWidth: KodosiTheme.scaled(12); Layout.preferredHeight: KodosiTheme.scaled(12); name: "check"; color: KodosiTheme.ready }
+                KIcon { visible: row.modelData.private === true; size: KodosiTheme.scaled(11); name: "lock"; solid: true; color: KodosiTheme.inkFaint }
+                KIcon { visible: row.done; Layout.rightMargin: 8; size: KodosiTheme.scaled(12); name: "check"; color: KodosiTheme.ready }
             }
             background: Rectangle {
                 radius: KodosiTheme.radiusMd

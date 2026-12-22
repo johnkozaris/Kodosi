@@ -32,8 +32,7 @@ Loader {
         Item {
             KIcon {
                 anchors.centerIn: parent
-                width: KodosiTheme.scaled(11)
-                height: width
+                size: KodosiTheme.scaled(11)
                 name: root.glyph
                 color: root.look.inkFaint
                 Accessible.ignored: true

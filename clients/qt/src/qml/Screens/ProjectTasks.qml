@@ -59,23 +59,17 @@ Item {
             id: cards
             values: lane.values
         }
-        AbstractButton {
+        KKey {
             Layout.leftMargin: 4
             enabled: lane.folds
             Accessible.name: lane.title
             objectName: "project.tasks.lane." + lane.key
-            Accessible.id: objectName
             contentItem: RowLayout {
                 spacing: 6
-                KIcon {
+                FoldTriangle {
                     visible: lane.folds
-                    Layout.preferredWidth: KodosiTheme.scaled(11)
-                    Layout.preferredHeight: KodosiTheme.scaled(11)
-                    name: "disclosure"
-                    color: KodosiTheme.inkFaint
-                    rotation: lane.open ? 90 : 0
-
-                    Behavior on rotation { NumberAnimation { duration: KodosiTheme.motionSnappy; easing.type: Easing.OutCubic } }
+                    size: KodosiTheme.scaled(11)
+                    open: lane.open
                 }
                 PlainLabel { text: lane.title; color: KodosiTheme.inkMuted; font.pixelSize: KodosiTheme.fontFootnote; font.weight: Font.DemiBold }
                 RollingText { text: String(cards.count); color: KodosiTheme.inkFaint; font.pixelSize: KodosiTheme.fontFootnote }
@@ -154,26 +148,21 @@ Item {
                 Layout.fillWidth: true
                 spacing: 12
 
-                AbstractButton {
+                KKey {
                     id: check
                     Layout.alignment: Qt.AlignTop
                     implicitWidth: 22
                     implicitHeight: 22
-                    hoverEnabled: true
+                    radius: width / 2
+                    give: 0.95
+                    tip: card.modelData.closed ? qsTr("Reopen") : qsTr("Complete")
                     enabled: !Models.Projects.busy
-                    scale: pressed ? 0.95 : 1
                     Accessible.name: card.modelData.closed ? qsTr("Reopen %1").arg(card.modelData.title) : qsTr("Complete %1").arg(card.modelData.title)
-                    ToolTip.visible: hovered
-                    ToolTip.text: card.modelData.closed ? qsTr("Reopen") : qsTr("Complete")
-                    ToolTip.delay: Tip.delay
-
-                    Behavior on scale { NumberAnimation { duration: KodosiTheme.motionHover; easing.type: Easing.OutCubic } }
 
                     contentItem: Item {
                         KIcon {
                             anchors.centerIn: parent
-                            width: 22
-                            height: 22
+                            size: 22
                             name: card.modelData.closed ? "done" : "circle"
                             solid: card.modelData.closed
                             color: card.modelData.closed ? KodosiTheme.ready : check.hovered ? KodosiTheme.accent : KodosiTheme.inkFaint
@@ -366,7 +355,7 @@ Item {
                         Layout.rightMargin: 8
                         spacing: 10
 
-                        KIcon { Layout.preferredWidth: KodosiTheme.scaled(14); Layout.preferredHeight: KodosiTheme.scaled(14); name: "add"; color: root.adding ? KodosiTheme.accentStrong : KodosiTheme.inkFaint }
+                        KIcon { size: KodosiTheme.scaled(14); name: "add"; color: root.adding ? KodosiTheme.accentStrong : KodosiTheme.inkFaint }
                         TextInput {
                             id: quick
                             Layout.fillWidth: true
@@ -395,9 +384,7 @@ Item {
                             iconName: "repository"
                             text: (root.repositories.find(repository => repository.id === root.repositoryFilter) || { name: qsTr("All") }).name
                             Accessible.name: qsTr("Show tasks for one repository")
-                            ToolTip.visible: hovered
-                            ToolTip.text: Accessible.name
-                            ToolTip.delay: Tip.delay
+                            tip: Accessible.name
                             onClicked: filterMenu.popup(filterButton, 0, filterButton.height + 4)
 
                             KMenu {
@@ -424,7 +411,6 @@ Item {
                             working: Models.Projects.busy
                             text: qsTr("Add")
                             objectName: "project.task.create"
-                            Accessible.id: objectName
                             onClicked: root.add()
                         }
                         KIconButton {
@@ -434,11 +420,8 @@ Item {
                             glyph: "issue"
                             open: issuePopover.visible
                             objectName: "project.task.issues"
-                            Accessible.id: objectName
                             Accessible.name: qsTr("Add issues")
-                            ToolTip.visible: hovered && !issuePopover.visible
-                            ToolTip.text: Accessible.name
-                            ToolTip.delay: Tip.delay
+                            tip: issuePopover.visible ? "" : Accessible.name
                             onClicked: issuePopover.open()
 
                             KPopover {
@@ -499,7 +482,7 @@ Item {
                             Repeater {
                                 model: root.repositories
 
-                                AbstractButton {
+                                KKey {
                                     id: choice
 
                                     required property var modelData
@@ -507,7 +490,8 @@ Item {
 
                                     implicitWidth: tag.implicitWidth
                                     implicitHeight: tag.implicitHeight
-                                    scale: pressed ? 0.95 : 1
+                                    give: 0.95
+                                    underlined: true
                                     Accessible.name: modelData.name
                                     Accessible.checkable: true
                                     Accessible.checked: on
@@ -518,20 +502,18 @@ Item {
                                         tone: choice.on ? Tag.Accent : Tag.Neutral
                                     }
                                     onClicked: root.toggle(modelData.id)
-
-                                    KFocusIndicator { active: choice.visualFocus }
                                 }
                             }
-                            AbstractButton {
+                            KKey {
                                 id: issueChoice
 
                                 readonly property var chosenRepository: root.repositories.find(repository => repository.id === root.issueRepository) || null
 
                                 implicitWidth: issueTag.implicitWidth
                                 implicitHeight: issueTag.implicitHeight
-                                scale: pressed ? 0.95 : 1
+                                give: 0.95
+                                underlined: true
                                 objectName: "project.task.issue"
-                                Accessible.id: objectName
                                 Accessible.name: issueTag.text
                                 contentItem: Tag {
                                     id: issueTag
@@ -561,7 +543,6 @@ Item {
                                         }
                                     }
                                 }
-                                KFocusIndicator { active: issueChoice.visualFocus }
                             }
                         }
                     }

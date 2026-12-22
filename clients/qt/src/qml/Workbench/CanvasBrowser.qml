@@ -44,14 +44,6 @@ Item {
     property real steeredAt: 0
     property Item typedIn: null
     readonly property string shownAddress: activeTab && activeTab.address !== "about:blank" ? activeTab.address : ""
-    readonly property int blockedCount: activeTab && activeTab.blocked ? Number(activeTab.blocked) : 0
-    readonly property bool adblockEnabled: parts.adblock ? parts.adblock.enabled !== false : true
-    readonly property bool adblockPaused: adblockEnabled && !!parts.adblock && parts.adblock.paused === true
-    readonly property string pageHost: hostOf(shownAddress)
-    readonly property string adblockStatus: !adblockEnabled ? qsTr("Off everywhere")
-        : adblockPaused ? qsTr("Paused on this site")
-        : blockedCount > 0 ? qsTr("%n blocked", "", blockedCount)
-        : qsTr("Nothing blocked")
     readonly property string fileRequest: parts.chooser?.id ?? ""
     property string picking: ""
 
@@ -157,18 +149,6 @@ Item {
     function closeTab(id: string): void {
         steer({ kind: "closeTab", id: id });
     }
-    function hostOf(address: string): string {
-        if (!address)
-            return "";
-        try {
-            const parsed = new URL(address);
-            if (parsed.protocol !== "http:" && parsed.protocol !== "https:")
-                return "";
-            return parsed.hostname.replace(/\.+$/, "").toLowerCase();
-        } catch (error) {
-            return "";
-        }
-    }
     function tabTitle(tab: var): string {
         if (tab.address.length === 0 || tab.address === "about:blank")
             return qsTr("New tab");
@@ -260,7 +240,7 @@ Item {
 
                         model: Models.KeyedList { values: root.tabs }
 
-                        AbstractButton {
+                        KKey {
                             id: tab
 
                             required property var modelData
@@ -280,15 +260,11 @@ Item {
                             height: 24
                             implicitWidth: Math.max(80, Math.min(200, tabContent.implicitWidth + 34))
                             focusPolicy: Qt.TabFocus
-                            hoverEnabled: true
+                            tip: !close.hovered ? modelData.address : ""
                             objectName: "canvas.browser.tab." + modelData.id
-                            Accessible.id: objectName
                             Accessible.name: title
                             Accessible.role: Accessible.PageTab
                             Accessible.selected: selected
-                            ToolTip.text: modelData.address
-                            ToolTip.visible: hovered && !close.hovered && ToolTip.text.length > 0
-                            ToolTip.delay: Tip.delay
                             Keys.onReturnPressed: clicked()
                             Keys.onEnterPressed: clicked()
 
@@ -337,13 +313,6 @@ Item {
                                     visible: opacity > 0
 
                                     Behavior on opacity { NumberAnimation { duration: KodosiTheme.motionSnappy; easing.type: Easing.OutCubic } }
-                                }
-                                Rectangle {
-                                    anchors.fill: parent
-                                    radius: KodosiTheme.radiusXs
-                                    color: "transparent"
-                                    border.width: tab.visualFocus ? 1.5 : 0
-                                    border.color: KodosiTheme.accentStrong
                                 }
                             }
                             onClicked: video.step({ kind: "tab", id: modelData.id })
@@ -438,7 +407,6 @@ Item {
                 leftPadding: icon.length > 0 ? 30 : 10
                 placeholderText: qsTr("Search or enter an address")
                 objectName: "canvas.browser.address"
-                Accessible.id: objectName
                 Accessible.name: qsTr("Address")
                 text: root.waitingAddress || root.shownAddress
                 onTextChanged: {
@@ -461,251 +429,12 @@ Item {
                     smooth: true
                 }
             }
-            AbstractButton {
-                id: adblockKey
-
-                readonly property bool blocking: root.adblockEnabled && !root.adblockPaused
-                readonly property string badgeText: blocking && root.blockedCount > 0
-                    ? (root.blockedCount > 99 ? "99+" : String(root.blockedCount)) : ""
-                readonly property bool showBadge: badgeText.length > 0
-                readonly property bool open: adblockPopover.visible
-                readonly property bool lit: hovered && enabled
-                readonly property real radius: Math.min(KodosiTheme.radiusMd, 26 * 0.32)
-                readonly property color keyBg: open ? KodosiTheme.raised
-                    : lit ? KodosiTheme.look.buttonFace(true)
-                    : KodosiTheme.sheet
-
+            AdblockKey {
                 enabled: root.canNavigate
-                activeFocusOnTab: true
-                hoverEnabled: true
-                implicitWidth: showBadge ? (root.blockedCount > 99 ? 36 : 33) : 26
-                implicitHeight: 26
-                scale: pressed && enabled ? 0.95 : 1
-                objectName: "canvas.browser.adblock"
-                Accessible.id: objectName
-                Accessible.name: qsTr("Ad blocking")
-                Accessible.description: root.adblockStatus
-                ToolTip.text: qsTr("Ad blocking")
-                ToolTip.visible: hovered && !open
-                ToolTip.delay: Tip.delay
-                onClicked: adblockPopover.visible ? adblockPopover.close() : adblockPopover.open()
-
-                Behavior on implicitWidth { NumberAnimation { duration: KodosiTheme.motionSnappy; easing.type: Easing.OutCubic } }
-                Behavior on scale { NumberAnimation { duration: KodosiTheme.motionHover; easing.type: Easing.OutCubic } }
-
-                contentItem: Item {
-                    KIcon {
-                        anchors.centerIn: parent
-                        anchors.horizontalCenterOffset: adblockKey.showBadge ? -(adblockKey.implicitWidth - 26) * 0.40 : 0
-                        anchors.verticalCenterOffset: adblockKey.showBadge ? -0.5 : 0
-                        width: 15
-                        height: 15
-                        name: adblockKey.blocking ? "shield" : "shield-off"
-                        solid: adblockKey.open
-                        color: !adblockKey.enabled ? KodosiTheme.mix(KodosiTheme.inkFaint, KodosiTheme.sheet, 0.35)
-                            : root.adblockPaused ? KodosiTheme.caution
-                            : !root.adblockEnabled ? (adblockKey.lit || adblockKey.open ? KodosiTheme.inkMuted : KodosiTheme.inkFaint)
-                            : adblockKey.open ? KodosiTheme.accentStrong
-                            : adblockKey.lit ? KodosiTheme.ink
-                            : KodosiTheme.inkMuted
-                    }
-                    Rectangle {
-                        visible: adblockKey.showBadge
-                        anchors.right: parent.right
-                        anchors.bottom: parent.bottom
-                        anchors.rightMargin: 1.2
-                        anchors.bottomMargin: 0.7
-                        width: badgeBox.width + 2.6
-                        height: badgeBox.height + 2.6
-                        radius: 4.3
-                        color: adblockKey.keyBg
-                    }
-                    Rectangle {
-                        id: badgeBox
-
-                        visible: adblockKey.showBadge
-                        anchors.right: parent.right
-                        anchors.bottom: parent.bottom
-                        anchors.rightMargin: 2.5
-                        anchors.bottomMargin: 2
-                        width: Math.max(11, badgeLabel.implicitWidth + 6)
-                        height: 11
-                        radius: 3
-                        color: adblockKey.open ? KodosiTheme.accent : KodosiTheme.lifted
-                        border.width: adblockKey.open ? 0 : 0.5
-                        border.color: KodosiTheme.hairline
-
-                        PlainLabel {
-                            id: badgeLabel
-
-                            anchors.centerIn: parent
-                            text: adblockKey.badgeText
-                            color: adblockKey.open ? KodosiTheme.accentInk : KodosiTheme.ink
-                            font.pixelSize: 9
-                            font.weight: Font.Bold
-                        }
-                    }
-                }
-                background: Item {
-                    Raised {
-                        anchors.fill: parent
-                        radius: adblockKey.radius
-                        opacity: adblockKey.open ? 1 : 0
-                        visible: opacity > 0
-
-                        Behavior on opacity { NumberAnimation { duration: KodosiTheme.motionSnappy; easing.type: Easing.OutCubic } }
-                    }
-                    Bezel {
-                        anchors.fill: parent
-                        radius: adblockKey.radius
-                        quiet: true
-                        pressed: adblockKey.pressed
-                        fill: KodosiTheme.look.buttonFace(true)
-                        opacity: adblockKey.lit && !adblockKey.open ? 1 : 0
-                        visible: opacity > 0
-
-                        Behavior on opacity { NumberAnimation { duration: KodosiTheme.motionHover } }
-                    }
-                    Rectangle {
-                        anchors.fill: parent
-                        radius: adblockKey.radius
-                        color: "transparent"
-                        border.width: adblockKey.visualFocus ? 1.5 : 0
-                        border.color: KodosiTheme.accentStrong
-                    }
-                }
-
-                KPopover {
-                    id: adblockPopover
-
-                    readonly property bool siteMode: root.adblockEnabled && root.pageHost.length > 0
-
-                    x: adblockKey.width - width
-                    y: adblockKey.height + 6
-                    width: 264
-                    padding: 14
-                    closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutsideParent
-
-                    contentItem: ColumnLayout {
-                        spacing: 12
-
-                        RowLayout {
-                            Layout.fillWidth: true
-                            spacing: 10
-
-                            Rectangle {
-                                Layout.preferredWidth: 28
-                                Layout.preferredHeight: 28
-                                radius: KodosiTheme.radiusSm
-                                color: !root.adblockEnabled ? KodosiTheme.well
-                                    : root.adblockPaused ? KodosiTheme.cautionSoft
-                                    : KodosiTheme.readySoft
-
-                                KIcon {
-                                    anchors.centerIn: parent
-                                    width: 14
-                                    height: 14
-                                    name: root.adblockEnabled && !root.adblockPaused ? "shield" : "shield-off"
-                                    solid: root.adblockEnabled
-                                    color: !root.adblockEnabled ? KodosiTheme.inkFaint
-                                        : root.adblockPaused ? KodosiTheme.caution
-                                        : KodosiTheme.ready
-                                }
-                            }
-                            ColumnLayout {
-                                Layout.fillWidth: true
-                                spacing: 1
-
-                                PlainLabel {
-                                    Layout.fillWidth: true
-                                    text: root.adblockEnabled && root.pageHost.length > 0 ? root.pageHost : qsTr("Ad blocking")
-                                    color: KodosiTheme.ink
-                                    font.pixelSize: KodosiTheme.fontFootnote
-                                    font.weight: Font.DemiBold
-                                    elide: Text.ElideMiddle
-                                }
-                                PlainLabel {
-                                    Layout.fillWidth: true
-                                    text: root.adblockStatus
-                                    color: root.adblockPaused ? KodosiTheme.caution : KodosiTheme.inkMuted
-                                    font.pixelSize: KodosiTheme.fontCaption
-                                }
-                            }
-                        }
-                        Item {
-                            Layout.fillWidth: true
-                            implicitHeight: toggleRow.implicitHeight + 16
-
-                            Raised {
-                                anchors.fill: parent
-                                radius: KodosiTheme.radiusMd
-                                fill: KodosiTheme.raised
-                            }
-                            RowLayout {
-                                id: toggleRow
-
-                                anchors.fill: parent
-                                anchors.leftMargin: 10
-                                anchors.rightMargin: 10
-                                spacing: 8
-
-                                PlainLabel {
-                                    Layout.fillWidth: true
-                                    text: adblockPopover.siteMode ? qsTr("Block on this site") : qsTr("Block ads and trackers")
-                                    color: KodosiTheme.ink
-                                    font.pixelSize: KodosiTheme.fontFootnote
-                                    font.weight: Font.Medium
-                                    elide: Text.ElideRight
-                                }
-                                KSwitch {
-                                    on: adblockPopover.siteMode ? !root.adblockPaused : root.adblockEnabled
-                                    objectName: adblockPopover.siteMode ? "canvas.browser.adblock.site" : "canvas.browser.adblock.global"
-                                    Accessible.id: objectName
-                                    Accessible.name: adblockPopover.siteMode ? qsTr("Block on this site") : qsTr("Block ads and trackers")
-                                    onSwitched: wanted => video.step({ kind: "adblock", enabled: wanted, site: adblockPopover.siteMode })
-                                }
-                            }
-                        }
-                        Rectangle {
-                            Layout.fillWidth: true
-                            visible: root.pageHost.length > 0
-                            implicitHeight: 1
-                            color: KodosiTheme.hairline
-                            opacity: 0.6
-                        }
-                        RowLayout {
-                            Layout.fillWidth: true
-                            visible: root.pageHost.length > 0
-                            spacing: 8
-
-                            AbstractButton {
-                                id: offEverywhere
-
-                                visible: root.adblockEnabled
-                                hoverEnabled: true
-                                activeFocusOnTab: true
-                                objectName: "canvas.browser.adblock.offEverywhere"
-                                Accessible.id: objectName
-                                Accessible.name: qsTr("Turn off everywhere")
-                                onClicked: video.step({ kind: "adblock", enabled: false, site: false })
-
-                                contentItem: PlainLabel {
-                                    text: qsTr("Turn off everywhere")
-                                    color: offEverywhere.hovered ? KodosiTheme.ink : KodosiTheme.inkMuted
-                                    font.pixelSize: KodosiTheme.fontCaption
-                                    font.weight: Font.Medium
-                                }
-                                background: null
-                            }
-                            Item { Layout.fillWidth: true }
-                            PlainLabel {
-                                text: qsTr("Reloads page")
-                                color: KodosiTheme.inkFaint
-                                font.pixelSize: KodosiTheme.fontCaption
-                            }
-                        }
-                    }
-                }
+                blocker: root.parts.adblock || null
+                address: root.shownAddress
+                blockedCount: root.activeTab && root.activeTab.blocked ? Number(root.activeTab.blocked) : 0
+                onSwitched: (wanted, site) => video.step({ kind: "adblock", enabled: wanted, site: site })
             }
             KIconButton {
                 id: sound
@@ -820,8 +549,7 @@ Item {
             }
             KIcon {
                 anchors.centerIn: parent
-                width: 34
-                height: 34
+                size: 34
                 visible: root.pictured && root.blank && root.browserState === "awake"
                 name: "browser-a"
                 color: KodosiTheme.alpha(KodosiTheme.darkLook.inkFaint, 0.6)
@@ -1136,11 +864,7 @@ Item {
                     visible: !!pageMenu.context
                     onTriggered: video.paste(pageMenu.list.id)
                 }
-                MenuSeparator {
-                    visible: ask.visible || save.visible
-                    height: visible ? implicitHeight : 0
-                    contentItem: Rectangle { implicitHeight: 1; color: KodosiTheme.hairline }
-                }
+                KMenuSeparator { visible: ask.visible || save.visible }
                 KMenuItem {
                     id: ask
 
@@ -1285,8 +1009,7 @@ Item {
                 visible: root.showing === "getting"
                 title: qsTr("Getting the browser, %1%").arg(root.browser.getting ?? 0)
                 art: KIcon {
-                    width: 28
-                    height: 28
+                    size: 28
                     name: "browser-a"
                     color: KodosiTheme.inkMuted
                 }

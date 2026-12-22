@@ -36,11 +36,11 @@ class Commands final : public kodosi::CommandDispatcher, public kodosi::VideoWat
 public:
     QList<QJsonObject> values;
     bool reject = false;
-    Result send(QByteArrayView bytes) override
+    Result send(QJsonObject command) override
     {
         if (reject)
             return std::unexpected(kodosi::RuntimeFailure {});
-        values.append(QJsonDocument::fromJson(bytes.toByteArray()).object());
+        values.append(std::move(command));
         return {};
     }
     void watch(const QString&, std::shared_ptr<kodosi::VideoSink>) override { }
@@ -162,8 +162,8 @@ struct OpenChat {
     }
     [[nodiscard]] bool prepared() const
     {
-        QSignalSpy changed(chat, &kodosi::SessionChat::attachedChanged);
-        while (chat->preparing()) {
+        QSignalSpy changed(chat->attachments(), &kodosi::DraftAttachments::changed);
+        while (chat->attachments()->preparing()) {
             if (!changed.wait())
                 return false;
         }
@@ -394,10 +394,10 @@ private slots:
         chat->setProperty("reading", position);
         open.frame(start);
         QCOMPARE(chat->property("reading").toMap(), position);
-        chat->ensureOpen(QStringLiteral("work.a"));
+        chat->thread()->open(QStringLiteral("work.a"));
         open.frame(QJsonDocument::fromJson(R"({"update":{"revision":2,"changes":[{"change":"reset","destination":"other"}]}})").object());
         QVERIFY(chat->property("reading").toMap().isEmpty());
-        QVERIFY(chat->opened().isEmpty());
+        QVERIFY(chat->thread()->opened().isEmpty());
         QCOMPARE(chat->draft(), QStringLiteral("Unsent"));
     }
 
@@ -778,7 +778,7 @@ private slots:
         show(snapshot(2, working, tools({}, QStringLiteral("two"), QStringLiteral("Start")), {}, rows));
         auto* prose = open.chat->prose(QStringLiteral("p"));
         QVERIFY(prose);
-        open.chat->ensureOpen(QStringLiteral("b"));
+        open.chat->thread()->open(QStringLiteral("b"));
         open.chat->watch(false);
         open.chat->unwatch();
         const auto before = open.chat->lines();
@@ -789,7 +789,7 @@ private slots:
         open.chat->watch();
         open.chat->unwatch(false);
         QCOMPARE(open.chat->prose(QStringLiteral("p")), prose);
-        QVERIFY(open.chat->opened().contains(QStringLiteral("b")));
+        QVERIFY(open.chat->thread()->opened().contains(QStringLiteral("b")));
         const auto streamed = open.chat->lines();
         QVERIFY(streamed != before);
         show(snapshot(4, working, tools(QStringLiteral("one"), QStringLiteral("two!!"), QStringLiteral("Start here")), {}, rows));
@@ -842,18 +842,18 @@ private slots:
         open.frame({ { QStringLiteral("snapshot"), initial } });
         chat->write(QStringLiteral("Sketch"));
         const auto ink = QString::fromLatin1(kodosi::pngBytes(shot()).toBase64());
-        QVERIFY(!chat->canAddInk(QStringLiteral("not ink")));
-        QVERIFY(chat->canAddInk(ink));
-        QCOMPARE(chat->preparing(), 0);
-        QVERIFY(chat->addInk(ink));
-        QVERIFY(!chat->canAddInk(ink));
+        QVERIFY(!chat->attachments()->canAddInk(QStringLiteral("not ink")));
+        QVERIFY(chat->attachments()->canAddInk(ink));
+        QCOMPARE(chat->attachments()->preparing(), 0);
+        QVERIFY(chat->attachments()->addInk(ink));
+        QVERIFY(!chat->attachments()->canAddInk(ink));
         QVERIFY(open.prepared());
         QVERIFY(open.commands.of(QStringLiteral("chat.send")).isEmpty());
         chat->sendAlone(QStringLiteral("Just words"), QStringLiteral("codex"), test::id(2), [](bool) {});
         const auto sent = open.commands.of(QStringLiteral("chat.send"));
         QCOMPARE(sent.size(), 1);
         QVERIFY(!sent.first().contains(QStringLiteral("pictures")));
-        QCOMPARE(chat->pictures().size(), 1);
+        QCOMPARE(chat->attachments()->pictures().size(), 1);
         QCOMPARE(chat->draft(), QStringLiteral("Sketch"));
     }
 
@@ -867,13 +867,13 @@ private slots:
         file.write("Only for the first conversation");
         file.close();
         open.conversation(u'a', 7);
-        open.chat->addFiles({ QUrl::fromLocalFile(notes) });
+        open.chat->attachments()->addFiles({ QUrl::fromLocalFile(notes) });
         open.conversation(u'a', 8);
-        QCOMPARE(open.chat->files().size(), 1);
-        open.chat->addFiles({ shotFile(folder, QStringLiteral("old.png"), "PNG") });
+        QCOMPARE(open.chat->attachments()->files().size(), 1);
+        open.chat->attachments()->addFiles({ shotFile(folder, QStringLiteral("old.png"), "PNG") });
         open.conversation(u'b', 9);
-        QVERIFY(open.chat->files().isEmpty());
-        QVERIFY(open.chat->pictures().isEmpty());
+        QVERIFY(open.chat->attachments()->files().isEmpty());
+        QVERIFY(open.chat->attachments()->pictures().isEmpty());
         QVERIFY(!open.chat->submit());
         QVERIFY(open.commands.of(QStringLiteral("chat.send")).isEmpty());
         QVERIFY(file.exists());
@@ -898,18 +898,18 @@ private slots:
         const auto broken = written(QStringLiteral("broken.png"), "No picture here either");
         QVERIFY(!notes.isEmpty() && !broken.isEmpty());
 
-        chat->addFiles({ png, bmp, QUrl::fromLocalFile(folder.filePath(QStringLiteral("photo.jpg"))), QUrl::fromLocalFile(notes),
+        chat->attachments()->addFiles({ png, bmp, QUrl::fromLocalFile(folder.filePath(QStringLiteral("photo.jpg"))), QUrl::fromLocalFile(notes),
             QUrl::fromLocalFile(broken), QUrl(QStringLiteral("https://kodosi.com/shot.png")) });
-        QCOMPARE(chat->preparing(), 4);
-        QCOMPARE(chat->files().size(), 1);
+        QCOMPARE(chat->attachments()->preparing(), 4);
+        QCOMPARE(chat->attachments()->files().size(), 1);
         QCOMPARE(chat->refusal(), QStringLiteral("Kodosi cannot read this file."));
         chat->setDraft(QStringLiteral("Look"));
         QVERIFY(!chat->submit());
         QVERIFY(open.prepared());
-        QCOMPARE(chat->pictures().size(), 3);
-        QCOMPARE(chat->files().size(), 2);
-        QCOMPARE(chat->files().first().toMap().value(QStringLiteral("name")).toString(), QStringLiteral("notes.txt"));
-        QVERIFY(chat->pictures().first().toMap().value(QStringLiteral("thumbnail")).toString().startsWith(QStringLiteral("data:image/png;base64,")));
+        QCOMPARE(chat->attachments()->pictures().size(), 3);
+        QCOMPARE(chat->attachments()->files().size(), 2);
+        QCOMPARE(chat->attachments()->files().first().toMap().value(QStringLiteral("name")).toString(), QStringLiteral("notes.txt"));
+        QVERIFY(chat->attachments()->pictures().first().toMap().value(QStringLiteral("thumbnail")).toString().startsWith(QStringLiteral("data:image/png;base64,")));
 
         QVERIFY(chat->submit());
         const auto message = open.commands.of(QStringLiteral("chat.send")).last();
@@ -930,22 +930,22 @@ private slots:
             QCOMPARE(encoded.size(), size);
         }
         QCOMPARE(chat->draft(), QStringLiteral("Look"));
-        QCOMPARE(chat->pictures().size(), 3);
-        QCOMPARE(chat->files().size(), 2);
+        QCOMPARE(chat->attachments()->pictures().size(), 3);
+        QCOMPARE(chat->attachments()->files().size(), 2);
         chat->setDraft(QStringLiteral("Look and"));
         open.chats.apply({ { QStringLiteral("type"), QStringLiteral("chat.result") },
             { QStringLiteral("requestId"), message.value(QStringLiteral("requestId")) }, { QStringLiteral("operation"), QStringLiteral("chat.send") } });
         QCOMPARE(chat->draft(), QStringLiteral("and"));
-        QVERIFY(chat->pictures().isEmpty());
-        QVERIFY(chat->files().isEmpty());
+        QVERIFY(chat->attachments()->pictures().isEmpty());
+        QVERIFY(chat->attachments()->files().isEmpty());
         QVERIFY(chat->refusal().isEmpty());
         QVERIFY(QFile::exists(notes));
 
-        chat->addFiles(QList<QUrl>(9, png));
+        chat->attachments()->addFiles(QList<QUrl>(9, png));
         QCOMPARE(chat->refusal(), QStringLiteral("A message takes up to 8 files, 32 MB in all."));
         QVERIFY(open.prepared());
-        chat->addFiles({ QUrl::fromLocalFile(notes) });
-        QVERIFY(chat->files().isEmpty());
+        chat->attachments()->addFiles({ QUrl::fromLocalFile(notes) });
+        QVERIFY(chat->attachments()->files().isEmpty());
 
         const QJsonObject ask { { QStringLiteral("id"), QStringLiteral("a1") },
             { QStringLiteral("body"), QJsonObject { { QStringLiteral("kind"), QStringLiteral("question") }, { QStringLiteral("questions"), QJsonArray {} } } } };
@@ -957,7 +957,7 @@ private slots:
         chat->setDraft(QStringLiteral("Not this way"));
         QVERIFY(chat->submit());
         QCOMPARE(open.sent().value(QStringLiteral("do")).toString(), QStringLiteral("answer"));
-        QCOMPARE(chat->pictures().size(), 8);
+        QCOMPARE(chat->attachments()->pictures().size(), 8);
     }
 
     void aPhotoOnItsSideGoesUprightWithoutWhereItWasTaken()
@@ -965,9 +965,9 @@ private slots:
         OpenChat open;
         auto* chat = open.chat;
         open.frame(QJsonDocument::fromJson(snapshot(1, QStringLiteral("idle"), {})).object());
-        chat->addFiles({ QUrl::fromLocalFile(QStringLiteral(KODOSI_PICTURE_FIXTURES "/photo.jpg")) });
+        chat->attachments()->addFiles({ QUrl::fromLocalFile(QStringLiteral(KODOSI_PICTURE_FIXTURES "/photo.jpg")) });
         QVERIFY(open.prepared());
-        QCOMPARE(chat->pictures().size(), 1);
+        QCOMPARE(chat->attachments()->pictures().size(), 1);
 
         QVERIFY(chat->submit());
         QFile sent(open.commands.of(QStringLiteral("chat.send")).last().value(QStringLiteral("pictures")).toArray().first().toString());
@@ -998,7 +998,7 @@ private slots:
             const auto path = folder.filePath(QStringLiteral("noise-%1.png").arg(cover));
             QVERIFY(noise.save(path, "PNG"));
             QVERIFY(QFileInfo(path).size() > KODOSI_PICTURE_MAX_BYTES);
-            chat->addFiles({ QUrl::fromLocalFile(path) });
+            chat->attachments()->addFiles({ QUrl::fromLocalFile(path) });
         }
         QVERIFY(open.prepared());
 
@@ -1045,7 +1045,7 @@ private slots:
         auto* chat = open.chat;
         open.conversation(u'a', 7);
         QTemporaryDir folder;
-        chat->addFiles({ shotFile(folder, QStringLiteral("shot.png"), "PNG") });
+        chat->attachments()->addFiles({ shotFile(folder, QStringLiteral("shot.png"), "PNG") });
         QVERIFY(open.prepared());
         chat->setDraft(QStringLiteral("What is on it?"));
         const auto failed = [&open](bool notSent = false) {
@@ -1067,7 +1067,7 @@ private slots:
 
         QVERIFY(!chat->sending());
         QCOMPARE(chat->draft(), QStringLiteral("What is on it?"));
-        QCOMPARE(chat->pictures().size(), 1);
+        QCOMPARE(chat->attachments()->pictures().size(), 1);
         QCOMPARE(chat->refusal(), QStringLiteral("The message did not go out. Send it again."));
         QVERIFY(chat->submit());
         QCOMPARE(open.commands.of(QStringLiteral("chat.send")).last().value(QStringLiteral("destination")).toString(), test::id(8));
@@ -1075,7 +1075,7 @@ private slots:
         QVERIFY(chat->submit());
         const auto retried = failed();
         QVERIFY(retried != lost);
-        QCOMPARE(chat->pictures().size(), 1);
+        QCOMPARE(chat->attachments()->pictures().size(), 1);
         chat->setDraft(QStringLiteral("What is on it now?"));
         QVERIFY(chat->submit());
         QVERIFY(failed() != retried);
@@ -1092,7 +1092,7 @@ private slots:
         copied->setData(QStringLiteral("image/png"), png);
         copied->setText(QStringLiteral("https://kodosi.com/shot.png"));
         QGuiApplication::clipboard()->setMimeData(copied);
-        QVERIFY(open.chat->pasteFiles());
+        QVERIFY(open.chat->attachments()->paste());
         QVERIFY(open.prepared());
 
         QTemporaryDir folder;
@@ -1103,14 +1103,14 @@ private slots:
         files->setUrls({ QUrl::fromLocalFile(notes.fileName()) });
         files->setText(notes.fileName());
         QGuiApplication::clipboard()->setMimeData(files);
-        QVERIFY(open.chat->pasteFiles());
-        QCOMPARE(open.chat->files().size(), 1);
+        QVERIFY(open.chat->attachments()->paste());
+        QCOMPARE(open.chat->attachments()->files().size(), 1);
 
         QGuiApplication::clipboard()->setText(QStringLiteral("Only words"));
-        QVERIFY(!open.chat->pasteFiles());
-        QCOMPARE(open.chat->preparing(), 0);
-        QCOMPARE(open.chat->pictures().size(), 1);
-        QCOMPARE(open.chat->files().size(), 1);
+        QVERIFY(!open.chat->attachments()->paste());
+        QCOMPARE(open.chat->attachments()->preparing(), 0);
+        QCOMPARE(open.chat->attachments()->pictures().size(), 1);
+        QCOMPARE(open.chat->attachments()->files().size(), 1);
     }
 
 };

@@ -2,7 +2,6 @@ pragma ComponentBehavior: Bound
 
 import Kodosi 1.0
 import QtQuick
-import QtQuick.Controls.Basic
 import QtQuick.Layouts
 import Kodosi.Models 1.0 as Models
 
@@ -143,7 +142,6 @@ Item {
                 iconName: "chevron-left"
                 compact: true
                 objectName: "launcher.folder.recents"
-                Accessible.id: objectName
                 onClicked: root.launcher.closeFolders()
             }
             PlainLabel {
@@ -156,8 +154,7 @@ Item {
             KIcon {
                 name: Models.Devices.computerIcons[root.computer] || "machines"
                 color: KodosiTheme.inkMuted
-                Layout.preferredWidth: KodosiTheme.scaled(15)
-                Layout.preferredHeight: KodosiTheme.scaled(15)
+                size: KodosiTheme.scaled(15)
             }
             PlainLabel {
                 text: root.computerName
@@ -186,8 +183,7 @@ Item {
             KIcon {
                 name: "folder"
                 color: KodosiTheme.inkMuted
-                Layout.preferredWidth: KodosiTheme.scaled(23)
-                Layout.preferredHeight: KodosiTheme.scaled(23)
+                size: KodosiTheme.scaled(23)
             }
             ColumnLayout {
                 Layout.fillWidth: true
@@ -218,11 +214,8 @@ Item {
                 iconName: "arrow-up"
                 text: root.listing.path === root.listing.home ? root.listing.parent || "" : root.folderName(root.listing.parent || "")
                 objectName: "launcher.folder.up"
-                Accessible.id: objectName
                 Accessible.name: qsTr("Parent folder") + ", " + root.shown(root.listing.parent || "")
-                ToolTip.visible: hovered
-                ToolTip.text: root.listing.parent || ""
-                ToolTip.delay: Tip.delay
+                tip: root.listing.parent || ""
                 onClicked: root.up()
             }
         }
@@ -273,10 +266,7 @@ Item {
                 working: root.launcher.openingFolder
                 enabled: !working && (!root.remote || !!root.places.home || !!root.launcher.folderError)
                 objectName: root.browsing ? "launcher.folder.use" : "launcher.folder.choose"
-                Accessible.id: objectName
-                ToolTip.visible: root.browsing && hovered
-                ToolTip.text: root.listing.path || ""
-                ToolTip.delay: Tip.delay
+                tip: root.browsing ? root.listing.path || "" : ""
                 onClicked: root.confirm()
             }
         }

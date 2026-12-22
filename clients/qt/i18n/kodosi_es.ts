@@ -840,10 +840,6 @@
         <translation>El lienzo no muestra nada.</translation>
     </message>
     <message>
-        <source>%1 is offline</source>
-        <translation>%1 está sin conexión</translation>
-    </message>
-    <message>
         <source>Connecting</source>
         <translation>Conectando</translation>
     </message>
@@ -997,14 +993,6 @@
     <message>
         <source>Plan</source>
         <translation>Planificar</translation>
-    </message>
-    <message>
-        <source>Needs your answer</source>
-        <translation>Necesita tu respuesta</translation>
-    </message>
-    <message>
-        <source>Needs your approval</source>
-        <translation>Necesita tu aprobación</translation>
     </message>
     <message>
         <source>Allow once</source>
@@ -1460,6 +1448,21 @@
         <translation>Reglas</translation>
     </message>
     <message>
+        <source>Thought</source>
+        <translation>Pensamiento</translation>
+    </message>
+    <message numerus="yes">
+        <source>%n steps</source>
+        <translation>
+            <numerusform>%n paso</numerusform>
+            <numerusform>%n pasos</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>%1, %2</source>
+        <translation>%1, %2</translation>
+    </message>
+    <message>
         <source>%1h</source>
         <translation>%1 h</translation>
     </message>
@@ -1480,6 +1483,13 @@
         <source>$</source>
         <comment>the sign of US dollars</comment>
         <translation>US$</translation>
+    </message>
+    <message numerus="yes">
+        <source>%n decisions</source>
+        <translation>
+            <numerusform>%n decisión</numerusform>
+            <numerusform>%n decisiones</numerusform>
+        </translation>
     </message>
 </context>
 <context>
@@ -1774,10 +1784,6 @@
     <message>
         <source>Waiting for approval</source>
         <translation>Esperando aprobación</translation>
-    </message>
-    <message>
-        <source>Needs your approval</source>
-        <translation>Necesita tu aprobación</translation>
     </message>
     <message>
         <source>A new phone scans a code</source>
@@ -2201,14 +2207,6 @@
 </context>
 <context>
     <name>DosiSteps</name>
-    <message>
-        <source>Hide the steps</source>
-        <translation>Ocultar los pasos</translation>
-    </message>
-    <message>
-        <source>Show the steps</source>
-        <translation>Mostrar los pasos</translation>
-    </message>
     <message>
         <source>Hide the output</source>
         <translation>Ocultar la salida</translation>
@@ -2878,14 +2876,6 @@
         <translation>Sus sesiones se pausan hasta que se reactive.</translation>
     </message>
     <message>
-        <source>Done</source>
-        <translation>Listo</translation>
-    </message>
-    <message>
-        <source>Failed</source>
-        <translation>Error</translation>
-    </message>
-    <message>
         <source>Check for updates</source>
         <translation>Buscar actualizaciones</translation>
     </message>
@@ -2951,10 +2941,6 @@
     <message>
         <source>Restart</source>
         <translation>Reiniciar</translation>
-    </message>
-    <message>
-        <source>Needs your approval</source>
-        <translation>Necesita tu aprobación</translation>
     </message>
     <message>
         <source>Approve…</source>
@@ -4110,14 +4096,6 @@
         <translation>Sesión</translation>
     </message>
     <message>
-        <source>%1 is offline</source>
-        <translation>%1 está sin conexión</translation>
-    </message>
-    <message>
-        <source>Remote computer</source>
-        <translation>Ordenador remoto</translation>
-    </message>
-    <message>
         <source>Offline</source>
         <translation>Sin conexión</translation>
     </message>
@@ -4252,10 +4230,6 @@
     <message>
         <source>Canvas</source>
         <translation>Lienzo</translation>
-    </message>
-    <message>
-        <source>No access</source>
-        <translation>Sin acceso</translation>
     </message>
     <message>
         <source>Open devices</source>
@@ -4418,10 +4392,6 @@
         <translation>Fijadas</translation>
     </message>
     <message>
-        <source>Needs your approval</source>
-        <translation>Necesita tu aprobación</translation>
-    </message>
-    <message>
         <source>Projects and sessions</source>
         <translation>Proyectos y sesiones</translation>
     </message>
@@ -4486,8 +4456,8 @@
         <translation>Mensajes nuevos</translation>
     </message>
     <message>
-        <source>More projects exist. Use Go to… to find them.</source>
-        <translation>Hay más proyectos. Usa «Ir a…» para encontrarlos.</translation>
+        <source>Some projects are not shown.</source>
+        <translation>Algunos proyectos no se muestran.</translation>
     </message>
     <message>
         <source>Unreads</source>
@@ -4556,10 +4526,6 @@
     <message>
         <source>Close sessions</source>
         <translation>Cerrar las sesiones</translation>
-    </message>
-    <message>
-        <source>Remote computer</source>
-        <translation>Ordenador remoto</translation>
     </message>
     <message>
         <source>Offline</source>
@@ -5589,6 +5555,13 @@
     </message>
 </context>
 <context>
+    <name>kodosi::DraftAttachments</name>
+    <message>
+        <source>A message takes up to %1 files, %2 MB in all.</source>
+        <translation>Un mensaje admite hasta %1 archivos, %2 MB en total.</translation>
+    </message>
+</context>
+<context>
     <name>kodosi::FreedesktopNotificationDriver</name>
     <message>
         <source>Open Kodosi</source>
@@ -5624,20 +5597,8 @@
         <translation>Kodosi aún se está iniciando.</translation>
     </message>
     <message>
-        <source>Sessions could not start.</source>
-        <translation>No se han podido iniciar las sesiones.</translation>
-    </message>
-    <message>
         <source>The command is too large.</source>
         <translation>El comando es demasiado grande.</translation>
-    </message>
-    <message>
-        <source>The command is invalid or contains duplicate fields.</source>
-        <translation>El comando no es válido o tiene campos duplicados.</translation>
-    </message>
-    <message>
-        <source>The command must not name the account.</source>
-        <translation>El comando no debe indicar la cuenta.</translation>
     </message>
     <message>
         <source>Command</source>
@@ -5670,6 +5631,10 @@
     <message>
         <source>Kodosi is not ready.</source>
         <translation>Kodosi no está listo.</translation>
+    </message>
+    <message>
+        <source>Kodosi could not start.</source>
+        <translation>Kodosi no ha podido iniciarse.</translation>
     </message>
     <message>
         <source>%1 failed (%2).</source>
@@ -5765,6 +5730,14 @@
         <source>On %1</source>
         <translation>En %1</translation>
     </message>
+    <message>
+        <source>No access</source>
+        <translation>Sin acceso</translation>
+    </message>
+    <message>
+        <source>%1 is offline</source>
+        <translation>%1 está sin conexión</translation>
+    </message>
 </context>
 <context>
     <name>kodosi::SessionChat</name>
@@ -5820,35 +5793,9 @@
         <source>%1 of %2 tokens</source>
         <translation>%1 de %2 tokens</translation>
     </message>
-    <message numerus="yes">
-        <source>%n steps</source>
-        <translation>
-            <numerusform>%n paso</numerusform>
-            <numerusform>%n pasos</numerusform>
-        </translation>
-    </message>
     <message>
         <source>worked for %1</source>
         <translation>trabajó durante %1</translation>
-    </message>
-    <message>
-        <source>A message takes up to %1 files, %2 MB in all.</source>
-        <translation>Un mensaje admite hasta %1 archivos, %2 MB en total.</translation>
-    </message>
-    <message>
-        <source>Thought</source>
-        <translation>Pensamiento</translation>
-    </message>
-    <message>
-        <source>%1, %2</source>
-        <translation>%1, %2</translation>
-    </message>
-    <message numerus="yes">
-        <source>%n decisions</source>
-        <translation>
-            <numerusform>%n decisión</numerusform>
-            <numerusform>%n decisiones</numerusform>
-        </translation>
     </message>
 </context>
 <context>
@@ -6022,10 +5969,6 @@
     <message>
         <source>Kodosi could not focus the terminal.</source>
         <translation>Kodosi no ha podido enfocar el terminal.</translation>
-    </message>
-    <message>
-        <source>The terminal is too large.</source>
-        <translation>El terminal es demasiado grande.</translation>
     </message>
     <message>
         <source>The terminal input queue is full, so Kodosi did not take the input.</source>

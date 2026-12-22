@@ -6,7 +6,7 @@ import QtQuick.Controls.Basic
 import QtQuick.Layouts
 import Kodosi.Models 1.0 as Models
 
-AbstractButton {
+KKey {
     id: root
 
     property bool selected: false
@@ -34,23 +34,17 @@ AbstractButton {
 
     implicitWidth: named ? face.implicitWidth : size
     implicitHeight: size
-    hoverEnabled: true
-    activeFocusOnTab: true
-    scale: pressed ? (named ? 0.97 : 0.95) : 1
+    give: named ? 0.97 : 0.95
+    underlined: true
     objectName: "sidebar.menu"
-    Accessible.id: objectName
     Accessible.name: qsTr("Menu")
-    ToolTip.visible: !named && hovered && !menu.visible
-    ToolTip.text: Accessible.name
-    ToolTip.delay: Tip.delay
+    tip: named || menu.visible ? "" : Accessible.name
     onClicked: {
         if (menu.visible)
             menu.close()
         else
             menu.open()
     }
-
-    Behavior on scale { NumberAnimation { duration: KodosiTheme.motionHover; easing.type: Easing.OutCubic } }
 
     background: Bezel {
         radius: KodosiTheme.radiusMd
@@ -62,8 +56,7 @@ AbstractButton {
         KIcon {
             anchors.centerIn: parent
             visible: !root.named
-            width: 17
-            height: 17
+            size: 17
             name: "app-menu"
             color: root.lit ? KodosiTheme.ink : KodosiTheme.inkMuted
         }
@@ -76,8 +69,7 @@ AbstractButton {
 
             KIcon {
                 Layout.leftMargin: 12
-                Layout.preferredWidth: KodosiTheme.scaled(14)
-                Layout.preferredHeight: KodosiTheme.scaled(14)
+                size: KodosiTheme.scaled(14)
                 name: "app-menu"
                 color: KodosiTheme.ink
             }
@@ -102,7 +94,6 @@ AbstractButton {
         y: -5
         count: Models.People.incoming.length
     }
-    KFocusIndicator { active: root.visualFocus }
 
     Connections {
         target: Models.Launcher
@@ -135,7 +126,6 @@ AbstractButton {
         }
         KMenuItem {
             visible: root.notesOffered
-            height: visible ? implicitHeight : 0
             text: qsTr("Notes")
             iconName: "notes"
             hint: Models.Shortcuts.hints.notes
@@ -158,7 +148,7 @@ AbstractButton {
             objectName: "sidebar.resume"
             onTriggered: root.resumeRequested()
         }
-        MenuSeparator { contentItem: Rectangle { implicitHeight: 1; color: KodosiTheme.hairline } }
+        KMenuSeparator {}
         KMenuItem {
             text: qsTr("Settings")
             iconName: "settings"
@@ -172,10 +162,9 @@ AbstractButton {
             objectName: "sidebar.about"
             onTriggered: root.aboutRequested()
         }
-        MenuSeparator { contentItem: Rectangle { implicitHeight: 1; color: KodosiTheme.hairline } }
+        KMenuSeparator {}
         KMenuItem {
             visible: Models.Account.signedIn
-            height: visible ? implicitHeight : 0
             text: qsTr("Sign out…")
             iconName: "leave"
             objectName: "sidebar.signOut"

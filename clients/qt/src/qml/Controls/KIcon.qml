@@ -8,11 +8,12 @@ Item {
     property string name: ""
     property color color: KodosiTheme.inkMuted
     property bool solid: false
+    property real size: 18
     readonly property bool filledName: name.endsWith(".fill")
     readonly property string symbol: filledName ? name.slice(0, -5) : name
 
-    implicitWidth: 18
-    implicitHeight: 18
+    implicitWidth: size
+    implicitHeight: size
 
     Shape {
         width: 24

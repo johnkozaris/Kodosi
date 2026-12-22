@@ -34,7 +34,7 @@ public:
     Q_INVOKABLE [[nodiscard]] QString current(const QString& sessionId) const;
     Q_INVOKABLE [[nodiscard]] bool showsEmptyFiles(const QString& sessionId) const;
     Q_INVOKABLE void pick(const QString& sessionId, const QString& key);
-    Q_INVOKABLE [[nodiscard]] bool showsSomething(const QString& sessionId) const;
+    [[nodiscard]] bool showsSomething(const QString& sessionId) const;
     /// Shows a kind. A browser or a screen that is not there yet is asked for first.
     Q_INVOKABLE void show(const QString& sessionId, const QString& section);
     Q_INVOKABLE void open(const QString& sessionId, const QString& section = {});
@@ -57,7 +57,7 @@ public:
     /// `opens` that the app opens it by itself. True asks the caller to show the canvas.
     [[nodiscard]] bool follow(const QString& sessionId, bool open, bool opens);
     Q_INVOKABLE void reveal(const QString& sessionId, const QString& key);
-    Q_INVOKABLE void closeCanvas(const QString& sessionId);
+    void closeCanvas(const QString& sessionId);
     Q_INVOKABLE void remove(const QString& sessionId, const QString& key);
     Q_INVOKABLE void removeAll(const QString& sessionId);
     Q_INVOKABLE void trash(const QString& sessionId, const QString& key);

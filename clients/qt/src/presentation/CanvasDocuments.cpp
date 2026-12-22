@@ -3,7 +3,6 @@
 
 #include <kodosi_runtime.h>
 
-#include <QJsonDocument>
 #include <QSet>
 #include <QUuid>
 
@@ -65,7 +64,7 @@ bool CanvasDocuments::transmit(const QString& pipe, const QString& frame, bool m
             { QStringLiteral("requestId"), newId() }, { QStringLiteral("pipe"), id },
             { QStringLiteral("more"), at + partLetters < frame.size() },
             { QStringLiteral("data"), frame.mid(at, partLetters) } };
-        if (const auto sent = m_commands.send(QJsonDocument(fields).toJson(QJsonDocument::Compact)); !sent) {
+        if (const auto sent = m_commands.send(fields); !sent) {
             if (motion && at == 0 && frame.size() <= partLetters && sent.error().ffiResult == KODOSI_FFI_BUSY)
                 return false;
             renew(pipe);
@@ -96,7 +95,7 @@ bool CanvasDocuments::command(const QString& type, QJsonObject fields, const QSt
 {
     fields.insert(QStringLiteral("type"), type);
     fields.insert(QStringLiteral("requestId"), requestId.isEmpty() ? newId() : requestId);
-    return m_commands.send(QJsonDocument(fields).toJson(QJsonDocument::Compact)).has_value();
+    return m_commands.send(fields).has_value();
 }
 
 QString CanvasDocuments::open(const QString& sessionId, const QString& key)

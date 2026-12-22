@@ -20,6 +20,7 @@ Button {
     property bool compact: false
     property bool large: false
     property bool working: false
+    property string tip: ""
     property Look terminalLook: null
     readonly property Look look: terminalLook ?? KodosiTheme.look
     readonly property real radius: compact ? KodosiTheme.radiusSm : large ? KodosiTheme.radiusTile : KodosiTheme.radiusMd
@@ -32,8 +33,11 @@ Button {
         : variant === KButton.Ghost && !hovered ? look.inkMuted
         : ink
 
-    activeFocusOnTab: true
     hoverEnabled: true
+    Accessible.id: objectName
+    ToolTip.text: tip
+    ToolTip.visible: hovered && tip.length > 0
+    ToolTip.delay: Tip.delay
     implicitHeight: compact ? KodosiTheme.scaled(26) : large ? KodosiTheme.scaled(40) : KodosiTheme.controlHeight
     implicitWidth: Math.max(implicitHeight, contentRow.implicitWidth + leftPadding + rightPadding)
     leftPadding: compact ? 11 : large ? 20 : 14
@@ -51,8 +55,7 @@ Button {
         Item { Layout.fillWidth: true }
         KIcon {
             visible: root.iconName.length > 0 && !root.iconTrailing
-            Layout.preferredWidth: KodosiTheme.scaled(root.compact ? 13 : 15)
-            Layout.preferredHeight: KodosiTheme.scaled(root.compact ? 13 : 15)
+            size: KodosiTheme.scaled(root.compact ? 13 : 15)
             name: root.iconName
             color: root.foreground
         }
@@ -70,8 +73,7 @@ Button {
         }
         KIcon {
             visible: root.iconName.length > 0 && root.iconTrailing
-            Layout.preferredWidth: KodosiTheme.scaled(13)
-            Layout.preferredHeight: KodosiTheme.scaled(13)
+            size: KodosiTheme.scaled(13)
             name: root.iconName
             color: root.foreground
         }

@@ -2,7 +2,6 @@ pragma ComponentBehavior: Bound
 
 import Kodosi 1.0
 import QtQuick
-import QtQuick.Controls.Basic
 import QtQuick.Layouts
 import Kodosi.Models 1.0 as Models
 
@@ -14,10 +13,12 @@ Column {
     required property Look look
     property string findTarget: ""
     property bool locating: false
-    readonly property bool open: chat.opened.indexOf(line.id) >= 0
-    readonly property bool railOpen: chat.opened.indexOf(line.id + ".rail") >= 0
-    readonly property bool thoughtOpen: chat.opened.indexOf(line.id + ".thought") >= 0
-    readonly property bool filesOpen: chat.opened.indexOf(line.id + ".files") >= 0
+    readonly property Models.Transcript thread: chat.thread
+    readonly property bool open: thread.opened.includes(line.id)
+    readonly property bool railOpen: thread.opened.includes(line.id + ".rail")
+    readonly property bool thoughtOpen: thread.opened.includes(line.id + ".thought")
+    readonly property bool filesOpen: thread.opened.includes(line.id + ".files")
+    readonly property bool asks: line.indicator === "question"
     readonly property var reasoning: line.reasoning || []
     readonly property bool thoughtOnly: line.stepsCount === 0 && reasoning.length > 0
     readonly property var changedFiles: line.changedFiles || []
@@ -30,6 +31,16 @@ Column {
     signal linkActivated(string link)
     signal pictureOpened(string name)
 
+    function toggle(id: string): void {
+        root.held()
+        root.thread.toggle(id)
+    }
+    function showStep(id: string): void {
+        root.held()
+        root.thread.open(root.line.id + ".rail")
+        root.thread.open(id)
+    }
+
     spacing: 6
 
     // The outer ListView positions an entire group, which can span many screens.
@@ -37,7 +48,7 @@ Column {
     function locateStep(): void {
         if (!locating || !open)
             return
-        railColumn.forceLayout()
+        rail.forceLayout()
         details.forceLayout()
         root.forceLayout()
         const index = railEntries.findIndex(step => step.id === findTarget
@@ -47,337 +58,26 @@ Column {
             stepLocated(part)
     }
 
-    component ChangedFilesPanel: Column {
-        id: panel
-
-        required property var files
-        property string targetKey: ""
-        property string query: ""
-        property string scope: ""
-        property string openPath: ""
-        onTargetKeyChanged: {
-            if (targetKey)
-                openPath = targetKey
-        }
-        Component.onCompleted: {
-            if (targetKey)
-                openPath = targetKey
-        }
-        readonly property var dirs: {
-            const order = []
-            const counts = {}
-            for (const f of files || []) {
-                const d = f.topDir || ""
-                if (!d)
-                    continue
-                if (!counts[d])
-                    order.push(d)
-                counts[d] = (counts[d] || 0) + 1
-            }
-            return order.slice(0, 6).map(d => ({ dir: d, count: counts[d] }))
-        }
-        readonly property var filtered: {
-            const needle = query.trim().toLowerCase()
-            return (files || []).filter(f =>
-                (targetKey && (f.id || f.path) === targetKey)
-                || ((!scope || f.topDir === scope) && (!needle || (f.path || "").toLowerCase().includes(needle))))
-        }
-
-        width: parent.width
-        spacing: 6
-
-        Loader {
-            active: (panel.files || []).length === 1
-            visible: active
-            width: panel.width
-            sourceComponent: Column {
-                id: singleFile
-                readonly property var file: panel.files[0]
-                width: panel.width
-                spacing: 4
-
-                Row {
-                    spacing: 6
-                    PlainLabel {
-                        text: singleFile.file.path || ""
-                        color: root.look.inkMuted
-                        font.family: "monospace"
-                        font.pixelSize: KodosiTheme.fontCaption
-                        elide: Text.ElideMiddle
-                    }
-                    PlainLabel { text: "+" + (singleFile.file.added ?? 0); color: root.look.ready; font.family: "monospace"; font.pixelSize: KodosiTheme.fontCaption }
-                    PlainLabel { text: "−" + (singleFile.file.removed ?? 0); color: root.look.danger; font.family: "monospace"; font.pixelSize: KodosiTheme.fontCaption }
-                }
-                ChangeLines {
-                    width: parent.width
-                    lines: singleFile.file.lines || []
-                    more: singleFile.file.more === true
-                    look: root.look
-                }
-            }
-        }
-
-        Loader {
-            active: (panel.files || []).length > 1
-            visible: active
-            width: panel.width
-            sourceComponent: Item {
-                width: panel.width
-                implicitHeight: multiCol.implicitHeight
-
-                Rectangle {
-                    x: 2
-                    width: 1
-                    height: multiCol.implicitHeight
-                    color: root.look.hairline
-                }
-                Column {
-                    id: multiCol
-                    x: 12
-                    width: parent.width - 12
-                    spacing: 6
-
-                    KTextField {
-                        visible: (panel.files || []).length > 8
-                        width: parent.width
-                        compact: true
-                        placeholderText: qsTr("Filter %n files", "", (panel.files || []).length)
-                        onTextChanged: panel.query = text
-                    }
-                    Well {
-                        visible: panel.dirs.length > 1
-                        width: Math.min(parent.width, scopeRow.implicitWidth + 6)
-                        height: scopeRow.implicitHeight + 6
-                        radius: height / 2
-                        look: root.look
-
-                        Flickable {
-                            anchors.fill: parent
-                            anchors.margins: 3
-                            contentWidth: scopeRow.implicitWidth
-                            contentHeight: scopeRow.implicitHeight
-                            flickableDirection: Flickable.HorizontalFlick
-                            boundsBehavior: Flickable.StopAtBounds
-                            clip: true
-
-                            Row {
-                                id: scopeRow
-                                spacing: 2
-
-                            AbstractButton {
-                                implicitWidth: allScopeLbl.implicitWidth + 16
-                                implicitHeight: KodosiTheme.scaled(22)
-                                hoverEnabled: true
-                                onClicked: panel.scope = ""
-                                background: Raised {
-                                    visible: panel.scope === ""
-                                    radius: height / 2
-                                    look: root.look
-                                    fill: root.look.raised
-                                }
-                                contentItem: PlainLabel {
-                                    id: allScopeLbl
-                                    anchors.centerIn: parent
-                                    text: qsTr("All %1").arg((panel.files || []).length)
-                                    color: panel.scope === "" ? root.look.ink : root.look.inkFaint
-                                    font.pixelSize: KodosiTheme.fontCaption
-                                }
-                            }
-                            Repeater {
-                                model: panel.dirs
-                                AbstractButton {
-                                    id: dirScopeBtn
-                                    required property var modelData
-                                    readonly property bool active: panel.scope === modelData.dir
-                                    implicitWidth: dirScopeLbl.implicitWidth + 16
-                                    implicitHeight: KodosiTheme.scaled(22)
-                                    hoverEnabled: true
-                                    onClicked: panel.scope = modelData.dir
-                                    background: Raised {
-                                        visible: dirScopeBtn.active
-                                        radius: height / 2
-                                        look: root.look
-                                        fill: root.look.raised
-                                    }
-                                    contentItem: PlainLabel {
-                                        id: dirScopeLbl
-                                        anchors.centerIn: parent
-                                        text: dirScopeBtn.modelData.dir + " (" + dirScopeBtn.modelData.count + ")"
-                                        color: dirScopeBtn.active ? root.look.ink : root.look.inkFaint
-                                        font.pixelSize: KodosiTheme.fontCaption
-                                    }
-                                }
-                            }
-                            }
-                        }
-                    }
-                    ListView {
-                        id: fileList
-                        width: parent.width
-                        height: Math.min(220, contentHeight)
-                        clip: true
-                        boundsBehavior: Flickable.StopAtBounds
-                        model: panel.filtered
-                        function showMatch(): void {
-                            if (!panel.targetKey)
-                                return
-                            const index = panel.filtered.findIndex(file => (file.id || file.path) === panel.targetKey)
-                            if (index >= 0) {
-                                forceLayout()
-                                positionViewAtIndex(index, ListView.Beginning)
-                            }
-                        }
-                        Component.onCompleted: Qt.callLater(showMatch)
-                        Connections {
-                            target: panel
-                            function onTargetKeyChanged() { Qt.callLater(fileList.showMatch) }
-                        }
-                        ScrollBar.vertical: KScrollBar {}
-
-                        delegate: Column {
-                            id: fRow
-                            required property var modelData
-                            readonly property string key: modelData.id || modelData.path || ""
-                            readonly property bool expanded: panel.openPath === key
-                            width: ListView.view.width
-                            spacing: 4
-
-                            AbstractButton {
-                                id: fRowBtn
-                                width: parent.width
-                                implicitHeight: KodosiTheme.scaled(26)
-                                hoverEnabled: true
-                                onClicked: {
-                                    root.held()
-                                    panel.openPath = fRow.expanded ? "" : fRow.key
-                                }
-                                background: Rectangle {
-                                    radius: KodosiTheme.radiusXs
-                                    color: fRow.expanded || fRowBtn.hovered ? root.look.raised : "transparent"
-                                }
-                                contentItem: RowLayout {
-                                    spacing: 6
-                                    PlainLabel {
-                                        Layout.fillWidth: true
-                                        text: fRow.modelData.path || ""
-                                        color: root.look.ink
-                                        font.family: "monospace"
-                                        font.pixelSize: KodosiTheme.fontCaption
-                                        elide: Text.ElideLeft
-                                    }
-                                    PlainLabel {
-                                        text: "+" + (fRow.modelData.added ?? 0)
-                                        color: root.look.ready
-                                        font.family: "monospace"
-                                        font.pixelSize: KodosiTheme.fontCaption
-                                    }
-                                    PlainLabel {
-                                        text: "−" + (fRow.modelData.removed ?? 0)
-                                        color: root.look.danger
-                                        font.family: "monospace"
-                                        font.pixelSize: KodosiTheme.fontCaption
-                                    }
-                                }
-                            }
-                            Loader {
-                                active: fRow.expanded && (fRow.modelData.lines || []).length > 0
-                                visible: active
-                                width: parent.width
-                                sourceComponent: ChangeLines {
-                                    width: parent.width
-                                    lines: fRow.modelData.lines || []
-                                    more: fRow.modelData.more === true
-                                    look: root.look
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    AbstractButton {
-        id: header
-
+    TrailHeader {
         width: Math.min(implicitWidth, root.width)
-        implicitWidth: headerRow.implicitWidth + 8
-        implicitHeight: Math.max(KodosiTheme.scaled(26), headerRow.implicitHeight + 4)
-        hoverEnabled: true
-        activeFocusOnTab: true
+        words: root.line.summary || ""
+        open: root.open
+        sign: root.asks ? question : null
+        failed: root.line.failedCount || 0
+        duration: root.line.duration || ""
+        ink: root.asks ? root.look.accent : root.look.inkFaint
+        look: root.look
         objectName: "chat.work." + root.line.id
-        Accessible.role: Accessible.Button
-        Accessible.checkable: true
-        Accessible.checked: root.open
-        Accessible.name: [root.line.summary || "", (root.line.failedCount || 0) > 0 ? qsTr("%n failed", "", root.line.failedCount) : "", root.line.duration || ""]
-            .filter(Boolean).join(", ")
-        Accessible.description: root.open ? qsTr("Hide the steps") : qsTr("Show the steps")
-        ToolTip.visible: hovered
-        ToolTip.text: Accessible.description
-        ToolTip.delay: Tip.delay
-        onClicked: {
-            root.held()
-            root.chat.toggle(root.line.id)
-        }
+        onClicked: root.toggle(root.line.id)
 
-        background: Rectangle {
-            radius: KodosiTheme.radiusXs
-            color: header.hovered ? root.look.raised : "transparent"
-            border.width: header.visualFocus ? 1.5 : 0
-            border.color: root.look.accentStrong
-        }
-        contentItem: Row {
-            id: headerRow
-            anchors.verticalCenter: parent.verticalCenter
-            leftPadding: 4
-            rightPadding: 4
-            spacing: 6
+        Component {
+            id: question
 
-            KIcon {
-                anchors.verticalCenter: parent.verticalCenter
-                width: KodosiTheme.scaled(10)
-                height: KodosiTheme.scaled(10)
-                name: "disclosure"
-                rotation: root.open ? 90 : 0
-                color: root.look.inkFaint
-                Behavior on rotation { NumberAnimation { duration: KodosiTheme.motionSnappy; easing.type: Easing.OutCubic } }
-            }
             ChatWorkSign {
-                visible: (root.line.indicator || "") === "question"
-                anchors.verticalCenter: parent.verticalCenter
                 mark: "question"
                 glyph: "ask"
                 size: 10
                 look: root.look
-            }
-            PlainLabel {
-                anchors.verticalCenter: parent.verticalCenter
-                text: root.line.summary || ""
-                color: (root.line.indicator || "") === "question" ? root.look.accent : root.look.inkFaint
-                font.pixelSize: KodosiTheme.fontFootnote
-                elide: Text.ElideRight
-            }
-            Rectangle {
-                visible: (root.line.failedCount || 0) > 0
-                anchors.verticalCenter: parent.verticalCenter
-                width: 6
-                height: 6
-                radius: 3
-                color: root.look.caution
-            }
-            PlainLabel {
-                visible: (root.line.failedCount || 0) > 0
-                anchors.verticalCenter: parent.verticalCenter
-                text: qsTr("%n failed", "", root.line.failedCount || 0)
-                color: root.look.caution
-                font.pixelSize: KodosiTheme.fontFootnote
-            }
-            PlainLabel {
-                visible: (root.line.duration || "").length > 0
-                anchors.verticalCenter: parent.verticalCenter
-                text: root.line.duration || ""
-                color: root.look.inkFaint
-                font.pixelSize: KodosiTheme.fontFootnote
             }
         }
     }
@@ -398,8 +98,7 @@ Column {
         KIcon {
             name: "picture"
             color: root.look.inkMuted
-            Layout.preferredWidth: 14
-            Layout.preferredHeight: 14
+            size: 14
         }
         PlainLabel {
             Layout.fillWidth: true
@@ -426,24 +125,15 @@ Column {
                 visible: (root.line.failedCount || 0) > 0
                 look: root.look
                 caution: true
-                dot: true
                 text: qsTr("%n failed", "", root.line.failedCount || 0)
-                onClicked: {
-                    root.held()
-                    root.chat.ensureOpen(root.line.id + ".rail")
-                    if (root.line.firstFailed)
-                        root.chat.ensureOpen(root.line.firstFailed)
-                }
+                onClicked: root.showStep(root.line.firstFailed || "")
             }
             TrailChip {
                 visible: root.reasoning.length > 0
                 look: root.look
                 active: root.thoughtOpen
                 text: qsTr("Thought")
-                onClicked: {
-                    root.held()
-                    root.chat.toggle(root.line.id + ".thought")
-                }
+                onClicked: root.toggle(root.line.id + ".thought")
             }
             TrailChip {
                 visible: root.changedFiles.length > 0
@@ -452,61 +142,21 @@ Column {
                 text: root.changedFiles.length === 1
                     ? (root.changedFiles[0].name || "")
                     : qsTr("Changed %n files", "", root.changedFiles.length)
-                added: "+" + (root.line.changedAdded ?? 0)
-                removed: "−" + (root.line.changedRemoved ?? 0)
-                onClicked: {
-                    root.held()
-                    root.chat.toggle(root.line.id + ".files")
-                }
+                change: ({ added: root.line.changedAdded, removed: root.line.changedRemoved })
+                onClicked: root.toggle(root.line.id + ".files")
             }
             TrailChip {
                 visible: (root.line.helpersCount || 0) > 0
                 look: root.look
                 text: qsTr("%n helpers", "", root.line.helpersCount || 0)
-                onClicked: {
-                    root.held()
-                    root.chat.ensureOpen(root.line.id + ".rail")
-                    if (root.line.firstHelper)
-                        root.chat.ensureOpen(root.line.firstHelper)
-                }
+                onClicked: root.showStep(root.line.firstHelper || "")
             }
-            AbstractButton {
-                id: railToggleBtn
+            TrailFold {
                 visible: root.railEntries.length > 0
-                implicitWidth: railBtnRow.implicitWidth + 14
-                implicitHeight: KodosiTheme.scaled(26)
-                hoverEnabled: true
-                activeFocusOnTab: true
-                Accessible.role: Accessible.Button
-                Accessible.checkable: true
-                Accessible.checked: root.railOpen
-                onClicked: {
-                    root.held()
-                    root.chat.toggle(root.line.id + ".rail")
-                }
-                background: Rectangle {
-                    radius: height / 2
-                    color: railToggleBtn.hovered || root.railOpen ? root.look.raised : "transparent"
-                }
-                contentItem: Row {
-                    id: railBtnRow
-                    anchors.centerIn: parent
-                    spacing: 4
-                    PlainLabel {
-                        anchors.verticalCenter: parent.verticalCenter
-                        text: root.railOpen ? qsTr("Hide steps") : qsTr("All %n steps", "", root.line.stepsCount)
-                        color: root.look.inkFaint
-                        font.pixelSize: KodosiTheme.fontCaption
-                    }
-                    KIcon {
-                        anchors.verticalCenter: parent.verticalCenter
-                        width: KodosiTheme.scaled(9)
-                        height: KodosiTheme.scaled(9)
-                        name: "disclosure"
-                        rotation: root.railOpen ? 90 : 0
-                        color: root.look.inkFaint
-                    }
-                }
+                open: root.railOpen
+                count: root.line.stepsCount || 0
+                look: root.look
+                onClicked: root.toggle(root.line.id + ".rail")
             }
         }
 
@@ -515,30 +165,9 @@ Column {
             active: root.open && (root.thoughtOnly || (root.thoughtOpen && root.reasoning.length > 0))
             visible: active
             width: parent.width
-            sourceComponent: Well {
-                width: parent.width
-                height: Math.min(160, thoughtFlick.contentHeight + 18)
+            sourceComponent: TrailThought {
+                thoughts: root.reasoning
                 look: root.look
-
-                Flickable {
-                    id: thoughtFlick
-                    anchors.fill: parent
-                    anchors.margins: 9
-                    contentWidth: width
-                    contentHeight: thoughtWords.implicitHeight
-                    clip: true
-                    boundsBehavior: Flickable.StopAtBounds
-                    ScrollBar.vertical: KScrollBar {}
-
-                    KReadOnlyText {
-                        id: thoughtWords
-                        width: thoughtFlick.width
-                        text: root.reasoning.join("\n\n")
-                        color: root.look.inkMuted
-                        font.pixelSize: KodosiTheme.fontFootnote
-                        selectionColor: root.look.accent
-                    }
-                }
             }
         }
 
@@ -546,118 +175,103 @@ Column {
             active: root.filesOpen && root.changedFiles.length > 0
             visible: active
             width: parent.width
-            sourceComponent: ChangedFilesPanel {
-                width: parent.width
+            sourceComponent: ChangedFiles {
                 files: root.changedFiles
+                look: root.look
+                onHeld: root.held()
             }
         }
 
-        Item {
+        StepRail {
+            id: rail
+
             visible: root.showRail && root.railEntries.length > 0
             width: parent.width
-            implicitHeight: railColumn.implicitHeight + 4
+            look: root.look
 
-            Rectangle {
-                x: 10
-                y: 14
-                width: 1
-                height: Math.max(0, railColumn.implicitHeight - 28)
-                color: root.look.hairline
-            }
-            Column {
-                id: railColumn
-                x: 24
-                width: parent.width - 24
-                spacing: 2
+            Repeater {
+                id: steps
+                model: Models.KeyedList { values: root.open && root.showRail ? root.railEntries : [] }
+                onCountChanged: if (root.locating) Qt.callLater(root.locateStep)
 
-                Repeater {
-                    id: steps
-                    model: Models.KeyedList { values: root.open && root.showRail ? root.railEntries : [] }
-                    onCountChanged: if (root.locating) Qt.callLater(root.locateStep)
+                Loader {
+                    id: entryLoader
+                    required property var modelData
+                    width: parent.width
+                    sourceComponent: modelData.kind === "fileBatch" ? batchComponent : stepComponent
 
-                    Loader {
-                        id: entryLoader
-                        required property var modelData
-                        width: railColumn.width
-                        sourceComponent: modelData.kind === "fileBatch" ? batchComponent : stepComponent
-
-                        Component {
-                            id: stepComponent
-                            ChatStep {
-                                width: entryLoader.width
-                                step: entryLoader.modelData
-                                chat: root.chat
-                                look: root.look
-                                onHeld: root.held()
-                                onLinkActivated: link => root.linkActivated(link)
-                                onPictureOpened: name => root.pictureOpened(name)
-                            }
+                    Component {
+                        id: stepComponent
+                        ChatStep {
+                            step: entryLoader.modelData
+                            chat: root.chat
+                            look: root.look
+                            onHeld: root.held()
+                            onLinkActivated: link => root.linkActivated(link)
+                            onPictureOpened: name => root.pictureOpened(name)
                         }
-                        Component {
-                            id: batchComponent
-                            Column {
-                                id: batchCol
-                                readonly property var batch: entryLoader.modelData
-                                readonly property bool batchOpen: root.chat.opened.indexOf(batch.id) >= 0
-                                width: entryLoader.width
-                                spacing: 4
+                    }
+                    Component {
+                        id: batchComponent
+                        Column {
+                            id: batchCol
+                            readonly property var batch: entryLoader.modelData
+                            readonly property bool batchOpen: root.thread.opened.includes(batch.id)
+                            spacing: 4
 
-                                AbstractButton {
-                                    id: batchBtn
-                                    width: parent.width
-                                    implicitHeight: KodosiTheme.scaled(28)
-                                    hoverEnabled: true
-                                    onClicked: {
-                                        root.held()
-                                        root.chat.toggle(batchCol.batch.id)
-                                    }
-                                    StepMark {
-                                        look: root.look
-                                        color: root.look.surface
+                            KKey {
+                                id: batchBtn
+                                width: parent.width
+                                implicitHeight: KodosiTheme.scaled(28)
+                                focusInk: root.look.accentStrong
+                                text: qsTr("Changed %n files", "", batchCol.batch.count || 0)
+                                onClicked: root.toggle(batchCol.batch.id)
+                                StepMark {
+                                    look: root.look
+                                    color: root.look.surface
 
-                                        KIcon {
-                                            anchors.centerIn: parent
-                                            width: 10
-                                            height: 10
-                                            name: "edit"
-                                            color: root.look.inkMuted
-                                        }
-                                    }
-                                    background: Rectangle {
-                                        radius: KodosiTheme.radiusXs
-                                        color: batchBtn.hovered ? root.look.raised : "transparent"
-                                    }
-                                    contentItem: RowLayout {
-                                        spacing: 8
-                                        PlainLabel {
-                                            Layout.fillWidth: true
-                                            text: qsTr("Changed %n files", "", batchCol.batch.count || 0)
-                                            color: root.look.ink
-                                            font.pixelSize: KodosiTheme.fontFootnote
-                                        }
-                                        PlainLabel { text: "+" + (batchCol.batch.added ?? 0); color: root.look.ready; font.family: "monospace"; font.pixelSize: KodosiTheme.fontCaption }
-                                        PlainLabel { text: "−" + (batchCol.batch.removed ?? 0); color: root.look.danger; font.family: "monospace"; font.pixelSize: KodosiTheme.fontCaption }
-                                        KIcon {
-                                            Layout.preferredWidth: KodosiTheme.scaled(10)
-                                            Layout.preferredHeight: Layout.preferredWidth
-                                            name: "disclosure"
-                                            rotation: batchCol.batchOpen ? 90 : 0
-                                            color: root.look.inkFaint
-                                        }
+                                    KIcon {
+                                        anchors.centerIn: parent
+                                        size: 10
+                                        name: "edit"
+                                        color: root.look.inkMuted
                                     }
                                 }
-                                Loader {
-                                    active: batchCol.batchOpen
-                                    visible: active
-                                    width: parent.width
-                                    sourceComponent: ChangedFilesPanel {
-                                        width: parent.width
-                                        files: batchCol.batch.files || []
-                                        targetKey: {
-                                            const prefix = (batchCol.batch.id || "") + ":"
-                                            return root.findTarget.startsWith(prefix) ? root.findTarget.slice(prefix.length) : ""
-                                        }
+                                background: Rectangle {
+                                    radius: KodosiTheme.radiusXs
+                                    color: batchBtn.hovered ? root.look.raised : "transparent"
+                                }
+                                contentItem: RowLayout {
+                                    spacing: 8
+                                    PlainLabel {
+                                        Layout.fillWidth: true
+                                        text: batchBtn.text
+                                        color: root.look.ink
+                                        font.pixelSize: KodosiTheme.fontFootnote
                                     }
+                                    ChangeCount {
+                                        added: batchCol.batch.added ?? 0
+                                        removed: batchCol.batch.removed ?? 0
+                                        look: root.look
+                                    }
+                                    FoldTriangle {
+                                        open: batchCol.batchOpen
+                                        color: root.look.inkFaint
+                                    }
+                                }
+                            }
+                            Loader {
+                                active: batchCol.batchOpen
+                                visible: active
+                                width: parent.width
+                                sourceComponent: ChangedFiles {
+                                    files: batchCol.batch.files || []
+                                    look: root.look
+                                    targetKey: {
+                                        const prefix = (batchCol.batch.id || "") + ":"
+                                        return root.findTarget.startsWith(prefix) ? root.findTarget.slice(prefix.length) : ""
+                                    }
+                                    onHeld: root.held()
                                 }
                             }
                         }

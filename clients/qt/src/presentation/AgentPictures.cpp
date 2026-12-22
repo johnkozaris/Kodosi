@@ -132,6 +132,8 @@ std::optional<qint64> readyPicture(QIODevice& source, const QString& file)
 
 void removePictureFiles(QStringList files)
 {
+    if (files.isEmpty())
+        return;
     QThreadPool::globalInstance()->start([files = std::move(files)] {
         for (const auto& file : files)
             QFile::remove(file);

@@ -58,7 +58,6 @@ Item {
                 Layout.fillWidth: true
                 placeholderText: qsTr("Project name")
                 objectName: "project.create.name"
-                Accessible.id: objectName
                 onAccepted: {
                     if (submit.enabled)
                         submit.clicked();
@@ -75,7 +74,6 @@ Item {
                     working: Models.Projects.busy
                     enabled: name.text.trim().length > 0 && !Models.Projects.busy
                     objectName: "project.create"
-                    Accessible.id: objectName
                     onClicked: Models.Projects.create(name.text)
                 }
             }

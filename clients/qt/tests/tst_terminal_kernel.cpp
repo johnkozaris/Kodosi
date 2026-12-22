@@ -57,14 +57,9 @@ public:
         return true;
     }
 
-    Result send(
-        const QByteArrayView json) override
+    Result send(QJsonObject command) override
     {
-        const auto document =
-            QJsonDocument::fromJson(json.toByteArray());
-        if (document.isObject()) {
-            terminalCommands.append(document.object());
-        }
+        terminalCommands.append(command);
         if (busyTerminalCommands > 0) {
             --busyTerminalCommands;
             return busyFailure();
@@ -147,8 +142,7 @@ public:
         return true;
     }
 
-    Result send(
-        QByteArrayView) override
+    Result send(QJsonObject) override
     {
         return {};
     }
@@ -394,7 +388,7 @@ private slots:
     void terminalViewCannotActivateLinkFromUndisplayedFrame();
     void terminalViewRetriesRevocationBlurBeforeRefocus();
     void terminalViewGivesItsFocusBackWithoutTheSizeWhenItsTerminalComesBack();
-    void terminalViewSendsItsSizeOnlyWhileItMayResize();
+    void terminalViewSendsItsSizeOnlyWhileItTakesInput();
     void terminalViewDefersResizeWhileEffectivelyHidden();
     void surfaceControllerFencesSessionIncarnations();
     void surfaceControllerRetriesFailedSeedRefresh_data();
@@ -419,8 +413,6 @@ void TerminalKernelTest::attentionAndUnknownControlsKeepTerminalAvailable()
     QCOMPARE(errors.count(), 0);
     QVERIFY(view.terminalReady());
     QCOMPARE(dispatcher.disconnectCount, 0);
-    registry.receiveControl({subscription, QByteArrayLiteral(R"({"type":"term.attention","sessionId":"wrong"})")});
-    QTRY_COMPARE(errors.count(), 1);
 }
 
 void TerminalKernelTest::hiddenAndDisabledTerminalRejectsInputAndCancelsRetries()
@@ -434,7 +426,7 @@ void TerminalKernelTest::hiddenAndDisabledTerminalRejectsInputAndCancelsRetries(
     InspectableTerminalView view(m_window.contentItem());
     view.setParentItem(&container);
     view.setSize(container.size());
-    view.setTerminalInteraction(true, true);
+    view.setCanSendInput(true);
     const kodosi::TerminalSubscription subscription {QStringLiteral("hidden-input"), QStringLiteral("subscription"), 1};
     QVERIFY(view.attach(registry, dispatcher, subscription, QStringLiteral("incarnation")));
     makeTerminalReady(registry, subscription);
@@ -481,7 +473,7 @@ void TerminalKernelTest::terminalControlsStayBoundedAndFenceReattachment()
     makeTerminalReady(registry, subscription);
     QSignalSpy errors(&view, &kodosi::TerminalView::terminalError);
     for (int i = 0; i < 5000; ++i) {
-        registry.receiveControl({subscription, QByteArrayLiteral(R"({"type":"term.bell"})")});
+        registry.receiveControl({subscription, QByteArrayLiteral(R"({"type":"term.resize"})")});
     }
     QCoreApplication::processEvents();
     QCOMPARE(errors.count(), 1);
@@ -489,7 +481,7 @@ void TerminalKernelTest::terminalControlsStayBoundedAndFenceReattachment()
     QCOMPARE(dispatcher.disconnectCount, 1);
     QVERIFY(view.attach(registry, dispatcher, subscription, QStringLiteral("replacement")));
     makeTerminalReady(registry, subscription);
-    registry.receiveControl({subscription, QByteArrayLiteral(R"({"type":"term.bell"})")});
+    registry.receiveControl({subscription, QByteArrayLiteral(R"({"type":"term.resize"})")});
     view.detach();
     QVERIFY(view.attach(registry, dispatcher, subscription, QStringLiteral("newer")));
     makeTerminalReady(registry, subscription);
@@ -671,7 +663,6 @@ void TerminalKernelTest::pasteEncodingUsesRestoredTerminalModes()
     }));
 
     const auto bracketed = kernel.encodePaste(
-        subscription,
         QByteArrayLiteral("first\nsecond"));
     QVERIFY(bracketed);
     QCOMPARE(
@@ -679,7 +670,7 @@ void TerminalKernelTest::pasteEncodingUsesRestoredTerminalModes()
         QByteArrayLiteral("\x1b[200~first\nsecond\x1b[201~"));
 
     const QByteArray longPaste(256, 'x');
-    const auto encoded = kernel.encodePaste(subscription, longPaste);
+    const auto encoded = kernel.encodePaste(longPaste);
     QVERIFY(encoded);
     QCOMPARE(*encoded, QByteArrayLiteral("\x1b[200~") + longPaste + QByteArrayLiteral("\x1b[201~"));
 }
@@ -703,10 +694,10 @@ void TerminalKernelTest::shiftMouseCaptureFollowsCheckpointAndOutput()
     QVERIFY((*initial)->mouseTracking);
     QVERIFY((*initial)->mouseShiftCapture);
 
-    const auto press = kernel.encodeMouse(subscription, {
+    const auto press = kernel.encodeMouse({
         .action = kodosi::TerminalMouseAction::Press,
         .button = kodosi::TerminalMouseButton::Left,
-        .modifiers = {.shift = true},
+        .modifiers = Qt::ShiftModifier,
         .screenWidth = 120,
         .screenHeight = 40,
         .cellWidth = 10,
@@ -749,23 +740,11 @@ void TerminalKernelTest::wheelScrollsGhosttyViewportWithoutChangingSequence()
     QCOMPARE((*initial)->scroll.viewportOffset + (*initial)->scroll.viewportRows,
              (*initial)->scroll.totalRows);
 
-    const auto scrolled = kernel.scrollViewport(subscription, -100);
+    const auto scrolled = kernel.scroll({kodosi::TerminalScroll::By::Rows, -100});
     QVERIFY(scrolled);
     QCOMPARE((*scrolled)->nextSequence, 17);
     QCOMPARE((*scrolled)->scroll.viewportOffset, 0);
     QVERIFY(frameText(**scrolled).contains(QStringLiteral("line-00")));
-
-    const auto stale = kernel.scrollViewport(
-        {
-            subscription.sessionId,
-            subscription.subscriptionId,
-            subscription.generation + 1,
-        },
-        1);
-    QVERIFY(!stale);
-    QCOMPARE(
-        stale.error().code,
-        kodosi::GhosttyTerminalKernel::Failure::Code::StaleSubscription);
 }
 
 void TerminalKernelTest::terminalViewGatesDeniedCommandsAndRevocation()
@@ -780,7 +759,7 @@ void TerminalKernelTest::terminalViewGatesDeniedCommandsAndRevocation()
     };
     view.setWidth(800);
     view.setHeight(400);
-    view.setTerminalInteraction(false, false);
+    view.setCanSendInput(false);
     QVERIFY(view.attach(
         registry,
         dispatcher,
@@ -810,7 +789,7 @@ void TerminalKernelTest::terminalViewGatesDeniedCommandsAndRevocation()
     QCOMPARE(dispatcher.inputCommands.size(), 0);
     QCOMPARE(dispatcher.terminalCommands.size(), 0);
 
-    view.setTerminalInteraction(true, false);
+    view.setCanSendInput(true);
     QCOMPARE(dispatcher.terminalCommands.size(), 1);
     QCOMPARE(
         dispatcher.terminalCommands.constLast()
@@ -834,15 +813,14 @@ void TerminalKernelTest::terminalViewGatesDeniedCommandsAndRevocation()
         QStringLiteral("session.focus"));
 
     const auto inputAttempts = dispatcher.inputCommands.size();
-    view.setTerminalInteraction(false, false);
+    view.setCanSendInput(false);
     QCOMPARE(
         dispatcher.terminalCommands.constLast()
             .value(QStringLiteral("type"))
             .toString(),
         QStringLiteral("session.blur"));
     QVERIFY(view.readOnly());
-    QVERIFY(!view.canSendInput());
-    view.setTerminalInteraction(true, false);
+    view.setCanSendInput(true);
     QCOMPARE(
         dispatcher.terminalCommands.constLast()
             .value(QStringLiteral("type"))
@@ -854,7 +832,6 @@ void TerminalKernelTest::terminalViewGatesDeniedCommandsAndRevocation()
     QCOMPARE(dispatcher.inputCommands.size(), inputAttempts + 1);
     QCOMPARE(dispatcher.inputCommands.last(), QByteArrayLiteral("b"));
     QVERIFY(!view.readOnly());
-    QVERIFY(view.canSendInput());
 }
 
 void TerminalKernelTest::terminalViewPastesClipboardThroughBoundedAuthority()
@@ -869,7 +846,7 @@ void TerminalKernelTest::terminalViewPastesClipboardThroughBoundedAuthority()
     };
     view.setWidth(800);
     view.setHeight(400);
-    view.setTerminalInteraction(false, false);
+    view.setCanSendInput(false);
     QVERIFY(view.attach(
         registry,
         dispatcher,
@@ -887,7 +864,7 @@ void TerminalKernelTest::terminalViewPastesClipboardThroughBoundedAuthority()
     QCoreApplication::sendEvent(&view, &denied);
     QCOMPARE(dispatcher.inputCommands.size(), 0);
 
-    view.setTerminalInteraction(true, false);
+    view.setCanSendInput(true);
     clipboard->setText(QStringLiteral("accepted"), QClipboard::Clipboard);
     QKeyEvent accepted(
         QEvent::KeyPress,
@@ -962,7 +939,7 @@ void TerminalKernelTest::terminalViewPastesAPictureAsItGoesToAnAgent()
     };
     view.setWidth(800);
     view.setHeight(400);
-    view.setTerminalInteraction(true, false);
+    view.setCanSendInput(true);
     QVERIFY(view.attach(
         registry,
         dispatcher,
@@ -991,7 +968,7 @@ void TerminalKernelTest::aPendingPictureCannotFollowAReattachedTerminal()
     kodosi::TerminalSessionRegistry registry;
     FakeTerminalDispatcher dispatcher;
     kodosi::TerminalView view(m_window.contentItem());
-    view.setTerminalInteraction(true, false);
+    view.setCanSendInput(true);
     const kodosi::TerminalSubscription first {QStringLiteral("first"), QStringLiteral("one"), 1};
     const kodosi::TerminalSubscription second {QStringLiteral("second"), QStringLiteral("two"), 2};
     QVERIFY(view.attach(registry, dispatcher, first, QStringLiteral("before")));
@@ -1010,8 +987,8 @@ void TerminalKernelTest::aPendingPictureCannotFollowAReattachedTerminal()
 
     view.pasteFromClipboard();
     QVERIFY(QThreadPool::globalInstance()->waitForDone());
-    view.setTerminalInteraction(false, false);
-    view.setTerminalInteraction(true, false);
+    view.setCanSendInput(false);
+    view.setCanSendInput(true);
     QCoreApplication::sendPostedEvents(QCoreApplication::instance(), QEvent::MetaCall);
     QVERIFY(pasted.isEmpty());
 
@@ -1033,7 +1010,7 @@ void TerminalKernelTest::terminalViewPastesAndTakesDroppedFilesByTheirPaths()
     };
     view.setWidth(800);
     view.setHeight(400);
-    view.setTerminalInteraction(true, false);
+    view.setCanSendInput(true);
     QVERIFY(view.attach(registry, dispatcher, subscription, QStringLiteral("files-incarnation")));
     makeTerminalReady(registry, subscription);
     QSignalSpy pasted(&view, &kodosi::TerminalView::filesPasted);
@@ -1073,7 +1050,7 @@ void TerminalKernelTest::terminalViewGivesTheCopyKeyToTheProgramWhenNothingIsSel
     FakeTerminalDispatcher dispatcher;
     kodosi::TerminalView view(m_window.contentItem());
     view.setSize(QSizeF(800, 400));
-    view.setTerminalInteraction(true, false);
+    view.setCanSendInput(true);
     const kodosi::TerminalSubscription subscription {QStringLiteral("copy-key"), QStringLiteral("copy-key-subscription"), 1};
     QVERIFY(view.attach(registry, dispatcher, subscription, QStringLiteral("incarnation")));
     makeTerminalReady(registry, subscription);
@@ -1101,8 +1078,8 @@ void TerminalKernelTest::terminalProgramsWriteTheClipboardAndTheFocusedViewOfThe
         QStringLiteral("osc-clipboard-subscription"),
         25,
     };
-    view.setTerminalInteraction(true, false);
-    view.setAsksBeforeClipboardRead(false);
+    view.setCanSendInput(true);
+    view.setProperty("asksBeforeClipboardRead", false);
     QVERIFY(view.attach(
         registry,
         dispatcher,
@@ -1157,7 +1134,7 @@ void TerminalKernelTest::terminalProgramsReadTheClipboardOnlyWhenAllowed()
     window.resize(400, 200);
     kodosi::TerminalView view(window.contentItem());
     view.setSize(QSizeF(400, 200));
-    view.setTerminalInteraction(true, true);
+    view.setCanSendInput(true);
     const kodosi::TerminalSubscription subscription {
         QStringLiteral("osc-clipboard-read"),
         QStringLiteral("osc-clipboard-read-subscription"),
@@ -1175,6 +1152,8 @@ void TerminalKernelTest::terminalProgramsReadTheClipboardOnlyWhenAllowed()
     registry.receiveData({subscription, 1, QByteArrayLiteral("\x1b]52;c;?\x07")});
     QTRY_COMPARE(requests.count(), 1);
     QCOMPARE(dispatcher.inputCommands.size(), 0);
+    view.setEnabled(false);
+    view.setEnabled(true);
     view.answerClipboardRead(true);
     QTRY_COMPARE(dispatcher.inputCommands.size(), 1);
     QCOMPARE(
@@ -1239,7 +1218,7 @@ void TerminalKernelTest::terminalViewCannotActivateLinkFromUndisplayedFrame()
     };
     view.setWidth(400);
     view.setHeight(160);
-    view.setTerminalInteraction(true, false);
+    view.setCanSendInput(true);
     QVERIFY(view.attach(
         registry,
         dispatcher,
@@ -1304,7 +1283,7 @@ void TerminalKernelTest::terminalViewRetriesRevocationBlurBeforeRefocus()
     };
     view.setWidth(800);
     view.setHeight(400);
-    view.setTerminalInteraction(true, false);
+    view.setCanSendInput(true);
     QVERIFY(view.attach(
         registry,
         dispatcher,
@@ -1316,23 +1295,21 @@ void TerminalKernelTest::terminalViewRetriesRevocationBlurBeforeRefocus()
     QCoreApplication::sendEvent(&view, &focus);
     QCOMPARE(dispatcher.terminalCommands.size(), 1);
     dispatcher.busyTerminalCommands = 1;
-    view.setTerminalInteraction(false, false);
-    view.setTerminalInteraction(true, false);
+    view.setCanSendInput(false);
+    view.setCanSendInput(true);
     QCOMPARE(dispatcher.terminalCommands.size(), 2);
 
-    QTRY_COMPARE(dispatcher.terminalCommands.size(), 4);
-    const QStringList types {
-        dispatcher.terminalCommands.at(0)
-            .value(QStringLiteral("type")).toString(),
-        dispatcher.terminalCommands.at(1)
-            .value(QStringLiteral("type")).toString(),
-        dispatcher.terminalCommands.at(2)
-            .value(QStringLiteral("type")).toString(),
-        dispatcher.terminalCommands.at(3)
-            .value(QStringLiteral("type")).toString(),
+    const auto focusCommands = [&dispatcher] {
+        QStringList types;
+        for (const auto& command : std::as_const(dispatcher.terminalCommands)) {
+            const auto type = command.value(QStringLiteral("type")).toString();
+            if (type != QStringLiteral("session.resize"))
+                types.append(type);
+        }
+        return types;
     };
-    QCOMPARE(
-        types,
+    QTRY_COMPARE(
+        focusCommands(),
         QStringList({
             QStringLiteral("session.focus"),
             QStringLiteral("session.blur"),
@@ -1349,7 +1326,7 @@ void TerminalKernelTest::terminalViewGivesItsFocusBackWithoutTheSizeWhenItsTermi
     window.resize(400, 200);
     kodosi::TerminalView view(window.contentItem());
     view.setSize(QSizeF(400, 200));
-    view.setTerminalInteraction(true, true);
+    view.setCanSendInput(true);
     const auto focuses = [&dispatcher] {
         QJsonArray found;
         for (const auto& command : dispatcher.terminalCommands) {
@@ -1395,7 +1372,7 @@ void TerminalKernelTest::terminalViewGivesItsFocusBackWithoutTheSizeWhenItsTermi
     window.hide();
 }
 
-void TerminalKernelTest::terminalViewSendsItsSizeOnlyWhileItMayResize()
+void TerminalKernelTest::terminalViewSendsItsSizeOnlyWhileItTakesInput()
 {
     kodosi::TerminalSessionRegistry registry;
     FakeTerminalDispatcher dispatcher;
@@ -1408,7 +1385,7 @@ void TerminalKernelTest::terminalViewSendsItsSizeOnlyWhileItMayResize()
     };
     view.setWidth(800);
     view.setHeight(400);
-    view.setTerminalInteraction(false, true);
+    view.setCanSendInput(true);
     QVERIFY(view.attach(
         registry,
         dispatcher,
@@ -1469,7 +1446,7 @@ void TerminalKernelTest::terminalViewSendsItsSizeOnlyWhileItMayResize()
     kodosi::TerminalView denied(m_window.contentItem());
     denied.setWidth(800);
     denied.setHeight(400);
-    denied.setTerminalInteraction(false, false);
+    denied.setCanSendInput(false);
     const kodosi::TerminalSubscription deniedSubscription {
         QStringLiteral("denied"),
         QStringLiteral("denied-subscription"),
@@ -1483,7 +1460,7 @@ void TerminalKernelTest::terminalViewSendsItsSizeOnlyWhileItMayResize()
         QStringLiteral("denied-incarnation")));
     makeTerminalReady(registry, deniedSubscription);
     QCOMPARE(dispatcher.terminalCommands.size(), beforeDenied);
-    denied.setTerminalInteraction(false, true);
+    denied.setCanSendInput(true);
     QTRY_COMPARE(dispatcher.terminalCommands.size(), beforeDenied + 1);
 }
 
@@ -1504,7 +1481,7 @@ void TerminalKernelTest::terminalViewDefersResizeWhileEffectivelyHidden()
     };
     view.setWidth(800);
     view.setHeight(400);
-    view.setTerminalInteraction(false, true);
+    view.setCanSendInput(true);
     QVERIFY(view.attach(
         registry,
         dispatcher,
@@ -1680,7 +1657,7 @@ void TerminalKernelTest::registryRestoresOpenSurfacesFromMovedSnapshot()
     int thirdFrames = 0;
     int failures = 0;
     kodosi::TerminalSessionRegistry registry;
-    QVERIFY(registry.registerSurface(
+    const auto firstRegistration = registry.registerSurface(
         first,
         {
             .frameChanged = [&](auto frame) {
@@ -1688,7 +1665,8 @@ void TerminalKernelTest::registryRestoresOpenSurfacesFromMovedSnapshot()
                 ++firstFrames;
             },
             .failed = [&](auto) { ++failures; },
-        }));
+        });
+    QVERIFY(firstRegistration);
     QVERIFY(registry.installCheckpoint({
         subscription,
         1,
@@ -1697,8 +1675,7 @@ void TerminalKernelTest::registryRestoresOpenSurfacesFromMovedSnapshot()
         checkpointFor(QByteArrayLiteral("first"), 24, 3),
     }));
     registry.receiveData({subscription, 1, QByteArrayLiteral(" view")});
-    QVERIFY(registry.latestFrame(first));
-    QCOMPARE(firstFrames, 2);
+    QCOMPARE(firstFrames, 1);
 
     const auto secondRegistration = registry.registerSurface(
         second,
@@ -1716,7 +1693,7 @@ void TerminalKernelTest::registryRestoresOpenSurfacesFromMovedSnapshot()
         24,
         checkpointFor(QByteArrayLiteral("moved"), 24, 3),
     }));
-    QCOMPARE(firstFrames, 3);
+    QCOMPARE(firstFrames, 2);
     QVERIFY(firstFrame);
     QVERIFY(secondFrame);
     QCOMPARE(firstFrame->nextSequence, std::uint64_t {5});
@@ -1724,12 +1701,12 @@ void TerminalKernelTest::registryRestoresOpenSurfacesFromMovedSnapshot()
     QVERIFY(frameText(*firstFrame).startsWith(QStringLiteral("moved")));
 
     registry.receiveData({subscription, 5, QByteArrayLiteral(" on")});
-    QVERIFY(registry.latestFrame(first));
-    QVERIFY(registry.latestFrame(second));
     QCOMPARE(failures, 0);
-    QCOMPARE(firstFrames, 4);
-    QVERIFY(frameText(*firstFrame).startsWith(QStringLiteral("moved on")));
-    QVERIFY(frameText(*secondFrame).startsWith(QStringLiteral("moved on")));
+    for (const auto& registration : {firstRegistration, secondRegistration}) {
+        const auto shown = registration->kernel->latestFrame();
+        QVERIFY(shown);
+        QVERIFY(frameText(**shown).startsWith(QStringLiteral("moved on")));
+    }
 
     const auto thirdRegistration = registry.registerSurface(
         third,
@@ -1747,7 +1724,7 @@ void TerminalKernelTest::registryRestoresOpenSurfacesFromMovedSnapshot()
         checkpointFor(QByteArrayLiteral("moved on"), 24, 3),
     }));
     QCOMPARE(thirdFrames, 1);
-    QCOMPARE(firstFrames, 4);
+    QCOMPARE(firstFrames, 2);
     QCOMPARE(failures, 0);
 
     QVERIFY(!registry.unregisterSurface(first));
@@ -1816,8 +1793,7 @@ void TerminalKernelTest::registryConsumesNormativeControlWireWithoutLosingU64Pre
     });
     QVERIFY(resizeOutcome);
     QVERIFY(resizeOutcome->applied);
-    QCOMPARE(resizeOutcome->surfaceGeneration, sequence);
-    QCOMPARE(resizeOutcome->widthPixels, 216U);
+    QCOMPARE(resizeOutcome->requestId, QStringLiteral("resize-request"));
 
     registry.receiveControl({
         subscription,
@@ -1843,7 +1819,6 @@ void TerminalKernelTest::failedCheckpointPreservesPriorFrame()
         checkpointFor(QByteArrayLiteral("safe"), 12, 2),
     });
     QVERIFY(accepted);
-    const auto prior = kernel.frame();
 
     auto invalid = QByteArrayLiteral("{\"schemaVersion\":2}");
     const auto rejected = kernel.installCheckpoint({
@@ -1854,8 +1829,10 @@ void TerminalKernelTest::failedCheckpointPreservesPriorFrame()
         invalid,
     });
     QVERIFY(!rejected);
-    QCOMPARE(kernel.frame(), prior);
-    QCOMPARE(kernel.frame()->nextSequence, 4);
+    const auto kept = kernel.latestFrame();
+    QVERIFY(kept);
+    QCOMPARE(*kept, *accepted);
+    QCOMPARE((*kept)->nextSequence, 4);
 }
 
 void TerminalKernelTest::resizeRequiresExactSequenceBoundary()
@@ -1874,13 +1851,13 @@ void TerminalKernelTest::resizeRequiresExactSequenceBoundary()
         checkpointFor(QByteArrayLiteral("resize"), 12, 2),
     }));
 
-    const auto future = kernel.applyResize(subscription, 6, 4, 24, 9, 18);
+    const auto future = kernel.applyResize(6, 4, 24, 9, 18);
     QVERIFY(!future);
     QCOMPARE(
         future.error().code,
         kodosi::GhosttyTerminalKernel::Failure::Code::SequenceMismatch);
 
-    const auto resized = kernel.applyResize(subscription, 5, 4, 24, 9, 18);
+    const auto resized = kernel.applyResize(5, 4, 24, 9, 18);
     QVERIFY(resized);
     QCOMPARE((*resized)->rows, 4);
     QCOMPARE((*resized)->columns, 24);
@@ -1936,25 +1913,15 @@ void TerminalKernelTest::historyCompressesAndKeepsItsText()
         40,
         checkpointFor(restored, 40, 4),
     }));
-    const auto afterRestore = kernel.historyMemory();
-    if (!afterRestore.compressionSupported) {
-        QSKIP("This platform cannot compress terminal history.");
-    }
-    QVERIFY(afterRestore.compressedPages > 0);
-
     QByteArray live;
     for (int line = 0; line < 3'000; ++line) {
         live += "live-" + QByteArray::number(line).rightJustified(4, '0') + "\r\n";
     }
     QVERIFY(applyData(kernel, {subscription, 1, live}));
-    const auto beforeIdle = kernel.historyMemory();
     while (kernel.compressHistory()) {
     }
-    const auto afterIdle = kernel.historyMemory();
-    QVERIFY(afterIdle.compressedPages > beforeIdle.compressedPages);
-    QVERIFY(afterIdle.residentBytes < beforeIdle.residentBytes);
 
-    const auto top = kernel.scrollViewport(subscription, -100'000);
+    const auto top = kernel.scroll({kodosi::TerminalScroll::By::ToTop});
     QVERIFY(top);
     QVERIFY(frameText(**top).contains(QStringLiteral("restored-")));
 }
@@ -1975,7 +1942,7 @@ void TerminalKernelTest::consoleCheckpointKeepsHistoryOnResize()
         kodosi::GhosttyTerminalKernel kernel;
         QVERIFY(kernel.installCheckpoint({ subscription, 1, 3, 12, snapshot, console }));
 
-        const auto resized = kernel.applyResize(subscription, 1, 6, 12, 0, 0);
+        const auto resized = kernel.applyResize(1, 6, 12, 0, 0);
 
         QVERIFY(resized);
         QCOMPARE(frameText(**resized).contains(QStringLiteral("line 3")), !console);

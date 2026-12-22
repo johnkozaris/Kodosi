@@ -80,11 +80,10 @@ KPopover {
                     Accessible.ignored: true
                     anchors.centerIn: parent
                     color: KodosiTheme.danger
-                    height: 28
                     name: "warning"
                     objectName: "startup.failure.icon"
                     visible: root.failed
-                    width: 28
+                    size: 28
                 }
             }
             PlainLabel {
@@ -124,7 +123,6 @@ KPopover {
                 KButton {
                     id: retryButton
 
-                    Accessible.id: objectName
                     Accessible.name: text
                     iconName: "refresh"
                     objectName: "startup.retry"
@@ -134,7 +132,6 @@ KPopover {
                     onClicked: Models.ApplicationLifecycle.retry()
                 }
                 KButton {
-                    Accessible.id: objectName
                     Accessible.name: text
                     objectName: "startup.restartHost"
                     text: Models.ApplicationLifecycle.hostSessions === 0 ? qsTr("Restart Kodosi") : qsTr("Restart it and end its sessions")

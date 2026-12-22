@@ -2,7 +2,6 @@ pragma ComponentBehavior: Bound
 
 import Kodosi 1.0
 import QtQuick
-import QtQuick.Controls.Basic
 import Kodosi.Models 1.0 as Models
 
 KMenu {
@@ -135,7 +134,7 @@ KMenu {
                 Repeater {
                     model: section.modelData.rows
 
-                    delegate: AbstractButton {
+                    delegate: KKey {
                         id: account
 
                         required property var modelData
@@ -144,16 +143,12 @@ KMenu {
 
                         width: section.width
                         height: section.grouped ? groups.implicitHeight + 36 : section.windows.length > 0 ? 50 : 38
-                        hoverEnabled: true
-                        activeFocusOnTab: true
+                        tip: modelData.identity || modelData.title
+                        underlined: true
                         objectName: "sidebar.usage." + section.modelData.agent + "." + modelData.name
-                        Accessible.role: Accessible.Button
                         Accessible.name: [modelData.title, Models.DesktopSettings.agentLabel(section.modelData.agent)]
                             .concat(usage ? usage.limits.map(limit => Models.Launcher.spokenWithReset(limit, root.now)) : []).join(", ")
                         Accessible.description: qsTr("Opens the launcher with this account")
-                        ToolTip.visible: hovered
-                        ToolTip.text: modelData.identity || modelData.title
-                        ToolTip.delay: Tip.delay
                         onClicked: root.startRequested(section.modelData.agent, modelData.name)
                         Keys.onReturnPressed: clicked()
                         Keys.onEnterPressed: clicked()
@@ -255,7 +250,6 @@ KMenu {
                             }
 
                         }
-                        KFocusIndicator { active: account.visualFocus }
                     }
                 }
             }

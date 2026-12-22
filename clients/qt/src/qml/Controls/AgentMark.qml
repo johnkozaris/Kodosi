@@ -86,8 +86,7 @@ Item {
     KIcon {
         anchors.centerIn: parent
         visible: root.kind === "shell" && !root.asRoot
-        width: Math.round(root.size * 0.68)
-        height: width
+        size: Math.round(root.size * 0.68)
         name: "prompt"
         color: root.dimmed ? KodosiTheme.mix(root.tint, KodosiTheme.ink, 0.35) : KodosiTheme.onTint
     }
@@ -98,8 +97,7 @@ Item {
 
         KIcon {
             anchors.verticalCenter: parent.verticalCenter
-            width: Math.round(root.size * 0.53)
-            height: width
+            size: Math.round(root.size * 0.53)
             name: "hash"
             color: root.dimmed ? KodosiTheme.alpha(KodosiTheme.darkLook.caution, 0.7) : KodosiTheme.darkLook.caution
         }

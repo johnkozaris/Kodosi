@@ -42,6 +42,17 @@ QString ChatWords::modeIcon(const QString& mode)
     return icons.value(mode);
 }
 
+QString ChatWords::trail(int steps, int decisions)
+{
+    if (steps == 0 && decisions == 0)
+        return tr("Thought");
+    const auto decided = tr("%n decisions", "", decisions);
+    if (steps == 0)
+        return decided;
+    const auto done = tr("%n steps", "", steps);
+    return decisions > 0 ? tr("%1, %2").arg(done, decided) : done;
+}
+
 QString ChatWords::duration(qint64 ms)
 {
     const auto seconds = ms / 1000 + (ms % 1000 >= 500 ? 1 : 0);

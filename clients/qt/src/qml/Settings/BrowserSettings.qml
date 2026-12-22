@@ -39,7 +39,6 @@ ColumnLayout {
                 : qsTr("Downloads when the shared browser first opens")
 
             KButton {
-                Accessible.id: objectName
                 compact: true
                 visible: Models.BrowserSettings.known && Models.BrowserSettings.getting < 0
                 enabled: !root.busy
@@ -87,7 +86,6 @@ ColumnLayout {
                 title: modelData
 
                 KButton {
-                    Accessible.id: objectName
                     compact: true
                     enabled: !root.busy
                     objectName: "settings.browser.excluded." + excludedHost.modelData
@@ -144,7 +142,6 @@ ColumnLayout {
                 subtitle: Models.BrowserSettings.done[modelData] ?? ""
 
                 KButton {
-                    Accessible.id: objectName
                     compact: true
                     enabled: !root.busy
                     working: Models.BrowserSettings.work === source.modelData
@@ -169,7 +166,6 @@ ColumnLayout {
             subtitle: Models.BrowserSettings.sites > 0 ? qsTr("For %n sites", "", Models.BrowserSettings.sites) : qsTr("None")
 
             KButton {
-                Accessible.id: objectName
                 compact: true
                 enabled: !root.busy && Models.BrowserSettings.sites > 0
                 working: Models.BrowserSettings.work === "forget"
@@ -184,7 +180,6 @@ ColumnLayout {
             subtitle: Models.BrowserSettings.done["clear"] ?? qsTr("Sign-ins and site data of your private sessions")
 
             KButton {
-                Accessible.id: objectName
                 compact: true
                 variant: KButton.Danger
                 enabled: !root.busy
@@ -238,7 +233,6 @@ ColumnLayout {
                 enabled: !copyDialog.allSites
                 placeholderText: qsTr("Exact domain (example.com)")
                 objectName: "settings.browser.domain"
-                Accessible.id: objectName
                 Accessible.name: placeholderText
             }
             PlainLabel {
@@ -258,7 +252,6 @@ ColumnLayout {
                 KSwitch {
                     on: copyDialog.allSites
                     objectName: "settings.browser.allSites"
-                    Accessible.id: objectName
                     Accessible.name: scopeLabel.text
                     onSwitched: wanted => copyDialog.allSites = wanted
                 }

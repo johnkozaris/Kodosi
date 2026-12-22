@@ -2,7 +2,6 @@
 #include "runtime/RuntimeBridge.hpp"
 
 #include <QJsonArray>
-#include <QJsonDocument>
 #include <QUuid>
 
 #include <utility>
@@ -32,7 +31,7 @@ void BrowserSettingsModel::askStatus()
     m_statusRequest = QUuid::createUuidV7().toString(QUuid::WithoutBraces);
     const QJsonObject fields { { QStringLiteral("type"), QStringLiteral("browser.status") },
         { QStringLiteral("requestId"), m_statusRequest } };
-    if (const auto sent = m_commands.send(QJsonDocument(fields).toJson(QJsonDocument::Compact)); !sent) {
+    if (const auto sent = m_commands.send(fields); !sent) {
         m_statusRequest.clear();
         m_problem = sent.error().message;
         emit changed();
@@ -48,7 +47,7 @@ void BrowserSettingsModel::step(const QString& key, const QString& type, QJsonOb
     m_problem.clear();
     fields.insert(QStringLiteral("type"), type);
     fields.insert(QStringLiteral("requestId"), m_stepRequest);
-    if (const auto sent = m_commands.send(QJsonDocument(fields).toJson(QJsonDocument::Compact)); !sent) {
+    if (const auto sent = m_commands.send(fields); !sent) {
         m_stepRequest.clear();
         m_work.clear();
         m_problem = sent.error().message;

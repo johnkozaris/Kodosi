@@ -2,6 +2,7 @@
 
 #include "runtime/RuntimeBridge.hpp"
 #include "terminal/TerminalFrame.hpp"
+#include "terminal/TerminalKeys.hpp"
 #include "terminal/TerminalSettings.hpp"
 
 #include <QByteArray>
@@ -15,50 +16,23 @@
 
 namespace kodosi {
 
-enum class TerminalKey {
-    Backquote,
-    Backslash,
-    BracketLeft,
-    BracketRight,
-    Comma,
-    Digit,
-    Equal,
-    Minus,
-    Period,
-    Quote,
-    Semicolon,
-    Slash,
-    Space,
-    NumpadDigit,
-    NumpadAdd,
-    NumpadSubtract,
-    NumpadMultiply,
-    NumpadDivide,
-    NumpadDecimal,
-    NumpadEnter,
-    NumpadEqual,
-    Enter,
-    Backspace,
-    Tab,
-    Escape,
-    Home,
-    End,
-    Insert,
-    Delete,
-    PageUp,
-    PageDown,
-    ArrowUp,
-    ArrowDown,
-    ArrowLeft,
-    ArrowRight,
-    Function,
-    Character,
-};
-
+/// The actions and buttons have Ghostty's numbers.
 enum class TerminalKeyAction {
+    Release,
     Press,
     Repeat,
-    Release,
+};
+
+struct TerminalScroll {
+    enum class By {
+        Rows,
+        Prompts,
+        ToTop,
+        ToBottom,
+    };
+
+    By by;
+    int count = 0;
 };
 
 struct TerminalSelectionPointer {
@@ -83,19 +57,11 @@ struct TerminalSelectionDrag {
     bool rectangle = false;
 };
 
-struct TerminalModifiers {
-    bool shift = false;
-    bool control = false;
-    bool alt = false;
-    bool superKey = false;
-};
-
 struct TerminalKeyEvent {
     TerminalKey key;
     TerminalKeyAction action;
     QString text;
-    std::uint32_t unshiftedCodepoint = 0;
-    TerminalModifiers modifiers;
+    Qt::KeyboardModifiers modifiers;
 };
 
 enum class TerminalMouseAction {
@@ -116,7 +82,7 @@ enum class TerminalMouseButton {
 struct TerminalMouseEvent {
     TerminalMouseAction action;
     TerminalMouseButton button;
-    TerminalModifiers modifiers;
+    Qt::KeyboardModifiers modifiers;
     float x = 0;
     float y = 0;
     std::uint32_t screenWidth = 0;
@@ -144,9 +110,7 @@ public:
     struct Failure {
         enum class Code {
             MissingCheckpoint,
-            StaleSubscription,
             StaleFrame,
-            HitTestRace,
             SequenceMismatch,
             ResourceLimit,
             GhosttyRejected,
@@ -154,22 +118,10 @@ public:
 
         Code code;
         QString message;
-
-        [[nodiscard]] bool isRecoverableHitTestRace() const noexcept
-        {
-            return code == Code::StaleFrame || code == Code::HitTestRace;
-        }
-    };
-
-    struct HistoryMemory {
-        bool compressionSupported = false;
-        std::uint64_t residentBytes = 0;
-        std::uint64_t compressedPages = 0;
     };
 
     using Frame = std::shared_ptr<const TerminalFrame>;
     using Result = std::expected<Frame, Failure>;
-    using ConfigureResult = std::expected<std::optional<Frame>, Failure>;
 
     explicit GhosttyTerminalKernel(TerminalKernelSettings settings = {});
     ~GhosttyTerminalKernel();
@@ -179,61 +131,36 @@ public:
     GhosttyTerminalKernel(GhosttyTerminalKernel&&) = delete;
     GhosttyTerminalKernel& operator=(GhosttyTerminalKernel&&) = delete;
 
-
-
     [[nodiscard]] Result installCheckpoint(const TerminalCheckpoint& checkpoint);
+    /// Answers whether there is something new to show.
     [[nodiscard]] std::expected<bool, Failure> writeData(const TerminalData& data);
     [[nodiscard]] Result latestFrame();
     [[nodiscard]] TerminalClipboardOperations takeClipboardOperations();
     [[nodiscard]] Result applyResize(
-        const TerminalSubscription& subscription,
         std::uint64_t atSequence,
         std::uint16_t rows,
         std::uint16_t columns,
         std::uint32_t cellWidth,
         std::uint32_t cellHeight);
-    [[nodiscard]] std::expected<QByteArray, Failure> encodeKey(
-        const TerminalSubscription& subscription,
-        TerminalKeyEvent event);
-    [[nodiscard]] std::expected<QByteArray, Failure> encodePaste(
-        const TerminalSubscription& subscription,
-        QByteArray text);
-    [[nodiscard]] std::expected<QByteArray, Failure> encodeMouse(
-        const TerminalSubscription& subscription,
-        TerminalMouseEvent event);
-    [[nodiscard]] Result scrollViewport(
-        const TerminalSubscription& subscription,
-        int rows);
-    [[nodiscard]] Result scrollViewportToBottom(
-        const TerminalSubscription& subscription);
-    [[nodiscard]] Result scrollViewportToTop(
-        const TerminalSubscription& subscription);
-    [[nodiscard]] Result jumpToPrompt(
-        const TerminalSubscription& subscription,
-        int prompts);
+    [[nodiscard]] std::expected<QByteArray, Failure> encodeKey(TerminalKeyEvent event);
+    [[nodiscard]] std::expected<QByteArray, Failure> encodePaste(QByteArray text);
+    [[nodiscard]] std::expected<QByteArray, Failure> encodeMouse(TerminalMouseEvent event);
+    [[nodiscard]] Result scroll(TerminalScroll scroll);
     [[nodiscard]] std::expected<QString, Failure> linkAt(
-        const TerminalSubscription& subscription,
         std::uint64_t viewportRevision,
         std::uint16_t column,
         std::uint16_t row);
-    [[nodiscard]] Result pressSelection(
-        const TerminalSubscription& subscription,
-        std::uint64_t viewportRevision,
-        const TerminalSelectionPress& press);
-    [[nodiscard]] Result dragSelection(
-        const TerminalSubscription& subscription,
-        std::uint64_t viewportRevision,
-        const TerminalSelectionDrag& drag);
-    void releaseSelection(const TerminalSubscription& subscription);
-    [[nodiscard]] Result clearSelection(const TerminalSubscription& subscription);
-    [[nodiscard]] Result refreshFrame(const TerminalSubscription& subscription);
-    [[nodiscard]] std::expected<QString, Failure> selectedText(
-        const TerminalSubscription& subscription);
-    [[nodiscard]] ConfigureResult configure(TerminalKernelSettings settings);
-    [[nodiscard]] Frame frame() const;
+    [[nodiscard]] Result pressSelection(std::uint64_t viewportRevision, const TerminalSelectionPress& press);
+    [[nodiscard]] Result dragSelection(std::uint64_t viewportRevision, const TerminalSelectionDrag& drag);
+    void releaseSelection();
+    [[nodiscard]] Result clearSelection();
+    [[nodiscard]] Result refreshFrame();
+    [[nodiscard]] std::expected<QString, Failure> selectedText();
+    /// The frame is empty before the first checkpoint.
+    [[nodiscard]] Result configure(const TerminalKernelSettings& settings);
     [[nodiscard]] std::optional<std::uint64_t> nextSequence() const;
+    /// Answers whether there is more to compress.
     [[nodiscard]] bool compressHistory();
-    [[nodiscard]] HistoryMemory historyMemory() const;
 
 private:
     class Impl;

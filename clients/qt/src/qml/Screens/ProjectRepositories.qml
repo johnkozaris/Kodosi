@@ -74,7 +74,7 @@ Item {
                     Repeater {
                         model: root.repositories
 
-                        AbstractButton {
+                        KKey {
                             id: chip
 
                             required property var modelData
@@ -82,18 +82,17 @@ Item {
 
                             height: 30
                             implicitWidth: chipRow.implicitWidth + 22
-                            hoverEnabled: true
+                            radius: 15
                             Accessible.name: modelData.name
                             Accessible.selected: current
                             objectName: "project.repository." + modelData.id
-                            Accessible.id: objectName
                             contentItem: Item {
                                 RowLayout {
                                     id: chipRow
                                     x: 10
                                     anchors.verticalCenter: parent.verticalCenter
                                     spacing: 6
-                                    KIcon { Layout.preferredWidth: KodosiTheme.scaled(12); Layout.preferredHeight: KodosiTheme.scaled(12); name: "repository"; solid: chip.current; color: chip.current ? KodosiTheme.accentStrong : KodosiTheme.inkMuted }
+                                    KIcon { size: KodosiTheme.scaled(12); name: "repository"; solid: chip.current; color: chip.current ? KodosiTheme.accentStrong : KodosiTheme.inkMuted }
                                     PlainLabel { text: chip.modelData.name; color: chip.current ? KodosiTheme.ink : KodosiTheme.inkMuted; font.pixelSize: KodosiTheme.fontFootnote; font.weight: chip.current ? Font.DemiBold : Font.Medium }
                                 }
                             }
@@ -117,7 +116,6 @@ Item {
                 iconName: "add"
                 text: qsTr("Link")
                 objectName: "project.repository.new"
-                Accessible.id: objectName
                 onClicked: Models.Projects.setPresentation("newRepository", true)
             }
         }

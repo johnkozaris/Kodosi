@@ -1,6 +1,5 @@
 import Kodosi 1.0
 import QtQuick
-import QtQuick.Controls.Basic
 import Kodosi.Models 1.0 as Models
 
 KIconButton {
@@ -17,10 +16,9 @@ KIconButton {
     opacity: showing ? 1 : 0
     focusPolicy: Qt.TabFocus
     containmentMask: showing ? null : nowhere
-    Accessible.id: objectName
     Accessible.name: qsTr("Copy")
     Accessible.description: copied ? qsTr("Copied") : ""
-    ToolTip.text: copied ? qsTr("Copied") : qsTr("Copy")
+    tip: copied ? qsTr("Copied") : qsTr("Copy")
     onMessageChanged: {
         if (copied) {
             settle.stop()

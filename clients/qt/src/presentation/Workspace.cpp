@@ -6,7 +6,6 @@
 #include "presentation/SessionCatalogModel.hpp"
 
 #include <QJsonArray>
-#include <QJsonDocument>
 #include <QStringList>
 #include <QUuid>
 
@@ -60,7 +59,7 @@ QString Workspace::sendRequest(QString type, QJsonObject values)
     const auto id = requestId();
     values.insert(QStringLiteral("type"), type);
     values.insert(QStringLiteral("requestId"), id);
-    const auto result = m_commands.send(QJsonDocument(values).toJson(QJsonDocument::Compact));
+    const auto result = m_commands.send(values);
     if (!result) {
         setError(result.error().message);
         return {};
@@ -688,6 +687,10 @@ void Workspace::apply(const QJsonObject& event, std::uint64_t accountEpoch)
     }
     const auto message = event.value(QStringLiteral("message")).toString();
     const auto operation = event.value(QStringLiteral("operation")).toString();
+    if (operation == QStringLiteral("session.paste")) {
+        emit m_sessions.sendFailed(event.value(QStringLiteral("sessionId")).toString(), message);
+        return;
+    }
     if (operation == QStringLiteral("session.list"))
         m_sessions.fail(message);
     if (!quiet)

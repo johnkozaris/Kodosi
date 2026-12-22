@@ -69,29 +69,23 @@ Row {
                 compact: true
                 text: modelData
                 objectName: "dosi.keys." + modelData
-                Accessible.id: objectName
                 onClicked: Models.Dosi.answer(root.question.item, [modelData])
             }
         }
     }
-    AbstractButton {
+    KKey {
         id: faceKey
 
         anchors.verticalCenter: parent.verticalCenter
         visible: root.form === "face"
         implicitWidth: KodosiTheme.scaled(26)
         implicitHeight: KodosiTheme.scaled(26)
-        hoverEnabled: true
-        activeFocusOnTab: true
-        scale: pressed ? 0.9 : 1
+        give: 0.9
+        tip: root.question ? root.question.question : ""
+        underlined: true
         Accessible.name: answer.text
-        Accessible.description: ToolTip.text
-        ToolTip.visible: hovered
-        ToolTip.text: root.question ? root.question.question : ""
-        ToolTip.delay: Tip.delay
+        Accessible.description: tip
         onClicked: Models.DesktopState.openDosi()
-
-        Behavior on scale { NumberAnimation { duration: KodosiTheme.motionHover; easing.type: Easing.OutCubic } }
 
         contentItem: Item {
             DosiFace {
@@ -112,7 +106,6 @@ Row {
 
                 Behavior on opacity { NumberAnimation { duration: KodosiTheme.motionHover } }
             }
-            KFocusIndicator { active: faceKey.visualFocus }
         }
     }
 }

@@ -46,7 +46,7 @@ ColumnLayout {
             id: sample
 
             readonly property real leading: lineHeight.value / 100
-            readonly property real cellWidth: metrics.advanceWidth("M")
+            readonly property real cellWidth: metrics.averageCharacterWidth
             x: 16
             y: 14
             width: parent.width - 2 * x
@@ -105,7 +105,6 @@ ColumnLayout {
                 iconTrailing: true
                 text: root.fontFamily
                 objectName: "panel.settingsView.family"
-                Accessible.id: objectName
                 Accessible.name: qsTr("Terminal font")
                 Accessible.description: root.fontFamily
                 onClicked: {
@@ -142,7 +141,6 @@ ColumnLayout {
             KSpinBox {
                 id: size
 
-                Accessible.id: objectName
                 Accessible.name: qsTr("Terminal font size")
                 from: 8
                 objectName: "panel.settingsView.size"
@@ -156,7 +154,6 @@ ColumnLayout {
             KSpinBox {
                 id: lineHeight
 
-                Accessible.id: objectName
                 Accessible.name: qsTr("Terminal line height")
                 editable: false
                 from: 80
@@ -200,7 +197,6 @@ ColumnLayout {
             KSpinBox {
                 id: scrollback
 
-                Accessible.id: objectName
                 Accessible.name: qsTr("Scrollback lines")
                 implicitWidth: 150
                 from: 100
@@ -223,7 +219,6 @@ ColumnLayout {
             wrapMode: Text.WordWrap
         }
         KButton {
-            Accessible.id: objectName
             objectName: "panel.settingsView.reset"
             text: qsTr("Defaults")
             variant: KButton.Ghost
@@ -237,7 +232,6 @@ ColumnLayout {
             onClicked: root.revert()
         }
         KButton {
-            Accessible.id: objectName
             objectName: "panel.settingsView.apply-terminal-settings"
             variant: KButton.Primary
             visible: root.changed
@@ -280,7 +274,6 @@ ColumnLayout {
             subtitle: Models.DesktopSettings.branchFolder || qsTr("Beside the repository")
 
             KButton {
-                Accessible.id: objectName
                 objectName: "panel.settingsView.branchFolder.reset"
                 compact: true
                 text: qsTr("Beside the repository")
@@ -290,7 +283,6 @@ ColumnLayout {
                 onClicked: Models.DesktopSettings.setBranchFolder("")
             }
             KButton {
-                Accessible.id: objectName
                 objectName: "panel.settingsView.branchFolder"
                 compact: true
                 text: qsTr("Choose…")

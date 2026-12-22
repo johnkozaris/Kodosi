@@ -840,10 +840,6 @@
         <translation>Το canvas δεν εμφανίζει τίποτα.</translation>
     </message>
     <message>
-        <source>%1 is offline</source>
-        <translation>%1: εκτός σύνδεσης</translation>
-    </message>
-    <message>
         <source>Connecting</source>
         <translation>Γίνεται σύνδεση</translation>
     </message>
@@ -997,14 +993,6 @@
     <message>
         <source>Plan</source>
         <translation>Σχέδιο</translation>
-    </message>
-    <message>
-        <source>Needs your answer</source>
-        <translation>Χρειάζεται την απάντησή σας</translation>
-    </message>
-    <message>
-        <source>Needs your approval</source>
-        <translation>Χρειάζεται την έγκρισή σας</translation>
     </message>
     <message>
         <source>Allow once</source>
@@ -1460,6 +1448,21 @@
         <translation>Κανόνες</translation>
     </message>
     <message>
+        <source>Thought</source>
+        <translation>Σκέψη</translation>
+    </message>
+    <message numerus="yes">
+        <source>%n steps</source>
+        <translation>
+            <numerusform>%n βήμα</numerusform>
+            <numerusform>%n βήματα</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>%1, %2</source>
+        <translation>%1, %2</translation>
+    </message>
+    <message>
         <source>%1h</source>
         <translation>%1 ώ</translation>
     </message>
@@ -1480,6 +1483,13 @@
         <source>$</source>
         <comment>the sign of US dollars</comment>
         <translation>$</translation>
+    </message>
+    <message numerus="yes">
+        <source>%n decisions</source>
+        <translation>
+            <numerusform>%n απόφαση</numerusform>
+            <numerusform>%n αποφάσεις</numerusform>
+        </translation>
     </message>
 </context>
 <context>
@@ -1774,10 +1784,6 @@
     <message>
         <source>Waiting for approval</source>
         <translation>Σε αναμονή έγκρισης</translation>
-    </message>
-    <message>
-        <source>Needs your approval</source>
-        <translation>Χρειάζεται την έγκρισή σας</translation>
     </message>
     <message>
         <source>A new phone scans a code</source>
@@ -2201,14 +2207,6 @@
 </context>
 <context>
     <name>DosiSteps</name>
-    <message>
-        <source>Hide the steps</source>
-        <translation>Απόκρυψη βημάτων</translation>
-    </message>
-    <message>
-        <source>Show the steps</source>
-        <translation>Εμφάνιση βημάτων</translation>
-    </message>
     <message>
         <source>Hide the output</source>
         <translation>Απόκρυψη εξόδου</translation>
@@ -2878,14 +2876,6 @@
         <translation>Οι συνεδρίες του σταματούν προσωρινά μέχρι να ξυπνήσει.</translation>
     </message>
     <message>
-        <source>Done</source>
-        <translation>Τέλος</translation>
-    </message>
-    <message>
-        <source>Failed</source>
-        <translation>Απέτυχε</translation>
-    </message>
-    <message>
         <source>Check for updates</source>
         <translation>Έλεγχος για ενημερώσεις</translation>
     </message>
@@ -2951,10 +2941,6 @@
     <message>
         <source>Restart</source>
         <translation>Επανεκκίνηση</translation>
-    </message>
-    <message>
-        <source>Needs your approval</source>
-        <translation>Χρειάζεται την έγκρισή σας</translation>
     </message>
     <message>
         <source>Approve…</source>
@@ -4110,14 +4096,6 @@
         <translation>Συνεδρία</translation>
     </message>
     <message>
-        <source>%1 is offline</source>
-        <translation>%1: εκτός σύνδεσης</translation>
-    </message>
-    <message>
-        <source>Remote computer</source>
-        <translation>Απομακρυσμένος υπολογιστής</translation>
-    </message>
-    <message>
         <source>Offline</source>
         <translation>Εκτός σύνδεσης</translation>
     </message>
@@ -4252,10 +4230,6 @@
     <message>
         <source>Canvas</source>
         <translation>Canvas</translation>
-    </message>
-    <message>
-        <source>No access</source>
-        <translation>Χωρίς πρόσβαση</translation>
     </message>
     <message>
         <source>Open devices</source>
@@ -4418,10 +4392,6 @@
         <translation>Καρφιτσωμένες</translation>
     </message>
     <message>
-        <source>Needs your approval</source>
-        <translation>Χρειάζεται την έγκρισή σας</translation>
-    </message>
-    <message>
         <source>Projects and sessions</source>
         <translation>Έργα και συνεδρίες</translation>
     </message>
@@ -4486,8 +4456,8 @@
         <translation>Νέα μηνύματα</translation>
     </message>
     <message>
-        <source>More projects exist. Use Go to… to find them.</source>
-        <translation>Υπάρχουν κι άλλα έργα. Βρείτε τα με το «Μετάβαση σε…».</translation>
+        <source>Some projects are not shown.</source>
+        <translation>Ορισμένα έργα δεν εμφανίζονται.</translation>
     </message>
     <message>
         <source>Unreads</source>
@@ -4556,10 +4526,6 @@
     <message>
         <source>Close sessions</source>
         <translation>Κλείσιμο συνεδριών</translation>
-    </message>
-    <message>
-        <source>Remote computer</source>
-        <translation>Απομακρυσμένος υπολογιστής</translation>
     </message>
     <message>
         <source>Offline</source>
@@ -5589,6 +5555,13 @@
     </message>
 </context>
 <context>
+    <name>kodosi::DraftAttachments</name>
+    <message>
+        <source>A message takes up to %1 files, %2 MB in all.</source>
+        <translation>Ένα μήνυμα παίρνει έως %1 αρχεία, συνολικά έως %2 MB.</translation>
+    </message>
+</context>
+<context>
     <name>kodosi::FreedesktopNotificationDriver</name>
     <message>
         <source>Open Kodosi</source>
@@ -5624,20 +5597,8 @@
         <translation>Το Kodosi ξεκινά ακόμη.</translation>
     </message>
     <message>
-        <source>Sessions could not start.</source>
-        <translation>Οι συνεδρίες δεν μπόρεσαν να ξεκινήσουν.</translation>
-    </message>
-    <message>
         <source>The command is too large.</source>
         <translation>Η εντολή είναι πολύ μεγάλη.</translation>
-    </message>
-    <message>
-        <source>The command is invalid or contains duplicate fields.</source>
-        <translation>Η εντολή δεν είναι έγκυρη ή περιέχει διπλά πεδία.</translation>
-    </message>
-    <message>
-        <source>The command must not name the account.</source>
-        <translation>Η εντολή δεν πρέπει να αναφέρει τον λογαριασμό.</translation>
     </message>
     <message>
         <source>Command</source>
@@ -5670,6 +5631,10 @@
     <message>
         <source>Kodosi is not ready.</source>
         <translation>Το Kodosi δεν είναι έτοιμο.</translation>
+    </message>
+    <message>
+        <source>Kodosi could not start.</source>
+        <translation>Το Kodosi δεν μπόρεσε να ξεκινήσει.</translation>
     </message>
     <message>
         <source>%1 failed (%2).</source>
@@ -5765,6 +5730,14 @@
         <source>On %1</source>
         <translation>Στο %1</translation>
     </message>
+    <message>
+        <source>No access</source>
+        <translation>Χωρίς πρόσβαση</translation>
+    </message>
+    <message>
+        <source>%1 is offline</source>
+        <translation>%1: εκτός σύνδεσης</translation>
+    </message>
 </context>
 <context>
     <name>kodosi::SessionChat</name>
@@ -5820,35 +5793,9 @@
         <source>%1 of %2 tokens</source>
         <translation>%1 από %2 tokens</translation>
     </message>
-    <message numerus="yes">
-        <source>%n steps</source>
-        <translation>
-            <numerusform>%n βήμα</numerusform>
-            <numerusform>%n βήματα</numerusform>
-        </translation>
-    </message>
     <message>
         <source>worked for %1</source>
         <translation>δούλεψε για %1</translation>
-    </message>
-    <message>
-        <source>A message takes up to %1 files, %2 MB in all.</source>
-        <translation>Ένα μήνυμα παίρνει έως %1 αρχεία, συνολικά έως %2 MB.</translation>
-    </message>
-    <message>
-        <source>Thought</source>
-        <translation>Σκέψη</translation>
-    </message>
-    <message>
-        <source>%1, %2</source>
-        <translation>%1, %2</translation>
-    </message>
-    <message numerus="yes">
-        <source>%n decisions</source>
-        <translation>
-            <numerusform>%n απόφαση</numerusform>
-            <numerusform>%n αποφάσεις</numerusform>
-        </translation>
     </message>
 </context>
 <context>
@@ -6022,10 +5969,6 @@
     <message>
         <source>Kodosi could not focus the terminal.</source>
         <translation>Το Kodosi δεν μπόρεσε να εστιάσει στο τερματικό.</translation>
-    </message>
-    <message>
-        <source>The terminal is too large.</source>
-        <translation>Το τερματικό είναι πολύ μεγάλο.</translation>
     </message>
     <message>
         <source>The terminal input queue is full, so Kodosi did not take the input.</source>

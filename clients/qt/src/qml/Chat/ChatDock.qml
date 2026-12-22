@@ -20,9 +20,8 @@ Item {
     readonly property real askRoom: aboveComposer - (activity.visible ? activity.implicitHeight + dock.spacing : 0)
     readonly property bool typed: /\S/.test(chat.draft)
     readonly property bool inTerminal: chat.ask.kind === "terminal"
-    readonly property bool sendable: !inTerminal && (typed || ((chat.pictures.length > 0 || chat.files.length > 0 || chat.preparing > 0)
-        && !chat.asking))
-    readonly property bool waits: chat.sending || (!chat.asking && chat.preparing > 0)
+    readonly property bool sendable: !inTerminal && (typed || (!chat.attachments.empty && !chat.asking))
+    readonly property bool waits: chat.sending || (!chat.asking && chat.attachments.preparing > 0)
     readonly property bool stops: chat.working && !sendable
     readonly property bool away: chat.loaded && chat.state === "away"
     readonly property real column: Math.min(760, width - 20)
@@ -41,59 +40,22 @@ Item {
             rest.filter(command => !command.name.toLowerCase().includes(letters)
                 && command.description.toLowerCase().includes(letters)))
     }
-    readonly property string fragment: Mentions.queryAt(field)
-    readonly property string mentionQuery: (field.activeFocus || peerMenu.visible) && root.dismissed !== fragment ? fragment : ""
-    readonly property var mentions: root.suggestions.length > 0 ? []
-        : Mentions.suggestions(root.mentionQuery, Mentions.peerTargets(root.chat.peers), "")
     readonly property bool offersCommands: suggestions.length > 0 && !away && chat.canWrite
-    readonly property bool offersMentions: mentions.length > 0 && !away && chat.canWrite
+    readonly property bool offersNames: names.list.length > 0 && !away && chat.canWrite
     property string pickedName: ""
     readonly property int picked: Math.max(0, suggestions.findIndex(command => command.name === pickedName))
-    property int highlighted: 0
-    property string dismissed: ""
 
     signal sent()
     signal terminalRequested()
     signal linkActivated(string link)
     signal pictureOpened(string name)
 
-    component DraftRemoveKey: AbstractButton {
-        id: removeKey
+    NamePicker {
+        id: names
 
-        enabled: !root.chat.sending
-        width: 20
-        height: 20
-        hoverEnabled: true
-        focusPolicy: Qt.TabFocus
-        onActiveFocusChanged: if (activeFocus) tray.reveal(parent)
-        Accessible.name: qsTr("Remove")
-        ToolTip.visible: hovered
-        ToolTip.text: Accessible.name
-        ToolTip.delay: Tip.delay
-
-        background: Raised {
-            radius: height / 2
-            look: root.look
-            fill: removeKey.hovered ? KodosiTheme.mix(root.look.lifted, root.look.ink, 0.1) : root.look.lifted
-
-            Rectangle {
-                anchors.fill: parent
-                anchors.margins: -2
-                radius: width / 2
-                color: "transparent"
-                border.width: removeKey.visualFocus ? 1.5 : 0
-                border.color: root.look.accentStrong
-            }
-        }
-        contentItem: Item {
-            KIcon {
-                anchors.centerIn: parent
-                width: 10
-                height: 10
-                name: "close"
-                color: removeKey.hovered ? root.look.ink : root.look.inkMuted
-            }
-        }
+        editor: field
+        targets: Mentions.peerTargets(root.chat.peers)
+        offers: (field.activeFocus || peerMenu.visible) && root.suggestions.length === 0
     }
 
     function focusComposer(): void {
@@ -106,23 +68,23 @@ Item {
         if (control.length > 0 && root.open(control)) {
             root.chat.draft = ""
         } else if (root.chat.submit()) {
-            root.dismissed = ""
             root.sent()
         }
     }
     function mention(target: var): void {
-        Mentions.insertAt(field, target)
+        names.pick(target)
     }
     function handOff(target: var): void {
-        if (!root.fragment || !root.chat.handOff(target.id))
+        const query = Mentions.queryAt(field)
+        if (!query || !root.chat.handOff(target.id))
             return
-        const at = field.cursorPosition - root.fragment.length
+        const at = field.cursorPosition - query.length
         root.chat.draft = field.text.slice(0, at) + field.text.slice(field.cursorPosition)
         field.cursorPosition = at
         root.sent()
     }
     function open(control: string): bool {
-        if (chat.asking || chat.pictures.length > 0 || chat.files.length > 0 || chat.preparing > 0)
+        if (chat.asking || !chat.attachments.empty)
             return false
         if (control === "model")
             return factsRow.openModel()
@@ -134,23 +96,14 @@ Item {
     }
     function move(step: int): bool {
         const count = root.suggestions.length
-        if (count === 0) {
-            if (root.mentions.length === 0)
-                return false
-            root.highlighted = (Math.min(root.highlighted, root.mentions.length - 1) + step + root.mentions.length) % root.mentions.length
-            return true
-        }
+        if (count === 0)
+            return names.move(step)
         root.pickedName = root.suggestions[(root.picked + step + count) % count].name
         return true
     }
     function complete(): bool {
-        const count = root.suggestions.length
-        if (count === 0) {
-            if (root.mentions.length === 0)
-                return false
-            root.mention(root.mentions[Math.min(root.highlighted, root.mentions.length - 1)])
-            return true
-        }
+        if (root.suggestions.length === 0)
+            return names.complete()
         const command = root.suggestions[root.picked]
         if (root.chat.draft === "/" + command.name)
             return false
@@ -171,8 +124,6 @@ Item {
 
     implicitHeight: Math.min(room, Math.max(dockLimit, dock.Layout.minimumHeight + 12), dock.implicitHeight + 12)
     objectName: "chat.dock"
-    onMentionQueryChanged: root.highlighted = 0
-    onChatChanged: field.show(root.chat.draft)
 
     ColumnLayout {
         id: dock
@@ -190,7 +141,7 @@ Item {
             Layout.fillHeight: true
             Layout.minimumHeight: Math.min(implicitHeight, 56)
             visible: activity.hasContent || questions.count > 0 || root.chat.waitingForAgent || notices.count > 0 || root.away
-                || root.offersCommands || root.offersMentions
+                || root.offersCommands || root.offersNames
             implicitHeight: stack.implicitHeight
             contentHeight: stack.height
             contentWidth: width
@@ -326,7 +277,7 @@ Item {
                         model: root.suggestions
                         highlighted: root.picked
 
-                        delegate: AbstractButton {
+                        delegate: KKey {
                             id: commandRow
 
                             required property var modelData
@@ -334,10 +285,8 @@ Item {
 
                             width: ListView.view.width
                             implicitHeight: commandList.rowHeight
-                            hoverEnabled: true
                             focusPolicy: Qt.NoFocus
                             objectName: "chat.command." + modelData.name
-                            Accessible.role: Accessible.Button
                             Accessible.name: "/" + modelData.name
                             Accessible.description: [modelData.hint, modelData.origin, modelData.description,
                                 modelData.terminal ? qsTr("Command needs terminal view") : ""].filter(Boolean).join(" · ")
@@ -396,8 +345,7 @@ Item {
 
                                             KIcon {
                                                 anchors.verticalCenter: parent.verticalCenter
-                                                width: KodosiTheme.scaled(10)
-                                                height: KodosiTheme.scaled(10)
+                                                size: KodosiTheme.scaled(10)
                                                 name: "terminal"
                                                 color: root.look.accentStrong
                                             }
@@ -419,9 +367,9 @@ Item {
                     Layout.fillWidth: true
                     Layout.fillHeight: true
                     Layout.minimumHeight: 42
-                    visible: root.offersMentions
-                    suggestions: root.mentions
-                    highlighted: root.highlighted
+                    visible: root.offersNames
+                    suggestions: names.list
+                    highlighted: names.highlighted
                     look: root.look
                     identifier: "chat.mention"
                     onPicked: target => root.mention(target)
@@ -455,189 +403,17 @@ Item {
             TapHandler {
                 onTapped: field.forceActiveFocus()
             }
-            Flickable {
+            DraftTray {
                 id: tray
 
                 x: 11
                 y: 7
                 width: parent.width - 22
-                visible: !root.chat.asking && (root.chat.pictures.length > 0 || root.chat.files.length > 0 || root.chat.preparing > 0)
-                implicitHeight: Math.min(contentHeight, 112)
                 height: Math.max(0, Math.min(implicitHeight, parent.height - composerArea.keysHeight - composerArea.minimumText - 14))
-                contentWidth: width
-                contentHeight: drafted.implicitHeight
-                interactive: contentHeight > height
-                clip: true
-                boundsBehavior: Flickable.StopAtBounds
-                ScrollBar.vertical: KScrollBar {}
-
-                function reveal(entry: Item): void {
-                    const bottom = entry.y + Math.min(entry.height, height)
-                    if (entry.y < contentY)
-                        contentY = entry.y
-                    else if (bottom > contentY + height)
-                        contentY = bottom - height
-                }
-
-                Flow {
-                    id: drafted
-
-                    width: tray.width
-                    spacing: 8
-
-                    Repeater {
-                        model: root.chat.pictures
-
-                        Item {
-                            id: draftPicture
-
-                            required property var modelData
-                            required property int index
-
-                            width: 52
-                            height: 52
-                            objectName: "chat.draft.picture." + index
-                            Accessible.role: Accessible.Graphic
-                            Accessible.name: qsTr("Picture")
-
-                            Rectangle {
-                                id: frame
-
-                                y: 4
-                                width: 48
-                                height: 48
-                                radius: KodosiTheme.radiusMd
-                                color: root.look.raised
-
-                                KIcon {
-                                    anchors.centerIn: parent
-                                    visible: thumbnail.status !== Image.Ready
-                                    width: 20
-                                    height: 20
-                                    name: "picture"
-                                    color: root.look.inkMuted
-                                }
-                                Image {
-                                    id: thumbnail
-
-                                    anchors.fill: parent
-                                    source: draftPicture.modelData.thumbnail
-                                    fillMode: Image.PreserveAspectCrop
-                                    smooth: true
-                                }
-                                Rectangle {
-                                    anchors.fill: parent
-                                    anchors.margins: -5
-                                    radius: frame.radius + 5
-                                    color: "transparent"
-                                    border.width: 5
-                                    border.color: root.look.lifted
-                                }
-                                Rectangle {
-                                    anchors.fill: parent
-                                    radius: frame.radius
-                                    color: "transparent"
-                                    border.width: 1
-                                    border.color: KodosiTheme.alpha(root.look.hairline, 0.8)
-                                }
-                            }
-                            DraftRemoveKey {
-                                x: frame.width - width + 4
-                                objectName: "chat.draft.picture.remove." + draftPicture.index
-                                onClicked: root.chat.removePicture(draftPicture.index)
-                            }
-                        }
-                    }
-                    Repeater {
-                        model: root.chat.preparing
-
-                        Item {
-                            required property int index
-
-                            width: 52
-                            height: 52
-                            objectName: "chat.draft.picture.preparing." + index
-                            Accessible.role: Accessible.Graphic
-                            Accessible.name: qsTr("Picture")
-
-                            Rectangle {
-                                y: 4
-                                width: 48
-                                height: 48
-                                radius: KodosiTheme.radiusMd
-                                color: root.look.raised
-                                border.width: 1
-                                border.color: KodosiTheme.alpha(root.look.hairline, 0.8)
-
-                                Spinner {
-                                    anchors.centerIn: parent
-                                    size: 14
-                                }
-                            }
-                        }
-                    }
-                    Repeater {
-                        model: root.chat.files
-
-                        Item {
-                            id: draftFile
-
-                            required property var modelData
-                            required property int index
-
-                            width: fileFrame.width + 4
-                            height: 52
-                            objectName: "chat.draft.file." + index
-                            Accessible.role: Accessible.StaticText
-                            Accessible.name: draftFile.modelData.name
-
-                            Rectangle {
-                                id: fileFrame
-
-                                y: 4
-                                width: fileRow.implicitWidth + 28
-                                height: 48
-                                radius: KodosiTheme.radiusMd
-                                color: root.look.raised
-                                border.width: 1
-                                border.color: KodosiTheme.alpha(root.look.hairline, 0.8)
-
-                                Row {
-                                    id: fileRow
-
-                                    x: 12
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    spacing: 8
-
-                                    KIcon {
-                                        id: fileMark
-
-                                        anchors.verticalCenter: parent.verticalCenter
-                                        width: KodosiTheme.scaled(18)
-                                        height: width
-                                        name: "doc"
-                                        color: root.look.inkMuted
-                                    }
-                                    PlainLabel {
-                                        anchors.verticalCenter: parent.verticalCenter
-                                        width: Math.max(0, Math.min(implicitWidth, KodosiTheme.scaled(180),
-                                            drafted.width - 4 - 28 - fileMark.width - fileRow.spacing))
-                                        text: draftFile.modelData.name
-                                        color: root.look.ink
-                                        font.pixelSize: KodosiTheme.fontFootnote
-                                        elide: Text.ElideMiddle
-                                        Accessible.ignored: true
-                                    }
-                                }
-                            }
-                            DraftRemoveKey {
-                                x: fileFrame.width - width + 4
-                                objectName: "chat.draft.file.remove." + draftFile.index
-                                onClicked: root.chat.removeFile(draftFile.index)
-                            }
-                        }
-                    }
-                }
+                visible: !root.chat.asking && !root.chat.attachments.empty
+                attachments: root.chat.attachments
+                identifier: "chat.draft"
+                look: root.look
             }
             KScrollView {
                 anchors.fill: parent
@@ -650,13 +426,7 @@ Item {
                 ComposerInput {
                     id: field
 
-                    function show(draft: string): void {
-                        if (text === draft)
-                            return
-                        text = draft
-                        cursorPosition = length
-                    }
-
+                    draft: root.chat.draft
                     placeholderText: root.inTerminal ? "" : root.chat.asking ? qsTr("Or say what to do instead") : qsTr("Message %1").arg(root.agent)
                     placeholderTextColor: root.look.inkFaint
                     color: root.look.ink
@@ -669,22 +439,20 @@ Item {
                     leftPadding: 10
                     enabled: root.chat.canWrite && !root.inTerminal
                     objectName: "chat.input"
-                    Accessible.id: objectName
                     Accessible.name: placeholderText
                     onActiveFocusChanged: {
                         if (!activeFocus || root.chat.asking)
                             return
                         const chat = root.chat
-                        const draft = chat.draftVersion
+                        const draft = chat.attachments.version
                         Models.SessionActions.giveTypedKeys(root.sessionId, field, () =>
                             field.Window.active && field.enabled && field.visible && chat === root.chat
-                            && chat.sessionId === root.sessionId && chat.canWrite && !chat.asking && chat.draftVersion === draft)
+                            && chat.sessionId === root.sessionId && chat.canWrite && !chat.asking && chat.attachments.version === draft)
                     }
-                    Component.onCompleted: text = root.chat.draft
-                    onTextChanged: root.chat.draft = text
+                    onEdited: words => root.chat.draft = words
                     Keys.onPressed: event => {
                         if (!root.chat.asking && event.matches(StandardKey.Paste))
-                            event.accepted = root.chat.pasteFiles()
+                            event.accepted = root.chat.attachments.paste()
                     }
                     onSubmitted: {
                         if (!root.complete())
@@ -696,12 +464,7 @@ Item {
                     Keys.onDownPressed: event => {
                         event.accepted = root.move(1)
                     }
-                    Keys.onEscapePressed: event => {
-                        if (root.mentions.length > 0)
-                            root.dismissed = root.mentionQuery
-                        else
-                            event.accepted = false
-                    }
+                    Keys.onEscapePressed: event => event.accepted = names.dismiss()
                     Keys.onTabPressed: {
                         if (!root.complete())
                             nextItemInFocusChain(true).forceActiveFocus(Qt.TabFocusReason)
@@ -711,7 +474,6 @@ Item {
                     Connections {
                         function onDraftChanged() {
                             root.pickedName = ""
-                            field.show(root.chat.draft)
                         }
 
                         target: root.chat

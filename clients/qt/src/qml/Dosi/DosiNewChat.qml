@@ -48,7 +48,6 @@ KPopover {
                 compact: true
                 text: qsTr("Cancel")
                 objectName: "dosi.new.cancel"
-                Accessible.id: objectName
                 onClicked: confirm.close()
             }
             KButton {
@@ -57,7 +56,6 @@ KPopover {
                 text: qsTr("Start new chat")
                 enabled: confirm.available
                 objectName: "dosi.new.start"
-                Accessible.id: objectName
                 onClicked: {
                     confirm.close()
                     Models.Dosi.renew()

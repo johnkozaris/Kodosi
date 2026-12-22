@@ -2,7 +2,6 @@ pragma ComponentBehavior: Bound
 
 import Kodosi 1.0
 import QtQuick
-import QtQuick.Controls.Basic
 import QtQuick.Layouts
 import QtQuick.Templates as T
 
@@ -29,7 +28,7 @@ Item {
         spacing: 1
         highlighted: root.highlighted
 
-        delegate: AbstractButton {
+        delegate: KKey {
             id: suggestion
 
             required property var modelData
@@ -37,10 +36,8 @@ Item {
 
             width: list.width
             height: 32
-            hoverEnabled: true
             focusPolicy: Qt.NoFocus
             objectName: root.identifier + "." + modelData.id
-            Accessible.id: objectName
             Accessible.name: modelData.name
             contentItem: RowLayout {
                 spacing: 9

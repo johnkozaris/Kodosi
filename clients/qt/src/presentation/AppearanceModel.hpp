@@ -49,21 +49,21 @@ public:
 
     explicit AppearanceModel(std::unique_ptr<QSettings> settings, QObject* parent = nullptr);
 
-    [[nodiscard]] Preference preference() const noexcept;
-    [[nodiscard]] bool dark() const noexcept;
-    [[nodiscard]] bool keepsTerminalsDark() const noexcept;
+    [[nodiscard]] Preference preference() const noexcept { return m_preference; }
+    [[nodiscard]] bool dark() const noexcept { return m_dark; }
+    [[nodiscard]] bool keepsTerminalsDark() const noexcept { return m_keepsTerminalsDark; }
     [[nodiscard]] QString terminalLook() const;
     [[nodiscard]] bool reduceMotion() const noexcept;
-    [[nodiscard]] bool systemReducesMotion() const noexcept;
-    [[nodiscard]] bool summaryFirst() const noexcept;
-    [[nodiscard]] TextSize textSize() const noexcept;
+    [[nodiscard]] bool systemReducesMotion() const noexcept { return m_systemReducesMotion; }
+    [[nodiscard]] bool summaryFirst() const noexcept { return m_summaryFirst; }
+    [[nodiscard]] TextSize textSize() const noexcept { return m_textSize; }
     [[nodiscard]] qreal textScale() const noexcept;
-    [[nodiscard]] QString initialsFamily() const;
+    [[nodiscard]] QString initialsFamily() const { return m_initialsFamily; }
     void setInitialsFamily(const QString& family);
-    [[nodiscard]] AppFont appFont() const noexcept;
+    [[nodiscard]] AppFont appFont() const noexcept { return m_appFont; }
     [[nodiscard]] QString fontFamily() const;
     void setFontFamilies(const QString& system, const QString& kodosi);
-    [[nodiscard]] QString settingsError() const;
+    [[nodiscard]] QString settingsError() const { return m_settingsError; }
 
     Q_INVOKABLE [[nodiscard]] bool setPreference(int preference);
     Q_INVOKABLE [[nodiscard]] bool setKeepsTerminalsDark(bool enabled);
@@ -73,7 +73,6 @@ public:
     Q_INVOKABLE [[nodiscard]] bool setAppFont(int font);
     Q_INVOKABLE [[nodiscard]] static int stableIndex(const QString& key, int count);
     Q_INVOKABLE [[nodiscard]] static int stableBits(const QString& key);
-    Q_INVOKABLE [[nodiscard]] static QString leadingSummary(const QVariantMap& session, bool summaryFirst);
 
 signals:
     void preferenceChanged();

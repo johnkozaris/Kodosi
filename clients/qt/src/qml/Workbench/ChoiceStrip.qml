@@ -2,7 +2,6 @@ pragma ComponentBehavior: Bound
 
 import Kodosi 1.0
 import QtQuick
-import QtQuick.Controls.Basic
 
 Item {
     id: root
@@ -46,7 +45,7 @@ Item {
 
             model: root.options
 
-            AbstractButton {
+            KKey {
                 id: segment
 
                 required property var modelData
@@ -57,20 +56,14 @@ Item {
                 width: auto ? root.autoWidth : (root.width - 6 - root.autoWidth)
                     / Math.max(1, root.options.length - (root.autoWidth > 0 ? 1 : 0))
                 height: parent.height
-                hoverEnabled: true
-                activeFocusOnTab: true
-                scale: pressed ? 0.95 : 1
+                give: 0.95
+                radius: height / 2
                 objectName: root.identifier + "." + (auto ? "menu.default" : modelData.id)
-                Accessible.id: objectName
                 Accessible.name: modelData.label
                 Accessible.description: modelData.detail || ""
                 Accessible.role: Accessible.RadioButton
                 Accessible.checked: selected
-                ToolTip.visible: root.bars && hovered && !auto
-                ToolTip.text: modelData.label
-                ToolTip.delay: Tip.delay
-
-                Behavior on scale { NumberAnimation { duration: KodosiTheme.motionHover; easing.type: Easing.OutCubic } }
+                tip: root.bars && !auto ? modelData.label : ""
 
                 onHoveredChanged: {
                     if (hovered)
@@ -104,12 +97,6 @@ Item {
 
                         Behavior on color { ColorAnimation { duration: KodosiTheme.motionSnappy } }
                     }
-                }
-                background: Rectangle {
-                    radius: height / 2
-                    color: "transparent"
-                    border.width: segment.visualFocus ? 1.5 : 0
-                    border.color: KodosiTheme.accentStrong
                 }
             }
         }

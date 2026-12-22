@@ -7,7 +7,7 @@ import QtQuick.Layouts
 import Kodosi.Models 1.0 as Models
 
 /// Signing in, over the place the person is in: the browser, then Kodosi, then this computer's approval.
-KPopover {
+KSheet {
     id: root
 
     /// Where the sign-in stands: starting, browser, connecting, computer, done or failed.
@@ -36,17 +36,9 @@ KPopover {
     }
 
     closePolicy: Popup.CloseOnEscape
-    focus: true
-    modal: true
     objectName: "signIn"
     padding: 24
-    parent: Overlay.overlay
-    radius: KodosiTheme.radiusSheet
-    elevation: 3
     fill: KodosiTheme.surface
-    width: Math.min(460, parent ? parent.width - 32 : 460)
-    x: parent ? (parent.width - width) / 2 : 0
-    y: parent ? (parent.height - height) / 2 : 0
 
     onAboutToShow: Models.AppState.clearError()
     onAboutToHide: approval.recovering = false
@@ -76,7 +68,6 @@ KPopover {
             KIconButton {
                 glyph: "close"
                 objectName: "signIn.close"
-                Accessible.id: objectName
                 Accessible.name: qsTr("Close")
                 onClicked: root.close()
             }
@@ -108,7 +99,6 @@ KPopover {
                 variant: KButton.Ghost
                 iconName: "open"
                 objectName: "signIn.open"
-                Accessible.id: objectName
                 text: qsTr("Open the browser again")
                 onClicked: Models.DesktopFiles.openWebUrl(Models.Account.signInPage)
             }
@@ -160,7 +150,6 @@ KPopover {
                 visible: root.stage !== "done"
                 variant: KButton.Ghost
                 objectName: "signIn.cancel"
-                Accessible.id: objectName
                 text: root.stage === "failed" ? qsTr("Close") : root.stage === "computer" ? qsTr("Not now") : qsTr("Cancel")
                 onClicked: root.close()
             }
@@ -168,7 +157,6 @@ KPopover {
                 visible: root.stage === "failed"
                 variant: KButton.Primary
                 objectName: "signIn.retry"
-                Accessible.id: objectName
                 text: qsTr("Try again")
                 onClicked: Models.AppState.clearError()
             }
@@ -176,7 +164,6 @@ KPopover {
                 visible: root.stage === "done"
                 variant: KButton.Primary
                 objectName: "signIn.done"
-                Accessible.id: objectName
                 text: qsTr("Done")
                 onClicked: root.close()
             }

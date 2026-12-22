@@ -4,13 +4,11 @@
 #include "presentation/SessionCatalogModel.hpp"
 #include "terminal/TerminalSessionRegistry.hpp"
 
-#include <QMetaObject>
 #include <QObject>
 #include <QPointer>
 #include <QTimer>
 #include <QVector>
 
-#include <array>
 #include <cstdint>
 
 namespace kodosi {
@@ -25,7 +23,7 @@ public:
         TerminalSessionRegistry& registry,
         RuntimeBridge& runtime,
         SessionCatalogModel& sessions,
-        qint64 checkpointAcquisitionTimeoutMs = 15'000,
+        int checkpointTimeoutMs = 15'000,
         QObject* parent = nullptr);
 
     Q_INVOKABLE [[nodiscard]] bool bind(
@@ -47,16 +45,16 @@ signals:
 
 private:
     struct Binding {
-        QPointer<TerminalView> view;
+        TerminalView* view = nullptr;
         QString sessionId;
         QString runtimeIncarnationId;
+        /// Empty while the view is not attached.
         TerminalSubscription subscription;
-        std::array<QMetaObject::Connection, 4> connections {};
         QPointer<QTimer> checkpointTimer;
-        std::uint64_t surfaceGeneration = 0;
         bool retryPending = false;
-        bool attached = false;
         bool runtimeConnected = false;
+
+        [[nodiscard]] bool attached() const { return !subscription.subscriptionId.isEmpty(); }
     };
 
     TerminalSessionRegistry& m_registry;
@@ -66,17 +64,20 @@ private:
     std::uint64_t m_nextSubscriptionGeneration = 0;
     std::uint64_t m_nextSurfaceGeneration = 0;
     QTimer m_attachmentRetryTimer;
-    qint64 m_checkpointAcquisitionTimeoutMs;
+    int m_checkpointTimeoutMs;
     bool m_waitingForFreshCatalog = true;
 
-    void runtimeChanged();
-    void catalogSnapshotApplied();
+    [[nodiscard]] Binding* bindingOf(const TerminalView* view);
+    void watch(TerminalView* view);
+    /// The view lets its terminal go. The binding stays and can attach again.
+    void release(Binding& binding);
+    void waitForCatalog();
     void reconcile();
     void tryAttach(Binding& binding);
-    void scheduleRemoteRetry(Binding& binding, QString reason);
+    void scheduleRemoteRetry(Binding& binding, const QString& reason);
     void retryPendingAttachments();
     void armCheckpointTimeout(Binding& binding);
-    void cancelCheckpointTimeout(Binding& binding);
+    static void cancelCheckpointTimeout(Binding& binding);
 };
 
 }

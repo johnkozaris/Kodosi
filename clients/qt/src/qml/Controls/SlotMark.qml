@@ -39,8 +39,7 @@ Item {
     KIcon {
         anchors.centerIn: parent
         visible: root.glyph.length > 0
-        width: Math.round(root.size * 0.5)
-        height: width
+        size: Math.round(root.size * 0.5)
         name: root.glyph
         color: root.tint
     }

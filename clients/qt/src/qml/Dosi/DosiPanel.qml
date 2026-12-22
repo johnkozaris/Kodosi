@@ -39,10 +39,7 @@ FocusScope {
             listening: composer.focused
             opacity: arrive.progress
             transform: Arrive { id: arrive; delay: 120; rise: 8 }
-            onComposerRequested: {
-                composer.focusField()
-                composer.toEnd()
-            }
+            onComposerRequested: composer.focusField()
         }
         Loader {
             Layout.fillWidth: true

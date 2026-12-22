@@ -3,7 +3,7 @@
 #include "app/DeepLinkRouter.hpp"
 #include "presentation/AccountModel.hpp"
 #include "presentation/DevicesModel.hpp"
-#include "presentation/DosiModel.hpp"
+#include "presentation/dosi/DosiModel.hpp"
 #include "presentation/ProjectsModel.hpp"
 #include "presentation/PeopleModel.hpp"
 #include "presentation/SessionActionsModel.hpp"

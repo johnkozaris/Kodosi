@@ -25,8 +25,7 @@ Item {
     }
     KIcon {
         anchors.centerIn: parent
-        width: root.size * 0.56
-        height: width
+        size: root.size * 0.56
         name: root.iconName
         color: KodosiTheme.onTint
     }

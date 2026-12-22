@@ -2,7 +2,6 @@ pragma ComponentBehavior: Bound
 
 import Kodosi 1.0
 import QtQuick
-import QtQuick.Controls.Basic
 import Kodosi.Models 1.0 as Models
 
 Flow {
@@ -69,7 +68,7 @@ Flow {
     Repeater {
         model: Models.KeyedList { values: root.displayedPictures }
 
-        AbstractButton {
+        KKey {
             id: tile
 
             required property var modelData
@@ -83,15 +82,15 @@ Flow {
             width: frame.width
             height: frame.height
             padding: 0
-            hoverEnabled: true
+            tip: root.preview ? Accessible.name : ""
+            radius: root.corner + 2
+            focusGap: 2
+            focusInk: root.look.accentStrong
             focusPolicy: opens ? Qt.TabFocus : Qt.NoFocus
             objectName: (root.preview ? "chat.preview." : "chat.picture.") + modelData.id
             Accessible.role: opens ? Accessible.Button : Accessible.Graphic
             Accessible.name: more ? qsTranslate("ChatPictureViewer", "Next picture") + " " + count.text
                 : modelData.text || qsTr("Picture")
-            ToolTip.visible: root.preview && hovered
-            ToolTip.text: Accessible.name
-            ToolTip.delay: Tip.delay
             onClicked: {
                 if (tile.opens)
                     root.opened(tile.name)
@@ -122,8 +121,7 @@ Flow {
                 KIcon {
                     anchors.centerIn: parent
                     visible: !tile.more && (!tile.opens || thumbnail.status === Image.Error)
-                    width: Math.min(22, Math.round(Math.min(tile.width, tile.height) * 0.5))
-                    height: width
+                    size: Math.min(22, Math.round(Math.min(tile.width, tile.height) * 0.5))
                     name: "picture"
                     color: root.look.inkMuted
                 }
@@ -143,14 +141,6 @@ Flow {
 
                     Behavior on opacity { NumberAnimation { duration: KodosiTheme.motionFade } }
                 }
-            }
-            Rectangle {
-                anchors.fill: parent
-                anchors.margins: -2
-                radius: root.corner + 2
-                color: "transparent"
-                border.width: tile.visualFocus ? 1.5 : 0
-                border.color: root.look.accentStrong
             }
         }
     }

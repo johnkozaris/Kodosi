@@ -12,32 +12,17 @@ namespace kodosi {
 struct TerminalFocusOutcome {
     bool applied;
     QString requestId;
-    QString runtimeIncarnationId;
     QString reason;
 };
 
 struct TerminalResizeOutcome {
     bool applied;
-    QString sessionId;
     QString requestId;
-    QString expectedRuntimeIncarnationId;
-    QString subscriptionId;
-    std::uint64_t subscriptionGeneration;
-    std::uint64_t surfaceGeneration;
-    std::uint16_t columns;
-    std::uint16_t rows;
-    std::uint32_t widthPixels;
-    std::uint32_t heightPixels;
-    std::uint32_t cellWidthPixels;
-    std::uint32_t cellHeightPixels;
-    QString reason;
 };
 
 struct TerminalSurfaceIdentity {
     TerminalSubscription subscription;
     std::uint64_t surfaceGeneration;
-
-    bool operator==(const TerminalSurfaceIdentity&) const = default;
 };
 
 class TerminalSessionRegistry final : public TerminalEventSink {
@@ -54,6 +39,8 @@ public:
     };
 
     struct SurfaceRegistration {
+        /// The registry writes what the runtime sends. The surface asks for everything else itself.
+        std::shared_ptr<GhosttyTerminalKernel> kernel;
         bool requiresConnection;
         bool requiresRefresh;
     };
@@ -65,55 +52,11 @@ public:
     TerminalSessionRegistry& operator=(const TerminalSessionRegistry&) = delete;
 
     [[nodiscard]] std::optional<SurfaceRegistration> registerSurface(
-        TerminalSurfaceIdentity identity,
+        const TerminalSurfaceIdentity& identity,
         Listener listener,
         TerminalKernelSettings settings = {});
-    void cancelSurfaceRefresh(const TerminalSurfaceIdentity& identity);
+    /// Answers whether this was the last surface of its subscription.
     [[nodiscard]] bool unregisterSurface(const TerminalSurfaceIdentity& identity);
-    [[nodiscard]] std::expected<QByteArray, GhosttyTerminalKernel::Failure> encodeKey(
-        const TerminalSurfaceIdentity& identity,
-        TerminalKeyEvent event);
-    [[nodiscard]] std::expected<QByteArray, GhosttyTerminalKernel::Failure> encodePaste(
-        const TerminalSurfaceIdentity& identity,
-        QByteArray text);
-    [[nodiscard]] std::expected<QByteArray, GhosttyTerminalKernel::Failure> encodeMouse(
-        const TerminalSurfaceIdentity& identity,
-        TerminalMouseEvent event);
-    [[nodiscard]] GhosttyTerminalKernel::Result latestFrame(const TerminalSurfaceIdentity& identity);
-    [[nodiscard]] GhosttyTerminalKernel::Result scrollViewport(
-        const TerminalSurfaceIdentity& identity,
-        int rows);
-    [[nodiscard]] bool compressHistory(const TerminalSurfaceIdentity& identity);
-    [[nodiscard]] GhosttyTerminalKernel::Result jumpToPrompt(
-        const TerminalSurfaceIdentity& identity,
-        int prompts);
-    [[nodiscard]] GhosttyTerminalKernel::Result scrollViewportToBottom(
-        const TerminalSurfaceIdentity& identity);
-    [[nodiscard]] GhosttyTerminalKernel::Result scrollViewportToTop(
-        const TerminalSurfaceIdentity& identity);
-    [[nodiscard]] std::expected<QString, GhosttyTerminalKernel::Failure> linkAt(
-        const TerminalSurfaceIdentity& identity,
-        std::uint64_t viewportRevision,
-        std::uint16_t column,
-        std::uint16_t row);
-    [[nodiscard]] GhosttyTerminalKernel::Result pressSelection(
-        const TerminalSurfaceIdentity& identity,
-        std::uint64_t viewportRevision,
-        const TerminalSelectionPress& press);
-    [[nodiscard]] GhosttyTerminalKernel::Result dragSelection(
-        const TerminalSurfaceIdentity& identity,
-        std::uint64_t viewportRevision,
-        const TerminalSelectionDrag& drag);
-    void releaseSelection(const TerminalSurfaceIdentity& identity);
-    [[nodiscard]] GhosttyTerminalKernel::Result clearSelection(
-        const TerminalSurfaceIdentity& identity);
-    [[nodiscard]] GhosttyTerminalKernel::Result refreshFrame(
-        const TerminalSurfaceIdentity& identity);
-    [[nodiscard]] std::expected<QString, GhosttyTerminalKernel::Failure> selectedText(
-        const TerminalSurfaceIdentity& identity);
-    [[nodiscard]] GhosttyTerminalKernel::ConfigureResult configure(
-        const TerminalSurfaceIdentity& identity,
-        TerminalKernelSettings settings);
 
     void receiveData(TerminalData data) noexcept override;
     void receiveControl(TerminalControl control) noexcept override;

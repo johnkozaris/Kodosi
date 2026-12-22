@@ -30,7 +30,6 @@ qt_add_library(kodosi-runtime STATIC
     runtime/RuntimeBridge.cpp
     runtime/RuntimeBridge.hpp
     runtime/RuntimeEventFaults.hpp
-    runtime/JsonEnvelope.hpp
 )
 
 target_include_directories(kodosi-runtime
@@ -68,10 +67,8 @@ qt_add_library(kodosi-application STATIC
     presentation/ConversationHistoryModel.hpp
     presentation/DevicesModel.cpp
     presentation/DevicesModel.hpp
-    presentation/DosiModel.cpp
-    presentation/DosiModel.hpp
-    presentation/DosiWords.cpp
-    presentation/DosiWords.hpp
+    presentation/DraftAttachments.cpp
+    presentation/DraftAttachments.hpp
     presentation/KeyedListModel.cpp
     presentation/KeyedListModel.hpp
     presentation/Notes.cpp
@@ -107,6 +104,14 @@ qt_add_library(kodosi-application STATIC
     presentation/chat/ChatWords.hpp
     presentation/chat/SessionChat.cpp
     presentation/chat/SessionChat.hpp
+    presentation/dosi/DosiFile.cpp
+    presentation/dosi/DosiFile.hpp
+    presentation/dosi/DosiItem.hpp
+    presentation/dosi/DosiModel.cpp
+    presentation/dosi/DosiModel.hpp
+    presentation/dosi/DosiRows.cpp
+    presentation/dosi/DosiWords.cpp
+    presentation/dosi/DosiWords.hpp
     presentation/BrowserSettingsModel.cpp
     presentation/BrowserSettingsModel.hpp
     presentation/CanvasModel.cpp
@@ -196,12 +201,17 @@ qt_add_library(kodosi-terminal-kernel STATIC
     accessibility/AccessibilityScope.hpp
     terminal/TerminalAccessibility.cpp
     terminal/TerminalAccessibility.hpp
+    terminal/GhosttyCall.hpp
     terminal/GhosttyHandle.hpp
     terminal/GhosttyTerminalKernel.cpp
     terminal/GhosttyTerminalKernel.hpp
+    terminal/TerminalKeys.cpp
+    terminal/TerminalKeys.hpp
     terminal/TerminalLink.cpp
     terminal/TerminalLink.hpp
     terminal/TerminalFrame.hpp
+    terminal/TerminalFrameReader.cpp
+    terminal/TerminalFrameReader.hpp
     terminal/TerminalImages.cpp
     terminal/TerminalImages.hpp
     terminal/TerminalRasterizer.cpp
@@ -281,7 +291,6 @@ qt_add_qml_module(kodosi-qml-models
         QtQuick
         QtWebEngine
     SOURCES
-        app/QmlModelTypes.cpp
         app/QmlModelTypes.hpp
 )
 
@@ -368,6 +377,13 @@ qt_add_qml_module(kodosi-ui
         qml/Chat/ChatFiles.qml
         qml/Chat/ChatHandOff.qml
         qml/Chat/ChatPeerMenu.qml
+        qml/Chat/ChangedFiles.qml
+        qml/Chat/ChatPeerMessage.qml
+        qml/Chat/DraftTray.qml
+        qml/Chat/StepRail.qml
+        qml/Chat/TrailFold.qml
+        qml/Chat/TrailHeader.qml
+        qml/Chat/TrailThought.qml
         qml/Chat/ChatPictureViewer.qml
         qml/Chat/ChatPictures.qml
         qml/Chat/ChatSettings.qml
@@ -444,6 +460,10 @@ qt_add_qml_module(kodosi-ui
         qml/Controls/KIcon.qml
         qml/Controls/KIconButton.qml
         qml/Controls/KIconPaths.qml
+        qml/Controls/KKey.qml
+        qml/Controls/KMenuSeparator.qml
+        qml/Controls/KSheet.qml
+        qml/Controls/FoldTriangle.qml
         qml/Controls/Squash.qml
         qml/Controls/Tip.qml
         qml/Controls/KMenu.qml
@@ -481,6 +501,8 @@ qt_add_qml_module(kodosi-ui
         qml/Controls/StatusSign.qml
         qml/Controls/StepMark.qml
         qml/Controls/Tag.qml
+        qml/Controls/ChangeCount.qml
+        qml/Controls/NamePicker.qml
         qml/Controls/TrailChip.qml
         qml/Controls/SessionDragSource.qml
         qml/Controls/SessionDropArea.qml
@@ -489,8 +511,10 @@ qt_add_qml_module(kodosi-ui
         qml/Controls/Well.qml
         qml/Controls/Wordmark.qml
         qml/Shell/AboutDialog.qml
+        qml/Shell/BranchPopover.qml
         qml/Shell/CommandPalette.qml
         qml/Shell/DeviceApproval.qml
+        qml/Shell/FoldMarks.qml
         qml/Shell/KeepRunningQuestion.qml
         qml/Shell/KeyboardRest.qml
         qml/Shell/MachinesSheet.qml
@@ -499,7 +523,14 @@ qt_add_qml_module(kodosi-ui
         qml/Shell/QuitDialog.qml
         qml/Shell/SharingApprovalDialog.qml
         qml/Shell/Sidebar.qml
+        qml/Shell/SidebarComputer.qml
+        qml/Shell/SidebarInvitation.qml
+        qml/Shell/SidebarList.qml
         qml/Shell/SidebarMenu.qml
+        qml/Shell/SidebarProject.qml
+        qml/Shell/SidebarRail.qml
+        qml/Shell/SidebarSection.qml
+        qml/Shell/SidebarSession.qml
         qml/Shell/SignInSheet.qml
         qml/Shell/SignInTrack.qml
         qml/Shell/SignOutDialog.qml
@@ -510,6 +541,7 @@ qt_add_qml_module(kodosi-ui
         qml/Theme/KodosiTheme.qml
         qml/Theme/Look.qml
         qml/Theme/Mentions.qml
+        qml/Workbench/AdblockKey.qml
         qml/Workbench/AgentChoiceMenu.qml
         qml/Workbench/AgentLauncher.qml
         qml/Workbench/ModelChoices.qml
@@ -535,6 +567,7 @@ qt_add_qml_module(kodosi-ui
         qml/Workbench/ContextMeter.qml
         qml/Workbench/EffortMeter.qml
         qml/Workbench/HistoryView.qml
+        qml/Workbench/JoinCard.qml
         qml/Workbench/LauncherDropdown.qml
         qml/Workbench/LauncherFolders.qml
         qml/Workbench/LauncherPrompt.qml
@@ -546,6 +579,7 @@ qt_add_qml_module(kodosi-ui
         qml/Workbench/PickerKey.qml
         qml/Workbench/PickerList.qml
         qml/Workbench/RemoveKey.qml
+        qml/Workbench/SendingCard.qml
         qml/Workbench/SessionDetails.qml
         qml/Workbench/ShareSheet.qml
         qml/Workbench/StageOverview.qml
@@ -554,6 +588,8 @@ qt_add_qml_module(kodosi-ui
         qml/Workbench/SessionDivider.qml
         qml/Workbench/SessionStage.qml
         qml/Workbench/SessionTile.qml
+        qml/Workbench/TileNote.qml
+        qml/Workbench/TileNotice.qml
         qml/Workbench/WindowControl.qml
         qml/Workbench/VideoCover.qml
     RESOURCES

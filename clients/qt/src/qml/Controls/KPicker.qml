@@ -15,7 +15,6 @@ KButton {
     iconName: "chevrons"
     iconTrailing: true
     text: (values.find(entry => entry.value === current) || values[0] || { label: "" }).label
-    Accessible.id: objectName
     onClicked: menu.popup(picker, 0, picker.height + 4)
 
     KMenu {

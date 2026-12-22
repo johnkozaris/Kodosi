@@ -2,7 +2,6 @@ pragma ComponentBehavior: Bound
 
 import Kodosi 1.0
 import QtQuick
-import QtQuick.Controls.Basic
 import QtQuick.Layouts
 import Kodosi.Models 1.0 as Models
 
@@ -35,7 +34,7 @@ Item {
     readonly property string loadKey: current && current.item && !current.missing && documentView.length === 0
         ? current.key + "\n" + current.item.revision : ""
     readonly property bool local: session.kind === "local"
-    readonly property bool hostOffline: session.kind === "remote" && session.status === "offline"
+    readonly property bool hostOffline: session.away === true
     readonly property bool screenShared: !!canvas && !!canvas.screen && canvas.screen.shared === true
     readonly property bool agent: Models.DesktopSettings.agentOf(session.program || "") !== "shell"
     readonly property bool asks: session.canControl === true && (dosi || agent)
@@ -265,7 +264,6 @@ Item {
                 terminalLook: root.look
                 active: true
                 opacity: root.dosi && !hover.hovered ? 0.6 : 1
-                Accessible.id: objectName
                 Accessible.name: qsTr("Hide canvas")
                 objectName: "canvas.hide"
                 onClicked: root.hide()
@@ -388,7 +386,7 @@ Item {
                         PlainLabel {
                             anchors.horizontalCenter: parent.horizontalCenter
                             text: root.session.canControl === true ? qsTr("The canvas shows nothing.")
-                                : root.hostOffline ? qsTr("%1 is offline").arg(root.session.hostLabel || "") : qsTr("Connecting")
+                                : root.session.trouble || qsTr("Connecting")
                             color: KodosiTheme.inkMuted
                         }
                     }
@@ -400,8 +398,7 @@ Item {
 
                         KIcon {
                             anchors.horizontalCenter: parent.horizontalCenter
-                            width: 30
-                            height: 30
+                            size: 30
                             name: root.emptyFiles ? "stack" : "canvas"
                             color: KodosiTheme.inkFaint
                         }
@@ -423,7 +420,6 @@ Item {
                                 iconName: "doc-add"
                                 text: qsTr("Add a file…")
                                 objectName: "canvas.files.add"
-                                Accessible.id: objectName
                                 onClicked: Models.DesktopFiles.requestFiles(root.sessionId)
                             }
                             KButton {
@@ -480,10 +476,7 @@ Item {
             visible: root.files.length > 1
             onTriggered: Models.Canvas.removeAll(root.sessionId)
         }
-        MenuSeparator {
-            visible: trashItem.visible
-            contentItem: Rectangle { implicitHeight: 1; color: KodosiTheme.hairline }
-        }
+        KMenuSeparator { visible: trashItem.visible }
         KMenuItem {
             id: trashItem
 
@@ -532,7 +525,6 @@ Item {
                     visible: !root.screenShared
                     text: qsTr("Turn on")
                     objectName: "canvas.screen.here.share"
-                    Accessible.id: objectName
                     onClicked: Models.ScreenSharing.allow(true)
                 }
             }

@@ -2,7 +2,6 @@ pragma ComponentBehavior: Bound
 
 import Kodosi 1.0
 import QtQuick
-import QtQuick.Controls.Basic
 import QtQuick.Layouts
 import Kodosi.Models 1.0 as Models
 
@@ -67,7 +66,7 @@ Item {
             id: items
             model: optionList
 
-            AbstractButton {
+            KKey {
                 id: option
 
                 required property var modelData
@@ -75,18 +74,15 @@ Item {
                 readonly property bool selected: root.currentIndex === index
 
                 objectName: root.identifier + "." + modelData.value
-                Accessible.id: objectName
                 Accessible.name: modelData.label
                 Accessible.description: modelData.count > 0 ? String(modelData.count) : ""
                 Accessible.role: Accessible.PageTab
                 Accessible.selected: selected
-                activeFocusOnTab: true
-                hoverEnabled: true
+                tip: (root.symbolic || root.terse && !selected) ? modelData.label : ""
+                radius: Math.max(0, root.radius - 3)
+                focusInk: root.look.accentStrong
                 height: row.height
                 width: content.implicitWidth + (root.symbolic ? 20 : root.compact || root.warm ? 22 : 28)
-                ToolTip.text: modelData.label
-                ToolTip.visible: (root.symbolic || root.terse && !selected) && hovered
-                ToolTip.delay: Tip.delay
 
                 Behavior on width { enabled: root.terse; NumberAnimation { duration: KodosiTheme.motionSnappy; easing.type: Easing.OutCubic } }
 
@@ -107,8 +103,7 @@ Item {
                         }
                         KIcon {
                             visible: !!option.modelData.icon && option.modelData.progress === undefined
-                            Layout.preferredWidth: root.symbolic ? 13 : KodosiTheme.scaled(13)
-                            Layout.preferredHeight: root.symbolic ? 13 : KodosiTheme.scaled(13)
+                            size: root.symbolic ? 13 : KodosiTheme.scaled(13)
                             name: option.modelData.icon || ""
                             solid: option.selected
                             color: root.warm && option.selected ? root.look.accentStrong : label.color
@@ -133,12 +128,6 @@ Item {
                             font.weight: Font.Medium
                         }
                     }
-                }
-                background: Rectangle {
-                    radius: Math.max(0, root.radius - 3)
-                    color: "transparent"
-                    border.width: option.visualFocus ? 1.5 : 0
-                    border.color: root.look.accentStrong
                 }
 
                 BreathingDot {
