@@ -233,15 +233,13 @@ fn canvas(folder: &Path, words: &[&str]) -> Option<Shown> {
             show(DosiTargetKind::Url, value, BROWSER_PIPE)
         }
         path => {
-            // Resolve on the provider's host. A viewer can use different path separators.
-            let path = Path::new(path);
-            if path.components().any(|part| part == Component::ParentDir) {
+            // The canvas names a file by its real path on this computer.
+            let path = folder.join(path);
+            let key =
+                kodosi_os::fs::canonicalize(&path).unwrap_or_else(|_| path.components().collect());
+            if key.components().any(|part| part == Component::ParentDir) {
                 return None;
             }
-            let key = folder
-                .join(path)
-                .components()
-                .collect::<std::path::PathBuf>();
             show(
                 DosiTargetKind::File,
                 value,

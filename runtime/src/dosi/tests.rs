@@ -675,6 +675,23 @@ fn copilot_jsonrpc_handles_setup_retries_streaming_tools_permissions_and_abort()
 }
 
 #[test]
+fn a_shown_file_is_named_by_its_real_path_like_on_the_canvas() {
+    use super::receipt::{Shown, command_receipt};
+    let folder = tempfile::tempdir().unwrap();
+    let real = kodosi_os::fs::canonicalize(folder.path()).unwrap();
+    std::fs::create_dir(real.join("notes")).unwrap();
+    std::fs::write(real.join("page.html"), "").unwrap();
+    let command = "kodosi show notes/../page.html";
+    let Shown::Receipt(receipt) = command_receipt(folder.path(), command, None) else {
+        panic!("{command} has no step");
+    };
+    assert_eq!(
+        receipt.target.unwrap().canvas.unwrap().key,
+        real.join("page.html").to_string_lossy()
+    );
+}
+
+#[test]
 fn what_dosi_puts_on_its_canvas_shows_as_a_step_that_names_it() {
     use super::{
         DosiAction, DosiTargetKind,
