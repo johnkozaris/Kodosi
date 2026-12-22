@@ -90,6 +90,11 @@ interface Hooks {
   slashChanged(query: string | undefined, anchor: DOMRect | undefined): void;
 }
 
+interface Turn extends Partial<Page> {
+  readonly lines: readonly Line[];
+  readonly caret?: Place | undefined;
+}
+
 interface Selected {
   readonly from: Place;
   readonly to: Place;
@@ -169,6 +174,20 @@ function isBlockElement(node: unknown): boolean {
   return k === "ink" || k === "file" || k === "hr" || k === "code" || k === "table-block";
 }
 
+function runOf(target: EventTarget | null): HTMLElement | null {
+  return target instanceof Element ? target.closest<HTMLElement>(".text") : null;
+}
+
+/** The line of an element that the browser made. It copies the attributes of the one beside it. */
+function likeness({ dataset: { kind, indent, ordinal } }: HTMLElement): Line {
+  return {
+    kind: (kind as LineKind) ?? "text",
+    text: "",
+    ...(indent && { indent: Number(indent) }),
+    ...(kind === "ol" && { ordinal: Number(ordinal ?? 1) }),
+  };
+}
+
 function tidy(element: HTMLElement): boolean {
   const only = element.childNodes.length === 1 ? element.firstChild : null;
   if (only instanceof Text) return only.data !== "" && !only.data.includes("\n");
@@ -221,7 +240,8 @@ export class Editor {
   private past: Moment[] = [];
   private future: Moment[] = [];
   private typedAt = 0;
-  private composing = false;
+  /** Where a word is being composed: a run of text, a cell or a block of code. */
+  private composing: HTMLElement | undefined;
   private armed = -1;
   private activeLine = -1;
   private doing: Mode = "pen";
@@ -246,8 +266,8 @@ export class Editor {
     this.root.addEventListener("beforeinput", (event) => this.before(event));
     this.root.addEventListener("input", (event) => this.onInput(event));
     this.root.addEventListener("keydown", (event) => this.key(event));
-    this.root.addEventListener("compositionstart", () => {
-      this.composing = true;
+    this.root.addEventListener("compositionstart", ({ target }) => {
+      this.composing = target as HTMLElement;
       this.hooks.held(true);
       this.remember();
     });
@@ -359,12 +379,12 @@ export class Editor {
     return this.editable && this.future.length > 0;
   }
 
-  undo(): void {
-    this.step(this.past, this.future, false);
+  undo(focus = false): void {
+    this.step(this.past, this.future, focus);
   }
 
-  redo(): void {
-    this.step(this.future, this.past, false);
+  redo(focus = false): void {
+    this.step(this.future, this.past, focus);
   }
 
   setSearchQuery(query: string): void {
@@ -374,15 +394,12 @@ export class Editor {
   }
 
   refreshFile(id: string): void {
-    for (let i = 0; i < this.page.lines.length; i += 1) {
-      const line = this.page.lines[i];
-      if (line?.kind !== "file" || line.text !== id) continue;
-      const old = this.elements[i];
-      if (!old?.parentElement) continue;
+    for (const [at, old] of this.elements.entries()) {
+      if (old.dataset.file !== id) continue;
       const fresh = this.fileBlock(id);
       if (this.unfilled.delete(old)) this.filler?.unobserve(old);
       old.replaceWith(fresh);
-      this.elements[i] = fresh;
+      this.elements[at] = fresh;
       if (this.chosen && this.chosen.id === old.dataset.ink) this.mark();
     }
     this.hooks.surfacesChanged();
@@ -390,33 +407,17 @@ export class Editor {
 
   activeKind(): LineKind | undefined {
     const line = this.lineInHand();
-    return line === undefined ? undefined : this.page.lines[line]?.kind;
+    return line === undefined ? undefined : this.lines[line]?.kind;
   }
 
   selectedText(): string {
     const sel = this.selected();
-    if (sel && !sel.collapsed) {
-      let touchesPreview = false;
-      for (let i = sel.from.line; i <= sel.to.line; i += 1) {
-        if (this.elements[i]?.dataset.preview === "true") {
-          touchesPreview = true;
-          break;
-        }
-      }
-      if (!touchesPreview) {
-        return words(this.page.lines, sel.from, ended(this.page.lines, sel.from, sel.to));
-      }
-    }
+    // Places in a line that shows its marks drawn are none in its text.
+    const chosen = sel && this.elements.slice(sel.from.line, sel.to.line + 1);
+    if (sel && !sel.collapsed && !chosen?.some((element) => element.dataset.preview === "true"))
+      return words(this.lines, sel.from, ended(this.lines, sel.from, sel.to));
     const native = getSelection();
-    if (
-      native &&
-      !native.isCollapsed &&
-      native.anchorNode &&
-      this.root.contains(native.anchorNode)
-    ) {
-      return native.toString();
-    }
-    return "";
+    return native?.anchorNode && this.root.contains(native.anchorNode) ? native.toString() : "";
   }
 
   selectionRect(): DOMRect | undefined {
@@ -439,9 +440,8 @@ export class Editor {
     };
     const m = markers[fmt];
     const { from, to } = sel;
-    if (from.line !== to.line) return;
-    const line = this.page.lines[from.line];
-    if (!line || !isTextLine(line)) return;
+    const line = this.lines[from.line];
+    if (from.line !== to.line || !line || !isTextLine(line)) return;
     const before = line.text.slice(0, from.at);
     const chosen = line.text.slice(from.at, to.at);
     const after = line.text.slice(to.at);
@@ -459,16 +459,16 @@ export class Editor {
       nextText = `${before}${m}${chosen}${m}${after}`;
       nextAt = chosen ? to.at + m.length * 2 : from.at + m.length;
     }
-    const nextLines = this.page.lines.map((l, i) =>
-      i === from.line ? { ...l, text: nextText } : l,
-    );
-    this.apply({ lines: nextLines, caret: { line: from.line, at: nextAt } });
+    this.apply({
+      lines: this.lines.with(from.line, { ...line, text: nextText }),
+      caret: { line: from.line, at: nextAt },
+    });
   }
 
   applyBlock(action: InsertAction, stripSlash = false): void {
     if (!this.editable) return;
     const sel = this.selected();
-    const index = sel?.to.line ?? this.lineInHand() ?? Math.max(0, this.page.lines.length - 1);
+    const index = sel?.to.line ?? this.lineInHand() ?? Math.max(0, this.lines.length - 1);
     const target = this.lines[index];
     const lines =
       stripSlash && target?.kind === "text" && target.text.startsWith("/")
@@ -483,14 +483,14 @@ export class Editor {
     if (action === "table") {
       const rows = defaultTableLines().map((text): Line => ({ kind: "table", text }));
       const change = insertBlock(lines, index, ...rows);
-      this.apply(change, false);
+      this.apply({ lines: change.lines });
       const table = this.lineAt(change.caret.line - 1);
       requestAnimationFrame(() => table?.querySelector("th")?.focus());
       return;
     }
 
     if (action === "ink") {
-      this.insertDrawingAt(index, lines);
+      this.insertDrawing(lines, index);
       return;
     }
 
@@ -514,23 +514,16 @@ export class Editor {
     const change = setLineKind(lines, index, action, this.tasks);
     if (change.lines === this.lines) return;
     const code = change.lines[index]?.kind === "code";
-    this.apply(change, !code);
-    if (code) {
-      requestAnimationFrame(() => {
-        const codeEl = this.lineAt(index)?.querySelector<HTMLElement>(".code-body");
-        codeEl?.focus();
-      });
-    }
+    this.apply(code ? { lines: change.lines } : change);
+    if (code) this.focusCode(index);
   }
 
   insertSketch(sketch?: Sketch): void {
-    if (!this.editable) return;
-    const index = this.lineInHand() ?? Math.max(0, this.page.lines.length - 1);
-    this.insertDrawingAt(index, this.lines, sketch);
+    if (this.editable) this.insertDrawing(this.lines, this.lineInHand(), sketch);
   }
 
   artworkTarget(): string | undefined {
-    const line = this.page.lines[this.current() ?? -1];
+    const line = this.lines[this.current() ?? -1];
     if (line) return line.kind === "ink" ? line.text : undefined;
     const view = this.scroller?.getBoundingClientRect();
     if (!view) return;
@@ -545,19 +538,20 @@ export class Editor {
   }
 
   illustrate(id: string, sketch: Sketch | undefined): void {
-    const ink = this.page.inks[id];
+    const ink = this.inks[id];
     if (!this.editable || !ink || this.gesture) return;
     const height = Math.max(ink.height, sketch?.height ?? 0);
     if (height === ink.height && sameSketch(ink.sketch, sketch?.paths)) return;
     const { sketch: _old, ...paper } = ink;
-    this.updateDrawing(id, sketch ? { ...paper, height, sketch: sketch.paths } : paper);
+    const next = sketch ? { ...paper, height, sketch: sketch.paths } : paper;
+    this.apply({ lines: this.lines, inks: { ...this.inks, [id]: next } });
   }
 
   setPaper(paper: Paper | undefined): void {
     if (!this.editable || this.activePaper() === paper) return;
     this.remember();
-    const strokes = this.page.inks[PAGE]?.strokes ?? [];
-    const inks = { ...this.page.inks };
+    const strokes = this.inks[PAGE]?.strokes ?? [];
+    const inks = { ...this.inks };
     if (strokes.length || paper) inks[PAGE] = { height: WIDE, strokes, ...(paper && { paper }) };
     else delete inks[PAGE];
     this.page = { ...this.page, inks };
@@ -565,72 +559,51 @@ export class Editor {
     this.hooks.changed();
   }
 
-  private updateDrawing(id: string, ink: Ink): void {
-    this.remember();
-    this.page = { ...this.page, inks: { ...this.page.inks, [id]: ink } };
-    this.render();
-    this.hooks.changed();
-  }
-
   activePaper(): Paper | undefined {
-    return this.page.inks[PAGE]?.paper;
+    return this.inks[PAGE]?.paper;
   }
 
   private layoutWriting(): void {
     this.writing.template(this.activePaper(), this.paperDay);
-    this.writing.show(this.page.inks[PAGE], this.page.lines, this.elements);
+    this.writing.show(this.inks[PAGE], this.lines, this.elements);
   }
 
-  private replaceLines(
-    lines: readonly Line[],
-    inks = this.page.inks,
-    files = this.page.files,
-  ): void {
+  private replaceLines(lines: readonly Line[], inks = this.inks, files = this.files): void {
     const page = inks[PAGE];
     if (page) {
-      const moved = reanchor(page, this.page.lines, lines);
+      const moved = reanchor(page, this.lines, lines);
       if (moved !== page) inks = { ...inks, [PAGE]: moved };
     }
     this.page = canonicalPage(lines, inks, files);
   }
 
-  private insertDrawingAt(index: number, base: readonly Line[], sketch?: Sketch): void {
+  private insertDrawing(base: readonly Line[], at = base.length - 1, sketch?: Sketch): void {
     const id = crypto.randomUUID().slice(0, 8);
-    const { lines, caret } = insertBlock(base, index, { kind: "ink", text: id });
-    this.remember();
-    this.replaceLines(lines, {
-      ...this.page.inks,
-      [id]: {
-        height: sketch?.height ?? NEW_DRAWING,
-        strokes: [],
-        ...(sketch && { sketch: sketch.paths }),
-      },
-    });
-    this.render();
+    const { lines, caret } = insertBlock(base, at, { kind: "ink", text: id });
+    const ink = {
+      height: sketch?.height ?? NEW_DRAWING,
+      strokes: [],
+      ...(sketch && { sketch: sketch.paths }),
+    };
+    this.apply({ lines, inks: { ...this.inks, [id]: ink } });
     this.lineAt(caret.line - 1)?.scrollIntoView({ block: "nearest" });
-    this.hooks.changed();
   }
 
   insertAttachment(id: string, meta: FileMeta, surface?: string): void {
     if (!this.editable) return;
-    const index = surface
-      ? this.page.lines.findIndex((line) => line.kind === "ink" && line.text === surface)
-      : (this.lineInHand() ?? Math.max(0, this.page.lines.length - 1));
-    if (index < 0) return;
+    const at = surface
+      ? this.lines.findIndex((line) => line.kind === "ink" && line.text === surface)
+      : (this.lineInHand() ?? this.lines.length - 1);
+    if (at < 0) return;
     const file: Line = { kind: "file", text: id };
-    const drawing = surface && this.page.inks[surface];
-    const change =
-      drawing && !drawing.strokes.length && !drawing.sketch
-        ? {
-            lines: this.lines.with(index, file),
-            caret: { line: Math.min(index + 1, this.lines.length - 1), at: 0 },
-          }
-        : insertBlock(this.lines, index, file);
-    this.remember();
-    this.replaceLines(change.lines, this.page.inks, { ...this.page.files, [id]: meta });
-    this.render();
-    this.put(change.caret);
-    this.hooks.changed();
+    const drawing = surface && this.inks[surface];
+    // An empty drawing makes room for the picture that was meant for it.
+    const blank = drawing && !drawing.strokes.length && !drawing.sketch;
+    const { lines, caret } = blank
+      ? { lines: this.lines.with(at, file), caret: { line: at + 1, at: 0 } }
+      : insertBlock(this.lines, at, file);
+    const line = Math.min(caret.line, lines.length - 1);
+    this.apply({ lines, caret: { line, at: 0 }, files: { ...this.files, [id]: meta } });
   }
 
   paint(color: Color | undefined): boolean {
@@ -688,12 +661,12 @@ export class Editor {
   }
 
   private visibleInk(id: string): Ink | undefined {
-    return id === PAGE ? this.writing.ink : this.page.inks[id];
+    return id === PAGE ? this.writing.ink : this.inks[id];
   }
 
   private surfaceFor(id: string): HTMLElement | undefined {
     if (id === PAGE) return this.writing.layer;
-    return this.lineAt(this.page.lines.findIndex((line) => drawingId(line) === id));
+    return this.lineAt(this.lines.findIndex((line) => drawingId(line) === id));
   }
 
   penDown(x: number, y: number): void {
@@ -786,7 +759,7 @@ export class Editor {
     if (again && (this.gesture || this.composing || alike(clean, this.page))) return;
     if (!again) this.finish();
     const caret = again ? this.selected()?.to : undefined;
-    const line = caret ? this.page.lines[caret.line] : undefined;
+    const line = caret ? this.lines[caret.line] : undefined;
     this.leaf = leaf;
     this.page = clean;
     [this.past, this.future] = [[], []];
@@ -810,8 +783,9 @@ export class Editor {
   }
 
   private composed(): void {
-    this.composing = false;
-    this.read();
+    const run = runOf(this.composing ?? null);
+    this.composing = undefined;
+    if (run) this.read(run);
     this.free();
   }
 
@@ -823,12 +797,12 @@ export class Editor {
   }
 
   focusEnd(): void {
-    const last = this.page.lines.findLastIndex(isTextLine);
-    if (last >= 0) this.put({ line: last, at: this.page.lines[last]?.text.length ?? 0 });
+    const last = this.lines.findLastIndex(isTextLine);
+    if (last >= 0) this.put({ line: last, at: this.lines[last]?.text.length ?? 0 });
   }
 
   focusStart(): void {
-    const first = this.page.lines.findIndex(isTextLine);
+    const first = this.lines.findIndex(isTextLine);
     if (first >= 0) this.put({ line: first, at: 0 });
   }
 
@@ -871,11 +845,11 @@ export class Editor {
   }
 
   toggle(line: number): void {
-    if (!this.editable || !this.tasks || !this.page.lines[line]) return;
+    if (!this.editable || !this.tasks || !this.lines[line]) return;
     const focused = this.root.contains(document.activeElement);
-    const caret = this.selected()?.to ?? { line, at: 0 };
+    const caret = focused ? (this.selected()?.to ?? { line, at: 0 }) : undefined;
     const top = this.scroller?.scrollTop;
-    this.apply({ lines: toggled(this.page.lines, line), caret }, focused, false);
+    this.apply({ lines: toggled(this.lines, line), caret }, false);
     if (this.scroller && top !== undefined) this.scroller.scrollTop = top;
   }
 
@@ -883,27 +857,19 @@ export class Editor {
     return this.elements[index];
   }
 
-  lineOf(element: Element): number {
+  lineOf(element: Node | undefined): number {
     return this.elements.indexOf(element as HTMLElement);
   }
 
   wordsOf(line: number): string {
-    return words(
-      this.page.lines,
-      { line, at: 0 },
-      { line, at: this.page.lines[line]?.text.length ?? 0 },
-    );
+    return words(this.lines, { line, at: 0 }, { line, at: this.lines[line]?.text.length ?? 0 });
   }
 
   private onSelectionChange(): void {
     this.clampCaretIntoLine();
     const sel = this.selected();
-    if (sel) {
-      if (sel.collapsed) this.setActiveLine(sel.to.line);
-      this.checkSlash(sel);
-    } else {
-      this.hooks.slashChanged(undefined, undefined);
-    }
+    if (sel?.collapsed) this.setActiveLine(sel.to.line);
+    this.checkSlash(sel);
     this.hooks.selectionChanged();
   }
 
@@ -931,54 +897,48 @@ export class Editor {
   }
 
   private refreshPreviews(): void {
-    for (let i = 0; i < this.page.lines.length; i += 1) {
+    for (let i = 0; i < this.lines.length; i += 1) {
       if (i !== this.activeLine) this.syncLineDisplay(i, false);
     }
   }
 
   private syncLineDisplay(index: number, raw: boolean): void {
-    const line = this.page.lines[index];
+    const line = this.lines[index];
     const el = this.elements[index];
     if (!line || !el || !isTextLine(line)) return;
-    const needsRich = !raw && (INLINE_SYNTAX.test(line.text) || this.searchQuery.length > 0);
-    if (!needsRich) {
-      if (el.dataset.preview === "true") {
-        delete el.dataset.preview;
-        const sel = this.selected();
-        const at = sel?.to.line === index ? sel.to.at : undefined;
-        if (line.text) el.textContent = line.text;
-        else el.replaceChildren(document.createElement("br"));
-        if (at !== undefined && document.activeElement?.contains(el)) {
-          this.put({ line: index, at: Math.min(at, line.text.length) }, false);
-        }
-      }
-      return;
-    }
-    el.dataset.preview = "true";
-    el.replaceChildren(
-      renderInline(
-        line.text,
-        {
-          onLink: (url) => this.hooks.linkClicked(url),
-        },
-        this.searchQuery,
-      ),
-    );
+    const drawn = el.dataset.preview === "true";
+    if (!drawn && (raw || !this.isRich(line))) return;
+    const at = drawn ? this.selected()?.to : undefined;
+    this.dressLine(el, line, raw);
+    if (at?.line === index && !el.dataset.preview && document.activeElement?.contains(el))
+      this.put({ line: index, at: Math.min(at.at, line.text.length) }, false);
   }
 
-  private checkSlash(sel: Selected): void {
-    if (!sel.collapsed || !this.canType) {
-      this.hooks.slashChanged(undefined, undefined);
-      return;
+  private isRich({ text }: Line): boolean {
+    return INLINE_SYNTAX.test(text) || this.searchQuery.length > 0;
+  }
+
+  /** Shows a line with its marks drawn, or as it is written while the caret is in it. */
+  private dressLine(element: HTMLElement, line: Line, raw: boolean): void {
+    if (raw || !this.isRich(line)) {
+      delete element.dataset.preview;
+      element.replaceChildren(line.text || document.createElement("br"));
+    } else {
+      element.dataset.preview = "true";
+      const onLink = (url: string) => this.hooks.linkClicked(url);
+      element.replaceChildren(renderInline(line.text, { onLink }, this.searchQuery));
     }
-    const line = this.page.lines[sel.to.line];
-    if (!line || line.kind !== "text" || !line.text.startsWith("/") || line.text.includes(" ")) {
-      this.hooks.slashChanged(undefined, undefined);
-      return;
-    }
-    const el = this.elements[sel.to.line];
-    const rect = el?.getBoundingClientRect();
-    this.hooks.slashChanged(line.text.slice(1), rect);
+  }
+
+  private checkSlash(sel: Selected | undefined): void {
+    const line = sel?.collapsed && this.canType ? this.lines[sel.to.line] : undefined;
+    const asks = line?.kind === "text" && line.text.startsWith("/") && !line.text.includes(" ");
+    if (!sel || !line || !asks) this.hooks.slashChanged(undefined, undefined);
+    else
+      this.hooks.slashChanged(
+        line.text.slice(1),
+        this.lineAt(sel.to.line)?.getBoundingClientRect(),
+      );
   }
 
   private disarm(): void {
@@ -990,128 +950,37 @@ export class Editor {
   private render(): void {
     this.abandon();
     this.disarm();
+    const { lines } = this.page;
     const runs = [...this.root.querySelectorAll<HTMLElement>(":scope > .text")];
-    const children: HTMLElement[] = [];
     const drawings = this.drawings;
     this.drawings = new Map();
+    const children: HTMLElement[] = [];
+    const elements: HTMLElement[] = [];
     let run: HTMLElement | undefined;
-    const elems: HTMLElement[] = new Array(this.page.lines.length);
-
-    let i = 0;
-    while (i < this.page.lines.length) {
-      const line = this.page.lines[i] ?? BLANK;
-
-      if (line.kind === "table") {
-        run = undefined;
-        const start = i;
-        const rawTable: string[] = [];
-        while (i < this.page.lines.length && this.page.lines[i]?.kind === "table") {
-          rawTable.push(this.page.lines[i]?.text ?? "");
-          i += 1;
+    while (elements.length < lines.length) {
+      const line = lines[elements.length]!;
+      if (isTextLine(line)) {
+        if (!run) {
+          run = runs.shift() ?? this.run();
+          run.contentEditable = String(this.canType);
+          run.replaceChildren();
+          children.push(run);
         }
-        const end = i;
-        const widget = renderTableBlock(rawTable, this.canType, {
-          onChange: (updated, structure) => {
-            const start = this.elements.indexOf(widget);
-            if (start < 0) return;
-            const span = this.elements.lastIndexOf(widget) + 1 - start;
-            const replacement = updated.map((text): Line => ({ kind: "table", text }));
-            if (structure || replacement.length !== span) this.remember();
-            this.replaceLines(this.lines.toSpliced(start, span, ...replacement));
-            if (replacement.length !== span) {
-              this.elements.splice(start, span, ...replacement.map(() => widget));
-              this.layoutWriting();
-            }
-            this.hooks.changed();
-          },
-          onRemove: () => {
-            const start = this.elements.indexOf(widget);
-            if (start < 0) return;
-            this.apply({
-              lines: this.lines.toSpliced(start, this.elements.lastIndexOf(widget) + 1 - start),
-              caret: { line: Math.max(0, start - 1), at: 0 },
-            });
-          },
-          onExit: (dir) => {
-            const start = this.elements.indexOf(widget);
-            if (start < 0) return;
-            if (dir < 0) {
-              const target = Math.max(0, start - 1);
-              this.put({ line: target, at: this.lines[target]?.text.length ?? 0 });
-            } else {
-              const caret = { line: this.elements.lastIndexOf(widget) + 1, at: 0 };
-              if (caret.line < this.lines.length) this.put(caret);
-              else this.apply({ lines: [...this.lines, BLANK], caret });
-            }
-          },
-        });
-        children.push(widget);
-        for (let k = start; k < end; k += 1) elems[k] = widget;
+        const element = this.element(line, elements.length);
+        run.append(element);
+        elements.push(element);
         continue;
       }
-
-      if (line.kind === "ink") {
-        run = undefined;
-        const el = this.drawing(line.text, drawings);
-        children.push(el);
-        elems[i] = el;
-        i += 1;
-        continue;
-      }
-
-      if (line.kind === "file") {
-        run = undefined;
-        const el = this.fileBlock(line.text);
-        children.push(el);
-        elems[i] = el;
-        i += 1;
-        continue;
-      }
-
-      if (line.kind === "hr") {
-        run = undefined;
-        const el = make("div", "ln hr-block");
-        el.dataset.kind = "hr";
-        el.tabIndex = 0;
-        el.setAttribute("role", "separator");
-        el.append(document.createElement("hr"));
-        if (this.editable) {
-          const del = iconButton("hr-del", "close", say("Remove"));
-          del.addEventListener("pointerdown", (e) => e.preventDefault());
-          del.addEventListener("click", (e) => {
-            e.stopPropagation();
-            this.removeLineAt(this.lineOf(el));
-          });
-          el.append(del);
-        }
-        children.push(el);
-        elems[i] = el;
-        i += 1;
-        continue;
-      }
-
-      if (line.kind === "code") {
-        run = undefined;
-        const el = this.codeBlock(line);
-        children.push(el);
-        elems[i] = el;
-        i += 1;
-        continue;
-      }
-
-      if (!run) {
-        run = runs.shift() ?? this.run();
-        run.contentEditable = String(this.canType);
-        run.replaceChildren();
-        children.push(run);
-      }
-      const el = this.element(line, i);
-      run.append(el);
-      elems[i] = el;
-      i += 1;
+      run = undefined;
+      const rows = [line.text];
+      while (line.kind === "table" && lines[elements.length + rows.length]?.kind === "table")
+        rows.push(lines[elements.length + rows.length]!.text);
+      const block = this.block(line, rows, drawings);
+      children.push(block);
+      elements.push(...rows.map(() => block));
     }
 
-    this.elements = elems;
+    this.elements = elements;
     arrange(this.root, children);
     this.layoutWriting();
     for (const element of this.unfilled) {
@@ -1120,6 +989,51 @@ export class Editor {
       this.filler?.unobserve(element);
     }
     this.mark();
+  }
+
+  private block(line: Line, rows: string[], drawings: Map<string, HTMLElement>): HTMLElement {
+    switch (line.kind) {
+      case "ink":
+        return this.drawing(line.text, drawings);
+      case "file":
+        return this.fileBlock(line.text);
+      case "code":
+        return this.codeBlock(line);
+      case "table":
+        return this.tableBlock(rows);
+      default:
+        return this.divider();
+    }
+  }
+
+  private tableBlock(rows: readonly string[]): HTMLElement {
+    const block = renderTableBlock(rows, this.canType, {
+      onChange: (rows, structure) => {
+        const lines = rows.map((text): Line => ({ kind: "table", text }));
+        this.rewrite(block, lines, structure);
+      },
+      onRemove: () => this.remove(block),
+      onExit: (by) => this.leaveBlock(block, by),
+    });
+    return block;
+  }
+
+  private divider(): HTMLElement {
+    const block = make("div", "ln hr-block");
+    block.dataset.kind = "hr";
+    block.tabIndex = 0;
+    block.setAttribute("role", "separator");
+    block.append(document.createElement("hr"));
+    if (this.editable) {
+      const remove = iconButton("hr-del", "close", say("Remove"));
+      remove.addEventListener("pointerdown", (event) => event.preventDefault());
+      remove.addEventListener("click", (event) => {
+        event.stopPropagation();
+        this.remove(block);
+      });
+      block.append(remove);
+    }
+    return block;
   }
 
   private run(): HTMLElement {
@@ -1137,117 +1051,63 @@ export class Editor {
     element.dataset.kind = line.kind;
     if (line.indent) element.dataset.indent = String(line.indent);
     if (line.kind === "ol") element.dataset.ordinal = String(line.ordinal ?? 1);
-    const shouldPreview =
-      index !== this.activeLine && (INLINE_SYNTAX.test(line.text) || this.searchQuery.length > 0);
-    if (shouldPreview) {
-      element.dataset.preview = "true";
-      element.append(
-        renderInline(
-          line.text,
-          {
-            onLink: (url) => this.hooks.linkClicked(url),
-          },
-          this.searchQuery,
-        ),
-      );
-    } else if (line.text) {
-      element.textContent = line.text;
-    } else {
-      element.append(document.createElement("br"));
-    }
+    this.dressLine(element, line, index === this.activeLine);
     return element;
   }
 
-  private codeBlock(line: Line): HTMLElement {
+  private codeBlock({ text, lang = "" }: Line): HTMLElement {
     const wrap = make("div", "ln code-block");
     wrap.dataset.kind = "code";
     wrap.tabIndex = 0;
-
-    const head = make("div", "code-head");
-    const langInput = document.createElement("input");
-    langInput.className = "code-lang";
-    langInput.type = "text";
-    langInput.value = line.lang ?? "";
-    langInput.placeholder = say("Code");
-    langInput.disabled = !this.canType;
-    langInput.addEventListener("input", () => {
-      const idx = this.lineOf(wrap);
-      if (idx < 0) return;
-      const cur = this.page.lines[idx];
-      if (!cur) return;
-      const lang = langInput.value.trim();
-      const updated = this.page.lines.map((l, at) =>
-        at === idx
-          ? lang
-            ? { kind: "code" as const, text: cur.text, lang }
-            : { kind: "code" as const, text: cur.text }
-          : l,
-      );
-      this.page = { ...this.page, lines: updated };
-      this.hooks.changed();
-    });
+    const name = document.createElement("input");
+    const body = document.createElement("pre");
+    const write = () => {
+      const lang = name.value.trim();
+      const text = body.textContent ?? "";
+      this.rewrite(wrap, [{ kind: "code", text, ...(lang && { lang }) }]);
+    };
+    name.className = "code-lang";
+    name.type = "text";
+    name.value = lang;
+    name.placeholder = say("Code");
+    name.disabled = !this.canType;
+    name.addEventListener("input", write);
 
     const actions = make("div", "code-actions");
-    const copyBtn = iconButton("code-btn", "copy", say("Copy code"));
-    copyBtn.addEventListener("click", () => {
-      const idx = this.lineOf(wrap);
-      if (idx >= 0) this.hooks.copied(idx);
-    });
-    actions.append(copyBtn);
+    const copy = iconButton("code-btn", "copy", say("Copy code"));
+    copy.addEventListener("click", () => this.hooks.copied(this.lineOf(wrap)));
+    actions.append(copy);
     if (this.editable) {
-      const delBtn = iconButton("code-btn danger", "trash", say("Remove"));
-      delBtn.addEventListener("click", () => {
-        const idx = this.lineOf(wrap);
-        if (idx < 0) return;
-        const left = this.page.lines.toSpliced(idx, 1);
-        this.apply({
-          lines: left.length ? left : [BLANK],
-          caret: { line: Math.max(0, idx - 1), at: 0 },
-        });
-      });
-      actions.append(delBtn);
+      const remove = iconButton("code-btn danger", "trash", say("Remove"));
+      remove.addEventListener("click", () => this.remove(wrap));
+      actions.append(remove);
     }
-    head.append(langInput, actions);
+    const head = make("div", "code-head");
+    head.append(name, actions);
 
-    const body = document.createElement("pre");
     body.className = "code-body";
-    body.textContent = line.text;
+    body.textContent = text;
     if (this.canType) {
       body.contentEditable = "plaintext-only";
-      body.addEventListener("input", () => {
-        const idx = this.lineOf(wrap);
-        if (idx < 0) return;
-        const cur = this.page.lines[idx];
-        if (!cur) return;
-        const updated = this.page.lines.map((l, at) =>
-          at === idx ? { ...cur, text: body.textContent ?? "" } : l,
-        );
-        this.replaceLines(updated);
-        this.layoutWriting();
-        this.hooks.changed();
-      });
+      body.addEventListener("input", write);
       body.addEventListener("keydown", (event) => {
         if (composingKey(event)) return;
         if (event.key === "Tab") {
           event.preventDefault();
           document.execCommand("insertText", false, "  ");
-        } else if (event.key === "Backspace" && (body.textContent ?? "") === "") {
+        } else if (event.key === "Backspace" && !body.textContent) {
           event.preventDefault();
-          const idx = this.lineOf(wrap);
-          if (idx >= 0) {
-            const left = this.page.lines.toSpliced(idx, 1, BLANK);
-            this.apply({ lines: left, caret: { line: idx, at: 0 } });
-          }
+          const line = this.lineOf(wrap);
+          this.apply({ lines: this.lines.with(line, BLANK), caret: { line, at: 0 } });
         }
       });
     }
-
     wrap.append(head, body);
     return wrap;
   }
 
   private fileBlock(id: string): HTMLElement {
-    const meta = this.page.files[id] ?? {
+    const meta = this.files[id] ?? {
       name: say("Attachment"),
       mime: "application/octet-stream",
       size: 0,
@@ -1275,7 +1135,7 @@ export class Editor {
     }
     if (this.editable) {
       const remove = iconButton("file-btn danger", "trash", say("Remove"));
-      remove.addEventListener("click", () => this.removeLineAt(this.lineOf(wrap)));
+      remove.addEventListener("click", () => this.remove(wrap));
       actions.append(remove);
     }
 
@@ -1293,7 +1153,7 @@ export class Editor {
         wrap.prepend(sheet(ink));
         if (ink.strokes.length) this.later(wrap);
       };
-      const ink = this.page.inks[key];
+      const ink = this.inks[key];
       if (ink) display(ink);
       else {
         img.addEventListener("load", () => {
@@ -1309,7 +1169,7 @@ export class Editor {
         showLightbox(
           meta.name,
           src,
-          this.page.inks[key],
+          this.inks[key],
           () => this.hooks.saveFile(id, meta),
           this.hooks.surfacesChanged,
         );
@@ -1334,13 +1194,36 @@ export class Editor {
     return wrap;
   }
 
-  private removeLineAt(line: number): void {
-    if (line < 0 || !this.editable) return;
-    const left = this.page.lines.toSpliced(line, 1);
-    const before = left.findLastIndex((other, at) => at < line && isTextLine(other));
-    const caret =
-      before >= 0 ? { line: before, at: left[before]?.text.length ?? 0 } : { line: 0, at: 0 };
-    this.apply({ lines: left.length ? left : [BLANK], caret });
+  /** Gives a block other lines, while its element stays as it is. */
+  private rewrite(block: HTMLElement, lines: readonly Line[], step = false): void {
+    const from = this.lineOf(block);
+    if (from < 0) return;
+    const count = this.elements.lastIndexOf(block) + 1 - from;
+    if (step || lines.length !== count) this.remember();
+    this.replaceLines(this.lines.toSpliced(from, count, ...lines));
+    this.elements.splice(from, count, ...lines.map(() => block));
+    this.layoutWriting();
+    this.hooks.changed();
+  }
+
+  private remove(block: HTMLElement): void {
+    const from = this.lineOf(block);
+    if (from < 0 || !this.editable) return;
+    const lines = this.lines.toSpliced(from, this.elements.lastIndexOf(block) + 1 - from);
+    const line = lines.findLastIndex((other, at) => at < from && isTextLine(other));
+    this.apply({
+      lines: lines.length ? lines : [BLANK],
+      caret: { line: Math.max(0, line), at: lines[line]?.text.length ?? 0 },
+    });
+  }
+
+  private leaveBlock(block: HTMLElement, by: -1 | 1): void {
+    const from = this.lineOf(block);
+    if (from < 0) return;
+    const line = by < 0 ? Math.max(0, from - 1) : this.elements.lastIndexOf(block) + 1;
+    if (line < this.lines.length)
+      this.put({ line, at: by < 0 ? this.lines[line]!.text.length : 0 });
+    else this.apply({ lines: [...this.lines, BLANK], caret: { line, at: 0 } });
   }
 
   private drawing(id: string, before: Map<string, HTMLElement>): HTMLElement {
@@ -1357,7 +1240,7 @@ export class Editor {
       element.setAttribute("role", "group");
       element.setAttribute("aria-label", say("Drawing"));
     }
-    const ink = this.page.inks[id];
+    const ink = this.inks[id];
     const svg = inkSheet(element);
     if (!ink) {
       element.querySelector(":scope > .sketch")?.remove();
@@ -1399,37 +1282,19 @@ export class Editor {
   private fill(element: HTMLElement): void {
     if (!this.unfilled.delete(element)) return;
     this.filler?.unobserve(element);
-    const ink = this.page.inks[element.dataset.ink ?? ""];
+    const ink = this.inks[element.dataset.ink ?? ""];
     const svg = inkSheet(element);
     if (ink && svg) redraw(svg, ink);
   }
 
-  private nodes(): Node[] {
-    const out: Node[] = [];
-    for (const child of this.root.childNodes) {
-      if (child instanceof HTMLElement && child.classList.contains("text")) {
-        out.push(...child.childNodes);
-      } else if (child instanceof HTMLElement && child.dataset.kind === "table-block") {
-        let count = 0;
-        for (const el of this.elements) {
-          if (el === child) count += 1;
-        }
-        for (let k = 0; k < Math.max(1, count); k += 1) out.push(child);
-      } else {
-        out.push(child);
-      }
-    }
-    return out;
-  }
-
-  private placeOf(node: Node, offset: number, nodes: readonly Node[]): Place | undefined {
+  private placeOf(node: Node, offset: number): Place | undefined {
     const inside = (node instanceof Element ? node : node.parentElement)?.closest(".ln");
     if (!inside) {
       const child = node.childNodes[Math.min(offset, node.childNodes.length - 1)];
-      const line = child ? nodes.indexOf(child) : -1;
+      const line = this.lineOf(child);
       return line < 0 ? undefined : { line, at: 0 };
     }
-    const line = nodes.indexOf(inside);
+    const line = this.lineOf(inside);
     if (line < 0) return undefined;
     if (isBlockElement(inside)) return { line, at: 0 };
     const before = document.createRange();
@@ -1442,28 +1307,16 @@ export class Editor {
     return { line, at: before.toString().length };
   }
 
-  private selected(nodes?: readonly Node[]): Selected | undefined {
+  private selected(): Selected | undefined {
     const selection = getSelection();
-    if (
-      !selection?.anchorNode ||
-      !selection.focusNode ||
-      !this.root.contains(selection.anchorNode) ||
-      selection.anchorNode === this.root
-    ) {
-      return undefined;
-    }
-    if (
-      selection.anchorNode instanceof Element &&
-      selection.anchorNode.closest(".table-wrap, .code-block")
-    ) {
-      return undefined;
-    }
-    if (selection.anchorNode.parentElement?.closest(".table-wrap, .code-block")) {
-      return undefined;
-    }
-    nodes ??= this.nodes();
-    const anchor = this.placeOf(selection.anchorNode, selection.anchorOffset, nodes);
-    const focus = this.placeOf(selection.focusNode, selection.focusOffset, nodes);
+    const { anchorNode, focusNode } = selection ?? {};
+    if (!selection || !anchorNode || !focusNode) return undefined;
+    if (anchorNode === this.root || !this.root.contains(anchorNode)) return undefined;
+    // Tables and code have a caret of their own.
+    const holder = anchorNode instanceof Element ? anchorNode : anchorNode.parentElement;
+    if (holder?.closest(".table-wrap, .code-block")) return undefined;
+    const anchor = this.placeOf(anchorNode, selection.anchorOffset);
+    const focus = this.placeOf(focusNode, selection.focusOffset);
     if (!anchor || !focus) return undefined;
     const forward =
       anchor.line < focus.line || (anchor.line === focus.line && anchor.at <= focus.at);
@@ -1513,17 +1366,18 @@ export class Editor {
     this.future = [];
   }
 
-  private apply(change: Change, focus = true, reveal = true): void {
+  /** Makes another page of this one, in one step for undo. Without a caret the focus stays where it is. */
+  private apply({ lines, caret, inks, files }: Turn, reveal = true): void {
     this.remember();
     this.typedAt = 0;
-    this.replaceLines(change.lines);
-    this.activeLine = focus ? change.caret.line : -1;
+    this.replaceLines(lines, inks, files);
+    this.activeLine = caret?.line ?? -1;
     this.render();
-    if (focus) this.put(change.caret, reveal);
+    if (caret) this.put(caret, reveal);
     this.hooks.changed();
   }
 
-  private step(from: Moment[], to: Moment[], focus = true): void {
+  private step(from: Moment[], to: Moment[], focus: boolean): void {
     if (!this.editable) return;
     const moment = from.pop();
     if (!moment) return;
@@ -1534,24 +1388,23 @@ export class Editor {
     this.render();
     const caret = moment.caret ?? here.caret;
     if (focus && caret)
-      this.put({ line: Math.min(caret.line, this.page.lines.length - 1), at: caret.at });
+      this.put({ line: Math.min(caret.line, this.lines.length - 1), at: caret.at });
     this.hooks.changed();
   }
 
   private onInput(event: Event): void {
     const at = this.typingLine;
     this.typingLine = undefined;
-    if (event.target instanceof Element && event.target.closest(".table-wrap, .code-block")) {
-      return;
-    }
+    const run = runOf(event.target);
+    if (!run) return;
     this.disarm();
-    if (at === undefined || !this.readTypedLine(at)) this.read();
+    if (at === undefined || !this.readTypedLine(at)) this.read(run);
     this.hooks.typed();
   }
 
   private readTypedLine(at: number): boolean {
     const node = this.elements[at];
-    const line = this.page.lines[at];
+    const line = this.lines[at];
     const selection = getSelection();
     if (
       this.composing ||
@@ -1566,10 +1419,9 @@ export class Editor {
       return false;
     const next = { ...line, text: node.textContent ?? "" };
     if (typed(next, this.tasks) !== next) return false;
-    this.page = { ...this.page, lines: this.page.lines.with(at, next) };
+    this.page = { ...this.page, lines: this.lines.with(at, next) };
     this.hooks.changed();
-    const caret = this.selected(this.elements);
-    if (caret) this.checkSlash(caret);
+    this.checkSlash(this.selected());
     return true;
   }
 
@@ -1577,14 +1429,12 @@ export class Editor {
     this.typingLine = undefined;
     const type = event.inputType;
     if (this.composing || event.isComposing || type === "insertCompositionText") return;
-    if (event.target instanceof Element && event.target.closest(".table-wrap, .code-block")) {
-      return;
-    }
+    if (!runOf(event.target)) return;
     this.clampCaretIntoLine();
     if (type === "historyUndo" || type === "historyRedo") {
       event.preventDefault();
-      if (type === "historyUndo") this.step(this.past, this.future);
-      else this.step(this.future, this.past);
+      if (type === "historyUndo") this.undo(true);
+      else this.redo(true);
       return;
     }
     const selected = this.selected();
@@ -1656,7 +1506,7 @@ export class Editor {
     ) {
       const at = selected.from.line;
       const node = this.elements[at];
-      const line = this.page.lines[at];
+      const line = this.lines[at];
       const ranges = event.getTargetRanges();
       if (
         node &&
@@ -1685,217 +1535,139 @@ export class Editor {
     }
   }
 
-  private read(): void {
-    const nodes = this.nodes();
-    const caret = this.selected(nodes)?.to;
+  /** Takes over what the browser made of a run of lines. */
+  private read(run: HTMLElement): void {
+    const { previousElementSibling: above, nextElementSibling: below } = run;
+    const from = above ? this.elements.lastIndexOf(above as HTMLElement) + 1 : 0;
+    const until = below ? this.lineOf(below) : this.lines.length;
+    const nodes = [...run.childNodes];
     const kept =
-      nodes.length === this.page.lines.length &&
-      nodes.every((node, at) => node === this.elements[at]);
-    let lines: Line[];
-    if (kept) {
-      lines = this.page.lines.map((line, at) => {
-        if (!isTextLine(line)) return line;
-        const node = nodes[at];
-        if (node instanceof HTMLElement && node.dataset.preview === "true") return line;
-        const text = (node?.textContent ?? "").replaceAll("\n", "");
-        return text === line.text ? line : { ...line, text };
-      });
-    } else {
-      lines = [];
-      let idx = 0;
-      while (idx < nodes.length) {
-        const node = nodes[idx];
-        if (!(node instanceof HTMLElement)) {
-          const stray = (node?.textContent ?? "").replaceAll("\n", "");
-          if (stray) {
-            const nextEl = nodes[idx + 1];
-            const prevLine = lines.at(-1);
-            if (prevLine && isTextLine(prevLine)) {
-              lines[lines.length - 1] = { ...prevLine, text: prevLine.text + stray };
-            } else if (nextEl instanceof HTMLElement && !isBlockElement(nextEl)) {
-              nextEl.textContent = stray + (nextEl.textContent ?? "");
-            } else {
-              lines.push({ kind: "text", text: stray });
-            }
-          }
-          idx += 1;
-          continue;
-        }
-        const kind = node.dataset.kind;
-        if (kind === "table-block") {
-          const origIdx = this.elements.indexOf(node);
-          while (origIdx >= 0 && idx < nodes.length && nodes[idx] === node) {
-            const mapped = this.page.lines[origIdx + (idx - nodes.indexOf(node))];
-            if (mapped?.kind === "table") lines.push(mapped);
-            idx += 1;
-          }
-          continue;
-        }
-        if (kind === "ink") {
-          if (node.dataset.ink) lines.push({ kind: "ink", text: node.dataset.ink });
-          idx += 1;
-          continue;
-        }
-        if (kind === "file") {
-          if (node.dataset.file) lines.push({ kind: "file", text: node.dataset.file });
-          idx += 1;
-          continue;
-        }
-        if (kind === "hr") {
-          lines.push({ kind: "hr", text: "" });
-          idx += 1;
-          continue;
-        }
-        if (kind === "code") {
-          const body = node.querySelector(".code-body")?.textContent ?? "";
-          const lang = node.querySelector<HTMLInputElement>(".code-lang")?.value.trim() ?? "";
-          lines.push(lang ? { kind: "code", text: body, lang } : { kind: "code", text: body });
-          idx += 1;
-          continue;
-        }
-        const origAt = this.elements.indexOf(node);
-        if (node.dataset.preview === "true" && origAt >= 0 && this.page.lines[origAt]) {
-          lines.push(this.page.lines[origAt]);
-          idx += 1;
-          continue;
-        }
-        const text = node.textContent ?? "";
-        const indent = Number(node.dataset.indent || 0);
-        const ordinal = Number(node.dataset.ordinal || 1);
-        const lineKind: LineKind =
-          kind === "open" ||
-          kind === "done" ||
-          kind === "ul" ||
-          kind === "ol" ||
-          kind === "h1" ||
-          kind === "h2" ||
-          kind === "h3" ||
-          kind === "quote"
-            ? kind
-            : "text";
-        for (const part of text.split("\n")) {
-          lines.push({
-            kind: lineKind,
-            text: part,
-            ...(indent > 0 ? { indent } : {}),
-            ...(lineKind === "ol" ? { ordinal } : {}),
-          });
-        }
-        idx += 1;
-      }
-    }
-
+      nodes.length === until - from && nodes.every((n, i) => n === this.lineAt(from + i));
+    const { rows, owners } = this.rowsOf(run, kept);
+    this.elements.splice(from, until - from, ...owners);
+    const caret = this.selected()?.to;
     this.disarm();
 
     let moved = caret;
-    if (caret && !this.composing) {
-      const line = lines[caret.line];
-      const converted = line ? typed(line, this.tasks) : undefined;
-      if (line && converted && converted !== line) {
-        lines[caret.line] = converted;
-        if (converted.kind === "hr") {
-          lines.splice(caret.line + 1, 0, BLANK);
-          moved = { line: caret.line + 1, at: 0 };
-        } else if (converted.kind === "code") {
-          moved = undefined;
-        } else {
-          moved = {
-            line: caret.line,
-            at: Math.max(0, caret.at - (line.text.length - converted.text.length)),
-          };
-        }
+    const line = caret && rows[caret.line - from];
+    const converted = line && !this.composing ? typed(line, this.tasks) : line;
+    if (caret && line && converted && converted !== line) {
+      const lost = line.text.length - converted.text.length;
+      rows[caret.line - from] = converted;
+      moved = { line: caret.line, at: Math.max(0, caret.at - lost) };
+      if (converted.kind === "hr") {
+        rows.splice(caret.line - from + 1, 0, BLANK);
+        moved = { line: caret.line + 1, at: 0 };
       }
     }
-
-    const untidy = nodes.some(
-      (node) =>
-        node instanceof HTMLElement &&
-        !isBlockElement(node) &&
-        node.dataset.preview !== "true" &&
-        !tidy(node),
-    );
-    this.replaceLines(lines);
-    if ((!kept || untidy || moved !== caret) && !this.composing) {
+    this.replaceLines(this.lines.toSpliced(from, until - from, ...rows));
+    const clean =
+      kept && moved === caret && owners.every((e) => e.dataset.preview === "true" || tidy(e));
+    // Until a word is composed, its line belongs to the browser.
+    if (!clean && !this.composing) {
       this.activeLine = moved?.line ?? -1;
       this.render();
-      if (moved) this.put(moved);
-      else if (caret && lines[caret.line]?.kind === "code") {
-        requestAnimationFrame(() => {
-          this.lineAt(caret.line)?.querySelector<HTMLElement>(".code-body")?.focus();
-        });
-      }
+      if (converted?.kind === "code") this.focusCode(moved!.line);
+      else if (moved) this.put(moved);
     }
     this.hooks.changed();
-    const sel = this.selected();
-    if (sel) this.checkSlash(sel);
+    this.checkSlash(this.selected());
+  }
+
+  /** The lines that stand in a run of text now, and the element that shows each of them. */
+  private rowsOf(run: HTMLElement, kept: boolean): { rows: Line[]; owners: HTMLElement[] } {
+    const rows: Line[] = [];
+    const owners: HTMLElement[] = [];
+    const add = (owner: HTMLElement, line: Line, text: string) => {
+      rows.push(text === line.text ? line : { ...line, text });
+      owners.push(owner);
+    };
+    let loose = "";
+    for (const node of run.childNodes) {
+      const text = loose + (node.textContent ?? "");
+      const joined = text.replaceAll("\n", "");
+      loose = "";
+      const line = this.lines[this.lineOf(node)];
+      if (!(node instanceof HTMLElement)) {
+        // Words beside the lines belong to the line before them, or to the one after.
+        const last = rows.pop();
+        if (last) rows.push({ ...last, text: last.text + joined });
+        else loose = joined;
+      } else if (line && node.dataset.preview === "true") add(node, line, line.text);
+      else
+        for (const part of kept ? [joined] : text.split("\n"))
+          add(node, line ?? likeness(node), part);
+    }
+    if (loose || !rows.length) add(run, BLANK, loose);
+    return { rows, owners };
+  }
+
+  private focusCode(line: number): void {
+    requestAnimationFrame(() =>
+      this.lineAt(line)?.querySelector<HTMLElement>(".code-body")?.focus(),
+    );
   }
 
   private key(event: KeyboardEvent): void {
-    if (composingKey(event)) return;
-    if (event.target instanceof Element && event.target.closest(".table-wrap, .code-block")) {
-      return;
-    }
-    if (event.target instanceof HTMLElement && isBlockElement(event.target)) {
-      this.keyOnBlock(event, this.lineOf(event.target));
+    if (composingKey(event) || !(event.target instanceof HTMLElement)) return;
+    if (event.target.closest(".table-wrap, .code-block")) return;
+    if (isBlockElement(event.target)) {
+      this.keyOnBlock(event, event.target);
       return;
     }
     const selected = this.selected();
-    const command = event.metaKey || event.ctrlKey;
-
-    if (event.key === "Tab" && this.editable && selected?.collapsed) {
-      const line = this.page.lines[selected.to.line];
-      if (line && isListKind(line.kind)) {
+    const caret = selected?.collapsed ? selected.to : undefined;
+    if (caret && this.editable) {
+      if (event.key === "Tab" && isListKind(this.lines[caret.line]!.kind)) {
         event.preventDefault();
-        const changed = indentLine(this.page.lines, selected.to.line, event.shiftKey ? -1 : 1);
+        const changed = indentLine(this.lines, caret.line, event.shiftKey ? -1 : 1);
         if (changed) this.apply(changed);
         return;
       }
+      if (event.key === "Backspace" && caret.at === 0) {
+        event.preventDefault();
+        this.back(caret.line);
+        return;
+      }
     }
+    const command = event.metaKey || event.ctrlKey;
+    if (command && !event.altKey) this.command(event, selected);
+    else if (caret && !command && !event.altKey && !event.shiftKey) this.leave(event, caret.line);
+  }
 
-    if (event.key === "Backspace" && this.editable && selected?.collapsed && selected.to.at === 0) {
-      event.preventDefault();
-      this.back(selected.to.line);
-      return;
-    }
-
-    if (!command && !event.altKey && !event.shiftKey && selected?.collapsed) {
-      this.leave(event, selected.to.line);
-      return;
-    }
-
-    if (!command || event.altKey) return;
-    const key = event.key.toLowerCase();
-    if (key === "enter" && selected && this.tasks) {
-      event.preventDefault();
-      this.toggle(selected.to.line);
-    } else if (key === "b") {
-      event.preventDefault();
-      this.applyInline("bold");
-    } else if (key === "i") {
-      event.preventDefault();
-      this.applyInline("italic");
-    } else if (key === "e") {
-      event.preventDefault();
-      this.applyInline("code");
-    } else if (key === "x" && event.shiftKey) {
-      event.preventDefault();
-      this.applyInline("strike");
-    } else if (key === "z") {
-      event.preventDefault();
-      if (event.shiftKey) this.step(this.future, this.past);
-      else this.step(this.past, this.future);
-    } else if (key === "y" && !event.metaKey) {
-      event.preventDefault();
-      this.step(this.future, this.past);
-    } else if (key === "c" && selected?.collapsed) {
-      event.preventDefault();
-      this.hooks.copied(selected.to.line);
-    }
+  /** What a key does while the command key is down. */
+  private command(event: KeyboardEvent, selected?: Selected): void {
+    const { shiftKey: shift } = event;
+    const does = (): (() => void) | undefined => {
+      switch (event.key.toLowerCase()) {
+        case "b":
+          return () => this.applyInline("bold");
+        case "i":
+          return () => this.applyInline("italic");
+        case "e":
+          return () => this.applyInline("code");
+        case "x":
+          return shift ? () => this.applyInline("strike") : undefined;
+        case "z":
+          return () => (shift ? this.redo(true) : this.undo(true));
+        case "y":
+          return event.metaKey ? undefined : () => this.redo(true);
+        case "enter":
+          return selected && this.tasks ? () => this.toggle(selected.to.line) : undefined;
+        case "c":
+          return selected?.collapsed ? () => this.hooks.copied(selected.to.line) : undefined;
+      }
+      return undefined;
+    };
+    const run = does();
+    if (!run) return;
+    event.preventDefault();
+    run();
   }
 
   private leave(event: KeyboardEvent, line: number): void {
     const by = event.key === "ArrowDown" ? 1 : event.key === "ArrowUp" ? -1 : 0;
-    const next = this.page.lines[line + by];
+    const next = this.lines[line + by];
     if (!by || !next || isTextLine(next)) return;
     const sel = getSelection();
     const caret = sel?.rangeCount ? sel.getRangeAt(0).getClientRects()[0] : undefined;
@@ -1908,35 +1680,21 @@ export class Editor {
     this.put({ line: line + by, at: 0 });
   }
 
-  private keyOnBlock(event: KeyboardEvent, line: number): void {
-    const { lines } = this.page;
-    const command = event.metaKey || event.ctrlKey;
+  private keyOnBlock(event: KeyboardEvent, block: HTMLElement): void {
+    const line = this.lineOf(block);
     if (line < 0 || !this.editable) return;
-    if (command && event.key.toLowerCase() === "z") {
-      event.preventDefault();
-      if (event.shiftKey) this.step(this.future, this.past);
-      else this.step(this.past, this.future);
-    } else if (command || event.altKey) {
+    if (event.metaKey || event.ctrlKey) {
+      this.command(event);
       return;
-    } else if (
-      (event.key === "Backspace" || event.key === "Delete") &&
-      this.chosen &&
-      this.chosen.id === drawingId(lines[line] ?? BLANK)
-    ) {
-      event.preventDefault();
-      this.discard();
-    } else if (event.key === "Backspace" || event.key === "Delete") {
-      event.preventDefault();
-      this.removeLineAt(line);
-    } else if (event.key === "Enter") {
-      event.preventDefault();
-      this.apply(split(lines, { line, at: 0 }));
-    } else if (event.key === "ArrowUp" || event.key === "ArrowDown") {
-      const next = line + (event.key === "ArrowDown" ? 1 : -1);
-      if (!lines[next]) return;
-      event.preventDefault();
-      this.put({ line: next, at: event.key === "ArrowDown" ? 0 : (lines[next]?.text.length ?? 0) });
     }
+    const by = event.key === "ArrowDown" ? 1 : event.key === "ArrowUp" ? -1 : 0;
+    if (event.altKey || (by && !this.lines[line + by])) return;
+    if (by) this.leaveBlock(block, by);
+    else if (event.key === "Enter") this.apply(split(this.lines, { line, at: 0 }));
+    else if (event.key !== "Backspace" && event.key !== "Delete") return;
+    else if (this.chosen && this.chosen.id === block.dataset.ink) this.discard();
+    else this.remove(block);
+    event.preventDefault();
   }
 
   private writeOn(y: number): void {
@@ -2072,7 +1830,7 @@ export class Editor {
     const overlay = id === PAGE || id.startsWith("file:");
     if (overlay || drawn.strokes.length || drawn.sketch) {
       const ink = id === PAGE ? this.writing.commit(drawn) : drawn;
-      const inks = { ...this.page.inks, [id]: ink };
+      const inks = { ...this.inks, [id]: ink };
       if (overlay && !ink.strokes.length && !ink.paper) delete inks[id];
       this.page = { ...this.page, inks };
       if (id !== PAGE) {
@@ -2084,9 +1842,9 @@ export class Editor {
       }
       this.mark();
     } else {
-      const line = this.page.lines.findIndex((other) => drawingId(other) === id);
+      const line = this.lines.findIndex((other) => drawingId(other) === id);
       if (line < 0) return;
-      const lines = this.page.lines.toSpliced(line, 1);
+      const lines = this.lines.toSpliced(line, 1);
       const caret = this.typing();
       this.replaceLines(lines);
       this.render();
