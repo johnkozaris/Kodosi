@@ -48,6 +48,13 @@ apps and commands on it. `phone` only views other computers, and talks with Dosi
 them has stands in `runtime/computer` or `runtime/phone`; everything else is the same code. A
 session has one interface ([terminal/mod.rs](../runtime/src/terminal/mod.rs)), wherever it runs.
 
+What belongs to a sign-in is one object
+([account.rs](../runtime/src/network/backend_client/account.rs)): its tokens, whether this device is
+approved, the identities and projects that it read, the sessions that it shares and the views that
+it opened. A sign-out ends this object and puts a new one in its place, so what still runs for the
+old account writes into an object that nobody reads. Only what this device trusts stays, saved for
+each account: the identities of people and the signed friend list.
+
 ## Sessions
 
 The computer that starts a session owns its process, its terminal state (kept with Ghostty's VT
