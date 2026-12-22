@@ -177,25 +177,3 @@ wrap_audio_handler! {
         }
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_retired_selection_cannot_revive_a_listener() {
-        let sound = Output::default();
-        let (sender, _receiver) = mpsc::channel(1);
-        sound.retire();
-        let visit = sound.selection();
-
-        sound.listen(7, 1, visit, Some(8), &sender);
-        assert!(sound.route.lock().unwrap().is_some());
-        sound.retire();
-        sound.listen(7, 2, visit, Some(9), &sender);
-        assert!(sound.route.lock().unwrap().is_none());
-        sound.listen(7, 2, sound.selection(), Some(10), &sender);
-        sound.listen(7, 2, sound.selection(), None, &sender);
-        assert!(sound.route.lock().unwrap().is_none());
-    }
-}

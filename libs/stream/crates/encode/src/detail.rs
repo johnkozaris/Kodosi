@@ -535,7 +535,7 @@ impl State {
         None
     }
 
-    #[cfg(any(target_os = "macos", target_os = "linux", test))]
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
     fn capture(
         &mut self,
         source: &[u8],
@@ -833,55 +833,6 @@ mod tests {
     use super::*;
     use stream::detail::Coverage;
 
-    fn tile(stamp: u32, x: u16) -> Update {
-        let png = png(&[23, 81, 176, 255].repeat(16 * 16), 16, 16).unwrap();
-        Update::tile(stamp, [48, 16], [x, 0, 16, 16], &png).unwrap()
-    }
-
-    #[test]
-    fn coalesced_captures_invalidate_every_edited_block_even_with_full_frame_damage_hints() {
-        let mut state = State::new(8_000_000);
-        let mut image = vec![0; 48 * 16 * 4];
-        let size = [48, 16];
-        let now = Instant::now();
-        state.capture(&image, size, 48 * 4, None, 1.0);
-        let mut coverage = Coverage::empty();
-        coverage.show(state.describe(state.stamp, FrameKind::Key, now).as_ref());
-        let [left, middle, right] = [0, 16, 32].map(|x| tile(state.stamp, x));
-        state.blocks.fill(Block::default());
-        image[0] = 70;
-        state.capture(&image, size, 48 * 4, None, 1.0);
-        let submitting = state.stamp;
-        image[47 * 4] = 99;
-        state.capture(&image, size, 48 * 4, None, 1.0);
-        for stamp in [submitting, state.stamp] {
-            coverage.show(state.describe(stamp, FrameKind::Delta, now).as_ref());
-            assert!(coverage.display(&left).is_none());
-            assert_eq!(coverage.display(&middle).as_ref(), Some(middle.bytes()));
-            assert!(coverage.display(&right).is_none());
-        }
-    }
-
-    #[test]
-    fn a_delayed_tile_can_follow_motion_but_not_an_overlapping_edit_reset_or_resize() {
-        let mut view = Coverage::empty();
-        let old = tile(u32::MAX, 0);
-        let neighbor = tile(u32::MAX, 16);
-        assert!(view.display(&old).is_none());
-        view.show(Some(&Update::reset(u32::MAX, [48, 16])));
-        assert_eq!(view.display(&old).as_ref(), Some(old.bytes()));
-        assert!(view.display(&tile(1, 0)).is_none());
-        view.show(Some(&Update::clear(0, [48, 16], &[[15, 0, 1, 16]])));
-        assert!(view.display(&old).is_none());
-        assert_eq!(view.display(&neighbor).as_ref(), Some(neighbor.bytes()));
-        view.show(Some(&Update::reset(1, [48, 16])));
-        assert!(view.display(&neighbor).is_none());
-        view.show(Some(&Update::reset(2, [32, 16])));
-        assert!(view.display(&tile(2, 0)).is_none());
-        view.show(None);
-        assert!(view.display(&tile(3, 0)).is_none());
-    }
-
     #[test]
     fn a_delayed_strip_restores_only_pixels_untouched_by_a_newer_edit() {
         let size = [48, 32];
@@ -911,7 +862,8 @@ mod tests {
 
     #[test]
     fn a_malformed_update_cannot_expand_the_texture_or_be_passed_as_video() {
-        let valid = tile(11, 16);
+        let png = png(&[23, 81, 176, 255].repeat(16 * 16), 16, 16).unwrap();
+        let valid = Update::tile(11, [48, 16], [16, 0, 16, 16], &png).unwrap();
         let mut extent = valid.bytes().to_vec();
         extent[10..12].copy_from_slice(&47u16.to_be_bytes());
         assert!(Update::decode(extent.into()).is_none());

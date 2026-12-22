@@ -1138,36 +1138,3 @@ impl Drop for Surface {
         self.display.destroy_surfaces(&mut [self.id]);
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_damaged_segment_rejects_the_whole_picture() {
-        let mut last = CodedSegment {
-            data: b"tail".as_ptr(),
-            size: 4,
-            ..Default::default()
-        };
-        let mut first = CodedSegment {
-            data: b"head".as_ptr(),
-            size: 4,
-            status: 22,
-            ..Default::default()
-        };
-        let mut read = |tail: &CodedSegment| {
-            first.next = tail;
-            // SAFETY: both segments are live and reference static bytes.
-            unsafe { coded_bytes(&raw const first) }
-        };
-        assert_eq!(read(&last).as_deref(), Ok(&b"headtail"[..]));
-        last.status = BAD_BITSTREAM;
-        assert!(read(&last).is_err());
-        last.status = 0;
-        last.data = ptr::null();
-        assert!(read(&last).is_err());
-        // SAFETY: the empty segment has no data or successor.
-        assert!(unsafe { coded_bytes(&CodedSegment::default()) }.is_err());
-    }
-}

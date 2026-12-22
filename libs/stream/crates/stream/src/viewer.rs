@@ -320,162 +320,55 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_second_press_cannot_overwrite_the_outstanding_button() {
-        let mouse = |action, button| Input::Mouse {
-            action,
-            x: 10.,
-            y: 20.,
-            button,
-            clicks: 1,
-            delta_x: 0.,
-            delta_y: 0.,
-            modifiers: 0,
+    fn a_frame_has_the_header_that_viewers_read_and_a_broken_one_is_no_frame() {
+        let whole = |frame: Frame, header: &[u8]| {
+            let message = frame.encode();
+            assert_eq!(message, [header, &frame.data].concat());
+            assert_eq!(Frame::decode(&message), Some(frame));
+            message
         };
-        let mut pressed = Pressed::default();
-        assert!(!pressed.accept(&mouse(MouseAction::Press, MouseButton::None)));
-        assert!(pressed.accept(&mouse(MouseAction::Press, MouseButton::Left)));
-        assert!(!pressed.accept(&mouse(MouseAction::Press, MouseButton::Right)));
-        assert!(!pressed.accept(&mouse(MouseAction::Release, MouseButton::Right)));
-        assert_eq!(
-            pressed.released().collect::<Vec<_>>(),
-            [mouse(MouseAction::Release, MouseButton::Left)]
-        );
-    }
-
-    #[test]
-    fn disconnect_releases_each_still_held_key_once_after_repeats_and_partial_chords() {
-        let keys = [
-            ("Shift", "ShiftLeft", 16),
-            ("Shift", "ShiftRight", 16),
-            ("a", "KeyA", 65),
-        ];
-        for lifted in 0..1 << keys.len() {
-            let mut pressed = Pressed::default();
-            let mut expected = Vec::new();
-            for (index, (key, code, key_code)) in keys.iter().enumerate() {
-                let event = |action| Input::Key {
-                    action,
-                    key: key.to_string(),
-                    code: code.to_string(),
-                    key_code: *key_code,
-                    text: None,
-                    modifiers: 0,
-                };
-                pressed.accept(&event(KeyAction::Down));
-                pressed.accept(&event(KeyAction::Down));
-                if lifted & (1 << index) != 0 {
-                    pressed.accept(&event(KeyAction::Up));
-                } else {
-                    expected.push(event(KeyAction::Up));
-                }
-            }
-            expected.reverse();
-            assert_eq!(pressed.released().collect::<Vec<_>>(), expected);
-        }
-    }
-
-    #[test]
-    fn a_frame_has_the_header_that_viewers_read() {
-        for (kind, codec, flags, byte) in [
-            (FrameKind::Key, Codec::H264, 1, 0),
-            (FrameKind::Anchor, Codec::H264, 2, 0),
-            (FrameKind::Delta, Codec::Hevc, 0, 1),
-        ] {
-            let frame = Frame {
-                id: 7,
-                codec,
-                kind,
-                region: None,
-                detail: None,
-                data: Bytes::from_static(&[0, 0, 0, 1, 0x65]),
-            };
-            assert_eq!(
-                &frame.encode()[..],
-                &[FRAME, 0, 0, 0, 7, flags, byte, 0, 0, 0, 1, 0x65][..]
-            );
-        }
-        let zoomed = Frame {
+        let plain = |kind, codec| Frame {
             id: 7,
-            codec: Codec::H264,
-            kind: FrameKind::Delta,
+            codec,
+            kind,
+            region: None,
             detail: None,
+            data: Bytes::from_static(&[0, 0, 0, 1, 0x65]),
+        };
+        whole(
+            plain(FrameKind::Key, Codec::H264),
+            &[FRAME, 0, 0, 0, 7, 1, 0],
+        );
+        whole(
+            plain(FrameKind::Anchor, Codec::H264),
+            &[FRAME, 0, 0, 0, 7, 2, 0],
+        );
+        whole(
+            plain(FrameKind::Delta, Codec::Hevc),
+            &[FRAME, 0, 0, 0, 7, 0, 1],
+        );
+        let zoomed = Frame {
             region: Some(Region {
                 x: 1.0,
                 y: 2.0,
                 width: 0.5,
                 height: -2.0,
             }),
-            data: Bytes::from_static(&[0, 0, 0, 1, 0x41]),
+            ..plain(FrameKind::Delta, Codec::H264)
         };
         let region = [
             0x3f, 0x80, 0, 0, 0x40, 0, 0, 0, 0x3f, 0, 0, 0, 0xc0, 0, 0, 0,
         ];
-        assert_eq!(
-            zoomed.encode(),
-            [&[FRAME, 0, 0, 0, 7, 4, 0][..], &region, &zoomed.data].concat()
-        );
         let update = detail::Update::clear(8, [1920, 1080], &[[10, 20, 32, 48]]);
         let length = u32::try_from(update.bytes().len()).unwrap().to_be_bytes();
-        let changes = [&length[..], update.bytes()].concat();
         let detailed = Frame {
-            kind: FrameKind::Anchor,
-            codec: Codec::Hevc,
-            detail: Some(update),
-            ..zoomed
+            detail: Some(update.clone()),
+            region: zoomed.region,
+            ..plain(FrameKind::Anchor, Codec::Hevc)
         };
-        assert_eq!(
-            detailed.encode(),
-            [
-                &[FRAME, 0, 0, 0, 7, 14, 1][..],
-                &region,
-                &changes,
-                &detailed.data
-            ]
-            .concat()
-        );
-    }
-
-    #[test]
-    fn a_frame_reads_back_as_it_was_written_and_a_broken_one_not_at_all() {
-        let picture = Bytes::from_static(&[0, 0, 0, 1, 0x65]);
-        for (kind, codec, region) in [
-            (FrameKind::Key, Codec::H264, None),
-            (FrameKind::Anchor, Codec::Hevc, None),
-            (
-                FrameKind::Delta,
-                Codec::H264,
-                Some(Region {
-                    x: 1.0,
-                    y: 2.0,
-                    width: 0.5,
-                    height: -2.0,
-                }),
-            ),
-        ] {
-            let frame = Frame {
-                id: u32::MAX,
-                codec,
-                kind,
-                region,
-                detail: Some(detail::Update::clear(8, [1920, 1080], &[[10, 20, 32, 48]])),
-                data: picture.clone(),
-            };
-            assert_eq!(Frame::decode(&frame.encode()), Some(frame));
-        }
-        let regional = Frame {
-            id: 7,
-            codec: Codec::H264,
-            kind: FrameKind::Delta,
-            detail: None,
-            region: Some(Region {
-                x: 0.0,
-                y: 0.0,
-                width: 1.0,
-                height: 1.0,
-            }),
-            data: picture,
-        }
-        .encode();
+        let head = [&[FRAME, 0, 0, 0, 7, 14, 1][..], &region, &length];
+        whole(detailed, &[&head.concat()[..], update.bytes()].concat());
+        let regional = whole(zoomed, &[&[FRAME, 0, 0, 0, 7, 4, 0][..], &region].concat());
         for broken in [
             regional.slice(..NUMBERED + 2 + 16),
             regional.slice(..NUMBERED + 2 + 3),

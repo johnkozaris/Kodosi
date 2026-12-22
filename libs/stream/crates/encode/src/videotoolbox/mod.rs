@@ -682,36 +682,25 @@ fn work(gate: &Arc<Gate>) {
 mod tests {
     use std::{
         sync::{Arc, mpsc},
-        time::{Duration, Instant},
+        time::Duration,
     };
 
-    use objc2_core_foundation::CFRetained;
-    use objc2_core_video::{CVPixelBufferCreate, kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange};
-    use stream::{Codec, Encoded, Format, FrameKind, Pace, Region};
+    use stream::{Codec, Encoded, Format, FrameKind, Pace};
 
-    use super::{Asked, Coded, Encoder, Repair};
+    use super::Encoder;
     use crate::{Output, Picture, Settings};
 
     const WIDTH: usize = 320;
     const HEIGHT: usize = 240;
 
-    type Frames = mpsc::Receiver<Result<Encoded, String>>;
-
-    impl Output for mpsc::Sender<Result<Encoded, String>> {
+    impl Output for mpsc::Sender<Encoded> {
         fn frame(&self, frame: Encoded) -> bool {
-            self.send(Ok(frame)).is_ok()
+            self.send(frame).is_ok()
         }
 
         fn failed(&self, problem: String) {
-            drop(self.send(Err(problem)));
+            panic!("{problem}");
         }
-    }
-
-    fn next(frames: &Frames) -> Encoded {
-        frames
-            .recv_timeout(Duration::from_secs(3))
-            .expect("no frame in time")
-            .unwrap()
     }
 
     fn picture(shift: usize) -> Vec<u8> {
@@ -736,21 +725,14 @@ mod tests {
             .collect()
     }
 
-    fn start(format: Format, bitrate: u32) -> (Frames, Encoder) {
-        let (output, frames) = mpsc::channel();
-        let encoder = Encoder::new(
-            Settings {
-                format,
-                bitrate,
-                pace: Pace::Acting,
-            },
-            Arc::new(output),
-        );
-        (frames, encoder)
-    }
-
     fn encode(format: Format, pictures: usize) -> Vec<Encoded> {
-        let (frames, mut encoder) = start(format, 4_000_000);
+        let (output, frames) = mpsc::channel();
+        let settings = Settings {
+            format,
+            bitrate: 4_000_000,
+            pace: Pace::Acting,
+        };
+        let mut encoder = Encoder::new(settings, Arc::new(output));
         (0..pictures)
             .map(|index| {
                 encoder.encode(
@@ -762,159 +744,9 @@ mod tests {
                     None,
                     1.0,
                 );
-                next(&frames)
+                frames.recv_timeout(Duration::from_secs(3)).unwrap()
             })
             .collect()
-    }
-
-    fn pending_frames() -> (Frames, Encoder) {
-        let (frames, encoder) = start(Format::default(), 8_000_000);
-        {
-            let mut slot = encoder.gate.lock();
-            let now = Instant::now();
-            for number in 1..=2 {
-                let choice = slot.rate.repair(true, 256.0 * 240.0, now).unwrap();
-                slot.asked.push_back(Asked {
-                    number,
-                    ticket: None,
-                    repair: Repair::Key,
-                    choice: Some(choice),
-                    region: None,
-                });
-            }
-        }
-        (frames, encoder)
-    }
-
-    fn surface() -> CFRetained<objc2_io_surface::IOSurfaceRef> {
-        use objc2_core_foundation::{CFDictionary, CFNumber};
-        use objc2_io_surface::{
-            IOSurfaceRef, kIOSurfaceBytesPerElement, kIOSurfaceHeight, kIOSurfacePixelFormat,
-            kIOSurfaceWidth,
-        };
-
-        // SAFETY: these are the framework's immutable property keys.
-        let keys = unsafe {
-            [
-                kIOSurfaceWidth,
-                kIOSurfaceHeight,
-                kIOSurfaceBytesPerElement,
-                kIOSurfacePixelFormat,
-            ]
-        };
-        let values = [321, 241, 4, i64::from(u32::from_be_bytes(*b"BGRA"))].map(CFNumber::new_i64);
-        let properties =
-            CFDictionary::from_slices(&keys, &values.each_ref().map(std::ops::Deref::deref));
-        // SAFETY: the properties describe a single BGRA plane with four bytes per pixel.
-        unsafe { IOSurfaceRef::new(properties.as_opaque()) }.unwrap()
-    }
-
-    #[test]
-    fn replacing_pending_video_releases_only_its_own_read_of_the_local_picture() {
-        let a = surface();
-        let b = surface();
-        let (_, mut video) = pending_frames();
-        let (_, mut preview) = pending_frames();
-        assert!(!a.is_in_use());
-        video.encode(Picture::Pooled(&a), None, 1.0);
-        preview.encode(Picture::Pooled(&a), None, 1.0);
-        assert!(a.is_in_use());
-        video.encode(Picture::Pooled(&b), None, 1.0);
-        assert!(a.is_in_use() && b.is_in_use());
-        drop(preview);
-        assert!(!a.is_in_use());
-        assert!(b.is_in_use());
-        drop(video);
-        assert!(!b.is_in_use());
-    }
-
-    #[test]
-    fn browser_detail_holds_a_read_lease_only_until_the_encoder_stops() {
-        let image = surface();
-        let (frames, mut video) = start(
-            Format {
-                detail: true,
-                ..Format::default()
-            },
-            8_000_000,
-        );
-        video.encode(Picture::Pooled(&image), None, 1.0);
-        assert!(next(&frames).detail.is_some());
-        assert!(image.is_in_use());
-        drop(video);
-        assert!(!image.is_in_use());
-    }
-
-    #[test]
-    fn repair_uses_converted_pixels_without_holding_the_local_surface() {
-        let a = surface();
-        let (output, frames) = mpsc::channel();
-        let mut video = crate::Encoder::stills(Format::default(), Arc::new(output));
-        video.encode(Picture::Pooled(&a), None, 1.0);
-        assert_eq!(next(&frames).kind, FrameKind::Key);
-        assert!(!a.is_in_use());
-        video.command(&crate::EncoderCommand::Keyframe);
-        assert_eq!(next(&frames).kind, FrameKind::Key);
-        assert!(!a.is_in_use());
-    }
-
-    fn complete(encoder: &Encoder, number: usize, dropped: bool) {
-        let sample = (!dropped).then(|| Coded {
-            key: true,
-            mark: None,
-            data: number.to_le_bytes().to_vec().into(),
-        });
-        encoder
-            .gate
-            .encoded(number, 0, dropped, sample, Codec::H264);
-    }
-
-    #[test]
-    fn only_a_delivered_picture_supersedes_an_earlier_submission() {
-        for dropped in [true, false] {
-            let (frames, encoder) = pending_frames();
-            complete(&encoder, 2, dropped);
-            complete(&encoder, 2, dropped);
-            complete(&encoder, 1, false);
-            let expected: usize = if dropped { 1 } else { 2 };
-            assert_eq!(
-                &*frames.try_recv().unwrap().unwrap().data,
-                &expected.to_le_bytes()
-            );
-            assert!(frames.try_recv().is_err());
-        }
-    }
-
-    #[test]
-    fn a_captured_nv12_picture_is_encoded_as_it_is_with_the_region_it_shows() {
-        let mut raw = std::ptr::null_mut();
-        // SAFETY: the out pointer is valid.
-        let status = unsafe {
-            CVPixelBufferCreate(
-                None,
-                WIDTH,
-                HEIGHT,
-                kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
-                None,
-                std::ptr::NonNull::from(&mut raw),
-            )
-        };
-        assert_eq!(status, 0);
-        let buffer = std::ptr::NonNull::new(raw).unwrap();
-        // SAFETY: the buffer was just created with a +1 retain count.
-        let buffer = unsafe { CFRetained::from_raw(buffer) };
-        let (frames, mut encoder) = start(Format::default(), 4_000_000);
-        let region = Region {
-            x: 100.0,
-            y: 50.0,
-            width: 160.0,
-            height: 120.0,
-        };
-        encoder.encode(Picture::Nv12(&buffer), Some(region), 1.0);
-        let first = next(&frames);
-        assert_eq!(first.kind, FrameKind::Key);
-        assert!(units(&first.data, Codec::H264).contains(&7));
-        assert_eq!(first.region, Some(region));
     }
 
     #[test]

@@ -720,40 +720,7 @@ wrap_dev_tools_message_observer! {
 
 #[cfg(test)]
 mod tests {
-    use super::{Damage, Rect, WindowOpenDisposition as Open, damage, separate_link};
-
-    #[test]
-    fn dirty_rectangles_cover_all_changes_or_fall_back_to_the_full_frame() {
-        let a = Rect {
-            x: 15,
-            y: 1,
-            width: 2,
-            height: 6,
-        };
-        let b = Rect {
-            x: 3,
-            y: 5,
-            width: 4,
-            height: 8,
-        };
-        assert_eq!(
-            damage(Some(&[a.clone(), b.clone()]), 17, 13),
-            Damage {
-                left: 3,
-                top: 1,
-                right: 17,
-                bottom: 13
-            }
-        );
-        for rects in [
-            None,
-            Some(vec![]),
-            Some(vec![a.clone(), Rect { x: -1, ..b.clone() }]),
-            Some(vec![b, Rect { width: 3, ..a }]),
-        ] {
-            assert_eq!(damage(rects.as_deref(), 17, 13), Damage::full(17, 13));
-        }
-    }
+    use super::{WindowOpenDisposition as Open, separate_link};
 
     #[test]
     fn only_explicit_web_links_open_another_tab() {

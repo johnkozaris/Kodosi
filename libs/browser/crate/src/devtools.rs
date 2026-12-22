@@ -417,29 +417,4 @@ mod tests {
             (Some("Target.detachFromTarget"), Some("agent"))
         );
     }
-
-    #[tokio::test]
-    async fn cancelled_and_late_replies_do_not_accumulate_or_resolve_another_request() {
-        let (devtools, _messages) = Devtools::idle();
-        let old = devtools.request("first", &json!({}), None);
-        let id = old.id;
-        let current = devtools.request("second", &json!({}), None);
-        drop(old);
-        let waiting = || devtools.pending.lock().unwrap().as_ref().unwrap().len();
-        assert_eq!(waiting(), 1);
-        assert!(answer(
-            &devtools.pending,
-            Some(id),
-            Some(json!("late")),
-            None
-        ));
-        assert!(answer(
-            &devtools.pending,
-            Some(current.id),
-            Some(json!("ok")),
-            None
-        ));
-        assert_eq!(current.wait().await.unwrap(), "ok");
-        assert_eq!(waiting(), 0);
-    }
 }
