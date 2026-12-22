@@ -7,27 +7,22 @@ with the private updates key, which comes on standard input."""
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
-import re
 import subprocess
 import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "libs/browser/packaging"))
+from browser_package import file_sha256, link_version
+
 REPOSITORY = "johnkozaris/Kodosi"
 PLATFORMS = ("mac-arm64", "mac-x64", "linux-x64", "linux-arm64", "windows-x64")
 REQUIRED_PLATFORMS = ("mac-arm64", "linux-x64", "windows-x64")
-BROWSER_LINK = ROOT / "libs/browser/crate/src/link.rs"
 
 
 def fail(message: str) -> None:
     raise SystemExit(f"generate-engine-feed: {message}")
-
-
-def file_sha256(path: Path) -> str:
-    with path.open("rb") as file:
-        return hashlib.file_digest(file, "sha256").hexdigest()
 
 
 def feed(folder: Path) -> dict:
@@ -48,7 +43,9 @@ def feed(folder: Path) -> dict:
             fail(f"{archive.name} is for {platform}, which Kodosi does not know")
         if platform in engines:
             fail(f"two packages are for {platform}")
-        if not archive.is_file() or file_sha256(archive) != entry["sha256"]:
+        if archive.name != entry["file"] or archive.name != f"kodosi-browser-{version}-{platform}.tar.gz":
+            fail(f"unexpected package name for {platform}")
+        if archive.is_symlink() or not archive.is_file() or file_sha256(archive) != entry["sha256"]:
             fail(f"{archive.name} is missing or does not match its entry")
         engines[platform] = {
             "url": f"https://github.com/{REPOSITORY}/releases/download/browser-{version}/{archive.name}",
@@ -71,15 +68,8 @@ def sign_update() -> Path:
     return packages / "artifacts/sparkle/Sparkle/bin/sign_update"
 
 
-def expected_link() -> int:
-    match = re.search(r"pub const VERSION:\s*u32\s*=\s*(\d+)\s*;", BROWSER_LINK.read_text("utf-8"))
-    if match is None:
-        fail(f"could not read VERSION from {BROWSER_LINK}")
-    return int(match.group(1))
-
-
 def validate_release_feed(built: dict, *, allow_partial: bool = False) -> None:
-    wanted = expected_link()
+    wanted = link_version()
     if built["link"] != wanted:
         fail(f"the packages are for link {built['link']}, but libs/browser expects link {wanted}")
     if not allow_partial:

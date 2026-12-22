@@ -90,7 +90,8 @@ def signed_appcast(bundle: str = "com.kodosi.desktop", image: bytes = b"disk ima
 
 
 def prepare_checkout(checkout: Path, *, keyring_bytes: bytes, browser_pub: bytes, browser_link: int = ENGINE_LINK) -> Path:
-    for source in (SCRIPT, SCRIPT.with_name("appinstaller-worker.js"), WINDOWS_CERTIFICATE):
+    for source in (SCRIPT, SCRIPT.with_name("appinstaller-worker.js"),
+                   ROOT / "libs/browser/packaging/browser_package.py", WINDOWS_CERTIFICATE):
         destination = checkout / source.relative_to(ROOT)
         destination.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(source, destination)
@@ -301,7 +302,7 @@ class UpdateSiteTest(unittest.TestCase):
         )
         self.assertTrue(module.ed25519_verify(pub, b"", sig))
         self.assertFalse(module.ed25519_verify(pub, b"x", sig))
-        self.assertGreater(module.expected_browser_link(), 0)
+        self.assertGreater(module.link_version(), 0)
         self.assertEqual(len(module.expected_browser_key()), 32)
 
     def test_a_release_without_its_signing_key_is_refused(self) -> None:

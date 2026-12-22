@@ -12,6 +12,7 @@ import json
 import re
 import shutil
 import subprocess
+import sys
 import tarfile
 import tempfile
 import zipfile
@@ -20,12 +21,14 @@ from xml.etree import ElementTree
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "libs/browser/packaging"))
+from browser_package import file_sha256, link_version
+
 REPOSITORY = "johnkozaris/Kodosi"
 APT_KEY = ROOT / "clients/qt/packaging/linux/kodosi-archive-keyring.pgp"
 WINDOWS_CERTIFICATE = ROOT / "clients/qt/packaging/windows/Kodosi.cer"
 MACOS_CONFIG = ROOT / "clients/macos/Config/Release.xcconfig"
 SPARKLE = "{http://www.andymatuschak.org/xml-namespaces/sparkle}"
-BROWSER_LINK = ROOT / "libs/browser/crate/src/link.rs"
 BROWSER_ENGINE = ROOT / "runtime/src/canvas/engine.rs"
 APP_INSTALLER_WORKER = Path(__file__).resolve().parent / "appinstaller-worker.js"
 
@@ -117,23 +120,11 @@ def ed25519_verify(public_key: bytes, message: bytes | Path, signature: bytes) -
     return (lhs[0] * rhs[2] - rhs[0] * lhs[2]) % _ED_P == 0 and (lhs[1] * rhs[2] - rhs[1] * lhs[2]) % _ED_P == 0
 
 
-def expected_browser_link() -> int:
-    match = re.search(r"pub const VERSION:\s*u32\s*=\s*(\d+)\s*;", BROWSER_LINK.read_text("utf-8"))
-    if match is None:
-        fail(f"could not read VERSION from {BROWSER_LINK}")
-    return int(match.group(1))
-
-
 def expected_browser_key() -> bytes:
     match = re.search(r'const FEED_KEY:\s*&str\s*=\s*"([^"]+)"\s*;', BROWSER_ENGINE.read_text("utf-8"))
     if match is None:
         fail(f"could not read FEED_KEY from {BROWSER_ENGINE}")
     return base64.b64decode(match.group(1), validate=True)
-
-
-def file_sha256(path: Path) -> str:
-    with path.open("rb") as file:
-        return hashlib.file_digest(file, "sha256").hexdigest()
 
 
 def bytes_sha256(data: bytes) -> str:
@@ -235,7 +226,7 @@ def browser_feed(folder: Path) -> tuple[int, list[Path]]:
         fail(f"the feed of Kodosi Browser cannot be read: {error}")
     if not engines or len(signed) != 64 or type(link) is not int:
         fail("the feed of Kodosi Browser has no engine, no signature or no version of the link")
-    expected_link = expected_browser_link()
+    expected_link = link_version()
     if link != expected_link:
         fail(f"the feed of Kodosi Browser is for link {link}, but this release expects link {expected_link}")
     if not ed25519_verify(expected_browser_key(), raw, signed):

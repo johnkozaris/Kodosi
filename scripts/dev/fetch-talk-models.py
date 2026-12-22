@@ -6,7 +6,6 @@ its copy. Prints the folder that holds them."""
 from __future__ import annotations
 
 import argparse
-import filecmp
 import hashlib
 import os
 import urllib.request
@@ -46,7 +45,9 @@ def pin() -> dict[str, str]:
     return values
 
 
-def sha256(path: Path) -> str:
+def sha256(path: Path) -> str | None:
+    if path.is_symlink() or not path.is_file() or path.stat().st_size > LARGEST:
+        return None
     digest = hashlib.sha256()
     with path.open("rb") as file:
         while chunk := file.read(1 << 20):
@@ -80,16 +81,18 @@ def fetch(values: dict[str, str]) -> Path:
         folder.mkdir(parents=True, exist_ok=True)
         for name, source, digest in FILES:
             path = folder / name
-            if not path.is_file() or sha256(path) != values[digest]:
+            if sha256(path) != values[digest]:
                 download(source.format(**values) + name, path, values[digest])
     return folder
 
 
-def install(folder: Path, output: Path) -> None:
+def install(folder: Path, output: Path, values: dict[str, str]) -> None:
     output.mkdir(parents=True, exist_ok=True)
-    for source in [*(folder / name for name, _, _ in FILES), PIN]:
+    sources = {folder / name: values[digest] for name, _, digest in FILES}
+    sources[PIN] = hashlib.sha256(PIN.read_bytes()).hexdigest()
+    for source, expected in sources.items():
         copy = output / source.name
-        if not copy.is_file() or not filecmp.cmp(source, copy):
+        if sha256(copy) != expected:
             clone_or_copy(source, copy)
 
 
@@ -98,9 +101,10 @@ def main() -> None:
     parser.add_argument("--output-dir", type=Path)
     parser.add_argument("--android-index", action="store_true", help="Include model lengths for Android's extracted copy")
     arguments = parser.parse_args()
-    folder = fetch(pin())
+    values = pin()
+    folder = fetch(values)
     if arguments.output_dir:
-        install(folder, arguments.output_dir)
+        install(folder, arguments.output_dir, values)
         if arguments.android_index:
             sizes = "".join(f"{name}={(folder / name).stat().st_size}\n" for name, _, _ in FILES)
             (arguments.output_dir / "TalkModels.sizes").write_text(sizes, encoding="ascii")

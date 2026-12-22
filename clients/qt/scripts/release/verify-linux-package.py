@@ -581,11 +581,11 @@ def main() -> None:
             webengine_version = frameworks["qtwebengine"]["version"]
         except (OSError, ValueError, KeyError) as error:
             fail(f"cannot read the checkout: {error}")
+        check_metadata(package, kind, checkout["sourceDateEpoch"])
         (ROOT / "build").mkdir(exist_ok=True)
         with tempfile.TemporaryDirectory(prefix="package-check-", dir=ROOT / "build") as stage:
             root = extract(package, kind, Path(stage), version)
             check_source_identity(root, checkout)
-            check_metadata(package, kind, checkout["sourceDateEpoch"])
             check_evidence(root, arguments.build_dir.resolve())
             if kind == "deb":
                 check_debian_dependencies(package)

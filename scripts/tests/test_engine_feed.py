@@ -79,7 +79,7 @@ class EngineFeedTest(unittest.TestCase):
             self.script.feed(Path(temporary))
 
     def test_release_validation_refuses_mismatched_link_and_missing_platforms(self) -> None:
-        wanted = self.script.expected_link()
+        wanted = self.script.link_version()
         with tempfile.TemporaryDirectory() as temporary:
             folder = Path(temporary)
             package(folder, "mac-arm64", "Kodosi Browser.app", link=wanted)

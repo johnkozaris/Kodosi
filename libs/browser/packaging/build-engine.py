@@ -8,7 +8,6 @@ kodosi-browser-<version>-<platform>.tar.gz with its feed entry to <output-dir>."
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import os
 import platform
@@ -22,6 +21,8 @@ import tempfile
 import tomllib
 import urllib.request
 from pathlib import Path
+
+from browser_package import file_sha256, link_version
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
@@ -320,24 +321,15 @@ def plain_parts(target: Path, cef: Path, stage: Path, program: str) -> Path:
     return folder / program
 
 
-def link_version() -> int:
-    found = re.search(r"^pub const VERSION: u32 = (\d+);$", (ROOT / "libs/browser/crate/src/link.rs").read_text("utf-8"), re.M)
-    if not found:
-        raise SystemExit("libs/browser/crate/src/link.rs does not give the version of the link")
-    return int(found.group(1))
-
-
 def package(stage: Path, output: Path, version: str, program: str) -> Path:
     name = platform_name()
     archive = output / f"kodosi-browser-{version}-{name}.tar.gz"
     with tarfile.open(archive, "w:gz") as tar:
         for path in sorted(stage.iterdir()):
             tar.add(path, arcname=path.name)
-    with archive.open("rb") as file:
-        digest = hashlib.file_digest(file, "sha256").hexdigest()
     entry = {
         "version": version, "link": link_version(), "platform": name, "file": archive.name, "program": program,
-        "sha256": digest,
+        "sha256": file_sha256(archive),
     }
     (output / f"{archive.name}.json").write_text(json.dumps(entry, indent=2) + "\n", "utf-8")
     return archive
