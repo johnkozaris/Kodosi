@@ -29,7 +29,7 @@ use attention::Shown;
 use backend::Publications;
 use completion::Completion;
 use events::Answer;
-use handle::{COMMAND_CAPACITY, Consumer, MAX_QUEUED_INPUT_BYTES, Request};
+use handle::{COMMAND_CAPACITY, Consumer, Request};
 use input::Inputs;
 #[cfg(feature = "host")]
 use local::{Local, remove_files};
@@ -311,7 +311,7 @@ pub async fn start(config: Config) -> Result<RuntimeHandle> {
         events: events.clone(),
         stopped: stopped_rx,
         clients,
-        input_budget: Arc::new(Semaphore::new(MAX_QUEUED_INPUT_BYTES)),
+        input_budget: Arc::new(Semaphore::new(crate::terminal::MOST_WAITING_INPUT)),
         consumer: Arc::new(Consumer::new(Origin::App)),
         #[cfg(feature = "host")]
         details: details_heard,

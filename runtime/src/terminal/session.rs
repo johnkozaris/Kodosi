@@ -16,7 +16,7 @@ use uuid::Uuid;
 use super::SentFile;
 use super::context::{Contexts, LocalMachine, TerminalContext};
 use super::emulator::{SessionTerminal, SessionTerminalHandle, TerminalEffect};
-use super::mailbox::{Answer, Mailbox, Reply, refused};
+use super::mailbox::{Answer, MOST_WAITING_INPUT, Mailbox, Reply, refused, reserve};
 use super::status::ProgramStatusRecords;
 use super::subscribers::{MAX_RAW_BYTES, Subscribers};
 use super::title::titles_look_same;
@@ -34,7 +34,6 @@ use crate::{
 };
 
 const HOST_REQUESTS: usize = 64;
-const MAX_PENDING_BYTES: usize = 4 * 1024 * 1024;
 const READ_BYTES: usize = MAX_RAW_BYTES;
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(5);
 const STOP_TIMEOUT: Duration = Duration::from_secs(10);
@@ -209,7 +208,7 @@ impl TerminalSession {
         let (host_requests, host) = mpsc::channel(HOST_REQUESTS);
         let (output, _) = broadcast::channel(256);
         let (completed, completion) = watch::channel(None);
-        let input_budget = Arc::new(Semaphore::new(MAX_PENDING_BYTES));
+        let input_budget = Arc::new(Semaphore::new(MOST_WAITING_INPUT));
         let canvas_state = canvas.state();
         let screen_available = canvas.screen_availability();
         let session = Self {
@@ -574,23 +573,13 @@ impl Drop for PendingWrite {
 }
 
 impl PendingWrite {
-    fn reserve(budget: &Arc<Semaphore>, size: usize, held: usize) -> Result<OwnedSemaphorePermit> {
-        if size > super::TERMINAL_INPUT_MAX_BYTES {
-            return Err(Error::Invalid("terminal input exceeds 1 MiB".to_owned()));
-        }
-        let count = u32::try_from(size - held).map_err(|_| Error::Busy)?;
-        Arc::clone(budget)
-            .try_acquire_many_owned(count)
-            .map_err(|_| Error::Busy)
-    }
-
     fn new(
         bytes: Bytes,
         budget: &Arc<Semaphore>,
         authorization: Option<CancellationToken>,
     ) -> Result<Self> {
         Ok(Self {
-            budget: Self::reserve(budget, bytes.len(), 0)?,
+            budget: reserve(budget, bytes.len(), 0)?,
             bytes,
             offset: 0,
             recipient: None,
@@ -1695,11 +1684,9 @@ impl LocalActor {
             .ask(move |terminal| terminal.paste(&text))
             .await?;
         if bytes.len() > write.bytes.len() {
-            write.budget.merge(PendingWrite::reserve(
-                &self.input_budget,
-                bytes.len(),
-                write.bytes.len(),
-            )?);
+            write
+                .budget
+                .merge(reserve(&self.input_budget, bytes.len(), write.bytes.len())?);
         }
         write.bytes = bytes.into();
         Ok(())

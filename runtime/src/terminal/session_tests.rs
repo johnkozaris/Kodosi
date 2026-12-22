@@ -386,7 +386,7 @@ fn real_terminal() -> (LocalActor, tempfile::TempDir) {
         changes,
         cancellation: CancellationToken::new(),
         completed,
-        input_budget: Arc::new(Semaphore::new(MAX_PENDING_BYTES)),
+        input_budget: Arc::new(Semaphore::new(MOST_WAITING_INPUT)),
         subscribers: Subscribers::default(),
         queue: VecDeque::new(),
         controllers: HashMap::new(),
@@ -506,7 +506,7 @@ async fn revoked_pending_input_is_discarded_before_a_real_pty_write() {
     authorization.cancel();
     assert!(actor.pending_input().is_none());
     assert!(actor.queue.is_empty());
-    assert_eq!(actor.input_budget.available_permits(), MAX_PENDING_BYTES);
+    assert_eq!(actor.input_budget.available_permits(), MOST_WAITING_INPUT);
     actor
         .enqueue(Bytes::from_static(b"ALLOWED\n"), None)
         .expect("allowed input");

@@ -1,12 +1,13 @@
-use std::time::Duration;
+use std::{sync::Arc, time::Duration};
 
 use futures_util::future::BoxFuture;
-use tokio::sync::{mpsc, oneshot};
+use tokio::sync::{OwnedSemaphorePermit, Semaphore, mpsc, oneshot};
 use tokio_util::sync::CancellationToken;
 
 use crate::{Error, Result};
 
 const WAITING_REQUESTS: usize = 64;
+pub(crate) const MOST_WAITING_INPUT: usize = 4 * 1024 * 1024;
 
 pub(super) type Reply<T> = oneshot::Sender<Result<T>>;
 
@@ -15,6 +16,21 @@ pub(crate) type Answer<T> = BoxFuture<'static, Result<T>>;
 
 pub(crate) fn refused<T: Send + 'static>(error: Error) -> Answer<T> {
     Box::pin(std::future::ready(Err(error)))
+}
+
+/// Keeps room for input of `size` bytes until it is written; it has room for `held` of them already.
+pub(crate) fn reserve(
+    budget: &Arc<Semaphore>,
+    size: usize,
+    held: usize,
+) -> Result<OwnedSemaphorePermit> {
+    if size > super::TERMINAL_INPUT_MAX_BYTES {
+        return Err(Error::Invalid("terminal input exceeds 1 MiB".to_owned()));
+    }
+    let missing = u32::try_from(size - held).map_err(|_| Error::Busy)?;
+    Arc::clone(budget)
+        .try_acquire_many_owned(missing)
+        .map_err(|_| Error::Busy)
 }
 
 /// Reaches the task that runs a terminal, here or on another computer.

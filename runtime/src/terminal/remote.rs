@@ -20,7 +20,7 @@ use tokio::{
 use tokio_util::sync::{CancellationToken, WaitForCancellationFutureOwned};
 use uuid::Uuid;
 
-use super::mailbox::{Answer, Mailbox, Reply, refused};
+use super::mailbox::{Answer, MOST_WAITING_INPUT, Mailbox, Reply, refused, reserve};
 use super::subscribers::{DATA_BYTES, DATA_CAPACITY, MAX_RAW_BYTES, Subscribers};
 use super::validation::validate_terminal_checkpoint;
 use super::{
@@ -39,7 +39,6 @@ use crate::{
 
 const MOST_QUEUED: usize = 64;
 const FILES_WAITING: usize = 8;
-const INPUT_BUDGET: usize = 4 * 1024 * 1024;
 const BOOTSTRAP_TIMEOUT: Duration = Duration::from_secs(5);
 const INITIAL_CHECKPOINT_MAX_AGE: Duration = Duration::from_secs(30);
 const MERGED_INPUT_BYTES: usize = 64 * 1024;
@@ -145,7 +144,7 @@ impl RemoteTerminal {
         );
         let terminal = Self {
             mailbox,
-            input_budget: Arc::new(Semaphore::new(INPUT_BUDGET)),
+            input_budget: Arc::new(Semaphore::new(MOST_WAITING_INPUT)),
             state: Arc::clone(&actor.state),
             hidden,
             incarnation_id,
@@ -248,13 +247,7 @@ impl RemoteTerminal {
         bytes: Bytes,
         confirm_input: bool,
     ) -> Result<QueuedControl> {
-        if bytes.len() > super::TERMINAL_INPUT_MAX_BYTES {
-            return Err(Error::Invalid("terminal input exceeds 1 MiB".to_owned()));
-        }
-        let count = u32::try_from(bytes.len()).map_err(|_| Error::Busy)?;
-        let budget = Arc::clone(&self.input_budget)
-            .try_acquire_many_owned(count)
-            .map_err(|_| Error::Busy)?;
+        let budget = reserve(&self.input_budget, bytes.len(), 0)?;
         Ok(QueuedControl {
             connection,
             control: TerminalControl::Input {

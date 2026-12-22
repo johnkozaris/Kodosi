@@ -16,7 +16,7 @@ use super::{Runtime, completion::Completion, sharing};
 use super::{TalkInput, TalkLine};
 use crate::{
     Command, CommandEnvelope, Error, Event, Result,
-    terminal::{Subscription, TERMINAL_INPUT_MAX_BYTES, TerminalSize},
+    terminal::{Subscription, TerminalSize, reserve},
 };
 
 type Observation = (Vec<Event>, broadcast::Receiver<Event>);
@@ -349,7 +349,7 @@ impl RuntimeHandle {
         connection_id: Uuid,
         bytes: Bytes,
     ) -> Result<()> {
-        let permit = self.input_permit(&bytes)?;
+        let permit = reserve(&self.input_budget, bytes.len(), 0)?;
         self.send(Request::Input {
             session: session_id,
             incarnation: incarnation_id,
@@ -367,7 +367,7 @@ impl RuntimeHandle {
         connection: Uuid,
         bytes: Bytes,
     ) -> Result<()> {
-        let permit = self.input_permit(&bytes)?;
+        let permit = reserve(&self.input_budget, bytes.len(), 0)?;
         let (reply, response) = oneshot::channel();
         self.send(Request::Input {
             session,
@@ -462,16 +462,6 @@ impl RuntimeHandle {
         response.await.map_err(|_| Error::Stopped)?
     }
 
-    fn input_permit(&self, bytes: &Bytes) -> Result<OwnedSemaphorePermit> {
-        if bytes.len() > TERMINAL_INPUT_MAX_BYTES {
-            return Err(Error::Invalid("terminal input exceeds 1 MiB".to_owned()));
-        }
-        let permits = u32::try_from(bytes.len()).map_err(|_| Error::Busy)?;
-        Arc::clone(&self.input_budget)
-            .try_acquire_many_owned(permits)
-            .map_err(|_| Error::Busy)
-    }
-
     pub(super) fn send(&self, request: Request) -> Result<()> {
         if *self.stopped.borrow() {
             return Err(Error::Stopped);
@@ -486,8 +476,6 @@ impl RuntimeHandle {
 }
 
 pub(super) const COMMAND_CAPACITY: usize = 128;
-
-pub(super) const MAX_QUEUED_INPUT_BYTES: usize = 4 * 1024 * 1024;
 
 #[cfg(feature = "host")]
 const CALL_ANSWER: Duration = Duration::from_secs(20);

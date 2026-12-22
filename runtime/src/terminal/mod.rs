@@ -37,9 +37,9 @@ pub use files::{
 pub(crate) use files::{all_there, name_of, numbered, numbers, verified_size};
 #[cfg(feature = "host")]
 pub(crate) use files::{files_root, keep as keep_file, kept as kept_file, paste_text};
-pub(crate) use mailbox::Answer;
 #[cfg(feature = "host")]
 pub(crate) use mailbox::refused;
+pub(crate) use mailbox::{Answer, MOST_WAITING_INPUT, reserve};
 #[cfg(test)]
 pub(crate) use picture::fixtures as picture_fixtures;
 pub use picture::{
