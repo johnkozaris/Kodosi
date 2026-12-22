@@ -37,17 +37,51 @@ pub(crate) enum Command {
     Connect {
         pipe: PipeId,
         viewer: Viewer,
-        outgoing: mpsc::UnboundedSender<Arc<[u8]>>,
-        waiting: Arc<AtomicUsize>,
+        outgoing: Outgoing,
         accepted: oneshot::Sender<()>,
     },
     Input(Input),
     Close(ClosedReason),
 }
 
-struct Outgoing {
-    frames: mpsc::UnboundedSender<Arc<[u8]>>,
-    waiting: Arc<AtomicUsize>,
+pub(crate) struct Outgoing {
+    frames: mpsc::Sender<Arc<[u8]>>,
+    pub(crate) waiting: Arc<AtomicUsize>,
+}
+
+impl Outgoing {
+    pub(crate) fn channel() -> (Self, mpsc::Receiver<Arc<[u8]>>) {
+        let (frames, incoming) = mpsc::channel(COMMANDS);
+        (
+            Self {
+                frames,
+                waiting: Arc::default(),
+            },
+            incoming,
+        )
+    }
+
+    fn send(&self, frame: &Arc<[u8]>, catchup: bool) -> bool {
+        let permit = match self.frames.try_reserve() {
+            Ok(permit) => permit,
+            // A dropped writer has already queued Left behind its edits.
+            Err(mpsc::error::TrySendError::Closed(())) => return true,
+            Err(mpsc::error::TrySendError::Full(())) => return false,
+        };
+        // A single snapshot may exceed the normal backlog. Repeated joins
+        // and asset requests must still be bounded for a stalled reader.
+        let limit = if catchup {
+            document::MOST_HISTORY_BYTES as usize
+        } else {
+            MOST_WAITING
+        };
+        if self.waiting.load(Ordering::Relaxed) > limit {
+            return false;
+        }
+        self.waiting.fetch_add(frame.len(), Ordering::Relaxed);
+        permit.send(Arc::clone(frame));
+        true
+    }
 }
 
 fn new_epoch() -> io::Result<u64> {
@@ -294,17 +328,10 @@ impl Task {
                     pipe,
                     viewer,
                     outgoing,
-                    waiting,
                     accepted,
                 } => {
                     self.close_at = None;
-                    self.pipes.insert(
-                        pipe,
-                        Outgoing {
-                            frames: outgoing,
-                            waiting,
-                        },
-                    );
+                    self.pipes.insert(pipe, outgoing);
                     effects.extend(self.document.step(Input::Connected {
                         pipe,
                         viewer,
@@ -316,7 +343,14 @@ impl Task {
                     if let Input::Left { pipe } = &input {
                         self.pipes.remove(pipe);
                     }
-                    effects.extend(self.document.step(input));
+                    let next = self.document.step(input);
+                    let catchup = next
+                        .iter()
+                        .any(|e| matches!(e, Effect::Send { catchup: true, .. }));
+                    effects.extend(next);
+                    if catchup {
+                        self.run_effects(std::mem::take(&mut effects))?;
+                    }
                 }
                 Command::Close(reason) => {
                     self.run_effects(effects)?;
@@ -425,26 +459,15 @@ impl Task {
     }
 
     fn send(&mut self, to: &[PipeId], frame: &Arc<[u8]>, catchup: bool) {
-        let mut behind = Vec::new();
-        for pipe in to {
-            let Some(outgoing) = self.pipes.get(pipe) else {
-                continue;
-            };
-            // Dropping a Pipe queues Left behind its accepted edits. A closed
-            // reply channel must not remove the writer before that command.
-            if outgoing.frames.is_closed() {
-                continue;
-            }
-            let waiting = outgoing.waiting.load(Ordering::Relaxed);
-            if !catchup && waiting > MOST_WAITING {
-                behind.push(*pipe);
-                continue;
-            }
-            outgoing.waiting.fetch_add(frame.len(), Ordering::Relaxed);
-            if outgoing.frames.send(Arc::clone(frame)).is_err() {
-                outgoing.waiting.fetch_sub(frame.len(), Ordering::Relaxed);
-            }
-        }
+        let behind = to
+            .iter()
+            .copied()
+            .filter(|id| {
+                self.pipes
+                    .get(id)
+                    .is_some_and(|outgoing| !outgoing.send(frame, catchup))
+            })
+            .collect::<Vec<_>>();
         for pipe in behind {
             self.pipes.remove(&pipe);
             let more = self.document.step(Input::Left { pipe });

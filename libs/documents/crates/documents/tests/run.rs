@@ -159,6 +159,30 @@ fn file_value(path: &Path, key: &str) -> TestResult<Option<String>> {
 }
 
 #[tokio::test]
+async fn a_reader_that_repeatedly_reloads_without_reading_cannot_crowd_out_an_editor() -> TestResult
+{
+    let rig = rig()?;
+    let stalled = joined(&rig.documents, &rig.file, "stalled").await?;
+    let reload = contract::encode_message(&ToDocument::Join {
+        contract: CONTRACT,
+        client: "stalled".into(),
+        epoch: 0,
+        rev: 0,
+        fresh: false,
+    });
+    for _ in 0..512 {
+        stalled.send(reload.clone()).await?;
+    }
+    let mut editor = joined(&rig.documents, &rig.file, "editor").await?;
+    assert!(stalled.is_closed());
+    change(&editor, 1, 0, "title", "kept").await?;
+    assert!(matches!(message(&mut editor).await?, ToClient::Changed(_)));
+    rig.documents.close().await;
+    assert_eq!(file_value(&rig.file, "title")?.as_deref(), Some("kept"));
+    Ok(())
+}
+
+#[tokio::test]
 async fn a_delayed_seal_replaces_the_original_only_after_a_successful_save() -> TestResult {
     let rig = rig()?;
     std::fs::write(&rig.file, r#"{"redacted":"private"}"#)?;

@@ -180,15 +180,14 @@ impl Worker {
     }
 
     async fn connect(&self, id: PipeId, viewer: Viewer) -> Option<Pipe> {
-        let (outgoing, incoming) = mpsc::unbounded_channel();
-        let waiting = Arc::new(AtomicUsize::new(0));
+        let (outgoing, incoming) = task::Outgoing::channel();
+        let waiting = Arc::clone(&outgoing.waiting);
         let (accepted, connected) = tokio::sync::oneshot::channel();
         self.commands
             .send(Command::Connect {
                 pipe: id,
                 viewer,
                 outgoing,
-                waiting: Arc::clone(&waiting),
                 accepted,
             })
             .await
@@ -224,7 +223,7 @@ fn name_of(path: &Path) -> String {
 pub struct Pipe {
     id: PipeId,
     commands: mpsc::Sender<Command>,
-    incoming: mpsc::UnboundedReceiver<Arc<[u8]>>,
+    incoming: mpsc::Receiver<Arc<[u8]>>,
     waiting: Arc<AtomicUsize>,
 }
 
