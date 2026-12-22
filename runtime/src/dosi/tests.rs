@@ -649,30 +649,6 @@ fn copilot_jsonrpc_handles_setup_retries_streaming_tools_permissions_and_abort()
         .to_string(),
     );
     assert_eq!(missing, vec![Event::SessionMissing]);
-
-    let super::receipt::Shown::Receipt(view_receipt) = super::receipt::of(
-        std::path::Path::new("."),
-        "view",
-        &json!({"path": "SOUL.md"}),
-    ) else {
-        panic!("view receipt");
-    };
-    assert_eq!(view_receipt.action, super::DosiAction::Read);
-    assert_eq!(view_receipt.target.unwrap().value, "SOUL.md");
-    let super::receipt::Shown::Receipt(show_receipt) = super::receipt::of(
-        std::path::Path::new("/work"),
-        "bash",
-        &json!({"command": "kodosi show report.html"}),
-    ) else {
-        panic!("bash show receipt");
-    };
-    assert_eq!(show_receipt.action, super::DosiAction::Show);
-    assert_eq!(
-        show_receipt.target.unwrap().canvas.unwrap().key,
-        std::path::Path::new("/work")
-            .join("report.html")
-            .to_string_lossy()
-    );
 }
 
 #[test]

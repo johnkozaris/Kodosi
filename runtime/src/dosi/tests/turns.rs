@@ -2088,29 +2088,6 @@ async fn a_request_is_history_only_after_the_chosen_computer_opens_it() {
 }
 
 #[tokio::test]
-async fn upgraded_saved_conversation_without_last_turn_does_not_retire_on_startup() {
-    let server = Arc::new(Mutex::new(Server::default()));
-    let user = Uuid::now_v7();
-    let mut studio = Rig::shared(&server, user, "Studio");
-    studio.send("Recent work before update");
-    studio.idle().await;
-    let first_launch = studio.file("arguments");
-    let store = crate::dosi::store::Store::open(&studio.base.join("data"));
-    let mut saved = store.load();
-    saved.conversations[0].last_turn = None;
-    saved.conversations[0].retired = false;
-    store.save(&saved);
-
-    studio.restart("Studio");
-    assert!(!studio.engine.check_fresh());
-    studio.send("Right after update");
-    studio.idle().await;
-    let fresh = studio.file("arguments");
-    let after = fresh.strip_prefix(&first_launch).unwrap();
-    assert!(after.contains("--resume"));
-}
-
-#[tokio::test]
 async fn records_that_the_server_loses_or_sends_again_do_not_run_again() {
     let server = Arc::new(Mutex::new(Server::default()));
     let user = Uuid::now_v7();

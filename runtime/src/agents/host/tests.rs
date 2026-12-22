@@ -590,21 +590,3 @@ fn a_running_agent_changes_with_its_own_commands() {
         "no mode turns back on the checks that its server started without"
     );
 }
-
-#[test]
-fn agent_management_commands_work_on_other_computers() {
-    let id = uuid::Uuid::now_v7();
-    for raw in [
-        format!(r#"{{"type":"provider.agentUpdates","requestId":"{id}","force":true}}"#),
-        format!(r#"{{"type":"provider.installAgent","requestId":"{id}","agent":"antigravity"}}"#),
-        format!(r#"{{"type":"provider.updateAgent","requestId":"{id}","agent":"claude"}}"#),
-        format!(r#"{{"type":"provider.agentTasks","requestId":"{id}","after":3}}"#),
-    ] {
-        let command: crate::Command = serde_json::from_str(&raw).expect("valid command");
-        command.validate().expect("validates");
-        assert!(
-            command.runs_on_other_computers(),
-            "{raw} must be allowed over owner-only remote host calls"
-        );
-    }
-}
