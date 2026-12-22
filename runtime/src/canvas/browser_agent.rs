@@ -43,6 +43,8 @@ const NOT_HERE_FLAGS: &[&str] = &[
     "--confirm-interactive",
     "--no-auto-dialog",
 ];
+/// The engine draws what is visible and nothing else. A longer picture repeats that part.
+const FULL_PICTURE: &str = "screenshot --full";
 const NOT_HERE_COMMANDS: &[&str] = &[
     "connect",
     "install",
@@ -320,6 +322,11 @@ pub(super) fn blocked(dialog: &Dialog, command: &str, person: bool) -> CanvasAns
 }
 
 pub(super) fn refused_error(refused: &str) -> Text {
+    if refused == FULL_PICTURE {
+        return Text::plain(
+            "A picture of this browser shows what is visible. Scroll and take another one, name an element, or save the whole page with `kodosi browser pdf`.".to_owned(),
+        );
+    }
     Text::plain(format!(
         "Kodosi runs the browser of this session, so {refused} is not available here. Use the other commands."
     ))
@@ -425,6 +432,11 @@ pub(super) fn refused(arguments: &[String]) -> Option<&str> {
         {
             return Some(flag);
         }
+        if subcommand == Some("screenshot")
+            && (matches_flag(word, "--full") || matches_flag(word, "-f"))
+        {
+            return Some(FULL_PICTURE);
+        }
         if closing
             && (matches_flag(word, "--all")
                 || word == "-a"
@@ -498,6 +510,7 @@ fn help_in_kodosi() -> String {
     let all = NOT_HERE_FLAGS
         .iter()
         .chain(NOT_HERE_COMMANDS.iter())
+        .chain(&[FULL_PICTURE])
         .copied()
         .collect::<Vec<_>>()
         .join(", ");
