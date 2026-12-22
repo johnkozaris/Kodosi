@@ -114,25 +114,6 @@ impl Runtime {
                 }
             }
             #[cfg(feature = "host")]
-            SessionChange::Account { id, account } => {
-                if let Some(local) = self.local.get_mut(&id) {
-                    local.entry.program_account = account;
-                    self.publish_catalog();
-                }
-            }
-            #[cfg(feature = "host")]
-            SessionChange::Settings { id, settings } => {
-                if let Some(local) = self.local.get_mut(&id) {
-                    local.entry.program_live = crate::agents::live_of(
-                        local.entry.program.as_deref(),
-                        local.entry.face,
-                        Some(&settings),
-                    );
-                    local.entry.program_settings = Some(settings);
-                    self.publish_catalog();
-                }
-            }
-            #[cfg(feature = "host")]
             SessionChange::AgentChange { id, change } => {
                 if let Err(error) = self.change_agent_here(id, &change) {
                     tracing::debug!(%id, error = %error.text(), "a change of the agent stays undone");

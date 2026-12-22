@@ -46,7 +46,6 @@ pub(super) enum Completion {
     #[cfg(feature = "host")]
     Account {
         id: Uuid,
-        group: Option<u32>,
         account: Option<u8>,
         folder: Option<PathBuf>,
         agent: crate::agents::Agent,
@@ -321,7 +320,6 @@ impl Runtime {
             #[cfg(feature = "host")]
             Completion::Account {
                 id,
-                group,
                 account,
                 folder,
                 agent,
@@ -329,38 +327,36 @@ impl Runtime {
                 note,
                 settings,
             } => {
-                if let Some(local) = self.local.get_mut(&id) {
-                    drop(local.terminal.set_account(group, account));
-                    let same_program = local.entry.program.as_deref() == Some(agent.name());
-                    if same_program {
-                        let source = if agent == crate::agents::Agent::Copilot
-                            && !outside
-                            && account.is_some()
-                        {
-                            folder
-                                .clone()
-                                .map(crate::agents::decisions::Account::Folder)
-                        } else {
-                            None
-                        };
-                        local
-                            .terminal
-                            .canvas
-                            .desktop
-                            .copilot(&self.launcher, source);
-                        local.account_folder = folder;
-                    }
+                if let Some(local) = self
+                    .local
+                    .get_mut(&id)
+                    .filter(|local| local.entry.program.as_deref() == Some(agent.name()))
+                {
+                    let source = if agent == crate::agents::Agent::Copilot
+                        && !outside
+                        && account.is_some()
+                    {
+                        folder
+                            .clone()
+                            .map(crate::agents::decisions::Account::Folder)
+                    } else {
+                        None
+                    };
+                    local
+                        .terminal
+                        .canvas
+                        .desktop
+                        .copilot(&self.launcher, source);
+                    local.account_folder = folder;
+                    local.entry.program_account = account;
+                    local.describe(|record| record.account = account);
                     let settings = local.ran(agent, settings.changed(&local.changed));
                     if !settings.is_empty() {
-                        drop(local.terminal.set_settings(group, settings));
+                        local.set_settings(settings);
                     }
-                    let outside = outside && same_program;
-                    let note = note.filter(|_| same_program && local.entry.face.is_none());
-                    if local.entry.program_outside != outside || local.entry.program_note != note {
-                        local.entry.program_outside = outside;
-                        local.entry.program_note = note;
-                        self.publish_catalog();
-                    }
+                    local.entry.program_outside = outside;
+                    local.entry.program_note = note.filter(|_| local.entry.face.is_none());
+                    self.publish_catalog();
                 }
             }
             #[cfg(feature = "host")]

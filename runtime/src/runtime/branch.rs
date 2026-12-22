@@ -195,9 +195,10 @@ impl Runtime {
             return;
         }
         local.entry.changes = changes;
-        if local.terminal.set_changes(changes).is_err() {
-            tracing::debug!("a terminal closed before it heard its changes");
-        }
+        local
+            .terminal
+            .record
+            .send_modify(|record| record.changes = changes);
         self.publish_catalog();
     }
 

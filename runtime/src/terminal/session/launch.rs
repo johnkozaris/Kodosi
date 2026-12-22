@@ -63,6 +63,12 @@ impl TerminalSession {
         let (host_requests, host) = mpsc::channel(HOST_REQUESTS);
         let (output, _) = broadcast::channel(256);
         let (completed, completion) = watch::channel(None);
+        let (record, published) = watch::channel(TerminalMetadata {
+            directory: Some(launch_directory.to_string_lossy().into_owned()),
+            repository_dir: report::folder_of(crate::worktree::main_repository(&launch_directory)),
+            look,
+            ..TerminalMetadata::default()
+        });
         let input_budget = Arc::new(Semaphore::new(MOST_WAITING_INPUT));
         let canvas_state = canvas.state();
         let screen_state = canvas.screen_state();
@@ -71,6 +77,7 @@ impl TerminalSession {
             process: kodosi_os::process::Identity::of(pty.child_pid()),
             canvas: canvas.clone(),
             chat: chat.clone(),
+            record: record.clone(),
             mailbox,
             host_requests,
             output: output.clone(),
@@ -101,9 +108,8 @@ impl TerminalSession {
             cell,
             sequence: 0,
             host_stop_reply: None,
-            program: None,
-            account: None,
-            agent: RunningAgent::default(),
+            record,
+            published,
             clear_line,
             shell,
             start: None,
@@ -113,32 +119,22 @@ impl TerminalSession {
             viewers: crate::canvas::Viewers::of(canvas.clone()),
             local_view: false,
             presence_due: false,
-            repository_directory: crate::worktree::main_repository(&launch_directory),
-            working_directory: launch_directory,
             observed_directory: None,
             title: None,
-            published_title: None,
             status: ProgramStatusRecords::default(),
             status_program: None,
-            published_status: None,
             contexts: Contexts::default(),
-            published_context: None,
             canvas,
             canvas_state,
             canvas_due: false,
-            published_canvas: CanvasView::default(),
             screen_state,
             chat_linked: chat.linked(),
-            published_chat: (None, 0, None),
+            runs: None,
             chat,
             host_look,
-            look,
             files,
             saving: JoinSet::new(),
-            stopped: false,
             rested: false,
-            branch_changes: None,
-            metadata_dirty: false,
             next_program_check: tokio::time::Instant::now() + Duration::from_secs(1),
             next_refresh: tokio::time::Instant::now(),
         };

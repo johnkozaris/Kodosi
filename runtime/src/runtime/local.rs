@@ -13,7 +13,7 @@ use crate::{
     Command,
     network::LocalPublication,
     protocol::{SessionEntry, SessionStatus},
-    terminal::TerminalSession,
+    terminal::{TerminalMetadata, TerminalSession},
 };
 
 pub(super) struct Local {
@@ -91,9 +91,30 @@ impl Local {
         if self.entry.program_settings.as_ref() == Some(&settings) {
             return false;
         }
-        self.entry.program_settings = Some(settings.clone());
-        drop(self.terminal.set_settings(None, settings));
+        self.set_settings(settings);
         true
+    }
+
+    pub(super) fn set_settings(&mut self, settings: crate::agents::AgentSettings) {
+        self.entry.program_live = crate::agents::live_of(
+            self.entry.program.as_deref(),
+            self.entry.face,
+            Some(&settings),
+        );
+        self.entry.program_settings = Some(settings.clone());
+        self.describe(|record| record.settings = Some(Box::new(settings)));
+    }
+
+    /// Adds what this computer knows about the program to the record that viewers get, unless
+    /// another program runs by now.
+    pub(super) fn describe(&self, change: impl FnOnce(&mut TerminalMetadata)) {
+        self.terminal.record.send_if_modified(|record| {
+            let same = record.program == self.entry.program;
+            if same {
+                change(record);
+            }
+            same
+        });
     }
 
     pub(super) fn set_project(

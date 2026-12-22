@@ -63,7 +63,6 @@ impl Runtime {
             };
             Completion::Account {
                 id,
-                group: foreground.group,
                 account,
                 folder,
                 agent,

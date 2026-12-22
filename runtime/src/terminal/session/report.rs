@@ -2,6 +2,12 @@
 
 use super::*;
 
+pub(super) fn folder_of(repository: Option<PathBuf>) -> Option<String> {
+    repository
+        .map(|path| path.to_string_lossy().into_owned())
+        .filter(|folder| crate::terminal::is_valid_folder(folder))
+}
+
 impl LocalActor {
     pub(super) fn connected_users(&self) -> Vec<String> {
         self.viewers
@@ -24,43 +30,16 @@ impl LocalActor {
     }
 
     pub(super) fn publish_presence(&mut self) {
-        self.metadata_dirty = true;
+        let users = self.connected_users();
         self.presence_due = self
             .changes
             .try_send(SessionChange::Presence {
                 id: self.id,
-                users: self.connected_users(),
+                users: users.clone(),
             })
             .is_err();
-    }
-
-    fn metadata(&self) -> crate::terminal::TerminalMetadata {
-        crate::terminal::TerminalMetadata {
-            connected_users: self.connected_users(),
-            directory: Some(self.working_directory.to_string_lossy().into_owned()),
-            repository_dir: self
-                .repository_directory
-                .as_ref()
-                .map(|path| path.to_string_lossy().into_owned())
-                .filter(|folder| crate::terminal::is_valid_folder(folder)),
-            title: self
-                .title
-                .as_ref()
-                .map(|title| title.chars().take(1024).collect()),
-            program: self.live_program(),
-            account: self.account,
-            settings: self.agent.settings.clone().map(Box::new),
-            pending: self.agent.pending.clone().map(Box::new),
-            status: self.status.summary(),
-            context: self.published_context.clone(),
-            canvas: self.canvas.current().map(Box::new),
-            screen_available: self.screen_state.borrow().is_available(),
-            face: self.face(),
-            helpers: self.helpers(),
-            look: self.look,
-            stopped: self.stopped,
-            changes: self.branch_changes,
-        }
+        self.record
+            .send_modify(|record| record.connected_users = users);
     }
 
     pub(super) fn forget_stop_when_working(&mut self) {
@@ -74,7 +53,7 @@ impl LocalActor {
     }
 
     pub(super) fn set_stopped(&mut self, stopped: bool) {
-        if self.stopped != stopped
+        if self.record.borrow().stopped != stopped
             && self
                 .changes
                 .try_send(SessionChange::Stopped {
@@ -83,14 +62,13 @@ impl LocalActor {
                 })
                 .is_ok()
         {
-            self.stopped = stopped;
-            self.metadata_dirty = true;
+            self.record.send_modify(|record| record.stopped = stopped);
         }
     }
 
     pub(super) async fn follow_look(&mut self) {
         let look = *self.host_look.borrow();
-        if look == self.look {
+        if look == self.record.borrow().look {
             return;
         }
         match self
@@ -99,8 +77,7 @@ impl LocalActor {
             .await
         {
             Ok(report) => {
-                self.look = look;
-                self.metadata_dirty = true;
+                self.record.send_modify(|record| record.look = look);
                 if let Err(error) = self.enqueue(Bytes::from(report), None) {
                     tracing::warn!(id = %self.id, %error, "the program did not hear the new look");
                 }
@@ -134,65 +111,92 @@ impl LocalActor {
 
     pub(super) fn publish_chat(&mut self) {
         let (face, helpers) = (self.face(), self.helpers());
-        let (published_face, published_helpers, published_runs) = &self.published_chat;
-        let same_runs = self
-            .chat_linked
-            .borrow()
-            .as_ref()
-            .and_then(|agent| agent.runs.as_ref())
-            == published_runs.as_ref();
-        if same_runs && (face, helpers) == (*published_face, *published_helpers) {
-            return;
-        }
         let runs = self
             .chat_linked
             .borrow()
             .as_ref()
             .and_then(|agent| agent.runs.clone());
-        self.metadata_dirty = true;
-        if self
-            .changes
-            .try_send(SessionChange::Chat {
-                id: self.id,
-                face,
-                helpers,
-                runs: runs.clone(),
-            })
-            .is_ok()
+        let same = {
+            let record = self.record.borrow();
+            (record.face, record.helpers) == (face, helpers)
+        };
+        if (!same || self.runs != runs)
+            && self
+                .changes
+                .try_send(SessionChange::Chat {
+                    id: self.id,
+                    face,
+                    helpers,
+                    runs: runs.clone(),
+                })
+                .is_ok()
         {
-            self.published_chat = (face, helpers, runs);
+            self.record.send_modify(|record| {
+                record.face = face;
+                record.helpers = helpers;
+            });
+            self.runs = runs;
         }
     }
 
     pub(super) fn publish_canvas(&mut self) {
-        if !self.canvas_due && !self.canvas_state.has_changed().unwrap_or(false) {
+        if !self.canvas_due {
             return;
         }
-        self.published_canvas = self.canvas_state.borrow_and_update().view();
-        self.metadata_dirty = true;
+        self.canvas_state.mark_unchanged();
+        let canvas = self.canvas.current().map(Box::new);
+        self.record.send_modify(|record| record.canvas = canvas);
         self.canvas_due = self
             .changes
             .try_send(SessionChange::Canvas { id: self.id })
             .is_err();
     }
 
-    pub(super) fn publish_metadata(&mut self) {
-        if self.metadata_dirty {
-            self.metadata_dirty = false;
-            drop(self.output.send(PublishedFrame::Metadata(self.metadata())));
+    /// Sends the record to the viewers when it changed, with the program that is in front now.
+    pub(super) fn publish(&mut self) {
+        if self.published.has_changed().unwrap_or(false) {
+            self.see_program(self.pty.foreground_process_group());
+            let record = self.published.borrow_and_update().clone();
+            drop(self.output.send(PublishedFrame::Metadata(record)));
+        }
+    }
+
+    /// Sends a new face or canvas view at once. Everything else waits for the next upkeep.
+    pub(super) fn publish_view(&mut self) {
+        let view = SessionView::new(self.face(), Some(&self.canvas_state.borrow()));
+        if view != self.record.borrow().view() {
+            self.publish_canvas();
+            self.publish_chat();
+            self.publish();
         }
     }
 
     pub(super) fn publish_screen(&mut self) {
-        if self.screen_state.has_changed().unwrap_or(false) {
-            self.screen_state.mark_unchanged();
-            self.metadata_dirty = true;
+        let available = self.screen_state.borrow().is_available();
+        if available != self.record.borrow().screen_available {
+            self.record
+                .send_modify(|record| record.screen_available = available);
+        }
+    }
+
+    pub(super) fn publish_title(&mut self) {
+        if !titles_look_same(self.title.as_deref(), self.record.borrow().title.as_deref())
+            && self
+                .changes
+                .try_send(SessionChange::Title {
+                    id: self.id,
+                    title: self.title.clone(),
+                })
+                .is_ok()
+        {
+            self.record
+                .send_modify(|record| record.title.clone_from(&self.title));
         }
     }
 
     pub(super) fn publish_context(&mut self) {
         let context = self.contexts.summary(LocalMachine::get());
-        if context != self.published_context
+        if context != self.record.borrow().context
             && self
                 .changes
                 .try_send(SessionChange::Context {
@@ -201,14 +205,13 @@ impl LocalActor {
                 })
                 .is_ok()
         {
-            self.published_context = context;
-            self.metadata_dirty = true;
+            self.record.send_modify(|record| record.context = context);
         }
     }
 
     pub(super) fn publish_status(&mut self) {
         let status = self.status.summary();
-        if status != self.published_status
+        if status != self.record.borrow().status
             && self
                 .changes
                 .try_send(SessionChange::Status {
@@ -217,13 +220,12 @@ impl LocalActor {
                 })
                 .is_ok()
         {
-            self.published_status = status;
-            self.metadata_dirty = true;
+            self.record.send_modify(|record| record.status = status);
         }
     }
 
     pub(super) fn metadata_checkpoint(&self, mut checkpoint: Checkpoint) -> Checkpoint {
-        checkpoint.metadata = Some(Box::new(self.metadata()));
+        checkpoint.metadata = Some(Box::new(self.record.borrow().clone()));
         checkpoint
     }
 
@@ -236,42 +238,8 @@ impl LocalActor {
         }
         let group = self.pty.foreground_process_group();
         self.check_status_owner(group);
-        let program = self.program_in(group);
-        let prompt = self.at_prompt(program.as_deref());
-        if program != self.program
-            && self
-                .changes
-                .try_send(SessionChange::Program {
-                    id: self.id,
-                    program: program.clone(),
-                })
-                .is_ok()
-        {
-            if self
-                .program
-                .as_deref()
-                .is_some_and(crate::agents::is_agent_name)
-            {
-                self.resume = None;
-            }
-            self.program = program;
-            self.account = None;
-            self.agent.settings = None;
-            self.agent.pending = None;
-            self.metadata_dirty = true;
-        }
-        if prompt != self.prompt
-            && self
-                .changes
-                .try_send(SessionChange::Prompt {
-                    id: self.id,
-                    prompt,
-                })
-                .is_ok()
-        {
-            self.prompt = prompt;
-        }
-        let waits = prompt && (self.pty.reads_keys() || kodosi_pty::CONSOLE_HOST);
+        self.see_program(group);
+        let waits = self.prompt && (self.pty.reads_keys() || kodosi_pty::CONSOLE_HOST);
         if let Some(typed) = &mut self.typed_line {
             let ended = waits && typed.shell_waited && typed.at.elapsed() >= LINE_STARTS_WITHIN;
             typed.shell_waited = waits;
@@ -288,6 +256,42 @@ impl LocalActor {
             && let Some(shell) = group
         {
             self.contexts.shell_in_front(shell);
+        }
+    }
+
+    fn see_program(&mut self, group: Option<u32>) {
+        let program = self.program_in(group);
+        let prompt = self.at_prompt(program.as_deref());
+        if program != self.record.borrow().program
+            && self
+                .changes
+                .try_send(SessionChange::Program {
+                    id: self.id,
+                    program: program.clone(),
+                })
+                .is_ok()
+        {
+            let mut before = None;
+            self.record.send_modify(|record| {
+                before = std::mem::replace(&mut record.program, program);
+                record.account = None;
+                record.settings = None;
+                record.pending = None;
+            });
+            if before.as_deref().is_some_and(crate::agents::is_agent_name) {
+                self.resume = None;
+            }
+        }
+        if prompt != self.prompt
+            && self
+                .changes
+                .try_send(SessionChange::Prompt {
+                    id: self.id,
+                    prompt,
+                })
+                .is_ok()
+        {
+            self.prompt = prompt;
         }
     }
 
@@ -314,7 +318,8 @@ impl LocalActor {
     }
 
     pub(super) fn set_working_directory(&mut self, path: PathBuf) -> bool {
-        if path == self.working_directory {
+        let directory = path.to_string_lossy().into_owned();
+        if self.record.borrow().directory.as_deref() == Some(&directory) {
             return true;
         }
         let repository_dir = crate::worktree::main_repository(&path);
@@ -329,10 +334,11 @@ impl LocalActor {
         {
             return false;
         }
-        self.canvas.moved_to(path.clone());
-        self.working_directory = path;
-        self.repository_directory = repository_dir;
-        self.metadata_dirty = true;
+        self.canvas.moved_to(path);
+        self.record.send_modify(|record| {
+            record.directory = Some(directory);
+            record.repository_dir = folder_of(repository_dir);
+        });
         true
     }
 
@@ -349,7 +355,8 @@ impl LocalActor {
             .live_lines(
                 &change,
                 self.face(),
-                self.agent
+                self.record
+                    .borrow()
                     .settings
                     .as_ref()
                     .and_then(|settings| settings.permissions),

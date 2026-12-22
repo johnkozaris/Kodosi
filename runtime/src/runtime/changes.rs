@@ -194,7 +194,7 @@ impl Runtime {
             && local.entry.program_pending != pending
         {
             local.entry.program_pending.clone_from(&pending);
-            drop(local.terminal.set_pending(pending));
+            local.describe(|record| record.pending = pending.map(Box::new));
             self.publish_catalog();
         }
     }
@@ -280,8 +280,7 @@ impl Runtime {
                 .clone()
                 .unwrap_or_default()
                 .changed(&part);
-            local.entry.program_settings = Some(settings.clone());
-            drop(local.terminal.set_settings(None, settings));
+            local.set_settings(settings);
             self.publish_catalog();
         }
         self.spawn(async {

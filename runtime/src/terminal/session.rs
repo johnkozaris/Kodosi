@@ -14,7 +14,7 @@ use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 use super::SentFile;
-use super::context::{Contexts, LocalMachine, TerminalContext};
+use super::context::{Contexts, LocalMachine};
 use super::emulator::{SessionTerminal, SessionTerminalHandle, TerminalEffect};
 use super::mailbox::{Answer, MOST_WAITING_INPUT, Mailbox, Reply, refused, reserve};
 use super::status::ProgramStatusRecords;
@@ -23,12 +23,12 @@ use super::title::titles_look_same;
 use super::views::Views;
 use super::{
     AgentRuns, BlockedKind, CellPixels, ChatAgent, Checkpoint, ControlFrame, DataFrame, NO_AGENT,
-    ProgramState, SessionChange, Subscription, TYPING, TerminalFace, TerminalLook, TerminalSize,
-    ViewSize, agent_asks, someone_typing,
+    ProgramState, SessionChange, SessionView, Subscription, TYPING, TerminalFace, TerminalLook,
+    TerminalMetadata, TerminalSize, ViewSize, agent_asks, someone_typing,
 };
 use crate::{
     Error, Result,
-    canvas::{Canvas, CanvasHandle, CanvasView, screen::ScreenState},
+    canvas::{Canvas, CanvasHandle, screen::ScreenState},
     chat::{ChatHandle, SessionChat},
     network::{CheckpointCut, FileUse, HostFile, HostRequest, PublishedFrame, TerminalControl},
     text::Text,
@@ -56,6 +56,7 @@ const LINE_STARTS_WITHIN: Duration = if kodosi_pty::CONSOLE_HOST {
 };
 const PROMPT_QUIET: Duration = Duration::from_millis(300);
 const PROGRAM_STARTS: Duration = Duration::from_millis(200);
+const MOST_TITLE_CHARS: usize = 1024;
 const BUSY_UPKEEP: Duration = Duration::from_millis(20);
 const IDLE_UPKEEP: Duration = Duration::from_millis(250);
 
@@ -119,23 +120,7 @@ enum Request {
         variable: &'static str,
         reply: Reply<Foreground>,
     },
-    Account {
-        group: Option<u32>,
-        account: Option<u8>,
-    },
-    Settings {
-        group: Option<u32>,
-        settings: crate::agents::AgentSettings,
-    },
-    Pending(Option<crate::agents::AgentSettings>),
     OfferContinue,
-    Changes(Option<crate::worktree::WorktreeChanges>),
-}
-
-#[derive(Debug, Default)]
-struct RunningAgent {
-    settings: Option<crate::agents::AgentSettings>,
-    pending: Option<crate::agents::AgentSettings>,
 }
 
 #[derive(Clone)]
@@ -144,6 +129,7 @@ pub(crate) struct TerminalSession {
     pub(crate) process: Option<kodosi_os::process::Identity>,
     pub canvas: CanvasHandle,
     pub chat: ChatHandle,
+    pub record: watch::Sender<TerminalMetadata>,
     mailbox: Mailbox<Request>,
     pub host_requests: mpsc::Sender<HostRequest>,
     output: broadcast::Sender<PublishedFrame>,
@@ -319,31 +305,8 @@ impl TerminalSession {
         self.mailbox.send(Request::Start(command))
     }
 
-    pub(crate) fn set_account(&self, group: Option<u32>, account: Option<u8>) -> Result<()> {
-        self.mailbox.send(Request::Account { group, account })
-    }
-
-    pub(crate) fn set_settings(
-        &self,
-        group: Option<u32>,
-        settings: crate::agents::AgentSettings,
-    ) -> Result<()> {
-        self.mailbox.send(Request::Settings { group, settings })
-    }
-
-    pub(crate) fn set_pending(&self, pending: Option<crate::agents::AgentSettings>) -> Result<()> {
-        self.mailbox.send(Request::Pending(pending))
-    }
-
     pub(crate) fn offer_continue(&self) -> Result<()> {
         self.mailbox.send(Request::OfferContinue)
-    }
-
-    pub(crate) fn set_changes(
-        &self,
-        changes: Option<crate::worktree::WorktreeChanges>,
-    ) -> Result<()> {
-        self.mailbox.send(Request::Changes(changes))
     }
 
     pub(crate) fn foreground(&self, variable: &'static str) -> Answer<Foreground> {
@@ -399,9 +362,8 @@ struct LocalActor {
     cell: CellPixels,
     sequence: u64,
     host_stop_reply: Option<oneshot::Sender<std::result::Result<serde_json::Value, Text>>>,
-    program: Option<String>,
-    account: Option<u8>,
-    agent: RunningAgent,
+    record: watch::Sender<TerminalMetadata>,
+    published: watch::Receiver<TerminalMetadata>,
     clear_line: &'static str,
     shell: String,
     start: Option<StartLine>,
@@ -411,32 +373,22 @@ struct LocalActor {
     viewers: crate::canvas::Viewers,
     local_view: bool,
     presence_due: bool,
-    working_directory: PathBuf,
-    repository_directory: Option<PathBuf>,
     observed_directory: Option<PathBuf>,
     title: Option<String>,
-    published_title: Option<String>,
     status: ProgramStatusRecords,
     status_program: Option<u32>,
-    published_status: Option<super::ProgramStatus>,
     contexts: Contexts,
-    published_context: Option<TerminalContext>,
     canvas: CanvasHandle,
     canvas_state: watch::Receiver<Canvas>,
     canvas_due: bool,
-    published_canvas: CanvasView,
     screen_state: watch::Receiver<ScreenState>,
     chat: ChatHandle,
     chat_linked: watch::Receiver<Option<ChatAgent>>,
-    published_chat: (Option<TerminalFace>, u8, Option<AgentRuns>),
+    runs: Option<AgentRuns>,
     host_look: watch::Receiver<TerminalLook>,
-    look: TerminalLook,
     files: PathBuf,
     saving: JoinSet<()>,
-    stopped: bool,
     rested: bool,
-    branch_changes: Option<crate::worktree::WorktreeChanges>,
-    metadata_dirty: bool,
     next_program_check: tokio::time::Instant,
     next_refresh: tokio::time::Instant,
 }
@@ -469,18 +421,8 @@ impl LocalActor {
         self.publish_canvas();
         self.publish_screen();
         self.publish_chat();
-        if !titles_look_same(self.title.as_deref(), self.published_title.as_deref())
-            && self
-                .changes
-                .try_send(SessionChange::Title {
-                    id: self.id,
-                    title: self.title.clone(),
-                })
-                .is_ok()
-        {
-            self.published_title.clone_from(&self.title);
-        }
-        self.publish_metadata();
+        self.publish_title();
+        self.publish();
         for controller in self.views.gone() {
             if let Some(reason) = self.release(controller).await {
                 return Some(reason);
@@ -517,11 +459,11 @@ impl LocalActor {
                 TerminalEffect::Cwd(path) => {
                     self.set_working_directory(path);
                 }
-                TerminalEffect::Title(title) => {
-                    let title = (!title.trim().is_empty()).then_some(title);
-                    self.metadata_dirty |=
-                        !titles_look_same(self.title.as_deref(), title.as_deref());
-                    self.title = title;
+                TerminalEffect::Title(mut title) => {
+                    if let Some((end, _)) = title.char_indices().nth(MOST_TITLE_CHARS) {
+                        title.truncate(end);
+                    }
+                    self.title = (!title.trim().is_empty()).then_some(title);
                 }
                 TerminalEffect::Bell => {
                     drop(self.changes.try_send(SessionChange::Bell { id: self.id }));
@@ -677,53 +619,9 @@ impl LocalActor {
             Request::Foreground { variable, reply } => {
                 drop(reply.send(Ok(self.pty.foreground(variable))));
             }
-            Request::Account { group, account } => {
-                if self.program.is_some()
-                    && self.account != account
-                    && self.pty.foreground_process_group() == group
-                    && self
-                        .changes
-                        .try_send(SessionChange::Account {
-                            id: self.id,
-                            account,
-                        })
-                        .is_ok()
-                {
-                    self.account = account;
-                    self.metadata_dirty = true;
-                }
-            }
-            Request::Settings { group, settings } => {
-                if self.program.is_some()
-                    && self.agent.settings.as_ref() != Some(&settings)
-                    && group.is_none_or(|group| self.pty.foreground_process_group() == Some(group))
-                    && self
-                        .changes
-                        .try_send(SessionChange::Settings {
-                            id: self.id,
-                            settings: settings.clone(),
-                        })
-                        .is_ok()
-                {
-                    self.agent.settings = Some(settings);
-                    self.metadata_dirty = true;
-                }
-            }
-            Request::Pending(pending) => {
-                if self.agent.pending != pending {
-                    self.agent.pending = pending;
-                    self.metadata_dirty = true;
-                }
-            }
             Request::OfferContinue => {
                 self.rested = false;
                 self.set_stopped(true);
-            }
-            Request::Changes(changes) => {
-                if self.branch_changes != changes {
-                    self.branch_changes = changes;
-                    self.metadata_dirty = true;
-                }
             }
         }
         None
@@ -784,7 +682,6 @@ impl LocalActor {
         let mut canvas_open = true;
         let mut chat_open = true;
         let mut look_open = true;
-        let mut screen_open = true;
         let reason = loop {
             if self.cancellation.is_cancelled() {
                 break text!("The session stopped.");
@@ -807,25 +704,14 @@ impl LocalActor {
                 Some(_) = self.saving.join_next(), if !self.saving.is_empty() => false,
                 changed = self.canvas_state.changed(), if canvas_open => {
                     canvas_open = changed.is_ok();
-                    if canvas_open {
-                        self.canvas_due = true;
-                        if self.canvas_state.borrow().view() != self.published_canvas {
-                            self.publish_canvas();
-                            self.publish_metadata();
-                        }
-                    }
+                    self.canvas_due = true;
+                    self.publish_view();
                     false
                 }
-                changed = self.chat_linked.changed(), if chat_open => {
-                    chat_open = changed.is_ok();
-                    if chat_open && self.face() != self.published_chat.0 {
-                        self.publish_chat();
-                        self.publish_metadata();
-                    }
-                    false
-                }
+                changed = self.chat_linked.changed(), if chat_open => { chat_open = changed.is_ok(); self.publish_view(); false }
                 changed = self.host_look.changed(), if look_open => { if changed.is_ok() { self.follow_look().await; } else { look_open = false; } false }
-                changed = self.screen_state.changed(), if screen_open => { if changed.is_ok() { self.metadata_dirty = true; } else { screen_open = false; } false }
+                // The host adds to the record too. The mark stays for the next upkeep, which sends it.
+                Ok(()) = self.published.changed(), if !self.published.has_changed().unwrap_or(true) => { self.published.mark_changed(); false }
                 transfer = self.reader.transfer(&mut buffer, input.as_deref()) => match transfer {
                     Ok(Transfer::Read(0)) => break text!("The session ended."),
                     Ok(Transfer::Read(count)) => {

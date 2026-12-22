@@ -90,16 +90,6 @@ pub(crate) enum SessionChange {
         program: Option<String>,
     },
     #[cfg(feature = "host")]
-    Account {
-        id: Uuid,
-        account: Option<u8>,
-    },
-    #[cfg(feature = "host")]
-    Settings {
-        id: Uuid,
-        settings: crate::agents::AgentSettings,
-    },
-    #[cfg(feature = "host")]
     AgentChange {
         id: Uuid,
         change: crate::agents::AgentSettings,
