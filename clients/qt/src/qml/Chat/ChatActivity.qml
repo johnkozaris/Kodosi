@@ -81,362 +81,326 @@ Flickable {
     onContentHeightChanged: Qt.callLater(followQueue)
     onHeightChanged: Qt.callLater(followQueue)
 
+    component ActivitySection: Bezel {
+        id: section
+
+        default property alias entries: column.data
+        required property var list
+        required property string identifier
+        required property string title
+        required property string hint
+        required property Item summary
+        property bool open: false
+
+        Layout.fillWidth: true
+        implicitHeight: column.implicitHeight + 4
+        visible: list.length > 0
+        radius: 13
+        quiet: true
+        look: root.look
+        fill: root.look.raised
+
+        Column {
+            id: column
+            x: 10
+            y: 2
+            width: parent.width - 20
+
+            AbstractButton {
+                id: header
+
+                width: parent.width
+                implicitHeight: KodosiTheme.scaled(22)
+                hoverEnabled: true
+                activeFocusOnTab: true
+                objectName: section.identifier
+                Accessible.role: Accessible.Button
+                Accessible.name: section.title
+                Accessible.description: section.hint
+                ToolTip.visible: hovered
+                ToolTip.text: Accessible.description
+                ToolTip.delay: Tip.delay
+                onClicked: section.open = !section.open
+                contentItem: section.summary
+                background: Rectangle {
+                    radius: KodosiTheme.radiusXs
+                    color: "transparent"
+                    border.width: header.visualFocus ? 1.5 : 0
+                    border.color: root.look.accentStrong
+                }
+            }
+        }
+    }
+
+    component Disclosure: KIcon {
+        required property bool expanded
+        Layout.preferredWidth: KodosiTheme.scaled(11)
+        Layout.preferredHeight: KodosiTheme.scaled(11)
+        name: "disclosure"
+        rotation: expanded ? 90 : 0
+        color: root.look.inkFaint
+
+        Behavior on rotation { NumberAnimation { duration: KodosiTheme.motionSnappy; easing.type: Easing.OutCubic } }
+    }
+
     ColumnLayout {
         id: activity
 
         width: root.width
         spacing: 8
 
-        Item {
+        ActivitySection {
             id: tasks
 
-            readonly property var list: root.chat.tasks
             readonly property int done: list.filter(task => task.state === "done").length
             readonly property var current: list.find(task => task.state === "working") || list.find(task => task.state === "pending") || null
-            property bool open: false
 
-            Layout.fillWidth: true
-            implicitHeight: taskColumn.implicitHeight + 4
-            visible: list.length > 0
+            list: root.chat.tasks
+            identifier: "chat.tasks"
+            title: qsTr("Tasks: %1 of %2 done").arg(done).arg(list.length)
+            hint: open ? qsTr("Hide the tasks") : qsTr("Show the tasks")
+            summary: RowLayout {
+                spacing: 7
 
-            Bezel {
-                anchors.fill: parent
-                radius: 13
-                quiet: true
-                look: root.look
-                fill: root.look.raised
+                KIcon {
+                    Layout.preferredWidth: KodosiTheme.scaled(11)
+                    Layout.preferredHeight: KodosiTheme.scaled(11)
+                    name: "tasks"
+                    color: root.look.inkMuted
+                }
+                PlainLabel {
+                    text: tasks.done + "/" + tasks.list.length
+                    color: root.look.inkMuted
+                    font.family: "monospace"
+                    font.pixelSize: KodosiTheme.fontCaption
+                }
+                RollingText {
+                    Layout.fillWidth: true
+                    visible: !tasks.open && tasks.current !== null
+                    text: tasks.current ? tasks.current.text : ""
+                    color: root.look.ink
+                    font.pixelSize: KodosiTheme.fontFootnote
+                    elide: Text.ElideRight
+                }
+                Item {
+                    Layout.fillWidth: true
+                    visible: tasks.open || tasks.current === null
+                }
+                Disclosure { expanded: tasks.open }
             }
             Column {
-                id: taskColumn
+                width: parent.width
+                visible: tasks.open
+                leftPadding: 2
+                bottomPadding: 4
+                spacing: 3
 
-                x: 10
-                y: 2
-                width: parent.width - 20
+                Repeater {
+                    model: tasks.open ? tasks.list : []
 
-                AbstractButton {
-                    id: tasksKey
+                    Row {
+                        id: task
 
-                    width: parent.width
-                    implicitHeight: KodosiTheme.scaled(22)
-                    hoverEnabled: true
-                    activeFocusOnTab: true
-                    objectName: "chat.tasks"
-                    Accessible.role: Accessible.Button
-                    Accessible.name: qsTr("Tasks: %1 of %2 done").arg(tasks.done).arg(tasks.list.length)
-                    Accessible.description: tasks.open ? qsTr("Hide the tasks") : qsTr("Show the tasks")
-                    ToolTip.visible: hovered
-                    ToolTip.text: Accessible.description
-                    ToolTip.delay: Tip.delay
-                    onClicked: tasks.open = !tasks.open
+                        required property var modelData
 
-                    background: Rectangle {
-                        radius: KodosiTheme.radiusXs
-                        color: "transparent"
-                        border.width: tasksKey.visualFocus ? 1.5 : 0
-                        border.color: root.look.accentStrong
-                    }
-                    contentItem: RowLayout {
+                        width: parent.width
                         spacing: 7
+                        Accessible.role: Accessible.StaticText
+                        Accessible.name: modelData.state === "done" ? qsTr("Done") + ", " + modelData.text : modelData.text
 
-                        KIcon {
-                            Layout.preferredWidth: KodosiTheme.scaled(11)
-                            Layout.preferredHeight: KodosiTheme.scaled(11)
-                            name: "tasks"
-                            color: root.look.inkMuted
+                        Item {
+                            width: 12
+                            height: 15
+
+                            KIcon {
+                                anchors.centerIn: parent
+                                width: 12
+                                height: 12
+                                visible: task.modelData.state === "done"
+                                name: "check"
+                                color: root.look.ready
+                            }
+                            Rectangle {
+                                anchors.centerIn: parent
+                                visible: task.modelData.state !== "done"
+                                width: 7
+                                height: 7
+                                radius: 3.5
+                                color: task.modelData.state === "working" ? root.look.ink : "transparent"
+                                border.width: task.modelData.state === "working" ? 0 : 1.2
+                                border.color: root.look.inkFaint
+                            }
                         }
                         PlainLabel {
-                            text: tasks.done + "/" + tasks.list.length
-                            color: root.look.inkMuted
-                            font.family: "monospace"
-                            font.pixelSize: KodosiTheme.fontCaption
-                        }
-                        RollingText {
-                            Layout.fillWidth: true
-                            visible: !tasks.open && tasks.current !== null
-                            text: tasks.current ? tasks.current.text : ""
-                            color: root.look.ink
+                            width: parent.width - 19
+                            text: task.modelData.text
+                            color: task.modelData.state === "working" ? root.look.ink : root.look.inkMuted
                             font.pixelSize: KodosiTheme.fontFootnote
-                            elide: Text.ElideRight
-                        }
-                        Item {
-                            Layout.fillWidth: true
-                            visible: tasks.open || tasks.current === null
-                        }
-                        KIcon {
-                            Layout.preferredWidth: KodosiTheme.scaled(11)
-                            Layout.preferredHeight: KodosiTheme.scaled(11)
-                            name: "disclosure"
-                            rotation: tasks.open ? 90 : 0
-                            color: root.look.inkFaint
-
-                            Behavior on rotation { NumberAnimation { duration: KodosiTheme.motionSnappy; easing.type: Easing.OutCubic } }
-                        }
-                    }
-                }
-                Column {
-                    width: parent.width
-                    visible: tasks.open
-                    leftPadding: 2
-                    bottomPadding: 4
-                    spacing: 3
-
-                    Repeater {
-                        model: tasks.open ? tasks.list : []
-
-                        Row {
-                            id: task
-
-                            required property var modelData
-
-                            width: parent.width
-                            spacing: 7
-                            Accessible.role: Accessible.StaticText
-                            Accessible.name: modelData.state === "done" ? qsTr("Done") + ", " + modelData.text : modelData.text
-
-                            Item {
-                                width: 12
-                                height: 15
-
-                                KIcon {
-                                    anchors.centerIn: parent
-                                    width: 12
-                                    height: 12
-                                    visible: task.modelData.state === "done"
-                                    name: "check"
-                                    color: root.look.ready
-                                }
-                                Rectangle {
-                                    anchors.centerIn: parent
-                                    visible: task.modelData.state !== "done"
-                                    width: 7
-                                    height: 7
-                                    radius: 3.5
-                                    color: task.modelData.state === "working" ? root.look.ink : "transparent"
-                                    border.width: task.modelData.state === "working" ? 0 : 1.2
-                                    border.color: root.look.inkFaint
-                                }
-                            }
-                            PlainLabel {
-                                width: parent.width - 19
-                                text: task.modelData.text
-                                color: task.modelData.state === "working" ? root.look.ink : root.look.inkMuted
-                                font.pixelSize: KodosiTheme.fontFootnote
-                                wrapMode: Text.WordWrap
-                            }
+                            wrapMode: Text.WordWrap
                         }
                     }
                 }
             }
         }
-        Item {
+        ActivitySection {
             id: helpers
 
-            readonly property var list: root.chat.helpers
-            property bool open: false
             property var saying: []
 
-            Layout.fillWidth: true
-            implicitHeight: helperColumn.implicitHeight + 4
-            visible: list.length > 0
+            list: root.chat.helpers
+            identifier: "chat.helpers"
+            title: qsTr("%n helpers work", "", list.length)
+            hint: open ? qsTr("Hide the helpers") : qsTr("Show the helpers")
+            summary: RowLayout {
+                spacing: 7
 
-            Bezel {
-                anchors.fill: parent
-                radius: 13
-                quiet: true
-                look: root.look
-                fill: root.look.raised
+                KIcon {
+                    Layout.preferredWidth: KodosiTheme.scaled(11)
+                    Layout.preferredHeight: KodosiTheme.scaled(11)
+                    name: "agents"
+                    color: root.look.inkMuted
+                }
+                PlainLabel {
+                    Layout.fillWidth: true
+                    text: helpers.title
+                    color: root.look.inkMuted
+                    font.pixelSize: KodosiTheme.fontFootnote
+                    elide: Text.ElideRight
+                }
+                Disclosure { expanded: helpers.open }
             }
             Column {
-                id: helperColumn
+                width: parent.width
+                visible: helpers.open
+                leftPadding: 2
+                bottomPadding: 6
+                spacing: 8
 
-                x: 10
-                y: 2
-                width: parent.width - 20
+                Repeater {
+                    model: Models.KeyedList { values: helpers.open ? helpers.list : [] }
 
-                AbstractButton {
-                    id: helpersKey
+                    AbstractButton {
+                        id: helper
 
-                    width: parent.width
-                    implicitHeight: KodosiTheme.scaled(22)
-                    hoverEnabled: true
-                    activeFocusOnTab: true
-                    objectName: "chat.helpers"
-                    Accessible.role: Accessible.Button
-                    Accessible.name: helpersWords.text
-                    Accessible.description: helpers.open ? qsTr("Hide the helpers") : qsTr("Show the helpers")
-                    ToolTip.visible: hovered
-                    ToolTip.text: Accessible.description
-                    ToolTip.delay: Tip.delay
-                    onClicked: helpers.open = !helpers.open
+                        required property var modelData
+                        readonly property string name: modelData.name || ""
+                        readonly property string task: modelData.task || ""
+                        readonly property int steps: modelData.steps ?? 0
+                        readonly property var doing: modelData.doing || null
+                        readonly property string said: modelData.said || ""
+                        readonly property string saidWords: modelData.saidWords || ""
+                        readonly property bool says: helpers.saying.includes(modelData.id)
+                        readonly property string stepWords: qsTr("%n steps", "", steps)
 
-                    background: Rectangle {
-                        radius: KodosiTheme.radiusXs
-                        color: "transparent"
-                        border.width: helpersKey.visualFocus ? 1.5 : 0
-                        border.color: root.look.accentStrong
-                    }
-                    contentItem: RowLayout {
-                        spacing: 7
+                        width: parent.width - 2
+                        implicitHeight: helperRow.implicitHeight
+                        enabled: said.length > 0
+                        hoverEnabled: enabled
+                        activeFocusOnTab: enabled
+                        objectName: "chat.helper." + modelData.id
+                        Accessible.role: enabled ? Accessible.Button : Accessible.StaticText
+                        Accessible.name: [name.length > 0 && task.length > 0 ? name + " · " + task : name + task, doing ? doing.target : "",
+                            steps > 0 ? stepWords : "", says ? saidWords : ""].filter(part => part.length > 0).join(", ")
+                        Accessible.description: !enabled ? "" : says ? qsTr("Hide what the helper said") : qsTr("Show what the helper said")
+                        ToolTip.visible: hovered
+                        ToolTip.text: Accessible.description
+                        ToolTip.delay: Tip.delay
+                        onClicked: helpers.saying = says ? helpers.saying.filter(key => key !== modelData.id) : helpers.saying.concat([modelData.id])
 
-                        KIcon {
-                            Layout.preferredWidth: KodosiTheme.scaled(11)
-                            Layout.preferredHeight: KodosiTheme.scaled(11)
-                            name: "agents"
-                            color: root.look.inkMuted
+                        background: Rectangle {
+                            anchors.fill: parent
+                            anchors.margins: -3
+                            radius: KodosiTheme.radiusXs
+                            color: "transparent"
+                            border.width: helper.visualFocus ? 1.5 : 0
+                            border.color: root.look.accentStrong
                         }
-                        PlainLabel {
-                            id: helpersWords
+                        contentItem: Row {
+                            id: helperRow
 
-                            Layout.fillWidth: true
-                            text: qsTr("%n helpers work", "", helpers.list.length)
-                            color: root.look.inkMuted
-                            font.pixelSize: KodosiTheme.fontFootnote
-                            elide: Text.ElideRight
-                        }
-                        KIcon {
-                            Layout.preferredWidth: KodosiTheme.scaled(11)
-                            Layout.preferredHeight: KodosiTheme.scaled(11)
-                            name: "disclosure"
-                            rotation: helpers.open ? 90 : 0
-                            color: root.look.inkFaint
+                            spacing: 8
 
-                            Behavior on rotation { NumberAnimation { duration: KodosiTheme.motionSnappy; easing.type: Easing.OutCubic } }
-                        }
-                    }
-                }
-                Column {
-                    width: parent.width
-                    visible: helpers.open
-                    leftPadding: 2
-                    bottomPadding: 6
-                    spacing: 8
-
-                    Repeater {
-                        model: Models.KeyedList { values: helpers.open ? helpers.list : [] }
-
-                        AbstractButton {
-                            id: helper
-
-                            required property var modelData
-                            readonly property string name: modelData.name || ""
-                            readonly property string task: modelData.task || ""
-                            readonly property int steps: modelData.steps ?? 0
-                            readonly property var doing: modelData.doing || null
-                            readonly property string said: modelData.said || ""
-                            readonly property string saidWords: modelData.saidWords || ""
-                            readonly property bool says: helpers.saying.includes(modelData.id)
-                            readonly property string stepWords: qsTr("%n steps", "", steps)
-
-                            width: parent.width - 2
-                            implicitHeight: helperRow.implicitHeight
-                            enabled: said.length > 0
-                            hoverEnabled: enabled
-                            activeFocusOnTab: enabled
-                            objectName: "chat.helper." + modelData.id
-                            Accessible.role: enabled ? Accessible.Button : Accessible.StaticText
-                            Accessible.name: [name.length > 0 && task.length > 0 ? name + " · " + task : name + task, doing ? doing.target : "",
-                                steps > 0 ? stepWords : "", says ? saidWords : ""].filter(part => part.length > 0).join(", ")
-                            Accessible.description: !enabled ? "" : says ? qsTr("Hide what the helper said") : qsTr("Show what the helper said")
-                            ToolTip.visible: hovered
-                            ToolTip.text: Accessible.description
-                            ToolTip.delay: Tip.delay
-                            onClicked: helpers.saying = says ? helpers.saying.filter(key => key !== modelData.id) : helpers.saying.concat([modelData.id])
-
-                            background: Rectangle {
-                                anchors.fill: parent
-                                anchors.margins: -3
-                                radius: KodosiTheme.radiusXs
-                                color: "transparent"
-                                border.width: helper.visualFocus ? 1.5 : 0
-                                border.color: root.look.accentStrong
+                            AgentMark {
+                                size: 18
+                                program: root.chat.facts.agent || root.session.program || ""
+                                account: root.session.programAccount ?? -1
+                                working: true
                             }
-                            contentItem: Row {
-                                id: helperRow
+                            Column {
+                                width: helper.width - 26
+                                spacing: 2
 
-                                spacing: 8
+                                Row {
+                                    width: parent.width
 
-                                AgentMark {
-                                    size: 18
-                                    program: root.chat.facts.agent || root.session.program || ""
-                                    account: root.session.programAccount ?? -1
-                                    working: true
-                                }
-                                Column {
-                                    width: helper.width - 26
-                                    spacing: 2
+                                    PlainLabel {
+                                        id: kindWords
 
-                                    Row {
-                                        width: parent.width
-
-                                        PlainLabel {
-                                            id: kindWords
-
-                                            width: Math.min(implicitWidth, parent.width)
-                                            visible: helper.name.length > 0
-                                            text: helper.name
-                                            color: root.look.ink
-                                            font.pixelSize: KodosiTheme.fontFootnote
-                                            font.weight: Font.DemiBold
-                                            elide: Text.ElideRight
-                                        }
-                                        PlainLabel {
-                                            width: Math.max(0, parent.width - (kindWords.visible ? kindWords.width : 0))
-                                            visible: helper.task.length > 0
-                                            text: helper.name.length > 0 ? " " + helper.task : helper.task
-                                            color: helper.name.length > 0 ? root.look.inkMuted : root.look.ink
-                                            font.pixelSize: KodosiTheme.fontFootnote
-                                            elide: Text.ElideRight
-                                        }
-                                    }
-                                    Row {
-                                        width: parent.width
-                                        visible: helper.doing !== null || helper.steps > 0
-                                        spacing: 6
-
-                                        KIcon {
-                                            anchors.verticalCenter: parent.verticalCenter
-                                            visible: helper.doing !== null
-                                            width: KodosiTheme.scaled(15)
-                                            height: KodosiTheme.scaled(11)
-                                            name: helper.doing ? helper.doing.icon || "tools" : "tools"
-                                            color: root.look.inkFaint
-                                        }
-                                        PlainLabel {
-                                            anchors.verticalCenter: parent.verticalCenter
-                                            visible: helper.doing !== null
-                                            width: Math.max(0, Math.min(implicitWidth, parent.width - 27 - stepsWords.implicitWidth))
-                                            text: helper.doing ? helper.doing.target : ""
-                                            color: root.look.inkMuted
-                                            font.family: "monospace"
-                                            font.pixelSize: KodosiTheme.fontCaption
-                                            elide: Text.ElideMiddle
-                                        }
-                                        PlainLabel {
-                                            id: stepsWords
-
-                                            anchors.verticalCenter: parent.verticalCenter
-                                            visible: helper.steps > 0
-                                            text: helper.stepWords
-                                            color: root.look.inkFaint
-                                            font.pixelSize: KodosiTheme.fontCaption
-                                            font.features: { "tnum": 1 }
-                                        }
-                                    }
-                                    Text {
-                                        width: parent.width
-                                        visible: helper.says && helper.said.length > 0
-                                        topPadding: 2
-                                        text: helper.says ? Prose.styled(helper.said, root.look) : ""
-                                        textFormat: Text.RichText
-                                        wrapMode: Text.Wrap
-                                        maximumLineCount: 6
-                                        elide: Text.ElideRight
-                                        color: root.look.inkMuted
-                                        linkColor: root.look.accentStrong
-                                        font.family: KodosiTheme.fontFamily
+                                        width: Math.min(implicitWidth, parent.width)
+                                        visible: helper.name.length > 0
+                                        text: helper.name
+                                        color: root.look.ink
                                         font.pixelSize: KodosiTheme.fontFootnote
-                                        onLinkActivated: link => root.linkActivated(link)
+                                        font.weight: Font.DemiBold
+                                        elide: Text.ElideRight
                                     }
+                                    PlainLabel {
+                                        width: Math.max(0, parent.width - (kindWords.visible ? kindWords.width : 0))
+                                        visible: helper.task.length > 0
+                                        text: helper.name.length > 0 ? " " + helper.task : helper.task
+                                        color: helper.name.length > 0 ? root.look.inkMuted : root.look.ink
+                                        font.pixelSize: KodosiTheme.fontFootnote
+                                        elide: Text.ElideRight
+                                    }
+                                }
+                                Row {
+                                    width: parent.width
+                                    visible: helper.doing !== null || helper.steps > 0
+                                    spacing: 6
+
+                                    KIcon {
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        visible: helper.doing !== null
+                                        width: KodosiTheme.scaled(15)
+                                        height: KodosiTheme.scaled(11)
+                                        name: helper.doing ? helper.doing.icon || "tools" : "tools"
+                                        color: root.look.inkFaint
+                                    }
+                                    PlainLabel {
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        visible: helper.doing !== null
+                                        width: Math.max(0, Math.min(implicitWidth, parent.width - 27 - stepsWords.implicitWidth))
+                                        text: helper.doing ? helper.doing.target : ""
+                                        color: root.look.inkMuted
+                                        font.family: "monospace"
+                                        font.pixelSize: KodosiTheme.fontCaption
+                                        elide: Text.ElideMiddle
+                                    }
+                                    PlainLabel {
+                                        id: stepsWords
+
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        visible: helper.steps > 0
+                                        text: helper.stepWords
+                                        color: root.look.inkFaint
+                                        font.pixelSize: KodosiTheme.fontCaption
+                                        font.features: { "tnum": 1 }
+                                    }
+                                }
+                                Text {
+                                    width: parent.width
+                                    visible: helper.says && helper.said.length > 0
+                                    topPadding: 2
+                                    text: helper.says ? Prose.styled(helper.said, root.look) : ""
+                                    textFormat: Text.RichText
+                                    wrapMode: Text.Wrap
+                                    maximumLineCount: 6
+                                    elide: Text.ElideRight
+                                    color: root.look.inkMuted
+                                    linkColor: root.look.accentStrong
+                                    font.family: KodosiTheme.fontFamily
+                                    font.pixelSize: KodosiTheme.fontFootnote
+                                    onLinkActivated: link => root.linkActivated(link)
                                 }
                             }
                         }
