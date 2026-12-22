@@ -1888,16 +1888,24 @@ async fn a_share_of_a_terminal_here_asks_only_once_it_can_run() {
     let (_app, _app_life) = joined(&mut runtime, Origin::App);
     let (command, command_life) = joined(&mut runtime, Origin::Command);
     let mut events = runtime.events.subscribe();
-    for (expected, refusal) in [
+    for (project, expected, refusal) in [
         (
+            None,
             vec![ben.clone()],
             "The sharing of this session changed. Open sharing again before you save.",
         ),
         (
+            None,
             Vec::new(),
             "Remote access is still connecting. Try again when this device is online and approved.",
         ),
+        (
+            Some(Uuid::now_v7().to_string()),
+            Vec::new(),
+            "This session is shared with its project. Remove it from the project to share it with friends.",
+        ),
     ] {
+        runtime.local.get_mut(&id).unwrap().entry.project_id = project;
         let widening = Command::ShareSession {
             request_id: Uuid::now_v7().to_string(),
             session_id: id.to_string(),

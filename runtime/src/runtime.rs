@@ -100,7 +100,10 @@ pub(crate) use commands::sharing_changed;
 pub use handle::RuntimeHandle;
 pub(crate) use sharing::Origin;
 #[cfg(feature = "host")]
-pub(crate) use {commands::hosted_elsewhere, publish::not_published};
+pub(crate) use {
+    commands::{hosted_elsewhere, shared_with_project},
+    publish::not_published,
+};
 
 type DosiMessage = crate::dosi::Message;
 

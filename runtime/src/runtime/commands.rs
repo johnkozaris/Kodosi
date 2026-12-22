@@ -872,10 +872,12 @@ impl Runtime {
                     return Err(Error::Refused(hosted_elsewhere()));
                 }
                 let session = self.require_owner(id)?;
-                if session.project_id.is_some()
-                    || expected_user_ids
-                        .as_ref()
-                        .is_some_and(|expected| !same_participants(&session.shared_with, expected))
+                if session.project_id.is_some() {
+                    return Err(Error::Refused(shared_with_project()));
+                }
+                if expected_user_ids
+                    .as_ref()
+                    .is_some_and(|expected| !same_participants(&session.shared_with, expected))
                 {
                     return Err(Error::Refused(sharing_changed()));
                 }
@@ -971,6 +973,12 @@ const BACKGROUND_GRACE: Duration = Duration::from_secs(3);
 
 pub(crate) fn hosted_elsewhere() -> crate::text::Text {
     text!("Only the computer that hosts this session can change it.")
+}
+
+pub(crate) fn shared_with_project() -> crate::text::Text {
+    text!(
+        "This session is shared with its project. Remove it from the project to share it with friends."
+    )
 }
 
 pub(crate) fn sharing_changed() -> crate::text::Text {
