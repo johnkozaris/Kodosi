@@ -27,28 +27,32 @@ struct ChatLine: Identifiable, Equatable {
     }
 }
 
-private struct ChatTurn: Identifiable {
+/// The list makes a part as a whole, and only the parts in sight. A message of a person begins one, and a long turn
+/// has many.
+private struct ChatPart: Identifiable {
+    private static let mostLines = 30
+
     let id: String
     var lines: [ChatLine]
 
-    static func turns(_ rows: [ChatRow], now: Bool) -> [ChatTurn] {
-        var turns: [ChatTurn] = []
+    static func parts(_ rows: [ChatRow], now: Bool) -> [ChatPart] {
+        var parts: [ChatPart] = []
         let calendar = Calendar.current
-        var day: Date?
+        var day: DateInterval?
         var agentBefore = false
         func append(_ line: ChatLine) {
-            if line.person != nil || turns.isEmpty {
-                turns.append(ChatTurn(id: line.id, lines: []))
+            if line.person != nil || (parts.last?.lines.count ?? mostLines) == mostLines {
+                parts.append(ChatPart(id: line.id, lines: []))
             }
-            turns[turns.count - 1].lines.append(line)
+            parts[parts.count - 1].lines.append(line)
         }
         for row in rows {
-            if let date = row.date {
-                if let day, !calendar.isDate(day, inSameDayAs: date) {
+            if let date = row.date, day.map({ date < $0.start || date >= $0.end }) ?? true {
+                if day != nil {
                     append(ChatLine(id: "day.\(row.id)", kind: .day(date)))
                     agentBefore = false
                 }
-                day = date
+                day = calendar.dateInterval(of: .day, for: date)
             }
             let agent = row.isAgents
             append(ChatLine(id: row.id, kind: .row(row, lead: agent && !agentBefore)))
@@ -57,7 +61,7 @@ private struct ChatTurn: Identifiable {
         if now {
             append(ChatLine(id: "now", kind: .now(lead: !agentBefore)))
         }
-        return turns
+        return parts
     }
 }
 
@@ -91,7 +95,7 @@ struct ChatThread: View {
         // Covered windows search the snapshot without subscribing to each streamed word.
         let candidates = finding && !query.isEmpty ? rows.flatMap { $0.findCandidates(query, streaming: onScreen) } : []
         ChatTranscript(chat: chat, agent: agent, me: me,
-                       turns: ChatTurn.turns(rows, now: chat.now != nil), starting: starting?.id,
+                       parts: ChatPart.parts(rows, now: chat.now != nil), starting: starting?.id,
                        candidates: candidates, wantsNextTurn: $wantsNextTurn, finding: $finding, query: $query)
     }
 }
@@ -104,7 +108,7 @@ private struct ChatTranscript: View {
     let chat: SessionChat
     let agent: AgentKind
     let me: String?
-    let turns: [ChatTurn]
+    let parts: [ChatPart]
     let starting: String?
     let candidates: [ChatFindHit]
     @Binding var wantsNextTurn: Bool
@@ -116,8 +120,8 @@ private struct ChatTranscript: View {
     @State private var position = ScrollPosition(edge: .bottom)
 
     var body: some View {
-        let newest = turns.last?.lines.first?.person
-        let latest = turns.lazy.flatMap(\.lines).last(where: \.closesAnswer)?.id
+        let newest = parts.last { $0.lines.first?.person != nil }?.lines.first?.person
+        let latest = parts.lazy.flatMap(\.lines).last(where: \.closesAnswer)?.id
         let hits = onScreen ? candidates.filter { $0.matches(query, in: chat) } : candidates
         let hit = ChatFindSelection(hits, query: query, keeping: match)?.hit
         let reveal = hit.map { "\(tileCount):\($0.row):\($0.target):\(query)" }
@@ -129,23 +133,23 @@ private struct ChatTranscript: View {
                 SteadyScrollView {
                     VStack(spacing: 0) {
                         LazyVStack(alignment: .leading, spacing: 0) {
-                            ForEach(turns) { turn in
+                            ForEach(parts) { part in
                                 VStack(alignment: .leading, spacing: 0) {
-                                    ForEach(turn.lines) { line in
+                                    ForEach(part.lines) { line in
                                         lineView(line, waiting: line.id == starting, latest: line.id == latest)
                                             .environment(\.chatFindQuery, hit?.row == line.id ? query : nil)
                                             .environment(\.chatFindTarget, hit?.row == line.id ? hit?.target : nil)
                                             .chatFindOutline(hit?.target == line.id)
                                     }
                                 }
-                                .id(turn.id)
+                                .id(part.id)
                             }
                         }
                         .environment(\.measuresProseBlocks, true)
                         .padding(.horizontal, 14).padding(.top, 6)
                         .chatColumn()
                         .scrollToChatLine($position, token: reveal)
-                        // A lazy end marker can land beyond the last turn as its estimated height changes.
+                        // A lazy end marker can land beyond the last part as its estimated height changes.
                         Color.clear.frame(height: 16).id("latest")
                     }
                 }
@@ -154,7 +158,7 @@ private struct ChatTranscript: View {
                 .scrollIndicators(.automatic)
                 .scrollDismissesKeyboard(.interactively)
                 .overlay {
-                    let empty = chat.loaded && turns.isEmpty && !chat.working
+                    let empty = chat.loaded && parts.isEmpty && !chat.working
                     ZStack {
                         if empty {
                             AgentMark(kind: agent, size: 40).accessibilityHidden(true).transition(.opacity)
@@ -163,16 +167,16 @@ private struct ChatTranscript: View {
                     .animation(theme.motion.fade, value: empty)
                 }
                 .onChange(of: onScreen) { _, shown in
-                    if shown, following, !finding, !turns.isEmpty {
+                    if shown, following, !finding, !parts.isEmpty {
                         snapToEnd(reader)
                     }
                 }
                 .onChange(of: scenePhase) { _, phase in
-                    if phase == .active, onScreen, following, !finding, !turns.isEmpty {
+                    if phase == .active, onScreen, following, !finding, !parts.isEmpty {
                         snapToEnd(reader)
                     }
                 }
-                .onChange(of: turns.isEmpty) { wasEmpty, isEmpty in
+                .onChange(of: parts.isEmpty) { wasEmpty, isEmpty in
                     if wasEmpty, !isEmpty, following, !finding {
                         snapToEnd(reader)
                     }
@@ -188,9 +192,9 @@ private struct ChatTranscript: View {
                     }
                 }
                 .onChange(of: reveal) {
-                    if let hit, let turn = turns.first(where: { $0.lines.contains { $0.id == hit.row } }) {
+                    if let hit, let part = parts.first(where: { $0.lines.contains { $0.id == hit.row } }) {
                         following = false
-                        reader.scrollTo(turn.id, anchor: .top)
+                        reader.scrollTo(part.id, anchor: .top)
                     }
                 }
                 .onChange(of: newest?.id) { _, id in
@@ -261,8 +265,10 @@ private struct ChatTranscript: View {
         }
     }
 
-    private func hold() {
-        following = false
+    // An unchanged row keeps the action that it was drawn with. This one holds no copy of the conversation.
+    private var hold: () -> Void {
+        let following = $following
+        return { following.wrappedValue = false }
     }
 }
 
