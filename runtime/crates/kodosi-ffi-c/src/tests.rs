@@ -1,4 +1,5 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
+use super::instance::instance;
 use super::*;
 #[test]
 fn the_memory_meter_accepts_the_same_drafts_as_the_write_command() {

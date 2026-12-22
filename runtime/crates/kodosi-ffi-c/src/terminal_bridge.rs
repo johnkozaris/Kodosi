@@ -1,9 +1,21 @@
 use super::{
-    Arc, CString, Gate, KODOSI_FFI_BUSY, KODOSI_FFI_DESER_FAILED, KODOSI_FFI_NULL_HANDLE,
-    KODOSI_FFI_OK, KODOSI_FFI_RUNTIME_STOPPED, KODOSI_FFI_SESSION_NOT_FOUND,
-    KODOSI_FFI_STALE_SUBSCRIPTION, MAX_SUBSCRIPTIONS, Mutex, SubscriptionState, Uuid, c_char,
-    c_void, caught, instance, lock, payload, text,
+    Arc, CString, Gate, KODOSI_FFI_BUSY, KODOSI_FFI_DESER_FAILED, KODOSI_FFI_OK,
+    KODOSI_FFI_RUNTIME_STOPPED, KODOSI_FFI_SESSION_NOT_FOUND, KODOSI_FFI_STALE_SUBSCRIPTION,
+    MAX_SUBSCRIPTIONS, Mutex, SubscriptionState, Uuid, c_char, c_void, lock, named_id, payload,
+    text, with_instance,
 };
+
+struct Address<'a> {
+    session: Uuid,
+    name: &'a str,
+    id: &'a str,
+}
+
+unsafe fn address<'a>(session: *const c_char, subscription: *const c_char) -> Option<Address<'a>> {
+    let (session, name) = unsafe { named_id(session) }?;
+    let id = unsafe { text(subscription) }?;
+    Some(Address { session, name, id })
+}
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kodosi_terminal_input(
@@ -15,20 +27,12 @@ pub unsafe extern "C" fn kodosi_terminal_input(
     bytes: *const u8,
     len: usize,
 ) -> i32 {
-    caught(|| {
-        let Some(instance) = instance(handle) else {
-            return KODOSI_FFI_NULL_HANDLE;
-        };
-        let Some(session) = (unsafe { text(session_id) }).and_then(|s| Uuid::parse_str(s).ok())
+    with_instance(handle, |instance| {
+        let Some(Address { session, id, .. }) = (unsafe { address(session_id, subscription_id) })
         else {
             return KODOSI_FFI_DESER_FAILED;
         };
-        let Some(incarnation) = (unsafe { text(expected_runtime_incarnation_id) })
-            .and_then(|s| Uuid::parse_str(s).ok())
-        else {
-            return KODOSI_FFI_DESER_FAILED;
-        };
-        let Some(id) = (unsafe { text(subscription_id) }) else {
+        let Some((incarnation, _)) = (unsafe { named_id(expected_runtime_incarnation_id) }) else {
             return KODOSI_FFI_DESER_FAILED;
         };
         let bytes = match unsafe { payload(bytes, len) } {
@@ -61,24 +65,18 @@ pub unsafe extern "C" fn kodosi_terminal_connect(
     subscription_id: *const c_char,
     generation: u64,
 ) -> i32 {
-    caught(|| {
-        let Some(instance) = instance(handle) else {
-            return KODOSI_FFI_NULL_HANDLE;
-        };
-        let Some(session_text) = (unsafe { text(session_id) }) else {
+    with_instance(handle, |instance| {
+        let Some(Address { session, id, name }) = (unsafe { address(session_id, subscription_id) })
+        else {
             return KODOSI_FFI_DESER_FAILED;
         };
-        let Ok(session) = Uuid::parse_str(session_text) else {
+        if id.is_empty() {
             return KODOSI_FFI_DESER_FAILED;
-        };
-        let Some(id_text) = (unsafe { text(subscription_id) }).filter(|s| !s.is_empty()) else {
-            return KODOSI_FFI_DESER_FAILED;
-        };
+        }
         if generation == 0 {
             return KODOSI_FFI_STALE_SUBSCRIPTION;
         }
-        let (Ok(session_string), Ok(id)) = (CString::new(session_text), CString::new(id_text))
-        else {
+        let (Ok(session_string), Ok(id)) = (CString::new(name), CString::new(id)) else {
             return KODOSI_FFI_DESER_FAILED;
         };
         let subscription = Arc::new(SubscriptionState {
@@ -136,15 +134,9 @@ pub unsafe extern "C" fn kodosi_terminal_refresh(
     subscription_id: *const c_char,
     generation: u64,
 ) -> i32 {
-    caught(|| {
-        let Some(instance) = instance(handle) else {
-            return KODOSI_FFI_NULL_HANDLE;
-        };
-        let Some(session) = (unsafe { text(session_id) }).and_then(|s| Uuid::parse_str(s).ok())
+    with_instance(handle, |instance| {
+        let Some(Address { session, id, .. }) = (unsafe { address(session_id, subscription_id) })
         else {
-            return KODOSI_FFI_DESER_FAILED;
-        };
-        let Some(id) = (unsafe { text(subscription_id) }) else {
             return KODOSI_FFI_DESER_FAILED;
         };
         let Some(entry) = instance.state.subscription(session, id, generation) else {
@@ -162,15 +154,9 @@ pub unsafe extern "C" fn kodosi_terminal_disconnect(
     subscription_id: *const c_char,
     generation: u64,
 ) -> i32 {
-    caught(|| {
-        let Some(instance) = instance(handle) else {
-            return KODOSI_FFI_NULL_HANDLE;
-        };
-        let Some(session) = (unsafe { text(session_id) }).and_then(|s| Uuid::parse_str(s).ok())
+    with_instance(handle, |instance| {
+        let Some(Address { session, id, .. }) = (unsafe { address(session_id, subscription_id) })
         else {
-            return KODOSI_FFI_DESER_FAILED;
-        };
-        let Some(id) = (unsafe { text(subscription_id) }) else {
             return KODOSI_FFI_DESER_FAILED;
         };
         let entry = lock(&instance.state.subscriptions)

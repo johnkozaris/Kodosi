@@ -1,8 +1,8 @@
 use kodosi_runtime::{TalkInput, talk::Sound};
 
 use super::{
-    Arc, CallbackScope, KODOSI_FFI_DESER_FAILED, KODOSI_FFI_NULL_HANDLE, KODOSI_FFI_OK,
-    KODOSI_FFI_PAYLOAD_TOO_LARGE, UserData, c_void, caught, code, instance, payload,
+    Arc, CallbackScope, KODOSI_FFI_DESER_FAILED, KODOSI_FFI_OK, KODOSI_FFI_PAYLOAD_TOO_LARGE,
+    UserData, c_void, code, payload, with_instance,
 };
 
 pub const KODOSI_TALK_MICROPHONE_RATE: u32 = 16_000;
@@ -23,10 +23,7 @@ pub unsafe extern "C" fn kodosi_talk_play(
     callback: TalkSoundCb,
     userdata: *mut c_void,
 ) -> i32 {
-    caught(|| {
-        let Some(instance) = instance(handle) else {
-            return KODOSI_FFI_NULL_HANDLE;
-        };
+    with_instance(handle, |instance| {
         let Some(callback) = callback else {
             return KODOSI_FFI_DESER_FAILED;
         };
@@ -66,10 +63,7 @@ pub unsafe extern "C" fn kodosi_talk_hear(
     samples: *const f32,
     count: usize,
 ) -> i32 {
-    caught(|| {
-        let Some(instance) = instance(handle) else {
-            return KODOSI_FFI_NULL_HANDLE;
-        };
+    with_instance(handle, |instance| {
         if count > KODOSI_TALK_HEAR_MAX_SAMPLES {
             return KODOSI_FFI_PAYLOAD_TOO_LARGE;
         }
@@ -97,10 +91,7 @@ pub unsafe extern "C" fn kodosi_talk_words(
     to: f64,
     settled: i32,
 ) -> i32 {
-    caught(|| {
-        let Some(instance) = instance(handle) else {
-            return KODOSI_FFI_NULL_HANDLE;
-        };
+    with_instance(handle, |instance| {
         let words = |bytes, length| {
             let bytes = unsafe { payload(bytes, length) }?;
             std::str::from_utf8(bytes)
@@ -131,10 +122,7 @@ pub unsafe extern "C" fn kodosi_talk_sounded(
     sentence: u64,
     ended: i32,
 ) -> i32 {
-    caught(|| {
-        let Some(instance) = instance(handle) else {
-            return KODOSI_FFI_NULL_HANDLE;
-        };
+    with_instance(handle, |instance| {
         let input = TalkInput::Sounded {
             sentence,
             ended: ended != 0,

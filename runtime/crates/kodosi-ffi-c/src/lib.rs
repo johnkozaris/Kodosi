@@ -42,7 +42,7 @@ pub use app::{kodosi_close_app, kodosi_forward_activation, kodosi_log, kodosi_pr
 pub use instance::kodosi_start;
 
 use callbacks::{CallbackScope, Gate, State, UserData, lock};
-use instance::{Instance, caught, code, failure, handles, instance, payload, text};
+use instance::{Instance, caught, code, failure, handles, named_id, payload, text, with_instance};
 use subscriptions::{SubscriptionState, Subscriptions};
 #[cfg(all(feature = "talk", not(feature = "host")))]
 pub use talk::*;
@@ -459,10 +459,7 @@ pub unsafe extern "C" fn kodosi_send_command(
     bytes: *const u8,
     len: usize,
 ) -> i32 {
-    caught(|| {
-        let Some(instance) = instance(handle) else {
-            return KODOSI_FFI_NULL_HANDLE;
-        };
+    with_instance(handle, |instance| {
         if len > kodosi_runtime::protocol::MAX_COMMAND_BYTES {
             return KODOSI_FFI_PAYLOAD_TOO_LARGE;
         }

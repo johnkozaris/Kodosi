@@ -2,12 +2,12 @@ use kodosi_runtime::video::{Frame, FrameKind, Shown, Took};
 use tokio::sync::{mpsc, oneshot};
 
 use super::{
-    Arc, CString, CancellationToken, KODOSI_FFI_BUSY, KODOSI_FFI_DESER_FAILED,
-    KODOSI_FFI_NULL_HANDLE, KODOSI_FFI_OK, KODOSI_FFI_RUNTIME_STOPPED,
-    KODOSI_FFI_SESSION_NOT_FOUND, KODOSI_VIDEO_ANCHOR, KODOSI_VIDEO_DELTA, KODOSI_VIDEO_FAILED,
-    KODOSI_VIDEO_KEY, KodosiVideoFrame, KodosiVideoRegion, Mutex, State, Uuid, c_char, c_void,
+    Arc, CString, CancellationToken, KODOSI_FFI_BUSY, KODOSI_FFI_DESER_FAILED, KODOSI_FFI_OK,
+    KODOSI_FFI_RUNTIME_STOPPED, KODOSI_FFI_SESSION_NOT_FOUND, KODOSI_VIDEO_ANCHOR,
+    KODOSI_VIDEO_DELTA, KODOSI_VIDEO_FAILED, KODOSI_VIDEO_KEY, KodosiVideoFrame, KodosiVideoRegion,
+    Mutex, State, c_char, c_void,
     callbacks::{CallbackScope, Gate},
-    caught, instance, lock, text,
+    lock, named_id, with_instance,
 };
 
 const MOST_WATCHES: usize = 32;
@@ -206,22 +206,14 @@ impl State {
     }
 }
 
-unsafe fn pipe_of(pipe: *const c_char) -> Result<(Uuid, CString), i32> {
-    let text = unsafe { text(pipe) }.ok_or(KODOSI_FFI_DESER_FAILED)?;
-    let id = Uuid::parse_str(text).map_err(|_| KODOSI_FFI_DESER_FAILED)?;
-    let name = CString::new(text).map_err(|_| KODOSI_FFI_DESER_FAILED)?;
-    Ok((id, name))
-}
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kodosi_video_watch(handle: *mut c_void, pipe: *const c_char) -> i32 {
-    caught(|| {
-        let Some(instance) = instance(handle) else {
-            return KODOSI_FFI_NULL_HANDLE;
+    with_instance(handle, |instance| {
+        let Some((id, name)) = (unsafe { named_id(pipe) }) else {
+            return KODOSI_FFI_DESER_FAILED;
         };
-        let (id, name) = match unsafe { pipe_of(pipe) } {
-            Ok(pipe) => pipe,
-            Err(code) => return code,
+        let Ok(name) = CString::new(name) else {
+            return KODOSI_FFI_DESER_FAILED;
         };
         let watch = Arc::new(Watch::new(name, instance.state.cancel.child_token()));
         let prior = {
@@ -248,13 +240,9 @@ pub unsafe extern "C" fn kodosi_video_watch(handle: *mut c_void, pipe: *const c_
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kodosi_video_restart(handle: *mut c_void, pipe: *const c_char) -> i32 {
-    caught(|| {
-        let Some(instance) = instance(handle) else {
-            return KODOSI_FFI_NULL_HANDLE;
-        };
-        let id = match unsafe { pipe_of(pipe) } {
-            Ok((id, _)) => id,
-            Err(code) => return code,
+    with_instance(handle, |instance| {
+        let Some((id, _)) = (unsafe { named_id(pipe) }) else {
+            return KODOSI_FFI_DESER_FAILED;
         };
         let Some(watch) = lock(&instance.state.watches).get(&id).cloned() else {
             return KODOSI_FFI_SESSION_NOT_FOUND;
@@ -269,13 +257,9 @@ pub unsafe extern "C" fn kodosi_video_restart(handle: *mut c_void, pipe: *const 
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kodosi_video_unwatch(handle: *mut c_void, pipe: *const c_char) -> i32 {
-    caught(|| {
-        let Some(instance) = instance(handle) else {
-            return KODOSI_FFI_NULL_HANDLE;
-        };
-        let id = match unsafe { pipe_of(pipe) } {
-            Ok((id, _)) => id,
-            Err(code) => return code,
+    with_instance(handle, |instance| {
+        let Some((id, _)) = (unsafe { named_id(pipe) }) else {
+            return KODOSI_FFI_DESER_FAILED;
         };
         let Some(watch) = lock(&instance.state.watches).remove(&id) else {
             return KODOSI_FFI_SESSION_NOT_FOUND;

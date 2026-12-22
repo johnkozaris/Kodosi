@@ -1,10 +1,11 @@
 use super::{
     ACTIVE, Arc, AssertUnwindSafe, CStr, CancellationToken, Condvar, Error, Executor, Gate,
-    HANDLES, HashMap, JoinSet, KODOSI_FFI_BUSY, KODOSI_FFI_DESER_FAILED, KODOSI_FFI_PANIC,
-    KODOSI_FFI_PAYLOAD_TOO_LARGE, KODOSI_FFI_RUNTIME_STOPPED, KODOSI_FFI_SESSION_NOT_FOUND,
-    KODOSI_FFI_STALE_SUBSCRIPTION, KODOSI_MAX_FRAME_BYTES, KODOSI_START_ALREADY_ACTIVE,
-    KODOSI_START_FAILED, KODOSI_START_INVALID_CALLBACKS, KodosiCallbacks, KodosiStartFailure,
-    Mutex, NEXT_HANDLE, Ordering, STOP_BUDGET, State, Subscriptions, UserData, c_char, c_void,
+    HANDLES, HashMap, JoinSet, KODOSI_FFI_BUSY, KODOSI_FFI_DESER_FAILED, KODOSI_FFI_NULL_HANDLE,
+    KODOSI_FFI_PANIC, KODOSI_FFI_PAYLOAD_TOO_LARGE, KODOSI_FFI_RUNTIME_STOPPED,
+    KODOSI_FFI_SESSION_NOT_FOUND, KODOSI_FFI_STALE_SUBSCRIPTION, KODOSI_MAX_FRAME_BYTES,
+    KODOSI_START_ALREADY_ACTIVE, KODOSI_START_FAILED, KODOSI_START_INVALID_CALLBACKS,
+    KodosiCallbacks, KodosiStartFailure, Mutex, NEXT_HANDLE, Ordering, STOP_BUDGET, State,
+    Subscriptions, UserData, Uuid, c_char, c_void,
     link::{self, Link, Runner},
     lock, record_start_failure, start_failure,
 };
@@ -78,6 +79,16 @@ pub(super) fn instance(handle: *mut c_void) -> Option<Arc<Instance>> {
         .filter(|instance| !instance.state.cancel.is_cancelled())
         .cloned()
 }
+pub(super) fn with_instance(handle: *mut c_void, call: impl FnOnce(Arc<Instance>) -> i32) -> i32 {
+    caught(|| instance(handle).map_or(KODOSI_FFI_NULL_HANDLE, call))
+}
+
+// Parse the identity once, retaining the caller's spelling for callbacks.
+pub(super) unsafe fn named_id<'a>(name: *const c_char) -> Option<(Uuid, &'a str)> {
+    let name = unsafe { text(name) }?;
+    Some((Uuid::parse_str(name).ok()?, name))
+}
+
 pub(super) fn code(error: &Error) -> i32 {
     match error {
         Error::Busy => KODOSI_FFI_BUSY,
