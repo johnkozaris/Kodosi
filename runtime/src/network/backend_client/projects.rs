@@ -1360,7 +1360,10 @@ impl BackendClient {
                 .await;
             attempts += 1;
             match stored {
-                Err(Error::Backend { status: 409, .. }) if attempts < 3 => {}
+                // The server knows newer keys or devices than this device looked up.
+                Err(Error::Backend { status: 409, .. }) if attempts < 3 => {
+                    *lookups = Lookups::default();
+                }
                 Err(error) => return Err(error),
                 Ok(_) => {
                     self.project_keys(credentials, project).await?;
