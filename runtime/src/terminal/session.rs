@@ -410,6 +410,7 @@ struct LocalActor {
     prompt: bool,
     viewers: crate::canvas::Viewers,
     local_view: bool,
+    presence_due: bool,
     working_directory: PathBuf,
     repository_directory: Option<PathBuf>,
     observed_directory: Option<PathBuf>,

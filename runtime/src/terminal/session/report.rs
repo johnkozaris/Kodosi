@@ -17,17 +17,21 @@ impl LocalActor {
     pub(super) fn refresh_presence(&mut self) {
         let showing = self.subscribers.has_active();
         let changed = std::mem::replace(&mut self.local_view, showing) != showing;
-        if self.viewers.prune() || (changed && self.viewers.owner().is_some()) {
+        if self.viewers.prune() || self.presence_due || (changed && self.viewers.owner().is_some())
+        {
             self.publish_presence();
         }
     }
 
     pub(super) fn publish_presence(&mut self) {
         self.metadata_dirty = true;
-        drop(self.changes.try_send(SessionChange::Presence {
-            id: self.id,
-            users: self.connected_users(),
-        }));
+        self.presence_due = self
+            .changes
+            .try_send(SessionChange::Presence {
+                id: self.id,
+                users: self.connected_users(),
+            })
+            .is_err();
     }
 
     fn metadata(&self) -> crate::terminal::TerminalMetadata {

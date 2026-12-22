@@ -398,6 +398,7 @@ fn real_terminal() -> (LocalActor, tempfile::TempDir) {
         prompt: false,
         viewers: crate::canvas::Viewers::of(canvas.clone()),
         local_view: false,
+        presence_due: false,
         working_directory: directory.clone(),
         repository_directory: None,
         observed_directory: None,
@@ -456,6 +457,34 @@ async fn a_dropped_terminal_view_releases_its_size_and_presence_without_unsubscr
     );
     assert!(actor.connected_users().is_empty());
     actor.cancellation.cancel();
+    actor.run().await;
+}
+
+#[tokio::test]
+async fn a_full_queue_does_not_forget_who_views_the_terminal() {
+    let (mut actor, _root) = real_terminal();
+    let (changes, mut heard) = mpsc::channel(1);
+    let id = actor.id;
+    assert!(changes.try_send(SessionChange::Bell { id }).is_ok());
+    actor.changes = changes;
+    let connected = HostRequest::Connected {
+        connection_id: Uuid::now_v7(),
+        user_id: "ana".to_owned(),
+        device_id: "phone".to_owned(),
+        lifetime: CancellationToken::new(),
+    };
+    assert!(actor.host_request(connected).await.is_none());
+    assert!(matches!(
+        heard.recv().await,
+        Some(SessionChange::Bell { .. })
+    ));
+    assert!(actor.maintain().await.is_none());
+    assert!(matches!(
+        heard.recv().await,
+        Some(SessionChange::Presence { users, .. }) if users == ["ana"]
+    ));
+    actor.cancellation.cancel();
+    drop(heard);
     actor.run().await;
 }
 

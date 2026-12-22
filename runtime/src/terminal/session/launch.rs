@@ -112,6 +112,7 @@ impl TerminalSession {
             prompt: false,
             viewers: crate::canvas::Viewers::of(canvas.clone()),
             local_view: false,
+            presence_due: false,
             repository_directory: crate::worktree::main_repository(&launch_directory),
             working_directory: launch_directory,
             observed_directory: None,
