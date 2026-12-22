@@ -205,8 +205,9 @@ void ApplicationLifecycleModel::restartHost()
     m_errorText.clear();
     emit stateChanged();
     QPointer<ApplicationLifecycleModel> guard(this);
-    // Only the explicit “end its sessions” action may force a stop.
-    m_stopHostOperation(m_outdatedHost->terminals > 0 ? StopPolicy::Force : StopPolicy::IfEmpty, [guard, token](HostStop result) {
+    // Only the explicit “end its sessions” action, or a request after a refusal, may force a stop.
+    const bool force = std::exchange(m_outdatedHostBusy, false) || m_outdatedHost->terminals > 0;
+    m_stopHostOperation(force ? StopPolicy::Force : StopPolicy::IfEmpty, [guard, token](HostStop result) {
         if (guard != nullptr)
             guard->completeHostStop(token, result);
     });
@@ -219,7 +220,8 @@ void ApplicationLifecycleModel::completeHostStop(const std::uint64_t token, cons
         return;
     }
     // Refresh the warning if a session opened since the handshake.
-    if (result == HostStop::Stopped || (result == HostStop::Refused && hostSessions() == 0)) {
+    m_outdatedHostBusy = result == HostStop::Refused && hostSessions() == 0;
+    if (result == HostStop::Stopped || m_outdatedHostBusy) {
         executeAttempt(token);
         return;
     }
@@ -280,7 +282,11 @@ void ApplicationLifecycleModel::completeAttempt(
     m_attemptInFlight = false;
     setOutdatedHost(result ? std::nullopt : result.error().outdatedHost);
     if (!result) {
-        fail(m_outdatedHost ? describe(*m_outdatedHost) : result.error().message);
+        auto reason = m_outdatedHost ? describe(*m_outdatedHost) : result.error().message;
+        m_outdatedHostBusy = m_outdatedHostBusy && hostSessions() == 0;
+        if (m_outdatedHostBusy)
+            reason += QLatin1Char('\n') + tr("The earlier Kodosi did not stop.");
+        fail(std::move(reason));
         if (m_outdatedHost && !m_outdatedHost->foreground && m_outdatedHost->terminals == 0
             && !std::exchange(m_outdatedHostRestarted, true))
             restartHost();

@@ -98,6 +98,8 @@ private:
     bool m_updatesAutomatically = true;
     int m_restartStops = 0;
     bool m_outdatedHostRestarted = false;
+    /// The earlier host refused to stop although it runs no session. It records a meeting, for example.
+    bool m_outdatedHostBusy = false;
 
     void restartIfQuiet();
     void requestRestart(bool quiet);

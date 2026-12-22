@@ -119,6 +119,8 @@ final class AppDependencies {
     )
     @ObservationIgnored var otherLaunchers: [String: LauncherState] = [:]
     @ObservationIgnored private var outdatedHostRestarted = false
+    /// The earlier host refused to stop although it runs no session. It records a meeting, for example.
+    @ObservationIgnored private var outdatedHostBusy = false
     @ObservationIgnored private var network: NetworkWatch?
     private struct DeferredSelection {
         let id: String
@@ -234,6 +236,10 @@ final class AppDependencies {
         }
         if failure.code == .hostOutdated {
             present(.hostOutdated(failure))
+            outdatedHostBusy = outdatedHostBusy && failure.hostTerminals == 0
+            if outdatedHostBusy {
+                errorMessage = String(localized: "The earlier Kodosi did not stop.")
+            }
             if failure.restartsWithoutAsking, !outdatedHostRestarted {
                 outdatedHostRestarted = true
                 restartOutdatedHost()
@@ -247,8 +253,9 @@ final class AppDependencies {
         guard case let .hostOutdated(failure) = appState else { return }
         errorMessage = nil
         appState = .launching
-        // Only the explicit “end its sessions” action may force a stop.
-        let force = failure.hostTerminals > 0
+        // Only the explicit “end its sessions” action, or a request after a refusal, may force a stop.
+        let force = failure.hostTerminals > 0 || outdatedHostBusy
+        outdatedHostBusy = false
         Task { [weak self] in
             let result = await HostStopResult.stopHost(force: force)
             guard let self else { return }
@@ -257,6 +264,7 @@ final class AppDependencies {
                 retryStartup()
             case .refused where !force:
                 // Refresh the warning if a session opened since the handshake.
+                outdatedHostBusy = true
                 retryStartup()
             case .refused:
                 errorMessage = String(localized: "The earlier Kodosi did not stop.")
