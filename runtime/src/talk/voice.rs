@@ -38,8 +38,8 @@ pub enum Sound<'a> {
 /// Called from the voice's thread and from the runtime's, never at the same time for one wave.
 pub type Speaker = Arc<dyn Fn(u64, Sound<'_>) + Send + Sync>;
 
-pub(super) const CUE: u64 = u64::MAX;
-pub(super) const END_CUE: u64 = u64::MAX - 1;
+pub(super) const CUE: u64 = u32::MAX as u64;
+pub(super) const END_CUE: u64 = CUE - 1;
 pub(super) const LINE: u64 = 0;
 
 struct Order {
@@ -407,6 +407,7 @@ impl Voice {
 
 impl Drop for Voice {
     fn drop(&mut self) {
+        let _emit = self.orders.emit();
         self.orders.clear(true);
     }
 }

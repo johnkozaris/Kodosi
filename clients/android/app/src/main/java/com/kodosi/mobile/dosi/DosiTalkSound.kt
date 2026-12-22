@@ -24,7 +24,12 @@ import kotlin.concurrent.thread
 import kotlin.coroutines.resume
 import kotlin.math.log10
 import kotlin.math.sqrt
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -69,6 +74,7 @@ internal class DosiTalkSound(
     @Volatile
     private var running = false
     private var worn: AudioDeviceInfo? = null
+    private var switching: Job? = null
     private val awake = context.getSystemService(PowerManager::class.java)
         .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "kodosi:talk")
     private var microphone: AudioRecord? = null
@@ -209,6 +215,8 @@ internal class DosiTalkSound(
 
     fun stop() {
         running = false
+        switching?.cancel()
+        switching = null
         playback.close()
         val stoppingThreads = threads
         val stoppingEcho = echo
@@ -263,23 +271,54 @@ internal class DosiTalkSound(
 
     override fun hush(wave: Long) = playback.hush(wave)
 
-    private fun route(): Boolean {
+    private fun route(requireHeadset: Boolean = false): Boolean {
         val devices = audio.availableCommunicationDevices
         val headset = devices.firstOrNull { it.type in WORN }
+        if (headset == null && requireHeadset) return false
         val chosen = headset ?: devices.firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER }
         val routed = chosen?.let(audio::setCommunicationDevice) == true
         worn = if (routed) headset else null
         return headset == null || routed
     }
 
+    private fun routeLost() {
+        if (!running) return
+        running = false
+        cleanUp { loudspeaker?.pause() }
+        lost()
+    }
+
     private val devices = object : AudioDeviceCallback() {
         override fun onAudioDevicesAdded(added: Array<out AudioDeviceInfo>) {
-            if (running && worn == null && added.any { it.type in WORN }) route()
+            if (!running || worn != null || switching != null || added.none { it.type in WORN }) return
+            val track = loudspeaker ?: return
+            // Pause before asking for the route. An accepted Bluetooth request is not yet a handoff.
+            synchronized(track) {
+                try {
+                    track.pause()
+                } catch (_: IllegalStateException) {
+                    return routeLost()
+                }
+                switching = CoroutineScope(Dispatchers.Main).launch {
+                    try {
+                        if (!route(requireHeadset = true) || !routed()) return@launch routeLost()
+                        synchronized(track) {
+                            if (running) track.play()
+                            switching = null
+                        }
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (error: RuntimeException) {
+                        Log.w(TAG, "A talk with Dosi lost its headset.", error)
+                        routeLost()
+                    }
+                }
+            }
         }
 
         override fun onAudioDevicesRemoved(removed: Array<out AudioDeviceInfo>) {
             val device = worn ?: return
-            if (running && removed.any { it.id == device.id }) lost()
+            if (removed.any { it.id == device.id }) routeLost()
         }
     }
 
@@ -308,7 +347,7 @@ internal class DosiTalkSound(
         synchronized(track) {
             track.pause()
             track.flush()
-            if (running) track.play()
+            if (running && switching == null) track.play()
         }
     }
 

@@ -14,10 +14,10 @@ pub(super) struct Script {
 }
 
 #[derive(Debug, Clone)]
-struct Line {
+pub(super) struct Line {
     id: u64,
-    written: String,
-    said: String,
+    pub(super) written: String,
+    pub(super) said: String,
     emotion: Option<Emotion>,
     played: bool,
 }
@@ -33,14 +33,11 @@ impl Script {
         });
     }
 
-    pub(super) fn again(&mut self) -> VecDeque<(u64, String, Option<Emotion>)> {
+    pub(super) fn again(&mut self, next: &mut u64) -> VecDeque<(u64, String, Option<Emotion>)> {
         for line in &mut self.lines {
             line.played = false;
         }
-        self.lines
-            .iter()
-            .map(|line| (line.id, line.said.clone(), line.emotion))
-            .collect()
+        self.reschedule(next)
     }
 
     pub(super) fn reschedule(
@@ -58,32 +55,23 @@ impl Script {
             .collect()
     }
 
-    pub(super) fn played(&mut self, id: u64) {
-        if let Some(line) = self.lines.iter_mut().find(|line| line.id == id) {
-            line.played = true;
-        }
+    pub(super) fn played(&mut self, id: u64) -> Option<&Line> {
+        let line = self
+            .lines
+            .iter_mut()
+            .find(|line| line.id == id && !line.played)?;
+        line.played = true;
+        Some(line)
     }
 
     pub(super) fn remove(&mut self, id: u64) -> bool {
         let before = self.lines.len();
-        self.lines.retain(|line| line.id != id);
+        self.lines.retain(|line| line.id != id || line.played);
         self.lines.len() < before
     }
 
-    pub(super) fn holds(&self, id: u64) -> bool {
-        self.lines.iter().any(|line| line.id == id)
-    }
-
-    pub(super) fn written(&self, id: u64) -> Option<&str> {
-        self.line(id).map(|line| line.written.as_str())
-    }
-
-    pub(super) fn said(&self, id: u64) -> Option<&str> {
-        self.line(id).map(|line| line.said.as_str())
-    }
-
-    fn line(&self, id: u64) -> Option<&Line> {
-        self.lines.iter().find(|line| line.id == id)
+    pub(super) fn pending(&self, id: u64) -> Option<&Line> {
+        self.lines.iter().find(|line| line.id == id && !line.played)
     }
 
     pub(super) const fn is_empty(&self) -> bool {

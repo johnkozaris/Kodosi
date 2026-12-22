@@ -320,7 +320,7 @@ struct Outgoing {
     bytes: usize,
     confirmed: u64,
     written: u64,
-    finishing: bool,
+    finish_by: Option<Instant>,
 }
 
 impl Outgoing {
@@ -331,7 +331,7 @@ impl Outgoing {
             bytes: 0,
             confirmed: 0,
             written: 0,
-            finishing: false,
+            finish_by: None,
         }
     }
 
@@ -340,7 +340,8 @@ impl Outgoing {
             Input::Audio(data) => Message::binary(data),
             Input::Flush => Message::text(r#"{"type":"finalize"}"#),
             Input::Finish => {
-                self.finishing = true;
+                // Keepalives and resumed connections must not extend the wait for final words.
+                self.finish_by = Some(Instant::now() + IDLE);
                 Message::text("")
             }
             #[cfg(feature = "talk")]
@@ -360,10 +361,15 @@ impl Outgoing {
     async fn during<F: Future>(&mut self, operation: F) -> Result<F::Output> {
         tokio::pin!(operation);
         loop {
+            if let Some(deadline) = self.finish_by {
+                return timeout_at(deadline, operation)
+                    .await
+                    .map_err(|_| unavailable());
+            }
             tokio::select! {
                 biased;
                 result = &mut operation => return Ok(result),
-                result = self.collect(), if !self.finishing => result?,
+                result = self.collect() => result?,
             }
         }
     }
@@ -371,8 +377,9 @@ impl Outgoing {
     async fn next(&mut self) -> Result<Message> {
         let index = (self.written - self.confirmed) as usize;
         if index == self.waiting.len() {
-            if self.finishing {
-                return std::future::pending().await;
+            if let Some(deadline) = self.finish_by {
+                sleep_until(deadline).await;
+                return Err(unavailable());
             }
             self.collect().await?;
         }
@@ -381,7 +388,7 @@ impl Outgoing {
     }
 
     fn finish_sent(&self) -> bool {
-        self.finishing && self.written - self.confirmed == self.waiting.len() as u64
+        self.finish_by.is_some() && self.written - self.confirmed == self.waiting.len() as u64
     }
 
     fn acknowledge(&mut self, through: u64) -> Result<()> {
@@ -555,8 +562,10 @@ async fn transcribe(
         .map_err(|_| unavailable())?;
     loop {
         let socket = connection.as_mut().ok_or_else(unavailable)?;
+        if outgoing.finish_by.is_some_and(|at| at <= Instant::now()) {
+            return Err(unavailable());
+        }
         let message = tokio::select! {
-            biased;
             () = sleep_until(deadline) => {
                 if ready && pending.is_none() {
                     ping_id += 1;

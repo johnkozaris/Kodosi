@@ -412,9 +412,11 @@ impl Floor {
                     continue;
                 }
                 utterance.over.push(*id);
-                for form in [answer.script.said(*id), answer.script.written(*id)] {
-                    utterance.said.push('\n');
-                    utterance.said.push_str(form.unwrap_or_default());
+                if let Some(line) = answer.script.pending(*id) {
+                    for form in [&line.said, &line.written] {
+                        utterance.said.push('\n');
+                        utterance.said.push_str(form);
+                    }
                 }
             }
         }
@@ -647,7 +649,7 @@ impl Floor {
             });
         }
         let answer = self.answer.as_mut()?;
-        answer.waiting = answer.script.again();
+        answer.waiting = answer.script.again(&mut self.next_sentence);
         answer.given = 0;
         answer.sounding.clear();
         actions.extend(self.give());
@@ -934,13 +936,14 @@ impl Floor {
         let Some(answer) = self.answer.as_mut() else {
             return Vec::new();
         };
-        if !answer.script.holds(sentence) || answer.sounding.contains(&sentence) {
+        let Some(line) = answer.script.pending(sentence) else {
+            return Vec::new();
+        };
+        if answer.sounding.contains(&sentence) {
             return Vec::new();
         }
         answer.sounding.push_back(sentence);
-        let caption = (answer.sounding.len() == 1)
-            .then(|| answer.script.written(sentence).map(str::to_owned))
-            .flatten();
+        let caption = (answer.sounding.len() == 1).then(|| line.written.clone());
         let mut actions = Vec::new();
         self.wait = None;
         self.unheard = false;
@@ -967,18 +970,10 @@ impl Floor {
         let Some(answer) = self.answer.as_mut() else {
             return Vec::new();
         };
-        if !answer.script.holds(sentence) {
+        let Some(line) = answer.script.played(sentence) else {
             return Vec::new();
-        }
-        answer.script.played(sentence);
-        let forms = [
-            answer.script.said(sentence),
-            answer.script.written(sentence),
-        ];
-        self.said_last = Some((
-            forms.into_iter().flatten().collect::<Vec<_>>().join("\n"),
-            now,
-        ));
+        };
+        self.said_last = Some((format!("{}\n{}", line.said, line.written), now));
         self.out(sentence, now)
     }
 
@@ -1002,9 +997,9 @@ impl Floor {
             let front = answer.sounding.front().copied();
             answer.sounding.retain(|id| *id != sentence);
             if let Some(next) = answer.sounding.front().filter(|next| Some(**next) != front)
-                && let Some(text) = answer.script.written(*next)
+                && let Some(line) = answer.script.pending(*next)
             {
-                actions.push(Action::Saying(text.to_owned()));
+                actions.push(Action::Saying(line.written.clone()));
             }
         }
         actions.extend(self.give());

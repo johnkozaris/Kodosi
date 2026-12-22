@@ -13,7 +13,7 @@ use crate::{
     Command, Error, Result,
     dosi::{DosiBody, DosiComputer, DosiItem, DosiVoice, Output},
     protocol::{EventBody, SessionEntry},
-    talk::{self, Do, Microphone, News, Speaker, Talk},
+    talk::{self, Do, Microphone, News, Sound, Speaker, Talk},
     terminal::Waiting,
     text::Text,
 };
@@ -82,6 +82,7 @@ struct Open {
 pub(super) struct Talks {
     line: Arc<Line>,
     open: Option<Open>,
+    generation: u32,
 }
 
 impl Talks {
@@ -92,7 +93,25 @@ impl Talks {
     }
 
     pub(super) const fn new(line: Arc<Line>) -> Self {
-        Self { line, open: None }
+        Self {
+            line,
+            open: None,
+            generation: 0,
+        }
+    }
+
+    // Native playback returns only a sentence ID. Its high word identifies this talk
+    // even if the device reports a completion after Stop and an immediate restart.
+    fn playback(&mut self, speaker: Speaker) -> Speaker {
+        self.generation = self.generation.wrapping_add(1);
+        let prefix = u64::from(self.generation) << 32;
+        Arc::new(move |wave, mut sound| {
+            match &mut sound {
+                Sound::Part { sentence, .. } | Sound::End { sentence } => *sentence |= prefix,
+                Sound::Hush => {}
+            }
+            speaker(wave, sound);
+        })
     }
 
     pub(super) async fn message(&mut self) -> talk::Message {
@@ -144,6 +163,7 @@ impl Runtime {
                     .map(|revision| self.speech_client(revision))
                     .transpose()?;
                 self.talk_drop();
+                let speaker = self.talk.playback(speaker);
                 let (sender, messages) = mpsc::unbounded_channel();
                 let talk = match client {
                     Some(client) => Talk::soniox(
@@ -219,7 +239,13 @@ impl Runtime {
                 };
                 open.talk.words(words, settled, now)
             }
-            Input::Sounded { sentence, ended } => open.talk.sounded(sentence, ended, now),
+            Input::Sounded { sentence, ended } => {
+                if sentence >> 32 != u64::from(self.talk.generation) {
+                    return;
+                }
+                open.talk
+                    .sounded(sentence & u64::from(u32::MAX), ended, now)
+            }
         };
         self.talk_do(does);
     }
