@@ -39,27 +39,51 @@ ColumnLayout {
     }
     Item {
         Layout.fillWidth: true
-        implicitHeight: 104
+        implicitHeight: sample.implicitHeight + 28
 
         Raised { anchors.fill: parent; radius: KodosiTheme.radiusTile; look: KodosiTheme.terminalLook; fill: KodosiTheme.terminalLook.terminal; rim: false; elevation: 2 }
         Column {
+            id: sample
+
+            readonly property real leading: lineHeight.value / 100
+            readonly property real cellWidth: metrics.advanceWidth("M")
             x: 16
             y: 14
-            spacing: 2 + Math.max(0, Math.round((lineHeight.value / 100 - 1) * size.value))
+            width: parent.width - 2 * x
 
-            Row {
-                spacing: size.value * 0.6
-                Text { text: "~/kodosi ❯"; color: KodosiTheme.terminalLook.inkFaint; font.family: root.fontFamily; font.pixelSize: size.value }
-                Text { text: "claude"; color: KodosiTheme.terminalLook.ink; font.family: root.fontFamily; font.pixelSize: size.value }
+            FontMetrics {
+                id: metrics
+
+                font.family: root.fontFamily
+                font.pixelSize: size.value
             }
-            Text { text: "✻ " + qsTr("Welcome back. What are we building?"); color: KodosiTheme.terminalLook.accent; font.family: root.fontFamily; font.pixelSize: size.value }
+            component Prompt: Text {
+                text: "~/kodosi ❯"
+                color: KodosiTheme.terminalLook.inkFaint
+                font: metrics.font
+                lineHeight: sample.leading
+            }
+            Flow {
+                width: parent.width
+                spacing: sample.cellWidth
+                Prompt {}
+                Text { text: "claude"; color: KodosiTheme.terminalLook.ink; font: metrics.font; lineHeight: sample.leading }
+            }
+            Text {
+                width: parent.width
+                text: "✻ " + qsTr("Welcome back. What are we building?")
+                color: KodosiTheme.terminalLook.accent
+                font: metrics.font
+                lineHeight: sample.leading
+                wrapMode: Text.Wrap
+            }
             Row {
-                spacing: size.value * 0.6
-                Text { text: "~/kodosi ❯"; color: KodosiTheme.terminalLook.inkFaint; font.family: root.fontFamily; font.pixelSize: size.value }
+                spacing: sample.cellWidth
+                Prompt { lineHeight: 1 }
                 CursorBlock {
                     anchors.bottom: parent.bottom
-                    width: root.cursorStyle === 1 ? 2 : size.value * 0.6
-                    height: root.cursorStyle === 2 ? 2 : size.value * 1.15
+                    width: root.cursorStyle === 1 ? 2 : sample.cellWidth
+                    height: root.cursorStyle === 2 ? 2 : metrics.height
                     blinks: root.cursorBlink
                     color: KodosiTheme.terminalLook.accent
                 }
