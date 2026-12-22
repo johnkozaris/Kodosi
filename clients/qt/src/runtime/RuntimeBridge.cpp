@@ -1,13 +1,15 @@
 #include "runtime/RuntimeBridge.hpp"
+#include "runtime/RuntimeCall.hpp"
 #include <kodosi_runtime.h>
 
 #include <QDebug>
 #include <QJsonDocument>
 #include <QMetaObject>
 #include <QThread>
-#include <QUuid>
 #include <utility>
 #include <thread>
+
+using namespace Qt::StringLiterals;
 
 static_assert(KODOSI_FFI_ABI_VERSION == 19, "KodosiQT requires FFI ABI 19");
 
@@ -34,16 +36,12 @@ namespace {
     {
         return !value.isEmpty() && !value.contains('\0');
     }
-    RuntimeFailure failure(std::int32_t result, QString message)
-    {
-        return { result, std::move(message), std::nullopt };
-    }
-    RuntimeFailure startFailure()
+    StartFailure startFailure()
     {
         kodosi_start_failure_t raw {};
         if (kodosi_last_start_failure(&raw) != 1)
-            return failure(KODOSI_FFI_RUNTIME_STOPPED, {});
-        auto result = failure(KODOSI_FFI_RUNTIME_STOPPED, QString::fromUtf8(raw.message));
+            return {};
+        StartFailure result { .message = QString::fromUtf8(raw.message), .outdatedHost = {} };
         if (raw.code == KODOSI_START_HOST_OUTDATED) {
             result.outdatedHost = OutdatedHost { .foreground = raw.host_kind == KODOSI_HOST_KIND_FOREGROUND,
                 .pid = raw.host_pid,
@@ -54,12 +52,12 @@ namespace {
 }
 
 RuntimeBridge::RuntimeBridge(QObject* parent)
-    : QObject(parent)
+    : TerminalChannel(parent)
 {
     m_callbacks->bridge = this;
 }
 RuntimeBridge::RuntimeBridge(TerminalEventSink& sink, QObject* parent)
-    : QObject(parent)
+    : TerminalChannel(parent)
     , m_terminalSink(&sink)
 {
     m_callbacks->bridge = this;
@@ -77,26 +75,20 @@ bool RuntimeBridge::isRunning() const noexcept
     return m_handle.load(std::memory_order_acquire) != nullptr;
 }
 
-void RuntimeBridge::startAsync(std::function<void(Result)> completion)
+void RuntimeBridge::startAsync(std::function<void(Started)> completion)
 {
     Q_ASSERT(thread() == QThread::currentThread());
     if (isRunning()) { completion({}); return; }
     if (kodosi_protocol_version() != protocolVersion || kodosi_abi_version() != KODOSI_FFI_ABI_VERSION) {
-        completion(std::unexpected(failure(KODOSI_FFI_DESER_FAILED,
-            tr("This copy of Kodosi is damaged. Install it again."))));
+        completion(std::unexpected(StartFailure { tr("This copy of Kodosi is damaged. Install it again."), {} }));
         return;
     }
     if (m_starting) {
-        completion(std::unexpected(failure(KODOSI_FFI_RUNTIME_STOPPED,
-            tr("Kodosi is still starting."))));
+        completion(std::unexpected(StartFailure { tr("Kodosi is still starting."), {} }));
         return;
     }
     m_starting = true;
-    {
-        std::lock_guard lock(m_accountMutex);
-        m_accountEpoch = 0;
-        m_accountUserId.clear();
-    }
+    forgetAccount();
     forgetQueue();
     const auto generation = ++m_nextGeneration;
     m_activeGeneration.store(generation, std::memory_order_release);
@@ -106,7 +98,7 @@ void RuntimeBridge::startAsync(std::function<void(Result)> completion)
             &RuntimeBridge::videoFrame, &RuntimeBridge::videoMessage, &RuntimeBridge::videoStale,
             &RuntimeBridge::videoSound, &RuntimeBridge::videoDetail };
         auto* handle = kodosi_start(&callbacks, sizeof(callbacks), context.get());
-        auto refusal = handle ? RuntimeFailure {} : startFailure();
+        auto refusal = handle ? StartFailure {} : startFailure();
         auto pending = std::shared_ptr<void*>(new void*(handle), [context](void** value) {
             auto* abandoned = *value;
             delete value;
@@ -155,6 +147,7 @@ void RuntimeBridge::stop() noexcept
         std::lock_guard lock(m_videosMutex);
         m_videos.clear();
     }
+    endQuestions({ .message = {}, .cause = u"ended"_s });
     emit runningChanged(false);
 }
 
@@ -183,21 +176,14 @@ void RuntimeBridge::stopHostAsync(StopPolicy policy, std::function<void(HostStop
     }).detach();
 }
 
-RuntimeBridge::Result RuntimeBridge::send(QJsonObject command)
+std::int32_t RuntimeBridge::post(const QByteArray& command)
 {
     auto* handle = m_handle.load(std::memory_order_acquire);
     if (!handle)
-        return std::unexpected(failure(KODOSI_FFI_RUNTIME_STOPPED, tr("Kodosi is not ready.")));
-    {
-        std::lock_guard lock(m_accountMutex);
-        command.insert(QStringLiteral("accountUserId"),
-            m_accountUserId.isEmpty() ? QJsonValue(QJsonValue::Null) : QJsonValue(m_accountUserId));
-        command.insert(QStringLiteral("accountEpoch"), static_cast<qint64>(m_accountEpoch));
-    }
-    const auto bytes = QJsonDocument(command).toJson(QJsonDocument::Compact);
-    if (bytes.size() > maximumEventBytes)
-        return std::unexpected(failure(KODOSI_FFI_PAYLOAD_TOO_LARGE, tr("The command is too large.")));
-    return terminalOperationResult(kodosi_send_command(handle, runtimeBytes(bytes), runtimeSize(bytes)), tr("Command"));
+        return KODOSI_FFI_RUNTIME_STOPPED;
+    if (command.size() > maximumEventBytes)
+        return KODOSI_FFI_PAYLOAD_TOO_LARGE;
+    return kodosi_send_command(handle, runtimeBytes(command), runtimeSize(command));
 }
 
 void RuntimeBridge::watch(const QString& pipe, std::shared_ptr<VideoSink> sink)
@@ -229,66 +215,46 @@ void RuntimeBridge::unwatch(const QString& pipe)
         kodosi_video_unwatch(handle, id.constData());
 }
 
-RuntimeBridge::Result RuntimeBridge::connectTerminal(const TerminalSubscription& subscription)
+CommandSink::Sent RuntimeBridge::connectTerminal(const TerminalSubscription& subscription)
 {
     return subscriptionCommand(subscription, kodosi_terminal_connect, tr("Terminal connection"));
 }
-RuntimeBridge::Result RuntimeBridge::refreshTerminal(const TerminalSubscription& subscription)
+CommandSink::Sent RuntimeBridge::refreshTerminal(const TerminalSubscription& subscription)
 {
     return subscriptionCommand(subscription, kodosi_terminal_refresh, tr("Terminal refresh"));
 }
-RuntimeBridge::Result RuntimeBridge::disconnectTerminal(const TerminalSubscription& subscription)
+CommandSink::Sent RuntimeBridge::disconnectTerminal(const TerminalSubscription& subscription)
 {
     return subscriptionCommand(subscription, kodosi_terminal_disconnect, tr("Terminal disconnect"));
 }
-RuntimeBridge::Result RuntimeBridge::subscriptionCommand(const TerminalSubscription& subscription,
+CommandSink::Sent RuntimeBridge::subscriptionCommand(const TerminalSubscription& subscription,
     std::int32_t (*command)(void*, const char*, const char*, std::uint64_t), QString operation) const
 {
-    if (auto result = requireRunning(); !result)
-        return result;
+    if (!isRunning())
+        return taken(KODOSI_FFI_RUNTIME_STOPPED, operation);
     const auto session = subscription.sessionId.toUtf8();
     const auto id = subscription.subscriptionId.toUtf8();
-    if (!validIdentifier(session) || !validIdentifier(id)) {
-        return std::unexpected(failure(KODOSI_FFI_DESER_FAILED,
-            tr("The session subscription is invalid.")));
-    }
-    return terminalOperationResult(command(m_handle.load(std::memory_order_acquire), session.constData(),
-                                       id.constData(), subscription.generation),
-        std::move(operation));
+    if (!validIdentifier(session) || !validIdentifier(id))
+        return taken(KODOSI_FFI_DESER_FAILED, operation);
+    return taken(command(m_handle.load(std::memory_order_acquire), session.constData(), id.constData(), subscription.generation),
+        operation);
 }
-RuntimeBridge::Result RuntimeBridge::sendTerminalInput(const TerminalSubscription& subscription,
+CommandSink::Sent RuntimeBridge::sendTerminalInput(const TerminalSubscription& subscription,
     const QString& expectedRuntimeIncarnationId, QByteArrayView bytes)
 {
-    if (auto result = requireRunning(); !result)
-        return result;
+    const auto operation = tr("Terminal input");
+    if (!isRunning())
+        return taken(KODOSI_FFI_RUNTIME_STOPPED, operation);
     const auto session = subscription.sessionId.toUtf8();
     const auto id = subscription.subscriptionId.toUtf8();
     const auto incarnation = expectedRuntimeIncarnationId.toUtf8();
     if (!validIdentifier(session) || !validIdentifier(id) || !validIdentifier(incarnation)
-        || bytes.size() > maximumEventBytes) {
-        return std::unexpected(failure(KODOSI_FFI_DESER_FAILED,
-            tr("The terminal input target is invalid.")));
-    }
-    return terminalOperationResult(
-        kodosi_terminal_input(m_handle.load(std::memory_order_acquire), session.constData(),
-            incarnation.constData(), id.constData(), subscription.generation,
-            reinterpret_cast<const std::uint8_t*>(bytes.data()),
-            static_cast<std::uintptr_t>(bytes.size())),
-        tr("Terminal input"));
-}
-RuntimeBridge::Result RuntimeBridge::requireRunning() const
-{
-    if (isRunning())
-        return {};
-    return std::unexpected(failure(KODOSI_FFI_RUNTIME_STOPPED,
-        tr("Kodosi is not ready.")));
-}
-RuntimeBridge::Result RuntimeBridge::terminalOperationResult(std::int32_t result, QString operation) const
-{
-    if (result == KODOSI_FFI_OK)
-        return {};
-    return std::unexpected(
-        failure(result, tr("%1 failed (%2).").arg(operation, QString::number(result))));
+        || bytes.size() > maximumEventBytes)
+        return taken(KODOSI_FFI_DESER_FAILED, operation);
+    return taken(kodosi_terminal_input(m_handle.load(std::memory_order_acquire), session.constData(), incarnation.constData(),
+                     id.constData(), subscription.generation, reinterpret_cast<const std::uint8_t*>(bytes.data()),
+                     static_cast<std::uintptr_t>(bytes.size())),
+        operation);
 }
 
 void RuntimeBridge::queueEvent(const std::uint8_t* json, std::uintptr_t length)
@@ -366,53 +332,26 @@ void RuntimeBridge::catchUp(std::uint64_t generation)
         "the app fell behind the runtime's events and dropped %1 of them, %2 bytes, so it asks for its state again")
                                 .arg(dropped.events)
                                 .arg(dropped.bytes);
-    emit fellBehind(tr("Kodosi cannot tell if that worked. Check before you try again."));
-    const QJsonObject resync { { QStringLiteral("type"), QStringLiteral("app.resync") },
-        { QStringLiteral("requestId"), QUuid::createUuidV7().toString(QUuid::WithoutBraces) } };
-    if (const auto sent = send(resync); !sent)
+    const auto unknown = tr("Kodosi cannot tell if that worked. Check before you try again.");
+    endQuestions({ .message = unknown, .cause = u"lost"_s });
+    emit fellBehind(unknown);
+    if (const auto sent = send("app.resync"_L1); !sent)
         qWarning().noquote() << "the app could not ask for its state again:" << sent.error().message;
 }
 void RuntimeBridge::deliverEvent(const QByteArray& payload)
 {
     QJsonParseError error;
-    const auto document = QJsonDocument::fromJson(payload, &error);
-    if (error.error != QJsonParseError::NoError || !document.isObject()) {
-        m_faults.unreadable({}, error.error != QJsonParseError::NoError
-                ? QStringLiteral("%1 at byte %2").arg(error.errorString()).arg(error.offset)
-                : QStringLiteral("it is not an object"));
+    const auto event = QJsonDocument::fromJson(payload, &error).object();
+    if (event.isEmpty()) {
+        unreadable({}, u"%1 at byte %2"_s.arg(error.errorString()).arg(error.offset));
         return;
     }
-    const auto object = document.object();
-    const auto type = object.value(QStringLiteral("type")).toString();
-    const auto accountEpoch = object.value(QStringLiteral("accountEpoch")).toInteger(-1);
-    if (accountEpoch < 0) {
-        m_faults.unreadable(type, QStringLiteral("its account epoch is missing or not a whole number"));
-        return;
-    }
-    const auto epoch = static_cast<std::uint64_t>(accountEpoch);
-    const auto user = object.value(QStringLiteral("accountUserId")).toString();
-    if (!type.startsWith(QStringLiteral("notes."))) {
-        std::lock_guard lock(m_accountMutex);
-        if (epoch < m_accountEpoch)
-            return;
-        if (epoch > m_accountEpoch && type != QStringLiteral("auth.ready")
-            && type != QStringLiteral("auth.required") && type != QStringLiteral("system.ready"))
-            return;
-        if (epoch == m_accountEpoch && user != m_accountUserId && type != QStringLiteral("auth.ready")
-            && type != QStringLiteral("auth.required"))
-            return;
-        if (type == QStringLiteral("auth.ready") || type == QStringLiteral("auth.required")
-            || type == QStringLiteral("system.ready")) {
-            m_accountEpoch = epoch;
-            m_accountUserId = user;
-        }
-    }
-    if (type == QStringLiteral("system.ready")) {
-        const bool foreground = object.value(QStringLiteral("host")).toString() == QStringLiteral("foreground");
+    if (event["type"_L1] == "system.ready"_L1) {
+        const bool foreground = event["host"_L1] == "foreground"_L1;
         if (std::exchange(m_hostForeground, foreground) != foreground)
             emit hostForegroundChanged();
     }
-    emit eventReceived(object, epoch);
+    receive(event);
 }
 RuntimeBridge* RuntimeBridge::resolve(void* userdata) noexcept
 {

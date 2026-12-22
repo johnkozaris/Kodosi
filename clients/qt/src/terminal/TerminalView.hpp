@@ -109,7 +109,7 @@ public:
 
     [[nodiscard]] bool attach(
         TerminalSessionRegistry& registry,
-        TerminalCommandDispatcher& runtime,
+        TerminalChannel& runtime,
         TerminalSubscription subscription,
         QString expectedRuntimeIncarnationId,
         std::uint64_t surfaceGeneration = 1);
@@ -204,7 +204,7 @@ private:
     GhosttyTerminalKernel::Frame m_frame;
     GhosttyTerminalKernel::Frame m_renderedFrame;
     TerminalSessionRegistry* m_registry = nullptr;
-    TerminalCommandDispatcher* m_runtime = nullptr;
+    TerminalChannel* m_runtime = nullptr;
     std::shared_ptr<GhosttyTerminalKernel> m_kernel;
     TerminalSubscription m_subscription;
     QString m_expectedRuntimeIncarnationId;

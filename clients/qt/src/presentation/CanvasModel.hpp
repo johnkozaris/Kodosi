@@ -17,7 +17,7 @@
 #include <utility>
 
 namespace kodosi {
-class CommandDispatcher;
+class CommandSink;
 class SessionCatalogModel;
 
 class CanvasModel final : public QObject {
@@ -27,7 +27,7 @@ class CanvasModel final : public QObject {
     Q_PROPERTY(QVariantMap desktopWindows READ desktopWindows NOTIFY desktopChanged FINAL)
 
 public:
-    CanvasModel(CommandDispatcher& commands, SessionCatalogModel& sessions,
+    CanvasModel(CommandSink& commands, SessionCatalogModel& sessions,
         quint64 started = static_cast<quint64>(QDateTime::currentMSecsSinceEpoch()), QObject* parent = nullptr);
 
     [[nodiscard]] int revision() const { return m_revision; }
@@ -160,7 +160,7 @@ private:
         [[nodiscard]] File file() const { return { sessionId, key, asked == Asked::Preview }; }
     };
 
-    CommandDispatcher& m_commands;
+    CommandSink& m_commands;
     SessionCatalogModel& m_sessions;
     int m_revision = 0;
     QHash<QString, Drawn> m_drawn;

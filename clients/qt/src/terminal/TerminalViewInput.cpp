@@ -701,7 +701,7 @@ void TerminalView::drainInputQueue()
             m_inputBackoffStep = 0;
             continue;
         }
-        if (result.error().ffiResult == KODOSI_FFI_BUSY) {
+        if (result.error().code == KODOSI_FFI_BUSY) {
             const auto milliseconds = inputBackoffMilliseconds[m_inputBackoffStep];
             m_inputBackoffStep = std::min(m_inputBackoffStep + 1, std::size(inputBackoffMilliseconds) - 1);
             drainInputQueueLater(milliseconds);

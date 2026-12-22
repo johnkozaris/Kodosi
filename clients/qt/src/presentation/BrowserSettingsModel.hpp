@@ -8,7 +8,7 @@
 #include <optional>
 
 namespace kodosi {
-class CommandDispatcher;
+class CommandSink;
 
 /// The shared browser's settings on this computer: its engine, its privacy choices and the sign-ins copied into it.
 class BrowserSettingsModel final : public QObject {
@@ -27,7 +27,7 @@ class BrowserSettingsModel final : public QObject {
     Q_PROPERTY(QStringList excludedHosts READ excludedHosts NOTIFY changed FINAL)
 
 public:
-    explicit BrowserSettingsModel(CommandDispatcher& commands, QObject* parent = nullptr);
+    explicit BrowserSettingsModel(CommandSink& commands, QObject* parent = nullptr);
 
     [[nodiscard]] bool known() const { return m_known; }
     [[nodiscard]] QStringList sources() const { return m_sources; }
@@ -57,7 +57,7 @@ signals:
     void changed();
 
 private:
-    CommandDispatcher& m_commands;
+    CommandSink& m_commands;
     bool m_known = false;
     QStringList m_sources;
     int m_sites = 0;

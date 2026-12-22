@@ -35,13 +35,13 @@ class CanvasDocuments final : public QObject {
 
 public:
     CanvasDocuments(
-        CommandDispatcher& commands, VideoWatcher& videos, SessionCatalogModel& sessions, QObject* parent = nullptr);
+        CommandSink& commands, VideoWatcher& videos, SessionCatalogModel& sessions, QObject* parent = nullptr);
     ~CanvasDocuments() override;
 
     Q_INVOKABLE [[nodiscard]] QString open(const QString& sessionId, const QString& key);
     [[nodiscard]] QString openChat(const QString& sessionId);
     [[nodiscard]] QString openVideo(const QString& sessionId, const QString& key, std::shared_ptr<VideoSink> sink);
-    [[nodiscard]] CommandDispatcher& commands() const { return m_commands; }
+    [[nodiscard]] CommandSink& commands() const { return m_commands; }
     Q_INVOKABLE bool send(const QString& pipe, const QString& frame);
     [[nodiscard]] QString connection(const QString& pipe) const;
     void sendVideo(const QString& pipe, const QByteArray& bytes, bool motion);
@@ -77,7 +77,7 @@ private:
     void remove(const QString& pipe);
     void observe();
 
-    CommandDispatcher& m_commands;
+    CommandSink& m_commands;
     VideoWatcher& m_videos;
     SessionCatalogModel& m_sessions;
     QHash<QString, Pipe> m_pipes;

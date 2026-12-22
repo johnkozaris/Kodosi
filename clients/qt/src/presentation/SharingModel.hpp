@@ -1,7 +1,5 @@
 #pragma once
 
-#include "runtime/RuntimeEventFaults.hpp"
-
 #include <QJsonObject>
 #include <QList>
 #include <QObject>
@@ -39,7 +37,6 @@ private:
 
     Workspace& m_workspace;
     QList<Question> m_questions;
-    RuntimeEventFaults m_faults;
 
     void apply(const QString& type, const QJsonObject& event);
     void forget(const QString& approvalId);

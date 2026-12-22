@@ -27,9 +27,11 @@ set_source_files_properties(
 )
 
 qt_add_library(kodosi-runtime STATIC
+    runtime/CommandSink.cpp
+    runtime/CommandSink.hpp
     runtime/RuntimeBridge.cpp
     runtime/RuntimeBridge.hpp
-    runtime/RuntimeEventFaults.hpp
+    runtime/RuntimeCall.hpp
 )
 
 target_include_directories(kodosi-runtime

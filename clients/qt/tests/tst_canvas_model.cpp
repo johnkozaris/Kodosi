@@ -39,34 +39,9 @@ void writeBrowserSurface(int fd)
 }
 #endif
 
-class Commands final : public kodosi::CommandDispatcher, public kodosi::VideoWatcher {
+class Commands final : public test::Commands {
 public:
-    QList<QJsonObject> values;
-    bool busy = false;
-    QHash<QString, std::shared_ptr<kodosi::VideoSink>> watched;
-    Result send(QJsonObject command) override
-    {
-        values.append(std::move(command));
-        if (busy)
-            return std::unexpected(kodosi::RuntimeFailure { KODOSI_FFI_BUSY, {}, {} });
-        return {};
-    }
-    void watch(const QString& pipe, std::shared_ptr<kodosi::VideoSink> sink) override { watched.insert(pipe, std::move(sink)); }
-    void unwatch(const QString& pipe) override { watched.remove(pipe); }
     QJsonObject request() const { return values.last().value(QStringLiteral("request")).toObject(); }
-    QJsonObject last(const QString& type) const
-    {
-        for (auto value = values.crbegin(); value != values.crend(); ++value) {
-            if (value->value(QStringLiteral("type")).toString() == type)
-                return *value;
-        }
-        return {};
-    }
-    qsizetype count(const QString& type) const
-    {
-        return std::ranges::count_if(
-            values, [&type](const QJsonObject& value) { return value.value(QStringLiteral("type")).toString() == type; });
-    }
     QString answerOpen(kodosi::CanvasDocuments& documents) const
     {
         const auto open = last(QStringLiteral("document.open"));
@@ -77,7 +52,7 @@ public:
         documents.apply({ { QStringLiteral("type"), QStringLiteral("document.opened") }, { QStringLiteral("pipe"), pipe } });
         return pipe;
     }
-    void say(const QString& pipe, const QJsonObject& message) const
+    void sayOn(const QString& pipe, const QJsonObject& message) const
     {
         watched.value(pipe)->hand(QJsonDocument(message).toJson(QJsonDocument::Compact));
     }
@@ -85,9 +60,7 @@ public:
     {
         QJsonObject newest;
         QString letters;
-        for (const auto& value : values) {
-            if (value.value(QStringLiteral("type")).toString() != QStringLiteral("document.send"))
-                continue;
+        for (const auto& value : of(QStringLiteral("document.send"))) {
             letters += value.value(QStringLiteral("data")).toString();
             if (value.value(QStringLiteral("more")).toBool())
                 continue;
@@ -178,19 +151,19 @@ private slots:
         video.setActive(true);
         const auto pipe = commands.answerOpen(documents);
         QVERIFY(commands.told(QStringLiteral("watch")).value(QStringLiteral("layer")).toBool());
-        commands.say(pipe,
+        commands.sayOn(pipe,
             { { QStringLiteral("layerProcess"), getpid() }, { QStringLiteral("layer"), fd }, { QStringLiteral("layerRevision"), 19 } });
         QTRY_COMPARE(video.showing(), QStringLiteral("live"));
         commands.watched.value(pipe)->stale(true);
         QCoreApplication::sendPostedEvents();
         QCOMPARE(video.showing(), QStringLiteral("live"));
         const auto selection = QStringLiteral("selection");
-        commands.say(pipe, { { selection, 11 } });
+        commands.sayOn(pipe, { { selection, 11 } });
         QTRY_COMPARE(video.window().value(selection).toInt(), 11);
         QSignalSpy changes(&video, &kodosi::BrowserVideo::windowChanged);
         for (int paint = 0; paint < 100; ++paint)
-            commands.say(pipe, { { QStringLiteral("paint"), true } });
-        commands.say(pipe, { { selection, 12 } });
+            commands.sayOn(pipe, { { QStringLiteral("paint"), true } });
+        commands.sayOn(pipe, { { selection, 12 } });
         QTRY_COMPARE(video.window().value(selection).toInt(), 12);
         QCOMPARE(changes.size(), 1);
         video.setActive(false);
@@ -508,9 +481,9 @@ private slots:
         QVERIFY(commands.watched.isEmpty());
         const auto current = commands.answerOpen(documents);
         QVERIFY(commands.watched.value(current) == decoder);
-        commands.busy = true;
+        commands.code = KODOSI_FFI_BUSY;
         documents.sendVideo(pipe, "move", true);
-        commands.busy = false;
+        commands.code = KODOSI_FFI_OK;
         documents.sendVideo(pipe, "release", false);
         QCOMPARE(commands.watched.keys(), QStringList { current });
         QCOMPARE(commands.last(QStringLiteral("document.send")).value(QStringLiteral("pipe")).toString(), current);
@@ -569,7 +542,7 @@ private slots:
         video.setActive(true);
         const auto pipe = commands.answerOpen(documents);
         const auto state = screen({ { QStringLiteral("control"), false } });
-        commands.say(pipe, state);
+        commands.sayOn(pipe, state);
         QTRY_VERIFY(!video.source().isEmpty());
         video.pointer(QStringLiteral("press"), 600, 120, Qt::LeftButton, 1, 0);
         video.key(Qt::Key_A, QStringLiteral("a"), 0, true);

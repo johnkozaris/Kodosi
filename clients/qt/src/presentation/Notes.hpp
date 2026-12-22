@@ -1,6 +1,6 @@
 #pragma once
 
-#include "runtime/RuntimeBridge.hpp"
+#include "runtime/CommandSink.hpp"
 
 #include <QJsonObject>
 #include <QList>
@@ -18,7 +18,7 @@ class Notes final : public QObject {
     Q_PROPERTY(qulonglong notebook READ notebook NOTIFY notebookChanged FINAL)
 
 public:
-    explicit Notes(CommandDispatcher& commands, QObject* parent = nullptr);
+    explicit Notes(CommandSink& commands, QObject* parent = nullptr);
 
     bool open() const { return m_notebook.has_value(); }
     qulonglong notebook() const { return m_notebook.value_or(0); }
@@ -39,7 +39,7 @@ signals:
 private:
     void turn(std::optional<qulonglong> notebook);
 
-    CommandDispatcher& m_commands;
+    CommandSink& m_commands;
     std::optional<qulonglong> m_notebook;
 };
 

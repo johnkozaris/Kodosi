@@ -7,7 +7,7 @@
 #include <functional>
 
 namespace kodosi {
-class CommandDispatcher;
+class CommandSink;
 
 class ProviderQueries : public QObject {
     Q_OBJECT
@@ -15,7 +15,7 @@ class ProviderQueries : public QObject {
     Q_PROPERTY(QString error READ error NOTIFY statusChanged FINAL)
 
 public:
-    explicit ProviderQueries(CommandDispatcher& commands, QObject* parent = nullptr);
+    explicit ProviderQueries(CommandSink& commands, QObject* parent = nullptr);
 
     bool busy() const { return !m_pending.isEmpty(); }
     QString error() const { return m_error; }
@@ -40,7 +40,7 @@ private:
         QString id;
         Receiver receive;
     };
-    CommandDispatcher& m_commands;
+    CommandSink& m_commands;
     QList<Pending> m_pending;
 };
 }

@@ -21,7 +21,7 @@
 
 namespace kodosi {
 class CanvasModel;
-class CommandDispatcher;
+class CommandSink;
 class DesktopSettings;
 class DesktopStateModel;
 class SessionCatalogModel;
@@ -31,7 +31,7 @@ class Workspace final : public QObject {
     Q_PROPERTY(QString error READ error NOTIFY errorChanged FINAL)
 
 public:
-    Workspace(CommandDispatcher& commands, SessionCatalogModel& sessions,
+    Workspace(CommandSink& commands, SessionCatalogModel& sessions,
         DesktopStateModel& desktop, DesktopSettings& settings, QObject* parent = nullptr);
 
     QString error() const { return m_error; }
@@ -85,7 +85,7 @@ private:
         bool quiet = false;
     };
 
-    CommandDispatcher& m_commands;
+    CommandSink& m_commands;
     SessionCatalogModel& m_sessions;
     DesktopStateModel& m_desktop;
     DesktopSettings& m_settings;

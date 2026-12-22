@@ -1,5 +1,5 @@
 #include "presentation/Workspace.hpp"
-#include "runtime/RuntimeBridge.hpp"
+#include "runtime/CommandSink.hpp"
 #include "presentation/CanvasModel.hpp"
 #include "presentation/DesktopSettings.hpp"
 #include "presentation/DesktopStateModel.hpp"
@@ -24,7 +24,7 @@ QString requestId()
 }
 }
 
-Workspace::Workspace(CommandDispatcher& commands, SessionCatalogModel& sessions,
+Workspace::Workspace(CommandSink& commands, SessionCatalogModel& sessions,
     DesktopStateModel& desktop, DesktopSettings& settings, QObject* parent)
     : QObject(parent)
     , m_commands(commands)

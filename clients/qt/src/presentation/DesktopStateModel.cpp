@@ -2,7 +2,7 @@
 #include "app/AppActivation.hpp"
 #include "presentation/CanvasModel.hpp"
 #include "presentation/SessionCatalogModel.hpp"
-#include "runtime/RuntimeBridge.hpp"
+#include "runtime/RuntimeCall.hpp"
 #include <QDebug>
 #include <QEvent>
 #include <QGuiApplication>

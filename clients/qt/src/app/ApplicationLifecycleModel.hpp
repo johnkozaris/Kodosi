@@ -29,7 +29,7 @@ public:
     };
     Q_ENUM(State)
 
-    using Completion = std::function<void(RuntimeBridge::Result)>;
+    using Completion = std::function<void(RuntimeBridge::Started)>;
     using StartOperation = std::function<void(Completion)>;
     using StopOperation = std::function<void(bool update)>;
     using StopHostOperation = std::function<void(StopPolicy policy, std::function<void(HostStop)>)>;
@@ -107,7 +107,7 @@ private:
     void executeAttempt(std::uint64_t token);
     void completeAttempt(
         std::uint64_t token,
-        RuntimeBridge::Result result);
+        RuntimeBridge::Started result);
     void handleRuntimeRunningChanged(bool running);
     void completeHostStop(std::uint64_t token, HostStop result);
     void setOutdatedHost(std::optional<OutdatedHost> host);

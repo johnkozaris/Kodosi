@@ -15,19 +15,10 @@
 #include <QWindow>
 #include <QtTest/QTest>
 
-class Commands final : public kodosi::CommandDispatcher {
-public:
-    QList<QJsonObject> values;
-    Result send(QJsonObject command) override
-    {
-        values.append(std::move(command));
-        return {};
-    }
-};
 struct Fixture {
     QTemporaryDir dir;
     QString root;
-    Commands commands;
+    test::Commands commands;
     kodosi::SessionCatalogModel sessions;
     kodosi::DesktopStateModel desktop {
         std::make_unique<QSettings>(root + QStringLiteral("/ui.ini"), QSettings::IniFormat)
@@ -52,7 +43,7 @@ QJsonObject onMini(int value, int restoredFrom = 0, const QString& owner = test:
         entry.insert(QStringLiteral("restoredFrom"), test::id(restoredFrom));
     return entry;
 }
-bool opened(const Commands& commands, const QString& id)
+bool opened(const test::Commands& commands, const QString& id)
 {
     return std::ranges::any_of(commands.values, [&](const QJsonObject& command) {
         return command.value(QStringLiteral("type")).toString() == QStringLiteral("session.openRemote")
@@ -126,7 +117,7 @@ private slots:
 
     void aLatePollCannotEraseAnUpdateButAFreshPollCanDiscoverARestart()
     {
-        Commands commands;
+        test::Commands commands;
         kodosi::AgentLauncherModel launcher(commands);
         const auto reply = [&](const QJsonObject& request, int revision, const QString& agent) {
             QJsonArray tasks;
@@ -316,7 +307,7 @@ private slots:
     }
     void aReplacementSignInDoesNotInheritUsageUnderTheSameAccountName()
     {
-        Commands commands;
+        test::Commands commands;
         kodosi::AgentLauncherModel launcher(commands);
         const auto reply = [&](const QJsonObject& request, const QJsonObject& result) {
             launcher.apply({ { QStringLiteral("type"), QStringLiteral("provider.result") },

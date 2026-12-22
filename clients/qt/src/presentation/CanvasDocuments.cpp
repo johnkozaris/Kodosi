@@ -65,7 +65,7 @@ bool CanvasDocuments::transmit(const QString& pipe, const QString& frame, bool m
             { QStringLiteral("more"), at + partLetters < frame.size() },
             { QStringLiteral("data"), frame.mid(at, partLetters) } };
         if (const auto sent = m_commands.send(fields); !sent) {
-            if (motion && at == 0 && frame.size() <= partLetters && sent.error().ffiResult == KODOSI_FFI_BUSY)
+            if (motion && at == 0 && frame.size() <= partLetters && sent.error().code == KODOSI_FFI_BUSY)
                 return false;
             renew(pipe);
             return false;
@@ -75,7 +75,7 @@ bool CanvasDocuments::transmit(const QString& pipe, const QString& frame, bool m
 }
 
 CanvasDocuments::CanvasDocuments(
-    CommandDispatcher& commands, VideoWatcher& videos, SessionCatalogModel& sessions, QObject* parent)
+    CommandSink& commands, VideoWatcher& videos, SessionCatalogModel& sessions, QObject* parent)
     : QObject(parent)
     , m_commands(commands)
     , m_videos(videos)

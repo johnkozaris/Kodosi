@@ -1,5 +1,5 @@
 #include "presentation/ProviderQueries.hpp"
-#include "runtime/RuntimeBridge.hpp"
+#include "runtime/CommandSink.hpp"
 
 #include <QUuid>
 
@@ -7,7 +7,7 @@
 #include <utility>
 
 namespace kodosi {
-ProviderQueries::ProviderQueries(CommandDispatcher& commands, QObject* parent)
+ProviderQueries::ProviderQueries(CommandSink& commands, QObject* parent)
     : QObject(parent)
     , m_commands(commands)
 {

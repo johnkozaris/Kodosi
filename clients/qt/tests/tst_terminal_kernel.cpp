@@ -42,7 +42,7 @@ constexpr std::int32_t ffiOk = 0;
 constexpr std::int32_t ffiBusy = 6;
 
 class FakeTerminalDispatcher final
-    : public kodosi::TerminalCommandDispatcher {
+    : public kodosi::TerminalChannel {
 public:
     int disconnectCount = 0;
     int busyTerminalCommands = 0;
@@ -57,36 +57,35 @@ public:
         return true;
     }
 
-    Result send(QJsonObject command) override
+    std::int32_t post(const QByteArray& command) override
     {
-        terminalCommands.append(command);
-        if (busyTerminalCommands > 0) {
-            --busyTerminalCommands;
-            return busyFailure();
-        }
-        return {};
+        terminalCommands.append(QJsonDocument::fromJson(command).object());
+        if (busyTerminalCommands == 0)
+            return ffiOk;
+        --busyTerminalCommands;
+        return ffiBusy;
     }
 
-    Result connectTerminal(
+    Sent connectTerminal(
         const kodosi::TerminalSubscription&) override
     {
         return {};
     }
 
-    Result refreshTerminal(
+    Sent refreshTerminal(
         const kodosi::TerminalSubscription&) override
     {
         return {};
     }
 
-    Result disconnectTerminal(
+    Sent disconnectTerminal(
         const kodosi::TerminalSubscription&) override
     {
         ++disconnectCount;
         return {};
     }
 
-    Result sendTerminalInput(
+    Sent sendTerminalInput(
         const kodosi::TerminalSubscription& subscription,
         const QString& incarnation,
         const QByteArrayView bytes) override
@@ -102,12 +101,9 @@ public:
     }
 
 private:
-    static Result busyFailure()
+    static Sent busyFailure()
     {
-        return std::unexpected(kodosi::RuntimeFailure {
-            .ffiResult = ffiBusy,
-            .message = QStringLiteral("Busy"),
-        });
+        return std::unexpected(kodosi::Refusal { .message = QStringLiteral("Busy"), .cause = {}, .code = ffiBusy });
     }
 };
 
@@ -142,28 +138,25 @@ public:
         return true;
     }
 
-    Result send(QJsonObject) override
+    std::int32_t post(const QByteArray&) override
     {
-        return {};
+        return ffiOk;
     }
 
-    Result connectTerminal(
+    Sent connectTerminal(
         const kodosi::TerminalSubscription& subscription) override
     {
         connectedSubscriptions.append(subscription);
         return {};
     }
 
-    Result refreshTerminal(
+    Sent refreshTerminal(
         const kodosi::TerminalSubscription& subscription) override
     {
         ++refreshCount;
         if (refreshFailures > 0) {
             --refreshFailures;
-            return std::unexpected(kodosi::RuntimeFailure {
-                .ffiResult = ffiBusy,
-                .message = QStringLiteral("Busy"),
-            });
+            return std::unexpected(kodosi::Refusal { .message = QStringLiteral("Busy"), .cause = {}, .code = ffiBusy });
         }
         if (refreshHandler) {
             refreshHandler(subscription);
@@ -171,13 +164,13 @@ public:
         return {};
     }
 
-    Result disconnectTerminal(
+    Sent disconnectTerminal(
         const kodosi::TerminalSubscription&) override
     {
         return {};
     }
 
-    Result sendTerminalInput(
+    Sent sendTerminalInput(
         const kodosi::TerminalSubscription&,
         const QString&,
         QByteArrayView) override

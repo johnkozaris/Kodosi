@@ -68,7 +68,7 @@ private slots:
     void fencesAccountsAndInjectsCommandEnvelope()
     {
         kodosi::RuntimeBridge bridge;
-        QSignalSpy events(&bridge, &kodosi::RuntimeBridge::eventReceived);
+        QSignalSpy events(&bridge, &kodosi::CommandSink::eventReceived);
         QVERIFY(started(bridge));
         auto event = [](const QString& type, int epoch, const QString& user) {
             return QJsonDocument(
@@ -83,7 +83,7 @@ private slots:
         runtime_fixture::sendEvent(event(QStringLiteral("sessions.snapshot"), 2, test::id(2)));
         QCoreApplication::processEvents();
         QCOMPARE(events.size(), 1);
-        QVERIFY(bridge.send({ { QStringLiteral("type"), QStringLiteral("session.list") } }));
+        QVERIFY(bridge.send(QLatin1StringView("session.list")));
         const auto command = QJsonDocument::fromJson(runtime_fixture::lastCommand).object();
         QCOMPARE(command.value(QStringLiteral("accountUserId")).toString(), test::id(1));
         QCOMPARE(command.value(QStringLiteral("accountEpoch")).toInt(), 1);
@@ -91,28 +91,28 @@ private slots:
         QTRY_COMPARE(events.size(), 2);
         runtime_fixture::sendEvent(event(QStringLiteral("notes.state"), 3, test::id(1)));
         QTRY_COMPARE(events.size(), 3);
-        QVERIFY(bridge.send({ { QStringLiteral("type"), QStringLiteral("session.list") } }));
+        QVERIFY(bridge.send(QLatin1StringView("session.list")));
         QCOMPARE(QJsonDocument::fromJson(runtime_fixture::lastCommand).object().value(QStringLiteral("accountEpoch")).toInt(), 2);
     }
     void stoppedGenerationDropsQueuedCallbacks()
     {
         kodosi::RuntimeBridge bridge;
-        QSignalSpy events(&bridge, &kodosi::RuntimeBridge::eventReceived);
+        QSignalSpy events(&bridge, &kodosi::CommandSink::eventReceived);
         QVERIFY(started(bridge));
         runtime_fixture::sendEvent(
             QByteArrayLiteral("{\"type\":\"system.ready\",\"accountEpoch\":0,\"accountUserId\":null}"));
         bridge.stop();
         QCoreApplication::processEvents();
         QVERIFY(events.isEmpty());
-        QVERIFY(!bridge.send({ { QStringLiteral("type"), QStringLiteral("session.list") } }));
+        QVERIFY(!bridge.send(QLatin1StringView("session.list")));
     }
     void aFullQueueDropsWhatWaitsAndCatchesUpBeforeTheNewerEvents()
     {
         kodosi::RuntimeBridge bridge;
         QStringList heard;
-        connect(&bridge, &kodosi::RuntimeBridge::eventReceived, this,
+        connect(&bridge, &kodosi::CommandSink::eventReceived, this,
             [&](const QJsonObject& event) { heard.append(QString::number(event.value(QStringLiteral("number")).toInt())); });
-        connect(&bridge, &kodosi::RuntimeBridge::fellBehind, this, [&](const QString& message) {
+        connect(&bridge, &kodosi::CommandSink::fellBehind, this, [&](const QString& message) {
             QVERIFY(!message.isEmpty());
             heard.append(QStringLiteral("overflow"));
         });
@@ -195,7 +195,7 @@ private slots:
             .host_pid = 42, .host_terminals = 3, .message = "Kodosi was updated." };
         runtime_fixture::startFailure = failure;
         kodosi::RuntimeBridge bridge;
-        std::optional<kodosi::RuntimeBridge::Result> result;
+        std::optional<kodosi::RuntimeBridge::Started> result;
         bridge.startAsync([&](auto value) { result = std::move(value); });
         QTRY_VERIFY(result);
         QVERIFY(!*result);

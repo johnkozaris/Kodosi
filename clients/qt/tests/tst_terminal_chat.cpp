@@ -32,29 +32,7 @@
 #include <utility>
 
 namespace {
-class Commands final : public kodosi::CommandDispatcher, public kodosi::VideoWatcher {
-public:
-    QList<QJsonObject> values;
-    bool reject = false;
-    Result send(QJsonObject command) override
-    {
-        if (reject)
-            return std::unexpected(kodosi::RuntimeFailure {});
-        values.append(std::move(command));
-        return {};
-    }
-    void watch(const QString&, std::shared_ptr<kodosi::VideoSink>) override { }
-    void unwatch(const QString&) override { }
-    [[nodiscard]] QList<QJsonObject> of(const QString& type) const
-    {
-        QList<QJsonObject> found;
-        for (const auto& value : values) {
-            if (value.value(QStringLiteral("type")).toString() == type)
-                found.append(value);
-        }
-        return found;
-    }
-};
+using test::Commands;
 
 QJsonObject item(const QString& id, QJsonObject body, qint64 at = 1795226745000)
 {
@@ -607,7 +585,7 @@ private slots:
         QCOMPARE(open.sent().value(QStringLiteral("destination")).toString(), destination);
         open.chat->askSettings();
         QCOMPARE(open.sent().value(QStringLiteral("destination")).toString(), destination);
-        open.commands.reject = true;
+        open.commands.code = KODOSI_FFI_BUSY;
         open.chat->set(QStringLiteral("mode"), QStringLiteral("auto"));
         QVERIFY(!open.chat->canWrite());
         QCOMPARE(open.chat->settings().first().toMap().value(QStringLiteral("value")).toString(), QStringLiteral("ask"));
@@ -633,7 +611,7 @@ private slots:
         OpenChat open;
         open.plan(QStringLiteral("Publish the report"));
         open.chat->setDraft(QStringLiteral("Wait for review"));
-        open.commands.reject = true;
+        open.commands.code = KODOSI_FFI_BUSY;
         QVERIFY(!open.chat->submit());
         QVERIFY(open.chat->asking());
         QCOMPARE(open.chat->draft(), QStringLiteral("Wait for review"));
@@ -660,9 +638,9 @@ private slots:
         open.chat->setDraft({});
         open.plan(QStringLiteral("Publish the report"));
         open.chat->setDraft(QStringLiteral("Never sent"));
-        open.commands.reject = true;
+        open.commands.code = KODOSI_FFI_BUSY;
         QVERIFY(!open.chat->submit());
-        open.commands.reject = false;
+        open.commands.code = KODOSI_FFI_OK;
         open.frame(closed);
         QCOMPARE(open.chat->draft(), QStringLiteral("Never sent"));
     }

@@ -1,10 +1,10 @@
 #include "presentation/ScreenSharingModel.hpp"
-#include "runtime/RuntimeBridge.hpp"
+#include "runtime/CommandSink.hpp"
 
 #include <QUuid>
 
 namespace kodosi {
-ScreenSharingModel::ScreenSharingModel(CommandDispatcher& commands, QObject* parent)
+ScreenSharingModel::ScreenSharingModel(CommandSink& commands, QObject* parent)
     : QObject(parent)
     , m_commands(commands)
 {

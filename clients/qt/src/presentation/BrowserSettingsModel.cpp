@@ -1,5 +1,5 @@
 #include "presentation/BrowserSettingsModel.hpp"
-#include "runtime/RuntimeBridge.hpp"
+#include "runtime/CommandSink.hpp"
 
 #include <QJsonArray>
 #include <QUuid>
@@ -7,7 +7,7 @@
 #include <utility>
 
 namespace kodosi {
-BrowserSettingsModel::BrowserSettingsModel(CommandDispatcher& commands, QObject* parent)
+BrowserSettingsModel::BrowserSettingsModel(CommandSink& commands, QObject* parent)
     : QObject(parent)
     , m_commands(commands)
 {

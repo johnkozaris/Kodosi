@@ -1,6 +1,6 @@
 #pragma once
 
-#include "runtime/RuntimeBridge.hpp"
+#include "runtime/CommandSink.hpp"
 
 #include <QHash>
 #include <QJsonObject>
@@ -36,7 +36,7 @@ class AgentLauncherModel final : public QObject {
     Q_PROPERTY(QVariantList updatableAgents READ updatableAgents NOTIFY updatesChanged FINAL)
 
 public:
-    explicit AgentLauncherModel(CommandDispatcher& commands, QObject* parent = nullptr, QString computer = {});
+    explicit AgentLauncherModel(CommandSink& commands, QObject* parent = nullptr, QString computer = {});
 
     QString computer() const { return m_computer; }
     Q_INVOKABLE kodosi::AgentLauncherModel* of(const QString& computer);
@@ -117,7 +117,7 @@ private:
         ModelIntent modelIntent = ModelIntent::Passive;
     };
 
-    CommandDispatcher& m_commands;
+    CommandSink& m_commands;
     QString m_computer;
     QHash<QString, AgentLauncherModel*> m_computers;
     QHash<QString, Pending> m_pending;

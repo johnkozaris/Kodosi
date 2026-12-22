@@ -13,7 +13,7 @@ Q_DECLARE_LOGGING_CATEGORY(kodosiPresence)
 
 namespace kodosi {
 
-class CommandDispatcher;
+class CommandSink;
 
 enum class Presence { Kodosi, Here, Idle, Away };
 
@@ -57,7 +57,7 @@ class PresenceReporter final : public QObject {
     Q_OBJECT
 
 public:
-    PresenceReporter(CommandDispatcher& commands, PresenceSource& source, QObject* parent = nullptr);
+    PresenceReporter(CommandSink& commands, PresenceSource& source, QObject* parent = nullptr);
 
     void apply(const QJsonObject& event);
     void setActive(bool active);
@@ -68,7 +68,7 @@ protected:
     bool eventFilter(QObject* watched, QEvent* event) override;
 
 private:
-    CommandDispatcher& m_commands;
+    CommandSink& m_commands;
     PresenceSource& m_source;
     QTimer m_next;
     QElapsedTimer m_kodosiInput;

@@ -2,7 +2,8 @@
 #include "presentation/AgentPictures.hpp"
 #include "presentation/Link.hpp"
 #include "presentation/SessionCatalogModel.hpp"
-#include "runtime/RuntimeBridge.hpp"
+#include "runtime/RuntimeCall.hpp"
+#include "runtime/CommandSink.hpp"
 
 #include <kodosi_runtime.h>
 
@@ -85,7 +86,7 @@ QJsonObject viewAction(QLatin1StringView type, QLatin1StringView field = {}, con
 
 }
 
-CanvasModel::CanvasModel(CommandDispatcher& commands, SessionCatalogModel& sessions, quint64 started, QObject* parent)
+CanvasModel::CanvasModel(CommandSink& commands, SessionCatalogModel& sessions, quint64 started, QObject* parent)
     : QObject(parent)
     , m_commands(commands)
     , m_sessions(sessions)

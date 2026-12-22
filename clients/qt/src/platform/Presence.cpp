@@ -1,6 +1,6 @@
 #include "platform/Presence.hpp"
 
-#include "runtime/RuntimeBridge.hpp"
+#include "runtime/CommandSink.hpp"
 
 #include <QCoreApplication>
 #include <QEvent>
@@ -43,7 +43,7 @@ PresenceDecision decidePresence(const PresenceFacts& facts, const std::chrono::m
     return { .state = Presence::Idle, .next = std::nullopt };
 }
 
-PresenceReporter::PresenceReporter(CommandDispatcher& commands, PresenceSource& source, QObject* parent)
+PresenceReporter::PresenceReporter(CommandSink& commands, PresenceSource& source, QObject* parent)
     : QObject(parent)
     , m_commands(commands)
     , m_source(source)

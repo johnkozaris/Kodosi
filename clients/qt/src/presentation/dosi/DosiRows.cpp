@@ -5,7 +5,7 @@
 #include "presentation/chat/ChatWords.hpp"
 #include "presentation/dosi/DosiItem.hpp"
 #include "presentation/dosi/DosiWords.hpp"
-#include "runtime/RuntimeBridge.hpp"
+#include "runtime/RuntimeCall.hpp"
 
 #include <QJsonArray>
 #include <QJsonDocument>

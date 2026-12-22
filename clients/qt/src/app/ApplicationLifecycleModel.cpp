@@ -245,7 +245,7 @@ void ApplicationLifecycleModel::executeAttempt(const std::uint64_t token)
     }
     QPointer<ApplicationLifecycleModel> guard(this);
     m_startOperation(
-        [guard, token](RuntimeBridge::Result result) mutable {
+        [guard, token](RuntimeBridge::Started result) mutable {
             if (guard == nullptr) {
                 return;
             }
@@ -268,7 +268,7 @@ void ApplicationLifecycleModel::executeAttempt(const std::uint64_t token)
 
 void ApplicationLifecycleModel::completeAttempt(
     const std::uint64_t token,
-    RuntimeBridge::Result result)
+    RuntimeBridge::Started result)
 {
     Q_ASSERT(thread() == QThread::currentThread());
     if (m_stopping || !m_attemptInFlight || token != m_attemptToken) {

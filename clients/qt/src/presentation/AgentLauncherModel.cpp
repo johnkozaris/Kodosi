@@ -121,7 +121,7 @@ QVariant AgentLauncherModel::nearestLimit(const QVariantList& limits, const QStr
     return nearest;
 }
 
-AgentLauncherModel::AgentLauncherModel(CommandDispatcher& commands, QObject* parent, QString computer)
+AgentLauncherModel::AgentLauncherModel(CommandSink& commands, QObject* parent, QString computer)
     : QObject(parent)
     , m_commands(commands)
     , m_computer(std::move(computer))

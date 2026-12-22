@@ -529,7 +529,7 @@ TerminalSurfaceIdentity TerminalView::surfaceIdentity() const
 
 bool TerminalView::attach(
     TerminalSessionRegistry& registry,
-    TerminalCommandDispatcher& runtime,
+    TerminalChannel& runtime,
     TerminalSubscription subscription,
     QString expectedRuntimeIncarnationId,
     const std::uint64_t surfaceGeneration)
@@ -581,7 +581,7 @@ bool TerminalView::attach(
         ? runtime.connectTerminal(m_subscription)
         : registered->requiresRefresh
         ? runtime.refreshTerminal(m_subscription)
-        : TerminalCommandDispatcher::Result {};
+        : TerminalChannel::Sent {};
     if (!connected) {
         (void)registry.unregisterSurface(surfaceIdentity());
         emit terminalError(connected.error().message);
@@ -975,11 +975,11 @@ void TerminalView::dispatchFocus(const bool focused)
         if (focused) {
             m_pendingFocusRequestId.clear();
         }
-        if (result.error().ffiResult == KODOSI_FFI_BUSY) {
+        if (result.error().code == KODOSI_FFI_BUSY) {
             retryFocus(focused);
         } else {
             m_focusRetry.reset();
-            if (result.error().ffiResult != KODOSI_FFI_SESSION_NOT_FOUND) {
+            if (result.error().code != KODOSI_FFI_SESSION_NOT_FOUND) {
                 emit operationError(result.error().message);
             }
         }
@@ -1081,14 +1081,14 @@ void TerminalView::dispatchResize()
     m_resize = Resize { grid, requestId };
     if (auto result = m_runtime->send(command); !result) {
         m_resize.reset();
-        if (result.error().ffiResult == KODOSI_FFI_BUSY) {
+        if (result.error().code == KODOSI_FFI_BUSY) {
             if (!std::exchange(m_resizeRetryQueued, true)) {
                 later(16, [this] {
                     m_resizeRetryQueued = false;
                     dispatchResize();
                 });
             }
-        } else if (result.error().ffiResult != KODOSI_FFI_SESSION_NOT_FOUND) {
+        } else if (result.error().code != KODOSI_FFI_SESSION_NOT_FOUND) {
             emit operationError(result.error().message);
         }
     }

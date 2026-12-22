@@ -67,7 +67,7 @@ QJsonArray written(const QStringList& paths)
 
 }
 
-Notes::Notes(CommandDispatcher& commands, QObject* parent)
+Notes::Notes(CommandSink& commands, QObject* parent)
     : QObject(parent)
     , m_commands(commands)
 {

@@ -1,6 +1,7 @@
 #include "presentation/SharingModel.hpp"
 #include "presentation/DesktopStateModel.hpp"
 #include "presentation/Workspace.hpp"
+#include "runtime/CommandSink.hpp"
 
 #include <algorithm>
 #include <utility>
@@ -50,7 +51,7 @@ void SharingModel::apply(const QString& type, const QJsonObject& event)
         .readSeconds = event.value(QStringLiteral("readSeconds")).toInteger(-1) };
     if (id.isEmpty() || question.title.isEmpty() || question.message.isEmpty() || question.consent.isEmpty()
         || question.confirm.isEmpty() || (!asker.isString() && !asker.isNull()) || question.readSeconds < 0) {
-        m_faults.unreadable(type, QStringLiteral("its question is incomplete"));
+        m_workspace.m_commands.unreadable(type, QStringLiteral("its question is incomplete"));
         return;
     }
     const bool askedOutsideTheApp = !question.asker.isEmpty();
