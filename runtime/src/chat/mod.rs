@@ -1,8 +1,6 @@
 #[cfg(feature = "host")]
 mod host;
 mod transcript;
-#[cfg(feature = "host")]
-mod words;
 
 use serde::{Deserialize, Serialize};
 

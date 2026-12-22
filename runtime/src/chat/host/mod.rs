@@ -19,6 +19,7 @@ mod rows;
 mod state;
 #[cfg(test)]
 mod tests;
+mod words;
 
 #[cfg(unix)]
 pub(crate) use acp::{Choices as AcpChoices, run as run_acp};
