@@ -5,9 +5,9 @@ import Observation
 @Observable
 public final class PeopleStore {
     public private(set) var friends: [FriendEntry] = []
-    public private(set) var incoming: [FriendRequestEntry] = []
-    public private(set) var outgoing: [FriendRequestEntry] = []
-    public private(set) var blocked: [BlockedEntry] = []
+    public private(set) var incoming: [PersonEntry] = []
+    public private(set) var outgoing: [PersonEntry] = []
+    public private(set) var blocked: [PersonEntry] = []
     public private(set) var ownInvite: String?
     public private(set) var ownInviteCode: [String]?
     public private(set) var userId: String?
@@ -124,15 +124,15 @@ public final class PeopleStore {
         _ = try await commands.request("friends.befriend", ["username": .string(username)])
     }
 
-    public func accept(_ request: FriendRequestEntry) {
+    public func accept(_ request: PersonEntry) {
         act("friends.request.accept", on: request.handle)
     }
 
-    public func decline(_ request: FriendRequestEntry) {
+    public func decline(_ request: PersonEntry) {
         act("friends.request.reject", on: request.handle)
     }
 
-    public func cancel(_ request: FriendRequestEntry) {
+    public func cancel(_ request: PersonEntry) {
         act("friends.request.cancel", on: request.handle)
     }
 
@@ -144,7 +144,7 @@ public final class PeopleStore {
         act("friends.block", on: handle)
     }
 
-    public func unblock(_ person: BlockedEntry) {
+    public func unblock(_ person: PersonEntry) {
         act("friends.unblock", on: person.handle)
     }
 

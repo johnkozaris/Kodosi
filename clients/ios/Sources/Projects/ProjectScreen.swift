@@ -45,8 +45,7 @@ struct ProjectScreen: View {
                     screen.showsInfo = false
                 }
             }
-            .sheet(item: $screen.selectedText) { SelectableTextSheet(text: $0.text) }
-            .memberAction($screen.memberAction, people: model.people)
+            .asksAboutPeople()
             .environment(\.openURL, OpenURLAction(handler: open))
             .sensoryFeedback(.selection, trigger: screen.section) { _, _ in !wide }
             .sensoryFeedback(.selection, trigger: screen.shownSection) { _, _ in wide }
@@ -109,10 +108,10 @@ struct ProjectScreen: View {
             HStack(alignment: .top, spacing: 12) {
                 VStack(spacing: 0) {
                     dock(sections: [.sessions, .tasks], selection: screen.shownSection) { screen.shownSection = $0 }
-                    section(screen.shownSection == .conversation ? .sessions : screen.shownSection, snapshot: snapshot)
+                    section(screen.shownSection == .conversation ? .sessions : screen.shownSection, snapshot: snapshot, in: screen)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                ProjectConversation(projectId: projectId, snapshot: snapshot)
+                ProjectConversation(projectId: projectId, snapshot: snapshot, steps: steps(screen))
                     .frame(width: min(480, max(340, width * 0.4)))
                     .clipShape(RoundedRectangle(cornerRadius: Radius.xl, style: .continuous))
                     .raised(Radius.xl, fill: theme.colors.sheet)
@@ -120,20 +119,20 @@ struct ProjectScreen: View {
             }
             .padding(.trailing, 12)
         } else {
-            section(screen.section, snapshot: snapshot)
+            section(screen.section, snapshot: snapshot, in: screen)
         }
     }
 
-    private func section(_ section: ProjectSection, snapshot: ProjectSnapshot?) -> some View {
+    private func section(_ section: ProjectSection, snapshot: ProjectSnapshot?, in screen: ProjectScreenState) -> some View {
         ZStack {
             Group {
                 if section == .sessions {
                     ProjectSessions(projectId: projectId)
                 } else if let snapshot {
                     if section == .conversation {
-                        ProjectConversation(projectId: projectId, snapshot: snapshot)
+                        ProjectConversation(projectId: projectId, snapshot: snapshot, steps: steps(screen))
                     } else {
-                        ProjectTasks(projectId: projectId, snapshot: snapshot)
+                        ProjectTasks(projectId: projectId, snapshot: snapshot) { ProjectTaskEntry(projectId: projectId, repositories: snapshot.repositories) }
                     }
                 }
             }
@@ -144,6 +143,22 @@ struct ProjectScreen: View {
             ))
         }
         .animation(theme.motion.snappy, value: section)
+    }
+
+    private func steps(_ screen: ProjectScreenState) -> [ProjectWelcome.Step] {
+        func show(_ section: ProjectSection) {
+            screen.section = section
+            screen.shownSection = section
+        }
+        let invite = ProjectWelcome.Step(
+            title: "Invite people", symbol: .personAdd, tint: TileTint.blue, done: (projects.details[projectId]?.members.count ?? 0) > 1,
+        ) { screen.showsInfo = true }
+        return (projects.isOwner(of: projectId) ? [invite] : []) + [
+            .init(title: "Add a session", symbol: .terminal, tint: TileTint.graphite,
+                  done: model.sessions.entries.contains { $0.projectId == projectId }) { show(.sessions) },
+            .init(title: "Put up a task", symbol: .tasks, tint: TileTint.orange,
+                  done: projects.snapshots[projectId]?.tasks.isEmpty == false) { show(.tasks) },
+        ]
     }
 
     private func sectionPicker(_ screen: ProjectScreenState) -> some View {

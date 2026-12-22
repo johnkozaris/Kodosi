@@ -48,7 +48,7 @@ public final class LiveTerminal {
     @ObservationIgnored public let connection: TerminalConnection
     @ObservationIgnored let incarnation: String
     public let reflow = TerminalReflow()
-    public private(set) var state = State.connecting
+    public internal(set) var state = State.connecting
     /// Why the terminal does not have the size of this view.
     public private(set) var sizeNote: String?
     public var inputError: String?

@@ -5,11 +5,10 @@ import SwiftUI
 struct ProjectMembersSection: View {
     @Environment(AppModel.self) private var model
     @Environment(\.theme) private var theme
+    @Environment(\.personActions) private var personActions
     let projectId: String
     let owner: Bool
     let remove: (ProjectMemberEntry) -> Void
-    let block: (ProjectMemberEntry) -> Void
-    let report: (ProjectMemberEntry) -> Void
 
     var body: some View {
         let members = model.projects.details[projectId]?.members
@@ -48,10 +47,10 @@ struct ProjectMembersSection: View {
                 }
             }
             if !me {
-                Button(role: .destructive) { block(member) } label: {
+                Button(role: .destructive) { personActions.block(member.person) } label: {
                     Label("Block…", icon: .block)
                 }
-                Button(role: .destructive) { report(member) } label: {
+                Button(role: .destructive) { personActions.report(member.person) } label: {
                     Label("Report…", icon: .flag)
                 }
             }

@@ -13,7 +13,9 @@ extension View {
     func messageTextSelection() -> some View {
         modifier(MessageTextSelection())
     }
+}
 
+public extension View {
     func copiesMessage(
         _ text: String?, beside: Bool = false,
         preview: some Shape = RoundedRectangle(cornerRadius: Radius.md, style: .continuous),
@@ -251,12 +253,17 @@ struct PersonBubble: View {
     }
 }
 
-struct FollowsEnd: ViewModifier {
+/// Keeps the end of a conversation in view while the person reads there. When they scroll up, it leaves their place alone
+/// until they come back to the end.
+private struct FollowsEnd: ViewModifier {
+    @Environment(\.onScreen) private var onScreen
+    @Environment(\.scenePhase) private var scenePhase
     @Binding var following: Bool
     @Binding var position: ScrollPosition
-    var atEnd: Binding<Bool>?
     @Binding var holding: Bool
-    var onScroll: () -> Void
+    let atEnd: Binding<Bool>?
+    let marker: ScrollViewProxy?
+    let onScroll: () -> Void
     @State private var phase = ScrollPhase.idle
     @State private var snapScheduled = false
     @State private var endUpdate = EndUpdate()
@@ -285,6 +292,13 @@ struct FollowsEnd: ViewModifier {
         content
             .scrollPosition($position)
             .defaultScrollAnchor(.bottomLeading, for: .initialOffset)
+            .defaultScrollAnchor(following && !holding ? .bottomLeading : nil, for: .sizeChanges)
+            .onChange(of: onScreen) { _, shown in
+                if shown { scheduleSnap() }
+            }
+            .onChange(of: scenePhase) { _, phase in
+                if phase == .active, onScreen { scheduleSnap() }
+            }
             .onScrollGeometryChange(for: ScrollGeometry.self) { $0 } action: { old, new in
                 let visible = max(0, new.containerSize.height - new.contentInsets.top - new.contentInsets.bottom)
                 let end = max(0, new.contentSize.height - visible)
@@ -331,7 +345,10 @@ struct FollowsEnd: ViewModifier {
         Task { @MainActor in
             snapScheduled = false
             guard following, !holding, phase == .idle else { return }
-            withTransaction(\.disablesAnimations, true) { position.scrollTo(edge: .bottom) }
+            withTransaction(\.disablesAnimations, true) {
+                marker?.scrollTo("latest", anchor: .bottom)
+                position.scrollTo(edge: .bottom)
+            }
         }
     }
 
@@ -349,21 +366,60 @@ struct FollowsEnd: ViewModifier {
     }
 }
 
-extension View {
+public extension View {
+    /// `marker` finds the row "latest" behind a lazy list, whose end can lie elsewhere as its height becomes known.
     func followsEnd(
-        _ following: Binding<Bool>, position: Binding<ScrollPosition>, atEnd: Binding<Bool>? = nil,
-        holding: Binding<Bool>, onScroll: @escaping () -> Void = {},
+        _ following: Binding<Bool>, position: Binding<ScrollPosition>, holding: Binding<Bool> = .constant(false),
+        atEnd: Binding<Bool>? = nil, marker: ScrollViewProxy? = nil, onScroll: @escaping () -> Void = {},
     ) -> some View {
-        modifier(FollowsEnd(following: following, position: position, atEnd: atEnd, holding: holding, onScroll: onScroll))
+        modifier(FollowsEnd(following: following, position: position, holding: holding, atEnd: atEnd, marker: marker, onScroll: onScroll))
     }
 }
 
-struct LatestKey: View {
+public struct LatestKey: View {
+    let unread: Int
     let action: () -> Void
 
-    var body: some View {
-        Button(action: action) { Label { Text("Latest", bundle: .module) } icon: { Image(icon: .arrowDown) } }
-            .buttonStyle(.kodosi(.secondary, size: .small)).padding(8)
-            .transition(.move(edge: .bottom).combined(with: .opacity))
+    public init(unread: Int = 0, action: @escaping () -> Void) {
+        self.unread = unread
+        self.action = action
+    }
+
+    public var body: some View {
+        Button(action: action) {
+            Label {
+                unread > 0 ? Text("\(unread) new", bundle: .module) : Text("Latest", bundle: .module)
+            } icon: {
+                Image(icon: .arrowDown)
+            }
+        }
+        .buttonStyle(.kodosi(unread > 0 ? .primary : .secondary, size: .small)).padding(8)
+        .transition(.move(edge: .bottom).combined(with: .opacity))
+    }
+}
+
+public struct EarlierKey: View {
+    let loading: Bool
+    let identifier: String
+    let action: () -> Void
+
+    public init(loading: Bool, identifier: String, action: @escaping () -> Void) {
+        self.loading = loading
+        self.identifier = identifier
+        self.action = action
+    }
+
+    public var body: some View {
+        Button(action: action) {
+            Label {
+                loading ? Text("Loading…", bundle: .module) : Text("Earlier messages", bundle: .module)
+            } icon: {
+                Image(icon: .arrowUp)
+            }
+        }
+        .buttonStyle(.kodosi(.ghost, size: .small))
+        .frame(maxWidth: .infinity)
+        .disabled(loading)
+        .accessibilityIdentifier(identifier)
     }
 }

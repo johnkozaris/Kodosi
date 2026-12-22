@@ -182,7 +182,7 @@ public struct DosiThread: View {
                         }
                         LazyVStack(alignment: .leading, spacing: 0) {
                             if place.dosi.earlier, let first = items.first {
-                                Button {
+                                EarlierKey(loading: place.dosi.loadingEarlier, identifier: "dosi.earlier") {
                                     following = false
                                     restoringEarlier = true
                                     let anchor = first.id
@@ -204,10 +204,8 @@ public struct DosiThread: View {
                                             }
                                         }
                                     }
-                                } label: { Label { Text("Earlier", bundle: .module) } icon: { Image(icon: .arrowUp) } }
-                                    .buttonStyle(.kodosi(.ghost, size: .small)).frame(maxWidth: .infinity)
-                                    .disabled(place.dosi.loadingEarlier).padding(.bottom, 4)
-                                    .accessibilityIdentifier("dosi.earlier")
+                                }
+                                .padding(.bottom, 4)
                             }
                             ForEach(rows) { row in
                                 DosiRowView(row: row, live: live, deferFooter: deferredFooterIds.contains(row.id),
@@ -238,11 +236,10 @@ public struct DosiThread: View {
                 }
                 .environment(\.chatFindHit, hit)
                 .environment(\.lastDosiReply, lastReply)
-                .followsEnd($following, position: $position, holding: $finding) {
+                .followsEnd($following, position: $position, holding: $finding, marker: proxy) {
                     if restoringEarlier { restoringEarlier = false }
                 }
                 .defaultScrollAnchor(welcome ? .center : .bottom, for: .alignment)
-                .defaultScrollAnchor(following && !finding ? .bottom : nil, for: .sizeChanges)
                 .onDisappear { restoringEarlier = false }
                 .onChange(of: finding) { restoringEarlier = false }
                 .onChange(of: hit) { _, selected in
@@ -272,28 +269,6 @@ public struct DosiThread: View {
                 .onChange(of: place.dosi.snapshot?.conversation?.id) { _, _ in
                     restoringEarlier = false
                     following = true
-                }
-                .onChange(of: onScreen) { _, shown in
-                    if shown, following, !finding, !rows.isEmpty {
-                        Task { @MainActor in
-                            guard following, !finding else { return }
-                            withTransaction(\.disablesAnimations, true) {
-                                proxy.scrollTo("latest", anchor: .bottom)
-                                position.scrollTo(edge: .bottom)
-                            }
-                        }
-                    }
-                }
-                .onChange(of: scenePhase) { _, phase in
-                    if phase == .active, onScreen, following, !finding, !rows.isEmpty {
-                        Task { @MainActor in
-                            guard following, !finding else { return }
-                            withTransaction(\.disablesAnimations, true) {
-                                proxy.scrollTo("latest", anchor: .bottom)
-                                position.scrollTo(edge: .bottom)
-                            }
-                        }
-                    }
                 }
                 .overlay(alignment: .bottom) {
                     ZStack {

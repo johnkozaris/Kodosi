@@ -28,7 +28,7 @@ struct AgentLauncher: View {
     private var starting: Bool { launch != nil }
 
     private var active: Bool {
-        close != nil || (deps.workbench.section == .sessions && deps.workbench.stageTakesKeys)
+        close != nil || (deps.workbench.section == .sessions && deps.workbench.keyboard.stageTakesKeys)
     }
 
     init(
@@ -682,7 +682,7 @@ struct AgentLauncher: View {
         guard available else { return }
         deps.workbench.launcherDraft.select(computer)
         launcher.choose(change)
-        deps.workbench.stopWriting()
+        deps.workbench.keyboard.stopWriting()
         focusRequest += 1
     }
 

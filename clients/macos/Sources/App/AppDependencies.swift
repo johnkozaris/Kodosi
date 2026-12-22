@@ -44,11 +44,6 @@ final class AppDependencies: AppCore {
     var openExternalURL: (URL) -> Void = { ExternalOpen.open($0) }
     var bringToFront: () -> Void = { AppWindow.main.bringToFront() }
     var askAttention: () -> Void = { _ = NSApp.requestUserAttention(.informationalRequest) }
-    var copyText: (String) -> Void = { text in
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(text, forType: .string)
-    }
-
     var openedSignInPage: URL?
     private var noticeError: (message: String, epoch: UInt64?)?
     var errorMessage: String? {
@@ -156,6 +151,10 @@ final class AppDependencies: AppCore {
 
     override func show(_ message: String) {
         errorMessage = message
+    }
+
+    override func confirm(_ message: String) {
+        doneMessage = message
     }
 
     override func start() {
@@ -342,7 +341,7 @@ final class AppDependencies: AppCore {
             stage(id, inProject: projectId, picked: picked)
             if current.kind == .remote { openRemote(id) }
         } else if account.userId != nil {
-            workbench.stopWriting()
+            workbench.keyboard.stopWriting()
             // Multiple connections can finish in any order. Only the last choice owns selection.
             deferredSelection = DeferredSelection(id: id, project: projectId, picks: workbench.picks,
                                                   section: workbench.section, selectedProject: workbench.selectedProjectId)

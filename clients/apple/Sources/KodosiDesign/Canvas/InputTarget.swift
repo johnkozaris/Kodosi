@@ -129,7 +129,7 @@ extension ViewerKeys {
 #endif
 
 @MainActor
-enum Pasteboard {
+public enum Pasteboard {
     static func text() -> String? {
         #if os(macOS)
             let text = NSPasteboard.general.string(forType: .string)
@@ -139,7 +139,7 @@ enum Pasteboard {
         return text?.isEmpty == false ? text : nil
     }
 
-    static func copy(_ words: String) {
+    public static func copy(_ words: String) {
         #if os(macOS)
             NSPasteboard.general.clearContents()
             NSPasteboard.general.setString(words, forType: .string)

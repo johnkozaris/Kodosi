@@ -16,7 +16,7 @@ struct AgentTurnPart<Content: View>: View {
                         .accessibilityHidden(true)
                     Text(verbatim: agent.label).appTextStyle(.subhead).foregroundStyle(theme.colors.ink).lineLimit(1)
                     if let time {
-                        ProjectMessageTime(date: time)
+                        MessageTime(date: time)
                     }
                 }
                 .padding(.top, 2)

@@ -80,6 +80,10 @@ final class AppModel: AppCore {
         notices.show(message)
     }
 
+    override func confirm(_ message: String) {
+        notices.confirm(message)
+    }
+
     override func start() {
         guard !runtime.active else { return }
         do {

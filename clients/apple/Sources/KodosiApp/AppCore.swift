@@ -54,7 +54,11 @@ open class AppCore {
     /// The runtime hears of a new network now, or at the next `reportNetwork`.
     open var followsNetwork: Bool { true }
 
+    /// Tells the person what went wrong.
     open func show(_: String) {}
+
+    /// Tells the person that something they asked for is done.
+    open func confirm(_: String) {}
 
     open func accountChanged(from _: (userId: String?, epoch: UInt64)?, by _: RuntimeEvent) {}
 

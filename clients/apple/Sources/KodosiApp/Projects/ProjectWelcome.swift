@@ -1,3 +1,4 @@
+import KodosiDesign
 import SwiftUI
 
 public struct ProjectWelcome: View {
@@ -26,21 +27,15 @@ public struct ProjectWelcome: View {
     let key: String
     let steps: [Step]
 
-    public init(name: String, key: String, steps: [Step]) {
-        self.name = name
-        self.key = key
-        self.steps = steps
-    }
-
     public var body: some View {
         VStack(spacing: 18) {
             ProjectSigil(key: key, size: 56).arrive()
             VStack(spacing: 4) {
-                Text("This is \(name)", bundle: .module)
+                Text("This is \(name)")
                     .appTextStyle(.headline)
                     .foregroundStyle(theme.colors.ink)
                     .multilineTextAlignment(.center)
-                Text("Say hello, or start with one of these.", bundle: .module)
+                Text("Say hello, or start with one of these.")
                     .appTextStyle(.footnote)
                     .foregroundStyle(theme.colors.inkMuted)
                     .multilineTextAlignment(.center)

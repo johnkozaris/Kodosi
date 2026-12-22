@@ -1,3 +1,4 @@
+import KodosiDesign
 import SwiftUI
 
 public struct ProjectSkeleton: View {
@@ -20,7 +21,7 @@ public struct ProjectSkeleton: View {
         .padding(24)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text("Loading", bundle: .module))
+        .accessibilityLabel(Text("Loading"))
     }
 }
 
@@ -43,7 +44,7 @@ public struct ProjectRecovery: View {
                 .well(17)
                 .arrive()
             VStack(spacing: 6) {
-                Text("This did not load", bundle: .module)
+                Text("This did not load")
                     .appTextStyle(.headline)
                     .foregroundStyle(theme.colors.ink)
                 if !message.isEmpty {
@@ -55,7 +56,7 @@ public struct ProjectRecovery: View {
                 }
             }
             .arrive(delay: 0.05)
-            Button(action: retry) { Text("Try again", bundle: .module) }
+            Button(action: retry) { Text("Try again") }
                 .buttonStyle(.kodosi(.primary))
                 .accessibilityIdentifier("projects.retry")
                 .arrive(delay: 0.1)

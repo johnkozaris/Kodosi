@@ -22,6 +22,7 @@ public final class ProjectViewState {
     public internal(set) var pendingPost: ProjectMessage?
     public var returnedPost: (text: String, reason: String)?
     public internal(set) var sent = 0
+    public internal(set) var finishedTasks = 0
     public var failure: String?
     public internal(set) var loading = false
     public var readFailure: String?

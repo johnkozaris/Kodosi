@@ -110,7 +110,7 @@ public struct FriendCard<Trailing: View, Footer: View>: View {
 
 public struct FriendRequestCard: View {
     @Environment(\.theme) private var theme
-    let request: FriendRequestEntry
+    let request: PersonEntry
     let busy: Bool
     let identifier: String
     let decline: () -> Void
@@ -119,7 +119,7 @@ public struct FriendRequestCard: View {
     let report: (() -> Void)?
 
     public init(
-        request: FriendRequestEntry, busy: Bool = false, identifier: String, decline: @escaping () -> Void, accept: @escaping () -> Void,
+        request: PersonEntry, busy: Bool = false, identifier: String, decline: @escaping () -> Void, accept: @escaping () -> Void,
         block: (() -> Void)? = nil, report: (() -> Void)? = nil,
     ) {
         self.request = request
@@ -199,12 +199,12 @@ public struct FriendRequestCard: View {
 
 public struct BlockedCard: View {
     @Environment(\.theme) private var theme
-    let person: BlockedEntry
+    let person: PersonEntry
     let busy: Bool
     let identifier: String
     let unblock: () -> Void
 
-    public init(person: BlockedEntry, busy: Bool = false, identifier: String, unblock: @escaping () -> Void) {
+    public init(person: PersonEntry, busy: Bool = false, identifier: String, unblock: @escaping () -> Void) {
         self.person = person
         self.busy = busy
         self.identifier = identifier
@@ -235,12 +235,12 @@ public struct BlockedCard: View {
 
 public struct OutgoingRequestCard: View {
     @Environment(\.theme) private var theme
-    let request: FriendRequestEntry
+    let request: PersonEntry
     let busy: Bool
     let identifier: String
     let cancel: () -> Void
 
-    public init(request: FriendRequestEntry, busy: Bool = false, identifier: String, cancel: @escaping () -> Void) {
+    public init(request: PersonEntry, busy: Bool = false, identifier: String, cancel: @escaping () -> Void) {
         self.request = request
         self.busy = busy
         self.identifier = identifier

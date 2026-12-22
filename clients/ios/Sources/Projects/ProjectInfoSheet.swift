@@ -13,7 +13,6 @@ struct ProjectInfoSheet: View {
     @State private var confirmingEnd = false
     @State private var confirmingClear = false
     @State private var removing: ProjectMemberEntry?
-    @State private var memberAction = MemberAction()
     @State private var busy = false
     @State private var failure: String?
     @State private var done = 0
@@ -46,13 +45,7 @@ struct ProjectInfoSheet: View {
                     }
                     .frame(maxWidth: .infinity)
                     .padding(.top, 6)
-                    ProjectMembersSection(projectId: projectId, owner: owner) {
-                        removing = $0
-                    } block: {
-                        memberAction.block($0)
-                    } report: {
-                        memberAction.report($0)
-                    }
+                    ProjectMembersSection(projectId: projectId, owner: owner) { removing = $0 }
                     if owner {
                         inviteSection
                     }
@@ -128,7 +121,7 @@ struct ProjectInfoSheet: View {
             } message: { _ in
                 Text("They lose its sessions and conversation until you invite them again.")
             }
-            .memberAction($memberAction, people: model.people)
+            .asksAboutPeople()
         }
         .presentationDetents([.medium, .large])
         .kodosiSheet()

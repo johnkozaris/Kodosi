@@ -143,12 +143,9 @@ struct ProjectRepositoriesView: View {
     private func add(_ issue: ProjectIssue, from repository: ProjectRepository) {
         guard !workspace.busy else { return }
         workspace.busy = true
-        state.failure = nil
-        Task {
+        deps.commands.attempt { [projects = deps.projects] in
             defer { workspace.busy = false }
-            do {
-                try await deps.projects.importIssue(issue.number, from: repository.id, in: projectId)
-            } catch { state.failure = error.localizedDescription }
+            try await projects.importIssue(issue.number, from: repository.id, in: projectId)
         }
     }
 }

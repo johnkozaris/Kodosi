@@ -1,15 +1,39 @@
 import Foundation
 
-public struct FriendEntry: Decodable, Equatable, Identifiable, Sendable {
+/// Someone on Kodosi.
+public protocol Person: Identifiable {
+    var userId: String { get }
+    var handle: String { get }
+    var displayName: String { get }
+}
+
+public extension Person {
+    var id: String {
+        userId
+    }
+
+    var personName: String {
+        displayName.isEmpty ? handle : displayName
+    }
+
+    var person: PersonEntry {
+        PersonEntry(userId: userId, handle: handle, displayName: displayName)
+    }
+}
+
+public struct PersonEntry: Person, Decodable, Equatable, Sendable {
+    public let userId: String
+    public let handle: String
+    public let displayName: String
+}
+
+public struct FriendEntry: Person, Decodable, Equatable, Sendable {
     public let userId: String
     public let handle: String
     public let displayName: String
     public let verified: Bool
     public let identityState: String
     public let inviteNeeded: Bool
-    public var id: String {
-        userId
-    }
 
     public var identityChanged: Bool {
         identityState == "changed"
@@ -17,36 +41,6 @@ public struct FriendEntry: Decodable, Equatable, Identifiable, Sendable {
 
     public var isVerified: Bool {
         verified && !identityChanged
-    }
-
-    public var personName: String {
-        displayName.isEmpty ? handle : displayName
-    }
-}
-
-public struct FriendRequestEntry: Decodable, Equatable, Identifiable, Sendable {
-    public let userId: String
-    public let handle: String
-    public let displayName: String
-    public var id: String {
-        userId
-    }
-
-    public var personName: String {
-        displayName.isEmpty ? handle : displayName
-    }
-}
-
-public struct BlockedEntry: Decodable, Equatable, Identifiable, Sendable {
-    public let userId: String
-    public let handle: String
-    public let displayName: String
-    public var id: String {
-        userId
-    }
-
-    public var personName: String {
-        displayName.isEmpty ? handle : displayName
     }
 }
 
@@ -154,19 +148,12 @@ public struct ProjectEntry: Decodable, Equatable, Identifiable, Sendable {
     public let unread: Bool
 }
 
-public struct ProjectMemberEntry: Decodable, Equatable, Identifiable, Sendable {
+public struct ProjectMemberEntry: Person, Decodable, Equatable, Sendable {
     public let userId: String
     public let handle: String
     public let displayName: String
     public let isOwner: Bool
     public let friendOnlyTerminals: Int
-    public var id: String {
-        userId
-    }
-
-    public var personName: String {
-        displayName.isEmpty ? handle : displayName
-    }
 
     public func listedName(you userId: String?) -> String {
         self.userId == userId ? String(localized: "\(personName) (you)", bundle: .module) : personName

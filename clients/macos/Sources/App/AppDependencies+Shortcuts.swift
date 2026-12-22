@@ -25,7 +25,7 @@ extension AppDependencies {
         let inNotes = place == .notes
         guard chord.key != "↩" || !(inNotes || window.firstResponder is NSText) else { return false }
         guard canPerform(action) else {
-            return action.actsOnStage && (inNotes || workbench.stageTakesKeys && (workbench.section != .sessions || showsDosiCanvas))
+            return action.actsOnStage && (inNotes || workbench.keyboard.stageTakesKeys && (workbench.section != .sessions || showsDosiCanvas))
         }
         DispatchQueue.main.async { self.perform(action, number: number) }
         return true
@@ -35,7 +35,7 @@ extension AppDependencies {
     /// no field is being written in.
     private func leavesPage(in window: NSWindow?) -> Bool {
         guard let window, AppWindow(window) == .main, workbench.section == .settings || workbench.section == .people else { return false }
-        return workbench.stageTakesKeys && !window.hasKodosiOverlay && !(window.firstResponder is NSText)
+        return workbench.keyboard.stageTakesKeys && !window.hasKodosiOverlay && !(window.firstResponder is NSText)
     }
 
     func canPerform(_ action: AppShortcut) -> Bool {
@@ -47,7 +47,7 @@ extension AppDependencies {
             default: false
             }
         }
-        let shown = workbench.stageTakesKeys && workbench.section == .sessions && !showsDosiCanvas
+        let shown = workbench.keyboard.stageTakesKeys && workbench.section == .sessions && !showsDosiCanvas
         let selected = shown && workbench.selectedSessionId != nil
         let staged = shown && !workbench.stagedSessionIds.isEmpty
         return switch action {
@@ -61,7 +61,7 @@ extension AppDependencies {
         case .previousTerminal, .nextTerminal, .numberedTerminal: staged
         case .leftTerminal, .rightTerminal, .upTerminal, .downTerminal: selected
         case .layout: shown
-        case .close: workbench.stageTakesKeys
+        case .close: workbench.keyboard.stageTakesKeys
         case .newProject: account.isReady
         case .dosi: workbench.dosiOn
         case .stopDosi: dosi.busy && workbench.dosiOpen
@@ -130,7 +130,7 @@ extension AppDependencies {
 
     /// The session a command acts on: the one in front, unless a sheet or Dosi's canvas covers it.
     private var sessionInFront: RuntimeSession? {
-        workbench.stageTakesKeys && !showsDosiCanvas ? frontSessionId.flatMap(session) : nil
+        workbench.keyboard.stageTakesKeys && !showsDosiCanvas ? frontSessionId.flatMap(session) : nil
     }
 
     /// What a meeting recorded from the menu bar is for: the agent of the session in front, on this Mac.
@@ -141,7 +141,7 @@ extension AppDependencies {
     /// Dosi takes Find while the keyboard is in its panel or no session is in front. Otherwise the chat of that session does.
     private var findTarget: WorkbenchState.FindTarget? {
         let session = sessionInFront
-        if workbench.dosiOpen, !workbench.sidebarCollapsed, !dosi.items.isEmpty, workbench.writing == .dosi || session == nil {
+        if workbench.dosiOpen, !workbench.sidebarCollapsed, !dosi.items.isEmpty, workbench.keyboard.writing == .dosi || session == nil {
             return .dosi
         }
         guard let session, workbench.showsChat(session), !session.showsChatProgress else { return nil }

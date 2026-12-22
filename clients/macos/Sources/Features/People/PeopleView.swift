@@ -5,6 +5,7 @@ import SwiftUI
 struct PeopleView: View {
     @Environment(AppDependencies.self) private var deps
     @Environment(\.theme) private var theme
+    @Environment(\.personActions) private var personActions
     @State private var pendingRemoval: FriendEntry?
     @State private var copied = false
     @State private var sending = false
@@ -42,9 +43,9 @@ struct PeopleView: View {
                                 } accept: {
                                     deps.people.accept(request)
                                 } block: {
-                                    deps.workbench.blocking = BlockTarget(handle: request.handle, name: request.personName)
+                                    personActions.block(request)
                                 } report: {
-                                    deps.workbench.overlay = .report(ReportTarget(userId: request.userId, handle: request.handle, name: request.personName))
+                                    personActions.report(request)
                                 }
                                 .transition(AnyTransition.rise)
                             }
@@ -65,7 +66,7 @@ struct PeopleView: View {
                         LazyVGrid(columns: [GridItem(.adaptive(minimum: 260, maximum: 360), spacing: 14, alignment: .top)], alignment: .leading, spacing: 14) {
                             ForEach(deps.people.friends.enumerated(), id: \.element.id) { index, friend in
                                 FriendItem(friend: friend) { pendingRemoval = friend } block: {
-                                    deps.workbench.blocking = BlockTarget(handle: friend.handle, name: friend.personName)
+                                    personActions.block(friend.person)
                                 }
                                 .arrive(delay: 0.04 * Double(min(index, 8) + 2))
                             }
@@ -105,7 +106,7 @@ struct PeopleView: View {
 
     private func copyInvite() {
         deps.commands.attempt {
-            try await deps.copyText(deps.people.invite())
+            try await Pasteboard.copy(deps.people.invite())
             copied = true
         }
     }
@@ -173,6 +174,7 @@ private struct ShowsFriend: ViewModifier {
 private struct FriendItem: View {
     @Environment(AppDependencies.self) private var deps
     @Environment(\.theme) private var theme
+    @Environment(\.personActions) private var personActions
     @State private var verifying = false
     @State private var invite = ""
     let friend: FriendEntry
@@ -233,7 +235,7 @@ private struct FriendItem: View {
     }
 
     private func report() {
-        deps.workbench.overlay = .report(ReportTarget(userId: friend.userId, handle: friend.handle, name: friend.personName))
+        personActions.report(friend.person)
     }
 
     private func toggleVerify() {

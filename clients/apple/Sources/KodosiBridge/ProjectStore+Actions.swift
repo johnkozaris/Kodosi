@@ -57,6 +57,7 @@ public extension ProjectStore {
         if let note, state.notes[task.id] == note {
             state.notes[task.id] = nil
         }
+        if change == .close { state.finishedTasks += 1 }
     }
 
     func addRepository(_ address: String, to projectId: String) async throws {

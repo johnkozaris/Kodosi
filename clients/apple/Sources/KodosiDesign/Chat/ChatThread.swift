@@ -104,7 +104,6 @@ private struct ChatTranscript: View {
     @Environment(\.theme) private var theme
     @Environment(\.chatTileCount) private var tileCount
     @Environment(\.onScreen) private var onScreen
-    @Environment(\.scenePhase) private var scenePhase
     let chat: SessionChat
     let agent: AgentKind
     let me: String?
@@ -154,8 +153,7 @@ private struct ChatTranscript: View {
                         Color.clear.frame(height: 16).id("latest")
                     }
                 }
-                .followsEnd($following, position: $position, atEnd: $endShown, holding: $finding)
-                .defaultScrollAnchor(following && !finding ? .bottomLeading : nil, for: .sizeChanges)
+                .followsEnd($following, position: $position, holding: $finding, atEnd: $endShown, marker: reader)
                 .scrollIndicators(.automatic)
                 .scrollDismissesKeyboard(.interactively)
                 .overlay {
@@ -166,16 +164,6 @@ private struct ChatTranscript: View {
                         }
                     }
                     .animation(theme.motion.fade, value: empty)
-                }
-                .onChange(of: onScreen) { _, shown in
-                    if shown, following, !finding, !parts.isEmpty {
-                        snapToEnd(reader)
-                    }
-                }
-                .onChange(of: scenePhase) { _, phase in
-                    if phase == .active, onScreen, following, !finding, !parts.isEmpty {
-                        snapToEnd(reader)
-                    }
                 }
                 .onChange(of: parts.isEmpty) { wasEmpty, isEmpty in
                     if wasEmpty, !isEmpty, following, !finding {

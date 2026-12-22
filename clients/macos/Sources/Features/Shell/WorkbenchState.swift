@@ -1,4 +1,5 @@
 import Foundation
+import KodosiApp
 import KodosiBridge
 import KodosiKit
 import Observation
@@ -16,12 +17,7 @@ final class WorkbenchState {
     /// What the person opened over the window. There is one at a time.
     enum Overlay: Equatable {
         case launcher(LauncherRequest), palette, newProject, history, machines
-        case share(String), details(String), meeting(MeetingTarget), report(ReportTarget)
-    }
-
-    /// A message box beside the sessions.
-    enum MessageBox {
-        case dosi, project
+        case share(String), details(String), meeting(MeetingTarget), report(PersonEntry)
     }
 
     /// The conversation that Find in chat opens its field in.
@@ -42,7 +38,7 @@ final class WorkbenchState {
                 workSection = oldValue
             }
             if section != oldValue {
-                stopWriting(in: .project)
+                keyboard.stopWriting(in: .project)
             }
         }
     }
@@ -63,10 +59,7 @@ final class WorkbenchState {
     @ObservationIgnored var tileRoom: CGSize?
     var closeRequest: String?
     var findRequest: FindTarget?
-    var stageTakesKeys = true
-    /// The box that the person writes in. A session takes the keyboard from it only when the person picks one, and
-    /// after a sheet the box gets the keyboard back.
-    private(set) var writing: MessageBox?
+    let keyboard = Keyboard()
     private(set) var canvasSessionId: String?
     var canvasWide = false
     var canvasWidth: CGFloat?
@@ -75,7 +68,7 @@ final class WorkbenchState {
     var overlay: Overlay?
     var historyProvider: Provider = .claude
     var shownMachine: String?
-    var blocking: BlockTarget?
+    var blocking: PersonEntry?
     var friendDraft = ""
     var shownFriend: String?
     private(set) var groupUnreads = false
@@ -93,7 +86,7 @@ final class WorkbenchState {
     var selectedProjectId: String? {
         didSet {
             if selectedProjectId != oldValue {
-                stopWriting(in: .project)
+                keyboard.stopWriting(in: .project)
             }
             if selectedProjectId == nil, section == .projects {
                 section = .sessions
@@ -203,26 +196,14 @@ final class WorkbenchState {
         }
     }
 
-    func write(in box: MessageBox) {
-        if writing != box {
-            writing = box
-        }
-    }
-
-    func stopWriting(in box: MessageBox? = nil) {
-        if writing != nil, box == nil || writing == box {
-            writing = nil
-        }
-    }
-
     private func pick() {
-        stopWriting()
+        keyboard.stopWriting()
         picks += 1
     }
 
     private func returnKeys() {
-        guard writing == .dosi else { return }
-        writing = nil
+        guard keyboard.writing == .dosi else { return }
+        keyboard.stopWriting()
         keysReturned += 1
     }
 
@@ -619,7 +600,7 @@ extension WorkbenchState {
     func askDosi() {
         openDosi()
         guard dosiOpen else { return }
-        write(in: .dosi)
+        keyboard.write(in: .dosi)
         dosiAsked = true
     }
 }

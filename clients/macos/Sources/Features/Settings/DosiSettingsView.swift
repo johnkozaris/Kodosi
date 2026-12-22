@@ -83,7 +83,7 @@ struct DosiSettingsView: View {
                     } trailing: {
                         HStack(spacing: 6) {
                             IconButton(title: "Copy the command", symbol: .copy, identifier: "settings.dosi.\(info.agent).copy", size: 26) {
-                                deps.copyText(info.install)
+                                Pasteboard.copy(info.install)
                             }
                             AgentInstallKey(launcher: deps.launcher, agent: info.agent, identifier: "settings.dosi.\(info.agent)")
                         }

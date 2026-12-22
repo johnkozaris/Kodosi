@@ -26,6 +26,7 @@ struct FriendDetailView: View {
                 .background(theme.colors.surface)
             }
         }
+        .asksAboutPeople()
         .onChange(of: friend == nil) { _, gone in
             if gone {
                 dismiss()
@@ -38,9 +39,8 @@ private struct FriendDetailList: View {
     @Environment(AppModel.self) private var model
     @Environment(\.theme) private var theme
     @Environment(\.openRoute) private var openRoute
+    @Environment(\.personActions) private var personActions
     @State private var confirmingRemoval = false
-    @State private var blocking = false
-    @State private var reporting = false
     let friend: FriendEntry
 
     private var people: PeopleStore {
@@ -115,13 +115,13 @@ private struct FriendDetailList: View {
                     .buttonStyle(ListRowButtonStyle())
                     .disabled(people.isBusy(friend.handle))
                     .accessibilityIdentifier("people.detail.remove")
-                    Button { blocking = true } label: {
+                    Button { personActions.block(friend.person) } label: {
                         ListRow(String(localized: "Block"), symbol: .block, tint: TileTint.red, titleColor: theme.colors.danger)
                     }
                     .buttonStyle(ListRowButtonStyle())
                     .disabled(people.isBusy(friend.handle))
                     .accessibilityIdentifier("people.detail.block")
-                    Button { reporting = true } label: {
+                    Button { personActions.report(friend.person) } label: {
                         ListRow(String(localized: "Report"), symbol: .flag, tint: TileTint.red, titleColor: theme.colors.danger)
                     }
                     .buttonStyle(ListRowButtonStyle())
@@ -134,8 +134,6 @@ private struct FriendDetailList: View {
                 } message: {
                     Text("You stop sharing sessions with each other, and each of you leaves the projects that the other owns. Kodosi does not undo the commands that they already ran.")
                 }
-                .blockConfirmation(isPresented: $blocking, name: friend.personName) { people.block(handle: friend.handle) }
-                .reportSheet($reporting, handle: friend.handle, name: friend.personName, key: friend.userId)
             }
             .settingsPage()
         }

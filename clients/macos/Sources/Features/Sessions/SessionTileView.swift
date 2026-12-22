@@ -223,7 +223,7 @@ struct SessionTileView: View, Equatable {
 
     private func selectChat() {
         guard chatInteractive else { return }
-        deps.workbench.stopWriting()
+        deps.workbench.keyboard.stopWriting()
         if !projectEmbedded, !isSelected { select() }
         if deps.typeAhead.isHolding {
             let chat = deps.chats.chat(session.id)

@@ -29,7 +29,7 @@ struct AppShell: View {
                     VStack(spacing: 0) {
                         destination.frame(maxWidth: .infinity, maxHeight: .infinity)
                             .environment(\.terminalInteractionEnabled, terminalsInteractive)
-                            .environment(\.takesKeys, workbench.writing == nil)
+                            .environment(\.takesKeys, workbench.keyboard.writing == nil)
                         if deps.listener.target != nil || !workbench.dosiOpen || workbench.sidebarCollapsed,
                            deps.listener.busy || deps.listener.audioIssue != nil
                         {
@@ -90,7 +90,8 @@ struct AppShell: View {
         .environment(\.allowScreen, AllowScreenAction { [theme] grant in
             PrivacyGuide.shared.show(grant == .recording ? .screenRecording : .accessibility, theme: theme)
         })
-        .blockConfirmation(item: $workbench.blocking, name: \.name) { target in deps.people.block(handle: target.handle) }
+        .asksBeforeBlocking($workbench.blocking)
+        .environment(\.personActions, PersonActions(block: { workbench.blocking = $0 }, report: { workbench.overlay = .report($0) }))
         .onChange(of: workbench.stagedSessionIds) { _, _ in
             Task { @MainActor in deps.reconcileTerminals() }
         }
@@ -105,7 +106,7 @@ struct AppShell: View {
             }
         }
         .background(VisibleReporter())
-        .onChange(of: terminalsInteractive, initial: true) { _, open in workbench.stageTakesKeys = open }
+        .onChange(of: terminalsInteractive, initial: true) { _, open in workbench.keyboard.stageTakesKeys = open }
     }
 
     @ContentBuilder
@@ -146,7 +147,9 @@ struct AppShell: View {
         case .deviceOffer:
             SheetLayer(close: deps.account.endOffer, content: { DeviceOfferSheet() })
         case let .opened(.report(person)):
-            SheetLayer(close: close, content: { ReportSheet(person: person) })
+            SheetLayer(close: close, content: {
+                ReportPerson(person) { deps.workbench.close(.report(person)) }.padding(28).frame(width: 420)
+            })
         case let .opened(.details(id)):
             SheetLayer(close: close, content: {
                 if let session = deps.session(id) {
@@ -287,6 +290,6 @@ private struct VisibleReporter: View {
             .onChange(of: deps.frontSessionId) { _, _ in deps.followCanvas() }
             .onChange(of: deps.viewedDosiCanvas, initial: true) { _, _ in deps.viewDosiCanvas() }
             .onChange(of: deps.dosi.canvases) { _, _ in deps.followDosiCanvas() }
-            .onChange(of: deps.workbench.writing) { _, _ in deps.followDosiCanvas() }
+            .onChange(of: deps.workbench.keyboard.writing) { _, _ in deps.followDosiCanvas() }
     }
 }
