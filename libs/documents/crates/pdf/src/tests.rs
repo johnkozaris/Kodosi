@@ -385,6 +385,45 @@ fn a_redaction_leaves_the_words_nowhere_and_the_rest_in_place() {
 }
 
 #[test]
+fn what_a_redaction_takes_leaves_the_lists_that_pages_share() {
+    let scan = "q 100 0 0 20 260 595 cm /Scan Do Q";
+    let nothing = text("second page", 260, 600);
+    for (first, second, left) in [
+        ("/Form Do ", nothing.as_str(), 0),
+        (scan, nothing.as_str(), 0),
+        // Another page still shows it.
+        ("/Form Do ", "/Form Do ", 1),
+        (scan, scan, 1),
+    ] {
+        for apart in [false, true] {
+            let mut document = pdf_of(&[first, second]);
+            let pages = document.get_pages();
+            let copy = document.add_object(Stream::new(Dictionary::new(), b"secret".to_vec()));
+            let page = document.get_dictionary_mut(pages[&1]).unwrap();
+            page.set("Thumb", copy);
+            page.set("PieceInfo", dictionary! { "Drawing" => copy });
+            let mut resources = page.remove(b"Resources").unwrap();
+            let root = page.get(b"Parent").and_then(Object::as_reference).unwrap();
+            if apart {
+                let listed = resources.as_dict_mut().unwrap().remove(b"XObject").unwrap();
+                let listed = document.add_object(listed);
+                resources.as_dict_mut().unwrap().set("XObject", listed);
+            }
+            let page = document.get_dictionary_mut(pages[&2]).unwrap();
+            page.remove(b"Resources");
+            let root = document.get_dictionary_mut(root).unwrap();
+            root.set("Resources", resources);
+            let file = bytes(document);
+            let mut open = Open::<Pdf>::new(&file);
+            open.edit(redaction());
+            let new = open.save(&file);
+            assert_eq!(count(&new, "secret"), left, "{first} {second} {apart}");
+            assert!(left == 1 || text_of(&new, 2).contains("second page"));
+        }
+    }
+}
+
+#[test]
 fn a_redaction_changes_only_the_drawing_of_a_form_that_it_meets() {
     let twice = "q /Stamps Do Q q 1 0 0 1 0 100 cm /Stamps Do Q";
     let file = bytes(pdf_of(&[twice, "/Stamps Do"]));

@@ -99,39 +99,156 @@ fn fresh_xobject_name(used: &mut HashSet<Vec<u8>>, counter: &mut usize) -> Vec<u
     }
 }
 
-fn with_replaced_xobjects(
-    document: &mut Document,
+fn with_forms(
+    document: &Document,
     resources: &Dictionary,
-    replacements: &[(Vec<u8>, ObjectId)],
-    removed: &[Vec<u8>],
+    forms: &[(Vec<u8>, ObjectId)],
 ) -> Dictionary {
-    let mut next_resources = resources.clone();
-    let mut xobjects = resources
+    let mut resources = resources.clone();
+    let mut listed = resources
         .get(b"XObject")
         .ok()
         .and_then(|object| dictionary_of(document, object))
         .unwrap_or_default();
-    for name in removed {
-        xobjects.remove(name);
+    for (name, id) in forms {
+        listed.set(name.clone(), Object::Reference(*id));
     }
-    for (name, new_id) in replacements {
-        xobjects.set(name.clone(), Object::Reference(*new_id));
+    resources.set("XObject", Object::Dictionary(listed));
+    resources
+}
+
+fn names_drawn(content: &[u8]) -> Result<Vec<Vec<u8>>, String> {
+    let operations = Content::decode(content).map_err(failed)?.operations;
+    Ok(operations
+        .into_iter()
+        .filter(|operation| operation.operator == "Do")
+        .filter_map(|operation| Some(operation.operands.first()?.as_name().ok()?.to_owned()))
+        .collect())
+}
+
+/// Takes the pictures and forms that the redaction replaced out of every list in the file, unless
+/// something else still draws them. Pages can share a list, and would keep what they never drew.
+fn forget_undrawn(document: &mut Document, replaced: &HashSet<ObjectId>) -> Result<(), String> {
+    if replaced.is_empty() {
+        return Ok(());
     }
-    next_resources.set("XObject", Object::Dictionary(xobjects));
-    next_resources
+    let mut drawn = HashSet::new();
+    let mut names = HashSet::new();
+    let mut note = |content: &[u8], resources: Option<Dictionary>| -> Result<(), String> {
+        for name in names_drawn(content)? {
+            match resources
+                .as_ref()
+                .and_then(|listed| xobject(document, listed, &name))
+            {
+                Some(id) => _ = drawn.insert(id),
+                // A form without a list of its own draws from the list of its page.
+                None => _ = names.insert(name),
+            }
+        }
+        Ok(())
+    };
+    for page in document.page_iter() {
+        let content = document
+            .get_page_content_with_limit(page, DEFAULT_MAX_DECOMPRESSED_SIZE)
+            .map_err(failed)?;
+        note(&content, Some(resources_of(document, page)))?;
+    }
+    for object in document.objects.values() {
+        let Ok(dictionary) = object
+            .as_dict()
+            .or_else(|_| object.as_stream().map(|stream| &stream.dict))
+        else {
+            continue;
+        };
+        let resources = dictionary
+            .get(b"Resources")
+            .ok()
+            .and_then(|resources| dictionary_of(document, resources));
+        let is_form = dictionary
+            .get(b"Subtype")
+            .and_then(Object::as_name)
+            .is_ok_and(|kind| kind == b"Form");
+        let mut contents = Vec::new();
+        if let Ok(stream) = object.as_stream()
+            && (is_form || resources.is_some())
+        {
+            contents.push(stream);
+        }
+        // The letters of a font can be drawings too.
+        if let Ok(letters) = dictionary.get_deref(b"CharProcs", document) {
+            let letters = letters.as_dict().map_err(failed)?;
+            contents.extend(letters.iter().filter_map(|(_, letter)| {
+                let (_, letter) = document.dereference(letter).ok()?;
+                letter.as_stream().ok()
+            }));
+        }
+        for stream in contents {
+            let content = stream
+                .decompressed_content_with_limit(DEFAULT_MAX_DECOMPRESSED_SIZE)
+                .map_err(failed)?;
+            note(&content, resources.clone())?;
+        }
+    }
+    let stays = |name: &Vec<u8>, listed: &mut Object| {
+        !listed
+            .as_reference()
+            .is_ok_and(|id| replaced.contains(&id) && !drawn.contains(&id))
+            || names.contains(name)
+    };
+    let mut shared = Vec::new();
+    for object in document.objects.values_mut() {
+        let dictionary = match object {
+            Object::Dictionary(dictionary) => dictionary,
+            Object::Stream(stream) => &mut stream.dict,
+            _ => continue,
+        };
+        let resources = match dictionary.get_mut(b"Resources") {
+            Ok(Object::Dictionary(resources)) => resources,
+            _ => dictionary,
+        };
+        match resources.get_mut(b"XObject") {
+            Ok(Object::Dictionary(listed)) => listed.as_hashmap_mut().retain(stays),
+            Ok(Object::Reference(id)) => shared.push(*id),
+            _ => {}
+        }
+    }
+    for id in shared {
+        if let Ok(listed) = document.get_dictionary_mut(id) {
+            listed.as_hashmap_mut().retain(stays);
+        }
+    }
+    document.prune_objects();
+    Ok(())
+}
+
+/// Drops the copies of a drawing that other programs keep beside it.
+fn forget_copies(dictionary: &mut Dictionary) {
+    for name in [b"PieceInfo".as_slice(), b"Metadata", b"Thumb"] {
+        dictionary.remove(name);
+    }
+}
+
+fn resources_of(document: &Document, page: ObjectId) -> Dictionary {
+    document
+        .get_dictionary(page)
+        .ok()
+        .and_then(|dictionary| inherited(document, dictionary, b"Resources"))
+        .and_then(|resources| dictionary_of(document, resources))
+        .unwrap_or_default()
 }
 
 struct OperationsResult {
     kept: Vec<Operation>,
     modified: bool,
-    replacements: Vec<(Vec<u8>, ObjectId)>,
-    removed_xobjects: Vec<Vec<u8>>,
+    forms: Vec<(Vec<u8>, ObjectId)>,
     unclosed_q: usize,
 }
 
 struct Redaction<'r> {
     document: &'r mut Document,
     rects: &'r [[f64; 4]],
+    /// The pictures and forms that this page no longer draws as they were.
+    replaced: HashSet<ObjectId>,
 }
 
 impl Redaction<'_> {
@@ -144,10 +261,8 @@ impl Redaction<'_> {
     ) -> Result<OperationsResult, String> {
         let mut kept = Vec::with_capacity(operations.len());
         let mut modified = false;
-        let mut replacements: Vec<(Vec<u8>, ObjectId)> = Vec::new();
+        let mut forms: Vec<(Vec<u8>, ObjectId)> = Vec::new();
         let mut used_xobjects = xobject_names(self.document, resources);
-        let mut kept_xobjects: HashSet<Vec<u8>> = HashSet::new();
-        let mut dropped_xobjects: HashSet<Vec<u8>> = HashSet::new();
         let mut next_xobject = 0usize;
         let mut path_ops: Vec<Operation> = Vec::new();
         let mut path_points: Vec<(f64, f64)> = Vec::new();
@@ -211,36 +326,14 @@ impl Redaction<'_> {
             }
 
             if operation.operator == "Do" {
-                let original_name = operation
-                    .operands
-                    .first()
-                    .and_then(|name| name.as_name().ok())
-                    .map(ToOwned::to_owned);
                 match self.object(&operation, resources, &state, depth)? {
-                    ObjectOutcome::Keep => {
-                        if let Some(name) = original_name {
-                            kept_xobjects.insert(name);
-                        }
-                        kept.push(operation);
-                    }
-                    ObjectOutcome::Remove => {
-                        if let Some(name) = original_name {
-                            dropped_xobjects.insert(name);
-                        }
-                        removed = true;
-                    }
+                    ObjectOutcome::Keep => kept.push(operation),
+                    ObjectOutcome::Remove => removed = true,
                     ObjectOutcome::ReplaceForm { new_id } => {
-                        if let Some(name) = original_name {
-                            dropped_xobjects.insert(name);
-                        }
                         removed = true;
                         let fresh = fresh_xobject_name(&mut used_xobjects, &mut next_xobject);
-                        replacements.push((fresh.clone(), new_id));
-                        let mut rewritten = operation;
-                        if let Some(first) = rewritten.operands.first_mut() {
-                            *first = Object::Name(fresh);
-                        }
-                        kept.push(rewritten);
+                        kept.push(Operation::new("Do", vec![Object::Name(fresh.clone())]));
+                        forms.push((fresh, new_id));
                     }
                 }
             } else if state.step(&operation, self.rects) {
@@ -263,15 +356,10 @@ impl Redaction<'_> {
         for mark in marks_to_empty {
             forget_words(self.document, resources, &mut kept[mark])?;
         }
-        let removed_xobjects = dropped_xobjects
-            .into_iter()
-            .filter(|name| !kept_xobjects.contains(name))
-            .collect();
         Ok(OperationsResult {
             kept,
             modified,
-            replacements,
-            removed_xobjects,
+            forms,
             unclosed_q: state.stack.len(),
         })
     }
@@ -296,21 +384,20 @@ impl Redaction<'_> {
             .and_then(|stream| stream.dict.get(b"Subtype"))
             .and_then(Object::as_name)
             .map_err(|_| unsure(name))?;
-        match kind {
-            b"Image" => Ok(if hits(state.image_box(), self.rects) {
-                ObjectOutcome::Remove
-            } else {
-                ObjectOutcome::Keep
-            }),
-            b"Form" if depth < DEEPEST_FORM => {
-                if let Some(new_id) = self.form(id, resources, state, depth + 1)? {
-                    Ok(ObjectOutcome::ReplaceForm { new_id })
-                } else {
-                    Ok(ObjectOutcome::Keep)
-                }
-            }
-            _ => Err(unsure(name)),
+        let outcome = match kind {
+            b"Image" if hits(state.image_box(), self.rects) => ObjectOutcome::Remove,
+            b"Image" => ObjectOutcome::Keep,
+            b"Form" if depth < DEEPEST_FORM => self
+                .form(id, resources, state, depth + 1)?
+                .map_or(ObjectOutcome::Keep, |new_id| ObjectOutcome::ReplaceForm {
+                    new_id,
+                }),
+            _ => return Err(unsure(name)),
+        };
+        if !matches!(outcome, ObjectOutcome::Keep) {
+            self.replaced.insert(id);
         }
+        Ok(outcome)
     }
 
     fn form(
@@ -357,7 +444,7 @@ impl Redaction<'_> {
             ..state.now
         });
         let result = self.operations(operations, &resources, start, depth)?;
-        if !result.modified && result.replacements.is_empty() {
+        if !result.modified {
             return Ok(None);
         }
         let content = Content {
@@ -366,15 +453,9 @@ impl Redaction<'_> {
         .encode()
         .map_err(failed)?;
         let mut cloned = stream;
-        if !result.replacements.is_empty() || !result.removed_xobjects.is_empty() {
-            let updated = with_replaced_xobjects(
-                self.document,
-                &resources,
-                &result.replacements,
-                &result.removed_xobjects,
-            );
-            cloned.dict.set("Resources", Object::Dictionary(updated));
-        }
+        forget_copies(&mut cloned.dict);
+        let resources = with_forms(self.document, &resources, &result.forms);
+        cloned.dict.set("Resources", resources);
         cloned.set_plain_content(content);
         Ok(Some(self.document.add_object(cloned)))
     }
@@ -410,12 +491,7 @@ pub(crate) fn redact(file: &[u8], page: ObjectId, rects: &[[f64; 4]]) -> Result<
         );
     }
     let mut document = Document::load_mem(file).map_err(failed)?;
-    let resources = document
-        .get_dictionary(page)
-        .ok()
-        .and_then(|dictionary| inherited(&document, dictionary, b"Resources"))
-        .and_then(|resources| dictionary_of(&document, resources))
-        .unwrap_or_default();
+    let resources = resources_of(&document, page);
     let content = document
         .get_page_content_with_limit(page, DEFAULT_MAX_DECOMPRESSED_SIZE)
         .map_err(failed)?;
@@ -423,6 +499,7 @@ pub(crate) fn redact(file: &[u8], page: ObjectId, rects: &[[f64; 4]]) -> Result<
     let mut redaction = Redaction {
         document: &mut document,
         rects,
+        replaced: HashSet::new(),
     };
     let start = State::new(Graphics {
         matrix: IDENTITY,
@@ -434,6 +511,7 @@ pub(crate) fn redact(file: &[u8], page: ObjectId, rects: &[[f64; 4]]) -> Result<
         rise: 0.0,
     });
     let result = redaction.operations(operations, &resources, start, 0)?;
+    let replaced = redaction.replaced;
     let mut wrapped =
         Vec::with_capacity(result.kept.len() + result.unclosed_q + 2 + rects.len() * 2 + 3);
     wrapped.push(Operation::new("q", Vec::new()));
@@ -447,22 +525,16 @@ pub(crate) fn redact(file: &[u8], page: ObjectId, rects: &[[f64; 4]]) -> Result<
     }
     .encode()
     .map_err(failed)?;
-    let added = document.add_object(Stream::new(Dictionary::new(), content));
-    if !result.replacements.is_empty() || !result.removed_xobjects.is_empty() {
-        let updated = with_replaced_xobjects(
-            &mut document,
-            &resources,
-            &result.replacements,
-            &result.removed_xobjects,
-        );
-        let dictionary = document.get_dictionary_mut(page).map_err(failed)?;
-        dictionary.set("Resources", Object::Dictionary(updated));
-    }
+    let content = document.add_object(Stream::new(Dictionary::new(), content));
+    let resources = with_forms(&document, &resources, &result.forms);
     let dictionary = document.get_dictionary_mut(page).map_err(failed)?;
-    dictionary.set("Contents", Object::Reference(added));
+    forget_copies(dictionary);
+    dictionary.set("Resources", resources);
+    dictionary.set("Contents", content);
     let removed_annots = remove_notes(&mut document, page, rects).map_err(failed)?;
     strip_redacted_metadata(&mut document, &removed_annots);
     document.prune_objects();
+    forget_undrawn(&mut document, &replaced)?;
     let mut bytes = Vec::with_capacity(file.len());
     document.save_to(&mut bytes).map_err(failed)?;
     Ok(bytes)
