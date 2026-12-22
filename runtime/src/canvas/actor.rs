@@ -564,7 +564,6 @@ impl Actor {
             key => self.files.contains(key),
         };
         let canvas = Canvas {
-            sequence: self.stamp.now(),
             desktop_revision: *self.desktop_revision.borrow(),
             items: self.files.items(),
             browser: self.browser.as_ref().map(|(_, updates)| updates.snapshot()),

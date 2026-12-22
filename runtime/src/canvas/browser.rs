@@ -12,8 +12,8 @@ use tokio_util::{sync::CancellationToken, task::AbortOnDropHandle};
 use uuid::Uuid;
 
 use super::{
-    BrowserAct, BrowserAction, BrowserDoing, BrowserHighlight, BrowserPoint, BrowserState,
-    BrowserTab, CanvasAnswer, CanvasBrowser, PipeEnds,
+    BrowserAct, BrowserDoing, BrowserHighlight, BrowserPoint, BrowserState, BrowserTab,
+    CanvasAnswer, CanvasBrowser, PipeEnds,
     browser_agent::{
         AgentBrowser, BrowserCommand, History, QUICK_LIMIT, Run, blocked, box_arguments,
         refused_error,
@@ -52,6 +52,7 @@ struct Highlighted {
 }
 
 struct Display {
+    size: (u32, u32),
     canvas: CanvasBrowser,
     address: Option<String>,
     tracked: Option<Highlighted>,
@@ -143,22 +144,19 @@ impl Browser {
         host: Arc<BrowserHost>,
         stamp: Stamp,
     ) -> (Arc<Self>, Updates) {
-        let (width, height) = FIRST_SIZE;
         let own_sign_ins = *session.shared.borrow();
         let (events, receiver) = mpsc::channel(super::PIPE_QUEUE);
         let (state, watch) = watch::channel(Display {
+            size: FIRST_SIZE,
             address: None,
             tracked: None,
             canvas: CanvasBrowser {
                 state: BrowserState::Asleep,
                 changed: stamp.next(),
                 tabs: Vec::new(),
-                width,
-                height,
                 getting: None,
                 doing: None,
                 highlight: None,
-                last: None,
                 problem: None,
                 own_sign_ins,
             },
@@ -289,7 +287,8 @@ impl Browser {
             let address =
                 kept_address(&window.tabs).filter(|url| Some(*url) != display.address.as_deref());
             let state = &display.canvas;
-            let resized = (state.width, state.height) != (window.width, window.height);
+            let size = (window.width, window.height);
+            let resized = display.size != size;
             if !resized
                 && state.tabs == tabs
                 && address.is_none()
@@ -311,12 +310,11 @@ impl Browser {
             {
                 display.clear();
             }
+            display.size = size;
             let state = &mut display.canvas;
             remeasure = resized && state.highlight.is_some();
             state.state = BrowserState::Awake;
             state.tabs = tabs;
-            state.width = window.width;
-            state.height = window.height;
             state.problem = None;
             true
         });
@@ -427,13 +425,8 @@ impl Browser {
                 Some(target) => self.point(&folder, window, target).await,
                 None => None,
             };
-            let doer = agent.clone();
             self.change(|state| {
-                state.doing = Some(BrowserDoing {
-                    agent: doer,
-                    kind,
-                    point,
-                });
+                state.doing = Some(BrowserDoing { agent, kind, point });
             });
             if point.is_some() {
                 tokio::time::sleep(POINTER_LEAD).await;
@@ -446,11 +439,7 @@ impl Browser {
                     .await
             }
         };
-        let action = acting.then(|| BrowserAction {
-            agent,
-            words: command.words(),
-        });
-        self.finish(action);
+        self.finish(acting);
         let run = run.map_err(|problem| self.problem(problem))?;
         Ok(history.format_answer(run, session, used))
     }
@@ -502,10 +491,6 @@ impl Browser {
                 at,
             });
             state.doing = None;
-            state.last = Some(BrowserAction {
-                agent,
-                words: command.words(),
-            });
             state.changed = at;
         });
         // A subsequent show command must not overtake this focus change.
@@ -615,11 +600,10 @@ impl Browser {
         }))
     }
 
-    fn finish(&self, action: Option<BrowserAction>) {
+    fn finish(&self, acted: bool) {
         self.change(|state| {
             state.doing = None;
-            if let Some(action) = action {
-                state.last = Some(action);
+            if acted {
                 state.changed = self.stamp.next();
             }
         });

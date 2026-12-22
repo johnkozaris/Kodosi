@@ -93,7 +93,6 @@ pub(crate) fn append_part(
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Canvas {
-    pub sequence: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub desktop_revision: Option<u64>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -190,16 +189,12 @@ pub struct CanvasBrowser {
     pub changed: u64,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub tabs: Vec<BrowserTab>,
-    pub width: u32,
-    pub height: u32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub getting: Option<u8>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub doing: Option<BrowserDoing>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub highlight: Option<BrowserHighlight>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub last: Option<BrowserAction>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub problem: Option<crate::text::Text>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -221,13 +216,6 @@ pub struct BrowserTab {
     pub title: String,
     pub url: String,
     pub active: bool,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct BrowserAction {
-    pub agent: String,
-    pub words: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
@@ -449,10 +437,6 @@ impl CanvasBrowser {
                     && highlight.width <= MOST_SIDE
                     && highlight.height <= MOST_SIDE
             })
-            && self
-                .last
-                .as_ref()
-                .is_none_or(|last| bounded(&last.agent, 64) && bounded(&last.words, 256))
             && self
                 .problem
                 .as_ref()
