@@ -107,11 +107,14 @@ async fn a_working_agent_gets_the_project_message_that_names_its_terminal_unless
     ])));
     // Revoking only this author must retire both an approved, blocked
     // message and an outstanding check, even if the person joins again.
-    for users in [vec![], vec!["ana"]] {
-        runtime.sharing_changed(&json!({
-            "sessionId": id, "incarnationId": terminal.incarnation_id,
-            "sharedWith": users, "projectId": project, "projectSequence": 1
-        }));
+    for users in [vec![], vec!["ana".to_owned()]] {
+        runtime.sharing_changed(SessionSharing {
+            session: id,
+            incarnation: terminal.incarnation_id,
+            shared_with: users,
+            project: Some(Uuid::parse_str(&project).unwrap()),
+            project_sequence: 1,
+        });
     }
     approve(&mut runtime).await;
     assert!(runtime.mentions.waiting.is_empty());

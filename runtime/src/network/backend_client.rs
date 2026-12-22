@@ -18,7 +18,8 @@ use uuid::Uuid;
 use zeroize::Zeroizing;
 
 use super::{
-    BackendConfig, BackendEvent, BackendReply, Error, Identity, RemoteConnection, Result, crypto,
+    BackendConfig, BackendEvent, BackendReply, Error, Identity, NetworkEvent, RemoteConnection,
+    Result, crypto,
     http::{Credentials, Http},
     invalid, terminal_connections, untrusted,
     wire::{self, SessionDto},
@@ -633,7 +634,7 @@ impl BackendClient {
                     .start_login(before, &args, request, starting.ok_or(Error::Stale)?)
                     .await?
                 {
-                    events.push(event);
+                    events.push(event.into());
                     answered_later = true;
                 }
             }
@@ -666,11 +667,11 @@ impl BackendClient {
             "auth.logout" => {
                 self.unregister_push_before_sign_out().await;
                 self.logout().await?;
-                events.push(json!({"type":"auth.required","reason":"signedOut"}));
+                events.push(json!({"type":"auth.required","reason":"signedOut"}).into());
             }
             "auth.login.cancel" => {
                 self.logout().await?;
-                events.push(json!({"type":"auth.required","reason":"cancelled"}));
+                events.push(json!({"type":"auth.required","reason":"cancelled"}).into());
             }
             "auth.deleteAccount" => {
                 let credentials = self.credentials()?;
@@ -681,7 +682,7 @@ impl BackendClient {
                     .await?;
                 if let Some(page) = profile.get("deletionUri").and_then(Value::as_str) {
                     let page = self.deletion_page(page)?;
-                    events.push(json!({"type":"auth.deletion_pending","requestId":request,"confirmationUri":page}));
+                    events.push(json!({"type":"auth.deletion_pending","requestId":request,"confirmationUri":page}).into());
                     answered_later = true;
                     self.watch_deletion(credentials, request).await;
                 } else {
@@ -692,7 +693,7 @@ impl BackendClient {
                         .await?;
                     credentials.cancel.cancel();
                     self.forget_deleted_account().await?;
-                    events.push(json!({"type":"auth.required","reason":"accountDeleted"}));
+                    events.push(json!({"type":"auth.required","reason":"accountDeleted"}).into());
                 }
             }
             "auth.deleteAccount.cancel" => {
@@ -702,7 +703,10 @@ impl BackendClient {
                 let refreshed = self.refresh().await;
                 self.sign_in_kept(refreshed).await?;
                 if let Some(identity) = self.identity() {
-                    events.push(self.ready_event(&identity.user_id, identity.enrolled));
+                    events.push(
+                        self.ready_event(&identity.user_id, identity.enrolled)
+                            .into(),
+                    );
                 }
             }
             "devices.refresh" => {
@@ -724,29 +728,32 @@ impl BackendClient {
                     result["qr"] = json!(qr_code::rows(&shown.link));
                     result["code"] = json!(shown.code);
                 }
-                events.push(result);
+                events.push(result.into());
                 self.watch_link(shown.is_none()).await;
             }
             "devices.link.offer" => {
                 let link = self.offer_link().await?;
-                events.push(json!({"type":"devices.result","requestId":request,"operation":operation,"qr":qr_code::rows(&link),"text":link}));
+                events.push(json!({"type":"devices.result","requestId":request,"operation":operation,"qr":qr_code::rows(&link),"text":link}).into());
             }
             "devices.link.offer.cancel" => {
                 self.cancel_offer().await;
-                events.push(json!({"type":"devices.link.offerResolved","outcome":"cancelled"}));
+                events.push(
+                    json!({"type":"devices.link.offerResolved","outcome":"cancelled"}).into(),
+                );
             }
             "devices.link.cancelSelf" => {
                 self.cancel_link().await?;
-                events.push(json!({"type":"devices.link.selfResolved","outcome":"cancelled"}));
+                events
+                    .push(json!({"type":"devices.link.selfResolved","outcome":"cancelled"}).into());
             }
             "devices.link.check" => {
                 let label = self.link_label(wire::text(&args, "code")?).await?;
-                events.push(json!({"type":"devices.result","requestId":request,"operation":operation,"deviceLabel":label}));
+                events.push(json!({"type":"devices.result","requestId":request,"operation":operation,"deviceLabel":label}).into());
             }
             "devices.link.approve" => {
                 let label = self.approve_link(wire::text(&args, "code")?).await?;
                 events.push(
-                    json!({"type":"devices.link.resolved","deviceLabel":label,"outcome":"approved"}),
+                    json!({"type":"devices.link.resolved","deviceLabel":label,"outcome":"approved"}).into(),
                 );
                 events.extend(self.device_events_after_change().await);
             }
@@ -756,7 +763,7 @@ impl BackendClient {
             }
             "devices.recovery.create" => {
                 let key = self.create_recovery_key().await?;
-                events.push(json!({"type":"devices.result","requestId":request,"operation":operation,"key":key}));
+                events.push(json!({"type":"devices.result","requestId":request,"operation":operation,"key":key}).into());
                 events.extend(self.device_events_after_change().await);
             }
             "devices.recovery.use" => {
@@ -765,7 +772,7 @@ impl BackendClient {
             "push.register" => self.register_push(&args).await?,
             "push.unregister" => self.unregister_push().await?,
             "project.act" => events.extend(self.act_in_project(&args).await?),
-            "friends.refresh" => events.push(self.friend_event().await?),
+            "friends.refresh" => events.push(self.friend_event().await?.into()),
             operation if operation.starts_with("friends.") => {
                 events.extend(self.friend_command(operation, &args).await?);
             }
@@ -778,21 +785,21 @@ impl BackendClient {
                 let reviewed = serde_json::from_value(args["expectedUserIds"].clone())?;
                 self.set_shares(id, expected, reviewed, users).await?;
                 events.push(self.session_event().await?);
-                events.push(session_result(operation, &args));
+                events.push(session_result(operation, &args).into());
             }
             "session.leave" => {
                 let credentials = self.credentials()?;
                 let current = self.current_session(&credentials, &args).await?;
                 let _response:Value=self.inner.http.device(Method::DELETE,&format!("api/sessions/{}/members/me",current.id),&credentials,Some(json!({"incarnationId":current.incarnation_id,"expectedRevision":current.authorization_revision}))).await?;
                 events.push(self.session_event().await?);
-                events.push(session_result(operation, &args));
+                events.push(session_result(operation, &args).into());
             }
             "session.unread" => {
                 let id = wire::id(&args, "sessionId")?;
                 self.mark(Marked::Session(id), args["unread"] == true)
                     .await?;
                 events.push(self.session_event().await?);
-                events.push(session_result(operation, &args));
+                events.push(session_result(operation, &args).into());
             }
             "session.hide" => {
                 let credentials = self.credentials()?;
@@ -808,7 +815,7 @@ impl BackendClient {
                     )
                     .await?;
                 events.push(self.session_event().await?);
-                events.push(session_result(operation, &args));
+                events.push(session_result(operation, &args).into());
             }
             "session.close" => {
                 let credentials = self.credentials()?;
@@ -832,7 +839,7 @@ impl BackendClient {
                         current.host_name
                     ));
                 }
-                events.push(result);
+                events.push(result.into());
             }
             "session.rename" | "session.attachProject" => {
                 let credentials = self.credentials()?;
@@ -879,9 +886,9 @@ impl BackendClient {
                     ).await?;
                 }
                 events.push(self.session_event().await?);
-                events.push(session_result(operation, &args));
+                events.push(session_result(operation, &args).into());
             }
-            "project.list" => events.push(self.project_list().await?),
+            "project.list" => events.push(self.project_list().await?.into()),
             "project.open" => {
                 let credentials = self.credentials()?;
                 let id = wire::id(&args, "projectId")?;
@@ -896,7 +903,7 @@ impl BackendClient {
                     )
                     .await?;
                 events.push(json!({"type":"project.result","requestId":args["requestId"],"operation":operation,
-                    "projectId":id,"project":value["project"],"members":members_with_friend_only(&value)}));
+                    "projectId":id,"project":value["project"],"members":members_with_friend_only(&value)}).into());
             }
             "project.create"
             | "project.rename"
@@ -908,8 +915,8 @@ impl BackendClient {
             | "project.removeMember"
             | "project.leave" => {
                 self.project_mutation(operation, &args).await?;
-                events.push(self.project_list().await?);
-                events.push(json!({"type":"project.result","requestId":args["requestId"],"projectId":args.get("projectId"),"operation":operation}));
+                events.push(self.project_list().await?.into());
+                events.push(json!({"type":"project.result","requestId":args["requestId"],"projectId":args.get("projectId"),"operation":operation}).into());
             }
             _ => return Err(invalid("Unsupported network command.")),
         }
@@ -928,7 +935,7 @@ impl BackendClient {
         })
     }
 
-    fn emit_as(&self, credentials: &Credentials, event: Value) {
+    fn emit_as(&self, credentials: &Credentials, event: impl Into<NetworkEvent>) {
         self.emit_for(
             credentials.generation,
             Some(credentials.user_id.clone()),
@@ -936,11 +943,16 @@ impl BackendClient {
         );
     }
 
-    pub(crate) fn emit_for(&self, generation: u64, user_id: Option<String>, event: Value) {
+    pub(crate) fn emit_for(
+        &self,
+        generation: u64,
+        user_id: Option<String>,
+        event: impl Into<NetworkEvent>,
+    ) {
         let _outcome = self.inner.events.send(BackendEvent {
             generation,
             user_id,
-            event,
+            event: event.into(),
         });
     }
 
@@ -1023,10 +1035,10 @@ impl BackendClient {
             .collect())
     }
 
-    async fn session_event(&self) -> Result<Value> {
+    async fn session_event(&self) -> Result<NetworkEvent> {
         let credentials = self.credentials()?;
         if !credentials.enrolled {
-            return Ok(json!({"type":"network.sessions","sessions":[]}));
+            return Ok(NetworkEvent::Sessions(Vec::new()));
         }
         let sessions: Vec<SessionDto> = self
             .inner
@@ -1056,9 +1068,8 @@ impl BackendClient {
                 }
             }
         }
-        Ok(
-            json!({"type":"network.sessions","sessions":sessions.into_iter().map(super::RemoteSession::from).collect::<Vec<_>>()}),
-        )
+        let sessions = sessions.into_iter().map(super::RemoteSession::from);
+        Ok(NetworkEvent::Sessions(sessions.collect()))
     }
 
     async fn project_list(&self) -> Result<Value> {

@@ -621,10 +621,10 @@ async fn the_notes_project_is_made_once_and_no_app_lists_it() {
         )
         .await
         .unwrap();
-    assert_eq!(
+    assert!(matches!(
         changed,
-        Some(json!({"type": "network.notes", "sequence": 7}))
-    );
+        Some(crate::network::NetworkEvent::Notes(Some(7)))
+    ));
     let refreshed = first.projects_to_refresh(BTreeSet::new(), None).await;
     assert!(refreshed.contains(&made.project));
     assert!(

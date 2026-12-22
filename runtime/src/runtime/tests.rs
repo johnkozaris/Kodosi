@@ -16,7 +16,10 @@ use crate::{
     terminal::Subscription,
 };
 #[cfg(feature = "host")]
-use crate::{network::BackendReply, terminal::TerminalSession};
+use crate::{
+    network::{BackendReply, SessionSharing},
+    terminal::TerminalSession,
+};
 
 mod approvals;
 mod chat;
@@ -679,7 +682,7 @@ async fn dosi_reaches_the_new_account_only_after_the_app_can_accept_its_events()
             runtime.network_event(BackendEvent {
                 generation: runtime.network.generation(),
                 user_id: Some(user.clone()),
-                event: runtime.network.ready_event(&user, true),
+                event: runtime.network.ready_event(&user, true).into(),
             });
             let mut ready = None;
             let mut snapshots = 0;
@@ -1103,10 +1106,15 @@ async fn the_browser_uses_the_owners_sign_ins_only_while_the_session_is_private(
             expected_user_ids: vec![],
         };
         runtime.publications.administering.insert(id);
-        runtime.sharing_changed(&json!({
-            "sessionId": id, "incarnationId": incarnation, "sharedWith": [],
-            "projectId": project_id, "projectSequence": 1
-        }));
+        runtime.sharing_changed(SessionSharing {
+            session: id,
+            incarnation,
+            shared_with: vec![],
+            project: project_id
+                .as_ref()
+                .map(|project| Uuid::parse_str(project).unwrap()),
+            project_sequence: 1,
+        });
         let reply = BackendReply {
             generation,
             user_id: runtime.network.identity().map(|identity| identity.user_id),

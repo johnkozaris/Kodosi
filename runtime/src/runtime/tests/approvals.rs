@@ -1805,15 +1805,16 @@ async fn browser_scope_follows_the_last_share_even_when_the_project_update_arriv
     let terminal = runtime.local[&id].terminal.clone();
     let incarnation = terminal.incarnation_id;
     let shared = terminal.canvas.desktop.sharing();
-    let project = |project: Option<Uuid>, sequence| {
-        json!({
-            "sessionId":id, "incarnationId":incarnation, "projectId":project,
-            "sharedWith":[], "projectSequence":sequence
-        })
+    let project = |project: Option<Uuid>, project_sequence| SessionSharing {
+        session: id,
+        incarnation,
+        shared_with: vec![],
+        project,
+        project_sequence,
     };
-    runtime.sharing_changed(&project(Some(Uuid::now_v7()), 1));
+    runtime.sharing_changed(project(Some(Uuid::now_v7()), 1));
     runtime.publications.administering.insert(id);
-    runtime.sharing_changed(&project(None, 2));
+    runtime.sharing_changed(project(None, 2));
     assert!(*shared.borrow(), "detaching has not succeeded yet");
 
     let scope = runtime.scope.clone();
@@ -1846,8 +1847,8 @@ async fn browser_scope_follows_the_last_share_even_when_the_project_update_arriv
     for users in [vec!["friend".to_owned()], vec![]] {
         let expected = !users.is_empty();
         let mut confirmed = project(None, 2);
-        confirmed["sharedWith"] = json!(users);
-        runtime.sharing_changed(&confirmed);
+        confirmed.shared_with = users;
+        runtime.sharing_changed(confirmed);
         finish(
             &mut runtime,
             Command::ShareSession {

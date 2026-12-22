@@ -368,16 +368,10 @@ impl Runtime {
         computers
     }
 
-    pub(super) fn hosts_heard(&mut self, ids: &Value) {
+    pub(super) fn hosts_heard(&mut self, online: Option<Vec<String>>) {
         let hosts = Hosts {
-            heard: ids.is_array(),
-            online: ids
-                .as_array()
-                .into_iter()
-                .flatten()
-                .filter_map(Value::as_str)
-                .map(str::to_owned)
-                .collect(),
+            heard: online.is_some(),
+            online: online.unwrap_or_default().into_iter().collect(),
         };
         let event = json!({"type":"devices.hosts", "deviceIds":hosts.online});
         self.cached_events
@@ -893,6 +887,10 @@ mod tests {
     use super::*;
     use crate::runtime::tests::{registry_fixture, sign_in};
 
+    fn ids(ids: &[&str]) -> Option<Vec<String>> {
+        Some(ids.iter().map(|id| (*id).to_owned()).collect())
+    }
+
     fn computers() -> (Runtime, tempfile::TempDir) {
         let (mut runtime, root) = registry_fixture();
         sign_in(&mut runtime, true);
@@ -922,7 +920,7 @@ mod tests {
             "devices.list".into(),
             json!({"localDeviceEnrolled":true,"devices":devices}),
         );
-        runtime.hosts_heard(&json!(["helper"]));
+        runtime.hosts_heard(ids(&["helper"]));
         (runtime, root)
     }
 
@@ -951,16 +949,16 @@ mod tests {
     #[tokio::test]
     async fn a_lost_connection_is_not_evidence_of_sleep() {
         let (mut runtime, _root) = computers();
-        let update = |runtime: &mut Runtime, ids: Value| {
+        let update = |runtime: &mut Runtime, online: Option<Vec<String>>| {
             runtime.network_event(crate::network::BackendEvent {
                 generation: runtime.network.generation(),
                 user_id: Some("owner".into()),
-                event: json!({"type":"network.hosts","deviceIds":ids}),
+                event: crate::network::NetworkEvent::Hosts(online),
             })
         };
-        update(&mut runtime, json!(["desk", "helper"]));
+        update(&mut runtime, ids(&["desk", "helper"]));
         assert!(runtime.rouse("desk", true).is_ok());
-        update(&mut runtime, Value::Null);
+        update(&mut runtime, None);
         assert!(!runtime.wakes.hosts.borrow().asleep("desk"));
         assert_eq!(
             runtime.cached_events["devices.hosts"]["deviceIds"],
@@ -974,9 +972,9 @@ mod tests {
                 .iter()
                 .all(|computer| !computer.can_wake && !computer.can_test)
         );
-        update(&mut runtime, json!([]));
+        update(&mut runtime, ids(&[]));
         assert!(runtime.wakes.hosts.borrow().asleep("desk"));
-        update(&mut runtime, json!(["helper"]));
+        update(&mut runtime, ids(&["helper"]));
         assert!(runtime.rouse("desk", false).is_ok());
     }
 
@@ -997,7 +995,7 @@ mod tests {
         };
         report(&mut runtime, "desk");
         assert!(runtime.rouse("desk", false).is_err());
-        runtime.hosts_heard(&json!(["desk", "helper"]));
+        runtime.hosts_heard(ids(&["desk", "helper"]));
         let warning = |runtime: &Runtime| {
             runtime
                 .computers()
@@ -1009,7 +1007,7 @@ mod tests {
         assert!(warning(&runtime).is_some());
         report(&mut runtime, "helper");
         assert!(warning(&runtime).is_none());
-        runtime.hosts_heard(&json!(["helper"]));
+        runtime.hosts_heard(ids(&["helper"]));
         assert!(runtime.rouse("desk", false).is_ok());
     }
 
@@ -1044,7 +1042,7 @@ mod tests {
     #[tokio::test]
     async fn a_stale_check_cannot_put_a_computer_to_sleep_with_wake_disabled() {
         let (mut runtime, _root) = computers();
-        runtime.hosts_heard(&json!(["desk", "helper"]));
+        runtime.hosts_heard(ids(&["desk", "helper"]));
         assert!(runtime.rouse("desk", true).is_ok());
         let computer = runtime
             .wakes

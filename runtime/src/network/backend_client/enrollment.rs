@@ -100,14 +100,17 @@ fn another_account() -> Error {
 }
 
 impl BackendClient {
-    pub(super) async fn enrollment_events(&self) -> Result<Vec<Value>> {
+    pub(super) async fn enrollment_events(&self) -> Result<Vec<NetworkEvent>> {
         let credentials = self.credentials()?;
-        let mut events = vec![self.ready_event(&credentials.user_id, credentials.enrolled)];
+        let mut events = vec![
+            self.ready_event(&credentials.user_id, credentials.enrolled)
+                .into(),
+        ];
         events.extend(self.device_events().await?);
         Ok(events)
     }
 
-    pub(super) async fn device_events(&self) -> Result<Vec<Value>> {
+    pub(super) async fn device_events(&self) -> Result<Vec<NetworkEvent>> {
         let credentials = self.credentials()?;
         self.settle_offer(&credentials).await;
         let devices = if self.pinned(&credentials.user_id).await? {
@@ -134,7 +137,7 @@ impl BackendClient {
         };
         let reset = self.pending_reset(&credentials).await?.map(|reset| json!({"resetId":reset.request_id,"deviceLabel":reset.device_label,"thisDevice":reset.device_id == credentials.keys.device_id,"readyAtMs":reset.ready_at_ms}));
         let mut result = vec![
-            json!({"type":"devices.list","selfDeviceId":credentials.keys.device_id,"localDeviceEnrolled":credentials.enrolled,"notice":credentials.notice,"devices":devices,"reset":reset}),
+            json!({"type":"devices.list","selfDeviceId":credentials.keys.device_id,"localDeviceEnrolled":credentials.enrolled,"notice":credentials.notice,"devices":devices,"reset":reset}).into(),
         ];
         if credentials.enrolled {
             let requests = self
@@ -143,12 +146,12 @@ impl BackendClient {
                 .into_iter()
                 .map(|request| json!({"requestId":request.request_id,"deviceLabel":request.device_label}))
                 .collect::<Vec<_>>();
-            result.push(json!({"type":"devices.link.snapshot","requests":requests}));
+            result.push(json!({"type":"devices.link.snapshot","requests":requests}).into());
         }
         Ok(result)
     }
 
-    pub(super) async fn device_events_after_change(&self) -> Vec<Value> {
+    pub(super) async fn device_events_after_change(&self) -> Vec<NetworkEvent> {
         self.device_events().await.unwrap_or_else(|error| {
             tracing::warn!(%error, "the devices were not read after a change; the next notice of a change reads them");
             Vec::new()
@@ -211,7 +214,7 @@ impl BackendClient {
         })
     }
 
-    pub(super) async fn reset_devices(&self) -> Result<Vec<Value>> {
+    pub(super) async fn reset_devices(&self) -> Result<Vec<NetworkEvent>> {
         let mut credentials = self.credentials()?;
         if credentials.enrolled {
             return Err(Error::Text(text!(
@@ -643,7 +646,7 @@ impl BackendClient {
         let credentials = self.credentials()?;
         let events = if offer.started.elapsed() >= LINK_LIFE {
             self.end_offer(offer).await;
-            vec![json!({"type":"devices.link.offerResolved","outcome":"expired"})]
+            vec![json!({"type":"devices.link.offerResolved","outcome":"expired"}).into()]
         } else if self
             .link_requests(&credentials)
             .await?

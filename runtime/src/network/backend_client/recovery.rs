@@ -68,7 +68,7 @@ impl BackendClient {
         Ok(text.as_str().to_owned())
     }
 
-    pub(super) async fn use_recovery_key(&self, typed: &str) -> Result<Vec<Value>> {
+    pub(super) async fn use_recovery_key(&self, typed: &str) -> Result<Vec<NetworkEvent>> {
         let mut credentials = self.credentials()?;
         if credentials.enrolled {
             return Err(Error::Text(text!("This device is already approved.")));

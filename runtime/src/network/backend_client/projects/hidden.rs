@@ -1,8 +1,8 @@
 use std::{collections::BTreeMap, path::PathBuf};
 
 use super::{
-    BackendClient, CachedProject, Credentials, Error, Item, Lookups, Method, Payload, ProjectCache,
-    Result, Uuid, Value, invalid, json,
+    BackendClient, CachedProject, Credentials, Error, Item, Lookups, Method, NetworkEvent, Payload,
+    ProjectCache, Result, Uuid, Value, invalid, json,
 };
 
 const PINS_LIMIT: usize = 64 * 1024;
@@ -41,11 +41,11 @@ impl Hidden {
         }
     }
 
-    const fn notice(self) -> &'static str {
+    const fn changed(self, sequence: Option<u64>) -> NetworkEvent {
         match self {
-            Self::Dosi => "network.dosi",
-            Self::Notes => "network.notes",
-            Self::Speech => "network.speech",
+            Self::Dosi => NetworkEvent::Dosi(sequence),
+            Self::Notes => NetworkEvent::Notes(sequence),
+            Self::Speech => NetworkEvent::Speech,
         }
     }
 
@@ -372,12 +372,12 @@ impl BackendClient {
         wanted: Option<u64>,
         force: bool,
         lookups: &mut Lookups,
-    ) -> Result<Option<Value>> {
+    ) -> Result<Option<NetworkEvent>> {
         match self
             .refresh_project_keys(credentials, project, force, lookups)
             .await
         {
-            Ok(()) => Ok(Some(json!({"type":hidden.notice(),"sequence":wanted}))),
+            Ok(()) => Ok(Some(hidden.changed(wanted))),
             Err(Error::Backend {
                 status: 403 | 404, ..
             }) => {

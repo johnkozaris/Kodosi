@@ -339,14 +339,48 @@ pub(crate) struct Identity {
 pub(crate) struct BackendEvent {
     pub generation: u64,
     pub user_id: Option<String>,
-    pub event: Value,
+    pub event: NetworkEvent,
+}
+
+#[derive(Debug, Clone)]
+pub(crate) enum NetworkEvent {
+    /// The apps get it as it is.
+    App(Value),
+    Sessions(Vec<RemoteSession>),
+    #[cfg(feature = "host")]
+    Sharing(SessionSharing),
+    Terminal(TerminalNotice),
+    /// The computers of this account that are online, while the connection tells.
+    Hosts(Option<Vec<String>>),
+    /// Where else the person is, while the connection tells.
+    Elsewhere(Option<Elsewhere>),
+    Dosi(Option<u64>),
+    Notes(Option<u64>),
+    Speech,
+}
+
+impl From<Value> for NetworkEvent {
+    fn from(event: Value) -> Self {
+        Self::App(event)
+    }
+}
+
+/// Whom a session of this computer is shared with.
+#[cfg(feature = "host")]
+#[derive(Debug, Clone)]
+pub(crate) struct SessionSharing {
+    pub session: Uuid,
+    pub incarnation: Uuid,
+    pub shared_with: Vec<String>,
+    pub project: Option<Uuid>,
+    pub project_sequence: u64,
 }
 
 #[derive(Debug)]
 pub(crate) struct BackendReply {
     pub generation: u64,
     pub user_id: Option<String>,
-    pub events: Vec<Value>,
+    pub events: Vec<NetworkEvent>,
     pub answered_later: bool,
 }
 
@@ -367,8 +401,7 @@ pub(crate) struct LocalPublication {
     clippy::struct_excessive_bools,
     reason = "the server's facts of a session"
 )]
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone)]
 pub(crate) struct RemoteSession {
     pub id: Uuid,
     pub incarnation_id: Uuid,
@@ -761,7 +794,7 @@ pub(crate) use backend_client::NotesServer;
 pub(crate) use terminal_connections::RemoteRequest as TestRemoteRequest;
 pub(crate) use terminal_connections::{CONTROL_TIMEOUT, RECONNECT_WAIT, STABLE_CONNECTION};
 pub(crate) use wire::FileUse;
-pub(crate) use wire::{Elsewhere, End as TerminalEnd};
+pub(crate) use wire::{Elsewhere, End as TerminalEnd, TerminalNotice};
 
 #[cfg(test)]
 pub(crate) fn test_remote_connection(

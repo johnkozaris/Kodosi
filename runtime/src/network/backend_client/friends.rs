@@ -1,8 +1,8 @@
 use serde::Deserialize;
 
 use super::{
-    BTreeSet, BackendClient, Credentials, Error, IdentityBundle, Method, Result, Value,
-    VerifiedIdentity, invalid, json, path_segment, untrusted, wire,
+    BTreeSet, BackendClient, Credentials, Error, IdentityBundle, Method, NetworkEvent, Result,
+    Value, VerifiedIdentity, invalid, json, path_segment, untrusted, wire,
 };
 use crate::hex::hex;
 use crate::identity::{
@@ -693,7 +693,11 @@ impl BackendClient {
         Ok(wire::id(&person, "userId")?.to_string())
     }
 
-    pub(super) async fn friend_command(&self, operation: &str, args: &Value) -> Result<Vec<Value>> {
+    pub(super) async fn friend_command(
+        &self,
+        operation: &str,
+        args: &Value,
+    ) -> Result<Vec<NetworkEvent>> {
         let credentials = self.credentials()?;
         if operation == "friends.invite" {
             if !credentials.enrolled {
@@ -709,7 +713,7 @@ impl BackendClient {
                 .await?;
             let text = invite(wire::text(&profile, "handle")?, &own.root);
             return Ok(vec![
-                json!({"type":"friends.result","requestId":args["requestId"],"operation":operation,"qr":qr_code::rows(&text),"text":text}),
+                json!({"type":"friends.result","requestId":args["requestId"],"operation":operation,"qr":qr_code::rows(&text),"text":text}).into(),
             ]);
         }
         let typed = wire::text(args, "username")?;
@@ -836,11 +840,12 @@ impl BackendClient {
         ) {
             self.review_access().await?;
         }
-        let mut events = vec![event];
+        let mut events = vec![event.into()];
         if let Some(befriended) = befriended {
             events.push(
                 json!({"type":"friends.result","requestId":args["requestId"],
-                "operation":operation,"befriended":befriended}),
+                "operation":operation,"befriended":befriended})
+                .into(),
             );
         }
         Ok(events)

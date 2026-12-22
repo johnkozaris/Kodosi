@@ -1,5 +1,23 @@
-#[cfg(feature = "host")]
 use super::*;
+
+/// Tests read what goes to the apps by its fields.
+impl std::ops::Index<&str> for NetworkEvent {
+    type Output = Value;
+
+    fn index(&self, field: &str) -> &Value {
+        static NOTHING: Value = Value::Null;
+        match self {
+            Self::App(event) => &event[field],
+            _ => &NOTHING,
+        }
+    }
+}
+
+impl PartialEq<Value> for NetworkEvent {
+    fn eq(&self, other: &Value) -> bool {
+        matches!(self, Self::App(event) if event == other)
+    }
+}
 
 #[cfg(feature = "host")]
 #[test]

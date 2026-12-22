@@ -424,10 +424,9 @@ impl Runtime {
         self.dosi_output(out);
     }
 
-    pub(super) fn dosi_nudge(&mut self, event: &Value) {
+    pub(super) fn dosi_nudge(&mut self, sequence: Option<u64>) {
         let mut out = Output::default();
-        self.dosi_chat_mut()
-            .nudge(event.get("sequence").and_then(Value::as_u64), &mut out);
+        self.dosi_chat_mut().nudge(sequence, &mut out);
         self.dosi_output(out);
     }
 

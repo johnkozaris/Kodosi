@@ -1738,7 +1738,7 @@ impl BackendClient {
         wanted: Option<u64>,
         force: bool,
         lookups: &mut Lookups,
-    ) -> Result<Option<Value>> {
+    ) -> Result<Option<NetworkEvent>> {
         let hidden = self.inner.projects.lock().await.hides(project).or_else(|| {
             (self
                 .pinned_hidden(credentials, Hidden::Speech)
@@ -1760,7 +1760,7 @@ impl BackendClient {
         .await;
         match refreshed {
             Ok(changed) if changed || force => Ok(Some(
-                json!({"type":"project.snapshot","content":self.show_project(credentials, project).await?}),
+                json!({"type":"project.snapshot","content":self.show_project(credentials, project).await?}).into(),
             )),
             Ok(_) => Ok(None),
             Err(Error::Backend {
@@ -1869,7 +1869,7 @@ impl BackendClient {
             .await
     }
 
-    pub(super) async fn act_in_project(&self, args: &Value) -> Result<Vec<Value>> {
+    pub(super) async fn act_in_project(&self, args: &Value) -> Result<Vec<NetworkEvent>> {
         let credentials = self.credentials()?;
         let project = wire::id(args, "projectId")?;
         let request = wire::text(args, "requestId")?;
@@ -2124,7 +2124,7 @@ impl BackendClient {
                 let issues =
                     projects::providers::issues(&self.inner.http.client, repository, None).await?;
                 return Ok(vec![
-                    json!({"type":"project.result","requestId":request,"operation":"project.act","projectId":project,"action":args["action"]["type"],"repositoryId":repository_id,"issues":issues}),
+                    json!({"type":"project.result","requestId":request,"operation":"project.act","projectId":project,"action":args["action"]["type"],"repositoryId":repository_id,"issues":issues}).into(),
                 ]);
             }
             Action::ImportIssue {
@@ -2201,13 +2201,13 @@ impl BackendClient {
             if page.is_err() {
                 self.emit_as(&credentials, event);
             } else {
-                events.push(event);
+                events.push(event.into());
             }
         }
         if let Some(page) = page? {
             answer["content"] = serde_json::to_value(page)?;
         }
-        events.push(answer);
+        events.push(answer.into());
         Ok(events)
     }
 

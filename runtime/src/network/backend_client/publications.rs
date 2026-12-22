@@ -11,7 +11,7 @@ use super::{
     terminal_connections,
 };
 use crate::network::{
-    HostRequest, LocalPublication, PublicationOutput, PublishedMark,
+    HostRequest, LocalPublication, NetworkEvent, PublicationOutput, PublishedMark, SessionSharing,
     terminal_connections::{Publication, Sharing},
 };
 
@@ -169,10 +169,14 @@ impl BackendClient {
     // Send in the same order as the writes. The raw session list can arrive late.
     fn report_sharing(&self, credentials: &Credentials, sharing: &Sharing) {
         let info = &sharing.local;
-        self.emit_as(credentials, json!({
-            "type":"network.sharing", "sessionId":info.session_id, "incarnationId":info.incarnation_id,
-            "sharedWith":sharing.shown(), "projectId":info.project_id, "projectSequence":info.project_sequence
-        }));
+        let sharing = SessionSharing {
+            session: info.session_id,
+            incarnation: info.incarnation_id,
+            shared_with: sharing.shown().into_iter().collect(),
+            project: info.project_id,
+            project_sequence: info.project_sequence,
+        };
+        self.emit_as(credentials, NetworkEvent::Sharing(sharing));
     }
 
     async fn publications(&self) -> Vec<Arc<Publication>> {

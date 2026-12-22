@@ -147,10 +147,5 @@ async fn a_friend_list_that_fails_its_check_waits_and_the_other_changes_still_ar
     let told = std::iter::from_fn(|| events.try_recv().ok())
         .map(|sent| sent.event)
         .collect::<Vec<_>>();
-    assert_eq!(
-        told.iter()
-            .map(|event| event["type"].as_str().unwrap())
-            .collect::<Vec<_>>(),
-        ["network.sessions"]
-    );
+    assert!(matches!(&told[..], [NetworkEvent::Sessions(_)]));
 }

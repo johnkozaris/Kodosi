@@ -119,9 +119,10 @@ async fn a_removal_that_the_server_did_not_hear_shows_at_once_and_can_be_repeate
     let mut events = network.events();
     let remove = change(&session, json!({"userIds":[],"expectedUserIds":["ben"]})).await;
     assert!(network.execute("session.share", remove).await.is_err());
-    let told = events.try_recv().unwrap().event;
-    assert_eq!(told["type"], "network.sharing");
-    assert_eq!(told["sharedWith"], json!([]));
+    let NetworkEvent::Sharing(told) = events.try_recv().unwrap().event else {
+        panic!("the runtime did not hear whom the session is shared with");
+    };
+    assert!(told.shared_with.is_empty());
 
     server.lock().unwrap().silent = false;
     let again = change(&session, json!({"userIds":[],"expectedUserIds":[]})).await;

@@ -68,11 +68,6 @@ impl Runtime {
         self.notes.frame(notebook, frame);
     }
 
-    pub(super) fn notes_changed(&self, notice: &Value) {
-        self.notes
-            .project_changed(notice.get("sequence").and_then(Value::as_u64));
-    }
-
     pub(super) fn notes_answer(&mut self, answer: Answer) {
         for frame in answer.frames {
             self.emit(json!({"type":"notes.frame","frame":frame}));

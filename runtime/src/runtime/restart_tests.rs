@@ -51,7 +51,10 @@ fn a_restored_agent_only_continues_automatically_when_ready_in_time() {
 
 #[tokio::test(start_paused = true)]
 async fn returning_even_between_ticks_revokes_the_cached_restart_and_needs_a_full_quiet_period() {
-    use crate::{network::BackendEvent, protocol::Presence};
+    use crate::{
+        network::{BackendEvent, Elsewhere, NetworkEvent},
+        protocol::Presence,
+    };
     use tokio_util::sync::CancellationToken;
 
     let (mut runtime, _root) = super::super::tests::registry_fixture();
@@ -62,7 +65,10 @@ async fn returning_even_between_ticks_revokes_the_cached_restart_and_needs_a_ful
         runtime.network_event(BackendEvent {
             generation: runtime.network.generation(),
             user_id: None,
-            event: json!({"type":"network.presence","heard":true,"kodosi":false,"here":here}),
+            event: NetworkEvent::Elsewhere(Some(Elsewhere {
+                kodosi: false,
+                here,
+            })),
         })
     };
     runtime.tell_restart();

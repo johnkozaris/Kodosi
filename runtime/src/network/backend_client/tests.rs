@@ -382,7 +382,7 @@ async fn approved_at(address: &str) -> (tempfile::TempDir, BackendClient, Identi
     (root, network, bundle)
 }
 
-fn received(events: &mut broadcast::Receiver<BackendEvent>) -> Vec<Value> {
+fn received(events: &mut broadcast::Receiver<BackendEvent>) -> Vec<NetworkEvent> {
     std::iter::from_fn(|| events.try_recv().ok())
         .map(|event| event.event)
         .collect()
@@ -825,8 +825,8 @@ async fn a_deletion_confirmed_in_the_browser_ends_the_account_on_this_computer()
     .await
     .unwrap();
     assert_eq!(
-        ended,
-        Some(json!({"type":"auth.required","reason":"accountDeleted"}))
+        ended.unwrap(),
+        json!({"type":"auth.required","reason":"accountDeleted"})
     );
     assert_eq!(
         answer,
@@ -1034,7 +1034,9 @@ async fn a_sign_in_that_the_owner_did_not_allow_ends_without_an_error_to_show() 
         ))))
         .unwrap();
     login.await.unwrap();
-    let mut answer = events.recv().await.unwrap().event;
+    let NetworkEvent::App(mut answer) = events.recv().await.unwrap().event else {
+        panic!("the app got no answer");
+    };
     crate::text::render(&mut answer, crate::text::Language::English);
     assert_eq!(
         answer,

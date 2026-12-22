@@ -11,7 +11,7 @@ use uuid::Uuid;
 use super::{Runtime, completion::Completion, entry::forget_stale_title};
 use crate::{
     Command, Error, Result,
-    network::{RemoteSession, TerminalStatus},
+    network::{RemoteSession, TerminalNotice, TerminalStatus},
     protocol::{ConnectionState, SessionEntry, SessionKind, SessionStatus},
 };
 
@@ -21,15 +21,6 @@ pub(super) struct Starting {
     pub(super) answer: Value,
     pub(super) until: tokio::time::Instant,
     pub(super) opens_chat: bool,
-}
-
-#[derive(serde::Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct TerminalNotice {
-    session_id: Uuid,
-    incarnation_id: Uuid,
-    online: bool,
-    status: Option<TerminalStatus>,
 }
 
 impl Runtime {
@@ -127,16 +118,12 @@ impl Runtime {
         }
     }
 
-    pub(super) fn terminal_changed(&mut self, event: &Value) {
-        let Ok(notice) = serde_json::from_value::<TerminalNotice>(event.clone()) else {
-            tracing::warn!("a terminal notice was unreadable");
-            return;
-        };
-        let id = notice.session_id;
+    pub(super) fn terminal_changed(&mut self, notice: TerminalNotice) {
+        let id = notice.session;
         let Some(listed) = self
             .listed
             .get_mut(&id)
-            .filter(|listed| listed.incarnation_id == notice.incarnation_id)
+            .filter(|listed| listed.incarnation_id == notice.incarnation)
         else {
             return;
         };
@@ -151,7 +138,7 @@ impl Runtime {
         let Some(entry) = self
             .remotes
             .get_mut(&id)
-            .filter(|entry| entry.incarnation_id == notice.incarnation_id.to_string())
+            .filter(|entry| entry.incarnation_id == notice.incarnation.to_string())
         else {
             return;
         };

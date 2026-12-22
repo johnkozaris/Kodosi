@@ -6,9 +6,11 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 use super::{Runtime, Scope, completion::Completion};
+#[cfg(feature = "host")]
+use crate::network::SessionSharing;
 use crate::{
     Command, Error, Result,
-    network::{BackendEvent, BackendReply, RemoteSession},
+    network::{BackendEvent, BackendReply, NetworkEvent},
 };
 
 /// Changes of the server's list of sessions that are on their way.
@@ -23,114 +25,96 @@ pub(super) struct Publications {
 }
 
 impl Runtime {
-    pub(super) fn network_event(&mut self, event: BackendEvent) {
-        if event.event.get("requestId").is_some() {
-            let ends_sign_in = matches!(
-                event.event.get("type").and_then(Value::as_str),
-                Some("auth.result" | "auth.error")
-            ) && self.latest_auth.take().is_some();
-            self.emit(event.event);
-            if ends_sign_in {
-                self.emit(self.auth_event());
+    pub(super) fn network_event(&mut self, reported: BackendEvent) {
+        let event = match reported.event {
+            NetworkEvent::App(answer) if answer.get("requestId").is_some() => {
+                let kind = answer["type"].as_str();
+                let ends_sign_in = matches!(kind, Some("auth.result" | "auth.error"))
+                    && self.latest_auth.take().is_some();
+                self.emit(answer);
+                if ends_sign_in {
+                    self.emit(self.auth_event());
+                }
+                return;
             }
-            return;
-        }
-        if event.generation != self.network.generation()
-            || event.user_id != self.network.identity().map(|identity| identity.user_id)
+            event => event,
+        };
+        if reported.generation != self.network.generation()
+            || reported.user_id != self.network.identity().map(|identity| identity.user_id)
         {
             return;
         }
         if self.synchronize_account().is_err() {
             return;
         }
-        if event.event["type"] == "auth.required" && event.event["reason"] == "accountDeleted" {
+        if let NetworkEvent::App(event) = &event
+            && event["type"] == "auth.required"
+            && event["reason"] == "accountDeleted"
+        {
             self.notes_orphan();
         }
         self.dosi_account(false);
         self.notes_account();
-        let kind = event
-            .event
-            .get("type")
-            .and_then(Value::as_str)
-            .unwrap_or_default()
-            .to_owned();
-        let kind = kind.as_str();
-        if kind == "network.sharing" {
+        match event {
+            NetworkEvent::App(event) => self.app_event(event),
+            NetworkEvent::Sessions(remotes) => self.replace_remotes(remotes),
             #[cfg(feature = "host")]
-            self.sharing_changed(&event.event);
-        } else if kind == "network.dosi" {
-            self.dosi_nudge(&event.event);
-        } else if kind == "network.notes" {
-            self.notes_changed(&event.event);
-        } else if kind == "network.speech" {
-            self.speech_refresh();
-        } else if kind == "network.terminal" {
-            self.terminal_changed(&event.event);
-        } else if kind == "network.hosts" {
-            self.hosts_heard(&event.event["deviceIds"]);
-        } else if kind == "network.presence" {
-            let heard = event.event["heard"] == true;
-            match serde_json::from_value::<crate::network::Elsewhere>(event.event) {
-                Ok(elsewhere) if heard => {
-                    self.attention.hear_elsewhere(elsewhere);
-                    self.person_changed();
-                }
-                Ok(_) => self.attention.lose_elsewhere(),
-                Err(error) => tracing::warn!(%error, "a presence notice was unreadable"),
+            NetworkEvent::Sharing(sharing) => self.sharing_changed(sharing),
+            NetworkEvent::Terminal(notice) => self.terminal_changed(notice),
+            NetworkEvent::Hosts(online) => self.hosts_heard(online),
+            NetworkEvent::Elsewhere(Some(elsewhere)) => {
+                self.attention.hear_elsewhere(elsewhere);
+                self.person_changed();
             }
-        } else if kind == "network.sessions" {
-            let result = event
-                .event
-                .get("sessions")
-                .ok_or_else(|| Error::Invalid("session catalog missing".to_owned()))
-                .and_then(|value| {
-                    serde_json::from_value::<Vec<RemoteSession>>(value.clone()).map_err(Error::from)
-                });
-            match result {
-                Ok(remotes) => self.replace_remotes(remotes),
-                Err(error) => tracing::warn!(%error, "remote session catalog was unreadable"),
+            NetworkEvent::Elsewhere(None) => self.attention.lose_elsewhere(),
+            NetworkEvent::Dosi(sequence) => self.dosi_nudge(sequence),
+            NetworkEvent::Notes(sequence) => self.notes.project_changed(sequence),
+            NetworkEvent::Speech => self.speech_refresh(),
+        }
+    }
+
+    fn app_event(&mut self, event: Value) {
+        let kind = event["type"].as_str().unwrap_or_default().to_owned();
+        let kind = kind.as_str();
+        match kind {
+            "auth.finalizing" | "auth.restoring" => {
+                self.latest_auth = Some(event.clone());
             }
+            "auth.required" if event["reason"] == "accountBanned" => {
+                self.latest_auth = Some(event.clone());
+                self.person = None;
+            }
+            "auth.ready" | "auth.required" | "auth.error" => {
+                self.latest_auth = None;
+                self.person = event["displayName"].as_str().map(str::to_owned);
+            }
+            _ => {}
+        }
+        let event = if kind == "projects.snapshot" {
+            let event = self.take_project_marks(event);
+            self.with_unread(event)
         } else {
-            match kind {
-                "auth.finalizing" | "auth.restoring" => {
-                    self.latest_auth = Some(event.event.clone());
-                }
-                "auth.required" if event.event["reason"] == "accountBanned" => {
-                    self.latest_auth = Some(event.event.clone());
-                    self.person = None;
-                }
-                "auth.ready" | "auth.required" | "auth.error" => {
-                    self.latest_auth = None;
-                    self.person = event.event["displayName"].as_str().map(str::to_owned);
-                }
-                _ => {}
-            }
-            let event = if kind == "projects.snapshot" {
-                let event = self.take_project_marks(event.event);
-                self.with_unread(event)
-            } else {
-                event.event
-            };
-            if matches!(
-                kind,
-                "friends.snapshot"
-                    | "devices.list"
-                    | "devices.link.snapshot"
-                    | "projects.snapshot"
-                    | "system.updateRequired"
-            ) {
-                self.cached_events.insert(kind.to_owned(), event.clone());
-            }
-            let content = (kind == "project.snapshot").then(|| event["content"].clone());
-            if kind == "devices.list" {
-                self.devices_listed();
-            }
-            self.emit(event);
-            if let Some(content) = content {
-                #[cfg(feature = "host")]
-                self.note_mentions(&content);
-                self.content_changed(&content);
-            }
+            event
+        };
+        if matches!(
+            kind,
+            "friends.snapshot"
+                | "devices.list"
+                | "devices.link.snapshot"
+                | "projects.snapshot"
+                | "system.updateRequired"
+        ) {
+            self.cached_events.insert(kind.to_owned(), event.clone());
+        }
+        let content = (kind == "project.snapshot").then(|| event["content"].clone());
+        if kind == "devices.list" {
+            self.devices_listed();
+        }
+        self.emit(event);
+        if let Some(content) = content {
+            #[cfg(feature = "host")]
+            self.note_mentions(&content);
+            self.content_changed(&content);
         }
     }
 
@@ -145,43 +129,22 @@ impl Runtime {
     }
 
     #[cfg(feature = "host")]
-    pub(super) fn sharing_changed(&mut self, event: &Value) {
-        let id = event
-            .get("sessionId")
-            .and_then(Value::as_str)
-            .and_then(|id| Uuid::parse_str(id).ok());
-        let incarnation = event
-            .get("incarnationId")
-            .and_then(Value::as_str)
-            .and_then(|id| Uuid::parse_str(id).ok());
-        let users = event
-            .get("sharedWith")
-            .cloned()
-            .and_then(|users| serde_json::from_value::<Vec<String>>(users).ok());
-        let project = event
-            .get("projectId")
-            .cloned()
-            .and_then(|project| serde_json::from_value::<Option<Uuid>>(project).ok());
-        let sequence = event.get("projectSequence").and_then(Value::as_u64);
-        let administering = id.is_some_and(|id| self.publications.administering.contains(&id));
-        if let (Some(id), Some(incarnation), Some(users), Some(project), Some(sequence)) =
-            (id, incarnation, users, project, sequence)
-            && let Some(local) = self
-                .local
-                .get_mut(&id)
-                .filter(|local| local.terminal.incarnation_id == incarnation)
-        {
-            local.entry.shared_with = users;
-            if !administering {
-                local.set_project(
-                    id,
-                    project.map(|project| project.to_string()),
-                    &mut self.mentions,
-                );
-            }
-            local.project_sequence = sequence;
-            self.publish_catalog();
+    pub(super) fn sharing_changed(&mut self, sharing: SessionSharing) {
+        let id = sharing.session;
+        let Some(local) = self
+            .local
+            .get_mut(&id)
+            .filter(|local| local.terminal.incarnation_id == sharing.incarnation)
+        else {
+            return;
+        };
+        local.entry.shared_with = sharing.shared_with;
+        if !self.publications.administering.contains(&id) {
+            let project = sharing.project.map(|project| project.to_string());
+            local.set_project(id, project, &mut self.mentions);
         }
+        local.project_sequence = sharing.project_sequence;
+        self.publish_catalog();
     }
 }
 

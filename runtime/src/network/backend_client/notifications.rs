@@ -1,6 +1,5 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use serde_json::{Value, json};
 use uuid::Uuid;
 
 use super::{
@@ -9,7 +8,7 @@ use super::{
     terminal_connections,
     wire::{Change, Elsewhere, Notice, TerminalNotice},
 };
-use crate::network::Backoff;
+use crate::network::{Backoff, NetworkEvent};
 
 #[derive(Debug, PartialEq, Eq)]
 struct Retry {
@@ -132,7 +131,7 @@ impl Waiting {
             network.emit_hosts(admitted, Some(hosts));
         }
         if let Some(elsewhere) = self.elsewhere.take() {
-            network.emit_elsewhere(admitted, Some(elsewhere));
+            network.emit_as(admitted, NetworkEvent::Elsewhere(Some(elsewhere)));
         }
     }
 }
@@ -295,7 +294,7 @@ impl BackendClient {
             result = refresh => result,
         };
         self.emit_hosts(admitted, None);
-        self.emit_elsewhere(admitted, None);
+        self.emit_as(admitted, NetworkEvent::Elsewhere(None));
         if matches!(result, Err(Error::Backend { status: 403, .. })) {
             let mut waiting = Waiting::default();
             waiting.add(&Change::of("devices"))?;
@@ -314,7 +313,7 @@ impl BackendClient {
     ) -> Result<()> {
         waiting.told_at_once(self, admitted);
         self.check_credentials(admitted)?;
-        let emit = |event| self.emit_as(admitted, event);
+        let emit = |event: NetworkEvent| self.emit_as(admitted, event);
         let mut again = None;
         for surface in ["sessions", "devices", "friends"] {
             if !waiting.surfaces.contains(surface) {
@@ -325,7 +324,7 @@ impl BackendClient {
                 self.check_credentials(admitted)?;
                 match surface {
                     "sessions" => self.session_event().await.map(|event| vec![event]),
-                    "friends" => self.friend_event().await.map(|event| vec![event]),
+                    "friends" => self.friend_event().await.map(|event| vec![event.into()]),
                     _ => match self.settle_enrollment().await {
                         Ok(true) => self.device_events().await,
                         Ok(false) => self.enrollment_events().await,
@@ -347,7 +346,8 @@ impl BackendClient {
             waiting.surfaces.remove(surface);
         }
         for notice in std::mem::take(&mut waiting.terminals).into_values() {
-            emit(self.terminal_event(&notice));
+            self.keep_status(&notice);
+            emit(NetworkEvent::Terminal(notice));
         }
         if let Some(scope) = waiting.projects.take() {
             match self.refresh_projects(admitted, waiting, scope).await {
@@ -426,8 +426,8 @@ impl BackendClient {
                 return Err(error);
             }
         };
-        let emit = |event| self.emit_as(admitted, event);
-        emit(catalog);
+        let emit = |event: NetworkEvent| self.emit_as(admitted, event);
+        emit(catalog.into());
         let whole = scope == Scope::All;
         let scope = match scope {
             Scope::All => None,
@@ -470,20 +470,10 @@ impl BackendClient {
         if let Some(hosts) = &mut hosts {
             hosts.retain(|device| *device != admitted.keys.device_id);
         }
-        self.emit_as(admitted, json!({"type":"network.hosts","deviceIds":hosts}));
+        self.emit_as(admitted, NetworkEvent::Hosts(hosts));
     }
 
-    fn emit_elsewhere(&self, admitted: &Credentials, elsewhere: Option<Elsewhere>) {
-        let heard = elsewhere.is_some();
-        let elsewhere = elsewhere.unwrap_or_default();
-        self.emit_as(
-            admitted,
-            json!({"type":"network.presence","kodosi":elsewhere.kodosi,"here":elsewhere.here,
-                "heard":heard}),
-        );
-    }
-
-    fn terminal_event(&self, notice: &TerminalNotice) -> Value {
+    fn keep_status(&self, notice: &TerminalNotice) {
         if let Ok(mut kept) = self.inner.sessions.lock()
             && let Some(dto) = kept
                 .get_mut(&notice.session)
@@ -492,8 +482,6 @@ impl BackendClient {
             dto.host_online = notice.online;
             dto.status.clone_from(&notice.status);
         }
-        json!({"type":"network.terminal","sessionId":notice.session,
-            "incarnationId":notice.incarnation,"online":notice.online,"status":notice.status})
     }
 }
 
