@@ -1,4 +1,10 @@
-use std::{path::PathBuf, str, thread, time::Duration};
+use std::{
+    path::PathBuf,
+    str,
+    sync::mpsc::{self, RecvTimeoutError},
+    thread,
+    time::{Duration, Instant},
+};
 
 use super::{
     status::{BlockedKind, ProgramState, ProgramStatusReport},
@@ -9,14 +15,8 @@ use ghostty_vt::{
     ColorScheme, Colors, CompressionProgress, ContextSignal, Effect, ProgramStatusKind,
     ProgramStatusState, ProgressState, Terminal, TerminalPolicy,
 };
-use tokio::{
-    runtime::Builder as TokioRuntimeBuilder,
-    sync::{mpsc as tokio_mpsc, oneshot},
-    time::{self, Instant},
-};
+use tokio::sync::oneshot;
 
-const TERMINAL_COMMAND_CAPACITY: usize = 64;
-const TERMINAL_COMMAND_SEND_TIMEOUT: Duration = Duration::from_millis(50);
 const COMPRESSION_IDLE: Duration = Duration::from_secs(2);
 /// `ConPTY` assumes a blank viewport, so `CSI 22 J` first scrolls a restored screen into scrollback.
 const CONSOLE_START: &[u8] = b"\x1b[22J\x1b[H";
@@ -34,198 +34,54 @@ pub(super) enum TerminalEffect {
     Reset,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) struct ProcessedTerminalOutput {
-    pub effects: Vec<TerminalEffect>,
-    pub applied_sequence: u64,
-    pub processing_failed: bool,
-}
+type Job = Box<dyn FnOnce(&mut SessionTerminal) + Send>;
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) struct CheckpointWithSequence {
-    pub checkpoint: Checkpoint,
-    pub applied_sequence: u64,
-}
-
+/// Ghostty's terminal cannot leave its thread, so the work goes there.
 pub(super) struct SessionTerminalHandle {
-    command_tx: tokio_mpsc::Sender<TerminalCommand>,
-}
-
-enum TerminalCommand {
-    ProcessOutput {
-        bytes: bytes::Bytes,
-        reply_tx: oneshot::Sender<Result<ProcessedTerminalOutput>>,
-    },
-    Resize {
-        rows: u16,
-        cols: u16,
-        cell: CellPixels,
-        reply_tx: oneshot::Sender<Result<Vec<TerminalEffect>>>,
-    },
-    CheckpointData {
-        history: bool,
-        image_data_bytes: u64,
-        reply_tx: oneshot::Sender<Result<CheckpointWithSequence>>,
-    },
-    SetFocused {
-        focused: bool,
-        reply_tx: oneshot::Sender<Result<Vec<u8>>>,
-    },
-    Paste {
-        text: String,
-        reply_tx: oneshot::Sender<Result<Vec<u8>>>,
-    },
-    Text {
-        history: bool,
-        reply_tx: oneshot::Sender<Result<String>>,
-    },
-    CursorAtPrompt {
-        reply_tx: oneshot::Sender<Result<bool>>,
-    },
-    PrimaryHistory {
-        reply_tx: oneshot::Sender<Result<Vec<u8>>>,
-    },
-    Look {
-        look: TerminalLook,
-        reply_tx: oneshot::Sender<Result<Vec<u8>>>,
-    },
-    Shutdown {
-        reply_tx: oneshot::Sender<Result<()>>,
-    },
+    jobs: mpsc::Sender<Job>,
 }
 
 impl SessionTerminalHandle {
     pub(super) fn spawn(size: TerminalSize, screen: Vec<u8>, look: TerminalLook) -> Result<Self> {
-        let rows = size.rows();
-        let cols = size.cols();
-        let (command_tx, command_rx) = tokio_mpsc::channel(TERMINAL_COMMAND_CAPACITY);
-        let (init_tx, init_rx) = std::sync::mpsc::sync_channel(1);
+        let (jobs, waiting) = mpsc::channel();
+        let (started, start) = mpsc::sync_channel(1);
         thread::Builder::new()
             .name("kodosi-terminal-authority".to_owned())
             .spawn(move || {
-                let runtime = TokioRuntimeBuilder::new_current_thread()
-                    .enable_time()
-                    .build();
-                let Ok(runtime) = runtime else {
-                    drop(init_tx.send(Err(Error::Other(
-                        "failed to initialize terminal authority runtime".to_owned(),
-                    ))));
-                    return;
-                };
-                runtime.block_on(terminal_actor_main(
-                    command_rx, rows, cols, screen, look, init_tx,
-                ));
+                let terminal = SessionTerminal::showing(size.rows(), size.cols(), &screen, look);
+                drop(screen);
+                match terminal {
+                    Ok(terminal) => {
+                        if started.send(Ok(())).is_ok() {
+                            terminal.serve(&waiting);
+                        }
+                    }
+                    Err(error) => drop(started.send(Err(error))),
+                }
             })
             .map_err(|error| {
                 Error::Other(format!(
                     "failed to spawn terminal authority thread: {error}"
                 ))
             })?;
-        init_rx.recv().map_err(|_| {
-            Error::Other("terminal authority thread exited before initialization".to_owned())
-        })??;
-        Ok(Self { command_tx })
+        start.recv().map_err(|_| gone())??;
+        Ok(Self { jobs })
     }
 
-    pub(super) async fn process_output(
+    pub(super) async fn ask<T: Send + 'static>(
         &self,
-        bytes: bytes::Bytes,
-    ) -> Result<ProcessedTerminalOutput> {
-        self.request(|reply_tx| TerminalCommand::ProcessOutput { bytes, reply_tx })
-            .await
-    }
-
-    pub(super) async fn resize(
-        &self,
-        rows: u16,
-        cols: u16,
-        cell: CellPixels,
-    ) -> Result<Vec<Vec<u8>>> {
-        let effects = self
-            .request(|reply_tx| TerminalCommand::Resize {
-                rows,
-                cols,
-                cell,
-                reply_tx,
-            })
-            .await?;
-        effects
-            .into_iter()
-            .map(|effect| match effect {
-                TerminalEffect::PtyWrite(bytes) => Ok(bytes),
-                other => Err(Error::Other(format!(
-                    "terminal resize emitted non-PTY effect: {other:?}"
-                ))),
-            })
-            .collect()
-    }
-
-    pub(super) async fn checkpoint_data(
-        &self,
-        history: bool,
-        image_data_bytes: u64,
-    ) -> Result<CheckpointWithSequence> {
-        self.request(|reply_tx| TerminalCommand::CheckpointData {
-            history,
-            image_data_bytes,
-            reply_tx,
-        })
-        .await
-    }
-
-    pub(super) async fn set_focused(&self, focused: bool) -> Result<Vec<u8>> {
-        self.request(|reply_tx| TerminalCommand::SetFocused { focused, reply_tx })
-            .await
-    }
-
-    pub(super) async fn paste(&self, text: String) -> Result<Vec<u8>> {
-        self.request(|reply_tx| TerminalCommand::Paste { text, reply_tx })
-            .await
-    }
-
-    pub(super) async fn text(&self, history: bool) -> Result<String> {
-        self.request(|reply_tx| TerminalCommand::Text { history, reply_tx })
-            .await
-    }
-
-    pub(super) async fn cursor_at_prompt(&self) -> Result<bool> {
-        self.request(|reply_tx| TerminalCommand::CursorAtPrompt { reply_tx })
-            .await
-    }
-
-    pub(super) async fn primary_history(&self) -> Result<Vec<u8>> {
-        self.request(|reply_tx| TerminalCommand::PrimaryHistory { reply_tx })
-            .await
-    }
-
-    pub(super) async fn change_look(&self, look: TerminalLook) -> Result<Vec<u8>> {
-        self.request(|reply_tx| TerminalCommand::Look { look, reply_tx })
-            .await
-    }
-
-    pub(super) async fn shutdown(self) -> Result<()> {
-        self.request(|reply_tx| TerminalCommand::Shutdown { reply_tx })
-            .await
-    }
-
-    async fn request<T>(
-        &self,
-        build_command: impl FnOnce(oneshot::Sender<Result<T>>) -> TerminalCommand,
+        job: impl FnOnce(&mut SessionTerminal) -> Result<T> + Send + 'static,
     ) -> Result<T> {
-        let (reply_tx, reply_rx) = oneshot::channel();
-        self.command_tx
-            .send_timeout(build_command(reply_tx), TERMINAL_COMMAND_SEND_TIMEOUT)
-            .await
-            .map_err(|error| match error {
-                tokio_mpsc::error::SendTimeoutError::Timeout(_) => Error::Busy,
-                tokio_mpsc::error::SendTimeoutError::Closed(_) => {
-                    Error::Other("terminal authority thread is no longer available".to_owned())
-                }
-            })?;
-        reply_rx.await.map_err(|_| {
-            Error::Other("terminal authority reply channel closed unexpectedly".to_owned())
-        })?
+        let (reply, answer) = oneshot::channel();
+        self.jobs
+            .send(Box::new(move |terminal| drop(reply.send(job(terminal)))))
+            .map_err(|_| gone())?;
+        answer.await.map_err(|_| gone())?
     }
+}
+
+fn gone() -> Error {
+    Error::Other("terminal authority thread is no longer available".to_owned())
 }
 
 const DARK: Colors = Colors {
@@ -276,9 +132,10 @@ const LIGHT: Colors = Colors {
     ],
 };
 
-struct SessionTerminal {
+pub(super) struct SessionTerminal {
     terminal: Terminal,
-    applied: u64,
+    activity: u64,
+    compress_at: Option<Instant>,
 }
 
 impl SessionTerminal {
@@ -296,7 +153,8 @@ impl SessionTerminal {
             .map_err(terminal_error)?;
         let mut session = Self {
             terminal,
-            applied: 0,
+            activity: 0,
+            compress_at: None,
         };
         session.take_look(look)?;
         Ok(session)
@@ -317,6 +175,44 @@ impl SessionTerminal {
         Ok(session)
     }
 
+    fn serve(mut self, jobs: &mpsc::Receiver<Job>) {
+        loop {
+            let job = match self.compress_at {
+                Some(at) => jobs.recv_timeout(at.saturating_duration_since(Instant::now())),
+                None => jobs.recv().map_err(|_| RecvTimeoutError::Disconnected),
+            };
+            match job {
+                Ok(job) => job(&mut self),
+                Err(RecvTimeoutError::Timeout) if self.compress().is_ok() => {}
+                Err(_) => return,
+            }
+        }
+    }
+
+    fn changed(&mut self) -> Result<()> {
+        let activity = self
+            .terminal
+            .compression_activity()
+            .map_err(terminal_error)?;
+        if activity != self.activity {
+            self.activity = activity;
+            self.compress_at = Some(Instant::now() + COMPRESSION_IDLE);
+        }
+        Ok(())
+    }
+
+    fn compress(&mut self) -> Result<()> {
+        let progress = self
+            .terminal
+            .compress_incremental()
+            .map_err(terminal_error)?;
+        self.compress_at = match progress {
+            CompressionProgress::Pending => Some(Instant::now()),
+            CompressionProgress::Complete | CompressionProgress::Unsupported => None,
+        };
+        Ok(())
+    }
+
     fn take_look(&mut self, look: TerminalLook) -> Result<()> {
         let (colors, scheme) = match look {
             TerminalLook::Dark => (&DARK, ColorScheme::Dark),
@@ -330,41 +226,50 @@ impl SessionTerminal {
             .map_err(terminal_error)
     }
 
-    fn change_look(&mut self, look: TerminalLook) -> Result<Vec<u8>> {
+    pub(super) fn change_look(&mut self, look: TerminalLook) -> Result<Vec<u8>> {
         self.take_look(look)?;
         self.terminal.color_scheme_report().map_err(terminal_error)
     }
 
-    fn process_output(&mut self, bytes: &[u8]) -> Result<ProcessedTerminalOutput> {
-        let next_sequence = self
-            .applied
-            .checked_add(1)
-            .ok_or_else(|| Error::Other("terminal sequence exhausted u64".to_owned()))?;
+    pub(super) fn process_output(&mut self, bytes: &[u8]) -> Result<Vec<TerminalEffect>> {
         let outcome = self.terminal.write_outcome(bytes).map_err(terminal_error)?;
-        self.applied = next_sequence;
-        Ok(ProcessedTerminalOutput {
-            effects: outcome
-                .effects
-                .into_iter()
-                .filter_map(convert_effect)
-                .collect(),
-            applied_sequence: self.applied,
-            processing_failed: outcome.processing_failed,
-        })
+        self.changed()?;
+        if outcome.processing_failed {
+            return Err(Error::Other(
+                "terminal parser failed to apply output".to_owned(),
+            ));
+        }
+        Ok(outcome
+            .effects
+            .into_iter()
+            .filter_map(convert_effect)
+            .collect())
     }
 
-    fn resize(&mut self, rows: u16, cols: u16, cell: CellPixels) -> Result<Vec<TerminalEffect>> {
-        self.terminal
-            .resize(cols, rows, cell.width, cell.height)
-            .map_err(terminal_error)
-            .map(|effects| effects.into_iter().filter_map(convert_effect).collect())
+    /// Returns what the terminal reports to its program about the new size.
+    pub(super) fn resize(&mut self, size: TerminalSize, cell: CellPixels) -> Result<Vec<Vec<u8>>> {
+        let effects = self
+            .terminal
+            .resize(size.cols(), size.rows(), cell.width, cell.height)
+            .map_err(terminal_error)?;
+        self.changed()?;
+        effects
+            .into_iter()
+            .filter_map(convert_effect)
+            .map(|effect| match effect {
+                TerminalEffect::PtyWrite(bytes) => Ok(bytes),
+                other => Err(Error::Other(format!(
+                    "terminal resize emitted non-PTY effect: {other:?}"
+                ))),
+            })
+            .collect()
     }
 
-    fn checkpoint_data(
+    pub(super) fn checkpoint(
         &mut self,
         history: bool,
         image_data_bytes: u64,
-    ) -> Result<CheckpointWithSequence> {
+    ) -> Result<Checkpoint> {
         let limits = snapshot_limits(image_data_bytes);
         let snapshot = match history.then(|| self.terminal.snapshot(limits)) {
             None | Some(Err(ghostty_vt::Error::LimitExceeded)) => {
@@ -375,18 +280,36 @@ impl SessionTerminal {
         .map_err(terminal_error)?;
         let checkpoint = Checkpoint::new(snapshot, kodosi_pty::CONSOLE_HOST)
             .map_err(|error| Error::Other(format!("terminal checkpoint failed: {error}")))?;
-        Ok(CheckpointWithSequence {
-            checkpoint,
-            applied_sequence: self.applied,
-        })
+        self.compress_at = Some(Instant::now() + COMPRESSION_IDLE);
+        Ok(checkpoint)
     }
 
-    fn compress_incremental(&mut self) -> Result<CompressionProgress> {
-        self.terminal.compress_incremental().map_err(terminal_error)
+    pub(super) fn focus(&mut self, focused: bool) -> Result<Vec<u8>> {
+        self.terminal.encode_focus(focused).map_err(terminal_error)
     }
 
-    fn compression_activity(&mut self) -> Result<u64> {
-        self.terminal.compression_activity().map_err(terminal_error)
+    pub(super) fn paste(&mut self, text: &str) -> Result<Vec<u8>> {
+        self.terminal
+            .encode_paste(text)
+            .map_err(|error| match error {
+                ghostty_vt::Error::InvalidValue => Error::Refused(text!(
+                    "This terminal cannot safely paste these line breaks or control characters."
+                )),
+                other => terminal_error(other),
+            })
+    }
+
+    pub(super) fn text(&mut self, history: bool) -> Result<String> {
+        self.terminal.text(history).map_err(terminal_error)
+    }
+
+    pub(super) fn primary_history(&mut self) -> Result<Vec<u8>> {
+        self.terminal.primary_history().map_err(terminal_error)
+    }
+
+    pub(super) fn cursor_at_prompt(&mut self) -> Result<bool> {
+        let state = self.terminal.state().map_err(terminal_error)?;
+        Ok(state.cursor_at_prompt)
     }
 }
 
@@ -482,159 +405,6 @@ fn percent_decode(encoded: &[u8]) -> Option<Vec<u8>> {
 
 fn terminal_error(error: ghostty_vt::Error) -> Error {
     Error::Other(format!("terminal authority failed: {error}"))
-}
-
-struct CompressionScheduler {
-    activity: u64,
-    deadline: Option<Instant>,
-}
-
-impl CompressionScheduler {
-    const fn new(activity: u64) -> Self {
-        Self {
-            activity,
-            deadline: None,
-        }
-    }
-
-    fn observe(&mut self, activity: u64) {
-        if activity != self.activity {
-            self.activity = activity;
-            self.restart_idle();
-        }
-    }
-
-    fn restart_idle(&mut self) {
-        self.deadline = Some(Instant::now() + COMPRESSION_IDLE);
-    }
-
-    const fn deadline(&self) -> Option<Instant> {
-        self.deadline
-    }
-
-    fn step(&mut self, progress: CompressionProgress) {
-        self.deadline = match progress {
-            CompressionProgress::Pending => Some(Instant::now()),
-            CompressionProgress::Complete | CompressionProgress::Unsupported => None,
-        };
-    }
-}
-
-async fn wait_for_compression(deadline: Option<Instant>) {
-    match deadline {
-        Some(deadline) => time::sleep_until(deadline).await,
-        None => std::future::pending().await,
-    }
-}
-
-#[allow(
-    clippy::future_not_send,
-    reason = "the Ghostty authority is intentionally !Send and polled only by its dedicated current-thread runtime"
-)]
-async fn terminal_actor_main(
-    mut command_rx: tokio_mpsc::Receiver<TerminalCommand>,
-    rows: u16,
-    cols: u16,
-    screen: Vec<u8>,
-    look: TerminalLook,
-    init_tx: std::sync::mpsc::SyncSender<Result<()>>,
-) {
-    let terminal = SessionTerminal::showing(rows, cols, &screen, look);
-    drop(screen);
-    let Ok(mut terminal) = terminal else {
-        drop(init_tx.send(terminal.map(|_| ())));
-        return;
-    };
-    let activity = terminal.compression_activity();
-    let Ok(activity) = activity else {
-        drop(init_tx.send(activity.map(|_| ())));
-        return;
-    };
-    if init_tx.send(Ok(())).is_err() {
-        return;
-    }
-    let mut compression = CompressionScheduler::new(activity);
-
-    loop {
-        tokio::select! {
-            biased;
-            command = command_rx.recv() => {
-                let Some(command) = command else {
-                    break;
-                };
-                let mut mutated = false;
-                match command {
-                    TerminalCommand::ProcessOutput { bytes, reply_tx } => {
-                        let result = terminal.process_output(&bytes);
-                        mutated = result.is_ok();
-                        drop(reply_tx.send(result));
-                    }
-                    TerminalCommand::Resize {
-                        rows,
-                        cols,
-                        cell,
-                        reply_tx,
-                    } => {
-                        let result = terminal.resize(rows, cols, cell);
-                        mutated = result.is_ok();
-                        drop(reply_tx.send(result));
-                    }
-                    TerminalCommand::CheckpointData {
-                        history,
-                        image_data_bytes,
-                        reply_tx,
-                    } => {
-                        let result = terminal.checkpoint_data(history, image_data_bytes);
-                        if result.is_ok() {
-                            compression.restart_idle();
-                        }
-                        drop(reply_tx.send(result));
-                    }
-                    TerminalCommand::SetFocused { focused, reply_tx } => {
-                        drop(reply_tx.send(terminal.terminal.encode_focus(focused).map_err(terminal_error)));
-                    }
-                    TerminalCommand::Paste { text, reply_tx } => {
-                        drop(reply_tx.send(terminal.terminal.encode_paste(&text).map_err(|error| match error {
-                            ghostty_vt::Error::InvalidValue => Error::Refused(text!(
-                                "This terminal cannot safely paste these line breaks or control characters."
-                            )),
-                            other => terminal_error(other),
-                        })));
-                    }
-                    TerminalCommand::CursorAtPrompt { reply_tx } => {
-                        let state = terminal.terminal.state().map_err(terminal_error);
-                        drop(reply_tx.send(state.map(|state| state.cursor_at_prompt)));
-                    }
-                    TerminalCommand::Text { history, reply_tx } => {
-                        drop(reply_tx.send(terminal.terminal.text(history).map_err(terminal_error)));
-                    }
-                    TerminalCommand::PrimaryHistory { reply_tx } => {
-                        drop(reply_tx.send(terminal.terminal.primary_history().map_err(terminal_error)));
-                    }
-                    TerminalCommand::Look { look, reply_tx } => {
-                        drop(reply_tx.send(terminal.change_look(look)));
-                    }
-                    TerminalCommand::Shutdown { reply_tx } => {
-                        drop(terminal);
-                        drop(reply_tx.send(Ok(())));
-                        break;
-                    }
-                }
-                if mutated {
-                    let Ok(activity) = terminal.compression_activity() else {
-                        break;
-                    };
-                    compression.observe(activity);
-                }
-            }
-            () = wait_for_compression(compression.deadline()) => {
-                let Ok(progress) = terminal.compress_incremental() else {
-                    break;
-                };
-                compression.step(progress);
-            }
-        }
-    }
 }
 
 #[cfg(test)]

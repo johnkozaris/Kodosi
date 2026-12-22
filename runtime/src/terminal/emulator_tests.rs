@@ -82,12 +82,10 @@ fn a_history_too_large_for_one_snapshot_still_gives_the_screen() {
         Err(ghostty_vt::Error::LimitExceeded)
     );
 
-    let cut = terminal
-        .checkpoint_data(true, u64::MAX)
-        .expect("checkpoint");
+    let checkpoint = terminal.checkpoint(true, u64::MAX).expect("checkpoint");
 
     assert_eq!(
-        cut.checkpoint.snapshot(),
+        checkpoint.snapshot(),
         terminal
             .terminal
             .visible_snapshot(crate::terminal::snapshot_limits(u64::MAX))
@@ -117,11 +115,11 @@ fn a_new_look_changes_the_answers_and_reaches_only_a_program_that_follows_the_co
     );
     let output = terminal.process_output(ASK_COLORS).expect("output");
     assert_eq!(
-        replies(&output.effects).first().copied(),
+        replies(&output).first().copied(),
         Some(b"\x1b]11;rgb:fafa/f6f6/eeee\x1b\\".as_slice())
     );
     assert_eq!(
-        replies(&output.effects).last().copied(),
+        replies(&output).last().copied(),
         Some(b"\x1b[?997;2n".as_slice())
     );
 

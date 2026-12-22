@@ -15,14 +15,14 @@ use uuid::Uuid;
 
 use super::SentFile;
 use super::context::{Contexts, LocalMachine, TerminalContext};
-use super::emulator::{SessionTerminalHandle, TerminalEffect};
+use super::emulator::{SessionTerminal, SessionTerminalHandle, TerminalEffect};
 use super::status::ProgramStatusRecords;
 use super::subscribers::{MAX_RAW_BYTES, Subscribers};
 use super::title::titles_look_same;
 use super::{
-    AgentRuns, BlockedKind, CellPixels, ChatAgent, ControlFrame, DataFrame, NO_AGENT, ProgramState,
-    SessionChange, Subscription, TYPING, TerminalFace, TerminalLook, TerminalPixelGeometry,
-    TerminalSize, agent_asks, someone_typing,
+    AgentRuns, BlockedKind, CellPixels, ChatAgent, Checkpoint, ControlFrame, DataFrame, NO_AGENT,
+    ProgramState, SessionChange, Subscription, TYPING, TerminalFace, TerminalLook,
+    TerminalPixelGeometry, TerminalSize, agent_asks, someone_typing,
 };
 use crate::{
     Error, Result,
@@ -977,7 +977,11 @@ impl LocalActor {
         if look == self.look {
             return;
         }
-        match self.emulator.change_look(look).await {
+        match self
+            .emulator
+            .ask(move |terminal| terminal.change_look(look))
+            .await
+        {
             Ok(report) => {
                 self.look = look;
                 self.metadata_dirty = true;
@@ -1111,7 +1115,7 @@ impl LocalActor {
         }
     }
 
-    fn metadata_checkpoint(&self, mut checkpoint: super::Checkpoint) -> super::Checkpoint {
+    fn metadata_checkpoint(&self, mut checkpoint: Checkpoint) -> Checkpoint {
         checkpoint.metadata = Some(Box::new(self.metadata()));
         checkpoint
     }
@@ -1262,20 +1266,20 @@ impl LocalActor {
         if size.cols() != self.size.cols()
             && self
                 .emulator
-                .cursor_at_prompt()
+                .ask(SessionTerminal::cursor_at_prompt)
                 .await
                 .map_err(ResizeError::Diverged)?
             && let Ok(taller) = TerminalSize::new(self.size.rows() + 1, self.size.cols())
         {
             self.emulator
-                .resize(taller.rows(), taller.cols(), cell)
+                .ask(move |terminal| terminal.resize(taller, cell))
                 .await
                 .map_err(ResizeError::Diverged)?;
             self.publish_size(taller, cell);
         }
         let effects = self
             .emulator
-            .resize(size.rows(), size.cols(), cell)
+            .ask(move |terminal| terminal.resize(size, cell))
             .await
             .map_err(ResizeError::Diverged)?;
         self.size = size;
@@ -1311,7 +1315,10 @@ impl LocalActor {
         focused: bool,
         authorization: Option<CancellationToken>,
     ) -> Result<()> {
-        let bytes = self.emulator.set_focused(focused).await?;
+        let bytes = self
+            .emulator
+            .ask(move |terminal| terminal.focus(focused))
+            .await?;
         self.enqueue(Bytes::from(bytes), authorization)
     }
 
@@ -1451,10 +1458,8 @@ impl LocalActor {
         self.refresh_presence();
         self.type_start_line();
         if self.subscribers.caught_up() && tokio::time::Instant::now() >= self.next_refresh {
-            match self.emulator.checkpoint_data(true, u64::MAX).await {
-                Ok(cut) => self
-                    .subscribers
-                    .refresh(&cut.checkpoint, cut.applied_sequence),
+            match self.checkpoint().await {
+                Ok(checkpoint) => self.subscribers.refresh(&checkpoint, self.sequence),
                 Err(error) => {
                     tracing::warn!(id = %self.id, %error, "terminal view refresh failed; it will be tried again");
                     self.next_refresh = tokio::time::Instant::now() + Duration::from_secs(1);
@@ -1574,14 +1579,11 @@ impl LocalActor {
 
     async fn apply_output(&mut self, bytes: Bytes, accepting_input: bool) -> Result<()> {
         self.output_at = Some(tokio::time::Instant::now());
-        let applied = self.emulator.process_output(bytes.clone()).await?;
-        if applied.processing_failed
-            || applied.applied_sequence != self.sequence.checked_add(1).ok_or(Error::Stopped)?
-        {
-            return Err(Error::Other(
-                "terminal parser failed to apply output".to_owned(),
-            ));
-        }
+        let shown = bytes.clone();
+        let effects = self
+            .emulator
+            .ask(move |terminal| terminal.process_output(&shown))
+            .await?;
         self.subscribers.data(&DataFrame {
             sequence: self.sequence,
             bytes: bytes.clone(),
@@ -1590,9 +1592,9 @@ impl LocalActor {
             sequence: self.sequence,
             bytes,
         }));
-        self.sequence = applied.applied_sequence;
+        self.sequence += 1;
         let mut writer: Option<Option<u32>> = None;
-        for effect in applied.effects {
+        for effect in effects {
             match effect {
                 TerminalEffect::PtyWrite(bytes) => {
                     if accepting_input && let Err(error) = self.enqueue(Bytes::from(bytes), None) {
@@ -1748,8 +1750,12 @@ impl LocalActor {
 
     async fn encode_message(&self, write: &mut PendingWrite) -> Result<()> {
         let text = std::str::from_utf8(&write.bytes)
-            .map_err(|_| Error::Invalid("A message must be text.".to_owned()))?;
-        let bytes = self.emulator.paste(text.to_owned()).await?;
+            .map_err(|_| Error::Invalid("A message must be text.".to_owned()))?
+            .to_owned();
+        let bytes = self
+            .emulator
+            .ask(move |terminal| terminal.paste(&text))
+            .await?;
         if bytes.len() > write.bytes.len() {
             write.budget.merge(PendingWrite::reserve(
                 &self.input_budget,
@@ -1867,14 +1873,10 @@ impl LocalActor {
                 if reply.is_closed() {
                     return None;
                 }
-                let result = match self.emulator.checkpoint_data(true, u64::MAX).await {
-                    Ok(cut) => self.subscribers.subscribe(
-                        self.incarnation,
-                        cut.checkpoint,
-                        cut.applied_sequence,
-                    ),
-                    Err(error) => Err(error),
-                };
+                let result = self.checkpoint().await.and_then(|checkpoint| {
+                    self.subscribers
+                        .subscribe(self.incarnation, checkpoint, self.sequence)
+                });
                 if let Err(Ok(subscription)) = reply.send(result) {
                     self.subscribers.remove(subscription.connection_id);
                 }
@@ -1907,12 +1909,14 @@ impl LocalActor {
             }
             Request::Read { history, reply } => {
                 if !reply.is_closed() {
-                    drop(reply.send(self.emulator.text(history).await));
+                    let text = self.emulator.ask(move |terminal| terminal.text(history));
+                    drop(reply.send(text.await));
                 }
             }
             Request::PrimaryHistory(reply) => {
                 if !reply.is_closed() {
-                    drop(reply.send(self.emulator.primary_history().await));
+                    let history = self.emulator.ask(SessionTerminal::primary_history);
+                    drop(reply.send(history.await));
                 }
             }
             Request::Resize {
@@ -2031,15 +2035,21 @@ impl LocalActor {
         None
     }
 
+    async fn checkpoint(&self) -> Result<Checkpoint> {
+        self.emulator
+            .ask(|terminal| terminal.checkpoint(true, u64::MAX))
+            .await
+    }
+
     async fn capture_for(&self, connection: Uuid) -> Result<CheckpointCut> {
         let authorization = self.subscribers.authorization(connection)?;
-        let cut = self.emulator.checkpoint_data(true, u64::MAX).await?;
+        let checkpoint = self.checkpoint().await?;
         if authorization.is_cancelled() {
             return Err(Error::Stale);
         }
         Ok(CheckpointCut {
-            checkpoint: self.metadata_checkpoint(cut.checkpoint),
-            next_sequence: cut.applied_sequence,
+            checkpoint: self.metadata_checkpoint(checkpoint),
+            next_sequence: self.sequence,
         })
     }
 
@@ -2089,16 +2099,16 @@ impl LocalActor {
                 if !reply.is_closed() {
                     let result = self
                         .emulator
-                        .checkpoint_data(history, image_data_bytes)
+                        .ask(move |terminal| terminal.checkpoint(history, image_data_bytes))
                         .await
                         .map_err(|error| error.text())
-                        .and_then(|cut| {
+                        .and_then(|checkpoint| {
                             self.output
                                 .send(PublishedFrame::BootstrapBarrier { request_id })
                                 .map_err(|_| Text::plain("Terminal publication disconnected."))?;
                             Ok(CheckpointCut {
-                                checkpoint: self.metadata_checkpoint(cut.checkpoint),
-                                next_sequence: cut.applied_sequence,
+                                checkpoint: self.metadata_checkpoint(checkpoint),
+                                next_sequence: self.sequence,
                             })
                         });
                     drop(reply.send(result));
@@ -2243,9 +2253,12 @@ impl LocalActor {
         {
             Err(Error::Stale)
         } else {
-            self.emulator.paste(paste).await.and_then(|bytes| {
-                PendingWrite::new(Bytes::from(bytes), &self.input_budget, authorization)
-            })
+            self.emulator
+                .ask(move |terminal| terminal.paste(&paste))
+                .await
+                .and_then(|bytes| {
+                    PendingWrite::new(Bytes::from(bytes), &self.input_budget, authorization)
+                })
         };
         match write {
             Ok(mut write) => {
@@ -2551,7 +2564,7 @@ impl LocalActor {
             reason: reason.clone(),
             final_sequence: self.sequence,
         }));
-        drop(self.emulator.shutdown().await);
+        drop(self.emulator);
         drop(self.pty);
         self.saving.abort_all();
         self.completed.send_replace(Some(completion));
