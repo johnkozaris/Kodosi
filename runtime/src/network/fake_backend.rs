@@ -56,7 +56,7 @@ pub(crate) async fn serve(
 
 pub(crate) fn admits(line: &str) -> Option<(u16, Value)> {
     match line {
-        "GET /health/ready" => Some((200, super::http::current_versions())),
+        "GET /health/live" => Some((200, super::http::current_versions())),
         "POST /api/me/devices/challenge" => Some((
             200,
             json!({"challengeId": Uuid::now_v7(), "challengeBytes": BASE64.encode([7; 32])}),

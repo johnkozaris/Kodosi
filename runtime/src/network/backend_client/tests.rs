@@ -807,7 +807,7 @@ async fn a_deletion_confirmed_in_the_browser_ends_the_account_on_this_computer()
     assert_eq!(network.deleted_account().as_deref(), Some(user.as_str()));
     assert_eq!(
         server.await.unwrap(),
-        ["GET /health/ready", "GET /api/me", "GET /api/me"]
+        ["GET /health/live", "GET /api/me", "GET /api/me"]
     );
 }
 

@@ -97,7 +97,7 @@ impl Http {
         }
         let response = self
             .client
-            .get(self.url("health/ready")?)
+            .get(self.url("health/live")?)
             .timeout(Duration::from_secs(5))
             .send()
             .await?;

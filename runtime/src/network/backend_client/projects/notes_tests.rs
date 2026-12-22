@@ -158,7 +158,7 @@ impl State {
             return (404, json!({"error": "Not found."}));
         }
         match (method, parts.as_slice()) {
-            ("GET", ["health", "ready"]) => (200, crate::network::http::current_versions()),
+            ("GET", ["health", "live"]) => (200, crate::network::http::current_versions()),
             ("POST", ["api", "me", "devices", "challenge"]) => (
                 200,
                 json!({"challengeId": Uuid::now_v7(), "challengeBytes": BASE64.encode([7; 32])}),
