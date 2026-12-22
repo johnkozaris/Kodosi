@@ -225,6 +225,23 @@ final class ProseReading {
     }
 }
 
+extension ProseTable {
+    var plain: String {
+        ([header] + rows).map { $0.map(\.plain).joined(separator: ", ") }.joined(separator: "\n")
+    }
+}
+
+extension ProseBlock.Mark {
+    /// The sign that stands before the words where a list is written as plain lines.
+    var plain: String {
+        switch self {
+        case .bullet, .todo: "• "
+        case let .number(number): "\(number). "
+        case .done: "✓ "
+        }
+    }
+}
+
 extension [ProseBlock] {
     func lines(code: Color) -> AttributedString {
         var lines = AttributedString()
@@ -235,17 +252,12 @@ extension [ProseBlock] {
             case let .code(_, text):
                 line = AttributedString(text)
                 line.inlinePresentationIntent = .code
-            case let .table(table):
-                line = AttributedString(([table.header] + table.rows).map { $0.map(\.plain).joined(separator: ", ") }
-                    .joined(separator: "\n"))
+            case let .table(table): line = AttributedString(table.plain)
             case .rule: continue
             }
             guard !line.characters.isEmpty else { continue }
-            switch block.mark {
-            case .bullet, .todo: line.insert(AttributedString("• "), at: line.startIndex)
-            case let .number(number): line.insert(AttributedString("\(number). "), at: line.startIndex)
-            case .done: line.insert(AttributedString("✓ "), at: line.startIndex)
-            case nil: break
+            if let mark = block.mark {
+                line.insert(AttributedString(mark.plain), at: line.startIndex)
             }
             if !lines.characters.isEmpty {
                 lines.append(AttributedString("\n"))
@@ -260,8 +272,7 @@ extension [ProseBlock] {
             switch block.body {
             case let .text(runs), let .heading(_, runs): runs.plain
             case let .code(_, text): text
-            case let .table(table):
-                ([table.header] + table.rows).map { $0.map(\.plain).joined(separator: ", ") }.joined(separator: "\n")
+            case let .table(table): table.plain
             case .rule: ""
             }
         }

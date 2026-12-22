@@ -240,21 +240,11 @@ struct LivePen {
             switch block.body {
             case let .text(runs), let .heading(_, runs): line = text(runs)
             case let .code(_, code): line = NSAttributedString(string: code, attributes: attributes(code: true))
-            case let .table(table):
-                line = NSAttributedString(
-                    string: ([table.header] + table.rows).map { $0.map(\.plain).joined(separator: ", ") }.joined(separator: "\n"),
-                    attributes: attributes(),
-                )
+            case let .table(table): line = NSAttributedString(string: table.plain, attributes: attributes())
             case .rule: continue
             }
             guard line.length > 0 else { continue }
-            let sign: String? = switch block.mark {
-            case .bullet, .todo: "• "
-            case let .number(number): "\(number). "
-            case .done: "✓ "
-            case nil: nil
-            }
-            lines.append(NSAttributedString(string: (lines.length > 0 ? "\n" : "") + (sign ?? ""), attributes: attributes()))
+            lines.append(NSAttributedString(string: (lines.length > 0 ? "\n" : "") + (block.mark?.plain ?? ""), attributes: attributes()))
             lines.append(line)
         }
         return lines

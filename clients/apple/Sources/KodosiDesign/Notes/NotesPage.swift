@@ -272,40 +272,27 @@ final class NotesPage {
     }
 
     private func stayOpen() async {
-        let start = URL(string: "\(Self.scheme)://view/index.html")!
-        var failures = 0
-        while !Task.isCancelled {
-            do {
-                for try await _ in page.load(URLRequest(url: start)) {}
-                _ = try await page.callJavaScript(
-                    Self.boot,
-                    arguments: [
-                        "theme": look,
-                        "language": AppLanguage.current,
-                        "scale": scale,
-                        "desktop": Self.desktop,
-                        "canStart": messages.actions.newSession != nil,
-                        "targetsJson": encodeJSON(currentTargets),
-                    ],
-                    contentWorld: .page,
-                )
-            } catch {
-                failures += 1
-                await pause.wait(after: failures)
-                continue
-            }
+        await pause.keepOpen(page, scheme: Self.scheme) {
+            _ = try await page.callJavaScript(
+                Self.boot,
+                arguments: [
+                    "theme": look,
+                    "language": AppLanguage.current,
+                    "scale": scale,
+                    "desktop": Self.desktop,
+                    "canStart": messages.actions.newSession != nil,
+                    "targetsJson": encodeJSON(currentTargets),
+                ],
+                contentWorld: .page,
+            )
+        } opened: {
             booted = true
             if pause.watched {
                 calls?.yield(.show)
             }
-            let opened = ContinuousClock.now
-            do {
-                for try await _ in page.navigations {}
-            } catch {}
+        } closed: {
             booted = false
             ready = false
-            failures = opened.duration(to: .now) < ReloadPause.longest ? failures + 1 : 1
-            await pause.wait(after: failures)
         }
     }
 }

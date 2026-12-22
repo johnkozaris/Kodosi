@@ -281,47 +281,25 @@ final class CanvasDocumentPage {
     }
 
     private func stayOpen() async {
-        let start = URL(string: "\(Self.scheme)://view/index.html")!
-        var failures = 0
-        while !Task.isCancelled {
-            do {
-                for try await _ in page.load(URLRequest(url: start)) {}
-                guard !Task.isCancelled else { return }
-                _ = try await page.callJavaScript(
-                    """
-                    window.documentHost = window.documentView.hosted(
-                      { kind, theme, preferences, language, ready: () => webkit.messageHandlers.ready.postMessage(true) },
-                      (frame) => webkit.messageHandlers.document.postMessage(frame),
-                    );
-                    """,
-                    arguments: [
-                        "kind": view.rawValue, "theme": look, "preferences": preferences,
-                        "language": AppLanguage.current,
-                    ],
-                    contentWorld: .page,
-                )
-            } catch {
-                guard !Task.isCancelled else { return }
-                joined = false
-                shown = false
-                failures += 1
-                await pause.wait(after: failures)
-                continue
-            }
-            guard !Task.isCancelled else { return }
+        await pause.keepOpen(page, scheme: Self.scheme) {
+            _ = try await page.callJavaScript(
+                """
+                window.documentHost = window.documentView.hosted(
+                  { kind, theme, preferences, language, ready: () => webkit.messageHandlers.ready.postMessage(true) },
+                  (frame) => webkit.messageHandlers.document.postMessage(frame),
+                );
+                """,
+                arguments: ["kind": view.rawValue, "theme": look, "preferences": preferences, "language": AppLanguage.current],
+                contentWorld: .page,
+            )
+        } opened: {
             hosted = true
             retry()
-            let opened = ContinuousClock.now
-            do {
-                for try await _ in page.navigations {}
-            } catch {}
-            guard !Task.isCancelled else { return }
+        } closed: {
             hosted = false
             joined = false
             shown = false
             link.close()
-            failures = opened.duration(to: .now) < ReloadPause.longest ? failures + 1 : 1
-            await pause.wait(after: failures)
         }
     }
 

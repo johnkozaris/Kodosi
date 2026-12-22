@@ -44,7 +44,7 @@ struct ViewBundleHandler: URLSchemeHandler {
 
 @MainActor
 final class ReloadPause {
-    static let longest = Duration.seconds(60)
+    private static let longest = Duration.seconds(60)
 
     private(set) var watched = false
     private var seenAgain = false
@@ -59,7 +59,32 @@ final class ReloadPause {
         }
     }
 
-    func wait(after failures: Int) async {
+    /// Keeps a bundled page open. A page that stopped loads and starts again, later each time when it stopped soon.
+    func keepOpen(
+        _ page: WebPage, scheme: String, start: () async throws -> Void, opened: () -> Void, closed: () -> Void,
+    ) async {
+        let address = URL(string: "\(scheme)://view/index.html")!
+        var failures = 0
+        while !Task.isCancelled {
+            var since: ContinuousClock.Instant?
+            do {
+                for try await _ in page.load(URLRequest(url: address)) {}
+                guard !Task.isCancelled else { return }
+                try await start()
+                guard !Task.isCancelled else { return }
+                opened()
+                since = .now
+                for try await _ in page.navigations {}
+            } catch {}
+            guard !Task.isCancelled else { return }
+            closed()
+            let lasted = since.map { $0.duration(to: .now) >= Self.longest } ?? false
+            failures = lasted ? 1 : failures + 1
+            await wait(after: failures)
+        }
+    }
+
+    private func wait(after failures: Int) async {
         if !seenAgain {
             await sleep(atMost: min(Self.longest, .seconds(1 << min(failures - 1, 6))))
         }
