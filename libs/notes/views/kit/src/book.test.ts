@@ -442,6 +442,22 @@ test("a deferred day stays read-only through a broken reply until all of its ink
   }
 });
 
+test("typing without a pause is saved while it goes on", () => {
+  jest.useFakeTimers();
+  try {
+    const { book, leaf, sent } = opened({ text: "", ink: {}, files: {} });
+    for (let words = "x"; words.length <= 25; words += "x") {
+      book.edited(leaf, words, {}, {});
+      jest.advanceTimersByTime(100);
+    }
+    expect(sent).toHaveLength(1);
+    book.close();
+  } finally {
+    jest.clearAllTimers();
+    jest.useRealTimers();
+  }
+});
+
 test("typing during an unconfirmed save is sent against the acknowledged revision", () => {
   const { book, leaf, sent } = opened({ text: "", ink: {}, files: {} });
   book.edited(leaf, "first", {}, {});
