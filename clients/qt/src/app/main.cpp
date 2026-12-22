@@ -325,7 +325,12 @@ int main(int argc, char* argv[])
     QObject::connect(&canvas, &kodosi::CanvasModel::copyReady, &files, &kodosi::DesktopFileIntegration::saveCopy);
     QObject::connect(&chats, &kodosi::SessionChats::copyReady, &files, &kodosi::DesktopFileIntegration::saveCopy);
     QObject::connect(&canvas, &kodosi::CanvasModel::problem, &workspace, &kodosi::Workspace::setError);
+    // Qt collects garbage in slices. An item that it creates between two slices can lose its properties, and stays empty.
+    // Only a new engine reads this, and the programs that the app starts must not get it.
+    const bool collectsWhole = !qEnvironmentVariableIsSet("QV4_GC_TIMELIMIT") && qputenv("QV4_GC_TIMELIMIT", "0");
     QQmlApplicationEngine engine;
+    if (collectsWhole)
+        qunsetenv("QV4_GC_TIMELIMIT");
     [&engine](auto&... models) { (kodosi::qml::provide(engine, models), ...); }(workspace, workspace.account(),
         workspace.people(), workspace.devices(), workspace.projects(), workspace.dosi(), workspace.sessionActions(),
         workspace.sharing(), history, providerFiles, launcher, appearance, desktopSettings, desktop, sessions, tiling, files,
