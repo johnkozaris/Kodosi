@@ -1,8 +1,4 @@
-#![allow(
-    clippy::struct_excessive_bools,
-    clippy::wildcard_imports,
-    non_upper_case_globals
-)]
+#![allow(clippy::wildcard_imports, non_upper_case_globals)]
 
 use std::{
     ffi::c_void,
@@ -105,23 +101,17 @@ pub enum Format {
     Vt,
 }
 
+pub const EXTRA_CURSOR: u32 = GHOSTTY_FORMATTER_EXTRA_CURSOR;
+pub const EXTRA_STYLE: u32 = GHOSTTY_FORMATTER_EXTRA_STYLE;
+pub const EXTRA_HYPERLINK: u32 = GHOSTTY_FORMATTER_EXTRA_HYPERLINK;
+
+/// How a terminal turns into text. `extras` joins the state besides the text that goes with it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct FormatOptions {
     pub format: Format,
     pub unwrap: bool,
     pub trim: bool,
-    pub palette: bool,
-    pub modes: bool,
-    pub scrolling_region: bool,
-    pub tabstops: bool,
-    pub pwd: bool,
-    pub keyboard: bool,
-    pub cursor: bool,
-    pub style: bool,
-    pub hyperlink: bool,
-    pub protection: bool,
-    pub kitty_keyboard: bool,
-    pub charsets: bool,
+    pub extras: u32,
     pub screen_only: bool,
 }
 
@@ -568,29 +558,6 @@ impl Terminal {
             Format::Plain => GhosttyFormatterFormat_GHOSTTY_FORMATTER_FORMAT_PLAIN,
             Format::Vt => GhosttyFormatterFormat_GHOSTTY_FORMATTER_FORMAT_VT,
         };
-        let extras: GhosttyFormatterExtras = [
-            (options.palette, GHOSTTY_FORMATTER_EXTRA_PALETTE),
-            (options.modes, GHOSTTY_FORMATTER_EXTRA_MODES),
-            (
-                options.scrolling_region,
-                GHOSTTY_FORMATTER_EXTRA_SCROLLING_REGION,
-            ),
-            (options.tabstops, GHOSTTY_FORMATTER_EXTRA_TABSTOPS),
-            (options.pwd, GHOSTTY_FORMATTER_EXTRA_PWD),
-            (options.keyboard, GHOSTTY_FORMATTER_EXTRA_KEYBOARD),
-            (options.cursor, GHOSTTY_FORMATTER_EXTRA_CURSOR),
-            (options.style, GHOSTTY_FORMATTER_EXTRA_STYLE),
-            (options.hyperlink, GHOSTTY_FORMATTER_EXTRA_HYPERLINK),
-            (options.protection, GHOSTTY_FORMATTER_EXTRA_PROTECTION),
-            (
-                options.kitty_keyboard,
-                GHOSTTY_FORMATTER_EXTRA_KITTY_KEYBOARD,
-            ),
-            (options.charsets, GHOSTTY_FORMATTER_EXTRA_CHARSETS),
-        ]
-        .into_iter()
-        .filter(|(wanted, _)| *wanted)
-        .fold(0, |extras, (_, extra)| extras | extra);
         set_formatter(
             *formatter,
             GhosttyFormatterOption_GHOSTTY_FORMATTER_OPT_EMIT,
@@ -609,7 +576,7 @@ impl Terminal {
         set_formatter(
             *formatter,
             GhosttyFormatterOption_GHOSTTY_FORMATTER_OPT_EXTRAS,
-            &extras,
+            &options.extras,
         )?;
         if let Some(active) = &active {
             set_formatter(
