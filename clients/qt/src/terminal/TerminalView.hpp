@@ -236,7 +236,6 @@ private:
     bool m_focusClaimed = false;
     bool m_focusMovedHere = false;
     bool m_focusReturning = false;
-    bool m_terminalReady = false;
     bool m_focusRetryQueued = false;
     FocusOperation m_focusRetryOperation = FocusOperation::None;
     bool m_resizeRetryQueued = false;
@@ -283,6 +282,7 @@ private:
     void enqueueGuiEvent(std::uint64_t epoch, GuiEvent event);
     void drainGuiEvents(std::uint64_t epoch);
     [[nodiscard]] bool interactionAvailable() const;
+    void watchWindow(QQuickWindow* window);
     void synchronizeInteraction();
     void clearPendingInput();
     void queueRenderPerformance(qint64 durationMilliseconds, QString outcome);

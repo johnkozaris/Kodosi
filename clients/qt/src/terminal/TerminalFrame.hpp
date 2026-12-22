@@ -1,5 +1,7 @@
 #pragma once
 
+#include "terminal/TerminalSettings.hpp"
+
 #include <QColor>
 #include <QImage>
 #include <QRectF>
@@ -35,7 +37,7 @@ struct TerminalCursor {
     bool wideTail = false;
     std::uint16_t column = 0;
     std::uint16_t row = 0;
-    std::int32_t visualStyle = 0;
+    TerminalCursorStyle style = TerminalCursorStyle::Block;
 
     bool operator==(const TerminalCursor&) const = default;
 };

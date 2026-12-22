@@ -48,8 +48,8 @@ inline constexpr TerminalRange<double> terminalLineHeights {0.8, 2.0};
 inline constexpr TerminalRange<int> terminalScrollbackLines {100, 100'000};
 
 enum class TerminalCursorStyle {
-    Block,
     Bar,
+    Block,
     Underline,
     HollowBlock,
 };

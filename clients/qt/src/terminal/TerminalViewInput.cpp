@@ -363,7 +363,7 @@ bool TerminalView::event(QEvent* event)
 void TerminalView::keyPressEvent(QKeyEvent* event)
 {
     refreshHoverLink(event);
-    if (!interactionAvailable() || m_runtime == nullptr || m_registry == nullptr || !m_terminalReady) {
+    if (!interactionAvailable() || m_runtime == nullptr || m_registry == nullptr || !terminalReady()) {
         QQuickItem::keyPressEvent(event);
         return;
     }
@@ -472,7 +472,7 @@ void TerminalView::keyReleaseEvent(QKeyEvent* event)
         event->accept();
         return;
     }
-    if (!interactionAvailable() || !m_terminalReady || !m_canSendInput) {
+    if (!interactionAvailable() || !terminalReady() || !m_canSendInput) {
         QQuickItem::keyReleaseEvent(event);
         return;
     }
@@ -485,7 +485,7 @@ void TerminalView::keyReleaseEvent(QKeyEvent* event)
 
 void TerminalView::inputMethodEvent(QInputMethodEvent* event)
 {
-    if (!interactionAvailable() || !m_terminalReady || !m_canSendInput) {
+    if (!interactionAvailable() || !terminalReady() || !m_canSendInput) {
         QQuickItem::inputMethodEvent(event);
         return;
     }
@@ -503,7 +503,7 @@ QVariant TerminalView::inputMethodQuery(const Qt::InputMethodQuery query) const
 {
     switch (query) {
     case Qt::ImEnabled:
-        return interactionAvailable() && m_runtime != nullptr && m_terminalReady
+        return interactionAvailable() && m_runtime != nullptr && terminalReady()
             && m_canSendInput;
     case Qt::ImFont:
         return m_font;
@@ -525,7 +525,7 @@ QVariant TerminalView::inputMethodQuery(const Qt::InputMethodQuery query) const
 void TerminalView::mousePressEvent(QMouseEvent* event)
 {
     m_pressedAt = event->timestamp();
-    if (!interactionAvailable() || !m_terminalReady) {
+    if (!interactionAvailable() || !terminalReady()) {
         QQuickItem::mousePressEvent(event);
         return;
     }
@@ -673,7 +673,7 @@ void TerminalView::hoverLeaveEvent(QHoverEvent* event)
 
 void TerminalView::wheelEvent(QWheelEvent* event)
 {
-    if (!interactionAvailable() || !m_terminalReady || m_registry == nullptr
+    if (!interactionAvailable() || !terminalReady() || m_registry == nullptr
         || (event->pixelDelta().y() == 0 && event->angleDelta().y() == 0)) {
         QQuickItem::wheelEvent(event);
         return;
@@ -704,7 +704,7 @@ bool TerminalView::sendMouseEvent(
     const bool anyButtonPressed)
 {
     if (!interactionAvailable() || !m_canSendInput || m_registry == nullptr || m_runtime == nullptr
-        || !m_terminalReady) {
+        || !terminalReady()) {
         return false;
     }
     if (action != TerminalMouseAction::Release && keyboardModifiers.testFlag(Qt::ShiftModifier)
@@ -762,7 +762,7 @@ void TerminalView::sendText(const QString& text)
 void TerminalView::pasteClipboard(const QClipboard::Mode mode)
 {
     if (!interactionAvailable() || !m_canSendInput || m_registry == nullptr || m_runtime == nullptr
-        || !m_terminalReady) {
+        || !terminalReady()) {
         return;
     }
     auto* clipboard = QGuiApplication::clipboard();
@@ -808,7 +808,7 @@ void TerminalView::pastePicture(const QMimeData& mime)
         QMetaObject::invokeMethod(QCoreApplication::instance(), [view, generation, ready, file] {
             // Detaching, hiding or losing input authority retires pending pastes along with queued keys.
             const auto current = view && generation == view->m_inputGeneration
-                && view->interactionAvailable() && view->m_terminalReady && view->m_canSendInput;
+                && view->interactionAvailable() && view->terminalReady() && view->m_canSendInput;
             if (!current || !ready) {
                 removePictureFiles({ file });
                 if (current)
@@ -827,7 +827,7 @@ void TerminalView::pastePicture(const QMimeData& mime)
 
 bool TerminalView::takesFiles(const QDropEvent& event) const
 {
-    return interactionAvailable() && m_canSendInput && m_registry != nullptr && m_runtime != nullptr && m_terminalReady
+    return interactionAvailable() && m_canSendInput && m_registry != nullptr && m_runtime != nullptr && terminalReady()
         && event.possibleActions().testFlag(Qt::CopyAction) && event.mimeData() != nullptr
         && !localFiles(*event.mimeData()).isEmpty();
 }
@@ -935,7 +935,7 @@ bool TerminalView::sendKey(QKeyEvent* event, const TerminalKeyAction action)
 bool TerminalView::enqueueInput(QByteArray bytes)
 {
     if (!interactionAvailable() || !m_canSendInput || bytes.isEmpty() || m_registry == nullptr
-        || m_runtime == nullptr || !m_terminalReady) {
+        || m_runtime == nullptr || !terminalReady()) {
         return false;
     }
     if (bytes.size() > maximumQueuedInputBytes
@@ -1052,7 +1052,7 @@ std::optional<QPoint> TerminalView::terminalCellAt(
 
 std::optional<QString> TerminalView::linkAtCell(const QPoint& cell, const bool reportFailure)
 {
-    if (m_registry == nullptr || !m_terminalReady || !m_frame) {
+    if (m_registry == nullptr || !m_frame) {
         return std::nullopt;
     }
     const auto column = static_cast<std::uint16_t>(cell.x());

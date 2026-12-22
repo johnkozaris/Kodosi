@@ -455,20 +455,6 @@ bool cursorDrawn(const TerminalFrame& frame, const TerminalRasterizer::Options& 
         && frame.cursor.column < frame.columns && frame.cursor.row < frame.rows;
 }
 
-TerminalCursorStyle cursorStyle(
-    const TerminalFrame& frame,
-    const TerminalRasterizer::Options& options)
-{
-    return options.cursorStyle.value_or(
-        frame.cursor.visualStyle == 0
-            ? TerminalCursorStyle::Bar
-            : frame.cursor.visualStyle == 2
-              ? TerminalCursorStyle::Underline
-              : frame.cursor.visualStyle == 3
-                ? TerminalCursorStyle::HollowBlock
-              : TerminalCursorStyle::Block);
-}
-
 void drawCursor(
     QPainter& painter,
     const TerminalFrame& frame,
@@ -492,7 +478,7 @@ void drawCursor(
         cell.width * cursorSpan,
         cell.height);
     painter.setPen(QPen(frame.cursorColor, 1.0));
-    switch (cursorStyle(frame, options)) {
+    switch (frame.cursor.style) {
     case TerminalCursorStyle::Bar:
         painter.fillRect(
             QRectF(cursorBounds.left(), cursorBounds.top(), 2.0, cursorBounds.height()),
@@ -603,8 +589,7 @@ bool cursorChanged(
     const TerminalRasterizer::Options& options)
 {
     return cursorDrawn(earlier, earlierOptions) != cursorDrawn(frame, options)
-        || earlier.cursor != frame.cursor || earlier.cursorColor != frame.cursorColor
-        || cursorStyle(earlier, earlierOptions) != cursorStyle(frame, options);
+        || earlier.cursor != frame.cursor || earlier.cursorColor != frame.cursorColor;
 }
 
 std::vector<RowChange> changedRows(

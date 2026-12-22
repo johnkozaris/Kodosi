@@ -260,6 +260,7 @@ TerminalView::TerminalView(QQuickItem* parent)
     });
     connect(this, &QQuickItem::enabledChanged, this, &TerminalView::synchronizeInteraction);
     connect(this, &QQuickItem::opacityChanged, this, &TerminalView::synchronizeInteraction);
+    watchWindow(window());
 }
 
 TerminalView::~TerminalView()
@@ -397,7 +398,7 @@ bool TerminalView::dark() const noexcept
 
 bool TerminalView::terminalReady() const noexcept
 {
-    return m_terminalReady;
+    return m_frame != nullptr;
 }
 
 bool TerminalView::canSendInput() const noexcept
@@ -506,7 +507,6 @@ void TerminalView::setCursorStyle(const int style)
     }
     m_cursorStyle = next;
     emit cursorStyleChanged();
-    update();
     configureAttachedKernel();
 }
 
@@ -518,8 +518,6 @@ void TerminalView::setCursorBlink(const bool enabled)
     }
     m_cursorBlink = enabled;
     emit cursorBlinkChanged();
-    updateBlinkTimer();
-    update();
     configureAttachedKernel();
 }
 
@@ -706,7 +704,7 @@ void TerminalView::detach()
     m_renderPerformanceGeneration.fetch_add(1, std::memory_order_acq_rel);
     Q_ASSERT(thread() == QThread::currentThread());
     const auto priorAccessibleText = QAccessible::isActive() ? accessibleText() : QString {};
-    const auto wasReady = m_terminalReady;
+    const auto wasReady = terminalReady();
     const auto ownsComposition = hasActiveFocus() && !m_preedit.isEmpty();
     if (m_runtime != nullptr && (m_focusClaimed || !m_pendingFocusRequestId.isEmpty())) {
         sendFocus(false);
@@ -738,7 +736,7 @@ void TerminalView::detach()
     m_resize.reset();
     m_pendingFocusRequestId.clear();
     m_focusClaimed = false;
-    m_terminalReady = false;
+    m_frame.reset();
     m_focusRetryQueued = false;
     m_focusRetryOperation = FocusOperation::None;
     m_resizeRetryQueued = false;
@@ -760,7 +758,6 @@ void TerminalView::detach()
         }
         inputMethod->update(Qt::ImEnabled | Qt::ImCursorRectangle);
     }
-    m_frame.reset();
     showTerminalPointer();
     forgetRaster();
     update();
@@ -814,35 +811,20 @@ void TerminalView::focusOutEvent(QFocusEvent* event)
 void TerminalView::itemChange(const ItemChange change, const ItemChangeData& value)
 {
     QQuickItem::itemChange(change, value);
-    if (change == ItemDevicePixelRatioHasChanged) {
+    if (change == ItemDevicePixelRatioHasChanged)
         invalidateMetrics();
-    } else if (change == ItemVisibleHasChanged) {
+    if (change == ItemSceneChange)
+        watchWindow(value.window);
+    if (change == ItemSceneChange || change == ItemVisibleHasChanged)
         synchronizeInteraction();
-        updateBlinkTimer();
-        if (const auto epoch = m_attachmentEpoch.load(std::memory_order_acquire); epoch != 0) {
-            drainFrame(epoch);
-        }
-    } else if (change == ItemSceneChange) {
-        QObject::disconnect(m_windowVisibilityConnection);
-        if (value.window != nullptr) {
-            m_windowVisibilityConnection = connect(
-                value.window,
-                &QWindow::visibilityChanged,
-                this,
-                [this] {
-                    synchronizeInteraction();
-                    updateBlinkTimer();
-                    if (const auto epoch = m_attachmentEpoch.load(std::memory_order_acquire); epoch != 0) {
-                        drainFrame(epoch);
-                    }
-                });
-            if (const auto epoch = m_attachmentEpoch.load(std::memory_order_acquire); epoch != 0) {
-                drainFrame(epoch);
-            }
-        }
-        synchronizeInteraction();
-        updateBlinkTimer();
-    }
+}
+
+void TerminalView::watchWindow(QQuickWindow* window)
+{
+    QObject::disconnect(m_windowVisibilityConnection);
+    if (window)
+        m_windowVisibilityConnection = connect(window, &QWindow::visibilityChanged,
+            this, &TerminalView::synchronizeInteraction);
 }
 
 bool TerminalView::interactionAvailable() const
@@ -862,11 +844,14 @@ void TerminalView::clearPendingInput()
 
 void TerminalView::synchronizeInteraction()
 {
+    if (const auto epoch = m_attachmentEpoch.load(std::memory_order_acquire); epoch != 0)
+        drainFrame(epoch);
+    updateBlinkTimer();
     if (interactionAvailable()) {
         scheduleResize();
         if (auto* inputMethod = QGuiApplication::inputMethod())
             inputMethod->update(Qt::ImEnabled | Qt::ImCursorRectangle);
-        if (hasActiveFocus() && m_terminalReady) {
+        if (hasActiveFocus() && terminalReady()) {
             m_desiredFocus = true;
             if (!(m_focusRetryQueued && m_focusRetryOperation == FocusOperation::Blur))
                 sendFocus(true);
@@ -1012,6 +997,7 @@ void TerminalView::presentFrame(GhosttyTerminalKernel::Frame frame)
 {
     Q_ASSERT(thread() == QThread::currentThread());
     const auto priorAccessibleText = QAccessible::isActive() ? accessibleText() : QString {};
+    const bool readyChanged = terminalReady() != (frame != nullptr);
     m_frame = std::move(frame);
     m_historyCompressionTimer.start(historyCompressionIdle);
     if (m_frame && m_frame->imageAnimationDue) {
@@ -1024,15 +1010,12 @@ void TerminalView::presentFrame(GhosttyTerminalKernel::Frame frame)
     }
     m_pressedLink.reset();
     showTerminalPointer();
-    const auto wasReady = m_terminalReady;
-    m_terminalReady = m_frame != nullptr;
     if (m_frame) {
         const auto sizeHint = gridSize();
         setImplicitSize(sizeHint.width(), sizeHint.height());
     }
     emit frameChanged();
-    update();
-    if (wasReady != m_terminalReady) {
+    if (readyChanged) {
         emit terminalReadyChanged();
     }
     update();
@@ -1040,14 +1023,14 @@ void TerminalView::presentFrame(GhosttyTerminalKernel::Frame frame)
     scheduleResize();
     if (auto* inputMethod = QGuiApplication::inputMethod()) {
         Qt::InputMethodQueries queries = Qt::ImCursorRectangle;
-        if (wasReady != m_terminalReady) {
+        if (readyChanged) {
             queries |= Qt::ImEnabled;
         }
         inputMethod->update(queries);
     }
     if (QAccessible::isActive()) {
         publishAccessibleTextChange(this, priorAccessibleText, accessibleText());
-        if (wasReady != m_terminalReady) {
+        if (readyChanged) {
             QAccessible::State changed;
             changed.disabled = true;
             QAccessibleStateChangeEvent event(this, changed);
@@ -1318,8 +1301,7 @@ void TerminalView::configureAttachedKernel()
 
 bool TerminalView::blinkEligible() const
 {
-    return m_cursorBlink && m_terminalReady && m_frame
-        && m_frame->cursor.visible && hasActiveFocus() && interactionAvailable();
+    return m_frame && m_frame->cursor.blinking && m_frame->cursor.visible && hasActiveFocus() && interactionAvailable();
 }
 
 void TerminalView::updateBlinkTimer()

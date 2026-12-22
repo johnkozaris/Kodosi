@@ -34,7 +34,6 @@ QSGNode* TerminalView::updatePaintNode(
     options.overlay.column = m_frame->cursor.column;
     options.overlay.row = m_frame->cursor.row;
     options.lineHeight = m_lineHeight;
-    options.cursorStyle = m_cursorStyle;
     options.cursorPhaseVisible = m_cursorPhaseVisible;
     const auto sameRaster = m_renderedFrame && !m_renderedImage.isNull()
         && qFuzzyCompare(m_renderedDevicePixelRatio, devicePixelRatio)

@@ -35,7 +35,6 @@ public:
         Palette palette = TerminalRasterizer::palette(TerminalLook::Dark);
         Overlay overlay;
         qreal lineHeight = 1.0;
-        std::optional<TerminalCursorStyle> cursorStyle;
         bool cursorPhaseVisible = true;
 
         bool operator==(const Options&) const = default;

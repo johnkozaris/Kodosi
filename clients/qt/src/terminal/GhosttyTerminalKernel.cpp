@@ -38,6 +38,11 @@ QColor color(const GhosttyColorRgb value)
     return {value.r, value.g, value.b};
 }
 
+static_assert(static_cast<int>(TerminalCursorStyle::Bar) == GHOSTTY_CURSOR_STYLE_BAR);
+static_assert(static_cast<int>(TerminalCursorStyle::Block) == GHOSTTY_CURSOR_STYLE_BLOCK);
+static_assert(static_cast<int>(TerminalCursorStyle::Underline) == GHOSTTY_CURSOR_STYLE_UNDERLINE);
+static_assert(static_cast<int>(TerminalCursorStyle::HollowBlock) == GHOSTTY_CURSOR_STYLE_BLOCK_HOLLOW);
+
 constexpr std::size_t maximumClipboardReads = 8;
 
 bool isTextMime(const QByteArrayView mime)
@@ -470,7 +475,7 @@ FrameResult buildFrame(
         .wideTail = cursor.wide_tail,
         .column = cursor.viewport_has_value ? cursor.viewport_x : std::uint16_t {0},
         .row = cursor.viewport_has_value ? cursor.viewport_y : std::uint16_t {0},
-        .visualStyle = cursor.visual_style,
+        .style = static_cast<TerminalCursorStyle>(cursor.visual_style),
     };
     frame->scroll = {
         .totalRows = view.scrollbar.total,
@@ -750,19 +755,7 @@ GhosttyTerminalKernel::ConfigureResult applySettings(
     const GhosttyTerminal terminal,
     const TerminalKernelSettings& settings)
 {
-    const auto cursorStyle = [&] {
-        switch (settings.cursorStyle) {
-        case TerminalCursorStyle::Block:
-            return GHOSTTY_CURSOR_STYLE_BLOCK;
-        case TerminalCursorStyle::Bar:
-            return GHOSTTY_CURSOR_STYLE_BAR;
-        case TerminalCursorStyle::Underline:
-            return GHOSTTY_CURSOR_STYLE_UNDERLINE;
-        case TerminalCursorStyle::HollowBlock:
-            return GHOSTTY_CURSOR_STYLE_BLOCK_HOLLOW;
-        }
-        return GHOSTTY_CURSOR_STYLE_BLOCK;
-    }();
+    const auto cursorStyle = static_cast<GhosttyCursorStyle>(settings.cursorStyle);
     auto result = ghostty_terminal_set(
         terminal,
         GHOSTTY_TERMINAL_OPT_DEFAULT_CURSOR_STYLE,
@@ -2148,12 +2141,9 @@ GhosttyTerminalKernel::ConfigureResult GhosttyTerminalKernel::configure(
     const auto scrollbackChanged =
         settings.scrollbackLines != m_impl->settings.scrollbackLines
         || settings.scrollbackBytes != m_impl->settings.scrollbackBytes;
-    const auto lookChanged = settings.look != m_impl->settings.look;
     if (m_impl->admitted && !m_impl->failed) {
-        if ((scrollbackChanged || lookChanged)
-            && (m_impl->viewportRevision == std::numeric_limits<std::uint64_t>::max()
-                || m_impl->displayRevision
-                    == std::numeric_limits<std::uint64_t>::max())) {
+        if ((scrollbackChanged && m_impl->viewportRevision == std::numeric_limits<std::uint64_t>::max())
+            || m_impl->displayRevision == std::numeric_limits<std::uint64_t>::max()) {
             return std::unexpected(Failure {
                 Failure::Code::ResourceLimit,
                 QStringLiteral("Terminal display revision is exhausted."),
@@ -2164,26 +2154,24 @@ GhosttyTerminalKernel::ConfigureResult GhosttyTerminalKernel::configure(
             m_impl->failed = true;
             return std::unexpected(std::move(configured.error()));
         }
-        if (scrollbackChanged || lookChanged) {
-            if (scrollbackChanged) {
-                const auto selectionResult = m_impl->refreshSelection();
-                if (selectionResult != GHOSTTY_SUCCESS) {
-                    m_impl->failed = true;
-                    return std::unexpected(
-                        ghosttyFailure(QStringLiteral("selection refresh"), selectionResult));
-                }
-                ++m_impl->viewportRevision;
-            }
-            ++m_impl->displayRevision;
-            auto nextFrame = m_impl->captureFrame();
-            if (!nextFrame) {
+        if (scrollbackChanged) {
+            const auto selectionResult = m_impl->refreshSelection();
+            if (selectionResult != GHOSTTY_SUCCESS) {
                 m_impl->failed = true;
-                return std::unexpected(std::move(nextFrame.error()));
+                return std::unexpected(
+                    ghosttyFailure(QStringLiteral("selection refresh"), selectionResult));
             }
-            m_impl->settings = settings;
-            m_impl->currentFrame = *nextFrame;
-            return std::optional<Frame> {m_impl->currentFrame};
+            ++m_impl->viewportRevision;
         }
+        ++m_impl->displayRevision;
+        auto nextFrame = m_impl->captureFrame();
+        if (!nextFrame) {
+            m_impl->failed = true;
+            return std::unexpected(std::move(nextFrame.error()));
+        }
+        m_impl->settings = settings;
+        m_impl->currentFrame = *nextFrame;
+        return std::optional<Frame> {m_impl->currentFrame};
     }
     m_impl->settings = settings;
     return std::optional<Frame> {};
