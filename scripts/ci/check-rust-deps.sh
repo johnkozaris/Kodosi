@@ -38,7 +38,7 @@ for target in x86_64-unknown-linux-gnu aarch64-apple-darwin x86_64-pc-windows-ms
     inventory "$target" runtime
     inventory "$target" libs/desktop/worker --root kodosi-desktop --overrides "$root/scripts/licenses/desktop-license-overrides.json"
     inventory "$target" libs/screen --root screen-helper --overrides "$root/scripts/licenses/screen-license-overrides.json"
-    python3 "$root/libs/browser/packaging/build-engine.py" --check-crate-licenses "$target"
+    inventory "$target" libs/browser/engine --root kodosi-browser --overrides "$root/scripts/licenses/browser-license-overrides.json"
 done
 
 for target in aarch64-apple-ios aarch64-linux-android; do

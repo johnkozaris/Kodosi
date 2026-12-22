@@ -12,7 +12,6 @@ import json
 import os
 import platform
 import plistlib
-import re
 import shutil
 import subprocess
 import sys
@@ -27,7 +26,7 @@ from browser_package import file_sha256, link_version
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
 sys.path.insert(0, str(ROOT / "scripts/dev"))
-from rust_programs import host_target
+from rust_programs import host_target, write_licenses
 
 ENGINE = ROOT / "libs/browser/engine"
 TOOLS = ROOT / ".tools/browser-engine"
@@ -65,8 +64,6 @@ CEF_LEFT_OUT = {
     "bootstrapc.exe",
 }
 CEF_SYSTEMS = {"apple-darwin": "macos", "pc-windows-msvc": "windows", "unknown-linux-gnu": "linux"}
-LICENSE_TEXT = re.compile(r"^(?:licen[cs]e|copying|notice)", re.I)
-CRATE_LICENSES = HERE / "licenses"
 FILTER_LISTS = {
     "easylist.txt": "https://easylist.to/easylist/easylist.txt",
     "easyprivacy.txt": "https://easylist.to/easylist/easyprivacy.txt",
@@ -144,29 +141,6 @@ def cef_folder() -> Path:
     return folder
 
 
-def crates(target: str) -> list[dict]:
-    metadata = json.loads(
-        subprocess.run(
-            ["cargo", "metadata", "--locked", "--format-version", "1", "--filter-platform", target, "--manifest-path", str(ENGINE / "Cargo.toml")],
-            cwd=ROOT,
-            check=True,
-            capture_output=True,
-            encoding="utf-8",
-        ).stdout
-    )
-    packages = {package["id"]: package for package in metadata["packages"]}
-    nodes = {node["id"]: node for node in metadata["resolve"]["nodes"]}
-    linked: set[str] = set()
-    waiting = [metadata["resolve"]["root"]]
-    while waiting:
-        package = waiting.pop()
-        if package not in linked:
-            linked.add(package)
-            waiting += [dependency["pkg"] for dependency in nodes[package]["deps"] if any(kind["kind"] is None for kind in dependency["dep_kinds"])]
-    external = (packages[package] for package in linked if packages[package]["source"] is not None)
-    return sorted(external, key=lambda package: (package["name"], package["version"]))
-
-
 def cef_license(cef: Path) -> bytes:
     archive = next(cef.parent.glob("cef_binary_*.tar.bz2"))
     with tarfile.open(archive, "r:bz2") as tar:
@@ -184,23 +158,7 @@ def notices(cef: Path, folder: Path) -> None:
     (folder / "CEF-LICENSE.txt").write_bytes(cef_license(cef))
     shutil.copy2(ROOT / "LICENSE", folder / "LICENSE.txt")
     shutil.copy2(HERE / "filter-lists.txt", folder / "filter-lists.txt")
-    crate_notices(host_target(), folder)
-
-
-def crate_notices(target: str, folder: Path) -> None:
-    for package in crates(target):
-        name = f"{package['name']}-{package['version']}"
-        source = Path(package["manifest_path"]).parent
-        texts = [path for path in source.rglob("*") if path.is_file() and LICENSE_TEXT.match(path.name)]
-        if not texts:
-            source = CRATE_LICENSES / name
-            texts = sorted(source.glob("*"))
-        if not texts:
-            raise SystemExit(f"{name} has no license text; add it to {CRATE_LICENSES.relative_to(ROOT)}/{name}")
-        for text in texts:
-            copy = folder / "crates" / name / text.relative_to(source)
-            copy.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(text, copy)
+    write_licenses(ENGINE / "Cargo.toml", "kodosi-browser", host_target(), "browser", folder / "crates")
 
 
 def version_of(cef: Path) -> str:
@@ -338,12 +296,7 @@ def main() -> None:
     parser.add_argument("--output-dir", type=Path)
     parser.add_argument("--debug", action="store_true", help="a quick build for development, not for release")
     parser.add_argument("--check", action="store_true", help="format, lint and test the engine, and build nothing")
-    parser.add_argument("--check-crate-licenses", metavar="TARGET", help="verify packaged Rust notices without downloading CEF")
     arguments = parser.parse_args()
-    if arguments.check_crate_licenses:
-        with tempfile.TemporaryDirectory() as folder:
-            crate_notices(arguments.check_crate_licenses, Path(folder))
-        return
     if arguments.check:
         check()
         return
