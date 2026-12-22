@@ -203,7 +203,7 @@ struct DosiWork: View {
                                     Text("Thought", bundle: .module)
                                 }
                             }
-                            ForEach(touched.prefix(3), id: \.self) { target in
+                            ForEach(touched, id: \.self) { target in
                                 TrailChip(active: false) {
                                     place.open(target)
                                 } label: {

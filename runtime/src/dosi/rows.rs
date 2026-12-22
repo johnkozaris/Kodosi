@@ -117,7 +117,7 @@ impl Work {
             if work.marks.len() < 4 {
                 work.marks.push(offset);
             }
-            if touched && work.touched.len() < 4 {
+            if touched && work.touched.len() < 3 {
                 work.touched.push(offset);
             }
         }

@@ -1015,8 +1015,6 @@ QVariantMap DosiModel::workRow(const QJsonArray& indices, const QJsonObject& wor
             { QStringLiteral("value"), value }, { QStringLiteral("label"), name.isEmpty() ? value : name },
             { QStringLiteral("sessionId"), tool.value(QStringLiteral("sessionId")).toString() },
             { QStringLiteral("projectId"), tool.value(QStringLiteral("projectId")).toString() }, { QStringLiteral("tool"), tool } });
-        if (touched.size() == 3)
-            break;
     }
     QVariantList changedFiles;
     for (const auto& offset : work.value(QStringLiteral("edits")).toArray()) {

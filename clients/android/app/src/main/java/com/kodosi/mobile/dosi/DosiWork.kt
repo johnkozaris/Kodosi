@@ -452,7 +452,7 @@ internal fun DosiWork(
                                 thoughtOpen = !thoughtOpen
                             }
                         }
-                        touched.take(3).forEach { ref ->
+                        touched.forEach { ref ->
                             val label = when (ref.kind) {
                                 "terminal" -> sessions.matchSession(ref.value)?.name ?: ref.value
                                 "project" -> projects.matchProject(ref.value)?.name ?: ref.value
