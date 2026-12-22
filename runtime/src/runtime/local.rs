@@ -11,7 +11,7 @@ use uuid::Uuid;
 use super::{Runtime, branch, messages, restore};
 use crate::{
     Command,
-    network::LocalPublication,
+    network::{LocalPublication, TerminalStatus},
     protocol::{SessionEntry, SessionStatus},
     terminal::{ChatAgent, TerminalMetadata, TerminalSession},
 };
@@ -27,7 +27,7 @@ pub(super) struct Local {
     pub(super) conversation: restore::Conversation,
     pub(super) changed: crate::agents::AgentSettings,
     pub(super) account_folder: Option<PathBuf>,
-    pub(super) marked: watch::Sender<Option<crate::terminal::Waiting>>,
+    pub(super) shared: watch::Sender<TerminalStatus>,
     pub(super) files: (Uuid, PathBuf),
 }
 
@@ -115,7 +115,7 @@ impl Local {
         LocalPublication,
         mpsc::Sender<crate::network::HostRequest>,
         broadcast::Receiver<crate::network::PublishedFrame>,
-        crate::network::PublishedMark,
+        crate::network::PublishedStatus,
     ) {
         (
             LocalPublication {
@@ -142,7 +142,7 @@ impl Local {
             },
             self.terminal.host_requests.clone(),
             self.terminal.output(),
-            self.marked.subscribe(),
+            self.shared.subscribe(),
         )
     }
 }

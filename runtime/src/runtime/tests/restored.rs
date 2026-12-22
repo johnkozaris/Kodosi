@@ -179,7 +179,7 @@ async fn a_restored_terminal_rejoins_its_project_for_its_account_and_leaves_a_re
             conversation: restore::Conversation::default(),
             changed: crate::agents::AgentSettings::default(),
             account_folder: None,
-            marked: watch::channel(None).0,
+            shared: watch::Sender::default(),
             files: (Uuid::now_v7(), PathBuf::new()),
         },
     );

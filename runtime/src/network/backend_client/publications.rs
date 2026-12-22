@@ -11,7 +11,8 @@ use super::{
     terminal_connections,
 };
 use crate::network::{
-    HostRequest, LocalPublication, NetworkEvent, PublicationOutput, PublishedMark, SessionSharing,
+    HostRequest, LocalPublication, NetworkEvent, PublicationOutput, PublishedStatus,
+    SessionSharing,
     terminal_connections::{Publication, Sharing},
 };
 
@@ -25,7 +26,7 @@ impl BackendClient {
         mut info: LocalPublication,
         requests: mpsc::Sender<HostRequest>,
         output: PublicationOutput,
-        attention: PublishedMark,
+        status: PublishedStatus,
     ) -> Result<()> {
         let generation = self.generation();
         let _operation = self.inner.operations.read().await;
@@ -76,7 +77,7 @@ impl BackendClient {
         }
         self.check_credentials(&credentials)?;
         let id = info.session_id;
-        let publication = Arc::new(Publication::new(info, requests, output, attention, dto));
+        let publication = Arc::new(Publication::new(info, requests, output, status, dto));
         {
             let mut active = self.inner.publications.lock().await;
             if active.contains_key(&id) {

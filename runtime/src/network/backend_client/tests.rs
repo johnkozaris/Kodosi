@@ -164,7 +164,7 @@ async fn missing_publication_discards_pending_grants_before_reconciliation() {
         },
         requests,
         output,
-        tokio::sync::watch::channel(None).1,
+        tokio::sync::watch::Sender::default().subscribe(),
         SessionDto {
             id,
             incarnation_id: incarnation,

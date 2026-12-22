@@ -557,7 +557,7 @@ impl Runtime {
                         conversation: super::restore::Conversation::default(),
                         changed: crate::agents::AgentSettings::default(),
                         account_folder: None,
-                        marked: tokio::sync::watch::channel(None).0,
+                        shared: tokio::sync::watch::Sender::default(),
                         files: (files, folder),
                     },
                 );

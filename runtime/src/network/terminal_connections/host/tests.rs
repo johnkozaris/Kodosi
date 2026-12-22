@@ -979,7 +979,13 @@ fn publication(published: &Value, chosen: &[&str]) -> (Publication, mpsc::Receiv
     let (requests, host) = mpsc::channel(1);
     let (_frames, output) = broadcast::channel(1);
     (
-        Publication::new(info, requests, output, watch::channel(None).1, dto),
+        Publication::new(
+            info,
+            requests,
+            output,
+            watch::Sender::default().subscribe(),
+            dto,
+        ),
         host,
     )
 }

@@ -157,27 +157,19 @@ impl Seat {
 }
 
 struct Shared {
-    reported: Option<TerminalStatus>,
-    marked: Option<crate::terminal::Waiting>,
-    held: Option<TerminalStatus>,
+    status: PublishedStatus,
+    held: TerminalStatus,
     due: tokio::time::Instant,
 }
 
 impl Shared {
-    fn wanted(&self) -> Option<TerminalStatus> {
-        self.reported
-            .clone()
-            .map(|status| status.marked(self.marked))
-            .filter(|status| *status != TerminalStatus::default())
-    }
-
     fn waiting(&self) -> bool {
-        self.wanted() != self.held
+        *self.status.borrow() != self.held
     }
 
     fn send(&mut self, hosted: &Hosted) {
-        self.held = self.wanted();
-        hosted.share(self.held.clone());
+        self.held = self.status.borrow().clone();
+        hosted.share(Some(self.held.clone()).filter(|status| *status != TerminalStatus::default()));
         self.due = tokio::time::Instant::now() + STATUS_SPACING;
     }
 }
@@ -212,12 +204,9 @@ pub(super) async fn run(
     let mut trust = tokio::time::interval(TRUST_CHECK);
     trust.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     trust.tick().await;
-    let mut attention = publication.attention.clone();
-    let mut marking = true;
     let mut shared = Shared {
-        reported: None,
-        marked: *attention.borrow_and_update(),
-        held: None,
+        status: publication.status.clone(),
+        held: TerminalStatus::default(),
         due: tokio::time::Instant::now(),
     };
     let result = async {
@@ -230,10 +219,7 @@ pub(super) async fn run(
                 () = publication.refresh.notified() => review(network, publication, &network.credentials()?, &viewers).await?,
                 _ = trust.tick() => review(network, publication, &network.credentials()?, &viewers).await?,
                 Some(_) = tasks.join_next(), if !tasks.is_empty() => {}
-                changed = attention.changed(), if marking => match changed {
-                    Ok(()) => shared.marked = *attention.borrow_and_update(),
-                    Err(_) => marking = false,
-                },
+                Ok(()) = shared.status.changed() => {}
                 () = tokio::time::sleep_until(shared.due), if shared.waiting() => shared.send(&hosted),
                 event = hosted.events.recv() => match event.ok_or(Error::Closed)? {
                     HostEvent::Refused(error) => return Err(error),
@@ -262,7 +248,6 @@ pub(super) async fn run(
                         publication.cancel.cancel();
                         return Ok(());
                     }
-                    Ok(PublishedFrame::Metadata(metadata)) => shared.reported = Some(TerminalStatus::of(&metadata)),
                     Ok(_) | Err(broadcast::error::RecvError::Lagged(_)) => {}
                 },
             }

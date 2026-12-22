@@ -6,7 +6,7 @@ use uuid::Uuid;
 use super::{Runtime, saver::Saver};
 use crate::{
     canvas::{CanvasHandle, Place, SavedCanvas},
-    network::{HostRequest, LocalPublication, PublishedFrame, PublishedMark},
+    network::{HostRequest, LocalPublication, PublishedFrame, PublishedStatus},
     protocol::SessionEntry,
 };
 
@@ -65,7 +65,7 @@ impl DosiCanvas {
         LocalPublication,
         mpsc::Sender<HostRequest>,
         broadcast::Receiver<PublishedFrame>,
-        PublishedMark,
+        PublishedStatus,
     ) {
         (
             LocalPublication {
@@ -80,7 +80,7 @@ impl DosiCanvas {
             },
             self.place.host_requests.clone(),
             self.place.output(),
-            watch::channel(None).1,
+            watch::Sender::default().subscribe(),
         )
     }
 }

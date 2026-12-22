@@ -166,7 +166,7 @@ impl Runtime {
             local.tell_canvas_who_shares();
         }
         #[cfg(feature = "host")]
-        self.share_marks();
+        self.share_statuses();
         #[cfg(feature = "host")]
         self.follow_agents(&entries);
         #[cfg(feature = "host")]

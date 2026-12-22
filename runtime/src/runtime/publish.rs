@@ -57,11 +57,11 @@ impl Runtime {
     fn publish(
         &mut self,
         id: Uuid,
-        (info, host_requests, output, attention): (
+        (info, host_requests, output, status): (
             LocalPublication,
             mpsc::Sender<crate::network::HostRequest>,
             broadcast::Receiver<crate::network::PublishedFrame>,
-            crate::network::PublishedMark,
+            crate::network::PublishedStatus,
         ),
     ) {
         let network = self.network.clone();
@@ -70,9 +70,7 @@ impl Runtime {
         self.spawn(async move {
             let incarnation = info.incarnation_id;
             let result = if network.generation() == generation {
-                network
-                    .publish(info, host_requests, output, attention)
-                    .await
+                network.publish(info, host_requests, output, status).await
             } else {
                 Err(crate::network::Error::Stale)
             };

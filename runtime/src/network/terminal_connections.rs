@@ -30,7 +30,7 @@ use super::{
     wire::{self, SessionDto},
 };
 #[cfg(feature = "host")]
-use super::{HostRequest, LocalPublication, PublicationOutput, PublishedFrame, PublishedMark};
+use super::{HostRequest, LocalPublication, PublicationOutput, PublishedFrame, PublishedStatus};
 
 mod calls;
 mod channel;
@@ -93,7 +93,7 @@ pub(crate) struct Publication {
     closing: AtomicBool,
     requests: mpsc::Sender<HostRequest>,
     output: Mutex<Option<PublicationOutput>>,
-    attention: PublishedMark,
+    status: PublishedStatus,
 }
 #[cfg(feature = "host")]
 impl Publication {
@@ -101,7 +101,7 @@ impl Publication {
         info: LocalPublication,
         requests: mpsc::Sender<HostRequest>,
         output: PublicationOutput,
-        attention: PublishedMark,
+        status: PublishedStatus,
         dto: SessionDto,
     ) -> Self {
         Self {
@@ -116,7 +116,7 @@ impl Publication {
             closing: AtomicBool::new(false),
             requests,
             output: Mutex::new(Some(output)),
-            attention,
+            status,
         }
     }
     pub(crate) async fn clear_sharing(&self) {

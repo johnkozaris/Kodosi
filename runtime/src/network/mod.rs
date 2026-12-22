@@ -786,7 +786,7 @@ impl Drop for RemoteConnection {
 #[cfg(feature = "host")]
 pub(crate) type PublicationOutput = tokio::sync::broadcast::Receiver<PublishedFrame>;
 #[cfg(feature = "host")]
-pub(crate) type PublishedMark = tokio::sync::watch::Receiver<Option<crate::terminal::Waiting>>;
+pub(crate) type PublishedStatus = tokio::sync::watch::Receiver<TerminalStatus>;
 
 #[cfg(test)]
 pub(crate) use backend_client::NotesServer;

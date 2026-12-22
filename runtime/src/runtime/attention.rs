@@ -436,12 +436,15 @@ impl Runtime {
     }
 
     #[cfg(feature = "host")]
-    pub(super) fn share_marks(&self) {
+    pub(super) fn share_statuses(&self) {
         for (id, local) in &self.local {
-            let marked = self.attention.marked_state(&id.to_string());
-            local
-                .marked
-                .send_if_modified(|shared| std::mem::replace(shared, marked) != marked);
+            let status = TerminalStatus::of(&local.terminal.record.borrow())
+                .marked(self.attention.marked_state(&id.to_string()));
+            local.shared.send_if_modified(|shared| {
+                let new = *shared != status;
+                *shared = status;
+                new
+            });
         }
     }
 

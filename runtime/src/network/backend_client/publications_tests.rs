@@ -87,9 +87,9 @@ async fn hosted(
     };
     let (requests, _) = mpsc::channel(1);
     let (_, output) = tokio::sync::broadcast::channel(1);
-    let attention = tokio::sync::watch::channel(None).1;
+    let status = tokio::sync::watch::Sender::default().subscribe();
     let id = dto.id;
-    let publication = Arc::new(Publication::new(local, requests, output, attention, dto));
+    let publication = Arc::new(Publication::new(local, requests, output, status, dto));
     network
         .inner
         .publications

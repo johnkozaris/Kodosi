@@ -32,8 +32,6 @@ impl LocalActor {
             HostRequest::ResetPresence { owner } => {
                 self.viewers.reset(owner);
                 self.tell_presence();
-                // A new publication has nothing yet, so it gets the record even without news.
-                self.published.mark_changed();
             }
             HostRequest::Connected {
                 connection_id,
