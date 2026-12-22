@@ -145,7 +145,9 @@ final class WorkbenchState {
 
     var dosiCanvasShown = false
     var dosiCanvasComputer: String?
-    var dosiTakesKeys = false
+    /// Reported by Dosi's panel, which can close before it tells that the keyboard left.
+    var dosiFocused = false
+    var dosiTakesKeys: Bool { dosiFocused && dosiOpen && !sidebarCollapsed }
     private(set) var dosiAsked = 0
 
     var dosiOn = true {

@@ -30,7 +30,7 @@ struct DosiPanel: View {
         .onAppear { deps.dosi.see() }
         .onChange(of: deps.dosi.items.last?.id) { _, _ in deps.dosi.see() }
         .onChange(of: deps.workbench.dosiAsked) { _, _ in focusRequest += 1 }
-        .onChange(of: composing || inThread == true, initial: true) { _, takes in deps.workbench.dosiTakesKeys = takes }
+        .onChange(of: composing || inThread == true, initial: true) { _, focused in deps.workbench.dosiFocused = focused }
     }
 }
 

@@ -583,5 +583,8 @@ private struct ChatDockFailure: View {
 }
 
 public extension EnvironmentValues {
+    /// The person works in this chat, so its message box takes what they type.
+    @Entry var chatInUse = true
+    /// The chat may also take the keyboard by itself.
     @Entry var chatTakesKeys = true
 }

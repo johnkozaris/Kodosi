@@ -160,12 +160,13 @@
             view.selectedTextAttributes = [.backgroundColor: NSColor(theme.colors.accent.opacity(0.32))]
             view.placeholderColor = NSColor(theme.colors.inkFaint)
             view.placeholder = placeholder
-            let interactive = enabled && context.environment.isEnabled && context.environment.onScreen
-            view.takesKeys = context.environment.chatTakesKeys
-            // Clicking an inactive tile can still select it, but only its active editor takes input.
-            view.isEditable = interactive && view.takesKeys
-            view.isSelectable = interactive
-            view.attachments = interactive ? context.environment.composerAttachments : nil
+            let usable = enabled && context.environment.isEnabled
+            // A click on a chat that is not in use can still select it, but only the one in use takes input.
+            let editable = usable && context.environment.chatInUse
+            let closes = view.isEditable && !editable
+            view.isEditable = editable
+            view.isSelectable = usable
+            view.attachments = usable && context.environment.onScreen ? context.environment.composerAttachments : nil
             view.setAccessibilityIdentifier(identifier)
             view.setAccessibilityLabel(accessibilityLabelText ?? placeholder)
             view.setAccessibilityPlaceholderValue(placeholder)
@@ -182,10 +183,10 @@
                 coordinator.reportCaret(view, async: true)
             }
 
-            if !view.isEditable { scroll.cancelPendingFocus() }
-            if coordinator.lastFocusRequest != focusRequest || (!view.isEditable && coordinator.viewFocused) {
+            if !editable { scroll.cancelPendingFocus() }
+            if coordinator.lastFocusRequest != focusRequest || (closes && coordinator.viewFocused) {
                 coordinator.lastFocusRequest = focusRequest
-                if view.isEditable, focusRequest.take {
+                if editable, focusRequest.take {
                     scroll.requestFocusWhenAttached()
                 } else {
                     scroll.cancelPendingFocus()
@@ -231,14 +232,17 @@
             }
 
             func applyDraft(to view: NSTextView) {
+                guard !updatingFromView else { return }
                 let text = parent.text
                 let next = parent.chat?.replyTarget
-                guard !updatingFromView, view.string != text || target != next else { return }
+                guard view.string != text || target != next else { return }
+                // Undo never brings back words that were written for something else.
                 target = next
-                updatingFromBinding = true
                 view.breakUndoCoalescing()
-                view.string = text
                 undo.removeAllActions()
+                guard view.string != text else { return }
+                updatingFromBinding = true
+                view.string = text
                 view.setSelectedRange(NSRange(location: text.utf16.count, length: 0))
                 updatingFromBinding = false
                 view.needsDisplay = true
@@ -366,7 +370,7 @@
 
         private func applyPendingFocus() {
             DispatchQueue.main.async { [weak self] in
-                guard let self, pendingFocus, textView.isEditable, textView.takesKeys, let window else { return }
+                guard let self, pendingFocus, textView.isEditable, let window else { return }
                 pendingFocus = false
                 if window.firstResponder !== textView {
                     window.makeFirstResponder(textView)
@@ -437,7 +441,6 @@
         var maxLines = 8
         var onFocusChange: ((Bool) -> Void)?
         weak var attachments: DraftAttachments?
-        var takesKeys = false
         private(set) var keyModifiers: NSEvent.ModifierFlags = []
 
         override public func keyDown(with event: NSEvent) {
@@ -453,7 +456,7 @@
         }
 
         var ownsKeyboard: Bool {
-            guard isEditable, takesKeys, !isHiddenOrHasHiddenAncestor, let window else { return false }
+            guard isEditable, !isHiddenOrHasHiddenAncestor, let window else { return false }
             return window.isKeyWindow && window.firstResponder === self
         }
 
@@ -463,7 +466,7 @@
         }
 
         override public var readablePasteboardTypes: [NSPasteboard.PasteboardType] {
-            guard takesKeys, attachments != nil else { return super.readablePasteboardTypes }
+            guard isEditable, attachments != nil else { return super.readablePasteboardTypes }
             return [.fileURL] + super.readablePasteboardTypes + DraftAttachments.pictureTypes
         }
 

@@ -204,7 +204,7 @@ struct SessionTileView: View, Equatable {
 
     private var chatView: some View {
         let chat = deps.chats.chat(session.id)
-        let takesKeys = (projectEmbedded || isSelected) && chatInteractive && !deps.workbench.dosiTakesKeys
+        let inUse = (projectEmbedded || isSelected) && chatInteractive
         return SessionChatView(chat: chat, agent: session.agent, me: deps.account.userId,
                                otherComputer: session.otherComputer, canvas: session.canvas,
                                openCanvas: { deps.openCanvas($0, of: session) },
@@ -222,7 +222,8 @@ struct SessionTileView: View, Equatable {
         }
         .chatDrop(chat)
         .transformEnvironment(\.onScreen) { $0 = $0 && tileVisible && stageVisible }
-        .environment(\.chatTakesKeys, takesKeys)
+        .environment(\.chatInUse, inUse)
+        .environment(\.chatTakesKeys, inUse && !deps.workbench.dosiTakesKeys)
     }
 
     private func selectChat() {
