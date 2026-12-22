@@ -9,6 +9,8 @@
 #include <ranges>
 #include <utility>
 
+using namespace Qt::StringLiterals;
+
 namespace kodosi {
 namespace {
 
@@ -29,7 +31,6 @@ const auto numbered = u"numberedTerminal"_s;
 
 const QList<Action>& actions()
 {
-    using namespace Qt::StringLiterals;
     static const QList<Action> list {
         { u"newTerminal"_s, Session, QT_TRANSLATE_NOOP("kodosi::ShortcutsModel", "New session"), { u"Ctrl+Shift+N"_s }, true },
         { u"sameAgent"_s, Session, QT_TRANSLATE_NOOP("kodosi::ShortcutsModel", "Same agent"), { u"Ctrl+Shift+T"_s }, true },
