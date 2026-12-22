@@ -39,7 +39,7 @@ pub(crate) use actor::{
     CanvasHandle, CanvasServices, SavedCanvas, Show, close_left, keep_profiles,
 };
 #[cfg(feature = "host")]
-pub(crate) use browser_agent::{BrowserCommand, answer_alone, answers_alone};
+pub(crate) use browser_agent::BrowserCommand;
 #[cfg(feature = "host")]
 pub(crate) use files::MOST_PAGE_SOURCE;
 #[cfg(feature = "host")]

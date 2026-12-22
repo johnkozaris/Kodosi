@@ -15,8 +15,8 @@ use super::{
     BrowserAct, BrowserAction, BrowserDoing, BrowserHighlight, BrowserPoint, BrowserState,
     BrowserTab, CanvasAnswer, CanvasBrowser, PipeEnds,
     browser_agent::{
-        AgentBrowser, BrowserCommand, History, QUICK_LIMIT, Run, answer, blocked, box_arguments,
-        refused, refused_error,
+        AgentBrowser, BrowserCommand, History, QUICK_LIMIT, Run, blocked, box_arguments,
+        refused_error,
     },
     cut,
     engine::BrowserHost,
@@ -360,7 +360,8 @@ impl Browser {
         session: &str,
         agent: Option<String>,
     ) -> Result<CanvasAnswer, Text> {
-        if let Some(refused) = refused(&arguments) {
+        let command = BrowserCommand::parse(&arguments);
+        if let Some(refused) = command.refused() {
             return Err(refused_error(refused));
         }
         let mut history = self.commands.lock().await;
@@ -372,7 +373,7 @@ impl Browser {
                 WindowEnd::LastTab => closed(),
                 _ => stopped(),
             }),
-            result = self.run_in(&window, &mut history, folder, &arguments, session, agent) => result,
+            result = self.run_in(&window, &mut history, folder, command, session, agent) => result,
         }
     }
 
@@ -381,11 +382,10 @@ impl Browser {
         window: &Window,
         history: &mut History,
         folder: PathBuf,
-        arguments: &[String],
+        command: BrowserCommand<'_>,
         session: &str,
         agent: Option<String>,
     ) -> Result<CanvasAnswer, Text> {
-        let command = BrowserCommand::parse(arguments);
         let used = history.since_use(window.used_at());
         let asked = window.state().borrow().dialog.clone();
         if let Some(dialog) = asked.as_ref().filter(|_| command.needs_page()) {
@@ -397,10 +397,7 @@ impl Browser {
         let driver = window.driver();
         let agent = agent.unwrap_or_else(|| "The agent".to_owned());
         if command.name == "highlight" {
-            let json = arguments
-                .iter()
-                .take_while(|word| *word != "--")
-                .any(|word| word == "--json");
+            let json = command.json();
             let run = self
                 .run_highlight(folder, window, command, session, agent, json)
                 .await?;
@@ -434,9 +431,9 @@ impl Browser {
             }
         }
         let run = match asked.filter(|_| command.name == "dialog" && !driver.is_attached()) {
-            Some(dialog) => Ok(answer(window, dialog, arguments).await),
+            Some(dialog) => Ok(command.answer(window, dialog).await),
             None => {
-                self.agent_browser(&folder, arguments, driver, COMMAND_LIMIT)
+                self.agent_browser(&folder, command.arguments, driver, COMMAND_LIMIT)
                     .await
             }
         };

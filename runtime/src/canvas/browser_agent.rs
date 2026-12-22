@@ -104,6 +104,31 @@ const ACTION_VALUE_FLAGS: &[&str] = &[
     "--button",
     "--modifiers",
 ];
+const BOOL_FLAGS: &[&str] = &[
+    "--json",
+    "--observe",
+    "--smooth-scrolling",
+    "--webgpu",
+    "--no-webmcp",
+    "--ignore-https-errors",
+    "--allow-file-access",
+    "--hide-scrollbars",
+    "--no-auto-connect",
+    "--pin-tab",
+    "--no-pin-tab",
+    "--no-ca-cert",
+    "--use-system-ca",
+    "--annotate",
+    "--content-boundaries",
+    "--relaunch",
+    "-v",
+    "--verbose",
+    "-q",
+    "--quiet",
+    "--offline",
+    "--quick",
+    "--fix",
+];
 const MISSING_WORD: &str = "Missing arguments for:";
 const POWERSHELL_WORDS: &str = "PowerShell drops a word that starts with @ or #. Write a reference without the @ sign, for example e2, and a selector such as \"#name\" in quotes.";
 
@@ -146,8 +171,8 @@ impl AgentBrowser {
         driver: &Driver,
         limit: Duration,
     ) -> Result<Run, Text> {
-        if !self.binary.is_file() {
-            return Err(no_agent_browser());
+        if let Some(problem) = missing(&self.binary) {
+            return Err(problem);
         }
         self.prepare().await?;
         let mut command = agent_browser_command(&self.binary, &self.sockets);
@@ -213,11 +238,8 @@ fn sockets(data_root: &Path) -> PathBuf {
 }
 
 pub(super) fn missing(agent_browser: &Path) -> Option<Text> {
-    (!agent_browser.is_file()).then(no_agent_browser)
-}
-
-fn no_agent_browser() -> Text {
-    text!("This Kodosi has no agent-browser for the shared browser.")
+    (!agent_browser.is_file())
+        .then(|| text!("This Kodosi has no agent-browser for the shared browser."))
 }
 
 #[derive(Default)]
@@ -282,31 +304,6 @@ fn question(dialog: &Dialog) -> &str {
     }
 }
 
-/// agent-browser cannot join a page that waits for an answer, so Kodosi answers for an agent whose tool has ended.
-pub(super) async fn answer(window: &Window, dialog: Dialog, arguments: &[String]) -> Run {
-    let mut words = positional(arguments).skip(1);
-    let accept = match words.next() {
-        Some("accept") => true,
-        Some("dismiss") => false,
-        _ => {
-            return Run {
-                code: 0,
-                output: format!("The page asks: \"{}\"", question(&dialog)),
-            };
-        }
-    };
-    let text = words.next().filter(|_| accept).map(str::to_owned);
-    let answered = window.answer_dialog(dialog.id, accept, text).await;
-    Run {
-        code: i32::from(!answered),
-        output: if answered {
-            "✓ Done".to_owned()
-        } else {
-            "✗ The browser is busy. Try again.".to_owned()
-        },
-    }
-}
-
 /// agent-browser learns of a question only while it is attached to the page, and waits half a minute without it.
 pub(super) fn blocked(dialog: &Dialog, command: &str, person: bool) -> CanvasAnswer {
     let words = question(dialog);
@@ -342,32 +339,12 @@ pub(super) fn box_arguments(target: &str) -> [String; 4] {
     ["--json".into(), "get".into(), "box".into(), selector]
 }
 
-fn matches_flag(word: &str, flag: &str) -> bool {
-    if word == flag {
-        return true;
-    }
-    if flag.starts_with("--") {
-        return word
-            .strip_prefix(flag)
-            .is_some_and(|rest| rest.starts_with('='));
-    }
-    if let Some(short) = flag.strip_prefix('-')
-        && short.len() == 1
-        && let Some(rest) = word.strip_prefix('-')
-        && !rest.starts_with('-')
-    {
-        if rest.starts_with(short) {
-            return true;
-        }
-        let attached_value = matches!(rest.as_bytes().first().copied(), Some(b's' | b'd' | b'o'));
-        if !attached_value
-            && let Some(group) = rest.split('=').next()
-            && group.bytes().all(|byte| byte.is_ascii_alphabetic())
-        {
-            return group.contains(short);
-        }
-    }
-    false
+fn short_flag(group: &str, flag: char) -> bool {
+    // -s, -d and -o take an attached value. Other short flags can be grouped.
+    group.starts_with(flag)
+        || (!group.starts_with(['s', 'd', 'o'])
+            && group.bytes().all(|ch| ch.is_ascii_alphabetic())
+            && group.contains(flag))
 }
 
 fn positional(arguments: &[String]) -> impl Iterator<Item = &str> {
@@ -385,125 +362,12 @@ fn positional(arguments: &[String]) -> impl Iterator<Item = &str> {
                 literal = true;
             } else if GLOBAL_VALUE_FLAGS.contains(&word)
                 || (command && ACTION_VALUE_FLAGS.contains(&word))
+                || (BOOL_FLAGS.contains(&word) && matches!(rest.peek(), Some(&("true" | "false"))))
             {
                 rest.next()?;
-            } else if matches!(rest.peek(), Some(&("true" | "false")))
-                && matches!(
-                    word,
-                    "--json"
-                        | "--observe"
-                        | "--smooth-scrolling"
-                        | "--webgpu"
-                        | "--no-webmcp"
-                        | "--ignore-https-errors"
-                        | "--allow-file-access"
-                        | "--hide-scrollbars"
-                        | "--no-auto-connect"
-                        | "--pin-tab"
-                        | "--no-pin-tab"
-                        | "--no-ca-cert"
-                        | "--use-system-ca"
-                        | "--annotate"
-                        | "--content-boundaries"
-                        | "--relaunch"
-                        | "-v"
-                        | "--verbose"
-                        | "-q"
-                        | "--quiet"
-                        | "--offline"
-                        | "--quick"
-                        | "--fix"
-                )
-            {
-                rest.next();
             }
         }
     })
-}
-
-pub(super) fn refused(arguments: &[String]) -> Option<&str> {
-    let subcommand = positional(arguments).next();
-    let closing = matches!(subcommand, Some("close" | "quit" | "exit"));
-    for word in arguments.iter().take_while(|word| *word != "--") {
-        if let Some(flag) = NOT_HERE_FLAGS
-            .iter()
-            .copied()
-            .find(|flag| matches_flag(word, flag))
-        {
-            return Some(flag);
-        }
-        if subcommand == Some("screenshot")
-            && (matches_flag(word, "--full") || matches_flag(word, "-f"))
-        {
-            return Some(FULL_PICTURE);
-        }
-        if closing
-            && (matches_flag(word, "--all")
-                || word == "-a"
-                || word.starts_with("-a=")
-                || (word.starts_with('-') && !word.starts_with("--") && word[1..].contains('a')))
-        {
-            return Some(word.as_str());
-        }
-    }
-    subcommand.filter(|command| NOT_HERE_COMMANDS.contains(command))
-}
-
-fn asked(arguments: &[String]) -> &str {
-    positional(arguments).next().unwrap_or_default()
-}
-
-pub(super) fn is_highlight(arguments: &[String]) -> bool {
-    asked(arguments) == "highlight"
-}
-
-pub(crate) fn answers_alone(arguments: &[String]) -> bool {
-    if refused(arguments).is_some() {
-        return false;
-    }
-    arguments.is_empty()
-        || matches!(asked(arguments), "help" | "skills")
-        || arguments
-            .iter()
-            .take_while(|word| *word != "--")
-            .any(|word| matches!(word.as_str(), "--help" | "-h" | "--version" | "-V"))
-}
-
-pub(crate) async fn answer_alone(
-    data_root: &Path,
-    arguments: &[String],
-) -> Result<(String, i32), Text> {
-    if let Some(refused) = refused(arguments) {
-        return Err(refused_error(refused));
-    }
-    let asked = asked(arguments);
-    if asked == "skills" {
-        return Ok((crate::agents::CANVAS_SKILL.to_owned(), 0));
-    }
-    let binary = binary();
-    if !binary.is_file() {
-        return Err(no_agent_browser());
-    }
-    let mut command = agent_browser_command(&binary, &sockets(data_root));
-    if asked == "help" {
-        command
-            .args(arguments.iter().filter(|word| *word != "help"))
-            .arg("--help");
-    } else {
-        command.args(arguments);
-    }
-    let run = finished(command, QUICK_LIMIT).await?;
-    if arguments
-        .iter()
-        .take_while(|word| *word != "--")
-        .any(|word| matches!(word.as_str(), "--version" | "-V"))
-    {
-        return Ok((run.output, run.code));
-    }
-    Ok((
-        format!("{}\n\n{}", help_in_kodosi(), run.output.trim_start()),
-        run.code,
-    ))
 }
 
 fn help_in_kodosi() -> String {
@@ -594,9 +458,15 @@ fn agent_browser_command(binary: &Path, sockets: &Path) -> tokio::process::Comma
     command
 }
 
+pub(super) fn is_highlight(arguments: &[String]) -> bool {
+    positional(arguments).next() == Some("highlight")
+}
+
 pub(crate) struct BrowserCommand<'a> {
+    pub(super) arguments: &'a [String],
     pub(super) name: &'a str,
     pub(super) operand: Option<&'a str>,
+    dialog_text: Option<&'a str>,
     pub(super) doing: Option<(BrowserDoingKind, Option<&'a str>)>,
 }
 
@@ -607,6 +477,11 @@ impl<'a> BrowserCommand<'a> {
         let mut rest = positional(arguments);
         let name = rest.next().unwrap_or_default();
         let operand = rest.next();
+        let dialog_text = if name == "dialog" && operand == Some("accept") {
+            rest.next()
+        } else {
+            None
+        };
         let doing = match name {
             "open" | "goto" | "navigate" | "back" | "forward" | "reload" => Some((Open, None)),
             "tab" if operand.is_none() => Some((Read, None)),
@@ -638,9 +513,117 @@ impl<'a> BrowserCommand<'a> {
             _ => Some((Other, None)),
         };
         Self {
+            arguments,
             name,
             operand,
+            dialog_text,
             doing,
+        }
+    }
+
+    // Forward the original argv. The separator ends option handling, including refusal checks.
+    fn options(&self) -> impl Iterator<Item = &'a str> {
+        self.arguments
+            .iter()
+            .map(String::as_str)
+            .take_while(|word| *word != "--")
+            .filter(|word| word.starts_with('-'))
+    }
+
+    pub(super) fn json(&self) -> bool {
+        self.options().any(|word| word == "--json")
+    }
+
+    pub(super) fn refused(&self) -> Option<&'a str> {
+        for word in self.options() {
+            let name = word.split('=').next().unwrap_or_default();
+            if NOT_HERE_FLAGS.contains(&name) {
+                return Some(name);
+            }
+            let group = name
+                .strip_prefix('-')
+                .filter(|short| !short.starts_with('-'));
+            if group.is_some_and(|group| short_flag(group, 'p')) {
+                return Some("-p");
+            }
+            if self.name == "screenshot"
+                && (name == "--full" || group.is_some_and(|group| short_flag(group, 'f')))
+            {
+                return Some(FULL_PICTURE);
+            }
+            if matches!(self.name, "close" | "quit" | "exit")
+                && (name == "--all" || (group.is_some() && word.contains('a')))
+            {
+                return Some(word);
+            }
+        }
+        NOT_HERE_COMMANDS.contains(&self.name).then_some(self.name)
+    }
+
+    pub(super) fn answers_alone(&self) -> bool {
+        self.refused().is_none()
+            && (self.arguments.is_empty()
+                || matches!(self.name, "help" | "skills")
+                || self
+                    .options()
+                    .any(|word| matches!(word, "--help" | "-h" | "--version" | "-V")))
+    }
+
+    pub(crate) async fn answer_alone(
+        &self,
+        data_root: &Path,
+    ) -> Result<Option<(String, i32)>, Text> {
+        if !self.answers_alone() {
+            return Ok(None);
+        }
+        if self.name == "skills" {
+            return Ok(Some((crate::agents::CANVAS_SKILL.to_owned(), 0)));
+        }
+        let binary = binary();
+        if let Some(problem) = missing(&binary) {
+            return Err(problem);
+        }
+        let mut command = agent_browser_command(&binary, &sockets(data_root));
+        if self.name == "help" {
+            command
+                .args(self.arguments.iter().filter(|word| *word != "help"))
+                .arg("--help");
+        } else {
+            command.args(self.arguments);
+        }
+        let run = finished(command, QUICK_LIMIT).await?;
+        let text = if self
+            .options()
+            .any(|word| matches!(word, "--version" | "-V"))
+        {
+            run.output
+        } else {
+            format!("{}\n\n{}", help_in_kodosi(), run.output.trim_start())
+        };
+        Ok(Some((text, run.code)))
+    }
+
+    /// agent-browser cannot join a page that waits for an answer, so Kodosi answers for an agent whose tool has ended.
+    pub(super) async fn answer(&self, window: &Window, dialog: Dialog) -> Run {
+        let accept = match self.operand {
+            Some("accept") => true,
+            Some("dismiss") => false,
+            _ => {
+                return Run {
+                    code: 0,
+                    output: format!("The page asks: \"{}\"", question(&dialog)),
+                };
+            }
+        };
+        let text = self.dialog_text.map(str::to_owned);
+        let answered = window.answer_dialog(dialog.id, accept, text).await;
+        Run {
+            code: i32::from(!answered),
+            output: if answered {
+                "✓ Done".to_owned()
+            } else {
+                "✗ The browser is busy. Try again.".to_owned()
+            },
         }
     }
 
