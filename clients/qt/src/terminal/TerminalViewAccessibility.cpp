@@ -1,5 +1,6 @@
 #include "terminal/TerminalView.hpp"
 
+#include <QAccessible>
 #include <QQuickWindow>
 
 #include <algorithm>
@@ -8,154 +9,130 @@
 using namespace Qt::StringLiterals;
 
 namespace kodosi {
+namespace {
+
+/// Visits the characters that a screen reader reads, each with its place in the text, until the visitor has seen enough.
+/// The rows stand one below the other, with a line break between them.
+void eachCharacter(const TerminalFrame& frame, auto goesOn)
+{
+    int offset = 0;
+    for (std::uint16_t row = 0; row < frame.rows; ++row, ++offset) {
+        for (std::uint16_t column = 0; column < frame.columns; ++column) {
+            const auto* cell = frame.cell(column, row);
+            if (!cell || cell->width == 0)
+                continue;
+            const auto length = std::max(1, static_cast<int>(cell->grapheme.size()));
+            if (!goesOn(*cell, QPoint(column, row), offset, length))
+                return;
+            offset += length;
+        }
+    }
+}
+
+}
 
 QString TerminalView::accessibleText() const
 {
-    if (!m_frame) {
-        return {};
-    }
     QString text;
-    text.reserve(static_cast<qsizetype>(m_frame->rows) * (m_frame->columns + 1));
-    for (std::uint16_t row = 0; row < m_frame->rows; ++row) {
-        for (std::uint16_t column = 0; column < m_frame->columns; ++column) {
-            const auto* cell = m_frame->cell(column, row);
-            if (cell != nullptr && cell->width != 0) {
-                text += cell->grapheme.isEmpty() ? u" "_s : cell->grapheme;
-            }
-        }
-        if (row + 1 < m_frame->rows) {
+    if (!m_frame)
+        return text;
+    text.reserve(qsizetype { m_frame->rows } * (m_frame->columns + 1));
+    eachCharacter(*m_frame, [&](const TerminalCell& cell, QPoint, int offset, int) {
+        if (text.size() < offset)
             text += u'\n';
-        }
-    }
+        text += cell.grapheme.isEmpty() ? u" "_s : cell.grapheme;
+        return true;
+    });
     return text;
 }
 
 int TerminalView::accessibleCursorPosition() const
 {
-    if (!m_frame) {
-        return 0;
-    }
-    int offset = 0;
-    for (std::uint16_t row = 0; row < m_frame->rows; ++row) {
-        for (std::uint16_t column = 0; column < m_frame->columns; ++column) {
-            if (row == m_frame->cursor.row && column == m_frame->cursor.column) {
-                return offset;
-            }
-            const auto* cell = m_frame->cell(column, row);
-            if (cell != nullptr && cell->width != 0) {
-                offset += std::max(1, static_cast<int>(cell->grapheme.size()));
-            }
-        }
-        if (row + 1 < m_frame->rows) {
-            ++offset;
-        }
-    }
-    return offset;
+    int position = 0;
+    if (!m_frame)
+        return position;
+    const auto& cursor = m_frame->cursor;
+    eachCharacter(*m_frame, [&](const TerminalCell&, QPoint at, int offset, int) {
+        position = offset;
+        return at.y() < cursor.row || (at.y() == cursor.row && at.x() < cursor.column);
+    });
+    return position;
 }
 
 std::pair<int, int> TerminalView::accessibleSelection() const
 {
-    if (!m_frame) {
-        return {-1, -1};
-    }
-    int offset = 0;
-    int start = -1;
-    int end = -1;
-    for (std::uint16_t row = 0; row < m_frame->rows; ++row) {
-        for (std::uint16_t column = 0; column < m_frame->columns; ++column) {
-            const auto* cell = m_frame->cell(column, row);
-            if (cell == nullptr || cell->width == 0) {
-                continue;
-            }
-            const auto length = std::max(1, static_cast<int>(cell->grapheme.size()));
-            if (cell->selected) {
-                start = start < 0 ? offset : start;
-                end = offset + length;
-            }
-            offset += length;
-        }
-        if (row + 1 < m_frame->rows) {
-            ++offset;
-        }
-    }
-    return {start, end};
+    std::pair selection { -1, -1 };
+    if (!m_frame)
+        return selection;
+    eachCharacter(*m_frame, [&](const TerminalCell& cell, QPoint, int offset, int length) {
+        if (cell.selected)
+            selection = { selection.first < 0 ? offset : selection.first, offset + length };
+        return true;
+    });
+    return selection;
 }
 
-QRect TerminalView::accessibleCharacterRect(const int offset) const
+QRect TerminalView::accessibleCharacterRect(int wanted) const
 {
-    if (!m_frame || window() == nullptr || offset < 0) {
-        return {};
-    }
-    int current = 0;
-    std::uint16_t targetColumn = 0;
-    std::uint16_t targetRow = 0;
-    std::uint8_t targetWidth = 1;
-    bool found = false;
-    for (std::uint16_t row = 0; row < m_frame->rows && !found; ++row) {
-        for (std::uint16_t column = 0; column < m_frame->columns; ++column) {
-            const auto* cell = m_frame->cell(column, row);
-            if (cell == nullptr || cell->width == 0) {
-                continue;
-            }
-            const auto length = std::max(1, static_cast<int>(cell->grapheme.size()));
-            if (offset >= current && offset < current + length) {
-                targetColumn = column;
-                targetRow = row;
-                targetWidth = std::max<std::uint8_t>(cell->width, 1);
-                found = true;
-                break;
-            }
-            current += length;
+    QRect place;
+    if (!m_frame || !window() || wanted < 0)
+        return place;
+    eachCharacter(*m_frame, [&](const TerminalCell& cell, QPoint at, int offset, int length) {
+        if (wanted >= offset + length)
+            return true;
+        if (wanted >= offset) {
+            const auto rect = cellRect(at.x(), at.y(), cell.width);
+            place = { window()->mapToGlobal(mapToScene(rect.topLeft()).toPoint()),
+                QSize(std::max(1, static_cast<int>(std::ceil(rect.width()))), std::max(1, static_cast<int>(std::ceil(rect.height())))) };
         }
-        if (row + 1 < m_frame->rows) {
-            ++current;
-        }
-    }
-    if (!found) {
-        return {};
-    }
-    const auto cell = cellRect(targetColumn, targetRow, targetWidth);
-    return {
-        window()->mapToGlobal(mapToScene(cell.topLeft()).toPoint()),
-        QSize(
-            std::max(1, static_cast<int>(std::ceil(cell.width()))),
-            std::max(1, static_cast<int>(std::ceil(cell.height())))),
-    };
+        return false;
+    });
+    return place;
 }
 
 int TerminalView::accessibleOffsetAt(const QPoint& globalPoint) const
 {
-    if (!m_frame || window() == nullptr) {
+    const auto wanted = window() ? cellAt(mapFromScene(window()->mapFromGlobal(globalPoint))) : std::nullopt;
+    if (!wanted)
         return -1;
+    int found = -1;
+    eachCharacter(*m_frame, [&](const TerminalCell& cell, QPoint at, int offset, int) {
+        found = offset;
+        return at.y() < wanted->y() || at.x() + cell.width <= wanted->x();
+    });
+    return found;
+}
+
+void TerminalView::announce(const QString& before, bool readyChanged)
+{
+    if (const auto now = accessibleText(); now != before) {
+        // Only the part that changed is read, and never half a character.
+        const auto shared = std::min(before.size(), now.size());
+        qsizetype prefix = 0;
+        while (prefix < shared && before[prefix] == now[prefix])
+            ++prefix;
+        if (prefix > 0 && now[prefix - 1].isHighSurrogate())
+            --prefix;
+        qsizetype suffix = 0;
+        while (suffix < shared - prefix && before[before.size() - suffix - 1] == now[now.size() - suffix - 1])
+            ++suffix;
+        if (suffix > 0 && now[now.size() - suffix].isLowSurrogate())
+            --suffix;
+        QAccessibleTextUpdateEvent update(this, static_cast<int>(prefix), before.sliced(prefix, before.size() - prefix - suffix),
+            now.sliced(prefix, now.size() - prefix - suffix));
+        QAccessible::updateAccessibility(&update);
     }
-    const auto scenePoint = window()->mapFromGlobal(globalPoint);
-    const auto localPoint = mapFromScene(scenePoint);
-    auto cell = terminalCellAt(localPoint);
-    if (!cell) {
-        return -1;
+    if (readyChanged) {
+        QAccessible::State changed;
+        changed.disabled = true;
+        QAccessibleStateChangeEvent state(this, changed);
+        QAccessible::updateAccessibility(&state);
     }
-    if (const auto* value = m_frame->cell(
-            static_cast<std::uint16_t>(cell->x()),
-            static_cast<std::uint16_t>(cell->y()));
-        value != nullptr && value->width == 0 && cell->x() > 0) {
-        cell->rx() -= 1;
-    }
-    int offset = 0;
-    for (int row = 0; row <= cell->y(); ++row) {
-        const auto endColumn = row == cell->y() ? cell->x() : m_frame->columns;
-        for (int column = 0; column < endColumn; ++column) {
-            const auto* value = m_frame->cell(
-                static_cast<std::uint16_t>(column),
-                static_cast<std::uint16_t>(row));
-            if (value != nullptr && value->width != 0) {
-                offset += std::max(1, static_cast<int>(value->grapheme.size()));
-            }
-        }
-        if (row < cell->y()) {
-            ++offset;
-        }
-    }
-    return offset;
+    QAccessibleTextCursorEvent cursor(this, accessibleCursorPosition());
+    QAccessible::updateAccessibility(&cursor);
+    const auto [start, end] = accessibleSelection();
+    QAccessibleTextSelectionEvent selection(this, start, end);
+    QAccessible::updateAccessibility(&selection);
 }
 
 }

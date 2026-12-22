@@ -19,17 +19,39 @@ namespace kodosi {
 namespace {
 
 struct Entry {
-    Entry(TerminalSessionRegistry::Listener callbacks, TerminalKernelSettings settings)
-        : listener(std::move(callbacks))
-        , kernel(settings)
+    Entry(TerminalSessionRegistry::Listener listens, const TerminalKernelSettings& settings)
+        : kernel(settings)
+        , listener(std::move(listens))
     {
     }
 
-    TerminalSessionRegistry::Listener listener;
     GhosttyTerminalKernel kernel;
-    std::mutex listenerMutex;
     std::atomic_bool needsCheckpoint = true;
-    bool active = true;
+    std::mutex listenerMutex;
+    /// Empty once the surface is gone.
+    TerminalSessionRegistry::Listener listener;
+
+    [[nodiscard]] bool waits() const { return needsCheckpoint.load(std::memory_order_acquire); }
+
+    /// Answers whether the surface is still there.
+    bool tell(TerminalEvent event)
+    {
+        std::scoped_lock lock(listenerMutex);
+        if (listener)
+            listener(std::move(event));
+        return static_cast<bool>(listener);
+    }
+
+    bool show(GhosttyTerminalKernel::Result made)
+    {
+        return tell(made ? TerminalEvent(std::move(*made)) : TerminalEvent(std::move(made.error())));
+    }
+
+    void leave()
+    {
+        std::scoped_lock lock(listenerMutex);
+        listener = nullptr;
+    }
 };
 
 using Entries = std::vector<std::shared_ptr<Entry>>;
@@ -44,9 +66,8 @@ struct SessionEntry {
     {
         Entries entries;
         for (const auto& [_, entry] : surfaces) {
-            if (matches(entry)) {
+            if (matches(entry))
                 entries.push_back(entry);
-            }
         }
         return entries;
     }
@@ -54,33 +75,7 @@ struct SessionEntry {
 
 bool waits(const std::shared_ptr<Entry>& entry)
 {
-    return entry->needsCheckpoint.load(std::memory_order_acquire);
-}
-
-/// Answers whether the surface is still there.
-template<typename Callback, typename... Value>
-bool publish(
-    const std::shared_ptr<Entry>& entry,
-    Callback TerminalSessionRegistry::Listener::* callback,
-    Value&&... value)
-{
-    std::scoped_lock lock(entry->listenerMutex);
-    if (entry->active && entry->listener.*callback) {
-        (entry->listener.*callback)(std::forward<Value>(value)...);
-    }
-    return entry->active;
-}
-
-bool publishFrame(const std::shared_ptr<Entry>& entry, GhosttyTerminalKernel::Result result)
-{
-    return result ? publish(entry, &TerminalSessionRegistry::Listener::frameChanged, std::move(*result))
-                  : publish(entry, &TerminalSessionRegistry::Listener::failed, std::move(result.error()));
-}
-
-void deactivate(const std::shared_ptr<Entry>& entry)
-{
-    std::scoped_lock lock(entry->listenerMutex);
-    entry->active = false;
+    return entry->waits();
 }
 
 }
@@ -174,9 +169,8 @@ TerminalSessionRegistry::~TerminalSessionRegistry()
 {
     std::scoped_lock lock(m_impl->mutex);
     for (const auto& [_, session] : m_impl->sessions) {
-        for (const auto& [__, entry] : session.surfaces) {
-            deactivate(entry);
-        }
+        for (const auto& [__, entry] : session.surfaces)
+            entry->leave();
     }
 }
 
@@ -223,7 +217,7 @@ bool TerminalSessionRegistry::unregisterSurface(const TerminalSurfaceIdentity& i
         return false;
     }
     std::erase(session->seedRefreshSurfaceGenerations, identity.surfaceGeneration);
-    deactivate(surface->second);
+    surface->second->leave();
     session->surfaces.erase(surface);
     if (!session->surfaces.empty()) {
         return false;
@@ -234,97 +228,59 @@ bool TerminalSessionRegistry::unregisterSurface(const TerminalSurfaceIdentity& i
 
 void TerminalSessionRegistry::receiveData(TerminalData data) noexcept
 {
-    ScopedPerformanceSpan span(
-        u"frame.apply"_s,
-        8);
+    ScopedPerformanceSpan span(u"frame.apply"_s, 8);
     const auto entries = m_impl->exact(data.subscription);
-    if (entries.empty()) {
-        span.setOutcome(u"stale"_s);
-        return;
-    }
+    if (entries.empty())
+        return span.setOutcome(u"stale"_s);
     for (const auto& entry : entries) {
-        if (waits(entry)) {
+        if (entry->waits())
             continue;
-        }
-        if (auto written = entry->kernel.writeData(data); !written) {
-            publish(entry, &Listener::failed, std::move(written.error()));
-        } else if (*written) {
-            publish(entry, &Listener::outputChanged);
-        }
-        if (auto clipboard = entry->kernel.takeClipboardOperations(); !clipboard.empty()) {
-            publish(entry, &Listener::clipboard, std::move(clipboard));
-        }
+        if (auto written = entry->kernel.writeData(data); !written)
+            entry->tell(std::move(written.error()));
+        else if (*written)
+            entry->tell(TerminalOutput {});
+        if (auto clipboard = entry->kernel.takeClipboardOperations(); !clipboard.empty())
+            entry->tell(std::move(clipboard));
     }
 }
 
 void TerminalSessionRegistry::receiveControl(TerminalControl control) noexcept
 {
-    ScopedPerformanceSpan span(
-        u"frame.control"_s,
-        8);
+    ScopedPerformanceSpan span(u"frame.control"_s, 8);
     const auto entries = m_impl->exact(control.subscription);
-    if (entries.empty()) {
-        span.setOutcome(u"stale"_s);
-        return;
-    }
+    if (entries.empty())
+        return span.setOutcome(u"stale"_s);
     const auto object = QJsonDocument::fromJson(control.json).object();
-    const auto type = object.value(u"type"_s).toString();
-    if (type == "term.resize"_L1) {
-        const auto number = [&object](const QString& field) { return object.value(field).toInteger(); };
-        for (const auto& entry : entries) {
-            if (waits(entry)) {
-                continue;
-            }
-            publishFrame(
-                entry,
-                entry->kernel.applyResize(
-                    static_cast<std::uint64_t>(number(u"atSequence"_s)),
-                    static_cast<std::uint16_t>(number(u"rows"_s)),
-                    static_cast<std::uint16_t>(number(u"cols"_s)),
-                    static_cast<std::uint32_t>(number(u"cellWidthPixels"_s)),
-                    static_cast<std::uint32_t>(number(u"cellHeightPixels"_s))));
-        }
-    } else if (type == "term.closed"_L1) {
-        const auto reason = object.value(u"reason"_s).toString();
-        for (const auto& entry : entries) {
-            publish(entry, &Listener::closed, reason);
-        }
-    } else if (type == "term.focusApplied"_L1
-        || type == "term.focusRejected"_L1) {
-        const TerminalFocusOutcome outcome {
-            .applied = type == "term.focusApplied"_L1,
-            .requestId = object.value(u"requestId"_s).toString(),
-            .reason = object.value(u"reason"_s).toString(),
-        };
-        for (const auto& entry : entries) {
-            publish(entry, &Listener::focusCompleted, outcome);
-        }
-    } else if (type == "term.resizeApplied"_L1
-        || type == "term.resizeRejected"_L1) {
-        const TerminalResizeOutcome outcome {
-            .applied = type == "term.resizeApplied"_L1,
-            .requestId = object.value(u"requestId"_s).toString(),
-        };
-        for (const auto& entry : entries) {
-            publish(entry, &Listener::resizeCompleted, outcome);
-        }
+    const auto type = object["type"_L1].toString();
+    const auto text = [&object](QLatin1StringView field) { return object[field].toString(); };
+    const auto number = [&object](QLatin1StringView field) { return object[field].toInteger(); };
+    std::optional<TerminalEvent> event;
+    if (type == "term.closed"_L1)
+        event = TerminalClosed { text("reason"_L1) };
+    else if (type == "term.focusApplied"_L1 || type == "term.focusRejected"_L1)
+        event = TerminalFocusOutcome { type == "term.focusApplied"_L1, text("requestId"_L1), text("reason"_L1) };
+    else if (type == "term.resizeApplied"_L1 || type == "term.resizeRejected"_L1)
+        event = TerminalResizeOutcome { type == "term.resizeApplied"_L1, text("requestId"_L1) };
+    for (const auto& entry : entries) {
+        if (event)
+            entry->tell(*event);
+        else if (type == "term.resize"_L1 && !entry->waits())
+            entry->show(entry->kernel.applyResize(static_cast<std::uint64_t>(number("atSequence"_L1)),
+                static_cast<std::uint16_t>(number("rows"_L1)), static_cast<std::uint16_t>(number("cols"_L1)),
+                static_cast<std::uint32_t>(number("cellWidthPixels"_L1)), static_cast<std::uint32_t>(number("cellHeightPixels"_L1))));
     }
 }
 
 void TerminalSessionRegistry::receiveConnectResult(TerminalConnectResult result) noexcept
 {
-    const auto entries = m_impl->exact(result.subscription);
-    for (const auto& entry : entries) {
-        publish(entry, &Listener::connectionCompleted, result.result);
-    }
+    for (const auto& entry : m_impl->exact(result.subscription))
+        entry->tell(TerminalConnected { result.result });
 }
 
 bool TerminalSessionRegistry::installCheckpoint(
     TerminalCheckpoint checkpoint) noexcept
 {
-    ScopedPerformanceSpan span(
-        u"frame.checkpoint"_s,
-        16);
+    ScopedPerformanceSpan span(u"frame.checkpoint"_s, 16);
     const auto targets = m_impl->checkpointTargets(checkpoint.subscription, checkpoint.nextSequence);
     if (!targets) {
         span.setOutcome(u"stale"_s);
@@ -342,7 +298,7 @@ bool TerminalSessionRegistry::installCheckpoint(
             if (accepted) {
                 entry->needsCheckpoint.store(false, std::memory_order_release);
             }
-            if (publishFrame(entry, std::move(result))) {
+            if (entry->show(std::move(result))) {
                 anyCurrent = true;
                 allAccepted = allAccepted && accepted;
             }

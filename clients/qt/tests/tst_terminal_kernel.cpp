@@ -195,18 +195,23 @@ private slots:
         GhosttyTerminalKernel::Frame frame;
         QStringList heard;
         kodosi::TerminalSessionRegistry registry;
-        QVERIFY(registry.registerSurface({ subscription, sequence },
-            { .frameChanged = [&](auto next) { frame = std::move(next); },
-                .failed = [&](auto) { heard.append(u"failed"_s); },
-                .focusCompleted = [&](auto outcome) { heard.append(outcome.requestId + (outcome.applied ? u" applied"_s : outcome.reason)); },
-                .resizeCompleted = [&](auto outcome) { heard.append(outcome.requestId + (outcome.applied ? u" applied"_s : u" refused"_s)); },
-                .closed = [&](const QString& reason) { heard.append(reason); } }));
+        QVERIFY(registry.registerSurface({ subscription, sequence }, [&](const kodosi::TerminalEvent& event) {
+            if (const auto* next = std::get_if<GhosttyTerminalKernel::Frame>(&event))
+                frame = *next;
+            else if (const auto* focus = std::get_if<kodosi::TerminalFocusOutcome>(&event))
+                heard.append(focus->requestId + (focus->applied ? u" applied"_s : focus->reason));
+            else if (const auto* size = std::get_if<kodosi::TerminalResizeOutcome>(&event))
+                heard.append(size->requestId + (size->applied ? u" applied"_s : u" refused"_s));
+            else if (const auto* closed = std::get_if<kodosi::TerminalClosed>(&event))
+                heard.append(closed->reason);
+            else
+                heard.append(u"failed"_s);
+        }));
         QVERIFY(registry.installCheckpoint(
             { .subscription = subscription, .nextSequence = sequence, .rows = 2, .columns = 12, .snapshot = checkpoint("control", 12, 2) }));
         const auto say = [&](const QByteArray& json) { registry.receiveControl({ .subscription = subscription, .json = json }); };
         say(R"({"type":"term.resize","rows":4,"cols":24,"cellWidthPixels":9,"cellHeightPixels":18,"atSequence":9007199254740993})");
         QVERIFY(frame && frame->rows == 4 && frame->columns == 24);
-        QCOMPARE(frame->nextSequence, sequence);
         say(R"({"type":"term.focusApplied","sessionId":"session","requestId":"focus","runtimeIncarnationId":"run"})");
         say(R"({"type":"term.resizeApplied","sessionId":"session","requestId":"size","expectedRuntimeIncarnationId":"run",
             "subscriptionId":"one","subscriptionGeneration":4,"surfaceGeneration":9007199254740993,"cols":24,"rows":4,

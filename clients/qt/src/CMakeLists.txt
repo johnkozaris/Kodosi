@@ -213,6 +213,8 @@ qt_add_library(kodosi-terminal-kernel STATIC
     terminal/GhosttyHandle.hpp
     terminal/GhosttyTerminalKernel.cpp
     terminal/GhosttyTerminalKernel.hpp
+    terminal/TerminalInbox.cpp
+    terminal/TerminalInbox.hpp
     terminal/TerminalKeys.cpp
     terminal/TerminalKeys.hpp
     terminal/TerminalLink.cpp
@@ -232,6 +234,7 @@ qt_add_library(kodosi-terminal-kernel STATIC
     terminal/TerminalView.cpp
     terminal/TerminalViewAccessibility.cpp
     terminal/TerminalViewInput.cpp
+    terminal/TerminalViewMouse.cpp
     terminal/TerminalViewRendering.cpp
     terminal/TerminalView.hpp
 )

@@ -4,669 +4,431 @@
 #include <QHashFunctions>
 #include <QPainter>
 #include <QPainterPath>
-#include <QStringView>
 
 #include <algorithm>
 #include <array>
 #include <cmath>
-#include <cstddef>
-#include <cstdint>
-#include <cstdlib>
 #include <cstring>
-#include <tuple>
 #include <utility>
 #include <vector>
 
 namespace kodosi {
 namespace {
 
-constexpr int maximumTextureDimension = 16'384;
-constexpr std::uint64_t maximumImageBytes = 256ULL * 1024ULL * 1024ULL;
+using Options = TerminalRasterizer::Options;
+using Layer = TerminalImagePlacement::Layer;
+
+constexpr int mostTextureSide = 16'384;
+constexpr qint64 mostImageBytes = 256LL * 1024 * 1024;
 constexpr QStringView kittyPlaceholder = u"\U0010EEEE";
 constexpr int minimumScrollGain = 2;
 
-struct CellMetrics {
+struct Metrics {
     qreal width;
     qreal height;
     qreal ascent;
+
+    Metrics(const QFont& font, qreal lineHeight, qreal ratio)
+    {
+        const auto devicePixels = [ratio](qreal value) { return std::ceil(value * ratio) / ratio; };
+        const QFontMetricsF metrics(font);
+        const auto plain = devicePixels(metrics.height());
+        width = devicePixels(metrics.horizontalAdvance(u'M'));
+        height = devicePixels(plain * lineHeight);
+        ascent = std::round((metrics.ascent() + (height - plain) / 2) * ratio) / ratio;
+    }
+
+    [[nodiscard]] QRectF bounds(int column, int row, int columns = 1) const
+    {
+        return { width * column, height * row, width * columns, height };
+    }
 };
 
-CellMetrics metrics(const QFont& font, const qreal lineHeight, const qreal devicePixelRatio)
+void fillBlock(QPainter& painter, const QRectF& bounds, QColor color, const QRectF& part, qreal opacity = 1)
 {
-    const auto ratio = devicePixelRatio > 0.0 && std::isfinite(devicePixelRatio)
-        ? devicePixelRatio
-        : 1.0;
-    const auto devicePixels = [ratio](const qreal value) {
-        return std::ceil(value * ratio) / ratio;
-    };
-    const QFontMetricsF fontMetrics(font);
-    const auto baseHeight = devicePixels(fontMetrics.height());
-    const auto height = devicePixels(baseHeight * lineHeight);
-    return {
-        devicePixels(fontMetrics.horizontalAdvance(u'M')),
-        height,
-        std::round((fontMetrics.ascent() + ((height - baseHeight) / 2.0)) * ratio) / ratio,
-    };
-}
-
-void fillBlock(
-    QPainter& painter,
-    const QRectF& bounds,
-    const QColor& color,
-    const QRectF& part,
-    const qreal opacity = 1.0)
-{
-    auto shade = color;
-    shade.setAlphaF(color.alphaF() * opacity);
+    color.setAlphaF(color.alphaF() * opacity);
     const auto ratio = painter.device()->devicePixelRatio();
-    const auto edge = [ratio](const qreal origin, const qreal size, const qreal fraction) {
+    const auto edge = [ratio](qreal origin, qreal size, qreal fraction) {
         return (std::round(origin * ratio) + std::round(std::round(size * ratio) * fraction)) / ratio;
     };
-    painter.fillRect(
-        QRectF(
-            QPointF(
-                edge(bounds.left(), bounds.width(), part.left()),
-                edge(bounds.top(), bounds.height(), part.top())),
-            QPointF(
-                edge(bounds.left(), bounds.width(), part.right()),
-                edge(bounds.top(), bounds.height(), part.bottom()))),
-        shade);
+    const auto corner = [&](const QPointF& at) {
+        return QPointF(edge(bounds.left(), bounds.width(), at.x()), edge(bounds.top(), bounds.height(), at.y()));
+    };
+    painter.fillRect(QRectF(corner(part.topLeft()), corner(part.bottomRight())), color);
 }
 
-void drawBlockElement(
-    QPainter& painter,
-    const QRectF& bounds,
-    const char16_t codepoint,
-    const QColor& color)
+/// The blocks U+2580 to U+259F.
+void drawBlockElement(QPainter& painter, const QRectF& bounds, char16_t character, const QColor& color)
 {
-    static constexpr std::array<std::uint8_t, 10> quadrants {4, 8, 1, 13, 9, 7, 11, 2, 6, 14};
-    if (codepoint == 0x2580) {
-        fillBlock(painter, bounds, color, {0.0, 0.0, 1.0, 0.5});
-    } else if (codepoint <= 0x2588) {
-        const auto eighths = codepoint - 0x2580;
-        fillBlock(painter, bounds, color, {0.0, 1.0 - (eighths / 8.0), 1.0, eighths / 8.0});
-    } else if (codepoint <= 0x258F) {
-        fillBlock(painter, bounds, color, {0.0, 0.0, (0x2590 - codepoint) / 8.0, 1.0});
-    } else if (codepoint == 0x2590) {
-        fillBlock(painter, bounds, color, {0.5, 0.0, 0.5, 1.0});
-    } else if (codepoint <= 0x2593) {
-        fillBlock(painter, bounds, color, {0.0, 0.0, 1.0, 1.0}, (codepoint - 0x2590) / 4.0);
-    } else if (codepoint == 0x2594) {
-        fillBlock(painter, bounds, color, {0.0, 0.0, 1.0, 0.125});
-    } else if (codepoint == 0x2595) {
-        fillBlock(painter, bounds, color, {0.875, 0.0, 0.125, 1.0});
-    } else {
-        const auto mask = quadrants.at(static_cast<std::size_t>(codepoint - 0x2596));
-        for (const auto& [bit, part] : {
-                 std::pair {1, QRectF {0.0, 0.0, 0.5, 0.5}},
-                 std::pair {2, QRectF {0.5, 0.0, 0.5, 0.5}},
-                 std::pair {4, QRectF {0.0, 0.5, 0.5, 0.5}},
-                 std::pair {8, QRectF {0.5, 0.5, 0.5, 0.5}},
-             }) {
-            if ((mask & bit) != 0) {
-                fillBlock(painter, bounds, color, part);
-            }
-        }
+    static constexpr std::array<std::uint8_t, 10> quadrants { 4, 8, 1, 13, 9, 7, 11, 2, 6, 14 };
+    const auto eighths = (character - 0x2580) / 8.0;
+    if (character == 0x2580)
+        fillBlock(painter, bounds, color, { 0, 0, 1, 0.5 });
+    else if (character <= 0x2588)
+        fillBlock(painter, bounds, color, { 0, 1 - eighths, 1, eighths });
+    else if (character <= 0x258F)
+        fillBlock(painter, bounds, color, { 0, 0, 2 - eighths, 1 });
+    else if (character == 0x2590)
+        fillBlock(painter, bounds, color, { 0.5, 0, 0.5, 1 });
+    else if (character <= 0x2593)
+        fillBlock(painter, bounds, color, { 0, 0, 1, 1 }, (character - 0x2590) / 4.0);
+    else if (character == 0x2594)
+        fillBlock(painter, bounds, color, { 0, 0, 1, 0.125 });
+    else if (character == 0x2595)
+        fillBlock(painter, bounds, color, { 0.875, 0, 0.125, 1 });
+    for (int quadrant = 0; character >= 0x2596 && quadrant < 4; ++quadrant) {
+        if (quadrants[static_cast<std::size_t>(character - 0x2596)] & (1 << quadrant))
+            fillBlock(painter, bounds, color, { quadrant % 2 * 0.5, quadrant / 2 * 0.5, 0.5, 0.5 });
     }
 }
 
-void drawPowerlineSeparator(
-    QPainter& painter,
-    const QRectF& bounds,
-    const char16_t codepoint,
-    const QColor& color)
+/// The marks U+E0B0 to U+E0BF that a prompt puts between its parts, as a face or as a line.
+void drawSeparator(QPainter& painter, const QRectF& bounds, char16_t character, const QColor& color)
 {
-    const auto left = bounds.left();
-    const auto top = bounds.top();
-    const auto right = bounds.right();
-    const auto bottom = bounds.bottom();
-    const auto middle = bounds.center().y();
-    const QRectF rightBulge(left - bounds.width(), top, bounds.width() * 2.0, bounds.height());
-    const QRectF leftBulge(right - bounds.width(), top, bounds.width() * 2.0, bounds.height());
-    const auto polygon = [](const std::initializer_list<QPointF> points, const bool closed) {
-        QPainterPath path(*points.begin());
-        for (auto point = points.begin() + 1; point != points.end(); ++point) {
-            path.lineTo(*point);
-        }
-        if (closed) {
-            path.closeSubpath();
-        }
-        return path;
-    };
+    const auto topLeft = bounds.topLeft(), topRight = bounds.topRight();
+    const auto bottomLeft = bounds.bottomLeft(), bottomRight = bounds.bottomRight();
+    const QPointF left(bounds.left(), bounds.center().y()), right(bounds.right(), bounds.center().y());
+    const bool line = character % 2 == 1;
     QPainterPath path;
-    auto outline = false;
-    switch (codepoint) {
+    const auto through = [&](std::initializer_list<QPointF> points) {
+        path.addPolygon(QPolygonF(points));
+        if (!line)
+            path.closeSubpath();
+    };
+    const auto bulge = [&](qreal start, qreal sweep) {
+        const QRectF circle(start, bounds.top(), bounds.width() * 2, bounds.height());
+        path.arcMoveTo(circle, 90);
+        path.arcTo(circle, 90, sweep);
+    };
+    switch (character) {
     case 0xE0B0:
     case 0xE0B1:
-        outline = codepoint == 0xE0B1;
-        path = polygon({{left, top}, {right, middle}, {left, bottom}}, !outline);
+        through({ topLeft, right, bottomLeft });
         break;
     case 0xE0B2:
     case 0xE0B3:
-        outline = codepoint == 0xE0B3;
-        path = polygon({{right, top}, {left, middle}, {right, bottom}}, !outline);
+        through({ topRight, left, bottomRight });
         break;
     case 0xE0B4:
     case 0xE0B5:
-        outline = codepoint == 0xE0B5;
-        path.arcMoveTo(rightBulge, 90.0);
-        path.arcTo(rightBulge, 90.0, -180.0);
+        bulge(bounds.left() - bounds.width(), -180);
         break;
     case 0xE0B6:
     case 0xE0B7:
-        outline = codepoint == 0xE0B7;
-        path.arcMoveTo(leftBulge, 90.0);
-        path.arcTo(leftBulge, 90.0, 180.0);
+        bulge(bounds.left(), 180);
         break;
     case 0xE0B8:
-        path = polygon({{left, top}, {right, bottom}, {left, bottom}}, true);
+        through({ topLeft, bottomRight, bottomLeft });
         break;
     case 0xE0BA:
-        path = polygon({{right, top}, {right, bottom}, {left, bottom}}, true);
+        through({ topRight, bottomRight, bottomLeft });
         break;
     case 0xE0BC:
-        path = polygon({{left, top}, {right, top}, {left, bottom}}, true);
+        through({ topLeft, topRight, bottomLeft });
         break;
     case 0xE0BE:
-        path = polygon({{left, top}, {right, top}, {right, bottom}}, true);
+        through({ topLeft, topRight, bottomRight });
         break;
     case 0xE0B9:
     case 0xE0BF:
-        outline = true;
-        path = polygon({{left, top}, {right, bottom}}, false);
+        through({ topLeft, bottomRight });
         break;
     default:
-        outline = true;
-        path = polygon({{left, bottom}, {right, top}}, false);
+        through({ bottomLeft, topRight });
         break;
     }
     painter.save();
-    painter.setRenderHint(QPainter::Antialiasing, true);
-    if (outline) {
-        painter.setPen(QPen(
-            color,
-            std::max(1.0, bounds.height() / 16.0),
-            Qt::SolidLine,
-            Qt::FlatCap,
-            Qt::MiterJoin));
-        painter.setBrush(Qt::NoBrush);
-    } else {
-        painter.setPen(Qt::NoPen);
-        painter.setBrush(color);
-    }
+    painter.setRenderHint(QPainter::Antialiasing);
+    painter.setPen(line ? QPen(color, std::max(1.0, bounds.height() / 16), Qt::SolidLine, Qt::FlatCap, Qt::MiterJoin) : QPen(Qt::NoPen));
+    painter.setBrush(line ? QBrush(Qt::NoBrush) : QBrush(color));
     painter.drawPath(path);
     painter.restore();
 }
 
-bool drawCellShape(
-    QPainter& painter,
-    const QRectF& bounds,
-    const QString& grapheme,
-    const QColor& color)
-{
-    if (grapheme.size() != 1) {
-        return false;
-    }
-    const auto codepoint = grapheme.front().unicode();
-    if (codepoint >= 0x2580 && codepoint <= 0x259F) {
-        drawBlockElement(painter, bounds, codepoint, color);
-        return true;
-    }
-    if (codepoint >= 0xE0B0 && codepoint <= 0xE0BF) {
-        drawPowerlineSeparator(painter, bounds, codepoint, color);
-        return true;
-    }
-    return false;
-}
-
-void drawImages(
-    QPainter& painter,
-    const TerminalFrame& frame,
-    const CellMetrics& cell,
-    const TerminalImagePlacement::Layer layer)
-{
-    for (const auto& image : frame.images) {
-        if (image.layer != layer) {
-            continue;
-        }
-        painter.drawImage(
-            QRectF(
-                image.bounds.x() * cell.width,
-                image.bounds.y() * cell.height,
-                image.bounds.width() * cell.width,
-                image.bounds.height() * cell.height),
-            image.pixels,
-            image.source);
-    }
-}
-
-struct Faces {
-    explicit Faces(const QFont& font)
-        : regular(font)
-        , bold(font)
-        , italic(font)
-        , boldItalic(font)
-    {
-        regular.setBold(false);
-        regular.setItalic(false);
-        bold.setBold(true);
-        bold.setItalic(false);
-        italic.setBold(false);
-        italic.setItalic(true);
-        boldItalic.setBold(true);
-        boldItalic.setItalic(true);
-    }
-
-    [[nodiscard]] const QFont& of(const TerminalCell& cell) const
-    {
-        if (cell.bold) {
-            return cell.italic ? boldItalic : bold;
-        }
-        return cell.italic ? italic : regular;
-    }
-
-    QFont regular;
-    QFont bold;
-    QFont italic;
-    QFont boldItalic;
-};
-
-void drawDecoration(
-    QPainter& painter,
-    const QRectF& bounds,
-    const TerminalCell& cell,
-    const QColor& foreground)
-{
-    if (cell.underline == 0 && !cell.strikethrough && !cell.overline) {
-        return;
-    }
-    painter.setPen(QPen(foreground, 1.0));
-    if (cell.underline != 0) {
-        const auto y = bounds.bottom() - 1.0;
-        painter.drawLine(QPointF(bounds.left(), y), QPointF(bounds.right(), y));
-        if (cell.underline == 2) {
-            painter.drawLine(QPointF(bounds.left(), y - 2.0), QPointF(bounds.right(), y - 2.0));
-        }
-    }
-    if (cell.strikethrough) {
-        painter.drawLine(
-            QPointF(bounds.left(), bounds.center().y()),
-            QPointF(bounds.right(), bounds.center().y()));
-    }
-    if (cell.overline) {
-        painter.drawLine(
-            QPointF(bounds.left(), bounds.top() + 1.0),
-            QPointF(bounds.right(), bounds.top() + 1.0));
-    }
-}
-
-QRectF rowBounds(const TerminalFrame& frame, const CellMetrics& cell, const std::uint16_t row)
-{
-    return {0.0, cell.height * row, cell.width * frame.columns, cell.height};
-}
-
-void drawRowBackgrounds(
-    QPainter& painter,
-    const TerminalFrame& frame,
-    const CellMetrics& cell,
-    const TerminalRasterizer::Palette& palette,
-    const std::uint16_t row)
-{
-    for (std::uint16_t column = 0; column < frame.columns; ++column) {
-        const auto* terminalCell = frame.cell(column, row);
-        if (terminalCell == nullptr) {
-            continue;
-        }
-        const auto background = terminalCell->selected
-            ? palette.selectionBackground
-            : terminalCell->background;
-        if (background != frame.background) {
-            painter.fillRect(
-                QRectF(cell.width * column, cell.height * row, cell.width, cell.height),
-                background);
-        }
-    }
-}
-
-double linearChannel(const int value)
-{
-    static const auto channels = [] {
-        std::array<double, 256> linear {};
-        for (std::size_t index = 0; index < linear.size(); ++index) {
-            const auto encoded = static_cast<double>(index) / 255.0;
-            linear[index] = encoded <= 0.04045 ? encoded / 12.92 : std::pow((encoded + 0.055) / 1.055, 2.4);
-        }
-        return linear;
-    }();
-    return channels[static_cast<std::size_t>(std::clamp(value, 0, 255))];
-}
-
 double luminance(const QColor& color)
 {
-    return 0.2126 * linearChannel(color.red()) + 0.7152 * linearChannel(color.green())
-        + 0.0722 * linearChannel(color.blue());
+    static const auto linear = [] {
+        std::array<double, 256> channels {};
+        for (std::size_t index = 0; index < channels.size(); ++index) {
+            const auto encoded = static_cast<double>(index) / 255;
+            channels[index] = encoded <= 0.04045 ? encoded / 12.92 : std::pow((encoded + 0.055) / 1.055, 2.4);
+        }
+        return channels;
+    }();
+    const auto channel = [](int value) { return linear[static_cast<std::size_t>(value)]; };
+    return 0.2126 * channel(color.red()) + 0.7152 * channel(color.green()) + 0.0722 * channel(color.blue());
 }
 
-double contrastRatio(const double first, const double second)
+double contrast(double first, double second)
 {
     return (std::max(first, second) + 0.05) / (std::min(first, second) + 0.05);
 }
 
-bool graphicsElement(const QString& grapheme)
+/// Lines, blocks and prompt marks keep their colour, because they join their neighbours.
+bool isGraphics(const QString& grapheme)
 {
-    if (grapheme.isEmpty()) {
-        return false;
-    }
     const auto first = grapheme.front();
-    char32_t codepoint = first.unicode();
-    if (first.isHighSurrogate() && grapheme.size() > 1) {
-        codepoint = QChar::surrogateToUcs4(first, grapheme.at(1));
-    }
-    return (codepoint >= 0x2500 && codepoint <= 0x259F) || (codepoint >= 0xE0B0 && codepoint <= 0xE0D7)
-        || (codepoint >= 0x1FB00 && codepoint <= 0x1FBFF) || (codepoint >= 0x1CC00 && codepoint <= 0x1CEBF);
+    const char32_t character = first.isHighSurrogate() && grapheme.size() > 1 ? QChar::surrogateToUcs4(first, grapheme.at(1)) : first.unicode();
+    return (character >= 0x2500 && character <= 0x259F) || (character >= 0xE0B0 && character <= 0xE0D7)
+        || (character >= 0x1FB00 && character <= 0x1FBFF) || (character >= 0x1CC00 && character <= 0x1CEBF);
 }
 
-QColor legibleForeground(const TerminalCell& cell, const double minimumContrast)
+QColor legibleForeground(const TerminalCell& cell, double minimumContrast)
 {
-    if (minimumContrast <= 1.0 || graphicsElement(cell.grapheme)) {
-        return cell.foreground;
-    }
     const auto background = luminance(cell.background);
-    if (contrastRatio(luminance(cell.foreground), background) >= minimumContrast) {
+    if (isGraphics(cell.grapheme) || contrast(luminance(cell.foreground), background) >= minimumContrast)
         return cell.foreground;
-    }
-    QColor legible(contrastRatio(1.0, background) > contrastRatio(0.0, background) ? Qt::white : Qt::black);
+    QColor legible(contrast(1, background) > contrast(0, background) ? Qt::white : Qt::black);
     legible.setAlpha(cell.foreground.alpha());
     return legible;
 }
 
-void drawRowText(
-    QPainter& painter,
-    const TerminalFrame& frame,
-    const CellMetrics& cell,
-    const Faces& faces,
-    const TerminalRasterizer::Palette& palette,
-    const std::uint16_t row)
+bool cursorShows(const TerminalFrame& frame, const Options& options)
 {
-    const QFont* face = nullptr;
-    for (std::uint16_t column = 0; column < frame.columns; ++column) {
-        const auto* terminalCell = frame.cell(column, row);
-        if (terminalCell == nullptr) {
-            continue;
-        }
-        if (terminalCell->width == 0 || terminalCell->grapheme.isEmpty()
-            || terminalCell->grapheme.startsWith(kittyPlaceholder)) {
-            continue;
-        }
-        const auto span = std::max<std::uint8_t>(terminalCell->width, 1);
-        const QRectF bounds(
-            cell.width * column,
-            cell.height * row,
-            cell.width * span,
-            cell.height);
-        const auto foreground = terminalCell->selected
-            ? palette.selectionForeground
-            : legibleForeground(*terminalCell, palette.minimumContrast);
-        if (const auto& next = faces.of(*terminalCell); face != &next) {
-            face = &next;
-            painter.setFont(next);
-        }
-        painter.setPen(foreground);
-        if (!drawCellShape(painter, bounds, terminalCell->grapheme, foreground)) {
-            painter.drawText(
-                QPointF(bounds.left(), bounds.top() + cell.ascent),
-                terminalCell->grapheme);
-        }
-        drawDecoration(painter, bounds, *terminalCell, foreground);
-    }
+    return frame.cursor.visible && options.cursorPhaseVisible && frame.cursor.column < frame.columns && frame.cursor.row < frame.rows;
 }
 
-void drawPreedit(
-    QPainter& painter,
-    const TerminalFrame& frame,
-    const CellMetrics& cell,
-    const QFont& font,
-    const TerminalRasterizer::Options& options)
-{
-    if (options.overlay.preedit.isEmpty()
-        || options.overlay.column >= frame.columns
-        || options.overlay.row >= frame.rows) {
-        return;
+/// Draws rows of a frame into its picture.
+class RowPainter {
+public:
+    RowPainter(QImage& image, const TerminalFrame& frame, const QFont& font, const Metrics& cell, const Options& options)
+        : m_frame(frame)
+        , m_cell(cell)
+        , m_options(options)
+        , m_faces { font, font, font, font }
+        , m_painter(&image)
+    {
+        for (std::size_t face = 0; face < m_faces.size(); ++face) {
+            m_faces[face].setBold(face & 1);
+            m_faces[face].setItalic(face & 2);
+        }
+        m_painter.setRenderHints(QPainter::TextAntialiasing | QPainter::SmoothPixmapTransform);
     }
-    const QRectF preeditBounds(
-        cell.width * options.overlay.column,
-        cell.height * options.overlay.row,
-        cell.width * std::max<qsizetype>(options.overlay.preedit.size(), 1),
-        cell.height);
-    painter.fillRect(preeditBounds, options.palette.preeditBackground);
-    painter.setFont(font);
-    painter.setPen(options.palette.preeditForeground);
-    painter.drawText(
-        QPointF(preeditBounds.left(), preeditBounds.top() + cell.ascent),
-        options.overlay.preedit);
-    painter.drawLine(
-        QPointF(preeditBounds.left(), preeditBounds.bottom() - 1.0),
-        QPointF(preeditBounds.right(), preeditBounds.bottom() - 1.0));
-}
 
-bool cursorDrawn(const TerminalFrame& frame, const TerminalRasterizer::Options& options)
-{
-    return frame.cursor.visible && options.cursorPhaseVisible
-        && frame.cursor.column < frame.columns && frame.cursor.row < frame.rows;
-}
+    /// Paints over what was in these rows.
+    void repaint(int row)
+    {
+        const auto bounds = m_cell.bounds(0, row, m_frame.columns);
+        m_painter.setClipRect(bounds);
+        m_painter.setCompositionMode(QPainter::CompositionMode_Source);
+        m_painter.fillRect(bounds, m_frame.background);
+        m_painter.setCompositionMode(QPainter::CompositionMode_SourceOver);
+        paint(row, row);
+    }
 
-void drawCursor(
-    QPainter& painter,
-    const TerminalFrame& frame,
-    const CellMetrics& cell,
-    const TerminalRasterizer::Options& options)
-{
-    if (!cursorDrawn(frame, options)) {
-        return;
+    void paint(int first, int last)
+    {
+        images(Layer::BelowBackground);
+        for (int row = first; row <= last; ++row)
+            backgrounds(row);
+        images(Layer::BelowText);
+        // A glyph can reach into the row above or below its own.
+        for (int row = std::max(0, first - 1); row <= std::min(last + 1, m_frame.rows - 1); ++row)
+            text(row);
+        images(Layer::AboveText);
+        preedit();
+        cursor();
     }
-    auto cursorColumn = frame.cursor.column;
-    if (frame.cursor.wideTail && cursorColumn > 0) {
-        --cursorColumn;
-    }
-    const auto* cursorCell = frame.cell(cursorColumn, frame.cursor.row);
-    const auto cursorSpan = cursorCell != nullptr && cursorCell->width == 2
-        ? std::uint8_t {2}
-        : std::uint8_t {1};
-    const QRectF cursorBounds(
-        cell.width * cursorColumn,
-        cell.height * frame.cursor.row,
-        cell.width * cursorSpan,
-        cell.height);
-    painter.setPen(QPen(frame.cursorColor, 1.0));
-    switch (frame.cursor.style) {
-    case TerminalCursorStyle::Bar:
-        painter.fillRect(
-            QRectF(cursorBounds.left(), cursorBounds.top(), 2.0, cursorBounds.height()),
-            frame.cursorColor);
-        break;
-    case TerminalCursorStyle::Underline:
-        painter.fillRect(
-            QRectF(cursorBounds.left(), cursorBounds.bottom() - 2.0, cursorBounds.width(), 2.0),
-            frame.cursorColor);
-        break;
-    case TerminalCursorStyle::HollowBlock:
-        painter.drawRect(cursorBounds.adjusted(0.5, 0.5, -0.5, -0.5));
-        break;
-    case TerminalCursorStyle::Block: {
-        auto cursor = frame.cursorColor;
-        cursor.setAlpha(150);
-        painter.fillRect(cursorBounds, cursor);
-        break;
-    }
-    }
-}
 
-bool sameRow(
-    const TerminalFrame& frame,
-    const std::uint16_t row,
-    const TerminalFrame& earlier,
-    const std::uint16_t earlierRow)
+private:
+    const TerminalFrame& m_frame;
+    const Metrics& m_cell;
+    const Options& m_options;
+    std::array<QFont, 4> m_faces;
+    QPainter m_painter;
+
+    [[nodiscard]] const TerminalCell& cell(int column, int row) const { return m_frame.cells[qsizetype { row } * m_frame.columns + column]; }
+
+    void images(Layer layer)
+    {
+        for (const auto& image : m_frame.images) {
+            const auto& at = image.bounds;
+            if (image.layer == layer)
+                m_painter.drawImage(QRectF(at.x() * m_cell.width, at.y() * m_cell.height, at.width() * m_cell.width, at.height() * m_cell.height),
+                    image.pixels, image.source);
+        }
+    }
+
+    void backgrounds(int row)
+    {
+        for (int column = 0; column < m_frame.columns; ++column) {
+            const auto& shown = cell(column, row);
+            if (const auto& color = shown.selected ? m_options.palette.selectionBackground : shown.background; color != m_frame.background)
+                m_painter.fillRect(m_cell.bounds(column, row), color);
+        }
+    }
+
+    void text(int row)
+    {
+        const QFont* face = nullptr;
+        for (int column = 0; column < m_frame.columns; ++column) {
+            const auto& shown = cell(column, row);
+            if (shown.width == 0 || shown.grapheme.isEmpty() || shown.grapheme.startsWith(kittyPlaceholder))
+                continue;
+            const auto bounds = m_cell.bounds(column, row, shown.width);
+            const auto color = shown.selected ? m_options.palette.selectionForeground : legibleForeground(shown, m_options.palette.minimumContrast);
+            const auto character = shown.grapheme.size() == 1 ? shown.grapheme.front().unicode() : char16_t {};
+            if (character >= 0x2580 && character <= 0x259F) {
+                drawBlockElement(m_painter, bounds, character, color);
+            } else if (character >= 0xE0B0 && character <= 0xE0BF) {
+                drawSeparator(m_painter, bounds, character, color);
+            } else {
+                if (const auto* next = &m_faces[(shown.bold ? 1U : 0U) | (shown.italic ? 2U : 0U)]; std::exchange(face, next) != next)
+                    m_painter.setFont(*next);
+                m_painter.setPen(color);
+                m_painter.drawText(QPointF(bounds.left(), bounds.top() + m_cell.ascent), shown.grapheme);
+            }
+            const auto line = [&](qreal y) {
+                m_painter.setPen(QPen(color, 1));
+                m_painter.drawLine(QPointF(bounds.left(), y), QPointF(bounds.right(), y));
+            };
+            if (shown.underline != 0)
+                line(bounds.bottom() - 1);
+            if (shown.underline == 2)
+                line(bounds.bottom() - 3);
+            if (shown.strikethrough)
+                line(bounds.center().y());
+            if (shown.overline)
+                line(bounds.top() + 1);
+        }
+    }
+
+    void preedit()
+    {
+        const auto& [words, column, row] = m_options.overlay;
+        if (words.isEmpty() || column >= m_frame.columns || row >= m_frame.rows)
+            return;
+        const auto bounds = m_cell.bounds(column, row, static_cast<int>(words.size()));
+        m_painter.fillRect(bounds, m_options.palette.selectionBackground);
+        m_painter.setFont(m_faces.front());
+        m_painter.setPen(m_options.palette.selectionForeground);
+        m_painter.drawText(QPointF(bounds.left(), bounds.top() + m_cell.ascent), words);
+        m_painter.drawLine(QPointF(bounds.left(), bounds.bottom() - 1), QPointF(bounds.right(), bounds.bottom() - 1));
+    }
+
+    void cursor()
+    {
+        if (!cursorShows(m_frame, m_options))
+            return;
+        const auto& cursor = m_frame.cursor;
+        const int column = cursor.column - (cursor.wideTail && cursor.column > 0 ? 1 : 0);
+        const auto bounds = m_cell.bounds(column, cursor.row, std::max<int>(1, cell(column, cursor.row).width));
+        auto color = m_frame.cursorColor;
+        switch (cursor.style) {
+        case TerminalCursorStyle::Bar:
+            m_painter.fillRect(QRectF(bounds.left(), bounds.top(), 2, bounds.height()), color);
+            break;
+        case TerminalCursorStyle::Underline:
+            m_painter.fillRect(QRectF(bounds.left(), bounds.bottom() - 2, bounds.width(), 2), color);
+            break;
+        case TerminalCursorStyle::HollowBlock:
+            m_painter.setPen(QPen(color, 1));
+            m_painter.drawRect(bounds.adjusted(0.5, 0.5, -0.5, -0.5));
+            break;
+        case TerminalCursorStyle::Block:
+            color.setAlpha(150);
+            m_painter.fillRect(bounds, color);
+            break;
+        }
+    }
+};
+
+bool sameRow(const TerminalFrame& frame, int row, const TerminalFrame& earlier, int earlierRow)
 {
-    const auto first = static_cast<qsizetype>(row) * frame.columns;
-    const auto earlierFirst = static_cast<qsizetype>(earlierRow) * earlier.columns;
-    return std::equal(
-        frame.cells.cbegin() + first,
-        frame.cells.cbegin() + first + frame.columns,
-        earlier.cells.cbegin() + earlierFirst);
+    const auto first = frame.cells.cbegin() + qsizetype { row } * frame.columns;
+    return std::equal(first, first + frame.columns, earlier.cells.cbegin() + qsizetype { earlierRow } * earlier.columns);
 }
 
 std::vector<std::size_t> rowHashes(const TerminalFrame& frame)
 {
     std::vector<std::size_t> hashes(frame.rows, 0);
-    for (std::uint16_t row = 0; row < frame.rows; ++row) {
-        auto seed = std::size_t {0};
-        for (std::uint16_t column = 0; column < frame.columns; ++column) {
-            const auto& cell = frame.cells[static_cast<qsizetype>(row) * frame.columns + column];
-            seed = qHashMulti(seed, cell.grapheme, cell.foreground.rgba(), cell.background.rgba(),
-                cell.bold, cell.italic, cell.invisible, cell.strikethrough, cell.overline,
-                cell.selected, cell.underline, cell.width);
-        }
-        hashes[row] = seed;
+    auto cell = frame.cells.cbegin();
+    for (auto& hash : hashes) {
+        for (int column = 0; column < frame.columns; ++column, ++cell)
+            hash = qHashMulti(hash, cell->grapheme, cell->foreground.rgba(), cell->background.rgba(), cell->bold, cell->italic,
+                cell->strikethrough, cell->overline, cell->selected, cell->underline, cell->width);
     }
     return hashes;
 }
 
+/// By how many rows the lines moved up since the earlier frame, when that keeps more of them than painting in place.
 int scrollOf(const TerminalFrame& earlier, const TerminalFrame& frame)
 {
-    auto changedInPlace = 0;
-    for (std::uint16_t row = 0; row < frame.rows && changedInPlace <= minimumScrollGain; ++row) {
-        changedInPlace += sameRow(frame, row, earlier, row) ? 0 : 1;
-    }
-    if (changedInPlace <= minimumScrollGain) {
+    const int rows = frame.rows;
+    int changed = 0;
+    for (int row = 0; row < rows && changed <= minimumScrollGain; ++row)
+        changed += sameRow(frame, row, earlier, row) ? 0 : 1;
+    if (changed <= minimumScrollGain)
         return 0;
-    }
     const auto before = rowHashes(earlier);
     const auto after = rowHashes(frame);
-    const int rows = frame.rows;
-    const auto kept = [&](const int shift) {
-        auto count = 0;
-        for (auto row = std::max(0, -shift); row < std::min(rows, rows - shift); ++row) {
-            count += after[row] == before[row + shift] ? 1 : 0;
-        }
+    const auto kept = [&](int shift) {
+        int count = 0;
+        for (int row = std::max(0, -shift); row < std::min(rows, rows - shift); ++row)
+            count += after[static_cast<std::size_t>(row)] == before[static_cast<std::size_t>(row + shift)] ? 1 : 0;
         return count;
     };
-    auto best = 0;
-    auto bestKept = 0;
-    for (auto shift = 1 - rows; shift < rows; ++shift) {
-        if (const auto count = shift == 0 ? 0 : kept(shift); count > bestKept) {
-            best = shift;
-            bestKept = count;
-        }
+    std::pair best { kept(0) + minimumScrollGain - 1, 0 };
+    for (int shift = 1 - rows; shift < rows; ++shift) {
+        if (const auto count = shift == 0 ? 0 : kept(shift); count > best.first)
+            best = { count, shift };
     }
-    return bestKept >= kept(0) + minimumScrollGain ? best : 0;
+    return best.second;
 }
 
-void moveRows(QImage& image, const int shift, const int rowPixels)
+void moveRows(QImage& image, int shift, int rowPixels)
 {
-    const auto offset = static_cast<qsizetype>(std::abs(shift)) * rowPixels * image.bytesPerLine();
-    if (offset >= image.sizeInBytes()) {
+    const auto offset = qsizetype { std::abs(shift) } * rowPixels * image.bytesPerLine();
+    if (shift == 0 || offset >= image.sizeInBytes())
         return;
-    }
     auto* bits = image.bits();
-    const auto length = static_cast<std::size_t>(image.sizeInBytes() - offset);
-    if (shift > 0) {
-        std::memmove(bits, bits + offset, length);
-    } else {
-        std::memmove(bits + offset, bits, length);
-    }
+    std::memmove(shift > 0 ? bits : bits + offset, shift > 0 ? bits + offset : bits, static_cast<std::size_t>(image.sizeInBytes() - offset));
 }
 
-enum class RowChange : std::uint8_t {
-    None,
-    Pixels,
-    Glyphs,
-};
-
-bool cursorChanged(
-    const TerminalFrame& earlier,
-    const TerminalRasterizer::Options& earlierOptions,
-    const TerminalFrame& frame,
-    const TerminalRasterizer::Options& options)
+/// The rows of the moved picture that no longer show what the frame has.
+std::vector<bool> changedRows(const TerminalFrame& earlier, const Options& earlierOptions, const TerminalFrame& frame,
+    const Options& options, int shift)
 {
-    return cursorDrawn(earlier, earlierOptions) != cursorDrawn(frame, options)
-        || earlier.cursor != frame.cursor || earlier.cursorColor != frame.cursorColor;
-}
-
-std::vector<RowChange> changedRows(
-    const TerminalFrame& earlier,
-    const TerminalRasterizer::Options& earlierOptions,
-    const TerminalFrame& frame,
-    const TerminalRasterizer::Options& options,
-    const int shift)
-{
-    std::vector<RowChange> changed(frame.rows, RowChange::None);
-    const auto mark = [&changed](const int row, const RowChange change) {
-        if (row >= 0 && static_cast<std::size_t>(row) < changed.size()) {
-            auto& current = changed[static_cast<std::size_t>(row)];
-            current = std::max(current, change);
-        }
-    };
     const int rows = frame.rows;
-    for (auto row = 0; row < rows; ++row) {
+    std::vector<bool> changed(frame.rows, false);
+    const auto mark = [&](int row) {
+        if (row >= 0 && row < rows)
+            changed[static_cast<std::size_t>(row)] = true;
+    };
+    const auto markGlyphs = [&](int row) {
+        for (const auto reach : { row - 1, row, row + 1 })
+            mark(reach);
+    };
+    for (int row = 0; row < rows; ++row) {
         const auto source = row + shift;
-        if (source < 0 || source >= rows
-            || !sameRow(frame, static_cast<std::uint16_t>(row), earlier,
-                static_cast<std::uint16_t>(source))) {
-            mark(row, RowChange::Glyphs);
-        }
+        if (source < 0 || source >= rows || !sameRow(frame, row, earlier, source))
+            markGlyphs(row);
     }
-    if (shift != 0) {
-        const auto edgeWithoutEarlierNeighbour = shift > 0 ? 0 : rows - 1;
-        mark(edgeWithoutEarlierNeighbour, RowChange::Pixels);
-    }
-    if (shift != 0 || cursorChanged(earlier, earlierOptions, frame, options)) {
-        if (cursorDrawn(earlier, earlierOptions)) {
-            mark(earlier.cursor.row - shift, RowChange::Pixels);
-        }
-        if (cursorDrawn(frame, options)) {
-            mark(frame.cursor.row, RowChange::Pixels);
-        }
+    if (shift != 0)
+        mark(shift > 0 ? 0 : rows - 1);
+    const bool showed = cursorShows(earlier, earlierOptions);
+    const bool shows = cursorShows(frame, options);
+    if (shift != 0 || showed != shows || earlier.cursor != frame.cursor || earlier.cursorColor != frame.cursorColor) {
+        if (showed)
+            mark(earlier.cursor.row - shift);
+        if (shows)
+            mark(frame.cursor.row);
     }
     if (shift != 0 || earlierOptions.overlay != options.overlay) {
-        if (!earlierOptions.overlay.preedit.isEmpty()) {
-            mark(earlierOptions.overlay.row - shift, RowChange::Glyphs);
-        }
-        if (!options.overlay.preedit.isEmpty()) {
-            mark(options.overlay.row, RowChange::Glyphs);
-        }
+        if (!earlierOptions.overlay.preedit.isEmpty())
+            markGlyphs(earlierOptions.overlay.row - shift);
+        if (!options.overlay.preedit.isEmpty())
+            markGlyphs(options.overlay.row);
     }
-    const auto moved = [&earlier, shift] {
-        auto images = earlier.images;
-        for (auto& image : images) {
-            image.bounds.translate(0.0, -shift);
-        }
-        return images;
-    }();
+    auto moved = earlier.images;
+    for (auto& image : moved)
+        image.bounds.translate(0, -shift);
     if (moved != frame.images) {
-        const auto markImage = [&](const TerminalImagePlacement& image) {
-            const auto top = std::max(0, static_cast<int>(std::floor(image.bounds.top())));
-            const auto bottom = std::min(rows, static_cast<int>(std::ceil(image.bounds.bottom())));
-            for (auto row = top; row < bottom; ++row) {
-                mark(row, RowChange::Pixels);
+        for (const auto* images : { &moved, &frame.images }) {
+            for (const auto& image : *images) {
+                for (int row = std::max(0, static_cast<int>(std::floor(image.bounds.top()))); row < std::min<qreal>(rows, image.bounds.bottom()); ++row)
+                    mark(row);
             }
-        };
-        QVector<TerminalImagePlacement> kept;
-        QVector<TerminalImagePlacement> keeps;
-        for (const auto& [these, those, common] : {
-                 std::tuple {&moved, &frame.images, &kept},
-                 std::tuple {&frame.images, &moved, &keeps},
-             }) {
-            for (const auto& image : *these) {
-                if (those->contains(image)) {
-                    common->push_back(image);
-                } else {
-                    markImage(image);
-                }
-            }
-        }
-        const auto reordered = kept != keeps;
-        if (reordered) {
-            std::ranges::for_each(kept, markImage);
         }
     }
     return changed;
@@ -674,167 +436,59 @@ std::vector<RowChange> changedRows(
 
 }
 
-TerminalRasterizer::Palette TerminalRasterizer::palette(const TerminalLook look)
+TerminalRasterizer::Palette TerminalRasterizer::palette(TerminalLook look)
 {
     const auto& colors = terminalColors(look);
-    const auto color = [](const TerminalRgb rgb) { return QColor(rgb.red, rgb.green, rgb.blue); };
-    return {
-        .selectionBackground = color(colors.selectionBackground),
-        .selectionForeground = color(colors.selectionForeground),
-        .preeditBackground = color(colors.selectionBackground),
-        .preeditForeground = color(colors.selectionForeground),
-        .minimumContrast = colors.minimumContrast,
-    };
+    const auto color = [](TerminalRgb rgb) { return QColor(rgb.red, rgb.green, rgb.blue); };
+    return { .selectionBackground = color(colors.selectionBackground), .selectionForeground = color(colors.selectionForeground),
+        .minimumContrast = colors.minimumContrast };
 }
 
-QSizeF TerminalRasterizer::logicalSize(
-    const TerminalFrame& frame,
-    const QFont& font,
-    const qreal lineHeight,
-    const qreal devicePixelRatio)
+QSizeF TerminalRasterizer::cellSize(const QFont& font, qreal lineHeight, qreal devicePixelRatio)
 {
-    const auto cell = metrics(font, lineHeight, devicePixelRatio);
-    return {
-        cell.width * frame.columns,
-        cell.height * frame.rows,
-    };
+    return Metrics(font, lineHeight, devicePixelRatio).bounds(0, 0).size();
 }
 
-QSizeF TerminalRasterizer::cellSize(
-    const QFont& font,
-    const qreal lineHeight,
-    const qreal devicePixelRatio)
+QSizeF TerminalRasterizer::logicalSize(const TerminalFrame& frame, const QFont& font, qreal lineHeight, qreal devicePixelRatio)
 {
-    const auto cell = metrics(font, lineHeight, devicePixelRatio);
-    return {cell.width, cell.height};
+    const auto cell = cellSize(font, lineHeight, devicePixelRatio);
+    return { cell.width() * frame.columns, cell.height() * frame.rows };
 }
 
-QImage TerminalRasterizer::render(
-    const TerminalFrame& frame,
-    const QFont& font,
-    const qreal devicePixelRatio,
-    const Options& options)
+QImage TerminalRasterizer::render(const TerminalFrame& frame, const QFont& font, qreal devicePixelRatio, const Options& options)
 {
-    if (frame.columns == 0 || frame.rows == 0 || devicePixelRatio <= 0.0
-        || !std::isfinite(devicePixelRatio)) {
+    const Metrics cell(font, options.lineHeight, devicePixelRatio);
+    const auto size = (QSizeF(cell.width * frame.columns, cell.height * frame.rows) * devicePixelRatio).toSize();
+    if (size.isEmpty() || size.width() > mostTextureSide || size.height() > mostTextureSide
+        || qint64 { size.width() } * size.height() * 4 > mostImageBytes)
         return {};
-    }
-
-    const auto cell = metrics(font, options.lineHeight, devicePixelRatio);
-    const auto logicalWidth = cell.width * frame.columns;
-    const auto logicalHeight = cell.height * frame.rows;
-    const auto physicalWidth = std::round(logicalWidth * devicePixelRatio);
-    const auto physicalHeight = std::round(logicalHeight * devicePixelRatio);
-    if (physicalWidth <= 0.0 || physicalHeight <= 0.0
-        || physicalWidth > maximumTextureDimension
-        || physicalHeight > maximumTextureDimension) {
+    QImage image(size, QImage::Format_RGBA8888_Premultiplied);
+    if (image.isNull())
         return {};
-    }
-    const auto width = static_cast<int>(physicalWidth);
-    const auto height = static_cast<int>(physicalHeight);
-    const auto imageBytes = static_cast<std::uint64_t>(width)
-        * static_cast<std::uint64_t>(height) * 4ULL;
-    if (imageBytes > maximumImageBytes) {
-        return {};
-    }
-
-    QImage image(width, height, QImage::Format_RGBA8888_Premultiplied);
-    if (image.isNull()) {
-        return {};
-    }
     image.setDevicePixelRatio(devicePixelRatio);
     image.fill(frame.background);
-
-    const Faces faces(font);
-    QPainter painter(&image);
-    painter.setRenderHint(QPainter::TextAntialiasing, true);
-    painter.setRenderHint(QPainter::SmoothPixmapTransform, true);
-    drawImages(painter, frame, cell, TerminalImagePlacement::Layer::BelowBackground);
-    for (std::uint16_t row = 0; row < frame.rows; ++row) {
-        drawRowBackgrounds(painter, frame, cell, options.palette, row);
-    }
-    drawImages(painter, frame, cell, TerminalImagePlacement::Layer::BelowText);
-    for (std::uint16_t row = 0; row < frame.rows; ++row) {
-        drawRowText(painter, frame, cell, faces, options.palette, row);
-    }
-    drawImages(painter, frame, cell, TerminalImagePlacement::Layer::AboveText);
-    drawPreedit(painter, frame, cell, font, options);
-    drawCursor(painter, frame, cell, options);
-    painter.end();
+    RowPainter(image, frame, font, cell, options).paint(0, frame.rows - 1);
     return image;
 }
 
-std::optional<int> TerminalRasterizer::repaintChangedRows(
-    QImage& image,
-    const TerminalFrame& earlier,
-    const Options& earlierOptions,
-    const TerminalFrame& frame,
-    const QFont& font,
-    const Options& options)
+bool TerminalRasterizer::repaintChangedRows(QImage& image, const TerminalFrame& earlier, const Options& earlierOptions,
+    const TerminalFrame& frame, const QFont& font, const Options& options)
 {
-    const auto devicePixelRatio = image.devicePixelRatio();
-    const auto cells = static_cast<qsizetype>(frame.columns) * frame.rows;
-    if (image.isNull() || frame.columns == 0 || frame.rows == 0
-        || frame.columns != earlier.columns || frame.rows != earlier.rows
-        || frame.cells.size() != cells || earlier.cells.size() != cells
-        || frame.background != earlier.background
-        || options.palette != earlierOptions.palette
-        || options.lineHeight != earlierOptions.lineHeight) {
-        return std::nullopt;
-    }
-    const auto cell = metrics(font, options.lineHeight, devicePixelRatio);
-    if (std::round(cell.width * frame.columns * devicePixelRatio) != image.width()
-        || std::round(cell.height * frame.rows * devicePixelRatio) != image.height()) {
-        return std::nullopt;
-    }
-
+    const auto ratio = image.devicePixelRatio();
+    const Metrics cell(font, options.lineHeight, ratio);
+    const auto size = (QSizeF(cell.width * frame.columns, cell.height * frame.rows) * ratio).toSize();
+    if (size != image.size() || frame.columns != earlier.columns || frame.rows != earlier.rows || frame.background != earlier.background
+        || options.palette != earlierOptions.palette || options.lineHeight != earlierOptions.lineHeight)
+        return false;
     const auto shift = scrollOf(earlier, frame);
-    if (shift != 0) {
-        moveRows(image, shift, static_cast<int>(std::lround(cell.height * devicePixelRatio)));
-    }
+    moveRows(image, shift, static_cast<int>(std::lround(cell.height * ratio)));
     const auto changed = changedRows(earlier, earlierOptions, frame, options, shift);
-    std::vector<bool> painted(frame.rows, false);
-    for (std::uint16_t row = 0; row < frame.rows; ++row) {
-        if (changed[row] != RowChange::None) {
-            painted[row] = true;
-        }
-        if (changed[row] == RowChange::Glyphs) {
-            painted[row == 0 ? 0 : row - 1] = true;
-            painted[std::min<std::uint16_t>(row + 1, frame.rows - 1)] = true;
-        }
+    RowPainter painter(image, frame, font, cell, options);
+    for (int row = 0; row < frame.rows; ++row) {
+        if (changed[static_cast<std::size_t>(row)])
+            painter.repaint(row);
     }
-    const auto count = static_cast<int>(std::count(painted.cbegin(), painted.cend(), true));
-    if (count == 0) {
-        return 0;
-    }
-
-    const Faces faces(font);
-    QPainter painter(&image);
-    painter.setRenderHint(QPainter::TextAntialiasing, true);
-    painter.setRenderHint(QPainter::SmoothPixmapTransform, true);
-    for (std::uint16_t row = 0; row < frame.rows; ++row) {
-        if (!painted[row]) {
-            continue;
-        }
-        const auto bounds = rowBounds(frame, cell, row);
-        painter.setClipRect(bounds);
-        painter.setCompositionMode(QPainter::CompositionMode_Source);
-        painter.fillRect(bounds, frame.background);
-        painter.setCompositionMode(QPainter::CompositionMode_SourceOver);
-        drawImages(painter, frame, cell, TerminalImagePlacement::Layer::BelowBackground);
-        drawRowBackgrounds(painter, frame, cell, options.palette, row);
-        drawImages(painter, frame, cell, TerminalImagePlacement::Layer::BelowText);
-        const auto first = row == 0 ? std::uint16_t {0} : static_cast<std::uint16_t>(row - 1);
-        const auto last = std::min<std::uint16_t>(row + 1, frame.rows - 1);
-        for (auto reach = first; reach <= last; ++reach) {
-            drawRowText(painter, frame, cell, faces, options.palette, reach);
-        }
-        drawImages(painter, frame, cell, TerminalImagePlacement::Layer::AboveText);
-        drawPreedit(painter, frame, cell, font, options);
-        drawCursor(painter, frame, cell, options);
-    }
-    painter.end();
-    return count;
+    return true;
 }
 
 }
