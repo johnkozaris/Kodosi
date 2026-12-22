@@ -8,19 +8,13 @@ import {
   type Person,
   type Pictures,
   type Sent,
-  Status,
   settled,
-  type Editor as ViewEditor,
 } from "@documents/client";
-import type { Changed, Peer } from "@documents/contract";
-import { peersPlugin, showPeers, Waiting } from "@documents/peers";
+import { SharedText } from "@documents/peers";
 import { Editor, Extension } from "@tiptap/core";
-import { history, redo, undo } from "@tiptap/pm/history";
-import { keymap } from "@tiptap/pm/keymap";
 import type { Node as ProseNode } from "@tiptap/pm/model";
-import { type EditorState, Plugin } from "@tiptap/pm/state";
-import { Step } from "@tiptap/pm/transform";
-import { collab, receiveTransaction, sendableSteps } from "prosemirror-collab";
+import { Plugin } from "@tiptap/pm/state";
+import type { EditorView } from "@tiptap/pm/view";
 import { DocxBar } from "./bar";
 import * as commands from "./commands";
 import { PAGE_GAP, pages } from "./pages";
@@ -121,30 +115,23 @@ function imagesPlugin(client: Client): Plugin {
   });
 }
 
-class DocxEditor implements ViewEditor, Pictures {
+class DocxEditor extends SharedText<Snapshot> implements Pictures {
   private readonly root: HTMLElement;
-  private readonly client: Client;
   private editor: Editor | undefined;
-  private unloaded: EditorState | undefined;
   private readonly bar: DocxBar;
-  readonly status: Status;
   private readonly page = document.createElement("div");
   private readonly sheet = document.createElement("div");
   private readonly zoom: Zoom;
   private readonly look = document.createElement("style");
-  private readonly clientKey = crypto.randomUUID();
-  private readonly waiting = new Waiting();
   private sizing: ResizeObserver | undefined;
   private scale = 1;
-  private view: DocxView = { styles: null, numbering: null, page: null };
-  private shape = pageSize(this.view);
+  private design: DocxView = { styles: null, numbering: null, page: null };
+  private shape = pageSize(this.design);
   private pageAreas: Area[] = [];
-  private placeWaits = false;
 
   constructor(root: HTMLElement, client: Client) {
+    super(root, client);
     this.root = root;
-    this.client = client;
-    this.status = new Status(root);
     this.page.className = "document-page docx-page";
     this.sheet.className = "docx-sheet";
     this.page.append(this.sheet);
@@ -159,6 +146,10 @@ class DocxEditor implements ViewEditor, Pictures {
     new MutationObserver(() => this.zoom.refit()).observe(root, { attributeFilter: ["data-fit"] });
   }
 
+  protected get view(): EditorView | undefined {
+    return this.editor?.view;
+  }
+
   private keyed(run: (editor: Editor) => void): () => boolean {
     return () => {
       const editor = this.editor;
@@ -169,7 +160,7 @@ class DocxEditor implements ViewEditor, Pictures {
   }
 
   private keys(): Record<string, () => boolean> {
-    const lists = commands.listsOf(this.view);
+    const lists = commands.listsOf(this.design);
     const list = (id: string | null) =>
       this.keyed((editor) => {
         if (id) commands.toggleList(editor, id);
@@ -193,16 +184,21 @@ class DocxEditor implements ViewEditor, Pictures {
     };
   }
 
-  load(raw: unknown, person: Person, sent: Sent): void {
-    const snapshot = raw as Snapshot;
-    const before = this.editor?.state ?? this.unloaded;
-    this.unloaded = before;
+  override load(snapshot: unknown, person: Person, sent: Sent): void {
+    super.load(snapshot, person, sent);
+    const assets = new Set<string>();
+    this.view?.state.doc.descendants((node) => {
+      if (typeof node.attrs.asset === "string") assets.add(node.attrs.asset);
+    });
+    this.client.retainAssets(assets);
+  }
+
+  protected open(snapshot: Snapshot, person: Person): EditorView {
     this.editor?.destroy();
     this.editor = undefined;
-    this.view = snapshot.view;
+    this.design = snapshot.view;
     this.look.textContent = styleSheet(snapshot.view);
     const client = this.client;
-    const clientID = this.clientKey;
     this.shape = pageSize(snapshot.view);
     const lookOf = (block: ProseNode) =>
       snapshot.view.styles?.styles[(block.attrs.style as string | null) ?? ""];
@@ -213,11 +209,8 @@ class DocxEditor implements ViewEditor, Pictures {
         Extension.create({
           name: "documentCollab",
           addProseMirrorPlugins: () => [
-            collab({ clientID }),
-            history(),
-            keymap({ "Mod-z": undo, "Mod-y": redo, "Shift-Mod-z": redo, ...this.keys() }),
+            ...this.plugins(this.keys()),
             blockIds(),
-            peersPlugin(),
             imagesPlugin(client),
             fitsPastes((asset) => writablePicture(client.heldAsset(asset))),
             followsLinks(),
@@ -238,8 +231,7 @@ class DocxEditor implements ViewEditor, Pictures {
       enableInputRules: false,
       enablePasteRules: false,
       onTransaction: ({ transaction }) => {
-        if (transaction.docChanged) client.pull();
-        if (transaction.selectionSet || transaction.docChanged) this.sendPlace();
+        this.send(transaction);
         this.bar.update();
       },
     });
@@ -248,19 +240,7 @@ class DocxEditor implements ViewEditor, Pictures {
     this.sizing = new ResizeObserver(() => this.sizeSheet());
     this.sizing.observe(this.editor.view.dom);
     this.zoom.refit();
-    const carried = this.waiting.loaded(this.editor.state.doc, before, sent);
-    this.unloaded = undefined;
-    if (carried.steps.length > 0) {
-      const transaction = this.editor.state.tr.setMeta("addToHistory", false);
-      for (const step of carried.steps) transaction.maybeStep(step);
-      this.editor.view.dispatch(transaction);
-    }
-    const assets = new Set<string>();
-    this.editor.state.doc.descendants((node) => {
-      if (typeof node.attrs.asset === "string") assets.add(node.attrs.asset);
-    });
-    this.client.retainAssets(assets);
-    if (carried.lost !== undefined) this.status.kept(carried.lost);
+    return this.editor.view;
   }
 
   private scaleTo(scale: number): void {
@@ -331,51 +311,9 @@ class DocxEditor implements ViewEditor, Pictures {
     }));
   }
 
-  batch(): unknown | null {
-    const state = this.editor?.state;
-    const sendable = state && sendableSteps(state);
-    if (!sendable) return null;
-    this.waiting.sending(sendable.steps.length);
-    return { kind: "steps", steps: sendable.steps.map((step) => step.toJSON()) };
-  }
-
-  apply(changed: Changed, own: boolean): void {
-    const editor = this.editor;
-    if (!editor) return;
-    const body = changed.body as { steps?: unknown[] };
-    const steps = (body.steps ?? []).map((json: unknown) => Step.fromJSON(editor.schema, json));
-    this.waiting.changed(steps, own);
-    const ids = steps.map(() => (own ? this.clientKey : changed.client));
-    const transaction = receiveTransaction(editor.state, steps, ids, {
-      mapSelectionBackward: true,
-    });
-    editor.view.dispatch(transaction);
-    if (own && this.placeWaits) this.sendPlace();
-  }
-
-  private sendPlace(): void {
-    const state = this.editor?.state;
-    if (!state) return;
-    this.placeWaits = sendableSteps(state) !== null;
-    if (!this.placeWaits) {
-      this.client.place({ from: state.selection.from, to: state.selection.to });
-    }
-  }
-
-  peers(peers: readonly Peer[]): void {
-    const view = this.editor?.view;
-    if (view) showPeers(view, peers);
-  }
-
   closed(): void {
     this.editor?.setEditable(false);
-    if (this.editor) this.bar.show(this.editor, this.view, false);
-  }
-
-  selection(): string {
-    const state = this.editor?.state;
-    if (!state) return "";
-    return state.doc.textBetween(state.selection.from, state.selection.to, "\n");
+    if (this.editor) this.bar.show(this.editor, this.design, false);
   }
 }
 

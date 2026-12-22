@@ -5,23 +5,17 @@ import {
   type Client,
   type Person,
   type Pictures,
-  type Sent,
-  Status,
   settled,
-  type Editor as ViewEditor,
 } from "@documents/client";
-import type { Changed, Peer } from "@documents/contract";
-import { peersPlugin, showPeers, Waiting } from "@documents/peers";
+import { SharedText } from "@documents/peers";
 import { say } from "@documents/words";
 import { baseKeymap } from "@tiptap/pm/commands";
-import { history, redo, redoDepth, undo, undoDepth } from "@tiptap/pm/history";
+import { redo, redoDepth, undo, undoDepth } from "@tiptap/pm/history";
 import { keymap } from "@tiptap/pm/keymap";
 import { Node as ProseNode } from "@tiptap/pm/model";
 import { type Command, EditorState, type Transaction } from "@tiptap/pm/state";
-import { Step } from "@tiptap/pm/transform";
 import { EditorView } from "@tiptap/pm/view";
 import { Redo2, Undo2 } from "lucide";
-import { collab, receiveTransaction, sendableSteps } from "prosemirror-collab";
 import { schema } from "./schema";
 import { indented, indentOf, newLine, outdented, pastedSlice } from "./text";
 import "./plain.css";
@@ -30,25 +24,18 @@ interface Snapshot {
   doc: Record<string, unknown>;
 }
 
-class PlainEditor implements ViewEditor, Pictures {
-  private readonly client: Client;
-  private view: EditorView | undefined;
-  private unloaded: EditorState | undefined;
+class PlainEditor extends SharedText<Snapshot> implements Pictures {
+  protected view: EditorView | undefined;
   private readonly bar: Bar;
-  readonly status: Status;
   private readonly zoom: Zoom;
   private readonly undoKey: Key;
   private readonly redoKey: Key;
   private readonly page = document.createElement("div");
-  private readonly clientKey = crypto.randomUUID();
-  private readonly waiting = new Waiting();
   private canEdit = false;
-  private placeWaits = false;
   private areas: Area[] = [];
 
   constructor(root: HTMLElement, client: Client) {
-    this.client = client;
-    this.status = new Status(root);
+    super(root, client);
     this.bar = new Bar(say("Text"));
     this.page.className = "document-page plain-page";
     this.zoom = new Zoom({
@@ -71,10 +58,7 @@ class PlainEditor implements ViewEditor, Pictures {
     root.append(this.bar.element, this.page);
   }
 
-  load(raw: unknown, person: Person, sent: Sent): void {
-    const snapshot = raw as Snapshot;
-    const before = this.view?.state ?? this.unloaded;
-    this.unloaded = before;
+  protected open(snapshot: Snapshot, person: Person): EditorView {
     this.view?.destroy();
     this.view = undefined;
     this.canEdit = person.canEdit;
@@ -83,18 +67,12 @@ class PlainEditor implements ViewEditor, Pictures {
     const state = EditorState.create({
       doc,
       plugins: [
-        collab({ clientID: this.clientKey }),
-        history(),
-        keymap({
-          "Mod-z": undo,
-          "Shift-Mod-z": redo,
-          "Mod-y": redo,
+        ...this.plugins({
           Tab: indented(indent),
           "Shift-Tab": outdented(indent),
           Enter: newLine,
         }),
         keymap(baseKeymap),
-        peersPlugin(),
       ],
     });
     this.view = new EditorView(this.page, {
@@ -119,25 +97,15 @@ class PlainEditor implements ViewEditor, Pictures {
     });
     this.numberLines();
     this.showBar();
-    const carried = this.waiting.loaded(doc, before, sent);
-    this.unloaded = undefined;
-    if (carried.steps.length > 0) {
-      const transaction = this.view.state.tr.setMeta("addToHistory", false);
-      for (const step of carried.steps) transaction.maybeStep(step);
-      this.view.dispatch(transaction);
-    }
-    if (carried.lost !== undefined) this.status.kept(carried.lost);
+    return this.view;
   }
 
   private dispatch(transaction: Transaction): void {
     const view = this.view;
     if (!view) return;
     view.updateState(view.state.apply(transaction));
-    if (transaction.docChanged) {
-      this.client.pull();
-      this.numberLines();
-    }
-    if (transaction.selectionSet || transaction.docChanged) this.sendPlace();
+    if (transaction.docChanged) this.numberLines();
+    this.send(transaction);
     this.showKeys();
   }
 
@@ -208,48 +176,10 @@ class PlainEditor implements ViewEditor, Pictures {
     return area;
   }
 
-  batch(): unknown | null {
-    const state = this.view?.state;
-    const sendable = state && sendableSteps(state);
-    if (!sendable) return null;
-    this.waiting.sending(sendable.steps.length);
-    return { kind: "steps", steps: sendable.steps.map((step) => step.toJSON()) };
-  }
-
-  apply(changed: Changed, own: boolean): void {
-    const view = this.view;
-    if (!view) return;
-    const body = changed.body as { steps?: unknown[] };
-    const steps = (body.steps ?? []).map((json: unknown) => Step.fromJSON(schema, json));
-    this.waiting.changed(steps, own);
-    const ids = steps.map(() => (own ? this.clientKey : changed.client));
-    view.dispatch(receiveTransaction(view.state, steps, ids, { mapSelectionBackward: true }));
-    if (own && this.placeWaits) this.sendPlace();
-  }
-
-  private sendPlace(): void {
-    const state = this.view?.state;
-    if (!state) return;
-    this.placeWaits = sendableSteps(state) !== null;
-    if (!this.placeWaits) {
-      this.client.place({ from: state.selection.from, to: state.selection.to });
-    }
-  }
-
-  peers(peers: readonly Peer[]): void {
-    if (this.view) showPeers(this.view, peers);
-  }
-
   closed(): void {
     this.canEdit = false;
     this.view?.setProps({});
     this.showBar();
-  }
-
-  selection(): string {
-    const state = this.view?.state;
-    if (!state) return "";
-    return state.doc.textBetween(state.selection.from, state.selection.to, "\n");
   }
 }
 

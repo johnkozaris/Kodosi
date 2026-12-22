@@ -41,13 +41,11 @@
       "dependencies": {
         "@documents/bar": "workspace:*",
         "@documents/client": "workspace:*",
-        "@documents/contract": "workspace:*",
         "@documents/peers": "workspace:*",
         "@documents/words": "workspace:*",
         "@tiptap/core": "catalog:",
         "@tiptap/pm": "catalog:",
         "lucide": "catalog:",
-        "prosemirror-collab": "catalog:",
       },
     },
     "kit": {
@@ -91,12 +89,10 @@
       "dependencies": {
         "@documents/bar": "workspace:*",
         "@documents/client": "workspace:*",
-        "@documents/contract": "workspace:*",
         "@documents/peers": "workspace:*",
         "@documents/words": "workspace:*",
         "@tiptap/pm": "catalog:",
         "lucide": "catalog:",
-        "prosemirror-collab": "catalog:",
       },
     },
     "pptx": {
