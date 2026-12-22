@@ -73,8 +73,8 @@ RowLayout {
 
                     required property var modelData
                     readonly property bool selected: !root.shelf && modelData.key === root.currentKey
-                    readonly property bool fresh: !selected && Models.Canvas.revision >= 0
-                        && Models.Canvas.isNew(root.sessionId, modelData.key)
+                    readonly property bool fresh: !selected
+                        && ((Models.Canvas.views[root.sessionId] || ({})).new || []).includes(modelData.key)
                     readonly property bool closing: selected || hovered || activeFocus || removeKey.activeFocus
 
                     function keepInView(): void {

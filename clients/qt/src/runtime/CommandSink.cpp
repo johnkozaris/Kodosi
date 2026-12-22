@@ -19,6 +19,11 @@ bool Refusal::quiet() const
     return cause == "declined"_L1 || cause == "refresh"_L1 || cause == "ended"_L1;
 }
 
+bool Refusal::unknown() const
+{
+    return cause == "lost"_L1 || cause == "ended"_L1;
+}
+
 QString CommandSink::newId()
 {
     return QUuid::createUuidV7().toString(QUuid::WithoutBraces);
@@ -123,13 +128,6 @@ void CommandSink::receive(const QJsonObject& event)
         answer(id, std::unexpected(Refusal { .message = event["message"_L1].toString(), .cause = event["cause"_L1].toString() }));
     else if (const auto hearer = m_hearers.value(type); hearer.owner)
         hearer.heard(event);
-    emit eventReceived(event, m_account.epoch);
-}
-
-CommandSink::Sent CommandSink::send(QJsonObject command)
-{
-    const auto type = command.take("type"_L1).toString().toLatin1();
-    return send(QLatin1StringView(type), std::move(command));
 }
 
 // The notebook belongs to the device, not to the sign-in. Any other event of another account is not for this window,
@@ -141,9 +139,15 @@ bool CommandSink::admits(const QString& type, const Account& from)
     const bool signs = type == "auth.ready"_L1 || type == "auth.required"_L1;
     if (from.epoch < m_account.epoch || (!signs && (type != "system.ready"_L1 || from.epoch == m_account.epoch)))
         return false;
-    m_account = from;
-    endQuestions({ .message = {}, .cause = u"ended"_s });
+    setAccount(from);
     return true;
+}
+
+void CommandSink::setAccount(const Account& account)
+{
+    const auto before = std::exchange(m_account, account);
+    endQuestions({ .message = {}, .cause = u"ended"_s });
+    emit accountChanged(before);
 }
 
 void CommandSink::answer(const QString& id, const Answer& answer)

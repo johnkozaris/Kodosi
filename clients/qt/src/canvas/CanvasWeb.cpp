@@ -1,5 +1,5 @@
 #include "canvas/CanvasWeb.hpp"
-#include "presentation/CanvasModel.hpp"
+#include "presentation/CanvasFiles.hpp"
 
 #include <QBuffer>
 #include <QCoreApplication>
@@ -7,6 +7,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QHash>
+#include <QMultiMap>
 #include <QtWebEngineCore/QWebEngineUrlRequestInfo>
 #include <QtWebEngineCore/QWebEngineUrlRequestInterceptor>
 #include <QtWebEngineCore/QWebEngineUrlRequestJob>
@@ -90,15 +91,15 @@ const auto policy = QByteArrayLiteral(
 
 class PageHandler final : public QWebEngineUrlSchemeHandler {
 public:
-    PageHandler(CanvasModel& canvas, QObject* parent)
+    PageHandler(CanvasFiles& files, QObject* parent)
         : QWebEngineUrlSchemeHandler(parent)
-        , m_canvas(canvas)
+        , m_files(files)
     {
     }
 
     void requestStarted(QWebEngineUrlRequestJob* job) override
     {
-        const auto page = job->requestMethod() == QByteArrayLiteral("GET") ? m_canvas.published(job->requestUrl())
+        const auto page = job->requestMethod() == QByteArrayLiteral("GET") ? m_files.published(job->requestUrl())
                                                                            : std::nullopt;
         if (!page) {
             job->fail(QWebEngineUrlRequestJob::UrlNotFound);
@@ -114,7 +115,7 @@ public:
     }
 
 private:
-    CanvasModel& m_canvas;
+    CanvasFiles& m_files;
 };
 
 class ViewHandler final : public QWebEngineUrlSchemeHandler {
@@ -186,9 +187,9 @@ void guard(QQuickWebEngineProfile* profile)
 }
 }
 
-CanvasWeb::CanvasWeb(CanvasModel& canvas, QObject* parent)
+CanvasWeb::CanvasWeb(CanvasFiles& files, QObject* parent)
     : QObject(parent)
-    , m_canvas(canvas)
+    , m_files(files)
     , m_available(sandboxed())
 {
 }
@@ -223,7 +224,7 @@ bool CanvasWeb::preparePage(QQuickWebEngineProfile* profile)
 {
     if (!profile || !profile->isOffTheRecord() || profile == QQuickWebEngineProfile::defaultProfile())
         return false;
-    profile->installUrlSchemeHandler(scheme, new PageHandler(m_canvas, profile));
+    profile->installUrlSchemeHandler(scheme, new PageHandler(m_files, profile));
     guard(profile);
     return true;
 }

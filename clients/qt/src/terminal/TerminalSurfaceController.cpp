@@ -4,8 +4,6 @@
 
 #include <kodosi_runtime.h>
 
-#include <QUuid>
-
 #include <algorithm>
 #include <array>
 #include <utility>
@@ -56,12 +54,11 @@ bool TerminalSurfaceController::bind(TerminalView* view, const QString& sessionI
     if (view == nullptr || sessionId.isEmpty()) {
         return reject(tr("The selected session is invalid."));
     }
-    const auto incarnation = m_sessions.incarnationForSession(sessionId);
-    if (!incarnation && !m_waitingForFreshCatalog) {
+    const auto* session = m_sessions.session(sessionId);
+    if (!session && !m_waitingForFreshCatalog) {
         return reject(tr("This session is no longer available."));
     }
-    const auto session = m_sessions.presentationSession(sessionId);
-    if (session && !session->canAttach) {
+    if (session && session->blocked()) {
         return reject(tr("This session can no longer be shown."));
     }
     auto* binding = bindingOf(view);
@@ -73,17 +70,17 @@ bool TerminalSurfaceController::bind(TerminalView* view, const QString& sessionI
     if (binding->sessionId != sessionId) {
         release(*binding);
         binding->sessionId = sessionId;
-        binding->runtimeIncarnationId = incarnation.value_or(QString {});
+        binding->runtimeIncarnationId = session ? session->incarnationId : QString {};
     }
-    view->setCanSendInput(session && session->canType);
+    view->setCanSendInput(session && session->canType());
     tryAttach(*binding);
     return true;
 }
 
 bool TerminalSurfaceController::retry(TerminalView* view, const QString& sessionId)
 {
-    const auto session = m_sessions.presentationSession(sessionId);
-    if (!session || !session->canAttach || !m_sessions.incarnationForSession(sessionId)) {
+    const auto* session = m_sessions.session(sessionId);
+    if (!session || session->blocked()) {
         emit attachmentRejected(view, sessionId, tr("This session is no longer available."));
         return false;
     }
@@ -168,18 +165,17 @@ void TerminalSurfaceController::reconcile()
     m_waitingForFreshCatalog = false;
     QVector<Binding> gone;
     for (auto& binding : m_bindings) {
-        const auto incarnation = m_sessions.incarnationForSession(binding.sessionId);
-        const auto session = m_sessions.presentationSession(binding.sessionId);
-        if (!incarnation || !session || !session->canAttach) {
+        const auto* session = m_sessions.session(binding.sessionId);
+        if (!session || session->blocked()) {
             gone.push_back(binding);
             continue;
         }
-        binding.view->setCanSendInput(session->canType);
-        const auto connected = !session->isRemoteConnectable || session->canControl;
+        binding.view->setCanSendInput(session->canType());
+        const auto connected = !session->connectable() || session->connected();
         if (std::exchange(binding.runtimeConnected, connected) != connected) {
             binding.retryPending = false;
         }
-        const auto restarted = std::exchange(binding.runtimeIncarnationId, *incarnation) != *incarnation;
+        const auto restarted = std::exchange(binding.runtimeIncarnationId, session->incarnationId) != session->incarnationId;
         if (restarted || !connected || !m_runtime.isRunning()) {
             release(binding);
         }
@@ -193,10 +189,10 @@ void TerminalSurfaceController::reconcile()
 
 void TerminalSurfaceController::tryAttach(Binding& binding)
 {
-    const auto session = m_sessions.presentationSession(binding.sessionId);
+    const auto* session = m_sessions.session(binding.sessionId);
     if (binding.attached() || binding.retryPending || !m_runtime.isRunning()
         || m_waitingForFreshCatalog || binding.runtimeIncarnationId.isEmpty()
-        || (session && session->isRemoteConnectable && (!session->canControl || session->away))) {
+        || (session && session->connectable() && (!session->connected() || session->away()))) {
         return;
     }
     const auto shared = std::ranges::find_if(m_bindings, [&](const Binding& other) {
@@ -208,7 +204,7 @@ void TerminalSurfaceController::tryAttach(Binding& binding)
         ? shared->subscription
         : TerminalSubscription {
               .sessionId = binding.sessionId,
-              .subscriptionId = QUuid::createUuidV7().toString(QUuid::WithoutBraces),
+              .subscriptionId = CommandSink::newId(),
               .generation = ++m_nextSubscriptionGeneration,
           };
     if (!binding.view->attach(
@@ -224,8 +220,8 @@ void TerminalSurfaceController::tryAttach(Binding& binding)
 
 void TerminalSurfaceController::scheduleRemoteRetry(Binding& binding, const QString& reason)
 {
-    const auto session = m_sessions.presentationSession(binding.sessionId);
-    if (!session || !session->isRemoteConnectable) {
+    const auto* session = m_sessions.session(binding.sessionId);
+    if (!session || !session->connectable()) {
         emit attachmentRejected(binding.view, binding.sessionId, reason);
         return;
     }

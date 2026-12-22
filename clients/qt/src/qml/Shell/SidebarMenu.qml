@@ -25,7 +25,7 @@ KKey {
 
     function start(agent: string, account: string): void {
         menu.dismiss()
-        Models.DesktopState.selectLauncherComputer("")
+        Models.SessionActions.draft.selectComputer("")
         Models.DesktopSettings.lastComputer = ""
         Models.Launcher.chooseAgent(agent)
         Models.Launcher.choose("account", agent, account)

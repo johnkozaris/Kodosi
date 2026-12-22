@@ -31,7 +31,7 @@ KScrollView {
                 id: card
 
                 required property var modelData
-                readonly property bool fresh: Models.Canvas.revision >= 0 && Models.Canvas.isNew(root.sessionId, modelData.key)
+                readonly property bool fresh: ((Models.Canvas.views[root.sessionId] || ({})).new || []).includes(modelData.key)
 
                 width: 104
                 height: 122

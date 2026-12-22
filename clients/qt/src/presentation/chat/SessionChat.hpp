@@ -3,6 +3,7 @@
 #include "presentation/chat/ChatProse.hpp"
 #include "presentation/DraftAttachments.hpp"
 #include "presentation/KeyedListModel.hpp"
+#include "runtime/CommandSink.hpp"
 
 #include <QByteArray>
 #include <QHash>
@@ -60,7 +61,7 @@ class SessionChat final : public QObject {
     Q_PROPERTY(QVariantMap reading MEMBER m_reading FINAL)
 
 public:
-    SessionChat(CanvasDocuments& documents, QString sessionId, QObject* parent = nullptr);
+    SessionChat(CommandSink& runtime, CanvasDocuments& documents, QString sessionId, QObject* parent = nullptr);
     ~SessionChat() override;
 
     [[nodiscard]] QString sessionId() const { return m_sessionId; }
@@ -93,7 +94,7 @@ public:
     void setDraft(const QString& draft);
     Q_INVOKABLE void write(const QString& words, bool replace = false);
     [[nodiscard]] DraftAttachments* attachments() { return &m_attachments; }
-    [[nodiscard]] bool sending() const { return !m_sent.request.isEmpty(); }
+    [[nodiscard]] bool sending() const { return m_attachments.sending(); }
     [[nodiscard]] QString refusal() const { return m_refusal; }
 
     Q_INVOKABLE void watch(bool shown = true);
@@ -117,8 +118,6 @@ public:
     void receive(const QByteArray& frame);
     void lose(const QString& reason);
     void pipeClosed();
-    bool answered(const QJsonObject& event);
-    void abandonSend(const QString& reason);
 
 signals:
     void threadChanged();
@@ -197,18 +196,13 @@ private:
         Draft draft;
         DraftAttachments::Contents attached;
     };
-    struct Sent {
-        quint64 draftVersion = 0;
-        QString request;
-        Draft draft;
-        QString draftKey;
-    };
+    /// Words for one agent, which no box shows.
     struct Alone {
         QString words;
         QString agent;
         QString incarnation;
-        QString request;
         std::function<void(bool)> done;
+        bool sent = false;
     };
 
     [[nodiscard]] static std::optional<Snapshot> snapshotFrom(const QJsonObject& value);
@@ -218,8 +212,9 @@ private:
     void changeDraft(Draft draft, bool save = true);
     void followDraft();
     void saveDraft();
-    void storeDraft(const QString& key, const QString& operation, QJsonObject fields);
-    void finishSend(bool accepted, const QString& reason, bool notSent);
+    void storeDraft(const QString& key, QJsonObject fields);
+    /// Ends the message that this draft was, in the conversation with this key.
+    void finishSend(const CommandSink::Answer& answer, quint64 version, const Draft& draft, const QString& key);
     void refuse(const QString& reason);
     bool request(const QJsonObject& request);
     bool acceptsWords() const;
@@ -241,6 +236,7 @@ private:
     [[nodiscard]] QVariantMap step(const QJsonObject& item);
     [[nodiscard]] QString nowWords() const;
 
+    CommandSink& m_runtime;
     QPointer<CanvasDocuments> m_documents;
     QString m_sessionId;
     QString m_pipe;
@@ -261,8 +257,7 @@ private:
     Draft m_draft;
     Message m_message;
     DraftAttachments m_attachments;
-    Sent m_sent;
-    std::optional<Alone> m_alone;
+    std::shared_ptr<Alone> m_alone;
     QTimer m_aloneWait;
     QString m_refusal;
     QHash<QString, Summary> m_summaries;
@@ -286,12 +281,10 @@ class SessionChats final : public QObject {
     Q_OBJECT
 
 public:
-    SessionChats(CanvasDocuments& documents, SessionCatalogModel& sessions, QObject* parent = nullptr);
+    SessionChats(CommandSink& commands, CanvasDocuments& documents, SessionCatalogModel& sessions, QObject* parent = nullptr);
 
     Q_INVOKABLE kodosi::SessionChat* chat(const QString& sessionId);
     Q_INVOKABLE [[nodiscard]] static QString modelName(const QString& model, const QVariantMap& models);
-    void apply(const QJsonObject& event);
-    void abandonPending(const QString& reason);
     void reopenWatched();
     void reset();
     void forgetClosed();
@@ -310,11 +303,11 @@ signals:
 private:
     [[nodiscard]] SessionChat* byPipe(const QString& pipe) const;
 
+    CommandSink& m_commands;
     CanvasDocuments& m_documents;
     SessionCatalogModel& m_sessions;
     QHash<QString, SessionChat*> m_chats;
     quint32 m_copyRequest = 0;
-    QHash<QString, std::function<void(const QString&)>> m_pictureRequests;
 };
 
 }

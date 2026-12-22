@@ -150,7 +150,7 @@ Item {
                 id: dosiCanvas
 
                 readonly property bool shown: Models.DesktopState.dosiCanvasShown
-                readonly property bool news: !shown && Models.Canvas.revision >= 0 && Models.Canvas.hasNews(Models.Dosi.canvas.id || "")
+                readonly property bool news: !shown && ((Models.Canvas.views[Models.Dosi.canvas.id] || ({})).new || []).length > 0
 
                 visible: root.dosi && !!Models.Dosi.canvas.id
                 glyph: "canvas"

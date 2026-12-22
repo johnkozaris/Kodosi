@@ -10,9 +10,11 @@
 #include <QPointer>
 #include <QStringDecoder>
 #include <QThreadPool>
-#include <QUuid>
 
 #include <algorithm>
+#include <utility>
+
+using namespace Qt::StringLiterals;
 
 namespace kodosi {
 namespace {
@@ -67,18 +69,19 @@ QJsonArray written(const QStringList& paths)
 
 }
 
-Notes::Notes(CommandSink& commands, QObject* parent)
-    : QObject(parent)
-    , m_commands(commands)
+Notes::Notes(CommandSink& commands)
+    : m_commands(commands)
 {
+    commands.hear("notes.frame"_L1, this, [this](const QJsonObject& event) { emit received(event["frame"_L1].toString()); });
+    commands.hear("notes.state"_L1, this, [this](const QJsonObject& event) {
+        const auto named = event["notebook"_L1];
+        turn(named.isDouble() ? std::optional(static_cast<qulonglong>(named.toInteger())) : std::nullopt);
+    });
 }
 
 void Notes::send(qulonglong notebook, const QString& frame)
 {
-    const QJsonObject command { { QStringLiteral("type"), QStringLiteral("notes.send") },
-        { QStringLiteral("requestId"), QUuid::createUuidV7().toString(QUuid::WithoutBraces) },
-        { QStringLiteral("notebook"), static_cast<qint64>(notebook) }, { QStringLiteral("frame"), frame } };
-    (void)m_commands.send(command);
+    (void)m_commands.send("notes.send"_L1, { { u"notebook"_s, static_cast<qint64>(notebook) }, { u"frame"_s, frame } });
 }
 
 void Notes::add(const QString& words)
@@ -106,33 +109,10 @@ void Notes::read(const bool markdown, const QList<QUrl>& files)
     });
 }
 
-void Notes::apply(const QJsonObject& event)
-{
-    const auto type = event.value(QStringLiteral("type")).toString();
-    if (type == QStringLiteral("notes.frame")) {
-        emit received(event.value(QStringLiteral("frame")).toString());
-    } else if (type == QStringLiteral("notes.state")) {
-        const auto named = event.value(QStringLiteral("notebook"));
-        turn(named.isDouble() ? std::optional<qulonglong>(static_cast<qulonglong>(named.toInteger())) : std::nullopt);
-    }
-}
-
-void Notes::renew()
-{
-    emit lost();
-}
-
-void Notes::reset()
-{
-    turn(std::nullopt);
-}
-
 void Notes::turn(std::optional<qulonglong> notebook)
 {
-    if (notebook == m_notebook)
-        return;
-    m_notebook = notebook;
-    emit notebookChanged();
+    if (std::exchange(m_notebook, notebook) != notebook)
+        emit notebookChanged();
 }
 
 }

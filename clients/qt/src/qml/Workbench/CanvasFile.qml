@@ -32,7 +32,7 @@ Item {
             text: qsTr("Save a copy")
             iconName: "save"
             objectName: "canvas.file.save"
-            onClicked: Models.Canvas.saveCopy(root.sessionId, root.item.key)
+            onClicked: Models.CanvasFiles.saveCopy(root.sessionId, root.item.key)
         }
     }
 }

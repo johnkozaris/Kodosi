@@ -9,6 +9,7 @@
 #include "presentation/AppearanceModel.hpp"
 #include "presentation/BrowserSettingsModel.hpp"
 #include "presentation/CanvasDocuments.hpp"
+#include "presentation/CanvasFiles.hpp"
 #include "presentation/CanvasModel.hpp"
 #include "presentation/chat/ChatProse.hpp"
 #include "presentation/ConversationHistoryModel.hpp"
@@ -72,6 +73,7 @@ KODOSI_PROVIDED(kodosi::DesktopTray, Tray)
 KODOSI_PROVIDED(kodosi::ApplicationLifecycleModel, ApplicationLifecycle)
 KODOSI_PROVIDED(kodosi::TerminalSurfaceController, TerminalSurfaces)
 KODOSI_PROVIDED(kodosi::CanvasModel, Canvas)
+KODOSI_PROVIDED(kodosi::CanvasFiles, CanvasFiles)
 KODOSI_PROVIDED(kodosi::BrowserSettingsModel, BrowserSettings)
 KODOSI_PROVIDED(kodosi::ScreenSharingModel, ScreenSharing)
 KODOSI_PROVIDED(kodosi::CanvasDocuments, CanvasDocuments)
@@ -130,6 +132,13 @@ struct KeyedListModelForeign {
     Q_GADGET
     QML_FOREIGN(kodosi::KeyedListModel)
     QML_NAMED_ELEMENT(KeyedList)
+};
+
+struct LaunchDraftForeign {
+    Q_GADGET
+    QML_FOREIGN(kodosi::LaunchDraft)
+    QML_NAMED_ELEMENT(LaunchDraft)
+    QML_UNCREATABLE("The launcher has one draft.")
 };
 
 struct DraftAttachmentsForeign {

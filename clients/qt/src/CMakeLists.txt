@@ -31,6 +31,7 @@ qt_add_library(kodosi-runtime STATIC
     runtime/CommandSink.hpp
     runtime/RuntimeBridge.cpp
     runtime/RuntimeBridge.hpp
+    runtime/RuntimeCall.cpp
     runtime/RuntimeCall.hpp
 )
 
@@ -75,6 +76,8 @@ qt_add_library(kodosi-application STATIC
     presentation/DraftAttachments.hpp
     presentation/KeyedListModel.cpp
     presentation/KeyedListModel.hpp
+    presentation/LaunchDraft.cpp
+    presentation/LaunchDraft.hpp
     presentation/Notes.cpp
     presentation/Notes.hpp
     presentation/ProjectsModel.cpp
@@ -97,6 +100,8 @@ qt_add_library(kodosi-application STATIC
     presentation/AppearanceModel.hpp
     presentation/CanvasDocuments.cpp
     presentation/CanvasDocuments.hpp
+    presentation/CanvasFiles.cpp
+    presentation/CanvasFiles.hpp
     presentation/chat/ChatImages.cpp
     presentation/chat/ChatImages.hpp
     presentation/chat/ChatItem.hpp

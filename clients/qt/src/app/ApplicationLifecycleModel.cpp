@@ -9,6 +9,8 @@
 
 #include <utility>
 
+using namespace Qt::StringLiterals;
+
 namespace kodosi {
 
 ApplicationLifecycleModel::ApplicationLifecycleModel(
@@ -47,6 +49,8 @@ ApplicationLifecycleModel::ApplicationLifecycleModel(
         this,
         &ApplicationLifecycleModel::handleRuntimeRunningChanged);
     connect(&m_runtime, &RuntimeBridge::hostForegroundChanged, this, &ApplicationLifecycleModel::hostForegroundChanged);
+    runtime.hear("system.restart"_L1, this,
+        [this](const QJsonObject& event) { applyRestart(event["quiet"_L1].toBool(), event["stops"_L1].toInt()); });
 }
 
 ApplicationLifecycleModel::State

@@ -413,7 +413,7 @@ Flickable {
                                 if (folder.group.pinned)
                                     Models.DesktopState.arrangePins(ids)
                                 else
-                                    Models.SessionActions.arrange(ids)
+                                    Models.Sessions.arrange(ids)
                                 if (focused)
                                     Qt.callLater(() => rowRepeater.itemAt(rows.shown.findIndex(session => session.id === focused))?.forceActiveFocus())
                             }

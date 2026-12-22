@@ -1,5 +1,5 @@
 #include "canvas/CanvasImages.hpp"
-#include "presentation/CanvasModel.hpp"
+#include "presentation/CanvasFiles.hpp"
 
 #include <QBuffer>
 #include <QImageReader>
@@ -7,9 +7,9 @@
 #include <algorithm>
 
 namespace kodosi {
-CanvasImages::CanvasImages(CanvasModel& canvas)
+CanvasImages::CanvasImages(CanvasFiles& files)
     : QQuickImageProvider(QQuickImageProvider::Image)
-    , m_canvas(canvas)
+    , m_files(files)
 {
 }
 
@@ -18,7 +18,7 @@ QImage CanvasImages::requestImage(const QString& id, QSize* size, const QSize& r
     const auto parts = id.split(QLatin1Char('/'));
     QImage image;
     if (parts.size() == 2 && parts[0] == QStringLiteral("item")) {
-        if (const auto content = m_canvas.published(parts[1].toInt())) {
+        if (const auto content = m_files.published(parts[1].toInt())) {
             QBuffer buffer;
             buffer.setData(*content);
             QImageReader reader(&buffer);

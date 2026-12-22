@@ -4,7 +4,7 @@
 #include <QtWebEngineQuick/QQuickWebEngineProfile>
 
 namespace kodosi {
-class CanvasModel;
+class CanvasFiles;
 
 class CanvasWeb final : public QObject {
     Q_OBJECT
@@ -12,7 +12,7 @@ class CanvasWeb final : public QObject {
     Q_PROPERTY(QQuickWebEngineProfile* viewProfile READ viewProfile CONSTANT FINAL)
 
 public:
-    explicit CanvasWeb(CanvasModel& canvas, QObject* parent = nullptr);
+    explicit CanvasWeb(CanvasFiles& files, QObject* parent = nullptr);
 
     static void registerScheme();
     [[nodiscard]] bool available() const { return m_available; }
@@ -20,7 +20,7 @@ public:
     Q_INVOKABLE bool preparePage(QQuickWebEngineProfile* profile);
 
 private:
-    CanvasModel& m_canvas;
+    CanvasFiles& m_files;
     QQuickWebEngineProfile* m_viewProfile = nullptr;
     bool m_available = false;
 };

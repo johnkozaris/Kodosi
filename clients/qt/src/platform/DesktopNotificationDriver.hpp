@@ -36,11 +36,9 @@ public:
     virtual void withdraw(const QString& key) = 0;
 
 signals:
-    void actionInvoked(
-        QString key,
-        QString action,
-        QString activationToken);
-    void notificationClosed(QString key);
+    /// The person opened it.
+    void activated(const QString& key, const QString& activationToken);
+    void notificationClosed(const QString& key);
 };
 
 }

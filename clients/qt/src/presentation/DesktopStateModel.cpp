@@ -3,91 +3,91 @@
 #include "presentation/CanvasModel.hpp"
 #include "presentation/SessionCatalogModel.hpp"
 #include "runtime/RuntimeCall.hpp"
-#include <QDebug>
+
 #include <QEvent>
 #include <QGuiApplication>
-#include <QJsonDocument>
 #include <QWindow>
+
 #include <algorithm>
 #include <kodosi_runtime.h>
 #include <utility>
 
+using namespace Qt::StringLiterals;
+
 namespace kodosi {
 namespace {
-QJsonObject act(QLatin1StringView type, const QString& id = {})
+QJsonObject act(const QString& type, const QString& id = {}, QJsonObject with = {})
 {
-    QJsonObject action { { QStringLiteral("type"), type } };
+    with.insert("type"_L1, type);
     if (!id.isEmpty())
-        action.insert(QStringLiteral("id"), id);
-    return action;
+        with.insert("id"_L1, id);
+    return with;
 }
 
-QJsonObject stepped(const QJsonObject& stage, const QJsonObject& action)
+QStringList strings(const QJsonValue& list)
 {
-    const auto before = QJsonDocument(stage).toJson(QJsonDocument::Compact);
-    const auto asked = QJsonDocument(action).toJson(QJsonDocument::Compact);
-    const auto reply = runtimeAnswer(
-        [&](std::uint8_t* out, std::uintptr_t capacity) {
-            return kodosi_stage_step(
-                runtimeBytes(before), runtimeSize(before), runtimeBytes(asked), runtimeSize(asked), out, capacity);
-        },
-        16384);
-    if (!reply) {
-        qWarning().noquote() << QStringLiteral("The stage could not take the step %1: error %2")
-                                    .arg(action[QStringLiteral("type")].toString())
-                                    .arg(reply.error());
-        return {};
-    }
-    return QJsonDocument::fromJson(*reply).object();
+    return list.toVariant().toStringList();
 }
 
 bool holds(const QJsonArray& effects, QLatin1StringView type)
 {
-    return std::ranges::any_of(
-        effects, [type](const auto& effect) { return effect[QStringLiteral("type")].toString() == type; });
+    return std::ranges::any_of(effects, [type](const auto& effect) { return effect["type"_L1] == type; });
 }
 
+/// The sessions that the effects of a type name.
 QStringList named(const QJsonArray& effects, QLatin1StringView type)
 {
     QStringList ids;
     for (const auto& effect : effects) {
-        if (effect[QStringLiteral("type")].toString() != type)
+        if (effect["type"_L1] != type)
             continue;
-        if (const auto id = effect[QStringLiteral("id")].toString(); !id.isEmpty())
+        if (const auto id = effect["id"_L1].toString(); !id.isEmpty())
             ids.append(id);
-        ids.append(effect[QStringLiteral("ids")].toVariant().toStringList());
+        ids.append(strings(effect["ids"_L1]));
     }
     return ids;
 }
 }
-DesktopStateModel::DesktopStateModel(std::unique_ptr<QSettings> settings, QObject* parent)
-    : QObject(parent)
-    , m_settings(std::move(settings))
-    , m_place(*m_settings, QStringLiteral("window"))
-    , m_notesPlace(*m_settings, QStringLiteral("notesWindow"))
+
+DesktopStateModel::DesktopStateModel(std::unique_ptr<QSettings> settings, SessionCatalogModel& sessions, CanvasModel& canvas)
+    : m_settings(std::move(settings))
+    , m_sessions(sessions)
+    , m_canvasModel(canvas)
+    , m_place(*m_settings, u"window"_s)
+    , m_notesPlace(*m_settings, u"notesWindow"_s)
+    , m_notesOnTop(m_settings->value(u"notesWindow/onTop"_s, false).toBool())
+    , m_mode(m_settings->value(u"window/stageLayout"_s, u"focus"_s).toString() == "grid"_L1 ? Grid : Focus)
+    , m_sidebarOpen(m_settings->value(u"window/sidebar"_s, true).toBool())
+    , m_projectsCollapsed(m_settings->value(u"window/projectsCollapsed"_s, false).toBool())
+    , m_groupUnreads(m_settings->value(u"window/groupUnreads"_s, false).toBool())
+    , m_listWidth(std::clamp(m_settings->value(u"window/sidebarWidth"_s, 252.0).toDouble(), 220.0, 380.0))
+    , m_dosiWidth(std::clamp(m_settings->value(u"window/dosiWidth"_s, 420.0).toDouble(), 340.0, 640.0))
+    , m_dosiOpen(m_settings->value(u"window/dosi"_s, false).toBool())
 {
-    m_sidebarOpen = m_settings->value(QStringLiteral("window/sidebar"), true).toBool();
-    m_projectsCollapsed = m_settings->value(QStringLiteral("window/projectsCollapsed"), false).toBool();
-    m_groupUnreads = m_settings->value(QStringLiteral("window/groupUnreads"), false).toBool();
-    m_dosiOpen = m_settings->value(QStringLiteral("window/dosi"), false).toBool();
-    m_listWidth = std::clamp(m_settings->value(QStringLiteral("window/sidebarWidth"), 252.0).toDouble(), 220.0, 380.0);
-    m_dosiWidth = std::clamp(m_settings->value(QStringLiteral("window/dosiWidth"), 420.0).toDouble(), 340.0, 640.0);
-    const auto layout = m_settings->value(QStringLiteral("window/stageLayout"), QStringLiteral("focus")).toString();
-    m_mode = layout == QStringLiteral("grid") ? Grid : Focus;
-    m_stage.insert(QStringLiteral("layout"), m_mode == Grid ? QStringLiteral("grid") : QStringLiteral("single"));
-    m_notesOnTop = m_settings->value(QStringLiteral("notesWindow/onTop"), false).toBool();
-    for (const auto* place : { &m_place, &m_notesPlace }) {
-        connect(place, &WindowPlace::notSaved, this, [this] {
-            m_error = tr("Kodosi could not save the window preferences.");
-            emit lastErrorChanged();
-        });
-    }
+    m_stage.insert("layout"_L1, m_mode == Grid ? u"grid"_s : u"single"_s);
+    for (const auto* place : { &m_place, &m_notesPlace })
+        connect(place, &WindowPlace::notSaved, this, [this] { fail(tr("Kodosi could not save the window preferences.")); });
+    connect(&sessions, &SessionCatalogModel::authoritativeSnapshotApplied, this, &DesktopStateModel::reconcile);
+    connect(&sessions, &SessionCatalogModel::attentionChanged, this, [this] {
+        if (m_groupUnreads)
+            updateUnreads();
+    });
 }
+
 DesktopStateModel::~DesktopStateModel()
 {
     m_place.save();
     m_notesPlace.save();
 }
+
+bool DesktopStateModel::keep(bool& held, bool value, const QString& key)
+{
+    if (std::exchange(held, value) == value)
+        return false;
+    m_settings->setValue(key, value);
+    return true;
+}
+
 void DesktopStateModel::setActiveView(ActiveView value)
 {
     if (m_activeView == value)
@@ -98,6 +98,7 @@ void DesktopStateModel::setActiveView(ActiveView value)
     setDosiCanvasShown(false);
     emit activeViewChanged();
 }
+
 void DesktopStateModel::togglePage(ActiveView page)
 {
     if (m_activeView == page)
@@ -105,101 +106,104 @@ void DesktopStateModel::togglePage(ActiveView page)
     else
         setActiveView(page);
 }
+
 void DesktopStateModel::leavePage()
 {
     if (m_activeView == Settings || m_activeView == People)
         setActiveView(m_workView);
 }
-void DesktopStateModel::setSettingsSection(SettingsSection value)
-{
-    if (m_settingsSection == value)
-        return;
-    m_settingsSection = value;
-    emit settingsSectionChanged();
-}
-void DesktopStateModel::setFocusesDeviceCode(bool value)
-{
-    if (m_focusesDeviceCode == value)
-        return;
-    m_focusesDeviceCode = value;
-    emit focusesDeviceCodeChanged();
-}
+
 void DesktopStateModel::showSettings(SettingsSection section, bool focusesDeviceCode)
 {
-    setSettingsSection(section);
-    setFocusesDeviceCode(focusesDeviceCode);
+    if (std::exchange(m_settingsSection, section) != section)
+        emit settingsSectionChanged();
+    if (std::exchange(m_focusesDeviceCode, focusesDeviceCode) != focusesDeviceCode)
+        emit focusesDeviceCodeChanged();
     setActiveView(Settings);
 }
+
 void DesktopStateModel::setSidebarOpen(bool value)
 {
-    if (m_sidebarOpen == value)
+    if (!keep(m_sidebarOpen, value, u"window/sidebar"_s))
         return;
-    m_sidebarOpen = value;
-    m_settings->setValue(QStringLiteral("window/sidebar"), value);
     emit sidebarOpenChanged();
     emit sidebarWidthChanged();
 }
+
+qreal DesktopStateModel::sidebarWidth() const
+{
+    return !m_sidebarOpen ? 78 : m_dosiOpen ? m_dosiWidth : m_listWidth;
+}
+
+void DesktopStateModel::resizeSidebar(qreal width)
+{
+    if (!m_sidebarOpen)
+        return;
+    auto& held = m_dosiOpen ? m_dosiWidth : m_listWidth;
+    const auto next = m_dosiOpen ? std::clamp(width, 340.0, 640.0) : std::clamp(width, 220.0, 380.0);
+    if (qFuzzyCompare(held, next))
+        return;
+    held = next;
+    m_settings->setValue(m_dosiOpen ? u"window/dosiWidth"_s : u"window/sidebarWidth"_s, next);
+    emit sidebarWidthChanged();
+}
+
 void DesktopStateModel::setProjectsCollapsed(bool value)
 {
-    if (m_projectsCollapsed == value)
-        return;
-    m_projectsCollapsed = value;
-    m_settings->setValue(QStringLiteral("window/projectsCollapsed"), value);
-    emit projectsCollapsedChanged();
+    if (keep(m_projectsCollapsed, value, u"window/projectsCollapsed"_s))
+        emit projectsCollapsedChanged();
 }
+
 void DesktopStateModel::setGroupUnreads(bool value)
 {
-    if (m_groupUnreads == value)
+    if (!keep(m_groupUnreads, value, u"window/groupUnreads"_s))
         return;
-    m_groupUnreads = value;
-    m_settings->setValue(QStringLiteral("window/groupUnreads"), value);
     updateUnreads();
     emit groupUnreadsChanged();
 }
+
 void DesktopStateModel::updateUnreads()
 {
-    auto action = act(QLatin1StringView("unreads"));
-    if (m_groupUnreads && m_sessions) {
-        action.insert(QStringLiteral("ids"), QJsonArray::fromStringList(m_sessions->unseen()));
-        if (watching() && m_sessions->visible().contains(m_selected))
-            action.insert(QStringLiteral("viewing"), m_selected);
+    QJsonObject unreads;
+    if (m_groupUnreads) {
+        unreads.insert("ids"_L1, QJsonArray::fromStringList(m_sessions.unseen()));
+        if (watching() && m_sessions.visible().contains(m_selected))
+            unreads.insert("viewing"_L1, m_selected);
     }
-    step(action);
+    step(act(u"unreads"_s, {}, unreads));
 }
+
 void DesktopStateModel::setDosiOpen(bool value)
 {
-    if (m_dosiOpen == value)
+    if (!keep(m_dosiOpen, value, u"window/dosi"_s))
         return;
-    m_dosiOpen = value;
-    m_settings->setValue(QStringLiteral("window/dosi"), value);
     if (!value)
         setDosiCanvasShown(false);
     emit dosiOpenChanged();
     emit sidebarWidthChanged();
 }
+
 void DesktopStateModel::setDosiCanvasShown(bool value)
 {
-    if (m_dosiCanvasShown == value)
-        return;
-    m_dosiCanvasShown = value;
-    emit dosiCanvasChanged();
+    if (std::exchange(m_dosiCanvasShown, value) != value)
+        emit dosiCanvasChanged();
 }
+
 void DesktopStateModel::setDosiCanvasComputer(const QString& value)
 {
-    if (m_dosiCanvasComputer == value)
-        return;
-    m_dosiCanvasComputer = value;
-    emit dosiCanvasChanged();
+    if (std::exchange(m_dosiCanvasComputer, value) != value)
+        emit dosiCanvasChanged();
 }
+
 void DesktopStateModel::setDosiOn(bool value)
 {
-    if (m_dosiOn == value)
+    if (std::exchange(m_dosiOn, value) == value)
         return;
-    m_dosiOn = value;
     if (!value)
         setDosiOpen(false);
     emit dosiOnChanged();
 }
+
 void DesktopStateModel::openDosi()
 {
     if (!m_dosiOn)
@@ -207,6 +211,7 @@ void DesktopStateModel::openDosi()
     setSidebarOpen(true);
     setDosiOpen(true);
 }
+
 void DesktopStateModel::toggleDosi()
 {
     if (m_dosiOpen && m_sidebarOpen)
@@ -214,158 +219,173 @@ void DesktopStateModel::toggleDosi()
     else
         openDosi();
 }
-qreal DesktopStateModel::sidebarWidth() const
-{
-    return !m_sidebarOpen ? 78 : m_dosiOpen ? m_dosiWidth : m_listWidth;
-}
-void DesktopStateModel::resizeSidebar(qreal width)
-{
-    if (!m_sidebarOpen)
-        return;
-    auto& stored = m_dosiOpen ? m_dosiWidth : m_listWidth;
-    const auto next = m_dosiOpen ? std::clamp(width, 340.0, 640.0) : std::clamp(width, 220.0, 380.0);
-    if (qFuzzyCompare(stored, next))
-        return;
-    stored = next;
-    m_settings->setValue(m_dosiOpen ? QStringLiteral("window/dosiWidth") : QStringLiteral("window/sidebarWidth"), next);
-    emit sidebarWidthChanged();
-}
-void DesktopStateModel::attachSessionCatalog(SessionCatalogModel* sessions)
-{
-    if (m_sessions)
-        disconnect(m_sessions, nullptr, this, nullptr);
-    m_sessions = sessions;
-    if (sessions) {
-        sessions->setFolderOrder(m_stage.value(QStringLiteral("folderOrder")).toVariant().toStringList());
-        connect(sessions, &SessionCatalogModel::authoritativeSnapshotApplied, this,
-            &DesktopStateModel::reconcile);
-        connect(sessions, &SessionCatalogModel::attentionChanged, this, [this] {
-            if (m_groupUnreads)
-                updateUnreads();
-        });
-    }
-}
-void DesktopStateModel::attachCanvas(CanvasModel* canvas)
-{
-    m_canvasModel = canvas;
-}
+
 bool DesktopStateModel::stageSession(const QString& id, bool revealStage)
 {
-    if (!m_sessions)
-        return false;
-    const auto session = m_sessions->presentationSession(id);
-    if (!session || !session->canOpen)
+    const auto* session = m_sessions.session(id);
+    if (!session || !session->canOpen())
         return false;
     const auto effects = step(showing(id));
     if (!m_staged.contains(id)) {
-        if (holds(effects, QLatin1StringView("full")))
-            reportFullStage();
+        if (holds(effects, "full"_L1))
+            fail(tr("Six sessions are open. Minimize one to open another."));
         return false;
     }
-    for (const auto& leaving : named(effects, QLatin1StringView("madeRoom")))
+    for (const auto& leaving : named(effects, "madeRoom"_L1))
         emit madeRoom(leaving);
-    if (revealStage) setActiveView(Sessions);
+    if (revealStage)
+        setActiveView(Sessions);
     clearError();
     return true;
 }
+
 bool DesktopStateModel::hasRoom(const QString& id) const
 {
-    return !holds(stepped(m_stage, showing(id))[QStringLiteral("effects")].toArray(), QLatin1StringView("full"));
+    return !holds(runtimeStep(kodosi_stage_step, m_stage, showing(id))["effects"_L1].toArray(), "full"_L1);
 }
+
 bool DesktopStateModel::roomFor(const QString& id)
 {
     if (hasRoom(id))
         return true;
-    reportFullStage();
+    fail(tr("Six sessions are open. Minimize one to open another."));
     return false;
 }
-void DesktopStateModel::reportFullStage()
-{
-    m_error = tr("Six sessions are open. Minimize one to open another.");
-    emit lastErrorChanged();
-}
+
 bool DesktopStateModel::selectSession(const QString& id)
 {
     if (!m_staged.contains(id))
         return stageSession(id, false);
-    step(act(QLatin1StringView("select"), id));
+    step(act(u"select"_s, id));
     clearError();
     return true;
 }
+
 void DesktopStateModel::selectAdjacentSession(int offset)
 {
-    auto action = act(QLatin1StringView("step"));
-    action.insert(QStringLiteral("offset"), offset);
-    step(action);
+    step(act(u"step"_s, {}, { { u"offset"_s, offset } }));
     clearError();
 }
+
+void DesktopStateModel::setStageLayoutMode(StageLayoutMode mode)
+{
+    step(act(u"layout"_s, {}, { { u"layout"_s, mode == Grid ? u"grid"_s : u"single"_s } }));
+}
+
+void DesktopStateModel::toggleFocusForSelectedSession()
+{
+    if (!m_selected.isEmpty())
+        step(act(u"focus"_s, m_selected));
+}
+
+bool DesktopStateModel::moveStaged(const QString& id, const QString& target)
+{
+    if (id == target || !m_staged.contains(id) || !m_staged.contains(target))
+        return false;
+    step(act(u"move"_s, id, { { u"target"_s, target } }));
+    return true;
+}
+
+bool DesktopStateModel::unstageSession(const QString& id)
+{
+    if (!m_staged.contains(id))
+        return false;
+    step(act(u"dismiss"_s, id));
+    return true;
+}
+
+void DesktopStateModel::keepShown()
+{
+    if (!m_kept)
+        step(act(u"keepShown"_s));
+}
+
+void DesktopStateModel::noteClosing(const QString& id)
+{
+    step(act(u"closing"_s, id));
+}
+
+void DesktopStateModel::cancelClosing(const QString& id)
+{
+    step(act(u"notClosing"_s, id));
+}
+
+void DesktopStateModel::togglePin(const QString& id)
+{
+    step(act(u"pin"_s, id, { { u"origin"_s, origin(id) } }));
+}
+
+void DesktopStateModel::arrangePins(const QStringList& ids)
+{
+    step(act(u"arrangePins"_s, {}, { { u"ids"_s, QJsonArray::fromStringList(ids) } }));
+}
+
+void DesktopStateModel::arrangeFolders(const QStringList& keys)
+{
+    step(act(u"arrangeFolders"_s, {}, { { u"keys"_s, QJsonArray::fromStringList(keys) } }));
+}
+
 void DesktopStateModel::openCanvas(const QString& id, const QString& section)
 {
     if (!selectSession(id))
         return;
-    if (m_canvasModel)
-        m_canvasModel->open(id, section);
-    auto action = act(QLatin1StringView("canvas"), id);
-    action.insert(QStringLiteral("showsCanvas"), showsSomething(id));
-    step(action);
+    m_canvasModel.open(id, section);
+    step(act(u"canvas"_s, id, { { u"showsCanvas"_s, m_canvasModel.showsSomething(id) } }));
 }
-void DesktopStateModel::hideCanvas()
-{
-    step(act(QLatin1StringView("hideCanvas")));
-}
+
 void DesktopStateModel::closeCanvas()
 {
-    if (m_canvasModel && !m_canvas.isEmpty())
-        m_canvasModel->closeCanvas(m_canvas);
-    hideCanvas();
+    if (!m_canvas.isEmpty())
+        m_canvasModel.closeCanvas(m_canvas);
+    step(act(u"hideCanvas"_s));
 }
-bool DesktopStateModel::showsSomething(const QString& id) const
+
+void DesktopStateModel::setCanvasWide(bool value)
 {
-    return m_canvasModel && m_canvasModel->showsSomething(id);
+    if (value && m_canvas.isEmpty())
+        return;
+    if (std::exchange(m_canvasWide, value) != value)
+        emit canvasChanged();
 }
+
 QJsonObject DesktopStateModel::origin(const QString& id) const
 {
-    const auto session = m_sessions ? m_sessions->session(id) : std::nullopt;
-    return { { QStringLiteral("owner"), session ? session->ownerUserId : QString {} },
-        { QStringLiteral("host"), session ? session->hostDeviceId : QString {} } };
+    const auto* session = m_sessions.session(id);
+    return { { u"owner"_s, session ? session->ownerUserId : QString {} }, { u"host"_s, session ? session->hostDeviceId : QString {} } };
 }
+
 QJsonObject DesktopStateModel::showing(const QString& id) const
 {
-    auto action = act(QLatin1StringView("show"), id);
-    action.insert(QStringLiteral("origin"), origin(id));
-    action.insert(QStringLiteral("showsCanvas"), showsSomething(id));
-    return action;
+    return act(u"show"_s, id, { { u"origin"_s, origin(id) }, { u"showsCanvas"_s, m_canvasModel.showsSomething(id) } });
 }
+
 QJsonArray DesktopStateModel::step(const QJsonObject& action)
 {
-    const auto reply = stepped(m_stage, action);
-    const auto next = reply[QStringLiteral("stage")].toObject();
+    const auto taken = runtimeStep(kodosi_stage_step, m_stage, action);
+    const auto next = taken["stage"_L1].toObject();
     if (next.isEmpty())
         return {};
-    m_kept = action[QStringLiteral("type")].toString() == QLatin1StringView("keepShown");
-    const auto effects = reply[QStringLiteral("effects")].toArray();
-    save(reply[QStringLiteral("saved")].toObject());
+    m_kept = action["type"_L1] == "keepShown"_L1;
+    const auto effects = taken["effects"_L1].toArray();
+    save(taken["saved"_L1].toObject());
     show(next);
-    if (m_canvasModel) {
-        for (const auto& closed : named(effects, QLatin1StringView("canvasClosed")))
-            m_canvasModel->closeCanvas(closed);
-    }
+    for (const auto& closed : named(effects, "canvasClosed"_L1))
+        m_canvasModel.closeCanvas(closed);
     return effects;
 }
+
 void DesktopStateModel::show(const QJsonObject& next)
 {
-    const auto layout = next[QStringLiteral("layout")].toString();
-    if (layout != m_stage[QStringLiteral("layout")].toString()) {
-        m_settings->setValue(QStringLiteral("window/stageLayout"),
-            layout == QStringLiteral("grid") ? QStringLiteral("grid") : QStringLiteral("focus"));
-    }
+    const auto layout = next["layout"_L1].toString();
+    if (m_stage.value("layout"_L1) != layout)
+        m_settings->setValue(u"window/stageLayout"_s, layout == "grid"_L1 ? layout : u"focus"_s);
     m_stage = next;
-    const auto staged = next[QStringLiteral("staged")].toVariant().toStringList();
-    const auto selected = next[QStringLiteral("selected")].toString();
-    const auto canvas = next[QStringLiteral("canvas")].toString();
-    const auto pins = next[QStringLiteral("pins")].toVariant().toStringList();
-    const auto unreads = next[QStringLiteral("unreads")].toVariant().toStringList();
-    const auto mode = layout == QStringLiteral("grid") && next[QStringLiteral("focused")].isNull() ? Grid : Focus;
+    const auto staged = strings(next["staged"_L1]);
+    const auto selected = next["selected"_L1].toString();
+    const auto canvas = next["canvas"_L1].toString();
+    const auto pins = strings(next["pins"_L1]);
+    const auto unreads = strings(next["unreads"_L1]);
+    const auto mode = layout == "grid"_L1 && next["focused"_L1].isNull() ? Grid : Focus;
     const bool stagedChanged = std::exchange(m_staged, staged) != staged;
     const bool selectedChanged = std::exchange(m_selected, selected) != selected;
     const bool canvasMoved = std::exchange(m_canvas, canvas) != canvas;
@@ -373,8 +393,7 @@ void DesktopStateModel::show(const QJsonObject& next)
     const bool modeChanged = std::exchange(m_mode, mode) != mode;
     const bool pinsChanged = std::exchange(m_pins, pins) != pins;
     const bool unreadsChanged = std::exchange(m_unreadSection, unreads) != unreads;
-    if (m_sessions)
-        m_sessions->setFolderOrder(next.value(QStringLiteral("folderOrder")).toVariant().toStringList());
+    m_sessions.setFolderOrder(strings(next["folderOrder"_L1]));
     if (canvasMoved || wideEnded)
         emit canvasChanged();
     if (stagedChanged || selectedChanged || modeChanged)
@@ -383,92 +402,106 @@ void DesktopStateModel::show(const QJsonObject& next)
         emit stagedSessionIdsChanged();
     if (selectedChanged)
         emit selectedSessionIdChanged();
-    if (modeChanged)
-        emit stageLayoutModeChanged();
     if (pinsChanged)
         emit pinnedSessionIdsChanged();
     if (unreadsChanged)
         emit unreadSectionChanged();
 }
+
 void DesktopStateModel::save(const QJsonObject& saved)
 {
     const auto before = std::exchange(m_saved, saved);
     if (m_account.isEmpty())
         return;
-    const auto changed = [&](QLatin1StringView field) { return saved[field] != before[field]; };
-    if (changed(QLatin1StringView("terminals")))
-        m_settings->setValue(QStringLiteral("stage/") + m_account, saved[QStringLiteral("terminals")].toVariant().toStringList());
-    if (changed(QLatin1StringView("pins")))
-        m_settings->setValue(QStringLiteral("pins/") + m_account, saved[QStringLiteral("pins")].toVariant().toStringList());
-    if (changed(QLatin1StringView("folderOrder")))
-        m_settings->setValue(QStringLiteral("folders/") + m_account, saved[QStringLiteral("folderOrder")].toVariant().toStringList());
-    if (changed(QLatin1StringView("origins")))
-        m_settings->setValue(QStringLiteral("origins/") + m_account, saved[QStringLiteral("origins")].toObject().toVariantMap());
-    if (changed(QLatin1StringView("canvasOpen")))
-        m_settings->setValue(QStringLiteral("canvasOpen/") + m_account, saved[QStringLiteral("canvasOpen")].toBool());
-    if (!changed(QLatin1StringView("selected")))
-        return;
-    if (const auto selected = saved[QStringLiteral("selected")].toString(); selected.isEmpty())
-        m_settings->remove(QStringLiteral("selected/") + m_account);
-    else
-        m_settings->setValue(QStringLiteral("selected/") + m_account, selected);
+    const auto keepIn = [&](const QString& group, QLatin1StringView field) {
+        const auto key = group + u'/' + m_account;
+        const auto value = saved[field];
+        if (value == before[field])
+            return;
+        if (value.isNull())
+            m_settings->remove(key);
+        else
+            m_settings->setValue(key, value.isArray() ? QVariant(strings(value)) : value.toVariant());
+    };
+    keepIn(u"stage"_s, "terminals"_L1);
+    keepIn(u"selected"_s, "selected"_L1);
+    keepIn(u"canvasOpen"_s, "canvasOpen"_L1);
+    keepIn(u"origins"_s, "origins"_L1);
+    keepIn(u"pins"_s, "pins"_L1);
+    keepIn(u"folders"_s, "folderOrder"_L1);
 }
-void DesktopStateModel::setCanvasWide(bool value)
+
+void DesktopStateModel::switchAccount(const QString& userId)
 {
-    if (m_canvasWide == value || (value && m_canvas.isEmpty()))
-        return;
-    m_canvasWide = value;
-    emit canvasChanged();
+    const auto account = userId.isEmpty() ? u"local"_s
+                                          : QString::fromLatin1(userId.toUtf8().toBase64(
+                                                QByteArray::Base64UrlEncoding | QByteArray::OmitTrailingEquals));
+    const auto kept = [&](const QString& group) { return m_settings->value(group + u'/' + account); };
+    const auto list = [&](const QString& group) { return QJsonArray::fromStringList(kept(group).toStringList()); };
+    const auto selected = kept(u"selected"_s).toString();
+    m_account.clear();
+    step(act(u"account"_s, {},
+        { { u"terminals"_s, list(u"stage"_s) }, { u"selected"_s, selected.isEmpty() ? QJsonValue() : QJsonValue(selected) },
+            { u"canvasOpen"_s, kept(u"canvasOpen"_s).toBool() },
+            { u"origins"_s, QJsonObject::fromVariantMap(kept(u"origins"_s).toMap()) }, { u"pins"_s, list(u"pins"_s) },
+            { u"folderOrder"_s, list(u"folders"_s) } }));
+    m_account = account;
+    m_notedOutside.clear();
+    emit notedOutsideChanged();
+    m_dismissedNotes.clear();
+    emit dismissedNotesChanged();
 }
-void DesktopStateModel::setCanvasWidth(qreal value)
+
+void DesktopStateModel::reconcile()
 {
-    if (qFuzzyCompare(m_canvasWidth, value))
-        return;
-    m_canvasWidth = value;
-    emit canvasChanged();
+    QJsonArray listed;
+    for (const auto& session : m_sessions.all()) {
+        listed.append(QJsonObject { { u"id"_s, session.id }, { u"owner"_s, session.ownerUserId }, { u"host"_s, session.hostDeviceId },
+            { u"local"_s, session.local() }, { u"hidden"_s, session.hidden },
+            { u"restoredFrom"_s, session.restoredFrom.isEmpty() ? QJsonValue() : QJsonValue(session.restoredFrom) },
+            { u"showsCanvas"_s, m_canvasModel.showsSomething(session.id) } });
+    }
+    auto arrived = named(step(act(u"sessions"_s, {}, { { u"sessions"_s, listed } })), "arrived"_L1);
+    if (m_notedOutside.removeIf([this](const QString& id) { return !m_sessions.session(id); }) > 0)
+        emit notedOutsideChanged();
+    if (m_dismissedNotes.removeIf([this](QVariantMap::iterator note) { return !m_sessions.session(note.key()); }) > 0)
+        emit dismissedNotesChanged();
+    arrived.removeIf([this](const QString& id) { return !m_staged.contains(id); });
+    if (!arrived.isEmpty())
+        emit restored(arrived);
 }
-bool DesktopStateModel::unstageSession(const QString& id)
-{
-    if (!m_staged.contains(id))
-        return false;
-    step(act(QLatin1StringView("dismiss"), id));
-    return true;
-}
-void DesktopStateModel::setStageLayoutMode(StageLayoutMode mode)
-{
-    auto action = act(QLatin1StringView("layout"));
-    action.insert(QStringLiteral("layout"), mode == Grid ? QStringLiteral("grid") : QStringLiteral("single"));
-    step(action);
-}
-void DesktopStateModel::toggleFocusForSelectedSession()
-{
-    if (!m_selected.isEmpty())
-        step(act(QLatin1StringView("focus"), m_selected));
-}
+
 void DesktopStateModel::setModalVisible(QObject* modal, bool visible)
 {
-    if (!modal) return;
+    if (!modal)
+        return;
     const bool wasOpen = modalOpen();
-    if (visible && !m_modals.contains(modal)) {
-        m_modals.insert(modal, connect(modal, &QObject::destroyed, this,
-            [this, modal] { setModalVisible(modal, false); }));
-    } else if (!visible) {
+    if (visible && !m_modals.contains(modal))
+        m_modals.insert(modal, connect(modal, &QObject::destroyed, this, [this, modal] { setModalVisible(modal, false); }));
+    else if (!visible)
         disconnect(m_modals.take(modal));
-    }
-    if (wasOpen != modalOpen()) emit modalOpenChanged();
+    if (wasOpen != modalOpen())
+        emit modalOpenChanged();
 }
+
 void DesktopStateModel::dismissDialogs()
 {
     if (modalOpen())
         emit dialogsDismissed();
 }
+
+void DesktopStateModel::fail(const QString& error)
+{
+    m_error = error;
+    emit lastErrorChanged();
+}
+
 void DesktopStateModel::clearError()
 {
-    if (!m_error.isEmpty()) {
-        m_error.clear();
-        emit lastErrorChanged();
-    }
+    if (!m_error.isEmpty())
+        fail({});
 }
+
 void DesktopStateModel::noteOutside(const QString& id)
 {
     if (m_notedOutside.contains(id))
@@ -476,182 +509,51 @@ void DesktopStateModel::noteOutside(const QString& id)
     m_notedOutside.append(id);
     emit notedOutsideChanged();
 }
+
 void DesktopStateModel::dismissNote(const QString& id, const QString& note)
 {
-    if (m_dismissedNotes.value(id).toString() == note)
-        return;
-    m_dismissedNotes.insert(id, note);
-    emit dismissedNotesChanged();
-}
-void DesktopStateModel::switchAccount(const QString& userId)
-{
-    const auto account = userId.isEmpty() ? QStringLiteral("local")
-                                          : QString::fromLatin1(userId.toUtf8().toBase64(
-                                                QByteArray::Base64UrlEncoding | QByteArray::OmitTrailingEquals));
-    const auto selected = m_settings->value(QStringLiteral("selected/") + account).toString();
-    m_account.clear();
-    step({ { QStringLiteral("type"), QStringLiteral("account") },
-        { QStringLiteral("terminals"),
-            QJsonArray::fromStringList(m_settings->value(QStringLiteral("stage/") + account).toStringList()) },
-        { QStringLiteral("selected"), selected.isEmpty() ? QJsonValue() : QJsonValue(selected) },
-        { QStringLiteral("canvasOpen"), m_settings->value(QStringLiteral("canvasOpen/") + account).toBool() },
-        { QStringLiteral("origins"), QJsonObject::fromVariantMap(m_settings->value(QStringLiteral("origins/") + account).toMap()) },
-        { QStringLiteral("pins"),
-            QJsonArray::fromStringList(m_settings->value(QStringLiteral("pins/") + account).toStringList()) },
-        { QStringLiteral("folderOrder"),
-            QJsonArray::fromStringList(m_settings->value(QStringLiteral("folders/") + account).toStringList()) } });
-    m_account = account;
-    m_notedOutside.clear();
-    emit notedOutsideChanged();
-    m_dismissedNotes.clear();
-    emit dismissedNotesChanged();
-}
-void DesktopStateModel::noteClosing(const QString& id)
-{
-    step(act(QLatin1StringView("closing"), id));
-}
-void DesktopStateModel::cancelClosing(const QString& id)
-{
-    step(act(QLatin1StringView("notClosing"), id));
-}
-void DesktopStateModel::togglePin(const QString& id)
-{
-    auto action = act(QLatin1StringView("pin"), id);
-    action.insert(QStringLiteral("origin"), origin(id));
-    step(action);
-}
-void DesktopStateModel::arrangePins(const QStringList& ids)
-{
-    step({ { QStringLiteral("type"), QStringLiteral("arrangePins") }, { QStringLiteral("ids"), QJsonArray::fromStringList(ids) } });
-}
-void DesktopStateModel::arrangeFolders(const QStringList& keys)
-{
-    step({ { QStringLiteral("type"), QStringLiteral("arrangeFolders") }, { QStringLiteral("keys"), QJsonArray::fromStringList(keys) } });
-}
-bool DesktopStateModel::moveStaged(const QString& id, const QString& target)
-{
-    if (id == target || !m_staged.contains(id) || !m_staged.contains(target))
-        return false;
-    auto action = act(QLatin1StringView("move"), id);
-    action.insert(QStringLiteral("target"), target);
-    step(action);
-    return true;
-}
-void DesktopStateModel::selectLauncherComputer(const QString& computer)
-{
-    if (m_launcher.target.isValid() && m_launcher.target.toString() == computer)
-        return;
-    m_launcher.target = computer;
-    m_launcher.request.clear();
-    emit launcherDraftChanged();
-}
-void DesktopStateModel::setLauncherFolder(const QString& computer, const QString& path)
-{
-    m_launcher.folders.insert(computer, path);
-    m_launcher.target = computer;
-    m_launcher.request.clear();
-    emit launcherDraftChanged();
-}
-void DesktopStateModel::editLauncher(bool command, const QString& text, const QString& computer, const QString& directory)
-{
-    auto& field = command ? m_launcher.command : m_launcher.prompt;
-    if (field == text)
-        return;
-    field = text;
-    // The default folder and preferred computer can both change while the person is typing.
-    setLauncherFolder(computer, directory);
-}
-void DesktopStateModel::submittedLaunch(const QString& request, LaunchInput input)
-{
-    m_launcher.request = request;
-    m_launcher.submitted = input;
-}
-void DesktopStateModel::finishLaunch(const QString& request)
-{
-    if (request.isEmpty() || request != m_launcher.request)
-        return;
-    m_launcher.request.clear();
-    if (m_launcher.submitted == LaunchInput::Command)
-        m_launcher.command.clear();
-    if (m_launcher.submitted == LaunchInput::Prompt)
-        m_launcher.prompt.clear();
-    if (m_launcher.command.isEmpty() && m_launcher.prompt.isEmpty())
-        m_launcher = {};
-    emit launcherDraftChanged();
-    emit launchAccepted(request);
-}
-void DesktopStateModel::clearLauncherDraft()
-{
-    m_launcher = {};
-    emit launcherDraftChanged();
-}
-void DesktopStateModel::reconcile()
-{
-    if (!m_sessions || !m_sessions->hasAuthoritativeSnapshot())
-        return;
-    QJsonArray listed;
-    for (const auto& session : m_sessions->all()) {
-        listed.append(QJsonObject { { QStringLiteral("id"), session.id },
-            { QStringLiteral("owner"), session.ownerUserId }, { QStringLiteral("host"), session.hostDeviceId },
-            { QStringLiteral("local"), session.kind == QStringLiteral("local") },
-            { QStringLiteral("hidden"), session.hidden },
-            { QStringLiteral("restoredFrom"),
-                session.restoredFrom.isEmpty() ? QJsonValue() : QJsonValue(session.restoredFrom) },
-            { QStringLiteral("showsCanvas"), showsSomething(session.id) } });
-    }
-    auto arrived = named(step({ { QStringLiteral("type"), QStringLiteral("sessions") },
-                             { QStringLiteral("sessions"), listed } }),
-        QLatin1StringView("arrived"));
-    if (m_notedOutside.removeIf([this](const QString& id) { return !m_sessions->containsSession(id); }) > 0)
-        emit notedOutsideChanged();
-    if (m_dismissedNotes.removeIf([this](QVariantMap::iterator note) { return !m_sessions->containsSession(note.key()); }) > 0)
+    if (std::exchange(m_dismissedNotes[id], note) != note)
         emit dismissedNotesChanged();
-    arrived.removeIf([this](const QString& id) { return !m_staged.contains(id); });
-    if (!arrived.isEmpty())
-        emit restored(arrived);
 }
-void DesktopStateModel::attachWindow(QWindow* window, std::optional<QSize> overrideSize)
-{
-    if (m_window) {
-        m_window->removeEventFilter(this);
-        disconnect(m_window, &QWindow::activeChanged, this, &DesktopStateModel::watchingChanged);
-        disconnect(m_window, &QWindow::visibilityChanged, this, &DesktopStateModel::onScreenChanged);
-    }
-    m_window = window;
-    emit watchingChanged();
-    emit onScreenChanged();
-    m_place.attach(window, { .size = QSize(1280, 820), .smallest = QSize(820, 560), .inset = 40 }, overrideSize);
-    if (!window)
-        return;
-    connect(window, &QWindow::activeChanged, this, &DesktopStateModel::watchingChanged);
-    connect(window, &QWindow::visibilityChanged, this, &DesktopStateModel::onScreenChanged);
-    window->installEventFilter(this);
-}
+
 QWindow* DesktopStateModel::window() const
 {
     return m_window;
 }
+
+void DesktopStateModel::attachWindow(QWindow* window, std::optional<QSize> overrideSize)
+{
+    m_window = window;
+    m_place.attach(window, { .size = QSize(1280, 820), .smallest = QSize(820, 560), .inset = 40 }, overrideSize);
+    connect(window, &QWindow::activeChanged, this, &DesktopStateModel::watchingChanged);
+    connect(window, &QWindow::visibilityChanged, this, &DesktopStateModel::onScreenChanged);
+    window->installEventFilter(this);
+    emit watchingChanged();
+    emit onScreenChanged();
+}
+
 void DesktopStateModel::attachNotesWindow(QWindow* window)
 {
     m_notesWindow = window;
     m_notesPlace.attach(window, { .size = QSize(780, 720), .smallest = QSize(360, 420), .inset = 80 });
 }
+
 void DesktopStateModel::setNotesOnTop(bool value)
 {
-    if (m_notesOnTop == value)
-        return;
-    m_notesOnTop = value;
-    m_settings->setValue(QStringLiteral("notesWindow/onTop"), value);
-    emit notesOnTopChanged();
+    if (keep(m_notesOnTop, value, u"notesWindow/onTop"_s))
+        emit notesOnTopChanged();
 }
+
 bool DesktopStateModel::watching() const
 {
     return m_window && m_window->isActive();
 }
+
 bool DesktopStateModel::onScreen() const
 {
     return m_window && m_window->visibility() != QWindow::Hidden && m_window->visibility() != QWindow::Minimized;
 }
+
 void DesktopStateModel::bringToFront(const QString& activationToken)
 {
     if (!m_window)
@@ -664,6 +566,7 @@ void DesktopStateModel::bringToFront(const QString& activationToken)
         m_window->requestActivate();
     });
 }
+
 void DesktopStateModel::askForAttention()
 {
     if (!m_window)
@@ -671,6 +574,7 @@ void DesktopStateModel::askForAttention()
     m_window->setVisible(true);
     m_window->alert(0);
 }
+
 void DesktopStateModel::answerShowRequest()
 {
     const bool inNotes = m_notesWindow && m_notesWindow->isActive();
@@ -679,11 +583,7 @@ void DesktopStateModel::answerShowRequest()
     else
         askForAttention();
 }
-void DesktopStateModel::keepShown()
-{
-    if (!m_kept)
-        step(act(QLatin1StringView("keepShown")));
-}
+
 bool DesktopStateModel::eventFilter(QObject* object, QEvent* event)
 {
     if (object == m_window && event->type() == QEvent::KeyPress)

@@ -1,75 +1,67 @@
 #include "presentation/SharingModel.hpp"
 #include "presentation/DesktopStateModel.hpp"
-#include "presentation/Workspace.hpp"
 #include "runtime/CommandSink.hpp"
 
 #include <algorithm>
-#include <utility>
+
+using namespace Qt::StringLiterals;
 
 namespace kodosi {
-SharingModel::SharingModel(Workspace& workspace)
-    : m_workspace(workspace)
+namespace {
+// A person has to read what they agree to, so a question without its words is none.
+bool complete(const QJsonObject& question)
 {
+    const auto asker = question["asker"_L1];
+    return std::ranges::none_of(std::initializer_list { "approvalId"_L1, "title"_L1, "message"_L1, "consent"_L1, "confirm"_L1 },
+               [&](QLatin1StringView words) { return question[words].toString().isEmpty(); })
+        && (asker.isString() || asker.isNull()) && question["readSeconds"_L1].toInteger(-1) >= 0;
+}
 }
 
-QVariantMap SharingModel::question() const
+SharingModel::SharingModel(CommandSink& commands, DesktopStateModel& desktop)
+    : m_commands(commands)
 {
-    if (m_questions.isEmpty())
-        return {};
-    const auto& shown = m_questions.first();
-    return { { QStringLiteral("approvalId"), shown.approvalId }, { QStringLiteral("title"), shown.title },
-        { QStringLiteral("message"), shown.message }, { QStringLiteral("consent"), shown.consent },
-        { QStringLiteral("confirm"), shown.confirm }, { QStringLiteral("asker"), shown.asker },
-        { QStringLiteral("readSeconds"), shown.readSeconds } };
+    commands.hear("sharing.approval"_L1, this, [this, &desktop](const QJsonObject& event) {
+        if (!complete(event)) {
+            m_commands.unreadable(event["type"_L1].toString(), u"its question is incomplete"_s);
+            return;
+        }
+        if (placeOf(event["approvalId"_L1].toString()) >= 0)
+            return;
+        const auto asker = event["asker"_L1].toString();
+        auto question = event.toVariantMap();
+        question.insert(u"asker"_s, asker);
+        m_questions.append(question);
+        if (m_questions.size() == 1)
+            emit questionChanged();
+        // The person did not ask for it here.
+        if (!asker.isEmpty())
+            desktop.askForAttention();
+    });
+    commands.hear("sharing.approvalEnded"_L1, this, [this](const QJsonObject& event) { forget(event["approvalId"_L1].toString()); });
 }
 
 void SharingModel::answer(const QString& approvalId, bool allow)
 {
-    if (std::ranges::find(m_questions, approvalId, &Question::approvalId) == m_questions.end())
-        return;
-    if (m_workspace.sendUntracked(QStringLiteral("sharing.answer"),
-            { { QStringLiteral("approvalId"), approvalId }, { QStringLiteral("allow"), allow } }))
+    if (placeOf(approvalId) >= 0
+        && m_commands.perform("sharing.answer"_L1, { { u"approvalId"_s, approvalId }, { u"allow"_s, allow } }))
         forget(approvalId);
 }
 
-void SharingModel::apply(const QString& type, const QJsonObject& event)
+qsizetype SharingModel::placeOf(const QString& approvalId) const
 {
-    const auto id = event.value(QStringLiteral("approvalId")).toString();
-    if (type == QStringLiteral("sharing.approvalEnded")) {
-        forget(id);
-        return;
-    }
-    if (std::ranges::find(m_questions, id, &Question::approvalId) != m_questions.end())
-        return;
-    const auto asker = event.value(QStringLiteral("asker"));
-    Question question { .approvalId = id,
-        .title = event.value(QStringLiteral("title")).toString(),
-        .message = event.value(QStringLiteral("message")).toString(),
-        .consent = event.value(QStringLiteral("consent")).toString(),
-        .confirm = event.value(QStringLiteral("confirm")).toString(),
-        .asker = asker.toString(),
-        .readSeconds = event.value(QStringLiteral("readSeconds")).toInteger(-1) };
-    if (id.isEmpty() || question.title.isEmpty() || question.message.isEmpty() || question.consent.isEmpty()
-        || question.confirm.isEmpty() || (!asker.isString() && !asker.isNull()) || question.readSeconds < 0) {
-        m_workspace.m_commands.unreadable(type, QStringLiteral("its question is incomplete"));
-        return;
-    }
-    const bool askedOutsideTheApp = !question.asker.isEmpty();
-    m_questions.append(std::move(question));
-    if (m_questions.size() == 1)
-        emit questionChanged();
-    if (askedOutsideTheApp)
-        m_workspace.m_desktop.askForAttention();
+    const auto asked = std::ranges::find_if(
+        m_questions, [&](const QVariant& question) { return question.toMap().value(u"approvalId"_s).toString() == approvalId; });
+    return asked == m_questions.end() ? -1 : asked - m_questions.begin();
 }
 
 void SharingModel::forget(const QString& approvalId)
 {
-    const auto asked = std::ranges::find(m_questions, approvalId, &Question::approvalId);
-    if (asked == m_questions.end())
+    const auto place = placeOf(approvalId);
+    if (place < 0)
         return;
-    const bool shown = asked == m_questions.begin();
-    m_questions.erase(asked);
-    if (shown)
+    m_questions.removeAt(place);
+    if (place == 0)
         emit questionChanged();
 }
 

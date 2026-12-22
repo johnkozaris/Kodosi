@@ -88,7 +88,6 @@ void RuntimeBridge::startAsync(std::function<void(Started)> completion)
         return;
     }
     m_starting = true;
-    forgetAccount();
     forgetQueue();
     const auto generation = ++m_nextGeneration;
     m_activeGeneration.store(generation, std::memory_order_release);
@@ -147,7 +146,7 @@ void RuntimeBridge::stop() noexcept
         std::lock_guard lock(m_videosMutex);
         m_videos.clear();
     }
-    endQuestions({ .message = {}, .cause = u"ended"_s });
+    setAccount({});
     emit runningChanged(false);
 }
 
@@ -332,9 +331,7 @@ void RuntimeBridge::catchUp(std::uint64_t generation)
         "the app fell behind the runtime's events and dropped %1 of them, %2 bytes, so it asks for its state again")
                                 .arg(dropped.events)
                                 .arg(dropped.bytes);
-    const auto unknown = tr("Kodosi cannot tell if that worked. Check before you try again.");
-    endQuestions({ .message = unknown, .cause = u"lost"_s });
-    emit fellBehind(unknown);
+    endQuestions({ .message = tr("Kodosi cannot tell if that worked. Check before you try again."), .cause = u"lost"_s });
     if (const auto sent = send("app.resync"_L1); !sent)
         qWarning().noquote() << "the app could not ask for its state again:" << sent.error().message;
 }

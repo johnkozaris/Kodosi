@@ -1,88 +1,64 @@
 #include "platform/SessionNotifications.hpp"
 
 #include "platform/NotificationText.hpp"
+#include "presentation/SessionCatalogModel.hpp"
+#include "runtime/CommandSink.hpp"
 
 #include <optional>
-#include <utility>
+
+using namespace Qt::StringLiterals;
 
 namespace kodosi {
 namespace {
 
-const auto keyPrefix = QStringLiteral("terminal:");
+const auto keyPrefix = u"terminal:"_s;
 
-QString keyOf(const QString& sessionId)
+std::optional<NotificationCue> cueOf(const QString& cue)
 {
-    return keyPrefix + sessionId;
-}
-
-std::optional<NotificationCue> cueOf(const QJsonValue& value)
-{
-    const auto cue = value.toString();
-    if (cue == QStringLiteral("sound"))
+    if (cue == "sound"_L1)
         return NotificationCue::Sound;
-    if (cue == QStringLiteral("banner"))
+    if (cue == "banner"_L1)
         return NotificationCue::Banner;
-    if (cue == QStringLiteral("list"))
+    if (cue == "list"_L1)
         return NotificationCue::List;
     return std::nullopt;
 }
 
 }
 
-SessionNotifications::SessionNotifications(
-    SessionCatalogModel& sessions,
-    DesktopNotificationDriver& driver,
-    QObject* parent)
-    : QObject(parent)
-    , m_sessions(sessions)
+SessionNotifications::SessionNotifications(CommandSink& commands, SessionCatalogModel& sessions, DesktopNotificationDriver& driver)
+    : m_sessions(sessions)
     , m_driver(driver)
 {
-    connect(
-        &m_driver,
-        &DesktopNotificationDriver::actionInvoked,
-        this,
-        [this](
-            const QString& key,
-            const QString& action,
-            const QString& activationToken) {
-            handleAction(key, action, activationToken);
-        });
-    connect(&m_driver, &DesktopNotificationDriver::notificationClosed, this,
-        [this](const QString& key) { m_contexts.remove(key); });
-    connect(&m_sessions, &SessionCatalogModel::authoritativeSnapshotApplied, this, [this] { prune(); });
-    connect(&m_sessions, &SessionCatalogModel::attentionChanged, this, [this] { prune(); });
+    commands.hear("term.attention"_L1, this, [this](const QJsonObject& event) {
+        const auto id = event["sessionId"_L1].toString();
+        if (const auto* session = m_sessions.session(id))
+            post({ .sessionId = id, .runtimeIncarnationId = session->incarnationId, .origin = Origin::Mark },
+                notificationPlainText(session->attentionText, 240), event);
+    });
+    commands.hear("term.notification"_L1, this, [this](const QJsonObject& event) {
+        const auto id = event["sessionId"_L1].toString();
+        const auto* session = m_sessions.session(id);
+        auto heading = notificationPlainText(event["title"_L1].toString(), 160);
+        if (session && heading == notificationPlainText(session->name, 160))
+            heading.clear();
+        const auto text = notificationPlainText(event["body"_L1].toString(), 240);
+        post({ .sessionId = id, .runtimeIncarnationId = event["runtimeIncarnationId"_L1].toString(), .origin = Origin::Program },
+            heading.isEmpty() || text.isEmpty() ? heading + text : heading + u" · "_s + text, event);
+    });
+    connect(&driver, &DesktopNotificationDriver::activated, this, [this](const QString& key, const QString& activationToken) {
+        const auto id = m_contexts.value(key).sessionId;
+        if (id.isEmpty())
+            return;
+        remove(key);
+        emit sessionRequested(id, activationToken);
+    });
+    connect(&driver, &DesktopNotificationDriver::notificationClosed, this, [this](const QString& key) { m_contexts.remove(key); });
+    connect(&sessions, &SessionCatalogModel::authoritativeSnapshotApplied, this, &SessionNotifications::prune);
+    connect(&sessions, &SessionCatalogModel::attentionChanged, this, &SessionNotifications::prune);
 }
 
-void SessionNotifications::apply(const QJsonObject& event)
-{
-    const auto type = event.value(QStringLiteral("type")).toString();
-    if (type != QStringLiteral("term.attention") && type != QStringLiteral("term.notification"))
-        return;
-    const auto sessionId = event.value(QStringLiteral("sessionId")).toString();
-    const auto cue = cueOf(event.value(QStringLiteral("cue")));
-    if (!cue)
-        return;
-    const auto session = m_sessions.session(sessionId);
-    if (!session)
-        return;
-    const auto name = notificationPlainText(session->name, 160);
-    if (type == QStringLiteral("term.attention")) {
-        post({ .sessionId = sessionId, .runtimeIncarnationId = session->incarnationId, .origin = Origin::Mark },
-            name, notificationPlainText(m_sessions.attentionText(sessionId), 240), *cue);
-        return;
-    }
-    auto heading = notificationPlainText(event.value(QStringLiteral("title")).toString(), 160);
-    if (heading == name)
-        heading.clear();
-    const auto text = notificationPlainText(event.value(QStringLiteral("body")).toString(), 240);
-    auto body = heading.isEmpty() || text.isEmpty() ? heading + text : heading + QStringLiteral(" · ") + text;
-    post({ .sessionId = sessionId,
-             .runtimeIncarnationId = event.value(QStringLiteral("runtimeIncarnationId")).toString(),
-             .origin = Origin::Program },
-        name, std::move(body), *cue);
-}
-
-void SessionNotifications::setNotifies(const bool notifies)
+void SessionNotifications::setNotifies(bool notifies)
 {
     m_notifies = notifies;
     if (notifies)
@@ -91,35 +67,16 @@ void SessionNotifications::setNotifies(const bool notifies)
         remove(key);
 }
 
-void SessionNotifications::post(const Context& context, QString title, QString body, const NotificationCue cue)
+void SessionNotifications::post(const Context& context, const QString& body, const QJsonObject& event)
 {
-    const auto session = m_sessions.session(context.sessionId);
-    if (!m_notifies || !session || !current(context))
+    const auto cue = cueOf(event["cue"_L1].toString());
+    if (!m_notifies || !cue || !current(context))
         return;
-    const auto key = keyOf(context.sessionId);
+    const auto* session = m_sessions.session(context.sessionId);
+    const auto key = keyPrefix + context.sessionId;
     m_contexts.insert(key, context);
-    m_driver.post({
-        .key = key,
-        .title = std::move(title),
-        .body = std::move(body),
-        .sessionId = context.sessionId,
-        .computer = session->hostDeviceId,
-        .cue = cue,
-    });
-}
-
-void SessionNotifications::handleAction(
-    const QString& key,
-    const QString& action,
-    const QString& activationToken)
-{
-    if (!key.startsWith(keyPrefix) || action != QStringLiteral("default"))
-        return;
-    const auto sessionId = DeepLinkRouter::sessionId(QStringView(key).sliced(keyPrefix.size()));
-    if (!sessionId)
-        return;
-    remove(key);
-    emit sessionRequested(*sessionId, activationToken);
+    m_driver.post({ .key = key, .title = notificationPlainText(session->name, 160), .body = body, .sessionId = context.sessionId,
+        .computer = session->hostDeviceId, .cue = *cue });
 }
 
 void SessionNotifications::remove(const QString& key)
@@ -131,22 +88,20 @@ void SessionNotifications::remove(const QString& key)
 void SessionNotifications::prune()
 {
     const auto contexts = m_contexts;
-    for (auto context = contexts.cbegin(); context != contexts.cend(); ++context) {
-        if (!current(context.value()))
-            remove(context.key());
+    for (const auto& [key, context] : contexts.asKeyValueRange()) {
+        if (!current(context))
+            remove(key);
     }
 }
 
 bool SessionNotifications::current(const Context& context) const
 {
-    const auto session = m_sessions.session(context.sessionId);
-    if (!m_sessions.hasAuthoritativeSnapshot() || !session)
-        return false;
-    if (!m_sessions.attention().contains(context.sessionId))
+    const auto* session = m_sessions.session(context.sessionId);
+    if (!m_sessions.hasAuthoritativeSnapshot() || !session || !m_sessions.attention().contains(context.sessionId))
         return false;
     if (context.origin == Origin::Mark)
-        return m_sessions.waiting(context.sessionId);
-    return session->kind == QStringLiteral("local") && session->incarnationId == context.runtimeIncarnationId;
+        return !session->waiting.isEmpty();
+    return session->local() && session->incarnationId == context.runtimeIncarnationId;
 }
 
 }

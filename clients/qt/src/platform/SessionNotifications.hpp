@@ -1,24 +1,23 @@
 #pragma once
 
-#include "presentation/SessionCatalogModel.hpp"
 #include "platform/DesktopNotificationDriver.hpp"
-#include <QJsonObject>
 
 #include <QHash>
+#include <QJsonObject>
 #include <QObject>
 
 namespace kodosi {
 
+class CommandSink;
+class SessionCatalogModel;
+
+/// The notifications of sessions that wait for the person, or whose program sent one.
 class SessionNotifications final : public QObject {
     Q_OBJECT
 
 public:
-    SessionNotifications(
-        SessionCatalogModel& sessions,
-        DesktopNotificationDriver& driver,
-        QObject* parent = nullptr);
+    SessionNotifications(CommandSink& commands, SessionCatalogModel& sessions, DesktopNotificationDriver& driver);
 
-    void apply(const QJsonObject& event);
     void setNotifies(bool notifies);
 
 signals:
@@ -37,11 +36,7 @@ private:
     QHash<QString, Context> m_contexts;
     bool m_notifies = true;
 
-    void post(const Context& context, QString title, QString body, NotificationCue cue);
-    void handleAction(
-        const QString& key,
-        const QString& action,
-        const QString& activationToken);
+    void post(const Context& context, const QString& body, const QJsonObject& event);
     void remove(const QString& key);
     void prune();
     [[nodiscard]] bool current(const Context& context) const;

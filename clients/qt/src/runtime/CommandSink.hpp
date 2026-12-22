@@ -23,16 +23,11 @@ struct Refusal {
     /// The code of a command that the runtime did not take.
     std::int32_t code = 0;
 
-    /// Whether a person has to read about it. They said No themselves, or Kodosi tries again by itself.
+    /// Nobody has to read about it. The person said No themselves, or Kodosi tries again by itself.
     [[nodiscard]] bool quiet() const;
+    /// The command may have been done all the same.
+    [[nodiscard]] bool unknown() const;
 };
-
-[[nodiscard]] inline QJsonObject lostAnswer(const QString& operation, const QString& requestId, const QString& message)
-{
-    using namespace Qt::StringLiterals;
-    return { { u"type"_s, operation.section(u'.', 0, 0) + u".error"_s }, { u"operation"_s, operation },
-        { u"requestId"_s, requestId }, { u"message"_s, message } };
-}
 
 /// The app's one line to the runtime: what it sends, asks and hears.
 class CommandSink : public QObject {
@@ -78,15 +73,13 @@ public:
     void unreadable(const QString& type, const QString& reason);
 
     void report(const Refusal& refusal);
-
-    // What the models that still keep their own request ids need.
-    [[nodiscard]] Sent send(QJsonObject command);
+    void report(const QString& message) { emit failed(message); }
 
 signals:
-    void eventReceived(const QJsonObject& event, quint64 accountEpoch);
-    void fellBehind(const QString& message);
     /// Something was not done, and a person should read it.
     void failed(const QString& message);
+    /// Another account came, or none. Everything that the app holds of the one before goes. Its questions have ended.
+    void accountChanged(const kodosi::CommandSink::Account& before);
 
 protected:
     /// Gives a command to the runtime. The answer is the runtime's code.
@@ -95,7 +88,7 @@ protected:
     [[nodiscard]] static Sent taken(std::int32_t code, const QString& operation);
     /// No open question gets an answer any more.
     void endQuestions(const Refusal& why);
-    void forgetAccount() { m_account = {}; }
+    void setAccount(const Account& account);
 
 private:
     struct Question {

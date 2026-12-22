@@ -23,6 +23,8 @@ Item {
     readonly property string sessionId: session.id || ""
     readonly property var canvas: session.canvas || null
     readonly property var files: canvas ? canvas.items || [] : []
+    /// The keys that are new to the person.
+    readonly property var fresh: (Models.Canvas.views[sessionId] || ({})).new || []
     /// The keys that show: the kinds the canvas holds, and in the named form the ones it can open.
     readonly property var shown: {
         const keys = [];
@@ -78,7 +80,7 @@ Item {
     }
     Component.onCompleted: {
         ready = true;
-        if (newest && Models.Canvas.isNew(sessionId, newest.key))
+        if (newest && fresh.includes(newest.key))
             tell("files", newest.name);
     }
 
@@ -92,9 +94,8 @@ Item {
         readonly property bool offered: kind === "files" || (kind === "screen" ? root.session.showsScreen === true : root.session.canControl === true)
         readonly property bool listed: there || root.named && offered
         readonly property bool selected: kind === root.chosen
-        readonly property bool news: !selected && Models.Canvas.revision >= 0
-            && ((kind === "browser" && Models.Canvas.isNew(root.sessionId, "browser"))
-                || (kind === "files" && root.files.some(item => Models.Canvas.isNew(root.sessionId, item.key))))
+        readonly property bool news: !selected && (kind === "browser" ? root.fresh.includes("browser")
+            : kind === "files" && root.files.some(item => root.fresh.includes(item.key)))
         readonly property string told: !selected && root.toldSection === kind ? root.toldWords : ""
         readonly property string words: told.length > 0 ? told : root.named && (root.wordy || selected) ? root.title(kind) : ""
         readonly property int count: kind === "files" ? root.files.length : 0

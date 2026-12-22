@@ -14,7 +14,6 @@
 #include <QRawFont>
 #include <QThread>
 #include <QTimer>
-#include <QUuid>
 #include <QtQuick/private/qquickaccessibleattached_p.h>
 
 #include <algorithm>
@@ -24,6 +23,8 @@
 #include <limits>
 #include <optional>
 #include <utility>
+
+using namespace Qt::StringLiterals;
 
 namespace kodosi {
 namespace {
@@ -956,22 +957,17 @@ void TerminalView::dispatchFocus(const bool focused)
     if (focused && (!m_canSendInput || !interactionAvailable() || m_focusClaimed || !m_pendingFocusRequestId.isEmpty())) {
         return;
     }
-    const auto requestId = QUuid::createUuidV7().toString(QUuid::WithoutBraces);
+    const auto requestId = CommandSink::newId();
     if (focused) {
         m_pendingFocusRequestId = requestId;
     }
-    QJsonObject command {
-        {QStringLiteral("type"), focused ? QStringLiteral("session.focus") : QStringLiteral("session.blur")},
-        {QStringLiteral("requestId"), requestId},
-        {QStringLiteral("sessionId"), m_subscription.sessionId},
-        {QStringLiteral("expectedRuntimeIncarnationId"), m_expectedRuntimeIncarnationId},
-        {QStringLiteral("clientId"), m_subscription.subscriptionId},
-        {QStringLiteral("subscriptionGeneration"), static_cast<qint64>(m_subscription.generation)},
-    };
+    QJsonObject fields { { u"requestId"_s, requestId }, { u"sessionId"_s, m_subscription.sessionId },
+        { u"expectedRuntimeIncarnationId"_s, m_expectedRuntimeIncarnationId }, { u"clientId"_s, m_subscription.subscriptionId },
+        { u"subscriptionGeneration"_s, static_cast<qint64>(m_subscription.generation) } };
     if (focused && m_focusReturning) {
-        command.insert(QStringLiteral("returning"), true);
+        fields.insert("returning"_L1, true);
     }
-    if (const auto result = m_runtime->send(command); !result) {
+    if (const auto result = m_runtime->send(focused ? "session.focus"_L1 : "session.blur"_L1, fields); !result) {
         if (focused) {
             m_pendingFocusRequestId.clear();
         }
@@ -1062,24 +1058,17 @@ void TerminalView::dispatchResize()
     const auto grid = gridOfView({width(), height()}, cell, devicePixelRatio());
     if (m_resize && m_resize->grid == grid)
         return;
-    const auto requestId = QUuid::createUuidV7().toString(QUuid::WithoutBraces);
-    const QJsonObject command {
-        {QStringLiteral("type"), QStringLiteral("session.resize")},
-        {QStringLiteral("requestId"), requestId},
-        {QStringLiteral("sessionId"), m_subscription.sessionId},
-        {QStringLiteral("expectedRuntimeIncarnationId"), m_expectedRuntimeIncarnationId},
-        {QStringLiteral("subscriptionId"), m_subscription.subscriptionId},
-        {QStringLiteral("subscriptionGeneration"), static_cast<qint64>(m_subscription.generation)},
-        {QStringLiteral("surfaceGeneration"), static_cast<qint64>(m_surfaceGeneration)},
-        {QStringLiteral("cols"), grid.columns},
-        {QStringLiteral("rows"), grid.rows},
-        {QStringLiteral("widthPixels"), qint64 {grid.columns} * grid.cellWidthPixels},
-        {QStringLiteral("heightPixels"), qint64 {grid.rows} * grid.cellHeightPixels},
-        {QStringLiteral("cellWidthPixels"), qint64 {grid.cellWidthPixels}},
-        {QStringLiteral("cellHeightPixels"), qint64 {grid.cellHeightPixels}},
-    };
+    const auto requestId = CommandSink::newId();
+    const QJsonObject fields { { u"requestId"_s, requestId }, { u"sessionId"_s, m_subscription.sessionId },
+        { u"expectedRuntimeIncarnationId"_s, m_expectedRuntimeIncarnationId },
+        { u"subscriptionId"_s, m_subscription.subscriptionId },
+        { u"subscriptionGeneration"_s, static_cast<qint64>(m_subscription.generation) },
+        { u"surfaceGeneration"_s, static_cast<qint64>(m_surfaceGeneration) }, { u"cols"_s, grid.columns }, { u"rows"_s, grid.rows },
+        { u"widthPixels"_s, qint64 { grid.columns } * grid.cellWidthPixels },
+        { u"heightPixels"_s, qint64 { grid.rows } * grid.cellHeightPixels }, { u"cellWidthPixels"_s, qint64 { grid.cellWidthPixels } },
+        { u"cellHeightPixels"_s, qint64 { grid.cellHeightPixels } } };
     m_resize = Resize { grid, requestId };
-    if (auto result = m_runtime->send(command); !result) {
+    if (auto result = m_runtime->send("session.resize"_L1, fields); !result) {
         m_resize.reset();
         if (result.error().code == KODOSI_FFI_BUSY) {
             if (!std::exchange(m_resizeRetryQueued, true)) {

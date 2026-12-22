@@ -4,28 +4,29 @@
 
 #include <QCoreApplication>
 #include <QEvent>
-#include <QUuid>
 
 #include <utility>
 
 Q_LOGGING_CATEGORY(kodosiPresence, "kodosi.presence")
 
+using namespace Qt::StringLiterals;
+
 namespace kodosi {
 namespace {
 
-QString name(const Presence presence)
+QString name(Presence presence)
 {
     switch (presence) {
     case Presence::Kodosi:
-        return QStringLiteral("kodosi");
+        return u"kodosi"_s;
     case Presence::Here:
-        return QStringLiteral("here");
+        return u"here"_s;
     case Presence::Idle:
-        return QStringLiteral("idle");
+        return u"idle"_s;
     case Presence::Away:
-        return QStringLiteral("away");
+        break;
     }
-    return QStringLiteral("away");
+    return u"away"_s;
 }
 
 }
@@ -55,14 +56,11 @@ PresenceReporter::PresenceReporter(CommandSink& commands, PresenceSource& source
     QCoreApplication::instance()->installEventFilter(this);
 }
 
-void PresenceReporter::apply(const QJsonObject& event)
+void PresenceReporter::connected(int awaySeconds)
 {
-    if (event.value(QStringLiteral("type")).toString() != QStringLiteral("system.ready"))
-        return;
-    const auto seconds = event.value(QStringLiteral("awaySeconds")).toInteger();
     disconnected();
-    if (seconds > 0) {
-        m_awayTime = std::chrono::seconds(seconds);
+    if (awaySeconds > 0) {
+        m_awayTime = std::chrono::seconds(awaySeconds);
         m_source.setAwayTime(*m_awayTime);
     }
     decide();
@@ -130,12 +128,7 @@ void PresenceReporter::decide()
         m_next.start(*current.next);
     if (m_reported == current.state)
         return;
-    const QJsonObject command {
-        { QStringLiteral("type"), QStringLiteral("app.presence") },
-        { QStringLiteral("requestId"), QUuid::createUuidV7().toString(QUuid::WithoutBraces) },
-        { QStringLiteral("state"), name(current.state) },
-    };
-    if (!m_commands.send(command)) {
+    if (!m_commands.send("app.presence"_L1, { { u"state"_s, name(current.state) } })) {
         m_next.start(std::chrono::seconds(1));
         return;
     }

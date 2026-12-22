@@ -1,7 +1,6 @@
 #pragma once
 
 #include <QElapsedTimer>
-#include <QJsonObject>
 #include <QLoggingCategory>
 #include <QObject>
 #include <QTimer>
@@ -53,15 +52,17 @@ struct PresenceDecision {
 
 [[nodiscard]] PresenceDecision decidePresence(const PresenceFacts& facts, std::chrono::milliseconds awayTime);
 
+/// Tells the host whether the person is there, so that it notifies the device that they use.
 class PresenceReporter final : public QObject {
     Q_OBJECT
 
 public:
     PresenceReporter(CommandSink& commands, PresenceSource& source, QObject* parent = nullptr);
 
-    void apply(const QJsonObject& event);
-    void setActive(bool active);
+    /// A host is there. A person is away after this many seconds without input.
+    void connected(int awaySeconds);
     void disconnected();
+    void setActive(bool active);
     [[nodiscard]] bool quietForRestart() const;
 
 protected:

@@ -14,6 +14,7 @@
 #include "presentation/chat/ChatImages.hpp"
 #include "presentation/chat/ChatProse.hpp"
 #include "presentation/chat/SessionChat.hpp"
+#include "presentation/CanvasFiles.hpp"
 #include "presentation/CanvasModel.hpp"
 #include "presentation/ConversationHistoryModel.hpp"
 #include "presentation/DesktopSettings.hpp"
@@ -178,21 +179,19 @@ int main(int argc, char* argv[])
     kodosi::TerminalSessionRegistry terminalSessions;
     kodosi::RuntimeBridge runtime(terminalSessions);
     kodosi::ApplicationLifecycleModel lifecycle(runtime);
-    kodosi::SessionCatalogModel sessions;
-    kodosi::DesktopStateModel desktop(settings());
-    desktop.attachSessionCatalog(&sessions);
-    kodosi::DesktopSettings desktopSettings(settings(), QSystemTrayIcon::isSystemTrayAvailable());
-    kodosi::Workspace workspace(runtime, sessions, desktop, desktopSettings);
+    kodosi::SessionCatalogModel sessions(runtime);
     kodosi::CanvasModel canvas(runtime, sessions);
+    kodosi::CanvasFiles canvasFiles(runtime, sessions);
+    kodosi::DesktopStateModel desktop(settings(), sessions, canvas);
+    kodosi::DesktopSettings desktopSettings(settings(), QSystemTrayIcon::isSystemTrayAvailable());
+    kodosi::Workspace workspace(runtime, sessions, canvas, desktop, desktopSettings);
     kodosi::BrowserSettingsModel browserSettings(runtime);
     kodosi::ScreenSharingModel screenSharing(runtime);
-    workspace.attachCanvas(canvas);
-    desktop.attachCanvas(&canvas);
     kodosi::CanvasDocuments documents(runtime, runtime, sessions);
     kodosi::Notes notes(runtime);
-    kodosi::SessionChats chats(documents, sessions);
+    kodosi::SessionChats chats(runtime, documents, sessions);
     kodosi::ChatProse prose;
-    kodosi::CanvasWeb canvasWeb(canvas);
+    kodosi::CanvasWeb canvasWeb(canvasFiles);
     kodosi::ConversationHistoryModel history(runtime);
     kodosi::ProviderFilesModel providerFiles(runtime);
     kodosi::AgentLauncherModel launcher(runtime);
@@ -237,7 +236,7 @@ int main(int argc, char* argv[])
             window != nullptr ? window->devicePixelRatio() : qApp->devicePixelRatio());
     });
     kodosi::SystemNotificationDriver notifications;
-    kodosi::SessionNotifications sessionNotifications(sessions, notifications);
+    kodosi::SessionNotifications sessionNotifications(runtime, sessions, notifications);
     sessionNotifications.setNotifies(desktopSettings.notifies());
     QObject::connect(&desktopSettings, &kodosi::DesktopSettings::settingsChanged, &sessionNotifications,
         [&] { sessionNotifications.setNotifies(desktopSettings.notifies()); });
@@ -254,59 +253,35 @@ int main(int argc, char* argv[])
     kodosi::DesktopTray tray(desktopSettings);
     kodosi::installTerminalAccessibility();
 
-    QObject::connect(&runtime, &kodosi::RuntimeBridge::eventReceived, &app, [&](const QJsonObject& event, quint64 accountEpoch) {
-        const auto type = event.value(QStringLiteral("type")).toString();
-        if (type.startsWith(QStringLiteral("notes."))) {
-            notes.apply(event);
-            return;
-        }
-        presence.apply(event);
-        workspace.apply(event, accountEpoch);
-        sessionNotifications.apply(event);
-        if (type == QStringLiteral("system.restart"))
-            lifecycle.applyRestart(event.value(QStringLiteral("quiet")).toBool(), event.value(QStringLiteral("stops")).toInt());
-        if (type == QStringLiteral("canvas.result") || type == QStringLiteral("canvas.error"))
-            canvas.apply(event);
-        if (type.startsWith(QStringLiteral("document.")))
-            documents.apply(event);
-        if (type == QStringLiteral("chat.result") || type == QStringLiteral("chat.error"))
-            chats.apply(event);
-    });
-    QObject::connect(&runtime, &kodosi::RuntimeBridge::fellBehind, &app, [&](const QString& message) {
-        workspace.abandonPending(message);
-        canvas.abandonPending(message);
-        chats.abandonPending(message);
-    });
     QObject::connect(&runtime, &kodosi::RuntimeBridge::runningChanged, &app, [&](bool running) {
         if (!running) {
             presence.disconnected();
-            workspace.reset();
             notes.reset();
         }
     });
-    QObject::connect(&workspace, &kodosi::Workspace::accountDataCleared, &app, [&] {
+    // The workspace has let the account go by now, so nothing shows what these hold of it.
+    QObject::connect(&runtime, &kodosi::CommandSink::accountChanged, &app, [&] {
         canvas.reset();
+        canvasFiles.reset();
         chats.reset();
         documents.closeAll();
         history.reset();
         providerFiles.reset();
         launcher.reset();
     });
-    QObject::connect(&workspace, &kodosi::Workspace::hostReady, &app, [&](bool sameAccount) {
-        if (sameAccount) {
-            documents.renewPipes();
-            chats.reopenWatched();
-            notes.renew();
-        }
+    QObject::connect(&workspace, &kodosi::Workspace::hostReady, &app, [&](int awaySeconds) {
+        presence.connected(awaySeconds);
+        documents.renewPipes();
+        chats.reopenWatched();
+        emit notes.lost();
         launcher.refresh(true);
         launcher.resumeWatching();
     });
     QObject::connect(&files, &kodosi::DesktopFileIntegration::filesPicked, &workspace, &kodosi::Workspace::addFiles);
     QObject::connect(&files, &kodosi::DesktopFileIntegration::dosiFilesPicked, &workspace.dosi(), &kodosi::DosiModel::addPicked);
     QObject::connect(&files, &kodosi::DesktopFileIntegration::noteFilesPicked, &notes, &kodosi::Notes::read);
-    QObject::connect(&canvas, &kodosi::CanvasModel::copyReady, &files, &kodosi::DesktopFileIntegration::saveCopy);
+    QObject::connect(&canvasFiles, &kodosi::CanvasFiles::copyReady, &files, &kodosi::DesktopFileIntegration::saveCopy);
     QObject::connect(&chats, &kodosi::SessionChats::copyReady, &files, &kodosi::DesktopFileIntegration::saveCopy);
-    QObject::connect(&canvas, &kodosi::CanvasModel::problem, &workspace, &kodosi::Workspace::setError);
     // Qt collects garbage in slices. An item that it creates between two slices can lose its properties, and stays empty.
     // Only a new engine reads this, and the programs that the app starts must not get it.
     const bool collectsWhole = !qEnvironmentVariableIsSet("QV4_GC_TIMELIMIT") && qputenv("QV4_GC_TIMELIMIT", "0");
@@ -316,11 +291,12 @@ int main(int argc, char* argv[])
     [&engine](auto&... models) { (kodosi::qml::provide(engine, models), ...); }(workspace, workspace.account(),
         workspace.people(), workspace.devices(), workspace.projects(), workspace.dosi(), workspace.sessionActions(),
         workspace.sharing(), history, providerFiles, launcher, appearance, desktopSettings, desktop, sessions, tiling, files,
-        lifecycle, surfaces, tray, canvas, documents, notes, canvasWeb, shortcuts, chats, prose, browserSettings, screenSharing);
+        lifecycle, surfaces, tray, canvas, canvasFiles, documents, notes, canvasWeb, shortcuts, chats, prose, browserSettings,
+        screenSharing);
     auto* chatImages = new kodosi::ChatImages(chats);
-    engine.addImageProvider(QStringLiteral("canvas"), new kodosi::CanvasImages(canvas));
+    engine.addImageProvider(QStringLiteral("canvas"), new kodosi::CanvasImages(canvasFiles));
     engine.addImageProvider(QStringLiteral("chat"), chatImages);
-    QObject::connect(&workspace, &kodosi::Workspace::accountDataCleared, &engine, [chatImages] { chatImages->clear(); });
+    QObject::connect(&runtime, &kodosi::CommandSink::accountChanged, &engine, [chatImages] { chatImages->clear(); });
     QObject::connect(
         &engine, &QQmlApplicationEngine::objectCreationFailed, &app,
         [] { QCoreApplication::exit(EXIT_FAILURE); }, Qt::QueuedConnection);
@@ -365,16 +341,12 @@ int main(int argc, char* argv[])
         if (!activation.route)
             return;
         if (destination)
-            workspace.route(*destination);
+            workspace.sessionActions().route(*destination);
         else
-            workspace.setError(kodosi::DeepLinkRouter::userMessage(activation.route->error));
+            runtime.report(kodosi::DeepLinkRouter::userMessage(activation.route->error));
     };
-    QObject::connect(&sessionNotifications, &kodosi::SessionNotifications::sessionRequested, &app,
-        [&](const QString& id, const QString& token) { workspace.sessionActions().openNotified(id, token); });
-    QObject::connect(&workspace, &kodosi::Workspace::showRequested, &app, [&](const QString& id) {
-        if (workspace.sessionActions().activate(id))
-            desktop.answerShowRequest();
-    });
+    QObject::connect(&sessionNotifications, &kodosi::SessionNotifications::sessionRequested, &workspace.sessionActions(),
+        &kodosi::SessionActionsModel::openNotified);
     QObject::connect(&tray, &kodosi::DesktopTray::openRequested, &app, [&] { desktop.bringToFront(); });
 #ifdef Q_OS_LINUX
     kodosi::PackageUpdate update(executable);

@@ -26,7 +26,8 @@ ColumnLayout {
     readonly property var computers: Models.Devices.computers
     readonly property var asleep: Models.Devices.asleep
     readonly property bool picksComputer: computer.length > 0 || computers.length > 0 || asleep.length > 0
-    readonly property string computer: Models.DesktopState.launcherTarget
+    readonly property Models.LaunchDraft draft: Models.SessionActions.draft
+    readonly property string computer: draft.computer
         ?? (computers.some(entry => entry.deviceId === Models.DesktopSettings.lastComputer) ? Models.DesktopSettings.lastComputer : "")
     readonly property bool available: !computer || (Models.Account.online && computers.some(entry => entry.deviceId === computer))
     readonly property string computerName: computer
@@ -60,7 +61,7 @@ ColumnLayout {
     readonly property bool offersChat: info !== null && info.chat === true
     readonly property bool chat: plan ? plan.chat === true : false
     readonly property bool ownChat: info !== null && info.ownChat === true
-    readonly property string directory: Models.DesktopState.launcherFolders[computer]
+    readonly property string directory: draft.folders[computer]
         ?? (computer ? (places.recent || [])[0] || "" : Models.DesktopSettings.effectiveWorkingDirectory)
     readonly property string agentLabel: info ? Models.DesktopSettings.agentLabel(info.agent) : ""
     readonly property string modelTitle: model ? model.label : modelId
@@ -86,7 +87,7 @@ ColumnLayout {
             promptInput.forceActiveFocus()
     }
     function showDraft(): void {
-        const prompt = promptInput.command ? Models.DesktopState.launcherCommand : Models.DesktopState.launcherPrompt
+        const prompt = promptInput.command ? draft.command : draft.prompt
         if (promptInput.text !== prompt) {
             promptInput.text = prompt
             promptInput.cursorPosition = promptInput.length
@@ -176,12 +177,12 @@ ColumnLayout {
                 return
             }
             const target = id === "menu.here" ? "" : id
-            Models.DesktopState.selectLauncherComputer(target)
+            draft.selectComputer(target)
             Models.DesktopSettings.lastComputer = target
         } else if (kind === "project") {
             projectId = id
         } else if (kind === "folder") {
-            Models.DesktopState.setLauncherFolder(computer, id)
+            draft.setFolder(computer, id)
         } else if (kind === "account") {
             if (id === "menu.add") {
                 adding = true
@@ -262,17 +263,21 @@ ColumnLayout {
 
         function onDirectoryPicked(purpose: string, path: string) {
             if (purpose === "launcher" && root.visible && !root.computer)
-                Models.DesktopState.setLauncherFolder("", path)
+                root.draft.setFolder("", path)
         }
     }
     Connections {
-        target: Models.DesktopState
+        target: root.draft
 
-        function onLauncherDraftChanged() {
+        function onChanged() {
             root.showDraft()
         }
-        function onLaunchAccepted(request: string) {
-            if (request === root.launchRequest) {
+    }
+    Connections {
+        target: Models.SessionActions
+
+        function onLaunched(id: string) {
+            if (id === root.launchRequest) {
                 root.launchRequest = ""
                 root.projectId = ""
                 root.started()
@@ -431,7 +436,7 @@ ColumnLayout {
                         }
                     }
                     onClicked: {
-                        Models.DesktopState.selectLauncherComputer(root.computer)
+                        root.draft.selectComputer(root.computer)
                         root.launcher.chooseAgent(modelData.id)
                         root.focusPrompt()
                     }
@@ -835,7 +840,7 @@ ColumnLayout {
                         objectName: "launcher.prompt"
                         Accessible.name: root.info ? qsTr("First prompt") : qsTr("Command")
                         onCommandChanged: root.showDraft()
-                        onTextChanged: Models.DesktopState.editLauncher(command, text, root.computer, root.directory)
+                        onTextChanged: root.draft.edit(command, text, root.computer, root.directory)
                         onSubmitted: root.start()
                     }
                 }

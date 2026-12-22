@@ -54,7 +54,6 @@ public:
     [[nodiscard]] bool restartsQuietly() const noexcept { return m_restart == Restart::Quiet; }
     [[nodiscard]] int restartStops() const noexcept { return m_restartStops; }
     void setQuietRestartCheck(std::function<bool()> check);
-    void applyRestart(bool quiet, int stops);
     void setUpdatesAutomatically(bool automatic);
 
     void beginInitialStart();
@@ -101,6 +100,7 @@ private:
     /// The earlier host refused to stop although it runs no session. It records a meeting, for example.
     bool m_outdatedHostBusy = false;
 
+    void applyRestart(bool quiet, int stops);
     void restartIfQuiet();
     void requestRestart(bool quiet);
     std::uint64_t beginAttempt();

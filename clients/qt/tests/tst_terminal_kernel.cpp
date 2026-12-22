@@ -330,6 +330,12 @@ kodosi::GhosttyTerminalKernel::Result applyData(
     return kernel.latestFrame();
 }
 
+void list(kodosi::CommandSink& runtime, const QJsonArray& sessions)
+{
+    runtime.receive({ { QStringLiteral("type"), QStringLiteral("sessions.snapshot") }, { QStringLiteral("accountEpoch"), 0 },
+        { QStringLiteral("sessions"), sessions } });
+}
+
 void makeTerminalReady(
     kodosi::TerminalSessionRegistry& registry,
     const kodosi::TerminalSubscription& subscription)
@@ -1497,14 +1503,14 @@ void TerminalKernelTest::surfaceControllerFencesSessionIncarnations()
 {
     kodosi::TerminalSessionRegistry registry;
     kodosi::RuntimeBridge runtime(registry);
-    kodosi::SessionCatalogModel sessions;
+    kodosi::SessionCatalogModel sessions(runtime);
     kodosi::TerminalSurfaceController controller(registry, runtime, sessions);
     kodosi::TerminalView view(m_window.contentItem());
     QSignalSpy rejected(
         &controller,
         &kodosi::TerminalSurfaceController::attachmentRejected);
 
-    sessions.apply(QJsonDocument::fromJson(QByteArrayLiteral(R"({"type":"sessions.snapshot","sessions":[{"id":"0198aaaa-0000-7000-8000-000000000001","incarnationId":"0198aaaa-0000-7000-8000-000000000065","name":"One","kind":"local","status":"running","connectionState":"local","isOwner":true,"sharedWith":[]}]})")).object());
+    list(runtime, { test::session(1) });
 
     QVERIFY(controller.bind(
         &view,
@@ -1517,7 +1523,7 @@ void TerminalKernelTest::surfaceControllerFencesSessionIncarnations()
         QString {}));
     QCOMPARE(rejected.count(), 1);
 
-    sessions.apply(QJsonDocument::fromJson(QByteArrayLiteral(R"({"type":"sessions.snapshot","sessions":[]})")).object());
+    list(runtime, {});
     QCOMPARE(rejected.count(), 2);
     QVERIFY(!view.terminalReady());
 }
@@ -1534,7 +1540,7 @@ void TerminalKernelTest::surfaceControllerRetriesFailedSeedRefresh()
     QFETCH(bool, noCheckpoint);
     kodosi::TerminalSessionRegistry registry;
     FakeRuntimeBridge runtime(registry);
-    kodosi::SessionCatalogModel sessions;
+    kodosi::SessionCatalogModel sessions(runtime);
     // A missing checkpoint expires on the next event-loop turn.
     kodosi::TerminalSurfaceController controller(registry, runtime, sessions, 0);
     QSignalSpy rejected(&controller, &kodosi::TerminalSurfaceController::attachmentRejected);
@@ -1545,7 +1551,7 @@ void TerminalKernelTest::surfaceControllerRetriesFailedSeedRefresh()
     secondView.setWidth(400);
     secondView.setHeight(160);
 
-    sessions.apply(QJsonDocument::fromJson(QByteArrayLiteral(R"({"type":"sessions.snapshot","sessions":[{"id":"0198aaaa-0000-7000-8000-000000000004","incarnationId":"0198aaaa-0000-7000-8000-000000000068","name":"Shared","kind":"local","status":"running","connectionState":"local","isOwner":true,"sharedWith":[]}]})")).object());
+    list(runtime, { test::session(4) });
 
     QVERIFY(controller.bind(&firstView, QStringLiteral("0198aaaa-0000-7000-8000-000000000004")));
     QCOMPARE(runtime.connectedSubscriptions.size(), 1);

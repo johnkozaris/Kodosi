@@ -21,11 +21,12 @@ Item {
     readonly property Look look: dosi ? KodosiTheme.look : KodosiTheme.lookNamed(session.look)
     readonly property var canvas: session.canvas || null
     readonly property var files: canvas ? canvas.items || [] : []
-    readonly property string currentKey: Models.Canvas.revision >= 0 && canvas ? Models.Canvas.current(sessionId) : ""
-    readonly property bool emptyFiles: Models.Canvas.revision >= 0 && Models.Canvas.showsEmptyFiles(sessionId)
+    readonly property var view: Models.Canvas.views[sessionId] || ({})
+    readonly property string currentKey: canvas ? view.current || "" : ""
+    readonly property bool emptyFiles: view.emptyFiles === true
     readonly property string section: currentKey === "browser" || currentKey === "screen" ? currentKey
         : currentKey.length > 0 ? "files" : ""
-    readonly property bool shelf: section === "files" && Models.Canvas.revision >= 0 && Models.Canvas.showsShelf(sessionId)
+    readonly property bool shelf: section === "files" && view.shelf === true
     readonly property var current: currentKey === "browser" && canvas && canvas.browser ? { key: "browser", kind: "browser", browser: canvas.browser }
         : currentKey === "screen" && canvas && canvas.screen ? { key: "screen", kind: "screen" }
         : files.filter(item => item.key === currentKey).map(item => ({ key: item.key, kind: item.kind, title: item.name,
@@ -64,7 +65,7 @@ Item {
             return;
         if (readyKey !== current.key)
             readyKey = "";
-        if (Models.Canvas.load(sessionId, current.key)) {
+        if (Models.CanvasFiles.load(sessionId, current.key)) {
             readyKey = current.key;
             ++readyCount;
         }
@@ -146,9 +147,6 @@ Item {
     }
 
     Connections {
-        function onChanged() {
-            Qt.callLater(root.markSeen);
-        }
         function onLoaded(id: string, key: string) {
             if (id === root.sessionId && root.current && key === root.current.key) {
                 root.readyKey = key;
@@ -160,6 +158,13 @@ Item {
                 root.readyKey = "";
                 root.failure = message;
             }
+        }
+
+        target: Models.CanvasFiles
+    }
+    Connections {
+        function onChanged() {
+            Qt.callLater(root.markSeen);
         }
         function onLinkQuestionRequested(id: string, link: url, target: string) {
             if (id === root.sessionId)
@@ -370,7 +375,7 @@ Item {
 
                         anchors.centerIn: parent
                         size: 18
-                        visible: !root.current && Models.Canvas.revision >= 0 && Models.Canvas.opens(root.sessionId)
+                        visible: !root.current && root.view.opening === true
                     }
                     Column {
                         anchors.centerIn: parent
@@ -451,7 +456,7 @@ Item {
             text: qsTr("Save a copy")
             iconName: "save"
             visible: !!fileMenu.item && fileMenu.item.missing !== true
-            onTriggered: Models.Canvas.saveCopy(root.sessionId, fileMenu.item.key)
+            onTriggered: Models.CanvasFiles.saveCopy(root.sessionId, fileMenu.item.key)
         }
         KMenuItem {
             text: qsTr("Show in folder")
@@ -536,7 +541,7 @@ Item {
         CanvasPage {
             sessionId: root.sessionId
             session: root.session
-            address: root.readyCount >= 0 && root.current ? Models.Canvas.pageAddress(root.sessionId, root.current.key) : ""
+            address: root.readyCount >= 0 && root.current ? Models.CanvasFiles.pageAddress(root.sessionId, root.current.key) : ""
             askTitle: root.askTitle
             onAsked: words => root.askAbout(root.currentKey, words)
         }
@@ -549,7 +554,7 @@ Item {
                 id: picture
 
                 /// Empty while the next version loads. The picture on screen stays until then.
-                readonly property string address: root.readyCount >= 0 && root.current ? Models.Canvas.pictureAddress(root.sessionId, root.current.key) : ""
+                readonly property string address: root.readyCount >= 0 && root.current ? Models.CanvasFiles.pictureAddress(root.sessionId, root.current.key) : ""
 
                 onAddressChanged: if (picture.address.length > 0) picture.source = picture.address
                 anchors.centerIn: parent

@@ -13,10 +13,11 @@
 #include <QJsonDocument>
 #include <QMimeData>
 #include <QThreadPool>
-#include <QUuid>
 
 #include <algorithm>
 #include <utility>
+
+using namespace Qt::StringLiterals;
 
 namespace kodosi {
 using namespace chat;
@@ -39,8 +40,9 @@ bool knownState(const QJsonValue& value)
 }
 }
 
-SessionChat::SessionChat(CanvasDocuments& documents, QString sessionId, QObject* parent)
+SessionChat::SessionChat(CommandSink& runtime, CanvasDocuments& documents, QString sessionId, QObject* parent)
     : QObject(parent)
+    , m_runtime(runtime)
     , m_documents(&documents)
     , m_sessionId(std::move(sessionId))
 {
@@ -477,8 +479,9 @@ bool SessionChat::grows(const QJsonArray& changes) const
     return true;
 }
 
-SessionChats::SessionChats(CanvasDocuments& documents, SessionCatalogModel& sessions, QObject* parent)
+SessionChats::SessionChats(CommandSink& commands, CanvasDocuments& documents, SessionCatalogModel& sessions, QObject* parent)
     : QObject(parent)
+    , m_commands(commands)
     , m_documents(documents)
     , m_sessions(sessions)
 {
@@ -508,7 +511,7 @@ SessionChat* SessionChats::chat(const QString& sessionId)
 {
     auto* chat = m_chats.value(sessionId);
     if (chat == nullptr) {
-        chat = new SessionChat(m_documents, sessionId, this);
+        chat = new SessionChat(m_commands, m_documents, sessionId, this);
         m_chats.insert(sessionId, chat);
     }
     return chat;
@@ -517,31 +520,6 @@ SessionChat* SessionChats::chat(const QString& sessionId)
 QString SessionChats::modelName(const QString& model, const QVariantMap& models)
 {
     return ChatWords::modelName(model, models);
-}
-
-void SessionChats::apply(const QJsonObject& event)
-{
-    if (const auto done = m_pictureRequests.take(event.value(QStringLiteral("requestId")).toString())) {
-        const auto file = event.value(QStringLiteral("type")).toString() == QStringLiteral("chat.result")
-            ? event.value(QStringLiteral("file")).toString() : QString {};
-        if (file.isEmpty())
-            qInfo().noquote() << "A picture of a chat did not come:" << event.value(QStringLiteral("message")).toString();
-        done(file);
-        return;
-    }
-    for (auto* chat : std::as_const(m_chats)) {
-        if (chat->answered(event))
-            return;
-    }
-}
-
-void SessionChats::abandonPending(const QString& reason)
-{
-    ++m_copyRequest;
-    for (auto* chat : std::as_const(m_chats))
-        chat->abandonSend(reason);
-    for (const auto& done : std::exchange(m_pictureRequests, {}))
-        done({});
 }
 
 void SessionChats::reopenWatched()
@@ -556,8 +534,6 @@ void SessionChats::reset()
     // The catalog has changed account. A tile can still be waiting for QML to detach.
     for (auto* chat : std::exchange(m_chats, {}))
         chat->retire();
-    for (const auto& done : std::exchange(m_pictureRequests, {}))
-        done({});
 }
 
 void SessionChat::retire()
@@ -571,14 +547,16 @@ void SessionChats::pictureFile(const QString& sessionId, const QString& name, bo
 {
     const auto* chat = m_chats.value(sessionId);
     const auto pipe = chat ? m_documents.connection(chat->pipe()) : QString {};
-    const auto request = QUuid::createUuidV7().toString(QUuid::WithoutBraces);
-    const QJsonObject asked { { QStringLiteral("type"), QStringLiteral("chat.picture") }, { QStringLiteral("requestId"), request },
-        { QStringLiteral("pipe"), pipe }, { QStringLiteral("name"), name }, { QStringLiteral("small"), smallCopy } };
-    if (pipe.isEmpty() || !m_documents.commands().send(asked)) {
+    if (pipe.isEmpty()) {
         done({});
         return;
     }
-    m_pictureRequests.insert(request, std::move(done));
+    m_commands.ask("chat.picture"_L1, { { u"pipe"_s, pipe }, { u"name"_s, name }, { u"small"_s, smallCopy } }, this,
+        [done = std::move(done)](const CommandSink::Answer& answer) {
+            if (!answer)
+                qInfo().noquote() << "A picture of a chat did not come:" << answer.error().message;
+            done(answer ? answer->value("file"_L1).toString() : QString {});
+        });
 }
 
 quint32 SessionChats::copyPicture(const QString& sessionId, const QString& name)
@@ -650,7 +628,7 @@ SessionChat* SessionChats::byPipe(const QString& pipe) const
 void SessionChats::forgetClosed()
 {
     for (auto entry = m_chats.begin(); entry != m_chats.end();) {
-        if (!m_sessions.containsSession(entry.key()) && !entry.value()->watched() && !entry.value()->sending()) {
+        if (!m_sessions.session(entry.key()) && !entry.value()->watched() && !entry.value()->sending()) {
             entry.value()->deleteLater();
             entry = m_chats.erase(entry);
         } else {

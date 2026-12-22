@@ -211,7 +211,7 @@ void FreedesktopNotificationDriver::onActionInvoked(
     if (key.isEmpty() || action != QStringLiteral("default")) {
         return;
     }
-    emit actionInvoked(key, action, m_activationTokens.take(id));
+    emit activated(key, m_activationTokens.take(id));
 }
 
 void FreedesktopNotificationDriver::onActivationToken(

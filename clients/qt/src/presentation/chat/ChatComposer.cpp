@@ -1,13 +1,12 @@
 #include "presentation/chat/SessionChat.hpp"
 #include "presentation/chat/ChatItem.hpp"
 #include "presentation/CanvasDocuments.hpp"
-
-#include <kodosi_runtime.h>
-
-#include <QUuid>
+#include "runtime/CommandSink.hpp"
 
 #include <algorithm>
 #include <utility>
+
+using namespace Qt::StringLiterals;
 
 namespace kodosi {
 using namespace chat;
@@ -98,18 +97,16 @@ void SessionChat::changeDraft(Draft draft, bool save)
 
 void SessionChat::saveDraft()
 {
-    storeDraft(m_draftKey, QStringLiteral("chat.saveDraft"), { { QStringLiteral("draft"), m_draft.json() } });
+    storeDraft(m_draftKey, { { u"draft"_s, m_draft.json() } });
 }
 
-void SessionChat::storeDraft(const QString& key, const QString& operation, QJsonObject fields)
+void SessionChat::storeDraft(const QString& key, QJsonObject fields)
 {
-    if (!m_documents || key.isEmpty())
+    if (key.isEmpty())
         return;
-    fields.insert(QStringLiteral("type"), operation);
-    fields.insert(QStringLiteral("requestId"), QUuid::createUuidV7().toString(QUuid::WithoutBraces));
-    fields.insert(QStringLiteral("sessionId"), m_sessionId);
-    fields.insert(QStringLiteral("key"), key);
-    (void)m_documents->commands().send(fields);
+    fields.insert("sessionId"_L1, m_sessionId);
+    fields.insert("key"_L1, key);
+    (void)m_runtime.send("chat.saveDraft"_L1, std::move(fields));
 }
 
 void SessionChat::followDraft()
@@ -161,23 +158,46 @@ bool SessionChat::submit()
         return false;
     const auto attached = m_attachments.contents();
     if (m_message.id.isEmpty() || m_message.draft != m_draft || m_message.attached != attached)
-        m_message = { .id = QUuid::createUuidV7().toString(QUuid::WithoutBraces), .draft = m_draft, .attached = attached };
-    const auto request = QUuid::createUuidV7().toString(QUuid::WithoutBraces);
-    const QJsonObject message { { QStringLiteral("type"), QStringLiteral("chat.send") }, { QStringLiteral("requestId"), request },
-        { QStringLiteral("destination"), m_chat->destination },
-        { QStringLiteral("literal"), m_draft.literal },
-        { QStringLiteral("pipe"), m_documents->connection(m_pipe) }, { QStringLiteral("messageId"), m_message.id }, { QStringLiteral("text"), words },
-        { QStringLiteral("pictures"), QJsonArray::fromStringList(attached.pictures) },
-        { QStringLiteral("files"), QJsonArray::fromStringList(attached.files) } };
-    if (const auto sent = m_documents->commands().send(message); !sent) {
-        refuse(sent.error().message);
-        return false;
-    }
-    m_sent = { .draftVersion = m_attachments.version(), .request = request, .draft = m_draft, .draftKey = m_draftKey };
+        m_message = { .id = CommandSink::newId(), .draft = m_draft, .attached = attached };
+    const QJsonObject message { { u"destination"_s, m_chat->destination }, { u"literal"_s, m_draft.literal },
+        { u"pipe"_s, m_documents->connection(m_pipe) }, { u"messageId"_s, m_message.id }, { u"text"_s, words },
+        { u"pictures"_s, QJsonArray::fromStringList(attached.pictures) }, { u"files"_s, QJsonArray::fromStringList(attached.files) } };
+    m_runtime.ask("chat.send"_L1, message, this,
+        [this, version = m_attachments.version(), draft = m_draft, key = m_draftKey](const CommandSink::Answer& answer) {
+            finishSend(answer, version, draft, key);
+        });
     m_attachments.beginSend();
     refuse({});
     emit sendingChanged();
     return true;
+}
+
+void SessionChat::finishSend(const CommandSink::Answer& answer, quint64 version, const Draft& draft, const QString& key)
+{
+    const bool current = version == m_attachments.version();
+    m_attachments.endSend(answer.has_value());
+    if (!current) {
+        if (answer && !key.isEmpty()) {
+            storeDraft(key, { { u"expected"_s, draft.json() }, { u"draft"_s, Draft {}.json() } });
+            // That conversation can be open again, with the message in the box.
+            if (key == m_draftKey && draft == m_draft)
+                changeDraft({}, false);
+        }
+    } else if (answer) {
+        if (!draft.text.isEmpty() && m_draft.text.startsWith(draft.text)) {
+            auto rest = m_draft.text.sliced(draft.text.size());
+            if (rest.startsWith(u' ') && (rest.size() == 1 || !rest.at(1).isSpace()))
+                rest.removeFirst();
+            changeDraft(Draft::inserted(rest));
+        }
+        m_message = {};
+    } else {
+        if (answer.error().cause == "notSent"_L1)
+            m_message = {};
+        refuse(answer.error().message);
+    }
+    closeIfIdle();
+    emit sendingChanged();
 }
 
 void SessionChat::sendAlone(const QString& words, const QString& agent, const QString& incarnation, std::function<void(bool)> done)
@@ -186,7 +206,7 @@ void SessionChat::sendAlone(const QString& words, const QString& agent, const QS
         done(false);
         return;
     }
-    m_alone = Alone { .words = words, .agent = agent, .incarnation = incarnation, .request = {}, .done = std::move(done) };
+    m_alone = std::make_shared<Alone>(words, agent, incarnation, std::move(done));
     m_aloneWait.start();
     watch(false);
     deliverAlone();
@@ -194,25 +214,21 @@ void SessionChat::sendAlone(const QString& words, const QString& agent, const QS
 
 void SessionChat::deliverAlone()
 {
-    if (!m_alone || !m_alone->request.isEmpty() || !m_linked || !m_chat)
+    if (!m_alone || m_alone->sent || !m_linked || !m_chat)
         return;
     // The words reach only the agent that the person chose: another agent in this session, or a question of this one, takes none.
     if (!canWrite() || asking() || text(m_chat->facts, "agent") != m_alone->agent || !m_documents || m_pipe.isEmpty()) {
         finishAlone(false);
         return;
     }
-    const auto request = QUuid::createUuidV7().toString(QUuid::WithoutBraces);
-    const QJsonObject message { { QStringLiteral("type"), QStringLiteral("chat.send") }, { QStringLiteral("requestId"), request },
-        { QStringLiteral("destination"), m_chat->destination },
-        { QStringLiteral("pipe"), m_documents->connection(m_pipe) }, { QStringLiteral("messageId"), QUuid::createUuidV7().toString(QUuid::WithoutBraces) },
-        { QStringLiteral("text"), m_alone->words },
-        { QStringLiteral("promptFor"), QJsonObject { { QStringLiteral("agent"), m_alone->agent },
-                                             { QStringLiteral("incarnationId"), m_alone->incarnation } } } };
-    if (!m_documents->commands().send(message)) {
-        finishAlone(false);
-        return;
-    }
-    m_alone->request = request;
+    m_alone->sent = true;
+    const QJsonObject promptFor { { u"agent"_s, m_alone->agent }, { u"incarnationId"_s, m_alone->incarnation } };
+    m_runtime.ask("chat.send"_L1, { { u"destination"_s, m_chat->destination }, { u"pipe"_s, m_documents->connection(m_pipe) },
+        { u"messageId"_s, CommandSink::newId() }, { u"text"_s, m_alone->words }, { u"promptFor"_s, promptFor } }, this,
+        [this, alone = m_alone](const CommandSink::Answer& answer) {
+            if (m_alone == alone)
+                finishAlone(answer.has_value());
+        });
 }
 
 void SessionChat::finishAlone(const bool sent)
@@ -220,60 +236,9 @@ void SessionChat::finishAlone(const bool sent)
     if (!m_alone)
         return;
     m_aloneWait.stop();
-    const auto done = std::exchange(m_alone, std::nullopt)->done;
+    const auto done = std::exchange(m_alone, {})->done;
     unwatch(false);
     done(sent);
-}
-
-bool SessionChat::answered(const QJsonObject& event)
-{
-    if (m_alone && !m_alone->request.isEmpty() && event.value(QStringLiteral("requestId")).toString() == m_alone->request) {
-        finishAlone(event.value(QStringLiteral("type")).toString() == QStringLiteral("chat.result"));
-        return true;
-    }
-    if (!sending() || event.value(QStringLiteral("requestId")).toString() != m_sent.request)
-        return false;
-    finishSend(event.value(QStringLiteral("type")).toString() == QStringLiteral("chat.result"),
-        text(event, "message"), text(event, "cause") == QStringLiteral("notSent"));
-    return true;
-}
-
-void SessionChat::abandonSend(const QString& reason)
-{
-    finishAlone(false);
-    if (sending())
-        finishSend(false, reason, false);
-}
-
-void SessionChat::finishSend(bool accepted, const QString& reason, bool notSent)
-{
-    const auto sent = std::exchange(m_sent, {});
-    const bool current = sent.draftVersion == m_attachments.version();
-    m_attachments.endSend(accepted);
-    if (!current) {
-        if (accepted && !sent.draftKey.isEmpty()) {
-            storeDraft(sent.draftKey, QStringLiteral("chat.saveDraft"),
-                { { QStringLiteral("expected"), sent.draft.json() }, { QStringLiteral("draft"), Draft {}.json() } });
-            // That conversation can be open again, with the message in the box.
-            if (sent.draftKey == m_draftKey && sent.draft == m_draft)
-                changeDraft({}, false);
-        }
-    } else if (accepted) {
-        const auto& words = sent.draft.text;
-        if (!words.isEmpty() && m_draft.text.startsWith(words)) {
-            auto rest = m_draft.text.sliced(words.size());
-            if (rest.startsWith(u' ') && (rest.size() == 1 || !rest.at(1).isSpace()))
-                rest.removeFirst();
-            changeDraft(Draft::inserted(rest));
-        }
-        m_message = {};
-    } else {
-        if (notSent)
-            m_message = {};
-        refuse(reason);
-    }
-    closeIfIdle();
-    emit sendingChanged();
 }
 
 void SessionChat::refuse(const QString& reason)

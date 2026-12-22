@@ -38,7 +38,7 @@ Item {
             variant: KButton.Primary
             iconName: "refresh"
             text: qsTr("Try again")
-            onClicked: Models.SessionActions.refresh()
+            onClicked: Models.AppState.refresh()
         }
     }
     ColumnLayout {

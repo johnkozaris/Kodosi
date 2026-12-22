@@ -1,6 +1,8 @@
 #pragma once
 
 #include <QByteArray>
+#include <QJsonObject>
+#include <QString>
 
 #include <cstdint>
 #include <expected>
@@ -35,5 +37,10 @@ template <typename Ask>
 {
     return static_cast<std::uintptr_t>(bytes.size());
 }
+
+/// Takes one action on a state whose rule the runtime owns, and gives what the runtime says of it. Empty when it could not.
+using RuntimeStep = std::int64_t (*)(
+    const std::uint8_t*, std::uintptr_t, const std::uint8_t*, std::uintptr_t, std::uint8_t*, std::uintptr_t);
+[[nodiscard]] QJsonObject runtimeStep(RuntimeStep step, const QJsonObject& state, const QJsonObject& action);
 
 }
