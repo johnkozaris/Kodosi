@@ -7,14 +7,11 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.FlowRow
@@ -41,7 +38,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.painter.BitmapPainter
 import androidx.compose.ui.graphics.painter.Painter
@@ -66,7 +62,6 @@ import com.kodosi.mobile.ui.AppSymbol
 import com.kodosi.mobile.ui.ComposerAttachments
 import com.kodosi.mobile.ui.FileIcon
 import com.kodosi.mobile.ui.KodosiMenu
-import com.kodosi.mobile.ui.KodosiMenuItem
 import com.kodosi.mobile.ui.KodosiQuietKey
 import com.kodosi.mobile.ui.KodosiSpinner
 import com.kodosi.mobile.ui.KodosiTheme
@@ -74,7 +69,8 @@ import com.kodosi.mobile.ui.KodosiType
 import com.kodosi.mobile.ui.Radius
 import com.kodosi.mobile.ui.Unfolding
 import com.kodosi.mobile.ui.bezel
-import com.kodosi.mobile.ui.snappy
+import com.kodosi.mobile.ui.rememberTouch
+import com.kodosi.mobile.ui.sinking
 import java.io.File
 import java.io.IOException
 import kotlinx.coroutines.CoroutineScope
@@ -181,15 +177,9 @@ private fun AttachKey(enabled: Boolean, pickPhotos: () -> Unit, pickFiles: () ->
             Modifier.testTag("chat.attach"),
             enabled
         )
-        KodosiMenu(open, onDismissRequest = { open = false }) {
-            KodosiMenuItem(text = { Text(stringResource(R.string.photos)) }, onClick = {
-                open = false
-                pickPhotos()
-            })
-            KodosiMenuItem(text = { Text(stringResource(R.string.files)) }, onClick = {
-                open = false
-                pickFiles()
-            })
+        KodosiMenu(open, { open = false }) {
+            Item(stringResource(R.string.photos), choose = pickPhotos)
+            Item(stringResource(R.string.files), choose = pickFiles)
         }
     }
 }
@@ -272,23 +262,19 @@ private fun DraftFileChip(file: DraftFile) {
 private fun Removable(index: Int, remove: () -> Unit, content: @Composable () -> Unit) {
     val colors = KodosiTheme.colors
     val removeWords = stringResource(R.string.remove)
-    val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
-    val scale by animateFloatAsState(if (pressed && !colors.paper) 0.9f else 1f, snappy(), label = "remove press")
+    val touch = rememberTouch()
     Box(Modifier.testTag("chat.draft.$index")) {
         content()
         Box(
             Modifier.align(Alignment.TopEnd).offset(x = RemoveReach, y = -RemoveReach).size(48.dp)
                 .testTag("chat.draft.remove.$index")
-                .clickable(interaction, indication = null, role = Role.Button, onClick = remove)
+                .clickable(touch.source, null, role = Role.Button, onClick = remove)
                 .semantics { contentDescription = removeWords },
             contentAlignment = Alignment.Center
         ) {
             Box(
-                Modifier.size(22.dp).graphicsLayer {
-                    scaleX = scale
-                    scaleY = scale
-                }.bezel(colors, CircleShape, if (pressed && colors.paper) colors.well else colors.raised),
+                Modifier.size(22.dp).sinking(touch.pressed, to = 0.9f)
+                    .bezel(colors, CircleShape, if (touch.pressed && colors.paper) colors.well else colors.raised),
                 contentAlignment = Alignment.Center
             ) {
                 AppIcon(AppSymbol.CLOSE, Modifier.size(10.dp), tint = colors.ink)

@@ -47,7 +47,6 @@ import com.kodosi.mobile.ui.RowArrow
 import com.kodosi.mobile.ui.TextEntryDialog
 import com.kodosi.mobile.ui.TileTint
 import com.kodosi.mobile.ui.canScanCodes
-import kotlinx.coroutines.launch
 
 /** What someone is asked about their devices. The page holds it, because the list drops what scrolls away. */
 @Stable
@@ -214,9 +213,7 @@ internal fun DeviceQuestions(model: AppModel, account: AccountState, asks: Devic
             found = { code ->
                 asks.scanning = false
                 asks.approving = false
-                scope.launch {
-                    model.runAction { model.account.checkDevice(code)?.let { label -> asks.checked = code to label } }
-                }
+                model.act { model.account.checkDevice(code)?.let { label -> asks.checked = code to label } }
             },
             dismiss = { asks.scanning = false }
         )
@@ -226,11 +223,9 @@ internal fun DeviceQuestions(model: AppModel, account: AccountState, asks: Devic
             asks.checked =
                 null
         }, {
-            scope.launch {
-                model.runAction {
-                    model.account.approveDevice(code)
-                    asks.checked = null
-                }
+            model.act {
+                model.account.approveDevice(code)
+                asks.checked = null
             }
         })
     }
@@ -252,11 +247,9 @@ internal fun DeviceQuestions(model: AppModel, account: AccountState, asks: Devic
                     null
             },
             {
-                scope.launch {
-                    model.runAction {
-                        model.account.revokeDevice(device)
-                        asks.removing = null
-                    }
+                model.act {
+                    model.account.revokeDevice(device)
+                    asks.removing = null
                 }
             },
             destructive = true
@@ -278,11 +271,9 @@ internal fun DeviceQuestions(model: AppModel, account: AccountState, asks: Devic
             stringResource(R.string.create),
             { asks.creatingRecovery = false },
             {
-                scope.launch {
-                    model.runAction {
-                        asks.recovery = model.account.createRecoveryKey()
-                        asks.creatingRecovery = false
-                    }
+                model.act {
+                    asks.recovery = model.account.createRecoveryKey()
+                    asks.creatingRecovery = false
                 }
             }
         )

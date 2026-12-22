@@ -4,10 +4,6 @@ import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsFocusedAsState
-import androidx.compose.foundation.interaction.collectIsHoveredAsState
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -33,7 +29,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -121,23 +116,15 @@ private fun PlaceKey(
     onClick: () -> Unit
 ) {
     val colors = KodosiTheme.colors
-    val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
-    val hovered by interaction.collectIsHoveredAsState()
-    val focused by interaction.collectIsFocusedAsState()
+    val touch = rememberTouch()
     Column(
         modifier.defaultMinSize(minHeight = if (named) 56.dp else 48.dp)
             .background(
-                if (pressed || hovered || focused) colors.ink.copy(alpha = 0.07f) else Color.Transparent,
+                if (touch.lit) colors.ink.copy(alpha = 0.07f) else Color.Transparent,
                 RoundedCornerShape(Radius.md)
             )
-            .selectable(
-                selected,
-                interaction,
-                indication = null,
-                role = Role.Tab,
-                onClick = onClick
-            ).semantics {
+            .selectable(selected, touch.source, null, role = Role.Tab, onClick = onClick)
+            .semantics {
                 if (!named) contentDescription = item.title
                 if (item.count > 0) stateDescription = item.count.toString()
             }

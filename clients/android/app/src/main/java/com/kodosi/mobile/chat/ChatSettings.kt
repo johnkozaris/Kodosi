@@ -44,7 +44,6 @@ import com.kodosi.mobile.ui.ButtonSize
 import com.kodosi.mobile.ui.KodosiButton
 import com.kodosi.mobile.ui.KodosiField
 import com.kodosi.mobile.ui.KodosiMenu
-import com.kodosi.mobile.ui.KodosiMenuItem
 import com.kodosi.mobile.ui.KodosiSheet
 import com.kodosi.mobile.ui.KodosiSpinner
 import com.kodosi.mobile.ui.KodosiSwitch
@@ -161,22 +160,7 @@ private fun SettingControl(setting: ChatSetting, set: (String) -> Unit) {
                 }
                 KodosiMenu(open, { open = false }) {
                     setting.options.forEach { option ->
-                        KodosiMenuItem(text = {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(option, Modifier.weight(1f))
-                                if (option == setting.value) {
-                                    Spacer(Modifier.width(12.dp))
-                                    AppIcon(
-                                        AppSymbol.CHECK,
-                                        Modifier.size(13.dp),
-                                        tint = KodosiTheme.colors.accentStrong
-                                    )
-                                }
-                            }
-                        }, onClick = {
-                            open = false
-                            if (option != setting.value) set(option)
-                        })
+                        Item(option, chosen = option == setting.value) { if (option != setting.value) set(option) }
                     }
                 }
             }

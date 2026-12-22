@@ -755,4 +755,9 @@ class AppModel(
     suspend fun runAction(work: suspend () -> Unit) {
         failureOf(words.didNotWork) { work() }?.let(::notify)
     }
+
+    /** Does what a person asked for, also when they leave the screen meanwhile, and says when it did not work. */
+    fun act(work: suspend () -> Unit) {
+        scope.launch(start = CoroutineStart.UNDISPATCHED) { runAction(work) }
+    }
 }

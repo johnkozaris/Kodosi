@@ -55,7 +55,6 @@ import com.kodosi.mobile.ui.EmptyState
 import com.kodosi.mobile.ui.ErrorNote
 import com.kodosi.mobile.ui.KodosiButton
 import com.kodosi.mobile.ui.KodosiMenu
-import com.kodosi.mobile.ui.KodosiMenuItem
 import com.kodosi.mobile.ui.KodosiTextButton
 import com.kodosi.mobile.ui.KodosiTheme
 import com.kodosi.mobile.ui.KodosiType
@@ -88,60 +87,52 @@ fun CanvasScreen(model: AppModel, sessionId: String, back: () -> Unit, ask: () -
     val shelf = shownFile != null && drawn.shelf
     val item = shownFile?.takeIf { !shelf }
     var opening by rememberSaveable(sessionId) { mutableStateOf(true) }
-    var menu by remember { mutableStateOf(false) }
-    var actionItem by remember(sessionId, session?.incarnationId) { mutableStateOf<CanvasItem?>(null) }
-    val menuItem = actionItem ?: item
+    var menu by remember(sessionId, session?.incarnationId) { mutableStateOf<CanvasMenu?>(null) }
+    val menuItem = menu?.item ?: item
     val links = LocalLinkOpener.current
 
     val choose: (CanvasItem) -> Unit = { model.canvas.pick(sessionId, it.key) }
-    val actions: (CanvasItem) -> Unit = {
-        actionItem = it
-        menu = true
-    }
+    val actions: (CanvasItem) -> Unit = { menu = CanvasMenu(it) }
     var working by remember { mutableStateOf(false) }
     var saving by rememberSaveable(sessionId) { mutableStateOf<String?>(null) }
     var selection by remember(item?.key) { mutableStateOf<suspend () -> String?>({ null }) }
 
     fun askAbout(key: String?, words: suspend () -> String?) {
         val current = session ?: return
-        scope.launch {
-            model.runAction {
-                val address = canvas?.browser?.tabs?.firstOrNull { it.active }?.url.orEmpty()
-                val question = NativeRuntime.canvasQuestion(
-                    (key ?: "browser").encodeToByteArray(),
-                    address.encodeToByteArray(),
-                    words().orEmpty().encodeToByteArray()
-                )?.decodeToString() ?: throw RuntimeFailure(model.words.didNotWork)
-                if (current.dosi) {
-                    model.dosi.ask(question)
-                } else if (current.shownFace == SessionFace.CHAT && current.face != null) {
-                    model.chats.chat(current.id).write(question)
-                } else {
-                    model.sessions.act("session.input", current, fields("text" to question))
-                }
-                ask()
+        model.act {
+            val address = canvas?.browser?.tabs?.firstOrNull { it.active }?.url.orEmpty()
+            val question = NativeRuntime.canvasQuestion(
+                (key ?: "browser").encodeToByteArray(),
+                address.encodeToByteArray(),
+                words().orEmpty().encodeToByteArray()
+            )?.decodeToString() ?: throw RuntimeFailure(model.words.didNotWork)
+            if (current.dosi) {
+                model.dosi.ask(question)
+            } else if (current.shownFace == SessionFace.CHAT && current.face != null) {
+                model.chats.chat(current.id).write(question)
+            } else {
+                model.sessions.act("session.input", current, fields("text" to question))
             }
+            ask()
         }
     }
     val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("*/*")) { uri ->
         val target = canvas?.items?.firstOrNull { it.key == saving }
         saving = null
         if (uri != null) {
-            scope.launch {
-                model.runAction {
-                    try {
-                        val file = target ?: throw RuntimeFailure(model.words.didNotWork)
-                        val data = model.canvas.source(sessionId, file)
-                        withContext(Dispatchers.IO) {
-                            context.contentResolver.openOutputStream(uri, "wt")?.use { it.write(data) }
-                                ?: throw RuntimeFailure(model.words.didNotWork)
-                        }
-                    } catch (error: Exception) {
-                        // The system makes the file before its contents are here.
-                        runCatching { DocumentsContract.deleteDocument(context.contentResolver, uri) }
-                            .onFailure(error::addSuppressed)
-                        throw error
+            model.act {
+                try {
+                    val file = target ?: throw RuntimeFailure(model.words.didNotWork)
+                    val data = model.canvas.source(sessionId, file)
+                    withContext(Dispatchers.IO) {
+                        context.contentResolver.openOutputStream(uri, "wt")?.use { it.write(data) }
+                            ?: throw RuntimeFailure(model.words.didNotWork)
                     }
+                } catch (error: Exception) {
+                    // The system makes the file before its contents are here.
+                    runCatching { DocumentsContract.deleteDocument(context.contentResolver, uri) }
+                        .onFailure(error::addSuppressed)
+                    throw error
                 }
             }
         }
@@ -168,7 +159,7 @@ fun CanvasScreen(model: AppModel, sessionId: String, back: () -> Unit, ask: () -
         if (kind == "files" || canvas?.has(kind) == true) {
             model.canvas.show(sessionId, kind)
         } else {
-            scope.launch { model.runAction { model.canvas.start(sessionId, kind) } }
+            model.act { model.canvas.start(sessionId, kind) }
         }
     }
     LaunchedEffect(sessionId, initialKey) {
@@ -222,46 +213,32 @@ fun CanvasScreen(model: AppModel, sessionId: String, back: () -> Unit, ask: () -
         }, actions = {
             if (menuItem != null || asks) {
                 Box {
-                    ActionIcon(AppSymbol.MORE, R.string.more, {
-                        actionItem = null
-                        menu = true
-                    }, open = menu)
-                    KodosiMenu(menu, onDismissRequest = {
-                        menu = false
-                        actionItem = null
-                    }) {
+                    ActionIcon(AppSymbol.MORE, R.string.more, { menu = CanvasMenu(null) }, open = menu != null)
+                    KodosiMenu(menu != null, { menu = null }) {
                         if (menuItem != null && !menuItem.missing) {
-                            KodosiMenuItem(text = { Text(stringResource(R.string.save_copy)) }, onClick = {
-                                menu = false
+                            Item(stringResource(R.string.save_copy)) {
                                 saving = menuItem.key
                                 export.launch(menuItem.name)
-                            })
+                            }
                         }
                         if (asks) {
-                            KodosiMenuItem(text = { Text(stringResource(R.string.ask_about_this)) }, onClick = {
-                                menu = false
-                                val words = if (menuItem == item) selection else ({ null })
-                                askAbout(menuItem?.key, words)
-                            })
+                            Item(stringResource(R.string.ask_about_this)) {
+                                askAbout(menuItem?.key, if (menuItem == item) selection else ({ null }))
+                            }
                         }
                         if (menuItem != null) {
-                            KodosiMenuItem(text = { Text(stringResource(R.string.remove_from_canvas)) }, onClick = {
-                                menu = false
-                                scope.launch { model.runAction { model.canvas.remove(sessionId, menuItem.key) } }
-                            })
+                            Item(stringResource(R.string.remove_from_canvas)) {
+                                model.act { model.canvas.remove(sessionId, menuItem.key) }
+                            }
                             if ((canvas?.items?.size ?: 0) > 1) {
-                                KodosiMenuItem(text = {
-                                    Text(stringResource(R.string.remove_all_from_canvas))
-                                }, onClick = {
-                                    menu = false
-                                    scope.launch { model.runAction { model.canvas.removeAll(sessionId) } }
-                                })
+                                Item(stringResource(R.string.remove_all_from_canvas)) {
+                                    model.act { model.canvas.removeAll(sessionId) }
+                                }
                             }
                             if (!menuItem.missing) {
-                                KodosiMenuItem(text = { Text(stringResource(R.string.move_to_trash)) }, onClick = {
-                                    menu = false
-                                    scope.launch { model.runAction { model.canvas.trash(sessionId, menuItem.key) } }
-                                })
+                                Item(stringResource(R.string.move_to_trash)) {
+                                    model.act { model.canvas.trash(sessionId, menuItem.key) }
+                                }
                             }
                         }
                     }
@@ -275,7 +252,7 @@ fun CanvasScreen(model: AppModel, sessionId: String, back: () -> Unit, ask: () -
                 shelf,
                 { model.canvas.shelf(sessionId, !shelf) },
                 choose,
-                remove = { file -> scope.launch { model.runAction { model.canvas.remove(sessionId, file.key) } } },
+                remove = { file -> model.act { model.canvas.remove(sessionId, file.key) } },
                 actions = actions,
                 add = addFile
             )
@@ -354,6 +331,9 @@ fun CanvasScreen(model: AppModel, sessionId: String, back: () -> Unit, ask: () -
         }
     }
 }
+
+/** The menu is open, for the file that was held or else for the one in view. */
+private class CanvasMenu(val item: CanvasItem?)
 
 @Composable
 private fun CanvasFile(

@@ -5,10 +5,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsFocusedAsState
-import androidx.compose.foundation.interaction.collectIsHoveredAsState
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -51,7 +47,6 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.shadow.Shadow
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -103,11 +98,9 @@ fun KodosiButton(
     content: @Composable RowScope.() -> Unit
 ) {
     val colors = KodosiTheme.colors
-    val interaction = remember { MutableInteractionSource() }
-    val pressed = interaction.collectIsPressedAsState().value || down
-    val hovered by interaction.collectIsHoveredAsState()
-    val focused by interaction.collectIsFocusedAsState()
-    val lit = enabled && (hovered || focused)
+    val touch = rememberTouch()
+    val pressed = touch.pressed || down
+    val lit = enabled && (touch.hovered || touch.focused)
     val shape = RoundedCornerShape(
         when (size) {
             ButtonSize.SMALL -> 10.dp
@@ -117,53 +110,23 @@ fun KodosiButton(
     )
     val (fill, ink) = when (kind) {
         ButtonKind.PRIMARY -> (if (lit) colors.accentHover else colors.accent) to colors.onAccent
-
-        ButtonKind.SECONDARY -> lerp(
-            colors.lifted,
-            colors.ink,
-            if (lit) {
-                if (colors.isDark) 0.05f else 0.03f
-            } else {
-                0f
-            }
-        ) to colors.ink
-
+        ButtonKind.SECONDARY -> (if (lit) colors.litLift else colors.lifted) to colors.ink
         ButtonKind.TINTED -> lerp(colors.accentSoft, colors.accent, if (lit) 0.14f else 0f) to colors.accentStrong
-
         ButtonKind.GHOST -> Color.Transparent to if (lit || pressed) colors.ink else colors.inkMuted
-
         ButtonKind.DANGER -> colors.danger to colors.onDanger
     }
     val face = when {
-        kind == ButtonKind.GHOST -> colors.ink.copy(
-            alpha = if (pressed) {
-                0.13f
-            } else if (lit) {
-                0.08f
-            } else {
-                0f
-            }
-        )
+        kind == ButtonKind.GHOST -> colors.haze(pressed, lit)
 
         !enabled -> colors.lifted
 
-        pressed && colors.paper -> if (kind == ButtonKind.PRIMARY ||
-            kind == ButtonKind.DANGER
-        ) {
-            colors.ink
-        } else {
-            colors.well
-        }
+        pressed && colors.paper ->
+            if (kind == ButtonKind.PRIMARY || kind == ButtonKind.DANGER) colors.ink else colors.well
 
         pressed -> lerp(fill, Color.Black, 0.08f)
 
         else -> fill
     }
-    val scale by animateFloatAsState(
-        if (pressed && !colors.paper) 0.97f else 1f,
-        snappy(),
-        label = "button press"
-    )
     val quiet = !enabled || kind == ButtonKind.SECONDARY || kind == ButtonKind.TINTED
     val faceModifier = if (kind == ButtonKind.GHOST) {
         Modifier.background(face, shape)
@@ -181,20 +144,11 @@ fun KodosiButton(
             Row(
                 modifier
                     .minimumInteractiveComponentSize()
-                    .clickable(
-                        interactionSource = interaction,
-                        indication = null,
-                        enabled = enabled && !down,
-                        role = Role.Button,
-                        onClick = onClick
-                    )
+                    .clickable(touch.source, null, enabled = enabled && !down, role = Role.Button, onClick = onClick)
                     .semantics { if (down) selected = true }
-                    .graphicsLayer {
-                        scaleX = scale
-                        scaleY = scale
-                    }
+                    .sinking(pressed)
                     .then(faceModifier)
-                    .border(1.5.dp, if (focused) colors.accent.copy(alpha = 0.55f) else Color.Transparent, shape)
+                    .ring(touch.focused, shape)
                     .defaultMinSize(
                         minHeight = when (size) {
                             ButtonSize.SMALL -> 34.dp
@@ -225,14 +179,7 @@ fun KodosiTextButton(
     enabled: Boolean = true,
     content: @Composable RowScope.() -> Unit
 ) {
-    KodosiButton(
-        onClick,
-        modifier,
-        kind = ButtonKind.GHOST,
-        size = ButtonSize.SMALL,
-        enabled = enabled,
-        content = content
-    )
+    KodosiButton(onClick, modifier, ButtonKind.GHOST, ButtonSize.SMALL, enabled, content = content)
 }
 
 @Composable
@@ -311,40 +258,22 @@ private fun ComposerKey(
 ) {
     val colors = KodosiTheme.colors
     val shape = RoundedCornerShape(Radius.md)
-    val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
-    val focused by interaction.collectIsFocusedAsState()
-    val scale by animateFloatAsState(
-        if (pressed && !colors.paper) 0.95f else 1f,
-        snappy(),
-        label = "composer key press"
-    )
+    val touch = rememberTouch()
     Box(
-        modifier.size(48.dp).graphicsLayer {
-            scaleX = scale
-            scaleY = scale
-        }
-            .clip(shape)
-            .clickable(interaction, indication = null, enabled = enabled, role = Role.Button, onClick = onClick),
+        modifier.size(48.dp).sinking(touch.pressed, to = 0.95f).clip(shape)
+            .clickable(touch.source, null, enabled = enabled, role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
         Box(
             Modifier.size(32.dp)
                 .then(
                     if (ghost) {
-                        Modifier.background(
-                            if (pressed) colors.ink.copy(alpha = 0.08f) else fill,
-                            shape
-                        )
+                        Modifier.background(if (touch.pressed) colors.ink.copy(alpha = 0.08f) else fill, shape)
                     } else {
                         Modifier.bezel(colors, shape, fill, quiet = quiet)
                     }
                 )
-                .border(
-                    1.5.dp,
-                    if (focused || ring || (pressed && colors.paper)) colors.accentStrong else Color.Transparent,
-                    shape
-                ),
+                .ring(touch.focused || ring || (touch.pressed && colors.paper), shape, colors.accentStrong),
             contentAlignment = Alignment.Center,
             content = content
         )
@@ -367,8 +296,7 @@ fun KodosiField(
     leading: (@Composable () -> Unit)? = null
 ) {
     val colors = KodosiTheme.colors
-    val interaction = remember { MutableInteractionSource() }
-    val focused by interaction.collectIsFocusedAsState()
+    val touch = rememberTouch()
     val shape = RoundedCornerShape(if (compact) Radius.sm else Radius.control)
     Column(modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
         if (label != null) {
@@ -376,8 +304,7 @@ fun KodosiField(
                 label,
                 style = KodosiType.footnote,
                 color = colors.inkMuted,
-                modifier = Modifier.clearAndSetSemantics {
-                }
+                modifier = Modifier.clearAndSetSemantics {}
             )
         }
         BasicTextField(
@@ -387,12 +314,12 @@ fun KodosiField(
             inputTransformation = inputTransformation,
             textStyle = textStyle.copy(color = if (enabled) colors.ink else colors.inkFaint),
             cursorBrush = SolidColor(colors.accent),
-            interactionSource = interaction,
+            interactionSource = touch.source,
             keyboardOptions = keyboardOptions,
             onKeyboardAction = onKeyboardAction,
             modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = if (compact) 34.dp else 48.dp)
                 .well(colors, shape)
-                .border(1.5.dp, if (focused) colors.accent.copy(alpha = 0.55f) else Color.Transparent, shape)
+                .ring(touch.focused, shape)
                 .padding(horizontal = 12.dp, vertical = if (compact) 8.dp else 12.dp)
                 .semantics { (label ?: placeholder)?.let { contentDescription = it } },
             decorator = { input ->
@@ -402,9 +329,7 @@ fun KodosiField(
                 ) {
                     leading?.invoke()
                     Box(Modifier.weight(1f)) {
-                        if (state.text.isEmpty() &&
-                            placeholder != null
-                        ) {
+                        if (state.text.isEmpty() && placeholder != null) {
                             Text(placeholder, style = textStyle, color = colors.inkMuted)
                         }
                         input()
@@ -425,30 +350,18 @@ class Utf8Limit(private val bytes: Int) : InputTransformation {
 @Composable
 fun KodosiSwitch(checked: Boolean, onCheckedChange: (Boolean) -> Unit, label: String, enabled: Boolean = true) {
     val colors = KodosiTheme.colors
-    val interaction = remember { MutableInteractionSource() }
-    val focused by interaction.collectIsFocusedAsState()
-    val position by animateFloatAsState(
-        if (checked) 1f else 0f,
-        snappy(),
-        label = "switch"
-    )
+    val touch = rememberTouch()
+    val position by animateFloatAsState(if (checked) 1f else 0f, snappy(), label = "switch")
     Box(
         Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp).semantics { contentDescription = label }
-            .toggleable(
-                checked,
-                interaction,
-                indication = null,
-                enabled = enabled,
-                role = Role.Switch,
-                onValueChange = onCheckedChange
-            ),
+            .toggleable(checked, touch.source, null, enabled, Role.Switch, onCheckedChange),
         contentAlignment = Alignment.Center
     ) {
         Box(
             Modifier.size(46.dp, 28.dp).graphicsLayer { alpha = if (enabled) 1f else 0.45f }
                 .well(colors, CircleShape)
                 .background(if (checked) colors.accent else Color.Transparent, CircleShape)
-                .border(1.5.dp, if (focused) colors.accentStrong else Color.Transparent, CircleShape),
+                .ring(touch.focused, CircleShape, colors.accentStrong),
             contentAlignment = Alignment.CenterStart
         ) {
             Box(
@@ -480,24 +393,11 @@ fun ChoicePill(
     mark: @Composable () -> Unit
 ) {
     val colors = KodosiTheme.colors
-    val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
-    val focused by interaction.collectIsFocusedAsState()
-    val scale by animateFloatAsState(if (pressed && !colors.paper) 0.97f else 1f, snappy(), label = "choice press")
+    val touch = rememberTouch()
     Row(
         modifier
-            .selectable(
-                selected,
-                interaction,
-                indication = null,
-                enabled = enabled,
-                role = Role.RadioButton,
-                onClick = choose
-            )
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-            }
+            .selectable(selected, touch.source, null, enabled, Role.RadioButton, choose)
+            .sinking(touch.pressed)
             .then(
                 if (selected) {
                     Modifier.raised(colors, CircleShape, fill = colors.lifted)
@@ -505,11 +405,7 @@ fun ChoicePill(
                     Modifier.well(colors, CircleShape)
                 }
             )
-            .border(
-                1.5.dp,
-                if (focused || (colors.paper && pressed)) colors.accentStrong else Color.Transparent,
-                CircleShape
-            )
+            .ring(touch.focused || (touch.pressed && colors.paper), CircleShape, colors.accentStrong)
             .defaultMinSize(minHeight = 38.dp).padding(start = 8.dp, end = 13.dp, top = 4.dp, bottom = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -538,27 +434,18 @@ fun CheckRow(
     leading: (@Composable () -> Unit)? = null
 ) {
     val colors = KodosiTheme.colors
-    val interaction = remember { MutableInteractionSource() }
-    val focused by interaction.collectIsFocusedAsState()
-    val pressed by interaction.collectIsPressedAsState()
+    val touch = rememberTouch()
     Box(
         modifier.fillMaxWidth()
-            .background(if (pressed || focused) colors.lifted else Color.Transparent, RoundedCornerShape(Radius.sm))
-            .toggleable(
-                checked,
-                interaction,
-                indication = null,
-                enabled = enabled,
-                role = Role.Checkbox,
-                onValueChange = change
-            )
+            .background(if (touch.lit) colors.lifted else Color.Transparent, RoundedCornerShape(Radius.sm))
+            .toggleable(checked, touch.source, null, enabled, Role.Checkbox, change)
     ) {
         ListLine(title, subtitle = subtitle, leading = leading) {
             val shape = RoundedCornerShape(5.dp)
             Box(
                 Modifier.size(20.dp).well(colors, shape)
                     .background(if (checked) colors.accent else Color.Transparent, shape)
-                    .border(1.5.dp, if (focused) colors.accentStrong else Color.Transparent, shape),
+                    .ring(touch.focused, shape, colors.accentStrong),
                 contentAlignment = Alignment.Center
             ) {
                 if (checked) AppIcon(AppSymbol.CHECK, Modifier.size(12.dp), tint = colors.onAccent)
@@ -577,49 +464,32 @@ fun KodosiCard(
 ) {
     val colors = KodosiTheme.colors
     val shape = RoundedCornerShape(radius)
-    val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
-    val hovered by interaction.collectIsHoveredAsState()
-    val focused by interaction.collectIsFocusedAsState()
-    val lifted = onClick != null && (pressed || hovered || focused)
-    val scale by animateFloatAsState(
-        if (pressed && !colors.paper) 0.98f else 1f,
-        snappy(),
-        label = "card press"
-    )
-    val rise by animateFloatAsState(
-        if (lifted && !colors.paper) -1f else 0f,
-        snappy(),
-        label = "card lift"
-    )
+    val touch = rememberTouch()
+    val lifted = onClick != null && touch.lit
+    val rise by animateFloatAsState(if (lifted && !colors.paper) -1f else 0f, snappy(), label = "card lift")
     Box(
-        modifier.graphicsLayer {
-            scaleX = scale
-            scaleY = scale
-            translationY = rise * density
-        }.raised(
+        modifier.graphicsLayer { translationY = rise * density }.sinking(touch.pressed, to = 0.98f).raised(
             colors,
             shape,
             fill = when {
-                pressed && colors.paper -> colors.well
+                touch.pressed && colors.paper -> colors.well
                 lifted -> colors.lifted
                 else -> colors.raised
             },
             elevation = if (lifted) Elevation.LIFTED else Elevation.RESTING
-        ).border(1.5.dp, if (focused) colors.accent.copy(alpha = 0.55f) else Color.Transparent, shape)
-            .clip(shape).then(
-                if (onClick == null) {
-                    Modifier
-                } else {
-                    Modifier.combinedClickable(
-                        interaction,
-                        indication = null,
-                        role = Role.Button,
-                        onLongClick = onLongClick,
-                        onClick = onClick
-                    )
-                }
-            )
+        ).ring(touch.focused, shape).clip(shape).then(
+            if (onClick == null) {
+                Modifier
+            } else {
+                Modifier.combinedClickable(
+                    touch.source,
+                    null,
+                    role = Role.Button,
+                    onLongClick = onLongClick,
+                    onClick = onClick
+                )
+            }
+        )
     ) { content() }
 }
 
@@ -641,12 +511,7 @@ fun UnreadMarkCard(
     val mark = { markUnread(!unread) }
     KodosiCard(
         modifier.semantics {
-            customActions = listOf(
-                CustomAccessibilityAction(label) {
-                    mark()
-                    true
-                }
-            )
+            customActions = listOf(spokenAction(label, mark))
         },
         onClick,
         onLongClick = { marking = true },
@@ -654,10 +519,7 @@ fun UnreadMarkCard(
     ) {
         content()
         KodosiMenu(marking, { marking = false }) {
-            KodosiMenuItem(text = { Text(label) }, onClick = {
-                marking = false
-                mark()
-            })
+            Item(label, choose = mark)
         }
     }
 }

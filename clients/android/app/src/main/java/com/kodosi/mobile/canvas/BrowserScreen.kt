@@ -9,7 +9,6 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -89,14 +88,15 @@ import com.kodosi.mobile.ui.AppIcon
 import com.kodosi.mobile.ui.AppSymbol
 import com.kodosi.mobile.ui.DarkColors
 import com.kodosi.mobile.ui.KodosiMenu
-import com.kodosi.mobile.ui.KodosiMenuItem
 import com.kodosi.mobile.ui.KodosiSpinner
 import com.kodosi.mobile.ui.KodosiTheme
 import com.kodosi.mobile.ui.KodosiType
+import com.kodosi.mobile.ui.MenuKey
 import com.kodosi.mobile.ui.ProgressCaption
 import com.kodosi.mobile.ui.ReconnectingNotice
 import com.kodosi.mobile.ui.fade
 import com.kodosi.mobile.ui.raised
+import com.kodosi.mobile.ui.ring
 import com.kodosi.mobile.ui.well
 import java.text.NumberFormat
 import kotlinx.coroutines.delay
@@ -210,7 +210,7 @@ fun BrowserScreen(
     )
     val retry = {
         feed.retry()
-        if (browser.state == "asleep") scope.launch { model.runAction { model.canvas.wake(session) } }
+        if (browser.state == "asleep") model.act { model.canvas.wake(session) }
     }
     val colors = KodosiTheme.colors
     val suggestions = if (addressFocused) {
@@ -325,11 +325,7 @@ fun BrowserScreen(
                         textStyle = KodosiType.footnote.copy(color = colors.ink),
                         cursorBrush = SolidColor(colors.accent),
                         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).well(colors, CircleShape)
-                            .border(
-                                1.5.dp,
-                                if (addressFocused) colors.accent.copy(alpha = 0.55f) else Color.Transparent,
-                                CircleShape
-                            )
+                            .ring(addressFocused, CircleShape)
                             .padding(horizontal = 10.dp, vertical = 9.dp)
                             .focusRequester(addressFocus)
                             .onFocusChanged { address.focus(it.isFocused, tab) }
@@ -371,25 +367,12 @@ fun BrowserScreen(
                         }
                     )
                     KodosiMenu(
-                        expanded = addressFocused && suggestions.isNotEmpty(),
-                        onDismissRequest = { focus.clearFocus() },
-                        modifier = Modifier.heightIn(max = 320.dp),
-                        properties = PopupProperties(focusable = false)
+                        addressFocused && suggestions.isNotEmpty(),
+                        { focus.clearFocus() },
+                        Modifier.heightIn(max = 320.dp),
+                        PopupProperties(focusable = false)
                     ) {
-                        suggestions.forEach { page ->
-                            KodosiMenuItem(text = {
-                                Column {
-                                    Text(page.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    Text(
-                                        page.address,
-                                        style = KodosiType.caption,
-                                        color = colors.inkMuted,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                            }, onClick = { open(page.address) })
-                        }
+                        suggestions.forEach { page -> Item(page.title, detail = page.address) { open(page.address) } }
                     }
                 }
             }
@@ -557,19 +540,10 @@ private fun BrowserNavigation(feed: BrowserFeed, enabled: Boolean) {
                 ActionIcon(AppSymbol.REFRESH, R.string.browser_reload, { navigate("reload") }, enabled = enabled)
             }
         } else {
-            var open by remember { mutableStateOf(false) }
-            ActionIcon(AppSymbol.MENU, R.string.more, { open = true }, enabled = enabled, open = open)
-            KodosiMenu(open, { open = false }) {
-                for ((label, kind) in listOf(
-                    R.string.browser_back to "back",
-                    R.string.browser_forward to "forward",
-                    R.string.browser_reload to "reload"
-                )) {
-                    KodosiMenuItem(text = { Text(stringResource(label)) }, onClick = {
-                        open = false
-                        navigate(kind)
-                    })
-                }
+            MenuKey(AppSymbol.MENU, R.string.more, enabled) {
+                Item(stringResource(R.string.browser_back)) { navigate("back") }
+                Item(stringResource(R.string.browser_forward)) { navigate("forward") }
+                Item(stringResource(R.string.browser_reload)) { navigate("reload") }
             }
         }
     }

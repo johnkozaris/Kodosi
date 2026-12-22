@@ -4,17 +4,12 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsFocusedAsState
-import androidx.compose.foundation.interaction.collectIsHoveredAsState
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -99,14 +94,11 @@ fun ListButton(
     content: @Composable () -> Unit
 ) {
     val colors = KodosiTheme.colors
-    val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
-    val hovered by interaction.collectIsHoveredAsState()
-    val focused by interaction.collectIsFocusedAsState()
+    val touch = rememberTouch()
     Box(
         modifier.fillMaxWidth()
-            .background(if (enabled && (pressed || hovered || focused)) colors.lifted else Color.Transparent)
-            .clickable(interaction, indication = null, enabled = enabled, role = Role.Button, onClick = onClick)
+            .background(if (enabled && touch.lit) colors.lifted else Color.Transparent)
+            .clickable(touch.source, null, enabled = enabled, role = Role.Button, onClick = onClick)
     ) { content() }
 }
 
@@ -173,19 +165,7 @@ fun MenuPicker(
         }
         Box(Modifier.align(Alignment.BottomEnd)) {
             KodosiMenu(expanded && enabled, { expanded = false }) {
-                options.forEach { (id, name) ->
-                    KodosiMenuItem(text = {
-                        Column(Modifier.widthIn(max = 320.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text(name)
-                            details[id]?.let {
-                                Text(it, style = KodosiType.footnote, color = colors.inkMuted)
-                            }
-                        }
-                    }, onClick = {
-                        expanded = false
-                        choose(id)
-                    })
-                }
+                options.forEach { (id, name) -> Item(name, detail = details[id]) { choose(id) } }
             }
         }
     }

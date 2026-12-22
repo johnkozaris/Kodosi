@@ -486,6 +486,8 @@ private fun Home(model: AppModel) {
             predictivePopTransitionSpec = { _ -> push(-shift, fading, sliding) },
             entryProvider = entryProvider {
                 entry<Destination> { destination ->
+                    // An action can end after the person has gone on, so it leaves its own page and not the one in view.
+                    val leave: () -> Unit = { if (stack.size > 1) stack.remove(destination) else toList?.invoke() }
                     when (destination.kind) {
                         "sessions" -> SessionsScreen(
                             model.sessions,
@@ -509,19 +511,19 @@ private fun Home(model: AppModel) {
 
                         "projects" -> ProjectsScreen(model, toList) { stack.add(Destination("project", it)) }
 
-                        "project" -> ProjectScreen(model, destination.id, back, openHere) {
+                        "project" -> ProjectScreen(model, destination.id, leave, openHere) {
                             starting =
                                 NewSessionRequest(project = it)
                         }
 
                         "friends" -> PeopleScreen(
                             model,
-                            back,
+                            leave,
                             addFriend = addingFriend,
                             addFriendOpened = { addingFriend = false }
                         ) { stack.add(Destination("friend", it)) }
 
-                        "friend" -> FriendScreen(model, destination.id, back, openHere)
+                        "friend" -> FriendScreen(model, destination.id, leave, openHere)
 
                         "dosi" -> DosiScreen(
                             model,
@@ -555,12 +557,12 @@ private fun Home(model: AppModel) {
                             computer = { stack.add(Destination("computer", it)) }
                         )
 
-                        "computer" -> ComputerScreen(model, destination.id, back, openHere)
+                        "computer" -> ComputerScreen(model, destination.id, leave, openHere)
 
-                        "licenses" -> LicensesScreen(back)
+                        "licenses" -> LicensesScreen(leave)
 
                         "notes" -> NotesScreen(model, ::openDraft) {
-                            if (stack.size > 1) stack.remove(destination) else show(Place.SESSIONS)
+                            if (stack.size > 1) leave() else show(Place.SESSIONS)
                         }
 
                         "session" -> SessionScreen(
@@ -568,7 +570,7 @@ private fun Home(model: AppModel) {
                             destination.id,
                             account.online,
                             foreground.takeIf { shown == destination },
-                            back,
+                            leave,
                             addFriend = {
                                 addingFriend = true
                                 showFriends()
@@ -577,7 +579,13 @@ private fun Home(model: AppModel) {
                             terminal = openHere
                         )
 
-                        "canvas" -> CanvasScreen(model, destination.id, back, ask = back, initialKey = destination.part)
+                        "canvas" -> CanvasScreen(
+                            model,
+                            destination.id,
+                            leave,
+                            ask = leave,
+                            initialKey = destination.part
+                        )
                     }
                 }
             }

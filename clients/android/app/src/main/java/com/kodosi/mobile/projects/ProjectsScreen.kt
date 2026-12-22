@@ -101,10 +101,10 @@ fun ProjectsScreen(model: AppModel, back: (() -> Unit)?, open: (String) -> Unit)
                                 ProjectMark(invitation.projectId)
                             }) {
                                 KodosiTextButton(onClick = {
-                                    scope.launch { model.runAction { model.projects.respond(invitation, false) } }
+                                    model.act { model.projects.respond(invitation, false) }
                                 }) { Text(stringResource(R.string.decline)) }
                                 KodosiTextButton(onClick = {
-                                    scope.launch { model.runAction { model.projects.respond(invitation, true) } }
+                                    model.act { model.projects.respond(invitation, true) }
                                 }) { Text(stringResource(R.string.accept)) }
                             }
                         }

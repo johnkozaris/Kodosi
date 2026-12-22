@@ -34,7 +34,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
@@ -55,13 +54,13 @@ import com.kodosi.mobile.sessions.AgentKind
 import com.kodosi.mobile.ui.AgentMark
 import com.kodosi.mobile.ui.KodosiColors
 import com.kodosi.mobile.ui.KodosiMenu
-import com.kodosi.mobile.ui.KodosiMenuItem
 import com.kodosi.mobile.ui.KodosiTheme
 import com.kodosi.mobile.ui.KodosiType
 import com.kodosi.mobile.ui.LinkOpener
 import com.kodosi.mobile.ui.LocalLinkOpener
 import com.kodosi.mobile.ui.Radius
 import com.kodosi.mobile.ui.raised
+import com.kodosi.mobile.ui.spokenAction
 import com.kodosi.mobile.ui.tint
 
 internal object ChatMentionMatch {
@@ -162,14 +161,7 @@ private fun PeerLine(peer: ChatPeer, pick: () -> Unit, handOff: (() -> Unit)?) {
                     onClick = pick
                 )
                 .semantics {
-                    if (handOff != null) {
-                        customActions = listOf(
-                            CustomAccessibilityAction(handOffWords) {
-                                handOff()
-                                true
-                            }
-                        )
-                    }
+                    if (handOff != null) customActions = listOf(spokenAction(handOffWords, handOff))
                 }
                 .padding(horizontal = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -197,14 +189,8 @@ private fun PeerLine(peer: ChatPeer, pick: () -> Unit, handOff: (() -> Unit)?) {
         }
         if (handOff != null) {
             KodosiMenu(menu, { menu = false }) {
-                KodosiMenuItem(text = { Text(mention) }, onClick = {
-                    menu = false
-                    pick()
-                })
-                KodosiMenuItem(text = { Text(handOffWords) }, onClick = {
-                    menu = false
-                    handOff()
-                })
+                Item(mention, choose = pick)
+                Item(handOffWords, choose = handOff)
             }
         }
     }

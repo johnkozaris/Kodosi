@@ -1,15 +1,11 @@
 package com.kodosi.mobile.chat
 
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.animateBounds
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -33,15 +29,11 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.movableContentOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.Layout
-import androidx.compose.ui.layout.LookaheadScope
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
@@ -65,9 +57,11 @@ import com.kodosi.mobile.ui.KodosiField
 import com.kodosi.mobile.ui.KodosiTheme
 import com.kodosi.mobile.ui.KodosiType
 import com.kodosi.mobile.ui.Radius
+import com.kodosi.mobile.ui.SlidingFace
 import com.kodosi.mobile.ui.fade
 import com.kodosi.mobile.ui.raised
-import com.kodosi.mobile.ui.reducedMotion
+import com.kodosi.mobile.ui.rememberTouch
+import com.kodosi.mobile.ui.sinking
 import com.kodosi.mobile.ui.snappy
 import com.kodosi.mobile.ui.well
 
@@ -378,14 +372,8 @@ private fun Options(
     choose: (ChatOption) -> Unit
 ) {
     val colors = KodosiTheme.colors
-    val reduced = reducedMotion()
-    val moving = snappy<Rect>()
-    val thumbShape = RoundedCornerShape(7.dp)
-    LookaheadScope {
-        val scope = this
-        val thumb = remember(colors) {
-            movableContentOf<Modifier> { modifier -> Box(modifier.raised(colors, thumbShape, fill = colors.raised)) }
-        }
+    val chosenFace: @Composable (Modifier) -> Unit = { Box(it.raised(colors, RoundedCornerShape(7.dp))) }
+    SlidingFace(chosenFace) { face ->
         Column(
             Modifier.fillMaxWidth().well(colors, RoundedCornerShape(10.dp)).padding(3.dp)
                 .then(if (question.multiple) Modifier else Modifier.selectableGroup()),
@@ -393,39 +381,20 @@ private fun Options(
         ) {
             question.options.forEach { option ->
                 val on = option.label in chosen
-                val interaction = remember { MutableInteractionSource() }
-                val pressed by interaction.collectIsPressedAsState()
-                val scale by animateFloatAsState(if (pressed) 0.97f else 1f, snappy(), label = "option press")
+                val touch = rememberTouch()
                 Box(
-                    Modifier.fillMaxWidth().graphicsLayer {
-                        scaleX = scale
-                        scaleY = scale
-                    }.then(
+                    Modifier.fillMaxWidth().sinking(touch.pressed).then(
                         if (question.multiple) {
-                            Modifier.toggleable(on, interaction, null, enabled = open, role = Role.Checkbox) {
-                                choose(option)
-                            }
+                            Modifier.toggleable(on, touch.source, null, open, Role.Checkbox) { choose(option) }
                         } else {
-                            Modifier.selectable(
-                                on,
-                                interaction,
-                                null,
-                                enabled = open,
-                                role = if (direct) Role.Button else Role.RadioButton
-                            ) { choose(option) }
+                            val role = if (direct) Role.Button else Role.RadioButton
+                            Modifier.selectable(on, touch.source, null, open, role) { choose(option) }
                         }
                     )
                 ) {
-                    if (on && question.multiple) {
-                        Box(Modifier.matchParentSize().raised(colors, thumbShape, fill = colors.raised))
-                    } else if (on) {
-                        thumb(
-                            if (reduced) {
-                                Modifier.matchParentSize()
-                            } else {
-                                Modifier.matchParentSize().animateBounds(scope, boundsTransform = { _, _ -> moving })
-                            }
-                        )
+                    if (on) {
+                        val place = Modifier.matchParentSize()
+                        if (question.multiple) chosenFace(place) else face(place)
                     }
                     Row(
                         Modifier.fillMaxWidth().heightIn(min = 40.dp).padding(horizontal = 10.dp, vertical = 7.dp),

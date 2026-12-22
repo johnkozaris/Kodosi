@@ -248,7 +248,7 @@ private fun ComputerDetail(model: AppModel, id: String, back: (() -> Unit)?, ter
             { sleeping = false },
             {
                 sleeping = false
-                scope.launch { model.runAction { model.account.sleepComputer(ready) } }
+                model.act { model.account.sleepComputer(ready) }
             }
         )
     }
@@ -271,11 +271,9 @@ private fun ComputerDetail(model: AppModel, id: String, back: (() -> Unit)?, ter
             stringResource(R.string.remove),
             { removing = false },
             {
-                scope.launch {
-                    model.runAction {
-                        model.account.revokeDevice(device)
-                        removing = false
-                    }
+                model.act {
+                    model.account.revokeDevice(device)
+                    removing = false
                 }
             },
             destructive = true

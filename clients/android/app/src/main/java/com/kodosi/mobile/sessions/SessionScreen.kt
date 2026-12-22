@@ -307,7 +307,7 @@ fun SessionScreen(
                             it.onLink = { address -> links.open(address, session.hostName) }
                             it.onPasteFiles = { items ->
                                 if (session.canControl) {
-                                    scope.launch { model.runAction { pasteFiles(model, context, session, items) } }
+                                    model.act { pasteFiles(model, context, session, items) }
                                 }
                             }
                         },
@@ -401,7 +401,7 @@ fun SessionScreen(
                         KodosiButton(
                             stringResource(R.string.continue_task),
                             onClick = {
-                                scope.launch { model.runAction { model.sessions.act("session.continue", session) } }
+                                model.act { model.sessions.act("session.continue", session) }
                             },
                             kind = ButtonKind.SECONDARY,
                             size = ButtonSize.SMALL
@@ -457,16 +457,14 @@ fun SessionScreen(
             {
                 closing = false
                 closingChat = chatting
-                scope.launch {
-                    model.runAction {
-                        try {
-                            model.sessions.act("session.close", session)
-                        } catch (error: Exception) {
-                            closingChat = false
-                            throw error
-                        }
-                        back()
+                model.act {
+                    try {
+                        model.sessions.act("session.close", session)
+                    } catch (error: Exception) {
+                        closingChat = false
+                        throw error
                     }
+                    back()
                 }
             },
             destructive = true

@@ -1,11 +1,8 @@
 package com.kodosi.mobile.canvas
 
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -58,7 +55,8 @@ import com.kodosi.mobile.ui.KodosiTheme
 import com.kodosi.mobile.ui.KodosiType
 import com.kodosi.mobile.ui.Radius
 import com.kodosi.mobile.ui.raised
-import com.kodosi.mobile.ui.snappy
+import com.kodosi.mobile.ui.rememberTouch
+import com.kodosi.mobile.ui.sinking
 
 @Composable
 internal fun BrowserAdblockKey(
@@ -81,9 +79,7 @@ internal fun BrowserAdblockKey(
         else -> stringResource(R.string.adblock_none)
     }
     val label = stringResource(R.string.adblock)
-    val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
-    val scale by animateFloatAsState(if (pressed && !colors.paper) 0.9f else 1f, snappy(), label = "adblock press")
+    val touch = rememberTouch()
     val faceWidth = when {
         badge == null -> 32.dp
         blocked > 99 -> 42.dp
@@ -93,13 +89,13 @@ internal fun BrowserAdblockKey(
         !enabled -> colors.inkFaint.copy(alpha = 0.4f)
         adblockPaused -> colors.caution
         !adblockEnabled -> if (open) colors.inkMuted else colors.inkFaint
-        open || pressed -> colors.accentStrong
+        open || touch.pressed -> colors.accentStrong
         else -> colors.inkMuted
     }
     Box {
         Box(
             Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                .clickable(interaction, indication = null, enabled = enabled, role = Role.Button) { open = !open }
+                .clickable(touch.source, null, enabled = enabled, role = Role.Button) { open = !open }
                 .semantics {
                     contentDescription = label
                     stateDescription = status
@@ -108,11 +104,7 @@ internal fun BrowserAdblockKey(
         ) {
             val shape = RoundedCornerShape(9.dp)
             Box(
-                Modifier.size(faceWidth, 32.dp)
-                    .graphicsLayer {
-                        scaleX = scale
-                        scaleY = scale
-                    }
+                Modifier.size(faceWidth, 32.dp).sinking(touch.pressed, to = 0.9f)
                     .then(if (open) Modifier.raised(colors, shape, fill = colors.lifted) else Modifier)
             ) {
                 Box(
@@ -158,7 +150,7 @@ internal fun BrowserAdblockKey(
                 }
             }
         }
-        KodosiMenu(expanded = open, onDismissRequest = { open = false }) {
+        KodosiMenu(open, { open = false }) {
             val siteMode = adblockEnabled && host != null
             val title = if (adblockEnabled && host != null) host else label
             val tileFill = when {

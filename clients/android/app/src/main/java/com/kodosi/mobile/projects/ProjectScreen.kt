@@ -78,10 +78,10 @@ import com.kodosi.mobile.ui.EmptyState
 import com.kodosi.mobile.ui.ErrorNote
 import com.kodosi.mobile.ui.KodosiColors
 import com.kodosi.mobile.ui.KodosiMenu
-import com.kodosi.mobile.ui.KodosiMenuItem
 import com.kodosi.mobile.ui.KodosiTextButton
 import com.kodosi.mobile.ui.KodosiTheme
 import com.kodosi.mobile.ui.KodosiType
+import com.kodosi.mobile.ui.MenuKey
 import com.kodosi.mobile.ui.MessageComposer
 import com.kodosi.mobile.ui.OfflineNote
 import com.kodosi.mobile.ui.PageHeader
@@ -475,54 +475,25 @@ private fun MessageRow(
             }
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(projectTime(message.createdAt), style = KodosiType.caption, color = colors.inkFaint)
-                Box {
-                    if (pending) {
-                        AppIcon(
-                            AppSymbol.CLOCK,
-                            Modifier.padding(18.dp).size(12.dp),
-                            stringResource(R.string.chat_waiting),
-                            colors.inkFaint
-                        )
-                        return@Box
-                    }
-                    ActionIcon(AppSymbol.MORE, R.string.more, { actions = true }, open = actions, face = 22.dp)
-                    KodosiMenu(actions, { actions = false }) {
-                        KodosiMenuItem(text = { Text(stringResource(R.string.create_task)) }, onClick = {
-                            actions = false
-                            scope.launch { model.runAction { model.projects.createTask(projectId, message) } }
-                        })
-                        message.terminalId?.let { id ->
-                            KodosiMenuItem(text = { Text(stringResource(R.string.sessions)) }, onClick = {
-                                actions = false
-                                terminal(id)
-                            })
+                if (pending) {
+                    AppIcon(
+                        AppSymbol.CLOCK,
+                        Modifier.padding(18.dp).size(12.dp),
+                        stringResource(R.string.chat_waiting),
+                        colors.inkFaint
+                    )
+                } else {
+                    MenuKey(AppSymbol.MORE, R.string.more, face = 22.dp) {
+                        Item(stringResource(R.string.create_task)) {
+                            model.act { model.projects.createTask(projectId, message) }
                         }
+                        message.terminalId?.let { id -> Item(stringResource(R.string.sessions)) { terminal(id) } }
                         if (deletable) {
-                            KodosiMenuItem(
-                                text = { Text(stringResource(R.string.delete_message), color = colors.danger) },
-                                onClick = {
-                                    actions = false
-                                    deleting = true
-                                }
-                            )
+                            Item(stringResource(R.string.delete_message), danger = true) { deleting = true }
                         }
                         author?.let { person ->
-                            KodosiMenuItem(
-                                text = {
-                                    Text(stringResource(R.string.report_person, person.name), color = colors.danger)
-                                },
-                                onClick = {
-                                    actions = false
-                                    report(person)
-                                }
-                            )
-                            KodosiMenuItem(
-                                text = { Text(stringResource(R.string.block), color = colors.danger) },
-                                onClick = {
-                                    actions = false
-                                    block(person)
-                                }
-                            )
+                            Item(stringResource(R.string.report_person, person.name), danger = true) { report(person) }
+                            Item(stringResource(R.string.block), danger = true) { block(person) }
                         }
                     }
                 }
@@ -538,7 +509,7 @@ private fun MessageRow(
             { deleting = false },
             {
                 deleting = false
-                scope.launch { model.runAction { model.projects.delete(projectId, message) } }
+                model.act { model.projects.delete(projectId, message) }
             },
             destructive = true
         )
@@ -606,10 +577,14 @@ private fun ProjectSessions(model: AppModel, projectId: String, terminal: (Strin
                             }
                             KodosiMenu(choosing, { choosing = false }) {
                                 mine.forEach { session ->
-                                    KodosiMenuItem(text = { MySession(session) }, onClick = {
-                                        choosing = false
-                                        add(session)
-                                    })
+                                    Item(
+                                        session.name,
+                                        detail = session.projectName?.let { stringResource(R.string.in_project, it) }
+                                            ?: session.hostName ?: stringResource(R.string.remote_computer),
+                                        leading = {
+                                            AgentMark(session.agent, 24.dp, account = session.programAccount)
+                                        }
+                                    ) { add(session) }
                                 }
                             }
                         }
@@ -674,24 +649,6 @@ private fun FriendOnlyNote(name: String, asked: Boolean, add: () -> Unit, modifi
             Text(stringResource(R.string.request_sent), style = KodosiType.footnote, color = colors.inkMuted)
         } else {
             KodosiTextButton(onClick = add) { Text(stringResource(R.string.add_friend)) }
-        }
-    }
-}
-
-@Composable
-private fun MySession(session: RuntimeSession) {
-    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-        AgentMark(session.agent, 24.dp, account = session.programAccount)
-        Column {
-            Text(session.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(
-                session.projectName?.let { stringResource(R.string.in_project, it) }
-                    ?: session.hostName ?: stringResource(R.string.remote_computer),
-                style = KodosiType.footnote,
-                color = KodosiTheme.colors.inkMuted,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
         }
     }
 }

@@ -62,7 +62,6 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
@@ -81,7 +80,6 @@ import com.kodosi.mobile.ui.AgentMark
 import com.kodosi.mobile.ui.AppIcon
 import com.kodosi.mobile.ui.AppSymbol
 import com.kodosi.mobile.ui.KodosiMenu
-import com.kodosi.mobile.ui.KodosiMenuItem
 import com.kodosi.mobile.ui.KodosiTheme
 import com.kodosi.mobile.ui.KodosiType
 import com.kodosi.mobile.ui.LatestKey
@@ -95,6 +93,7 @@ import com.kodosi.mobile.ui.fade
 import com.kodosi.mobile.ui.raised
 import com.kodosi.mobile.ui.rememberEndFollowing
 import com.kodosi.mobile.ui.snappy
+import com.kodosi.mobile.ui.spokenAction
 import com.kodosi.mobile.ui.tint
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -714,17 +713,26 @@ internal fun MessageActions(
     val haptics = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
     val holding by rememberUpdatedState(hold)
-    val copyLabel = stringResource(R.string.copy)
     val drafts = LocalDraftActions.current
-    val quoteLabel = stringResource(R.string.chat_quote)
-    val draftLabel = stringResource(R.string.chat_use_draft)
     val reads = MessageReader.reading == text
     val copies = !live && text.isNotEmpty()
     var menu by remember { mutableStateOf(false) }
     var pressed by remember { mutableStateOf(IntOffset.Zero) }
     var selecting by remember { mutableStateOf(false) }
     val selection = remember { SelectionState() }
-    val copy = { context.copyText(text) }
+    val actions = buildList {
+        add(MessageAction(stringResource(R.string.copy)) { context.copyText(text) })
+        add(MessageAction(stringResource(R.string.select_text)) { selecting = true })
+        if (drafts != null) {
+            add(MessageAction(stringResource(R.string.chat_quote)) { drafts.quote(text) })
+            add(MessageAction(stringResource(R.string.chat_use_draft), drafts.empty) { drafts.reuse(text) })
+        }
+        add(
+            MessageAction(stringResource(if (reads) R.string.stop_reading else R.string.read_aloud)) {
+                if (reads) MessageReader.stop() else scope.launch { MessageReader.read(context, text) }
+            }
+        )
+    }
     LaunchedEffect(selecting) {
         if (!selecting) return@LaunchedEffect
         withFrameNanos {}
@@ -732,80 +740,28 @@ internal fun MessageActions(
         snapshotFlow { selection.selectedTexts.isEmpty() }.first { it }
         selecting = false
     }
+    val hears = Modifier.pointerInput(text) {
+        detectTapGestures(onLongPress = {
+            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+            holding()
+            pressed = it.round()
+            menu = true
+        })
+    }
     Box(
         modifier.semantics(mergeDescendants = true) {
-            if (copies) {
-                customActions = buildList {
-                    add(
-                        CustomAccessibilityAction(copyLabel) {
-                            copy()
-                            true
-                        }
-                    )
-                    if (drafts != null) {
-                        add(
-                            CustomAccessibilityAction(quoteLabel) {
-                                drafts.quote(text)
-                                true
-                            }
-                        )
-                        if (drafts.empty) {
-                            add(
-                                CustomAccessibilityAction(draftLabel) {
-                                    drafts.reuse(text)
-                                    true
-                                }
-                            )
-                        }
-                    }
-                }
-            }
-        }
-            .then(
-                if (!copies || selecting) {
-                    Modifier
-                } else {
-                    Modifier.pointerInput(text) {
-                        detectTapGestures(onLongPress = {
-                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                            holding()
-                            pressed = it.round()
-                            menu = true
-                        })
-                    }
-                }
-            )
+            if (copies) customActions = actions.filter { it.enabled }.map { spokenAction(it.title, it.run) }
+        }.then(if (copies && !selecting) hears else Modifier)
     ) {
         if (selecting) SelectionContainer(selection) { content() } else content()
         Box(Modifier.absoluteOffset { pressed }) {
             KodosiMenu(menu, { menu = false }) {
-                KodosiMenuItem(text = { Text(copyLabel) }, onClick = {
-                    menu = false
-                    copy()
-                })
-                KodosiMenuItem(text = { Text(stringResource(R.string.select_text)) }, onClick = {
-                    menu = false
-                    selecting = true
-                })
-                if (drafts != null) {
-                    KodosiMenuItem(text = { Text(quoteLabel) }, onClick = {
-                        menu = false
-                        drafts.quote(text)
-                    })
-                    KodosiMenuItem(text = { Text(draftLabel) }, enabled = drafts.empty, onClick = {
-                        menu = false
-                        drafts.reuse(text)
-                    })
-                }
-                KodosiMenuItem(text = {
-                    Text(stringResource(if (reads) R.string.stop_reading else R.string.read_aloud))
-                }, onClick = {
-                    menu = false
-                    if (reads) MessageReader.stop() else scope.launch { MessageReader.read(context, text) }
-                })
+                actions.forEach { Item(it.title, enabled = it.enabled, choose = it.run) }
             }
         }
     }
 }
+
+private class MessageAction(val title: String, val enabled: Boolean = true, val run: () -> Unit)
 
 internal val MineShape = RoundedCornerShape(topStart = 14.dp, topEnd = 14.dp, bottomStart = 14.dp, bottomEnd = 4.dp)

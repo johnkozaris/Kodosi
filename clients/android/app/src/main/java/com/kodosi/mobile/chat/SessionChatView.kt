@@ -207,7 +207,7 @@ fun SessionChatView(
                     },
                     changesAgent = session.changesAgent(),
                     goOn = if (session.offersContinue) {
-                        { scope.launch { model.runAction { model.sessions.act("session.continue", session) } } }
+                        { model.act { model.sessions.act("session.continue", session) } }
                     } else {
                         null
                     }

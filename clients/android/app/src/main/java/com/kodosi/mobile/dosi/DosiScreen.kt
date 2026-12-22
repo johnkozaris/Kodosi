@@ -112,13 +112,13 @@ import com.kodosi.mobile.ui.ErrorNote
 import com.kodosi.mobile.ui.KodosiButton
 import com.kodosi.mobile.ui.KodosiField
 import com.kodosi.mobile.ui.KodosiMenu
-import com.kodosi.mobile.ui.KodosiMenuItem
 import com.kodosi.mobile.ui.KodosiTextButton
 import com.kodosi.mobile.ui.KodosiTheme
 import com.kodosi.mobile.ui.KodosiType
 import com.kodosi.mobile.ui.LatestKey
 import com.kodosi.mobile.ui.LinkOpener
 import com.kodosi.mobile.ui.LocalLinkOpener
+import com.kodosi.mobile.ui.MenuKey
 import com.kodosi.mobile.ui.MessageComposer
 import com.kodosi.mobile.ui.OfflineNote
 import com.kodosi.mobile.ui.PageHeader
@@ -272,7 +272,6 @@ fun DosiScreen(
     LaunchedEffect(state.items.lastOrNull()?.id, state.busy, visible) {
         if (visible) model.dosi.see()
     }
-    var dosiMenu by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize().imePadding()) {
         if (!compactIme()) {
             PageHeader(stringResource(R.string.dosi), back, actions = {
@@ -281,14 +280,8 @@ fun DosiScreen(
                 }
                 ActionIcon(AppSymbol.COMPOSE, R.string.new_chat, { renewing = true }, enabled = state.connected)
                 if (rows.isNotEmpty()) {
-                    Box {
-                        ActionIcon(AppSymbol.MENU, R.string.more, { dosiMenu = true }, open = dosiMenu)
-                        KodosiMenu(dosiMenu, { dosiMenu = false }) {
-                            KodosiMenuItem(text = { Text(stringResource(R.string.chat_find)) }, onClick = {
-                                dosiMenu = false
-                                finding = true
-                            })
-                        }
+                    MenuKey(AppSymbol.MENU, R.string.more) {
+                        Item(stringResource(R.string.chat_find)) { finding = true }
                     }
                 }
             })
@@ -310,7 +303,7 @@ fun DosiScreen(
             ) {
                 if (state.earlier) {
                     item(key = "earlier") {
-                        KodosiTextButton(onClick = { scope.launch { model.runAction { model.dosi.earlier() } } }) {
+                        KodosiTextButton(onClick = { model.act { model.dosi.earlier() } }) {
                             Text(stringResource(R.string.load_older))
                         }
                     }
@@ -501,13 +494,8 @@ fun DosiScreen(
                         AppIcon(AppSymbol.CHEVRONS, tint = KodosiTheme.colors.inkFaint)
                     }
                 }
-                KodosiMenu(choosing, onDismissRequest = { choosing = false }) {
-                    computers.forEach { option ->
-                        KodosiMenuItem(text = { Text(option.name) }, onClick = {
-                            model.dosi.pick(option.device)
-                            choosing = false
-                        })
-                    }
+                KodosiMenu(choosing, { choosing = false }) {
+                    computers.forEach { option -> Item(option.name) { model.dosi.pick(option.device) } }
                 }
             }
         }

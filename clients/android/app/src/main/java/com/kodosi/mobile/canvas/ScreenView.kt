@@ -58,7 +58,6 @@ import com.kodosi.mobile.ui.AppIcon
 import com.kodosi.mobile.ui.AppSymbol
 import com.kodosi.mobile.ui.DarkColors
 import com.kodosi.mobile.ui.KodosiMenu
-import com.kodosi.mobile.ui.KodosiMenuItem
 import com.kodosi.mobile.ui.KodosiTheme
 import com.kodosi.mobile.ui.KodosiType
 import com.kodosi.mobile.ui.ReconnectingNotice
@@ -310,24 +309,14 @@ private fun ScreenSources(feed: ScreenFeed, modifier: Modifier) {
             )
             AppIcon(AppSymbol.CHEVRON_DOWN, Modifier.size(10.dp), tint = colors.inkFaint)
         }
-        KodosiMenu(choosing, onDismissRequest = { choosing = false }) {
+        KodosiMenu(choosing, { choosing = false }) {
             displays.forEachIndexed { index, display ->
-                KodosiMenuItem(text = { Text(numbered[index]) }, onClick = {
-                    choosing = false
-                    feed.show(ScreenFeed.Source("display", display.id))
-                })
+                Item(numbered[index]) { feed.show(ScreenFeed.Source("display", display.id)) }
             }
             windows.forEach { window ->
-                KodosiMenuItem(text = {
-                    Text(
-                        if (window.title.isBlank()) window.app else "${window.title} – ${window.app}",
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }, onClick = {
-                    choosing = false
+                Item(if (window.title.isBlank()) window.app else "${window.title} – ${window.app}") {
                     feed.show(ScreenFeed.Source("window", window.id))
-                })
+                }
             }
         }
     }

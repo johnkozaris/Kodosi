@@ -328,7 +328,7 @@ fun NewSessionSheet(model: AppModel, request: NewSessionRequest, dismiss: () -> 
                                             state.agent == null,
                                             enabled = state.loaded && !busy
                                         ) {
-                                            scope.launch { model.runAction { launcher.chooseAgent(null) } }
+                                            model.act { launcher.chooseAgent(null) }
                                         }
                                     }
                                     programs.forEach { entry ->
@@ -337,7 +337,7 @@ fun NewSessionSheet(model: AppModel, request: NewSessionRequest, dismiss: () -> 
                                             entry.agent == state.agent,
                                             enabled = !busy
                                         ) {
-                                            scope.launch { model.runAction { launcher.chooseAgent(entry.agent) } }
+                                            model.act { launcher.chooseAgent(entry.agent) }
                                         }
                                     }
                                 }
@@ -552,7 +552,7 @@ private fun LauncherOptions(
             },
             enabled = enabled
         ) {
-            scope.launch { model.runAction { launcher.choose(pick.copy(account = it)) } }
+            model.act { launcher.choose(pick.copy(account = it)) }
         }
     }
     val catalog = picker.catalog
@@ -576,7 +576,7 @@ private fun LauncherOptions(
                     }
                 }
             )
-            scope.launch { model.runAction { launcher.choose(change) } }
+            model.act { launcher.choose(change) }
         }
     }
     val efforts = catalog?.levels(pick.model).orEmpty()
@@ -588,7 +588,7 @@ private fun LauncherOptions(
             leading = { IconTile(AppSymbol.GAUGE, TileTint.amber) },
             enabled = enabled
         ) {
-            scope.launch { model.runAction { launcher.choose(pick.copy(effort = it.ifBlank { null })) } }
+            model.act { launcher.choose(pick.copy(effort = it.ifBlank { null })) }
         }
     }
     val contexts = catalog?.contexts(pick.model).orEmpty()
@@ -605,14 +605,14 @@ private fun LauncherOptions(
             subtitle = costsMore.takeIf { context?.costsMore == true },
             details = mapOf("" to ownWindow) + contexts.filter { it.costsMore }.associate { it.id to costsMore }
         ) {
-            scope.launch { model.runAction { launcher.choose(pick.copy(context = it.ifBlank { null })) } }
+            model.act { launcher.choose(pick.copy(context = it.ifBlank { null })) }
         }
     }
     if (agent.fast) {
         SwitchRow(
             stringResource(R.string.agent_fast),
             pick.fast,
-            { on -> scope.launch { model.runAction { launcher.choose(pick.copy(fast = on)) } } },
+            { on -> model.act { launcher.choose(pick.copy(fast = on)) } },
             leading = { IconTile(AppSymbol.BOLT, AgentKind.of(agent.agent).tint()) },
             subtitle = stringResource(R.string.agent_fast_detail),
             enabled = enabled
@@ -631,7 +631,7 @@ private fun LauncherOptions(
                 "chat" to openingDetail(agent.ownChat, chat = true)
             )
         ) {
-            scope.launch { model.runAction { launcher.choose(pick.copy(chat = it == "chat")) } }
+            model.act { launcher.choose(pick.copy(chat = it == "chat")) }
         }
     }
     val permissions = pick.permissions?.takeIf(agent.permissions::contains) ?: agent.defaultPermissions
@@ -644,7 +644,7 @@ private fun LauncherOptions(
             enabled = enabled,
             details = agent.permissions.associate { it.name to it.detail(AgentKind.of(agent.agent)) }
         ) {
-            scope.launch { model.runAction { launcher.choose(pick.copy(permissions = AgentPermissions.valueOf(it))) } }
+            model.act { launcher.choose(pick.copy(permissions = AgentPermissions.valueOf(it))) }
         }
     }
     val output = pick.output?.takeIf(agent.outputs::contains) ?: agent.defaultOutput
@@ -658,7 +658,7 @@ private fun LauncherOptions(
             enabled = enabled,
             details = outputs.associate { it.name to it.detail() }
         ) {
-            scope.launch { model.runAction { launcher.choose(pick.copy(output = AgentOutput.valueOf(it))) } }
+            model.act { launcher.choose(pick.copy(output = AgentOutput.valueOf(it))) }
         }
     }
     if (state.loadingUsage && agent.reportsUsage && agent.accounts.any { it.identity != null }) {

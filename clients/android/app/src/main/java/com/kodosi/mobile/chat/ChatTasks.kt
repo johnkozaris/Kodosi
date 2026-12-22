@@ -2,7 +2,6 @@ package com.kodosi.mobile.chat
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,7 +18,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -63,12 +61,9 @@ internal fun ChatTasks(tasks: List<ChatTask>, modifier: Modifier = Modifier) {
         modifier.fillMaxWidth().raised(colors, RoundedCornerShape(Radius.control)).padding(horizontal = 12.dp)
     ) {
         Row(
-            Modifier.fillMaxWidth().heightIn(min = 44.dp).clickable(
-                remember { MutableInteractionSource() },
-                indication = null,
-                role = Role.Button,
-                onClickLabel = action
-            ) { open = !open }.semantics(mergeDescendants = true) { contentDescription = spoken },
+            Modifier.fillMaxWidth().heightIn(min = 44.dp)
+                .clickable(null, null, role = Role.Button, onClickLabel = action) { open = !open }
+                .semantics(mergeDescendants = true) { contentDescription = spoken },
             verticalAlignment = Alignment.CenterVertically
         ) {
             AppIcon(AppSymbol.TASKS, Modifier.size(12.dp), tint = colors.inkMuted)
@@ -123,12 +118,8 @@ internal fun ChatHelpers(helpers: List<ChatHelper>, agent: AgentKind, modifier: 
         modifier.fillMaxWidth().raised(colors, RoundedCornerShape(Radius.control)).padding(horizontal = 12.dp)
     ) {
         Row(
-            Modifier.fillMaxWidth().heightIn(min = 44.dp).clickable(
-                remember { MutableInteractionSource() },
-                indication = null,
-                role = Role.Button,
-                onClickLabel = action
-            ) { open = !open },
+            Modifier.fillMaxWidth().heightIn(min = 44.dp)
+                .clickable(null, null, role = Role.Button, onClickLabel = action) { open = !open },
             verticalAlignment = Alignment.CenterVertically
         ) {
             AppIcon(AppSymbol.AGENTS, Modifier.size(12.dp), tint = colors.inkMuted)
@@ -177,13 +168,7 @@ private fun HelperLine(helper: ChatHelper, agent: AgentKind, says: Boolean, pres
         if (helper.said.isEmpty()) {
             row
         } else {
-            row.clickable(
-                remember { MutableInteractionSource() },
-                indication = null,
-                role = Role.Button,
-                onClickLabel = action,
-                onClick = press
-            )
+            row.clickable(null, null, role = Role.Button, onClickLabel = action, onClick = press)
         }
     ) {
         AgentMark(agent, 18.dp, activity = MarkActivity.WORKING)

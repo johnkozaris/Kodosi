@@ -1,15 +1,9 @@
 package com.kodosi.mobile.ui
 
 import androidx.annotation.StringRes
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsFocusedAsState
-import androidx.compose.foundation.interaction.collectIsHoveredAsState
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -47,7 +41,6 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.scale
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.vector.PathParser
@@ -132,64 +125,33 @@ fun ActionIcon(
     solid: Boolean = false
 ) {
     val colors = KodosiTheme.colors
-    val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
-    val hovered by interaction.collectIsHoveredAsState()
-    val focused by interaction.collectIsFocusedAsState()
-    val scale by animateFloatAsState(
-        if (pressed && !colors.paper) 0.9f else 1f,
-        snappy(),
-        label = "icon press"
-    )
+    val touch = rememberTouch()
     Box(
-        modifier.size(maxOf(48.dp, face)).clickable(
-            interaction,
-            indication = null,
-            enabled = enabled,
-            role = Role.Button,
-            onClick = onClick
-        ),
+        modifier.size(maxOf(48.dp, face))
+            .clickable(touch.source, null, enabled = enabled, role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
         val shape = RoundedCornerShape(face * 0.28f)
         Box(
-            Modifier.size(face).graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-            }
+            Modifier.size(face).sinking(touch.pressed, to = 0.9f)
                 .then(
                     if (open) {
                         Modifier.raised(colors, shape, fill = colors.lifted)
                     } else {
-                        Modifier.background(
-                            colors.ink.copy(
-                                alpha = if (pressed) {
-                                    0.13f
-                                } else if (hovered || focused) {
-                                    0.08f
-                                } else {
-                                    0f
-                                }
-                            ),
-                            shape
-                        )
+                        Modifier.background(colors.haze(touch.pressed, touch.lit), shape)
                     }
                 )
-                .border(1.5.dp, if (focused) colors.accent.copy(alpha = 0.55f) else Color.Transparent, shape),
+                .ring(touch.focused, shape),
             contentAlignment = Alignment.Center
         ) {
             AppIcon(
                 symbol,
                 Modifier.size(if (face <= 24.dp) 11.dp else 14.dp),
                 description = stringResource(label),
-                tint = if (!enabled) {
-                    colors.inkFaint
-                } else if (open || hovered ||
-                    pressed
-                ) {
-                    colors.ink
-                } else {
-                    colors.inkMuted
+                tint = when {
+                    !enabled -> colors.inkFaint
+                    open || touch.hovered || touch.pressed -> colors.ink
+                    else -> colors.inkMuted
                 },
                 solid = solid
             )

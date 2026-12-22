@@ -159,9 +159,7 @@ fun PeopleScreen(
                         }
                         val answering = person.handle in sending
                         KodosiTextButton(onClick = {
-                            scope.launch {
-                                model.runAction { model.people.act("friends.request.reject", person.handle) }
-                            }
+                            model.act { model.people.act("friends.request.reject", person.handle) }
                         }, enabled = !answering) { Text(stringResource(R.string.decline)) }
                         KodosiButton(
                             onClick = { befriend("friends.request.accept", person.handle) },
@@ -196,9 +194,7 @@ fun PeopleScreen(
                 Box(Modifier.animateItem(fade(), snappy(), fade())) {
                     ListLine(person.name, subtitle = "@${person.handle}") {
                         KodosiTextButton(onClick = {
-                            scope.launch {
-                                model.runAction { model.people.act("friends.request.cancel", person.handle) }
-                            }
+                            model.act { model.people.act("friends.request.cancel", person.handle) }
                         }) {
                             Text(stringResource(R.string.cancel_request))
                         }
@@ -217,7 +213,7 @@ fun PeopleScreen(
                 Box(Modifier.animateItem(fade(), snappy(), fade())) {
                     ListLine(person.name, subtitle = "@${person.handle}") {
                         KodosiTextButton(onClick = {
-                            scope.launch { model.runAction { model.people.act("friends.unblock", person.handle) } }
+                            model.act { model.people.act("friends.unblock", person.handle) }
                         }) {
                             Text(stringResource(R.string.unblock))
                         }
@@ -331,12 +327,10 @@ fun BlockDialog(model: AppModel, person: Person, dismiss: () -> Unit, blocked: (
         stringResource(R.string.block),
         dismiss,
         {
-            scope.launch {
-                model.runAction {
-                    model.people.act("friends.block", person.handle)
-                    dismiss()
-                    blocked()
-                }
+            model.act {
+                model.people.act("friends.block", person.handle)
+                dismiss()
+                blocked()
             }
         },
         destructive = true
@@ -607,12 +601,10 @@ fun FriendScreen(model: AppModel, id: String, back: () -> Unit, terminal: (Strin
             stringResource(R.string.remove_friend),
             { removing = false },
             {
-                scope.launch {
-                    model.runAction {
-                        model.people.act("friends.remove", person.handle)
-                        removing = false
-                        back()
-                    }
+                model.act {
+                    model.people.act("friends.remove", person.handle)
+                    removing = false
+                    back()
                 }
             },
             destructive = true

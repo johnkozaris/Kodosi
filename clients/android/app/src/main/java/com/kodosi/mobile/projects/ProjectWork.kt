@@ -30,7 +30,6 @@ import com.kodosi.mobile.people.BlockDialog
 import com.kodosi.mobile.people.Person
 import com.kodosi.mobile.people.ReportDialog
 import com.kodosi.mobile.runtime.failureOf
-import com.kodosi.mobile.ui.ActionIcon
 import com.kodosi.mobile.ui.AppIcon
 import com.kodosi.mobile.ui.AppSymbol
 import com.kodosi.mobile.ui.CheckRow
@@ -41,13 +40,12 @@ import com.kodosi.mobile.ui.KodosiButton
 import com.kodosi.mobile.ui.KodosiCard
 import com.kodosi.mobile.ui.KodosiDialog
 import com.kodosi.mobile.ui.KodosiField
-import com.kodosi.mobile.ui.KodosiMenu
-import com.kodosi.mobile.ui.KodosiMenuItem
 import com.kodosi.mobile.ui.KodosiTextButton
 import com.kodosi.mobile.ui.KodosiTheme
 import com.kodosi.mobile.ui.KodosiType
 import com.kodosi.mobile.ui.ListLine
 import com.kodosi.mobile.ui.LocalLinkOpener
+import com.kodosi.mobile.ui.MenuKey
 import com.kodosi.mobile.ui.PersonAvatar
 import com.kodosi.mobile.ui.ProgressCaption
 import com.kodosi.mobile.ui.SectionTitle
@@ -98,7 +96,7 @@ fun ProjectTasks(model: AppModel, projectId: String, snapshot: ProjectSnapshot?,
                             Text(it, style = KodosiType.footnote, color = KodosiTheme.colors.inkMuted)
                         }
                         TaskActions(task, close = { closing = task }) { change ->
-                            scope.launch { model.runAction { model.projects.updateTask(projectId, task, change) } }
+                            model.act { model.projects.updateTask(projectId, task, change) }
                         }
                     }
                 }
@@ -299,25 +297,9 @@ fun ProjectInfo(model: AppModel, projectId: String, left: () -> Unit) {
                     KodosiTextButton(onClick = { removing = member }) { Text(stringResource(R.string.remove)) }
                 }
                 if (member.userId != account.userId) {
-                    var actions by remember { mutableStateOf(false) }
-                    Box {
-                        ActionIcon(AppSymbol.MORE, R.string.more, { actions = true }, open = actions)
-                        KodosiMenu(actions, { actions = false }) {
-                            KodosiMenuItem(
-                                text = { Text(stringResource(R.string.report), color = KodosiTheme.colors.danger) },
-                                onClick = {
-                                    actions = false
-                                    reporting = member.person
-                                }
-                            )
-                            KodosiMenuItem(
-                                text = { Text(stringResource(R.string.block), color = KodosiTheme.colors.danger) },
-                                onClick = {
-                                    actions = false
-                                    blocking = member.person
-                                }
-                            )
-                        }
+                    MenuKey(AppSymbol.MORE, R.string.more) {
+                        Item(stringResource(R.string.report), danger = true) { reporting = member.person }
+                        Item(stringResource(R.string.block), danger = true) { blocking = member.person }
                     }
                 }
             }
@@ -345,7 +327,7 @@ fun ProjectInfo(model: AppModel, projectId: String, left: () -> Unit) {
         items(invitable, key = { "friend-${it.userId}" }) { friend ->
             ListLine(friend.name, leading = { PersonAvatar(friend.name, friend.userId) }) {
                 KodosiTextButton(onClick = {
-                    scope.launch { model.runAction { model.projects.invite(projectId, friend.userId) } }
+                    model.act { model.projects.invite(projectId, friend.userId) }
                 }) { Text(stringResource(R.string.invite)) }
             }
         }
@@ -381,12 +363,10 @@ fun ProjectInfo(model: AppModel, projectId: String, left: () -> Unit) {
             stringResource(if (owner) R.string.delete else R.string.leave_project),
             { confirming = false },
             {
-                scope.launch {
-                    model.runAction {
-                        model.projects.leave(projectId, delete = owner)
-                        confirming = false
-                        left()
-                    }
+                model.act {
+                    model.projects.leave(projectId, delete = owner)
+                    confirming = false
+                    left()
                 }
             },
             destructive = true
@@ -400,7 +380,7 @@ fun ProjectInfo(model: AppModel, projectId: String, left: () -> Unit) {
             { clearing = false },
             {
                 clearing = false
-                scope.launch { model.runAction { model.projects.clearChat(projectId) } }
+                model.act { model.projects.clearChat(projectId) }
             },
             destructive = true
         )
@@ -409,11 +389,9 @@ fun ProjectInfo(model: AppModel, projectId: String, left: () -> Unit) {
         ConfirmDialog(stringResource(R.string.remove), member.name, stringResource(R.string.remove), {
             removing = null
         }, {
-            scope.launch {
-                model.runAction {
-                    model.projects.removeMember(projectId, member.userId)
-                    removing = null
-                }
+            model.act {
+                model.projects.removeMember(projectId, member.userId)
+                removing = null
             }
         }, destructive = true)
     }
