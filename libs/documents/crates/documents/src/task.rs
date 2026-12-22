@@ -18,8 +18,8 @@ use tokio::{
 use crate::{
     OpenError, Worker,
     disk::{self, Stamp, hash_of},
+    formats::Opener,
     journal::{Found, Journal},
-    live::Opener,
     memory::{self, Memory, Remembered},
     watch::{State, Watch},
 };

@@ -1,6 +1,6 @@
 mod disk;
+mod formats;
 mod journal;
-mod live;
 mod memory;
 mod task;
 mod watch;
@@ -17,7 +17,7 @@ use std::{
 
 pub use document::Viewer;
 use document::{ClosedReason, Input, PipeId};
-pub use live::{Formats, Opener, format};
+pub use formats::{Formats, Opener, format};
 use memory::Memory;
 use sha2::{Digest as _, Sha256};
 use task::Command;
