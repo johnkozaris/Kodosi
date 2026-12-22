@@ -7,11 +7,6 @@ struct ChatSettingsKey: View {
 
     var body: some View {
         Button {
-            #if os(iOS)
-                if !open {
-                    chat.askSettings()
-                }
-            #endif
             open.toggle()
         } label: {
             Image(icon: .settings).font(mac: 11.5, ios: .footnote, weight: .semibold)
@@ -152,7 +147,8 @@ private struct ChatSettingRow: View {
                     .multilineTextAlignment(.trailing)
                     .frame(width: 150)
                 #if os(iOS)
-                    .keyboardType(setting.kind == .number ? .decimalPad : .default)
+                    .keyboardType(setting.kind == .number ? .numbersAndPunctuation : .default)
+                    .submitLabel(.done)
                 #endif
                     .onSubmit {
                         if draft != setting.value {
