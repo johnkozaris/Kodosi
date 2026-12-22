@@ -559,6 +559,7 @@
     <string name="opens_in_chat_detail">Μπορείτε να περάσετε στο τερματικό οποιαδήποτε στιγμή.</string>
     <string name="opens_in_own_terminal_detail">Η δική του εφαρμογή τρέχει στο τερματικό.</string>
     <string name="opens_in_own_chat_detail">Δουλεύει στη συνομιλία, σε ξεχωριστή συζήτηση.</string>
+    <string name="agent_separate_chat">Στο %1$s, η συνομιλία και το τερματικό χρησιμοποιούν ξεχωριστές συζητήσεις.</string>
     <string name="agents_open_in">Οι agents ανοίγουν σε</string>
     <string name="view_varies">Δεν είναι ίδιο για όλους τους agents.</string>
     <string name="agent_ask">Ερώτηση</string>

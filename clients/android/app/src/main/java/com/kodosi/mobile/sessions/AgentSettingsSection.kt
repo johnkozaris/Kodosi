@@ -159,6 +159,16 @@ internal fun AgentSettingsSection(model: AppModel, session: RuntimeSession) {
     }
 }
 
+@Composable
+internal fun openingDetail(ownChat: Boolean, chat: Boolean): String = stringResource(
+    when {
+        ownChat && chat -> R.string.opens_in_own_chat_detail
+        ownChat -> R.string.opens_in_own_terminal_detail
+        chat -> R.string.opens_in_chat_detail
+        else -> R.string.opens_in_terminal_detail
+    }
+)
+
 internal val AgentPermissions.symbol: AppSymbol
     get() = when (this) {
         AgentPermissions.ASK -> AppSymbol.ASK

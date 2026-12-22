@@ -550,6 +550,7 @@
     <string name="opens_in_chat_detail">いつでもターミナルに切り替えられます。</string>
     <string name="opens_in_own_terminal_detail">専用のアプリがターミナルで動きます。</string>
     <string name="opens_in_own_chat_detail">チャットで、別の会話として動きます。</string>
+    <string name="agent_separate_chat">%1$s ではチャットとターミナルの会話は別々です。</string>
     <string name="agents_open_in">エージェントを開く場所</string>
     <string name="view_varies">エージェントによって異なります。</string>
     <string name="agent_ask">確認</string>

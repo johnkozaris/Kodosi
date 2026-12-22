@@ -4,7 +4,6 @@ import android.icu.text.MeasureFormat
 import android.icu.util.Measure
 import android.icu.util.MeasureUnit
 import androidx.activity.compose.BackHandler
-import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
@@ -684,8 +683,8 @@ private fun LauncherOptions(
             leading = { IconTile(if (chat) AppSymbol.CHAT else AppSymbol.TERMINAL, AgentKind.of(agent.agent).tint()) },
             enabled = enabled && !chatOnly,
             details = mapOf(
-                "terminal" to stringResource(openingDetail(agent.ownChat, chat = false)),
-                "chat" to stringResource(openingDetail(agent.ownChat, chat = true))
+                "terminal" to openingDetail(agent.ownChat, chat = false),
+                "chat" to openingDetail(agent.ownChat, chat = true)
             )
         ) {
             scope.launch { model.runAction { launcher.choose(pick.copy(chat = it == "chat")) } }
@@ -797,11 +796,3 @@ private fun minuteWindow(minutes: Int, width: MeasureFormat.FormatWidth): String
 private const val WAKE = "wake:"
 private const val DAY_HOURS = 24
 private const val WEEK_HOURS = 7 * DAY_HOURS
-
-@StringRes
-private fun openingDetail(ownChat: Boolean, chat: Boolean): Int = when {
-    ownChat && chat -> R.string.opens_in_own_chat_detail
-    ownChat -> R.string.opens_in_own_terminal_detail
-    chat -> R.string.opens_in_chat_detail
-    else -> R.string.opens_in_terminal_detail
-}

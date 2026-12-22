@@ -550,6 +550,7 @@
     <string name="opens_in_chat_detail">你可以随时切换到终端。</string>
     <string name="opens_in_own_terminal_detail">它自己的应用在终端中运行。</string>
     <string name="opens_in_own_chat_detail">在聊天中工作，使用单独的对话。</string>
+    <string name="agent_separate_chat">%1$s 的聊天和终端使用不同的对话。</string>
     <string name="agents_open_in">Agent 打开位置</string>
     <string name="view_varies">各个 Agent 不同。</string>
     <string name="agent_ask">询问</string>

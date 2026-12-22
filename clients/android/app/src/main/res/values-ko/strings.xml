@@ -550,6 +550,7 @@
     <string name="opens_in_chat_detail">언제든 터미널로 바꿀 수 있어요.</string>
     <string name="opens_in_own_terminal_detail">자체 앱이 터미널에서 실행됩니다.</string>
     <string name="opens_in_own_chat_detail">채팅에서 별도의 대화로 작업해요.</string>
+    <string name="agent_separate_chat">%1$s에서는 채팅과 터미널의 대화가 별개입니다.</string>
     <string name="agents_open_in">에이전트를 여는 곳</string>
     <string name="view_varies">에이전트마다 달라요.</string>
     <string name="agent_ask">묻기</string>

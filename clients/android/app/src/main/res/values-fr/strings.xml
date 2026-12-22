@@ -568,6 +568,7 @@
     <string name="opens_in_chat_detail">Vous pouvez passer au terminal à tout moment.</string>
     <string name="opens_in_own_terminal_detail">Sa propre app s’exécute dans le terminal.</string>
     <string name="opens_in_own_chat_detail">Travaille dans le chat, dans une conversation à part.</string>
+    <string name="agent_separate_chat">%1$s utilise des conversations distinctes dans le chat et le terminal.</string>
     <string name="agents_open_in">Les agents s’ouvrent dans</string>
     <string name="view_varies">Pas le même pour tous les agents.</string>
     <string name="agent_ask">Demander</string>
