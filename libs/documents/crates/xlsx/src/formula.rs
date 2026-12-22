@@ -160,11 +160,10 @@ fn quoted_end(letters: &[char], start: usize) -> usize {
     index
 }
 
-fn sheet_token(token: &[char]) -> String {
-    match token {
-        ['\'', name @ .., '\''] => name.iter().collect::<String>().replace("''", "'"),
-        _ => token.iter().collect(),
-    }
+pub(crate) fn sheet_name(token: &str) -> String {
+    token
+        .strip_circumfix('\'', '\'')
+        .map_or_else(|| token.to_owned(), |s| s.replace("''", "'"))
 }
 
 fn renamed_sheet(sheet: &str, names: &SheetEdits) -> Option<String> {
@@ -190,7 +189,7 @@ fn rewrite(formula: &str, edit: Edit<'_>) -> String {
         let first = letters[index];
         match first {
             '"' | '\'' => index = quoted_end(&letters, start),
-            '[' if matches!(edit, Edit::Sheets(_)) => {
+            '[' => {
                 while index < letters.len() {
                     let c = letters[index];
                     index += 1;
@@ -198,8 +197,10 @@ fn rewrite(formula: &str, edit: Edit<'_>) -> String {
                         break;
                     }
                 }
-                out.extend(&letters[start..index]);
-                continue;
+                // Keep the workbook qualifier attached so a local shift never moves [2]Data!A1.
+                while index < letters.len() && is_name_letter(letters[index]) {
+                    index += 1;
+                }
             }
             c if is_name_letter(c) => {
                 while index < letters.len() && is_name_letter(letters[index]) {
@@ -229,6 +230,7 @@ fn rewrite(formula: &str, edit: Edit<'_>) -> String {
             }
         }
         if first != '"' && letters.get(index) == Some(&'!') {
+            let sheet_token = |token: &[char]| sheet_name(&token.iter().collect::<String>());
             let sheet = match split {
                 Some(colon) => format!(
                     "{}:{}",
@@ -380,7 +382,7 @@ pub(crate) fn shift_formula(
     columns: Option<Shift>,
 ) -> String {
     map_references(formula, &|named, first, second| {
-        let here = named.map_or(own_sheet, |named| named == sheet);
+        let here = named.map_or(own_sheet, |named| named.eq_ignore_ascii_case(sheet));
         if !here {
             return Some((first, second));
         }
@@ -505,6 +507,10 @@ mod tests {
     #[test]
     fn inserted_rows_move_references_below_them() {
         assert_eq!(rows("A1+A5", 2, 3), "A1+A8");
+        assert_eq!(
+            rows("sheet1!A5+[2]Sheet1!A5+Table[A5]", 2, 3),
+            "sheet1!A8+[2]Sheet1!A5+Table[A5]"
+        );
         assert_eq!(rows("SUM($B$2:B9)", 3, 1), "SUM($B$2:B10)");
     }
 

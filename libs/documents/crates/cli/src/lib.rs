@@ -171,14 +171,7 @@ fn read_query(kind: &str, place: Option<&str>) -> Result<Value, Failed> {
             json!({ "kind": "read", "from": from, "to": to })
         }
         ("docx", place) => json!({ "kind": "read", "block": place }),
-        ("xlsx", Some(place)) => match place.split_once('!') {
-            Some((sheet, range)) => json!({ "kind": "read", "sheet": sheet, "range": range }),
-            None if place.contains(':') || is_cell(place) => {
-                json!({ "kind": "read", "range": place })
-            }
-            None => json!({ "kind": "read", "sheet": place }),
-        },
-        ("xlsx", None) => json!({ "kind": "read" }),
+        ("xlsx", place) => json!(xlsx::Query::read(place)),
         ("pptx", place) => json!({ "kind": "read", "slide": place }),
         (_, place) => json!({
             "kind": "read",
@@ -202,11 +195,6 @@ fn lines_of(place: &str) -> Result<(Option<usize>, Option<usize>), Failed> {
             "{place} names no lines. Give a line or lines, such as 12, 10-20 or 10-."
         ))
     })
-}
-
-fn is_cell(place: &str) -> bool {
-    let row = place.trim_start_matches(|letter: char| letter.is_ascii_alphabetic());
-    row.len() < place.len() && !row.is_empty() && row.bytes().all(|digit| digit.is_ascii_digit())
 }
 
 fn ops_change(kind: &str, ops: Value, track: bool, author: &str) -> Value {

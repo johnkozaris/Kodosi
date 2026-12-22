@@ -75,14 +75,14 @@ pub(crate) fn describe(model: &Model, place: &Json) -> Json {
     } else {
         format!("{first}:{last}")
     };
-    let mut described = json!({ "range": format!("{}!{cells}", sheet_name(&sheet.name)) });
+    let mut described = json!({ "range": format!("{}!{cells}", quoted_sheet(&sheet.name)) });
     if place.get("editing").and_then(Json::as_bool) == Some(true) {
         described["editing"] = json!(true);
     }
     described
 }
 
-fn sheet_name(name: &str) -> String {
+fn quoted_sheet(name: &str) -> String {
     if name
         .chars()
         .all(|letter| letter.is_alphanumeric() || letter == '_')

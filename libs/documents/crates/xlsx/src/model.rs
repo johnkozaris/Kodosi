@@ -3,7 +3,10 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde::{Deserialize, Deserializer, Serialize, de::Error as _};
 use serde_json::{Map, json};
 
-use crate::{Op, formula::Shift};
+use crate::{
+    Op,
+    formula::{Shift, grid_range, sheet_name},
+};
 
 pub struct Xlsx;
 
@@ -160,8 +163,9 @@ pub struct Model {
     pub(crate) dates_from_1904: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct DefinedName {
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DefinedName {
     pub(crate) name: String,
     pub(crate) sheet_number: Option<u32>,
     pub(crate) text: String,
@@ -228,6 +232,12 @@ pub struct SheetSource {
     rename_all_fields = "camelCase"
 )]
 pub enum Change {
+    Workbook {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        order: Option<Vec<u32>>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        names: Option<Vec<DefinedName>>,
+    },
     DateSystem {
         date1904: bool,
     },
@@ -333,6 +343,23 @@ pub enum Query {
         range: Option<String>,
     },
     Check,
+}
+
+impl Query {
+    pub fn read(place: Option<&str>) -> Self {
+        let (sheet, range) = match place {
+            None => (None, None),
+            Some(place) if place.ends_with('\'') => (Some(sheet_name(place)), None),
+            Some(place) => match place.rsplit_once('!') {
+                Some((name, range)) => (Some(sheet_name(name)), Some(range.to_owned())),
+                None if place.contains(':') || grid_range(place).is_some() => {
+                    (None, Some(place.to_owned()))
+                }
+                None => (Some(place.to_owned()), None),
+            },
+        };
+        Self::Read { sheet, range }
+    }
 }
 
 impl Model {

@@ -1,5 +1,6 @@
 import {
   CellValueType,
+  getOriginCellValue,
   type ICellData,
   type IObjectMatrixPrimitiveType,
   type Nullable,
@@ -11,6 +12,13 @@ export type CellUpdate = Extract<Change, { kind: "cells" | "clear" | "format" | 
 type Matrix = IObjectMatrixPrimitiveType<Nullable<ICellData>>;
 type Rows<T> = Record<number, Record<number, T>>;
 const EXCEL_ROWS = 1_048_576;
+
+// Single-click typing and pasted rich text may live in the editor document while v is null.
+export function cellValue(cell: Nullable<ICellData>): string | number | boolean | null {
+  const value = getOriginCellValue(cell);
+  if (value == null || value === "") return null;
+  return cell?.t === CellValueType.BOOLEAN ? Boolean(value) : value;
+}
 
 export function cellOf(cell: Cell): ICellData {
   const shown: ICellData = {};
@@ -70,6 +78,7 @@ export function cellPatch(
       const { s: _, ...content } = cell;
       cell = content;
     }
+    if ((cell.v !== undefined || cell.f !== undefined) && matrix[row]?.[column]?.p) cell.p = null;
     (patch[row] ??= {})[column] = cell;
   };
 
@@ -105,7 +114,7 @@ export function cellPatch(
       const cell = line[column];
       if (!cell) continue;
       if (change.kind === "format") put(row, column, { s: style });
-      else if (cell.v != null || cell.f != null || cell.si != null) {
+      else if (cell.v != null || cell.f != null || cell.si != null || cell.p) {
         put(row, column, { v: null, t: null, f: null, si: null });
       }
     }

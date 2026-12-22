@@ -6,7 +6,7 @@ use serde_json::{Value as Json, json};
 
 use crate::{
     calculate::calculated,
-    formula::{MOST_ROWS, cell_name, grid_range, parse_cell},
+    formula::{MOST_COLUMNS, MOST_ROWS, cell_name, grid_range, parse_cell},
     model::{Cell, CellChange, Change, Look, Model, Query, Sheet, Value},
 };
 
@@ -174,8 +174,28 @@ fn contains([top, left, bottom, right]: [u32; 4], row: u32, column: u32) -> bool
 }
 
 impl<'s> Targets<'s> {
-    pub(super) fn add(&mut self, change: &'s Change) {
+    pub(super) fn add(&mut self, change: &'s Change, include_cells: bool) {
         match change {
+            Change::Group { changes } => {
+                for inner in changes {
+                    self.add(inner, include_cells);
+                }
+            }
+            Change::Rows { sheet, at, count } | Change::Columns { sheet, at, count }
+                if *count < 0 =>
+            {
+                let last = at.saturating_add(count.unsigned_abs() - 1);
+                let deleted = if matches!(change, Change::Rows { .. }) {
+                    [*at, 0, last, MOST_COLUMNS - 1]
+                } else {
+                    [0, *at, MOST_ROWS - 1, last]
+                };
+                self.ranges.push((sheet, deleted));
+            }
+            Change::RemoveSheet { sheet } => self
+                .ranges
+                .push((sheet, [0, 0, MOST_ROWS - 1, MOST_COLUMNS - 1])),
+            _ if !include_cells => {}
             Change::Cells { sheet, cells } => self.cells.extend(
                 cells
                     .iter()
@@ -247,25 +267,36 @@ impl<'s> Targets<'s> {
 }
 
 pub(crate) fn check_conflicts(
-    changes: &[Change],
+    change: &Change,
     model: &Model,
     since: &[Ordered<Change>],
+    agent: bool,
 ) -> Result<(), Refused> {
     if since.is_empty() {
         return Ok(());
     }
     let mut requested = Targets::default();
-    for change in changes {
-        requested.add(change);
+    // Both clients and agents must refuse stale structural deletions. The live editor
+    // resolves ordinary concurrent cell edits in its outbox.
+    requested.add(change, agent);
+    if requested.cells.is_empty() && requested.ranges.is_empty() {
+        return Ok(());
     }
     for ordered in since {
         if let Some((id, row, column)) = requested.overlap(&ordered.change) {
             let name = model.sheet(id).map_or(id, |sheet| &sheet.name);
-            return Err(Refused::Behind(format!(
+            let detail = format!(
                 "{} changed {name}!{} after you read it. Read again.",
                 ordered.author,
                 cell_name(row, column)
-            )));
+            );
+            // Behind tells the live editor to retry at its new revision. A deletion
+            // that now overlaps someone else's edit must be abandoned instead.
+            return Err(if agent {
+                Refused::Behind(detail)
+            } else {
+                Refused::Invalid(detail)
+            });
         }
     }
     Ok(())

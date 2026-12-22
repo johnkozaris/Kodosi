@@ -1,7 +1,17 @@
 import { expect, test } from "bun:test";
-import { type CellUpdate, cellPatch } from "./cells";
+import { type CellUpdate, cellPatch, cellValue } from "./cells";
 import { type Change, SheetFitting, syncLooks, touches } from "./change";
 import type { Look } from "./look";
+
+test("typing that arrived in the rich text body survives submission and can be cleared", () => {
+  const typed = {
+    p: { id: "cell", documentStyle: {}, body: { dataStream: "edited locally\r\n" } },
+    v: null,
+  };
+  expect(cellValue(typed)).toBe("edited locally");
+  const clear: CellUpdate = { kind: "clear", sheet: "s", range: [0, 0, 0, 0] };
+  expect(cellPatch(clear, [], { 0: { 0: typed } }, null)[0]?.[0]?.p).toBeNull();
+});
 
 test("a local edit only masks matching fields of an incoming range", () => {
   const cell = { row: 0, column: 1 };

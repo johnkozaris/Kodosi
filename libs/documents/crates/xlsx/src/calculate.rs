@@ -15,7 +15,7 @@ use formualizer::{
 };
 
 use crate::{
-    formula::parse_range,
+    formula::{parse_range, sheet_name},
     model::{Cell, Model, Value},
 };
 
@@ -141,9 +141,7 @@ fn workbook(model: &Model, time: Duration) -> Option<(Workbook, HashSet<(usize, 
 
 fn address(text: &str) -> Option<RangeAddress> {
     let (sheet, cells) = text.trim_start_matches('=').rsplit_once('!')?;
-    let sheet = sheet
-        .strip_circumfix('\'', '\'')
-        .map_or_else(|| sheet.to_owned(), |quoted| quoted.replace("''", "'"));
+    let sheet = sheet_name(sheet);
     let [top, left, bottom, right] = parse_range(&cells.replace('$', ""))?;
     RangeAddress::new(sheet, top + 1, left + 1, bottom + 1, right + 1).ok()
 }

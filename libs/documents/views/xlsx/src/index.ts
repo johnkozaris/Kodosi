@@ -57,7 +57,6 @@ import {
 import sheetsCoreEnUS from "@univerjs/preset-sheets-core/locales/en-US";
 import {
   BooleanNumber,
-  CellValueType,
   createUniver,
   DateSystem,
   Direction,
@@ -76,7 +75,7 @@ import {
   RANGE_TYPE,
 } from "@univerjs/presets";
 import { createElement, Pencil } from "lucide";
-import { type CellUpdate, cellOf, cellPatch, wholeColumns } from "./cells";
+import { type CellUpdate, cellOf, cellPatch, cellValue, wholeColumns } from "./cells";
 import "@univerjs/preset-sheets-core/lib/index.css";
 import { language } from "@documents/words";
 import { XlsxBar } from "./bar";
@@ -312,12 +311,6 @@ function mergeOf(range: IRange): Merge {
   return [range.startRow, range.startColumn, range.endRow, range.endColumn];
 }
 
-function valueOf(cell: ICellData | null | undefined): CellChange["value"] {
-  const value = cell?.v;
-  if (value === undefined || value === null || value === "") return null;
-  return cell?.t === CellValueType.BOOLEAN ? Boolean(value) : value;
-}
-
 function wholeCell(
   row: number,
   column: number,
@@ -326,7 +319,7 @@ function wholeCell(
 ): CellChange {
   return {
     ...reader.look(row, column),
-    value: valueOf(cell) ?? null,
+    value: cellValue(cell),
     formula: reader.formula(row, column),
   };
 }
@@ -338,7 +331,7 @@ function cellChange(
   reader: CellReader,
 ): CellChange {
   const change: CellChange = cell && "s" in cell ? reader.look(row, column) : { row, column };
-  if (cell === null || "v" in cell) change.value = valueOf(cell) ?? null;
+  if (cell === null || "v" in cell || cell.p) change.value = cellValue(cell);
   if (cell === null || "f" in cell || "si" in cell) change.formula = reader.formula(row, column);
   if (cell === null) change.style = null;
   return change;
@@ -461,6 +454,7 @@ class XlsxEditor implements Editor, Pictures {
     );
     this.outbox.move((change) => fitting.fit(change));
     if (dropped || fitting.lost) this.status.kept("");
+    const selected = this.workbookChanged ? this.here : null;
     this.univer?.univer.dispose();
     this.worker?.terminate();
     this.worker = new Worker(new URL("./formula-worker.ts", import.meta.url), { type: "module" });
@@ -493,7 +487,7 @@ class XlsxEditor implements Editor, Pictures {
     this.fileLooks = [...snapshot.looks];
     this.links = snapshot.sheets.flatMap(linksOf);
     this.canEdit = person.canEdit;
-    made.univerAPI.createWorkbook(workbookData(snapshot));
+    const workbook = made.univerAPI.createWorkbook(workbookData(snapshot));
     const injector = made.univer.__getInjector();
     this.commands = injector.get(ICommandService);
     this.context = injector.get(IContextService);
@@ -551,9 +545,22 @@ class XlsxEditor implements Editor, Pictures {
       this.show(change, true);
       this.moveLinks(change);
     }
-    if (!person.canEdit) {
-      made.univerAPI.getActiveWorkbook()?.setEditable(false);
+    if (selected?.sheet) {
+      const previous = workbook.getSheetBySheetId(selected.sheet);
+      if (previous) {
+        workbook.setActiveSheet(previous);
+        const { row, column } = selected;
+        if (
+          row !== undefined &&
+          column !== undefined &&
+          row < previous.getMaxRows() &&
+          column < previous.getMaxColumns()
+        ) {
+          previous.getRange(row, column).activate();
+        }
+      }
     }
+    if (!person.canEdit) workbook.setEditable(false);
     this.bar.show(this.control, person.canEdit);
   }
 
@@ -1125,8 +1132,14 @@ class XlsxEditor implements Editor, Pictures {
   }
 
   apply(changed: Changed, own: boolean): void {
-    const change = changed.body as Change | { kind: "dateSystem" } | { kind: "styles" };
-    if (!this.workbookChanged && change.kind !== "dateSystem" && change.kind !== "styles") {
+    const change = changed.body as
+      | Change
+      | { kind: "dateSystem" }
+      | { kind: "styles" }
+      | { kind: "workbook" };
+    if (change.kind === "dateSystem" || change.kind === "styles" || change.kind === "workbook") {
+      this.workbookChanged = true;
+    } else if (!this.workbookChanged) {
       const styles = this.univer?.univerAPI.getActiveWorkbook()?.getWorkbook().getStyles();
       if (
         !syncLooks(change, this.fileLooks, (id, look) =>
@@ -1134,15 +1147,13 @@ class XlsxEditor implements Editor, Pictures {
         )
       ) {
         this.workbookChanged = true;
+      } else if (!own) {
+        this.receive({ rev: changed.rev, change });
       }
     }
     if (own) {
       if (this.held.length > 0) this.held.push("answer");
       else this.answered();
-    } else if (change.kind === "dateSystem" || change.kind === "styles") {
-      this.workbookChanged = true;
-    } else if (!this.workbookChanged) {
-      this.receive({ rev: changed.rev, change });
     }
     this.rev = changed.rev;
   }

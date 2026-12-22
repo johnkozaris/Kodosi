@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use document::{Ordered, Refused};
 
@@ -49,26 +49,12 @@ fn moves_lines(change: &Change, sheet: &str) -> bool {
     }
 }
 
-fn moved_lines(since: &[Ordered<Change>], sheet: &str) -> bool {
-    since
-        .iter()
-        .any(|ordered| moves_lines(&ordered.change, sheet))
-}
-
 fn is_behind(change: &Change, since: &[Ordered<Change>]) -> bool {
     match change {
-        Change::Cells { sheet, .. }
-        | Change::Clear { sheet, .. }
-        | Change::Format { sheet, .. }
-        | Change::ColumnStyle { sheet, .. }
-        | Change::Rows { sheet, .. }
-        | Change::Columns { sheet, .. }
-        | Change::Merges { sheet, .. }
-        | Change::Size { sheet, .. }
-        | Change::Hidden { sheet, .. }
-        | Change::Freeze { sheet, .. } => moved_lines(since, sheet),
         Change::Group { changes } => changes.iter().any(|change| is_behind(change, since)),
-        _ => false,
+        _ if is_tab_edit(change) => false,
+        _ => sheet_of(change)
+            .is_some_and(|sheet| since.iter().any(|entry| moves_lines(&entry.change, sheet))),
     }
 }
 
@@ -107,8 +93,10 @@ fn tab_edits<'a>(
     names: &mut BTreeMap<&'a str, Option<&'a str>>,
 ) -> Result<(), String> {
     match change {
-        Change::DateSystem { .. } | Change::Styles { .. } => {
-            return Err("Only the workbook can replace its date system or style table.".into());
+        Change::Workbook { .. } | Change::DateSystem { .. } | Change::Styles { .. } => {
+            return Err(
+                "Only the workbook can replace its tab order, names, date system or styles.".into(),
+            );
         }
         Change::Cells { cells, .. } if cells.iter().any(|cell| cell.iso_date) => {
             return Err("Only the workbook can supply an ISO date cell.".into());
@@ -191,15 +179,17 @@ pub(crate) fn apply(
     change: Change,
     since: &[Ordered<Change>],
 ) -> Result<Change, Refused> {
+    let agent = matches!(change, Change::Ops { .. });
     let mut change = if let Change::Ops { ops } = change {
-        let changes = ops::to_changes(model, &ops, since)?;
-        ops::check_conflicts(&changes, model, since)?;
-        let expanded = Change::Group { changes };
+        let expanded = Change::Group {
+            changes: ops::to_changes(model, &ops, since)?,
+        };
         submission(model, &expanded).map_err(Refused::Invalid)?;
         expanded
     } else {
         change
     };
+    ops::check_conflicts(&change, model, since, agent)?;
     if is_behind(&change, since) {
         return Err(Refused::Behind(
             "Rows or columns moved. Read the sheet again and retry with the current cell addresses.".to_owned(),
@@ -489,6 +479,23 @@ fn apply_one(model: &mut Model, change: &mut Change) -> Result<(), Refused> {
             within([frozen.top.saturating_add(frozen.rows)], true)?;
             within([frozen.left.saturating_add(frozen.columns)], false)?;
             sheet_with_cells(&mut model.sheets, sheet)?.frozen = frozen;
+        }
+        Change::Workbook { order, names } => {
+            if let Some(order) = order {
+                let ranks: HashMap<_, _> =
+                    order.iter().enumerate().map(|(i, &id)| (id, i)).collect();
+                if ranks.len() != model.sheets.len()
+                    || model.sheets.iter().any(|s| !ranks.contains_key(&s.number))
+                {
+                    return Err(Refused::Behind(
+                        "The sheet list changed. Read the workbook again.".into(),
+                    ));
+                }
+                model.sheets.sort_unstable_by_key(|s| ranks[&s.number]);
+            }
+            if let Some(names) = names {
+                model.names.clone_from(names);
+            }
         }
         Change::DateSystem { date1904 } => model.dates_from_1904 = *date1904,
         Change::Styles { first, end, looks } => replace_styles(model, *first, *end, looks)?,
@@ -809,7 +816,7 @@ impl<'a> LocalEdits<'a> {
             Change::Freeze { sheet, .. } => {
                 self.frozen.insert(sheet);
             }
-            _ => self.targets.add(change),
+            _ => self.targets.add(change, true),
         }
     }
 
@@ -841,6 +848,9 @@ impl<'a> LocalEdits<'a> {
         }
         match change {
             Change::Group { changes } => changes.iter().any(|inner| self.conflicts(inner)),
+            Change::Workbook { names, .. } => {
+                self.has_tab_edit || (names.is_some() && !self.shifted.is_empty())
+            }
             // Excel stores dates as numbers relative to the workbook calendar.
             Change::DateSystem { .. } => self.has_number || self.has_formula,
             Change::Size {
@@ -973,6 +983,19 @@ pub(crate) fn compare(from: &Model, to: &Model) -> Vec<Change> {
         changes.insert(0, Change::Group { changes: tabs });
     } else if let Some(tab) = tabs.pop() {
         changes.insert(0, tab);
+    }
+    // Names use sheet numbers here, so import them after tab additions and removals.
+    let order = from
+        .sheets
+        .iter()
+        .map(|s| s.number)
+        .ne(to.sheets.iter().map(|s| s.number));
+    let names = from.names != to.names;
+    if order || names {
+        changes.push(Change::Workbook {
+            order: order.then(|| to.sheets.iter().map(|s| s.number).collect()),
+            names: names.then(|| to.names.clone()),
+        });
     }
     changes
 }

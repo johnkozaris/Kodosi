@@ -39,42 +39,56 @@ pub(crate) const STYLES: &str = concat!(
     r#"</styleSheet>"#,
 );
 
-fn csv_line(line: &str) -> Vec<String> {
-    let mut cells = vec![String::new()];
-    let mut quoted = false;
-    let mut letters = line.chars().peekable();
-    while let Some(letter) = letters.next() {
-        match (letter, quoted) {
-            ('"', true) if letters.peek() == Some(&'"') => {
-                letters.next();
-                if let Some(cell) = cells.last_mut() {
-                    cell.push('"');
-                }
-            }
-            ('"', _) => quoted = !quoted,
-            (',', false) => cells.push(String::new()),
-            (letter, _) => {
-                if let Some(cell) = cells.last_mut() {
-                    cell.push(letter);
-                }
-            }
-        }
+fn csv_value(text: String) -> Json {
+    // Excel keeps 15 significant digits. Preserve identifiers exactly, including their leading zeros.
+    let digits = text.trim_start_matches(['+', '-']);
+    let padded = digits
+        .strip_prefix('0')
+        .is_some_and(|tail| tail.starts_with(|c: char| c.is_ascii_digit()));
+    if !padded
+        && digits.bytes().filter(u8::is_ascii_digit).count() <= 15
+        && let Ok(number) = text.parse::<f64>()
+        && number.is_finite()
+    {
+        return serde_json::json!(number);
     }
-    cells
+    Json::String(text)
 }
 
-fn rows_of_csv(text: &str) -> Vec<Vec<Json>> {
-    text.lines()
-        .map(|line| {
-            csv_line(line)
-                .into_iter()
-                .map(|cell| {
-                    cell.parse::<f64>()
-                        .map_or_else(|_| Json::String(cell), |number| serde_json::json!(number))
-                })
-                .collect()
-        })
-        .collect()
+fn rows_of_csv(text: &str) -> Result<Vec<Vec<Json>>, String> {
+    let mut rows = Vec::new();
+    let mut chars = text.trim_start_matches('\u{feff}').chars().peekable();
+    while chars.peek().is_some() {
+        let mut row = Vec::new();
+        loop {
+            let mut field = String::new();
+            if chars.next_if_eq(&'"').is_some() {
+                loop {
+                    match chars.next() {
+                        Some('"') if chars.next_if_eq(&'"').is_none() => break,
+                        Some(letter) => field.push(letter),
+                        None => return Err("a quoted CSV field has no closing quote".into()),
+                    }
+                }
+            } else {
+                while let Some(letter) = chars.next_if(|c| !matches!(c, ',' | '\n' | '\r')) {
+                    field.push(letter);
+                }
+            }
+            row.push(csv_value(field));
+            match chars.next() {
+                Some(',') => continue,
+                Some('\r') => {
+                    chars.next_if_eq(&'\n');
+                }
+                Some('\n') | None => {}
+                _ => return Err("a quoted CSV field needs a comma or a line break after it".into()),
+            }
+            break;
+        }
+        rows.push(row);
+    }
+    Ok(rows)
 }
 
 fn rows_of_json(text: &str) -> Result<Vec<Vec<Json>>, String> {
@@ -139,7 +153,7 @@ pub fn new_file(source: Option<(&str, &str)>) -> Result<Vec<u8>, String> {
     let rows = match source {
         None => Vec::new(),
         Some(("json", text)) => rows_of_json(text)?,
-        Some((_, text)) => rows_of_csv(text),
+        Some((_, text)) => rows_of_csv(text)?,
     };
     package::create([
         ("[Content_Types].xml", TYPES.to_owned()),

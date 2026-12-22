@@ -141,6 +141,16 @@ fn an_unreadable_sheet_is_not_a_deleted_sheet() {
 }
 
 #[test]
+fn csv_import_keeps_multiline_text_and_identifiers() {
+    let csv = "00091,\"One,\r\n\"\"two\"\"\",10.75\r\n12345678901234567,End,4";
+    let model = read(&crate::new_file(Some(("csv", csv))).unwrap());
+    assert_eq!(cell_value(&model, "A1"), "00091");
+    assert_eq!(cell_value(&model, "B1"), "One,\n\"two\"");
+    assert_eq!(cell_value(&model, "C1"), 10.75);
+    assert_eq!(cell_value(&model, "A2"), "12345678901234567");
+}
+
+#[test]
 fn no_edit_means_the_same_bytes() {
     let file = xlsx_file();
     let model = read(&file);
@@ -859,6 +869,85 @@ fn a_stale_edit_cannot_follow_a_numeric_tab_name_to_another_sheet() {
     let again = read(&saved(&model, &file));
     assert_eq!(cell_value(&again, "A1"), json!(2.0));
     assert_eq!(cell_value(&again, "B1"), json!(5.0));
+}
+
+#[test]
+fn an_outside_reorder_and_changed_name_survive_an_unrelated_local_edit() {
+    let workbook = WORKBOOK.replace("</sheets>",
+        r#"</sheets><definedNames><definedName name="Top" localSheetId="0">Data!$A$1</definedName></definedNames>"#);
+    let source = xlsx_file_with(
+        &SHEET.replace(" x14ac:custom=\"kept\"", ""),
+        &workbook,
+        STYLES,
+    );
+    let mut original = read(&source);
+    ops(
+        &mut original,
+        vec![Op::AddSheet {
+            name: "Notes".into(),
+        }],
+    )
+    .unwrap();
+    let file = saved(&original, &source);
+    let mut outside = read(&file);
+    outside.sheets.reverse();
+    outside.names[0].text = "Data!$A$2".into();
+    let theirs = saved(&outside, &file);
+    let mut live = edited(
+        &file,
+        json!({"kind":"cells","sheet":"1","cells":[{"row":8,"column":3,"value":7}]}),
+    );
+    let events = live.step(document::Input::FileChanged {
+        file: theirs.clone(),
+        writer: "Excel".into(),
+    });
+    assert!(events.contains(&document::Effect::FileTaken));
+    let after = read(&saved(live.model(), &theirs));
+    assert_eq!(after.names, outside.names);
+    assert_eq!(after.sheets[0].name, "Notes");
+    assert_eq!(
+        after.named("Data").unwrap().cells[&(8, 3)].value,
+        Some(Value::Number(7.0))
+    );
+}
+
+#[test]
+fn stale_deletions_cannot_discard_cells_changed_since_the_read() {
+    let mut model = read(&xlsx_file());
+    let since = [document::Ordered {
+        rev: 1,
+        seq: 1,
+        author: "Alex".into(),
+        client: "other".into(),
+        change: ops(&mut model, vec![set("B2", Value::Number(42.0))]).unwrap(),
+    }];
+    for edit in [
+        Change::Rows {
+            sheet: "1".into(),
+            at: 1,
+            count: -1,
+        },
+        Change::Ops {
+            ops: vec![Op::DeleteColumns {
+                sheet: "Data".into(),
+                at: 1,
+                count: 1,
+            }],
+        },
+    ] {
+        let result = Xlsx::apply(&mut model, edit.clone(), &since, &mut Assets::default());
+        match edit {
+            Change::Ops { .. } => assert!(matches!(result, Err(Refused::Behind(_)))),
+            _ => assert!(matches!(result, Err(Refused::Invalid(_)))),
+        }
+    }
+    let elsewhere = Change::Rows {
+        sheet: "1".into(),
+        at: 3,
+        count: -1,
+    };
+    Xlsx::apply(&mut model, elsewhere, &since, &mut Assets::default()).unwrap();
+    assert_eq!(cell_value(&model, "B2"), 42.0);
 }
 
 #[test]

@@ -6,7 +6,7 @@ use std::{
 };
 
 use document::Unwritable;
-use package::{Package, Parts, RELATIONSHIPS, escape, rewrite, spliced};
+use package::{Package, Parts, RELATIONSHIPS, escape, rewrite, spliced, tag_name};
 use roxmltree::{Document, Node as Xml};
 
 use crate::{
@@ -610,13 +610,6 @@ fn row_edit(xml: &str, row: Xml<'_, '_>, sheet: &Sheet, line: u32) -> Option<Edi
         let _ = write!(tag, r#" ht="{height}" customHeight="1""#);
     }
     Some((start..end - usize::from(closed), tag))
-}
-
-fn tag_name<'x>(xml: &'x str, element: Xml<'_, '_>) -> &'x str {
-    xml[element.range().start + 1..]
-        .split([' ', '/', '>'])
-        .next()
-        .unwrap_or_default()
 }
 
 fn layout_edits(xml: &str, sheet: &Sheet) -> Result<Vec<Edit>, String> {
