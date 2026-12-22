@@ -353,8 +353,8 @@ struct DosiStepLine: View {
     @State private var open = false
 
     private func openable(_ tool: DosiTool) -> Bool {
-        if tool.showsOnCanvas {
-            return place.dosi.canvas(showing: tool, on: computer) != nil
+        if place.dosi.canvas(showing: tool, on: computer) != nil {
+            return true
         }
         switch tool.target?.kind {
         case .terminal, .project, .terminals, .url:

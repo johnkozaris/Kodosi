@@ -373,14 +373,14 @@ fun DosiScreen(
                                     }
                                 }
                             }
+                            // A web page whose browser is gone opens as a link.
                             val open: (DosiItem) -> Unit = { item ->
-                                val place = (item.body["target"] as? JsonObject)
-                                if (item.showsOnCanvas) {
-                                    openConfirmed(item, state.canvasShowing(item))
-                                } else {
-                                    place?.string("kind")?.let { kind ->
-                                        place.string("value")?.let { target(kind, it) }
-                                    }
+                                val shown = state.canvasShowing(item)
+                                val place = item.targetRef()
+                                if (shown != null) {
+                                    openConfirmed(item, shown)
+                                } else if (place != null) {
+                                    target(place.kind, place.value)
                                 }
                             }
                             Box(if (isPerson) Modifier else Modifier.padding(start = 30.dp)) {
@@ -413,6 +413,7 @@ fun DosiScreen(
                                         findTarget = rowTarget,
                                         hold = { following.on = false },
                                         open = open,
+                                        onCanvas = { state.canvasShowing(it) != null },
                                         openTarget = target
                                     )
 

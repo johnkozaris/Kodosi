@@ -24,8 +24,6 @@ internal fun DosiItem.targetRef(): DosiTargetRef? {
 private val DosiItem.destination: JsonObject?
     get() = if (body.string("action") == "show") (body["target"] as? JsonObject)?.get("canvas") as? JsonObject else null
 
-val DosiItem.showsOnCanvas: Boolean get() = destination != null
-
 fun DosiState.canvasShowing(item: DosiItem): DosiCanvasTarget? {
     val target = item.destination ?: return null
     val device = target.string("device")?.takeIf(String::isNotBlank) ?: return null

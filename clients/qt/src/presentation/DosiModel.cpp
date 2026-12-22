@@ -921,8 +921,8 @@ QVariantMap DosiModel::present(const QVariantMap& item) const
     const auto progress = tool.value(QStringLiteral("status")).toString();
     static const QStringList openable { QStringLiteral("terminal"), QStringLiteral("project"),
         QStringLiteral("terminals"), QStringLiteral("url") };
-    const bool shows = target.contains(QStringLiteral("canvas"));
-    const auto destination = shows ? confirmedCanvas(item) : QVariantMap {};
+    const auto destination = confirmedCanvas(item);
+    const bool onCanvas = !destination.isEmpty();
     const auto id = idOf(item);
     QVariantMap shown { { QStringLiteral("itemKind"), QStringLiteral("tool") }, { QStringLiteral("id"), id },
         { QStringLiteral("item"), id }, { QStringLiteral("action"), action },
@@ -932,7 +932,7 @@ QVariantMap DosiModel::present(const QVariantMap& item) const
         { QStringLiteral("hasOutput"), !tool.value(QStringLiteral("output")).isNull() },
         { QStringLiteral("targetKind"), targetKind }, { QStringLiteral("targetValue"), targetValue },
         { QStringLiteral("receipt"), DosiWords::receipt(tool) }, { QStringLiteral("icon"), DosiWords::deed(action).icon },
-        { QStringLiteral("openable"), shows ? !destination.isEmpty() : openable.contains(targetKind) }, { QStringLiteral("onCanvas"), shows } };
+        { QStringLiteral("openable"), onCanvas || openable.contains(targetKind) }, { QStringLiteral("onCanvas"), onCanvas } };
     shown.insert(destination);
     const bool terminal = targetKind == QStringLiteral("terminal");
     if (terminal || targetKind == QStringLiteral("project")) {

@@ -286,6 +286,7 @@ internal fun DosiWork(
     findTarget: String?,
     hold: () -> Unit,
     open: (DosiItem) -> Unit,
+    onCanvas: (DosiItem) -> Boolean,
     openTarget: (String, String) -> Unit
 ) {
     val colors = KodosiTheme.colors
@@ -639,7 +640,8 @@ internal fun DosiWork(
                                     projects = projects,
                                     showAttention = item.id == attention || item.id == findTarget,
                                     hold = hold,
-                                    open = open
+                                    open = open,
+                                    onCanvas = onCanvas
                                 )
                             }
                         }
@@ -732,7 +734,8 @@ private fun DosiStepLine(
     projects: List<Project>,
     showAttention: Boolean,
     hold: () -> Unit,
-    open: (DosiItem) -> Unit
+    open: (DosiItem) -> Unit,
+    onCanvas: (DosiItem) -> Boolean
 ) {
     val colors = KodosiTheme.colors
     val kind = item.body.string("kind")
@@ -744,7 +747,7 @@ private fun DosiStepLine(
             val output = item.body.string("output")?.takeIf(String::isNotBlank)
             val ref = item.targetRef()
             val canOpen =
-                item.showsOnCanvas || ref?.kind in setOf("terminal", "project", "terminals", "projects", "url")
+                onCanvas(item) || ref?.kind in setOf("terminal", "project", "terminals", "projects", "url")
             var expanded by rememberSaveable(item.id) { mutableStateOf(showAttention && output != null) }
             LaunchedEffect(showAttention) { if (showAttention && output != null) expanded = true }
             val turn by animateFloatAsState(if (expanded) 90f else 0f, snappy(), label = "dosi step chevron")

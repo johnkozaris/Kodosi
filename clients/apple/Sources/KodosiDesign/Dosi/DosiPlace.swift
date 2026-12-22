@@ -40,19 +40,13 @@ public final class DosiPlace {
         self.openSettings = openSettings
     }
 
+    /// What a step showed opens on the canvas while it is there. A web page whose browser is gone opens as a link.
     func open(_ tool: DosiTool, of computer: String?) {
-        guard let target = tool.target else { return }
-        if tool.showsOnCanvas {
-            if let (session, item) = dosi.canvas(showing: tool, on: computer) { show(session, item) }
-        } else {
+        if let (session, item) = dosi.canvas(showing: tool, on: computer) {
+            show(session, item)
+        } else if let target = tool.target {
             open(target)
         }
-    }
-}
-
-extension DosiTool {
-    var showsOnCanvas: Bool {
-        action == .show && target?.canvas != nil
     }
 }
 
