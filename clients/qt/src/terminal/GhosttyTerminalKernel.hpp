@@ -3,7 +3,7 @@
 #include "runtime/RuntimeBridge.hpp"
 #include "terminal/TerminalFrame.hpp"
 #include "terminal/TerminalKeys.hpp"
-#include "terminal/TerminalSettings.hpp"
+#include "terminal/TerminalStyle.hpp"
 
 #include <QByteArray>
 #include <QString>

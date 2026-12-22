@@ -92,6 +92,7 @@ qt_add_library(kodosi-application STATIC
     presentation/SessionActionsModel.hpp
     presentation/SharingModel.cpp
     presentation/SharingModel.hpp
+    presentation/TerminalSettings.hpp
     presentation/TerminalTypeAhead.cpp
     presentation/TerminalTypeAhead.hpp
     presentation/Workspace.cpp
@@ -225,7 +226,7 @@ qt_add_library(kodosi-terminal-kernel STATIC
     terminal/TerminalRasterizer.hpp
     terminal/TerminalSessionRegistry.cpp
     terminal/TerminalSessionRegistry.hpp
-    terminal/TerminalSettings.hpp
+    terminal/TerminalStyle.hpp
     terminal/TerminalSurfaceController.cpp
     terminal/TerminalSurfaceController.hpp
     terminal/TerminalView.cpp

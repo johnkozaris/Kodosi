@@ -1,6 +1,6 @@
 #pragma once
 
-#include "terminal/TerminalSettings.hpp"
+#include "presentation/TerminalSettings.hpp"
 
 #include <QObject>
 #include <QSettings>

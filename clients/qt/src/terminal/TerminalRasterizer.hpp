@@ -1,7 +1,7 @@
 #pragma once
 
 #include "terminal/TerminalFrame.hpp"
-#include "terminal/TerminalSettings.hpp"
+#include "terminal/TerminalStyle.hpp"
 
 #include <QFont>
 #include <QImage>

@@ -1,6 +1,6 @@
 #pragma once
 
-#include "terminal/TerminalSettings.hpp"
+#include "terminal/TerminalStyle.hpp"
 
 #include <QColor>
 #include <QImage>

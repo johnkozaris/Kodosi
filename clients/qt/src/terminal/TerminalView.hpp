@@ -1,5 +1,6 @@
 #pragma once
 
+#include "presentation/TerminalSettings.hpp"
 #include "runtime/RuntimeBridge.hpp"
 #include "terminal/TerminalRasterizer.hpp"
 #include "terminal/TerminalSessionRegistry.hpp"
