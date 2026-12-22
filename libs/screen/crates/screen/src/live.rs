@@ -481,20 +481,12 @@ impl Live {
                 seat,
                 message,
             } => {
-                if self
-                    .seats
-                    .get(&viewer)
-                    .is_some_and(|current| current.number == seat)
-                {
+                if self.sits(&viewer, seat) {
                     self.message(&viewer, message);
                 }
             }
             Event::Leave { viewer, seat } => {
-                if self
-                    .seats
-                    .get(&viewer)
-                    .is_some_and(|left| left.number == seat)
-                {
+                if self.sits(&viewer, seat) {
                     self.seats.remove(&viewer);
                     self.flow.leave(&viewer);
                     self.changed_watchers();
@@ -592,6 +584,12 @@ impl Live {
             Event::Stop => return false,
         }
         true
+    }
+
+    /// The seat belongs to the newest pipe of the viewer.
+    fn sits(&self, viewer: &str, seat: u64) -> bool {
+        let current = self.seats.get(viewer);
+        current.is_some_and(|current| current.number == seat)
     }
 
     fn can_bind(&self, id: u64, target: Option<WindowId>, generation: u64) -> bool {
@@ -716,9 +714,7 @@ impl Live {
                     .flow
                     .rate(viewer, bitrate, self.control.as_deref(), now)
                 {
-                    self.say(ToHelper::Encoder {
-                        command: EncoderCommand::Bitrate(bitrate),
-                    });
+                    self.encode(EncoderCommand::Bitrate(bitrate));
                 }
             }
             ToScreen::Lost { frame } => {
@@ -909,9 +905,7 @@ impl Live {
 
     fn raise_pace(&mut self, now: Instant) {
         if let Some(pace) = self.pacer.acted(now) {
-            self.say(ToHelper::Encoder {
-                command: EncoderCommand::Pace(pace),
-            });
+            self.encode(EncoderCommand::Pace(pace));
         }
     }
 
@@ -1058,9 +1052,7 @@ impl Live {
                     if self.writer.is_some() {
                         self.authorized.store(serial, Ordering::Release);
                         self.flow.keyframe_asked(tokio_now());
-                        self.say(ToHelper::Encoder {
-                            command: EncoderCommand::Keyframe,
-                        });
+                        self.encode(EncoderCommand::Keyframe);
                     }
                     let _ = fence.reply.send(true);
                 }
@@ -1106,14 +1098,10 @@ impl Live {
             self.update_capture();
         }
         if let Some(bitrate) = self.flow.steer(self.control.as_deref(), now) {
-            self.say(ToHelper::Encoder {
-                command: EncoderCommand::Bitrate(bitrate),
-            });
+            self.encode(EncoderCommand::Bitrate(bitrate));
         }
         if let Some(pace) = self.pacer.settle(now) {
-            self.say(ToHelper::Encoder {
-                command: EncoderCommand::Pace(pace),
-            });
+            self.encode(EncoderCommand::Pace(pace));
         }
         let hopeless = self.flow.hopeless(now);
         if !hopeless.is_empty() {
@@ -1126,9 +1114,7 @@ impl Live {
         self.ask_if_needed(now);
         let marks = self.flow.held();
         if !marks.is_empty() {
-            self.say(ToHelper::Encoder {
-                command: EncoderCommand::Held(marks),
-            });
+            self.encode(EncoderCommand::Held(marks));
         }
         if self.dirty {
             self.publish();
@@ -1181,6 +1167,10 @@ impl Live {
 
     fn ask(&mut self, ask: Ask) {
         let command = self.flow.repair(ask);
+        self.encode(command);
+    }
+
+    fn encode(&mut self, command: EncoderCommand) {
         self.say(ToHelper::Encoder { command });
     }
 

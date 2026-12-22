@@ -614,11 +614,6 @@ enum Layer {
     Missing,
 }
 
-fn free(seats: &mut HashMap<String, Seat>, viewer: &str, number: u64) -> Option<Seat> {
-    let taken = seats.get(viewer).is_some_and(|seat| seat.number == number);
-    taken.then(|| seats.remove(viewer)).flatten()
-}
-
 enum OpenMenu {
     List {
         tab: i64,
@@ -890,10 +885,8 @@ impl Live {
             self.send_bitrate();
         }
         if let Some(pace) = self.pacer.settle(now) {
-            self.engine.command(ToEngine::Encoder {
-                window: self.id,
-                command: EncoderCommand::Pace(pace),
-            });
+            self.engine
+                .command(self.encoder(EncoderCommand::Pace(pace)));
         }
         let mut hopeless = self.flow.hopeless(now);
         hopeless.extend(
@@ -919,10 +912,8 @@ impl Live {
         if self.flow.has_held()
             && let Some(slot) = self.engine.command_slot()
         {
-            slot.send(ToEngine::Encoder {
-                window: self.id,
-                command: EncoderCommand::Held(self.flow.held()),
-            });
+            let marks = self.flow.held();
+            slot.send(self.encoder(EncoderCommand::Held(marks)));
         }
         if self.dirty {
             self.publish();
@@ -1075,16 +1066,14 @@ impl Live {
                 seat,
                 message,
             } => {
-                if self
-                    .seats
-                    .get(&viewer)
-                    .is_some_and(|current| current.number == seat)
-                {
+                if self.sits(&viewer, seat) {
                     self.message(&viewer, message);
                 }
             }
             Event::Leave { viewer, seat } => {
-                if let Some(left) = free(&mut self.seats, &viewer, seat) {
+                if self.sits(&viewer, seat)
+                    && let Some(left) = self.seats.remove(&viewer)
+                {
                     self.flow.leave(&viewer);
                     self.update_capture();
                     self.gone(&left);
@@ -1183,6 +1172,12 @@ impl Live {
             Event::Delivered { guid, path } => self.delivered(&guid, path),
         }
         false
+    }
+
+    /// The seat belongs to the newest pipe of the viewer.
+    fn sits(&self, viewer: &str, seat: u64) -> bool {
+        let current = self.seats.get(viewer);
+        current.is_some_and(|current| current.number == seat)
     }
 
     fn download_began(&mut self, guid: String, name: String) {
@@ -1315,10 +1310,8 @@ impl Live {
 
     fn raise_pace(&mut self, now: Instant) {
         if let Some(pace) = self.pacer.acted(now) {
-            self.engine.command(ToEngine::Encoder {
-                window: self.id,
-                command: EncoderCommand::Pace(pace),
-            });
+            self.engine
+                .command(self.encoder(EncoderCommand::Pace(pace)));
         }
     }
 
@@ -1351,10 +1344,8 @@ impl Live {
             self.flow.unsent(ask);
             return;
         };
-        slot.send(ToEngine::Encoder {
-            window: self.id,
-            command: self.flow.repair(ask),
-        });
+        let command = self.flow.repair(ask);
+        slot.send(self.encoder(command));
     }
 
     fn frame(&mut self, frame: EncodedFrame) {
@@ -1512,12 +1503,18 @@ impl Live {
         self.dirty = true;
     }
 
+    fn encoder(&self, command: EncoderCommand) -> ToEngine {
+        ToEngine::Encoder {
+            window: self.id,
+            command,
+        }
+    }
+
     fn send_bitrate(&mut self) {
         self.retry_bitrate = self.capturing == Feed::Current
-            && !self.engine.try_command(ToEngine::Encoder {
-                window: self.id,
-                command: EncoderCommand::Bitrate(self.flow.bitrate()),
-            });
+            && !self
+                .engine
+                .try_command(self.encoder(EncoderCommand::Bitrate(self.flow.bitrate())));
     }
 
     fn listen(&mut self, viewer: &str, selection: u32, stream: Option<u32>, now: Instant) {
@@ -1585,10 +1582,7 @@ impl Live {
                 self.stop_video();
             }
         } else if video.is_some() && format != self.format {
-            if !self.configure(ToEngine::Encoder {
-                window,
-                command: EncoderCommand::Format(format),
-            }) {
+            if !self.configure(self.encoder(EncoderCommand::Format(format))) {
                 return;
             }
             self.format = format;
