@@ -31,6 +31,7 @@ pub(super) struct Codex {
     linked: bool,
     thread: Option<String>,
     previous_thread: Option<String>,
+    startup: Startup,
     follows: Follows,
     passed: VecDeque<String>,
     observed: u64,
@@ -58,6 +59,40 @@ pub(super) struct Codex {
     stopped: Vec<String>,
     now: Option<ChatNow>,
     held: bool,
+}
+
+/// Loaded threads include workers and can include more than one conversation.
+/// A reply arriving first says nothing about which conversation the person chose.
+#[derive(Default)]
+struct Startup {
+    pending: Vec<String>,
+    root: Option<Value>,
+}
+
+fn is_root(thread: &Value) -> bool {
+    thread["ephemeral"] == false
+        && thread["parentThreadId"].is_null()
+        && thread.pointer("/source/subAgent").is_none()
+}
+
+impl Startup {
+    fn read(&mut self, thread: &Value) -> Option<Value> {
+        let id = text(thread, "id");
+        let index = self.pending.iter().position(|waiting| waiting == id)?;
+        self.pending.swap_remove(index);
+        if is_root(thread) {
+            if self.root.is_some() {
+                *self = Self::default();
+                return None;
+            }
+            self.root = Some(thread.clone());
+        }
+        if self.pending.is_empty() {
+            self.root.take()
+        } else {
+            None
+        }
+    }
 }
 
 #[derive(Default)]
@@ -319,22 +354,40 @@ impl Codex {
                 }
             }
             ("loaded", Some(result)) if self.thread.is_none() => {
-                let loaded = list(result, "data")
-                    .filter_map(Value::as_str)
-                    .take(8)
-                    .map(str::to_owned)
-                    .collect::<Vec<_>>();
-                for thread in loaded {
+                let Some(loaded) = result["data"].as_array() else {
+                    return;
+                };
+                let pending = match &self.previous_thread {
+                    Some(previous) if loaded.iter().any(|id| id == previous.as_str()) => {
+                        vec![previous.clone()]
+                    }
+                    _ if loaded.len() > 8 || !text(result, "nextCursor").is_empty() => return,
+                    _ => loaded
+                        .iter()
+                        .filter_map(Value::as_str)
+                        .map(str::to_owned)
+                        .collect(),
+                };
+                for thread in &pending {
                     self.call(
                         "read",
                         "thread/read",
-                        &json!({"threadId": thread, "includeTurns": false}),
+                        &json!({"threadId": thread,"includeTurns":false}),
                     );
+                }
+                self.startup = Startup {
+                    pending,
+                    root: None,
+                };
+            }
+            ("read", Some(result)) if name.is_empty() => {
+                if let Some(thread) = self.startup.read(&result["thread"]) {
+                    self.consider(chat, &thread, 0);
                 }
             }
             ("read", Some(result)) => {
-                if let Some(thread) = result.get("thread") {
-                    self.consider(chat, thread, name.parse().unwrap_or_default());
+                if let Ok(order) = name.parse() {
+                    self.consider(chat, &result["thread"], order);
                 }
             }
             ("follow", result) if self.thread.as_deref() == Some(name) => match result {
@@ -582,12 +635,7 @@ impl Codex {
                 refresh_children(chat, &[shown]);
             }
         }
-        if thread.get("ephemeral").and_then(Value::as_bool) != Some(false)
-            || thread
-                .get("parentThreadId")
-                .is_some_and(|parent| !parent.is_null())
-            || thread.pointer("/source/subAgent").is_some()
-        {
+        if !is_root(thread) {
             self.pass(id);
             return;
         }
@@ -595,6 +643,7 @@ impl Codex {
         if self.selected.is_some_and(|selected| order <= selected) {
             return;
         }
+        self.startup = Startup::default();
         self.selected = Some(order);
         if self
             .previous_thread
@@ -867,6 +916,9 @@ impl Codex {
             },
             "turn/started" => {
                 let turn = &params["turn"];
+                if self.retired(text(turn, "id")) || self.retired(text(turn, "rootTurnId")) {
+                    return Vec::new();
+                }
                 if let Some(active) = &self.turn {
                     if active.review_root(text(turn, "id")) {
                         return Vec::new();

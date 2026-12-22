@@ -118,8 +118,18 @@ pub(crate) fn transcript(chat: &ChatSnapshot, folders: &[PathBuf]) -> Option<Str
                 ChatNote::Recap { text: recap } => {
                     paragraph(&mut text, &format!("{agent}, recap: {recap}"));
                 }
-                ChatNote::Failed { error, .. } => {
-                    step_words(&mut text, &format!("(failed: {error})"));
+                ChatNote::Failed {
+                    error,
+                    text: explanation,
+                } => {
+                    let reason = if error.trim().is_empty() {
+                        explanation
+                    } else {
+                        error
+                    };
+                    if !reason.trim().is_empty() {
+                        step_words(&mut text, &format!("(failed: {reason})"));
+                    }
                 }
             },
         }
