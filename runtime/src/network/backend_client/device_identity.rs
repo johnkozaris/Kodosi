@@ -261,25 +261,28 @@ impl BackendClient {
         verified: &VerifiedIdentity,
         now: u64,
     ) -> Result<()> {
-        let issued = verified.list.successor_issued_at(now)?;
-        let list = build_replacement_list(
-            &credentials.user_id,
-            verified.generation,
-            &verified.list.entries,
+        let list = next_list(
+            verified,
             verified.list.entries.clone(),
             &credentials.keys.device_id,
             credentials.keys.signing_key(),
-            issued,
-            Some(issued + DEVICE_LIST_LIFE_MS),
+            verified.list.successor_issued_at(now)?,
         )?;
         let mut renewal = credentials.clone();
         renewal.enrolled = true;
-        let result=self.inner.http.device::<Value>(Method::POST,"api/me/identity/device-list",&renewal,Some(json!({"signedDeviceList":BASE64.encode(list.body_bytes),"signedDeviceListSignature":BASE64.encode(list.signature)}))).await;
-        if let Err(error) = result
-            && !matches!(error, Error::Backend { status: 409, .. })
-        {
-            return Err(error);
+        match self.send_list(&renewal, list).await {
+            Err(Error::Backend { status: 409, .. }) => Ok(()),
+            sent => sent,
         }
+    }
+
+    pub(super) async fn send_list(&self, credentials: &Credentials, list: Value) -> Result<()> {
+        let path = "api/me/identity/device-list";
+        let _response: Value = self
+            .inner
+            .http
+            .device(Method::POST, path, credentials, Some(list))
+            .await?;
         Ok(())
     }
 
@@ -510,7 +513,31 @@ async fn own_identity(
     .map_err(|_| Error::Closed)?
 }
 
-pub(super) const DEVICE_LIST_LIFE_MS: u64 = 24 * 60 * 60_000;
+const DEVICE_LIST_LIFE_MS: u64 = 24 * 60 * 60_000;
+
+/// The signed list of devices that follows the one that this device trusts.
+pub(super) fn next_list(
+    verified: &VerifiedIdentity,
+    entries: Vec<DeviceListEntry>,
+    signer_device_id: &str,
+    signer: &aws_lc_rs::signature::PqdsaKeyPair,
+    issued: u64,
+) -> Result<Value> {
+    let list = build_replacement_list(
+        &verified.list.user_id,
+        verified.generation,
+        &verified.list.entries,
+        entries,
+        signer_device_id,
+        signer,
+        issued,
+        Some(issued + DEVICE_LIST_LIFE_MS),
+    )?;
+    Ok(json!({
+        "signedDeviceList": BASE64.encode(list.body_bytes),
+        "signedDeviceListSignature": BASE64.encode(list.signature),
+    }))
+}
 
 pub(super) struct NewDevice<'a> {
     pub(super) device_id: &'a str,
@@ -524,10 +551,9 @@ pub(super) fn sign_addition(
     signer_device_id: &str,
     signer: &aws_lc_rs::signature::PqdsaKeyPair,
 ) -> Result<Value> {
-    let user_id = &verified.list.user_id;
     let issued = verified.list.successor_issued_at(identity::now_ms())?;
     let cert = build_cert_for(
-        user_id,
+        &verified.list.user_id,
         device.device_id,
         device.label,
         device.signing_public,
@@ -541,22 +567,10 @@ pub(super) fn sign_addition(
         device_id: device.device_id.to_owned(),
         signer_device_id: signer_device_id.to_owned(),
     });
-    let list = build_replacement_list(
-        user_id,
-        verified.generation,
-        &verified.list.entries,
-        entries,
-        signer_device_id,
-        signer,
-        issued,
-        Some(issued + DEVICE_LIST_LIFE_MS),
-    )?;
-    Ok(json!({
-        "deviceCertificate": BASE64.encode(cert.body_bytes),
-        "deviceCertificateSignature": BASE64.encode(cert.signature),
-        "signedDeviceList": BASE64.encode(list.body_bytes),
-        "signedDeviceListSignature": BASE64.encode(list.signature),
-    }))
+    let mut body = next_list(verified, entries, signer_device_id, signer, issued)?;
+    body["deviceCertificate"] = json!(BASE64.encode(cert.body_bytes));
+    body["deviceCertificateSignature"] = json!(BASE64.encode(cert.signature));
+    Ok(body)
 }
 
 pub(super) fn device_enrolled(verified: &VerifiedIdentity, credentials: &Credentials) -> bool {

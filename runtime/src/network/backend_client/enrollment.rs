@@ -795,36 +795,22 @@ impl BackendClient {
             tracing::warn!(%error, "the friend list keeps the signature of the removed device");
         }
         let verified = self.fetch_identity(&credentials.user_id).await?;
-        if !verified
-            .list
-            .entries
-            .iter()
-            .any(|entry| entry.device_id == id)
-        {
+        let mut entries = verified.list.entries.clone();
+        entries.retain(|entry| entry.device_id != id);
+        if entries.len() == verified.list.entries.len() {
             return Ok(());
         }
-        let entries = verified
-            .list
-            .entries
-            .iter()
-            .filter(|entry| entry.device_id != id)
-            .cloned()
-            .collect();
-        let issued = verified.list.successor_issued_at(identity::now_ms())?;
-        let list = build_replacement_list(
-            &credentials.user_id,
-            verified.generation,
-            &verified.list.entries,
+        let list = device_identity::next_list(
+            &verified,
             entries,
             &credentials.keys.device_id,
             credentials.keys.signing_key(),
-            issued,
-            Some(issued + device_identity::DEVICE_LIST_LIFE_MS),
+            verified.list.successor_issued_at(identity::now_ms())?,
         )?;
         self.block_device(&credentials.user_id, id).await?;
         #[cfg(feature = "host")]
         self.review_access().await?;
-        let _response:Value=self.inner.http.device(Method::POST,"api/me/identity/device-list",&credentials,Some(json!({"signedDeviceList":BASE64.encode(list.body_bytes),"signedDeviceListSignature":BASE64.encode(list.signature)}))).await?;
+        self.send_list(&credentials, list).await?;
         self.fetch_identity(&credentials.user_id).await?;
         #[cfg(feature = "host")]
         self.review_access().await?;
