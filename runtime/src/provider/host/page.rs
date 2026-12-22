@@ -49,7 +49,6 @@ impl Page {
         ConversationListPage {
             items: self.items,
             next_cursor: last.map(|id| format!("{}:{id}", provider.executable())),
-            has_more: last.is_some(),
         }
     }
 }

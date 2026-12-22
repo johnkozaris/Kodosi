@@ -1123,7 +1123,7 @@
     },
     "ConversationEntry": {"content":"string","role":"string","toolName":"string | null"},
     "ConversationIdentity": {"nativeConversationId":"string","provider":"Provider"},
-    "ConversationListPage": {"hasMore":"boolean","items":"[ConversationRef]","nextCursor":"string | null"},
+    "ConversationListPage": {"items":"[ConversationRef]","nextCursor":"string | null"},
     "ConversationPage": {
       "degradedReason": "string | null",
       "entries": "[ConversationEntry]",

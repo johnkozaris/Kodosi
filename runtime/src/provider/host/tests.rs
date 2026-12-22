@@ -581,7 +581,7 @@ fn copilot_history_skips_unreadable_titles_of_removed_transcripts() {
     assert_eq!(first.items.len(), 1);
     assert_eq!(first.items[0].native_conversation_id, id(2));
     assert_eq!(first.items[0].title, Some("字".repeat(341)));
-    assert!(!first.has_more);
+    assert!(first.next_cursor.is_none());
     db.execute_batch(
         "ALTER TABLE sessions RENAME TO original;
          CREATE TABLE sessions(id TEXT PRIMARY KEY, cwd TEXT, summary TEXT, created_at TEXT, updated_at TEXT) WITHOUT ROWID;
@@ -591,7 +591,7 @@ fn copilot_history_skips_unreadable_titles_of_removed_transcripts() {
     assert_eq!(list(Some(&directory)), first);
     let all = list(None);
     assert_eq!(all.items, first.items);
-    assert!(all.has_more);
+    assert!(all.next_cursor.is_some());
 }
 
 #[test]
@@ -625,14 +625,14 @@ fn copilot_history_and_folder_page_over_readable_sessions_in_the_same_order() {
     let rest = list(folder, small.next_cursor.as_deref(), None).unwrap();
     assert_eq!(rest.items[0].native_conversation_id, id(1));
     assert_eq!(rest.items[1].native_conversation_id, id(3));
-    assert!(!rest.has_more);
+    assert!(rest.next_cursor.is_none());
     assert!(list(None, None, Some(bytes - 1)).is_err());
     let cursor = first.next_cursor.as_deref();
     assert!(cursor.is_some());
     let last = list(folder, cursor, None).unwrap();
     assert_eq!(last.items.len(), 1);
     assert_eq!(last.items[0].native_conversation_id, id(3));
-    assert!(!last.has_more);
+    assert!(last.next_cursor.is_none());
     assert_eq!(last, list(None, cursor, None).unwrap());
     db.execute(
         "UPDATE sessions SET cwd = 'elsewhere' WHERE id = ?1",
