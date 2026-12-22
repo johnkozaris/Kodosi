@@ -199,7 +199,7 @@ impl Session {
                     if run
                         .live_controls
                         .as_ref()
-                        .is_some_and(live::Proposal::expired)
+                        .is_some_and(words::Proposal::expired)
                     {
                         run.live_controls = None;
                         run.channel.live.clear();

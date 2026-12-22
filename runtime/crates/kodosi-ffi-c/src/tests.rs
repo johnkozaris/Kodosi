@@ -1,5 +1,4 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
-use super::instance::instance;
 use super::*;
 
 pub(super) const NO_CALLBACKS: KodosiCallbacks = KodosiCallbacks {
@@ -16,36 +15,23 @@ pub(super) const NO_CALLBACKS: KodosiCallbacks = KodosiCallbacks {
 };
 
 pub(super) fn state<T>(callbacks: KodosiCallbacks, userdata: &T) -> State {
-    State {
+    State::new(
         callbacks,
-        userdata: UserData(std::ptr::from_ref(userdata).cast_mut().cast()),
-        gate: Gate::default(),
-        serial: Mutex::new(()),
-        cancel: CancellationToken::new(),
-        subscriptions: Mutex::new(Subscriptions::default()),
-        watches: Mutex::new(HashMap::new()),
-    }
+        UserData(ptr::from_ref(userdata).cast_mut().cast()),
+    )
 }
 
 fn subscription(session: Uuid, generation: u64) -> Arc<SubscriptionState> {
-    Arc::new(SubscriptionState {
-        session: CString::new(session.to_string()).unwrap(),
-        id: CString::new("view").unwrap(),
-        generation,
-        cancel: CancellationToken::new(),
-        refresh: tokio::sync::Notify::new(),
-        gate: Gate::default(),
-        serial: Mutex::new(()),
-        connected: Mutex::new(None),
-    })
+    let session = session.to_string();
+    let view = SubscriptionState::new(&session, "view", generation, CancellationToken::new());
+    Arc::new(view.unwrap())
 }
 
 #[test]
 fn opaque_unknown_and_stopped_handles_are_not_dereferenced() {
-    assert!(instance(std::ptr::null_mut()).is_none());
-    assert!(instance(usize::MAX as *mut c_void).is_none());
-    unsafe {
-        kodosi_stop(usize::MAX as *mut c_void);
+    for handle in [ptr::null_mut(), usize::MAX as *mut c_void] {
+        assert!(instance::known(handle).is_none());
+        unsafe { kodosi_stop(handle) };
     }
 }
 
@@ -63,8 +49,8 @@ fn failure_words_stay_inside_the_callers_buffer() {
 #[test]
 fn start_rejects_missing_or_wrong_callback_table() {
     let (none, size) = (NO_CALLBACKS, std::mem::size_of::<KodosiCallbacks>());
-    for (callbacks, size) in [(std::ptr::null(), 0), (&raw const none, size)] {
-        assert!(unsafe { kodosi_start(callbacks, size, std::ptr::null_mut()) }.is_null());
+    for (callbacks, size) in [(ptr::null(), 0), (&raw const none, size)] {
+        assert!(unsafe { kodosi_start(callbacks, size, ptr::null_mut()) }.is_null());
     }
 }
 

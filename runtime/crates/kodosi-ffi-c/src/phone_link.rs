@@ -1,13 +1,9 @@
+//! The way of a phone's app to its runtime, which runs in the same process.
+
 use kodosi_runtime::{Event, RuntimeHandle};
 use tokio::sync::broadcast;
 
-use super::pending::Pending;
-use super::{
-    Arc, Bytes, CommandEnvelope, Config, Error, Instance, KODOSI_FFI_OK,
-    KODOSI_FFI_RUNTIME_STOPPED, KODOSI_FFI_TERMINAL_CHECKPOINT_REJECTED, KODOSI_START_FAILED,
-    KODOSI_START_REJECTED, KodosiStartFailure, State, SubscriptionState, Uuid, code, lock,
-    start_failure, terminal, video,
-};
+use super::{pending::Pending, *};
 
 pub(super) struct Link {
     runtime: RuntimeHandle,
@@ -25,46 +21,28 @@ pub(super) struct Connected {
 }
 
 impl Link {
-    pub(super) async fn open(
-        config: &Config,
-    ) -> std::result::Result<(Self, Runner), Box<KodosiStartFailure>> {
-        let failure = |error: &Error| {
-            tracing::error!(%error, "could not start the viewer runtime");
-            let code = match error {
-                Error::Invalid(_) | Error::Refused(_) => KODOSI_START_REJECTED,
-                _ => KODOSI_START_FAILED,
-            };
-            start_failure(code, &super::words(error))
-        };
+    pub(super) async fn open(config: &Config) -> Result<(Self, Runner), Error> {
         let link = Self {
             pending: Arc::default(),
-            runtime: kodosi_runtime::start(config.clone())
-                .await
-                .map_err(|error| failure(&error))?,
+            runtime: kodosi_runtime::start(config.clone()).await?,
         };
-        let (initial, events) = link
-            .runtime
-            .observe()
-            .await
-            .map_err(|error| failure(&error))?;
+        let (initial, events) = link.runtime.observe().await?;
         Ok((link, Runner { initial, events }))
     }
 
-    #[cfg(feature = "phone")]
     pub(super) const fn talk_line(&self) -> &Arc<kodosi_runtime::TalkLine> {
         self.runtime.talk_line()
     }
 
-    #[cfg(feature = "phone")]
-    pub(super) fn talk(&self, input: kodosi_runtime::TalkInput) -> Result<(), Error> {
-        self.runtime.talk(input)
+    pub(super) fn talk(&self, input: kodosi_runtime::TalkInput) -> Done {
+        self.runtime.talk(input).map_err(|error| code(&error))
     }
 
-    pub(super) fn command(&self, envelope: CommandEnvelope) -> i32 {
+    pub(super) fn command(&self, envelope: CommandEnvelope) -> Done {
         self.pending.submit(envelope, |envelope| {
             self.runtime
                 .try_send(envelope)
-                .map_or_else(|error| code(&error), |()| KODOSI_FFI_OK)
+                .map_err(|error| code(&error))
         })
     }
 
@@ -73,7 +51,7 @@ impl Link {
         instance: &Instance,
         session: Uuid,
         subscription: Arc<SubscriptionState>,
-    ) -> bool {
+    ) -> Done {
         let runtime = self.runtime.clone();
         let state = Arc::clone(&instance.state);
         instance.spawn(async move {
@@ -83,15 +61,13 @@ impl Link {
             state.remove(session, &subscription);
         })
     }
-}
 
-impl Link {
     pub(super) fn watch_video(
         &self,
         instance: &Instance,
         pipe: Uuid,
         watch: Arc<video::Watch>,
-    ) -> bool {
+    ) -> Done {
         let runtime = self.runtime.clone();
         let state = Arc::clone(&instance.state);
         instance.spawn(async move {
@@ -109,14 +85,14 @@ impl Link {
             watch.retire();
         })
     }
-}
 
-pub(super) async fn stopped(link: &Link) {
-    link.runtime.stopped().await;
-}
+    pub(super) async fn stopped(&self) {
+        self.runtime.stopped().await;
+    }
 
-pub(super) async fn shutdown(link: &Link) {
-    link.runtime.shutdown().await;
+    pub(super) async fn shutdown(&self) {
+        self.runtime.shutdown().await;
+    }
 }
 
 impl Connected {
@@ -125,28 +101,23 @@ impl Connected {
         instance: &Instance,
         subscription: &Arc<SubscriptionState>,
         envelope: CommandEnvelope,
-    ) -> i32 {
+    ) -> Done {
         let reply = instance
             .link
             .runtime
             .terminal_control(envelope, self.connection);
         let state = Arc::clone(&instance.state);
         let subscription = Arc::clone(subscription);
-        let spawned = instance.spawn(async move {
+        instance.spawn(async move {
             match reply.await {
                 Ok(Some(answer)) => state.control(&subscription, answer),
                 Ok(None) => {}
                 Err(error) => tracing::warn!(%error, "terminal control was not applied"),
             }
-        });
-        if spawned {
-            KODOSI_FFI_OK
-        } else {
-            KODOSI_FFI_RUNTIME_STOPPED
-        }
+        })
     }
 
-    pub(super) fn input(&self, instance: &Instance, session: Uuid, bytes: &[u8]) -> i32 {
+    pub(super) fn input(&self, instance: &Instance, session: Uuid, bytes: &[u8]) -> Done {
         instance
             .link
             .runtime
@@ -156,12 +127,12 @@ impl Connected {
                 self.connection,
                 Bytes::copy_from_slice(bytes),
             )
-            .map_or_else(|error| code(&error), |()| KODOSI_FFI_OK)
+            .map_err(|error| code(&error))
     }
 }
 
 impl Runner {
-    pub(super) fn spawn(self, instance: &Instance) -> bool {
+    pub(super) fn spawn(self, instance: &Instance) -> Done {
         let runtime = instance.link.runtime.clone();
         let state = Arc::clone(&instance.state);
         let Self {
@@ -169,7 +140,8 @@ impl Runner {
             mut events,
         } = self;
         let pending = Arc::clone(&instance.link.pending);
-        pending.monitor(instance) && instance.spawn(async move {
+        pending.monitor(instance)?;
+        instance.spawn(async move {
             let deliver = |event: &Event| {
                 if let Ok(value) = serde_json::to_value(event) {
                     pending.deliver(&state, value);
@@ -256,7 +228,7 @@ async fn stream_terminal(
                         continue;
                     }
                     Ok(Some(terminal::Frame::Control(terminal::ControlFrame::Resize { rows, cols, cell, at_sequence }))) => {
-                        state.control(token, serde_json::json!({"type":"term.resize","rows":rows,"cols":cols,
+                        state.control(token, json!({"type":"term.resize","rows":rows,"cols":cols,
                             "cellWidthPixels":cell.width,"cellHeightPixels":cell.height,"atSequence":at_sequence}));
                         continue;
                     }
@@ -264,17 +236,17 @@ async fn stream_terminal(
                         if state.checkpoint(token, &checkpoint, next_sequence) {
                             continue;
                         }
-                        (kodosi_runtime::text::Text::plain("the terminal snapshot could not be restored"), subscriber.next_sequence)
+                        (text::Text::plain("the terminal snapshot could not be restored"), subscriber.next_sequence)
                     }
                     Ok(Some(terminal::Frame::Control(terminal::ControlFrame::Closed { reason, final_sequence }))) => {
                         (reason, final_sequence)
                     }
-                    Ok(None) => (kodosi_runtime::text!("The connection to the session ended."), subscriber.next_sequence),
+                    Ok(None) => (text!("The connection to the session ended."), subscriber.next_sequence),
                     Err(error) => (error.text(), subscriber.next_sequence),
                 };
                 state.control(
                     token,
-                    serde_json::json!({"type":"term.closed","reason":reason,"finalSequence":final_sequence}),
+                    json!({"type":"term.closed","reason":reason,"finalSequence":final_sequence}),
                 );
                 break;
             }

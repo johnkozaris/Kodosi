@@ -1,20 +1,21 @@
-use kodosi_runtime::text::Text;
-use serde_json::{Value, json};
+//! The requests of the app that wait for an answer. Each gets one, also when the runtime gives none.
 
-use super::{
-    Arc, CommandEnvelope, HashMap, Instance, KODOSI_FFI_BUSY, KODOSI_FFI_DESER_FAILED,
-    KODOSI_FFI_OK, Mutex, State, lock,
-};
+use super::*;
 
 const MAX_PENDING: usize = 256;
 
-fn late() -> Text {
-    kodosi_runtime::text!("No answer arrived in time, and Kodosi did not send the request again.")
+fn late() -> text::Text {
+    text!("No answer arrived in time, and Kodosi did not send the request again.")
 }
 
 struct Request {
     operation: &'static str,
-    deadline: tokio::time::Instant,
+    deadline: Instant,
+}
+
+/// When a request is answered at the latest that the owner may think about first.
+fn decided(operation: &str) -> Instant {
+    Instant::now() + protocol::APPROVAL_WAIT + protocol::answer_time(operation)
 }
 
 #[derive(Default)]
@@ -28,48 +29,39 @@ impl Pending {
     pub(super) fn submit(
         &self,
         envelope: CommandEnvelope,
-        send: impl FnOnce(CommandEnvelope) -> i32,
-    ) -> i32 {
+        send: impl FnOnce(CommandEnvelope) -> Done,
+    ) -> Done {
         let operation = envelope.command.operation();
-        if !kodosi_runtime::protocol::answers(operation) {
+        if !protocol::answers(operation) {
             return send(envelope);
         }
-        let id = envelope.command.request_id();
-        let deadline =
-            tokio::time::Instant::now() + kodosi_runtime::protocol::answer_time(operation);
+        let deadline = Instant::now() + protocol::answer_time(operation);
+        let request = Request {
+            operation,
+            deadline,
+        };
+        // The lock stays until the request stands in the list, so that no answer comes before it.
         let mut requests = lock(&self.requests);
-        if requests.contains_key(id) {
-            return KODOSI_FFI_DESER_FAILED;
+        let id = envelope.command.request_id().to_owned();
+        if requests.contains_key(&id) {
+            return Err(KODOSI_FFI_DESER_FAILED);
         }
         if requests.len() >= MAX_PENDING {
-            return KODOSI_FFI_BUSY;
+            return Err(KODOSI_FFI_BUSY);
         }
-        let id = id.to_owned();
-        let result = send(envelope);
-        if result == KODOSI_FFI_OK {
-            let earlier = requests.values().all(|request| request.deadline > deadline);
-            requests.insert(
-                id,
-                Request {
-                    operation,
-                    deadline,
-                },
-            );
-            drop(requests);
-            if earlier {
-                self.changed.notify_one();
-            }
-        }
-        result
+        send(envelope)?;
+        requests.insert(id, request);
+        self.changed.notify_one();
+        Ok(())
     }
 
     #[cfg(feature = "host")]
     pub(super) fn waiting(&self, command: &CommandEnvelope) -> bool {
-        !kodosi_runtime::protocol::answers(command.command.operation())
+        !protocol::answers(command.command.operation())
             || lock(&self.requests).contains_key(command.command.request_id())
     }
 
-    pub(super) fn monitor(self: &Arc<Self>, instance: &Instance) -> bool {
+    pub(super) fn monitor(self: &Arc<Self>, instance: &Instance) -> Done {
         let pending = Arc::clone(self);
         let state = Arc::clone(&instance.state);
         instance.spawn(async move {
@@ -88,7 +80,7 @@ impl Pending {
                     biased;
                     () = state.cancel.cancelled() => return,
                     () = pending.changed.notified() => {},
-                    () = deadline => pending.expire(&state, tokio::time::Instant::now()),
+                    () = deadline => pending.expire(&state, Instant::now()),
                 }
             }
         })
@@ -115,7 +107,7 @@ impl Pending {
                 .and_then(Value::as_str)
                 .unwrap_or_default();
             let mut requests = lock(&self.requests);
-            let waiting = if kodosi_runtime::protocol::is_final(kind) {
+            let waiting = if protocol::is_final(kind) {
                 requests.remove(request).is_some()
             } else {
                 requests.contains_key(request)
@@ -138,9 +130,7 @@ impl Pending {
         let Some(operation) = question.get("operation").and_then(Value::as_str) else {
             return;
         };
-        let until = tokio::time::Instant::now()
-            + kodosi_runtime::protocol::APPROVAL_WAIT
-            + kodosi_runtime::protocol::answer_time(operation);
+        let until = decided(operation);
         for request in lock(&self.requests)
             .values_mut()
             .filter(|request| request.operation == operation)
@@ -154,11 +144,7 @@ impl Pending {
             return;
         };
         if let Some(entry) = lock(&self.requests).get_mut(request) {
-            entry.deadline = entry.deadline.max(
-                tokio::time::Instant::now()
-                    + kodosi_runtime::protocol::APPROVAL_WAIT
-                    + kodosi_runtime::protocol::answer_time(entry.operation),
-            );
+            entry.deadline = entry.deadline.max(decided(entry.operation));
         }
     }
 
@@ -170,7 +156,7 @@ impl Pending {
         message: &Value,
         expired: bool,
     ) {
-        let mut event = kodosi_runtime::protocol::refusal(request, operation, message);
+        let mut event = protocol::refusal(request, operation, message);
         if expired && matches!(operation, "app.lifecycle" | "app.presence") {
             event["timedOut"] = Value::Bool(true);
         }
@@ -190,7 +176,7 @@ impl Pending {
             self.refuse(state, &request, entry.operation, message, false);
         }
     }
-    fn expire(&self, state: &State, now: tokio::time::Instant) {
+    fn expire(&self, state: &State, now: Instant) {
         let due: Vec<_> = lock(&self.requests)
             .extract_if(|_, entry| entry.deadline <= now)
             .collect();
@@ -205,8 +191,7 @@ mod tests {
     #![allow(clippy::unwrap_used)]
 
     use super::*;
-    use crate::{KodosiCallbacks, Uuid, c_void, tests};
-    use tokio::time::Instant;
+    use crate::tests;
 
     unsafe extern "C" fn record(json: *const u8, length: usize, userdata: *mut c_void) {
         let events = unsafe { &*userdata.cast::<Mutex<Vec<Value>>>() };
@@ -220,7 +205,7 @@ mod tests {
         command["accountUserId"] = Value::Null;
         command["accountEpoch"] = json!(0);
         let envelope = serde_json::from_value(command).unwrap();
-        assert_eq!(pending.submit(envelope, |_| KODOSI_FFI_OK), KODOSI_FFI_OK);
+        assert_eq!(pending.submit(envelope, |_| Ok(())), Ok(()));
         id
     }
 
@@ -258,7 +243,7 @@ mod tests {
         );
         pending.expire(
             &state,
-            Instant::now() + kodosi_runtime::protocol::answer_time("friends.refresh"),
+            Instant::now() + protocol::answer_time("friends.refresh"),
         );
         pending.deliver(
             &state,
