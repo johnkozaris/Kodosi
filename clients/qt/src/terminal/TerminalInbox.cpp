@@ -22,7 +22,7 @@ bool TerminalInbox::put(TerminalEvent event)
     } else if (events.size() < 64) {
         events.push_back(std::move(event));
     } else {
-        m_contents = { .events = {}, .overflowed = true };
+        m_contents = { .frame = {}, .events = {}, .overflowed = true };
     }
     return !std::exchange(m_woken, true);
 }

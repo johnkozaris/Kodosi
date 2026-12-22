@@ -424,7 +424,7 @@ std::vector<bool> changedRows(const TerminalFrame& earlier, const Options& earli
     for (auto& image : moved)
         image.bounds.translate(0, -shift);
     if (moved != frame.images) {
-        for (const auto* images : { &moved, &frame.images }) {
+        for (const auto* images : { &std::as_const(moved), &frame.images }) {
             for (const auto& image : *images) {
                 for (int row = std::max(0, static_cast<int>(std::floor(image.bounds.top()))); row < std::min<qreal>(rows, image.bounds.bottom()); ++row)
                     mark(row);
