@@ -50,7 +50,7 @@ extension AppDependencies {
         if dosi.state == .unavailable {
             workbench.showDosiSettings()
         } else {
-            workbench.openDosi()
+            workbench.askDosi()
         }
     }
 
@@ -68,7 +68,7 @@ extension AppDependencies {
 
     func dictateToDosi() {
         guard canAskDosi, dosiDictation.available, !listener.busy, !talkingToWindow else { return }
-        openDosi()
+        workbench.openDosi()
         let names = ["Dosi"] + listedSessions.map(\.name) + projects.entries.map(\.name)
         dosiDictation.dictate(names: names) { [weak dosi] words in
             guard let dosi else { return }

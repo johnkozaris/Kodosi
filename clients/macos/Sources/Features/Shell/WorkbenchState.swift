@@ -75,6 +75,9 @@ final class WorkbenchState {
     private(set) var selectedSessionId: String?
 
     private(set) var picks = 0
+    private var keysReturned = 0
+    /// Grows when the selected session is to take the keyboard: the person picked it, or Dosi closed with the keyboard.
+    var keyRequest: Int { picks + keysReturned }
     private(set) var stagedSessionIds: [String] = []
     @ObservationIgnored var tileRoom: CGSize?
     var closeRequest: String?
@@ -126,6 +129,7 @@ final class WorkbenchState {
     var approvalNoticeDismissed = false
     var focusesDeviceCode = false
     var sidebarCollapsed = false {
+        willSet { if newValue, dosiTakesKeys { keysReturned += 1 } }
         didSet {
             defaults.set(sidebarCollapsed, forKey: "sidebar.collapsed")
         }
@@ -140,6 +144,7 @@ final class WorkbenchState {
     }
 
     var dosiOpen = false {
+        willSet { if !newValue, dosiTakesKeys { keysReturned += 1 } }
         didSet { defaults.set(dosiOpen, forKey: "dosi.open") }
     }
 
@@ -148,7 +153,8 @@ final class WorkbenchState {
     /// Reported by Dosi's panel, which can close before it tells that the keyboard left.
     var dosiFocused = false
     var dosiTakesKeys: Bool { dosiFocused && dosiOpen && !sidebarCollapsed }
-    private(set) var dosiAsked = 0
+    /// The keyboard is to go to Dosi's box, which can still be about to open.
+    var dosiAsked = false
 
     var dosiOn = true {
         didSet {
@@ -578,9 +584,9 @@ extension WorkbenchState {
 
     func toggleDosi() {
         if dosiOpen, !sidebarCollapsed {
-            dosiOpen = false
+            closeDosi()
         } else {
-            openDosi()
+            askDosi()
         }
     }
 
@@ -600,6 +606,6 @@ extension WorkbenchState {
 
     func askDosi() {
         openDosi()
-        dosiAsked += 1
+        dosiAsked = true
     }
 }

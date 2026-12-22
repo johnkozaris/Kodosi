@@ -60,7 +60,7 @@ struct SessionTileView: View, Equatable {
     }
 
     private var chatKeys: Int? {
-        isSelected && chatInteractive ? deps.workbench.picks : nil
+        isSelected && chatInteractive ? deps.workbench.keyRequest : nil
     }
 
     var body: some View {
@@ -291,6 +291,7 @@ struct SessionTileView: View, Equatable {
             TerminalSurfaceWrapper(
                 renderer: managed.renderer, sessionId: session.id, sessionName: session.name, token: managed.token,
                 isFocused: isSelected && state == .rendered && !renaming,
+                focusRequest: isSelected ? deps.workbench.keyRequest : 0,
                 allowsInput: session.canControl && state == .rendered,
                 asksBeforeClipboardRead: !session.isOwner,
                 otherComputer: session.otherComputer,

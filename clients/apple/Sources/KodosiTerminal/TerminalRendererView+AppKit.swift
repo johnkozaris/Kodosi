@@ -17,6 +17,7 @@
         private let sessionName: String
         private let accessibilityIdentifier: String
         private let shouldFocus: Bool
+        private let focusRequest: Int
         private let allowsFocus: Bool
         private let allowsInput: Bool
         private let asksBeforeClipboardRead: Bool
@@ -31,6 +32,7 @@
             sessionName: String,
             accessibilityIdentifier: String,
             shouldFocus: Bool,
+            focusRequest: Int = 0,
             allowsFocus: Bool,
             allowsInput: Bool,
             asksBeforeClipboardRead: Bool = true,
@@ -44,6 +46,7 @@
             self.sessionName = sessionName
             self.accessibilityIdentifier = accessibilityIdentifier
             self.shouldFocus = shouldFocus
+            self.focusRequest = focusRequest
             self.allowsFocus = allowsFocus
             self.allowsInput = allowsInput
             self.asksBeforeClipboardRead = asksBeforeClipboardRead
@@ -60,6 +63,7 @@
                 sessionName: sessionName,
                 accessibilityIdentifier: accessibilityIdentifier,
                 shouldFocus: shouldFocus,
+                focusRequest: focusRequest,
                 allowsFocus: allowsFocus,
                 allowsInput: allowsInput,
                 asksBeforeClipboardRead: asksBeforeClipboardRead,
@@ -78,6 +82,7 @@
         var registeredFocusRevoker: ((TerminalFocusRevoker?) -> Void)?
         let delegateProxy = TerminalRendererDelegateProxy()
         var requestedFocus = false
+        var focusRequest = 0
         var allowsFocus = true
         var allowsInput = true
         var viewportText: (() -> String?)?
@@ -349,6 +354,8 @@
         let sessionName: String
         let accessibilityIdentifier: String
         let shouldFocus: Bool
+        /// A new number asks for the keyboard again, though the terminal was to have it already.
+        let focusRequest: Int
         let allowsFocus: Bool
         let allowsInput: Bool
         let asksBeforeClipboardRead: Bool
@@ -487,8 +494,9 @@
         }
 
         private func synchronizeFocus(_ view: TerminalRendererHostedView) {
-            let focusChanged = view.requestedFocus != shouldFocus
+            let focusChanged = view.requestedFocus != shouldFocus || view.focusRequest != focusRequest
             view.requestedFocus = shouldFocus
+            view.focusRequest = focusRequest
             guard focusChanged else { return }
             Task { [weak view] in
                 await Task.yield()

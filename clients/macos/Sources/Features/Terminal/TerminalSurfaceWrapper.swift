@@ -19,6 +19,7 @@ struct TerminalSurfaceWrapper: View {
     let sessionName: String
     let token: TerminalConnectionToken
     let isFocused: Bool
+    let focusRequest: Int
     let allowsInput: Bool
     let asksBeforeClipboardRead: Bool
     let otherComputer: String?
@@ -46,6 +47,7 @@ struct TerminalSurfaceWrapper: View {
             sessionName: sessionName,
             accessibilityIdentifier: "\(AccessibilityIdentifier.stageSession(sessionId)).terminal",
             shouldFocus: isFocused && interactionAllowed,
+            focusRequest: focusRequest,
             allowsFocus: interactionAllowed && isSurfaceVisible,
             allowsInput: inputAllowed,
             asksBeforeClipboardRead: asksBeforeClipboardRead,
