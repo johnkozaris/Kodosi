@@ -21,7 +21,7 @@ impl Runtime {
     }
 
     pub(in crate::runtime) fn dosi_goes_on(&mut self) {
-        self.dosi.tick();
+        self.dosi.tick(tokio::time::Instant::now());
     }
 
     /// A command that only the computer where Dosi runs carries out. Returns what it answers.
@@ -49,7 +49,7 @@ impl Runtime {
             Command::DosiSearch { words, .. } => json!({"found":self.dosi.search(words)}),
             Command::DosiRead { item_id, .. } => json!({"found":self.dosi.read(item_id)?}),
             Command::DosiUse { on, .. } => {
-                self.dosi.turn(*on);
+                self.dosi.turn_on(*on);
                 self.keep_dosi_canvas();
                 Value::Null
             }
@@ -91,9 +91,7 @@ impl Runtime {
 
     pub(in crate::runtime) fn dosi_files_here(&self) -> Result<Option<(Uuid, Keep)>> {
         if !self.dosi.is_on() {
-            return Err(Error::Refused(text!(
-                "Dosi is off on this computer. Turn it on in Settings."
-            )));
+            return Err(Error::Refused(dosi::off_here()));
         }
         let canvas = self.here.dosi_canvas.as_ref().ok_or(Error::NotFound)?;
         let folder = self.dosi.input_folder();

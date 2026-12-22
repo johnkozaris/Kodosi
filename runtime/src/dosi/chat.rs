@@ -19,6 +19,8 @@ use super::{
 use crate::{Error, Result, network};
 
 mod asks;
+#[cfg(feature = "host")]
+mod here;
 mod replay;
 mod sync;
 
@@ -352,33 +354,8 @@ impl Chat {
         self.book_user().map_or(Book::Local, Book::Shared)
     }
 
-    #[cfg(feature = "host")]
-    pub(super) fn computer(&self) -> String {
-        self.shared
-            .as_ref()
-            .map_or_default(|shared| shared.account.computer.clone())
-    }
-
-    #[cfg(feature = "host")]
-    pub(super) fn device(&self) -> &str {
-        &self.device
-    }
-
     pub(super) const fn conversation(&self) -> Option<&Conversation> {
         self.conversation.as_ref()
-    }
-
-    #[cfg(feature = "host")]
-    pub(super) const fn conversation_mut(&mut self) -> Option<&mut Conversation> {
-        self.conversation.as_mut()
-    }
-
-    #[cfg(feature = "host")]
-    pub(super) fn current(&mut self) -> &mut Conversation {
-        match self.conversation {
-            Some(ref mut current) => current,
-            None => self.begin(),
-        }
     }
 
     pub(crate) fn renew(&mut self) -> Result<()> {

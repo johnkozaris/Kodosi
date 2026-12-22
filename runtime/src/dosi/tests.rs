@@ -37,6 +37,13 @@ mod history;
 #[cfg(unix)]
 mod turns;
 
+fn first_line(launch: &super::adapters::Launch) -> Value {
+    let super::process::Input::Lines(Some(line)) = &launch.input else {
+        panic!("the agent gets a line at once");
+    };
+    serde_json::from_str(line).unwrap()
+}
+
 fn parse(agent: Agent, lines: &[Value]) -> Vec<Event> {
     let mut adapter = Adapter::new(agent).unwrap();
     lines
@@ -57,7 +64,11 @@ fn claude_api_failure_is_not_an_answer_and_survives_a_missing_result() {
                 r#"{"type":"result","subtype":"success","is_error":true,"result":"Not logged in · Please run /login"}"#,
             ));
         }
-        events.extend(adapter.ended());
+        let told = adapter.problem().map(|problem| Event::TurnEnd {
+            failed: true,
+            message: Some(problem),
+        });
+        events.extend(told);
         assert_eq!(
             events,
             [Event::TurnEnd {
@@ -154,18 +165,12 @@ fn codex_items_become_tools_and_text_and_an_unfinished_turn_fails() {
     );
     assert!(matches!(&events[2], Event::ToolEnd { failed: false, .. }));
     assert!(matches!(&events[3], Event::TextDone { text, .. } if text == "api waits."));
-    assert_eq!(
-        adapter.ended(),
-        Some(Event::TurnEnd {
-            failed: true,
-            message: Some("stream disconnected".to_owned())
-        })
-    );
+    assert_eq!(adapter.problem().as_deref(), Some("stream disconnected"));
 }
 
 #[test]
 fn a_spoken_reply_loses_its_cues_and_no_other_word() {
-    use super::{DosiBody, DosiVoice, conversation::Conversation};
+    use super::{DosiBody, DosiVoice, conversation::Conversation, engine::Writing};
 
     let literal = "[warm](https://example.org) `[serious]` `` [warm] `` [1] [cur";
     for (voice, written, shown) in [
@@ -178,13 +183,12 @@ fn a_spoken_reply_loses_its_cues_and_no_other_word() {
         (DosiVoice::Local, "[excited] literal", "[excited] literal"),
     ] {
         let mut chat = Conversation::begun("chat".into());
-        chat.begin("spoken".into(), None, Some(voice));
+        let mut writing = Writing::new("spoken".into(), Some(voice));
         for letter in written.chars() {
-            chat.stream("one", letter.to_string(), false);
+            writing.stream(&mut chat, "one", &letter.to_string(), false);
         }
-        assert!(
-            matches!(&chat.settle(false)[0].body, DosiBody::Text { text, .. } if text == shown)
-        );
+        let settled = writing.settle(&mut chat, false);
+        assert!(matches!(&settled[0].body, DosiBody::Text { text, .. } if text == shown));
     }
 }
 
@@ -206,7 +210,7 @@ fn copilot_jsonrpc_handles_setup_retries_streaming_tools_permissions_and_abort()
     ] {
         let mut adapter = Adapter::new(Agent::Copilot).unwrap();
         let launch = adapter.launch(&choice, Some("Check api"));
-        let setup: Value = serde_json::from_str(&launch.initial[0]).unwrap();
+        let setup = first_line(&launch);
         let response = json!({"jsonrpc":"2.0", "id":setup["id"], "result":result});
         assert!(matches!(
             adapter.parse(&response.to_string()).as_slice(),
@@ -216,7 +220,7 @@ fn copilot_jsonrpc_handles_setup_retries_streaming_tools_permissions_and_abort()
     let mut adapter = Adapter::new(Agent::Copilot).unwrap();
     let launch = adapter.launch(&choice, Some("Check api"));
     assert_eq!(launch.framing, super::process::Framing::ContentLength);
-    let setup: Value = serde_json::from_str(&launch.initial[0]).unwrap();
+    let setup = first_line(&launch);
     assert_eq!(setup["method"], "session.create");
     assert_eq!(setup["params"]["reasoningEffort"], "low");
 
@@ -340,7 +344,7 @@ fn copilot_jsonrpc_handles_setup_retries_streaming_tools_permissions_and_abort()
         ..choice
     };
     let resume_launch = resuming.launch(&resume_choice, Some("hi"));
-    let resume_req: Value = serde_json::from_str(&resume_launch.initial[0]).unwrap();
+    let resume_req = first_line(&resume_launch);
     assert_eq!(resume_req["method"], "session.resume");
     let missing = resuming.parse(
         &json!({

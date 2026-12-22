@@ -6,19 +6,20 @@ use std::{
 };
 
 use serde_json::{Value, json};
-use tokio::sync::mpsc;
+use tokio::time::Instant;
 use uuid::Uuid;
 
 use crate::agents::{Agent, AgentChoiceChange, AgentPick, Runner};
 use crate::dosi::{
     Chat as Viewer, DosiAgent, DosiBody, DosiComputer, DosiEntry, DosiFile, DosiFileText, DosiItem,
-    DosiLog, DosiRecord, DosiTone, DosiToolStatus, DosiVoice, Output, PerFile, Run, SharedText,
+    DosiLog, DosiRecord, DosiTone, DosiToolStatus, DosiVoice, Output, PerFile, SharedText,
     WorkspaceResult, WorkspaceWrite,
     chat::Account,
     engine::{Answer, Engine, Runners},
 };
 use crate::network;
 
+const LONG: Duration = Duration::from_secs(60);
 const STUB: &str = r#"#!/bin/sh
 here=$(dirname "$0")
 printf '%s' "$*" | tr '\n' ' ' >> "$here/arguments"
@@ -164,7 +165,6 @@ struct Shared {
 
 struct Rig {
     engine: Engine,
-    runs: mpsc::Receiver<Run>,
     base: PathBuf,
     shared: Option<Shared>,
     _root: tempfile::TempDir,
@@ -181,10 +181,8 @@ impl Rig {
     fn new() -> Self {
         let root = tempfile::tempdir().unwrap();
         let base = kodosi_os::fs::canonicalize(root.path()).unwrap();
-        let (engine, runs) = Self::engine(&base);
         Self {
-            engine,
-            runs,
+            engine: Self::engine(&base),
             base,
             shared: None,
             _root: root,
@@ -225,7 +223,7 @@ impl Rig {
         }
     }
 
-    fn engine(base: &Path) -> (Engine, mpsc::Receiver<Run>) {
+    fn engine(base: &Path) -> Engine {
         let program = base.join("claude");
         if !program.exists() {
             kodosi_os::process::write_program(&program, STUB).unwrap();
@@ -239,14 +237,14 @@ impl Rig {
 
     fn restart(&mut self, computer: &str) {
         self.engine.shutdown();
-        (self.engine, self.runs) = Self::engine(&self.base);
+        self.engine = Self::engine(&self.base);
         self.join(computer);
     }
 
     /// What the runtime does after each step, with a server that answers at once.
     fn tend(&mut self) {
         loop {
-            self.engine.tick();
+            self.engine.tick(Instant::now());
             let out = self.engine.chat.take();
             let saves = self.engine.next_saves();
             let generation = self.engine.chat.generation();
@@ -291,11 +289,15 @@ impl Rig {
             .collect()
     }
 
+    /// Goes on like the runtime does, which tends the engine before it waits.
     async fn until(&mut self, done: impl Fn(&Self) -> bool + Send + Sync) {
         tokio::time::timeout(Duration::from_secs(10), async {
+            self.tend();
             while !done(self) {
-                let run = self.runs.recv().await.unwrap();
-                self.engine.run(run);
+                let due = self.engine.due().unwrap_or(Instant::now() + LONG);
+                if let Ok(step) = tokio::time::timeout_at(due, self.engine.next()).await {
+                    step(&mut self.engine);
+                }
                 self.tend();
             }
         })
@@ -887,7 +889,7 @@ async fn a_message_that_waits_here_comes_back_when_dosi_is_turned_off() {
     let mut studio = Rig::shared(&server, Uuid::now_v7(), "Studio");
     studio.send("First turn");
     studio.send("Review my queued text");
-    studio.engine.turn(false);
+    studio.engine.turn_on(false);
     assert_eq!(studio.snapshot()["queued"], json!([]));
     assert_eq!(
         people(&studio.items()),
@@ -1038,11 +1040,11 @@ async fn an_archived_question_cannot_be_replaced_or_written_to_the_next_chat() {
         .synced(host.engine.chat.generation(), Ok(lost()));
     host.engine.send("Later", vec![], None, None, None).unwrap();
     assert!(host.engine.renew().is_err());
-    host.engine.tick();
+    host.engine.tick(Instant::now());
     assert_eq!(host.snapshot()["queued"][0]["text"], "Later");
     assert!(host.items().contains(&question));
-    host.engine.turn(false);
-    host.engine.tick();
+    host.engine.turn_on(false);
+    host.engine.tick(Instant::now());
     assert!(host.engine.chat.take().write.is_none());
     assert!(host.items().contains(&question));
 }
@@ -1320,8 +1322,7 @@ async fn a_terminal_answer_types_its_keys_and_own_words_go_to_dosi() {
     assert!(input.contains(r#"in their own words: \"Wait for the review\". Kodosi typed nothing"#));
     let items = rig.items();
     rig.engine.shutdown();
-    let (engine, _) = Rig::engine(&rig.base);
-    assert_eq!(engine.snapshot().items, items);
+    assert_eq!(Rig::engine(&rig.base).snapshot().items, items);
 }
 
 #[tokio::test]
@@ -1818,11 +1819,11 @@ async fn two_waiting_phone_messages_after_sleep_use_one_fresh_provider_conversat
     assert_eq!(studio.file("arguments"), first_launch);
     let mut phone = Phone::new(&server, user);
     let target = studio.computer("Studio");
-    studio.engine.turn(false);
+    studio.engine.turn_on(false);
     studio.tend();
     phone.ask("While Studio is off", target.clone());
     studio.nudge();
-    studio.engine.turn(true);
+    studio.engine.turn_on(true);
     studio.tend();
     assert_eq!(studio.file("arguments"), first_launch);
     phone.nudge();
@@ -2456,7 +2457,7 @@ async fn restoring_the_same_account_keeps_offline_memory_edits_through_the_first
     let path = rig.base.join("home/.kodosi/dosi/MEMORY.md");
 
     std::fs::write(&path, "Edited offline.\n").unwrap();
-    (rig.engine, rig.runs) = Rig::engine(&rig.base);
+    rig.engine = Rig::engine(&rig.base);
     rig.engine.folder().unwrap();
     rig.join("Studio");
     assert_eq!(std::fs::read_to_string(&path).unwrap(), "Edited offline.\n");
@@ -2470,7 +2471,7 @@ async fn restoring_the_same_account_keeps_offline_memory_edits_through_the_first
     server.lock().unwrap().files.memory = Some(SharedText {
         text: Some("From laptop.".to_owned()),
     });
-    (rig.engine, rig.runs) = Rig::engine(&rig.base);
+    rig.engine = Rig::engine(&rig.base);
     rig.engine.folder().unwrap();
     rig.join("Studio");
     rig.engine.meeting_folder().unwrap();
@@ -2484,7 +2485,7 @@ async fn an_offline_edit_does_not_migrate_to_another_account_on_restart() {
     let mut rig = Rig::shared(&server, Uuid::now_v7(), "Studio");
     let path = rig.engine.folder().unwrap().join("MEMORY.md");
     std::fs::write(&path, "Private to the first account.\n").unwrap();
-    (rig.engine, rig.runs) = Rig::engine(&rig.base);
+    rig.engine = Rig::engine(&rig.base);
     rig.engine.folder().unwrap();
     assert_eq!(
         rig.engine.read_file(DosiFile::Memory).text,
@@ -2565,7 +2566,7 @@ async fn startup_folder_and_meeting_folder_preserve_offline_and_oversized_soul_a
     std::fs::write(&memory_path, &oversized_memory).unwrap();
 
     // Simulate a fresh restart before any turn syncs local files.
-    let (mut restarted, _rx) = Engine::load(
+    let mut restarted = Engine::load(
         &rig.base.join("data"),
         &rig.base.join("home"),
         Arc::new(Stub {
@@ -2690,7 +2691,7 @@ impl Runners for CopilotStub {
 }
 
 impl Rig {
-    fn copilot_engine(base: &Path) -> (Engine, mpsc::Receiver<Run>) {
+    fn copilot_engine(base: &Path) -> Engine {
         Engine::load(
             &base.join("data"),
             &base.join("home"),
@@ -2704,7 +2705,7 @@ impl Rig {
         let root = tempfile::tempdir().unwrap();
         let base = kodosi_os::fs::canonicalize(root.path()).unwrap();
         kodosi_os::process::write_program(&base.join("copilot-stub"), COPILOT_STUB).unwrap();
-        let (mut engine, runs) = Self::copilot_engine(&base);
+        let mut engine = Self::copilot_engine(&base);
         engine
             .configure(&AgentChoiceChange::Tab {
                 agent: Some(Agent::Copilot),
@@ -2712,7 +2713,6 @@ impl Rig {
             .unwrap();
         Self {
             engine,
-            runs,
             base,
             shared: None,
             _root: root,
@@ -2722,7 +2722,7 @@ impl Rig {
     fn lose_copilot_session(&mut self) {
         self.engine.shutdown();
         std::fs::write(self.base.join("missing"), b"").unwrap();
-        (self.engine, self.runs) = Self::copilot_engine(&self.base);
+        self.engine = Self::copilot_engine(&self.base);
     }
 
     fn copilot_prompts(&self) -> Vec<String> {
@@ -2791,20 +2791,9 @@ async fn a_late_session_after_setup_expired_cannot_send_the_failed_prompt() {
     let mut rig = Rig::copilot();
     rig.send("expired");
     rig.send("queued");
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
-    loop {
-        let run = tokio::time::timeout_at(deadline, rig.runs.recv())
-            .await
-            .unwrap()
-            .unwrap();
-        if let Run::Line { process, .. } = &run {
-            rig.engine.run(Run::SetupExpired { process: *process });
-            rig.engine.run(run);
-            rig.tend();
-            break;
-        }
-        rig.engine.run(run);
-    }
+    rig.until(|rig| rig.engine.desktop_process().is_some())
+        .await;
+    rig.engine.tick(Instant::now() + LONG);
     rig.idle().await;
     assert_eq!(rig.copilot_prompts(), ["queued"]);
 }
@@ -2817,22 +2806,9 @@ async fn stopping_during_provider_recovery_releases_the_queue_once() {
     rig.lose_copilot_session();
     rig.send("interrupted");
     rig.send("queued");
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
-    loop {
-        let run = tokio::time::timeout_at(deadline, rig.runs.recv())
-            .await
-            .unwrap()
-            .unwrap();
-        let missing = matches!(&run, Run::Line { line, .. } if line.contains("Session not found"));
-        if missing {
-            rig.stop();
-        }
-        rig.engine.run(run);
-        rig.tend();
-        if missing {
-            break;
-        }
-    }
+    rig.until(|rig| rig.engine.desktop_process().is_some())
+        .await;
+    rig.stop();
     rig.idle().await;
     let prompts = rig.copilot_prompts();
     assert_eq!(prompts.len(), 2);

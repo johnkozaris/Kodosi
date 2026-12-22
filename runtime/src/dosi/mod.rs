@@ -33,7 +33,7 @@ pub(crate) use chat::{Chat, Output};
 #[cfg(feature = "host")]
 pub(crate) use conversation::SEARCH_LIMIT;
 #[cfg(feature = "host")]
-pub(crate) use engine::{Engine, Installed, Run};
+pub(crate) use engine::{Engine, Installed, off_here};
 pub(crate) use files::check_memory;
 pub use files::{
     DosiFile, DosiFileText, MAX_INSTRUCTIONS_BYTES, MAX_MEMORY_BYTES, MAX_MEMORY_LINES,

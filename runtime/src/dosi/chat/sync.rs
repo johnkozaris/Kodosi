@@ -86,19 +86,6 @@ impl Chat {
         }
     }
 
-    /// The server gets a rest after something failed.
-    #[cfg(feature = "host")]
-    pub(in crate::dosi) fn server_rests(&mut self) -> bool {
-        self.shared.as_mut().is_some_and(Shared::rests)
-    }
-
-    #[cfg(feature = "host")]
-    pub(in crate::dosi) fn pause(&mut self) {
-        if let Some(shared) = &mut self.shared {
-            shared.pause();
-        }
-    }
-
     pub(super) fn next_write(&mut self) -> Option<DosiRecord> {
         let shared = self.shared.as_mut()?;
         if shared.rests() {

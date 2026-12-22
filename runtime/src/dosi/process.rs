@@ -1,32 +1,37 @@
+//! The process of an agent, and the lines that go to it and come from it.
+
 use std::{
-    collections::VecDeque,
-    ffi::OsString,
-    path::{Path, PathBuf},
-    process::Stdio,
-    sync::Arc,
-    time::Duration,
+    collections::VecDeque, ffi::OsString, path::Path, process::Stdio, sync::Arc, time::Duration,
 };
 
+use kodosi_os::process::{Group, Identity};
 use tokio::{
     io::{AsyncReadExt as _, AsyncWriteExt as _, BufReader},
+    process::{ChildStderr, ChildStdin, ChildStdout},
     sync::mpsc,
 };
-
-use kodosi_os::process::Group;
 use tokio_util::sync::CancellationToken;
 
-use super::engine::Run;
 use crate::agents::server::{Lines, encode_frame, read_frame};
 
 const MAX_LINE_BYTES: usize = 16 * 1024 * 1024;
 const STDERR_TAIL_BYTES: usize = 4 * 1024;
-const INPUT_LINES: usize = 32;
+const LINES: usize = 64;
 const END_GRACE: Duration = Duration::from_secs(2);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Framing {
     Lines,
     ContentLength,
+}
+
+/// What the agent reads.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) enum Input {
+    /// One text, and nothing after it.
+    Whole(String),
+    /// A line now, if there is one, and others as long as it runs.
+    Lines(Option<String>),
 }
 
 pub(super) struct Spawn<'a> {
@@ -36,33 +41,41 @@ pub(super) struct Spawn<'a> {
     pub path: Option<OsString>,
     pub variables: Vec<(String, OsString)>,
     pub framing: Framing,
-    pub input: Option<String>,
+    pub input: Input,
+}
+
+pub(super) enum Said {
+    Line(String),
+    /// With the end of what it said on stderr, if it failed.
+    Exited(Option<String>),
 }
 
 pub(super) struct Child {
-    pub id: u64,
     group: Option<Arc<Group>>,
-    pub(super) identity: Option<kodosi_os::process::Identity>,
-    input: Option<mpsc::Sender<String>>,
+    pub identity: Option<Identity>,
+    input: mpsc::Sender<String>,
+    said: mpsc::Receiver<Said>,
     end: CancellationToken,
 }
 
 impl Child {
     pub(super) fn write(&self, line: String) -> bool {
-        self.input
-            .as_ref()
-            .is_some_and(|input| input.try_send(line).is_ok())
+        self.input.try_send(line).is_ok()
     }
 
-    pub(super) fn end(&mut self) {
+    pub(super) async fn hear(&mut self) -> Said {
+        self.said.recv().await.unwrap_or(Said::Exited(None))
+    }
+
+    /// Asks it to end, and ends it if it does not.
+    pub(super) fn end(&self) {
         self.end.cancel();
     }
 
-    pub(super) fn end_now(mut self) {
+    pub(super) fn end_now(&self) {
         if let Some(group) = &self.group {
             group.end(true);
         }
-        self.end();
     }
 }
 
@@ -72,152 +85,144 @@ impl Drop for Child {
     }
 }
 
-pub(super) fn spawn(
-    id: u64,
-    spawn: Spawn<'_>,
-    messages: mpsc::Sender<Run>,
-) -> std::io::Result<Child> {
+pub(super) fn spawn(spawn: Spawn<'_>) -> std::io::Result<Child> {
     let mut command = tokio::process::Command::new(spawn.program);
     command
         .args(spawn.arguments)
         .current_dir(spawn.directory)
         .env("NO_COLOR", "1")
         .env("TERM", "dumb")
+        .envs(spawn.variables)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .kill_on_drop(true);
-    if let Some(path) = &spawn.path {
+    if let Some(path) = spawn.path {
         command.env("PATH", path);
-    }
-    for (name, value) in &spawn.variables {
-        command.env(name, value);
     }
     kodosi_os::process::without_terminal(command.as_std_mut());
     let mut child = command.spawn()?;
     let pid = child.id();
     let group = pid.and_then(|pid| Group::of(pid).ok()).map(Arc::new);
-    let stdout = child.stdout.take();
-    let stderr = child.stderr.take();
-    let mut stdin = child.stdin.take();
-    let framing = spawn.framing;
     let end = CancellationToken::new();
-    let input = if let Some(text) = spawn.input {
-        if let Some(mut writer) = stdin.take() {
-            tokio::spawn(async move {
-                drop(writer.write_all(text.as_bytes()).await);
-                drop(writer.shutdown().await);
-            });
+    let (input, lines) = mpsc::channel(LINES);
+    if let Some(stdin) = child.stdin.take() {
+        match spawn.input {
+            Input::Whole(text) => {
+                tokio::spawn(write_whole(stdin, text));
+            }
+            Input::Lines(first) => {
+                if let Some(first) = first {
+                    drop(input.try_send(first));
+                }
+                tokio::spawn(write_lines(stdin, spawn.framing, lines, end.clone()));
+            }
         }
-        None
-    } else {
-        stdin.map(|mut writer| {
-            let end = end.clone();
-            let (sender, mut lines) = mpsc::channel::<String>(INPUT_LINES);
-            tokio::spawn(async move {
-                while let Some(mut line) = lines.recv().await {
-                    let bytes = match framing {
-                        Framing::Lines => {
-                            line.push('\n');
-                            line
-                        }
-                        Framing::ContentLength => encode_frame(&line),
-                    };
-                    if writer.write_all(bytes.as_bytes()).await.is_err()
-                        || writer.flush().await.is_err()
-                    {
-                        end.cancel();
-                        break;
-                    }
-                }
-            });
-            sender
-        })
-    };
-    let ended = end.clone();
-    let commands = group.clone();
-    let tail = tokio::spawn(stderr_tail(stderr));
-    let reader = {
-        let end = end.clone();
-        let messages = messages.clone();
-        tokio::spawn(async move {
-            if let Some(stdout) = stdout {
-                let deliver = |line| {
-                    let messages = messages.clone();
-                    async move { messages.send(Run::Line { process: id, line }).await.is_ok() }
-                };
-                match framing {
-                    Framing::Lines => {
-                        let mut lines = Lines::new(stdout, MAX_LINE_BYTES);
-                        while let Some(bytes) = lines.next().await {
-                            if !deliver(String::from_utf8_lossy_owned(bytes)).await {
-                                break;
-                            }
-                        }
-                    }
-                    Framing::ContentLength => {
-                        let mut reader = BufReader::new(stdout);
-                        while let Ok(Some(body)) = read_frame(&mut reader, MAX_LINE_BYTES).await {
-                            if !deliver(body).await {
-                                break;
-                            }
-                        }
-                        end.cancel();
-                    }
-                }
-            }
-        })
-    };
+    }
+    let (say, said) = mpsc::channel(LINES);
+    let (stdout, stderr) = (child.stdout.take(), child.stderr.take());
+    let (its_group, its_end, framing) = (group.clone(), end.clone(), spawn.framing);
     tokio::spawn(async move {
-        let status = tokio::select! {
-            status = child.wait() => {
-                if let Some(commands) = &commands {
-                    commands.end(true);
-                }
-                status.ok()
-            }
-            _ = ended.cancelled() => {
-                stop(commands.as_deref(), &mut child).await;
-                None
-            }
-        };
-        drop(reader.await);
-        let tail = tail.await.unwrap_or_default();
-        let failed = status.is_none_or(|status| !status.success());
-        drop(
-            messages
-                .send(Run::Exited {
-                    process: id,
-                    error: failed
-                        .then_some(tail)
-                        .filter(|tail| !tail.trim().is_empty()),
-                })
-                .await,
-        );
+        let reading = read_lines(stdout, framing, &say, &its_end);
+        let ending = exit(child, its_group.as_deref(), &its_end);
+        let ((), tail, succeeded) = tokio::join!(reading, stderr_tail(stderr), ending);
+        let error = Some(tail).filter(|tail| !succeeded && !tail.trim().is_empty());
+        drop(say.send(Said::Exited(error)).await);
     });
     Ok(Child {
-        id,
         group,
-        identity: pid.and_then(kodosi_os::process::Identity::of),
+        identity: pid.and_then(Identity::of),
         input,
+        said,
         end,
     })
 }
 
-async fn stop(group: Option<&Group>, child: &mut tokio::process::Child) {
+async fn write_whole(mut stdin: ChildStdin, text: String) {
+    drop(stdin.write_all(text.as_bytes()).await);
+    drop(stdin.shutdown().await);
+}
+
+async fn write_lines(
+    mut stdin: ChildStdin,
+    framing: Framing,
+    mut lines: mpsc::Receiver<String>,
+    end: CancellationToken,
+) {
+    while let Some(line) = lines.recv().await {
+        let bytes = match framing {
+            Framing::Lines => line + "\n",
+            Framing::ContentLength => encode_frame(&line),
+        };
+        if stdin.write_all(bytes.as_bytes()).await.is_err() || stdin.flush().await.is_err() {
+            end.cancel();
+            break;
+        }
+    }
+}
+
+async fn read_lines(
+    stdout: Option<ChildStdout>,
+    framing: Framing,
+    say: &mpsc::Sender<Said>,
+    end: &CancellationToken,
+) {
+    let Some(stdout) = stdout else {
+        return;
+    };
+    match framing {
+        Framing::Lines => {
+            let mut lines = Lines::new(stdout, MAX_LINE_BYTES);
+            while let Some(line) = lines.next().await {
+                let line = String::from_utf8_lossy_owned(line);
+                if say.send(Said::Line(line)).await.is_err() {
+                    break;
+                }
+            }
+        }
+        Framing::ContentLength => {
+            let mut reader = BufReader::new(stdout);
+            while let Ok(Some(body)) = read_frame(&mut reader, MAX_LINE_BYTES).await {
+                if say.send(Said::Line(body)).await.is_err() {
+                    break;
+                }
+            }
+            // Nothing can be read after a broken frame.
+            end.cancel();
+        }
+    }
+}
+
+/// Waits for the end, or brings it about with everything that the agent started. Says whether the
+/// agent ended well by itself.
+async fn exit(
+    mut child: tokio::process::Child,
+    group: Option<&Group>,
+    end: &CancellationToken,
+) -> bool {
+    tokio::select! {
+        status = child.wait() => {
+            if let Some(group) = group {
+                group.end(true);
+            }
+            return status.is_ok_and(|status| status.success());
+        }
+        () = end.cancelled() => {}
+    }
     if let Some(group) = group {
         group.end(false);
         let exited = tokio::time::timeout(END_GRACE, child.wait()).await.is_ok();
         group.end(true);
         if exited {
-            return;
+            return false;
         }
     }
     drop(child.start_kill());
     drop(child.wait().await);
+    false
 }
 
-async fn stderr_tail(stderr: Option<tokio::process::ChildStderr>) -> String {
+async fn stderr_tail(stderr: Option<ChildStderr>) -> String {
     let Some(mut stderr) = stderr else {
         return String::new();
     };
@@ -233,14 +238,22 @@ async fn stderr_tail(stderr: Option<tokio::process::ChildStderr>) -> String {
     String::from_utf8_lossy_owned(tail.into())
 }
 
-pub(super) fn executable_folder() -> Option<PathBuf> {
-    let folder = std::env::current_exe().ok()?.parent()?.to_path_buf();
-    folder
-        .join(if cfg!(windows) {
-            "kodosi.exe"
-        } else {
-            "kodosi"
-        })
-        .is_file()
-        .then_some(folder)
+/// The folders of `path`, and the one with the `kodosi` command.
+pub(super) fn with_kodosi(path: OsString) -> OsString {
+    let command = if cfg!(windows) {
+        "kodosi.exe"
+    } else {
+        "kodosi"
+    };
+    let kodosi = std::env::current_exe()
+        .ok()
+        .and_then(|program| Some(program.parent()?.to_path_buf()))
+        .filter(|folder| folder.join(command).is_file());
+    let mut folders = std::env::split_paths(&path).collect::<Vec<_>>();
+    if let Some(kodosi) = kodosi
+        && !folders.contains(&kodosi)
+    {
+        folders.push(kodosi);
+    }
+    std::env::join_paths(folders).unwrap_or(path)
 }

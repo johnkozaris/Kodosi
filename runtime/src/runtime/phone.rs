@@ -40,7 +40,7 @@ impl Here {
         (Self { talk }, Chat::load(&config.data_root))
     }
 
-    pub(super) async fn hear(&mut self) -> crate::talk::Message {
+    pub(super) async fn hear(&mut self, _dosi: &mut Dosi) -> crate::talk::Message {
         self.talk.message().await
     }
 

@@ -122,15 +122,6 @@ impl Chat {
             .filter(|ask| matches!(ask.state, Asked::Waiting | Asked::Withdrawing))
     }
 
-    #[cfg(feature = "host")]
-    pub(in crate::dosi) fn asked_here(&self) -> Option<&Ask> {
-        self.asks.iter().find(|ask| {
-            ask.state == Asked::Waiting
-                && ask.computer.device == self.device
-                && self.current_device(&ask.from)
-        })
-    }
-
     pub(in crate::dosi) fn opened(&mut self, turn: &str, sequence: Option<u64>) {
         self.marks.settle(turn);
         if let Some(conversation) = &mut self.conversation {
@@ -284,20 +275,6 @@ impl Chat {
         Ok(None)
     }
 
-    #[cfg(feature = "host")]
-    pub(in crate::dosi) fn close_own_questions(&mut self) {
-        if !self.ready() {
-            return;
-        }
-        let Some(conversation) = self.conversation.as_mut() else {
-            return;
-        };
-        for item in conversation.close_questions(true) {
-            self.out.item(&item);
-            self.write(item);
-        }
-    }
-
     /// Stops a turn that runs on another computer.
     pub(crate) fn stop(&mut self) {
         let running = self.remote().is_some_and(|remote| !remote.stopping());
@@ -309,37 +286,6 @@ impl Chat {
         self.retry_now();
         self.append(DosiRecord::Stop { turn });
         self.out.snapshot = true;
-    }
-
-    #[cfg(feature = "host")]
-    pub(in crate::dosi) fn fail_queued(
-        &mut self,
-        queued: impl Iterator<Item = crate::dosi::DosiQueued>,
-        reason: &crate::text::Text,
-    ) {
-        let mut failures = Vec::new();
-        for message in queued {
-            let item = DosiItem {
-                at: conversation::time_of(&message.id).unwrap_or_else(conversation::now),
-                id: message.id.clone(),
-                turn: message.id,
-                body: DosiBody::Person {
-                    text: message.text,
-                    attachments: message.attachments,
-                },
-                computer: None,
-            };
-            let notice = DosiItem::failure(&item.turn, reason);
-            self.current();
-            let Some(current) = &mut self.conversation else {
-                continue;
-            };
-            let failed = self.out.give_back(current, item, notice);
-            failures.extend(message.voice.is_none().then_some(failed));
-        }
-        if let Some(shared) = &mut self.shared {
-            shared.outbox.fail(&[], failures);
-        }
     }
 
     pub(super) fn fail_requests(&mut self, turns: &[String], reason: &crate::text::Text) {
@@ -405,7 +351,7 @@ impl Output {
     }
 
     /// Shows words that did not get where they should, and why.
-    fn give_back(
+    pub(super) fn give_back(
         &mut self,
         conversation: &mut Conversation,
         item: DosiItem,

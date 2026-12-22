@@ -1,3 +1,5 @@
+//! How Dosi sounds. The agent can start a spoken reply with a cue for the voice, which nobody reads.
+
 use super::conversation::{MAX_TEXT_BYTES, append_clipped};
 use crate::speech::Emotion;
 
@@ -24,29 +26,25 @@ pub(super) fn suggestions() -> String {
     )
 }
 
+/// Takes the cues out of words that come in pieces.
 #[derive(Default)]
 pub(super) struct Cues {
+    /// The start of what may become a cue.
     pending: String,
     ticks: usize,
     code: usize,
 }
 
 impl Cues {
-    pub(super) fn pending(&self) -> bool {
-        !self.pending.is_empty()
-    }
-
+    /// Says whether the text is full. More can follow as long as it is `live`.
     pub(super) fn append(
         &mut self,
         text: &mut String,
         emotion: &mut Option<Emotion>,
-        mut more: String,
+        more: &str,
         live: bool,
     ) -> bool {
-        if !self.pending.is_empty() {
-            more.insert_str(0, &self.pending);
-            self.pending.clear();
-        }
+        let more = std::mem::take(&mut self.pending) + more;
         let mut rest = more.as_str();
         'next: while let Some(sign) = rest.chars().next() {
             if sign == '`' {

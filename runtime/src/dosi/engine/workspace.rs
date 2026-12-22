@@ -240,7 +240,7 @@ impl Engine {
     pub(super) fn adopt(&mut self, edit: &WorkspaceEdit, replace: &[DosiFile]) -> Result<()> {
         if self.files[edit.file].text != edit.text {
             self.keep(edit)?;
-            self.restart_process();
+            self.renew_agent();
             self.chat.out.snapshot = true;
         } else if replace.is_empty() {
             return Ok(());
@@ -301,7 +301,8 @@ impl Engine {
         self.sync_files(false);
     }
 
-    pub(super) fn sync_files(&mut self, after_turn: bool) {
+    /// Takes over edits in the folder. What Dosi's agent may have written itself needs no new one.
+    pub(super) fn sync_files(&mut self, by_agent: bool) {
         for file in DosiFile::ALL {
             let Some(edit) = self.disk_edit(file) else {
                 continue;
@@ -328,8 +329,8 @@ impl Engine {
                     tracing::warn!(%error, file = file.name(), "Dosi could not save a local edit");
                     continue;
                 }
-                if file == DosiFile::Instructions || !after_turn || !self.doing.ran_tool {
-                    self.restart_process();
+                if file == DosiFile::Instructions || !by_agent {
+                    self.renew_agent();
                 }
                 self.chat.out.snapshot = true;
             }
@@ -340,7 +341,7 @@ impl Engine {
             let skills = folder::skills(&self.folder);
             if skills != *known {
                 self.skills_text = Some(skills);
-                self.restart_process();
+                self.renew_agent();
             }
         }
     }
@@ -375,7 +376,7 @@ impl Engine {
                 ),
             ),
         };
-        self.doing.notes.push(format!(
+        self.notes.push(format!(
             "(Kodosi note: `{name}` {problem}, so your local edit was kept on disk but not synced or loaded into your instructions.{cure})"
         ));
     }

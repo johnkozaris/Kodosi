@@ -385,7 +385,7 @@ impl Runtime {
             self.approvals_due(),
             self.details_due(),
             self.dosi_due(),
-            self.dosi_chat().due(),
+            self.dosi.due(),
             self.here.due(),
         ]
         .into_iter()
@@ -453,7 +453,7 @@ impl Runtime {
                 }
                 answer = self.notes.said() => self.notes_answer(answer),
                 Some(message) = self.speech.receive() => self.speech_message(message),
-                heard = self.here.hear() => self.heard_here(heard),
+                heard = self.here.hear(&mut self.dosi) => self.heard_here(heard),
                 event = network_events.recv() => {
                     match event {
                         Ok(event) => self.network_event(event),

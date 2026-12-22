@@ -180,7 +180,7 @@ async fn a_failed_meeting_stop_keeps_the_last_line_and_waits_to_ask_for_notes() 
 async fn a_shared_agent_meeting_without_dosi_cannot_follow_a_replacement_or_another_recorder() {
     use crate::protocol::{ListenSide, ListenWord, MeetingTarget};
     let (mut runtime, root) = registry_fixture();
-    runtime.dosi.turn(false);
+    runtime.dosi.turn_on(false);
     let (id, terminal, _) = shared_agent(&mut runtime, root.path()).await;
     let (owner, app) = joined(&mut runtime, Origin::App);
     let (other, other_app) = joined(&mut runtime, Origin::App);
