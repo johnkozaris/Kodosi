@@ -451,51 +451,22 @@ struct Page {
     closing: bool,
 }
 
-#[derive(Default)]
-struct Reports {
-    pending: bool,
-    posted: bool,
-    next: Option<Instant>,
-}
-
-impl Reports {
-    fn wait(&self, now: Instant) -> Duration {
-        self.next
-            .map_or(Duration::ZERO, |at| at.saturating_duration_since(now))
-    }
-
-    fn request(&mut self, now: Instant) -> Option<Duration> {
-        self.pending = true;
-        if self.posted {
-            return None;
-        }
-        self.posted = true;
-        Some(self.wait(now))
-    }
-
-    fn wake(&mut self, now: Instant) -> Option<Duration> {
-        self.posted = false;
-        self.pending.then(|| self.wait(now))
-    }
-
-    fn sent(&mut self, now: Instant) {
-        self.pending = false;
-        self.next = Some(now + REPORT_INTERVAL);
-    }
-}
-
 pub(crate) struct Engine {
     link: Link,
     windows: BTreeMap<i64, Window>,
     tabs: BTreeMap<i64, Tab>,
     pages: HashMap<i64, Page>,
     page_of_browser: HashMap<i64, i64>,
+    /// The tab and the frame that each open list is in.
     frames: HashMap<i64, (i64, String)>,
-    frame_handles: HashMap<(i64, String), i64>,
     next_frame: i64,
     next_message: c_int,
     dialogs: u64,
-    reports: Reports,
+    /// The host does not know the tabs as they are now.
+    changed: bool,
+    /// A report is on its way to this thread.
+    reporting: bool,
+    reported_at: Option<Instant>,
     quitting: bool,
     page_context: Option<RequestContext>,
 }
@@ -509,11 +480,12 @@ impl Engine {
             pages: HashMap::new(),
             page_of_browser: HashMap::new(),
             frames: HashMap::new(),
-            frame_handles: HashMap::new(),
             next_frame: 1,
             next_message: 1,
             dialogs: 0,
-            reports: Reports::default(),
+            changed: false,
+            reporting: false,
+            reported_at: None,
             quitting: false,
             page_context: None,
         }
@@ -548,22 +520,29 @@ impl Engine {
             .is_some_and(|window| !window.closing)
     }
 
+    /// Tells the host the tabs, once in an interval at most.
     fn report_soon(&mut self) {
-        let Some(wait) = self.reports.request(Instant::now()) else {
+        self.changed = true;
+        if self.reporting {
             return;
-        };
+        }
+        let wait = self.reported_at.map_or(Duration::ZERO, |at| {
+            REPORT_INTERVAL.saturating_sub(at.elapsed())
+        });
         let delay = i64::try_from(wait.as_nanos().div_ceil(1_000_000)).unwrap_or(i64::MAX);
-        self.reports.posted = later(delay, || {
-            with(|engine| match engine.reports.wake(Instant::now()) {
-                Some(Duration::ZERO) => engine.report(),
-                Some(_) => engine.report_soon(),
-                None => {}
+        self.reporting = later(delay, || {
+            with(|engine| {
+                engine.reporting = false;
+                if engine.changed {
+                    engine.report();
+                }
             });
         });
     }
 
     fn report(&mut self) {
-        self.reports.sent(Instant::now());
+        self.changed = false;
+        self.reported_at = Some(Instant::now());
         let tabs = self
             .tabs
             .iter()
@@ -711,7 +690,6 @@ impl Engine {
                 end: self.ended(),
             };
         };
-        self.frame_handles.retain(|(tab, _), _| *tab != browser);
         self.frames.retain(|_, (tab, _)| *tab != browser);
         let in_window = |id: &i64| {
             self.tabs
@@ -833,7 +811,7 @@ impl Engine {
             .get(&browser)
             .is_some_and(|tab| tab.icon == address)
         {
-            if self.reports.pending {
+            if self.changed {
                 self.report();
             }
             let png = STANDARD.encode(png);
@@ -962,13 +940,14 @@ impl Engine {
     }
 
     fn frame_handle(&mut self, browser: i64, frame: String) -> i64 {
-        if let Some(handle) = self.frame_handles.get(&(browser, frame.clone())) {
+        let place = (browser, frame);
+        let known = self.frames.iter().find(|(_, known)| **known == place);
+        if let Some((handle, _)) = known {
             return *handle;
         }
         let handle = self.next_frame;
         self.next_frame += 1;
-        self.frame_handles.insert((browser, frame.clone()), handle);
-        self.frames.insert(handle, (browser, frame));
+        self.frames.insert(handle, place);
         handle
     }
 }
