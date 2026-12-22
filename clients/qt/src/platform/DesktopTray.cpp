@@ -4,6 +4,8 @@
 
 #include <QAction>
 #include <QIcon>
+#include <QMenu>
+#include <QSystemTrayIcon>
 
 using namespace Qt::StringLiterals;
 
@@ -14,15 +16,16 @@ DesktopTray::DesktopTray(DesktopSettings& settings)
 {
     if (!QSystemTrayIcon::isSystemTrayAvailable())
         return;
-    m_menu.addAction(tr("Open Kodosi"), this, &DesktopTray::openRequested);
-    m_notes = m_menu.addAction(tr("Notes"), this, &DesktopTray::notesRequested);
-    m_stopControl = m_menu.addAction(tr("Stop control"), this, &DesktopTray::stopControlRequested);
-    m_menu.addSeparator();
-    m_menu.addAction(tr("Quit Kodosi"), this, &DesktopTray::quitRequested);
-    m_icon.emplace(QIcon(u":/kodosi/kodosi-tray.svg"_s));
+    m_menu = std::make_unique<QMenu>();
+    m_menu->addAction(tr("Open Kodosi"), this, &DesktopTray::openRequested);
+    m_notes = m_menu->addAction(tr("Notes"), this, &DesktopTray::notesRequested);
+    m_stopControl = m_menu->addAction(tr("Stop control"), this, &DesktopTray::stopControlRequested);
+    m_menu->addSeparator();
+    m_menu->addAction(tr("Quit Kodosi"), this, &DesktopTray::quitRequested);
+    m_icon = std::make_unique<QSystemTrayIcon>(QIcon(u":/kodosi/kodosi-tray.svg"_s));
     m_icon->setToolTip(u"Kodosi"_s);
-    m_icon->setContextMenu(&m_menu);
-    connect(&*m_icon, &QSystemTrayIcon::activated, this, [this](QSystemTrayIcon::ActivationReason reason) {
+    m_icon->setContextMenu(m_menu.get());
+    connect(m_icon.get(), &QSystemTrayIcon::activated, this, [this](QSystemTrayIcon::ActivationReason reason) {
         if (reason == QSystemTrayIcon::Trigger || reason == QSystemTrayIcon::DoubleClick)
             emit openRequested();
     });
@@ -30,6 +33,8 @@ DesktopTray::DesktopTray(DesktopSettings& settings)
     connect(&m_settings, &DesktopSettings::changed, this, &DesktopTray::follow);
     follow();
 }
+
+DesktopTray::~DesktopTray() = default;
 
 void DesktopTray::follow()
 {

@@ -1,10 +1,12 @@
 #pragma once
 
-#include <QMenu>
 #include <QObject>
-#include <QSystemTrayIcon>
 
-#include <optional>
+#include <memory>
+
+class QAction;
+class QMenu;
+class QSystemTrayIcon;
 
 namespace kodosi {
 
@@ -19,8 +21,9 @@ class DesktopTray final : public QObject {
 
 public:
     explicit DesktopTray(DesktopSettings& settings);
+    ~DesktopTray() override;
 
-    [[nodiscard]] bool available() const { return m_icon.has_value(); }
+    [[nodiscard]] bool available() const { return m_icon != nullptr; }
 
 signals:
     void openRequested();
@@ -31,8 +34,8 @@ signals:
 
 private:
     DesktopSettings& m_settings;
-    QMenu m_menu;
-    std::optional<QSystemTrayIcon> m_icon;
+    std::unique_ptr<QMenu> m_menu;
+    std::unique_ptr<QSystemTrayIcon> m_icon;
     QAction* m_notes = nullptr;
     QAction* m_stopControl = nullptr;
     bool m_controlling = false;
