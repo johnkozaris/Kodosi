@@ -1,6 +1,6 @@
 import {
-  FAILURES, QUICK_MS, VERSION,
-  batches, brief, commandList, display, eventQueue, mcpInput, optional,
+  VERSION,
+  answerTo, batches, brief, commandList, display, eventQueue, mcpInput, optional, runCommands,
   MOST_EVENT_PICTURES, MOST_HISTORY_PICTURES, MOST_PICTURE,
 } from './chat.mjs'
 
@@ -325,43 +325,14 @@ function run($, command) {
   }
 }
 
-async function listen($) {
-  let quick = 0
-  while (socket && quick < FAILURES) {
-    const began = Date.now()
-    let commands = []
-    try {
-      const reply = await post($, '/v1/next', {})
-      if (reply.ok && reply.text) commands = JSON.parse(reply.text).commands
-    } catch (error) {
-      commands = []
-    }
-    if (!Array.isArray(commands)) commands = []
-    for (const command of commands) run($, command)
-    if (commands.length === 0 && Date.now() - began < QUICK_MS) {
-      quick += 1
-      if (quick < FAILURES && !(await pause($, 100))) return
-    } else {
-      quick = 0
-    }
-  }
+function listen($) {
+  runCommands(() => socket, (path, body) => post($, path, body), command => run($, command), ms => pause($, ms))
 }
 
 async function ask($, id, signal) {
   await delivery.settled()
-  let quick = 0
-  while (socket && !signal.aborted && quick < FAILURES) {
-    const began = Date.now()
-    try {
-      const reply = await post($, '/v1/ask', { ask: id })
-      if (!reply.ok) return
-      const answer = reply.text && JSON.parse(reply.text)
-      if (answer) return answer.decision
-    } catch (error) {
-      return
-    }
-    quick = Date.now() - began < QUICK_MS ? quick + 1 : 0
-  }
+  const answer = await answerTo(id, () => socket && !signal.aborted, (path, body) => post($, path, body))
+  return answer?.decision
 }
 
 // PermissionRequest omits tool_use_id. Keep identical checks in arrival

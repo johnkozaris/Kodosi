@@ -2,8 +2,8 @@ import { joinSession } from '@microsoft/copilot-sdk/extension'
 import http from 'node:http'
 
 import {
-  FAILURES, QUICK_MS, VERSION,
-  batches, brief, commandList, display, eventQueue, mcpInput, optional,
+  VERSION,
+  answerTo, batches, brief, commandList, display, eventQueue, mcpInput, optional, runCommands,
   MOST_PICTURE,
 } from './chat.mjs'
 import { READABLE_PICTURE, copilotHistory, pictureJournal, restoredHistory, within } from './copilot-history.mjs'
@@ -462,38 +462,9 @@ async function takeBack(n, timeout) {
   return result.interrupted
 }
 
-async function listen() {
-  let quick = 0
-  while (socket && quick < FAILURES) {
-    const began = Date.now()
-    let commands = []
-    const reply = await post('/v1/next', {})
-    try {
-      if (reply && reply.ok && reply.text) commands = JSON.parse(reply.text).commands
-    } catch (error) {
-      commands = []
-    }
-    if (!Array.isArray(commands)) commands = []
-    if (!early) {
-      for (const command of commands) run(command)
-    }
-    if (commands.length === 0 && Date.now() - began < QUICK_MS) {
-      quick += 1
-      if (quick < FAILURES) await new Promise(resolve => setTimeout(resolve, 100))
-    } else {
-      quick = 0
-    }
-  }
-}
-
-async function ask(body) {
-  const reply = await post('/v1/ask', body)
-  if (!reply || !reply.ok) return { closed: true }
-  try {
-    return reply.text ? JSON.parse(reply.text) : null
-  } catch (error) {
-    return { closed: true }
-  }
+function listen() {
+  const pause = ms => new Promise(resolve => setTimeout(resolve, ms, true))
+  runCommands(() => socket, post, command => { if (!early) run(command) }, pause)
 }
 
 async function wait(kind, request) {
@@ -507,14 +478,7 @@ async function wait(kind, request) {
   const id = loaded + '-' + asks
   tell('ask', { ask: id, [kind]: brief(request) })
   await delivery.settled()
-  let answer = null
-  let quick = 0
-  while (socket && !answer && quick < FAILURES) {
-    const began = Date.now()
-    answer = await ask({ ask: id })
-    quick = !answer && Date.now() - began < QUICK_MS ? quick + 1 : 0
-  }
-  return answer
+  return answerTo(id, () => socket, post)
 }
 
 async function decide(request) {

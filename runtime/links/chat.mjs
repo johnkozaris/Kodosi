@@ -1,6 +1,6 @@
 export const VERSION = 1
-export const QUICK_MS = 200
-export const FAILURES = 3
+const QUICK_MS = 200
+const FAILURES = 3
 export const MOST_PICTURE = 4 * 1024 * 1024
 export const MOST_EVENT_PICTURES = 6 * 1024 * 1024
 export const MOST_HISTORY_PICTURES = 32 * 1024 * 1024
@@ -15,6 +15,41 @@ export async function optional(read) {
   } catch {
     return undefined
   }
+}
+
+// The room holds a request until it has something to say. One that comes back empty and at once,
+// a few times in a row, has gone.
+async function poll(open, request, pause) {
+  let quick = 0
+  while (open() && quick < FAILURES) {
+    const began = Date.now()
+    const found = await request()
+    if (found) return found
+    quick = Date.now() - began < QUICK_MS ? quick + 1 : 0
+    if (pause && quick && quick < FAILURES && !(await pause(100))) return
+  }
+}
+
+export async function runCommands(open, post, run, pause) {
+  const next = async () => {
+    const reply = await optional(() => post('/v1/next', {}))
+    const commands = reply?.ok && reply.text && await optional(() => JSON.parse(reply.text).commands)
+    return Array.isArray(commands) && commands.length > 0 && commands
+  }
+  for (let commands; (commands = await poll(open, next, pause));) {
+    for (const command of commands) run(command)
+  }
+}
+
+export function answerTo(id, open, post) {
+  return poll(open, async () => {
+    try {
+      const reply = await post('/v1/ask', { ask: id })
+      return reply?.ok ? reply.text && JSON.parse(reply.text) : { closed: true }
+    } catch {
+      return { closed: true }
+    }
+  })
 }
 
 // A large history row travels alone. Copilot also needs a final empty
