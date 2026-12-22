@@ -1892,6 +1892,8 @@ fn described(name: &str, input: &Value, places: &Places) -> ChatTool {
         picture_target: pictures::target(
             matches!(kind, ToolKind::Read | ToolKind::Edit | ToolKind::Write).then_some(path),
         ),
+        words: None,
+        caption: None,
     }
 }
 

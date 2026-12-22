@@ -64,7 +64,7 @@ struct ChatFileBatchLine: View {
                 open.toggle()
             } label: {
                 HStack(spacing: 8) {
-                    RailIconBadge(symbol: ChatWords.symbol(.edit))
+                    RailIconBadge(symbol: ChatToolKind.edit.symbol)
                     Text("Changed \(files.count) files", bundle: .module)
                         .appTextStyle(.footnote).foregroundStyle(theme.colors.ink)
                         .lineLimit(1)

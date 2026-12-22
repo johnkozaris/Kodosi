@@ -122,7 +122,7 @@ struct ChatModeLabel: View {
         case .auto: AgentPermissions.auto.symbol
         case .unrestricted: AgentPermissions.unrestricted.symbol
         case .edits: .edit
-        case .plan: ChatWords.symbol(.plan)
+        case .plan: ChatToolKind.plan.symbol
         case .rules: .lock
         }
     }

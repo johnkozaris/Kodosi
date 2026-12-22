@@ -58,6 +58,7 @@ public struct DosiRowPlan: Decodable, Sendable {
     public struct Work: Decodable, Equatable, Sendable {
         public let failed: Int
         public let running: Bool
+        public let summary: String?
         public let seconds: Int
         public let marks: [Int]
         public let touched: [Int]

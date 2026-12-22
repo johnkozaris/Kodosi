@@ -816,6 +816,8 @@ impl Antigravity {
                             detail: None,
                             pictures: Vec::new(),
                             picture_target: String::new(),
+                            words: None,
+                            caption: None,
                         }),
                     },
                 )
@@ -1363,6 +1365,8 @@ fn described(update: &Value) -> ChatTool {
         },
         pictures: Vec::new(),
         picture_target: String::new(),
+        words: None,
+        caption: None,
     }
 }
 

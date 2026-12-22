@@ -67,159 +67,10 @@ import com.kodosi.mobile.ui.SelectableWords
 import com.kodosi.mobile.ui.StatusSign
 import com.kodosi.mobile.ui.Unfolding
 import com.kodosi.mobile.ui.raised
+import kotlinx.serialization.json.JsonObject
 
-@Composable
-private fun DosiItem.toolReceipt(): String {
-    val action = body.string("action").orEmpty()
-    val running = body.string("status").orEmpty() == "running"
-    val ref = targetRef()
-    val place = when (ref?.kind) {
-        "terminals" -> stringResource(R.string.dosi_target_sessions)
-        "projects" -> stringResource(R.string.dosi_target_projects)
-        "file" -> if (action == "show") ref.value.substringAfterLast('/').substringAfterLast('\\') else ref.value
-        else -> ref?.value
-    }?.takeIf(String::isNotBlank)
-    val said = body.string("text")?.trim()?.lineSequence()?.firstOrNull()?.takeIf(String::isNotBlank)
-    if (said != null) {
-        val (alone, about) = dosiSaidRes(action, running)
-        val phrase = stringResource(about, said).ifBlank { stringResource(alone) }
-        return if (place != null) "$phrase, $place" else phrase
-    }
-    val (alone, about) = dosiDeedRes(action, running)
-    return if (place != null) stringResource(about, place) else stringResource(alone)
-}
-
-private fun dosiDeedRes(action: String, running: Boolean): Pair<Int, Int> = when (action) {
-    "look" -> if (running) {
-        R.string.dosi_act_look_doing to R.string.dosi_act_look_doing_about
-    } else {
-        R.string.dosi_act_look_done to R.string.dosi_act_look_done_about
-    }
-
-    "read" -> if (running) {
-        R.string.dosi_act_read_doing to R.string.dosi_act_read_doing_about
-    } else {
-        R.string.dosi_act_read_done to R.string.dosi_act_read_done_about
-    }
-
-    "type" -> if (running) {
-        R.string.dosi_act_type_doing to R.string.dosi_act_type_doing_about
-    } else {
-        R.string.dosi_act_type_done to R.string.dosi_act_type_done_about
-    }
-
-    "press" -> if (running) {
-        R.string.dosi_act_press_doing to R.string.dosi_act_press_doing_about
-    } else {
-        R.string.dosi_act_press_done to R.string.dosi_act_press_done_about
-    }
-
-    "start" -> if (running) {
-        R.string.dosi_act_start_doing to R.string.dosi_act_start_doing_about
-    } else {
-        R.string.dosi_act_start_done to R.string.dosi_act_start_done_about
-    }
-
-    "interrupt" -> if (running) {
-        R.string.dosi_act_interrupt_doing to R.string.dosi_act_interrupt_doing_about
-    } else {
-        R.string.dosi_act_interrupt_done to R.string.dosi_act_interrupt_done_about
-    }
-
-    "close" -> if (running) {
-        R.string.dosi_act_close_doing to R.string.dosi_act_close_doing_about
-    } else {
-        R.string.dosi_act_close_done to R.string.dosi_act_close_done_about
-    }
-
-    "show" -> if (running) {
-        R.string.dosi_act_show_doing to R.string.dosi_act_show_doing_about
-    } else {
-        R.string.dosi_act_show_done to R.string.dosi_act_show_done_about
-    }
-
-    "wait" -> if (running) {
-        R.string.dosi_act_wait_doing to R.string.dosi_act_wait_doing_about
-    } else {
-        R.string.dosi_act_wait_done to R.string.dosi_act_wait_done_about
-    }
-
-    "post" -> if (running) {
-        R.string.dosi_act_post_doing to R.string.dosi_act_post_doing_about
-    } else {
-        R.string.dosi_act_post_done to R.string.dosi_act_post_done_about
-    }
-
-    "run" -> if (running) {
-        R.string.dosi_act_run_doing to R.string.dosi_act_run_doing_about
-    } else {
-        R.string.dosi_act_run_done to R.string.dosi_act_run_done_about
-    }
-
-    "write" -> if (running) {
-        R.string.dosi_act_write_doing to R.string.dosi_act_write_doing_about
-    } else {
-        R.string.dosi_act_write_done to R.string.dosi_act_write_done_about
-    }
-
-    "edit" -> if (running) {
-        R.string.dosi_act_edit_doing to R.string.dosi_act_edit_doing_about
-    } else {
-        R.string.dosi_act_edit_done to R.string.dosi_act_edit_done_about
-    }
-
-    "search" -> if (running) {
-        R.string.dosi_act_search_doing to R.string.dosi_act_search_doing_about
-    } else {
-        R.string.dosi_act_search_done to R.string.dosi_act_search_done_about
-    }
-
-    "fetch" -> if (running) {
-        R.string.dosi_act_fetch_doing to R.string.dosi_act_fetch_doing_about
-    } else {
-        R.string.dosi_act_fetch_done to R.string.dosi_act_fetch_done_about
-    }
-
-    "plan" -> if (running) {
-        R.string.dosi_act_plan_doing to R.string.dosi_act_plan_doing_about
-    } else {
-        R.string.dosi_act_plan_done to R.string.dosi_act_plan_done_about
-    }
-
-    "delegate" -> if (running) {
-        R.string.dosi_act_delegate_doing to R.string.dosi_act_delegate_doing_about
-    } else {
-        R.string.dosi_act_delegate_done to R.string.dosi_act_delegate_done_about
-    }
-
-    else -> if (running) {
-        R.string.dosi_act_other_doing to R.string.dosi_act_other_doing_about
-    } else {
-        R.string.dosi_act_other_done to R.string.dosi_act_other_done_about
-    }
-}
-
-private fun dosiSaidRes(action: String, running: Boolean): Pair<Int, Int> = when (action) {
-    "type" -> if (running) {
-        R.string.dosi_act_type_saying to R.string.dosi_act_type_saying_about
-    } else {
-        R.string.dosi_act_type_said to R.string.dosi_act_type_said_about
-    }
-
-    "press" -> if (running) {
-        R.string.dosi_act_press_saying to R.string.dosi_act_press_saying_about
-    } else {
-        R.string.dosi_act_press_said to R.string.dosi_act_press_said_about
-    }
-
-    "post" -> if (running) {
-        R.string.dosi_act_post_saying to R.string.dosi_act_post_saying_about
-    } else {
-        R.string.dosi_act_post_said to R.string.dosi_act_post_said_about
-    }
-
-    else -> dosiDeedRes(action, running)
-}
+private val DosiItem.words: String
+    get() = (body["words"] as? JsonObject)?.string("step").orEmpty()
 
 private fun targetSymbol(kind: String?): AppSymbol? = when (kind) {
     "url" -> AppSymbol.WEB
@@ -250,17 +101,6 @@ private fun DosiItem.toolSymbol(kind: String?): AppSymbol = targetSymbol(kind) ?
     "delegate" -> AppSymbol.AGENTS
     else -> AppSymbol.TOOLS
 }
-
-private fun List<RuntimeSession>.matchSession(ref: String): RuntimeSession? =
-    firstOrNull { it.id == ref || it.name == ref }
-        ?: firstOrNull {
-            (ref.length >= 4 && it.id.endsWith(ref)) || it.name.equals(ref, ignoreCase = true)
-        }
-
-private fun List<Project>.matchProject(ref: String): Project? = firstOrNull { it.id == ref || it.name == ref }
-    ?: firstOrNull {
-        (ref.length >= 4 && it.id.endsWith(ref)) || it.name.equals(ref, ignoreCase = true)
-    }
 
 @Composable
 internal fun DosiWork(
@@ -306,7 +146,6 @@ internal fun DosiWork(
     val needsCatalog = touched.isNotEmpty() || openStage
     val sessions = if (needsCatalog) model.sessions.state.collectAsStateWithLifecycle().value.sessions else emptyList()
     val projects = if (needsCatalog) model.projects.state.collectAsStateWithLifecycle().value.projects else emptyList()
-    val running = work.running
     val failedCount = work.failed
     val seconds = work.seconds
 
@@ -349,11 +188,10 @@ internal fun DosiWork(
                     }
                 }
             }
-            if (running) {
+            if (work.summary != null) {
                 KodosiSpinner(Modifier.size(12.dp))
-                val activeStep = tools.lastOrNull { it.body.string("status") == "running" }
                 Text(
-                    activeStep?.toolReceipt() ?: stringResource(R.string.running),
+                    work.summary,
                     style = KodosiType.footnote,
                     color = colors.ink,
                     maxLines = 1,
@@ -391,7 +229,7 @@ internal fun DosiWork(
                     maxLines = 1
                 )
             }
-            if (!running && seconds > 0L) {
+            if (!work.running && seconds > 0L) {
                 Text(
                     ChatWords.duration(seconds * 1000L),
                     style = KodosiType.footnote,
@@ -527,7 +365,7 @@ internal fun DosiWork(
                                     tint = colors.inkFaint
                                 )
                                 Text(
-                                    item.targetRef()?.value ?: item.toolReceipt(),
+                                    item.targetRef()?.value ?: item.words,
                                     style = ChatType.monoCaption,
                                     color = colors.ink,
                                     maxLines = 1,
@@ -662,7 +500,7 @@ private fun DosiStepLine(
                     DosiRailBadge(item, ref, failed, sessions, projects)
                     Spacer(Modifier.width(8.dp))
                     Text(
-                        item.toolReceipt(),
+                        item.words,
                         style = ChatType.monoCaption,
                         color = if (running || failed) colors.ink else colors.inkMuted,
                         maxLines = 1,

@@ -1,7 +1,6 @@
 #pragma once
 
 #include <QCoreApplication>
-#include <QJsonObject>
 #include <QString>
 #include <QStringList>
 #include <QVariantMap>
@@ -12,7 +11,6 @@ class ChatWords final {
     Q_DECLARE_TR_FUNCTIONS(ChatWords)
 public:
     [[nodiscard]] static QString icon(const QString& kind);
-    [[nodiscard]] static QString step(const QJsonObject& tool);
     [[nodiscard]] static QString mode(const QString& mode);
     [[nodiscard]] static QString modeIcon(const QString& mode);
     [[nodiscard]] static QString duration(qint64 ms);

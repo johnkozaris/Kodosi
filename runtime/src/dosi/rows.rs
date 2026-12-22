@@ -63,6 +63,9 @@ pub struct Row {
 struct Work {
     failed: usize,
     running: bool,
+    /// What the steps do together, while one of them runs.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    summary: Option<String>,
     seconds: u32,
     marks: Vec<usize>,
     touched: Vec<usize>,
@@ -120,6 +123,12 @@ impl Work {
             if touched && work.touched.len() < 3 {
                 work.touched.push(offset);
             }
+        }
+        if work.running {
+            work.summary = Some(crate::deeds::doing(
+                entries().filter_map(|item| item.action),
+                entries().filter_map(|item| item.target.as_ref()),
+            ));
         }
         if work.seconds == 0
             && let (Some(first), Some(last)) = (entries().next(), entries().next_back())

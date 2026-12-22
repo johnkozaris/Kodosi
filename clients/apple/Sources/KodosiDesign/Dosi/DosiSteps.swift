@@ -50,7 +50,7 @@ struct DosiMini: View {
         case .command:
             glyph(.prompt)
         default:
-            glyph(DosiWords.deed(action).symbol)
+            glyph(action.symbol)
         }
     }
 
@@ -137,9 +137,9 @@ struct DosiWork: View {
                         }
                     }
                 }
-                if work.running {
+                if let summary = work.summary {
                     Spinner(size: 10)
-                    Text(DosiWords.summary(tools.map(\.1)))
+                    Text(verbatim: summary)
                         .appTextStyle(.footnote)
                         .foregroundStyle(theme.colors.ink)
                         .lineLimit(1)
@@ -242,7 +242,7 @@ struct DosiWork: View {
                                     Image(icon: tool.action == .write ? .compose : .edit)
                                         .font(mac: 9.5, ios: .caption2, weight: .semibold)
                                         .foregroundStyle(theme.colors.inkFaint)
-                                    Text(verbatim: tool.target?.value ?? DosiWords.receipt(tool))
+                                    Text(verbatim: tool.target?.value ?? tool.words.step)
                                         .appTextStyle(.monoCaption).foregroundStyle(theme.colors.ink)
                                         .lineLimit(1).truncationMode(.head)
                                 }
@@ -320,7 +320,7 @@ struct DosiStepLine: View {
             let isFailed = tool.status == .failed
             let rowContent = HStack(spacing: 8) {
                 DosiRailBadge(target: tool.target, action: tool.action, failed: isFailed)
-                Text(DosiWords.receipt(tool))
+                Text(verbatim: tool.words.step)
                     .font(mac: 11.5, ios: .footnote, design: .monospaced)
                     .foregroundStyle(tool.status == .running || isFailed ? theme.colors.ink : theme.colors.inkMuted)
                     .lineLimit(1).truncationMode(.middle)
@@ -415,7 +415,7 @@ private struct DosiRailBadge: View {
 
     var body: some View {
         if failed {
-            RailIconBadge(symbol: DosiWords.deed(action).symbol, sign: .failed, halo: theme.colors.ground)
+            RailIconBadge(symbol: action.symbol, sign: .failed, halo: theme.colors.ground)
         } else if target?.kind == .terminal, let target, let session = place.terminal(target.value) {
             RailBadge(halo: theme.colors.ground) { AgentMark(session: session, size: 18) }
         } else if target?.kind == .project, let target {
@@ -428,7 +428,7 @@ private struct DosiRailBadge: View {
             case .file: .doc
             case .query: .search
             case .command: .prompt
-            default: DosiWords.deed(action).symbol
+            default: action.symbol
             }
             RailIconBadge(symbol: symbol, halo: theme.colors.ground)
         }

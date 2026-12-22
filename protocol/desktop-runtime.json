@@ -1042,13 +1042,14 @@
     "ChatStep": {"kind":"ToolKind","target?":"string"},
     "ChatTask": {"state":"TaskState","text":"string"},
     "ChatTool": {
+      "caption?": "string | null",
       "detail?": "ToolDetail | null",
       "kind": "ToolKind",
       "name": "string",
-      "pictureTarget?": "string",
       "pictures?": "[ChatPicture]",
       "state": "ToolState",
-      "target?": "string"
+      "target?": "string",
+      "words?": "string | null"
     },
     "ChatTrail": {
       "asking": "boolean",
@@ -1210,7 +1211,8 @@
           "output": "string | null",
           "status": "'running' | 'done' | 'failed'",
           "target": "DosiTarget | null",
-          "text": "string | null"
+          "text": "string | null",
+          "words?": "DosiWords | null"
         }
       }
     },
@@ -1250,6 +1252,7 @@
     "DosiTargetKind": "'terminal' | 'terminals' | 'project' | 'projects' | 'agent' | 'file' | 'url' | 'query' | 'command' | 'tool'",
     "DosiTone": "'stopped' | 'failed' | 'signIn' | 'fresh' | 'unsent'",
     "DosiVoice": "'local' | 'soniox'",
+    "DosiWords": {"said":"string","step":"string"},
     "Effect": "'unchanged' | 'sent' | 'verified' | 'not_observed'",
     "Emotion": "'warm' | 'excited' | 'reassuringly' | 'serious' | 'curious' | 'chuckles'",
     "Feed": {"by kind":{"audio":{"data":"string"},"cancel":{},"finish":{},"flush":{}}},

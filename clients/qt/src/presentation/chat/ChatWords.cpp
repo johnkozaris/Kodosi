@@ -1,59 +1,19 @@
 #include "presentation/chat/ChatWords.hpp"
-#include "presentation/chat/ChatItem.hpp"
-#include "presentation/DosiWords.hpp"
 
 #include <QHash>
-#include <QJsonArray>
 #include <QLocale>
 #include <cmath>
 
 namespace kodosi {
-namespace {
-QString action(const QString& kind)
-{
-    static const QHash<QString, QString> actions { { QStringLiteral("command"), QStringLiteral("run") },
-        { QStringLiteral("read"), QStringLiteral("read") }, { QStringLiteral("edit"), QStringLiteral("edit") },
-        { QStringLiteral("write"), QStringLiteral("write") }, { QStringLiteral("search"), QStringLiteral("search") },
-        { QStringLiteral("web"), QStringLiteral("fetch") }, { QStringLiteral("agent"), QStringLiteral("delegate") },
-        { QStringLiteral("plan"), QStringLiteral("plan") } };
-    return actions.value(kind, QStringLiteral("other"));
-}
-
-}
 
 QString ChatWords::icon(const QString& kind)
 {
-    if (kind == QStringLiteral("question"))
-        return QStringLiteral("ask");
-    return DosiWords::deed(action(kind)).icon;
-}
-
-QString ChatWords::step(const QJsonObject& tool)
-{
-    const auto kind = tool.value(QStringLiteral("kind")).toString();
-    const auto detail = tool.value(QStringLiteral("detail")).toObject();
-    if (detail.value(QStringLiteral("kind")).toString() == QStringLiteral("mcp")) {
-        const QStringList parts { detail.value(QStringLiteral("server")).toString(), detail.value(QStringLiteral("tool")).toString() };
-        QStringList nonEmpty;
-        for (const auto& part : parts) {
-            if (!part.isEmpty())
-                nonEmpty.append(part);
-        }
-        if (!nonEmpty.isEmpty())
-            return nonEmpty.join(QStringLiteral(" / "));
-    }
-    const auto questions = detail.value(QStringLiteral("questions")).toArray();
-    if (kind == QStringLiteral("question") && detail.value(QStringLiteral("kind")).toString() == QStringLiteral("question")
-        && !questions.isEmpty()) {
-        const auto first = questions.first().toObject().value(QStringLiteral("question")).toString();
-        const auto answers = detail.value(QStringLiteral("answers")).toArray();
-        return answers.isEmpty() ? first : first + QStringLiteral(": ") + answers.first().toString();
-    }
-    auto subject = tool.value(QStringLiteral("target")).toString().section(u'\n', 0, 0);
-    if (subject.isEmpty() && (kind == QStringLiteral("skill") || kind == QStringLiteral("other")))
-        subject = tool.value(QStringLiteral("name")).toString();
-    const auto deed = DosiWords::deed(action(kind));
-    return chat::activeTool(tool) ? deed.doing(subject) : deed.done(subject);
+    static const QHash<QString, QString> icons { { QStringLiteral("command"), QStringLiteral("prompt") },
+        { QStringLiteral("read"), QStringLiteral("doc") }, { QStringLiteral("edit"), QStringLiteral("edit") },
+        { QStringLiteral("write"), QStringLiteral("compose") }, { QStringLiteral("search"), QStringLiteral("search") },
+        { QStringLiteral("web"), QStringLiteral("web") }, { QStringLiteral("agent"), QStringLiteral("agents") },
+        { QStringLiteral("question"), QStringLiteral("ask") }, { QStringLiteral("plan"), QStringLiteral("tasks") } };
+    return icons.value(kind, QStringLiteral("tools"));
 }
 
 QString ChatWords::mode(const QString& mode)

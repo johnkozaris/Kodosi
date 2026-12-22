@@ -4763,6 +4763,8 @@ fn activity_counts_only_visible_running_tools() {
             detail: None,
             pictures: vec![],
             picture_target: String::new(),
+            words: None,
+            caption: None,
         }),
     };
     assert_eq!(chat.activity().helper_count(), 0);

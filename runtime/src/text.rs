@@ -118,14 +118,14 @@ pub fn language() -> Language {
     Language::ALL[usize::from(LANGUAGE.load(Ordering::Relaxed))]
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Text {
     words: Cow<'static, str>,
     args: Vec<(Cow<'static, str>, Arg)>,
     translated: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum Arg {
     Words(String),
     Text(Text),
@@ -149,6 +149,11 @@ impl Text {
             args: Vec::new(),
             translated: false,
         }
+    }
+
+    /// Words of the person or an agent, the same in every language.
+    pub fn verbatim(words: impl Into<Arg>) -> Self {
+        Self::translated("{words}", vec![("words", words.into())])
     }
 
     pub fn words(&self) -> &str {

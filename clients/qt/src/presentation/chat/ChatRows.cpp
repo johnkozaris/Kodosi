@@ -354,7 +354,7 @@ QString SessionChat::nowWords() const
         for (auto index = m_chat->items.size() - 1; index >= 0; --index) {
             const auto& item = m_chat->items.at(index);
             if (text(item, "id") == id && kindOf(item) == QStringLiteral("tool"))
-                return ChatWords::step(toolOf(item));
+                return text(toolOf(item), "words");
         }
     }
     return tr("thinking");
@@ -428,21 +428,19 @@ QVariantMap SessionChat::step(const QJsonObject& item)
             { QStringLiteral("children"), detail.value(QStringLiteral("children")).toArray().toVariantList() } });
         opens = true;
     }
-    const auto pictureTarget = text(tool, "pictureTarget");
-    auto pictures = shownPictures(tool.value(QStringLiteral("pictures")), id, pictureTarget);
+    const auto caption = text(tool, "caption");
+    auto pictures = shownPictures(tool.value(QStringLiteral("pictures")), id, caption);
     QString reference;
-    if (!pictureTarget.isEmpty() && text(tool, "state") == QStringLiteral("done")
+    if (!caption.isEmpty() && text(tool, "state") == QStringLiteral("done")
         && std::ranges::all_of(pictures, [](const QVariant& picture) {
                return picture.toMap().value(QStringLiteral("name")).toString().isEmpty();
            })) {
         pictures.clear();
-        auto caption = tool;
-        caption.insert(QStringLiteral("target"), pictureTarget);
-        reference = ChatWords::step(caption);
+        reference = caption;
     }
     QVariantMap entry { { QStringLiteral("kind"), QStringLiteral("step") },
         { QStringLiteral("id"), id }, { QStringLiteral("tool"), kind },
-        { QStringLiteral("icon"), ChatWords::icon(kind) }, { QStringLiteral("words"), ChatWords::step(tool) },
+        { QStringLiteral("icon"), ChatWords::icon(kind) }, { QStringLiteral("words"), text(tool, "words") },
         { QStringLiteral("mono"), mono(kind) }, { QStringLiteral("open"), activeTool(tool) },
         { QStringLiteral("state"), text(tool, "state") }, { QStringLiteral("name"), text(tool, "name") },
         { QStringLiteral("target"), target }, { QStringLiteral("opens"), opens || !pictures.isEmpty() },

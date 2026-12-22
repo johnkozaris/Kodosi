@@ -18,9 +18,9 @@ public extension [RuntimeSession] {
 }
 
 public func referred<Item>(_ reference: String, in items: [Item], id: KeyPath<Item, String>, name: KeyPath<Item, String>) -> Item? {
-    guard !reference.isEmpty else { return nil }
-    return items.first { $0[keyPath: id] == reference || $0[keyPath: name] == reference }
-        ?? items.first { refers(reference, to: $0[keyPath: id], named: $0[keyPath: name]) }
+    let named = items.filter { refers(reference, to: $0[keyPath: id], named: $0[keyPath: name]) }
+    let exact = named.filter { $0[keyPath: id] == reference || $0[keyPath: name] == reference }
+    return exact.count == 1 ? exact[0] : named.count == 1 ? named[0] : nil
 }
 
 public struct ProgramStatus: Decodable, Equatable, Sendable {

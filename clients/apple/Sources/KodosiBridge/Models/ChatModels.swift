@@ -298,7 +298,9 @@ public struct ChatTool: Decodable, Equatable, Sendable {
     public let target: String
     public internal(set) var detail: ChatToolDetail?
     public let pictures: [ChatPicture]
-    public let pictureTarget: String
+    /// What the step says, and what it says of the pictures it worked with.
+    public let words: String
+    public let caption: String?
 
     public var liveText: String? {
         guard state.isOpen else { return nil }
@@ -310,7 +312,7 @@ public struct ChatTool: Decodable, Equatable, Sendable {
     }
 
     private enum Key: String, CodingKey {
-        case name, kind, state, target, detail, pictures, pictureTarget
+        case name, kind, state, target, detail, pictures, words, caption
     }
 
     public init(from decoder: any Decoder) throws {
@@ -321,7 +323,8 @@ public struct ChatTool: Decodable, Equatable, Sendable {
         target = try fields.decodeIfPresent(String.self, forKey: .target) ?? ""
         detail = try fields.decodeIfPresent(ChatToolDetail.self, forKey: .detail)
         pictures = try fields.decodeIfPresent([ChatPicture].self, forKey: .pictures) ?? []
-        pictureTarget = try fields.decodeIfPresent(String.self, forKey: .pictureTarget) ?? ""
+        words = try fields.decodeIfPresent(String.self, forKey: .words) ?? ""
+        caption = try fields.decodeIfPresent(String.self, forKey: .caption)
     }
 }
 

@@ -167,6 +167,7 @@ fn reading_a_search_hit_stays_in_the_visible_exchange() {
         text: None,
         status: DosiToolStatus::Done,
         output: Some("private tool output".into()),
+        words: None,
     });
     chat.push(DosiBody::Reasoning {
         text: "private reasoning".into(),

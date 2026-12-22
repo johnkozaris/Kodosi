@@ -161,13 +161,13 @@ struct ChatWorkPictures: View {
         for item in items {
             guard case let .tool(tool) = item.body else { continue }
             if tool.pictureReference {
-                if showReferences, seen.insert(tool.pictureCaption).inserted {
-                    references.append(tool.pictureCaption)
+                if showReferences, let caption = tool.caption, seen.insert(caption).inserted {
+                    references.append(caption)
                 }
                 continue
             }
             for picture in tool.pictures where !picture.name.isEmpty && seen.insert(picture.name).inserted {
-                pictures.append(ViewerPicture(picture: picture, caption: tool.pictureCaption))
+                pictures.append(ViewerPicture(picture: picture, caption: tool.caption ?? ""))
             }
         }
     }

@@ -263,6 +263,7 @@ mod tests {
                     text: Some("private query".into()),
                     status,
                     output: None,
+                    words: None,
                 },
                 computer: None,
             };

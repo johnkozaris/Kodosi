@@ -27,6 +27,7 @@ pub mod chat;
 #[cfg(feature = "host")]
 pub mod cli;
 mod config;
+mod deeds;
 pub mod desktop;
 pub mod diagnostics;
 #[cfg(feature = "host")]

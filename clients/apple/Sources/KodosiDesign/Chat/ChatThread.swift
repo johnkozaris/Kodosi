@@ -372,7 +372,7 @@ struct ChatRowView: View, Equatable {
         case let .plan(text, live, end):
             VStack(alignment: .leading, spacing: 0) {
                 VStack(alignment: .leading, spacing: 6) {
-                    Label { Text(verbatim: ChatWords.mode(.plan)) } icon: { Image(icon: ChatWords.symbol(.plan)) }
+                    Label { Text(verbatim: ChatWords.mode(.plan)) } icon: { Image(icon: ChatToolKind.plan.symbol) }
                         .appTextStyle(.caption).foregroundStyle(theme.colors.inkMuted)
                     AgentProse(text: text, live: live, writing: chat?.writing(row.id))
                         .padding(12).frame(maxWidth: .infinity, alignment: .leading)

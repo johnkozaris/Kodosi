@@ -298,7 +298,9 @@ data class ChatTool(
     val target: String = "",
     val detail: ChatToolDetail? = null,
     val pictures: List<ChatPicture> = emptyList(),
-    val pictureTarget: String = ""
+    /** What the step says, and what it says of the pictures it worked with. */
+    val words: String = "",
+    val caption: String? = null
 )
 
 internal val ChatTool.liveText: String?

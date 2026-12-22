@@ -244,7 +244,7 @@ struct StepSymbol: View {
             if let sign {
                 StatusSign(form: sign, size: 10)
             } else {
-                Image(icon: ChatWords.symbol(kind)).font(mac: 10, ios: .caption, weight: .semibold)
+                Image(icon: kind.symbol).font(mac: 10, ios: .caption, weight: .semibold)
                     .foregroundStyle(theme.colors.inkFaint).accessibilityHidden(true)
             }
         }
@@ -294,8 +294,8 @@ struct ChatStepLine: View {
         let sign = WorkMark(tool).sign
         let isFailed = sign == .failed
         return HStack(spacing: 8) {
-            RailIconBadge(symbol: ChatWords.symbol(tool.kind), sign: sign)
-            Text(verbatim: ChatWords.step(tool))
+            RailIconBadge(symbol: tool.kind.symbol, sign: sign)
+            Text(verbatim: tool.words)
                 .font(mac: Self.code(tool) ? 11.5 : 12.5, ios: .footnote, design: Self.code(tool) ? .monospaced : .default)
                 .foregroundStyle(tool.state.isOpen || isFailed ? theme.colors.ink : theme.colors.inkMuted)
                 .lineLimit(1).truncationMode(.middle)

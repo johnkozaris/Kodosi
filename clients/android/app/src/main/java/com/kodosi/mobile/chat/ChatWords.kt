@@ -46,10 +46,6 @@ internal object ChatWords {
         ChatMode.UNRESTRICTED -> AppSymbol.UNRESTRICTED
     }
 
-    fun subject(tool: ChatTool): String? = tool.target.lineSequence().first().ifEmpty {
-        if (tool.kind == ChatToolKind.SKILL || tool.kind == ChatToolKind.OTHER) tool.name else null
-    }
-
     fun modelName(id: String, models: List<AgentModel>?): String {
         val known = models ?: return id
         known.firstOrNull { it.id == id }?.let { return it.label }
@@ -72,65 +68,6 @@ internal object ChatWords {
     )
 
     @Composable
-    fun step(tool: ChatTool): String {
-        val mcp = tool.detail as? ChatToolDetail.Mcp
-        if (mcp != null) {
-            val parts = listOf(mcp.server, mcp.tool).filter(String::isNotBlank)
-            if (parts.isNotEmpty()) return parts.joinToString(" / ")
-        }
-        val question = tool.detail as? ChatToolDetail.Question
-        val first = question?.questions?.firstOrNull()
-        if (tool.kind == ChatToolKind.QUESTION && question != null && first != null) {
-            return question.answers.firstOrNull()?.let { "${first.question}: $it" } ?: first.question
-        }
-        val subject = subject(tool)
-        val (alone, about) = if (tool.state.isOpen) doing(tool.kind) else done(tool.kind)
-        return if (subject == null) stringResource(alone) else stringResource(about, subject)
-    }
-
-    private fun doing(kind: ChatToolKind): Pair<Int, Int> = when (kind) {
-        ChatToolKind.COMMAND -> R.string.chat_running to R.string.chat_running_subject
-
-        ChatToolKind.READ -> R.string.chat_reading to R.string.chat_reading_subject
-
-        ChatToolKind.EDIT -> R.string.chat_changing to R.string.chat_changing_subject
-
-        ChatToolKind.WRITE -> R.string.chat_writing to R.string.chat_writing_subject
-
-        ChatToolKind.SEARCH -> R.string.chat_searching to R.string.chat_searching_subject
-
-        ChatToolKind.WEB -> R.string.chat_fetching to R.string.chat_fetching_subject
-
-        ChatToolKind.AGENT -> R.string.chat_asking_helper to R.string.chat_asking_helper_subject
-
-        ChatToolKind.PLAN -> R.string.chat_planning to R.string.chat_planning_subject
-
-        ChatToolKind.SKILL, ChatToolKind.QUESTION, ChatToolKind.OTHER ->
-            R.string.chat_using to R.string.chat_using_subject
-    }
-
-    private fun done(kind: ChatToolKind): Pair<Int, Int> = when (kind) {
-        ChatToolKind.COMMAND -> R.string.chat_ran to R.string.chat_ran_subject
-
-        ChatToolKind.READ -> R.string.chat_read to R.string.chat_read_subject
-
-        ChatToolKind.EDIT -> R.string.chat_changed to R.string.chat_changed_subject
-
-        ChatToolKind.WRITE -> R.string.chat_wrote to R.string.chat_wrote_subject
-
-        ChatToolKind.SEARCH -> R.string.chat_searched to R.string.chat_searched_subject
-
-        ChatToolKind.WEB -> R.string.chat_fetched to R.string.chat_fetched_subject
-
-        ChatToolKind.AGENT -> R.string.chat_asked_helper to R.string.chat_asked_helper_subject
-
-        ChatToolKind.PLAN -> R.string.chat_planned to R.string.chat_planned_subject
-
-        ChatToolKind.SKILL, ChatToolKind.QUESTION, ChatToolKind.OTHER ->
-            R.string.chat_used to R.string.chat_used_subject
-    }
-
-    @Composable
     fun now(view: ChatView): String = when (val now = view.now) {
         ChatNow.Writing -> stringResource(R.string.chat_writing)
 
@@ -141,7 +78,7 @@ internal object ChatWords {
         ChatNow.Compacting -> stringResource(R.string.chat_compacting)
 
         is ChatNow.Tool -> (view.item(now.item)?.body as? ChatBody.Tool)?.tool?.takeIf { it.state.isOpen }
-            ?.let { step(it) } ?: stringResource(R.string.chat_thinking)
+            ?.words ?: stringResource(R.string.chat_thinking)
 
         ChatNow.Thinking, null -> stringResource(R.string.chat_thinking)
     }

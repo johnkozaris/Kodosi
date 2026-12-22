@@ -1718,6 +1718,8 @@ fn described(data: &Value, places: &Places) -> ChatTool {
         detail,
         pictures: Vec::new(),
         picture_target,
+        words: None,
+        caption: None,
     }
 }
 

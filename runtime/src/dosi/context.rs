@@ -1,4 +1,8 @@
-use super::{DosiBody, DosiItem, DosiTone, conversation::clip};
+use super::{DosiBody, DosiItem, DosiTargetKind, DosiTone, conversation::clip};
+use crate::{
+    deeds::{place, step},
+    text::Language,
+};
 
 const MAX_ITEMS: usize = 60;
 const MAX_BYTES: usize = 12 * 1024;
@@ -101,5 +105,30 @@ fn age(now: i64, at: i64) -> String {
         format!("{days}d ago")
     } else {
         format!("{days}d {hours}h ago")
+    }
+}
+
+impl DosiBody {
+    /// The step in English, for the agent and the command line.
+    pub(crate) fn deed(&self) -> Option<String> {
+        let Self::Tool {
+            action,
+            target,
+            text,
+            ..
+        } = self
+        else {
+            return None;
+        };
+        let place = target.as_ref().and_then(|target| match target.kind {
+            DosiTargetKind::Terminal => Some(format!("the session {}", target.value).into()),
+            DosiTargetKind::Project => Some(format!("the project {}", target.value).into()),
+            kind => place(kind, &target.value),
+        });
+        let step = step(*action, false, place).in_language(Language::English);
+        Some(
+            text.as_ref()
+                .map_or_else(|| step.clone(), |text| format!("{step}: {text}")),
+        )
     }
 }

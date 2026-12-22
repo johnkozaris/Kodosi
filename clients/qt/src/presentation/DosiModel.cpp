@@ -69,22 +69,24 @@ bool grows(const QVariantMap& known, const QVariantMap& next)
     return rest == restNext;
 }
 
+// The one entry that a step names by its ID, the end of its ID, or its name.
 QVariantMap referredEntry(const QVariantList& entries, const QString& reference)
 {
     if (reference.isEmpty())
         return {};
-    QVariantMap fallback;
+    QList<QVariantMap> exact;
+    QList<QVariantMap> named;
     for (const auto& value : entries) {
         const auto entry = value.toMap();
         const auto id = entry.value(QStringLiteral("id")).toString();
         const auto name = entry.value(QStringLiteral("name")).toString();
         if (id == reference || name == reference)
-            return entry;
-        if (fallback.isEmpty() && ((reference.size() >= 4 && id.endsWith(reference))
-                || name.compare(reference, Qt::CaseInsensitive) == 0))
-            fallback = entry;
+            exact.append(entry);
+        else if ((reference.size() >= 4 && id.endsWith(reference)) || name.compare(reference, Qt::CaseInsensitive) == 0)
+            named.append(entry);
     }
-    return fallback;
+    const auto& found = exact.isEmpty() ? named : exact;
+    return found.size() == 1 ? found.first() : QVariantMap {};
 }
 
 bool openQuestion(const QVariantMap& content)
@@ -827,7 +829,7 @@ void DosiModel::touch(const QVariantMap& item)
         return;
     }
     static const QStringList shown { QStringLiteral("type"), QStringLiteral("press"), QStringLiteral("interrupt") };
-    current.insert(QStringLiteral("said"), DosiWords::said(content));
+    current.insert(QStringLiteral("said"), content.value(QStringLiteral("words")).toMap().value(QStringLiteral("said")));
     current.insert(QStringLiteral("running"), content.value(QStringLiteral("status")).toString() == QStringLiteral("running"));
     current.insert(QStringLiteral("shows"), shown.contains(content.value(QStringLiteral("action")).toString()));
     m_touches.insert(session, current);
@@ -904,7 +906,8 @@ QVariantMap DosiModel::present(const QVariantMap& item) const
         { QStringLiteral("output"), tool.value(QStringLiteral("output")).toString() },
         { QStringLiteral("hasOutput"), !tool.value(QStringLiteral("output")).isNull() },
         { QStringLiteral("targetKind"), targetKind }, { QStringLiteral("targetValue"), targetValue },
-        { QStringLiteral("receipt"), DosiWords::receipt(tool) }, { QStringLiteral("icon"), DosiWords::deed(action).icon },
+        { QStringLiteral("receipt"), tool.value(QStringLiteral("words")).toMap().value(QStringLiteral("step")) },
+        { QStringLiteral("icon"), DosiWords::icon(action) },
         { QStringLiteral("openable"), onCanvas || openable.contains(targetKind) }, { QStringLiteral("onCanvas"), onCanvas } };
     shown.insert(destination);
     const bool terminal = targetKind == QStringLiteral("terminal");
@@ -970,7 +973,7 @@ QVariantMap DosiModel::workRow(const QJsonArray& indices, const QJsonObject& wor
     // Work offsets also count thoughts, text and questions. Only tool slots need a presentation here.
     QList<QVariantMap> tools(indices.size());
     QVariantList steps;
-    QVariantList bodies;
+    int stepCount = 0;
     QStringList thoughts;
     QVariantList decisions;
     for (qsizetype i = 0; i < indices.size(); ++i) {
@@ -981,7 +984,7 @@ QVariantMap DosiModel::workRow(const QJsonArray& indices, const QJsonObject& wor
             thoughts.append(content.value(QStringLiteral("text")).toString());
         } else if (kind == QStringLiteral("tool")) {
             tools[i] = present(item);
-            bodies.append(content);
+            ++stepCount;
             steps.append(tools.at(i));
         } else if (kind == QStringLiteral("text")) {
             steps.append(QVariantMap { { QStringLiteral("itemKind"), kind }, { QStringLiteral("id"), idOf(item) },
@@ -1030,11 +1033,11 @@ QVariantMap DosiModel::workRow(const QJsonArray& indices, const QJsonObject& wor
         { QStringLiteral("thoughts"), thoughts },
         { QStringLiteral("decisions"), decisions },
         { QStringLiteral("changedFiles"), changedFiles },
-        { QStringLiteral("stepCount"), static_cast<int>(bodies.size()) },
+        { QStringLiteral("stepCount"), stepCount },
         { QStringLiteral("decisionCount"), static_cast<int>(decisions.size()) },
         { QStringLiteral("failedCount"), work.value(QStringLiteral("failed")).toInt() },
         { QStringLiteral("running"), work.value(QStringLiteral("running")).toBool() },
-        { QStringLiteral("summary"), bodies.isEmpty() ? QString {} : DosiWords::summary(bodies) },
+        { QStringLiteral("summary"), work.value(QStringLiteral("summary")).toString() },
         { QStringLiteral("duration"), seconds > 0 ? QString::number(seconds) + QLatin1Char('s') : QString {} },
     };
 }

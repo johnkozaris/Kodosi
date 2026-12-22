@@ -37,6 +37,8 @@ mod state;
 #[cfg(all(test, feature = "host"))]
 mod tests;
 mod transcript;
+#[cfg(feature = "host")]
+mod words;
 
 #[cfg(all(feature = "host", unix))]
 pub(crate) use acp::{Choices as AcpChoices, run as run_acp};
@@ -405,8 +407,14 @@ pub struct ChatTool {
     pub detail: Option<ToolDetail>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub pictures: Vec<ChatPicture>,
-    #[serde(default, skip_serializing_if = "String::is_empty")]
+    #[serde(skip)]
     pub picture_target: String,
+    /// What the step says, such as "ran cargo test".
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub words: Option<crate::text::Text>,
+    /// The same for the pictures it worked with.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub caption: Option<crate::text::Text>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type)]

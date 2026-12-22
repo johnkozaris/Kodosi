@@ -137,6 +137,13 @@ public struct DosiTool: Decodable, Equatable, Sendable {
     public let text: String?
     public let status: Status
     public let output: String?
+    public let words: Words
+
+    /// The whole step, and alone what was typed or pressed.
+    public struct Words: Decodable, Equatable, Sendable {
+        public let step: String
+        public let said: String
+    }
 }
 
 public struct DosiTarget: Decodable, Equatable, Hashable, Sendable {

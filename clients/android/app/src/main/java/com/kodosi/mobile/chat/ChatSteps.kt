@@ -602,7 +602,7 @@ private fun ChatStepLine(item: ChatItem, hold: () -> Unit, showAttention: Boolea
                     RailBadge(ChatWords.symbol(tool.kind), sign)
                     Spacer(Modifier.width(8.dp))
                     Text(
-                        ChatWords.step(tool),
+                        tool.words,
                         style = if (ChatWords.monospaced(tool.kind)) ChatType.monoCaption else KodosiType.caption,
                         color = if (tool.state.isOpen || isFailed) colors.ink else colors.inkMuted,
                         maxLines = 1,

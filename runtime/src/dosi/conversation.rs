@@ -627,6 +627,7 @@ impl Conversation {
             text: receipt.text,
             status: DosiToolStatus::Running,
             output: None,
+            words: None,
         });
         self.tools.insert(id, item.id.clone());
         Some(item)
@@ -818,7 +819,7 @@ fn history<'a>(newest_first: impl Iterator<Item = &'a Entry>, limit: usize) -> D
             break;
         }
         bytes += size;
-        items.push(entry.item.clone());
+        items.push(entry.item.clone().shown());
     }
     items.reverse();
     DosiPage { items, earlier }
@@ -855,37 +856,19 @@ fn size(item: &DosiItem) -> usize {
 }
 
 #[cfg(feature = "host")]
-pub(super) fn finished(body: DosiBody, interrupted: bool) -> DosiBody {
-    match body {
-        DosiBody::Text { text, emotion, .. } => DosiBody::Text {
-            text,
-            live: false,
-            emotion,
-        },
-        DosiBody::Reasoning { text, seconds, .. } => DosiBody::Reasoning {
-            text,
-            live: false,
-            seconds,
-        },
-        DosiBody::Tool {
-            action,
-            target,
-            text,
-            status: DosiToolStatus::Running,
-            output,
-        } => DosiBody::Tool {
-            action,
-            target,
-            text,
-            status: if interrupted {
+pub(super) fn finished(mut body: DosiBody, interrupted: bool) -> DosiBody {
+    match &mut body {
+        DosiBody::Text { live, .. } | DosiBody::Reasoning { live, .. } => *live = false,
+        DosiBody::Tool { status, .. } if *status == DosiToolStatus::Running => {
+            *status = if interrupted {
                 DosiToolStatus::Failed
             } else {
                 DosiToolStatus::Done
-            },
-            output,
-        },
-        other => other,
+            };
+        }
+        _ => {}
     }
+    body
 }
 
 #[cfg(feature = "host")]

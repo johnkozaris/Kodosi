@@ -89,6 +89,8 @@ import com.kodosi.mobile.canvas.CanvasScreen
 import com.kodosi.mobile.chat.LocalChatProse
 import com.kodosi.mobile.dosi.DosiScreen
 import com.kodosi.mobile.dosi.canvas
+import com.kodosi.mobile.dosi.matchProject
+import com.kodosi.mobile.dosi.matchSession
 import com.kodosi.mobile.machines.ComputerScreen
 import com.kodosi.mobile.machines.MachinesScreen
 import com.kodosi.mobile.notes.NotesKey
@@ -527,13 +529,11 @@ private fun Home(model: AppModel) {
                             canvas = { canvas, at -> openCanvas(canvas.id, at) }
                         ) { kind, value ->
                             when (kind) {
-                                "terminal" -> model.sessions.state.value.sessions.firstOrNull {
-                                    it.id == value || it.name == value
-                                }?.let { openHere(it.id) }
+                                "terminal" -> model.sessions.state.value.sessions.matchSession(value)
+                                    ?.let { openHere(it.id) }
 
-                                "project" -> projects.projects.firstOrNull { it.id == value || it.name == value }?.let {
-                                    stack.add(Destination("project", it.id))
-                                }
+                                "project" -> projects.projects.matchProject(value)
+                                    ?.let { stack.add(Destination("project", it.id)) }
 
                                 "terminals" -> show(Place.SESSIONS)
 

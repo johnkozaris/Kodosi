@@ -65,7 +65,7 @@ internal val LocalChatPictures = staticCompositionLocalOf<ChatPictureSource?> { 
 internal data class ViewedPicture(val picture: ChatPicture, val words: String = "")
 
 private val ChatTool.pictureReference: Boolean
-    get() = state == ChatToolState.DONE && pictureTarget.isNotEmpty() && pictures.all { it.name.isEmpty() }
+    get() = state == ChatToolState.DONE && caption != null && pictures.all { it.name.isEmpty() }
 
 internal val ChatTool.detailPictures: List<ChatPicture>
     get() = if (pictureReference) emptyList() else pictures
@@ -80,7 +80,7 @@ internal fun viewedPictures(items: List<ChatItem>, queued: List<ChatQueued>): Li
     for (item in items) {
         when (val body = item.body) {
             is ChatBody.Person -> add(body.pictures)
-            is ChatBody.Tool -> add(body.tool.pictures, body.tool.pictureTarget)
+            is ChatBody.Tool -> add(body.tool.pictures, body.tool.caption.orEmpty())
             is ChatBody.Pictures -> add(body.pictures, body.text)
             else -> Unit
         }
@@ -133,8 +133,7 @@ internal fun QueuedPictures(pictures: List<ChatPicture>, fill: Color) {
 internal fun WorkPictures(items: List<ChatItem>, showReferences: Boolean) {
     val pictures = remember(items) { viewedPictures(items, emptyList()) }
     val references = remember(items) {
-        items.tools.filter { it.pictureReference }.distinctBy { it.kind to it.pictureTarget }
-            .map { it.copy(target = it.pictureTarget) }
+        items.tools.filter { it.pictureReference }.mapNotNull { it.caption }.distinct()
     }
     val colors = KodosiTheme.colors
     if (pictures.isNotEmpty()) {
@@ -170,7 +169,7 @@ internal fun WorkPictures(items: List<ChatItem>, showReferences: Boolean) {
         ) {
             AppIcon(AppSymbol.PICTURE, Modifier.size(14.dp), tint = colors.inkMuted)
             Text(
-                references.map { ChatWords.step(it) }.joinToString(" · "),
+                references.joinToString(" · "),
                 style = ChatType.monoCaption,
                 color = colors.inkMuted,
                 maxLines = 1,

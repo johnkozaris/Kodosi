@@ -1,6 +1,7 @@
 package com.kodosi.mobile.dosi
 
 import com.kodosi.mobile.chat.ChatFindHit
+import com.kodosi.mobile.projects.Project
 import com.kodosi.mobile.runtime.NativeRuntime
 import com.kodosi.mobile.runtime.RuntimeJson
 import com.kodosi.mobile.runtime.flag
@@ -8,6 +9,7 @@ import com.kodosi.mobile.runtime.number
 import com.kodosi.mobile.runtime.objects
 import com.kodosi.mobile.runtime.string
 import com.kodosi.mobile.runtime.strings
+import com.kodosi.mobile.sessions.RuntimeSession
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
@@ -20,6 +22,20 @@ internal fun DosiItem.targetRef(): DosiTargetRef? {
     val value = t.string("value").orEmpty()
     return DosiTargetRef(kind, value)
 }
+
+/** The one thing that a step names by its ID, the end of its ID, or its name. */
+private fun <T> List<T>.referred(reference: String, id: (T) -> String, name: (T) -> String): T? {
+    if (reference.isEmpty()) return null
+    val named = filter {
+        id(it) == reference || (reference.length >= 4 && id(it).endsWith(reference)) ||
+            name(it).equals(reference, ignoreCase = true)
+    }
+    return named.singleOrNull { id(it) == reference || name(it) == reference } ?: named.singleOrNull()
+}
+
+internal fun List<RuntimeSession>.matchSession(reference: String) = referred(reference, { it.id }, { it.name })
+
+internal fun List<Project>.matchProject(reference: String) = referred(reference, { it.id }, { it.name })
 
 private val DosiItem.destination: JsonObject?
     get() = if (body.string("action") == "show") (body["target"] as? JsonObject)?.get("canvas") as? JsonObject else null
@@ -87,6 +103,7 @@ private data class Entry(
 @Serializable
 data class DosiWorkPlan(
     val running: Boolean,
+    val summary: String? = null,
     val failed: Int,
     val seconds: Long,
     val edits: List<Int>,

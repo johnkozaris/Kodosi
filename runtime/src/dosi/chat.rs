@@ -76,7 +76,8 @@ pub(crate) struct Output {
 
 impl Output {
     pub(super) fn item(&mut self, item: &DosiItem) {
-        self.events.push(json!({"type":"dosi.item","item":item}));
+        self.events
+            .push(json!({"type":"dosi.item","item":item.clone().shown()}));
         #[cfg(feature = "talk")]
         self.items.push(item.clone());
     }
@@ -709,7 +710,7 @@ impl Chat {
                 .unfinished
                 .iter()
                 .filter(|item| conversation.item(&item.id).is_none());
-            items.extend(unfinished.cloned());
+            items.extend(unfinished.cloned().map(DosiItem::shown));
         }
         let started = DosiConversation {
             id: conversation.id.clone(),

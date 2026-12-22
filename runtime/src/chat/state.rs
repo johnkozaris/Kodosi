@@ -152,6 +152,8 @@ impl ChatTool {
             detail: None,
             pictures: Vec::new(),
             picture_target: String::new(),
+            words: None,
+            caption: None,
         }
     }
 
@@ -998,17 +1000,18 @@ impl Chat {
     }
 
     fn sized(&self, mut body: ChatBody) -> ChatBody {
-        if let ChatBody::Tool { tool } = &mut body
-            && let Some(ToolDetail::Change { files }) = &mut tool.detail
-        {
-            if tool.state == ToolState::Done
-                && !tool.picture_target.is_empty()
-                && matches!(files.as_slice(), [file] if file.added == 0 && file.removed == 0 && file.lines.is_empty())
-            {
-                tool.detail = None;
-            } else {
-                Self::label_files(files, &Places::of(self));
+        if let ChatBody::Tool { tool } = &mut body {
+            if let Some(ToolDetail::Change { files }) = &mut tool.detail {
+                if tool.state == ToolState::Done
+                    && !tool.picture_target.is_empty()
+                    && matches!(files.as_slice(), [file] if file.added == 0 && file.removed == 0 && file.lines.is_empty())
+                {
+                    tool.detail = None;
+                } else {
+                    Self::label_files(files, &Places::of(self));
+                }
             }
+            tool.say();
         }
         if let Some(pictures) = body.pictures_mut() {
             for picture in pictures {

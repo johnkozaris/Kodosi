@@ -239,6 +239,9 @@ pub enum DosiBody {
         text: Option<String>,
         status: DosiToolStatus,
         output: Option<String>,
+        /// How the step reads. Only an app gets it, never the log.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        words: Option<DosiWords>,
     },
     Question {
         question: String,
@@ -252,6 +255,14 @@ pub enum DosiBody {
         tone: DosiTone,
         text: Option<String>,
     },
+}
+
+/// The whole step, and alone what was typed or pressed, for the terminal where it happened.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct DosiWords {
+    pub step: crate::text::Text,
+    pub said: crate::text::Text,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, specta::Type)]
@@ -318,33 +329,6 @@ pub enum DosiToolStatus {
     Failed,
 }
 
-impl DosiBody {
-    pub fn deed(&self) -> Option<String> {
-        let Self::Tool {
-            action,
-            target,
-            text,
-            ..
-        } = self
-        else {
-            return None;
-        };
-        let target = target.as_ref().map(|target| match target.kind {
-            DosiTargetKind::Terminal => format!("the session {}", target.value),
-            DosiTargetKind::Project => format!("the project {}", target.value),
-            DosiTargetKind::Terminals => "the sessions".to_owned(),
-            DosiTargetKind::Projects => "the projects".to_owned(),
-            _ => target.value.clone(),
-        });
-        let line = format!("{} {}", action.done(), target.unwrap_or_default());
-        let line = line.trim_end();
-        Some(
-            text.as_ref()
-                .map_or_else(|| line.to_owned(), |text| format!("{line}: {text}")),
-        )
-    }
-}
-
 #[cfg(feature = "talk")]
 impl DosiBody {
     pub(crate) fn doing(&self) -> Option<String> {
@@ -404,31 +388,6 @@ impl DosiAction {
             Self::Plan => ("Making a plan", None),
             Self::Delegate => ("Asking a helper agent", None),
             Self::Other => ("Working on it", None),
-        }
-    }
-}
-
-impl DosiAction {
-    const fn done(self) -> &'static str {
-        match self {
-            Self::Look => "looked at",
-            Self::Read => "read",
-            Self::Type => "typed in",
-            Self::Press => "pressed keys in",
-            Self::Start => "started",
-            Self::Interrupt => "interrupted",
-            Self::Close => "closed",
-            Self::Show => "showed",
-            Self::Wait => "waited for",
-            Self::Post => "posted in",
-            Self::Run => "ran",
-            Self::Write => "wrote",
-            Self::Edit => "changed",
-            Self::Search => "searched for",
-            Self::Fetch => "fetched",
-            Self::Plan => "made a plan",
-            Self::Delegate => "asked a helper agent:",
-            Self::Other => "used",
         }
     }
 }
