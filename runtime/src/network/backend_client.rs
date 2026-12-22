@@ -357,21 +357,25 @@ impl BackendClient {
         generation: u64,
         request: String,
     ) {
-        let result = async {
+        // The challenge belongs to the account lifetime created when discovery succeeded.
+        let account = self.inner.state.lock().await.account_cancel.clone();
+        let complete = async {
+            terminal_connections::check_generation(self, generation)?;
             let tokens = tokens.await?;
-            self.may_sign_in(&tokens, &request, &cancel).await?;
+            terminal_connections::check_generation(self, generation)?;
+            self.may_sign_in(&tokens, &request).await?;
             let _operation = self.inner.operations.write().await;
-            if cancel.is_cancelled() || self.generation() != generation {
-                return Err(Error::Stale);
-            }
+            terminal_connections::check_generation(self, generation)?;
             self.emit_for(generation, None, json!({"type":"auth.finalizing"}));
-            tokio::select! {
-                () = cancel.cancelled() => Err(Error::Stale),
-                () = self.inner.shutdown.cancelled() => Err(Error::Closed),
-                result = self.finish_login(tokens, generation) => result,
-            }
-        }
-        .await;
+            self.finish_login(tokens, generation, &cancel).await
+        };
+        let result = tokio::select! {
+            biased;
+            () = self.inner.shutdown.cancelled() => return,
+            () = cancel.cancelled() => Err(Error::Stale),
+            () = account.cancelled() => Err(Error::Stale),
+            result = complete => result,
+        };
         let answer = match result {
             Ok(()) => {
                 json!({"type":"auth.result","requestId":request,"operation":"auth.login.start"})
@@ -405,12 +409,7 @@ impl BackendClient {
         receiver
     }
 
-    async fn may_sign_in(
-        &self,
-        tokens: &Tokens,
-        request: &str,
-        cancel: &CancellationToken,
-    ) -> Result<()> {
+    async fn may_sign_in(&self, tokens: &Tokens, request: &str) -> Result<()> {
         let Some(sign_ins) = self
             .inner
             .sign_ins
@@ -437,31 +436,101 @@ impl BackendClient {
             reply,
         };
         sign_ins.send(asking).await.map_err(|_| Error::Closed)?;
-        tokio::select! {
-            () = cancel.cancelled() => Err(Error::Stale),
-            () = self.inner.shutdown.cancelled() => Err(Error::Closed),
-            answer = answer => answer.map_err(|_| Error::Stale)?,
-        }
+        answer.await.map_err(|_| Error::Stale)?
     }
 
-    async fn saved_sign_in_returns(&self, generation: u64) -> Result<bool> {
-        if !self.inner.restore_pending.load(Ordering::Acquire) {
-            return Ok(false);
+    async fn challenge<T>(
+        &self,
+        cancel: &CancellationToken,
+        prepare: impl Future<Output = Result<T>>,
+    ) -> Result<T> {
+        let challenge = tokio::select! {
+            biased;
+            () = cancel.cancelled() => return Err(Error::Stale),
+            result = prepare => result?,
+        };
+        // Finish retiring the old account even if cancellation arrives during cleanup.
+        self.logout().await?;
+        if cancel.is_cancelled() {
+            return Err(Error::Stale);
         }
-        self.new_login_interrupt()?;
-        let restored = self.restore_saved(generation).await;
-        self.sign_in_kept(restored).await?;
-        Ok(self.identity().is_some())
+        Ok(challenge)
     }
 
-    fn new_login_interrupt(&self) -> Result<CancellationToken> {
-        let cancel = CancellationToken::new();
-        *self
-            .inner
-            .login_interrupt
-            .lock()
-            .map_err(|_| Error::Closed)? = cancel.clone();
-        Ok(cancel)
+    async fn start_login(
+        &self,
+        before: u64,
+        args: &Value,
+        request: String,
+        cancel: CancellationToken,
+    ) -> Result<Option<Value>> {
+        if self.inner.restore_pending.load(Ordering::Acquire) {
+            let restored = cancel
+                .run_until_cancelled(self.restore_saved(before))
+                .await
+                .ok_or(Error::Stale)?;
+            self.sign_in_kept(restored).await?;
+            if self.identity().is_some() {
+                return Ok(None);
+            }
+        }
+        let oidc = self.oidc()?;
+        let this = self.clone();
+        let listener = match args.get("browser").and_then(Value::as_str) {
+            None => {
+                let login = self.challenge(&cancel, oidc.start()).await?;
+                let generation = self.generation();
+                let event = json!({"type":"auth.device_code","requestId":request,"userCode":login.user_code,"verificationUri":login.code_page()});
+                tokio::spawn(async move {
+                    this.complete_login(oidc.poll(login), cancel, generation, request)
+                        .await;
+                });
+                return Ok(Some(event));
+            }
+            Some("system") => Some(Loopback::bind().await?),
+            Some("app") => None,
+            Some(_) => return Err(invalid("Unknown sign-in browser.")),
+        };
+        let redirect = listener
+            .as_ref()
+            .map_or(APP_REDIRECT, Loopback::redirect_uri);
+        let language = sign_in_language(args);
+        let login = self
+            .challenge(&cancel, oidc.browser(redirect, language))
+            .await?;
+        let generation = self.generation();
+        let event = json!({"type":"auth.browser","requestId":request,"url":login.page});
+        if let Some(listener) = listener {
+            tokio::spawn(async move {
+                let tokens = async {
+                    let (answer, stream) =
+                        tokio::time::timeout(SIGN_IN_LIFE, listener.answer(&login))
+                            .await
+                            .map_err(|_| {
+                                Error::Text(text!("The sign-in took too long. Try again."))
+                            })??;
+                    let tokens = oidc.redeem(&login, &answer).await;
+                    let outcome = tokens.as_ref().map(|_| ()).map_err(Error::text);
+                    loopback::finish(stream, outcome, language).await;
+                    tokens
+                };
+                this.complete_login(tokens, cancel, generation, request)
+                    .await;
+            });
+        } else {
+            let mut pending = self.inner.app_login.lock().map_err(|_| Error::Closed)?;
+            if cancel.is_cancelled() {
+                return Err(Error::Stale);
+            }
+            *pending = Some(AppLogin {
+                login,
+                cancel,
+                generation,
+                until: tokio::time::Instant::now() + SIGN_IN_LIFE,
+                request,
+            });
+        }
+        Ok(Some(event))
     }
 
     async fn sign_in_kept(&self, result: Result<()>) -> Result<()> {
@@ -520,7 +589,7 @@ impl BackendClient {
     }
 
     async fn dispatch(&self, operation: &str, args: Value) -> Result<BackendReply> {
-        if matches!(
+        let starting = if matches!(
             operation,
             "auth.logout" | "auth.login.start" | "auth.login.cancel"
         ) {
@@ -534,17 +603,24 @@ impl BackendClient {
             {
                 credentials.cancel.cancel();
             }
-            self.inner
+            let mut interrupt = self
+                .inner
                 .login_interrupt
                 .lock()
-                .map_err(|_| Error::Closed)?
-                .cancel();
+                .map_err(|_| Error::Closed)?;
+            interrupt.cancel();
             self.inner
                 .app_login
                 .lock()
                 .map_err(|_| Error::Closed)?
                 .take();
-        }
+            (operation == "auth.login.start").then(|| {
+                *interrupt = self.inner.shutdown.child_token();
+                interrupt.clone()
+            })
+        } else {
+            None
+        };
         let before = self.generation();
         let _operation = self.operation_guard(operation).await;
         terminal_connections::check_generation(self, before)?;
@@ -552,76 +628,15 @@ impl BackendClient {
         let mut events = Vec::new();
         let mut answered_later = false;
         match operation {
-            "auth.login.start" if self.saved_sign_in_returns(before).await? => {}
-            "auth.login.start" => match args.get("browser").and_then(Value::as_str) {
-                None => {
-                    let oidc = self.oidc()?;
-                    let login = oidc.start().await?;
-                    self.logout().await?;
-                    let cancel = self.new_login_interrupt()?;
-                    let generation = self.generation();
-                    events.push(json!({"type":"auth.device_code","requestId":request,"userCode":login.user_code,"verificationUri":login.code_page()}));
+            "auth.login.start" => {
+                if let Some(event) = self
+                    .start_login(before, &args, request, starting.ok_or(Error::Stale)?)
+                    .await?
+                {
+                    events.push(event);
                     answered_later = true;
-                    let this = self.clone();
-                    tokio::spawn(async move {
-                        let waiting = cancel.clone();
-                        let tokens = oidc.poll(login, &waiting);
-                        this.complete_login(tokens, cancel, generation, request)
-                            .await;
-                    });
                 }
-                Some("system") => {
-                    let oidc = self.oidc()?;
-                    let loopback = Loopback::bind().await?;
-                    let language = sign_in_language(&args);
-                    let login = oidc.browser(loopback.redirect_uri(), language).await?;
-                    self.logout().await?;
-                    let cancel = self.new_login_interrupt()?;
-                    let generation = self.generation();
-                    events
-                        .push(json!({"type":"auth.browser","requestId":request,"url":login.page}));
-                    answered_later = true;
-                    let this = self.clone();
-                    let waiting = cancel.clone();
-                    tokio::spawn(async move {
-                        let tokens = async {
-                            let (answer, stream) = tokio::select! {
-                                () = waiting.cancelled() => return Err(Error::Stale),
-                                () = this.inner.shutdown.cancelled() => return Err(Error::Closed),
-                                () = tokio::time::sleep(SIGN_IN_LIFE) => {
-                                    return Err(Error::Text(text!("The sign-in took too long. Try again.")));
-                                }
-                                answer = loopback.answer(&login) => answer?,
-                            };
-                            let tokens = oidc.redeem(&login, &answer).await;
-                            let outcome = tokens.as_ref().map(|_| ()).map_err(Error::text);
-                            loopback::finish(stream, outcome, language).await;
-                            tokens
-                        };
-                        this.complete_login(tokens, cancel, generation, request)
-                            .await;
-                    });
-                }
-                Some("app") => {
-                    let login = self
-                        .oidc()?
-                        .browser(APP_REDIRECT, sign_in_language(&args))
-                        .await?;
-                    self.logout().await?;
-                    let cancel = self.new_login_interrupt()?;
-                    events
-                        .push(json!({"type":"auth.browser","requestId":request,"url":login.page}));
-                    answered_later = true;
-                    *self.inner.app_login.lock().map_err(|_| Error::Closed)? = Some(AppLogin {
-                        login,
-                        cancel,
-                        generation: self.generation(),
-                        until: tokio::time::Instant::now() + SIGN_IN_LIFE,
-                        request,
-                    });
-                }
-                Some(_) => return Err(invalid("Unknown sign-in browser.")),
-            },
+            }
             "auth.login.finish" => {
                 let answer = reqwest::Url::parse(wire::text(&args, "url")?)
                     .map_err(|_| invalid("The sign-in answer is not an address."))?;

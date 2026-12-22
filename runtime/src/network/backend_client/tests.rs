@@ -860,6 +860,60 @@ async fn a_deletion_page_outside_the_sign_in_service_is_refused() {
 }
 
 #[tokio::test]
+async fn cancel_during_discovery_cannot_leave_a_new_login_running() {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = format!("http://{}", listener.local_addr().unwrap());
+    let root = tempfile::tempdir().unwrap();
+    let network = BackendClient::new(BackendConfig {
+        api_url: format!("{address}/").parse().unwrap(),
+        issuer: address,
+        client_id: "test".into(),
+        scopes: vec![],
+        data_root: root.path().to_owned(),
+        secret_service: "test".into(),
+        isolated: true,
+    })
+    .unwrap();
+    let start = network.execute(
+        "auth.login.start",
+        json!({"requestId":REQUEST,"browser":"app"}),
+    );
+    tokio::pin!(start);
+    let (_socket, _) = tokio::select! {
+        result = &mut start => panic!("unexpected discovery result: {result:?}"),
+        accepted = listener.accept() => accepted.unwrap(),
+    };
+    let cancel = network.execute("auth.login.cancel", request());
+    tokio::pin!(cancel);
+    assert!(futures_util::poll!(&mut cancel).is_pending());
+    assert!(matches!(
+        futures_util::poll!(&mut start),
+        std::task::Poll::Ready(Err(Error::Stale))
+    ));
+    cancel.await.unwrap();
+    assert!(network.inner.app_login.lock().unwrap().is_none());
+}
+
+#[tokio::test]
+async fn cancel_during_redemption_drops_the_outstanding_request() {
+    let (_root, network) = fixture();
+    let cancel = CancellationToken::new();
+    let mut events = network.events();
+    let login = network.complete_login(
+        std::future::pending(),
+        cancel.clone(),
+        network.generation(),
+        REQUEST.to_owned(),
+    );
+    tokio::pin!(login);
+    assert!(futures_util::poll!(&mut login).is_pending());
+    cancel.cancel();
+    assert!(futures_util::poll!(&mut login).is_ready());
+    assert_eq!(events.try_recv().unwrap().event["type"], "auth.error");
+    assert!(network.identity().is_none());
+}
+
+#[tokio::test]
 async fn an_app_sign_in_takes_only_the_answer_of_its_own_page() {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = format!("http://{}", listener.local_addr().unwrap());

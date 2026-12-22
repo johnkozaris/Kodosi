@@ -27,7 +27,10 @@ impl BackendClient {
             .lock()
             .map_err(|_| Error::Closed)?
             .clone();
-        let saved = match secrets.run(cancel, |store| store.load("tokens")).await {
+        let saved = match secrets
+            .run(cancel.clone(), |store| store.load("tokens"))
+            .await
+        {
             Ok(saved) => saved,
             Err(error) => {
                 if !matches!(error, Error::Busy | Error::Stale | Error::Closed) {
@@ -45,7 +48,7 @@ impl BackendClient {
                 if tokens.expires_at <= identity::now_ms() + 60_000 {
                     tokens = self.oidc()?.refresh(&tokens).await?;
                 }
-                self.finish_login(tokens, generation).await
+                self.finish_login(tokens, generation, &cancel).await
             }
             .await;
             if let Err(error) = &restored {
@@ -131,6 +134,7 @@ impl BackendClient {
         &self,
         tokens: Tokens,
         expected_generation: u64,
+        cancel: &CancellationToken,
     ) -> Result<()> {
         let profile: Value = self
             .inner
@@ -142,12 +146,6 @@ impl BackendClient {
             return Err(Error::Stale);
         }
         let secrets = self.inner.state.lock().await.secrets.clone();
-        let cancel = self
-            .inner
-            .login_interrupt
-            .lock()
-            .map_err(|_| Error::Closed)?
-            .clone();
         let key_user = user.clone();
         let keys = Arc::new(
             secrets
@@ -365,7 +363,7 @@ impl BackendClient {
         }
     }
 
-    pub(super) async fn retire_account(&self, erase_tokens: bool) -> Result<()> {
+    async fn retire_account(&self, erase_tokens: bool) -> Result<()> {
         self.inner.identity_settled.store(false, Ordering::Release);
         #[cfg(feature = "host")]
         self.inner.owner.send_replace(None);
@@ -384,10 +382,10 @@ impl BackendClient {
         state.account_cancel.cancel();
         state.account_cancel = CancellationToken::new();
         self.inner
-            .login_interrupt
+            .app_login
             .lock()
             .map_err(|_| Error::Closed)?
-            .cancel();
+            .take();
         self.stop_restoring();
         state.tokens = None;
         state.unsaved_tokens = false;
@@ -476,7 +474,7 @@ impl BackendClient {
             .as_ref()
             .map(|credentials| credentials.user_id.clone());
         let secrets = self.inner.state.lock().await.secrets.clone();
-        self.retire_account(true).await?;
+        self.logout().await?;
         if let Ok(mut deleted) = self.inner.deleted.lock() {
             deleted.clone_from(&user);
         }
