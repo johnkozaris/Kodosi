@@ -1,10 +1,10 @@
-use std::{collections::HashSet, sync::Arc};
+use std::{collections::HashMap, sync::Arc};
 
 use document::{
     Assets, Format, Guide, Ordered, Refused, guide_field as field, guide_op as op, hash_from_hex,
     hex,
 };
-use lopdf::{Document, Object};
+use lopdf::Document;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -134,22 +134,21 @@ fn page_object(model: &Model, id: &str) -> Result<lopdf::ObjectId, Refused> {
 fn do_work(model: &Model, work: &PageWork) -> Result<Vec<u8>, Refused> {
     match work {
         PageWork::Order { pages } => {
-            if pages.len() != model.pages.len()
-                || pages.iter().collect::<HashSet<_>>().len() != pages.len()
-            {
+            let mut ids = model
+                .pages
+                .iter()
+                .map(|page| (page.id.as_str(), write::id_of(page)))
+                .collect::<HashMap<_, _>>();
+            let wanted = pages
+                .iter()
+                .map(|name| ids.remove(name.as_str()).flatten())
+                .collect::<Option<Vec<_>>>();
+            let Some(wanted) = wanted.filter(|order| order.len() == model.pages.len()) else {
                 return Err(Refused::Invalid(
                     "A new order must include each page once.".to_owned(),
                 ));
-            }
-            let wanted: Vec<lopdf::ObjectId> = pages
-                .iter()
-                .map(|page| page_object(model, page))
-                .collect::<Result<_, _>>()?;
-            write::pages_update(&model.file, |_, order| {
-                *order = wanted.into_iter().map(Object::Reference).collect();
-                Ok(())
-            })
-            .map_err(pdf_failed)
+            };
+            write::reorder(&model.file, &wanted).map_err(pdf_failed)
         }
         PageWork::Rotate { page, degrees } => {
             if degrees % 90 != 0 {
@@ -164,13 +163,7 @@ fn do_work(model: &Model, work: &PageWork) -> Result<Vec<u8>, Refused> {
                 .find(|known| known.id == *page)
                 .map_or(0, |known| known.rotation);
             let rotation = (current.rem_euclid(360) + degrees.rem_euclid(360)).rem_euclid(360);
-            write::pages_update(&model.file, |document, _| {
-                document
-                    .get_dictionary_mut(id)?
-                    .set("Rotate", Object::Integer(rotation));
-                Ok(())
-            })
-            .map_err(pdf_failed)
+            write::rotate(&model.file, id, rotation).map_err(pdf_failed)
         }
         PageWork::Remove { page } => {
             if model.pages.len() == 1 {
@@ -178,11 +171,14 @@ fn do_work(model: &Model, work: &PageWork) -> Result<Vec<u8>, Refused> {
             }
             let id = page_object(model, page)?;
             let current = write::current(model).map_err(|error| Refused::Invalid(error.0))?;
-            write::pages_update(&current, |_, order| {
-                order.retain(|known| known.as_reference().ok() != Some(id));
-                Ok(())
-            })
-            .map_err(pdf_failed)
+            let order = model
+                .pages
+                .iter()
+                .map(write::id_of)
+                .filter(|known| *known != Some(id))
+                .collect::<Option<Vec<_>>>()
+                .ok_or_else(|| Refused::Invalid("A page has no ID.".to_owned()))?;
+            write::reorder(&current, &order).map_err(pdf_failed)
         }
         PageWork::Redact { page, rects } => {
             let id = page_object(model, page)?;
@@ -297,86 +293,75 @@ fn page_at(model: &Model, number: u32) -> Result<String, Refused> {
         .ok_or_else(|| Refused::Invalid(format!("There is no page {number}.")))
 }
 
-fn new_note_id(model: &Model, taken: usize) -> String {
-    let highest = model
-        .notes
-        .keys()
-        .filter_map(|id| id.strip_prefix("note-"))
-        .filter_map(|number| number.parse::<usize>().ok())
-        .max()
-        .unwrap_or(0);
-    format!("note-{}", highest + taken + 1)
-}
-
-fn to_changes(model: &Model, ops: Vec<Op>) -> Result<Vec<Change>, Refused> {
-    let mut changes = Vec::with_capacity(ops.len());
-    for (taken, op) in ops.into_iter().enumerate() {
-        changes.push(match op {
-            Op::AddNote {
-                page,
+fn op_change(model: &Model, op: Op, next_note: &mut usize) -> Result<Change, Refused> {
+    Ok(match op {
+        Op::AddNote {
+            page,
+            text,
+            x,
+            y,
+            width,
+            height,
+            kind,
+        } => Change::Note {
+            id: {
+                *next_note = next_note
+                    .checked_add(1)
+                    .ok_or_else(|| Refused::Invalid("No more note IDs.".into()))?;
+                format!("note-{next_note}")
+            },
+            note: Some(Note {
+                page: page_at(model, page)?,
+                kind: kind.unwrap_or_else(|| "Text".to_owned()),
+                rect: [x, y, x + width.unwrap_or(24.0), y + height.unwrap_or(24.0)],
                 text,
-                x,
-                y,
-                width,
-                height,
-                kind,
-            } => Change::Note {
-                id: new_note_id(model, taken),
-                note: Some(Note {
-                    page: page_at(model, page)?,
-                    kind: kind.unwrap_or_else(|| "Text".to_owned()),
-                    rect: [x, y, x + width.unwrap_or(24.0), y + height.unwrap_or(24.0)],
-                    text,
-                    color: Some("FFD400".to_owned()),
-                    author: String::new(),
-                }),
-            },
-            Op::RemoveNote { note } => {
-                if !model.notes.contains_key(&note) {
-                    return Err(Refused::Invalid(format!("There is no note {note}.")));
-                }
-                Change::Note {
-                    id: note,
-                    note: None,
-                }
+                color: Some("FFD400".to_owned()),
+                author: String::new(),
+            }),
+        },
+        Op::RemoveNote { note } => {
+            if !model.notes.contains_key(&note) {
+                return Err(Refused::Invalid(format!("There is no note {note}.")));
             }
-            Op::SetField { name, value } => {
-                if !model.field_ids.contains_key(&name) {
-                    return Err(Refused::Invalid(format!("There is no field {name}.")));
-                }
-                Change::Field { name, value }
+            Change::Note {
+                id: note,
+                note: None,
             }
-            Op::MovePage { page, to } => {
-                let mut pages: Vec<String> =
-                    model.pages.iter().map(|page| page.id.clone()).collect();
-                let moved = page_at(model, page)?;
-                pages.retain(|known| *known != moved);
-                page_at(model, to)?;
-                pages.insert((to - 1) as usize, moved);
-                Change::Work {
-                    work: PageWork::Order { pages },
-                }
+        }
+        Op::SetField { name, value } => {
+            if !model.field_ids.contains_key(&name) {
+                return Err(Refused::Invalid(format!("There is no field {name}.")));
             }
-            Op::RotatePage { page, degrees } => Change::Work {
-                work: PageWork::Rotate {
-                    page: page_at(model, page)?,
-                    degrees,
-                },
+            Change::Field { name, value }
+        }
+        Op::MovePage { page, to } => {
+            let mut pages: Vec<String> = model.pages.iter().map(|page| page.id.clone()).collect();
+            let moved = page_at(model, page)?;
+            pages.retain(|known| *known != moved);
+            page_at(model, to)?;
+            pages.insert((to - 1) as usize, moved);
+            Change::Work {
+                work: PageWork::Order { pages },
+            }
+        }
+        Op::RotatePage { page, degrees } => Change::Work {
+            work: PageWork::Rotate {
+                page: page_at(model, page)?,
+                degrees,
             },
-            Op::RemovePage { page } => Change::Work {
-                work: PageWork::Remove {
-                    page: page_at(model, page)?,
-                },
+        },
+        Op::RemovePage { page } => Change::Work {
+            work: PageWork::Remove {
+                page: page_at(model, page)?,
             },
-            Op::Redact { page, rects } => Change::Work {
-                work: PageWork::Redact {
-                    page: page_at(model, page)?,
-                    rects,
-                },
+        },
+        Op::Redact { page, rects } => Change::Work {
+            work: PageWork::Redact {
+                page: page_at(model, page)?,
+                rects,
             },
-        });
-    }
-    Ok(changes)
+        },
+    })
 }
 
 fn op_conflicts_with(op: &Op, prior: &Change) -> bool {
@@ -445,7 +430,10 @@ pub(crate) fn apply(
     since: &[Ordered<Change>],
     assets: &mut Assets,
 ) -> Result<Change, Refused> {
-    let change = if let Change::Ops { ops } = change {
+    let mut copy = model.clone();
+    // A later refusal in a batch must also discard any intermediate page images.
+    let mut staged = assets.clone();
+    let done = if let Change::Ops { ops } = change {
         for ordered in since {
             if ops.iter().any(|op| op_conflicts_with(op, &ordered.change)) {
                 return Err(Refused::Behind(format!(
@@ -454,17 +442,23 @@ pub(crate) fn apply(
                 )));
             }
         }
-        Change::Group {
-            changes: to_changes(model, ops)?,
+        // A page number always addresses the result of the preceding operation.
+        let mut next_note = model
+            .notes
+            .keys()
+            .filter_map(|id| id.strip_prefix("note-")?.parse::<usize>().ok())
+            .max()
+            .unwrap_or(0);
+        let mut changes = Vec::with_capacity(ops.len());
+        for op in ops {
+            let change = op_change(&copy, op, &mut next_note)?;
+            changes.push(apply_one(&mut copy, change, &mut staged)?);
         }
+        Change::Group { changes }
     } else {
         check_work_conflicts(&change, since)?;
-        change
+        apply_one(&mut copy, change, &mut staged)?
     };
-    let mut copy = model.clone();
-    // A later refusal in a batch must also discard any intermediate page images.
-    let mut staged = assets.clone();
-    let done = apply_one(&mut copy, change, &mut staged)?;
     if Pdf::seals(&done)
         && let Some(hash) = hash_from_hex(&copy.asset)
     {

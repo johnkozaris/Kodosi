@@ -61,6 +61,8 @@ fn pdf_with(visible: &str) -> Vec<u8> {
         .set("Annots", vec![Object::Reference(field)]);
     let form = document.add_object(dictionary! {
         "Fields" => vec![Object::Reference(field)],
+        "DR" => resources,
+        "DA" => Object::string_literal("/F1 12 Tf 0 g"),
     });
     document.objects.insert(
         pages,
@@ -643,6 +645,86 @@ fn redaction_seals_form_values_assets_and_replayed_edits() {
         }
         assert!(text_of(&written, 1).contains("visible words"));
     }
+}
+
+#[test]
+fn an_inline_annotation_can_be_edited_and_removed_beside_a_form_field() {
+    let mut doc = Document::load_mem(&pdf_file()).unwrap();
+    let page = doc.get_pages()[&1];
+    let entries = doc
+        .get_dictionary_mut(page)
+        .unwrap()
+        .get_mut(b"Annots")
+        .unwrap()
+        .as_array_mut()
+        .unwrap();
+    for label in ["first", "second"] {
+        entries.push(Object::Dictionary(dictionary! {
+            "Subtype" => "Text",
+            "Rect" => vec![1.into(), 2.into(), 4.into(), 8.into()],
+            "Contents" => Object::string_literal(label),
+        }));
+    }
+    let mut file = vec![];
+    doc.save_to(&mut file).unwrap();
+    let mut model = read(&file);
+    let mut notes = model.notes.values_mut();
+    let second = notes.nth(1).unwrap();
+    second.text = "updated".into();
+    model.notes.pop_first();
+    let reopened = read(&saved(&model, &file));
+    assert_eq!(reopened.notes.len(), 1);
+    assert_eq!(reopened.notes.values().next().unwrap().text, "updated");
+    assert_eq!(reopened.fields, model.fields);
+}
+
+#[test]
+fn page_operations_follow_each_other_without_losing_inherited_page_settings() {
+    let mut doc = Document::load_mem(&pdf_file()).unwrap();
+    let inner = doc
+        .catalog()
+        .unwrap()
+        .get(b"Pages")
+        .unwrap()
+        .as_reference()
+        .unwrap();
+    let root = doc.add_object(dictionary! {
+        "Type" => "Pages",
+        "Count" => 2,
+        "Kids" => vec![Object::Reference(inner)],
+    });
+    doc.catalog_mut().unwrap().set("Pages", root);
+    let pages = doc.get_dictionary_mut(inner).unwrap();
+    pages.set("Parent", root);
+    pages.set("Rotate", 90);
+    pages.set(
+        "CropBox",
+        vec![10.into(), 10.into(), 570.into(), 760.into()],
+    );
+    let mut file = vec![];
+    doc.save_to(&mut file).unwrap();
+    let mut model = read(&file);
+    let mut expected = model.pages.clone();
+    expected[1].rotation = 180;
+    let swap = Op::MovePage { page: 1, to: 2 };
+    ops(
+        &mut model,
+        vec![
+            swap.clone(),
+            Op::RotatePage {
+                page: 1,
+                degrees: 90,
+            },
+            swap,
+        ],
+    )
+    .unwrap();
+    let bytes = saved(&model, &file);
+    assert_eq!(read(&bytes).pages, expected);
+    assert!(text_of(&bytes, 1).contains("visible words"));
+    let doc = Document::load_mem(&bytes).unwrap();
+    let first = doc.get_dictionary(doc.get_pages()[&1]).unwrap();
+    assert!(crate::read::inherited(&doc, first, b"CropBox").is_some());
 }
 
 #[test]

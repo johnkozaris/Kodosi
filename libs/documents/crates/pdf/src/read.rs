@@ -83,6 +83,13 @@ fn color_of(document: &Document, dictionary: &Dictionary) -> Option<String> {
     Some(hex)
 }
 
+pub(crate) fn note_id(page: ObjectId, index: usize, annotation: &Object) -> String {
+    match annotation {
+        Object::Reference((number, generation)) => format!("a{number}-{generation}"),
+        _ => format!("direct-{}-{index}", page.0),
+    }
+}
+
 fn page_notes(
     document: &Document,
     page: ObjectId,
@@ -94,7 +101,6 @@ fn page_notes(
     };
     let (_, annotations) = document.dereference(annotations)?;
     for (index, annotation) in annotations.as_array()?.iter().enumerate() {
-        let id = annotation.as_reference().ok();
         let (_, object) = document.dereference(annotation)?;
         let Ok(found) = object.as_dict() else {
             continue;
@@ -115,12 +121,8 @@ fn page_notes(
         else {
             continue;
         };
-        let name = id.map_or_else(
-            || format!("direct-{}-{index}", page.0),
-            |id| format!("a{}-{}", id.0, id.1),
-        );
         notes.insert(
-            name,
+            note_id(page, index, annotation),
             Note {
                 page: page_id(page),
                 kind,
@@ -210,7 +212,7 @@ pub(crate) fn pages_of(document: &Document) -> Result<Vec<Page>, Unreadable> {
             return Err(Unreadable("a page has a broken size".to_owned()));
         };
         let rotation = inherited(document, dictionary, b"Rotate")
-            .and_then(|object| object.as_i64().ok())
+            .and_then(|object| document.dereference(object).ok()?.1.as_i64().ok())
             .unwrap_or(0);
         pages.push(Page {
             id: page_id(id),
