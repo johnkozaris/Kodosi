@@ -214,9 +214,7 @@ enum Request {
         size: TerminalSize,
         reply: oneshot::Sender<Result<()>>,
     },
-    Shutdown {
-        update: bool,
-    },
+    Shutdown,
     #[cfg(feature = "host")]
     StopHost {
         force: bool,
@@ -538,18 +536,10 @@ impl RuntimeHandle {
     }
 
     pub async fn shutdown(&self) {
-        self.stop(false).await;
-    }
-
-    pub async fn shutdown_for_update(&self) {
-        self.stop(true).await;
-    }
-
-    async fn stop(&self, update: bool) {
         if *self.stopped.borrow() {
             return;
         }
-        drop(self.commands.send(Request::Shutdown { update }).await);
+        drop(self.commands.send(Request::Shutdown).await);
         self.stopped().await;
     }
 
@@ -2653,6 +2643,10 @@ impl Runtime {
         mut dosi_messages: mpsc::Receiver<DosiMessage>,
         #[cfg(feature = "host")] server: Option<crate::local_host::LocalServer>,
     ) {
+        #[cfg_attr(
+            not(feature = "host"),
+            expect(unused_mut, reason = "only a host stops for an update")
+        )]
         let mut for_update = false;
         let mut dosi_open = true;
         let mut sign_ins = self.network.hear_sign_ins();
@@ -2685,11 +2679,7 @@ impl Runtime {
                 request = requests.recv() => {
                     if self.synchronize_account().is_err() { break; }
                     match request {
-                        None => break,
-                        Some(Request::Shutdown { update }) => {
-                            for_update = update;
-                            break;
-                        }
+                        None | Some(Request::Shutdown) => break,
                         #[cfg(feature = "host")]
                         Some(Request::StopHost { force, update, reply }) => {
                             if update && !force && (!changes.is_empty() || !network_events.is_empty() || !dosi_messages.is_empty()) {
@@ -3517,9 +3507,7 @@ impl Runtime {
                     }
                 }
             }
-            Request::Command { .. }
-            | Request::TerminalCommand { .. }
-            | Request::Shutdown { .. } => {}
+            Request::Command { .. } | Request::TerminalCommand { .. } | Request::Shutdown => {}
             #[cfg(feature = "host")]
             Request::StopHost { .. } => {}
         }

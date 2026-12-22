@@ -2229,25 +2229,10 @@ impl Runtime {
                     .map_or(id, |saved| saved.files.unwrap_or(saved.id));
                 let folder =
                     crate::terminal::files_root(&self.config.data_root).join(files.to_string());
-                let (kept, wanted) = restored.map_or((None, None), |mut saved| {
+                let (kept, wanted) = restored.map_or((None, None), |saved| {
                     let kept = saved
                         .worktree
                         .filter(|tree| started.directory.starts_with(&tree.path));
-                    // A shared cache name is ambiguous across checkouts. Regenerate
-                    // the preview in this session without reading that old file.
-                    let old = self.config.data_root.join("changes");
-                    for key in &mut saved.canvas {
-                        let path = Path::new(key);
-                        if path.parent() == Some(old.as_path())
-                            && path.extension().is_some_and(|ext| ext == "diff")
-                            && let Some(name) = path.file_name()
-                        {
-                            *key = super::canvas_folder(&folder)
-                                .join(name)
-                                .to_string_lossy()
-                                .into_owned();
-                        }
-                    }
                     terminal.canvas.restore(
                         crate::canvas::SavedCanvas {
                             paths: saved.canvas,
