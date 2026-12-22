@@ -36,7 +36,6 @@ public final class AccountStore {
     public private(set) var selfDeviceId: String?
     public private(set) var stage: SignInStage = .idle
     public private(set) var devices: [MyDeviceEntry] = []
-    public private(set) var devicesRevision = 0
     public private(set) var onlineHosts: Set<String> = []
     public private(set) var deviceRequests: [DeviceLinkRequest] = []
     public private(set) var pendingReset: DeviceReset?
@@ -280,7 +279,6 @@ public final class AccountStore {
         localDeviceEnrolled = try event.value("localDeviceEnrolled")
         devices = try event.value("devices")
         pendingReset = try event.payload["reset"].map { try $0.decode(as: DeviceReset?.self) } ?? nil
-        devicesRevision += 1
         guard case let .trustingDevice(trust) = stage else { return }
         if localDeviceEnrolled {
             stage = .signedIn

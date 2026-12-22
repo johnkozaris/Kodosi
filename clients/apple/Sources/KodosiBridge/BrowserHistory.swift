@@ -3,6 +3,7 @@ import Foundation
 public struct BrowserHistory: Equatable, Sendable {
     public static let storageKey = "browserHistory"
     private static let most = 300
+    private static let mostMatches = 6
 
     public enum Profile: Codable, Equatable, Sendable {
         case local(account: String?)
@@ -31,13 +32,13 @@ public struct BrowserHistory: Equatable, Sendable {
         pages.removeAll { $0.profile == nil || $0.profile == .local(account: account) }
     }
 
-    public mutating func visit(_ address: String, title: String, in profile: Profile, at time: Date = .now) {
+    public mutating func visit(_ address: String, title: String, in profile: Profile) {
         guard Self.kept(address) else { return }
         let existing = pages.firstIndex { $0.profile == profile && $0.address == address }
         var page = existing.map { pages.remove(at: $0) }
-            ?? Page(profile: profile, address: address, title: title, visits: 0, last: time)
+            ?? Page(profile: profile, address: address, title: title, visits: 0, last: .now)
         page.visits += 1
-        page.last = time
+        page.last = .now
         if !title.isEmpty {
             page.title = title
         }
@@ -52,7 +53,7 @@ public struct BrowserHistory: Equatable, Sendable {
         pages[index].title = title
     }
 
-    public func matches(_ typed: String, in profile: Profile, most: Int = 6) -> [Page] {
+    public func matches(_ typed: String, in profile: Profile) -> [Page] {
         let start = Self.bare(typed.trimmingCharacters(in: .whitespaces))
         let words = start.split(whereSeparator: \.isWhitespace)
         guard !words.isEmpty else { return [] }
@@ -72,7 +73,7 @@ public struct BrowserHistory: Equatable, Sendable {
                 }
                 return left.page.last > right.page.last
             }
-            .prefix(most)
+            .prefix(Self.mostMatches)
             .map(\.page)
     }
 

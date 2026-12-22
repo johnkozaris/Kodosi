@@ -42,15 +42,6 @@ struct DosiWaiting: View {
     }
 }
 
-struct DosiQuestionView: View {
-    let item: DosiItem
-    let question: DosiQuestion
-
-    var body: some View {
-        DosiQuestionCard(item: item, question: question).transition(AnyTransition.grow)
-    }
-}
-
 struct DosiQuestionCard: View {
     @Environment(DosiPlace.self) private var place
     @Environment(\.theme) private var theme

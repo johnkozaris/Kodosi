@@ -152,26 +152,27 @@ public struct UsagePercent: View {
 }
 
 public enum ResetTime {
-    public static func left(_ limit: UsageLimit, now: Date = .now) -> TimeInterval? {
+    public static func left(_ limit: UsageLimit) -> TimeInterval? {
+        let now = Date.now
         guard let resets = limit.resetsAt, resets > now else { return nil }
         return resets.timeIntervalSince(now)
     }
 
-    public static func short(_ left: TimeInterval, locale: Locale = .autoupdatingCurrent) -> String {
-        format(left, width: .narrow, locale: locale)
+    public static func short(_ left: TimeInterval) -> String {
+        format(left, width: .narrow)
     }
 
-    public static func spoken(_ left: TimeInterval, locale: Locale = .autoupdatingCurrent) -> String {
-        format(left, width: .wide, locale: locale)
+    public static func spoken(_ left: TimeInterval) -> String {
+        format(left, width: .wide)
     }
 
-    private static func format(_ left: TimeInterval, width: Duration.UnitsFormatStyle.UnitWidth, locale: Locale) -> String {
+    private static func format(_ left: TimeInterval, width: Duration.UnitsFormatStyle.UnitWidth) -> String {
         let minutes = max(1, (left / 60).rounded(.up))
         let (rounded, units): (TimeInterval, Set<Duration.UnitsFormatStyle.Unit>) = switch minutes {
         case (24 * 60)...: ((left / 3600).rounded(.up) * 3600, [.days, .hours])
         case 60...: (minutes * 60, [.hours, .minutes])
         default: (minutes * 60, [.minutes])
         }
-        return Duration.seconds(rounded).formatted(.units(allowed: units, width: width).locale(locale))
+        return Duration.seconds(rounded).formatted(.units(allowed: units, width: width))
     }
 }

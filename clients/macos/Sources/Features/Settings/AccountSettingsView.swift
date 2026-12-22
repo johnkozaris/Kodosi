@@ -197,7 +197,7 @@ struct AccountSettingsView: View {
         }
         .onAppear {
             if deps.account.userId != nil {
-                deps.perform("devices.refresh")
+                deps.commandSink.perform("devices.refresh")
             }
             if deps.workbench.focusesDeviceCode {
                 codeFocused = true

@@ -547,10 +547,6 @@ final class AppDependencies {
         workbench.section = .projects
     }
 
-    func perform(_ type: String, _ fields: [String: JSONValue] = [:]) {
-        commandSink.perform(type, fields)
-    }
-
     isolated deinit {
         if let shortcutMonitor {
             NSEvent.removeMonitor(shortcutMonitor)

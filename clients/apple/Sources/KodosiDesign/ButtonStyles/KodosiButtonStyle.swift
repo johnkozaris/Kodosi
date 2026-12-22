@@ -331,18 +331,17 @@ public extension View {
         modifier(HoverRow(radius: radius, selected: selected))
     }
 
-    func menuRowFace(lit: Bool, radius: CGFloat = Radius.sm) -> some View {
-        modifier(MenuRowFace(lit: lit, radius: radius))
+    func menuRowFace(lit: Bool) -> some View {
+        modifier(MenuRowFace(lit: lit))
     }
 }
 
 private struct MenuRowFace: ViewModifier {
     @Environment(\.theme) private var theme
     let lit: Bool
-    let radius: CGFloat
 
     func body(content: Content) -> some View {
-        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: Radius.sm, style: .continuous)
         content
             .background {
                 if lit {

@@ -262,7 +262,6 @@ public enum TileTint {
     public static let teal = hex(0x4F9BB0)
     public static let blue = hex(0x5B82C9)
     public static let purple = hex(0x8C7BD1)
-    public static let pink = hex(0xC96F8E)
     public static let red = hex(0xCF6A62)
     public static let graphite = hex(0x6B6560)
 }

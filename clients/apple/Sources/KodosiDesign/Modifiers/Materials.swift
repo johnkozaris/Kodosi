@@ -135,16 +135,14 @@ private struct OffsetEdge<S: Shape>: Shape {
 public struct WellBackground<S: InsettableShape>: View {
     @Environment(\.theme) private var theme
     let shape: S
-    var fill: Color?
 
-    public init(shape: S, fill: Color? = nil) {
+    public init(shape: S) {
         self.shape = shape
-        self.fill = fill
     }
 
     public var body: some View {
         shape
-            .fill((fill ?? theme.colors.well).shadow(.inner(
+            .fill(theme.colors.well.shadow(.inner(
                 color: theme.colors.shadow.opacity(theme.isDark ? 0.5 : 0.1), radius: 2, y: 1,
             )))
             .overlay { shape.strokeBorder(theme.colors.hairline.opacity(theme.isDark ? 0.35 : 0.45), lineWidth: 0.5) }
@@ -164,12 +162,12 @@ public extension View {
         background(RaisedBackground(shape: Capsule(), fill: fill, elevation: elevation))
     }
 
-    func well(_ radius: CGFloat = Radius.lg, fill: Color? = nil) -> some View {
-        background(WellBackground(shape: RoundedRectangle(cornerRadius: radius, style: .continuous), fill: fill))
+    func well(_ radius: CGFloat = Radius.lg) -> some View {
+        background(WellBackground(shape: RoundedRectangle(cornerRadius: radius, style: .continuous)))
     }
 
-    func wellCapsule(fill: Color? = nil) -> some View {
-        background(WellBackground(shape: Capsule(), fill: fill))
+    func wellCapsule() -> some View {
+        background(WellBackground(shape: Capsule()))
     }
 
     func terminalScope(_ look: TerminalLook) -> some View {

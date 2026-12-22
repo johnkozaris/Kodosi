@@ -434,7 +434,7 @@ struct DosiItemContent: View {
                 reveal: findTarget == item.id, hold: hold,
             )
         case let .question(question):
-            DosiQuestionView(item: item, question: question)
+            DosiQuestionCard(item: item, question: question).transition(AnyTransition.grow)
         case let .notice(notice):
             DosiNoticeView(notice: notice, currentHere: item.computer == nil && place.dosi.items.last?.id == item.id)
         case .person, .tool:

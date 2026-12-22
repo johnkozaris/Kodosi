@@ -74,7 +74,7 @@ struct MachinesSheet: View {
         .frame(idealWidth: listed ? 760 : 520, maxWidth: listed ? 760 : 520)
         .onAppear {
             if deps.account.userId != nil {
-                deps.perform("devices.refresh")
+                deps.commandSink.perform("devices.refresh")
             }
         }
         .onChange(of: deps.accountEpoch) { _, _ in dismiss() }
