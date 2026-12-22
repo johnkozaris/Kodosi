@@ -209,7 +209,7 @@ struct SessionTileView: View, Equatable {
                                otherComputer: session.otherComputer, canvas: session.canvas,
                                openCanvas: { deps.openCanvas($0, of: session) },
                                names: [session.name, session.projectName, session.folderName].compactMap(\.self),
-                               keys: chatKeys, canChangeModel: session.canControl && session.programLive != nil,
+                               keys: chatKeys, canChangeModel: session.changesAgent,
                                openSession: openSession, selectChat: selectChat, finding: $finding)
         {
             deps.pickFace(.terminal, for: session.id)

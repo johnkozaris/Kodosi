@@ -4,68 +4,30 @@ import SwiftUI
 
 struct AgentMenuSection: View {
     @Environment(AppModel.self) private var model
-    let session: RuntimeSession
-    let live: AgentLive
+    let controls: AgentControls
 
     private var agent: AgentKind {
-        AgentKind(program: session.program)
+        controls.agent
     }
 
-    private var settings: AgentSettings {
-        session.programSettings ?? AgentSettings()
-    }
-
-    private var pending: AgentSettings {
-        session.programPending ?? AgentSettings()
-    }
-
-    private var launcher: LauncherState? {
-        guard session.isOwner, let host = session.hostDeviceId else { return nil }
-        return model.launcher(for: host)
-    }
-
-    private var models: AgentModels? {
-        launcher?.models[agent.rawValue]
+    private var live: AgentLive {
+        controls.live
     }
 
     private var current: AgentSettings {
-        settings.applying(pending)
-    }
-
-    private var currentModel: String? {
-        current.model
-    }
-
-    private var currentEffort: String? {
-        current.effort
-    }
-
-    private var currentPermissions: AgentPermissions? {
-        current.permissions
-    }
-
-    private var currentFast: Bool {
-        current.fast ?? false
+        controls.current
     }
 
     private var modelChoices: [AgentModel] {
-        live.model ? models?.models ?? [] : []
+        live.model ? controls.models?.models ?? [] : []
     }
 
     private var effortLevels: [AgentOption] {
-        live.effort ? models?.efforts(for: currentModel) ?? [] : []
-    }
-
-    private var contexts: [ModelContext] {
-        models?.contexts(for: currentModel) ?? []
-    }
-
-    private var currentWindow: ModelContext? {
-        contexts.first { $0.id == current.context }
+        live.effort ? controls.efforts : []
     }
 
     var body: some View {
-        if shows {
+        if controls.changesAnything {
             Section(agent.label) {
                 rows
             }
@@ -74,9 +36,10 @@ struct AgentMenuSection: View {
 
     @ContentBuilder
     private var rows: some View {
-        if live.model, models == nil, let launcher {
+        let pending = controls.pending
+        if live.model, controls.models == nil, let launcher = controls.launcher {
             Button {
-                Task { await launcher.loadModels(agent.rawValue, ask: true) }
+                Task { await controls.loadModels(ask: true) }
             } label: {
                 Label("Load models", icon: .agent)
             }
@@ -84,59 +47,60 @@ struct AgentMenuSection: View {
             .accessibilityIdentifier("terminal.menu.models")
         }
         if !modelChoices.isEmpty {
-            Picker(selection: choice(currentModel ?? "") { AgentSettings(model: $0) }) {
+            Picker(selection: choice(current.model ?? "") { AgentSettings(model: $0) }) {
                 ForEach(modelChoices) { option in
                     Text(verbatim: option.label).tag(option.id)
                 }
             } label: {
                 Label("Model", icon: .agent)
-                Text(verbatim: shown(modelLabel, waits: pending.model != nil))
+                Text(verbatim: shown(controls.modelName ?? String(localized: "Default"), waits: pending.model != nil))
             }
             .pickerStyle(.menu)
             .accessibilityIdentifier("terminal.menu.model")
         }
         if !effortLevels.isEmpty {
-            Picker(selection: choice(currentEffort ?? "") { AgentSettings(effort: $0) }) {
+            Picker(selection: choice(current.effort ?? "") { AgentSettings(effort: $0) }) {
                 ForEach(effortLevels) { level in
                     Text(verbatim: level.label).tag(level.id)
                 }
             } label: {
                 Label("Effort", icon: .gauge)
-                Text(verbatim: shown(effortLabel ?? "", waits: pending.effort != nil))
+                Text(verbatim: shown(effortLevels.first { $0.id == current.effort }?.label ?? "", waits: pending.effort != nil))
             }
             .pickerStyle(.menu)
             .accessibilityIdentifier("terminal.menu.effort")
         }
-        if live.context, contexts.count > 1 {
+        if live.context, controls.contexts.count > 1 {
             Picker(selection: choice(current.context ?? "") { AgentSettings(context: $0) }) {
-                ForEach(contexts) { context in
+                ForEach(controls.contexts) { context in
                     Text(verbatim: context.label).tag(context.id)
                 }
             } label: {
                 Label("Context window", icon: .chip)
-                Text(verbatim: shown(currentWindow?.label ?? "", waits: pending.context != nil))
+                Text(verbatim: shown(controls.context?.label ?? "", waits: pending.context != nil))
             }
             .pickerStyle(.menu)
             .accessibilityIdentifier("terminal.menu.context")
-            if currentWindow?.costsMore == true {
+            if controls.context?.costsMore == true {
                 Text("Costs more with this model.")
             }
         }
         if live.fast {
-            Toggle(isOn: choice(currentFast) { AgentSettings(fast: $0) }) {
+            Toggle(isOn: choice(current.fast ?? false) { AgentSettings(fast: $0) }) {
                 Label(shown(String(localized: "Fast mode"), waits: pending.fast != nil), icon: .bolt)
             }
             .accessibilityIdentifier("terminal.menu.fast")
         }
         if !live.permissions.isEmpty {
-            let options = AgentPermissions.allCases.filter { live.permissions.contains($0) || $0 == currentPermissions }
-            Picker(selection: choice(currentPermissions?.rawValue ?? "") { AgentSettings(permissions: AgentPermissions(rawValue: $0)) }) {
+            let permissions = current.permissions
+            let options = AgentPermissions.allCases.filter { live.permissions.contains($0) || $0 == permissions }
+            Picker(selection: choice(permissions?.rawValue ?? "") { AgentSettings(permissions: AgentPermissions(rawValue: $0)) }) {
                 ForEach(options, id: \.self) { option in
                     Text(verbatim: option.label).tag(option.rawValue)
                 }
             } label: {
-                Label("Permissions", icon: (currentPermissions ?? .ask).symbol)
-                Text(verbatim: shown(currentPermissions?.label ?? "", waits: pending.permissions != nil))
+                Label("Permissions", icon: (permissions ?? .ask).symbol)
+                Text(verbatim: shown(permissions?.label ?? "", waits: pending.permissions != nil))
             }
             .pickerStyle(.menu)
             .accessibilityIdentifier("terminal.menu.permissions")
@@ -146,19 +110,6 @@ struct AgentMenuSection: View {
         }
     }
 
-    private var shows: Bool {
-        session.canControl && ((launcher != nil && (live.model || live.effort || live.context)) || live.fast || !live.permissions.isEmpty)
-    }
-
-    private var effortLabel: String? {
-        effortLevels.first { $0.id == currentEffort }?.label
-    }
-
-    private var modelLabel: String {
-        guard let currentModel else { return String(localized: "Default") }
-        return models?.models.first { $0.id == currentModel }?.label ?? currentModel
-    }
-
     private func shown(_ value: String, waits: Bool) -> String {
         waits ? String(localized: "\(value), after this turn") : value
     }
@@ -166,7 +117,7 @@ struct AgentMenuSection: View {
     private func choice<Value: Equatable & Sendable>(_ current: Value, change: @escaping (Value) -> AgentSettings) -> Binding<Value> {
         Binding(get: { current }, set: { picked in
             if picked != current {
-                model.sessions.changeAgent(change(picked), in: session)
+                model.sessions.changeAgent(change(picked), in: controls.session)
             }
         })
     }
@@ -184,10 +135,9 @@ private struct AgentModelsLoader: ViewModifier {
 
     func body(content: Content) -> some View {
         content.task(id: session.program) {
-            guard session.isOwner, session.canControl, let host = session.hostDeviceId else { return }
-            let launcher = model.launcher(for: host)
+            guard session.canControl, let launcher = model.launcher(of: session) else { return }
             await launcher.refresh()
-            await launcher.loadModels(AgentKind(program: session.program).rawValue)
+            await launcher.loadModels(session.agent.rawValue)
         }
     }
 }

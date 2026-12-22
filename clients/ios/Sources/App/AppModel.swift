@@ -216,6 +216,11 @@ final class AppModel {
         return made
     }
 
+    func launcher(of session: RuntimeSession) -> LauncherState? {
+        guard session.isOwner, let host = session.hostDeviceId else { return nil }
+        return launcher(for: host)
+    }
+
     func refreshLaunchers() async {
         let launchers = account.computers.map { launcher(for: $0.deviceId) }
         await withDiscardingTaskGroup { group in

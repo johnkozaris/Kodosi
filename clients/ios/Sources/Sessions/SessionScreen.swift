@@ -388,7 +388,7 @@ private struct SessionScreenContent: View {
                     SessionChatView(chat: chat, agent: session.agent, me: model.sessions.userId,
                                     otherComputer: session.otherComputer, canvas: session.canvas, openCanvas: showOnCanvas,
                                     names: [session.name, session.projectName, session.folderName].compactMap(\.self),
-                                    keys: chatKeys, canChangeModel: session.canControl && session.programLive != nil, openSession: open,
+                                    keys: chatKeys, canChangeModel: session.changesAgent, openSession: open,
                                     goOn: session.offersContinue ? { model.sessions.continueTask(session) } : nil,
                                     finding: $finding)
                     {
@@ -455,22 +455,16 @@ private struct ChatModelMenu: View {
     let effort: String?
     @Binding var open: Bool
 
-    private var face: ChatModelFace {
-        var models: AgentModels?
-        if session.isOwner, let host = session.hostDeviceId {
-            models = model.launcher(for: host).models[session.agent.rawValue]
-        }
-        return ChatModelFace(models: models, model: name, effort: effort, opens: session.canControl && session.programLive != nil)
-    }
-
     var body: some View {
-        if session.canControl, let live = session.programLive {
+        let launcher = model.launcher(of: session)
+        let face = ChatModelFace(models: launcher?.models[session.agent.rawValue], model: name, effort: effort, opens: session.changesAgent)
+        if let controls = AgentControls(session, launcher: launcher) {
             Button { open = true } label: { face }
                 .buttonStyle(.factKey(open: open))
                 .loadsAgentModels(of: session)
                 .factSheet(Text("Model"), isPresented: $open, detents: [.medium, .large], identifier: "chat.model") {
                     Form {
-                        AgentMenuSection(session: session, live: live)
+                        AgentMenuSection(controls: controls)
                     }
                     .scrollContentBackground(.hidden)
                 }

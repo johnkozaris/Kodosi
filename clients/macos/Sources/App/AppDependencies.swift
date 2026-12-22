@@ -461,6 +461,12 @@ final class AppDependencies {
         return made
     }
 
+    func launcher(of session: RuntimeSession) -> LauncherState? {
+        if session.kind == .local { return launcher }
+        guard session.isOwner, let host = session.hostDeviceId else { return nil }
+        return launcher(for: host)
+    }
+
     @discardableResult
     func createSession(
         name: String? = nil, directory: String?, computer: String? = nil, projectId: String? = nil,

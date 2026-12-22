@@ -10,77 +10,36 @@ struct AgentActions: View {
     @Environment(AppDependencies.self) private var deps
     @Environment(\.theme) private var theme
     @Environment(\.closePanel) private var close
-    let session: RuntimeSession
-    let agent: AgentKind
-    let live: AgentLive
+    let controls: AgentControls
     let stageId: String
     @Binding var flyout: Flyout?
 
-    private var settings: AgentSettings {
-        session.programSettings ?? AgentSettings()
+    private var agent: AgentKind {
+        controls.agent
     }
 
-    private var pending: AgentSettings {
-        session.programPending ?? AgentSettings()
+    private var live: AgentLive {
+        controls.live
     }
 
     private var current: AgentSettings {
-        settings.applying(pending)
-    }
-
-    private var launcher: LauncherState? {
-        if session.kind == .local {
-            return deps.launcher
-        }
-        guard session.isOwner, let host = session.hostDeviceId else { return nil }
-        return deps.launcher(for: host)
-    }
-
-    private var models: AgentModels? {
-        launcher?.models[agent.rawValue]
-    }
-
-    private var changesModel: Bool {
-        (live.model || live.effort || live.context) && launcher != nil
-    }
-
-    private var model: String? {
-        current.model
-    }
-
-    private var effort: String? {
-        current.effort
-    }
-
-    private var context: String? {
-        current.context
-    }
-
-    private var contexts: [ModelContext] {
-        models?.contexts(for: model) ?? []
-    }
-
-    private var fast: Bool {
-        current.fast ?? false
+        controls.current
     }
 
     private var permissions: AgentPermissions? {
         current.permissions
     }
 
-    private var output: AgentOutput? {
-        settings.output
-    }
-
     var body: some View {
-        if changesModel || live.fast || !live.permissions.isEmpty || output != nil {
+        let pending = controls.pending
+        if controls.changesAnything || current.output != nil {
             PanelMenuHeader(verbatim: agent.label)
                 .task {
-                    if changesModel {
-                        await launcher?.loadModels(agent.rawValue)
+                    if controls.changesModel {
+                        await controls.loadModels()
                     }
                 }
-            if changesModel {
+            if controls.changesModel {
                 FlyoutRow(
                     title: Text("Model"), icon: .agent, value: modelValue, waits: pending.model != nil || pending.effort != nil || pending.context != nil,
                     agent: agent, open: flyoutBinding(.model), identifier: "\(stageId).agent.model",
@@ -92,7 +51,7 @@ struct AgentActions: View {
                 .kodosiFlyout(isPresented: flyout == .model) { modelFlyout.chromeScope() }
             }
             if live.fast {
-                Toggle(isOn: Binding(get: { fast }, set: { deps.changeAgent(AgentSettings(fast: $0), in: session) })) {
+                Toggle(isOn: Binding(get: { current.fast ?? false }, set: { deps.changeAgent(AgentSettings(fast: $0), in: controls.session) })) {
                     HStack(spacing: 9) {
                         Image(icon: .bolt).font(scaled: 12.5, weight: .semibold).foregroundStyle(theme.colors.inkMuted)
                             .frame(width: 18)
@@ -118,7 +77,7 @@ struct AgentActions: View {
                 ) { EmptyView() }
                     .kodosiFlyout(isPresented: flyout == .permissions) { permissionsFlyout.chromeScope() }
             }
-            if let output {
+            if let output = current.output {
                 FlyoutRow(
                     title: Text("Verbosity"), icon: .lines, value: output.label, waits: false, agent: agent,
                     open: flyoutBinding(.output), identifier: "\(stageId).agent.output",
@@ -129,16 +88,13 @@ struct AgentActions: View {
     }
 
     private var modelValue: String {
-        guard let model else { return String(localized: "Default") }
-        let name = models?.models.first { $0.id == model }?.label ?? model
-        guard let window = contexts.first(where: { $0.id == context }) else { return name }
-        return "\(name) · \(window.label)"
+        guard let name = controls.modelName else { return String(localized: "Default") }
+        return controls.context.map { "\(name) · \($0.label)" } ?? name
     }
 
     private var effortLevel: (index: Int, count: Int)? {
-        guard let models, let effort else { return nil }
-        let levels = models.efforts(for: model)
-        return levels.firstIndex { $0.id == effort }.map { ($0, levels.count) }
+        let levels = controls.efforts
+        return levels.firstIndex { $0.id == current.effort }.map { ($0, levels.count) }
     }
 
     private func flyoutBinding(_ kind: Flyout) -> Binding<Bool> {
@@ -146,7 +102,7 @@ struct AgentActions: View {
     }
 
     private func change(_ change: AgentSettings) {
-        deps.changeAgent(change, in: session)
+        deps.changeAgent(change, in: controls.session)
         flyout = nil
         close()
     }
@@ -159,18 +115,18 @@ struct AgentActions: View {
                     pick: { change(AgentSettings(model: $0)) }, close: { flyout = nil },
                 )
             }
-            if live.effort, let levels = models.map({ $0.efforts(for: model) }), !levels.isEmpty {
+            if live.effort, !controls.efforts.isEmpty {
                 Rectangle().fill(theme.colors.hairline.opacity(0.6)).frame(height: 0.5)
-                EffortMeter(levels: levels, current: effort, auto: false) { effort in
+                EffortMeter(levels: controls.efforts, current: current.effort, auto: false) { effort in
                     if let effort {
                         change(AgentSettings(effort: effort))
                     }
                 }
             }
-            if live.context, contexts.count > 1 {
+            if live.context, controls.contexts.count > 1 {
                 Rectangle().fill(theme.colors.hairline.opacity(0.6)).frame(height: 0.5)
-                ContextMeter(contexts: contexts, current: context, auto: false, identifier: "\(stageId).agent.context") { picked in
-                    if let picked, picked != context {
+                ContextMeter(contexts: controls.contexts, current: current.context, auto: false, identifier: "\(stageId).agent.context") { picked in
+                    if let picked, picked != current.context {
                         change(AgentSettings(context: picked))
                     }
                 }
@@ -178,12 +134,12 @@ struct AgentActions: View {
             note(keeps: live.keeps)
         }
         .frame(width: 310)
-        .task { await launcher?.loadModels(agent.rawValue, ask: true) }
+        .task { await controls.loadModels(ask: true) }
     }
 
     private var modelRows: [PickerRow] {
-        guard let models else {
-            let loading = launcher?.loadingModels.contains(agent.rawValue) ?? false
+        guard let models = controls.models else {
+            let loading = controls.launcher?.loadingModels.contains(agent.rawValue) ?? false
             return [PickerRow(
                 id: "menu.models", kind: .note,
                 title: loading ? String(localized: "Asking \(agent.label) for its models") : String(localized: "\(agent.label) lists no models"),
@@ -193,13 +149,13 @@ struct AgentActions: View {
             PickerRow(
                 id: option.id, title: option.label,
                 subtitle: option.label.caseInsensitiveCompare(option.id) == .orderedSame ? nil : option.id,
-                current: option.id == model,
+                current: option.id == current.model,
             )
         }
     }
 
     private var permissionOptions: [AgentPermissions] {
-        let known = launcher?.agent(agent.rawValue)?.permissions ?? []
+        let known = controls.launcher?.agent(agent.rawValue)?.permissions ?? []
         return AgentPermissions.allCases.filter { known.contains($0) || live.permissions.contains($0) || $0 == permissions }
     }
 
@@ -228,7 +184,7 @@ struct AgentActions: View {
     }
 
     private func outputFlyout(_ output: AgentOutput) -> some View {
-        let known = launcher?.agent(agent.rawValue)?.outputs ?? []
+        let known = controls.launcher?.agent(agent.rawValue)?.outputs ?? []
         return ModeRow(
             title: String(localized: "Verbosity"), identifier: "\(stageId).agent.output.modes",
             options: AgentOutput.allCases.filter { known.contains($0) || $0 == output }.map { option in
@@ -245,7 +201,7 @@ struct AgentActions: View {
 
     @ContentBuilder
     private func note(keeps: Bool) -> some View {
-        let busy = session.working || session.needsUser
+        let busy = controls.session.working || controls.session.needsUser
         if busy || keeps {
             Text(verbatim: [
                 busy ? String(localized: "\(agent.label) changes when it finishes its turn.") : nil,
