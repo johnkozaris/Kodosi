@@ -140,6 +140,10 @@ pub struct Sources {
 }
 
 impl Sources {
+    pub fn window(&self, id: u32) -> Option<&Window> {
+        self.windows.iter().find(|window| window.id == id)
+    }
+
     pub fn size(&self, source: Source) -> Option<(f64, f64, f64)> {
         match source {
             Source::Display { id } => self
@@ -148,9 +152,7 @@ impl Sources {
                 .find(|display| display.id == id)
                 .map(|display| (display.width, display.height, display.scale)),
             Source::Window { id } => self
-                .windows
-                .iter()
-                .find(|window| window.id == id)
+                .window(id)
                 .map(|window| (window.width, window.height, window.scale)),
         }
     }

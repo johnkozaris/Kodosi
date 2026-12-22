@@ -9,6 +9,8 @@ use objc2_core_foundation::{
     CFArray, CFBoolean, CFRetained, CFString, CFType, CGPoint, CGRect, CGSize, ConcreteType,
 };
 
+use screen::link::WindowId;
+
 use super::{hand, item, power, sources};
 
 const NEAR: f64 = 1.0;
@@ -57,12 +59,12 @@ pub(super) async fn focused(target: sources::Placed) -> bool {
     .await
 }
 
-pub(super) async fn activate(window: u32) -> bool {
+pub(super) async fn activate(window: WindowId) -> bool {
     bounded(move |deadline| bring_forward(window, deadline)).await
 }
 
-fn bring_forward(window: u32, deadline: Instant) -> bool {
-    let Some(placed) = sources::placed_window(window) else {
+fn bring_forward(window: WindowId, deadline: Instant) -> bool {
+    let Some(placed) = sources::current(window) else {
         return false;
     };
     // SAFETY: `new_application` accepts any process ID and returns a new element.

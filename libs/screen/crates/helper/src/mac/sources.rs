@@ -8,7 +8,7 @@ use objc2_core_graphics::{
 };
 use objc2_foundation::NSError;
 use objc2_screen_capture_kit::{SCDisplay, SCShareableContent, SCWindow};
-use screen::link::{Display, Source, Sources, Window};
+use screen::link::{Display, Source, Sources, Window, WindowId};
 
 use super::{item, rect, value};
 
@@ -160,7 +160,13 @@ pub(super) struct Placed {
     layer: i64,
 }
 
-pub(super) fn placed_window(id: u32) -> Option<Placed> {
+pub(super) fn current(target: WindowId) -> Option<Placed> {
+    placed_window(target.id).filter(|window| {
+        target.native == u64::from(window.id) && u32::try_from(window.owner) == Ok(target.pid)
+    })
+}
+
+fn placed_window(id: u32) -> Option<Placed> {
     let windows = CGWindowListCopyWindowInfo(CGWindowListOption::OptionIncludingWindow, id)?;
     placed(&windows).find(|window| window.id == id)
 }

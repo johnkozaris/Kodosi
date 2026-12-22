@@ -253,6 +253,11 @@ impl Frames {
         self.gate.open()
     }
 
+    #[cfg(not(target_os = "macos"))]
+    pub(crate) fn stopped(&self) -> bool {
+        self.gate.stopped.load(Ordering::Acquire)
+    }
+
     pub(crate) fn revoke(&self) {
         self.gate.stopped.store(true, Ordering::Release);
     }

@@ -13,7 +13,7 @@ use super::{
     away::Watch,
     capture::{Video, Wanted},
     clipboard::Clipboard,
-    hand::Hand,
+    hand::{Hand, Pending},
     input::{Hands, Placed},
     notice::Tray,
     portal::{Desktop, Grant, Portal, Problem, Shared},
@@ -86,7 +86,6 @@ pub(super) async fn serve(arguments: Arguments) {
         placed: Vec::new(),
         places: HashMap::new(),
         capture: None,
-        frames: None,
         tray,
         awake: None,
         hand: Arc::default(),
@@ -124,13 +123,17 @@ struct Session {
     streamed: HashMap<u32, Streamed>,
     placed: Vec<Placed>,
     places: HashMap<u32, usize>,
-    capture: Option<u32>,
-    frames: Option<Arc<Frames>>,
+    capture: Option<Capture>,
     tray: Tray,
     awake: Option<OwnedObjectPath>,
     hand: Arc<Hand>,
     pointed: Option<(Instant, (f64, f64))>,
     copied: Option<(u64, String)>,
+}
+
+struct Capture {
+    display: u32,
+    frames: Arc<Frames>,
 }
 
 enum Sharing {
@@ -207,11 +210,11 @@ impl Session {
             }
             ToHelper::Stop => self.stop().await,
             ToHelper::Encoder { command } => {
-                if let Some(frames) = &self.frames {
-                    frames.lock().encoder.command(&command);
+                if let Some(capture) = &self.capture {
+                    capture.frames.lock().encoder.command(&command);
                 }
             }
-            ToHelper::Input { input } => self.play(input),
+            ToHelper::Input { input } => self.play(input).await,
             ToHelper::Fence { serial, target, .. } => {
                 self.stop().await;
                 self.tell(FromHelper::Fenced {
@@ -235,7 +238,7 @@ impl Session {
                 {
                     self.copied = Some((paste, text));
                     for key in common::paste_keys() {
-                        self.play(key);
+                        self.play(key).await;
                     }
                 }
             }
@@ -268,20 +271,21 @@ impl Session {
             return Err("the desktop does not share the screen yet".to_owned());
         };
         let shared = display(&linked.desktop, id).ok_or("the display is gone")?;
+        if self
+            .capture
+            .as_ref()
+            .is_some_and(|c| c.display != id || c.frames.generation != generation)
+        {
+            self.retire().await;
+        }
         let known = self.known(&shared);
         if !same_size(known.points, size) {
             return Ok(());
         }
-        let frames = if let Some(frames) = &self.frames
-            && frames.generation == generation
-        {
-            frames.lock().encoder.configure(settings);
-            Arc::clone(frames)
+        let frames = if let Some(capture) = &self.capture {
+            capture.frames.lock().encoder.configure(settings);
+            Arc::clone(&capture.frames)
         } else {
-            self.pointed = None;
-            if let Some(previous) = self.frames.take() {
-                previous.revoke();
-            }
             let presence = self.watch.presence.clone();
             let frames = Frames::new(
                 generation,
@@ -293,7 +297,10 @@ impl Session {
                 || Event::Redraw,
                 Encoder::with_imports,
             );
-            self.frames = Some(Arc::clone(&frames));
+            self.capture = Some(Capture {
+                display: id,
+                frames: Arc::clone(&frames),
+            });
             frames
         };
         if let Some(linked) = self.linked() {
@@ -313,7 +320,6 @@ impl Session {
                 frames,
             );
         }
-        self.capture = Some(id);
         if self.awake.is_none()
             && let Some(portal) = &self.portal
         {
@@ -322,19 +328,26 @@ impl Session {
         Ok(())
     }
 
-    async fn stop(&mut self) {
-        if let Some(frames) = self.frames.take() {
-            frames.revoke();
-        }
-        if let Some(linked) = self.linked() {
-            if let Some(clipboard) = &linked.clipboard {
-                clipboard.follow(None);
+    async fn retire(&mut self) {
+        if let Some(capture) = self.capture.take() {
+            capture.frames.revoke();
+            self.pointed = None;
+            self.copied = None;
+            self.hand.forget_position();
+            if let Some(linked) = self.linked() {
+                linked.video.hide();
+                if let Some(clipboard) = &linked.clipboard {
+                    clipboard.follow(None);
+                }
+                if let Some(hands) = &linked.hands {
+                    hands.let_go().await;
+                }
             }
-            linked.video.hide();
         }
-        self.capture = None;
-        self.pointed = None;
-        self.copied = None;
+    }
+
+    async fn stop(&mut self) {
+        self.retire().await;
         if self.away.is_some() && self.linked().is_some() {
             self.sharing = Sharing::Off;
         }
@@ -344,7 +357,6 @@ impl Session {
     }
 
     async fn fail(&mut self, generation: Option<u64>, problem: String) {
-        self.stop().await;
         self.unshare().await;
         self.tell(FromHelper::Failed {
             generation,
@@ -353,16 +365,16 @@ impl Session {
         .await;
     }
 
-    fn play(&mut self, input: Input) {
+    async fn play(&mut self, input: Input) {
         if !self.shows() || self.hand.busy() && !input.releases() {
             return;
         }
-        let (Some(id), Some(linked)) = (self.capture, self.linked()) else {
+        let (Some(capture), Some(linked)) = (&self.capture, self.linked()) else {
             return;
         };
         let (Some(hands), Some(shared), true) = (
             &linked.hands,
-            display(&linked.desktop, id),
+            display(&linked.desktop, capture.display),
             self.access.input,
         ) else {
             return;
@@ -371,7 +383,10 @@ impl Session {
             Input::Mouse { x, y, .. } => Some((x, y)),
             Input::Key { .. } | Input::Text { .. } => None,
         };
-        hands.play(input, self.known(&shared).origin);
+        let origin = self.known(&shared).origin;
+        hands
+            .play(Pending::new(input, origin, &capture.frames))
+            .await;
         if let Some(at) = pointed {
             self.pointed = Some((Instant::now() + POINTER_SHOWING, at));
         }
@@ -384,10 +399,10 @@ impl Session {
         if !self.shows() {
             return;
         }
-        let (Some(id), Some(linked)) = (self.capture, self.linked()) else {
+        let (Some(capture), Some(linked)) = (&self.capture, self.linked()) else {
             return;
         };
-        if let Some(shared) = display(&linked.desktop, id) {
+        if let Some(shared) = display(&linked.desktop, capture.display) {
             let origin = self.known(&shared).origin;
             if !self.hand.showed((origin.0 + at.0, origin.1 + at.1)) {
                 linked.video.point(at);
@@ -400,7 +415,6 @@ impl Session {
         self.watched = notice.is_some();
         self.tray.show(notice);
         if !self.watched {
-            self.stop().await;
             self.unshare().await;
             return;
         }
@@ -468,9 +482,7 @@ impl Session {
     }
 
     async fn unshare(&mut self) {
-        self.capture = None;
-        self.copied = None;
-        self.frames = None;
+        self.stop().await;
         if matches!(self.sharing, Sharing::On(_)) {
             self.sharing = Sharing::Off;
         }
@@ -530,7 +542,7 @@ impl Session {
                 .eis()
                 .await
                 .ok()
-                .map(|eis| Hands::start(eis, hand, events, self.watch.presence.clone()))
+                .map(|eis| Hands::start(eis, hand, events))
         } else {
             None
         };
@@ -575,7 +587,6 @@ impl Session {
             Event::Started { asked, desktop } => self.started(asked, desktop).await,
             Event::Closed => {
                 if self.linked().is_some() {
-                    self.stop().await;
                     self.unshare().await;
                     self.sharing = Sharing::Settling;
                     let events = self.events.clone();
@@ -603,9 +614,9 @@ impl Session {
                 if self.shows()
                     && self.access.screen
                     && self
-                        .frames
+                        .capture
                         .as_ref()
-                        .is_some_and(|frames| frames.generation == generation)
+                        .is_some_and(|capture| capture.frames.generation == generation)
                     // A read queued before SetSelection can finish after the new paste.
                     && self.copied.as_ref().is_none_or(|(last, prior)| *last == paste && prior != &text)
                 {
@@ -615,9 +626,9 @@ impl Session {
             }
             Event::Failed(generation, problem) => {
                 if self
-                    .frames
+                    .capture
                     .as_ref()
-                    .is_some_and(|frames| frames.generation == generation)
+                    .is_some_and(|capture| capture.frames.generation == generation)
                 {
                     self.fail(Some(generation), problem).await;
                 }
@@ -639,7 +650,6 @@ impl Session {
     }
 
     async fn stopped(&mut self) {
-        self.stop().await;
         self.unshare().await;
         self.tray.show(None);
         self.tell(FromHelper::Stopped).await;
@@ -662,7 +672,6 @@ impl Session {
         if away != self.away {
             self.away = away;
             if away.is_some() && self.linked().is_some() {
-                self.stop().await;
                 self.unshare().await;
             }
             self.tell(FromHelper::Away { away }).await;

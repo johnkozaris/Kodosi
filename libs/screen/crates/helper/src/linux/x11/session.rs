@@ -18,7 +18,7 @@ use crate::{
     linux::{
         Told,
         away::{Presence, Watch},
-        hand::Hand,
+        hand::{Hand, Pending},
         notice::Tray,
         session::same_size,
     },
@@ -98,7 +98,6 @@ pub(in crate::linux) async fn serve(token: String, server: Server, virtual_scree
         sources: Sources::default(),
         bound: None,
         capture: None,
-        frames: None,
         copied: None,
     };
     session.run(token, hearing).await;
@@ -120,7 +119,6 @@ struct Session {
     sources: Sources,
     bound: Option<WindowId>,
     capture: Option<Capture>,
-    frames: Option<Arc<Frames>>,
     copied: Option<String>,
 }
 
@@ -195,8 +193,8 @@ impl Session {
             }
             ToHelper::Stop => self.stop().await,
             ToHelper::Encoder { command } => {
-                if let Some(frames) = &self.frames {
-                    frames.lock().encoder.command(&command);
+                if let Some(capture) = &self.capture {
+                    capture.frames.lock().encoder.command(&command);
                 }
             }
             ToHelper::Input { input } => {
@@ -210,7 +208,7 @@ impl Session {
                 writing,
             } => {
                 let Some(desk) = &self.desk else { return false };
-                desk.copies(None);
+                desk.copies(None).await;
                 self.copied = None;
                 let accepted = target.is_none_or(|w| {
                     self.available()
@@ -281,12 +279,7 @@ impl Session {
                 None,
             ),
             Source::Window { id } => {
-                let source = self
-                    .sources
-                    .windows
-                    .iter()
-                    .find(|s| s.id == id)
-                    .ok_or("the window is gone")?;
+                let source = self.sources.window(id).ok_or("the window is gone")?;
                 let monitor = Monitor {
                     x: 0,
                     y: 0,
@@ -296,10 +289,6 @@ impl Session {
                 (monitor, Some(source.identity()))
             }
         };
-        if !same_size(monitor.size(), size) {
-            return Ok(());
-        }
-        let desk = self.desk.as_ref().ok_or("the X server does not answer")?;
         let wanted = Wanted {
             monitor,
             window,
@@ -307,23 +296,22 @@ impl Session {
             width: pixels.0,
             height: pixels.1,
         };
-        if let (Some(capture), Some(frames)) = (&self.capture, &self.frames)
-            && frames.generation == generation
-            && capture.source == source
-            && capture.accepts(wanted)
-        {
-            frames.lock().encoder.configure(settings);
+        if self.capture.as_ref().is_some_and(|capture| {
+            capture.frames.generation != generation
+                || capture.source != source
+                || !capture.accepts(wanted)
+        }) {
+            self.stop().await;
+        }
+        if !same_size(monitor.size(), size) {
+            return Ok(());
+        }
+        if let Some(capture) = &self.capture {
+            capture.frames.lock().encoder.configure(settings);
             capture.update(wanted);
             return Ok(());
         }
-        if let Some(earlier) = self.capture.take() {
-            if let Some(frames) = self.frames.take() {
-                frames.revoke();
-            }
-            desk.copies(None);
-            earlier.stop().await;
-            self.hand.forget_position();
-        }
+        let desk = self.desk.as_ref().ok_or("the X server does not answer")?;
         if self.bound.is_none() && !desk.fence(window, window.map(|_| SCREEN_WRITER)).await {
             return Err("the X server cannot direct input to that window".into());
         }
@@ -342,7 +330,6 @@ impl Session {
             || Event::Redraw,
             Encoder::new,
         );
-        self.frames = Some(Arc::clone(&frames));
         let started = Capture::start(
             self.server,
             source,
@@ -356,24 +343,21 @@ impl Session {
         if !self.available() {
             self.look().await;
         } else if self.bound.is_none() {
-            desk.copies(Some(generation));
+            desk.copies(Some(generation)).await;
         }
         Ok(())
     }
 
     async fn stop(&mut self) {
-        if let Some(frames) = self.frames.take() {
-            frames.revoke();
-        }
-        if let Some(desk) = &self.desk {
-            desk.copies(None);
-            desk.let_go();
-        }
-        self.copied = None;
         if let Some(capture) = self.capture.take() {
             capture.stop().await;
             self.hand.forget_position();
         }
+        if let Some(desk) = &self.desk {
+            desk.copies(None).await;
+            desk.let_go().await;
+        }
+        self.copied = None;
     }
 
     async fn fail(&mut self, generation: u64, problem: String) {
@@ -397,7 +381,8 @@ impl Session {
             Source::Window { .. } => desk.window_input(SCREEN_WRITER, input).await,
             Source::Display { id } => {
                 if let Some(monitor) = display(&self.monitors, id) {
-                    desk.play(input, monitor.origin());
+                    desk.play(Pending::new(input, monitor.origin(), &capture.frames))
+                        .await;
                 }
             }
         }
@@ -435,9 +420,9 @@ impl Session {
             Event::Changed => self.look().await,
             Event::Failed(generation, problem) => {
                 if self
-                    .frames
+                    .capture
                     .as_ref()
-                    .is_some_and(|frames| frames.generation == generation)
+                    .is_some_and(|capture| capture.frames.generation == generation)
                 {
                     self.fail(generation, problem).await;
                 }
@@ -453,9 +438,9 @@ impl Session {
                     && self.available()
                     && self.access.screen
                     && self
-                        .frames
+                        .capture
                         .as_ref()
-                        .is_some_and(|frames| frames.generation == generation)
+                        .is_some_and(|capture| capture.frames.generation == generation)
                     && self.copied.as_ref() != Some(&text)
                 {
                     self.copied = Some(text.clone());
@@ -469,10 +454,9 @@ impl Session {
                     self.look().await;
                     if self.available()
                         && self.bound.is_none()
-                        && let (Some(desk), Some(capture), Some(frames)) =
-                            (&self.desk, &self.capture, &self.frames)
+                        && let (Some(desk), Some(capture)) = (&self.desk, &self.capture)
                     {
-                        let generation = frames.generation;
+                        let generation = capture.frames.generation;
                         if let Some(target) = capture.window {
                             if !desk.fence(Some(target), Some(SCREEN_WRITER)).await {
                                 self.fail(
@@ -483,7 +467,7 @@ impl Session {
                                 return true;
                             }
                         }
-                        desk.copies(Some(generation));
+                        desk.copies(Some(generation)).await;
                     }
                 }
             }

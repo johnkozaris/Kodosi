@@ -21,11 +21,11 @@ use objc2_screen_capture_kit::{
     SCStreamDelegate, SCStreamFrameInfoDirtyRects, SCStreamFrameInfoScreenRect,
     SCStreamFrameInfoStatus, SCStreamOutput, SCStreamOutputType,
 };
-use screen::link::Source;
+use screen::link::{Source, WindowId};
 use stream::Region;
 use stream_encode::Picture;
 
-use super::{completed, describe, item, rect, sources::Content, value};
+use super::{completed, describe, input::Hands, item, rect, sources::Content, value};
 use crate::common::Frames;
 
 const QUEUE_DEPTH: isize = 6;
@@ -42,6 +42,7 @@ pub(super) struct Wanted {
 }
 
 pub(super) struct Capture {
+    pub(super) hands: Hands,
     pub(super) source: Source,
     stream: Retained<SCStream>,
     configuration: Retained<SCStreamConfiguration>,
@@ -54,6 +55,7 @@ impl Capture {
     pub(super) async fn start(
         content: &Content,
         wanted: Wanted,
+        window: Option<WindowId>,
         frames: Arc<Frames>,
     ) -> Result<Self, String> {
         let (filter, display) = filter(content, wanted.source)?;
@@ -85,6 +87,7 @@ impl Capture {
         // SAFETY: `done` takes the handler's nullable error.
         completed(|done| unsafe { stream.startCaptureWithCompletionHandler(Some(done)) }).await?;
         Ok(Self {
+            hands: Hands::new(window),
             source: wanted.source,
             stream,
             configuration,
@@ -122,8 +125,9 @@ impl Capture {
         }
     }
 
-    pub(super) async fn stop(self) {
+    pub(super) async fn stop(mut self) {
         self.frames.revoke();
+        self.hands.let_go();
         // SAFETY: `done` takes the handler's nullable error.
         let stopped =
             completed(|done| unsafe { self.stream.stopCaptureWithCompletionHandler(Some(done)) })
