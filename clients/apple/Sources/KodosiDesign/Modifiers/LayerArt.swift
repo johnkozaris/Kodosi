@@ -56,61 +56,79 @@ extension CAFrameRateRange {
     static let loop = CAFrameRateRange(minimum: 15, maximum: 30, preferred: 30)
 }
 
-#if os(macOS)
-    private struct LayerHost<Setup: Hashable>: NSViewRepresentable {
-        let setup: Setup
-        let draw: @MainActor (Setup, LayerCanvas) -> Void
+private struct LayerHost<Setup: Hashable> {
+    let setup: Setup
+    let draw: @MainActor (Setup, LayerCanvas) -> Void
 
-        func makeNSView(context _: Context) -> LayerHostView {
-            LayerHostView()
-        }
-
-        func updateNSView(_ view: LayerHostView, context: Context) {
-            let setup = setup
-            let draw = draw
-            view.update(setup: setup, environment: context.environment) { draw(setup, $0) }
+    @MainActor
+    func update(_ view: LayerHostView, _ environment: EnvironmentValues) {
+        view.update(setup) { layer, size, scale in
+            draw(setup, LayerCanvas(layer: layer, size: size, scale: scale, environment: environment))
         }
     }
+}
 
-    final class LayerHostView: NSView {
-        let content = CALayer()
-        private var setup: AnyHashable?
-        private var environment = EnvironmentValues()
-        private var drawing: (@MainActor (LayerCanvas) -> Void)?
-        private var drawn: CGSize?
+#if os(macOS)
+    private typealias LayerPlatformView = NSView
 
-        override init(frame: NSRect) {
-            super.init(frame: frame)
+    extension LayerHost: NSViewRepresentable {
+        func makeNSView(context _: Context) -> LayerHostView { LayerHostView() }
+
+        func updateNSView(_ view: LayerHostView, context: Context) {
+            update(view, context.environment)
+        }
+    }
+#else
+    private typealias LayerPlatformView = UIView
+
+    extension LayerHost: UIViewRepresentable {
+        func makeUIView(context _: Context) -> LayerHostView { LayerHostView() }
+
+        func updateUIView(_ view: LayerHostView, context: Context) {
+            update(view, context.environment)
+        }
+    }
+#endif
+
+private final class LayerHostView: LayerPlatformView {
+    private let content = CALayer()
+    private var setup: AnyHashable?
+    private var drawing: ((CALayer, CGSize, CGFloat) -> Void)?
+    private var drawn: CGSize?
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        #if os(macOS)
             wantsLayer = true
             layer?.addSublayer(content)
-        }
+        #else
+            isUserInteractionEnabled = false
+            layer.addSublayer(content)
+            registerForTraitChanges([UITraitDisplayScale.self]) { (view: LayerHostView, _: UITraitCollection) in
+                view.redraw()
+            }
+        #endif
+    }
 
-        @available(*, unavailable)
-        required init?(coder _: NSCoder) {
-            fatalError("init(coder:) is not available")
-        }
+    @available(*, unavailable)
+    required init?(coder _: NSCoder) {
+        fatalError("init(coder:) is not available")
+    }
 
-        override var isFlipped: Bool {
-            true
-        }
+    func update(_ setup: AnyHashable, draw: @escaping (CALayer, CGSize, CGFloat) -> Void) {
+        drawing = draw
+        guard setup != self.setup else { return }
+        self.setup = setup
+        redraw()
+    }
 
-        override func hitTest(_: NSPoint) -> NSView? {
-            nil
-        }
-
-        func update(setup: AnyHashable, environment: EnvironmentValues, draw: @escaping @MainActor (LayerCanvas) -> Void) {
-            self.environment = environment
-            drawing = draw
-            guard setup != self.setup else { return }
-            self.setup = setup
-            redraw()
-        }
+    #if os(macOS)
+        override var isFlipped: Bool { true }
+        override func hitTest(_: NSPoint) -> NSView? { nil }
 
         override func layout() {
             super.layout()
-            if drawn != bounds.size {
-                redraw()
-            }
+            if drawn != bounds.size { redraw() }
         }
 
         override func viewDidMoveToWindow() {
@@ -122,100 +140,38 @@ extension CAFrameRateRange {
             super.viewDidChangeBackingProperties()
             redraw()
         }
-
-        private func redraw() {
-            guard let window else {
-                content.sublayers = nil
-                drawn = nil
-                return
-            }
-            guard let drawing, bounds.width > 0, bounds.height > 0 else { return }
-            drawn = bounds.size
-            CATransaction.begin()
-            CATransaction.setDisableActions(true)
-            content.frame = bounds
-            content.sublayers = nil
-            content.removeAllAnimations()
-            content.masksToBounds = false
-            content.cornerRadius = 0
-            drawing(LayerCanvas(layer: content, size: bounds.size, scale: window.backingScaleFactor, environment: environment))
-            CATransaction.commit()
-        }
-    }
-#else
-    private struct LayerHost<Setup: Hashable>: UIViewRepresentable {
-        let setup: Setup
-        let draw: @MainActor (Setup, LayerCanvas) -> Void
-
-        func makeUIView(context _: Context) -> LayerHostView {
-            LayerHostView()
-        }
-
-        func updateUIView(_ view: LayerHostView, context: Context) {
-            let setup = setup
-            let draw = draw
-            view.update(setup: setup, environment: context.environment) { draw(setup, $0) }
-        }
-    }
-
-    final class LayerHostView: UIView {
-        let content = CALayer()
-        private var setup: AnyHashable?
-        private var environment = EnvironmentValues()
-        private var drawing: (@MainActor (LayerCanvas) -> Void)?
-        private var drawn: CGSize?
-
-        override init(frame: CGRect) {
-            super.init(frame: frame)
-            isUserInteractionEnabled = false
-            layer.addSublayer(content)
-            registerForTraitChanges([UITraitDisplayScale.self]) { (view: LayerHostView, _: UITraitCollection) in
-                view.redraw()
-            }
-        }
-
-        @available(*, unavailable)
-        required init?(coder _: NSCoder) {
-            fatalError("init(coder:) is not available")
-        }
-
-        func update(setup: AnyHashable, environment: EnvironmentValues, draw: @escaping @MainActor (LayerCanvas) -> Void) {
-            self.environment = environment
-            drawing = draw
-            guard setup != self.setup else { return }
-            self.setup = setup
-            redraw()
-        }
-
+    #else
         override func layoutSubviews() {
             super.layoutSubviews()
-            if drawn != bounds.size {
-                redraw()
-            }
+            if drawn != bounds.size { redraw() }
         }
 
         override func didMoveToWindow() {
             super.didMoveToWindow()
             redraw()
         }
+    #endif
 
-        private func redraw() {
-            guard window != nil else {
-                content.sublayers = nil
-                drawn = nil
-                return
-            }
-            guard let drawing, bounds.width > 0, bounds.height > 0 else { return }
-            drawn = bounds.size
-            CATransaction.begin()
-            CATransaction.setDisableActions(true)
-            content.frame = bounds
+    private func redraw() {
+        guard window != nil else {
             content.sublayers = nil
-            content.removeAllAnimations()
-            content.masksToBounds = false
-            content.cornerRadius = 0
-            drawing(LayerCanvas(layer: content, size: bounds.size, scale: traitCollection.displayScale, environment: environment))
-            CATransaction.commit()
+            drawn = nil
+            return
         }
+        guard let drawing, bounds.width > 0, bounds.height > 0 else { return }
+        drawn = bounds.size
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        content.frame = bounds
+        content.sublayers = nil
+        content.removeAllAnimations()
+        content.masksToBounds = false
+        content.cornerRadius = 0
+        #if os(macOS)
+            drawing(content, bounds.size, window?.backingScaleFactor ?? 1)
+        #else
+            drawing(content, bounds.size, traitCollection.displayScale)
+        #endif
+        CATransaction.commit()
     }
-#endif
+}
