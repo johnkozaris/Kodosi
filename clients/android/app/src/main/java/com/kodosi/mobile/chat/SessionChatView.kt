@@ -65,7 +65,7 @@ fun SessionChatView(
             current,
             saver = Saver<SessionChat, String>(
                 save = { it.savedMessage()?.let { message -> RuntimeJson.encodeToString(message) } },
-                restore = { current.apply { restore(RuntimeJson.decodeFromString<SessionChat.SavedMessage>(it)) } }
+                restore = { current.apply { restore(RuntimeJson.decodeFromString<ChatDraft.Saved>(it)) } }
             )
         ) { current.apply { restore(null) } }
     }
@@ -221,14 +221,15 @@ fun SessionChatView(
     }
 }
 
-internal fun SessionChat.messageActions(destination: String, talking: () -> Boolean) = DraftActions(draft) { words ->
-    val current = view.value
-    if (current.canWriteMessage && current.chat?.destination == destination &&
-        !talking()
-    ) {
-        write(words)
+internal fun SessionChat.messageActions(destination: String, talking: () -> Boolean): DraftActions =
+    DraftActions(draft.words) { words ->
+        val current = view.value
+        if (current.canWriteMessage && current.chat?.destination == destination &&
+            !talking()
+        ) {
+            write(words)
+        }
     }
-}
 
 internal class DraftActions(private val draft: TextFieldState, private val write: (String) -> Unit) {
     val empty: Boolean get() = draft.text.isEmpty()

@@ -231,7 +231,7 @@ private fun SessionAction(model: AppModel, share: IncomingShare, session: Runtim
     }
     val chat = model.chats.chat(session.id)
     val view by chat.view.collectAsStateWithLifecycle()
-    val busy by chat.sending.collectAsStateWithLifecycle()
+    val busy = chat.draft.sending
     val destination = view.messageDestination
     when {
         view.question != null -> Note(R.string.share_answer_first)

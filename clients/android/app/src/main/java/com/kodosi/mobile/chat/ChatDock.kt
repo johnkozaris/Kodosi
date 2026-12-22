@@ -59,7 +59,6 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kodosi.mobile.R
 import com.kodosi.mobile.sessions.AgentKind
 import com.kodosi.mobile.sessions.AgentModels
@@ -112,9 +111,9 @@ internal fun ChatDock(
     val focus = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
     fun canOpen(control: ChatControl): Boolean {
-        if (!view.canWriteMessage || chat.literalDraft ||
-            chat.attachments.items.isNotEmpty() ||
-            chat.attachments.preparing > 0 || chat.missingFiles.isNotEmpty()
+        val message = chat.draft
+        if (!view.canWriteMessage || message.literal || message.attachments.items.isNotEmpty() ||
+            message.attachments.preparing > 0 || message.missingFiles.isNotEmpty()
         ) {
             return false
         }
@@ -134,7 +133,7 @@ internal fun ChatDock(
         }
     }
     val choose: (ChatCommand) -> Unit = choose@{ command ->
-        if (!view.canWriteMessage || chat.literalDraft || command !in view.commands) return@choose
+        if (!view.canWriteMessage || chat.draft.literal || command !in view.commands) return@choose
         val control = command.opens
         if (control != null && canOpen(control)) {
             draft.clearText()
@@ -145,7 +144,7 @@ internal fun ChatDock(
     }
     val suggestions by remember(draft, view.commands, view.question) {
         derivedStateOf {
-            if (view.question == null && !chat.literalDraft) {
+            if (view.question == null && !chat.draft.literal) {
                 ChatCommandMatch.commands(view.commands, draft.text)
             } else {
                 emptyList()
@@ -184,13 +183,13 @@ internal fun ChatDock(
     LaunchedEffect(chat.focusDraft, talk) {
         if (chat.focusDraft) talk.end()
     }
-    val sending by chat.sending.collectAsStateWithLifecycle()
+    val sending = chat.draft.sending
     val startTalk = key(talk) {
         rememberTalkStart({ talk.permitted }, { talk.note = TalkNote.MICROPHONE }) {
             if (view.canCompose && !sending) talk.start()
         }
     }
-    val attachments = rememberDockAttachments(chat.attachments, chat.scope)
+    val attachments = rememberDockAttachments(chat.draft.attachments, chat.scope)
     val ask = view.question
     val message = ask == null
     val refused = stringResource(R.string.did_not_work)
@@ -206,8 +205,7 @@ internal fun ChatDock(
         }
     }
     val attachedSend = attachments.attached.isNotEmpty() || attachments.preparing > 0
-    val unsent by chat.unsent.collectAsStateWithLifecycle()
-    val missing = if (message) chat.missingFiles else emptyList()
+    val missing = if (message) chat.draft.missingFiles else emptyList()
     val ready = missing.isEmpty() && attachments.preparing == 0
     val away = view.linked && view.state == ChatState.AWAY
     val compact = compactIme()
@@ -291,7 +289,8 @@ internal fun ChatDock(
                     )
                     Text(
                         stringResource(R.string.remove),
-                        Modifier.heightIn(min = 48.dp).clickable(role = Role.Button, onClick = chat::removeMissingFiles)
+                        Modifier.heightIn(min = 48.dp)
+                            .clickable(role = Role.Button, onClick = chat.draft::removeMissingFiles)
                             .padding(horizontal = 8.dp).wrapContentHeight(),
                         style = KodosiType.footnote,
                         color = colors.ink
@@ -303,7 +302,7 @@ internal fun ChatDock(
             } else {
                 null
             }
-            val problem = if (message) attachments.refusal ?: unsent else null
+            val problem = if (message) attachments.refusal ?: chat.draft.failure else null
             Unfolding(view.failure ?: unconfirmed ?: problem) { failure ->
                 Row(
                     Modifier.padding(horizontal = 16.dp, vertical = 4.dp),

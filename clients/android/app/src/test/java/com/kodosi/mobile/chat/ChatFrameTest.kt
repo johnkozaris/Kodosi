@@ -59,29 +59,29 @@ class ChatFrameTest {
         chat.write("from Notes")
         assertTrue(sent.types.isEmpty())
         chat.show("one", first, """"text":"/plan\n  later","literal":true""")
-        assertEquals("/plan\n  later from Notes", chat.draft.text.toString())
-        assertTrue(chat.literalDraft)
+        assertEquals("/plan\n  later from Notes", chat.draft.words.text.toString())
+        assertTrue(chat.draft.literal)
         assertEquals(first to "/plan\n  later from Notes", saved())
 
         // An answer that nobody waits for any more joins the message too, also when the provider rebuilds the chat.
         chat.show("one", first, asking = true)
         chat.field().setTextAndPlaceCursorAtEnd("Unfinished answer")
         chat.show("rebuilt", first)
-        assertEquals("/plan\n  later from Notes Unfinished answer", chat.draft.text.toString())
+        assertEquals("/plan\n  later from Notes Unfinished answer", chat.draft.words.text.toString())
 
         // A new conversation without a key starts empty and keeps what is written until its key comes.
         chat.show("new", null)
         assertEquals(first to "/plan\n  later from Notes Unfinished answer", saved())
-        assertTrue(chat.draft.text.isEmpty())
-        chat.draft.setTextAndPlaceCursorAtEnd("/compact")
+        assertTrue(chat.draft.words.text.isEmpty())
+        chat.draft.words.setTextAndPlaceCursorAtEnd("/compact")
         chat.show("new", second, """"text":""""")
-        assertEquals("/compact", chat.draft.text.toString())
-        assertTrue(!chat.literalDraft)
+        assertEquals("/compact", chat.draft.words.text.toString())
+        assertTrue(!chat.draft.literal)
         assertEquals(second to "/compact", saved())
 
         val before = sent.types
         chat.show("one", first, """"text":"Stored"""")
-        assertEquals("Stored", chat.draft.text.toString())
+        assertEquals("Stored", chat.draft.words.text.toString())
         assertEquals(before, sent.types)
     }
 
@@ -96,16 +96,16 @@ class ChatFrameTest {
         chat.show("reconnected", first)
         assertTrue(!chat.submit(target))
         chat.keep("more", target)
-        assertEquals("Write more", chat.draft.text.toString())
+        assertEquals("Write more", chat.draft.words.text.toString())
 
         val resumed = checkNotNull(chat.view.value.target)
         chat.show("two", second)
-        chat.draft.setTextAndPlaceCursorAtEnd("Different conversation")
+        chat.draft.words.setTextAndPlaceCursorAtEnd("Different conversation")
         chat.keep("Last words", resumed)
         val append = sent.last("chat.appendDraft")
         assertEquals(first, append.string("key"))
         assertEquals("Last words", append.string("text"))
-        assertEquals("Different conversation", chat.draft.text.toString())
+        assertEquals("Different conversation", chat.draft.words.text.toString())
         chat.close()
         chat.keep("After sign-out", resumed)
         assertEquals(1, sent.types.count { it == "chat.appendDraft" })
@@ -146,7 +146,7 @@ class ChatFrameTest {
         store.releaseIdleHistory()
         assertTrue(chat.view.value.items.isEmpty())
         assertNull(chat.writing("a"))
-        assertEquals("Keep this draft", chat.draft.text.toString())
+        assertEquals("Keep this draft", chat.draft.words.text.toString())
         val restored = show()
         assertTrue(restored.complete)
         assertEquals(ChatAnswer.Answers(listOf(listOf("Zürich 🚃"), listOf("Rail"))), restored.answers())
@@ -173,15 +173,15 @@ class ChatFrameTest {
         question("second")
         chat.keep("keep original", target)
         assertTrue(!chat.submit(target))
-        assertEquals("keep original", chat.draft.text.toString())
+        assertEquals("keep original", chat.draft.words.text.toString())
         assertEquals("second", chat.view.value.question?.id)
         chat.receive(
             """{"snapshot":{"destination":"two","revision":1,"state":"idle","facts":{},"items":[]}}"""
                 .encodeToByteArray()
         )
-        chat.draft.setTextAndPlaceCursorAtEnd("new conversation")
+        chat.draft.words.setTextAndPlaceCursorAtEnd("new conversation")
         chat.keep("late speech", target)
-        assertEquals("new conversation", chat.draft.text.toString())
+        assertEquals("new conversation", chat.draft.words.text.toString())
         assertEquals(listOf("document.open"), sent.types)
     }
 
@@ -192,7 +192,7 @@ class ChatFrameTest {
         val chat = store.chat("session")
         backgroundScope.launch(start = CoroutineStart.UNDISPATCHED) { chat.watch() }
         val old = sent.last("document.open").string("pipe")
-        chat.draft.setTextAndPlaceCursorAtEnd("keep this")
+        chat.draft.words.setTextAndPlaceCursorAtEnd("keep this")
         store.links.receive(event("document.closed", """"pipe":"$old""""))
         assertTrue(chat.view.value.canReopen)
         chat.reopen()
@@ -202,7 +202,7 @@ class ChatFrameTest {
         store.links.receive(event("document.closed", """"pipe":"$old""""))
         assertTrue(current != old && !chat.view.value.canReopen)
         assertEquals(2, sent.types.count { it == "document.open" })
-        assertEquals("keep this", chat.draft.text.toString())
+        assertEquals("keep this", chat.draft.words.text.toString())
     }
 
     @Test
@@ -215,7 +215,7 @@ class ChatFrameTest {
             """{"snapshot":{"destination":"$first","revision":1,"state":"idle","facts":{},"items":[]}}"""
                 .encodeToByteArray()
         )
-        chat.draft.setTextAndPlaceCursorAtEnd("First")
+        chat.draft.words.setTextAndPlaceCursorAtEnd("First")
         assertTrue(chat.submit(ChatTarget(first)))
         chat.receive(
             """{"update":{"revision":2,"changes":[{"change":"reset","destination":"$second"}]}}""".encodeToByteArray()
@@ -228,8 +228,8 @@ class ChatFrameTest {
             answer("chat.error", requestId, "chat.send", """"message":"Conversation changed","cause":"notSent"""")
         )
         testScheduler.runCurrent()
-        assertEquals("First", chat.draft.text.toString())
-        assertEquals("Conversation changed", chat.unsent.value)
+        assertEquals("First", chat.draft.words.text.toString())
+        assertEquals("Conversation changed", chat.draft.failure)
         assertTrue(!chat.submit(ChatTarget(first)))
         assertTrue(chat.submit(ChatTarget(second)))
         testScheduler.runCurrent()
@@ -238,7 +238,7 @@ class ChatFrameTest {
         assertEquals(second, sent.last("chat.send").string("destination"))
         sent.reply("chat.send")
         testScheduler.runCurrent()
-        assertEquals("", chat.draft.text.toString())
+        assertEquals("", chat.draft.words.text.toString())
     }
 
     @Test
@@ -263,14 +263,14 @@ class ChatFrameTest {
         testScheduler.runCurrent()
         store.releaseIdleHistory()
         assertEquals("one", chat.view.value.chat?.destination)
-        assertTrue(chat.sending.value)
+        assertTrue(chat.draft.sending)
         assertTrue(!chat.submit(ChatTarget("one")))
         assertEquals(listOf("document.open", "chat.send"), sent.types)
         sent.reply("chat.send")
         testScheduler.runCurrent()
         chat.restore(saved)
-        assertEquals("", chat.draft.text.toString())
-        assertTrue(!chat.sending.value)
+        assertEquals("", chat.draft.words.text.toString())
+        assertTrue(!chat.draft.sending)
         assertNull(chat.savedMessage())
         assertEquals(listOf("document.open", "chat.send", "document.close"), sent.types)
     }
@@ -280,18 +280,18 @@ class ChatFrameTest {
         for (words in listOf("Look at this", "")) {
             val sent = SentCommands()
             val chat = openChat(sent)
-            val saved = SessionChat.Attempt("original", words, listOf("photo.jpg", "report.pdf"))
-            chat.restore(SessionChat.SavedMessage("session", "one", null, saved))
+            val saved = ChatDraft.Attempt("original", words, listOf("photo.jpg", "report.pdf"))
+            chat.restore(ChatDraft.Saved("session", "one", null, saved))
             chat.receive(
                 """{"snapshot":{"destination":"one","revision":1,"state":"idle","facts":{},"items":[]}}"""
                     .encodeToByteArray()
             )
-            assertEquals(words, chat.draft.text.toString())
+            assertEquals(words, chat.draft.words.text.toString())
             chat.keep("More", ChatTarget("one"))
             assertTrue(!chat.submit(ChatTarget("one")))
             assertEquals(listOf("document.open"), sent.types)
-            assertEquals(listOf("photo.jpg", "report.pdf"), chat.missingFiles)
-            chat.removeMissingFiles()
+            assertEquals(listOf("photo.jpg", "report.pdf"), chat.draft.missingFiles)
+            chat.draft.removeMissingFiles()
             assertNull(chat.savedMessage())
             assertTrue(chat.submit(ChatTarget("one")))
             assertTrue(sent.last("chat.send").string("messageId") != "original")
@@ -311,16 +311,16 @@ class ChatFrameTest {
         assertTrue(original.submit(original.view.value.target))
         val id = before.last("chat.send").string("messageId")
         val state = RuntimeJson.encodeToString(checkNotNull(original.savedMessage()))
-        val saved = RuntimeJson.decodeFromString<SessionChat.SavedMessage>(state)
+        val saved = RuntimeJson.decodeFromString<ChatDraft.Saved>(state)
         val files = listOf("private.pdf")
         for (old in listOf(saved, saved.copy(attempt = null, missingFiles = files))) {
             val sent = SentCommands()
             val chat = openChat(sent)
             chat.restore(old)
-            assertTrue(chat.draft.text.isEmpty() && chat.missingFiles.isEmpty())
+            assertTrue(chat.draft.words.text.isEmpty() && chat.draft.missingFiles.isEmpty())
             chat.show("one", second, """"text":"Keep this"""")
-            assertEquals("Keep this", chat.draft.text.toString())
-            assertTrue(chat.missingFiles.isEmpty())
+            assertEquals("Keep this", chat.draft.words.text.toString())
+            assertTrue(chat.draft.missingFiles.isEmpty())
             assertNull(chat.savedMessage())
             assertEquals(listOf("document.open"), sent.types)
         }
@@ -329,36 +329,36 @@ class ChatFrameTest {
         val resumed = openChat(sent)
         resumed.restore(saved)
         resumed.show("reopened", null)
-        assertTrue(resumed.draft.text.isEmpty())
+        assertTrue(resumed.draft.words.text.isEmpty())
         assertEquals(saved, resumed.savedMessage())
         resumed.receive(
             """{"update":{"revision":2,"changes":[{"change":"facts","facts":{"draftKey":"$first"}}]}}"""
                 .encodeToByteArray()
         )
-        assertEquals("/private", resumed.draft.text.toString())
+        assertEquals("/private", resumed.draft.words.text.toString())
         assertTrue(resumed.submit(resumed.view.value.target))
         assertEquals(id, sent.last("chat.send").string("messageId"))
         assertTrue(sent.last("chat.send").flag("literal"))
         resumed.show("another", second, """"text":"A newer draft"""")
         sent.reply("chat.send")
         testScheduler.runCurrent()
-        assertEquals("A newer draft", resumed.draft.text.toString())
+        assertEquals("A newer draft", resumed.draft.words.text.toString())
         assertEquals(first, sent.last("chat.saveDraft").string("key"))
 
         val later = SentCommands()
         val edited = openChat(later)
         edited.show("one", first, """"text":"After saving the screen"""")
         edited.restore(saved)
-        assertEquals("After saving the screen", edited.draft.text.toString())
+        assertEquals("After saving the screen", edited.draft.words.text.toString())
         assertNull(edited.savedMessage())
 
         val delayed = SentCommands()
         val reset = openChat(delayed)
         reset.restore(saved.copy(draftKey = null))
         reset.show("one", null)
-        assertEquals("/private", reset.draft.text.toString())
+        assertEquals("/private", reset.draft.words.text.toString())
         reset.show("two", second, """"text":"Other conversation"""")
-        assertEquals(joinedWords("Other conversation", "/private"), reset.draft.text.toString())
+        assertEquals(joinedWords("Other conversation", "/private"), reset.draft.words.text.toString())
         assertNull(reset.savedMessage())
     }
 
@@ -370,7 +370,7 @@ class ChatFrameTest {
             """{"snapshot":{"destination":"one","revision":1,"state":"idle","facts":{},"items":[]}}"""
                 .encodeToByteArray()
         )
-        chat.draft.setTextAndPlaceCursorAtEnd("/review   ")
+        chat.draft.words.setTextAndPlaceCursorAtEnd("/review   ")
         chat.keep("spoken", ChatTarget("one"))
         assertTrue(chat.submit(ChatTarget("one")))
         val id = sent.last("chat.send").string("messageId")
@@ -380,40 +380,40 @@ class ChatFrameTest {
         assertTrue(chat.submit(ChatTarget("one")))
         assertEquals(id, sent.last("chat.send").string("messageId"))
         assertTrue(sent.last("chat.send").flag("literal"))
-        assertEquals("/review   spoken", chat.draft.text.toString())
-        chat.draft.setTextAndPlaceCursorAtEnd("new draft")
+        assertEquals("/review   spoken", chat.draft.words.text.toString())
+        chat.draft.words.setTextAndPlaceCursorAtEnd("new draft")
         sent.reply("chat.send")
         testScheduler.runCurrent()
-        assertEquals("new draft", chat.draft.text.toString())
+        assertEquals("new draft", chat.draft.words.text.toString())
         assertTrue(chat.submit(ChatTarget("one")))
-        chat.draft.edit { append("  indented") }
+        chat.draft.words.edit { append("  indented") }
         sent.reply("chat.send")
         testScheduler.runCurrent()
-        assertEquals("  indented", chat.draft.text.toString())
+        assertEquals("  indented", chat.draft.words.text.toString())
         assertTrue(chat.submit(ChatTarget("one")))
-        chat.draft.edit { append(" and") }
+        chat.draft.words.edit { append(" and") }
         sent.reply("chat.send")
         testScheduler.runCurrent()
-        assertEquals("and", chat.draft.text.toString())
+        assertEquals("and", chat.draft.words.text.toString())
         assertTrue(chat.submit(ChatTarget("one")))
         chat.write("/review")
         sent.reply("chat.send")
         testScheduler.runCurrent()
-        assertEquals("/review", chat.draft.text.toString())
-        assertTrue(chat.literalDraft)
+        assertEquals("/review", chat.draft.words.text.toString())
+        assertTrue(chat.draft.literal)
     }
 
     @Test
     fun canvasWordsJoinTheSameDraftEvenWithNoChatScreen() = runTest {
         val store = testChatStore(SentCommands().sink, backgroundScope)
         val chat = store.chat("session")
-        chat.draft.setTextAndPlaceCursorAtEnd("Review")
+        chat.draft.words.setTextAndPlaceCursorAtEnd("Review")
         chat.write("the selected passage")
-        assertEquals("Review the selected passage", chat.draft.text.toString())
+        assertEquals("Review the selected passage", chat.draft.words.text.toString())
         assertTrue(chat.focusDraft)
         store.reset()
         chat.write("Late text")
-        assertEquals("", chat.draft.text.toString())
+        assertEquals("", chat.draft.words.text.toString())
         assertTrue(!chat.submit(ChatTarget("one")))
     }
 
@@ -486,8 +486,8 @@ class ChatFrameTest {
         val action = sent.action()
         assertEquals("second", action.string("ask"))
         assertEquals(ChatAnswer.Deny("Only read").json(), action["answer"])
-        assertEquals("/review later", chat.draft.text.toString())
-        assertTrue(chat.literalDraft)
+        assertEquals("/review later", chat.draft.words.text.toString())
+        assertTrue(chat.draft.literal)
         assertTrue(chat.view.value.canWriteMessage)
         assertEquals(null, chat.view.value.question)
         chat.receive(
@@ -496,7 +496,7 @@ class ChatFrameTest {
         )
         assertEquals(AskBody.Terminal, chat.view.value.question?.body)
         assertTrue(!chat.view.value.canCompose)
-        chat.draft.setTextAndPlaceCursorAtEnd("Private")
+        chat.draft.words.setTextAndPlaceCursorAtEnd("Private")
         assertTrue(!chat.submit(chat.view.value.target))
     }
 
@@ -527,11 +527,11 @@ class ChatFrameTest {
         assertTrue(chat.submit(chat.view.value.target))
         assertEquals("Do not write", chat.field().text.toString())
         assertTrue(chat.submit(chat.view.value.target))
-        chat.draft.setTextAndPlaceCursorAtEnd("My newer draft")
+        chat.draft.words.setTextAndPlaceCursorAtEnd("My newer draft")
         show()
         assertEquals("Wait", chat.field().text.toString())
-        assertEquals("My newer draft", chat.draft.text.toString())
-        chat.draft.setTextAndPlaceCursorAtEnd("")
+        assertEquals("My newer draft", chat.draft.words.text.toString())
+        chat.draft.words.setTextAndPlaceCursorAtEnd("")
         val oldPlan = requireNotNull(chat.view.value.question)
         reply("For the old plan")
         show(first = "Publish")
@@ -553,7 +553,7 @@ class ChatFrameTest {
                 chat.field().setTextAndPlaceCursorAtEnd(edited)
             }
             chat.receive(closed)
-            assertEquals(if (edited == "My changes") edited else "", chat.draft.text.toString())
+            assertEquals(if (edited == "My changes") edited else "", chat.draft.words.text.toString())
         }
         assertEquals(9, sent.types.count { it == "document.send" })
 
@@ -587,21 +587,21 @@ class ChatFrameTest {
         chat.field().setTextAndPlaceCursorAtEnd("Use the staging database")
         assertTrue(chat.answer(requireNotNull(chat.view.value.question), ChatAnswer.Plan(PlanChoice.GO)))
         show(false)
-        assertEquals("Use the staging database", chat.draft.text.toString())
+        assertEquals("Use the staging database", chat.draft.words.text.toString())
 
         show(true)
         chat.field().setTextAndPlaceCursorAtEnd("Run the linter first")
         show(false)
-        assertEquals("Use the staging database Run the linter first", chat.draft.text.toString())
+        assertEquals("Use the staging database Run the linter first", chat.draft.words.text.toString())
 
-        chat.draft.clearText()
+        chat.draft.words.clearText()
         show(true)
         chat.field().setTextAndPlaceCursorAtEnd("Never sent")
         sent.result = Ffi.BUSY
         assertTrue(!chat.submit(chat.view.value.target))
         sent.result = Ffi.OK
         show(false)
-        assertEquals("Never sent", chat.draft.text.toString())
+        assertEquals("Never sent", chat.draft.words.text.toString())
     }
 
     @Test
@@ -617,21 +617,21 @@ class ChatFrameTest {
         var talking = false
         val menu = chat.messageActions("one") { talking }
         menu.reuse("First")
-        assertEquals("First", chat.draft.text.toString())
-        chat.draft.setTextAndPlaceCursorAtEnd("")
+        assertEquals("First", chat.draft.words.text.toString())
+        chat.draft.words.setTextAndPlaceCursorAtEnd("")
         talking = true
         menu.quote("During voice input")
         talking = false
         show("one", """[{"id":"question","body":{"kind":"plan","text":"Read","choices":["go"]}}]""")
         menu.reuse("Late")
         menu.quote("Later")
-        assertTrue(chat.draft.text.isEmpty())
+        assertTrue(chat.draft.words.text.isEmpty())
         show("two")
         menu.reuse("First")
         menu.quote("First")
-        assertTrue(chat.draft.text.isEmpty())
+        assertTrue(chat.draft.words.text.isEmpty())
         chat.messageActions("two") { false }.quote("Second")
-        assertEquals("> Second\n\n", chat.draft.text.toString())
+        assertEquals("> Second\n\n", chat.draft.words.text.toString())
     }
 
     @Test
@@ -644,7 +644,7 @@ class ChatFrameTest {
                 ]}}""".encodeToByteArray()
             )
         }
-        chat.draft.setTextAndPlaceCursorAtEnd("Keep my words")
+        chat.draft.words.setTextAndPlaceCursorAtEnd("Keep my words")
         show("one", "Here")
         val old = checkNotNull(chat.writing("a"))
         show("one", "Here again")
@@ -652,7 +652,7 @@ class ChatFrameTest {
         show("two", "Elsewhere")
         assertEquals("Here again", old.text)
         assertEquals("Elsewhere", chat.writing("a")?.text)
-        assertEquals("Keep my words", chat.draft.text.toString())
+        assertEquals("Keep my words", chat.draft.words.text.toString())
     }
 
     @Test

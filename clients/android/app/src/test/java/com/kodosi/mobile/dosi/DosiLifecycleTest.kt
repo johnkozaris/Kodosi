@@ -4,10 +4,13 @@ import android.app.Application
 import com.kodosi.mobile.AppModel
 import com.kodosi.mobile.account.AccountState
 import com.kodosi.mobile.account.Device
+import com.kodosi.mobile.chat.MessageDraft
 import com.kodosi.mobile.runtime.SentCommands
 import com.kodosi.mobile.runtime.event
 import com.kodosi.mobile.runtime.string
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -41,9 +44,9 @@ class DosiLifecycleTest {
     @Test
     fun wordsTypedDuringASendStayWithoutTheOnesThatWentOut() = runTest {
         val accepted = CompletableDeferred<Unit>()
-        val draft = DosiDraft(backgroundScope)
+        val draft = MessageDraft(backgroundScope)
         draft.words.edit { append("Look at this") }
-        draft.submit { _, _ -> accepted.await() }
+        backgroundScope.launch(start = CoroutineStart.UNDISPATCHED) { draft.send { _, _ -> accepted.await() } }
         draft.words.edit { append(" and compare it") }
         accepted.complete(Unit)
         testScheduler.runCurrent()

@@ -11,6 +11,7 @@ import com.kodosi.mobile.chat.ChatWriting
 import com.kodosi.mobile.chat.DraftAttachment
 import com.kodosi.mobile.chat.DraftFile
 import com.kodosi.mobile.chat.DraftPicture
+import com.kodosi.mobile.chat.MessageDraft
 import com.kodosi.mobile.runtime.CommandSink
 import com.kodosi.mobile.runtime.RuntimeEvent
 import com.kodosi.mobile.runtime.fields
@@ -21,9 +22,11 @@ import com.kodosi.mobile.runtime.value
 import com.kodosi.mobile.sessions.RuntimeSession
 import com.kodosi.mobile.ui.DosiMood
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonObject
 
@@ -147,7 +150,7 @@ private fun DosiItem.withoutWords() = copy(body = JsonObject(body - "text"))
 class DosiStore(private val commands: CommandSink, private val scope: CoroutineScope) {
     val state: StateFlow<DosiState>
         field = MutableStateFlow(DosiState())
-    internal var draft by mutableStateOf(DosiDraft(scope))
+    internal var draft by mutableStateOf(MessageDraft(scope))
         private set
 
     private class Growing(val writing: ChatWriting, val rest: DosiItem) {
@@ -195,9 +198,9 @@ class DosiStore(private val commands: CommandSink, private val scope: CoroutineS
     }
 
     internal fun clearDraft() {
-        draft.retireAttachments()
+        draft.replaceAttachments()
         draft.words.clearText()
-        draft = DosiDraft(scope)
+        draft = MessageDraft(scope)
     }
 
     fun pick(device: String) = state.update { it.copy(device = device) }
@@ -265,7 +268,11 @@ class DosiStore(private val commands: CommandSink, private val scope: CoroutineS
     internal fun submit(account: AccountState) {
         if (!canSubmit(account)) return
         val computer = state.value.computer(account) ?: return
-        draft.submit { words, attachments -> send(words, computer, attachments) }
+        val message = draft
+        if (!message.ready) return
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            message.send { words, attachments -> send(words, computer, attachments) }
+        }
     }
 
     suspend fun send(text: String, computer: DosiComputer) = send(text, computer, emptyList())

@@ -141,10 +141,10 @@ class ShareTest {
                 assertFalse(share("chat:studio:old:codex", false))
                 assertFalse(share("chat:studio:one:claude", false))
                 assertTrue(opened.isEmpty() && chat.attachments.items.isEmpty())
-                assertEquals("Keep", chat.draft.text.toString())
+                assertEquals("Keep", chat.draft.words.text.toString())
                 assertTrue(share(target, false))
                 assertEquals(listOf("studio"), opened)
-                assertEquals("Keep Sketch", chat.draft.text.toString())
+                assertEquals("Keep Sketch", chat.draft.words.text.toString())
                 val picture = chat.attachments.items.single() as DraftPicture
                 assertTrue(picture.file.isFile)
                 chat.attachments.remove(picture)
@@ -197,7 +197,7 @@ class ShareTest {
                 assertTrue(opened.isEmpty())
                 assertTrue(choose("fresh", false))
                 assertEquals(listOf("fresh"), opened)
-                assertEquals("My note", model.chats.chat("fresh").draft.text.toString())
+                assertEquals("My note", model.chats.chat("fresh").draft.words.text.toString())
                 val known = JsonObject(session + fields("face" to "chat", "shownFace" to "chat"))
                 val updated = fields("sessions" to listOf(known))
                 model.sessions.receive(RuntimeEvent("sessions.snapshot", "owner", 1, updated))
@@ -263,7 +263,8 @@ class ShareTest {
         commands.setAccount("owner", 1)
         fun reply(refused: Boolean = false) {
             val id = seen.last().string("requestId")
-            val body = fields("operation" to "dosi.send", "requestId" to id, "cause" to if (refused) "notSent" else null)
+            val cause = if (refused) "notSent" else null
+            val body = fields("operation" to "dosi.send", "requestId" to id, "cause" to cause)
             commands.receive(RuntimeEvent(if (refused) "dosi.error" else "dosi.result", "owner", 1, body))
         }
         val store = DosiStore(commands, this)
