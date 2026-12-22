@@ -1,23 +1,23 @@
-use std::{collections::HashMap, fmt::Write as _};
+use std::{
+    collections::{HashMap, HashSet},
+    fmt::Write as _,
+};
 
 use document::{Assets, Unreadable, Unwritable};
-use package::{Package, Parts, RELATIONSHIPS, escape, namespaces_of, rewrite, spliced};
+use package::{
+    PACKAGE_RELATIONSHIPS, Package, Parts, RELATIONSHIPS, escape, namespaces_of, relation_id,
+    rewrite, spliced,
+};
 use roxmltree::{Document, Node as Xml};
 use serde_json::Value;
 use text::{Mark, Node};
 
 use crate::{
-    model::{Model, ROOT_SHAPE, Shape, Slide, schema},
+    blank::{DRAWING, MAIN, SLIDE_TYPE, layout_link, slide_xml},
+    model::{Model, Shape, Slide, schema},
     read::{self, PRESENTATION, RunLook, local, name_end, run_look},
 };
 
-const DRAWING: &str = "http://schemas.openxmlformats.org/drawingml/2006/main";
-const PRESENTATION_MAIN: &str = "http://schemas.openxmlformats.org/presentationml/2006/main";
-const SLIDE_KIND: &str =
-    "http://schemas.openxmlformats.org/officeDocument/2006/relationships/slide";
-const LAYOUT_KIND: &str =
-    "http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideLayout";
-const SLIDE_TYPE: &str = "application/vnd.openxmlformats-officedocument.presentationml.slide+xml";
 const PRESENTATION_RELATIONS: &str = "ppt/_rels/presentation.xml.rels";
 const CONTENT_TYPES: &str = "[Content_Types].xml";
 const FILLS: [&str; 6] = [
@@ -531,18 +531,7 @@ fn new_slide_xml(out: &Out<'_>, slide: &Slide) -> Result<String, String> {
     for shape in &slide.shapes {
         shapes.push_str(&shape_xml(out, slide, shape)?);
     }
-    Ok(format!(
-        concat!(
-            r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><p:sld xmlns:a="{drawing}" xmlns:r="{relationship}" xmlns:p="{main}">"#,
-            r#"<p:cSld><p:spTree><p:nvGrpSpPr><p:cNvPr id="{root}" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr/>{shapes}</p:spTree></p:cSld>"#,
-            r#"<p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sld>"#,
-        ),
-        drawing = DRAWING,
-        relationship = RELATIONSHIPS,
-        main = PRESENTATION_MAIN,
-        root = ROOT_SHAPE,
-        shapes = shapes,
-    ))
+    Ok(slide_xml(&shapes))
 }
 
 fn slide_list(
@@ -552,9 +541,12 @@ fn slide_list(
     package: &mut Package<'_>,
     parts: &mut Parts,
 ) -> Result<(), String> {
-    let order =
-        |slides: &[Slide]| -> Vec<String> { slides.iter().map(|slide| slide.id.clone()).collect() };
-    if order(&model.slides) == order(&on_disk.slides) {
+    if model
+        .slides
+        .iter()
+        .map(|slide| &slide.id)
+        .eq(on_disk.slides.iter().map(|slide| &slide.id))
+    {
         return Ok(());
     }
     let xml = package
@@ -562,9 +554,9 @@ fn slide_list(
         .ok_or("the presentation is missing")?;
     let parsed = Document::parse(&xml).map_err(|error| error.to_string())?;
     let list = local(parsed.root_element(), "sldIdLst").ok_or("the slide list is missing")?;
-    let entries: HashMap<&str, Xml<'_, '_>> = list
+    let mut entries: HashMap<&str, Xml<'_, '_>> = list
         .children()
-        .filter(Xml::is_element)
+        .filter(|node| node.has_tag_name("sldId"))
         .filter_map(|entry| Some((read::slide_id(entry)?, entry)))
         .collect();
     let relations_xml = package
@@ -573,22 +565,28 @@ fn slide_list(
     let types_xml = package
         .text(CONTENT_TYPES)
         .ok_or("the content types are missing")?;
+    let rels = Document::parse(&relations_xml).map_err(|error| error.to_string())?;
+    let types = Document::parse(&types_xml).map_err(|error| error.to_string())?;
+    let ids: HashSet<_> = rels
+        .root_element()
+        .children()
+        .filter_map(|node| node.attribute("Id"))
+        .collect();
     let layout = on_disk
         .slides
         .first()
         .and_then(|slide| slide.part.as_ref())
         .and_then(|part| {
-            package
-                .relations(part)
-                .into_values()
-                .find(|relation| relation.kind == LAYOUT_KIND)
-        })
-        .map(|relation| relation.target);
+            let links = package.relations(part);
+            let layout = read::linked_part(&links, read::LAYOUT_KIND)?;
+            Some(layout_link(&format!("/{layout}")))
+        });
+    let mut next = 0;
     let mut list_xml = String::new();
     let mut added_relations = String::new();
     let mut added_types = String::new();
     for slide in &model.slides {
-        if let Some(entry) = entries.get(slide.id.as_str()) {
+        if let Some(entry) = entries.remove(slide.id.as_str()) {
             list_xml.push_str(&xml[entry.range()]);
             continue;
         }
@@ -596,73 +594,90 @@ fn slide_list(
             .id
             .parse::<u64>()
             .map_err(|_| "a slide id is not a number")?;
-        let name = format!("slideN{number}.xml");
-        let part = format!("ppt/slides/{name}");
-        let relation = format!("rIdSlide{number}");
+        let (relation, name, part, links) = loop {
+            next += 1;
+            let relation = format!("rId{next}");
+            let name = format!("slide{next}.xml");
+            let part = format!("ppt/slides/{name}");
+            let links = format!("ppt/slides/_rels/{name}.rels");
+            if !ids.contains(relation.as_str()) && !package.has(&part) && !package.has(&links) {
+                break (relation, name, part, links);
+            }
+        };
         parts.insert(part.clone(), Some(new_slide_xml(out, slide)?.into_bytes()));
         if let Some(layout) = &layout {
-            let target = format!("../{}", layout.trim_start_matches("ppt/"));
-            parts.insert(
-                format!("ppt/slides/_rels/{name}.rels"),
-                Some(
-                    format!(
-                        r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="{LAYOUT_KIND}" Target="{target}"/></Relationships>"#
-                    )
-                    .into_bytes(),
-                ),
-            );
+            parts.insert(links, Some(layout.as_bytes().to_vec()));
         }
         let _ = write!(
             list_xml,
-            r#"<p:sldId xmlns:r="{RELATIONSHIPS}" id="{number}" r:id="{relation}"/>"#
+            r#"<p:sldId xmlns:p="{MAIN}" xmlns:r="{RELATIONSHIPS}" id="{number}" r:id="{relation}"/>"#
         );
         let _ = write!(
             added_relations,
-            r#"<Relationship Id="{relation}" Type="{SLIDE_KIND}" Target="slides/{name}"/>"#
+            r#"<Relationship xmlns="{PACKAGE_RELATIONSHIPS}" Id="{relation}" Type="{RELATIONSHIPS}/slide" Target="slides/{name}"/>"#
         );
         let _ = write!(
             added_types,
-            r#"<Override PartName="/{part}" ContentType="{SLIDE_TYPE}"/>"#
+            r#"<Override xmlns="http://schemas.openxmlformats.org/package/2006/content-types" PartName="/{part}" ContentType="{SLIDE_TYPE}"/>"#
         );
     }
-    let mut relations = relations_xml;
-    let mut types = types_xml;
-    for slide in &on_disk.slides {
-        if model.slide(&slide.id).is_none()
-            && let Some(part) = &slide.part
+    let mut removed = HashSet::new();
+    for old in &on_disk.slides {
+        if let Some(entry) = entries.get(old.id.as_str())
+            && let Some(part) = &old.part
         {
+            removed.insert(relation_id(*entry, "id").ok_or("a slide has no relationship")?);
+            let links = part.rsplit_once('/').map_or_else(
+                || format!("_rels/{part}.rels"),
+                |(folder, file)| format!("{folder}/_rels/{file}.rels"),
+            );
+            parts.insert(links, None);
             parts.insert(part.clone(), None);
-            let target = part.trim_start_matches("ppt/");
-            relations = remove_element_with(&relations, &format!(r#"Target="{target}""#));
-            types = remove_element_with(&types, &format!(r#"PartName="/{part}""#));
         }
     }
-    let closing = relations
-        .rfind("</")
-        .ok_or("the relationships are broken")?;
-    relations.insert_str(closing, &added_relations);
-    let closing = types.rfind("</").ok_or("the content types are broken")?;
-    types.insert_str(closing, &added_types);
-    let list_text = &xml[list.range()];
-    let open_end = list.range().start + list_text.find('>').ok_or("the list is broken")? + 1;
-    let close_start = list.range().start + list_text.rfind("</").ok_or("the list is broken")?;
-    let new_presentation = format!("{}{list_xml}{}", &xml[..open_end], &xml[close_start..]);
-    parts.insert(PRESENTATION.to_owned(), Some(new_presentation.into_bytes()));
-    parts.insert(
-        PRESENTATION_RELATIONS.to_owned(),
-        Some(relations.into_bytes()),
-    );
-    parts.insert(CONTENT_TYPES.to_owned(), Some(types.into_bytes()));
+    if !removed.is_empty() || !added_relations.is_empty() {
+        let rels = catalog(
+            rels.root_element(),
+            "Relationship",
+            added_relations,
+            |node| node.attribute("Id").is_some_and(|id| removed.contains(id)),
+        )?;
+        let types = catalog(types.root_element(), "Override", added_types, |node| {
+            node.attribute("PartName")
+                .and_then(|part| part.strip_prefix('/'))
+                .is_some_and(|part| parts.get(part).is_some_and(Option::is_none))
+        })?;
+        parts.insert(PRESENTATION_RELATIONS.to_owned(), Some(rels.into_bytes()));
+        parts.insert(CONTENT_TYPES.to_owned(), Some(types.into_bytes()));
+    }
+    let presentation = catalog(list, "sldId", list_xml, |_| true)?;
+    parts.insert(PRESENTATION.to_owned(), Some(presentation.into_bytes()));
     Ok(())
 }
 
-fn remove_element_with(xml: &str, needle: &str) -> String {
-    let Some(found) = xml.find(needle) else {
-        return xml.to_owned();
-    };
-    let start = xml[..found].rfind('<').unwrap_or(found);
-    let end = xml[found..].find("/>").map_or(found, |end| found + end + 2);
-    format!("{}{}", &xml[..start], &xml[end..])
+fn catalog(
+    root: Xml<'_, '_>,
+    name: &str,
+    added: String,
+    remove: impl Fn(Xml<'_, '_>) -> bool,
+) -> Result<String, String> {
+    let xml = root.document().input_text();
+    let namespace = root
+        .tag_name()
+        .namespace()
+        .ok_or("the part has no namespace")?;
+    let mut edits: Vec<_> = root
+        .children()
+        .filter(|node| node.has_tag_name((namespace, name)) && remove(*node))
+        .map(|node| (node.range(), String::new()))
+        .collect();
+    let end = root
+        .last_child()
+        .ok_or("the part has no entries")?
+        .range()
+        .end;
+    edits.push((end..end, added));
+    Ok(spliced(xml, edits))
 }
 
 fn write_parts(model: &Model, file: &[u8], assets: &Assets) -> Result<Option<Vec<u8>>, String> {
@@ -672,9 +687,7 @@ fn write_parts(model: &Model, file: &[u8], assets: &Assets) -> Result<Option<Vec
     let mut parts = Parts::new();
     let mut out = Out {
         raws: &model.raws,
-        namespaces: format!(
-            r#" xmlns:a="{DRAWING}" xmlns:r="{RELATIONSHIPS}" xmlns:p="{PRESENTATION_MAIN}""#
-        ),
+        namespaces: format!(r#" xmlns:a="{DRAWING}" xmlns:r="{RELATIONSHIPS}" xmlns:p="{MAIN}""#),
     };
     for old in &on_disk.slides {
         let Some(new) = model.slide(&old.id) else {

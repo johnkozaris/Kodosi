@@ -2,28 +2,36 @@ use std::fmt::Write as _;
 
 use package::{PACKAGE_RELATIONSHIPS, RELATIONSHIPS, escape, spans};
 
-const DRAWING: &str = "http://schemas.openxmlformats.org/drawingml/2006/main";
-const MAIN: &str = "http://schemas.openxmlformats.org/presentationml/2006/main";
+use crate::{model::ROOT_SHAPE, read::LAYOUT_KIND};
+
+pub(crate) const DRAWING: &str = "http://schemas.openxmlformats.org/drawingml/2006/main";
+pub(crate) const MAIN: &str = "http://schemas.openxmlformats.org/presentationml/2006/main";
 const HEADER: &str = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>"#;
 const WIDTH: i64 = 12_192_000;
 const HEIGHT: i64 = 6_858_000;
-const SLIDE_TYPE: &str = "application/vnd.openxmlformats-officedocument.presentationml.slide+xml";
+pub(crate) const SLIDE_TYPE: &str =
+    "application/vnd.openxmlformats-officedocument.presentationml.slide+xml";
 
 fn relations(items: &[(&str, &str, &str)]) -> String {
     let mut xml = format!(r#"{HEADER}<Relationships xmlns="{PACKAGE_RELATIONSHIPS}">"#);
     for (id, kind, target) in items {
         let _ = write!(
             xml,
-            r#"<Relationship Id="{id}" Type="{RELATIONSHIPS}/{kind}" Target="{target}"/>"#
+            r#"<Relationship Id="{id}" Type="{RELATIONSHIPS}/{kind}" Target="{}"/>"#,
+            escape(target)
         );
     }
     xml.push_str("</Relationships>");
     xml
 }
 
+pub(crate) fn layout_link(target: &str) -> String {
+    relations(&[("rId1", LAYOUT_KIND, target)])
+}
+
 fn tree(shapes: &str) -> String {
     format!(
-        r#"<p:cSld><p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr/>{shapes}</p:spTree></p:cSld>"#
+        r#"<p:cSld><p:spTree><p:nvGrpSpPr><p:cNvPr id="{ROOT_SHAPE}" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr/>{shapes}</p:spTree></p:cSld>"#
     )
 }
 
@@ -159,9 +167,13 @@ fn slide(title: &str, lines: &[String]) -> String {
         TITLE_FRAME,
         &paragraphs(&[title.to_owned()]),
     ) + &placeholder(3, "Body", "body", BODY_FRAME, &paragraphs(lines));
+    slide_xml(&shapes)
+}
+
+pub(crate) fn slide_xml(shapes: &str) -> String {
     format!(
         r#"{HEADER}<p:sld xmlns:a="{DRAWING}" xmlns:r="{RELATIONSHIPS}" xmlns:p="{MAIN}">{}<p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sld>"#,
-        tree(&shapes)
+        tree(shapes)
     )
 }
 
@@ -279,7 +291,7 @@ pub fn new_file(markdown: Option<&str>) -> Result<Vec<u8>, String> {
         parts.push((format!("ppt/slides/slide{number}.xml"), slide(title, lines)));
         parts.push((
             format!("ppt/slides/_rels/slide{number}.xml.rels"),
-            relations(&[("rId1", "slideLayout", "../slideLayouts/slideLayout1.xml")]),
+            layout_link("../slideLayouts/slideLayout1.xml"),
         ));
     }
     package::create(parts).map_err(|error| error.to_string())

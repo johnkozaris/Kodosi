@@ -32,7 +32,7 @@ fn deck() -> Vec<u8> {
         r#"<?xml version="1.0"?><p:presentation xmlns:r="{RELATIONSHIP}" xmlns:p="{MAIN}"><p:sldIdLst><p:sldId id="256" r:id="rId1"/><p:sldId id="257" r:id="rId2"/></p:sldIdLst><p:sldSz cx="9144000" cy="6858000"/></p:presentation>"#
     );
     let relations = format!(
-        r#"<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="{RELATIONSHIP}/slide" Target="slides/slide1.xml"/><Relationship Id="rId2" Type="{RELATIONSHIP}/slide" Target="slides/slide2.xml"/></Relationships>"#
+        r#"<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="{RELATIONSHIP}/slide" Target="slides/slide1.xml"></Relationship><Relationship Id="rId2" Type="{RELATIONSHIP}/slide" Target="slides/slide2.xml"/></Relationships>"#
     );
     let layout = format!(
         r#"<?xml version="1.0"?><p:sldLayout xmlns:a="{DRAWING}" xmlns:p="{MAIN}"><p:cSld><p:spTree><p:nvGrpSpPr/><p:grpSpPr/><p:sp><p:nvSpPr><p:cNvPr id="2" name="Title"/><p:cNvSpPr/><p:nvPr><p:ph type="title"/></p:nvPr></p:nvSpPr><p:spPr><a:xfrm><a:off x="100" y="200"/><a:ext cx="300" cy="400"/></a:xfrm></p:spPr></p:sp></p:spTree></p:cSld></p:sldLayout>"#
@@ -46,7 +46,7 @@ fn deck() -> Vec<u8> {
     let slide_relations = format!(
         r#"<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="{RELATIONSHIP}/slideLayout" Target="../slideLayouts/slideLayout1.xml"/></Relationships>"#
     );
-    let types = r#"<?xml version="1.0"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Override PartName="/ppt/slides/slide1.xml" ContentType="x"/><Override PartName="/ppt/slides/slide2.xml" ContentType="x"/></Types>"#;
+    let types = r#"<?xml version="1.0"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Override PartName='/ppt/slides/slide1.xml' ContentType="x"/><Override PartName="/ppt/slides/slide2.xml" ContentType="x"/></Types>"#;
     let mut writer = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
     let options = zip::write::SimpleFileOptions::default()
         .compression_method(zip::CompressionMethod::Deflated);
@@ -72,19 +72,11 @@ fn deck() -> Vec<u8> {
 }
 
 fn with_parts(file: &[u8], parts: &[(&str, &str)]) -> Vec<u8> {
-    let mut original = Package::open(file).unwrap();
-    let names: Vec<String> = original.names().map(str::to_owned).collect();
-    let mut writer = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
-    let options = zip::write::SimpleFileOptions::default();
-    for name in names {
-        let bytes = match parts.iter().find(|(part, _)| *part == name) {
-            Some((_, xml)) => xml.as_bytes().to_vec(),
-            None => original.bytes(&name).unwrap(),
-        };
-        writer.start_file(name, options).unwrap();
-        writer.write_all(&bytes).unwrap();
-    }
-    writer.finish().unwrap().into_inner()
+    let changes = parts
+        .iter()
+        .map(|(name, xml)| ((*name).to_owned(), Some(xml.as_bytes().to_vec())))
+        .collect();
+    package::rewrite(file, &changes).unwrap()
 }
 
 fn read(file: &[u8]) -> Model {
@@ -290,11 +282,17 @@ fn slides_can_be_added_moved_and_removed() {
         }],
     );
     let final_file = saved(&smaller, &new_file);
+    let mut package = Package::open(&final_file).unwrap();
+    assert!(!package.has("ppt/slides/slide1.xml"));
+    assert!(!package.has("ppt/slides/_rels/slide1.xml.rels"));
     assert!(
-        !Package::open(&final_file)
-            .unwrap()
-            .has("ppt/slides/slide1.xml")
+        !package
+            .relations("ppt/presentation.xml")
+            .contains_key("rId1")
     );
+    let types = part(&final_file, "[Content_Types].xml");
+    assert!(!types.contains("slide1.xml"));
+    assert!(types.contains("slide2.xml"));
     assert_eq!(
         listing(&read(&final_file))["slides"]
             .as_array()

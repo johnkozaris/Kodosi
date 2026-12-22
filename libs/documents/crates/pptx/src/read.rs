@@ -9,7 +9,7 @@ use text::{Fragment, Mark, Node};
 use crate::model::{Model, SHAPE_IDS, Shape, Slide, Sourced, number_in, schema};
 
 pub(crate) const PRESENTATION: &str = "ppt/presentation.xml";
-const LAYOUT_KIND: &str = "slideLayout";
+pub(crate) const LAYOUT_KIND: &str = "slideLayout";
 const MASTER_KIND: &str = "slideMaster";
 const TEXT_LEVELS: usize = 9;
 const WHOLE_SCALE: f64 = 100_000.0;
@@ -299,20 +299,20 @@ impl Inherited {
     }
 }
 
-struct Reader<'p, 'file, 'input> {
-    source: &'input str,
+struct Reader<'p, 'file> {
     raws: &'p mut HashMap<String, String>,
     relations: &'p HashMap<String, Relation>,
     slides: &'p HashMap<String, String>,
+    images: &'p mut HashMap<String, String>,
     package: &'p mut Package<'file>,
     assets: &'p mut Assets,
 }
 
-impl<'input> Reader<'_, '_, 'input> {
-    fn xml_of(&self, node: Xml<'_, 'input>) -> &'input str {
-        &self.source[node.range()]
-    }
+fn xml_of<'input>(node: Xml<'_, 'input>) -> &'input str {
+    &node.document().input_text()[node.range()]
+}
 
+impl Reader<'_, '_> {
     fn keep(&mut self, xml: &str) -> String {
         let hash = short_hash(xml);
         self.raws
@@ -321,7 +321,7 @@ impl<'input> Reader<'_, '_, 'input> {
         hash
     }
 
-    fn text_tree(&mut self, body: Xml<'_, 'input>) -> Result<Node, text::Failed> {
+    fn text_tree(&mut self, body: Xml<'_, '_>) -> Result<Node, text::Failed> {
         let mut paragraphs = Vec::new();
         for paragraph in body
             .children()
@@ -335,7 +335,7 @@ impl<'input> Reader<'_, '_, 'input> {
         node("doc", json!({}), paragraphs)
     }
 
-    fn paragraph(&mut self, paragraph: Xml<'_, 'input>) -> Result<Node, text::Failed> {
+    fn paragraph(&mut self, paragraph: Xml<'_, '_>) -> Result<Node, text::Failed> {
         let properties = local(paragraph, "pPr");
         let bullet = properties.is_some_and(|node| {
             local(node, "buChar").is_some() || local(node, "buAutoNum").is_some()
@@ -347,8 +347,8 @@ impl<'input> Reader<'_, '_, 'input> {
                 .and_then(|level| level.parse::<u32>().ok())
                 .unwrap_or(0),
             "bullet": bullet,
-            "props": properties.map(|node| self.keep(self.xml_of(node))),
-            "end": local(paragraph, "endParaRPr").map(|node| self.keep(self.xml_of(node))),
+            "props": properties.map(|node| self.keep(xml_of(node))),
+            "end": local(paragraph, "endParaRPr").map(|node| self.keep(xml_of(node))),
         });
         let mut inlines = Vec::new();
         for child in paragraph.children().filter(Xml::is_element) {
@@ -366,7 +366,7 @@ impl<'input> Reader<'_, '_, 'input> {
                     )?);
                 }
                 _ => {
-                    let raw = self.keep(self.xml_of(child));
+                    let raw = self.keep(xml_of(child));
                     let text: String = child
                         .descendants()
                         .filter(Xml::is_text)
@@ -383,10 +383,10 @@ impl<'input> Reader<'_, '_, 'input> {
         node("paragraph", attrs, inlines)
     }
 
-    fn run(&mut self, run: Xml<'_, 'input>, out: &mut Vec<Node>) -> Result<(), text::Failed> {
+    fn run(&mut self, run: Xml<'_, '_>, out: &mut Vec<Node>) -> Result<(), text::Failed> {
         let mut marks = Vec::new();
         if let Some(properties) = local(run, "rPr") {
-            let props = self.keep(self.xml_of(properties));
+            let props = self.keep(xml_of(properties));
             marks.push(Mark::named(
                 schema(),
                 "run",
@@ -410,7 +410,7 @@ impl<'input> Reader<'_, '_, 'input> {
 
     fn shape(
         &mut self,
-        element: Xml<'_, 'input>,
+        element: Xml<'_, '_>,
         order: u64,
         inherited: &Inherited,
     ) -> Result<Option<Shape>, text::Failed> {
@@ -466,8 +466,8 @@ impl<'input> Reader<'_, '_, 'input> {
         }))
     }
 
-    fn whole(&mut self, element: Xml<'_, 'input>) -> Option<String> {
-        let piece = self.xml_of(element);
+    fn whole(&mut self, element: Xml<'_, '_>) -> Option<String> {
+        let piece = xml_of(element);
         let own = own_namespaces(piece);
         let declarations: String = element
             .namespaces()
@@ -501,20 +501,24 @@ impl<'input> Reader<'_, '_, 'input> {
             .then(|| json!({ "href": relation.target }))
     }
 
-    fn picture(&mut self, element: Xml<'_, 'input>) -> Option<String> {
+    fn picture(&mut self, element: Xml<'_, '_>) -> Option<String> {
         let blip = descendant(local(element, "blipFill")?, "blip")?;
-        let target = self
-            .relations
-            .get(relation_id(blip, "embed")?)?
-            .target
-            .clone();
-        let bytes = self.package.bytes(&target)?;
-        Some(hex(&self.assets.put(&bytes)))
+        let image = self.relations.get(relation_id(blip, "embed")?)?;
+        if image.external || !image.kind.ends_with("/image") {
+            return None;
+        }
+        if let Some(asset) = self.images.get(&image.target) {
+            return Some(asset.clone());
+        }
+        let bytes = self.package.bytes(&image.target)?;
+        let asset = hex(&self.assets.put(&bytes));
+        self.images.insert(image.target.clone(), asset.clone());
+        Some(asset)
     }
 
     fn shapes(
         &mut self,
-        root: Xml<'_, 'input>,
+        root: Xml<'_, '_>,
         inherited: &Inherited,
     ) -> Result<Vec<Shape>, text::Failed> {
         let Some(tree) = descendant(root, "spTree") else {
@@ -569,12 +573,8 @@ fn own_namespaces(piece: &str) -> Vec<&str> {
     }
 }
 
-fn placeholders(xml: &str) -> HashMap<String, Placeholder> {
-    let Ok(parsed) = Document::parse(xml) else {
-        return HashMap::new();
-    };
-    parsed
-        .descendants()
+fn placeholders(root: Xml<'_, '_>) -> HashMap<String, Placeholder> {
+    root.descendants()
         .filter(|node| node.is_element() && node.tag_name().name() == "sp")
         .filter_map(|shape| {
             let body = local(shape, "txBody");
@@ -595,12 +595,9 @@ fn placeholders(xml: &str) -> HashMap<String, Placeholder> {
         .collect()
 }
 
-fn text_styles(xml: &str) -> [Levels; 3] {
+fn text_styles(root: Xml<'_, '_>) -> [Levels; 3] {
     let mut styles = [Levels::new(), Levels::new(), Levels::new()];
-    let Ok(parsed) = Document::parse(xml) else {
-        return styles;
-    };
-    if let Some(list) = descendant(parsed.root_element(), "txStyles") {
+    if let Some(list) = descendant(root, "txStyles") {
         for (levels, name) in styles
             .iter_mut()
             .zip(["titleStyle", "bodyStyle", "otherStyle"])
@@ -624,15 +621,8 @@ fn background_of(root: Xml<'_, '_>) -> Option<String> {
     color_of(Some(background))
 }
 
-fn theme_of(package: &mut Package<'_>, master: Option<&str>) -> Value {
-    let Some(master) = master else {
-        return Value::Null;
-    };
-    let theme = package
-        .relations(master)
-        .into_values()
-        .find(|relation| relation.kind.ends_with("/theme"));
-    let Some(xml) = theme.and_then(|relation| package.text(&relation.target)) else {
+fn theme_of(package: &mut Package<'_>, relations: &HashMap<String, Relation>) -> Value {
+    let Some(xml) = linked_part(relations, "theme").and_then(|part| package.text(part)) else {
         return Value::Null;
     };
     let Ok(parsed) = Document::parse(&xml) else {
@@ -666,24 +656,29 @@ fn theme_of(package: &mut Package<'_>, master: Option<&str>) -> Value {
     Value::Object(theme)
 }
 
-fn linked_part(relations: &HashMap<String, Relation>, kind: &str) -> Option<String> {
+pub(crate) fn linked_part<'a>(
+    relations: &'a HashMap<String, Relation>,
+    kind: &str,
+) -> Option<&'a str> {
     relations
         .values()
-        .find(|relation| relation.kind.ends_with(kind))
-        .map(|relation| relation.target.clone())
+        .find(|relation| !relation.external && relation.kind.rsplit('/').next() == Some(kind))
+        .map(|relation| relation.target.as_str())
 }
 
-fn slide_ids(
-    entries: &[Xml<'_, '_>],
+fn layer(
+    package: &mut Package<'_>,
     relations: &HashMap<String, Relation>,
-) -> HashMap<String, String> {
-    entries
-        .iter()
-        .filter_map(|entry| {
-            let relation = relations.get(relation_id(*entry, "id")?)?;
-            Some((relation.target.clone(), slide_id(*entry)?.to_owned()))
-        })
-        .collect()
+    kind: &str,
+) -> (Option<String>, HashMap<String, Relation>) {
+    let Some(part) = linked_part(relations, kind) else {
+        return Default::default();
+    };
+    (package.text(part), package.relations(part))
+}
+
+fn parse_layer(xml: Option<&str>) -> Result<Option<Document<'_>>, Unreadable> {
+    xml.map(Document::parse).transpose().map_err(broken)
 }
 
 fn last_shape(root: Xml<'_, '_>) -> u64 {
@@ -694,7 +689,7 @@ fn last_shape(root: Xml<'_, '_>) -> u64 {
         .unwrap_or(0)
 }
 
-fn inherited(master: Option<&str>, layout: Option<&str>) -> Inherited {
+fn inherited(master: Option<Xml<'_, '_>>, layout: Option<Xml<'_, '_>>) -> Inherited {
     let [title, body, other] = master.map_or_default(text_styles);
     Inherited {
         master: master.map_or_default(placeholders),
@@ -720,77 +715,71 @@ pub(crate) fn read(file: &[u8], assets: &mut Assets) -> Result<Model, Unreadable
         ..Model::default()
     };
     let list = local(root, "sldIdLst");
-    let entries: Vec<Xml<'_, '_>> = list
+    let mut entries = Vec::new();
+    let mut slide_ids = HashMap::new();
+    for entry in list
         .iter()
         .flat_map(Xml::children)
-        .filter(Xml::is_element)
-        .collect();
-    let slide_ids = slide_ids(&entries, &relations);
-    let mut first_master = None;
-    for (index, entry) in entries.into_iter().enumerate() {
+        .filter(|node| node.has_tag_name("sldId"))
+    {
         let part = relation_id(entry, "id")
             .and_then(|id| relations.get(id))
-            .map(|relation| relation.target.clone())
+            .filter(|relation| !relation.external && relation.kind.ends_with("/slide"))
             .ok_or_else(|| Unreadable("a slide has no part".to_owned()))?;
+        let id = slide_id(entry).ok_or_else(|| Unreadable("a slide has no id".to_owned()))?;
+        entries.push((id, &part.target));
+        slide_ids.insert(part.target.clone(), id.to_owned());
+    }
+    let mut images = HashMap::new();
+    for (index, (id, part)) in entries.into_iter().enumerate() {
         let xml = package
-            .text(&part)
+            .text(part)
             .ok_or_else(|| Unreadable(format!("the part {part} is missing")))?;
         let parsed = Document::parse(&xml).map_err(broken)?;
-        let slide_relations = package.relations(&part);
-        let layout = linked_part(&slide_relations, LAYOUT_KIND);
-        let layout_xml = layout.as_ref().and_then(|name| package.text(name));
-        let layout_relations = layout
-            .as_ref()
-            .map_or_default(|name| package.relations(name));
-        let master = linked_part(&layout_relations, MASTER_KIND);
-        let master_xml = master.as_ref().and_then(|name| package.text(name));
-        if first_master.is_none() {
-            first_master.clone_from(&master);
+        let slide_relations = package.relations(part);
+        let (layout_xml, layout_relations) = layer(&mut package, &slide_relations, LAYOUT_KIND);
+        let (master_xml, master_relations) = layer(&mut package, &layout_relations, MASTER_KIND);
+        if model.theme.is_null() {
+            model.theme = theme_of(&mut package, &master_relations);
         }
-        let inherited = inherited(master_xml.as_deref(), layout_xml.as_deref());
-        let mut reader = Reader {
-            source: &xml,
-            raws: &mut model.raws,
-            relations: &slide_relations,
-            slides: &slide_ids,
-            package: &mut package,
-            assets,
-        };
-        let shapes = reader
-            .shapes(parsed.root_element(), &inherited)
-            .map_err(broken)?;
-        let sources = Sourced::by_piece(&shapes);
-        let background = background_of(parsed.root_element());
-        let mut behind = Vec::new();
-        for (source, relations) in [
-            (master_xml.as_deref(), None),
-            (layout_xml.as_deref(), Some(&layout_relations)),
-        ] {
-            let Some(source) = source else {
-                continue;
-            };
-            let parsed = Document::parse(source).map_err(broken)?;
-            let empty = HashMap::new();
-            let mut reader = Reader {
-                source,
+        let layout = parse_layer(layout_xml.as_deref())?;
+        let master = parse_layer(master_xml.as_deref())?;
+        let layout = layout.as_ref().map(Document::root_element);
+        let master = master.as_ref().map(Document::root_element);
+        let inherited = inherited(master, layout);
+        let mut draw = |root: Xml<'_, '_>, relations: &HashMap<String, Relation>| {
+            Reader {
                 raws: &mut model.raws,
-                relations: relations.unwrap_or(&empty),
+                relations,
                 slides: &slide_ids,
+                images: &mut images,
                 package: &mut package,
                 assets,
-            };
-            let drawn = reader
-                .shapes(parsed.root_element(), &inherited)
-                .map_err(broken)?;
-            behind.extend(
-                drawn
-                    .into_iter()
-                    .filter(|shape| shape.placeholder.is_none()),
-            );
+            }
+            .shapes(root, &inherited)
+            .map_err(broken)
+        };
+        let root = parsed.root_element();
+        let shapes = draw(root, &slide_relations)?;
+        let sources = Sourced::by_piece(&shapes);
+        let background = background_of(root);
+        let hides_master =
+            |node: Xml<'_, '_>| matches!(node.attribute("showMasterSp"), Some("0" | "false"));
+        let mut behind = Vec::new();
+        if !hides_master(root) {
+            if let Some(master) = master
+                && !layout.is_some_and(hides_master)
+            {
+                behind.extend(draw(master, &master_relations)?);
+            }
+            if let Some(layout) = layout {
+                behind.extend(draw(layout, &layout_relations)?);
+            }
+            behind.retain(|shape| shape.placeholder.is_none());
         }
         model.slides.push(Slide {
-            id: slide_id(entry).unwrap_or_default().to_owned(),
-            part: Some(part),
+            id: id.to_owned(),
+            part: Some(part.clone()),
             position: f64::from(u32::try_from(index).unwrap_or(0)),
             shapes,
             behind,
@@ -800,6 +789,5 @@ pub(crate) fn read(file: &[u8], assets: &mut Assets) -> Result<Model, Unreadable
             sources,
         });
     }
-    model.theme = theme_of(&mut package, first_master.as_deref());
     Ok(model)
 }
