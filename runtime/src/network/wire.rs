@@ -25,8 +25,6 @@ const METADATA_LIMIT: usize = 96 * 1024;
 const CHECKPOINT_HEADER: usize = 9;
 const SNAPSHOT_LIMIT: usize = TERMINAL_SNAPSHOT_MAX_BYTES + CHECKPOINT_HEADER + METADATA_LIMIT;
 pub(crate) const PACKED_SNAPSHOT_LIMIT: usize = 2 * SNAPSHOT_LIMIT;
-#[cfg(any(feature = "host", test))]
-const SNAPSHOT_LEVEL: u32 = 6;
 
 #[expect(
     clippy::struct_excessive_bools,
@@ -228,10 +226,7 @@ pub(crate) fn decode_b64(value: &Value, field: &str, limit: usize) -> Result<Vec
 pub(crate) fn snapshot_parts(
     checkpoint: &crate::terminal::Checkpoint,
 ) -> Result<Vec<bytes::Bytes>> {
-    let packed = bytes::Bytes::from(packing::pack(
-        &encode_checkpoint(checkpoint)?,
-        SNAPSHOT_LEVEL,
-    )?);
+    let packed = bytes::Bytes::from(packing::pack(&encode_checkpoint(checkpoint)?)?);
     Ok((0..packed.len())
         .step_by(KEYFRAME_PART)
         .map(|at| packed.slice(at..packed.len().min(at + KEYFRAME_PART)))

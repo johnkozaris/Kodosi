@@ -1,12 +1,12 @@
-#[cfg(any(feature = "host", test))]
-use flate2::{Compress, Compression, FlushCompress};
 use flate2::{Decompress, FlushDecompress, Status};
+#[cfg(any(feature = "host", test))]
+use libdeflater::{CompressionLvl, Compressor};
 
 use super::{Result, invalid};
 
 #[cfg(feature = "host")]
 pub(super) fn pack_output(input: &[u8], output: &mut [u8]) -> Result<Option<usize>> {
-    use libdeflater::{CompressionError, CompressionLvl, Compressor};
+    use libdeflater::CompressionError;
     use std::cell::RefCell;
 
     thread_local! {
@@ -24,10 +24,14 @@ pub(super) fn pack_output(input: &[u8], output: &mut [u8]) -> Result<Option<usiz
 }
 
 #[cfg(any(feature = "host", test))]
-pub(crate) fn pack(body: &[u8], level: u32) -> Result<Vec<u8>> {
-    let mut stream = Compress::new(Compression::new(level), false);
-    let mut packed = Vec::with_capacity(body.len() / 4 + 256);
-    deflate(&mut stream, body, &mut packed)?;
+pub(crate) fn pack(body: &[u8]) -> Result<Vec<u8>> {
+    let mut compressor = Compressor::new(CompressionLvl::default());
+    let mut packed = vec![0; compressor.deflate_compress_bound(body.len())];
+    let size = compressor
+        .deflate_compress(body, &mut packed)
+        .map_err(|_| invalid("Terminal data could not be packed."))?;
+    packed.truncate(size);
+    packed.shrink_to_fit();
     Ok(packed)
 }
 
@@ -39,23 +43,6 @@ pub(crate) fn unpack(packed: &[u8], limit: usize) -> Result<Vec<u8>> {
 
 fn consumed(before: u64, after: u64) -> Result<usize> {
     usize::try_from(after - before).map_err(|_| invalid("Terminal data is too large."))
-}
-
-#[cfg(any(feature = "host", test))]
-fn deflate(stream: &mut Compress, mut input: &[u8], output: &mut Vec<u8>) -> Result<()> {
-    loop {
-        if output.len() == output.capacity() {
-            output.reserve(output.len().max(256));
-        }
-        let before = stream.total_in();
-        let status = stream
-            .compress_vec(input, output, FlushCompress::Finish)
-            .map_err(|_| invalid("Terminal data could not be packed."))?;
-        input = &input[consumed(before, stream.total_in())?..];
-        if status == Status::StreamEnd {
-            return Ok(());
-        }
-    }
 }
 
 fn inflate(
@@ -94,7 +81,16 @@ fn inflate(
 
 #[cfg(test)]
 mod tests {
+    use std::io::Write as _;
+
     use super::*;
+
+    fn packed_at(level: u32, body: &[u8]) -> Vec<u8> {
+        let level = flate2::Compression::new(level);
+        let mut encoder = flate2::write::DeflateEncoder::new(Vec::new(), level);
+        encoder.write_all(body).unwrap();
+        encoder.finish().unwrap()
+    }
 
     proptest::proptest! {
         #[test]
@@ -105,7 +101,8 @@ mod tests {
             cut in proptest::num::usize::ANY,
         ) {
             let body = pattern.repeat(repeats);
-            let mut packed = pack(&body, level).unwrap();
+            assert_eq!(unpack(&pack(&body).unwrap(), body.len()).unwrap(), body);
+            let mut packed = packed_at(level, &body);
             assert_eq!(unpack(&packed, body.len()).unwrap(), body);
             assert!(unpack(&packed, body.len() - 1).is_err());
             assert!(unpack(&packed[..cut % packed.len()], body.len()).is_err());
@@ -117,7 +114,7 @@ mod tests {
     #[test]
     fn unpacked_data_cannot_exceed_its_bound_or_be_truncated() {
         let body = vec![b'x'; 1024 * 1024];
-        let packed = pack(&body, 6).unwrap();
+        let packed = pack(&body).unwrap();
         assert!(packed.len() < 4096);
         assert_eq!(unpack(&packed, body.len()).unwrap(), body);
         assert!(unpack(&packed, body.len() - 1).is_err());
