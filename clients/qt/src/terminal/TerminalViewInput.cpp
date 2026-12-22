@@ -423,8 +423,7 @@ void TerminalView::keyPressEvent(QKeyEvent* event)
         }
         m_highSurrogate = QChar {};
     }
-    const auto key = terminalKey(event);
-    if (key && sendKey(
+    if (sendKey(
             event,
             event->isAutoRepeat() ? TerminalKeyAction::Repeat : TerminalKeyAction::Press)) {
         event->accept();
@@ -441,12 +440,6 @@ void TerminalView::keyPressEvent(QKeyEvent* event)
         && event->key() != Qt::Key_Tab
         && event->key() != Qt::Key_Backtab) {
         sendText(text);
-        event->accept();
-        return;
-    }
-    if (key && sendKey(
-            event,
-            event->isAutoRepeat() ? TerminalKeyAction::Repeat : TerminalKeyAction::Press)) {
         event->accept();
         return;
     }
@@ -810,19 +803,22 @@ void TerminalView::pasteClipboard(const QClipboard::Mode mode)
 
 void TerminalView::pastePicture(const QMimeData& mime)
 {
+    const auto generation = m_inputGeneration;
     auto source = pictureIn(mime);
     if (!source) {
         return;
     }
-    QThreadPool::globalInstance()->start([view = QPointer(this), source = std::move(source), file = agentPictureFile()] {
+    QThreadPool::globalInstance()->start([view = QPointer(this), generation, source = std::move(source), file = agentPictureFile()] {
         const auto picture = source();
         const auto ready = picture != nullptr && readyPicture(*picture, file).has_value();
-        QMetaObject::invokeMethod(QCoreApplication::instance(), [view, ready, file] {
-            if (view == nullptr || !ready) {
+        QMetaObject::invokeMethod(QCoreApplication::instance(), [view, generation, ready, file] {
+            // Detaching, hiding or losing input authority retires pending pastes along with queued keys.
+            const auto current = view && generation == view->m_inputGeneration
+                && view->interactionAvailable() && view->m_terminalReady && view->m_canSendInput;
+            if (!current || !ready) {
                 removePictureFiles({ file });
-                if (view != nullptr) {
+                if (current)
                     emit view->operationError(unreadablePicture());
-                }
                 return;
             }
             view->m_pictures.push_back(file);

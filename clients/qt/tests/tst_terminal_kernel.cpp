@@ -25,6 +25,7 @@
 #include <QQuickWindow>
 #include <QSignalSpy>
 #include <QTemporaryDir>
+#include <QThreadPool>
 #include <QUrl>
 #include <QtTest/QTest>
 
@@ -383,6 +384,7 @@ private slots:
     void terminalViewGatesDeniedCommandsAndRevocation();
     void terminalViewPastesClipboardThroughBoundedAuthority();
     void terminalViewPastesAPictureAsItGoesToAnAgent();
+    void aPendingPictureCannotFollowAReattachedTerminal();
     void terminalViewPastesAndTakesDroppedFilesByTheirPaths();
     void terminalViewGivesTheCopyKeyToTheProgramWhenNothingIsSelected();
     void terminalProgramsWriteTheClipboardAndTheFocusedViewOfTheirOwnTerminalAnswersReads();
@@ -982,6 +984,41 @@ void TerminalKernelTest::terminalViewPastesAPictureAsItGoesToAnAgent()
     const auto bytes = sent.readAll();
     QVERIFY(!bytes.contains("Exif"));
     QCOMPARE(QImage::fromData(bytes).size(), QSize(16, 32));
+}
+
+void TerminalKernelTest::aPendingPictureCannotFollowAReattachedTerminal()
+{
+    kodosi::TerminalSessionRegistry registry;
+    FakeTerminalDispatcher dispatcher;
+    kodosi::TerminalView view(m_window.contentItem());
+    view.setTerminalInteraction(true, false);
+    const kodosi::TerminalSubscription first {QStringLiteral("first"), QStringLiteral("one"), 1};
+    const kodosi::TerminalSubscription second {QStringLiteral("second"), QStringLiteral("two"), 2};
+    QVERIFY(view.attach(registry, dispatcher, first, QStringLiteral("before")));
+    makeTerminalReady(registry, first);
+    QSignalSpy pasted(&view, &kodosi::TerminalView::picturePasted);
+    QImage picture(32, 16, QImage::Format_RGB32);
+    picture.fill(Qt::red);
+    QGuiApplication::clipboard()->setImage(picture);
+
+    view.pasteFromClipboard();
+    // Conversion is done. Reattach before the posted completion reaches the UI thread.
+    QVERIFY(QThreadPool::globalInstance()->waitForDone());
+    QVERIFY(view.attach(registry, dispatcher, second, QStringLiteral("after")));
+    makeTerminalReady(registry, second);
+    QVERIFY(pasted.isEmpty());
+
+    view.pasteFromClipboard();
+    QVERIFY(QThreadPool::globalInstance()->waitForDone());
+    view.setTerminalInteraction(false, false);
+    view.setTerminalInteraction(true, false);
+    QCoreApplication::sendPostedEvents(QCoreApplication::instance(), QEvent::MetaCall);
+    QVERIFY(pasted.isEmpty());
+
+    view.pasteFromClipboard();
+    QVERIFY(QThreadPool::globalInstance()->waitForDone());
+    QCoreApplication::sendPostedEvents(QCoreApplication::instance(), QEvent::MetaCall);
+    QCOMPARE(pasted.count(), 1);
 }
 
 void TerminalKernelTest::terminalViewPastesAndTakesDroppedFilesByTheirPaths()
