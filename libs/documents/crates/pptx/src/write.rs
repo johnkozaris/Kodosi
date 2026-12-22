@@ -499,14 +499,3 @@ pub(crate) fn write(model: &Model, file: &[u8], assets: &Assets) -> Result<Vec<u
     let written = write_parts(model, file, assets).map_err(failed)?;
     Ok(written.unwrap_or_else(|| file.to_vec()))
 }
-
-#[cfg(test)]
-pub(crate) fn frame_in(xml: &str, shape: &str) -> Option<Frame> {
-    let parsed = Document::parse(xml).ok()?;
-    let element = parsed.descendants().find(|node| {
-        node.is_element()
-            && node.tag_name().name() == "sp"
-            && shape_id(*node).as_deref() == Some(shape)
-    })?;
-    read::frame_of(child(element, "spPr"))
-}
