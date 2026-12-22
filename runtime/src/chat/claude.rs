@@ -4,15 +4,16 @@ use serde_json::{Value, json};
 use tokio::time::{Duration, Instant};
 
 use super::{
-    AskAlways, AskBody, ChatAnswer, ChatAsk, ChatBody, ChatCommand, ChatContext, ChatControl,
-    ChatFacts, ChatGiven, ChatMode, ChatNote, ChatNow, ChatPerson, ChatPicture, ChatQuestion,
-    ChatSetting, ChatSettingKind, ChatStep, ChatTool, MOST_CALLS, MOST_CHOICES, MOST_DIALOGUE,
-    MOST_OUTPUT, MOST_QUESTIONS, MOST_QUEUED, MOST_TARGET, MOST_TEXT, PlanChoice, ToolDetail,
-    ToolKind, ToolState, TurnEnd,
+    AskAlways, AskBody, ChatAnswer, ChatBody, ChatCommand, ChatContext, ChatControl, ChatFacts,
+    ChatGiven, ChatMode, ChatNote, ChatNow, ChatPerson, ChatPicture, ChatQuestion, ChatSetting,
+    ChatSettingKind, ChatStep, ChatTool, MOST_CALLS, MOST_CHOICES, MOST_DIALOGUE, MOST_OUTPUT,
+    MOST_QUESTIONS, MOST_QUEUED, MOST_TARGET, MOST_TEXT, PlanChoice, ToolDetail, ToolKind,
+    ToolState, TurnEnd,
     agent::{
         Agent, Places, Stop, answer, is_command, list, mcp, mcp_text, person, pictured, question,
         reasoning, show_state, sources, stop_open, text, words,
     },
+    asked::Asked,
     diff,
     mention::with_pictures,
     pictures,
@@ -38,7 +39,7 @@ const STOPPED: [&str; 2] = [
 pub(super) struct Claude {
     calls: HashMap<String, Call>,
     helpers: HashMap<String, Helper>,
-    asked: HashMap<String, Asked>,
+    asked: Asked<Ask>,
     rows: Rows,
     writing: VecDeque<Writing>,
     turn: Option<Turn>,
@@ -138,7 +139,7 @@ struct Helper {
     working: bool,
 }
 
-struct Asked {
+struct Ask {
     kind: AskKind,
     call: Option<String>,
     input: Value,
@@ -335,7 +336,7 @@ impl Claude {
     }
 
     fn renew(&mut self, chat: &mut Chat) -> Vec<String> {
-        let closed = self.asked.drain().map(|(ask, _)| ask).collect();
+        let closed = self.asked.close(chat, |_| true);
         *self = Self {
             handed: std::mem::take(&mut self.handed),
             sent: self.sent,
@@ -875,16 +876,8 @@ impl Claude {
     }
 
     fn close(&mut self, chat: &mut Chat, call: &str) -> Vec<String> {
-        let over = self
-            .asked
-            .iter()
-            .filter(|(_, asked)| asked.call.as_deref() == Some(call))
-            .map(|(ask, _)| ask.clone())
-            .collect::<Vec<_>>();
-        for ask in &over {
-            self.asked.remove(ask);
-        }
-        chat.close_asks(|ask| over.contains(&ask.id))
+        self.asked
+            .close(chat, |ask| ask.call.as_deref() == Some(call))
     }
 
     fn ask(&mut self, chat: &mut Chat, event: &Value) {
@@ -934,40 +927,14 @@ impl Claude {
                 (AskKind::Permission, body)
             }
         };
-        if let Some(item) = &item {
-            chat.change_tool(item, |tool| tool.state = ToolState::Asking);
-        }
         self.saw_mode(chat, event);
-        self.asked.insert(
-            id.to_owned(),
-            Asked {
-                kind,
-                call,
-                input,
-                offer,
-            },
-        );
-        chat.ask(ChatAsk {
-            id: id.to_owned(),
-            item,
-            body,
-        });
-    }
-
-    fn finish_ask(&mut self, chat: &mut Chat, id: &str, state: ToolState) {
-        let Some(asked) = self.asked.remove(id) else {
-            return;
+        let ask = Ask {
+            kind,
+            call,
+            input,
+            offer,
         };
-        chat.close_asks(|open| open.id == id);
-        if let Some(call) = asked.call
-            && let Some(item) = self.calls.get(&call).and_then(|call| call.item.as_deref())
-        {
-            chat.change_tool(item, |tool| {
-                if tool.state == ToolState::Asking {
-                    tool.state = state;
-                }
-            });
-        }
+        self.asked.open(chat, id, item, body, ask);
     }
 
     fn decided(&mut self, chat: &mut Chat, event: &Value) -> Vec<String> {
@@ -1088,30 +1055,13 @@ impl Claude {
                 ms: event.get("ms").and_then(Value::as_u64).unwrap_or_default(),
             },
         );
-        let helpers = &self.helpers;
-        let calls = &self.calls;
-        let of_main = |asked: &Asked| {
-            asked
-                .call
+        self.asked.close(chat, |ask| {
+            ask.call
                 .as_ref()
-                .and_then(|call| calls.get(call))
-                .is_none_or(|call| {
-                    call.helper
-                        .as_ref()
-                        .and_then(|helper| helpers.get(helper))
-                        .is_none_or(|helper| !helper.working)
-                })
-        };
-        let over = self
-            .asked
-            .iter()
-            .filter(|(_, asked)| of_main(asked))
-            .map(|(ask, _)| ask.clone())
-            .collect::<Vec<_>>();
-        for ask in &over {
-            self.asked.remove(ask);
-        }
-        chat.close_asks(|ask| over.contains(&ask.id))
+                .and_then(|call| self.calls.get(call))
+                .and_then(|call| self.helpers.get(call.helper.as_ref()?))
+                .is_none_or(|helper| !helper.working)
+        })
     }
 
     fn end(&mut self, chat: &mut Chat, reason: &str) -> Vec<String> {
@@ -1289,7 +1239,8 @@ impl Agent for Claude {
             "ask" => self.ask(chat, event),
             "releaseAsk" => {
                 if let Some(id) = words(event, "ask") {
-                    self.finish_ask(chat, &id, ToolState::Preparing);
+                    self.asked
+                        .settle(chat, &id, |_| (ToolState::Preparing, Vec::new()));
                     closed.push(id);
                 }
             }
@@ -1388,8 +1339,7 @@ impl Agent for Claude {
             helper.working = false;
         }
         stop_open(chat);
-        self.asked.clear();
-        let closed = chat.close_asks(|_| true);
+        let closed = self.asked.close(chat, |_| true);
         self.show(chat);
         closed
     }
@@ -1513,7 +1463,7 @@ impl Agent for Claude {
         } else {
             ToolState::Denied
         };
-        self.finish_ask(chat, ask, state);
+        self.asked.settle(chat, ask, |_| (state, Vec::new()));
         if let Some((words, by)) = self.said.take() {
             chat.push(crate::identity::now_ms(), person(&words, by));
         }

@@ -7,6 +7,8 @@ mod agent;
 #[cfg(feature = "host")]
 mod antigravity;
 #[cfg(feature = "host")]
+mod asked;
+#[cfg(feature = "host")]
 mod claude;
 #[cfg(feature = "host")]
 mod codex;

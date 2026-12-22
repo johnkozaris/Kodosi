@@ -18,7 +18,7 @@ const MOST_SIZES: usize = 1024;
 // answer the particular question they saw, by its own unique ID.
 pub(super) struct OpenAsk {
     pub(super) id: String,
-    shown: ChatAsk,
+    pub(super) shown: ChatAsk,
 }
 
 impl ChatCommand {
