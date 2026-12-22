@@ -113,23 +113,10 @@ impl Actor {
 
     fn publish(&self) {
         drop(self.output.send(PublishedFrame::Metadata(TerminalMetadata {
-            connected_users: Vec::new(),
             directory: Some(self.folder.to_string_lossy().into_owned()),
-            repository_dir: None,
-            title: None,
-            program: None,
-            account: None,
-            settings: None,
-            pending: None,
-            status: None,
-            context: None,
             canvas: self.canvas.current().map(Box::new),
             screen_available: *self.screen_available.borrow(),
-            face: None,
-            helpers: 0,
-            look: crate::terminal::TerminalLook::default(),
-            stopped: false,
-            changes: None,
+            ..TerminalMetadata::default()
         })));
     }
 
