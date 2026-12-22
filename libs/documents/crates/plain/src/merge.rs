@@ -1,7 +1,9 @@
 use std::ops::Range;
 
+use text::diff;
+
 use crate::{
-    Change, Model, diff,
+    Change, Model,
     lines::{Edit, Text},
 };
 

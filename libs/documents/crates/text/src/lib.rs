@@ -1,3 +1,4 @@
+pub mod diff;
 mod map;
 mod node;
 mod replace;

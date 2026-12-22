@@ -2,7 +2,7 @@ use std::{collections::HashMap, hash::Hash, ops::Range};
 
 const MOST_EDITS: usize = 1000;
 
-pub(crate) fn kept<T: Eq + Hash>(old: &[T], new: &[T]) -> Vec<(usize, usize)> {
+pub fn kept<T: Eq + Hash>(old: &[T], new: &[T]) -> Vec<(usize, usize)> {
     let head = old
         .iter()
         .zip(new)
@@ -30,7 +30,7 @@ pub(crate) fn kept<T: Eq + Hash>(old: &[T], new: &[T]) -> Vec<(usize, usize)> {
     pairs
 }
 
-pub(crate) fn changed<T: Eq + Hash>(old: &[T], new: &[T]) -> Vec<(Range<usize>, Range<usize>)> {
+pub fn changed<T: Eq + Hash>(old: &[T], new: &[T]) -> Vec<(Range<usize>, Range<usize>)> {
     let mut stretches = Vec::new();
     let (mut from, mut to) = (0, 0);
     for (at, other) in kept(old, new).into_iter().chain([(old.len(), new.len())]) {

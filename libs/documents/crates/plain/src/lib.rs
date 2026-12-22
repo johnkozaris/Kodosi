@@ -1,4 +1,3 @@
-mod diff;
 mod lines;
 mod merge;
 mod ops;
