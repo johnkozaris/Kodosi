@@ -1,5 +1,6 @@
 package com.kodosi.mobile.chat
 
+import androidx.annotation.StringRes
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
@@ -161,13 +162,22 @@ internal fun TalkNoteLine(note: TalkNote?, startTalk: TalkStart, dismiss: () -> 
 
 @Composable
 private fun NoteLine(note: TalkNote, startTalk: TalkStart, dismiss: () -> Unit) {
-    val colors = KodosiTheme.colors
     val explain = note == TalkNote.MICROPHONE && startTalk.microphone.shouldExplain
     val words = when (note) {
         TalkNote.MICROPHONE -> if (explain) R.string.talk_microphone_rationale else R.string.talk_allow_microphone
         TalkNote.UNAVAILABLE -> R.string.talk_unavailable
         TalkNote.FAILED -> R.string.talk_failed
     }
+    if (note != TalkNote.MICROPHONE) return PermissionNote(words, null, dismiss) {}
+    PermissionNote(words, asks = explain, dismiss) {
+        dismiss()
+        if (explain) startTalk() else startTalk.microphone.openSettings()
+    }
+}
+
+/** Says what the system does not allow. [asks] tells whether it can still ask, or only its settings help. */
+@Composable
+internal fun PermissionNote(@StringRes words: Int, asks: Boolean?, dismiss: () -> Unit, allow: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 4.dp)
             .semantics { liveRegion = LiveRegionMode.Polite },
@@ -175,19 +185,13 @@ private fun NoteLine(note: TalkNote, startTalk: TalkStart, dismiss: () -> Unit) 
     ) {
         Text(
             stringResource(words),
+            Modifier.weight(1f),
             style = KodosiType.footnote,
-            color = colors.inkMuted,
-            modifier = Modifier.weight(1f)
+            color = KodosiTheme.colors.inkMuted
         )
-        if (note == TalkNote.MICROPHONE) {
-            KodosiTextButton(stringResource(if (explain) R.string.permission_allow else R.string.open_settings)) {
-                dismiss()
-                if (explain) {
-                    startTalk()
-                } else {
-                    startTalk.microphone.openSettings()
-                }
-            }
+        if (asks != null) {
+            val label = if (asks) R.string.permission_allow else R.string.open_settings
+            KodosiTextButton(stringResource(label), onClick = allow)
         }
         ActionIcon(AppSymbol.CLOSE, R.string.close, dismiss, face = 24.dp)
     }

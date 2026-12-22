@@ -190,7 +190,7 @@ internal fun ShareSheet(model: AppModel, share: IncomingShare, visible: String?,
                         else -> Submit(
                             model,
                             share,
-                            ShareAction.Dosi(computer, dosi.snapshot?.conversation?.string("id"))
+                            ShareAction.Dosi(computer, dosi.snapshot?.conversation?.id)
                         )
                     }
                 }

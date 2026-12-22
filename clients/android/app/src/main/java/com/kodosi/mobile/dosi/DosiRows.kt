@@ -4,24 +4,11 @@ import com.kodosi.mobile.chat.ChatFindHit
 import com.kodosi.mobile.projects.Project
 import com.kodosi.mobile.runtime.NativeRuntime
 import com.kodosi.mobile.runtime.RuntimeJson
-import com.kodosi.mobile.runtime.flag
-import com.kodosi.mobile.runtime.number
-import com.kodosi.mobile.runtime.objects
-import com.kodosi.mobile.runtime.string
-import com.kodosi.mobile.runtime.strings
+import com.kodosi.mobile.runtime.fields
 import com.kodosi.mobile.sessions.RuntimeSession
 import kotlinx.serialization.Serializable
-import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
-
-internal data class DosiTargetRef(val kind: String, val value: String)
-
-internal fun DosiItem.targetRef(): DosiTargetRef? {
-    val t = body["target"] as? JsonObject ?: return null
-    val kind = t.string("kind") ?: return null
-    val value = t.string("value").orEmpty()
-    return DosiTargetRef(kind, value)
-}
 
 /** The one thing that a step names by its ID, the end of its ID, or its name. */
 private fun <T> List<T>.referred(reference: String, id: (T) -> String, name: (T) -> String): T? {
@@ -37,68 +24,94 @@ internal fun List<RuntimeSession>.matchSession(reference: String) = referred(ref
 
 internal fun List<Project>.matchProject(reference: String) = referred(reference, { it.id }, { it.name })
 
-private val DosiItem.destination: JsonObject?
-    get() = if (body.string("action") == "show") (body["target"] as? JsonObject)?.get("canvas") as? JsonObject else null
-
 fun DosiState.canvasShowing(item: DosiItem): DosiCanvasTarget? {
-    val target = item.destination ?: return null
-    val device = target.string("device")?.takeIf(String::isNotBlank) ?: return null
+    val tool = (item.body as? DosiBody.Tool)?.takeIf { it.action == DosiBody.Action.SHOW } ?: return null
+    val place = tool.target?.canvas ?: return null
+    val device = place.device?.takeIf(String::isNotBlank) ?: return null
     val session = canvases.singleOrNull { it.dosi && it.isOwner && it.hostDeviceId == device } ?: return null
     val canvas = session.canvas ?: return null
-    val key = target.string("key") ?: return null
-    if (key == "browser" || key == "screen") {
-        return if (canvas.holds(key)) DosiCanvasTarget(session.id, key) else null
+    if (place.key == "browser" || place.key == "screen") {
+        return if (canvas.holds(place.key)) DosiCanvasTarget(session.id, place.key) else null
     }
-    if (item.body.string("status") != "done") return null
-    return canvas.availableFile(key)?.let { DosiCanvasTarget(session.id, key, it.name) }
+    if (tool.status != DosiBody.Status.DONE) return null
+    return canvas.availableFile(place.key)?.let { DosiCanvasTarget(session.id, place.key, it.name) }
 }
 
 data class DosiCanvasTarget(val session: String, val key: String, val fileName: String? = null)
 
-data class DosiRow(
-    val key: String,
-    val items: List<DosiItem>,
-    val kind: Kind = Kind.ITEM,
-    val startsTurn: Boolean = false,
-    val shown: DosiCanvasTarget? = null,
-    val work: DosiWorkPlan? = null,
-    val footerText: String? = null,
-    val footerItemId: String? = null
-) {
-    enum class Kind { ITEM, WORK, FILE, FOOTER }
+/** A line of the thread with Dosi, as the runtime laid it out. */
+sealed interface DosiRow {
+    val key: String
+    val items: List<DosiItem>
+    val startsTurn: Boolean
 
-    internal fun findCandidates(index: Int, query: String, store: DosiStore): List<ChatFindHit> {
-        val hits = items.mapNotNull { item ->
-            val writing = store.writing(item.id)
-            if (writing != null || item.matches(query)) ChatFindHit(index, item.id) else null
-        }
-        if (hits.isNotEmpty() || shown?.fileName?.contains(query, ignoreCase = true) != true) return hits
-        return listOf(ChatFindHit(index, key))
+    data class One(val item: DosiItem, override val startsTurn: Boolean) : DosiRow {
+        override val key get() = item.id
+        override val items = listOf(item)
     }
+
+    data class Work(override val items: List<DosiItem>, val plan: DosiWorkPlan, override val startsTurn: Boolean) :
+        DosiRow {
+        override val key = "work.${items.first().id}"
+    }
+
+    data class File(override val items: List<DosiItem>, val shown: DosiCanvasTarget, override val startsTurn: Boolean) :
+        DosiRow {
+        override val key get() = items.first().id
+    }
+
+    /** The keys of an answer that stand below the files it made. */
+    data class Foot(val item: DosiItem) : DosiRow {
+        override val key = "foot.${item.id}"
+        override val items = emptyList<DosiItem>()
+        override val startsTurn get() = false
+    }
+}
+
+internal fun DosiRow.findCandidates(index: Int, query: String, store: DosiStore): List<ChatFindHit> {
+    val hits = items.filter { store.writing(it.id) != null || it.matches(query) }.map { ChatFindHit(index, it.id) }
+    val named = this is DosiRow.File && shown.fileName?.contains(query, ignoreCase = true) == true
+    return hits.ifEmpty { if (named) listOf(ChatFindHit(index, key)) else emptyList() }
 }
 
 private fun DosiItem.matches(query: String): Boolean {
     fun String?.has() = this?.contains(query, ignoreCase = true) == true
-    return body.string("text").has() || body.string("output").has() || body.string("question").has() ||
-        targetRef()?.value.has() || body.strings("options").any { it.has() } ||
-        body.strings("answer").any { it.has() } || body.objects("attachments").any { it.string("name").has() }
+    return when (body) {
+        is DosiBody.Person -> body.text.has() || body.attachments.any { it.name.has() }
+        is DosiBody.Text -> body.text.has()
+        is DosiBody.Reasoning -> body.text.has()
+        is DosiBody.Tool -> body.text.has() || body.output.has() || body.target?.value.has()
+        is DosiBody.Question -> (body.options + body.answer.orEmpty() + body.question).any { it.has() }
+        is DosiBody.Notice -> body.text.has()
+    }
 }
 
-@Serializable
-private data class Entry(
-    val turn: String,
-    val at: Long,
-    val kind: String,
-    val computer: String? = null,
-    val live: Boolean = false,
-    val empty: Boolean = false,
-    val answered: Boolean = false,
-    val status: String? = null,
-    val action: String? = null,
-    val seconds: Long? = null,
-    val target: List<String>? = null,
-    val file: List<String>? = null
-)
+/** What the runtime needs to know of an item to lay the thread out. */
+private fun DosiItem.outline(shown: DosiCanvasTarget?): JsonObject {
+    val tool = body as? DosiBody.Tool
+    val (kind, text) = when (body) {
+        is DosiBody.Person -> "person" to body.text
+        is DosiBody.Text -> "text" to body.text
+        is DosiBody.Reasoning -> "reasoning" to body.text
+        is DosiBody.Tool -> "tool" to body.text
+        is DosiBody.Question -> "question" to null
+        is DosiBody.Notice -> "notice" to body.text
+    }
+    return fields(
+        "turn" to turn,
+        "at" to at,
+        "kind" to kind,
+        "computer" to computer,
+        "live" to (tool == null && body.live),
+        "empty" to text.isNullOrEmpty(),
+        "answered" to ((body as? DosiBody.Question)?.answer != null),
+        "status" to tool?.status,
+        "action" to tool?.action,
+        "seconds" to (body as? DosiBody.Reasoning)?.seconds,
+        "target" to tool?.target?.let { listOf(it.kind, it.value) },
+        "file" to shown?.takeIf { it.fileName != null }?.let { listOf(it.session, it.key) }
+    )
+}
 
 @Serializable
 data class DosiWorkPlan(
@@ -117,43 +130,17 @@ private data class Row(val kind: String, val items: List<Int>, val start: Int? =
 fun DosiState.rows(): List<DosiRow> {
     if (items.isEmpty()) return emptyList()
     val targets = items.map { canvasShowing(it) }
-    val entries = items.mapIndexed { index, item ->
-        val body = item.body
-        Entry(
-            turn = item.turn,
-            at = item.at,
-            status = body.string("status"),
-            action = body.string("action"),
-            seconds = body.number("seconds"),
-            target = item.targetRef()?.let { listOf(it.kind, it.value) },
-            kind = body.string("kind").orEmpty(),
-            computer = item.computer,
-            live = body.flag("live"),
-            empty = body.string("text").isNullOrEmpty(),
-            answered = body["answer"]?.let { it != JsonNull } == true,
-            file = targets[index]?.takeIf { it.fileName != null }?.let { listOf(it.session, it.key) }
-        )
-    }
-    val data = RuntimeJson.encodeToString(entries).encodeToByteArray()
-    val answer = NativeRuntime.dosiRows(data, busy) ?: return emptyList()
-    return RuntimeJson.decodeFromString<List<Row>>(answer.decodeToString()).map { row ->
-        val index = row.items.first()
-        val item = items[index]
+    val data = JsonArray(items.mapIndexed { index, item -> item.outline(targets[index]) }).toString()
+    val answer = NativeRuntime.dosiRows(data.encodeToByteArray(), busy) ?: return emptyList()
+    return RuntimeJson.decodeFromString<List<Row>>(answer.decodeToString()).mapNotNull { row ->
+        val first = row.items.first()
+        val members = row.items.map(items::get)
         val starts = row.start != null
         when (row.kind) {
-            "work" -> DosiRow("work.${item.id}", row.items.map(items::get), DosiRow.Kind.WORK, starts, work = row.work)
-
-            "file" -> DosiRow(item.id, row.items.map(items::get), DosiRow.Kind.FILE, starts, targets[index])
-
-            "footer" -> DosiRow(
-                "foot.${item.id}",
-                emptyList(),
-                DosiRow.Kind.FOOTER,
-                footerText = item.body.string("text"),
-                footerItemId = item.id
-            )
-
-            else -> DosiRow(item.id, listOf(item), startsTurn = starts)
+            "work" -> row.work?.let { DosiRow.Work(members, it, starts) }
+            "file" -> targets[first]?.let { DosiRow.File(members, it, starts) }
+            "footer" -> DosiRow.Foot(items[first])
+            else -> DosiRow.One(items[first], starts)
         }
     }
 }

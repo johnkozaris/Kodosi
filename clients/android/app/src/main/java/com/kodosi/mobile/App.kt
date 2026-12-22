@@ -88,6 +88,7 @@ import androidx.window.core.layout.WindowSizeClass
 import com.kodosi.mobile.canvas.CanvasScreen
 import com.kodosi.mobile.chat.LocalChatProse
 import com.kodosi.mobile.dosi.DosiScreen
+import com.kodosi.mobile.dosi.DosiTarget
 import com.kodosi.mobile.dosi.canvas
 import com.kodosi.mobile.dosi.matchProject
 import com.kodosi.mobile.dosi.matchSession
@@ -529,19 +530,22 @@ private fun Home(model: AppModel) {
                             model,
                             toList,
                             canvas = { canvas, at -> openCanvas(canvas.id, at) }
-                        ) { kind, value ->
-                            when (kind) {
-                                "terminal" -> model.sessions.state.value.sessions.matchSession(value)
-                                    ?.let { openHere(it.id) }
+                        ) { target ->
+                            when (target.kind) {
+                                DosiTarget.Kind.TERMINAL ->
+                                    model.sessions.state.value.sessions.matchSession(target.value)
+                                        ?.let { openHere(it.id) }
 
-                                "project" -> projects.projects.matchProject(value)
+                                DosiTarget.Kind.PROJECT -> projects.projects.matchProject(target.value)
                                     ?.let { stack.add(Destination("project", it.id)) }
 
-                                "terminals" -> show(Place.SESSIONS)
+                                DosiTarget.Kind.TERMINALS -> show(Place.SESSIONS)
 
-                                "projects" -> show(Place.PROJECTS)
+                                DosiTarget.Kind.PROJECTS -> show(Place.PROJECTS)
 
-                                "url" -> links.open(value)
+                                DosiTarget.Kind.URL -> links.open(target.value)
+
+                                else -> Unit
                             }
                         }
 

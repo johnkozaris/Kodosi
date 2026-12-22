@@ -43,7 +43,7 @@ class SessionChat internal constructor(
         field = MutableStateFlow(ChatView())
 
     private var revision = 0L
-    private val writings = ChatWritings()
+    private val writings = Writings()
 
     fun writing(id: String): ChatWriting? = writings[id]
 
@@ -428,7 +428,7 @@ class SessionChat internal constructor(
         }
         draft.follow(chat.facts.draftKey)
         draft.resume(chat)
-        writings.follow(chat.items)
+        writings.follow(chat.items.mapNotNull { item -> item.body.growing?.let { item.id to it } }.toMap())
     }
 
     private fun renew() {

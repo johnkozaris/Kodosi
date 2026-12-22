@@ -4,16 +4,19 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.text.InlineTextContent
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -46,6 +49,7 @@ import androidx.compose.ui.unit.dp
 import com.kodosi.mobile.R
 import com.kodosi.mobile.ui.ActionIcon
 import com.kodosi.mobile.ui.AppSymbol
+import com.kodosi.mobile.ui.EndFollowing
 import com.kodosi.mobile.ui.KodosiField
 import com.kodosi.mobile.ui.KodosiTheme
 import com.kodosi.mobile.ui.KodosiType
@@ -141,10 +145,51 @@ internal data class ChatFindHit(
         matchesLabel || writings(targetId)?.text?.contains(query, ignoreCase = true) != false
 }
 
+/** The search in a thread: what was typed, the hits, and the passage of the one in view. */
+@Stable
+internal class ThreadFind(
+    val query: TextFieldState,
+    val selection: ChatFindSelection?,
+    private val passage: FindPassage?
+) {
+    val hit: ChatFindHit? get() = selection?.hit
+
+    /** The hit when it is in this row. */
+    fun hit(row: Int): ChatFindHit? = hit?.takeIf { it.entryIndex == row }
+
+    fun passage(shown: Boolean): FindPassage? = passage.takeIf { shown }
+}
+
+/** [before] is how many entries of the list stand before the rows. */
+@Composable
+internal fun <T> rememberThreadFind(
+    rows: List<T>,
+    finding: Boolean,
+    list: LazyListState,
+    following: EndFollowing,
+    writings: (String) -> ChatWriting?,
+    before: Int = 0,
+    candidates: (index: Int, row: T, needle: String) -> List<ChatFindHit>
+): ThreadFind {
+    val query = rememberTextFieldState()
+    val needle = if (finding) query.text.trim().toString() else ""
+    val hits = rememberFindHits(rows, needle, writings) { index, row -> candidates(index, row, needle) }
+    val selection = if (finding) rememberChatFind(needle, hits) else null
+    val hit = selection?.hit
+    val passage = remember(hit, needle) { hit?.let { FindPassage(needle) } }
+    // The step or passage inside the row handles changes within that row.
+    LaunchedEffect(hit?.entryIndex) {
+        if (hit == null) return@LaunchedEffect
+        following.on = false
+        list.scrollToItem(hit.entryIndex + before)
+    }
+    return ThreadFind(query, selection, passage)
+}
+
 // Rebuild the candidates only when the query or the rows change. Streaming
 // text can then enter or leave the result without rescanning old messages.
 @Composable
-internal fun <T> rememberFindHits(
+private fun <T> rememberFindHits(
     rows: List<T>,
     needle: String,
     writings: (String) -> ChatWriting?,
@@ -240,7 +285,7 @@ internal class ChatFindSelection(val hits: List<ChatFindHit>, val index: Int, va
 }
 
 @Composable
-internal fun rememberChatFind(needle: String, hits: List<ChatFindHit>): ChatFindSelection {
+private fun rememberChatFind(needle: String, hits: List<ChatFindHit>): ChatFindSelection {
     var target by rememberSaveable(needle) { mutableStateOf(hits.firstOrNull()?.targetId) }
     var position by rememberSaveable(needle) { mutableIntStateOf(if (hits.isEmpty()) -1 else 0) }
     val index = hits.matchIndex(target, position)
@@ -257,7 +302,9 @@ internal fun rememberChatFind(needle: String, hits: List<ChatFindHit>): ChatFind
 }
 
 @Composable
-internal fun ChatFind(query: TextFieldState, selection: ChatFindSelection, close: () -> Unit) {
+internal fun ChatFind(find: ThreadFind, close: () -> Unit) {
+    val selection = find.selection ?: return
+    val query = find.query
     val count = selection.hits.size
     val match = selection.index + 1
     val move = selection.move

@@ -25,9 +25,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.text.selection.SelectionState
 import androidx.compose.material3.Text
@@ -117,26 +117,13 @@ internal fun ChatThread(
     val rows = remember(chat.items, chat.rows, starting, me, now) { chatRows(chat, me) }
     val list = rememberLazyListState(initialFirstVisibleItemIndex = rows.size)
     val following = rememberEndFollowing(list, rows.size)
-    val query = rememberTextFieldState()
-    val needle = if (finding) query.text.trim().toString() else ""
-    val matches = rememberFindHits(rows, needle, LocalChatWritings.current) { index, row ->
+    val find = rememberThreadFind(rows, finding, list, following, LocalChatWritings.current) { index, row, needle ->
         row.findCandidates(index, needle)
     }
-    val search = if (finding) rememberChatFind(needle, matches) else null
-    val matchHit = search?.hit
-    val matchRow = matchHit?.entryIndex
-    val passage = remember(matchHit, needle) { matchHit?.let { FindPassage(needle) } }
     val latestAnswerId = remember(rows) {
         rows.lastOrNull {
             (it is ChatRow.Foot && it.words != null) || (it is ChatRow.Item && it.words != null && it.end != null)
         }?.id
-    }
-    // The step or passage inside the row handles changes within that row.
-    LaunchedEffect(matchRow) {
-        if (matchRow != null) {
-            following.on = false
-            list.scrollToItem(matchRow)
-        }
     }
     val end by rememberUpdatedState(rows.size)
     LaunchedEffect(sent) {
@@ -151,9 +138,7 @@ internal fun ChatThread(
     var top by remember { mutableFloatStateOf(0f) }
     val doing = if (now) ChatWords.now(view) else ""
     Column(modifier) {
-        if (search != null) {
-            ChatFind(query, search, close = closeFind)
-        }
+        ChatFind(find, closeFind)
         Box(
             Modifier.weight(1f).fillMaxWidth().onGloballyPositioned { top = it.positionInRoot().y }.pointerInput(Unit) {
                 awaitEachGesture {
@@ -173,15 +158,15 @@ internal fun ChatThread(
             }
         ) {
             LazyColumn(Modifier.fillMaxSize().nestedScroll(following), state = list) {
-                items(
+                itemsIndexed(
                     rows,
-                    key = { it.id },
-                    contentType = { if (it is ChatRow.Item) it.body::class else it::class }
-                ) { row ->
-                    val hit = matchHit?.takeIf { rows[it.entryIndex].id == row.id }
+                    key = { _, row -> row.id },
+                    contentType = { _, row -> if (row is ChatRow.Item) row.body::class else row::class }
+                ) { index, row ->
+                    val hit = find.hit(index)
                     val found = hit?.targetId == row.id
                     Box(Modifier.fillMaxWidth().padding(horizontal = 14.dp).matchMark(found).then(moving())) {
-                        CompositionLocalProvider(LocalFindPassage provides passage.takeIf { found }) {
+                        CompositionLocalProvider(LocalFindPassage provides find.passage(found)) {
                             ThreadRow(row, doing, agent, terminals, row.id == latestAnswerId, hit, openFile) {
                                 following.on = false
                             }

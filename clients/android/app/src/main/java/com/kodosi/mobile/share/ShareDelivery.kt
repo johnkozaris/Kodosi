@@ -51,7 +51,7 @@ internal suspend fun deliverShare(model: AppModel, context: Context, share: Inco
             is ShareAction.Dosi -> {
                 val current = model.dosi.state.value
                 if (current.computer(account) != action.computer || !model.canChooseDosi(action.computer) ||
-                    current.snapshot?.conversation?.string("id") != action.conversation ||
+                    current.snapshot?.conversation?.id != action.conversation ||
                     current.questions.isNotEmpty() ||
                     !model.dosi.canSubmit(account, staged.isNotEmpty())
                 ) {
