@@ -969,7 +969,7 @@ enum Completion {
         frame: Result<Vec<u8>>,
     },
     ChatPicture {
-        commands: Vec<Command>,
+        ticket: Uuid,
         file: Result<PathBuf>,
     },
     Canvas {

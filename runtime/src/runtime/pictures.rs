@@ -1,5 +1,4 @@
 use std::{
-    collections::HashMap,
     path::{Path, PathBuf},
     time::Duration,
 };
@@ -22,7 +21,7 @@ const MOST_COMING: usize = 6;
 const PATIENCE: Duration = Duration::from_secs(30);
 const SMALL: &str = "small-";
 
-#[derive(Clone, PartialEq, Eq, Hash)]
+#[derive(PartialEq, Eq)]
 struct Wanted {
     pipe: Uuid,
     name: String,
@@ -31,26 +30,53 @@ struct Wanted {
 
 pub(super) struct Coming {
     folder: PathBuf,
-    pictures: HashMap<Wanted, Fetch>,
-    asked: u64,
+    // Keep insertion order, including requests whose pipe is still opening.
+    pictures: Vec<Fetch>,
 }
 
 impl Coming {
     pub(super) fn new(data_root: &Path) -> Self {
         Self {
             folder: folder(data_root),
-            pictures: HashMap::new(),
-            asked: 0,
+            pictures: Vec::new(),
         }
+    }
+
+    fn enqueue(&mut self, wanted: Wanted, command: &Command) -> Result<()> {
+        if self
+            .pictures
+            .iter()
+            .map(|fetch| fetch.waiting.len())
+            .sum::<usize>()
+            >= super::MAX_ANSWERS
+        {
+            return Err(Error::Busy);
+        }
+        if let Some(fetch) = self.pictures.iter_mut().find(|f| f.wanted == wanted) {
+            fetch.waiting.push(command.clone());
+        } else {
+            self.pictures.push(Fetch {
+                wanted,
+                waiting: vec![command.clone()],
+                stage: Stage::Queued,
+                until: Instant::now() + PATIENCE,
+            });
+        }
+        Ok(())
     }
 }
 
 struct Fetch {
+    wanted: Wanted,
     waiting: Vec<Command>,
-    bytes: Vec<u8>,
-    attempt: Option<Uuid>,
-    order: u64,
+    stage: Stage,
     until: Instant,
+}
+
+enum Stage {
+    Queued,
+    Reading { attempt: Uuid, bytes: Vec<u8> },
+    Saving(Uuid),
 }
 
 impl Runtime {
@@ -66,57 +92,43 @@ impl Runtime {
             return Err(Error::NotFound);
         }
         if let Some(file) = kept(&self.coming.folder, name, *small) {
-            self.picture_answered(vec![command.clone()], &Ok(file));
+            self.picture_answered(command, &Ok(file));
             return Ok(());
         }
-        let wanted = Wanted {
-            pipe,
-            name: name.clone(),
-            small: *small,
-        };
-        self.coming.asked += 1;
-        let order = self.coming.asked;
-        self.coming
-            .pictures
-            .entry(wanted)
-            .or_insert_with(|| Fetch {
-                waiting: Vec::new(),
-                bytes: Vec::new(),
-                attempt: None,
-                order,
-                until: Instant::now() + PATIENCE,
-            })
-            .waiting
-            .push(command.clone());
+        self.coming.enqueue(
+            Wanted {
+                pipe,
+                name: name.clone(),
+                small: *small,
+            },
+            command,
+        )?;
         self.ask_for_pictures();
         Ok(())
     }
 
     fn ask_for_pictures(&mut self) {
-        let mut coming = self
-            .coming
-            .pictures
-            .values()
-            .filter(|fetch| fetch.attempt.is_some())
-            .count();
-        let mut next = self
+        let mut active = self
             .coming
             .pictures
             .iter()
-            .filter(|(_, fetch)| fetch.attempt.is_none())
-            .map(|(wanted, fetch)| (fetch.order, wanted.clone()))
-            .collect::<Vec<_>>();
-        next.sort_unstable_by_key(|(order, _)| *order);
-        for (_, wanted) in next {
-            if coming >= MOST_COMING {
-                return;
+            .filter(|f| !matches!(f.stage, Stage::Queued))
+            .count();
+        for index in 0..self.coming.pictures.len() {
+            if active >= MOST_COMING {
+                break;
             }
-            if let Some(attempt) = self.ask_for_part(&wanted, 0) {
-                if let Some(fetch) = self.coming.pictures.get_mut(&wanted) {
-                    fetch.attempt = Some(attempt);
-                    fetch.until = Instant::now() + PATIENCE;
-                }
-                coming += 1;
+            let fetch = &self.coming.pictures[index];
+            if matches!(fetch.stage, Stage::Queued)
+                && let Some(attempt) = self.ask_for_part(&fetch.wanted, 0)
+            {
+                let fetch = &mut self.coming.pictures[index];
+                fetch.stage = Stage::Reading {
+                    attempt,
+                    bytes: Vec::new(),
+                };
+                fetch.until = Instant::now() + PATIENCE;
+                active += 1;
             }
         }
     }
@@ -136,89 +148,95 @@ impl Runtime {
             name: part.name,
             small: part.small,
         };
-        let Some(fetch) = self.coming.pictures.get_mut(&wanted) else {
+        let Some(index) = self.coming.pictures.iter().position(|f| f.wanted == wanted) else {
             return;
         };
-        if attempt.is_none() || fetch.attempt != attempt || part.offset != fetch.bytes.len() as u64
-        {
+        let fetch = &mut self.coming.pictures[index];
+        let Stage::Reading {
+            attempt: current,
+            bytes,
+        } = &mut fetch.stage
+        else {
+            return;
+        };
+        if Some(*current) != attempt || part.offset != bytes.len() as u64 {
             return;
         }
         if part.total == 0
             || part.total > MOST_FILE_BYTES as u64
             || (part.data.is_empty() && part.offset != part.total)
-            || crate::canvas::append_part(&part.data, &mut fetch.bytes, part.total as usize)
-                .is_err()
+            || crate::canvas::append_part(&part.data, bytes, part.total as usize).is_err()
         {
-            self.picture_failed(&wanted);
+            self.finish_picture(index, Err(gone()));
             return;
         }
         fetch.until = Instant::now() + PATIENCE;
-        let have = fetch.bytes.len() as u64;
+        let have = bytes.len() as u64;
         if have < part.total {
-            if self.ask_for_part(&wanted, have).is_none() {
-                self.picture_failed(&wanted);
+            if self.ask_for_part(&wanted, have) != attempt {
+                self.finish_picture(index, Err(gone()));
             }
             return;
         }
-        let Some(fetch) = self.coming.pictures.remove(&wanted) else {
-            return;
-        };
+        // Keep this slot through the disk write so concurrent viewers share its result.
+        let ticket = Uuid::now_v7();
+        let bytes = std::mem::take(bytes);
+        fetch.stage = Stage::Saving(ticket);
         let folder = self.coming.folder.clone();
-        let (name, small, bytes, waiting) = (wanted.name, wanted.small, fetch.bytes, fetch.waiting);
         self.spawn(async move {
-            let file = tokio::task::spawn_blocking(move || keep(&folder, &name, small, &bytes))
-                .await
-                .unwrap_or_else(|error| {
-                    Err(Error::Other(format!("The picture was not kept: {error}")))
-                });
-            Completion::ChatPicture {
-                commands: waiting,
-                file,
-            }
+            let file = tokio::task::spawn_blocking(move || {
+                keep(&folder, &wanted.name, wanted.small, &bytes)
+            })
+            .await
+            .unwrap_or_else(|error| {
+                Err(Error::Other(format!("The picture was not kept: {error}")))
+            });
+            Completion::ChatPicture { ticket, file }
         });
-        self.ask_for_pictures();
     }
 
-    fn picture_failed(&mut self, wanted: &Wanted) {
-        if let Some(fetch) = self.coming.pictures.remove(wanted) {
-            self.picture_answered(fetch.waiting, &Err(gone()));
+    pub(super) fn picture_saved(&mut self, ticket: Uuid, file: Result<PathBuf>) {
+        if let Some(index) = self
+            .coming
+            .pictures
+            .iter()
+            .position(|f| matches!(f.stage, Stage::Saving(id) if id == ticket))
+        {
+            self.finish_picture(index, file);
+        }
+    }
+
+    fn finish_picture(&mut self, index: usize, file: Result<PathBuf>) {
+        for command in self.coming.pictures.remove(index).waiting {
+            self.picture_answered(&command, &file);
         }
         self.ask_for_pictures();
     }
 
-    pub(super) fn picture_answered(&self, commands: Vec<Command>, file: &Result<PathBuf>) {
-        for command in commands {
-            match file {
-                Ok(file) => {
-                    let mut value = super::answer(&command, Ok(()));
-                    value["file"] = json!(file);
-                    self.emit(value);
-                }
-                Err(error) => self.error(&command, error),
+    fn picture_answered(&self, command: &Command, file: &Result<PathBuf>) {
+        match file {
+            Ok(file) => {
+                let mut value = super::answer(command, Ok(()));
+                value["file"] = json!(file);
+                self.emit(value);
             }
+            Err(error) => self.error(command, error),
         }
     }
 
     pub(super) fn expire_pictures(&mut self) {
-        if self.coming.pictures.is_empty() {
-            return;
-        }
         let now = Instant::now();
-        let lost = self
-            .coming
-            .pictures
-            .iter()
-            .filter(|(wanted, fetch)| {
-                fetch.until <= now
-                    || fetch
-                        .attempt
-                        .is_some_and(|attempt| !self.carries(wanted.pipe, attempt))
-                    || !self.is_chat(wanted.pipe)
-            })
-            .map(|(wanted, _)| wanted.clone())
-            .collect::<Vec<_>>();
-        for wanted in &lost {
-            self.picture_failed(wanted);
+        for index in (0..self.coming.pictures.len()).rev() {
+            let fetch = &self.coming.pictures[index];
+            let pipe = fetch.wanted.pipe;
+            if fetch.until <= now
+                || !self.is_chat(pipe)
+                || matches!(fetch.stage, Stage::Reading { attempt, .. } if !self.carries(pipe, attempt))
+            {
+                for command in self.coming.pictures.remove(index).waiting {
+                    self.picture_answered(&command, &Err(gone()));
+                }
+            }
         }
         self.ask_for_pictures();
     }
