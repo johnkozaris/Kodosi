@@ -3,7 +3,7 @@ import { BadgeCheck } from "lucide-react";
 import { type KeyboardEvent, lazy, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 
-import { buttonClass } from "../../parts/button";
+import { WideButton } from "../../parts/button";
 import { cn } from "../../parts/cn";
 import { Avatar } from "../../parts/person";
 import { composingKey, Go, rule, SignOutOthers, TextRow } from "../../parts/rows";
@@ -194,7 +194,6 @@ function Steps({ kcContext, attributes }: { kcContext: Joins; attributes: Attrib
   const invalid = (field: string) => found?.field === field;
   const isConfirmed = (attribute: Attribute) => attribute.name === "email" && !!confirmed;
 
-  const press = askOnPress(check);
   const finishing = (
     <>
       {joins?.termsAcceptanceRequired && (
@@ -206,17 +205,7 @@ function Steps({ kcContext, attributes }: { kcContext: Joins; attributes: Attrib
       )}
       <PersonCheckRow check={check} />
       <div className={cn(rule, "p-3")}>
-        <button
-          type="submit"
-          {...press}
-          className={buttonClass({
-            variant: "primary",
-            size: "lg",
-            className: cn("w-full", press.className),
-          })}
-        >
-          {say(finish)}
-        </button>
+        <WideButton {...askOnPress(check)}>{say(finish)}</WideButton>
       </div>
     </>
   );

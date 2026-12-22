@@ -163,7 +163,7 @@ export function RecoveryConfig({
   const list = codes.generatedRecoveryAuthnCodesList;
   const text = list.map((code, i) => `${i + 1}: ${code}`).join("\n");
   const form = "kc-recovery-codes-settings-form";
-  const action = buttonClass({ variant: "ghost", size: "sm" });
+  const action = buttonClass("ghost", "sm");
 
   useEffect(() => {
     if (!copied) return;

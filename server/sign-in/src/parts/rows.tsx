@@ -13,6 +13,7 @@ import {
 import { flushSync } from "react-dom";
 
 import { say } from "../login/i18n";
+import { Press } from "./button";
 import { cn } from "./cn";
 import { NOTE_ID } from "./text";
 
@@ -164,93 +165,57 @@ export function SignOutOthers({ shown }: { shown: boolean | undefined }) {
   return <SwitchRow {...field} label={say("kdsSignOutOthers")} defaultChecked />;
 }
 
+function RowText({ title, detail }: { title: ReactNode; detail?: ReactNode }) {
+  return (
+    <span className="min-w-0 flex-1">
+      <span className="line-clamp-2 text-[14.5px] font-medium wrap-anywhere text-ink">{title}</span>
+      {detail && (
+        <span className="line-clamp-2 text-footnote wrap-anywhere text-ink-muted">{detail}</span>
+      )}
+    </span>
+  );
+}
+
+interface RowProps {
+  tile: ReactNode;
+  title: ReactNode;
+  detail?: ReactNode;
+  end?: ReactNode;
+}
+
+/** A row that is one press. */
 export function ActionRow({
   tile,
   title,
   detail,
-  href,
-  target,
-  rel,
   end,
-  ...button
-}: {
-  tile: ReactNode;
-  title: ReactNode;
-  detail?: ReactNode;
-  href?: string;
-  target?: string;
-  rel?: string;
-  end?: ReactNode;
-} & Omit<ComponentProps<"button">, "title" | "className">) {
-  const inside = (
-    <>
+  ...press
+}: RowProps & Omit<ComponentProps<typeof Press>, "title">) {
+  return (
+    <Press
+      {...press}
+      className={cn(
+        rule,
+        "group flex min-h-14 w-full items-center gap-3 py-2 pr-4 pl-4 text-left transition-colors duration-200 before:left-[58px] hover:bg-lifted focus-visible:-outline-offset-2 focus-visible:first:rounded-t-[20px] focus-visible:last:rounded-b-[20px] disabled:pointer-events-none disabled:opacity-45",
+      )}
+    >
       {tile}
-      <span className="min-w-0 flex-1">
-        <span className="line-clamp-2 text-[14.5px] font-medium wrap-anywhere text-ink">
-          {title}
-        </span>
-        {detail && (
-          <span className="line-clamp-2 text-footnote wrap-anywhere text-ink-muted">{detail}</span>
-        )}
-      </span>
+      <RowText title={title} detail={detail} />
       {end ?? (
         <ChevronRight className="size-4 shrink-0 text-ink-faint transition-transform duration-200 ease-out group-hover:translate-x-0.5" />
       )}
-    </>
-  );
-  const look = cn(
-    rule,
-    "group flex min-h-14 w-full items-center gap-3 py-2 pr-4 pl-4 text-left transition-colors duration-200 before:left-[58px] hover:bg-lifted focus-visible:-outline-offset-2 focus-visible:first:rounded-t-[20px] focus-visible:last:rounded-b-[20px] disabled:pointer-events-none disabled:opacity-45",
-  );
-  return href ? (
-    <a
-      href={href}
-      id={button.id}
-      target={target}
-      rel={rel}
-      onClick={button.onClick as ComponentProps<"a">["onClick"]}
-      className={look}
-    >
-      {inside}
-    </a>
-  ) : (
-    <button type="submit" {...button} className={look}>
-      {inside}
-    </button>
+    </Press>
   );
 }
 
-export function ItemRow({
-  tile,
-  title,
-  detail,
-  end,
-}: {
-  tile: ReactNode;
-  title: ReactNode;
-  detail?: ReactNode;
-  end?: ReactNode;
-}) {
+/** A row that says something and can have buttons at its end. */
+export function ItemRow({ tile, title, detail, end }: RowProps) {
   return (
     <div
       className={cn(rule, "flex min-h-14 items-center gap-3 py-2 pr-2.5 pl-4 before:left-[58px]")}
     >
       {tile}
-      <span className="min-w-0 flex-1">
-        <span className="line-clamp-2 text-[14.5px] font-medium wrap-anywhere text-ink">
-          {title}
-        </span>
-        {detail && (
-          <span
-            className={cn(
-              "text-footnote text-ink-muted",
-              typeof detail === "string" ? "line-clamp-2 wrap-anywhere" : "block",
-            )}
-          >
-            {detail}
-          </span>
-        )}
-      </span>
+      <RowText title={title} detail={detail} />
       {end && <span className="flex shrink-0 items-center gap-1">{end}</span>}
     </div>
   );

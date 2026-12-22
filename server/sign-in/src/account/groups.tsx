@@ -305,10 +305,7 @@ export function LinkedAccounts({
               </span>
             }
             title={displayName}
-            detail={
-              connected &&
-              linkedUsername && <span className="block truncate">{linkedUsername}</span>
-            }
+            detail={connected && linkedUsername}
             end={
               <RowAction
                 aria-label={`${action}: ${displayName}`}

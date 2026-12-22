@@ -1,7 +1,7 @@
 import type { ComponentProps, ReactNode } from "react";
 
 import { plain, say } from "../login/i18n";
-import { buttonClass } from "./button";
+import { buttonClass, Press } from "./button";
 import { cn } from "./cn";
 
 export const NOTE_ID = "page-note";
@@ -64,22 +64,18 @@ export function CancelAction({ children = say("kdsCancel"), ...button }: Compone
   );
 }
 
-const way = "h-11 w-full min-w-0 gap-2.5 px-3 text-[14.5px]";
-
 export function Way({
   icon,
   children,
-  href,
   mark,
-  ...props
-}: {
-  icon?: ReactNode;
-  children: ReactNode;
-  href?: string;
-  mark?: string | undefined;
-} & Omit<ComponentProps<"button">, "children">) {
-  const inside = (
-    <>
+  ...press
+}: { icon?: ReactNode; mark?: string | undefined } & ComponentProps<typeof Press>) {
+  return (
+    <Press
+      type="button"
+      {...press}
+      className={buttonClass("secondary", "md", "h-11 w-full min-w-0 gap-2.5 px-3 text-[14.5px]")}
+    >
       {icon}
       <span className="truncate">{children}</span>
       {mark && (
@@ -87,25 +83,6 @@ export function Way({
           <span className="sr-only">{mark}</span>
         </span>
       )}
-    </>
-  );
-  const look = buttonClass({ variant: "secondary", className: way });
-  if (href) {
-    return (
-      <a
-        href={href}
-        id={props.id}
-        aria-label={props["aria-label"]}
-        onClick={props.onClick as never}
-        className={look}
-      >
-        {inside}
-      </a>
-    );
-  }
-  return (
-    <button type="button" {...props} className={look}>
-      {inside}
-    </button>
+    </Press>
   );
 }

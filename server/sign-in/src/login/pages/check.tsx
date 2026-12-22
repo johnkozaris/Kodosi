@@ -1,4 +1,4 @@
-import { buttonClass } from "../../parts/button";
+import { WideButton } from "../../parts/button";
 import { cn } from "../../parts/cn";
 import { rule } from "../../parts/rows";
 import { QuietLink } from "../../parts/text";
@@ -25,15 +25,9 @@ export function CheckPage(
       <form id={form} action={url.loginAction} method="post" onSubmit={check.hold}>
         <PersonCheckRow check={check} />
         <div className={cn(rule, "p-3")}>
-          <button
-            type="submit"
-            name="login"
-            id="kc-login"
-            value="true"
-            className={buttonClass({ variant: "primary", size: "lg", className: "w-full" })}
-          >
+          <WideButton name="login" id="kc-login" value="true">
             {say("kdsContinue")}
-          </button>
+          </WideButton>
         </div>
       </form>
     </Stage>

@@ -1,7 +1,7 @@
 import { Check } from "lucide-react";
 import { useEffect, useState } from "react";
 
-import { buttonClass } from "../../parts/button";
+import { YesOrNo } from "../../parts/button";
 import { cn } from "../../parts/cn";
 import { CodeCells, CodeTiles } from "../../parts/code";
 import { rule } from "../../parts/rows";
@@ -101,25 +101,10 @@ export function Grant({ url, oauth, client }: Page<"login-oauth-grant.ftl">) {
         className={cn(rule, "flex justify-end gap-2 p-3")}
       >
         <input type="hidden" name="code" value={oauth.code} />
-        <button
-          type="submit"
-          name="cancel"
-          id="kc-cancel"
-          value="true"
-          className={buttonClass({ variant: "ghost" })}
-        >
-          {say(code ? "kdsNotSame" : "kdsCancel")}
-        </button>{" "}
-        {/* Without autofocus, a stray keypress cannot connect a computer. */}
-        <button
-          type="submit"
-          name="accept"
-          id="kc-login"
-          value="true"
-          className={buttonClass({ variant: "primary", className: "px-6" })}
-        >
-          {say(app ? "kdsConnect" : "kdsGrantAllow")}
-        </button>
+        <YesOrNo
+          yes={{ id: "kc-login", children: say(app ? "kdsConnect" : "kdsGrantAllow") }}
+          no={{ id: "kc-cancel", children: say(code ? "kdsNotSame" : "kdsCancel") }}
+        />
       </form>
     </Stage>
   );

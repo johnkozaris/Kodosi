@@ -1,6 +1,6 @@
 import { use, useMemo, useState } from "react";
 
-import { buttonClass } from "../../parts/button";
+import { YesOrNo } from "../../parts/button";
 import { cn } from "../../parts/cn";
 import { rule, SwitchRow } from "../../parts/rows";
 import { QuietButton } from "../../parts/text";
@@ -43,7 +43,7 @@ export function AcceptTerms({
             {say("kdsAcceptTerms")}
             {html && short && (
               <span
-                className="prose-terms mt-0.5 block text-footnote text-ink-muted"
+                className="prose-terms mt-0.5 block text-footnote"
                 dangerouslySetInnerHTML={{ __html: html }}
               />
             )}
@@ -95,24 +95,10 @@ export function Terms({ url }: Page<"terms.ftl">) {
         method="post"
         className={cn("flex justify-end gap-2 p-3", html && rule)}
       >
-        <button
-          type="submit"
-          name="cancel"
-          id="kc-decline"
-          value="true"
-          className={buttonClass({ variant: "ghost" })}
-        >
-          {say("kdsDecline")}
-        </button>
-        <button
-          type="submit"
-          name="accept"
-          id="kc-accept"
-          value="true"
-          className={buttonClass({ variant: "primary", className: "px-6" })}
-        >
-          {say("kdsAccept")}
-        </button>
+        <YesOrNo
+          yes={{ id: "kc-accept", children: say("kdsAccept") }}
+          no={{ id: "kc-decline", children: say("kdsDecline") }}
+        />
       </form>
     </Stage>
   );

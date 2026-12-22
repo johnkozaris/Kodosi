@@ -10,7 +10,7 @@ import {
 } from "lucide-react";
 import { type ComponentProps, useEffect } from "react";
 
-import { buttonClass } from "../../parts/button";
+import { WideButton } from "../../parts/button";
 import { cn } from "../../parts/cn";
 import { ActionRow, rule } from "../../parts/rows";
 import { CancelAction, QuietLink } from "../../parts/text";
@@ -204,14 +204,10 @@ export function DeleteAccount({ url, triggered_from_aia }: Page<"delete-account-
       </ul>
       <form id={form} action={url.loginAction} method="post" className={cn(rule, "p-3")}>
         {/* Without autofocus, a stray keypress cannot delete the account. */}
-        <button
-          type="submit"
-          id="kc-delete"
-          className={buttonClass({ variant: "danger", size: "lg", className: "w-full" })}
-        >
+        <WideButton variant="danger" id="kc-delete">
           <Trash />
           {say("kdsDelete")}
-        </button>
+        </WideButton>
       </form>
     </Stage>
   );

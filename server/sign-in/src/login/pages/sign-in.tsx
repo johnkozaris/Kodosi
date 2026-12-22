@@ -3,7 +3,7 @@ import { FingerprintPattern } from "lucide-react";
 import { useState } from "react";
 
 import { BrandMark } from "../../parts/brands";
-import { buttonClass } from "../../parts/button";
+import { WideButton } from "../../parts/button";
 import { CodeTiles } from "../../parts/code";
 import { Go, PasswordRow, SwitchRow, TextRow } from "../../parts/rows";
 import { Note, QuietLink, Way } from "../../parts/text";
@@ -132,14 +132,9 @@ export function SignIn(kcContext: Page<"login.ftl" | "login-username.ftl" | "log
           )}
           {!asksName && !secret && (
             <div className="p-3">
-              <button
-                type="submit"
-                name="login"
-                id="kc-login"
-                className={buttonClass({ variant: "primary", size: "lg", className: "w-full" })}
-              >
+              <WideButton name="login" id="kc-login">
                 {say("kdsContinue")}
-              </button>
+              </WideButton>
             </div>
           )}
           {asksName && named.realm.rememberMe && (
