@@ -1,5 +1,6 @@
 pub mod diff;
 mod map;
+pub mod merge;
 mod node;
 mod replace;
 mod resolved;
