@@ -199,7 +199,8 @@ data class ChatRelay(
     val agentLabel: String = "",
     val session: String = "",
     val project: String = "",
-    val count: Int = 0
+    val count: Int = 0,
+    val sessionId: String? = null
 )
 
 @Serializable

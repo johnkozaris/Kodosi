@@ -9,6 +9,7 @@ const MOST_FOLDER: usize = 200;
 const PREFIX: &str = "[Kodosi] ";
 const FROM: &str = "Message from ";
 const AGENT_OF: &str = " (agent of ";
+const SESSION_ID: &str = ", id ";
 const SESSION: &str = ", session \"";
 const PROJECT: &str = " in the project \"";
 const BATCH: &str = " messages in the project \"";
@@ -33,6 +34,7 @@ pub(crate) enum Sender {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Place {
+    pub id: Uuid,
     pub name: String,
     pub folder: Option<String>,
 }
@@ -48,10 +50,13 @@ pub(crate) struct Mention {
 }
 
 pub(crate) fn mention_line(mentions: &[Mention]) -> Option<String> {
-    let project = name(&mentions.first()?.project);
+    let first = mentions.first()?;
+    let project = name(&first.project);
+    let id = first.project_id;
+    let post = format!("{} --project {id}.", POST.trim_end_matches('.'));
     if let [mention] = mentions {
         return Some(format!(
-            "{PREFIX}{FROM}{}{PROJECT}{project}\": \"{}\"{POST}{JUDGMENT}it.",
+            "{PREFIX}{FROM}{}{PROJECT}{project}\": \"{}\"{post}{JUDGMENT}it.",
             describe(&mention.from, true),
             plain(&mention.text, MOST_TEXT)
         ));
@@ -65,7 +70,7 @@ pub(crate) fn mention_line(mentions: &[Mention]) -> Option<String> {
         }
     }
     Some(format!(
-        "{PREFIX}{}{BATCH}{project}{AUTHORS}{}{READ}{}.{POST}{JUDGMENT}them.",
+        "{PREFIX}{}{BATCH}{project}{AUTHORS}{}{READ}{} --project {id}.{post}{JUDGMENT}them.",
         mentions.len(),
         listed(&authors),
         first.saturating_sub(1)
@@ -77,7 +82,7 @@ pub(crate) fn message_line(from: &Sender, text: &str) -> String {
         Sender::Agent {
             terminal: Some(place),
             ..
-        } => format!("{REPLY}{}{REPLY_END}", name(&place.name)),
+        } => format!("{REPLY}{}{REPLY_END}", place.id),
         _ => String::new(),
     };
     format!(
@@ -101,7 +106,11 @@ fn describe(from: &Sender, with_place: bool) -> String {
         } => {
             let mut who = format!("{}{AGENT_OF}{}", name(agent), name(person));
             if with_place && let Some(place) = terminal {
-                who.push_str(&format!("{SESSION}{}\"", name(&place.name)));
+                who.push_str(&format!(
+                    "{SESSION_ID}{}{SESSION}{}\"",
+                    place.id,
+                    name(&place.name)
+                ));
                 if let Some(folder) = &place.folder {
                     who.push_str(", folder ");
                     who.push_str(&plain(folder, MOST_FOLDER));
@@ -144,8 +153,17 @@ pub(super) fn parse(text: &str) -> Option<(String, ChatRelay)> {
     }
 }
 
+fn project_reply(rest: &str) -> Option<(&str, Option<&str>)> {
+    if let Some(core) = rest.strip_suffix(POST) {
+        return Some((core, None));
+    }
+    let (core, id) = rest.strip_suffix('.')?.rsplit_once(" --project ")?;
+    Uuid::parse_str(id).ok()?;
+    Some((core.strip_suffix(POST.trim_end_matches('.'))?, Some(id)))
+}
+
 fn single_relay(rest: &str) -> Option<(String, ChatRelay)> {
-    let (core, is_project, reply_session) = if let Some(before) = rest.strip_suffix(POST) {
+    let (core, is_project, reply_session) = if let Some((before, _)) = project_reply(rest) {
         (before, true, None)
     } else if let Some(before_end) = rest.strip_suffix(REPLY_END) {
         let (before_reply, sess) = before_end.rsplit_once(REPLY)?;
@@ -167,21 +185,17 @@ fn single_relay(rest: &str) -> Option<(String, ChatRelay)> {
         let (header, body) = core.split_once(": \"")?;
         (header, "", body)
     };
-    let (person, agent, agent_label, session) = parse_sender(from_desc, reply_session);
-    if person.is_empty() && agent_label.is_empty() {
+    let mut relay = parse_sender(from_desc, reply_session);
+    if let (Some(reply), Some(id)) = (reply_session, relay.session_id.as_deref())
+        && reply != id
+    {
         return None;
     }
-    Some((
-        body.to_owned(),
-        ChatRelay {
-            person: start_of(&person, MOST_TARGET).to_owned(),
-            agent: start_of(&agent, MOST_TARGET).to_owned(),
-            agent_label: start_of(&agent_label, MOST_TARGET).to_owned(),
-            session: start_of(&session, MOST_TARGET).to_owned(),
-            project: start_of(project, MOST_TARGET).to_owned(),
-            count: 0,
-        },
-    ))
+    if relay.person.is_empty() && relay.agent_label.is_empty() {
+        return None;
+    }
+    relay.project = start_of(project, MOST_TARGET).to_owned();
+    Some((body.to_owned(), relay))
 }
 
 fn split_project_header(core: &str) -> Option<(&str, &str)> {
@@ -208,7 +222,13 @@ fn split_agent_header<'a>(
     }
     let after_start = agent_idx + AGENT_OF.len();
     let search_from = if let Some(sess) = reply_session {
-        let marker = format!("{SESSION}{sess}\"");
+        let marker = if Uuid::parse_str(sess).is_ok()
+            && core[after_start..].contains(&format!("{SESSION_ID}{sess}{SESSION}"))
+        {
+            format!("{SESSION_ID}{sess}{SESSION}")
+        } else {
+            format!("{SESSION}{sess}\"")
+        };
         let rel = core[after_start..].find(&marker)?;
         after_start + rel + marker.len()
     } else {
@@ -220,7 +240,7 @@ fn split_agent_header<'a>(
 }
 
 fn batch_relay(rest: &str) -> Option<(String, ChatRelay)> {
-    let before_reply = rest.strip_suffix(POST)?;
+    let (before_reply, project_id) = project_reply(rest)?;
     let (count_str, after_count) = before_reply.split_once(BATCH)?;
     let count: u32 = count_str.parse().ok()?;
     if count < 2 {
@@ -229,6 +249,10 @@ fn batch_relay(rest: &str) -> Option<(String, ChatRelay)> {
     let (project, after_project) = after_count.split_once(AUTHORS)?;
     let (authors, since) = after_project.rsplit_once(READ)?;
     let since = since.strip_suffix('.')?;
+    let since = match project_id {
+        Some(id) => since.strip_suffix(id)?.strip_suffix(" --project ")?,
+        None => since,
+    };
     if since.is_empty() || !since.bytes().all(|b| b.is_ascii_digit()) {
         return None;
     }
@@ -236,40 +260,46 @@ fn batch_relay(rest: &str) -> Option<(String, ChatRelay)> {
         String::new(),
         ChatRelay {
             person: start_of(authors, MOST_TARGET).to_owned(),
-            agent: String::new(),
-            agent_label: String::new(),
-            session: String::new(),
             project: start_of(project, MOST_TARGET).to_owned(),
             count,
+            ..Default::default()
         },
     ))
 }
 
-fn parse_sender(desc: &str, reply_session: Option<&str>) -> (String, String, String, String) {
-    if let Some((agent_label, details)) =
-        desc.strip_suffix(')').and_then(|s| s.split_once(AGENT_OF))
+fn parse_sender(desc: &str, reply_session: Option<&str>) -> ChatRelay {
+    let Some((label, details)) = desc.strip_suffix(')').and_then(|s| s.split_once(AGENT_OF)) else {
+        return ChatRelay {
+            person: start_of(desc, MOST_TARGET).to_owned(),
+            ..Default::default()
+        };
+    };
+    let (person, session) = if let Some(sess) = reply_session
+        && let Some((who, _)) = details.split_once(&format!("{SESSION}{sess}\""))
     {
-        let (person, session) = if let Some(sess) = reply_session
-            && let Some((who, _)) = details.split_once(&format!("{SESSION}{sess}\""))
-        {
-            (who.to_owned(), sess.to_owned())
-        } else if let Some((who, after_session)) = details.split_once(SESSION) {
-            let sess = if let Some((name, _)) = after_session.split_once("\", folder ") {
-                name
-            } else {
-                after_session.strip_suffix('"').unwrap_or(after_session)
-            };
-            (who.to_owned(), sess.to_owned())
-        } else {
-            (details.to_owned(), String::new())
+        (who, sess)
+    } else if let Some((who, rest)) = details.split_once(SESSION) {
+        let session = match rest.split_once("\", folder ") {
+            Some((name, _)) => name,
+            None => rest.strip_suffix('"').unwrap_or(rest),
         };
-        let person = if person == LOCAL_PERSON {
-            String::new()
-        } else {
-            person
-        };
-        let agent = labeled(agent_label);
-        return (person, agent, agent_label.to_owned(), session);
+        (who, session)
+    } else {
+        (details, "")
+    };
+    let (person, session_id) = match person.rsplit_once(SESSION_ID) {
+        Some((who, id)) if !session.is_empty() && Uuid::parse_str(id).is_ok() => {
+            (who, Some(id.to_owned()))
+        }
+        _ => (person, None),
+    };
+    let person = if person == LOCAL_PERSON { "" } else { person };
+    ChatRelay {
+        person: start_of(person, MOST_TARGET).to_owned(),
+        agent: labeled(label),
+        agent_label: start_of(label, MOST_TARGET).to_owned(),
+        session: start_of(session, MOST_TARGET).to_owned(),
+        session_id,
+        ..Default::default()
     }
-    (desc.to_owned(), String::new(), String::new(), String::new())
 }

@@ -41,6 +41,24 @@ void appendPictures(QVariantList& list, QSet<QString>& seen, const QVariantList&
     }
 }
 
+QString peerSession(const QJsonArray& peers, const QString& name, const QJsonValue& id = {})
+{
+    QString unique;
+    for (const auto& entry : peers) {
+        const auto peer = entry.toObject();
+        const auto terminal = text(peer, "terminal");
+        if (!id.isNull() && !id.isUndefined()) {
+            if (id == terminal)
+                return terminal;
+        } else if (!name.isEmpty() && name.compare(text(peer, "name"), Qt::CaseInsensitive) == 0) {
+            if (!unique.isEmpty())
+                return {};
+            unique = terminal;
+        }
+    }
+    return unique;
+}
+
 QStringList fileNames(const QJsonObject& message)
 {
     QStringList names;
@@ -247,9 +265,17 @@ void insertClose(QVariantMap& line, const QJsonObject& close)
         { QStringLiteral("worked"), ms > 0 ? SessionChat::tr("worked for %1").arg(ChatWords::duration(ms)) : QString {} } });
 }
 
-void insertMentions(QVariantMap& shown, const QJsonObject& said)
+void insertMentions(QVariantMap& shown, const QJsonObject& said, const QJsonArray& peers)
 {
-    shown.insert(QStringLiteral("mentions"), said.value(QStringLiteral("mentions")).toArray().toVariantList());
+    QVariantList targets;
+    for (const auto& entry : said.value(QStringLiteral("mentions")).toArray()) {
+        const auto mention = entry.toObject();
+        const auto name = text(mention, "name");
+        targets.append(QVariantMap { { QStringLiteral("id"), peerSession(peers, name) },
+            { QStringLiteral("name"), name }, { QStringLiteral("kind"), QStringLiteral("terminal") },
+            { QStringLiteral("program"), text(mention, "agent") } });
+    }
+    shown.insert(QStringLiteral("mentions"), targets);
     if (said.value(QStringLiteral("handoff")).isObject())
         shown.insert(QStringLiteral("handoff"), said.value(QStringLiteral("handoff")).toObject().toVariantMap());
 }
@@ -719,31 +745,12 @@ void SessionChat::shape()
                 { QStringLiteral("byName"), text(by, "name") }, { QStringLiteral("pictures"), pictures },
                 { QStringLiteral("files"), fileNames(values) } });
             if (const auto relay = values.value(QStringLiteral("relay")).toObject(); !relay.isEmpty()) {
-                const auto session = text(relay, "session");
-                QString sessionId;
-                if (!session.isEmpty()) {
-                    for (const auto& entry : std::as_const(m_peers)) {
-                        const auto peer = entry.toMap();
-                        const auto peerName = peer.value(QStringLiteral("name")).toString();
-                        if (peerName == session || peerName.compare(session, Qt::CaseInsensitive) == 0) {
-                            sessionId = peer.value(QStringLiteral("terminal")).toString();
-                            if (peerName == session)
-                                break;
-                        }
-                    }
-                }
-                line.insert(QStringLiteral("relay"),
-                    QVariantMap {
-                        { QStringLiteral("person"), text(relay, "person") },
-                        { QStringLiteral("agent"), text(relay, "agent") },
-                        { QStringLiteral("agentLabel"), text(relay, "agentLabel") },
-                        { QStringLiteral("session"), session },
-                        { QStringLiteral("sessionId"), sessionId },
-                        { QStringLiteral("project"), text(relay, "project") },
-                        { QStringLiteral("count"), relay.value(QStringLiteral("count")).toInt() },
-                    });
+                auto shown = relay.toVariantMap();
+                shown.insert(QStringLiteral("sessionId"),
+                    peerSession(m_chat->peers, text(relay, "session"), relay.value(QStringLiteral("sessionId"))));
+                line.insert(QStringLiteral("relay"), shown);
             }
-            insertMentions(line, values);
+            insertMentions(line, values, m_chat->peers);
             out.addToAlbum(pictures);
         } else if (row.kind == QStringLiteral("pictures")) {
             const auto values = body(row.item);
@@ -819,7 +826,7 @@ void SessionChat::shape()
             { QStringLiteral("terminal"), waiting.value(QStringLiteral("terminal")).toBool() },
             { QStringLiteral("given"), text(waiting, "given") }, { QStringLiteral("pictures"), pictures },
             { QStringLiteral("files"), fileNames(waiting) } };
-        insertMentions(entry, waiting);
+        insertMentions(entry, waiting, m_chat->peers);
         queued.append(entry);
         out.addToAlbum(pictures);
     }

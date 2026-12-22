@@ -393,7 +393,7 @@ Item {
                     id: mine
 
                     text: entry.line.text || ""
-                    parts: Mentions.said(mine.text, Mentions.mentionTargets(entry.line.mentions || [], root.chat.peers))
+                    parts: Mentions.said(mine.text, entry.line.mentions || [])
                     handoff: entry.line.handoff || null
                     pictures: entry.line.pictures || []
                     files: entry.line.files || []
@@ -426,7 +426,7 @@ Item {
                     readonly property string agentName: relay.agentLabel || relay.agent || ""
                     readonly property string text: entry.line.text || ""
                     readonly property var parts: Mentions.said(relayed.text,
-                        Mentions.mentionTargets(entry.line.mentions || [], root.chat.peers))
+                        entry.line.mentions || [])
                     readonly property color stripeColor: isAgent
                         ? Identity.accountTint(Models.DesktopSettings.agentOf(agentKey), -1)
                         : (relay.project || "").length > 0 ? root.look.accent : root.look.hairline
@@ -686,7 +686,7 @@ Item {
 
                     readonly property string text: entry.line.text || ""
                     readonly property var parts: Mentions.said(other.text,
-                        Mentions.mentionTargets(entry.line.mentions || [], root.chat.peers))
+                        entry.line.mentions || [])
 
                     implicitHeight: otherCol.implicitHeight
                     Accessible.role: Accessible.StaticText

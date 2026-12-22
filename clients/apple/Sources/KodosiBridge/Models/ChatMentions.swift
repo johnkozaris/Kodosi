@@ -5,11 +5,12 @@ public struct ChatRelay: Decodable, Equatable, Sendable {
     public let agent: String
     public let agentLabel: String
     public let session: String
+    public let sessionId: String?
     public let project: String
     public let count: Int
 
     private enum Key: String, CodingKey {
-        case person, agent, agentLabel, session, project, count
+        case person, agent, agentLabel, session, sessionId, project, count
     }
 
     public init(from decoder: any Decoder) throws {
@@ -18,6 +19,7 @@ public struct ChatRelay: Decodable, Equatable, Sendable {
         agent = try fields.decodeIfPresent(String.self, forKey: .agent) ?? ""
         agentLabel = try fields.decodeIfPresent(String.self, forKey: .agentLabel) ?? ""
         session = try fields.decodeIfPresent(String.self, forKey: .session) ?? ""
+        sessionId = try fields.decodeIfPresent(String.self, forKey: .sessionId)
         project = try fields.decodeIfPresent(String.self, forKey: .project) ?? ""
         count = try fields.decodeIfPresent(Int.self, forKey: .count) ?? 0
     }

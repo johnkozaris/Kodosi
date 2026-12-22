@@ -27,11 +27,6 @@ QtObject {
         return peers.map(peer => ({ id: peer.terminal, name: peer.name, detail: peer.place, kind: "terminal", program: peer.agent }))
     }
 
-    function mentionTargets(mentions: var, peers: var): var {
-        return mentions.map(mention => ({ id: (peers.find(peer => peer.name === mention.name) || { terminal: "" }).terminal,
-            name: mention.name, kind: "terminal", program: mention.agent }))
-    }
-
     function wordCharacter(character: string): bool {
         return character.toLowerCase() !== character.toUpperCase() || /[0-9_]/.test(character)
     }

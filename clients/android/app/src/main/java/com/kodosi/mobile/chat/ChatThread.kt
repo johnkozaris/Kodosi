@@ -530,14 +530,10 @@ private fun Relayed(entry: ThreadEntry.Person, relay: ChatRelay, terminals: Ment
     val kind = remember(relay.agent, relay.agentLabel) {
         AgentKind.of(relay.agent.ifEmpty { relay.agentLabel })
     }
-    val peerId = remember(relay.session, terminals.ids) {
-        if (relay.session.isEmpty()) {
-            null
-        } else {
-            terminals.ids[relay.session]
-                ?: terminals.ids.entries.firstOrNull { it.key.equals(relay.session, ignoreCase = true) }?.value
-        }
+    val peer = remember(relay.sessionId, relay.session, terminals) {
+        terminals.resolve(relay.session, relay.sessionId)
     }
+    val session = peer?.name ?: relay.session
     val stripeColor = when {
         isAgent -> kind.tint(null)
         relay.project.isNotEmpty() -> colors.accent
@@ -565,14 +561,14 @@ private fun Relayed(entry: ThreadEntry.Person, relay: ChatRelay, terminals: Ment
                     )
                 }
                 val chipShape = RoundedCornerShape(50)
-                if (relay.session.isNotEmpty()) {
+                if (session.isNotEmpty()) {
                     Row(
                         Modifier.heightIn(min = 24.dp)
                             .raised(colors, chipShape, fill = colors.raised)
                             .clip(chipShape)
                             .then(
-                                if (peerId != null) {
-                                    Modifier.clickable(role = Role.Button) { terminals.open(peerId) }
+                                if (peer != null) {
+                                    Modifier.clickable(role = Role.Button) { terminals.open(peer.terminal) }
                                 } else {
                                     Modifier
                                 }
@@ -583,14 +579,14 @@ private fun Relayed(entry: ThreadEntry.Person, relay: ChatRelay, terminals: Ment
                     ) {
                         AgentMark(kind, 13.dp)
                         Text(
-                            relay.session,
+                            session,
                             style = KodosiType.caption,
                             fontWeight = FontWeight.SemiBold,
                             color = colors.ink,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
-                        if (peerId != null) {
+                        if (peer != null) {
                             AppIcon(AppSymbol.OPEN, Modifier.size(10.dp), tint = colors.inkFaint)
                         }
                     }

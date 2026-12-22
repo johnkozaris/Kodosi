@@ -411,6 +411,19 @@ struct ChatRowView: View, Equatable {
     }
 }
 
+extension [ChatPeer] {
+    func peer(sessionId: String? = nil, named name: String) -> ChatPeer? {
+        if let sessionId { return first { $0.terminal == sessionId } }
+        guard !name.isEmpty else { return nil }
+        var match: ChatPeer?
+        for peer in self where peer.name.caseInsensitiveCompare(name) == .orderedSame {
+            guard match == nil else { return nil }
+            match = peer
+        }
+        return match
+    }
+}
+
 private struct ChatRelayMessage: View {
     @Environment(\.theme) private var theme
     @Environment(\.chatSessionOpener) private var opener
@@ -426,12 +439,6 @@ private struct ChatRelayMessage: View {
 
     private var agentKind: AgentKind {
         AgentKind(program: relay.agent.isEmpty ? relay.agentLabel : relay.agent)
-    }
-
-    private var matchedPeer: ChatPeer? {
-        guard !relay.session.isEmpty else { return nil }
-        return peers.first { $0.name == relay.session }
-            ?? peers.first { $0.name.caseInsensitiveCompare(relay.session) == .orderedSame }
     }
 
     private var stripeColor: Color {
@@ -511,17 +518,18 @@ private struct ChatRelayMessage: View {
 
     @ContentBuilder
     private var sessionChip: some View {
+        let peer = peers.peer(sessionId: relay.sessionId, named: relay.session)
         let content = HStack(spacing: 5) {
             AgentMark(kind: agentKind, size: 13)
             Text(verbatim: relay.session).appTextStyle(.caption).fontWeight(.semibold)
                 .foregroundStyle(theme.colors.ink).lineLimit(1)
-            if matchedPeer != nil, opener != nil {
+            if peer != nil, opener != nil {
                 Image(icon: .open).font(mac: 8.5, ios: .caption2).foregroundStyle(theme.colors.inkFaint)
             }
         }
         .padding(.horizontal, 8).controlHeight(22)
         .raisedCapsule(fill: theme.colors.raised)
-        if let peer = matchedPeer, let opener {
+        if let peer, let opener {
             Button { opener.open(peer.terminal) } label: { content.touchTarget(Capsule()) }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("chat.relay.session")
@@ -722,7 +730,7 @@ extension ChatSaid {
     func targets(in peers: [ChatPeer]) -> [ProjectMention] {
         mentions.map { mention in
             ProjectMention(
-                id: peers.first { $0.name == mention.name }?.terminal ?? "", name: mention.name,
+                id: peers.peer(named: mention.name)?.terminal ?? "", name: mention.name,
                 kind: .terminal(AgentKind(program: mention.agent)),
             )
         }

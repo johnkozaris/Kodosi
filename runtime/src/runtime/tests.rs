@@ -2818,7 +2818,7 @@ proptest::proptest! {
         let sender = Sender::Agent {
             agent: value.clone(),
             person: value.clone(),
-            terminal: Some(Place { name: value.clone(), folder: Some(value.clone()) }),
+            terminal: Some(Place { id: Uuid::now_v7(), name: value.clone(), folder: Some(value.clone()) }),
         };
         let text = format!("start{value}finish");
         let mention = Mention {

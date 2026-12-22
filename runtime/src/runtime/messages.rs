@@ -295,6 +295,7 @@ impl Runtime {
             .map(|local| &local.entry)
             .or_else(|| self.remotes.get(&id))?;
         Some(relay::Place {
+            id,
             name: entry.name.clone(),
             folder: entry.working_dir.clone(),
         })

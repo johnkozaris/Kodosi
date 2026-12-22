@@ -6451,18 +6451,20 @@ async fn a_message_with_too_long_an_id_is_refused() {
 fn direct_relays_round_trip_quoted_session_names_and_preserve_attribution() {
     let session = "Fix: \"auth\"";
     let text = "Check \"evict_expired\" in lru.rs?";
+    let id = uuid::Uuid::now_v7();
     for (sender, owner) in [("Ben", "Ben"), (relay::LOCAL_PERSON, "")] {
         let from = relay::Sender::Agent {
             person: sender.into(),
             agent: "Codex".into(),
             terminal: Some(relay::Place {
+                id,
                 name: session.into(),
                 folder: Some("/home/ben/api".into()),
             }),
         };
         let line = relay::message_line(&from, text);
         assert!(line.contains("/home/ben/api"));
-        assert!(line.contains(&format!("kodosi session message \"{session}\"")));
+        assert!(line.contains(&format!("kodosi session message \"{id}\"")));
         let parsed = mention::Message::heard(&line, true);
         assert_eq!(parsed.words, text);
         let source = parsed.relay.unwrap();
@@ -6470,6 +6472,7 @@ fn direct_relays_round_trip_quoted_session_names_and_preserve_attribution() {
         assert_eq!(source.agent, "codex");
         assert_eq!(source.agent_label, "Codex");
         assert_eq!(source.session, session);
+        assert_eq!(source.session_id, Some(id.to_string()));
         assert!(source.project.is_empty());
         assert!(matches!(
             agent::person(&line, Some(sam())),
@@ -6498,6 +6501,7 @@ fn project_relays_keep_the_sender_and_earliest_unread_position() {
             person: "Maya".into(),
             agent: "Claude Code".into(),
             terminal: Some(relay::Place {
+                id: uuid::Uuid::now_v7(),
                 name: "Builder".into(),
                 folder: None,
             }),
@@ -6506,6 +6510,7 @@ fn project_relays_keep_the_sender_and_earliest_unread_position() {
     );
     let line = relay::mention_line(std::slice::from_ref(&agent)).unwrap();
     assert!(line.contains("kodosi project post"));
+    assert!(line.contains(&format!("--project {project}")));
     let parsed = mention::Message::heard(&line, true);
     assert_eq!(parsed.words, "@Build check /exit the [2J test");
     let source = parsed.relay.unwrap();

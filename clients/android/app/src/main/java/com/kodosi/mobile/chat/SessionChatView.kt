@@ -72,11 +72,10 @@ fun SessionChatView(
     val view by chat.view.collectAsStateWithLifecycle()
     val catalog by model.sessions.state.collectAsStateWithLifecycle()
     val opening by rememberUpdatedState(openSession)
-    val peerTerminals = remember(view.peers, catalog.sessions) {
-        view.peers.filter { peer -> catalog.sessions.any { it.id == peer.terminal } }
-            .distinctBy { it.name }.associate { it.name to it.terminal }
+    val sessionIds = remember(catalog.sessions) { catalog.sessions.mapTo(mutableSetOf()) { it.id } }
+    val terminals = remember(view.peers, sessionIds) {
+        MentionSessions(view.peers, sessionIds) { opening(it) }
     }
-    val terminals = remember(peerTerminals) { MentionSessions(peerTerminals) { opening(it) } }
     val scope = rememberCoroutineScope()
     LifecycleResumeEffect(chat) {
         val watching = scope.launch { chat.watch() }

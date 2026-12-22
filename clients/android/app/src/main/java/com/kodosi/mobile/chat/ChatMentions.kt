@@ -110,7 +110,20 @@ internal object ChatMentionMatch {
     private val Char.inWord: Boolean get() = isLetterOrDigit() || this == '_'
 }
 
-internal class MentionSessions(val ids: Map<String, String>, val open: (String) -> Unit)
+internal class MentionSessions(
+    private val peers: List<ChatPeer>,
+    private val sessions: Set<String>,
+    val open: (String) -> Unit
+) {
+    fun resolve(name: String, sessionId: String? = null): ChatPeer? {
+        val peer = when {
+            sessionId != null -> peers.singleOrNull { it.terminal == sessionId }
+            name.isBlank() -> null
+            else -> peers.singleOrNull { it.name.equals(name, ignoreCase = true) }
+        }
+        return peer?.takeIf { it.terminal in sessions }
+    }
+}
 
 private val PeerRow = 48.dp
 
@@ -317,7 +330,7 @@ internal fun PersonSaid(person: ChatRow.Kind.Person, fill: Color, terminals: Men
         person.mentions.map { mention ->
             val kind = AgentKind.of(mention.agent)
             val ink = if (kind.isAgent) lerp(kind.tint(), colors.ink, 0.2f) else colors.inkMuted
-            MentionTarget(listOf(mention.name), ink, terminals.ids[mention.name])
+            MentionTarget(listOf(mention.name), ink, terminals.resolve(mention.name)?.terminal)
         }
     }
     val handoff = person.handoff

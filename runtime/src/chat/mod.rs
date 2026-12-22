@@ -696,7 +696,7 @@ pub struct ChatPicture {
     pub height: u32,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct ChatRelay {
     pub person: String,
@@ -706,6 +706,8 @@ pub struct ChatRelay {
     pub agent_label: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub session: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session_id: Option<String>,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub project: String,
     #[serde(default, skip_serializing_if = "is_zero")]
