@@ -378,7 +378,6 @@ pub(crate) struct Listening {
     header: String,
     name: String,
     transcript: Transcript,
-    lines: usize,
     bytes: u64,
     pending: Vec<u8>,
     full: bool,
@@ -455,7 +454,6 @@ impl Listening {
             } else {
                 Transcript::default()
             },
-            lines: 0,
             bytes: head.len() as u64,
             header: head,
             pending: Vec::new(),
@@ -551,14 +549,15 @@ impl Listening {
     }
 
     pub(crate) fn close(mut self) -> Ended {
-        if self.lines == 0 && self.header_only().unwrap_or(false) {
+        let empty = self.bytes == self.header.len() as u64;
+        if empty && self.header_only().unwrap_or(false) {
             match fs::remove_file(&self.path) {
                 Ok(()) => return Ended::Empty(self.path),
                 Err(error) => tracing::warn!(%error, "the empty transcript of a call stays"),
             }
         }
         let notes = self.notes
-            && self.lines > 0
+            && !empty
             && !self.full
             && self.pending.is_empty()
             && self.still_here().unwrap_or(false);
@@ -592,10 +591,9 @@ impl Listening {
                 break;
             }
             self.pending.extend_from_slice(entry.as_bytes());
-            self.lines += 1;
             self.bytes += entry.len() as u64;
         }
-        if self.pending.is_empty() && (!finishing || self.lines == 0) {
+        if self.pending.is_empty() && (!finishing || self.bytes == self.header.len() as u64) {
             return Ok(());
         }
         if !self.still_here()? {

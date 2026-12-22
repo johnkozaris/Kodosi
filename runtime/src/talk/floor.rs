@@ -463,7 +463,7 @@ impl Floor {
             && answer.given > 0
             && answer.sounding.is_empty()
         {
-            answer.waiting = answer.script.reschedule(&mut self.next_sentence);
+            answer.waiting = answer.script.reschedule(&mut self.next_sentence, false);
             answer.given = 0;
             return self.stop_line(now);
         }
@@ -649,7 +649,7 @@ impl Floor {
             });
         }
         let answer = self.answer.as_mut()?;
-        answer.waiting = answer.script.again(&mut self.next_sentence);
+        answer.waiting = answer.script.reschedule(&mut self.next_sentence, true);
         answer.given = 0;
         answer.sounding.clear();
         actions.extend(self.give());

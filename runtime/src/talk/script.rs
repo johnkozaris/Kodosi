@@ -33,21 +33,16 @@ impl Script {
         });
     }
 
-    pub(super) fn again(&mut self, next: &mut u64) -> VecDeque<(u64, String, Option<Emotion>)> {
-        for line in &mut self.lines {
-            line.played = false;
-        }
-        self.reschedule(next)
-    }
-
     pub(super) fn reschedule(
         &mut self,
         next: &mut u64,
+        include_played: bool,
     ) -> VecDeque<(u64, String, Option<Emotion>)> {
         self.lines
             .iter_mut()
-            .filter(|line| !line.played)
+            .filter(|line| include_played || !line.played)
             .map(|line| {
+                line.played = false;
                 line.id = *next;
                 *next += 1;
                 (line.id, line.said.clone(), line.emotion)
