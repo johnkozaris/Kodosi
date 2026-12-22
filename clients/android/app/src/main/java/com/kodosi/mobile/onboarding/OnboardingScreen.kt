@@ -1,10 +1,5 @@
 package com.kodosi.mobile.onboarding
 
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.SizeTransform
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -55,7 +50,6 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kodosi.mobile.R
@@ -73,6 +67,7 @@ import com.kodosi.mobile.ui.CodeScanDialog
 import com.kodosi.mobile.ui.CodeScanWords
 import com.kodosi.mobile.ui.ConfirmDialog
 import com.kodosi.mobile.ui.ErrorNote
+import com.kodosi.mobile.ui.Fading
 import com.kodosi.mobile.ui.KodosiButton
 import com.kodosi.mobile.ui.KodosiTheme
 import com.kodosi.mobile.ui.KodosiType
@@ -110,17 +105,7 @@ fun OnboardingScreen(account: AccountStore, openSignIn: (String) -> Unit, notes:
             modifier = Modifier.widthIn(max = 440.dp).padding(horizontal = 24.dp, vertical = 32.dp)
         ) {
             Wordmark(height = 30.dp)
-            val fading = fade<Float>()
-            val sizing = fade<IntSize>()
-            AnimatedContent(
-                targetState = shownStage,
-                contentAlignment = Alignment.Center,
-                transitionSpec = {
-                    fadeIn(fading) togetherWith fadeOut(fading) using SizeTransform(clip = false) { _, _ -> sizing }
-                },
-                contentKey = ::stageKey,
-                label = "sign-in stage"
-            ) { stage ->
+            Fading(shownStage, align = Alignment.Center, sizing = fade(), key = ::stageKey) { stage ->
                 when (stage) {
                     SignInStage.Idle, SignInStage.SignedIn, SignInStage.Starting, is SignInStage.Failed -> Welcome(
                         account,

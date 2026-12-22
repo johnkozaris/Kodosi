@@ -1,13 +1,6 @@
 package com.kodosi.mobile.sessions
 
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.Crossfade
-import androidx.compose.animation.SizeTransform
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -48,11 +41,11 @@ import com.kodosi.mobile.ui.KodosiType
 import com.kodosi.mobile.ui.LocalScreenRefresh
 import com.kodosi.mobile.ui.MarkActivity
 import com.kodosi.mobile.ui.MenuKey
+import com.kodosi.mobile.ui.Popping
 import com.kodosi.mobile.ui.SegmentOption
 import com.kodosi.mobile.ui.SegmentedPill
 import com.kodosi.mobile.ui.StatusSign
 import com.kodosi.mobile.ui.fade
-import com.kodosi.mobile.ui.snappy
 
 @Composable
 internal fun SessionActions(
@@ -107,25 +100,8 @@ internal fun SessionActions(
 }
 
 @Composable
-private fun <T : Any> NameSign(value: T?, label: String, content: @Composable (T) -> Unit) {
-    val fading = fade<Float>()
-    val pop = snappy<Float>()
-    AnimatedContent(
-        value,
-        transitionSpec = {
-            (fadeIn(fading) + scaleIn(pop, initialScale = 0.6f)) togetherWith
-                (fadeOut(fading) + scaleOut(pop, targetScale = 0.6f)) using SizeTransform(clip = false)
-        },
-        contentKey = { it != null },
-        label = label
-    ) { shown ->
-        if (shown != null) {
-            Row {
-                Spacer(Modifier.width(6.dp))
-                content(shown)
-            }
-        }
-    }
+private fun <T : Any> NameSign(value: T?, content: @Composable (T) -> Unit) = Popping(value, key = { it != null }) {
+    if (it != null) Row(Modifier.padding(start = 6.dp)) { content(it) }
 }
 
 private sealed interface HeaderLine {
@@ -178,10 +154,10 @@ internal fun SessionHeader(
                         overflow = TextOverflow.Ellipsis
                     )
                 }
-                NameSign(session.helpers.takeIf { it > 0 }, "helpers") { count ->
+                NameSign(session.helpers.takeIf { it > 0 }) { count ->
                     HelperMarks(session.agent, count, account = session.programAccount)
                 }
-                NameSign(session.sign(), "sign") { sign -> StatusSign(sign, 13.dp) }
+                NameSign(session.sign()) { sign -> StatusSign(sign, 13.dp) }
             }
             val line = if (session.unreachable(online)) {
                 captionOf(session, online).let { (words, color) -> HeaderLine.Caption(words, color) }

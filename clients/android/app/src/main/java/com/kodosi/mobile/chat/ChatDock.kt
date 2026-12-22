@@ -34,7 +34,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -69,6 +68,7 @@ import com.kodosi.mobile.ui.AppIcon
 import com.kodosi.mobile.ui.AppSymbol
 import com.kodosi.mobile.ui.ButtonKind
 import com.kodosi.mobile.ui.ButtonSize
+import com.kodosi.mobile.ui.Fading
 import com.kodosi.mobile.ui.KodosiButton
 import com.kodosi.mobile.ui.KodosiTheme
 import com.kodosi.mobile.ui.KodosiType
@@ -98,12 +98,7 @@ internal fun ChatDock(
     agentMenu: @Composable () -> Unit
 ) {
     val colors = KodosiTheme.colors
-    val tasks = view.tasks.takeIf { list -> list.any { it.state != TaskState.DONE } }.orEmpty()
-    val leaving = remember { mutableStateOf(tasks) }
-    SideEffect { if (tasks.isNotEmpty()) leaving.value = tasks }
-    val helpers = view.helpers
-    val leavingHelpers = remember { mutableStateOf(helpers) }
-    SideEffect { if (helpers.isNotEmpty()) leavingHelpers.value = helpers }
+    val tasks = view.tasks.takeIf { list -> list.any { it.state != TaskState.DONE } }
     var modelOpen by remember { mutableStateOf(false) }
     var usageOpen by remember { mutableStateOf(false) }
     var settingsOpen by remember { mutableStateOf(false) }
@@ -151,8 +146,6 @@ internal fun ChatDock(
             }
         }
     }
-    val shownSuggestions = remember { mutableStateOf(suggestions) }
-    SideEffect { if (suggestions.isNotEmpty()) shownSuggestions.value = suggestions }
     var handedOff by remember { mutableStateOf<String?>(null) }
     val query by remember(draft, view.commands, view.question) {
         derivedStateOf {
@@ -167,8 +160,6 @@ internal fun ChatDock(
         }
     }
     val namedPeers = query?.let { ChatMentionMatch.peers(view.peers, it) }.orEmpty()
-    val shownPeers = remember { mutableStateOf(namedPeers) }
-    SideEffect { if (namedPeers.isNotEmpty()) shownPeers.value = namedPeers }
     val mentionPeer: (ChatPeer) -> Unit = { peer ->
         ChatMentionMatch.complete(draft, peer)
     }
@@ -226,19 +217,9 @@ internal fun ChatDock(
                 }
                 LazyColumn(Modifier.fillMaxWidth(), state = list) {
                     item(key = "activity") {
-                        Unfolding(tasks.isNotEmpty()) {
-                            ChatTasks(
-                                tasks.ifEmpty { leaving.value },
-                                Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                            )
-                        }
-                        Unfolding(helpers.isNotEmpty()) {
-                            ChatHelpers(
-                                helpers.ifEmpty { leavingHelpers.value },
-                                agent,
-                                Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                            )
-                        }
+                        val place = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                        Unfolding(tasks) { ChatTasks(it, place) }
+                        Unfolding(view.helpers.takeIf { it.isNotEmpty() }) { ChatHelpers(it, agent, place) }
                     }
                     items(waiting, key = { it.id }) { queued -> Queued(chat, queued, agent, showTerminal) }
                 }
@@ -329,20 +310,10 @@ internal fun ChatDock(
                 }
             }
             if (!away) {
-                Unfolding(suggestions.isNotEmpty()) {
-                    ChatCommandList(
-                        suggestions.ifEmpty { shownSuggestions.value },
-                        choose,
-                        Modifier.padding(start = 10.dp, end = 10.dp, top = 4.dp)
-                    )
-                }
-                Unfolding(namedPeers.isNotEmpty()) {
-                    ChatPeerList(
-                        namedPeers.ifEmpty { shownPeers.value },
-                        mentionPeer,
-                        Modifier.padding(start = 10.dp, end = 10.dp, top = 4.dp),
-                        handOff = handOffPeer
-                    )
+                val place = Modifier.padding(start = 10.dp, end = 10.dp, top = 4.dp)
+                Unfolding(suggestions.takeIf { it.isNotEmpty() }) { ChatCommandList(it, choose, place) }
+                Unfolding(namedPeers.takeIf { it.isNotEmpty() }) {
+                    ChatPeerList(it, mentionPeer, place, handOff = handOffPeer)
                 }
                 TalkNoteLine(talk.note, startTalk) { talk.note = null }
                 TalkBubble(talk, if (talk.on) draft.text.toString() else "", type)
@@ -359,14 +330,7 @@ internal fun ChatDock(
                     modifier = Modifier.fillMaxWidth().navigationBarsPadding().padding(vertical = 14.dp)
                 )
             } else {
-                AnimatedContent(
-                    talk.on,
-                    Modifier.navigationBarsPadding(),
-                    transitionSpec = {
-                        fadeIn(fading) togetherWith fadeOut(fading) using SizeTransform(clip = false) { _, _ -> sizing }
-                    },
-                    label = "talk bar"
-                ) { talking ->
+                Fading(talk.on, Modifier.navigationBarsPadding(), sizing = sizing) { talking ->
                     if (talking) {
                         TalkBar(talk)
                     } else {

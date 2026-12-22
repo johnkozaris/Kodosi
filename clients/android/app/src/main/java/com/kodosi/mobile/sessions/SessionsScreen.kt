@@ -68,9 +68,8 @@ import com.kodosi.mobile.ui.RowArrow
 import com.kodosi.mobile.ui.StatusSign
 import com.kodosi.mobile.ui.Still
 import com.kodosi.mobile.ui.UnreadMarkCard
-import com.kodosi.mobile.ui.fade
+import com.kodosi.mobile.ui.moving
 import com.kodosi.mobile.ui.raised
-import com.kodosi.mobile.ui.snappy
 
 @Composable
 fun SessionsScreen(
@@ -129,7 +128,7 @@ fun SessionsScreen(
                         null
                     },
                     { wake(group.place.id) },
-                    Modifier.animateItem(fade(), snappy(), fade())
+                    moving()
                 )
             }
             val hosts = group.sessions.groupBy { it.hostDeviceId }
@@ -140,7 +139,7 @@ fun SessionsScreen(
                             terminals.first().hostName.orEmpty(),
                             style = KodosiType.footnote,
                             color = colors.inkMuted,
-                            modifier = Modifier.animateItem(fade(), snappy(), fade()).padding(top = 12.dp)
+                            modifier = moving().padding(top = 12.dp)
                         )
                     }
                 }
@@ -149,7 +148,7 @@ fun SessionsScreen(
                     if (folder != null) {
                         item(key = "folder-$key") {
                             Row(
-                                Modifier.animateItem(fade(), snappy(), fade()).fillMaxWidth().heightIn(min = 48.dp)
+                                moving().fillMaxWidth().heightIn(min = 48.dp)
                                     .combinedClickable(
                                         onClick = { folded = if (key in folded) folded - key else folded + key },
                                         onLongClick = if (own && host in onlineHosts) {
@@ -182,7 +181,7 @@ fun SessionsScreen(
                                 summaryFirst = summaryFirst,
                                 showsFolder = false,
                                 onClick = { open(session.id) },
-                                modifier = Modifier.animateItem(fade(), snappy(), fade()).padding(vertical = 5.dp),
+                                modifier = moving().padding(vertical = 5.dp),
                                 markUnread = { store.markUnread(session.id, it) }
                             )
                         }

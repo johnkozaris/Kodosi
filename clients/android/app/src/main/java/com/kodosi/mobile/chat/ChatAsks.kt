@@ -1,11 +1,5 @@
 package com.kodosi.mobile.chat
 
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -56,13 +50,12 @@ import com.kodosi.mobile.ui.KodosiButton
 import com.kodosi.mobile.ui.KodosiField
 import com.kodosi.mobile.ui.KodosiTheme
 import com.kodosi.mobile.ui.KodosiType
+import com.kodosi.mobile.ui.Popping
 import com.kodosi.mobile.ui.Radius
 import com.kodosi.mobile.ui.SlidingFace
-import com.kodosi.mobile.ui.fade
 import com.kodosi.mobile.ui.raised
 import com.kodosi.mobile.ui.rememberTouch
 import com.kodosi.mobile.ui.sinking
-import com.kodosi.mobile.ui.snappy
 import com.kodosi.mobile.ui.well
 
 @Composable
@@ -430,16 +423,7 @@ private fun Options(
 @Composable
 private fun CheckCircle(on: Boolean) {
     val colors = KodosiTheme.colors
-    val fading = fade<Float>()
-    val popping = snappy<Float>()
-    AnimatedContent(
-        on,
-        transitionSpec = {
-            (fadeIn(fading) + scaleIn(popping, initialScale = 0.6f)) togetherWith
-                (fadeOut(fading) + scaleOut(popping, targetScale = 0.6f))
-        },
-        label = "check"
-    ) { checked ->
+    Popping(on) { checked ->
         if (checked) {
             AppIcon(AppSymbol.DONE, Modifier.size(20.dp), tint = colors.accent, solid = true)
         } else {

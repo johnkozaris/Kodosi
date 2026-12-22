@@ -2,11 +2,6 @@ package com.kodosi.mobile.dosi
 
 import android.Manifest
 import androidx.activity.compose.LocalActivity
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.SizeTransform
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -109,6 +104,7 @@ import com.kodosi.mobile.ui.DosiMood
 import com.kodosi.mobile.ui.Elevation
 import com.kodosi.mobile.ui.EmptyState
 import com.kodosi.mobile.ui.ErrorNote
+import com.kodosi.mobile.ui.Fading
 import com.kodosi.mobile.ui.KodosiButton
 import com.kodosi.mobile.ui.KodosiField
 import com.kodosi.mobile.ui.KodosiMenu
@@ -127,6 +123,7 @@ import com.kodosi.mobile.ui.Radius
 import com.kodosi.mobile.ui.Unfolding
 import com.kodosi.mobile.ui.compactIme
 import com.kodosi.mobile.ui.fade
+import com.kodosi.mobile.ui.moving
 import com.kodosi.mobile.ui.notificationSettingsIntent
 import com.kodosi.mobile.ui.raised
 import com.kodosi.mobile.ui.rememberEndFollowing
@@ -308,7 +305,7 @@ fun DosiScreen(
                 }
                 if (state.snapshot != null && state.items.isEmpty()) {
                     item(key = "empty") {
-                        Box(Modifier.fillParentMaxSize().animateItem(fade(), snappy(), fade()), Alignment.Center) {
+                        Box(Modifier.fillParentMaxSize().then(moving()), Alignment.Center) {
                             if (computers.isEmpty()) {
                                 EmptyState(
                                     stringResource(R.string.no_computer),
@@ -455,7 +452,7 @@ fun DosiScreen(
                 }
                 if (pending) {
                     item(key = "thinking") {
-                        WorkingLabel(stringResource(R.string.thinking), Modifier.animateItem(fade(), snappy(), fade()))
+                        WorkingLabel(stringResource(R.string.thinking), moving())
                     }
                 }
                 item(key = "tail") { Spacer(Modifier.height(1.dp)) }
@@ -550,13 +547,7 @@ fun DosiScreen(
         ) {
             DosiMentions(model, draft.words)
         }
-        AnimatedContent(
-            talking,
-            transitionSpec = {
-                fadeIn(fading) togetherWith fadeOut(fading) using SizeTransform(clip = false) { _, _ -> sizing }
-            },
-            label = "talk bar"
-        ) { inTalk ->
+        Fading(talking, sizing = sizing) { inTalk ->
             if (inTalk) {
                 DosiTalkBar(
                     talk.shown.takeIf { talk.phase == DosiTalk.Phase.ON },

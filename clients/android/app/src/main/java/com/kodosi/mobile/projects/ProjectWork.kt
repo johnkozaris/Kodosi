@@ -42,14 +42,14 @@ import com.kodosi.mobile.ui.ListLine
 import com.kodosi.mobile.ui.LocalLinkOpener
 import com.kodosi.mobile.ui.MenuKey
 import com.kodosi.mobile.ui.PersonAvatar
-import com.kodosi.mobile.ui.ProgressCaption
 import com.kodosi.mobile.ui.SectionTitle
 import com.kodosi.mobile.ui.SelectableWords
 import com.kodosi.mobile.ui.TextEntryDialog
 import com.kodosi.mobile.ui.WorkDialog
-import com.kodosi.mobile.ui.fade
+import com.kodosi.mobile.ui.emptyRow
+import com.kodosi.mobile.ui.loadingRow
+import com.kodosi.mobile.ui.moving
 import com.kodosi.mobile.ui.rememberWork
-import com.kodosi.mobile.ui.snappy
 
 @Composable
 fun ProjectTasks(model: AppModel, projectId: String, snapshot: ProjectSnapshot?, loading: Boolean) {
@@ -60,30 +60,19 @@ fun ProjectTasks(model: AppModel, projectId: String, snapshot: ProjectSnapshot?,
     val tasks = snapshot?.tasks.orEmpty()
     LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         item { KodosiTextButton(stringResource(R.string.new_task)) { creating = true } }
-        if (loading && snapshot == null) {
-            item(key = "loading") {
-                ProgressCaption(
-                    stringResource(R.string.loading),
-                    Modifier.animateItem(fade(), snappy(), fade()).padding(24.dp)
-                )
-            }
-        }
-        if (snapshot != null && tasks.isEmpty()) {
-            item(key = "empty") {
-                Box(Modifier.animateItem(fade(), snappy(), fade())) {
-                    EmptyState(stringResource(R.string.no_tasks), symbol = AppSymbol.TASKS)
-                }
-            }
+        loadingRow(loading && snapshot == null)
+        emptyRow(snapshot != null && tasks.isEmpty()) {
+            EmptyState(stringResource(R.string.no_tasks), symbol = AppSymbol.TASKS)
         }
         for (closed in listOf(false, true)) {
             if (closed && tasks.any { it.closed }) {
                 item(key = "closed") {
-                    SectionTitle(stringResource(R.string.closed_tasks), Modifier.animateItem(fade(), snappy(), fade()))
+                    SectionTitle(stringResource(R.string.closed_tasks), moving())
                 }
             }
             items(tasks.filter { it.closed == closed }, key = { it.id }) { task ->
                 KodosiCard(
-                    Modifier.animateItem(fade(), snappy(), fade()).fillMaxWidth(),
+                    moving().fillMaxWidth(),
                     onClick = { selected = task.id }
                 ) {
                     Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -200,23 +189,12 @@ fun ProjectRepositories(model: AppModel, projectId: String, snapshot: ProjectSna
     val links = LocalLinkOpener.current
     LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
         item { KodosiTextButton(stringResource(R.string.add_repository)) { adding = true } }
-        if (loading && snapshot == null) {
-            item(key = "loading") {
-                ProgressCaption(
-                    stringResource(R.string.loading),
-                    Modifier.animateItem(fade(), snappy(), fade()).padding(24.dp)
-                )
-            }
-        }
-        if (snapshot != null && snapshot.repositories.isEmpty()) {
-            item(key = "empty") {
-                Box(Modifier.animateItem(fade(), snappy(), fade())) {
-                    EmptyState(stringResource(R.string.no_repositories), symbol = AppSymbol.REPOSITORY)
-                }
-            }
+        loadingRow(loading && snapshot == null)
+        emptyRow(snapshot != null && snapshot.repositories.isEmpty()) {
+            EmptyState(stringResource(R.string.no_repositories), symbol = AppSymbol.REPOSITORY)
         }
         items(snapshot?.repositories.orEmpty(), key = { it.id }) { repository ->
-            Box(Modifier.animateItem(fade(), snappy(), fade())) {
+            Box(moving()) {
                 ListLine(repository.name, subtitle = repository.url) {
                     KodosiTextButton(stringResource(R.string.open_page)) { links.open(repository.url) }
                 }

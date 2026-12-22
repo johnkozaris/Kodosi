@@ -61,7 +61,6 @@ import com.kodosi.mobile.ui.ListLine
 import com.kodosi.mobile.ui.MarkActivity
 import com.kodosi.mobile.ui.PageHeader
 import com.kodosi.mobile.ui.PersonAvatar
-import com.kodosi.mobile.ui.ProgressCaption
 import com.kodosi.mobile.ui.Radius
 import com.kodosi.mobile.ui.RowArrow
 import com.kodosi.mobile.ui.ScanCode
@@ -72,9 +71,10 @@ import com.kodosi.mobile.ui.Utf8Limit
 import com.kodosi.mobile.ui.WorkDialog
 import com.kodosi.mobile.ui.canScanCodes
 import com.kodosi.mobile.ui.copyText
-import com.kodosi.mobile.ui.fade
+import com.kodosi.mobile.ui.emptyRow
+import com.kodosi.mobile.ui.loadingRow
+import com.kodosi.mobile.ui.moving
 import com.kodosi.mobile.ui.rememberWork
-import com.kodosi.mobile.ui.snappy
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
@@ -125,24 +125,17 @@ fun PeopleScreen(
             ActionIcon(AppSymbol.PERSON_ADD, R.string.add_friend, { adding = true })
         })
         LazyColumn(Modifier.weight(1f).padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            if (!state.loaded) {
-                item(key = "loading") {
-                    ProgressCaption(
-                        stringResource(R.string.loading),
-                        Modifier.animateItem(fade(), snappy(), fade()).padding(24.dp)
-                    )
-                }
-            }
+            loadingRow(!state.loaded)
             if (state.incoming.isNotEmpty()) {
                 item(key = "incoming") {
                     SectionTitle(
                         stringResource(R.string.incoming_requests),
-                        Modifier.animateItem(fade(), snappy(), fade())
+                        moving()
                     )
                 }
             }
             items(state.incoming, key = { "incoming-${it.userId}" }) { person ->
-                KodosiCard(Modifier.animateItem(fade(), snappy(), fade()), radius = Radius.xl) {
+                KodosiCard(moving(), radius = Radius.xl) {
                     ListLine(person.name, subtitle = "@${person.handle}", leading = {
                         PersonAvatar(person.name, person.userId, 40.dp)
                     }) {
@@ -161,14 +154,14 @@ fun PeopleScreen(
             }
             if (state.friends.isNotEmpty()) {
                 item(key = "friends") {
-                    SectionTitle(stringResource(R.string.friends), Modifier.animateItem(fade(), snappy(), fade()))
+                    SectionTitle(stringResource(R.string.friends), moving())
                 }
             }
             items(state.friends, key = { it.userId }) { person ->
                 FriendCard(
                     person,
                     catalog.sessions.filter { it.ownerUserId == person.userId && !it.hidden },
-                    Modifier.animateItem(fade(), snappy(), fade())
+                    moving()
                 ) {
                     open(person.userId)
                 }
@@ -177,12 +170,12 @@ fun PeopleScreen(
                 item(key = "outgoing") {
                     SectionTitle(
                         stringResource(R.string.outgoing_requests),
-                        Modifier.animateItem(fade(), snappy(), fade())
+                        moving()
                     )
                 }
             }
             items(state.outgoing, key = { "outgoing-${it.userId}" }) { person ->
-                Box(Modifier.animateItem(fade(), snappy(), fade())) {
+                Box(moving()) {
                     ListLine(person.name, subtitle = "@${person.handle}") {
                         KodosiTextButton(stringResource(R.string.cancel_request)) {
                             model.act { model.people.act("friends.request.cancel", person.handle) }
@@ -194,12 +187,12 @@ fun PeopleScreen(
                 item(key = "blocked") {
                     SectionTitle(
                         stringResource(R.string.blocked_people),
-                        Modifier.animateItem(fade(), snappy(), fade())
+                        moving()
                     )
                 }
             }
             items(state.blocked, key = { "blocked-${it.userId}" }) { person ->
-                Box(Modifier.animateItem(fade(), snappy(), fade())) {
+                Box(moving()) {
                     ListLine(person.name, subtitle = "@${person.handle}") {
                         KodosiTextButton(stringResource(R.string.unblock)) {
                             model.act { model.people.act("friends.unblock", person.handle) }
@@ -207,22 +200,18 @@ fun PeopleScreen(
                     }
                 }
             }
-            if (state.loaded && state.friends.isEmpty() && state.incoming.isEmpty() && state.outgoing.isEmpty()) {
-                item(key = "empty") {
-                    Box(Modifier.animateItem(fade(), snappy(), fade())) {
-                        EmptyState(
-                            stringResource(R.string.friends_empty_title),
-                            stringResource(R.string.friends_empty_message),
-                            AppSymbol.FRIENDS
-                        ) {
-                            KodosiButton(stringResource(R.string.add_friend), { adding = true })
-                            KodosiButton(
-                                stringResource(R.string.show_invite),
-                                { showingInvite = true },
-                                kind = ButtonKind.SECONDARY
-                            )
-                        }
-                    }
+            emptyRow(state.loaded && state.friends.isEmpty() && state.incoming.isEmpty() && state.outgoing.isEmpty()) {
+                EmptyState(
+                    stringResource(R.string.friends_empty_title),
+                    stringResource(R.string.friends_empty_message),
+                    AppSymbol.FRIENDS
+                ) {
+                    KodosiButton(stringResource(R.string.add_friend), { adding = true })
+                    KodosiButton(
+                        stringResource(R.string.show_invite),
+                        { showingInvite = true },
+                        kind = ButtonKind.SECONDARY
+                    )
                 }
             }
         }

@@ -15,10 +15,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -113,9 +110,7 @@ internal fun VoiceLevel(live: Boolean, level: () -> Float, modifier: Modifier = 
 internal fun TalkBubble(talk: ChatTalk, typed: String, type: () -> Unit) {
     val before = typed.trim()
     val shown = (before to talk.words).takeIf { talk.on && (before.isNotEmpty() || !talk.words.isEmpty) }
-    val leaving = remember { mutableStateOf("" to HeardWords()) }
-    SideEffect { if (shown != null) leaving.value = shown }
-    Unfolding(shown != null) { (shown ?: leaving.value).let { (before, words) -> HeardBubble(before, words, type) } }
+    Unfolding(shown) { (before, words) -> HeardBubble(before, words, type) }
 }
 
 @Composable
@@ -158,12 +153,10 @@ private fun HeardBubble(typed: String, words: HeardWords, type: () -> Unit) {
 
 @Composable
 internal fun TalkNoteLine(note: TalkNote?, startTalk: TalkStart, dismiss: () -> Unit) {
-    val leaving = remember { mutableStateOf(note) }
-    SideEffect { if (note != null) leaving.value = note }
     LaunchedEffect(note, startTalk.microphone.granted) {
         if (note == TalkNote.MICROPHONE && startTalk.microphone.granted) dismiss()
     }
-    Unfolding(note != null) { (note ?: leaving.value)?.let { NoteLine(it, startTalk, dismiss) } }
+    Unfolding(note) { NoteLine(it, startTalk, dismiss) }
 }
 
 @Composable

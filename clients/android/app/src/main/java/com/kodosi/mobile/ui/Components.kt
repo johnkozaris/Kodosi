@@ -2,7 +2,9 @@ package com.kodosi.mobile.ui
 
 import android.os.SystemClock
 import androidx.annotation.DrawableRes
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.EaseOut
@@ -16,7 +18,10 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -150,11 +155,59 @@ fun Unfolding(
     ) { content() }
 }
 
+/** Keeps the last value in view while it folds away. */
 @Composable
-fun Unfolding(message: String?, modifier: Modifier = Modifier, content: @Composable (String) -> Unit) {
-    val last = remember { mutableStateOf(message) }
-    SideEffect { if (message != null) last.value = message }
-    Unfolding(message != null, modifier) { (message ?: last.value)?.let { content(it) } }
+fun <T : Any> Unfolding(value: T?, modifier: Modifier = Modifier, content: @Composable (T) -> Unit) {
+    val last = remember { mutableStateOf(value) }
+    SideEffect { if (value != null) last.value = value }
+    Unfolding(value != null, modifier) { (value ?: last.value)?.let { content(it) } }
+}
+
+/** Fades from one content to the next. It has the size of the next one at once, unless [sizing] leads there. */
+@Composable
+fun <T> Fading(
+    content: T,
+    modifier: Modifier = Modifier,
+    align: Alignment = Alignment.TopStart,
+    sizing: FiniteAnimationSpec<IntSize>? = null,
+    key: (T) -> Any? = { it },
+    draw: @Composable (T) -> Unit
+) {
+    val fading = fade<Float>()
+    AnimatedContent(
+        content,
+        modifier,
+        transitionSpec = {
+            fadeIn(fading) togetherWith fadeOut(fading) using sizing?.let { SizeTransform(clip = false) { _, _ -> it } }
+        },
+        contentAlignment = align,
+        contentKey = key,
+        label = "fading"
+    ) { draw(it) }
+}
+
+/** The next sign pops up where the last one was. */
+@Composable
+fun <T> Popping(
+    sign: T,
+    modifier: Modifier = Modifier,
+    from: Float = 0.6f,
+    key: (T) -> Any? = { it },
+    draw: @Composable (T) -> Unit
+) {
+    val fading = fade<Float>()
+    val popping = snappy<Float>()
+    val sizing = snappy<IntSize>()
+    AnimatedContent(
+        sign,
+        modifier,
+        transitionSpec = {
+            (fadeIn(fading) + scaleIn(popping, from)) togetherWith (fadeOut(fading) + scaleOut(popping, from)) using
+                SizeTransform(clip = false) { _, _ -> sizing }
+        },
+        contentKey = key,
+        label = "popping"
+    ) { draw(it) }
 }
 
 @Composable

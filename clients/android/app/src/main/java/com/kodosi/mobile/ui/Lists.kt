@@ -10,6 +10,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyItemScope
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -29,6 +31,7 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.shadow.Shadow
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -37,6 +40,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.dp
+import com.kodosi.mobile.R
 
 object TileTint {
     val orange = Color(0xFFD98A5F)
@@ -231,4 +235,17 @@ fun ListGroup(
             )
         }
     }
+}
+
+/** The motion of a row that comes, goes or gets another place. */
+@Composable
+fun LazyItemScope.moving(): Modifier = Modifier.animateItem(fade(), snappy(), fade())
+
+fun LazyListScope.loadingRow(shown: Boolean) {
+    if (shown) item("loading") { ProgressCaption(stringResource(R.string.loading), moving().padding(24.dp)) }
+}
+
+/** What stands in a list that has nothing. */
+fun LazyListScope.emptyRow(shown: Boolean, content: @Composable () -> Unit) {
+    if (shown) item("empty") { Box(moving()) { content() } }
 }

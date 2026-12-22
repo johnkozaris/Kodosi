@@ -3,10 +3,6 @@ package com.kodosi.mobile.canvas
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -87,6 +83,7 @@ import com.kodosi.mobile.ui.ActionIcon
 import com.kodosi.mobile.ui.AppIcon
 import com.kodosi.mobile.ui.AppSymbol
 import com.kodosi.mobile.ui.DarkColors
+import com.kodosi.mobile.ui.Fading
 import com.kodosi.mobile.ui.KodosiMenu
 import com.kodosi.mobile.ui.KodosiSpinner
 import com.kodosi.mobile.ui.KodosiTheme
@@ -94,7 +91,6 @@ import com.kodosi.mobile.ui.KodosiType
 import com.kodosi.mobile.ui.MenuKey
 import com.kodosi.mobile.ui.ProgressCaption
 import com.kodosi.mobile.ui.ReconnectingNotice
-import com.kodosi.mobile.ui.fade
 import com.kodosi.mobile.ui.raised
 import com.kodosi.mobile.ui.ring
 import com.kodosi.mobile.ui.well
@@ -441,15 +437,10 @@ fun BrowserScreen(
                 if (shows == BrowserShows.RESTING && (picture || still == null)) {
                     Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.5f)))
                 }
-                val fading = fade<Float>()
-                AnimatedContent(
+                Fading(
                     shows,
                     Modifier.fillMaxSize(),
-                    transitionSpec = { (fadeIn(fading) togetherWith fadeOut(fading)).using(null) },
-                    contentKey = {
-                        it.takeUnless { shown -> shown == BrowserShows.LIVE || shown == BrowserShows.RESTING }
-                    },
-                    label = "browser state"
+                    key = { it.takeUnless { shown -> shown == BrowserShows.LIVE || shown == BrowserShows.RESTING } }
                 ) { shown ->
                     when (shown) {
                         BrowserShows.OFFLINE -> VideoNote(

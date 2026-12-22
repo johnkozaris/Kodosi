@@ -1,12 +1,8 @@
 package com.kodosi.mobile.projects
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -76,6 +72,7 @@ import com.kodosi.mobile.ui.ConfirmDialog
 import com.kodosi.mobile.ui.DockItem
 import com.kodosi.mobile.ui.EmptyState
 import com.kodosi.mobile.ui.ErrorNote
+import com.kodosi.mobile.ui.Fading
 import com.kodosi.mobile.ui.KodosiColors
 import com.kodosi.mobile.ui.KodosiMenu
 import com.kodosi.mobile.ui.KodosiTextButton
@@ -86,15 +83,16 @@ import com.kodosi.mobile.ui.MessageComposer
 import com.kodosi.mobile.ui.OfflineNote
 import com.kodosi.mobile.ui.PageHeader
 import com.kodosi.mobile.ui.PersonAvatar
-import com.kodosi.mobile.ui.ProgressCaption
 import com.kodosi.mobile.ui.ProjectMark
 import com.kodosi.mobile.ui.Radius
 import com.kodosi.mobile.ui.SectionDock
 import com.kodosi.mobile.ui.Unfolding
+import com.kodosi.mobile.ui.emptyRow
 import com.kodosi.mobile.ui.fade
+import com.kodosi.mobile.ui.loadingRow
+import com.kodosi.mobile.ui.moving
 import com.kodosi.mobile.ui.personTint
 import com.kodosi.mobile.ui.raised
-import com.kodosi.mobile.ui.snappy
 import com.kodosi.mobile.ui.tint
 import kotlinx.coroutines.launch
 
@@ -183,7 +181,6 @@ fun ProjectScreen(
             DockItem(stringResource(R.string.sessions), AppSymbol.TERMINAL),
             DockItem(stringResource(R.string.repositories), AppSymbol.REPOSITORY)
         )
-        val fading = fade<Float>()
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
             val wide = maxWidth >= 720.dp && section != 4
             val chatWidth = (maxWidth * 0.42f).coerceIn(340.dp, 480.dp)
@@ -194,12 +191,9 @@ fun ProjectScreen(
                 ) {
                     Column(Modifier.weight(1f)) {
                         SectionDock(sections.drop(1), wideSection - 1) { wideSection = it + 1 }
-                        AnimatedContent(
-                            wideSection,
-                            Modifier.weight(1f),
-                            transitionSpec = { (fadeIn(fading) togetherWith fadeOut(fading)).using(null) },
-                            label = "work"
-                        ) { shown -> ProjectWork(model, projectId, snapshot, shown, loading, terminal, start) }
+                        Fading(wideSection, Modifier.weight(1f)) { shown ->
+                            ProjectWork(model, projectId, snapshot, shown, loading, terminal, start)
+                        }
                     }
                     val shape = RoundedCornerShape(Radius.xl)
                     Column(
@@ -218,12 +212,7 @@ fun ProjectScreen(
                             if (it in 1..3) wideSection = it
                         }
                     }
-                    AnimatedContent(
-                        section,
-                        Modifier.weight(1f),
-                        transitionSpec = { (fadeIn(fading) togetherWith fadeOut(fading)).using(null) },
-                        label = "section"
-                    ) { shown ->
+                    Fading(section, Modifier.weight(1f)) { shown ->
                         when (shown) {
                             0 -> ProjectChat(model, projectId, snapshot, members.orEmpty(), failure, loading, terminal)
                             4 -> ProjectInfo(model, projectId, back)
@@ -295,7 +284,7 @@ private fun ProjectChat(
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             items(displayed.asReversed(), key = { it.id }) { message ->
-                val itemMotion = Modifier.animateItem(fade(), snappy(), fade())
+                val itemMotion = moving()
                 if (message.deleted) {
                     DeletedMessage(message.isOwn(account.userId), itemMotion)
                 } else {
@@ -332,20 +321,9 @@ private fun ProjectChat(
                     )
                 }
             }
-            if (loading && snapshot == null) {
-                item(key = "loading") {
-                    ProgressCaption(
-                        stringResource(R.string.loading),
-                        Modifier.animateItem(fade(), snappy(), fade()).padding(24.dp)
-                    )
-                }
-            }
-            if (!loading && failure == null && displayed.isEmpty()) {
-                item(key = "empty") {
-                    Box(Modifier.animateItem(fade(), snappy(), fade())) {
-                        EmptyState(stringResource(R.string.no_messages))
-                    }
-                }
+            loadingRow(loading && snapshot == null)
+            emptyRow(!loading && failure == null && displayed.isEmpty()) {
+                EmptyState(stringResource(R.string.no_messages))
             }
         }
         val returned = draft.returned
@@ -602,7 +580,7 @@ private fun ProjectSessions(model: AppModel, projectId: String, terminal: (Strin
                 member.name,
                 asked = people.outgoing.any { it.userId == member.userId },
                 add = { befriend(member) },
-                modifier = Modifier.animateItem(fade(), snappy(), fade()).fillMaxWidth().padding(vertical = 5.dp)
+                modifier = moving().fillMaxWidth().padding(vertical = 5.dp)
             )
         }
         items(sessions, key = { it.id }) { session ->
@@ -611,17 +589,15 @@ private fun ProjectSessions(model: AppModel, projectId: String, terminal: (Strin
                 account.online,
                 summaryFirst = preferences.summaryFirst,
                 onClick = { terminal(session.id) },
-                modifier = Modifier.animateItem(fade(), snappy(), fade()).padding(vertical = 5.dp)
+                modifier = moving().padding(vertical = 5.dp)
             )
         }
-        if (sessions.isEmpty()) {
-            item(key = "empty") {
-                EmptyState(
-                    stringResource(R.string.no_sessions_yet),
-                    stringResource(R.string.project_sessions_caption),
-                    AppSymbol.TERMINAL
-                )
-            }
+        emptyRow(sessions.isEmpty()) {
+            EmptyState(
+                stringResource(R.string.no_sessions_yet),
+                stringResource(R.string.project_sessions_caption),
+                AppSymbol.TERMINAL
+            )
         }
     }
 }

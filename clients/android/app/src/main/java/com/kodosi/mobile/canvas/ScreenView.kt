@@ -1,9 +1,5 @@
 package com.kodosi.mobile.canvas
 
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -57,11 +53,11 @@ import com.kodosi.mobile.ui.ActionIcon
 import com.kodosi.mobile.ui.AppIcon
 import com.kodosi.mobile.ui.AppSymbol
 import com.kodosi.mobile.ui.DarkColors
+import com.kodosi.mobile.ui.Fading
 import com.kodosi.mobile.ui.KodosiMenu
 import com.kodosi.mobile.ui.KodosiTheme
 import com.kodosi.mobile.ui.KodosiType
 import com.kodosi.mobile.ui.ReconnectingNotice
-import com.kodosi.mobile.ui.fade
 import com.kodosi.mobile.ui.well
 import kotlin.math.roundToInt
 
@@ -213,18 +209,11 @@ fun ScreenView(
                 ScreenPointer(feed, placement, area, aimOnly = true)
             }
             KodosiTheme(dark = true) {
-                val fading = fade<Float>()
-                AnimatedContent(
+                Fading(
                     shows,
                     Modifier.fillMaxSize(),
-                    transitionSpec = { (fadeIn(fading) togetherWith fadeOut(fading)).using(null) },
-                    contentKey = {
-                        it.takeUnless { shown -> shown == ScreenShows.LIVE || shown == ScreenShows.RESTING }
-                    },
-                    label = "screen state"
-                ) { shown ->
-                    ScreenState(shown, computer, feed::retry)
-                }
+                    key = { it.takeUnless { shown -> shown == ScreenShows.LIVE || shown == ScreenShows.RESTING } }
+                ) { shown -> ScreenState(shown, computer, feed::retry) }
                 ReconnectingNotice(
                     shows == ScreenShows.RESTING,
                     Modifier.align(Alignment.TopCenter).padding(top = 10.dp),

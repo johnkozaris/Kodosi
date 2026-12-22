@@ -1,10 +1,6 @@
 package com.kodosi.mobile.sessions
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -71,6 +67,7 @@ import com.kodosi.mobile.ui.ButtonSize
 import com.kodosi.mobile.ui.ChoicePill
 import com.kodosi.mobile.ui.EmptyState
 import com.kodosi.mobile.ui.ErrorNote
+import com.kodosi.mobile.ui.Fading
 import com.kodosi.mobile.ui.IconTile
 import com.kodosi.mobile.ui.KodosiButton
 import com.kodosi.mobile.ui.KodosiSheet
@@ -214,13 +211,7 @@ fun NewSessionSheet(model: AppModel, request: NewSessionRequest, dismiss: () -> 
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    AnimatedContent(
-                        browsing,
-                        Modifier.weight(1f),
-                        transitionSpec = { (fadeIn(fading) togetherWith fadeOut(fading)).using(null) },
-                        contentAlignment = Alignment.CenterStart,
-                        label = "title"
-                    ) { folders ->
+                    Fading(browsing, Modifier.weight(1f), Alignment.CenterStart) { folders ->
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -248,12 +239,7 @@ fun NewSessionSheet(model: AppModel, request: NewSessionRequest, dismiss: () -> 
                 browsing -> LaunchStep.FOLDERS
                 else -> LaunchStep.PROGRAMS
             }
-            AnimatedContent(
-                step,
-                Modifier.weight(1f),
-                transitionSpec = { (fadeIn(fading) togetherWith fadeOut(fading)).using(null) },
-                label = "step"
-            ) { shown ->
+            Fading(step, Modifier.weight(1f)) { shown ->
                 when {
                     shown == LaunchStep.OFFLINE -> EmptyState(
                         stringResource(R.string.offline),

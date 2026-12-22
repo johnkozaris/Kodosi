@@ -89,10 +89,9 @@ import com.kodosi.mobile.ui.SelectableWords
 import com.kodosi.mobile.ui.StatusSign
 import com.kodosi.mobile.ui.compactIme
 import com.kodosi.mobile.ui.copyText
-import com.kodosi.mobile.ui.fade
+import com.kodosi.mobile.ui.moving
 import com.kodosi.mobile.ui.raised
 import com.kodosi.mobile.ui.rememberEndFollowing
-import com.kodosi.mobile.ui.snappy
 import com.kodosi.mobile.ui.spokenAction
 import com.kodosi.mobile.ui.tint
 import kotlinx.coroutines.flow.first
@@ -278,7 +277,7 @@ internal fun ChatThread(
                     val target = hit?.targetId
                     Box(
                         Modifier.fillMaxWidth().padding(horizontal = 14.dp).matchMark(selected && target == entry.key)
-                            .animateItem(fade(), snappy(), fade())
+                            .then(moving())
                     ) {
                         CompositionLocalProvider(LocalFindPassage provides passage.takeIf { target == entry.key }) {
                             Entry(entry, doing, agent, terminals, latestAnswerId, hit, openFile) {
