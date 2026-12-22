@@ -1,8 +1,12 @@
-use std::{collections::VecDeque, io, path::PathBuf};
+use std::{
+    collections::{BTreeMap, VecDeque},
+    io,
+    path::PathBuf,
+};
 
 use serde::{Deserialize, Serialize};
 
-use super::{DosiItem, DosiRecord, chat::MAX_WAITING};
+use super::{DosiBody, DosiItem, DosiRecord, chat::MAX_WAITING};
 use crate::{Error, Result};
 
 const MAX_PENDING: usize = 512;
@@ -56,6 +60,7 @@ enum Head {
 pub(super) struct Outbox {
     path: PathBuf,
     failed: VecDeque<Failed>,
+    answers: BTreeMap<String, Failed>,
     pending: VecDeque<DosiRecord>,
     head: Head,
     recovering: bool,
@@ -81,6 +86,7 @@ impl Outbox {
             path,
             recovering: !pending.is_empty() || !saved.failed.is_empty(),
             failed: saved.failed,
+            answers: BTreeMap::new(),
             pending,
             attempted: saved.attempted,
             checkpoint_due: false,
@@ -126,6 +132,8 @@ impl Outbox {
             self.pending.pop_front();
         }
         self.pending.retain(durable);
+        self.failed
+            .extend(std::mem::take(&mut self.answers).into_values());
         self.head = Head::Ready;
         // Even an empty outbox can receive a withdrawal while the old chat is on screen.
         self.recovering = true;
@@ -155,6 +163,34 @@ impl Outbox {
         result
     }
 
+    // Only the words go to disk. A recovered answer may represent terminal input
+    // and must never be dispatched again without the person's explicit choice.
+    pub(super) fn answer(&mut self, item: DosiItem, review: Failed) -> Result<Option<DosiRecord>> {
+        if !self.room(1) || self.answers.contains_key(&item.id) || self.answers.len() >= MAX_WAITING
+        {
+            return Err(Error::Busy);
+        }
+        let conversation = review.conversation.clone();
+        let prior = self
+            .failed
+            .iter()
+            .position(|f| f.item.turn == item.id)
+            .and_then(|i| self.failed.remove(i));
+        self.answers.insert(item.id.clone(), review);
+        if let Err(error) = self.save(Change::Checkpoint) {
+            self.answers.remove(&item.id);
+            self.failed.extend(prior);
+            return Err(error.into());
+        }
+        self.pending
+            .push_back(DosiRecord::Item { conversation, item });
+        Ok(self.next())
+    }
+
+    pub(super) fn sending_answer(&self) -> bool {
+        !self.answers.is_empty()
+    }
+
     pub(super) fn push(&mut self, mut record: DosiRecord) -> Result<Option<DosiRecord>> {
         if !self.room(1) {
             return Err(Error::Busy);
@@ -180,7 +216,11 @@ impl Outbox {
             .requests()
             .filter(|record| !matches!(change, Change::Withdraw(turn) if typed_turn(record) == Some(turn)))
             .collect::<Vec<_>>();
-        if requests.is_empty() && self.failed.is_empty() && !matches!(change, Change::Withdraw(_)) {
+        if requests.is_empty()
+            && self.failed.is_empty()
+            && self.answers.is_empty()
+            && !matches!(change, Change::Withdraw(_))
+        {
             match std::fs::remove_file(&self.path) {
                 Err(error) if error.kind() == io::ErrorKind::NotFound => {}
                 result => result?,
@@ -198,7 +238,11 @@ impl Outbox {
             }),
         };
         let saved = Saved {
-            failed: &self.failed,
+            failed: self
+                .failed
+                .iter()
+                .chain(self.answers.values())
+                .collect::<Vec<_>>(),
             attempted: attempted.map(str::to_owned),
             requests,
         };
@@ -245,7 +289,18 @@ impl Outbox {
 
     pub(super) fn rejected(&mut self, retry: bool) -> Option<DosiRecord> {
         if self.head == Head::Writing {
-            if retry {
+            if let Some(review) = self
+                .pending
+                .front()
+                .and_then(DosiRecord::answer_id)
+                .and_then(|id| self.answers.remove(id))
+            {
+                self.failed.push_back(review);
+                if self.failed.len() > MAX_WAITING {
+                    self.failed.retain_back(MAX_WAITING);
+                    self.checkpoint();
+                }
+            } else if retry {
                 self.head = Head::Retry;
                 return None;
             }
@@ -274,6 +329,27 @@ impl Outbox {
             self.checkpoint();
         }
         restored
+    }
+
+    pub(super) fn confirm_answer(&mut self, conversation: &str, question: &str) -> bool {
+        let matches = |f: &Failed| f.conversation == conversation && f.item.turn == question;
+        if self.answers.get(question).is_some_and(matches) {
+            self.answers.remove(question);
+            // A sync can carry the receipt before the original write returns.
+            if let Some(i) = self
+                .pending
+                .iter()
+                .position(|r| r.answer_id() == Some(question))
+            {
+                self.remove(i);
+            }
+        } else if let Some(i) = self.failed.iter().position(matches) {
+            self.failed.remove(i);
+        } else {
+            return false;
+        }
+        self.checkpoint();
+        true
     }
 
     fn index(&self, turn: &str) -> Option<usize> {
@@ -361,28 +437,26 @@ impl Outbox {
     /// chat, with whether that may have arrived. The caller saves what it keeps of both with `fail`.
     pub(super) fn retire(&mut self, id: &str) -> (VecDeque<Failed>, Vec<(DosiItem, bool)>) {
         let mut typed = Vec::new();
-        let mut turns = Vec::new();
-        for record in self
-            .pending
-            .iter()
-            .skip(usize::from(self.head == Head::Retired))
-        {
-            let DosiRecord::Ask {
-                conversation, item, ..
-            } = record
-            else {
-                continue;
-            };
-            if conversation.as_str() < id {
-                turns.push(item.turn.clone());
-                if durable(record) {
-                    typed.push((item.clone(), self.attempted.as_ref() == Some(&item.turn)));
+        let skip = usize::from(self.head == Head::Retired);
+        for i in (skip..self.pending.len()).rev() {
+            let record = &self.pending[i];
+            match record {
+                DosiRecord::Ask {
+                    conversation, item, ..
+                } if conversation.as_str() < id => {
+                    if durable(record) {
+                        typed.push((item.clone(), self.attempted.as_ref() == Some(&item.turn)));
+                    }
                 }
+                DosiRecord::Item { conversation, item }
+                    if conversation.as_str() < id && self.answers.contains_key(&item.id) => {}
+                _ => continue,
             }
+            self.remove(i);
         }
-        for turn in turns {
-            self.forget(&turn);
-        }
+        typed.reverse();
+        self.failed
+            .extend(std::mem::take(&mut self.answers).into_values());
         let earlier = std::mem::take(&mut self.failed);
         self.checkpoint_due |= !earlier.is_empty() || !typed.is_empty();
         (earlier, typed)
@@ -400,5 +474,20 @@ impl Outbox {
             self.pending.push_front(DosiRecord::Begin { conversation });
         }
         uncertain
+    }
+}
+
+impl DosiRecord {
+    pub(super) fn answer_id(&self) -> Option<&str> {
+        if let Self::Item { item, .. } = self
+            && let DosiBody::Question {
+                answer: Some(choices),
+                ..
+            } = &item.body
+            && !choices.is_empty()
+        {
+            return Some(&item.id);
+        }
+        None
     }
 }

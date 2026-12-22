@@ -717,8 +717,28 @@ impl Conversation {
         id: &str,
         choices: Vec<String>,
     ) -> Result<DosiItem, crate::text::Text> {
+        let item = self
+            .find(id)
+            .ok_or_else(|| text!("This question is closed."))?;
+        Self::set_answer(item, choices)?;
+        Ok(item.clone())
+    }
+
+    pub(super) fn propose(
+        &self,
+        id: &str,
+        choices: Vec<String>,
+    ) -> Result<DosiItem, crate::text::Text> {
+        let mut item = self
+            .item(id)
+            .ok_or_else(|| text!("This question is closed."))?
+            .clone();
+        Self::set_answer(&mut item, choices)?;
+        Ok(item)
+    }
+
+    fn set_answer(item: &mut DosiItem, choices: Vec<String>) -> Result<(), crate::text::Text> {
         let closed = || text!("This question is closed.");
-        let item = self.find(id).ok_or_else(closed)?;
         let DosiBody::Question {
             answer,
             options,
@@ -742,7 +762,7 @@ impl Conversation {
             ));
         }
         *answer = Some(choices);
-        Ok(item.clone())
+        Ok(())
     }
 
     pub(super) fn close(&mut self, id: &str) -> Option<DosiItem> {

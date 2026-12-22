@@ -437,6 +437,7 @@
 "Wait for the terminal snapshot before sending a file.": "파일을 보내기 전에 터미널 스냅숏을 기다리세요.",
 "Wait for the terminal snapshot before sending input.": "입력을 보내기 전에 터미널 스냅숏을 기다리세요.",
 "Waiting for an earlier request to end.": "이전 요청이 끝나기를 기다리고 있어요.",
+"Waiting for your answer to sync…": "답변을 동기화하는 중…",
 "Waiting for your OK in the Kodosi app.": "Kodosi 앱에서 승인을 기다리고 있어요.",
 "Whoever holds it can act as {person}, with full control of each session and project that you share with them.": "이 신원을 가진 사람은 {person}(으)로 행동할 수 있고, 그 사람과 공유하는 모든 세션과 프로젝트에 대한 전체 권한을 가져요.",
 "Whoever holds it gets full control of your sessions shared with {person}.": "이 신원을 가진 사람은 {person}에게 공유한 내 세션에 대한 전체 권한을 가져요.",

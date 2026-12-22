@@ -201,7 +201,7 @@ impl Runtime {
     }
 
     fn talk_warms(&self, device: &str) {
-        let Some(conversation) = self.dosi.conversation() else {
+        let Some(conversation) = self.dosi.conversation_id().map(str::to_owned) else {
             return;
         };
         let Ok(request) = serde_json::to_value(Command::DosiWarm {

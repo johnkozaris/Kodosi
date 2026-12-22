@@ -26,6 +26,8 @@ mod tests;
 #[cfg(any(all(test, unix), not(feature = "host")))]
 mod viewer;
 
+#[cfg(any(all(test, unix), not(feature = "host")))]
+pub(crate) use chat::Chat as Viewer;
 pub(crate) use chat::{Failure, Message, Output};
 #[cfg(feature = "host")]
 pub(crate) use conversation::SEARCH_LIMIT;
@@ -33,8 +35,6 @@ pub(crate) use conversation::SEARCH_LIMIT;
 pub(crate) use engine::{Engine, Installed};
 #[cfg(feature = "host")]
 pub(crate) use folder::SKILL;
-#[cfg(any(all(test, unix), not(feature = "host")))]
-pub(crate) use viewer::Viewer;
 
 use serde::{Deserialize, Serialize};
 

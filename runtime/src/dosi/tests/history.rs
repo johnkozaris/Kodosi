@@ -59,7 +59,7 @@ fn the_first_sync_opens_one_snapshot_and_the_next_reply_still_streams() {
     let dir = tempfile::tempdir_in(parent).unwrap();
     let (mut chat, _messages) = Chat::load(dir.path());
     let mut opening = Output::default();
-    chat.share(
+    chat.switch_account(
         Some(Account {
             user: uuid::Uuid::now_v7(),
             device: "phone".into(),
@@ -112,7 +112,7 @@ async fn replacing_a_shared_log_keeps_the_last_readable_copy_through_failure_and
     store.append(book, &[entry(8)]);
     let (mut chat, _messages) = Chat::load(dir.path());
     let mut out = Output::default();
-    chat.share(Some(account.clone()), &mut out);
+    chat.switch_account(Some(account.clone()), &mut out);
     assert_eq!(out.sync, Some(8));
     let previous = chat.generation();
     let reset = DosiLog {
@@ -144,7 +144,7 @@ async fn replacing_a_shared_log_keeps_the_last_readable_copy_through_failure_and
     assert!(out.saves.is_empty());
     let (mut chat, _messages) = Chat::load(dir.path());
     let mut opening = Output::default();
-    chat.share(Some(account.clone()), &mut opening);
+    chat.switch_account(Some(account.clone()), &mut opening);
     chat.resume_workspace(&mut opening);
     assert!(opening.saves.is_empty());
     assert_eq!(opening.sync, Some(0));

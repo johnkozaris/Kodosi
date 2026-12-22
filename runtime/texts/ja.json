@@ -437,6 +437,7 @@
 "Wait for the terminal snapshot before sending a file.": "ファイルを送る前に、ターミナルのスナップショットを待ってください。",
 "Wait for the terminal snapshot before sending input.": "入力を送る前に、ターミナルのスナップショットを待ってください。",
 "Waiting for an earlier request to end.": "前のリクエストが終わるのを待っています。",
+"Waiting for your answer to sync…": "回答を同期しています…",
 "Waiting for your OK in the Kodosi app.": "Kodosi アプリで OK されるのを待っています。",
 "Whoever holds it can act as {person}, with full control of each session and project that you share with them.": "この ID を持つ人は {person} として振る舞い、その人と共有するセッションやプロジェクトをすべてフル操作できます。",
 "Whoever holds it gets full control of your sessions shared with {person}.": "この ID を持つ人は、{person} と共有しているあなたのセッションをフル操作できるようになります。",

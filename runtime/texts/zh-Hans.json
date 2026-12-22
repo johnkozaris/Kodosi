@@ -437,6 +437,7 @@
 "Wait for the terminal snapshot before sending a file.": "发送文件前，请等待终端快照。",
 "Wait for the terminal snapshot before sending input.": "发送输入前，请等待终端快照。",
 "Waiting for an earlier request to end.": "正在等待之前的请求结束。",
+"Waiting for your answer to sync…": "正在等待同步你的回答…",
 "Waiting for your OK in the Kodosi app.": "正在等待你在 Kodosi 应用中确认。",
 "Whoever holds it can act as {person}, with full control of each session and project that you share with them.": "持有该身份的人可以以 {person} 的身份行事，并能完全控制你与其共享的每个会话和项目。",
 "Whoever holds it gets full control of your sessions shared with {person}.": "持有该身份的人将能完全控制你与 {person} 共享的会话。",

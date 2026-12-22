@@ -289,7 +289,7 @@ impl Engine {
             computer: computer(),
             ..account
         });
-        self.chat.share(account, out);
+        self.chat.switch_account(account, out);
         if self.agents.is_empty() {
             self.refresh_agents();
         }
@@ -383,7 +383,6 @@ impl Engine {
             (Phase::Idle, None) if !self.chat.ready() => DosiState::Connecting,
             (Phase::Idle, None) => DosiState::Idle,
         };
-        let (conversation, items, earlier) = self.chat.conversation_snapshot();
         let snapshot = DosiSnapshot {
             state,
             working_here: self.works(),
@@ -397,19 +396,12 @@ impl Engine {
             instructions_problem: self.chat.workspace_problem(false),
             memory_problem: self.chat.workspace_problem(true),
             folder: self.folder.to_string_lossy().into_owned(),
-            shared: self.book_user().is_some(),
-            sync_problem: self.chat.sync_problem(),
-            remote: self.chat.remote_snapshot(),
-            conversation,
-            items,
-            earlier,
             queued: self
                 .queue
                 .iter()
                 .map(|(message, _)| message.clone())
                 .collect(),
-            asks: self.chat.waiting(),
-            last: self.chat.last(),
+            ..self.chat.details()
         };
         json!({"type":"dosi.snapshot","dosi":snapshot})
     }
@@ -450,11 +442,6 @@ impl Engine {
 
     pub(crate) fn watched(&self) -> Option<(String, String)> {
         self.chat.watched()
-    }
-
-    #[cfg(feature = "talk")]
-    pub(crate) fn conversation(&self) -> Option<String> {
-        self.chat.conversation().map(|open| open.id.clone())
     }
 
     #[cfg(feature = "talk")]
@@ -760,9 +747,7 @@ impl Engine {
     }
 
     pub(crate) fn conversation_id(&self) -> Option<&str> {
-        self.chat
-            .conversation()
-            .map(|conversation| conversation.id.as_str())
+        self.chat.conversation_id()
     }
 
     fn start_message(
@@ -1732,8 +1717,7 @@ impl Engine {
         choices: Vec<String>,
         out: &mut Output,
     ) -> Result<()> {
-        let (answered, here) = self.chat.answer(item, choices, out)?;
-        if here {
+        if let Some(answered) = self.chat.submit_answer(item, choices, out)? {
             self.go_on(answered, out);
             self.advance(out);
         }

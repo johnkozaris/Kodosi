@@ -1635,6 +1635,86 @@ async fn words_that_did_not_reach_the_server_go_at_once_when_the_network_is_back
 }
 
 #[tokio::test]
+async fn a_remote_answer_waits_for_receipt_and_an_interrupted_one_is_only_returned_for_review() {
+    let server = Arc::new(Mutex::new(Server::default()));
+    let user = Uuid::now_v7();
+    let mut studio = Rig::shared(&server, user, "Studio");
+    let question = studio.question("Which folder?").await;
+    let mut phone = Phone::new(&server, user);
+    let send = |phone: &mut Phone| {
+        let mut out = Output::default();
+        phone
+            .viewer
+            .answer(&question.id, vec!["custom folder".into()], &mut out)?;
+        crate::Result::Ok(out.write.unwrap())
+    };
+    let pending = |phone: &Phone| {
+        phone.items().iter().any(|i| {
+            i.id == question.id && matches!(i.body, DosiBody::Question { answer: None, .. })
+        })
+    };
+    phone.without_storage(|phone| assert!(send(phone).is_err()));
+    assert!(pending(&phone));
+    send(&mut phone).unwrap();
+    assert!(phone.reject(true).write.is_none());
+    assert!(pending(&phone) && phone.items().iter().any(failed));
+    let lost = send(&mut phone).unwrap();
+    assert!(phone.snapshot()["syncProblem"].is_object());
+    assert!(pending(&phone));
+    assert!(send(&mut phone).is_err());
+    let writes = server.lock().unwrap().records.len();
+    phone.restart();
+    assert_eq!(server.lock().unwrap().records.len(), writes);
+    assert!(pending(&phone));
+    assert!(phone.items().iter().any(failed));
+    assert!(people(&phone.items()).contains(&"custom folder".to_owned()));
+    phone.store(lost);
+    phone.nudge();
+    assert!(!pending(&phone));
+    assert!(!phone.items().iter().any(failed));
+    phone.restart();
+    assert!(!pending(&phone));
+    assert!(!phone.items().iter().any(failed));
+}
+
+#[tokio::test]
+async fn a_question_receipt_owns_the_answer_even_when_read_and_write_complete_out_of_order() {
+    for sync_first in [true, false] {
+        let server = Arc::new(Mutex::new(Server::default()));
+        let user = Uuid::now_v7();
+        let mut studio = Rig::shared(&server, user, "Studio");
+        let question = studio.question("Which folder?").await;
+        let mut phone = Phone::new(&server, user);
+        let mut out = Output::default();
+        phone
+            .viewer
+            .answer(&question.id, vec!["web".into()], &mut out)
+            .unwrap();
+        let reply = out.write.unwrap();
+        if sync_first {
+            phone.store(reply);
+            phone.nudge();
+            assert!(phone.reject(true).write.is_none());
+        } else {
+            phone.store(DosiRecord::Stop {
+                turn: "earlier".into(),
+            });
+            let sequence = phone.store(reply);
+            let interrupted = phone.written(Ok(sequence));
+            assert!(interrupted.sync.is_some());
+            phone.restart();
+        }
+        assert!(phone.snapshot()["syncProblem"].is_null());
+        assert!(
+            phone
+                .viewer
+                .answer(&question.id, vec!["api".into()], &mut Output::default())
+                .is_err()
+        );
+    }
+}
+
+#[tokio::test]
 async fn an_answer_from_another_device_changes_only_the_answer() {
     let server = Arc::new(Mutex::new(Server::default()));
     let user = Uuid::now_v7();
