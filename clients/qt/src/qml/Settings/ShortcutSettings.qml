@@ -31,7 +31,7 @@ ColumnLayout {
             note = "";
             stop();
         } else if (sequence.length > 0) {
-            if (recordingAction === "numberedTerminal" && !/[0-9]$/.test(sequence)) {
+            if (recordingAction === "numberedTerminal" && !Models.Shortcuts.isDigit(sequence)) {
                 note = qsTr("Use a digit.");
                 return;
             }

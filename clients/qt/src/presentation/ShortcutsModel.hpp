@@ -38,6 +38,7 @@ public:
     /// The keys a terminal leaves to the app.
     [[nodiscard]] QList<QKeySequence> taken() const;
 
+    Q_INVOKABLE static bool isDigit(const QString& sequence);
     Q_INVOKABLE QString bind(const QString& action, const QString& sequence, const QString& old = {});
     Q_INVOKABLE void remove(const QString& action, const QString& sequence);
     Q_INVOKABLE void reset();
@@ -48,12 +49,11 @@ signals:
     void keysChanged();
 
 private:
-    struct Binding;
+    struct Table;
 
     std::unique_ptr<QSettings> m_settings;
 
-    [[nodiscard]] QStringList keysOf(const QString& action) const;
-    [[nodiscard]] QList<Binding> bound() const;
+    [[nodiscard]] Table resolved() const;
     void store(const QString& action, const QStringList& keys);
 };
 

@@ -1,9 +1,11 @@
 #include "presentation/ShortcutsModel.hpp"
 
 #include <QKeyEvent>
+#include <QHash>
 #include <QtGui/private/qkeymapper_p.h>
 
 #include <algorithm>
+#include <array>
 #include <ranges>
 #include <utility>
 
@@ -86,10 +88,42 @@ QString nativeText(const QString& sequence)
 
 }
 
-struct ShortcutsModel::Binding {
-    const Action* action = nullptr;
-    int number = 0;
-    QStringList keys;
+struct ShortcutsModel::Table {
+    QVariantMap keys;
+    QHash<QString, const Action*> owners;
+    std::array<QStringList, 9> numberedKeys;
+    QHash<QString, QString> ranges;
+
+    void assign(const Action& action, const QStringList& chords)
+    {
+        keys.insert(action.id, chords);
+        if (action.id != numbered) {
+            for (const auto& chord : chords)
+                owners.insert(chord, &action);
+        }
+    }
+
+    // One explicit shortcut takes just its own digit out of the range.
+    void expand(const QString& key)
+    {
+        const auto* group = find(numbered);
+        QStringList spans;
+        int previous = 0;
+        for (int digit = 1; digit <= 9; ++digit) {
+            const auto number = QString::number(digit);
+            const auto chord = key.chopped(1) + number;
+            if (owners.contains(chord))
+                continue;
+            numberedKeys[digit - 1].append(chord);
+            owners.insert(chord, group);
+            if (previous && digit == previous + 1)
+                spans.last() = spans.last().first(1) + QChar(u'–') + number;
+            else
+                spans.append(number);
+            previous = digit;
+        }
+        ranges.insert(key, nativeText(key).chopped(1) + (spans.isEmpty() ? QStringLiteral("—") : spans.join(u',')));
+    }
 };
 
 ShortcutsModel::ShortcutsModel(std::unique_ptr<QSettings> settings, QObject* parent)
@@ -98,25 +132,10 @@ ShortcutsModel::ShortcutsModel(std::unique_ptr<QSettings> settings, QObject* par
 {
 }
 
-QStringList ShortcutsModel::keysOf(const QString& action) const
+bool ShortcutsModel::isDigit(const QString& sequence)
 {
-    const auto key = settingsKey(action);
-    if (m_settings->contains(key))
-        return m_settings->value(key).toStringList();
-    const auto* known = find(action);
-    if (known == nullptr)
-        return {};
-    // A key the person gave to another command is no longer a default of this one.
-    auto keys = known->keys;
-    for (const auto& other : actions()) {
-        if (keys.isEmpty())
-            break;
-        if (const auto chosen = settingsKey(other.id); m_settings->contains(chosen)) {
-            for (const auto& taken : m_settings->value(chosen).toStringList())
-                keys.removeAll(taken);
-        }
-    }
-    return keys;
+    const auto chord = QKeySequence::fromString(sequence, QKeySequence::PortableText);
+    return chord.count() == 1 && chord[0].key() >= Qt::Key_0 && chord[0].key() <= Qt::Key_9;
 }
 
 void ShortcutsModel::store(const QString& action, const QStringList& keys)
@@ -128,23 +147,29 @@ void ShortcutsModel::store(const QString& action, const QStringList& keys)
         m_settings->setValue(settingsKey(action), keys);
 }
 
-QList<ShortcutsModel::Binding> ShortcutsModel::bound() const
+ShortcutsModel::Table ShortcutsModel::resolved() const
 {
-    QList<Binding> list;
+    Table table;
     for (const auto& action : actions()) {
-        const auto keys = keysOf(action.id);
-        if (action.id != numbered) {
-            list.append({ &action, 0, keys });
+        const auto key = settingsKey(action.id);
+        if (!m_settings->contains(key))
             continue;
-        }
-        for (auto digit = 1; digit <= 9; ++digit) {
-            QStringList digits;
-            for (const auto& key : keys)
-                digits.append(key.chopped(1) + QString::number(digit));
-            list.append({ &action, digit, digits });
-        }
+        auto chords = m_settings->value(key).toStringList();
+        if (action.id == numbered)
+            chords.removeIf([](const QString& sequence) { return !isDigit(sequence); });
+        table.assign(action, chords);
     }
-    return list;
+    for (const auto& action : actions()) {
+        if (table.keys.contains(action.id))
+            continue;
+        auto defaults = action.keys;
+        if (action.id != numbered)
+            defaults.removeIf([&](const QString& key) { return table.owners.contains(key); });
+        table.assign(action, defaults);
+    }
+    for (const auto& key : table.keys.value(numbered).toStringList())
+        table.expand(key);
+    return table;
 }
 
 QVariantMap ShortcutsModel::titles() const
@@ -157,29 +182,28 @@ QVariantMap ShortcutsModel::titles() const
 
 QVariantMap ShortcutsModel::keys() const
 {
-    QVariantMap map;
-    for (const auto& action : actions())
-        map.insert(action.id, keysOf(action.id));
-    return map;
+    return resolved().keys;
 }
 
 QVariantMap ShortcutsModel::hints() const
 {
+    const auto table = resolved();
     QVariantMap map;
     for (const auto& action : actions()) {
-        const auto keys = keysOf(action.id);
-        map.insert(action.id, keys.isEmpty() ? QString() : nativeText(keys.first()));
+        const auto first = table.keys.value(action.id).toStringList().value(0);
+        map.insert(action.id, action.id == numbered ? table.ranges.value(first) : nativeText(first));
     }
     return map;
 }
 
 QVariantList ShortcutsModel::rows() const
 {
+    const auto table = resolved();
     QVariantList rows;
     for (const auto& action : actions()) {
         QVariantList keys;
-        for (const auto& key : keysOf(action.id)) {
-            const auto label = action.id == numbered ? nativeText(key) + QStringLiteral("–9") : nativeText(key);
+        for (const auto& key : table.keys.value(action.id).toStringList()) {
+            const auto label = action.id == numbered ? table.ranges.value(key) : nativeText(key);
             keys.append(QVariantMap { { QStringLiteral("sequence"), key }, { QStringLiteral("label"), label } });
         }
         rows.append(QVariantMap { { QStringLiteral("action"), action.id }, { QStringLiteral("group"), int { action.group } },
@@ -190,20 +214,25 @@ QVariantList ShortcutsModel::rows() const
 
 QVariantList ShortcutsModel::bindings() const
 {
-    const auto all = bound();
-    QStringList held;
-    for (const auto& binding : all)
-        held.append(binding.keys);
+    const auto table = resolved();
     QVariantList list;
-    for (const auto& [action, number, keys] : all) {
-        auto sequences = keys;
-        for (const auto& key : action->also) {
-            if (!held.contains(key))
+    for (const auto& action : actions()) {
+        const auto add = [&](int number, const QStringList& sequences) {
+            list.append(QVariantMap { { QStringLiteral("action"), action.id }, { QStringLiteral("number"), number },
+                { QStringLiteral("sequences"), sequences }, { QStringLiteral("everywhere"), action.everywhere },
+                { QStringLiteral("repeats"), action.group == Moving } });
+        };
+        if (action.id == numbered) {
+            for (int digit = 1; digit <= 9; ++digit)
+                add(digit, table.numberedKeys[digit - 1]);
+            continue;
+        }
+        auto sequences = table.keys.value(action.id).toStringList();
+        for (const auto& key : action.also) {
+            if (!table.owners.contains(key))
                 sequences.append(key);
         }
-        list.append(QVariantMap { { QStringLiteral("action"), action->id }, { QStringLiteral("number"), number },
-            { QStringLiteral("sequences"), sequences }, { QStringLiteral("everywhere"), action->everywhere },
-            { QStringLiteral("repeats"), action->group == Moving } });
+        add(0, sequences);
     }
     return list;
 }
@@ -216,27 +245,24 @@ bool ShortcutsModel::changed() const
 QList<QKeySequence> ShortcutsModel::taken() const
 {
     QList<QKeySequence> taken;
-    for (const auto& binding : bound()) {
-        for (const auto& key : binding.keys)
-            taken.append(QKeySequence(key));
-    }
+    for (const auto& key : resolved().owners.keys())
+        taken.append(QKeySequence(key));
     return taken;
 }
 
 QString ShortcutsModel::bind(const QString& action, const QString& sequence, const QString& old)
 {
-    if (find(action) == nullptr || sequence.isEmpty() || (action == numbered && !sequence.back().isDigit()))
+    if (find(action) == nullptr || sequence.isEmpty() || (action == numbered && !isDigit(sequence)))
         return {};
     const auto chord = action == numbered ? sequence.chopped(1) + QLatin1Char('1') : sequence;
-    QString holder;
-    for (const auto& other : actions()) {
-        auto keys = keysOf(other.id);
-        if (other.id != action && keys.removeAll(chord) > 0) {
-            store(other.id, keys);
-            holder = tr(other.title);
-        }
+    const auto table = resolved();
+    const auto* previous = action == numbered ? nullptr : table.owners.value(chord);
+    if (previous && previous->id != action && previous->id != numbered) {
+        auto remaining = table.keys.value(previous->id).toStringList();
+        remaining.removeAll(chord);
+        store(previous->id, remaining);
     }
-    auto keys = keysOf(action);
+    auto keys = table.keys.value(action).toStringList();
     if (const auto at = keys.indexOf(old); !old.isEmpty() && at >= 0)
         keys[at] = chord;
     else
@@ -244,12 +270,12 @@ QString ShortcutsModel::bind(const QString& action, const QString& sequence, con
     keys.removeDuplicates();
     store(action, keys);
     emit keysChanged();
-    return holder;
+    return previous && previous->id != action ? tr(previous->title) : QString {};
 }
 
 void ShortcutsModel::remove(const QString& action, const QString& sequence)
 {
-    auto keys = keysOf(action);
+    auto keys = this->keys().value(action).toStringList();
     if (keys.removeAll(sequence) > 0) {
         store(action, keys);
         emit keysChanged();
