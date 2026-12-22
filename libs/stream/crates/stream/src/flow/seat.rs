@@ -7,7 +7,7 @@ use std::{
 use bytes::Bytes;
 
 use super::KEY_EVERY;
-use crate::{Codec, FrameKind, Viewing, frame::precedes, pictures::Pictures};
+use crate::{Codec, FrameKind, Viewing, pace::crossing, pictures::Pictures, precedes};
 
 const WAITING_MOST: usize = 2 * 1024 * 1024;
 const WAITING_DRAINED: usize = 256 * 1024;
@@ -162,7 +162,7 @@ impl Seat {
             id,
             kind,
             bytes,
-            due: start + crossing(bytes, bitrate),
+            due: start + crossing(bytes, bitrate.into()),
         });
     }
 
@@ -277,9 +277,4 @@ impl Broken {
     pub(super) fn has(&self, id: u32) -> bool {
         precedes(self.from, id) && self.until.is_none_or(|until| !precedes(until, id))
     }
-}
-
-fn crossing(bytes: usize, bitrate: u32) -> Duration {
-    let bits = u64::try_from(bytes).unwrap_or(u64::MAX).saturating_mul(8);
-    Duration::from_micros(bits.saturating_mul(1_000_000) / u64::from(bitrate.max(1)))
 }

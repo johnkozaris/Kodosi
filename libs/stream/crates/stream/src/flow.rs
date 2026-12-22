@@ -13,8 +13,8 @@ use bytes::Bytes;
 
 use crate::{
     Codec, Encoded, EncoderCommand, FrameKind, Pace, Settings, Viewing, codec,
-    frame::precedes,
     pictures::Pictures,
+    precedes,
     viewer::{Frame, Receipt},
 };
 use seat::{Broken, Holds, Seat};

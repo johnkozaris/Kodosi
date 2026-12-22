@@ -113,7 +113,7 @@ impl Encoded {
 }
 
 /// Whether a number comes before another, or is the same. Numbers start again after the last.
-pub(crate) fn precedes(earlier: u32, later: u32) -> bool {
+pub fn precedes(earlier: u32, later: u32) -> bool {
     later.wrapping_sub(earlier) < u32::MAX / 2
 }
 

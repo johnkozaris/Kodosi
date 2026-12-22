@@ -11,6 +11,7 @@ use super::{
     MOST_SHARDS, REPORT, REPORT_HEADER, SHARD_HEADER, frame_id, frame_wait, part_bytes,
     starts_over,
 };
+use crate::pace::crossing;
 
 const REPORT_MARGIN: Duration = Duration::from_millis(250);
 const LOSSY_FOR: Duration = Duration::from_millis(400);
@@ -436,11 +437,6 @@ impl Packer {
             .map(|shard| shard.len() + PACKET_BYTES)
             .sum()
     }
-}
-
-fn crossing(bytes: usize, pacing: u64) -> Duration {
-    let bits = u64::try_from(bytes).unwrap_or(u64::MAX).saturating_mul(8);
-    Duration::from_micros(bits.saturating_mul(1_000_000) / pacing.max(1))
 }
 
 /// `reed_solomon_simd` accepts only shards of an even number of bytes.

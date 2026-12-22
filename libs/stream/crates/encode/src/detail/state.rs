@@ -11,6 +11,7 @@ use std::{
 use stream::{
     Codec, FrameKind, Region,
     detail::{BLOCK, MAX_REFRESH, MAX_TILE_PIXELS, Update},
+    precedes,
 };
 
 #[cfg(target_os = "macos")]
@@ -28,10 +29,6 @@ pub(super) struct Rounding {
     before: Original,
     until: Instant,
     pending: Vec<u8>,
-}
-
-fn precedes(earlier: u32, later: u32) -> bool {
-    later.wrapping_sub(earlier) < u32::MAX / 2
 }
 
 #[derive(Default, Clone, Copy)]

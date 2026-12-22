@@ -17,7 +17,7 @@ pub mod viewer;
 pub use codec::{Codec, Decoder, EncoderCommand, Format, Settings, Viewing};
 #[cfg(feature = "host")]
 pub use flow::{Flow, HOPELESS};
-pub use frame::{Encoded, FrameKind, Region};
+pub use frame::{Encoded, FrameKind, Region, precedes};
 pub use pace::Pace;
 #[cfg(feature = "host")]
 pub use pictures::Pictures;
