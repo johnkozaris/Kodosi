@@ -3,9 +3,9 @@ use std::collections::{HashMap, HashSet};
 use serde_json::Value;
 
 use super::{
-    ChatAnswer, ChatBody, ChatCommand, ChatFacts, ChatNow, ChatOption, ChatPerson, ChatPicture,
-    ChatQuestion, ChatSource, ChatState, MOST_CALLS, MOST_OPTIONS, MOST_OUTPUT, MOST_TARGET,
-    MOST_TEXT, ToolDetail,
+    ChatAnswer, ChatBody, ChatCommand, ChatFacts, ChatNote, ChatNow, ChatOption, ChatPerson,
+    ChatPicture, ChatQuestion, ChatSource, ChatState, MOST_CALLS, MOST_OPTIONS, MOST_OUTPUT,
+    MOST_TARGET, MOST_TEXT, ToolDetail,
     antigravity::Antigravity,
     claude::Claude,
     codex::Codex,
@@ -187,6 +187,15 @@ pub(super) fn reasoning(words: &str, live: bool) -> ChatBody {
     ChatBody::Reasoning {
         text: start_of(words, MOST_TEXT).to_owned(),
         live,
+    }
+}
+
+pub(super) fn failed_note(error: &str, text: &str) -> ChatBody {
+    ChatBody::Note {
+        note: ChatNote::Failed {
+            error: start_of(error, MOST_TARGET).to_owned(),
+            text: start_of(text, MOST_TARGET).to_owned(),
+        },
     }
 }
 

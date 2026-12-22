@@ -10,8 +10,9 @@ use super::{
     MOST_QUESTIONS, MOST_QUEUED, MOST_TARGET, MOST_TEXT, PlanChoice, ToolDetail, ToolKind,
     ToolState, TurnEnd,
     agent::{
-        Agent, Places, Stop, answer, answers_all, is_command, list, mcp, mcp_text, person,
-        pictured, question, reasoning, refusal_words, show_state, sources, stop_open, text, words,
+        Agent, Places, Stop, answer, answers_all, failed_note, is_command, list, mcp, mcp_text,
+        person, pictured, question, reasoning, refusal_words, show_state, sources, stop_open, text,
+        words,
     },
     asked::Asked,
     diff,
@@ -473,15 +474,7 @@ impl Claude {
             return;
         }
         if let Some(error) = between(row, "<local-command-stderr>", "</local-command-stderr>") {
-            chat.push(
-                at,
-                ChatBody::Note {
-                    note: ChatNote::Failed {
-                        error: start_of(without_escapes(error).trim(), MOST_TARGET).to_owned(),
-                        text: String::new(),
-                    },
-                },
-            );
+            chat.push(at, failed_note(without_escapes(error).trim(), ""));
             return;
         }
         let Some(name) = between(row, "<command-name>", "</command-name>") else {
@@ -1134,15 +1127,7 @@ impl Claude {
         } else if handed.receipt == Receipt::Command {
             self.ran_command(chat, handed, at);
             if !error.is_empty() {
-                chat.push(
-                    at,
-                    ChatBody::Note {
-                        note: ChatNote::Failed {
-                            error: start_of(error, MOST_TARGET).to_owned(),
-                            text: String::new(),
-                        },
-                    },
-                );
+                chat.push(at, failed_note(error, ""));
             }
         } else {
             chat.return_message(&handed.queued, start_of(error, MOST_TARGET).to_owned());

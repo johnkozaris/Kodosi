@@ -11,8 +11,8 @@ use super::{
     MOST_OUTPUT, MOST_QUESTIONS, MOST_TARGET, MOST_TEXT, PlanChoice, TaskState, ToolDetail,
     ToolKind, ToolState, TurnEnd,
     agent::{
-        Agent, Places, Route, Stop, answer, answers_all, ask_name, list, mcp, mcp_text,
-        native_command, pictured, question, reasoning, refusal_words, remember, retract,
+        Agent, Places, Route, Stop, answer, answers_all, ask_name, failed_note, list, mcp,
+        mcp_text, native_command, pictured, question, reasoning, refusal_words, remember, retract,
         show_state, slash, sources, stop_open, text, visible_content, words, writing,
     },
     asked::Asked,
@@ -437,12 +437,7 @@ impl Codex {
                         .unwrap_or_else(|| text!("That did not work.").to_string());
                     chat.push(
                         event["t"].as_u64().unwrap_or_default(),
-                        ChatBody::Note {
-                            note: ChatNote::Failed {
-                                error,
-                                text: String::new(),
-                            },
-                        },
+                        failed_note(&error, ""),
                     );
                 }
             }
@@ -1743,15 +1738,7 @@ impl Codex {
         }
         if end == TurnEnd::Failed {
             let error = turn.pointer("/error/message").and_then(Value::as_str);
-            chat.push(
-                at,
-                ChatBody::Note {
-                    note: ChatNote::Failed {
-                        error: String::new(),
-                        text: start_of(error.unwrap_or_default(), MOST_TARGET).to_owned(),
-                    },
-                },
-            );
+            chat.push(at, failed_note("", error.unwrap_or_default()));
         }
         chat.push(
             at,

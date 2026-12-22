@@ -8,9 +8,9 @@ use super::{
     MOST_OUTPUT, MOST_STEPS, MOST_TARGET, MOST_TEXT, PlanChoice, TaskState, ToolDetail, ToolKind,
     ToolState, TurnEnd,
     agent::{
-        Agent, Places, Route, Stop, answer, is_command, list, mcp, mcp_text, native_command,
-        person, pictured, plan_command, reasoning, refusal_words, remember, retract, show_state,
-        sources, stop_open, text, words, writing,
+        Agent, Places, Route, Stop, answer, failed_note, is_command, list, mcp, mcp_text,
+        native_command, person, pictured, plan_command, reasoning, refusal_words, remember,
+        retract, show_state, sources, stop_open, text, words, writing,
     },
     asked::Asked,
     diff,
@@ -296,14 +296,13 @@ impl Copilot {
                     self.compacting = None;
                     if text(data, "trigger") == "manual" {
                         let note = if data["success"] == true {
-                            ChatNote::Compacted
-                        } else {
-                            ChatNote::Failed {
-                                error: start_of(text(data, "error"), MOST_TARGET).to_owned(),
-                                text: "/compact".to_owned(),
+                            ChatBody::Note {
+                                note: ChatNote::Compacted,
                             }
+                        } else {
+                            failed_note(text(data, "error"), "/compact")
                         };
-                        chat.push(at, ChatBody::Note { note });
+                        chat.push(at, note);
                     }
                 }
             }
@@ -393,12 +392,7 @@ impl Copilot {
                 }
                 chat.push(
                     at,
-                    ChatBody::Note {
-                        note: ChatNote::Failed {
-                            error: start_of(text(data, "errorType"), MOST_TARGET).to_owned(),
-                            text: start_of(text(data, "message"), MOST_TARGET).to_owned(),
-                        },
-                    },
+                    failed_note(text(data, "errorType"), text(data, "message")),
                 );
             }
             idle @ ("assistant.idle" | "session.idle") => {
@@ -1103,15 +1097,7 @@ impl Copilot {
             return;
         }
         if let Some(error) = error {
-            chat.push(
-                crate::identity::now_ms(),
-                ChatBody::Note {
-                    note: ChatNote::Failed {
-                        error,
-                        text: String::new(),
-                    },
-                },
-            );
+            chat.push(crate::identity::now_ms(), failed_note(&error, ""));
         }
     }
 

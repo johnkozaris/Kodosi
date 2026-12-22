@@ -11,8 +11,9 @@ use super::{
     ChatNote, ChatNow, ChatPerson, ChatPicture, ChatTask, ChatTool, MOST_OPTIONS, MOST_OUTPUT,
     MOST_TARGET, MOST_TEXT, TaskState, ToolDetail, ToolKind, ToolState, TurnEnd,
     agent::{
-        Agent, Places, Route, Stop, answer, ask_name, list, native_command, pictured, reasoning,
-        refusal_words, remember, show_state, slash, stop_open, text, visible_content, words,
+        Agent, Places, Route, Stop, answer, ask_name, failed_note, list, native_command, pictured,
+        reasoning, refusal_words, remember, show_state, slash, stop_open, text, visible_content,
+        words,
     },
     asked::Asked,
     diff,
@@ -271,15 +272,8 @@ impl Antigravity {
         self.linked = false;
         self.starting = false;
         self.conversation = None;
-        chat.push(
-            at,
-            ChatBody::Note {
-                note: ChatNote::Failed {
-                    error: error.in_language(crate::text::language()),
-                    text: start_of(reason.unwrap_or_default(), MOST_TARGET).to_owned(),
-                },
-            },
-        );
+        let error = error.in_language(crate::text::language());
+        chat.push(at, failed_note(&error, reason.unwrap_or_default()));
     }
 
     fn choose(&mut self, result: &Value) -> bool {
@@ -1192,19 +1186,12 @@ fn failed(chat: &mut Chat, event: &Value, at: u64) {
         .pointer("/e/message")
         .and_then(Value::as_str)
         .unwrap_or_default();
-    chat.push(
-        at,
-        ChatBody::Note {
-            note: ChatNote::Failed {
-                error: start_of(error, MOST_TARGET).to_owned(),
-                text: event
-                    .pointer("/e/data/message")
-                    .or_else(|| event.pointer("/e/data"))
-                    .and_then(Value::as_str)
-                    .map_or_default(|data| start_of(data, MOST_TARGET).to_owned()),
-            },
-        },
-    );
+    let text = event
+        .pointer("/e/data/message")
+        .or_else(|| event.pointer("/e/data"))
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    chat.push(at, failed_note(error, text));
 }
 
 fn list_of(entries: &Value, key: &str) -> Vec<String> {
