@@ -31,13 +31,13 @@ use xkeysym::Keysym;
 use super::{Monitor, Server, keys, problem, window};
 use crate::{
     common::MESSAGES,
+    desktop::Event,
     linux::{
         away::Presence,
         clipboard::PRIVATE,
         hand::{Hand, Pending, placed},
         typing::{Hands, Held, Stroke},
     },
-    session::Event,
     touch,
 };
 

@@ -2,6 +2,7 @@ mod capture;
 mod desk;
 mod desktop;
 mod keys;
+mod picture;
 mod window;
 
 use std::{
@@ -24,7 +25,7 @@ use x11rb::{
     rust_connection::{DefaultStream, RustConnection},
 };
 
-use crate::session::Event;
+use crate::desktop::Event;
 
 const SETUP_LIMIT: Duration = Duration::from_secs(5);
 

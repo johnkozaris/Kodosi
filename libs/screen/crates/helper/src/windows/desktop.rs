@@ -14,7 +14,7 @@ use super::{
 use crate::{
     common::{Cursor, Frames, Permitted, Places},
     copies::Copying,
-    session::{Desktop, Event},
+    desktop::{Desktop, Event},
 };
 
 pub(super) struct Windows {

@@ -2,6 +2,7 @@ mod app;
 mod capture;
 pub(crate) mod clipboard;
 mod desktop;
+mod duplicated;
 mod hand;
 mod input;
 mod pointer;

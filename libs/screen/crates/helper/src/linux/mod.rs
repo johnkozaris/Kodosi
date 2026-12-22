@@ -1,11 +1,14 @@
 mod away;
 mod capture;
 mod clipboard;
+mod drawing;
 mod frames;
 mod hand;
 mod input;
 mod keymap;
+mod lent;
 mod notice;
+mod params;
 mod portal;
 mod typing;
 mod wayland;

@@ -13,7 +13,7 @@ use zbus::{
 };
 
 use super::portal::{CLIPBOARD, DESKTOP, DESKTOP_PATH, Desktop, Problem};
-use crate::session::Event;
+use crate::desktop::Event;
 
 const TEXT: [&str; 5] = [
     "text/plain;charset=utf-8",

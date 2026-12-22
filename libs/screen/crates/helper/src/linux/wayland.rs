@@ -20,7 +20,8 @@ use super::{
 };
 use crate::{
     common::{Frames, Permitted, Places},
-    session::{Desktop, Event, Session},
+    desktop::{Desktop, Event},
+    session::Session,
 };
 
 const RESTORE_LIMIT: Duration = Duration::from_secs(20);

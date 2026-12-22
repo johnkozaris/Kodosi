@@ -3,6 +3,7 @@
 mod common;
 #[cfg(any(target_os = "macos", windows))]
 mod copies;
+mod desktop;
 mod keys;
 #[cfg(target_os = "linux")]
 mod linux;

@@ -9,17 +9,19 @@ use tokio::sync::mpsc;
 
 use super::{
     Monitor, Server,
-    capture::{self, Capture, Wanted},
+    capture::{Capture, Wanted},
     desk::Desk,
+    picture,
 };
 use crate::{
     common::{Cursor, Frames, Permitted, Places},
+    desktop::{Desktop, Event},
     linux::{
         away::{Presence, Watch},
         hand::{Hand, Pending, placed},
         notice::Tray,
     },
-    session::{Desktop, Event, Session},
+    session::Session,
 };
 
 pub(in crate::linux) async fn serve(
@@ -32,7 +34,7 @@ pub(in crate::linux) async fn serve(
     let hand = Arc::<Hand>::default();
     let presence = (!virtual_screen).then(Presence::default);
     let opening = async {
-        capture::check(server)?;
+        picture::check(server)?;
         Desk::open(server, events.clone(), Arc::clone(&hand), presence.clone()).await
     };
     let watching = async { Some(Watch::start(events.clone(), presence.clone()?).await) };

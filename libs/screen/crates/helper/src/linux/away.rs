@@ -9,7 +9,7 @@ use tokio::{sync::mpsc, task::JoinSet, time::timeout};
 use zbus::{OwnedObjectPath, Proxy, connection::Builder};
 
 use super::{FIRST_LOOK, connect};
-use crate::session::Event;
+use crate::desktop::Event;
 
 const LOGIN: &str = "org.freedesktop.login1";
 const LOGIN_PATH: &str = "/org/freedesktop/login1";

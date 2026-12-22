@@ -20,7 +20,7 @@ use super::{
 use crate::{
     common::{Frames, Permitted},
     copies::Copying,
-    session::{Desktop, Event},
+    desktop::{Desktop, Event},
 };
 
 pub(super) fn print_access() {

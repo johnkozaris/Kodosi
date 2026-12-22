@@ -5,6 +5,14 @@ use crate::common::Frames;
 
 pub(super) const LARGEST_POINTER: u16 = 256;
 
+pub(super) fn unpremultiplied(color: u8, alpha: u8) -> u8 {
+    if alpha == 0 {
+        return 0;
+    }
+    let straight = u16::from(color) * 255 / u16::from(alpha);
+    u8::try_from(straight).unwrap_or(u8::MAX)
+}
+
 impl Frames {
     pub(super) fn imports(&self) -> bool {
         self.lock().encoder.imports()

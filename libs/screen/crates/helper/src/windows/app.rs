@@ -47,10 +47,7 @@ use windows::{
 };
 
 use super::{clipboard, desktop::Windows, power};
-use crate::{
-    common,
-    session::{Event, Session},
-};
+use crate::{common, desktop::Event, session::Session};
 
 const NOTICE: u32 = WM_APP + 1;
 const NOTIFIED: u32 = WM_APP + 2;

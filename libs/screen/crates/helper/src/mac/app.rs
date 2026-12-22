@@ -32,10 +32,7 @@ use super::{
     pointer::Pointing,
     sources,
 };
-use crate::{
-    common,
-    session::{Event, Session},
-};
+use crate::{common, desktop::Event, session::Session};
 
 thread_local! {
     static SHELL: OnceCell<Shell> = const { OnceCell::new() };

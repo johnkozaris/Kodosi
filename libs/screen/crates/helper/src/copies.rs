@@ -2,9 +2,9 @@
 
 use tokio::{sync::mpsc, task::JoinHandle};
 
+use crate::desktop::Event;
 #[cfg(target_os = "macos")]
 use crate::mac::clipboard;
-use crate::session::Event;
 #[cfg(windows)]
 use crate::windows::clipboard;
 

@@ -17,7 +17,7 @@ use tokio::{
     time::{Interval, MissedTickBehavior},
 };
 
-use crate::session::Event;
+use crate::desktop::Event;
 
 pub(crate) const MESSAGES: usize = 64;
 const LAST_WORDS: Duration = Duration::from_millis(200);

@@ -18,7 +18,7 @@ use zbus::{
 };
 
 use super::connect;
-use crate::session::Event;
+use crate::desktop::Event;
 
 type Events = mpsc::UnboundedSender<Event>;
 
