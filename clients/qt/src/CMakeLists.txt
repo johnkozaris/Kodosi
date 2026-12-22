@@ -63,6 +63,8 @@ qt_add_library(kodosi-application STATIC
     presentation/AccountModel.hpp
     presentation/AgentLauncherModel.cpp
     presentation/AgentLauncherModel.hpp
+    presentation/AgentLauncherTasks.cpp
+    presentation/AgentLauncherUsage.cpp
     presentation/AgentPictures.cpp
     presentation/AgentPictures.hpp
     presentation/ConversationHistoryModel.cpp
@@ -487,6 +489,7 @@ qt_add_qml_module(kodosi-ui
         qml/Controls/NoticePill.qml
         qml/Controls/PersonAvatar.qml
         qml/Controls/PlainLabel.qml
+        qml/Controls/ProblemNote.qml
         qml/Controls/ProgressRing.qml
         qml/Controls/Raised.qml
         qml/Controls/ReconnectingNotice.qml

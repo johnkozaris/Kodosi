@@ -124,9 +124,7 @@ private slots:
             if (!agent.isEmpty())
                 tasks.append(QJsonObject { { QStringLiteral("agent"), agent }, { QStringLiteral("kind"), QStringLiteral("update") },
                     { QStringLiteral("status"), QStringLiteral("running") } });
-            launcher.apply({ { QStringLiteral("type"), QStringLiteral("provider.result") },
-                { QStringLiteral("requestId"), request.value(QStringLiteral("requestId")) },
-                { QStringLiteral("result"), QJsonObject { { QStringLiteral("revision"), revision }, { QStringLiteral("tasks"), tasks } } } });
+            commands.answer(request, { { QStringLiteral("result"), QJsonObject { { QStringLiteral("revision"), revision }, { QStringLiteral("tasks"), tasks } } } });
         };
         launcher.watchTasks(true);
         const auto initial = commands.values.last();
@@ -310,9 +308,7 @@ private slots:
         test::Commands commands;
         kodosi::AgentLauncherModel launcher(commands);
         const auto reply = [&](const QJsonObject& request, const QJsonObject& result) {
-            launcher.apply({ { QStringLiteral("type"), QStringLiteral("provider.result") },
-                { QStringLiteral("requestId"), request.value(QStringLiteral("requestId")) },
-                { QStringLiteral("result"), result } });
+            commands.answer(request, { { QStringLiteral("result"), result } });
         };
         const auto signIn = [&](const QString& identity) {
             launcher.refresh(true);

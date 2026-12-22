@@ -8,11 +8,11 @@
 namespace kodosi {
 class ConversationHistoryModel final : public ProviderQueries {
     Q_OBJECT
-    Q_PROPERTY(QString provider READ provider NOTIFY selectionChanged FINAL)
-    Q_PROPERTY(QString directory READ directory NOTIFY selectionChanged FINAL)
-    Q_PROPERTY(QVariantList conversations READ conversations NOTIFY conversationsChanged FINAL)
-    Q_PROPERTY(QVariantList entries READ entries NOTIFY entriesChanged FINAL)
-    Q_PROPERTY(QVariantMap selectedConversation READ selectedConversation NOTIFY entriesChanged FINAL)
+    Q_PROPERTY(QString provider MEMBER m_provider NOTIFY selectionChanged FINAL)
+    Q_PROPERTY(QString directory MEMBER m_directory NOTIFY selectionChanged FINAL)
+    Q_PROPERTY(QVariantList conversations MEMBER m_conversations NOTIFY conversationsChanged FINAL)
+    Q_PROPERTY(QVariantList entries MEMBER m_entries NOTIFY entriesChanged FINAL)
+    Q_PROPERTY(QVariantMap selectedConversation MEMBER m_selected NOTIFY entriesChanged FINAL)
     Q_PROPERTY(bool hasMore READ hasMore NOTIFY conversationsChanged FINAL)
     Q_PROPERTY(bool hasOlder READ hasOlder NOTIFY entriesChanged FINAL)
     Q_PROPERTY(bool hasNewer READ hasNewer NOTIFY entriesChanged FINAL)
@@ -20,18 +20,13 @@ class ConversationHistoryModel final : public ProviderQueries {
 public:
     using ProviderQueries::ProviderQueries;
 
-    QString provider() const { return m_provider; }
-    QString directory() const { return m_directory; }
-    QVariantList conversations() const { return m_conversations; }
-    QVariantList entries() const { return m_entries; }
-    QVariantMap selectedConversation() const { return m_selected; }
-    bool hasMore() const { return !m_cursor.isEmpty(); }
-    bool hasOlder() const { return m_page < m_boundaries.size(); }
-    bool hasNewer() const { return m_page > 0; }
+    [[nodiscard]] bool hasMore() const { return !m_cursor.isEmpty(); }
+    [[nodiscard]] bool hasOlder() const { return m_page < m_boundaries.size(); }
+    [[nodiscard]] bool hasNewer() const { return m_page > 0; }
 
     Q_INVOKABLE void open(const QString& provider, const QString& directory);
     Q_INVOKABLE void loadMore();
-    Q_INVOKABLE void preview(const QString& nativeId);
+    Q_INVOKABLE void preview(const QVariantMap& conversation);
     Q_INVOKABLE void loadOlder();
     Q_INVOKABLE void loadNewer();
     Q_INVOKABLE void loadLatest();
@@ -47,14 +42,14 @@ private:
     QString m_directory;
     QString m_cursor;
     QVariantList m_conversations;
-    QVariantList m_entries;
     QVariantMap m_selected;
+    QVariantList m_entries;
+    /// Where each page after the newest one ends in the file of the conversation.
     QList<qint64> m_boundaries;
     qsizetype m_page = 0;
 
-    void clear();
     void discover();
-    void appendConversations(const QJsonObject& result);
+    void append(const QJsonObject& page);
     void clearPreview();
     void readPage(qsizetype page);
 };

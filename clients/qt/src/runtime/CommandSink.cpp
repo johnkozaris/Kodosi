@@ -36,23 +36,25 @@ CommandSink::Sent CommandSink::send(QLatin1StringView type, QJsonObject fields)
 
 CommandSink::Sent CommandSink::taken(std::int32_t code, const QString& operation)
 {
-    QString message;
+    Refusal why { .message = {}, .cause = {}, .code = code };
     switch (code) {
     case KODOSI_FFI_OK:
         return {};
     case KODOSI_FFI_RUNTIME_STOPPED:
-        message = tr("Kodosi is not ready.");
+        // The window says so itself.
+        why.message = tr("Kodosi is not ready.");
+        why.cause = u"ended"_s;
         break;
     case KODOSI_FFI_PAYLOAD_TOO_LARGE:
-        message = tr("The command is too large.");
+        why.message = tr("The command is too large.");
         break;
     case KODOSI_FFI_BUSY:
-        message = tr("Wait for the current operations to finish.");
+        why.message = tr("Wait for the current operations to finish.");
         break;
     default:
-        message = tr("%1 failed (%2).").arg(operation, QString::number(code));
+        why.message = tr("%1 failed (%2).").arg(operation, QString::number(code));
     }
-    return std::unexpected(Refusal { .message = message, .cause = {}, .code = code });
+    return std::unexpected(why);
 }
 
 bool CommandSink::perform(QLatin1StringView type, QJsonObject fields)

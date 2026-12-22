@@ -156,17 +156,9 @@ ColumnLayout {
             }
         }
     }
-    PlainLabel {
+    ProblemNote {
         Layout.fillWidth: true
-        visible: root.sharing.available === true && Models.ScreenSharing.problem.length > 0
-        text: Models.ScreenSharing.problem
-        color: KodosiTheme.ink
-        wrapMode: Text.WordWrap
-        padding: 10
-        leftPadding: 12
-        background: Raised {
-            radius: KodosiTheme.radiusMd
-        }
+        text: root.sharing.available === true ? Models.ScreenSharing.problem : ""
     }
     ListGroup {
         Layout.fillWidth: true

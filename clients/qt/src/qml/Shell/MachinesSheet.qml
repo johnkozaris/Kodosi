@@ -279,18 +279,11 @@ KSheet {
                             onClicked: sleep.ask()
                         }
                     }
-                    PlainLabel {
+                    ProblemNote {
                         Layout.fillWidth: true
                         Layout.leftMargin: 22
                         Layout.rightMargin: 22
-                        visible: text.length > 0
                         text: root.power.problem || ""
-                        wrapMode: Text.WordWrap
-                        padding: 10
-                        leftPadding: 12
-                        background: Raised {
-                            radius: KodosiTheme.radiusMd
-                        }
                     }
                     ListGroup {
                         Layout.fillWidth: true

@@ -271,34 +271,16 @@ int main(int argc, char* argv[])
             documents.apply(event);
         if (type == QStringLiteral("chat.result") || type == QStringLiteral("chat.error"))
             chats.apply(event);
-        if (type.startsWith(QStringLiteral("browser.")))
-            browserSettings.apply(event);
-        if (type.startsWith(QStringLiteral("screen.")))
-            screenSharing.apply(event);
-        if (type == QStringLiteral("provider.result") || type == QStringLiteral("provider.error")) {
-            history.apply(event);
-            providerFiles.apply(event);
-            launcher.apply(event);
-        }
-        if (type == QStringLiteral("folders.result") || type == QStringLiteral("folders.error"))
-            launcher.apply(event);
     });
     QObject::connect(&runtime, &kodosi::RuntimeBridge::fellBehind, &app, [&](const QString& message) {
         workspace.abandonPending(message);
         canvas.abandonPending(message);
-        browserSettings.abandonPending(message);
-        screenSharing.abandonPending(message);
         chats.abandonPending(message);
-        history.abandonPending(message);
-        providerFiles.abandonPending(message);
-        launcher.abandonPending(message);
     });
     QObject::connect(&runtime, &kodosi::RuntimeBridge::runningChanged, &app, [&](bool running) {
         if (!running) {
             presence.disconnected();
             workspace.reset();
-            browserSettings.reset();
-            screenSharing.reset();
             notes.reset();
         }
     });

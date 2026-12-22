@@ -279,8 +279,7 @@ private slots:
         model.copySignIns(source, QStringLiteral("example.com"), false);
         const auto copy = commands.last(operation);
         QCOMPARE(copy.value(QStringLiteral("scope")).toObject().value(QStringLiteral("site")).toString(), QStringLiteral("example.com"));
-        model.apply({ { QStringLiteral("type"), QStringLiteral("browser.result") }, { QStringLiteral("operation"), operation },
-            { QStringLiteral("requestId"), copy.value(QStringLiteral("requestId")) }, { QStringLiteral("sites"), 1 } });
+        commands.answer(copy, { { QStringLiteral("sites"), 1 } });
         model.copySignIns(source, {}, true);
         QCOMPARE(commands.last(operation).value(QStringLiteral("scope")).toString(), QStringLiteral("all"));
     }

@@ -160,7 +160,7 @@ KSheet {
                             }
                         }
 
-                        onClicked: Models.ConversationHistory.preview(modelData.nativeConversationId)
+                        onClicked: Models.ConversationHistory.preview(modelData)
                     }
                     footer: Item {
                         width: conversations.width
