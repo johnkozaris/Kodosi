@@ -213,7 +213,7 @@ pub(crate) fn read(file: &[u8], assets: &mut Assets) -> Result<Model, Unreadable
         blocks.push(reader.top_block(child).map_err(broken)?);
     }
     if blocks.is_empty() {
-        blocks.push(empty_paragraph().map_err(broken)?);
+        blocks.push(node("paragraph", json!({ "id": "empty" }), Vec::new()).map_err(broken)?);
     }
     let doc = Node::new(
         schema(),

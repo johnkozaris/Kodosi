@@ -4,7 +4,7 @@ use std::{
 };
 
 use document::{Assets, Hash, Unwritable, hash_from_hex, hex};
-use package::{Package, Parts, RELATIONSHIPS, Relation, escape, namespaces_of, rewrite};
+use package::{Package, Parts, RELATIONSHIPS, Relation, escape, namespaces_of, rewrite, tag_name};
 use roxmltree::Node as Xml;
 use serde_json::Value;
 use text::{Mark, Node};
@@ -226,15 +226,13 @@ pub(crate) fn write(model: &Model, file: &[u8], assets: &Assets) -> Result<Vec<u
         .ok_or_else(|| Unwritable("the file has no document part".to_owned()))?;
     let parsed = roxmltree::Document::parse(&xml).map_err(failed)?;
     let root = parsed.root_element();
-    let body = root
-        .children()
-        .find(|child| is_word(*child, "body"))
+    let body = word_child(root, "body")
         .ok_or_else(|| Unwritable("the document has no body".to_owned()))?;
     let section = body.children().rfind(|child| is_word(*child, "sectPr"));
     let mut out = Out {
         model,
         assets,
-        namespaces: namespaces_of(root),
+        namespaces: namespaces_of(body),
         relations: package.relations(MAIN_PART),
         links: Vec::new(),
         images: Vec::new(),
@@ -247,18 +245,38 @@ pub(crate) fn write(model: &Model, file: &[u8], assets: &Assets) -> Result<Vec<u
     for block in model.doc.content().children() {
         blocks.push_str(&out.block(block).map_err(failed)?);
     }
-    let start = body
-        .first_child()
-        .map_or_else(|| body.range().end, |child| child.range().start);
-    let end = section.map_or_else(
-        || {
-            let tail = &xml[body.range()];
-            let closing = tail.rfind("</").unwrap_or(tail.len());
-            body.range().start + closing
-        },
-        |section| section.range().start,
-    );
-    let new_xml = format!("{}{blocks}{}", &xml[..start], &xml[end..]);
+    let range = body.range();
+    let raw = &xml[range.clone()];
+    let (open, tail) = if let Some(tag) = raw.strip_suffix("/>") {
+        let _ = write!(blocks, "</{}>", tag_name(&xml, body));
+        (range.start + tag.len(), range.end)
+    } else {
+        let close = range.start
+            + raw
+                .rfind("</")
+                .ok_or_else(|| failed("the body is not closed"))?;
+        let start = body
+            .first_child()
+            .map_or(close, |child| child.range().start);
+        (
+            start - 1,
+            section.map_or(close, |child| child.range().start),
+        )
+    };
+    // Generated runs use w:, even in a document that uses a default or another prefix.
+    let namespace = match body.lookup_namespace_uri(Some("w")) {
+        None => format!(
+            r#" xmlns:w="{}""#,
+            body.tag_name().namespace().unwrap_or_default()
+        ),
+        known if known == body.tag_name().namespace() => String::new(),
+        _ => {
+            return Err(failed(
+                "the document reserves the Word prefix for another namespace",
+            ));
+        }
+    };
+    let new_xml = format!("{}{namespace}>{blocks}{}", &xml[..open], &xml[tail..]);
     if new_xml == xml {
         return Ok(file.to_vec());
     }

@@ -353,6 +353,29 @@ fn text_with_characters_that_xml_cannot_hold_saves_a_file_that_opens() {
 }
 
 #[test]
+fn writing_an_empty_body_keeps_generated_text_inside_the_word_namespace() {
+    for body in [
+        "<m:body/>",
+        "<m:body></m:body>",
+        "<m:body><m:sectPr/></m:body>",
+    ] {
+        let xml = format!(r#"<m:document xmlns:m="{WORD_MAIN}">{body}</m:document>"#);
+        let file = package::create([("word/document.xml", xml)]).unwrap();
+        let mut model = read(&file);
+        steps_of(
+            &mut model,
+            vec![Op::InsertParagraph {
+                text: "First".into(),
+                after: None,
+                style: None,
+            }],
+        );
+        let again = read(&saved(&model, &file));
+        assert_eq!(blocks(&again).last().unwrap()["text"], "First");
+    }
+}
+
+#[test]
 fn outside_insertions_keep_their_position_at_the_start_and_after_a_replacement() {
     let source = docx_file(THREE);
     let incoming = docx_file(&format!(

@@ -354,12 +354,23 @@ pub fn spliced(xml: &str, mut edits: Vec<(Range<usize>, String)>) -> String {
     new_xml
 }
 
+/// The source spelling of a qualified name, including any prefix.
+pub fn tag_name<'a>(xml: &'a str, element: roxmltree::Node<'_, '_>) -> &'a str {
+    xml[element.range().start + 1..]
+        .split([' ', '\n', '\r', '\t', '/', '>'])
+        .next()
+        .unwrap_or_default()
+}
+
 pub fn namespaces_of(root: roxmltree::Node<'_, '_>) -> String {
     let mut text = String::new();
     for namespace in root.namespaces() {
+        text.push_str(" xmlns");
         if let Some(name) = namespace.name() {
-            let _ = write!(text, r#" xmlns:{name}="{}""#, escape(namespace.uri()));
+            text.push(':');
+            text.push_str(name);
         }
+        let _ = write!(text, r#"="{}""#, escape(namespace.uri()));
     }
     text
 }
