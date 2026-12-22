@@ -338,19 +338,28 @@ impl Browser {
         });
     }
 
-    async fn element_box(&self, folder: &Path, driver: &Driver, target: &str) -> Result<Run, Text> {
-        self.agent_browser(folder, &box_arguments(target), driver, QUICK_LIMIT)
-            .await
+    /// Finds an element in the page of the window, also when a frame holds it.
+    async fn measure(
+        &self,
+        folder: &Path,
+        driver: &Driver,
+        target: &str,
+    ) -> Result<Measured<RawBox>, Text> {
+        let boxed = self
+            .agent_browser(folder, &box_arguments(target), driver, QUICK_LIMIT)
+            .await?;
+        if boxed.code != 0 {
+            return Ok(Measured::Refused(boxed.output));
+        }
+        let frame = self.frame_offset(folder, driver).await;
+        Ok(in_window(&boxed.output, frame, target))
     }
 
-    async fn point(&self, folder: &Path, driver: &Driver, target: &str) -> Option<BrowserPoint> {
-        let run = self
-            .element_box(folder, driver, target)
-            .await
-            .ok()
-            .filter(|run| run.code == 0)?;
-        let state = &self.state.borrow().canvas;
-        middle(&run.output, state.width, state.height)
+    async fn point(&self, folder: &Path, window: &Window, target: &str) -> Option<BrowserPoint> {
+        let Ok(Measured::Box(area, _)) = self.measure(folder, window.driver(), target).await else {
+            return None;
+        };
+        middle(area, size_of(window))
     }
 
     pub(super) async fn run(
@@ -415,7 +424,7 @@ impl Browser {
         }
         if let Some((kind, target)) = command.doing {
             let point = match target.filter(|_| window.is_watched()) {
-                Some(target) => self.point(&folder, driver, target).await,
+                Some(target) => self.point(&folder, window, target).await,
                 None => None,
             };
             let doer = agent.clone();
@@ -523,7 +532,7 @@ impl Browser {
         folder: &Path,
         window: &Window,
         target: &str,
-    ) -> Result<Measured, Text> {
+    ) -> Result<Measured<Area>, Text> {
         let driver = window.driver();
         let scrolled = self
             .agent_browser(
@@ -536,29 +545,13 @@ impl Browser {
         if scrolled.code != 0 {
             return Ok(Measured::Refused(scrolled.output));
         }
-        let boxed = self.element_box(folder, driver, target).await?;
-        if boxed.code != 0 {
-            return Ok(Measured::Refused(boxed.output));
-        }
-        let (dx, dy, page) = match self.frame_offset(folder, driver).await {
-            FrameOffset::Offset { dx, dy, page } => (dx, dy, page),
-            FrameOffset::CrossOrigin => {
-                return Ok(Measured::Refused(format!(
-                    "Cannot measure {target} inside a cross-origin iframe. Run `kodosi browser frame main` and highlight the iframe element instead."
-                )));
-            }
-        };
-        let (viewport_width, viewport_height) = {
-            let state = window.state();
-            let current = state.borrow();
-            (current.width, current.height)
-        };
-        Ok(
-            bounds(&boxed.output, dx, dy, viewport_width, viewport_height).map_or_else(
-                || Measured::Refused(format!("Could not find a visible area for {target}.")),
-                |area| Measured::Box(area, page),
-            ),
-        )
+        Ok(match self.measure(folder, driver, target).await? {
+            Measured::Box(area, page) => match bounds(area, size_of(window)) {
+                Some(visible) => Measured::Box(visible, page),
+                None => Measured::Refused(no_area(target)),
+            },
+            Measured::Refused(message) => Measured::Refused(message),
+        })
     }
 
     async fn frame_offset(&self, folder: &Path, driver: &Driver) -> FrameOffset {
@@ -756,9 +749,34 @@ impl Browser {
     }
 }
 
-enum Measured {
-    Box((u32, u32, u32, u32), Option<String>),
+type RawBox = (f64, f64, f64, f64);
+type Area = (u32, u32, u32, u32);
+
+enum Measured<T> {
+    Box(T, Option<String>),
     Refused(String),
+}
+
+fn no_area(target: &str) -> String {
+    format!("Could not find a visible area for {target}.")
+}
+
+fn size_of(window: &Window) -> (u32, u32) {
+    let state = window.state();
+    let current = state.borrow();
+    (current.width, current.height)
+}
+
+fn in_window(boxed: &str, frame: FrameOffset, target: &str) -> Measured<RawBox> {
+    match (raw_box(boxed), frame) {
+        (_, FrameOffset::CrossOrigin) => Measured::Refused(format!(
+            "Cannot measure {target} inside a cross-origin iframe. Run `kodosi browser frame main` and highlight the iframe element instead."
+        )),
+        (None, _) => Measured::Refused(no_area(target)),
+        (Some((left, top, width, height)), FrameOffset::Offset { dx, dy, page }) => {
+            Measured::Box((left + dx, top + dy, width, height), page)
+        }
+    }
 }
 
 async fn highlight_wait(closed: &CancellationToken, watched: &mut watch::Receiver<bool>) -> bool {
@@ -873,8 +891,10 @@ fn page(address: &str) -> &str {
     address.split('#').next().unwrap_or(address)
 }
 
-fn middle(output: &str, width: u32, height: u32) -> Option<BrowserPoint> {
-    let (left, top, box_width, box_height) = raw_box(output)?;
+fn middle(
+    (left, top, box_width, box_height): RawBox,
+    (width, height): (u32, u32),
+) -> Option<BrowserPoint> {
     let x = left + box_width / 2.0;
     let y = top + box_height / 2.0;
     (x >= 0.0 && y >= 0.0 && x < f64::from(width) && y < f64::from(height)).then_some(
@@ -927,8 +947,6 @@ fn parse_frame_offset(output: &str) -> FrameOffset {
     FrameOffset::Offset { dx, dy, page }
 }
 
-type RawBox = (f64, f64, f64, f64);
-
 fn raw_box(output: &str) -> Option<RawBox> {
     let found = serde_json::from_str::<Value>(output.trim()).ok()?;
     let side = |name: &str| {
@@ -944,10 +962,7 @@ fn raw_box(output: &str) -> Option<RawBox> {
     clippy::cast_sign_loss,
     reason = "bounds are clamped inside the positive viewport limits"
 )]
-fn bounds(output: &str, dx: f64, dy: f64, width: u32, height: u32) -> Option<(u32, u32, u32, u32)> {
-    let (left, top, box_width, box_height) = raw_box(output)?;
-    let x = left + dx;
-    let y = top + dy;
+fn bounds((x, y, box_width, box_height): RawBox, (width, height): (u32, u32)) -> Option<Area> {
     if box_width <= 0.0 || box_height <= 0.0 || width == 0 || height == 0 {
         return None;
     }
@@ -1000,5 +1015,24 @@ impl Viewed for shared_browser::Pipe {
 
     async fn receive(&mut self) -> Option<Vec<u8>> {
         Self::receive(self).await.map(Into::into)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_pointer_lands_on_an_element_inside_a_frame() {
+        let frame =
+            parse_frame_offset(r#"{"data":{"result":{"x":100,"y":50,"crossOrigin":false}}}"#);
+        let boxed = r#"{"data":{"x":10,"y":20,"width":40,"height":10}}"#;
+        let Measured::Box(area, _) = in_window(boxed, frame, "@e1") else {
+            panic!("the element has an area");
+        };
+        assert_eq!(
+            middle(area, (800, 600)),
+            Some(BrowserPoint { x: 130, y: 75 })
+        );
     }
 }
