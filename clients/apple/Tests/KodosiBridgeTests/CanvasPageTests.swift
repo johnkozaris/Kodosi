@@ -41,6 +41,18 @@
             var events = opened.stream.makeAsyncIterator()
             let first = await events.next()
             #expect(first == "https://example.com/person")
+
+            // The bundled editors create a detached anchor in response to a real user action.
+            try await show("""
+            <button style="position: fixed; inset: 0" onclick="
+              const link = document.createElement('a');
+              link.href = 'https://example.com/document';
+              link.target = '_blank';
+              link.click();
+            ">Follow</button>
+            """, in: frame, window: window)
+            click(page)
+            #expect(await events.next() == "https://example.com/document")
         }
     }
 

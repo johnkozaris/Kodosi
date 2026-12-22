@@ -373,9 +373,7 @@ private struct DocumentNavigation: WebPage.NavigationDeciding {
         if url.scheme == CanvasDocumentPage.scheme {
             return .allow
         }
-        if action.navigationType == .linkActivated {
-            links.follow(url)
-        }
+        links.follow(action)
         return .cancel
     }
 }

@@ -329,7 +329,8 @@ final class CanvasLinks: NSObject, WKScriptMessageHandler {
       }
       const seen = (event) => {
         if (event.isTrusted && !(event.type === "keydown" && event.key === "Escape")) {
-          webkit.messageHandlers.gesture.postMessage(true);
+          const link = event.composedPath().find(node => node.matches?.("a[href],area[href]"));
+          webkit.messageHandlers.gesture.postMessage(link ? new URL(link.getAttribute("href"), document.baseURI).href : "");
         }
       };
       for (const type of ["keydown", "mousedown", "pointerup", "click"]) {
@@ -346,7 +347,7 @@ final class CanvasLinks: NSObject, WKScriptMessageHandler {
         link.reviewInKeyWindow(from: .canvas)
     }
 
-    private var gesture: ContinuousClock.Instant?
+    private var gesture: (source: URL, destination: String, at: ContinuousClock.Instant)?
 
     func watch(_ controller: WKUserContentController) {
         let world = WKContentWorld.world(name: CanvasFrame.world)
@@ -355,11 +356,20 @@ final class CanvasLinks: NSObject, WKScriptMessageHandler {
     }
 
     func userContentController(_: WKUserContentController, didReceive message: WKScriptMessage) {
-        gesture = message.body as? Bool == true ? .now : nil
+        guard let source = message.frameInfo.request.url, let destination = message.body as? String else {
+            gesture = nil
+            return
+        }
+        gesture = (source, destination, .now)
     }
 
-    func follow(_ url: URL) {
-        guard let gesture, gesture.duration(to: .now) < Self.gestureLasts else { return }
+    func follow(_ action: WebPage.NavigationAction) {
+        // Buttons and document editors can create their own links. A click on a
+        // specific anchor, though, can only open that destination from that page.
+        guard action.navigationType == .linkActivated, let url = action.request.url,
+              let gesture, gesture.source == action.source.request.url,
+              gesture.destination.isEmpty || gesture.destination == url.absoluteString,
+              gesture.at.duration(to: .now) < Self.gestureLasts else { return }
         self.gesture = nil
         let link = decide(url.absoluteString, otherComputer)
         switch link.decision {
@@ -414,9 +424,7 @@ struct CanvasNavigation: WebPage.NavigationDeciding {
         if url.scheme == CanvasFrame.scheme || url.absoluteString == "about:blank" || url.absoluteString == "about:srcdoc" {
             return action.shouldPerformDownload ? .cancel : .allow
         }
-        if action.navigationType == .linkActivated {
-            links.follow(url)
-        }
+        links.follow(action)
         return .cancel
     }
 }

@@ -190,7 +190,8 @@ public struct CanvasFilesBar<Actions: View>: View {
         .frame(maxWidth: 220)
         #if os(iOS)
             .onGeometryChange(for: Bool.self) { proxy in
-                guard selected, let viewport = proxy.bounds(of: .scrollView(axis: .horizontal)) else { return false }
+                guard selected else { return false }
+                guard let viewport = proxy.bounds(of: .scrollView(axis: .horizontal)) else { return true }
                 return viewport.minX <= 0.5 && viewport.maxX >= proxy.size.width - 0.5
             } action: { visible in
                 if visible {
