@@ -1,6 +1,10 @@
 #pragma once
 
+#include "presentation/KeyedListModel.hpp"
+
 #include <QByteArray>
+#include <QHash>
+#include <QSet>
 #include <QCache>
 #include <QJsonArray>
 #include <QObject>
@@ -11,19 +15,29 @@
 
 namespace kodosi {
 
-class ProseReading {
+class ProseReading final : public KeyedListModel {
 public:
-    qsizetype read(const QString& text, const QString& folder = {}, const QStringList& shown = {});
-    [[nodiscard]] const QVariantList& blocks() const { return m_blocks; }
+    explicit ProseReading(QObject* parent = nullptr);
+    void read(const QString& text, const QString& folder = {}, const QStringList& shown = {});
 
 private:
     QString m_text;
     QString m_folder;
     QStringList m_shown;
     QByteArray m_unread;
-    QVariantList m_blocks;
     qsizetype m_settled = 0;
     qsizetype m_drawn = 0;
+};
+
+/// A message keeps the same model while its text grows. A removed row releases its text.
+class ChatTranscript final : public KeyedListModel {
+public:
+    KeyedListModel* show(const QString& id, const QString& text, const QString& folder = {}, const QStringList& files = {});
+    [[nodiscard]] KeyedListModel* prose(const QString& id) const { return m_prose.value(id); }
+    void retain(const QSet<QString>& ids);
+
+private:
+    QHash<QString, ProseReading*> m_prose;
 };
 
 class ChatProse final : public QObject {

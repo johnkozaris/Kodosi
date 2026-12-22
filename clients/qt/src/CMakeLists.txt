@@ -94,14 +94,17 @@ qt_add_library(kodosi-application STATIC
     presentation/AppearanceModel.hpp
     presentation/CanvasDocuments.cpp
     presentation/CanvasDocuments.hpp
-    presentation/ChatImages.cpp
-    presentation/ChatImages.hpp
-    presentation/ChatProse.cpp
-    presentation/ChatProse.hpp
-    presentation/ChatWords.cpp
-    presentation/ChatWords.hpp
-    presentation/SessionChat.cpp
-    presentation/SessionChat.hpp
+    presentation/chat/ChatImages.cpp
+    presentation/chat/ChatImages.hpp
+    presentation/chat/ChatItem.hpp
+    presentation/chat/ChatComposer.cpp
+    presentation/chat/ChatRows.cpp
+    presentation/chat/ChatProse.cpp
+    presentation/chat/ChatProse.hpp
+    presentation/chat/ChatWords.cpp
+    presentation/chat/ChatWords.hpp
+    presentation/chat/SessionChat.cpp
+    presentation/chat/SessionChat.hpp
     presentation/BrowserSettingsModel.cpp
     presentation/BrowserSettingsModel.hpp
     presentation/CanvasModel.cpp

@@ -1,4 +1,4 @@
-#include "presentation/ChatProse.hpp"
+#include "presentation/chat/ChatProse.hpp"
 #include "presentation/Link.hpp"
 #include "runtime/RuntimeBridge.hpp"
 
@@ -19,25 +19,6 @@
 
 namespace kodosi {
 namespace {
-QString escaped(QStringView text)
-{
-    QString out;
-    out.reserve(text.size());
-    for (const auto character : text) {
-        if (character == u'&')
-            out += QStringLiteral("&amp;");
-        else if (character == u'<')
-            out += QStringLiteral("&lt;");
-        else if (character == u'>')
-            out += QStringLiteral("&gt;");
-        else if (character == u'"')
-            out += QStringLiteral("&quot;");
-        else
-            out += character;
-    }
-    return out;
-}
-
 QString preWrapped(const QString& html)
 {
     return QStringLiteral("<span style=\"white-space:pre-wrap\">") + html + QStringLiteral("</span>");
@@ -125,7 +106,7 @@ QString runsHtml(const QJsonArray& runs)
     QString out;
     for (const auto& value : runs) {
         const auto run = value.toObject();
-        auto words = escaped(run.value(QStringLiteral("text")).toString());
+        auto words = run.value(QStringLiteral("text")).toString().toHtmlEscaped();
         if (run.value(QStringLiteral("code")).toBool())
             words = tagged(words, QStringLiteral("code"));
         if (run.value(QStringLiteral("struck")).toBool())
@@ -138,7 +119,7 @@ QString runsHtml(const QJsonArray& runs)
         const auto file = run.value(QStringLiteral("file")).toString();
         const auto target = !link.isEmpty() ? link : file.isEmpty() ? QString {} : fileAddress(file);
         if (!target.isEmpty())
-            words = QStringLiteral("<a href=\"") + escaped(target) + QStringLiteral("\">") + words + QStringLiteral("</a>");
+            words = QStringLiteral("<a href=\"") + target.toHtmlEscaped() + QStringLiteral("\">") + words + QStringLiteral("</a>");
         out += words;
     }
     return out;
@@ -185,13 +166,12 @@ QVariantMap shaped(const QJsonObject& block)
     return shaped;
 }
 
-QVariantMap placed(const QJsonObject& block, const QVariantList& before)
+QVariantMap placed(const QJsonObject& block, qsizetype index, const QVariantMap& earlier)
 {
     auto placed = shaped(block);
     int above = 0;
     int quoteBefore = 0;
-    if (!before.isEmpty()) {
-        const auto earlier = before.last().toMap();
+    if (index > 0) {
         const auto lists = placed.value(QStringLiteral("lists")).toList();
         const auto earlierLists = earlier.value(QStringLiteral("lists")).toList();
         quoteBefore = earlier.value(QStringLiteral("quote")).toInt();
@@ -204,35 +184,66 @@ QVariantMap placed(const QJsonObject& block, const QVariantList& before)
         else
             above = 10;
     }
-    placed.insert({ { QStringLiteral("key"), QString::number(before.size()) }, { QStringLiteral("above"), above },
+    placed.insert({ { QStringLiteral("key"), QString::number(index) }, { QStringLiteral("above"), above },
         { QStringLiteral("quoteBefore"), quoteBefore } });
     return placed;
 }
 }
 
-qsizetype ProseReading::read(const QString& text, const QString& folder, const QStringList& shown)
+ProseReading::ProseReading(QObject* parent)
+    : KeyedListModel(parent)
 {
-    auto from = m_settled;
-    if (folder != m_folder || shown != m_shown || !text.startsWith(m_text)) {
-        *this = {};
-        m_folder = folder;
-        m_shown = shown;
-        from = 0;
+    setKey(QStringLiteral("key"));
+}
+
+void ProseReading::read(const QString& text, const QString& folder, const QStringList& shown)
+{
+    const bool append = folder == m_folder && shown == m_shown && text.startsWith(m_text);
+    if (append && text.size() == m_text.size())
+        return;
+    if (!append) {
+        m_unread.clear();
+        m_settled = m_drawn = 0;
     }
-    if (text.size() == m_text.size())
-        return m_blocks.size();
-    m_unread += QStringView(text).sliced(m_text.size()).toUtf8();
+    m_unread += QStringView(text).sliced(append ? m_text.size() : 0).toUtf8();
     m_text = text;
-    const auto written = runtimeWritten(m_unread, m_folder, m_shown, m_drawn);
+    m_folder = folder;
+    m_shown = shown;
+    const auto written = runtimeWritten(m_unread, folder, shown, m_drawn);
     if (!written)
-        return m_blocks.size();
-    m_blocks.resize(m_settled);
-    for (const auto& block : written->blocks)
-        m_blocks.append(placed(block.toObject(), m_blocks));
+        return;
+    const auto first = m_settled;
+    auto previous = value(first - 1).toMap();
+    QVariantList tail;
+    for (const auto& block : written->blocks) {
+        previous = placed(block.toObject(), first + tail.size(), previous);
+        tail.append(previous);
+    }
     m_settled += written->settled;
     m_unread.remove(0, written->from);
     m_drawn = written->drawn;
-    return from;
+    replaceTail(first, tail);
+}
+
+KeyedListModel* ChatTranscript::show(const QString& id, const QString& text, const QString& folder, const QStringList& files)
+{
+    auto* model = m_prose.value(id);
+    if (!model) {
+        model = new ProseReading(this);
+        m_prose.insert(id, model);
+    }
+    model->read(text, folder, files);
+    return model;
+}
+
+void ChatTranscript::retain(const QSet<QString>& ids)
+{
+    m_prose.removeIf([&ids](const auto& entry) {
+        if (ids.contains(entry.key()))
+            return false;
+        entry.value()->deleteLater();
+        return true;
+    });
 }
 
 ChatProse::Lines ChatProse::lines(const QString& text, const QString& folder, const QStringList& shown)
@@ -258,7 +269,7 @@ ChatProse::Lines ChatProse::lines(const QString& text, const QString& folder, co
         QString words;
         if (kind == QStringLiteral("code")) {
             words = block.value(QStringLiteral("text")).toString();
-            line = QStringLiteral("<code>") + escaped(words) + QStringLiteral("</code>");
+            line = QStringLiteral("<code>") + words.toHtmlEscaped() + QStringLiteral("</code>");
         } else if (kind == QStringLiteral("table")) {
             QStringList rows { row(block.value(QStringLiteral("header")).toArray(), runsHtml) };
             QStringList plainRows { row(block.value(QStringLiteral("header")).toArray(), plain) };
@@ -318,7 +329,7 @@ QVariantList ChatProse::said(const QString& text, const QJsonArray& names)
             continue;
         }
         close();
-        parts.append(QVariantMap { { QStringLiteral("text"), written }, { QStringLiteral("html"), escaped(written) },
+        parts.append(QVariantMap { { QStringLiteral("text"), written }, { QStringLiteral("html"), written.toHtmlEscaped() },
             { QStringLiteral("mention"), run.value(QStringLiteral("mention")).toInt() } });
     }
     close();

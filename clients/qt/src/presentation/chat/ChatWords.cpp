@@ -1,4 +1,5 @@
-#include "presentation/ChatWords.hpp"
+#include "presentation/chat/ChatWords.hpp"
+#include "presentation/chat/ChatItem.hpp"
 #include "presentation/DosiWords.hpp"
 
 #include <QHash>
@@ -18,11 +19,6 @@ QString action(const QString& kind)
     return actions.value(kind, QStringLiteral("other"));
 }
 
-bool open(const QJsonObject& tool)
-{
-    const auto state = tool.value(QStringLiteral("state")).toString();
-    return state == QStringLiteral("preparing") || state == QStringLiteral("asking") || state == QStringLiteral("running");
-}
 }
 
 QString ChatWords::icon(const QString& kind)
@@ -57,7 +53,7 @@ QString ChatWords::step(const QJsonObject& tool)
     if (subject.isEmpty() && (kind == QStringLiteral("skill") || kind == QStringLiteral("other")))
         subject = tool.value(QStringLiteral("name")).toString();
     const auto deed = DosiWords::deed(action(kind));
-    return open(tool) ? deed.doing(subject) : deed.done(subject);
+    return chat::activeTool(tool) ? deed.doing(subject) : deed.done(subject);
 }
 
 QString ChatWords::mode(const QString& mode)

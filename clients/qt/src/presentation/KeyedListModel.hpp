@@ -17,7 +17,6 @@ public:
     void setKey(const QString& key);
     [[nodiscard]] QVariantList values() const { return m_values; }
     void setValues(const QVariantList& values);
-    void setValuesFrom(qsizetype row, const QVariantList& values);
     Q_INVOKABLE [[nodiscard]] int indexOfKey(const QString& key) const;
     Q_INVOKABLE [[nodiscard]] QVariant value(qsizetype row) const { return m_values.value(row); }
     void setValue(qsizetype row, const QVariant& value);
@@ -30,6 +29,9 @@ signals:
     void keyChanged();
     void valuesChanged();
     void countChanged();
+
+protected:
+    void replaceTail(qsizetype first, const QVariantList& tail);
 
 private:
     [[nodiscard]] QString keyOf(const QVariant& value) const;

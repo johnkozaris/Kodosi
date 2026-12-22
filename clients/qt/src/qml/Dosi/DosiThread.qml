@@ -13,8 +13,8 @@ Item {
     property bool thinking: false
     property bool settled: false
     readonly property var details: Models.Dosi.details
-    readonly property var rows: Models.Dosi.rows
-    readonly property bool thinkingStarts: rows.length === 0 || rows[rows.length - 1].kind === "person"
+    readonly property Models.KeyedList thread: Models.Dosi.thread
+    readonly property bool thinkingStarts: Models.Dosi.pending && (thread.count === 0 || thread.value(thread.count - 1)?.kind === "person")
     property var opened: []
 
     signal composerRequested
@@ -43,9 +43,9 @@ Item {
         return hits
     }
     function revealHit(rowIndex: int): void {
-        if (rowIndex < 0 || rowIndex >= root.rows.length)
+        if (rowIndex < 0 || rowIndex >= root.thread.count)
             return
-        const row = root.rows[rowIndex]
+        const row = root.thread.value(rowIndex)
         if (row && row.id && !root.opened.includes(row.id))
             root.opened = root.opened.concat([row.id])
     }
@@ -84,9 +84,9 @@ Item {
                 root.settled = false
             }
             if (root.opened.length)
-                root.opened = root.opened.filter(id => root.rows.some(row => row.id === id))
+                root.opened = root.opened.filter(id => root.thread.indexOfKey(id) >= 0)
             root.think()
-            if (!root.settled && root.rows.length > 0)
+            if (!root.settled && root.thread.count > 0)
                 Qt.callLater(() => root.settled = true)
         }
 
@@ -99,7 +99,7 @@ Item {
     }
     Component.onCompleted: {
         think()
-        if (root.rows.length > 0)
+        if (root.thread.count > 0)
             Qt.callLater(() => root.settled = true)
     }
 
@@ -108,7 +108,7 @@ Item {
         x: 8
         width: root.width - 16
         look: KodosiTheme.look
-        thread: Models.Dosi.thread
+        thread: root.thread
         hitsOf: root.rowHits
         onClosed: root.composerRequested()
         onCurrentHitChanged: {
@@ -140,7 +140,7 @@ Item {
         leftMargin: 14
         rightMargin: 14
         boundsBehavior: Flickable.StopAtBounds
-        thread: Models.Dosi.thread
+        thread: root.thread
         ScrollBar.vertical: KScrollBar {}
 
         onContentHeightChanged: Qt.callLater(root.toEnd)
@@ -516,7 +516,7 @@ Item {
                                 font.pixelSize: KodosiTheme.fontFootnote
                             }
                             KButton {
-                                visible: entry.row.tone === "signIn" && !entry.row.computer && entry.index === root.rows.length - 1
+                                visible: entry.row.tone === "signIn" && !entry.row.computer && entry.index === root.thread.count - 1
                                 compact: true
                                 text: qsTr("Open Settings")
                                 onClicked: Models.DesktopState.showSettings(Models.DesktopState.Dosi)

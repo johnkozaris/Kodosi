@@ -713,6 +713,7 @@ void DosiModel::applySnapshot(const QJsonObject& dosi)
     const bool replaced = m_snapshot.isEmpty() || previous != conversation(dosi);
     const bool moved = m_snapshot.value(QStringLiteral("last")) != dosi.value(QStringLiteral("last"));
     m_snapshot = dosi;
+    m_snapshot.remove(QStringLiteral("items"));
     for (auto* file : { &m_memory, &m_instructions }) {
         const auto problem = dosi.value(file->name() + QStringLiteral("Problem")).toString();
         if (std::exchange(file->m_problem, problem) != problem)
@@ -765,51 +766,36 @@ void DosiModel::upsert(const QVariantMap& item)
 bool DosiModel::grow(const QVariantMap& item)
 {
     const auto id = idOf(item);
-    const auto found = std::find_if(m_rows.rbegin(), m_rows.rend(), [&](const QVariant& row) { return idOf(row) == id; });
-    if (found == m_rows.rend())
-        return false;
-    auto row = found->toMap();
-    const auto kind = row.value(QStringLiteral("kind")).toString();
-    if (kind != kindOf(item))
-        return false;
-    const auto words = bodyOf(item).value(QStringLiteral("text")).toString();
-    row.insert(QStringLiteral("text"), words);
-    *found = row;
-    m_thread.setValue(m_rows.rend() - found - 1, row);
-    if (const auto shown = m_prose.find(id); shown != m_prose.end())
-        shown->rows->setValuesFrom(shown->reading.read(words), shown->reading.blocks());
-    return true;
+    for (auto i = m_thread.rowCount(); i-- > 0;) {
+        auto row = m_thread.value(i).toMap();
+        if (idOf(row) != id)
+            continue;
+        const auto kind = kindOf(item);
+        if (row.value(QStringLiteral("kind")).toString() != kind)
+            return false;
+        const auto words = bodyOf(item).value(QStringLiteral("text")).toString();
+        if (kind == QStringLiteral("text"))
+            m_thread.show(id, words);
+        row.insert(QStringLiteral("text"), words);
+        m_thread.setValue(i, row);
+        return true;
+    }
+    return false;
 }
 
-void DosiModel::showRows()
+void DosiModel::showRows(const QVariantList& rows)
 {
     QSet<QString> kept;
-    for (const auto& value : std::as_const(m_rows)) {
+    for (const auto& value : rows) {
         const auto row = value.toMap();
         if (row.value(QStringLiteral("kind")).toString() != QStringLiteral("text"))
             continue;
         const auto id = idOf(row);
         kept.insert(id);
-        auto& shown = m_prose[id];
-        if (!shown.rows) {
-            shown.rows = new KeyedListModel(this);
-            shown.rows->setKey(QStringLiteral("key"));
-        }
-        shown.rows->setValuesFrom(shown.reading.read(row.value(QStringLiteral("text")).toString()), shown.reading.blocks());
+        m_thread.show(id, row.value(QStringLiteral("text")).toString());
     }
-    m_prose.removeIf([&kept](const auto& entry) {
-        if (kept.contains(entry.key()))
-            return false;
-        entry.value().rows->deleteLater();
-        return true;
-    });
-    m_thread.setValues(m_rows);
-}
-
-KeyedListModel* DosiModel::prose(const QString& id) const
-{
-    const auto shown = m_prose.constFind(id);
-    return shown == m_prose.cend() ? nullptr : shown->rows;
+    m_thread.setValues(rows);
+    m_thread.retain(kept);
 }
 
 void DosiModel::touch(const QVariantMap& item)
@@ -1160,10 +1146,9 @@ void DosiModel::rebuild(bool alwaysNotify)
     const auto nextSeen = desktop.dosiOpen() && desktop.sidebarOpen() && !m_items.isEmpty()
         ? turnOf(m_items.last())
         : m_seenTurn;
-    if (!alwaysNotify && nextRows == m_rows && nextQuestions == m_terminalQuestions && nextSeen == m_seenTurn)
+    if (!alwaysNotify && nextRows == m_thread.values() && nextQuestions == m_terminalQuestions && nextSeen == m_seenTurn)
         return;
-    m_rows = std::move(nextRows);
-    showRows();
+    showRows(nextRows);
     m_terminalQuestions = std::move(nextQuestions);
     m_seenTurn = nextSeen;
     emit changed();
@@ -1187,8 +1172,7 @@ void DosiModel::reset()
     m_draft.clear();
     m_snapshot = {};
     m_items.clear();
-    m_rows.clear();
-    showRows();
+    showRows({});
     m_terminalQuestions.clear();
     m_touches.clear();
     m_touched.clear();

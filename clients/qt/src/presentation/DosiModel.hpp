@@ -1,6 +1,6 @@
 #pragma once
 
-#include "presentation/ChatProse.hpp"
+#include "presentation/chat/ChatProse.hpp"
 #include "presentation/KeyedListModel.hpp"
 
 #include <QByteArray>
@@ -82,7 +82,6 @@ class DosiModel final : public QObject {
     Q_PROPERTY(bool empty READ empty NOTIFY changed FINAL)
     Q_PROPERTY(QString liveTurn READ liveTurn NOTIFY changed FINAL)
     Q_PROPERTY(bool pending READ pending NOTIFY changed FINAL)
-    Q_PROPERTY(QVariantList rows READ rows NOTIFY changed FINAL)
     Q_PROPERTY(kodosi::KeyedListModel* thread READ thread CONSTANT FINAL)
     Q_PROPERTY(QVariantMap terminalQuestions READ terminalQuestions NOTIFY changed FINAL)
     Q_PROPERTY(QVariantMap touches READ touches NOTIFY touchesChanged FINAL)
@@ -109,9 +108,8 @@ public:
     bool empty() const { return m_items.isEmpty(); }
     QString liveTurn() const;
     bool pending() const;
-    QVariantList rows() const { return m_rows; }
     KeyedListModel* thread() { return &m_thread; }
-    Q_INVOKABLE [[nodiscard]] kodosi::KeyedListModel* prose(const QString& id) const;
+    Q_INVOKABLE [[nodiscard]] kodosi::KeyedListModel* prose(const QString& id) const { return m_thread.prose(id); }
     QVariantMap terminalQuestions() const { return m_terminalQuestions; }
     QVariantMap touches() const { return m_touches; }
     QVariantMap details() const;
@@ -166,10 +164,6 @@ private:
         QString value;
         DosiFile* file = nullptr;
     };
-    struct Prose {
-        ProseReading reading;
-        KeyedListModel* rows = nullptr;
-    };
     struct DraftFile {
         QString path;
         QByteArray ink;
@@ -179,9 +173,7 @@ private:
     SessionCatalogModel& m_sessions;
     QJsonObject m_snapshot;
     QVariantList m_items;
-    QVariantList m_rows;
-    KeyedListModel m_thread;
-    QHash<QString, Prose> m_prose;
+    ChatTranscript m_thread;
     QVariantMap m_terminalQuestions;
     QVariantMap m_touches;
     QSet<QString> m_touched;
@@ -204,7 +196,7 @@ private:
     void applySnapshot(const QJsonObject& dosi);
     void upsert(const QVariantMap& item);
     [[nodiscard]] bool grow(const QVariantMap& item);
-    void showRows();
+    void showRows(const QVariantList& rows);
     void touch(const QVariantMap& item);
     void receive(const QJsonObject& event, bool accepted);
     QString request(const QString& type, QJsonObject values = {},

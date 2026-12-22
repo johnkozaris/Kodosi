@@ -1,6 +1,6 @@
 #pragma once
 
-#include "presentation/ChatProse.hpp"
+#include "presentation/chat/ChatProse.hpp"
 #include "presentation/KeyedListModel.hpp"
 
 #include <QByteArray>
@@ -72,7 +72,7 @@ public:
     [[nodiscard]] bool loaded() const { return m_chat.has_value(); }
     [[nodiscard]] KeyedListModel* thread() { return &m_thread; }
     [[nodiscard]] QVariantList lines() const { return m_thread.values(); }
-    Q_INVOKABLE [[nodiscard]] kodosi::KeyedListModel* prose(const QString& id) const;
+    Q_INVOKABLE [[nodiscard]] kodosi::KeyedListModel* prose(const QString& id) const { return m_thread.prose(id); }
     [[nodiscard]] bool empty() const { return m_empty; }
     [[nodiscard]] QString state() const;
     [[nodiscard]] bool working() const;
@@ -177,9 +177,7 @@ private:
 
         QJsonObject* lastItem(const QString& id);
     };
-    struct Prose {
-        ProseReading reading;
-        KeyedListModel* rows = nullptr;
+    struct Summary {
         QString said;
         QString folder;
         QStringList shown;
@@ -268,13 +266,13 @@ private:
     void refreshQuestion();
     void closeIfIdle();
     void renew();
+    struct Layout;
     void shape();
+    void showControls();
     void setLinked(bool linked);
     void deliverAlone();
     void finishAlone(bool sent);
-    [[nodiscard]] QVariantList blocks(const QString& id, const QString& text);
-    void showProse(const QString& id, const QString& text);
-    void retainProse(const QSet<QString>& kept);
+    KeyedListModel* showProse(const QString& id, const QString& text);
     [[nodiscard]] ChatProse::Lines said(const QString& id, const QString& text);
     [[nodiscard]] QVariantMap shapedAsk(const QJsonObject& ask);
     [[nodiscard]] QVariantMap shapedFacts() const;
@@ -309,10 +307,10 @@ private:
     QTimer m_aloneWait;
     QString m_refusal;
     QStringList m_opened;
-    QHash<QString, Prose> m_prose;
+    QHash<QString, Summary> m_summaries;
     QHash<QString, Written> m_written;
     QStringList m_shownFiles;
-    KeyedListModel m_thread;
+    ChatTranscript m_thread;
     bool m_empty = false;
     QVariantMap m_ask;
     quint32 m_askVersion = 0;

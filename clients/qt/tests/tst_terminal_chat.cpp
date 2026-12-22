@@ -1,9 +1,9 @@
 #include "SessionFixture.hpp"
 #include "presentation/AgentPictures.hpp"
 #include "presentation/CanvasDocuments.hpp"
-#include "presentation/ChatImages.hpp"
-#include "presentation/ChatProse.hpp"
-#include "presentation/SessionChat.hpp"
+#include "presentation/chat/ChatImages.hpp"
+#include "presentation/chat/ChatProse.hpp"
+#include "presentation/chat/SessionChat.hpp"
 #include "runtime/RuntimeBridge.hpp"
 
 #include <QBuffer>
@@ -210,7 +210,7 @@ private slots:
         reading.read(QStringLiteral("**<b>** & [docs](https://kodosi.com/a?b=1&c=2)\n`src/main.rs` and ~/notes/plan.md"),
             QStringLiteral("/home/ana/kodosi"));
         QString html;
-        for (const auto& block : reading.blocks())
+        for (const auto& block : reading.values())
             html += block.toMap().value(QStringLiteral("html")).toString();
         QVERIFY(html.contains(QStringLiteral("&lt;b&gt;")));
         QVERIFY(html.contains(QStringLiteral("href=\"https://kodosi.com/a?b=1&amp;c=2\"")));

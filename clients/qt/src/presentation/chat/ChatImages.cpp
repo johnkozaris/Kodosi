@@ -1,5 +1,5 @@
-#include "presentation/ChatImages.hpp"
-#include "presentation/SessionChat.hpp"
+#include "presentation/chat/ChatImages.hpp"
+#include "presentation/chat/SessionChat.hpp"
 
 #include <QCache>
 #include <QImage>
@@ -17,7 +17,6 @@
 #include <algorithm>
 #include <atomic>
 #include <memory>
-#include <mutex>
 #include <optional>
 #include <utility>
 
@@ -25,22 +24,9 @@ namespace kodosi {
 
 class DecodedPictures {
 public:
-    [[nodiscard]] std::optional<QImage> find(const QString& key)
-    {
-        const QMutexLocker locked(&m_mutex);
-        if (const auto* image = m_images.object(key))
-            return *image;
-        return std::nullopt;
-    }
-    void keep(const QString& key, const QImage& image)
-    {
-        const QMutexLocker locked(&m_mutex);
-        m_images.insert(key, new QImage(image), image.sizeInBytes());
-    }
-
-private:
-    QMutex m_mutex;
-    QCache<QString, QImage> m_images { qsizetype(32) << 20 };
+    QMutex mutex;
+    QCache<QString, QImage> images { qsizetype(32) << 20 };
+    std::atomic<quint64> account = 0;
 };
 
 namespace {
@@ -123,34 +109,37 @@ QImage readPicture(const QString& file, const QSize& size, std::optional<qreal> 
 class ChatImageResponse;
 
 struct ResponseRelay {
-    std::mutex mutex;
-    std::atomic_bool cancelled { false };
+    std::shared_ptr<DecodedPictures> cache;
+    quint64 account;
+    std::atomic_bool cancelled = false;
     ChatImageResponse* response = nullptr;
+
+    [[nodiscard]] bool current() const { return !cancelled && cache->account == account; }
+    void deliver(QImage picture = {});
 };
 
 class ChatImageResponse final : public QQuickImageResponse {
 public:
-    ChatImageResponse()
-        : m_relay(std::make_shared<ResponseRelay>())
+    explicit ChatImageResponse(const std::shared_ptr<ResponseRelay>& relay)
+        : m_relay(relay)
     {
-        m_relay->response = this;
+        relay->response = this;
     }
 
     ~ChatImageResponse() override
     {
-        m_relay->cancelled.store(true, std::memory_order_release);
-        const std::lock_guard lock(m_relay->mutex);
+        cancel();
+        const QMutexLocker lock(&m_relay->cache->mutex);
         m_relay->response = nullptr;
     }
 
-    [[nodiscard]] std::shared_ptr<ResponseRelay> relay() const { return m_relay; }
-
     void give(QImage picture)
     {
-        m_picture = std::move(picture);
+        if (m_relay->current())
+            m_picture = std::move(picture);
         emit finished();
     }
-    void cancel() override { m_relay->cancelled.store(true, std::memory_order_release); }
+    void cancel() override { m_relay->cancelled = true; }
     [[nodiscard]] QQuickTextureFactory* textureFactory() const override
     {
         return m_picture.isNull() ? nullptr : QQuickTextureFactory::textureFactoryForImage(m_picture);
@@ -165,19 +154,15 @@ private:
     std::shared_ptr<ResponseRelay> m_relay;
 };
 
-void deliverPicture(const std::shared_ptr<ResponseRelay>& relay, QImage picture)
+void ResponseRelay::deliver(QImage picture)
 {
-    const std::lock_guard lock(relay->mutex);
-    if (relay->response == nullptr)
-        return;
-    QMetaObject::invokeMethod(
-        relay->response,
-        [relay, picture = std::move(picture)]() mutable {
-            const std::lock_guard inner(relay->mutex);
-            if (relay->response != nullptr)
-                relay->response->give(std::move(picture));
-        },
-        Qt::QueuedConnection);
+    // Protect the pointer only until Qt has queued the call. Destruction cancels
+    // the queued call and a finished handler is free to destroy its response.
+    const QMutexLocker lock(&cache->mutex);
+    if (response)
+        QMetaObject::invokeMethod(response, [to = response, picture = std::move(picture)]() mutable {
+            to->give(std::move(picture));
+        }, Qt::QueuedConnection);
 }
 
 }
@@ -192,43 +177,45 @@ ChatImages::~ChatImages() = default;
 
 void ChatImages::clear()
 {
-    // A worker still decoding an earlier account's thumbnail can only write to its old cache.
-    m_decoded.store(std::make_shared<DecodedPictures>());
+    const QMutexLocker lock(&m_decoded->mutex);
+    ++m_decoded->account;
+    m_decoded->images.clear();
 }
 
 QQuickImageResponse* ChatImages::requestImageResponse(const QString& id, const QSize& requestedSize)
 {
-    auto* response = new ChatImageResponse;
-    const auto relay = response->relay();
+    const auto relay = std::make_shared<ResponseRelay>(m_decoded, m_decoded->account.load());
+    auto* response = new ChatImageResponse(relay);
     const auto asked = askedPicture(id, requestedSize);
     if (!asked) {
         response->give({});
         return response;
     }
-    const auto decoded = m_decoded.load();
-    if (auto kept = decoded->find(asked->key())) {
-        response->give(*std::move(kept));
-        return response;
-    }
-    QMetaObject::invokeMethod(&m_chats, [chats = &m_chats, asked = *asked, relay, decoded] {
-        if (relay->cancelled.load(std::memory_order_acquire)) {
-            deliverPicture(relay, {});
-            return;
+    if (asked->smallCopy) {
+        QMutexLocker lock(&m_decoded->mutex);
+        if (const auto* cached = m_decoded->images.object(asked->key())) {
+            auto picture = *cached;
+            lock.unlock();
+            response->give(std::move(picture));
+            return response;
         }
-        chats->pictureFile(asked.sessionId, asked.name, asked.smallCopy, [asked, relay, decoded](const QString& file) {
-            if (file.isEmpty() || relay->cancelled.load(std::memory_order_acquire)) {
-                deliverPicture(relay, {});
-                return;
-            }
-            QThreadPool::globalInstance()->start([asked, relay, decoded, file] {
-                if (relay->cancelled.load(std::memory_order_acquire)) {
-                    deliverPicture(relay, {});
-                    return;
-                }
+    }
+    QMetaObject::invokeMethod(&m_chats, [chats = &m_chats, asked = *asked, relay] {
+        if (!relay->current())
+            return relay->deliver();
+        chats->pictureFile(asked.sessionId, asked.name, asked.smallCopy, [asked, relay](const QString& file) {
+            if (file.isEmpty() || !relay->current())
+                return relay->deliver();
+            QThreadPool::globalInstance()->start([asked, relay, file] {
+                if (!relay->current())
+                    return relay->deliver();
                 auto picture = readPicture(file, asked.size, asked.corner);
-                if (!picture.isNull() && asked.smallCopy)
-                    decoded->keep(asked.key(), picture);
-                deliverPicture(relay, std::move(picture));
+                if (asked.smallCopy && !picture.isNull()) {
+                    const QMutexLocker lock(&relay->cache->mutex);
+                    if (relay->current())
+                        relay->cache->images.insert(asked.key(), new QImage(picture), picture.sizeInBytes());
+                }
+                relay->deliver(std::move(picture));
             });
         });
     }, Qt::QueuedConnection);

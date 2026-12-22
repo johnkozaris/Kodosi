@@ -118,7 +118,7 @@ ApplicationWindow {
     /// Dosi takes Find while the keyboard is in its panel or no session is in front. Otherwise the chat of that session does.
     function findsInDosi(): bool {
         const desktop = Models.DesktopState;
-        return desktop.dosiOpen && desktop.sidebarOpen && Models.Dosi.rows.length > 0
+        return desktop.dosiOpen && desktop.sidebarOpen && Models.Dosi.thread.count > 0
             && (desktop.dosiTakesKeys || Models.AppState.frontSessionId().length === 0);
     }
     /// Whether a command of Models.Shortcuts can run now.

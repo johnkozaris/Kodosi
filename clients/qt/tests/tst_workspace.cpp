@@ -655,7 +655,7 @@ private slots:
         report("another", "/one/report.md", "Laptop");
         const auto receipts = [&] {
             QVariantList result;
-            for (const auto& entry : f.workspace.dosi().rows()) {
+            for (const auto& entry : f.workspace.dosi().thread()->values()) {
                 if (entry.toMap().value(QStringLiteral("kind")) == QStringLiteral("canvasFile"))
                     result.append(entry);
             }
@@ -696,7 +696,7 @@ private slots:
         answered(QStringLiteral("elsewhere"), QStringLiteral("studio"));
         answered(QStringLiteral("here"), {});
         QHash<QString, QString> computers;
-        for (const auto& row : f.workspace.dosi().rows())
+        for (const auto& row : f.workspace.dosi().thread()->values())
             computers.insert(row.toMap().value(QStringLiteral("id")).toString(), row.toMap().value(QStringLiteral("computer")).toString());
         QCOMPARE(computers.value(QStringLiteral("here")), QString());
         const auto decision = kodosi::decideLink(QStringLiteral("/home/ana/plan.md"), computers.value(QStringLiteral("elsewhere")));

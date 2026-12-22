@@ -31,7 +31,7 @@ void KeyedListModel::setValues(const QVariantList& next)
     if (next == m_values)
         return;
     if (m_values.isEmpty() || next.isEmpty()) {
-        setValuesFrom(0, next);
+        replaceTail(0, next);
         return;
     }
     const auto before = m_values.size();
@@ -96,25 +96,26 @@ void KeyedListModel::setValues(const QVariantList& next)
         emit countChanged();
 }
 
-void KeyedListModel::setValuesFrom(qsizetype row, const QVariantList& next)
+void KeyedListModel::replaceTail(qsizetype first, const QVariantList& tail)
 {
     const auto before = m_values.size();
-    const auto shared = std::min(before, next.size());
+    Q_ASSERT(first >= 0 && first <= before);
+    const auto after = first + tail.size();
+    const auto shared = std::min(before, after);
     bool changed = false;
-    for (row = std::clamp<qsizetype>(row, 0, shared); row < shared; ++row) {
-        if (m_values.at(row) == next.at(row))
-            continue;
-        m_values[row] = next.at(row);
-        emit dataChanged(index(static_cast<int>(row)), index(static_cast<int>(row)));
-        changed = true;
-    }
-    if (next.size() > shared) {
-        beginInsertRows({}, static_cast<int>(shared), static_cast<int>(next.size() - 1));
-        m_values.append(next.sliced(shared));
+    for (auto row = first; row < shared; ++row)
+        if (m_values.at(row) != tail.at(row - first)) {
+            m_values[row] = tail.at(row - first);
+            emit dataChanged(index(static_cast<int>(row)), index(static_cast<int>(row)));
+            changed = true;
+        }
+    if (after > before) {
+        beginInsertRows({}, static_cast<int>(before), static_cast<int>(after - 1));
+        m_values.append(tail.sliced(before - first));
         endInsertRows();
-    } else if (before > shared) {
-        beginRemoveRows({}, static_cast<int>(shared), static_cast<int>(before - 1));
-        m_values.resize(shared);
+    } else if (before > after) {
+        beginRemoveRows({}, static_cast<int>(after), static_cast<int>(before - 1));
+        m_values.resize(after);
         endRemoveRows();
     }
     if (changed || m_values.size() != before)

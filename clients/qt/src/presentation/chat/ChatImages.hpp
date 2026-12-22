@@ -2,7 +2,6 @@
 
 #include <QQuickAsyncImageProvider>
 
-#include <atomic>
 #include <memory>
 
 namespace kodosi {
@@ -19,7 +18,7 @@ public:
 
 private:
     SessionChats& m_chats;
-    std::atomic<std::shared_ptr<DecodedPictures>> m_decoded;
+    const std::shared_ptr<DecodedPictures> m_decoded;
 };
 
 }
