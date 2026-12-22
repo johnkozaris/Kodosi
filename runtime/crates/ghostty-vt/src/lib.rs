@@ -6,13 +6,15 @@
     )
 )]
 
-pub use ghostty_vt_sys::raw::{
+mod raw;
+
+pub use raw::{
     ColorScheme, Colors, CompressionProgress, ContextAction, ContextSignal, Effect, Error,
     ProgramStatus, ProgramStatusKind, ProgramStatusState, ProgressState, Screen, SnapshotHeader,
     SnapshotLimits, TerminalState,
 };
 
-use ghostty_vt_sys::raw::{
+use raw::{
     EXTRA_CURSOR, EXTRA_HYPERLINK, EXTRA_STYLE, Format, FormatOptions, Limits,
     Terminal as RawTerminal,
 };

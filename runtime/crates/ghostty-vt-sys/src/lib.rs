@@ -25,7 +25,4 @@ mod bindings {
     include!("bindings.rs");
 }
 
-#[allow(clippy::wildcard_imports)]
-pub(crate) use bindings::*;
-
-pub mod raw;
+pub use bindings::*;
