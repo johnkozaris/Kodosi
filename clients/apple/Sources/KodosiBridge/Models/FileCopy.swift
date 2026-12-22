@@ -126,11 +126,17 @@ public enum FileCopy {
         let manager = FileManager.default
         let folder = manager.temporaryDirectory.appending(path: folderName + UUID().uuidString, directoryHint: .isDirectory)
         let copy = folder.appending(path: name)
-        try manager.createDirectory(at: folder, withIntermediateDirectories: false)
+        try manager.createDirectory(at: folder, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
         do {
-            try Data().write(to: copy, options: [.withoutOverwriting, .completeFileProtection])
-            try manager.setAttributes([.posixPermissions: 0o600], ofItemAtPath: copy.path)
-            let output = try FileHandle(forWritingTo: copy)
+            #if os(macOS)
+                let descriptor = open(copy.path, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0o600)
+                guard descriptor >= 0 else { throw unreadable }
+                let output = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
+            #else
+                try Data().write(to: copy, options: [.withoutOverwriting, .completeFileProtection])
+                try manager.setAttributes([.posixPermissions: 0o600], ofItemAtPath: copy.path)
+                let output = try FileHandle(forWritingTo: copy)
+            #endif
             try write(output)
             try output.close()
             return copy
