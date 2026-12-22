@@ -11,13 +11,16 @@ use std::{
 use futures_util::{SinkExt as _, StreamExt as _};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use tokio::sync::{mpsc, oneshot};
+use tokio::sync::{Notify, mpsc, oneshot};
 use tokio_tungstenite::tungstenite::Message;
 
 use crate::{Error, socket::Connection};
 
 const CALL_LIMIT: Duration = Duration::from_secs(10);
-const OUTGOING: usize = 1024;
+/// Chromium takes each message at once, so one that leaves this many waiting hangs.
+const OUTGOING: usize = 4096;
+/// An agent waits for room, and never holds up what the people do.
+const OF_AGENTS: usize = 256;
 const MOST_HEARD: usize = 4096;
 
 #[derive(Debug)]
@@ -27,7 +30,9 @@ pub(crate) struct Event {
     pub params: Value,
 }
 
-type Pending = Arc<Mutex<HashMap<u64, oneshot::Sender<Result<Value, Error>>>>>;
+type Replies = HashMap<u64, oneshot::Sender<Result<Value, Error>>>;
+/// Nothing once the browser ended, so that nobody waits for an answer then.
+type Pending = Arc<Mutex<Option<Replies>>>;
 /// The sessions of the agents, each with the queue of the agent that hears it.
 type Agents = Arc<Mutex<HashMap<String, mpsc::Sender<String>>>>;
 
@@ -45,21 +50,18 @@ impl Answer {
 
 impl Drop for Answer {
     fn drop(&mut self) {
-        self.pending
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .remove(&self.id);
+        take(&self.pending, self.id);
     }
 }
-
-pub(crate) type Slot = mpsc::OwnedPermit<String>;
 
 #[derive(Clone)]
 pub(crate) struct Devtools {
     outgoing: mpsc::Sender<String>,
+    of_agents: mpsc::Sender<String>,
     pending: Pending,
     agents: Agents,
     next: Arc<AtomicU64>,
+    kill: Arc<Notify>,
 }
 
 /// A session of the browser for one agent. Its commands, their numbers and its events stay apart from Kodosi's own
@@ -96,13 +98,24 @@ struct ReplyError {
 }
 
 impl Devtools {
-    pub(crate) fn over(socket: Connection) -> (Self, mpsc::UnboundedReceiver<Event>) {
+    /// `kill` ends a browser that takes no messages.
+    pub(crate) fn over(
+        socket: Connection,
+        kill: Arc<Notify>,
+    ) -> (Self, mpsc::UnboundedReceiver<Event>) {
         let (mut sink, mut source) = socket.split();
-        let (outgoing, mut messages) = mpsc::channel::<String>(OUTGOING);
+        let (outgoing, mut own) = mpsc::channel::<String>(OUTGOING);
+        let (of_agents, mut theirs) = mpsc::channel::<String>(OF_AGENTS);
         let (events_in, events) = mpsc::unbounded_channel();
-        let devtools = Self::new(outgoing);
+        let devtools = Self::new(outgoing, of_agents, kill);
         tokio::spawn(async move {
-            while let Some(message) = messages.recv().await {
+            loop {
+                let message = tokio::select! {
+                    biased;
+                    Some(message) = own.recv() => message,
+                    Some(message) = theirs.recv() => message,
+                    else => return,
+                };
                 if sink.send(Message::text(message)).await.is_err() {
                     return;
                 }
@@ -137,21 +150,28 @@ impl Devtools {
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner)
                 .clear();
-            let waiting =
-                std::mem::take(&mut *replies.lock().unwrap_or_else(PoisonError::into_inner));
-            for (_, waiter) in waiting {
-                drop(waiter.send(Err(Error::Stopped)));
-            }
+            drop(
+                replies
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .take(),
+            );
         });
         (devtools, events)
     }
 
-    fn new(outgoing: mpsc::Sender<String>) -> Self {
+    fn new(
+        outgoing: mpsc::Sender<String>,
+        of_agents: mpsc::Sender<String>,
+        kill: Arc<Notify>,
+    ) -> Self {
         Self {
             outgoing,
-            pending: Pending::default(),
+            of_agents,
+            pending: Arc::new(Mutex::new(Some(Replies::new()))),
             agents: Agents::default(),
             next: Arc::new(AtomicU64::new(1)),
+            kill,
         }
     }
 
@@ -176,7 +196,10 @@ impl Devtools {
     #[cfg(test)]
     pub(crate) fn idle() -> (Self, mpsc::Receiver<String>) {
         let (outgoing, messages) = mpsc::channel(OUTGOING);
-        (Self::new(outgoing), messages)
+        (
+            Self::new(outgoing.clone(), outgoing, Arc::default()),
+            messages,
+        )
     }
 
     pub(crate) async fn call(
@@ -185,75 +208,57 @@ impl Devtools {
         params: Value,
         session: Option<&str>,
     ) -> Result<Value, Error> {
-        let room = self
-            .outgoing
-            .clone()
-            .reserve_owned()
-            .await
-            .map_err(|_| Error::Stopped)?;
-        let answer = self.request(room, method, &params, session);
+        let answer = self.request(method, &params, session);
         tokio::time::timeout(CALL_LIMIT, answer.wait())
             .await
             .map_err(|_| Error::Engine(format!("{method} did not answer")))?
     }
 
-    pub(crate) fn send(&self, method: &str, params: &Value, session: Option<&str>) {
-        if !self.try_send(method, params, session) {
-            tracing::debug!(method, "the debug connection is full");
-        }
-    }
-
-    pub(crate) fn try_send(&self, method: &str, params: &Value, session: Option<&str>) -> bool {
-        let Ok(permit) = self.outgoing.try_reserve() else {
-            return false;
-        };
+    pub(crate) fn send(&self, method: &str, params: &impl Serialize, session: Option<&str>) {
         let id = self.next.fetch_add(1, Ordering::Relaxed);
-        let Some(message) = command(method, params, session, id) else {
-            return false;
-        };
-        permit.send(message);
-        true
-    }
-
-    pub(crate) fn reserve(&self) -> Option<Slot> {
-        self.outgoing.clone().try_reserve_owned().ok()
-    }
-
-    pub(crate) fn send_reserved(
-        &self,
-        room: Slot,
-        method: &str,
-        params: &impl Serialize,
-        session: &str,
-    ) {
-        let id = self.next.fetch_add(1, Ordering::Relaxed);
-        if let Some(message) = command(method, params, Some(session), id) {
-            room.send(message);
-        }
+        self.write(id, method, params, session);
     }
 
     pub(crate) fn request(
         &self,
-        room: Slot,
         method: &str,
         params: &impl Serialize,
         session: Option<&str>,
     ) -> Answer {
         let id = self.next.fetch_add(1, Ordering::Relaxed);
         let (reply, result) = oneshot::channel();
-        if let Some(message) = command(method, params, session, id) {
-            self.pending
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .insert(id, reply);
-            room.send(message);
-        } else {
-            drop(reply.send(Err(Error::Malformed)));
+        if let Some(replies) = &mut *self.pending.lock().unwrap_or_else(PoisonError::into_inner) {
+            replies.insert(id, reply);
         }
+        self.write(id, method, params, session);
         Answer {
             pending: Arc::clone(&self.pending),
             id,
             result,
+        }
+    }
+
+    fn write(&self, id: u64, method: &str, params: &impl Serialize, session: Option<&str>) {
+        #[derive(Serialize)]
+        struct Command<'a, P> {
+            id: u64,
+            method: &'a str,
+            params: &'a P,
+            #[serde(rename = "sessionId", skip_serializing_if = "Option::is_none")]
+            session: Option<&'a str>,
+        }
+
+        let command = serde_json::to_string(&Command {
+            id,
+            method,
+            params,
+            session,
+        });
+        if let Ok(command) = command
+            && let Err(mpsc::error::TrySendError::Full(_)) = self.outgoing.try_send(command)
+        {
+            tracing::warn!("the browser takes no messages, so it is killed");
+            self.kill.notify_one();
         }
     }
 }
@@ -267,7 +272,7 @@ impl Session {
             Some(fields) if own => format!(r#"{{"sessionId":"{}",{fields}"#, self.id),
             _ => command.to_owned(),
         };
-        self.devtools.outgoing.send(command).await.is_ok()
+        self.devtools.of_agents.send(command).await.is_ok()
     }
 
     pub(crate) async fn next(&mut self) -> Option<String> {
@@ -323,28 +328,9 @@ fn told(agents: &Agents, text: &str) -> bool {
     true
 }
 
-fn command(
-    method: &str,
-    params: &impl Serialize,
-    session: Option<&str>,
-    id: u64,
-) -> Option<String> {
-    #[derive(Serialize)]
-    struct Command<'a, P> {
-        id: u64,
-        method: &'a str,
-        params: &'a P,
-        #[serde(rename = "sessionId", skip_serializing_if = "Option::is_none")]
-        session: Option<&'a str>,
-    }
-
-    serde_json::to_string(&Command {
-        id,
-        method,
-        params,
-        session,
-    })
-    .ok()
+fn take(replies: &Pending, id: u64) -> Option<oneshot::Sender<Result<Value, Error>>> {
+    let mut replies = replies.lock().unwrap_or_else(PoisonError::into_inner);
+    replies.as_mut()?.remove(&id)
 }
 
 fn answer(
@@ -356,11 +342,7 @@ fn answer(
     let Some(id) = id else {
         return false;
     };
-    let waiter = replies
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .remove(&id);
-    if let Some(waiter) = waiter {
+    if let Some(waiter) = take(replies, id) {
         let outcome = match error {
             Some(error) if error.code == Some(-32602) => {
                 Err(Error::InvalidParameters(error.message))
@@ -439,11 +421,12 @@ mod tests {
     #[tokio::test]
     async fn cancelled_and_late_replies_do_not_accumulate_or_resolve_another_request() {
         let (devtools, _messages) = Devtools::idle();
-        let old = devtools.request(devtools.reserve().unwrap(), "first", &json!({}), None);
+        let old = devtools.request("first", &json!({}), None);
         let id = old.id;
-        let current = devtools.request(devtools.reserve().unwrap(), "second", &json!({}), None);
+        let current = devtools.request("second", &json!({}), None);
         drop(old);
-        assert_eq!(devtools.pending.lock().unwrap().len(), 1);
+        let waiting = || devtools.pending.lock().unwrap().as_ref().unwrap().len();
+        assert_eq!(waiting(), 1);
         assert!(answer(
             &devtools.pending,
             Some(id),
@@ -457,6 +440,6 @@ mod tests {
             None
         ));
         assert_eq!(current.wait().await.unwrap(), "ok");
-        assert!(devtools.pending.lock().unwrap().is_empty());
+        assert_eq!(waiting(), 0);
     }
 }

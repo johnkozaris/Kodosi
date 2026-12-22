@@ -14,7 +14,7 @@ use serde_json::{Value, json};
 use stream::{Codec, EncoderCommand, FrameKind, Size};
 use tokio::{
     process::{Child, Command},
-    sync::{OwnedRwLockReadGuard, RwLock, mpsc, oneshot, watch},
+    sync::{Notify, OwnedRwLockReadGuard, RwLock, mpsc, oneshot, watch},
 };
 
 use crate::{
@@ -28,7 +28,9 @@ use crate::{
 
 const START_LIMIT: Duration = Duration::from_secs(30);
 pub(crate) const ATTACH_LIMIT: Duration = Duration::from_secs(5);
-const COMMANDS: usize = 256;
+/// The browser takes each command at once, so one that leaves this many waiting hangs.
+const COMMANDS: usize = 4096;
+const REPORTS: usize = 256;
 const QUIT_LIMIT: Duration = Duration::from_secs(5);
 const LINK_FILE: &str = "link.json";
 const BUNDLE_PROGRAM: &str = "Contents/MacOS/Kodosi Browser";
@@ -143,7 +145,7 @@ pub(crate) struct Engine {
     routes: Arc<Mutex<Routes>>,
     placed: watch::Sender<()>,
     stopped: watch::Sender<bool>,
-    kept: Mutex<Option<oneshot::Sender<()>>>,
+    life: Life,
     downloads: PathBuf,
     next_window: AtomicI64,
     next_page: AtomicI64,
@@ -172,10 +174,9 @@ impl Engine {
             connected = socket.connected() => connected?,
             status = process.wait() => return Err(Error::Engine(ended(status?))),
         };
-        let (kept, released) = oneshot::channel();
         let process_id = process.id();
-        keep(process, released);
-        let (devtools, events) = Devtools::over(devtools);
+        let life = Life::of(process);
+        let (devtools, events) = Devtools::over(devtools, Arc::clone(&life.0));
         let downloads = folder.join("downloads");
         tokio::fs::create_dir_all(&downloads).await?;
         devtools
@@ -190,7 +191,7 @@ impl Engine {
             )
             .await?;
         let (commands, waiting) = mpsc::channel(COMMANDS);
-        let (reports_in, mut reports) = mpsc::channel(COMMANDS);
+        let (reports_in, mut reports) = mpsc::channel(REPORTS);
         tokio::spawn(Socket::carry(link, waiting, reports_in));
         let Some(Report::Said(FromEngine::Encodes { codecs: encodable })) =
             tokio::time::timeout(START_LIMIT, reports.recv())
@@ -210,7 +211,7 @@ impl Engine {
             routes: Arc::default(),
             placed: watch::Sender::new(()),
             stopped: watch::Sender::new(false),
-            kept: Mutex::new(Some(kept)),
+            life,
             downloads,
             next_window: AtomicI64::new(1),
             next_page: AtomicI64::new(1),
@@ -254,7 +255,7 @@ impl Engine {
                 routes: Arc::default(),
                 placed: watch::Sender::new(()),
                 stopped: watch::Sender::new(false),
-                kept: Mutex::new(Some(oneshot::channel().0)),
+                life: Life(Arc::default()),
                 downloads: PathBuf::new(),
                 next_window: AtomicI64::new(1),
                 next_page: AtomicI64::new(1),
@@ -271,14 +272,6 @@ impl Engine {
 
     pub(crate) fn encodable(&self) -> &[Codec] {
         &self.encodable
-    }
-
-    pub(crate) fn command_slot(&self) -> Option<mpsc::Permit<'_, ToEngine>> {
-        self.commands.try_reserve().ok()
-    }
-
-    pub(crate) fn try_command(&self, command: ToEngine) -> bool {
-        self.commands.try_send(command).is_ok()
     }
 
     pub(crate) fn latest_layer(&self, window: i64) -> Option<(u32, u32)> {
@@ -307,15 +300,9 @@ impl Engine {
     }
 
     pub(crate) fn command(&self, command: ToEngine) {
-        match self.commands.try_send(command) {
-            Err(mpsc::error::TrySendError::Full(command)) if command.must_arrive() => {
-                let commands = self.commands.clone();
-                tokio::spawn(async move { drop(commands.send(command).await) });
-            }
-            Err(mpsc::error::TrySendError::Full(_)) => {
-                tracing::debug!("the browser's queue is full");
-            }
-            _ => {}
+        if let Err(mpsc::error::TrySendError::Full(_)) = self.commands.try_send(command) {
+            tracing::warn!("the browser takes no commands, so it is killed");
+            self.life.0.notify_one();
         }
     }
 
@@ -360,21 +347,20 @@ impl Engine {
             .and_then(|tab| tab.target.clone())
     }
 
-    pub(crate) fn open_tab(self: &Arc<Self>, window: i64, address: &str) -> Option<Opening> {
-        let permit = self.commands.try_reserve().ok()?;
+    pub(crate) fn open_tab(self: &Arc<Self>, window: i64, address: &str) -> Opening {
         let ask = self.next_ask.fetch_add(1, Ordering::Relaxed);
         let (named, target) = watch::channel(None);
         self.routes().asked.insert(ask, named);
-        permit.send(ToEngine::NewTab {
+        self.command(ToEngine::NewTab {
             window,
             address: address.to_owned(),
             ask: Some(ask),
         });
-        Some(Opening {
+        Opening {
             engine: Arc::clone(self),
             ask,
             target,
-        })
+        }
     }
 
     pub(crate) fn tab_opened(&self, ask: i64, target: String) {
@@ -387,32 +373,23 @@ impl Engine {
         self.routes.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    fn opening_slot(&self) -> Result<mpsc::Permit<'_, ToEngine>, Error> {
-        self.commands.try_reserve().map_err(|error| match error {
-            mpsc::error::TrySendError::Full(()) => Error::Engine("the browser is busy".to_owned()),
-            mpsc::error::TrySendError::Closed(()) => Error::Stopped,
-        })
-    }
-
     pub(crate) fn open_window(
         &self,
         address: &str,
         size: Size,
         events: mpsc::Sender<Event>,
-    ) -> Result<i64, Error> {
-        let slot = self.opening_slot()?;
+    ) -> i64 {
         let window = self.next_window.fetch_add(1, Ordering::Relaxed);
         self.routes().windows.insert(window, events);
-        slot.send(ToEngine::OpenWindow {
+        self.command(ToEngine::OpenWindow {
             window,
             address: address.to_owned(),
             size,
         });
-        Ok(window)
+        window
     }
 
     pub(crate) async fn open_page(&self, width: u32, height: u32) -> Result<OpenedPage, Error> {
-        let slot = self.opening_slot()?;
         let page = self.next_page.fetch_add(1, Ordering::Relaxed);
         let (named, target) = oneshot::channel();
         self.routes().opening.insert(page, named);
@@ -420,7 +397,7 @@ impl Engine {
             self.routes().opening.remove(&page);
             self.command(ToEngine::ClosePage { page });
         });
-        slot.send(ToEngine::OpenPage {
+        self.command(ToEngine::OpenPage {
             page,
             width,
             height,
@@ -548,12 +525,7 @@ impl Engine {
             .is_err()
         {
             tracing::warn!("the browser did not quit in time, so it is killed");
-            drop(
-                self.kept
-                    .lock()
-                    .unwrap_or_else(PoisonError::into_inner)
-                    .take(),
-            );
+            self.life.0.notify_one();
         }
         self.stopped.send_replace(true);
     }
@@ -913,13 +885,27 @@ fn ended(status: std::process::ExitStatus) -> String {
     }
 }
 
-fn keep(mut process: Child, released: oneshot::Receiver<()>) {
-    tokio::spawn(async move {
-        tokio::select! {
-            _ = process.wait() => {}
-            _ = released => {}
-        }
-    });
+/// The process ends with this, and before when this is notified.
+struct Life(Arc<Notify>);
+
+impl Life {
+    fn of(mut process: Child) -> Self {
+        let kill = Arc::<Notify>::default();
+        let killed = Arc::clone(&kill);
+        tokio::spawn(async move {
+            tokio::select! {
+                _ = process.wait() => {}
+                () = killed.notified() => {}
+            }
+        });
+        Self(kill)
+    }
+}
+
+impl Drop for Life {
+    fn drop(&mut self) {
+        self.0.notify_one();
+    }
 }
 
 pub fn engine_executable(engine: &Path) -> PathBuf {
@@ -952,8 +938,8 @@ mod tests {
     #[tokio::test]
     async fn tab_replies_can_arrive_before_the_driver_waits_and_abandoned_requests_are_removed() {
         let (engine, _commands) = Engine::idle_with_commands();
-        let abandoned = engine.open_tab(1, "about:blank").unwrap();
-        let kept = engine.open_tab(1, "about:blank").unwrap();
+        let abandoned = engine.open_tab(1, "about:blank");
+        let kept = engine.open_tab(1, "about:blank");
         let obsolete = abandoned.ask;
         drop(abandoned);
         assert_eq!(engine.routes().asked.len(), 1);

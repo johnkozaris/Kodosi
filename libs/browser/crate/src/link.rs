@@ -124,21 +124,6 @@ pub enum ToEngine {
     Quit,
 }
 
-#[cfg(feature = "host")]
-impl ToEngine {
-    pub(crate) const fn must_arrive(&self) -> bool {
-        matches!(
-            self,
-            Self::Stop { .. }
-                | Self::CloseWindow { .. }
-                | Self::ClosePage { .. }
-                | Self::Adblock { .. }
-                | Self::Reload { .. }
-                | Self::Quit
-        )
-    }
-}
-
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct EngineTab {

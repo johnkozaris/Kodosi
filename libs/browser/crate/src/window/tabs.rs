@@ -2,18 +2,19 @@ use std::collections::HashSet;
 
 use serde_json::json;
 
-use super::{Live, MOST_ADDRESS, MOST_LINE, capture::Feed, cut};
+use super::{Live, MOST_ADDRESS, MOST_LINE, cut};
 use crate::{
     engine::{ATTACH_LIMIT, Opening},
     link::{EngineTab, MOST_ICON, ToEngine},
     message::Tab,
 };
 
-const BLANK: &str = "about:blank";
+pub(super) const BLANK: &str = "about:blank";
 
+/// The tab that someone chose, until it is in front.
 pub(super) enum Selection {
-    New(Option<Opening>),
-    Tab { id: i64, sent: bool },
+    New(Opening),
+    Tab(i64),
 }
 
 pub(super) enum Navigation {
@@ -24,7 +25,6 @@ pub(super) enum Navigation {
 impl Live {
     fn retire_tab(&mut self) {
         self.sound = None;
-        self.sent_sound = None;
         for seat in self.seats.values_mut() {
             seat.listener = None;
             seat.mailbox.silence();
@@ -40,17 +40,12 @@ impl Live {
             control.navigation = None;
         }
         self.stop_video();
-        self.capturing.retire();
-        self.layering.retire();
         self.dismiss_chooser();
     }
 
     pub(super) fn tabs(&mut self, tabs: Vec<EngineTab>, active: Option<i64>) -> bool {
         if self.active == active && self.reported == tabs {
             self.send_navigation();
-            if self.capturing == Feed::Retired || self.layering == Feed::Retired {
-                self.update_capture();
-            }
             return false;
         }
         let emptied = !self.state.tabs.is_empty() && tabs.is_empty();
@@ -197,25 +192,18 @@ impl Live {
             self.cancel_navigation();
             return;
         }
-        match &mut control.selection {
-            Some(Selection::Tab { id, sent }) => {
+        match &control.selection {
+            Some(Selection::Tab(id)) => {
                 if !self.reported.iter().any(|known| known.id == *id) {
                     self.cancel_navigation();
                     return;
                 }
-                if !*sent {
-                    *sent = self.engine.try_command(ToEngine::Activate { tab: *id });
-                }
-                if !*sent || self.active != Some(*id) {
+                if self.active != Some(*id) {
                     return;
                 }
             }
             Some(Selection::New(opening)) => {
-                let Some(request) = opening else {
-                    *opening = self.engine.open_tab(self.id, BLANK);
-                    return;
-                };
-                let Some(tab) = request.tab(&self.reported) else {
+                let Some(tab) = opening.tab(&self.reported) else {
                     return;
                 };
                 if self.active != Some(tab) {
@@ -236,14 +224,9 @@ impl Live {
         let Some(session) = self.active_session() else {
             return;
         };
-        if self
-            .engine
-            .devtools()
-            .try_send(method, &params, Some(&session))
-        {
-            self.may_download = true;
-            self.cancel_navigation();
-        }
+        self.engine.devtools().send(method, &params, Some(&session));
+        self.may_download = true;
+        self.cancel_navigation();
     }
 
     pub(super) fn switching(&self) -> bool {

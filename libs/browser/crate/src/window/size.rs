@@ -39,7 +39,7 @@ impl Live {
         if size == self.size {
             return;
         }
-        if let Some(answer) = self.answer.take() {
+        if let Some(answer) = self.device.answer.take() {
             self.answering = true;
             let events = self.events.clone();
             tokio::spawn(async move {
@@ -50,20 +50,15 @@ impl Live {
             });
             return;
         }
-        self.resize(size);
-    }
-
-    fn resize(&mut self, size: Size) {
-        if self.configure(ToEngine::Resize {
+        self.engine.command(ToEngine::Resize {
             window: self.id,
             size,
-        }) {
-            self.flow.invalidate_picture();
-            self.size = size;
-            self.state.width = size.width;
-            self.state.height = size.height;
-            self.publish();
-        }
+        });
+        self.flow.invalidate_picture();
+        self.size = size;
+        self.state.width = size.width;
+        self.state.height = size.height;
+        self.publish();
     }
 }
 

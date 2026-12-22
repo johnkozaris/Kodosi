@@ -520,44 +520,6 @@ async fn sound_drops_stale_packets_and_cannot_follow_a_coalesced_switch() {
     assert!(phone.mailbox.next().is_none());
 }
 
-#[tokio::test]
-async fn a_full_command_queue_retries_only_the_last_listening_choice() {
-    let mut live = live();
-    let (engine, mut commands) = Engine::idle_with_commands();
-    live.engine = engine;
-    live.handle(open_tab(5)).await;
-    let phone = watching(&mut live, "phone").await;
-    while live.engine.try_command(ToEngine::Still { window: 1 }) {}
-    listen(&mut live, "phone", 1, Some(1));
-    listen(&mut live, "phone", 1, None);
-    listen(&mut live, "phone", 1, Some(2));
-    assert!(live.sent_sound.is_none());
-    while commands.try_recv().is_ok() {}
-    live.tick();
-    assert!(matches!(
-        commands.try_recv(),
-        Ok(ToEngine::Listen {
-            selection: 1,
-            stream: Some(2),
-            ..
-        })
-    ));
-    while live.engine.try_command(ToEngine::Still { window: 1 }) {}
-    listen(&mut live, "phone", 1, None);
-    live.handle(audio(2, 1)).await;
-    assert!(heard(&phone).is_empty());
-    while commands.try_recv().is_ok() {}
-    live.tick();
-    assert!(matches!(
-        commands.try_recv(),
-        Ok(ToEngine::Listen {
-            selection: 1,
-            stream: None,
-            ..
-        })
-    ));
-}
-
 fn picture(kind: FrameKind, data: &'static [u8]) -> Encoded {
     Encoded {
         codec: Codec::H264,
@@ -698,34 +660,6 @@ fn destinations(messages: &mut mpsc::Receiver<String>) -> Vec<String> {
         }
     }
     pages
-}
-
-#[tokio::test]
-async fn switching_and_navigating_in_one_batch_survives_both_queues_being_full() {
-    let mut live = live();
-    let (engine, mut commands, mut messages) = Engine::idle_with_queues();
-    let tabs = vec![attached(&engine, 1), attached(&engine, 2)];
-    live.engine = engine;
-    live.tabs(tabs.clone(), Some(1));
-    while live.engine.try_command(ToEngine::Still { window: 1 }) {}
-    live.input("phone", Input::Browser(Act::Tab { id: "2".into() }));
-    navigate(&mut live);
-    assert!(destinations(&mut messages).is_empty());
-    commands.try_recv().unwrap();
-    live.tick();
-    let mut activations = Vec::new();
-    while let Ok(command) = commands.try_recv() {
-        if let ToEngine::Activate { tab } = command {
-            activations.push(tab);
-        }
-    }
-    assert_eq!(activations, [2]);
-    while live.engine.devtools().try_send("test", &json!({}), None) {}
-    live.tabs(tabs, Some(2));
-    assert!(destinations(&mut messages).is_empty());
-    live.tick();
-    live.tick();
-    assert_eq!(destinations(&mut messages), ["session2"]);
 }
 
 #[tokio::test]
@@ -993,36 +927,7 @@ async fn another_pointer_stays_visible_without_steering_or_ending_a_drag() {
 }
 
 #[tokio::test]
-async fn a_press_without_full_cancellation_capacity_preserves_existing_releases() {
-    let mut live = live();
-    let (engine, _commands, mut messages) = Engine::idle_with_queues();
-    let tab = attached(&engine, 1);
-    live.engine = engine;
-    live.tabs(vec![tab], Some(1));
-    let _phone = watching(&mut live, "phone").await;
-    say(
-        &mut live,
-        "phone",
-        json!({"kind":"key","action":"down","key":"Shift","code":"ShiftLeft","keyCode":16}),
-    )
-    .await;
-    assert_eq!(sent_input(&mut messages).len(), 1);
-    let mut slots: Vec<_> = std::iter::from_fn(|| live.engine.devtools().reserve()).collect();
-    slots.truncate(slots.len() - 3);
-    press(&mut live, "phone").await;
-    assert!(!live.device.dragging());
-    assert!(sent_input(&mut messages).is_empty());
-    assert_eq!(messages.capacity(), 3);
-    live.interrupt_input();
-    let events = sent_input(&mut messages);
-    assert_eq!(events.len(), 1);
-    assert_eq!(events[0]["params"]["type"], "keyUp");
-    drop(slots);
-    assert_eq!(messages.capacity(), messages.max_capacity());
-}
-
-#[tokio::test]
-async fn interrupted_buttons_and_keys_have_room_to_end_on_the_original_page() {
+async fn interrupted_buttons_and_keys_end_on_the_original_page() {
     for end in [
         "leave", "replace", "switch", "select", "agent", "cancel", "up",
     ] {
@@ -1042,7 +947,6 @@ async fn interrupted_buttons_and_keys_have_room_to_end_on_the_original_page() {
         live.driven(false);
         assert_eq!(sent_input(&mut messages).len(), 3);
         assert!(live.in_control("phone"));
-        while live.engine.devtools().try_send("busy", &json!({}), None) {}
         match end {
             "leave" => {
                 live.handle(Event::Leave {
@@ -1156,27 +1060,6 @@ async fn active_title_and_tab_changes_reach_the_viewer_before_the_next_tick() {
 }
 
 #[tokio::test]
-async fn a_full_command_queue_does_not_revive_a_retired_capture_on_return() {
-    let mut live = live();
-    let (engine, mut commands) = Engine::idle_with_commands();
-    live.engine = engine;
-    live.handle(open_tab(5)).await;
-    let _phone = watching(&mut live, "phone").await;
-    while live.engine.try_command(ToEngine::Still { window: 1 }) {}
-    live.handle(open_tab(9)).await;
-    live.handle(open_tab(5)).await;
-    while commands.try_recv().is_ok() {}
-    live.tick();
-    let captures: Vec<_> = std::iter::from_fn(|| commands.try_recv().ok())
-        .filter_map(|command| match command {
-            ToEngine::Capture { tab, .. } => Some(tab),
-            _ => None,
-        })
-        .collect();
-    assert_eq!(captures, [5]);
-}
-
-#[tokio::test]
 async fn a_full_picture_queue_has_room_for_the_first_frame_after_switching_tabs() {
     let mut live = live();
     live.handle(open_tab(5)).await;
@@ -1189,31 +1072,6 @@ async fn a_full_picture_queue_has_room_for_the_first_frame_after_switching_tabs(
     live.handle(open_tab(5)).await;
     live.handle(key_frame()).await;
     assert_eq!(pictures(&mut phone), [(5, KEY)]);
-}
-
-#[tokio::test]
-async fn a_full_command_queue_retries_only_the_current_tab_and_size() {
-    let mut live = live();
-    let (engine, mut commands) = Engine::idle_with_commands();
-    live.engine = engine;
-    while live.engine.try_command(ToEngine::Still { window: 1 }) {}
-    live.handle(open_tab(5)).await;
-    let _phone = watching(&mut live, "phone").await;
-    live.handle(open_tab(9)).await;
-    reshape(&mut live, "phone", view(960, 720)).await;
-    while commands.try_recv().is_ok() {}
-    live.tick();
-    let mut captures = Vec::new();
-    let mut sizes = Vec::new();
-    while let Ok(command) = commands.try_recv() {
-        match command {
-            ToEngine::Capture { tab, .. } => captures.push(tab),
-            ToEngine::Resize { size, .. } => sizes.push(size),
-            _ => {}
-        }
-    }
-    assert_eq!(captures, [9]);
-    assert_eq!(sizes, [view(960, 720)]);
 }
 
 #[tokio::test]
@@ -1283,51 +1141,6 @@ async fn a_local_layer_failure_keeps_the_remote_link_in_charge_of_video_rate() {
 }
 
 #[tokio::test]
-async fn controller_rate_cuts_reach_the_browser_without_a_tick() {
-    let mut live = live();
-    let (engine, mut commands) = Engine::idle_with_commands();
-    live.engine = engine;
-    live.handle(open_tab(5)).await;
-    let _phone = watching(&mut live, "phone").await;
-    let _tablet = watching(&mut live, "tablet").await;
-    live.tick();
-    while commands.try_recv().is_ok() {}
-    for (viewer, bitrate) in [
-        ("phone", 6_000_000),
-        ("tablet", 500_000),
-        ("phone", 2_000_000),
-        ("phone", 2_000_000),
-        ("phone", 4_000_000),
-    ] {
-        live.message(viewer, ToWindow::Rate { bitrate });
-    }
-    let mut rates = Vec::new();
-    while let Ok(command) = commands.try_recv() {
-        if let ToEngine::Encoder {
-            command: EncoderCommand::Bitrate(bitrate),
-            ..
-        } = command
-        {
-            rates.push(bitrate);
-        }
-    }
-    assert_eq!(rates, [6_000_000, 2_000_000]);
-    while live.engine.try_command(ToEngine::Still { window: 1 }) {}
-    for bitrate in [1_500_000, 1_000_000] {
-        live.message("phone", ToWindow::Rate { bitrate });
-    }
-    while commands.try_recv().is_ok() {}
-    live.tick();
-    assert!(matches!(
-        commands.try_recv(),
-        Ok(ToEngine::Encoder {
-            command: EncoderCommand::Bitrate(1_000_000),
-            ..
-        })
-    ));
-}
-
-#[tokio::test]
 async fn a_new_pipe_of_a_viewer_waits_for_a_key_frame() {
     let mut live = live();
     live.handle(open_tab(5)).await;
@@ -1339,72 +1152,6 @@ async fn a_new_pipe_of_a_viewer_waits_for_a_key_frame() {
     assert!(pictures(&mut fresh).is_empty());
     live.handle(key_frame()).await;
     assert_eq!(pictures(&mut fresh), [(3, KEY)]);
-}
-
-#[tokio::test]
-async fn a_repair_carries_the_latest_reference_through_one_command_slot() {
-    for (space, switch) in [(true, false), (false, false), (false, true)] {
-        let mut live = live();
-        let (engine, mut commands) = Engine::idle_with_commands();
-        live.engine = engine;
-        live.handle(open_tab(5)).await;
-        let mut phone = join(&mut live, "phone").await;
-        live.message(
-            "phone",
-            ToWindow::Watch {
-                size: view(800, 600),
-                decoders: vec![Decoder {
-                    detail: false,
-                    codec: Codec::Hevc,
-                    hardware: true,
-                }],
-                anchors: true,
-                opened: true,
-                layer: false,
-                chooser: None,
-            },
-        );
-        let Event::Frame(mut key) = coded_frame(Codec::Hevc, FrameKind::Key) else {
-            unreachable!()
-        };
-        key.picture.mark = Some(42);
-        live.frame(key);
-        assert_eq!(pictures(&mut phone).len(), 1);
-        live.message("phone", ToWindow::Ack { frame: 1 });
-        live.handle(coded_frame(Codec::Hevc, FrameKind::Delta))
-            .await;
-        assert_eq!(pictures(&mut phone).len(), 1);
-        while live.engine.try_command(ToEngine::Still { window: 1 }) {}
-        if space {
-            commands.try_recv().unwrap();
-        }
-        live.message("phone", ToWindow::Lost { frame: 2 });
-        let mut repairs = Vec::new();
-        if switch {
-            live.handle(open_tab(7)).await;
-        }
-        for _ in 0..3 {
-            while let Ok(command) = commands.try_recv() {
-                match command {
-                    ToEngine::Encoder {
-                        command: EncoderCommand::Recover(marks),
-                        ..
-                    } => repairs.push(marks),
-                    ToEngine::Encoder {
-                        command: EncoderCommand::Held(_),
-                        ..
-                    } => panic!("confirmations must travel with recovery"),
-                    _ => {}
-                }
-            }
-            live.tick();
-        }
-        if switch {
-            assert!(repairs.is_empty());
-        } else {
-            assert_eq!(repairs, [vec![42]]);
-        }
-    }
 }
 
 #[tokio::test]
@@ -1432,10 +1179,7 @@ async fn only_a_view_on_the_browsers_computer_hosts_the_layer_and_learns_its_con
     watch_hosting(&mut live, "mac", view(900, 700), true, true).await;
     let mut phone = join_from(&mut live, "phone", "ana", false).await;
     watch_hosting(&mut live, "phone", view(600, 1000), true, true).await;
-    assert_eq!(
-        (live.capturing, live.layering),
-        (Feed::Current, Feed::Current)
-    );
+    assert!(live.capturing.is_some() && live.layering.is_some());
 
     live.show_layer(7, 1);
     assert_eq!(newest(&mac).and_then(|state| state.layer), Some(7));
@@ -1484,7 +1228,7 @@ async fn a_local_layer_needs_no_encoder_and_can_return_to_video_without_rejoinin
     live.handle(open_tab(5)).await;
     let local = join_from(&mut live, "desktop", "ana", true).await;
     watch_hosting(&mut live, "desktop", view(900, 700), true, true).await;
-    assert_eq!((live.capturing, live.layering), (Feed::Off, Feed::Current));
+    assert!(live.capturing.is_none() && live.layering.is_some());
     live.show_layer(27, 3);
     let state = newest(&local).unwrap();
     assert_eq!(state.layer, Some(27));
@@ -1496,14 +1240,11 @@ async fn a_local_layer_needs_no_encoder_and_can_return_to_video_without_rejoinin
     watch_hosting(&mut live, "phone", view(600, 900), false, true).await;
     let state = newest(&phone).unwrap();
     assert_eq!((state.layer_process, state.layer), (None, None));
-    assert_eq!(
-        (live.capturing, live.layering),
-        (Feed::Current, Feed::Current)
-    );
+    assert!(live.capturing.is_some() && live.layering.is_some());
     watch_hosting(&mut live, "desktop", view(900, 700), false, false).await;
     let state = newest(&local).unwrap();
     assert_eq!((state.layer_process, state.layer), (None, None));
-    assert_eq!((live.capturing, live.layering), (Feed::Current, Feed::Off));
+    assert!(live.capturing.is_some() && live.layering.is_none());
 }
 
 #[tokio::test]

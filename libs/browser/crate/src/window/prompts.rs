@@ -153,16 +153,17 @@ impl Live {
         {
             return false;
         }
-        let sent = self.active.is_some_and(|tab| {
-            self.engine.try_command(ToEngine::Dialog {
-                tab,
-                id: Some(id),
-                accept,
-                text,
-            })
+        let Some(tab) = self.active else {
+            return false;
+        };
+        self.engine.command(ToEngine::Dialog {
+            tab,
+            id: Some(id),
+            accept,
+            text,
         });
-        self.may_download |= sent && accept;
-        sent
+        self.may_download |= accept;
+        true
     }
 
     pub(super) fn open_list(&mut self, tab: i64, frame: i64, menu: u32, items: Vec<MenuItem>) {

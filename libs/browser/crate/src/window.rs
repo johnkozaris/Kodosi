@@ -23,7 +23,6 @@ use tokio::sync::{mpsc, oneshot, watch};
 
 use crate::{
     Error,
-    devtools::Answer,
     driver::{self, Driver},
     engine::Engine,
     host::{AdblockConfig, AdblockControl},
@@ -32,7 +31,7 @@ use crate::{
     message::{MenuItem, State, ToWindow, Viewer},
 };
 
-use capture::{Feed, Layer, RETRY_CAPTURE};
+use capture::{Front, Layer, RETRY_CAPTURE};
 use control::{Actor, Control, Copied};
 use mailbox::{Mailbox, SOUND_LIFETIME};
 pub(crate) use prompts::Dialogs;
@@ -310,7 +309,7 @@ pub(crate) fn open(
 ) -> Result<Window, Error> {
     let driver = driver::Listener::bind()?;
     let (events_in, events) = mpsc::channel(EVENTS);
-    let id = engine.open_window(address, FIRST_SIZE, events_in.clone())?;
+    let id = engine.open_window(address, FIRST_SIZE, events_in.clone());
     let adblock_watch = adblock.watch();
     let initial_adblock = adblock_watch.borrow().state_for(Some(address));
     let (state_in, state) = watch::channel(State {
@@ -397,22 +396,18 @@ struct Live {
     size: Size,
     reported: Vec<EngineTab>,
     active: Option<i64>,
-    capturing: Feed,
+    capturing: Option<Front>,
     format: Format,
-    retry_view: bool,
-    retry_bitrate: bool,
     capture_failed_at: Option<Instant>,
-    layering: Feed,
+    layering: Option<Front>,
     layer: Layer,
     layer_revision: u32,
     next_sound: u32,
     sound: Option<u32>,
-    sent_sound: Option<u32>,
     used_at: Instant,
     control: Option<Control>,
     device: input::Device,
     actor: Actor,
-    answer: Option<Answer>,
     answering: bool,
     events: mpsc::WeakSender<Event>,
     copied: Option<Copied>,
@@ -456,22 +451,18 @@ impl Live {
             size: FIRST_SIZE,
             reported: Vec::new(),
             active: None,
-            capturing: Feed::Off,
+            capturing: None,
             format: Format::default(),
-            retry_view: false,
-            retry_bitrate: false,
             capture_failed_at: None,
-            layering: Feed::Off,
+            layering: None,
             layer: Layer::Coming,
             layer_revision: 0,
             next_sound: 0,
             sound: None,
-            sent_sound: None,
             used_at: now,
             control: None,
             device: input::Device::default(),
             actor: Actor::Person,
-            answer: None,
             answering: false,
             events,
             copied: None,
@@ -544,10 +535,6 @@ impl Live {
     fn tick(&mut self) -> bool {
         self.send_navigation();
         let now = Instant::now();
-        if std::mem::take(&mut self.retry_view) {
-            self.follow();
-            self.update_capture();
-        }
         if self
             .capture_failed_at
             .is_some_and(|at| now.duration_since(at) >= RETRY_CAPTURE)
@@ -556,7 +543,7 @@ impl Live {
             self.update_capture();
         }
         let control = self.control.as_ref().map(|control| control.viewer.as_str());
-        if self.flow.steer(control, now).is_some() || self.retry_bitrate {
+        if self.flow.steer(control, now).is_some() {
             self.send_bitrate();
         }
         if let Some(pace) = self.pacer.settle(now) {
@@ -584,11 +571,10 @@ impl Live {
         }
         self.flow.tell_unchanged(now);
         self.ask_if_needed(now);
-        if self.flow.has_held()
-            && let Some(slot) = self.engine.command_slot()
-        {
+        if self.flow.has_held() {
             let marks = self.flow.held();
-            slot.send(self.encoder(EncoderCommand::Held(marks)));
+            self.engine
+                .command(self.encoder(EncoderCommand::Held(marks)));
         }
         if self.dirty {
             self.publish();
@@ -729,7 +715,7 @@ impl Live {
             Event::Still(picture) => self.still(picture),
             Event::CaptureFailed => {
                 self.stop_video();
-                self.capturing = Feed::Off;
+                self.capturing = None;
                 self.capture_failed_at = Some(Instant::now());
             }
             Event::RefreshLayer => {

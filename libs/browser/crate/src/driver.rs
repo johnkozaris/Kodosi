@@ -184,9 +184,10 @@ async fn serve(
                             Some(tab) if dialogs.shows(tab) => {
                                 dialogs.answer_tab(tab, accept, text).await
                             }
-                            Some(tab) => engine.try_command(
-                                ToEngine::Dialog { tab, id: None, accept, text },
-                            ),
+                            Some(tab) => {
+                                engine.command(ToEngine::Dialog { tab, id: None, accept, text });
+                                true
+                            }
                             None => false,
                         };
                         let reply = if sent {
@@ -199,10 +200,9 @@ async fn serve(
                     Ask::Open { id, address } => {
                         if opening.len() == MOST_OPENING {
                             out.push(Message::text(failure(id, None, "Too many tabs are opening.")));
-                        } else if let Some(tab) = engine.open_tab(window, &address) {
-                            opening.spawn(async move { (id, tab.wait().await) });
                         } else {
-                            out.push(Message::text(failure(id, None, "The browser is busy.")));
+                            let tab = engine.open_tab(window, &address);
+                            opening.spawn(async move { (id, tab.wait().await) });
                         }
                     }
                 }

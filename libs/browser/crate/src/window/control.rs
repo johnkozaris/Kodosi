@@ -4,7 +4,7 @@ use stream::viewer::{self, MouseAction, MouseButton};
 
 use super::{
     Live, MOST_TEXT, Seat, cut,
-    tabs::{Navigation, Selection},
+    tabs::{BLANK, Navigation, Selection},
 };
 use crate::{
     input,
@@ -158,13 +158,7 @@ impl Live {
 
     pub(super) fn interrupt_input(&mut self) {
         self.close_menu(None);
-        self.release_device();
-    }
-
-    fn release_device(&mut self) {
-        if let Some(answer) = self.device.interrupt(self.engine.devtools()) {
-            self.answer = Some(answer);
-        }
+        self.device.interrupt(self.engine.devtools());
     }
 
     pub(super) fn input(&mut self, viewer: &str, event: Input) {
@@ -259,12 +253,9 @@ impl Live {
             } | viewer::Input::Text { .. }
         );
         if let Some(session) = self.active_session()
-            && let Ok(answer) = self.device.send(self.engine.devtools(), session, input)
+            && self.device.send(self.engine.devtools(), session, input)
         {
             self.may_download |= starts;
-            if answer.is_some() {
-                self.answer = answer;
-            }
         }
     }
 
@@ -273,7 +264,7 @@ impl Live {
             Act::CancelInput => {
                 if self.in_control(viewer) {
                     // A viewer can lose focus to the context menu itself.
-                    self.release_device();
+                    self.device.interrupt(self.engine.devtools());
                 }
             }
             Act::Open { address } => self.navigate(Navigation::Open(input::address(&address))),
@@ -284,13 +275,14 @@ impl Live {
             Act::Reload => self.navigate(Navigation::Reload),
             Act::Tab { id } => {
                 if let Some(tab) = self.known_tab(&id) {
-                    self.select(Selection::Tab {
-                        id: tab,
-                        sent: false,
-                    });
+                    self.engine.command(ToEngine::Activate { tab });
+                    self.select(Selection::Tab(tab));
                 }
             }
-            Act::NewTab => self.select(Selection::New(None)),
+            Act::NewTab => {
+                let opening = self.engine.open_tab(self.id, BLANK);
+                self.select(Selection::New(opening));
+            }
             Act::CloseTab { id } => {
                 if let Some(tab) = self.known_tab(&id) {
                     if self.active == Some(tab) {
