@@ -450,6 +450,7 @@
     <string name="browser_cant_show">Δεν είναι δυνατή η εμφάνιση της σελίδας</string>
     <string name="wake_browser">Άνοιγμα browser</string>
     <string name="browser_dialog">Η σελίδα ρωτά</string>
+    <string name="browser_leave">Έξοδος από αυτή τη σελίδα; Οι αλλαγές σας μπορεί να χαθούν.</string>
     <string name="choose_file">Επιλογή αρχείου</string>
     <string name="browser_menu">Μενού σελίδας</string>
     <string name="shared">Σε κοινή χρήση</string>

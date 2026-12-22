@@ -444,6 +444,7 @@
     <string name="browser_cant_show">无法显示页面</string>
     <string name="wake_browser">打开浏览器</string>
     <string name="browser_dialog">页面询问</string>
+    <string name="browser_leave">要离开此页面吗？你的更改可能会丢失。</string>
     <string name="choose_file">选择文件</string>
     <string name="browser_menu">页面菜单</string>
     <string name="shared">已共享</string>

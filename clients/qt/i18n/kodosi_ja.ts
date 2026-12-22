@@ -639,6 +639,10 @@
         <translation>進む</translation>
     </message>
     <message>
+        <source>Leave this page? Your changes could be lost.</source>
+        <translation>このページを離れますか？変更内容が失われる可能性があります。</translation>
+    </message>
+    <message>
         <source>Reload</source>
         <translation>再読み込み</translation>
     </message>

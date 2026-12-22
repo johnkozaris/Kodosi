@@ -640,6 +640,10 @@
         <translation>Adelante</translation>
     </message>
     <message>
+        <source>Leave this page? Your changes could be lost.</source>
+        <translation>¿Salir de esta página? Tus cambios podrían perderse.</translation>
+    </message>
+    <message>
         <source>Reload</source>
         <translation>Recargar</translation>
     </message>

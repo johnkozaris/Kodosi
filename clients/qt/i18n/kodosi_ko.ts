@@ -639,6 +639,10 @@
         <translation>앞으로</translation>
     </message>
     <message>
+        <source>Leave this page? Your changes could be lost.</source>
+        <translation>이 페이지에서 나갈까요? 변경한 내용이 사라질 수 있어요.</translation>
+    </message>
+    <message>
         <source>Reload</source>
         <translation>새로고침</translation>
     </message>

@@ -640,6 +640,10 @@
         <translation>Vor</translation>
     </message>
     <message>
+        <source>Leave this page? Your changes could be lost.</source>
+        <translation>Diese Seite verlassen? Deine Änderungen könnten verloren gehen.</translation>
+    </message>
+    <message>
         <source>Reload</source>
         <translation>Neu laden</translation>
     </message>

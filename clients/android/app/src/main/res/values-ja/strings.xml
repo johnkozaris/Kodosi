@@ -444,6 +444,7 @@
     <string name="browser_cant_show">ページを表示できません</string>
     <string name="wake_browser">ブラウザを開く</string>
     <string name="browser_dialog">ページからの確認</string>
+    <string name="browser_leave">このページを離れますか？変更内容が失われる可能性があります。</string>
     <string name="choose_file">ファイルを選択</string>
     <string name="browser_menu">ページメニュー</string>
     <string name="shared">共有中</string>

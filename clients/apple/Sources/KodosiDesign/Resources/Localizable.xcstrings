@@ -10102,6 +10102,58 @@
         }
       }
     },
+    "Leave this page? Your changes could be lost." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Diese Seite verlassen? Deine Änderungen könnten verloren gehen."
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Έξοδος από αυτή τη σελίδα; Οι αλλαγές σας μπορεί να χαθούν."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿Salir de esta página? Tus cambios podrían perderse."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quitter cette page ? Vos modifications pourraient être perdues."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Uscire da questa pagina? Le modifiche potrebbero andare perse."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このページを離れますか？変更内容が失われる可能性があります。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 페이지에서 나갈까요? 변경한 내용이 사라질 수 있어요."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "要离开此页面吗？你的更改可能会丢失。"
+          }
+        }
+      }
+    },
     "Limit for this conversation: %@" : {
       "localizations" : {
         "de" : {

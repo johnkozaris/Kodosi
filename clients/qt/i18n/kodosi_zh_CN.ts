@@ -639,6 +639,10 @@
         <translation>前进</translation>
     </message>
     <message>
+        <source>Leave this page? Your changes could be lost.</source>
+        <translation>要离开此页面吗？你的更改可能会丢失。</translation>
+    </message>
+    <message>
         <source>Reload</source>
         <translation>重新加载</translation>
     </message>

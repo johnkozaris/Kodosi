@@ -458,6 +458,7 @@
     <string name="browser_cant_show">Can\'t show the page</string>
     <string name="wake_browser">Open browser</string>
     <string name="browser_dialog">The page asks</string>
+    <string name="browser_leave">Leave this page? Your changes could be lost.</string>
     <string name="choose_file">Choose a file</string>
     <string name="browser_menu">Page menu</string>
     <string name="shared">Shared</string>

@@ -640,6 +640,10 @@
         <translation>Εμπρός</translation>
     </message>
     <message>
+        <source>Leave this page? Your changes could be lost.</source>
+        <translation>Έξοδος από αυτή τη σελίδα; Οι αλλαγές σας μπορεί να χαθούν.</translation>
+    </message>
+    <message>
         <source>Reload</source>
         <translation>Επαναφόρτωση</translation>
     </message>

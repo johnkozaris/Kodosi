@@ -456,6 +456,7 @@
     <string name="browser_cant_show">Impossible d’afficher la page</string>
     <string name="wake_browser">Ouvrir le navigateur</string>
     <string name="browser_dialog">La page demande</string>
+    <string name="browser_leave">Quitter cette page ? Vos modifications pourraient être perdues.</string>
     <string name="choose_file">Choisir un fichier</string>
     <string name="browser_menu">Menu de la page</string>
     <string name="shared">Partagé</string>

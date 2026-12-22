@@ -444,6 +444,7 @@
     <string name="browser_cant_show">페이지를 표시할 수 없어요</string>
     <string name="wake_browser">브라우저 열기</string>
     <string name="browser_dialog">페이지에서 묻습니다</string>
+    <string name="browser_leave">이 페이지에서 나갈까요? 변경한 내용이 사라질 수 있어요.</string>
     <string name="choose_file">파일 선택</string>
     <string name="browser_menu">페이지 메뉴</string>
     <string name="shared">공유됨</string>

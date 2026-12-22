@@ -777,7 +777,14 @@ private fun BrowserPrompt(id: String, dialog: JsonObject, send: (JsonObject) -> 
         title = { Text(dialog.string("origin").orEmpty().ifEmpty { stringResource(R.string.browser_dialog) }) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(dialog.string("message").orEmpty())
+                // Chromium asks to leave in English.
+                Text(
+                    if (kind == "beforeunload") {
+                        stringResource(R.string.browser_leave)
+                    } else {
+                        dialog.string("message").orEmpty()
+                    }
+                )
                 if (kind == "prompt") KodosiField(answer)
             }
         },

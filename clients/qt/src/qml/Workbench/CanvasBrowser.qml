@@ -1128,6 +1128,9 @@ Item {
                     id: pageDialog
 
                     required property var modelData
+                    // Chromium asks to leave in English.
+                    readonly property string message: modelData.kind === "beforeunload" ? qsTr("Leave this page? Your changes could be lost.")
+                        : modelData.message
 
                     function reply(accept: bool): void {
                         if (modelData.id !== prompts.current)
@@ -1143,7 +1146,7 @@ Item {
                     height: Math.min(column.implicitHeight + 28, Math.max(0, parent.height - 16))
                     Accessible.role: Accessible.Dialog
                     Accessible.name: modelData.origin
-                    Accessible.description: modelData.message
+                    Accessible.description: message
                     Keys.onEscapePressed: reply(modelData.kind === "alert")
                     Component.onCompleted: {
                         if (surface.activeFocus)
@@ -1188,7 +1191,7 @@ Item {
                                 }
                                 PlainLabel {
                                     width: parent.width
-                                    text: pageDialog.modelData.message
+                                    text: pageDialog.message
                                     wrapMode: Text.Wrap
                                 }
                             }
@@ -1199,7 +1202,7 @@ Item {
                             Layout.fillWidth: true
                             visible: pageDialog.modelData.kind === "prompt"
                             text: pageDialog.modelData.text
-                            Accessible.name: pageDialog.modelData.message
+                            Accessible.name: pageDialog.message
                             onAccepted: pageDialog.reply(true)
                         }
                         RowLayout {

@@ -119,6 +119,11 @@ private struct BrowserPrompt: View {
         _typed = State(initialValue: dialog.text)
     }
 
+    private var question: Text {
+        // Chromium asks this one itself, in English.
+        dialog.kind == .beforeunload ? Text("Leave this page? Your changes could be lost.", bundle: .module) : Text(verbatim: dialog.message)
+    }
+
     private func reply(_ accept: Bool) {
         feed.send(.dialog(id: dialog.id, accept: accept, text: accept && dialog.kind == .prompt ? typed : nil))
     }
@@ -130,7 +135,7 @@ private struct BrowserPrompt: View {
                     .foregroundStyle(theme.colors.inkMuted).lineLimit(2).truncationMode(.middle)
             }
             SteadyScrollView {
-                Text(verbatim: dialog.message).appTextStyle(.body).foregroundStyle(theme.colors.ink)
+                question.appTextStyle(.body).foregroundStyle(theme.colors.ink)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
             .frame(maxHeight: 180).fixedSize(horizontal: false, vertical: true)
