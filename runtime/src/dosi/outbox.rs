@@ -355,16 +355,33 @@ impl Outbox {
         }
     }
 
-    pub(super) fn discard_before(&mut self, id: &str) {
+    pub(super) fn supersede(&mut self, id: &str) -> Vec<Failed> {
         let old = |record: &DosiRecord| matches!(record, DosiRecord::Ask { conversation, .. } if conversation.as_str() < id);
+        // Checkpoint the recoverable text together with retiring its request.
+        // A message already in flight may have reached the previous conversation.
+        let returned = self
+            .requests()
+            .filter(|record| old(record))
+            .filter_map(|record| {
+                let DosiRecord::Ask { item, .. } = record else {
+                    return None;
+                };
+                let reason = if self.attempted.as_ref() == Some(&item.turn) {
+                    text!("Dosi could not confirm delivery. Check before sending again.")
+                } else {
+                    text!("This message was not sent to the new conversation.")
+                };
+                Some(Failed {
+                    conversation: id.to_owned(),
+                    item: item.clone(),
+                    notice: DosiItem::failure(&item.turn, &reason),
+                })
+            })
+            .collect::<Vec<_>>();
         let count = self.failed.len();
         self.failed
             .retain(|failed| failed.conversation.as_str() >= id);
-        let save = self.failed.len() != count
-            || self
-                .pending
-                .iter()
-                .any(|record| durable(record) && old(record));
+        let save = self.failed.len() != count || !returned.is_empty();
         if self.pending.front().is_some_and(old) {
             self.head = if self.writing() {
                 Head::Retired
@@ -376,8 +393,11 @@ impl Outbox {
         self.pending
             .retain(|record| std::mem::take(&mut keep_head) || !old(record));
         if save {
+            self.failed.extend(returned.iter().cloned());
+            self.failed.retain_back(MAX_WAITING);
             self.checkpoint();
         }
+        returned
     }
 
     pub(super) fn recovered(&mut self, begin: Option<String>) -> Option<String> {

@@ -1315,13 +1315,7 @@ impl Engine {
                         tracing::warn!(%error, "Dosi's memory was not queued");
                     }
                 }
-                Heard::ConversationReplaced => {
-                    if self.phase != Phase::Idle {
-                        self.end_process();
-                        self.phase = Phase::Idle;
-                        self.preparing = None;
-                    }
-                }
+                Heard::ConversationReplaced => self.replaced(out),
                 Heard::Stopped(turn) => {
                     let running = self
                         .chat
@@ -1836,9 +1830,14 @@ impl Engine {
 
     pub(crate) fn renew(&mut self, out: &mut Output) -> Result<()> {
         self.chat.renew(out)?;
-        self.queue.clear();
-        self.quiet();
+        self.replaced(out);
         Ok(())
+    }
+
+    fn replaced(&mut self, out: &mut Output) {
+        self.quiet();
+        self.chat
+            .fail_queued(self.queue.drain(..).map(|(message, _)| message), out);
     }
 
     pub(crate) fn turn(&mut self, on: bool, out: &mut Output) {
