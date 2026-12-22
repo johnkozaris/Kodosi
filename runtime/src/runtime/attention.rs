@@ -476,7 +476,6 @@ impl Runtime {
     }
 
     pub(super) fn streaming(&self, id: &str) -> Option<&RemoteTerminal> {
-        self.remote(Uuid::parse_str(id).ok()?)
-            .filter(|terminal| !terminal.is_interrupted())
+        self.views.get(&Uuid::parse_str(id).ok()?)?.streaming()
     }
 }

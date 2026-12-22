@@ -9,13 +9,13 @@ use tokio::sync::{Semaphore, broadcast, mpsc, oneshot, watch};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
-use super::{Ending, Runtime, sharing, target::Target};
+use super::{Ending, Runtime, sharing};
 #[cfg(feature = "phone")]
 use super::{TalkInput, TalkLine};
 use crate::{
     Command, CommandEnvelope, Error, Event, Result,
     steps::Step,
-    terminal::{Answer, Subscription, TerminalSize, ViewSize, reserve},
+    terminal::{Subscription, TerminalSize, ViewSize, reserve},
 };
 
 type Observation = (Vec<Event>, broadcast::Receiver<Event>);
@@ -209,26 +209,6 @@ impl RuntimeHandle {
         })??
     }
 
-    pub async fn terminal_checkpoint(
-        &self,
-        session: Uuid,
-        connection: Uuid,
-    ) -> Result<crate::network::CheckpointCut> {
-        self.ask(move |runtime, reply| {
-            runtime.ask_terminal(session, reply, |target| target.checkpoint(connection));
-        })
-        .await?
-    }
-
-    pub async fn unsubscribe_terminal(&self, session_id: Uuid, connection_id: Uuid) {
-        self.step_in_turn(move |runtime| {
-            if let Ok(target) = runtime.target(session_id) {
-                target.unsubscribe(connection_id);
-            }
-        })
-        .await;
-    }
-
     pub async fn resize(
         &self,
         session: Uuid,
@@ -240,14 +220,16 @@ impl RuntimeHandle {
         let grid =
             TerminalSize::new(rows, cols).map_err(|error| Error::Invalid(error.to_string()))?;
         let size = ViewSize { grid, cell: None };
-        self.ask(
-            move |runtime, reply| match runtime.check_incarnation(session, incarnation) {
-                Ok(()) => runtime.ask_terminal(session, reply, |target| {
-                    target.resize(connection, size, true)
-                }),
+        self.ask(move |runtime, reply| {
+            let target = runtime
+                .check_incarnation(session, incarnation)
+                .and_then(|()| runtime.job_capacity())
+                .and_then(|()| runtime.target(session));
+            match target {
+                Ok(target) => runtime.pass_on(target.resize(connection, size, true), reply),
                 Err(error) => drop(reply.send(Err(error))),
-            },
-        )
+            }
+        })
         .await?
     }
 
@@ -314,30 +296,10 @@ impl Runtime {
             .and_then(|()| self.target(session));
         match target {
             Ok(target) => self.spawn(target.subscribe(), move |_, result, current| {
-                let refused = match result {
-                    Ok(subscription) if !current => {
-                        target.unsubscribe(subscription.connection_id);
-                        Err(Error::Stale)
-                    }
-                    result => result,
-                };
-                if let Err(Ok(subscription)) = reply.send(refused) {
-                    target.unsubscribe(subscription.connection_id);
-                }
+                drop(
+                    reply.send(result.and_then(|view| current.then_some(view).ok_or(Error::Stale))),
+                );
             }),
-            Err(error) => drop(reply.send(Err(error))),
-        }
-    }
-
-    /// Asks the terminal of a session, and passes its answer on.
-    fn ask_terminal<T: Send + 'static>(
-        &mut self,
-        session: Uuid,
-        reply: oneshot::Sender<Result<T>>,
-        ask: impl FnOnce(Target) -> Answer<T>,
-    ) {
-        match self.job_capacity().and_then(|()| self.target(session)) {
-            Ok(target) => self.pass_on(ask(target), reply),
             Err(error) => drop(reply.send(Err(error))),
         }
     }

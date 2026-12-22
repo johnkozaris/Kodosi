@@ -226,21 +226,15 @@ async fn serve_connection(
         Ok(value) => value,
         Err(error) => return write_json(&mut stream, &Welcome::refused(&error)).await,
     };
-    let connection = subscription.connection_id;
-    let result = async {
-        let welcome = Welcome {
-            version: VERSION,
-            terminal: Some(TerminalWelcome {
-                incarnation_id: subscription.incarnation_id,
-            }),
-            ..Welcome::default()
-        };
-        write_json(&mut stream, &welcome).await?;
-        serve_terminal(stream, runtime.clone(), session, subscription, cancel).await
-    }
-    .await;
-    runtime.unsubscribe_terminal(session, connection).await;
-    result
+    let welcome = Welcome {
+        version: VERSION,
+        terminal: Some(TerminalWelcome {
+            incarnation_id: subscription.incarnation_id,
+        }),
+        ..Welcome::default()
+    };
+    write_json(&mut stream, &welcome).await?;
+    serve_terminal(stream, runtime, session, subscription, cancel).await
 }
 
 async fn stop<W: AsyncWrite + Unpin + Send>(
@@ -407,23 +401,7 @@ async fn serve_terminal(
     let connection = subscription.connection_id;
     let mut admissions = Pending::<Result<()>>::new();
     let mut controls = Pending::<Result<Option<Value>>>::new();
-    let mut refreshing: Option<
-        futures_util::future::BoxFuture<'static, Result<crate::network::CheckpointCut>>,
-    > = None;
-    let mut refresh_wanted = false;
-    let mut refreshes = terminal::RefreshRetry::default();
     loop {
-        if refresh_wanted
-            && refreshing.is_none()
-            && !refreshes.waits()
-            && subscription.can_refresh()
-        {
-            refresh_wanted = false;
-            let handle = runtime.clone();
-            refreshing = Some(Box::pin(async move {
-                handle.terminal_checkpoint(session, connection).await
-            }));
-        }
         tokio::select! {
             biased;
             ()=cancel.cancelled()=>return Ok(()),
@@ -437,11 +415,6 @@ async fn serve_terminal(
                     write_frame(&mut writer,&control_frame(&answer)?).await?;
                 }
             }
-            cut=async { match refreshing.as_mut() { Some(refresh)=>refresh.await, None=>std::future::pending().await } },if refreshing.is_some()=>{
-                refreshing=None;
-                refreshes.answered(session,&mut subscription,cut);
-            }
-            ()=refreshes.due()=>refresh_wanted=true,
             frame=read_frame(&mut reader),if admissions.len()<PENDING && controls.len()<PENDING=>{
                 let bytes=frame?;
                 match bytes.first() {
@@ -455,7 +428,7 @@ async fn serve_terminal(
                         let handle=runtime.clone();
                         controls.push_back(Box::pin(async move {handle.terminal_control(command,connection).await}));
                     }
-                    Some(&REFRESH) if bytes.len()==1=>refresh_wanted=true,
+                    Some(&REFRESH) if bytes.len()==1=>subscription.start_over(),
                     Some(&RESIZE) if bytes.len()==5=>{
                         let cols=u16::from_be_bytes([bytes[1],bytes[2]]);let rows=u16::from_be_bytes([bytes[3],bytes[4]]);
                         if let Err(error)=runtime.resize(session,incarnation,connection,cols,rows).await {
@@ -473,8 +446,6 @@ async fn serve_terminal(
                     write_frame(&mut writer,&resize_frame(rows,cols,cell,at_sequence)?).await?;
                 }
                 Some(terminal::Frame::Control(terminal::ControlFrame::Snapshot{checkpoint,next_sequence}))=>{
-                    refresh_wanted=false;
-                    refreshes.worked();
                     write_checkpoint(&mut writer, &checkpoint, next_sequence).await?;
                 }
                 Some(terminal::Frame::Control(terminal::ControlFrame::Closed{reason,final_sequence}))=>{

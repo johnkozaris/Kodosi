@@ -16,8 +16,9 @@ async fn reconnect_preserves_unconfirmed_typing_until_new_input_is_acknowledged(
         }))
         .await
         .unwrap();
-    // The transport can be replaced while its interruption is still in the actor mailbox.
-    let loss = changes.recv().await.unwrap();
+    runtime.change(changes.recv().await.unwrap());
+    let notice = runtime.entries()[0].message.clone().unwrap();
+    assert!(notice.to_string().contains("unconfirmed"));
     let consumer = Uuid::now_v7();
     let lifetime = CancellationToken::new();
     let open = open_remote(remote.id);
@@ -30,9 +31,6 @@ async fn reconnect_preserves_unconfirmed_typing_until_new_input_is_acknowledged(
     let (connection, mut requests, updates) =
         crate::network::test_remote_connection(remote.clone());
     connected(&mut runtime, remote.id, Ok(connection));
-    runtime.change(loss);
-    let notice = runtime.entries()[0].message.clone().unwrap();
-    assert!(notice.to_string().contains("unconfirmed"));
     show(&mut runtime, consumer, &lifetime, &[remote.id]);
     assert!(runtime.answers.contains_key(open.request_id()));
     runtime.change(changes.recv().await.unwrap());

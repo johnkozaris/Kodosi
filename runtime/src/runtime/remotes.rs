@@ -13,7 +13,7 @@ use crate::{
     Command, Error, Result,
     network::{RemoteSession, TerminalNotice, TerminalStatus},
     protocol::{SessionEntry, SessionKind, SessionStatus},
-    terminal::{RemoteTerminal, TerminalMetadata},
+    terminal::TerminalMetadata,
 };
 
 const STARTING: Duration = Duration::from_secs(20);
@@ -212,7 +212,8 @@ impl Runtime {
 
     pub(super) fn remote_entry(&self, remote: &Remote) -> SessionEntry {
         let listed = &remote.listed;
-        let (stalled, direct) = self.route(listed.id);
+        let view = self.views.get(&listed.id);
+        let streaming = view.filter(|view| view.streaming().is_some());
         let mut entry = SessionEntry {
             id: listed.id.to_string(),
             incarnation_id: listed.incarnation_id.to_string(),
@@ -225,10 +226,10 @@ impl Runtime {
             is_owner: self.owns(listed),
             status: self.remote_status(listed.id, listed.online),
             connection_state: self.remote_state(listed.id),
-            stalled,
-            direct,
+            stalled: streaming.is_some_and(|view| view.stalled),
+            direct: streaming.is_some_and(|view| view.direct),
             hidden: listed.hidden && !listed.online,
-            message: self.views.get(&listed.id).and_then(View::problem),
+            message: view.and_then(View::problem),
             project_id: listed.project_id.map(|id| id.to_string()),
             project_name: listed.project_name.clone(),
             shared_with: listed.shared_with.clone(),
@@ -244,9 +245,10 @@ impl Runtime {
     /// what runs there, and the last title stays only with its program.
     fn present_record(&self, remote: &Remote) -> TerminalMetadata {
         let Remote { listed, record } = remote;
-        let terminal = self.remote(listed.id);
+        let view = self.views.get(&listed.id);
+        let viewed = self.remote(listed.id).is_some();
         let mut record = record.clone();
-        if terminal.is_none_or(RemoteTerminal::is_paused) {
+        if view.is_none_or(View::rests) {
             let shared = listed.status.as_ref().filter(|_| listed.online);
             if shared.is_some_and(|status| status.program != record.program) {
                 record.title = None;
@@ -259,13 +261,13 @@ impl Runtime {
             record.settings = None;
             record.pending = None;
         }
-        if terminal.is_none() {
+        if !viewed {
             record.context = None;
             record.canvas = None;
             record.face = None;
             record.screen_available = false;
         }
-        if terminal.is_none() || !listed.online {
+        if !viewed || !listed.online {
             record.stopped = false;
             record.changes = None;
         }

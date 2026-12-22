@@ -1,13 +1,10 @@
+//! A session on another computer, as this device follows it.
+
 use std::{
     collections::{HashSet, VecDeque},
-    future::Future,
     path::PathBuf,
     pin::Pin,
-    sync::{
-        Arc,
-        atomic::{AtomicBool, AtomicU8, Ordering},
-    },
-    task::{Context, Poll},
+    sync::Arc,
     time::Duration,
 };
 
@@ -17,8 +14,9 @@ use serde_json::Value;
 use tokio::{
     sync::{OwnedSemaphorePermit, Semaphore, mpsc, oneshot, watch},
     task::JoinHandle,
+    time::Instant,
 };
-use tokio_util::sync::{CancellationToken, WaitForCancellationFutureOwned};
+use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 use super::mailbox::{Answer, MOST_WAITING_INPUT, Mailbox, Reply, refused, reserve};
@@ -27,7 +25,7 @@ use super::validation::validate_terminal_checkpoint;
 use super::views::Views;
 use super::{
     Board, CellPixels, Checkpoint, ControlFrame, DataFrame, SentFile, SessionChange, Subscription,
-    Terminal, TerminalSize, Told, ViewSize,
+    TYPING, Terminal, TerminalSize, Told, ViewSize, someone_typing,
 };
 use crate::{
     Error, Result,
@@ -39,36 +37,15 @@ use crate::{
     text::Text,
 };
 
-const MOST_QUEUED: usize = 64;
-const FILES_WAITING: usize = 8;
-const BOOTSTRAP_TIMEOUT: Duration = Duration::from_secs(5);
-const INITIAL_CHECKPOINT_MAX_AGE: Duration = Duration::from_secs(30);
-const MERGED_INPUT_BYTES: usize = 64 * 1024;
-const LOOK_AGAIN: Duration = Duration::from_millis(100);
+mod controls;
+mod files;
+mod screen;
 
-struct LinkState {
-    link: AtomicU8,
-    stalled: AtomicBool,
-    direct: AtomicBool,
-}
+use controls::{Controls, Queued};
+use files::{Files, Outgoing};
+use screen::Screen;
 
-impl LinkState {
-    fn route(&self) -> (bool, bool) {
-        (
-            self.stalled.load(Ordering::Acquire),
-            self.direct.load(Ordering::Acquire),
-        )
-    }
-}
-
-#[derive(Clone)]
-pub(crate) struct RemoteTerminal {
-    mailbox: Mailbox<Step>,
-    input_budget: Arc<Semaphore>,
-    state: Arc<LinkState>,
-    hidden: watch::Sender<bool>,
-    pub instance_id: Uuid,
-}
+const MOST_HELD: usize = 64;
 
 /// What the task of a session on another computer does with its own state.
 type Step = Box<dyn for<'a> FnOnce(&'a mut RemoteActor) -> BoxFuture<'a, Result<()>> + Send>;
@@ -76,44 +53,16 @@ type Step = Box<dyn for<'a> FnOnce(&'a mut RemoteActor) -> BoxFuture<'a, Result<
 /// Work that waits for the connection. It gets the task then, or hears why it does not go.
 type Held = Box<dyn FnOnce(Result<&mut RemoteActor>) + Send>;
 
-struct Outgoing {
-    file: SentFile,
-    to: FileUse,
-    done: Reply<String>,
+fn reconnecting() -> Text {
+    text!("The connection to the other computer is not back yet, so Kodosi did not send this.")
 }
 
-struct QueuedControl {
-    connection: Option<Uuid>,
-    control: TerminalControl,
-    reply: Option<Reply<Value>>,
-    budget: Option<OwnedSemaphorePermit>,
-    returning: bool,
-    confirm_input: bool,
-}
-
-impl QueuedControl {
-    const fn new(connection: Option<Uuid>, control: TerminalControl) -> Self {
-        Self {
-            connection,
-            control,
-            reply: None,
-            budget: None,
-            returning: false,
-            confirm_input: false,
-        }
-    }
-
-    fn reject(&mut self, error: Error) {
-        if let Some(reply) = self.reply.take() {
-            let error = match self.control {
-                TerminalControl::Paste { .. } | TerminalControl::Input { .. } => {
-                    error.before_send()
-                }
-                _ => error,
-            };
-            drop(reply.send(Err(error)));
-        }
-    }
+#[derive(Clone)]
+pub(crate) struct RemoteTerminal {
+    mailbox: Mailbox<Step>,
+    input_budget: Arc<Semaphore>,
+    hidden: watch::Sender<bool>,
+    pub instance_id: Uuid,
 }
 
 impl RemoteTerminal {
@@ -129,40 +78,32 @@ impl RemoteTerminal {
             ))
         });
         let (hidden, hidden_seen) = watch::channel(false);
-        let actor = RemoteActor::new(
-            connection,
+        let actor = RemoteActor {
             steps,
             cancellation,
             changes,
             instance_id,
-            hidden_seen,
-        );
-        let terminal = Self {
-            mailbox,
-            input_budget: Arc::new(Semaphore::new(MOST_WAITING_INPUT)),
-            state: Arc::clone(&actor.state),
-            hidden,
-            instance_id,
+            hidden: hidden_seen,
+            screen: Screen::new(connection.session.incarnation_id),
+            host: connection.control_handle(),
+            connection,
+            link: Link::Open,
+            controls: Controls::default(),
+            files: Files::default(),
+            held: VecDeque::new(),
+            carrying: FuturesUnordered::new(),
         };
         tokio::spawn(actor.run());
-        terminal
+        Self {
+            mailbox,
+            input_budget: Arc::new(Semaphore::new(MOST_WAITING_INPUT)),
+            hidden,
+            instance_id,
+        }
     }
 
     pub(crate) fn is_closed(&self) -> bool {
         self.mailbox.is_closed()
-    }
-
-    pub(crate) fn is_interrupted(&self) -> bool {
-        self.state.link.load(Ordering::Acquire) != Link::Open as u8
-    }
-
-    pub(crate) fn route(&self) -> (bool, bool) {
-        self.state.route()
-    }
-
-    pub(crate) fn is_paused(&self) -> bool {
-        let link = self.state.link.load(Ordering::Acquire);
-        link == Link::Paused as u8 || link == Link::Waking as u8
     }
 
     pub(crate) fn show(&self, shown: bool) {
@@ -177,18 +118,12 @@ impl RemoteTerminal {
         resumed.is_ok()
     }
 
-    #[cfg(test)]
-    pub(crate) fn input(&self, connection: Uuid, bytes: Bytes) -> Result<()> {
-        let queued = self.queued_input(Some(connection), bytes, false)?;
-        self.mailbox.send(take(queued))
+    pub(crate) fn disconnect(&self) {
+        self.mailbox.close();
     }
 
     /// Brings a file to the computer of the session and says where it is there.
-    pub(crate) fn send_file(
-        &self,
-        file: SentFile,
-        to: FileUse,
-    ) -> impl Future<Output = Result<String>> + Send + use<> {
+    pub(crate) fn send_file(&self, file: SentFile, to: FileUse) -> Answer<String> {
         let (done, attached) = oneshot::channel();
         let queued = self.mailbox.send(Box::new(move |actor| {
             Box::pin(async move {
@@ -197,67 +132,37 @@ impl RemoteTerminal {
                 Ok(())
             })
         }));
-        async move {
+        Box::pin(async move {
             queued?;
             attached.await.unwrap_or(Err(Error::Stale))
-        }
-    }
-
-    fn post_input(
-        &self,
-        connection: Option<Uuid>,
-        bytes: Bytes,
-        confirm_input: bool,
-    ) -> Result<Answer<Value>> {
-        let mut queued = self.queued_input(connection, bytes, confirm_input)?;
-        self.mailbox.post(|reply| {
-            queued.reply = Some(reply);
-            take(queued)
-        })
-    }
-
-    fn queued_input(
-        &self,
-        connection: Option<Uuid>,
-        bytes: Bytes,
-        confirm_input: bool,
-    ) -> Result<QueuedControl> {
-        let budget = reserve(&self.input_budget, bytes.len(), 0)?;
-        let control = TerminalControl::Input {
-            bytes: bytes.into(),
-        };
-        Ok(QueuedControl {
-            budget: Some(budget),
-            confirm_input,
-            ..QueuedControl::new(connection, control)
         })
     }
 
     pub(crate) fn tell(&self, control: TerminalControl) -> Answer<()> {
-        done(self.control(None, control, false))
+        done(self.control(Queued::new(None, control)))
     }
 
-    fn control(
-        &self,
-        connection: Option<Uuid>,
-        control: TerminalControl,
-        returning: bool,
-    ) -> Answer<Value> {
-        let paste = matches!(control, TerminalControl::Paste { .. });
-        if matches!(control, TerminalControl::Input { .. }) {
-            return refused(Error::Invalid(
-                "Raw input requires a terminal subscription.".to_owned(),
-            ));
-        }
-        self.mailbox
-            .post(|reply| {
-                take(QueuedControl {
-                    reply: Some(reply),
-                    returning,
-                    ..QueuedControl::new(connection, control)
-                })
-            })
-            .unwrap_or_else(|error| refused(if paste { error.before_send() } else { error }))
+    fn control(&self, queued: Queued) -> Answer<Value> {
+        self.post(queued).unwrap_or_else(refused)
+    }
+
+    fn post(&self, mut queued: Queued) -> Result<Answer<Value>> {
+        self.mailbox.post(|reply| {
+            queued.reply = Some(reply);
+            Box::new(|actor| Box::pin(actor.take_control(queued)))
+        })
+    }
+
+    fn input(&self, view: Option<Uuid>, bytes: Bytes, confirm: bool) -> Result<Answer<Value>> {
+        let budget = reserve(&self.input_budget, bytes.len(), 0)?;
+        let control = TerminalControl::Input {
+            bytes: bytes.into(),
+        };
+        self.post(Queued {
+            budget: Some(budget),
+            confirm,
+            ..Queued::new(view, control)
+        })
     }
 
     /// Does `work` as soon as the connection is there.
@@ -279,84 +184,64 @@ impl RemoteTerminal {
             })
         })
     }
+}
 
-    fn capture<T: Send + 'static>(
-        &self,
-        reply_to: impl FnOnce(Reply<T>) -> CaptureReply,
-    ) -> Answer<T> {
+impl Terminal for RemoteTerminal {
+    fn subscribe(&self) -> Answer<Subscription> {
         self.mailbox.ask(|reply| {
-            let reply = reply_to(reply);
             Box::new(|actor| {
                 Box::pin(async move {
+                    if actor.connection.session.dosi {
+                        drop(reply.send(Err(Error::NotFound)));
+                        return Ok(());
+                    }
                     actor.wake().await;
-                    actor.add_capture(reply).await
+                    actor.screen.subscribe(reply);
+                    actor.ask_for_screen().await
                 })
             })
         })
     }
 
-    pub(crate) fn disconnect(&self) {
-        self.mailbox.close();
-    }
-}
-
-fn take(queued: QueuedControl) -> Step {
-    Box::new(|actor| Box::pin(actor.take_control(queued)))
-}
-
-impl Terminal for RemoteTerminal {
-    fn subscribe(&self) -> Answer<Subscription> {
-        self.capture(CaptureReply::Subscribe)
+    fn focus(&self, view: Uuid, focused: bool, returning: bool) -> Answer<()> {
+        done(self.control(Queued {
+            returning,
+            ..Queued::new(Some(view), TerminalControl::Focus { focused })
+        }))
     }
 
-    fn unsubscribe(&self, connection: Uuid) {
-        drop(self.mailbox.send(Box::new(move |actor| {
-            actor.subscribers.remove(connection);
-            Box::pin(std::future::ready(Ok(())))
-        })));
-    }
-
-    fn checkpoint(&self, connection: Uuid) -> Answer<CheckpointCut> {
-        self.capture(|reply| CaptureReply::Checkpoint { connection, reply })
-    }
-
-    fn focus(&self, connection: Uuid, focused: bool, returning: bool) -> Answer<()> {
-        let control = TerminalControl::Focus { focused };
-        done(self.control(Some(connection), control, returning))
-    }
-
-    fn resize(&self, connection: Uuid, size: ViewSize, claim: bool) -> Answer<()> {
+    fn resize(&self, view: Uuid, size: ViewSize, claim: bool) -> Answer<()> {
         let control = TerminalControl::Resize { size, claim };
-        done(self.control(Some(connection), control, false))
+        done(self.control(Queued::new(Some(view), control)))
     }
 
     fn read(&self, history: bool) -> Answer<String> {
         let subscribing = self.subscribe();
-        let terminal = self.clone();
         Box::pin(async move {
-            let subscription = subscribing.await?;
+            let mut view = subscribing.await?;
             let policy = ghostty_vt::TerminalPolicy {
-                console: subscription.checkpoint.console,
+                console: view.checkpoint.console,
             };
-            let text =
-                ghostty_vt::Terminal::from_snapshot(subscription.checkpoint.snapshot(), policy)
-                    .and_then(|mut restored| restored.text(history))
-                    .map_err(|error| Error::Other(error.to_string()));
-            terminal.unsubscribe(subscription.connection_id);
-            text
+            ghostty_vt::Terminal::from_snapshot(view.checkpoint.snapshot(), policy)
+                .and_then(|mut screen| {
+                    while let Ok(since) = view.data.try_recv() {
+                        screen.write(&since.bytes)?;
+                    }
+                    screen.text(history)
+                })
+                .map_err(|error| Error::Other(error.to_string()))
         })
     }
 
-    fn write_input(&self, connection: Uuid, bytes: Bytes, confirm: bool) -> Answer<()> {
+    fn write_input(&self, view: Uuid, bytes: Bytes, confirm: bool) -> Answer<()> {
         let written = self
-            .post_input(Some(connection), bytes, confirm)
+            .input(Some(view), bytes, confirm)
             .map_or_else(|error| refused(error.before_send()), done);
         Box::pin(async move { written.await.map_err(Error::of_input) })
     }
 
     fn send_input(&self, bytes: Bytes) -> Answer<()> {
-        self.post_input(None, bytes, true)
-            .map_or_else(refused, done)
+        self.input(None, bytes, true).map_or_else(refused, done)
     }
 
     fn message(&self, text: String, delivery: Uuid) -> Answer<()> {
@@ -377,8 +262,8 @@ impl Terminal for RemoteTerminal {
                 let sent = terminal.send_file(file, FileUse::Paste).await;
                 names.push(sent.map_err(Error::before_send)?);
             }
-            let control = TerminalControl::Paste { names, text };
-            let result = terminal.control(None, control, false).await?;
+            let paste = Queued::new(None, TerminalControl::Paste { names, text });
+            let result = terminal.post(paste).map_err(Error::before_send)?.await?;
             if result["accepted"] == true {
                 Ok(())
             } else if let Some(message) = result.get("refused") {
@@ -400,16 +285,15 @@ impl Terminal for RemoteTerminal {
 
 impl Board for RemoteTerminal {
     fn attach(&self, file: SentFile, page: bool) -> Answer<String> {
-        let to = if page { FileUse::Page } else { FileUse::Canvas };
-        Box::pin(self.send_file(file, to))
+        self.send_file(file, if page { FileUse::Page } else { FileUse::Canvas })
     }
 
     fn ask(&self, request: crate::canvas::CanvasRequest) -> Answer<crate::canvas::CanvasAnswer> {
         let answer = self.when_connected(|actor, reply| {
-            let controls = actor.controls.clone();
+            let host = actor.host.clone();
             actor.carrying.push(tokio::spawn(async move {
                 let control = TerminalControl::Canvas { request };
-                let answer = controls.send_control(control).await;
+                let answer = host.send_control(control).await;
                 drop(reply.send(answer.map_err(Error::from)));
             }));
         });
@@ -429,7 +313,7 @@ impl Board for RemoteTerminal {
         name: String,
     ) -> Answer<crate::canvas::PipeEnds> {
         self.when_connected(move |actor, reply| {
-            let opened = actor.controls.open_pipe(pipe, key, name);
+            let opened = actor.host.open_pipe(pipe, key, name);
             let ends = opened.map(|(ends, carrying)| {
                 actor.carrying.push(carrying);
                 ends
@@ -443,72 +327,18 @@ fn done(answer: Answer<Value>) -> Answer<()> {
     Box::pin(async move { answer.await.map(drop) })
 }
 
-enum CaptureReply {
-    Subscribe(Reply<Subscription>),
-    Checkpoint {
-        connection: Uuid,
-        reply: Reply<CheckpointCut>,
-    },
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Link {
+    Open,
+    Lost(Instant),
+    /// Nobody looks, so the connection went away until somebody needs it.
+    Paused,
 }
 
-impl CaptureReply {
-    fn is_closed(&self) -> bool {
-        match self {
-            Self::Subscribe(reply) => reply.is_closed(),
-            Self::Checkpoint { reply, .. } => reply.is_closed(),
-        }
+impl Link {
+    fn lost_too_long(self) -> bool {
+        matches!(self, Self::Lost(since) if since.elapsed() >= RECONNECT_WAIT)
     }
-
-    fn poll_closed(&mut self, context: &mut Context<'_>) -> Poll<()> {
-        match self {
-            Self::Subscribe(reply) => reply.poll_closed(context),
-            Self::Checkpoint { reply, .. } => reply.poll_closed(context),
-        }
-    }
-
-    fn reject(self, error: Error) {
-        match self {
-            Self::Subscribe(reply) => {
-                drop(reply.send(Err(error)));
-            }
-            Self::Checkpoint { reply, .. } => {
-                drop(reply.send(Err(error)));
-            }
-        }
-    }
-}
-
-struct PendingCapture {
-    reply: CaptureReply,
-    minimum_cut: u64,
-    deadline: tokio::time::Instant,
-}
-
-fn abandoned(pending: &mut [PendingCapture], context: &mut Context<'_>) -> Poll<()> {
-    if pending
-        .iter_mut()
-        .any(|waiting| waiting.reply.poll_closed(context).is_ready())
-    {
-        Poll::Ready(())
-    } else {
-        Poll::Pending
-    }
-}
-
-struct Sending {
-    file: Outgoing,
-    total: u64,
-    result: Pin<Box<dyn Future<Output = crate::network::Result<Option<String>>> + Send>>,
-}
-
-struct InFlight {
-    result: Pin<Box<dyn Future<Output = crate::network::Result<Value>> + Send>>,
-    replies: Vec<Reply<Value>>,
-    input: bool,
-    delivers: bool,
-    focus: Option<bool>,
-    resizes: Option<Uuid>,
-    _budgets: Vec<OwnedSemaphorePermit>,
 }
 
 enum Turn {
@@ -524,575 +354,111 @@ impl From<Result<()>> for Turn {
     }
 }
 
-fn reconnecting() -> Text {
-    text!("The connection to the other computer is not back yet, so Kodosi did not send this.")
-}
-
-#[derive(Default)]
-struct Recent {
-    frames: VecDeque<DataFrame>,
-    bytes: usize,
-}
-
-impl Recent {
-    fn push(&mut self, frame: DataFrame) {
-        self.bytes += frame.bytes.len();
-        self.frames.push_back(frame);
-        while (self.frames.len() > DATA_CAPACITY || self.bytes > DATA_BYTES)
-            && let Some(oldest) = self.frames.pop_front()
-        {
-            self.bytes -= oldest.bytes.len();
-        }
-    }
-
-    fn clear(&mut self) {
-        self.frames.clear();
-        self.bytes = 0;
-    }
-
-    fn reaches(&self, cut: u64) -> bool {
-        self.frames
-            .front()
-            .is_some_and(|frame| frame.sequence <= cut)
-    }
-
-    fn since(&self, cut: u64) -> Vec<DataFrame> {
-        self.frames
-            .iter()
-            .filter(|frame| frame.sequence >= cut)
-            .cloned()
-            .collect()
-    }
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-#[repr(u8)]
-enum Link {
-    Open,
-    Lost,
-    Paused,
-    Waking,
-}
-
 struct RemoteActor {
-    connection: RemoteConnection,
-    controls: RemoteControl,
     steps: mpsc::Receiver<Step>,
     cancellation: CancellationToken,
     changes: mpsc::Sender<SessionChange>,
     instance_id: Uuid,
-    subscribers: Subscribers,
-    pending: Vec<PendingCapture>,
-    metadata: Option<super::TerminalMetadata>,
-    capture_requested: bool,
-    capture_asked: tokio::time::Instant,
-    next_sequence: Option<u64>,
-    delivered: u64,
-    recent: Recent,
-    grid: Option<(TerminalSize, CellPixels)>,
-    last_resize: Option<u64>,
-    future_checkpoint: Option<CheckpointCut>,
-    initial_checkpoint: Option<(CheckpointCut, tokio::time::Instant)>,
-    resyncing: bool,
-    state: Arc<LinkState>,
     hidden: watch::Receiver<bool>,
-    told_route: (bool, bool),
+    connection: RemoteConnection,
+    host: RemoteControl,
     link: Link,
+    screen: Screen,
+    controls: Controls,
+    files: Files,
     held: VecDeque<Held>,
+    /// What still runs over the connection beside this task.
     carrying: FuturesUnordered<JoinHandle<()>>,
-    leaving: FuturesUnordered<WaitForCancellationFutureOwned>,
-    queued: VecDeque<QueuedControl>,
-    in_flight: Option<InFlight>,
-    views: Views<Uuid>,
-    confirmed_focus: bool,
-    claiming: Option<Uuid>,
-    returning: HashSet<Uuid>,
-    typed_at: Option<tokio::time::Instant>,
-    lost_at: Option<tokio::time::Instant>,
-    files: VecDeque<Outgoing>,
-    files_due: Option<tokio::time::Instant>,
-    sending: Option<Sending>,
 }
 
 impl RemoteActor {
-    fn new(
-        connection: RemoteConnection,
-        steps: mpsc::Receiver<Step>,
-        cancellation: CancellationToken,
-        changes: mpsc::Sender<SessionChange>,
-        instance_id: Uuid,
-        hidden: watch::Receiver<bool>,
-    ) -> Self {
-        let controls = connection.control_handle();
-        Self {
-            connection,
-            controls,
-            steps,
-            cancellation,
-            changes,
-            instance_id,
-            subscribers: Subscribers::default(),
-            pending: Vec::new(),
-            metadata: None,
-            capture_requested: false,
-            capture_asked: tokio::time::Instant::now(),
-            next_sequence: None,
-            delivered: 0,
-            recent: Recent::default(),
-            grid: None,
-            last_resize: None,
-            future_checkpoint: None,
-            initial_checkpoint: None,
-            resyncing: false,
-            state: Arc::new(LinkState {
-                link: AtomicU8::new(Link::Open as u8),
-                stalled: AtomicBool::new(false),
-                direct: AtomicBool::new(false),
-            }),
-            hidden,
-            told_route: (false, false),
-            link: Link::Open,
-            held: VecDeque::new(),
-            carrying: FuturesUnordered::new(),
-            leaving: FuturesUnordered::new(),
-            queued: VecDeque::new(),
-            in_flight: None,
-            views: Views::default(),
-            confirmed_focus: false,
-            claiming: None,
-            returning: HashSet::new(),
-            typed_at: None,
-            lost_at: None,
-            files: VecDeque::new(),
-            files_due: None,
-            sending: None,
+    async fn tell(&mut self, told: Told) {
+        let change = SessionChange::There {
+            id: self.connection.session.id,
+            instance: self.instance_id,
+            told,
+        };
+        drop(self.changes.send(change).await);
+    }
+
+    async fn resume(&mut self, connection: RemoteConnection) -> Result<()> {
+        if connection.session.incarnation_id == self.connection.session.incarnation_id
+            && self.link != Link::Open
+        {
+            self.host = connection.control_handle();
+            self.connection = connection;
+            self.link = Link::Open;
+            self.tell(Told::Resumed).await;
+        }
+        Ok(())
+    }
+
+    /// Asks for a paused connection again.
+    async fn wake(&mut self) {
+        if self.link == Link::Paused {
+            self.tell(Told::Wanted).await;
         }
     }
 
-    fn reset(&mut self) {
-        if let Some(next) = self.next_sequence.take() {
-            self.delivered = next;
-        }
-        self.recent.clear();
-        self.future_checkpoint = None;
-        self.initial_checkpoint = None;
-        self.last_resize = None;
-        self.resyncing = true;
+    async fn pause(&mut self) {
+        self.link = Link::Paused;
+        self.disconnected();
+        self.tell(Told::Paused).await;
     }
 
+    fn disconnected(&mut self) {
+        self.connection.disconnect();
+        self.screen.disconnected();
+        self.controls.disconnected();
+    }
+
+    /// Waits for the connection to come back, unless nobody looks any more.
     async fn interrupt(&mut self, loss: RemoteLoss) -> Option<RemoteLoss> {
-        self.subscribers.prune();
-        if self.subscribers.is_empty() {
+        self.screen.views.prune();
+        if self.screen.views.is_empty() {
             return Some(loss);
         }
-        self.set_link(Link::Lost);
-        self.lost_at.get_or_insert_with(tokio::time::Instant::now);
-        self.connection.disconnect();
-        self.leave_route();
-        let refuse = || Error::Text(loss.reason.clone());
-        for reply in self
-            .in_flight
-            .take()
-            .into_iter()
-            .flat_map(|active| active.replies)
-        {
-            drop(reply.send(Err(refuse())));
-        }
-        for waiting in std::mem::take(&mut self.pending) {
-            waiting.reply.reject(refuse());
-        }
-        if let Some(sending) = self.sending.take() {
-            self.sent(
-                sending,
-                Err(text!(
-                    "The connection to the other computer was lost, so the file did not arrive. Send it again."
-                )),
-            )
-            .await;
-        }
-        self.queued.retain_mut(|queued| {
-            if matches!(queued.control, TerminalControl::Paste { .. }) {
-                queued.reject(Error::Text(reconnecting()));
-                return false;
-            }
-            true
-        });
-        self.fail_files(Some(FileUse::Paste), &reconnecting());
-        self.reset();
-        self.capture_requested = false;
-        self.confirmed_focus = false;
-        self.views.free_size();
+        self.link = Link::Lost(Instant::now());
+        self.disconnected();
+        self.screen.refuse(&loss.reason);
+        self.controls.interrupted(&loss.reason);
+        self.stop_file(text!(
+            "The connection to the other computer was lost, so the file did not arrive. Send it again."
+        ))
+        .await;
+        self.files.refuse(Some(FileUse::Paste), &reconnecting());
         self.tell(Told::Interrupted(loss)).await;
         None
     }
 
-    async fn resume(&mut self, connection: RemoteConnection) -> Result<()> {
-        if connection.session.incarnation_id != self.connection.session.incarnation_id
-            || self.link == Link::Open
-        {
-            connection.disconnect();
-            return Ok(());
-        }
-        self.controls = connection.control_handle();
-        self.connection = connection;
-        self.set_link(Link::Open);
-        self.lost_at = None;
-        self.tell(Told::Resumed).await;
-        Ok(())
-    }
-
-    fn news(&self, told: Told) -> SessionChange {
-        SessionChange::There {
-            id: self.connection.session.id,
-            instance: self.instance_id,
-            told,
-        }
-    }
-
-    async fn tell(&mut self, told: Told) {
-        drop(self.changes.send(self.news(told)).await);
+    fn is_idle(&self) -> bool {
+        self.controls.is_idle()
+            && self.files.is_idle()
+            && self.screen.is_idle()
+            && self.held.is_empty()
+            && self.steps.is_empty()
+            && self.carrying.is_empty()
     }
 
     fn hold(&mut self, work: Held) {
-        if self.lost_too_long() {
+        if self.link.lost_too_long() {
             work(Err(Error::Text(reconnecting())));
         } else if self.link == Link::Open {
             work(Ok(self));
-        } else if self.held.len() < MOST_QUEUED {
+        } else if self.held.len() < MOST_HELD {
             self.held.push_back(work);
         } else {
             work(Err(Error::Busy));
         }
     }
 
-    fn set_link(&mut self, link: Link) {
-        self.link = link;
-        self.state.link.store(link as u8, Ordering::Release);
-    }
-
-    fn lost_too_long(&self) -> bool {
-        self.link == Link::Lost
-            && self
-                .lost_at
-                .is_some_and(|at| at.elapsed() >= RECONNECT_WAIT)
-    }
-
-    /// Asks for a paused connection again.
-    async fn wake(&mut self) {
-        if matches!(self.link, Link::Paused | Link::Waking) {
-            self.set_link(Link::Waking);
-            self.tell(Told::Wanted).await;
+    fn refuse_held(&mut self, reason: &Text) {
+        for work in self.held.drain(..) {
+            work(Err(Error::Text(reason.clone())));
         }
     }
 
-    fn idle(&self) -> bool {
-        self.in_flight.is_none()
-            && self.queued.is_empty()
-            && self.files.is_empty()
-            && self.sending.is_none()
-            && self.pending.is_empty()
-            && self.held.is_empty()
-            && self.steps.is_empty()
-            && self.carrying.is_empty()
-    }
-
-    async fn pause(&mut self) {
-        self.set_link(Link::Paused);
-        self.connection.disconnect();
-        self.leave_route();
-        self.reset();
-        self.capture_requested = false;
-        self.confirmed_focus = false;
-        self.views.free_size();
-        self.tell(Told::Paused).await;
-    }
-
-    fn wants_capture(&self) -> bool {
-        self.link == Link::Open
-            && !self.capture_requested
-            && self.future_checkpoint.is_none()
-            && (!self.pending.is_empty() || self.subscribers.caught_up())
-    }
-
-    async fn request_capture(&mut self) -> Result<()> {
-        if self.wants_capture() {
-            self.controls.request_checkpoint().await?;
-            self.capture_requested = true;
-            self.capture_asked = tokio::time::Instant::now();
-        }
-        Ok(())
-    }
-
-    async fn add_capture(&mut self, reply: CaptureReply) -> Result<()> {
-        if self.connection.session.dosi {
-            reply.reject(Error::NotFound);
-            return Ok(());
-        }
-        if self.pending.len() >= 32 {
-            reply.reject(Error::Busy);
-            return Ok(());
-        }
-        if let CaptureReply::Checkpoint { connection, .. } = &reply
-            && !self.subscribers.contains(*connection)
-        {
-            reply.reject(Error::Stale);
-            return Ok(());
-        }
-        let reply = match reply {
-            CaptureReply::Subscribe(sender) if self.subscribers.is_empty() => {
-                match self.initial_checkpoint.take() {
-                    Some((kept, at))
-                        if at.elapsed() < INITIAL_CHECKPOINT_MAX_AGE
-                            && self.can_replay(kept.next_sequence) =>
-                    {
-                        self.subscribe_from(sender, kept.checkpoint, kept.next_sequence);
-                        return Ok(());
-                    }
-                    _ => CaptureReply::Subscribe(sender),
-                }
-            }
-            reply => reply,
-        };
-        self.pending.push(PendingCapture {
-            reply,
-            minimum_cut: self.next_sequence.unwrap_or(0),
-            deadline: tokio::time::Instant::now() + BOOTSTRAP_TIMEOUT,
-        });
-        self.request_capture().await
-    }
-
-    fn geometry(&mut self, size: TerminalSize, cell: CellPixels, cut: u64) {
-        if self.grid.is_some_and(|previous| previous != (size, cell)) {
-            self.subscribers.control(&ControlFrame::Resize {
-                rows: size.rows(),
-                cols: size.cols(),
-                cell,
-                at_sequence: cut,
-            });
-            self.last_resize = Some(cut);
-            if self
-                .initial_checkpoint
-                .as_ref()
-                .is_some_and(|(kept, _)| kept.next_sequence <= cut)
-            {
-                self.initial_checkpoint = None;
-            }
-        }
-        self.grid = Some((size, cell));
-    }
-
-    fn can_replay(&self, cut: u64) -> bool {
-        let Some(current) = self.next_sequence else {
-            return false;
-        };
-        cut <= current
-            && (cut == current
-                || (self.recent.reaches(cut)
-                    && self.last_resize.is_none_or(|sequence| sequence < cut)))
-    }
-
-    fn subscribe_from(&mut self, reply: Reply<Subscription>, checkpoint: Checkpoint, cut: u64) {
-        let result =
-            self.subscribers
-                .subscribe(self.connection.session.incarnation_id, checkpoint, cut);
-        match result {
-            Ok(subscription) => {
-                let id = subscription.connection_id;
-                let frames = self.recent.since(cut);
-                if !self.subscribers.replay(id, &frames) {
-                    self.subscribers.remove(id);
-                    drop(reply.send(Err(Error::Busy)));
-                    return;
-                }
-                let lifetime = self.subscribers.authorization(id);
-                if reply.send(Ok(subscription)).is_err() {
-                    self.subscribers.remove(id);
-                } else if let Ok(lifetime) = lifetime {
-                    self.leaving.push(lifetime.cancelled_owned());
-                }
-            }
-            Err(error) => {
-                drop(reply.send(Err(error)));
-            }
-        }
-    }
-
-    fn fulfill(&mut self, checkpoint: Checkpoint, cut: u64) {
-        let current = self.next_sequence.unwrap_or(cut);
-        if cut == current {
-            self.subscribers.refresh(&checkpoint, cut);
-        }
-        let replayable = self.can_replay(cut);
-        let mut pending = Vec::new();
-        for waiting in std::mem::take(&mut self.pending) {
-            if waiting.reply.is_closed() {
-                continue;
-            }
-            if cut < waiting.minimum_cut || cut > current {
-                pending.push(waiting);
-                continue;
-            }
-            match waiting.reply {
-                CaptureReply::Checkpoint { connection, reply } => {
-                    let result =
-                        self.subscribers
-                            .authorization(connection)
-                            .map(|_| CheckpointCut {
-                                checkpoint: checkpoint.clone(),
-                                next_sequence: cut,
-                            });
-                    drop(reply.send(result));
-                }
-                CaptureReply::Subscribe(reply) => {
-                    if !replayable {
-                        pending.push(PendingCapture {
-                            reply: CaptureReply::Subscribe(reply),
-                            ..waiting
-                        });
-                        continue;
-                    }
-                    self.subscribe_from(reply, checkpoint.clone(), cut);
-                }
-            }
-        }
-        self.pending = pending;
-        if self.subscribers.is_empty()
-            && replayable
-            && self
-                .initial_checkpoint
-                .as_ref()
-                .is_none_or(|(kept, _)| kept.next_sequence <= cut)
-        {
-            self.initial_checkpoint = Some((
-                CheckpointCut {
-                    checkpoint,
-                    next_sequence: cut,
-                },
-                tokio::time::Instant::now(),
-            ));
-        }
-    }
-
-    fn update(&mut self, update: RemoteUpdate) -> Result<()> {
-        match update {
-            RemoteUpdate::Raw { sequence, bytes } => {
-                let expected = self.next_sequence.ok_or_else(|| {
-                    Error::Other("Remote output arrived before a terminal snapshot.".to_owned())
-                })?;
-                if sequence != expected || bytes.len() > MAX_RAW_BYTES {
-                    return Err(Error::Other(
-                        "Remote output is out of order or exceeds its buffer bound.".to_owned(),
-                    ));
-                }
-                let next = sequence.checked_add(1).ok_or_else(|| {
-                    Error::Other("Terminal output sequence exhausted.".to_owned())
-                })?;
-                let frame = DataFrame { sequence, bytes };
-                self.recent.push(frame.clone());
-                if self
-                    .initial_checkpoint
-                    .as_ref()
-                    .is_some_and(|(kept, _)| !self.recent.reaches(kept.next_sequence))
-                {
-                    self.initial_checkpoint = None;
-                }
-                self.subscribers.data(&frame);
-                self.next_sequence = Some(next);
-                if self
-                    .future_checkpoint
-                    .as_ref()
-                    .is_some_and(|cut| cut.next_sequence == next)
-                    && let Some(cut) = self.future_checkpoint.take()
-                {
-                    self.geometry(cut.checkpoint.size(), cut.checkpoint.cell(), next);
-                    self.fulfill(cut.checkpoint, next);
-                }
-            }
-            RemoteUpdate::Checkpoint {
-                checkpoint,
-                next_sequence: cut,
-            } => {
-                validate_terminal_checkpoint(&checkpoint)?;
-                if let Some(metadata) = checkpoint.metadata.clone() {
-                    self.metadata = Some(*metadata);
-                }
-                self.capture_requested = false;
-                match self.next_sequence {
-                    None => {
-                        self.next_sequence = Some(cut);
-                        if std::mem::take(&mut self.resyncing) {
-                            self.subscribers.control(&ControlFrame::Snapshot {
-                                checkpoint: checkpoint.clone(),
-                                next_sequence: cut,
-                            });
-                        }
-                        self.geometry(checkpoint.size(), checkpoint.cell(), cut);
-                    }
-                    Some(current) if cut > current => {
-                        if self
-                            .future_checkpoint
-                            .as_ref()
-                            .is_none_or(|existing| existing.next_sequence <= cut)
-                        {
-                            self.future_checkpoint = Some(CheckpointCut {
-                                checkpoint,
-                                next_sequence: cut,
-                            });
-                        }
-                        return Ok(());
-                    }
-                    Some(current) if cut == current => {
-                        self.geometry(checkpoint.size(), checkpoint.cell(), cut);
-                    }
-                    Some(_) => {}
-                }
-                self.fulfill(checkpoint, cut);
-            }
-            RemoteUpdate::Metadata(metadata) => self.metadata = Some(metadata),
-            RemoteUpdate::Resize {
-                rows,
-                cols,
-                cell,
-                at_sequence,
-            } => {
-                if self.next_sequence != Some(at_sequence) {
-                    return Err(Error::Other(
-                        "Remote resize arrived out of order.".to_owned(),
-                    ));
-                }
-                let size = TerminalSize::new(rows, cols)
-                    .map_err(|error| Error::Invalid(error.to_string()))?;
-                self.geometry(size, cell, at_sequence);
-            }
-            RemoteUpdate::Resync => self.reset(),
-            RemoteUpdate::File { sent, total } => self.file_progress(sent, total),
-            RemoteUpdate::Stalled(stalled) => {
-                self.state.stalled.store(stalled, Ordering::Release);
-                self.tell_route();
-            }
-            RemoteUpdate::Direct(direct) => {
-                self.state.direct.store(direct, Ordering::Release);
-                self.tell_route();
-            }
-            RemoteUpdate::Ended(_) | RemoteUpdate::Closed(_) => return Err(Error::Stopped),
-        }
-        Ok(())
-    }
-
-    fn leave_route(&mut self) {
-        self.state.stalled.store(false, Ordering::Release);
-        self.state.direct.store(false, Ordering::Release);
-        self.tell_route();
-    }
-
-    fn tell_route(&mut self) {
-        let route = self.state.route();
-        if route != self.told_route && self.changes.try_send(self.news(Told::Route)).is_ok() {
-            self.told_route = route;
-        }
-    }
-
-    async fn take_control(&mut self, mut queued: QueuedControl) -> Result<()> {
+    async fn take_control(&mut self, queued: Queued) -> Result<()> {
         let quiet = matches!(
             queued.control,
             TerminalControl::Resize { .. } | TerminalControl::Focus { .. }
@@ -1100,556 +466,135 @@ impl RemoteActor {
         if !quiet {
             self.wake().await;
         }
-        if self.lost_too_long() {
-            queued.reject(Error::Text(reconnecting()));
+        if self.link.lost_too_long() {
+            queued.refuse(Error::Text(reconnecting()));
         } else {
-            self.queue(queued);
+            let lost = matches!(self.link, Link::Lost(_));
+            self.controls.queue(queued, &self.screen, lost);
         }
         Ok(())
     }
 
-    fn queue(&mut self, mut queued: QueuedControl) {
-        if self.queued.len() >= MOST_QUEUED {
-            queued.reject(Error::Busy);
-            return;
-        }
-        match (queued.connection, &queued.control) {
-            (Some(id), TerminalControl::Input { .. }) => {
-                self.typed_at = Some(tokio::time::Instant::now());
-                if !self.has_size_of(id) && !self.claims(id) {
-                    self.queued.extend(self.claim(id));
+    fn control_answered(&mut self, answer: crate::network::Result<Value>) -> Result<()> {
+        let unconfirmed = self.controls.answered(answer)?;
+        if !unconfirmed.is_empty() {
+            let delivered = self.host.delivered();
+            self.carrying.push(tokio::spawn(async move {
+                let failure = delivered.await.err().map(|error| error.text());
+                for reply in unconfirmed {
+                    let failure = failure.clone().map(Error::Text);
+                    drop(reply.send(failure.map_or(Ok(Value::Null), Err)));
                 }
-            }
-            (Some(id), TerminalControl::Focus { focused }) => {
-                let (focused, returning) = (*focused, queued.returning);
-                self.queued.push_back(queued);
-                self.view_focused(id, focused, returning);
-                return;
-            }
-            (_, TerminalControl::Paste { .. }) if self.link == Link::Lost => {
-                queued.reject(Error::Text(reconnecting()));
-                return;
-            }
-            (None, TerminalControl::Input { .. } | TerminalControl::Paste { .. })
-                if self.typed_at.is_some_and(|at| at.elapsed() < super::TYPING) =>
-            {
-                queued.reject(Error::Text(super::someone_typing()));
-                return;
-            }
-            _ => {}
+            }));
         }
-        self.queued.push_back(queued);
+        Ok(())
     }
 
-    fn view_focused(&mut self, id: Uuid, focused: bool, returning: bool) {
-        if !focused {
-            if self.link == Link::Lost {
-                self.returning.insert(id);
-            }
-            self.claiming.take_if(|claiming| *claiming == id);
-            return;
+    /// Asks the other computer for a snapshot, if a view needs one.
+    async fn ask_for_screen(&mut self) -> Result<()> {
+        if self.link == Link::Open && self.screen.needs_snapshot() {
+            self.host.request_checkpoint().await?;
+            self.screen.asked();
         }
-        if self.returning.remove(&id) || returning {
-            return;
-        }
-        match self.claim(id) {
-            Some(claim) => self.queued.push_back(claim),
-            None => self.claiming = Some(id),
-        }
+        Ok(())
     }
 
-    fn claim(&self, id: Uuid) -> Option<QueuedControl> {
-        let size = self.views.wanted(id)?;
-        let control = TerminalControl::Resize { size, claim: true };
-        Some(QueuedControl::new(Some(id), control))
-    }
-
-    fn has_size_of(&self, id: Uuid) -> bool {
-        self.views.wanted(id).map(|wanted| wanted.grid) == self.grid.map(|(size, _)| size)
-    }
-
-    fn claims(&self, id: Uuid) -> bool {
-        self.queued.iter().any(|queued| {
-            queued.connection == Some(id)
-                && matches!(queued.control, TerminalControl::Resize { claim: true, .. })
-        }) || self
-            .in_flight
-            .as_ref()
-            .is_some_and(|active| active.resizes == Some(id))
-    }
-
-    fn next_control(&mut self) {
-        if self.in_flight.is_some() || self.next_sequence.is_none() {
-            return;
-        }
-        for id in self.views.gone() {
-            if self.views.size_holder() == Some(id) {
-                self.give_size_back(id);
-            }
-            self.views.remove(id);
-        }
-        let live = |id: &Uuid| self.subscribers.contains(*id);
-        self.returning.retain(live);
-        self.claiming.take_if(|id| !live(id));
-        let aggregate = self.views.focused();
-        if aggregate != self.confirmed_focus {
-            self.begin(
-                TerminalControl::Focus { focused: aggregate },
-                Vec::new(),
-                None,
-                Vec::new(),
-                false,
-            );
-            return;
-        }
-        while let Some(queued) = self.queued.pop_front() {
-            if queued
-                .reply
-                .as_ref()
-                .is_some_and(oneshot::Sender::is_closed)
-            {
-                continue;
-            }
-            let view = match queued
-                .connection
-                .map(|id| Ok((id, self.subscribers.authorization(id)?)))
-                .transpose()
-            {
-                Ok(view) => view,
-                Err(error) => {
-                    if let Some(reply) = queued.reply {
-                        drop(reply.send(Err(error)));
-                    }
-                    continue;
-                }
-            };
-            let mut resizes = None;
-            let mut control = queued.control;
-            let (mut replies, mut budgets) = (Vec::new(), Vec::new());
-            match &mut control {
-                TerminalControl::Focus { focused } => {
-                    let Some((id, lifetime)) = view else {
-                        if let Some(reply) = queued.reply {
-                            drop(reply.send(Err(Error::Stale)));
-                        }
-                        continue;
-                    };
-                    self.views.entry(id, &lifetime).focused = *focused;
-                    *focused = self.views.focused();
-                    if *focused == self.confirmed_focus {
-                        if let Some(reply) = queued.reply {
-                            drop(reply.send(Ok(Value::Null)));
-                        }
-                        continue;
-                    }
-                }
-                TerminalControl::Resize { size, claim } => {
-                    match self.check_resize(view, *size, claim) {
-                        Ok(id) => resizes = Some(id),
-                        Err(error) => {
-                            if let Some(reply) = queued.reply {
-                                drop(reply.send(Err(error)));
-                            }
-                            continue;
-                        }
-                    }
-                }
-                TerminalControl::Input { bytes } => {
-                    self.merge_input(
-                        queued.connection,
-                        queued.confirm_input,
-                        bytes,
-                        &mut replies,
-                        &mut budgets,
-                    );
-                }
-                TerminalControl::Message { .. }
-                | TerminalControl::Paste { .. }
-                | TerminalControl::Interrupt
-                | TerminalControl::Close
-                | TerminalControl::Canvas { .. }
-                | TerminalControl::Agent { .. }
-                | TerminalControl::Seen
-                | TerminalControl::Changes => {}
-            }
-            if let Some(reply) = queued.reply {
-                replies.insert(0, reply);
-            }
-            budgets.extend(queued.budget);
-            self.begin(control, replies, resizes, budgets, queued.confirm_input);
-            break;
-        }
-    }
-
-    fn give_size_back(&mut self, owner: Uuid) {
-        if self.grid.is_none() || !self.has_size_of(owner) {
-            return;
-        }
-        let Some((id, size)) = self
-            .views
-            .next_holder()
-            .and_then(|(id, view)| Some((id, view.wanted?)))
-        else {
-            return;
-        };
-        let waiting = self.queued.iter().any(|queued| {
-            queued.connection == Some(id)
-                && matches!(queued.control, TerminalControl::Resize { .. })
-        });
-        if !waiting {
-            let control = TerminalControl::Resize { size, claim: false };
-            self.queued.push_back(QueuedControl::new(Some(id), control));
-        }
-    }
-
-    fn merge_input(
-        &mut self,
-        connection: Option<Uuid>,
-        confirm_input: bool,
-        bytes: &mut Vec<u8>,
-        replies: &mut Vec<Reply<Value>>,
-        budgets: &mut Vec<OwnedSemaphorePermit>,
-    ) {
-        while let Some(next) = self.queued.front()
-            && next.connection == connection
-            && next.confirm_input == confirm_input
-            && let TerminalControl::Input { bytes: more } = &next.control
-            && bytes.len() + more.len() <= MERGED_INPUT_BYTES
-            && let Some(next) = self.queued.pop_front()
-        {
-            if next.reply.as_ref().is_some_and(oneshot::Sender::is_closed) {
-                continue;
-            }
-            if let TerminalControl::Input { bytes: more } = next.control {
-                bytes.extend(more);
-            }
-            replies.extend(next.reply);
-            budgets.extend(next.budget);
-        }
-    }
-
-    fn check_resize(
-        &mut self,
-        view: Option<(Uuid, CancellationToken)>,
-        size: ViewSize,
-        claim: &mut bool,
-    ) -> Result<Uuid> {
-        let (id, lifetime) = view.ok_or(Error::Stale)?;
-        self.views.entry(id, &lifetime).wanted = Some(size);
-        *claim = *claim || self.claiming == Some(id);
-        self.views.may_resize(id, *claim)?;
-        self.claiming.take_if(|claiming| *claiming == id);
-        Ok(id)
-    }
-
-    fn begin(
-        &mut self,
-        control: TerminalControl,
-        replies: Vec<Reply<Value>>,
-        resizes: Option<Uuid>,
-        budgets: Vec<OwnedSemaphorePermit>,
-        delivers: bool,
-    ) {
-        let focus = match &control {
-            TerminalControl::Focus { focused } => Some(*focused),
-            _ => None,
-        };
-        let input = matches!(control, TerminalControl::Input { .. });
-        let controls = self.controls.clone();
-        self.in_flight = Some(InFlight {
-            result: Box::pin(async move { controls.send_control(control).await }),
-            replies,
-            input,
-            delivers,
-            focus,
-            resizes,
-            _budgets: budgets,
-        });
-    }
-
-    fn deliver(&self, replies: Vec<Reply<Value>>) {
-        let delivered = self.controls.delivered();
-        self.carrying.push(tokio::spawn(async move {
-            let failure = delivered.await.err().map(|error| error.text());
-            for reply in replies {
-                drop(
-                    reply.send(
-                        failure
-                            .clone()
-                            .map_or(Ok(Value::Null), |text| Err(Error::Text(text))),
-                    ),
-                );
-            }
-        }));
-    }
-
-    fn finish_control(&mut self, result: crate::network::Result<Value>) -> Result<()> {
-        let Some(active) = self.in_flight.take() else {
-            return Err(Error::Stopped);
-        };
-        if active.delivers && result.is_ok() {
-            self.deliver(active.replies);
-            return Ok(());
-        }
-        let mut fatal = None;
-        if result.is_ok() {
-            if let Some(focus) = active.focus {
-                self.confirmed_focus = focus;
-            }
-            if let Some(id) = active.resizes {
-                self.views.take_size(id);
-            }
-        } else if active.input
-            || active.focus.is_some()
-            || matches!(
-                result,
-                Err(crate::network::Error::Closed | crate::network::Error::Stale)
-            )
-        {
-            fatal = result.as_ref().err().map(|error| {
-                text!(
-                    "The session's computer did not confirm the control ({error}), and Kodosi did not send it again.",
-                    error = error.text()
-                )
-            });
-        }
-        let failure = result.as_ref().err().map(crate::network::Error::text);
-        let mut replies = active.replies.into_iter();
-        if let Some(first) = replies.next() {
-            drop(first.send(result.map_err(Error::from)));
-        }
-        for reply in replies {
-            drop(
-                reply.send(
-                    failure
-                        .as_ref()
-                        .map_or(Ok(Value::Null), |message| Err(Error::Text(message.clone()))),
-                ),
-            );
-        }
-        fatal.map_or(Ok(()), |reason| Err(Error::Text(reason)))
-    }
-
-    async fn maintain(&mut self) -> Result<()> {
-        if let Some(metadata) = self.metadata.take()
-            && let Err(mpsc::error::TrySendError::Full(SessionChange::There {
-                told: Told::Metadata(metadata),
-                ..
-            })) = self.changes.try_send(self.news(Told::Metadata(metadata)))
-        {
-            self.metadata = Some(metadata);
-        }
-        self.subscribers.prune();
-        self.tell_route();
-        if self.lost_too_long() {
-            for mut queued in self.queued.drain(..) {
-                queued.reject(Error::Text(reconnecting()));
-            }
-            for work in self.held.drain(..) {
-                work(Err(Error::Text(reconnecting())));
-            }
-        }
-        let now = tokio::time::Instant::now();
-        let mut pending = Vec::new();
-        for waiting in std::mem::take(&mut self.pending) {
-            if waiting.reply.is_closed() {
-                continue;
-            }
-            if now >= waiting.deadline {
-                waiting.reply.reject(Error::Other(
-                    "The host did not send a current terminal snapshot.".to_owned(),
-                ));
-            } else {
-                pending.push(waiting);
-            }
-        }
-        self.pending = pending;
-        if now >= self.capture_asked + BOOTSTRAP_TIMEOUT
-            || self.pending.is_empty() && !self.subscribers.caught_up()
-        {
-            self.capture_requested = false;
-        }
-        if now < self.capture_asked + LOOK_AGAIN {
-            return Ok(());
-        }
-        self.request_capture().await
-    }
-
-    fn due(&self) -> Option<tokio::time::Instant> {
-        let lost = self
-            .lost_at
-            .filter(|_| {
-                self.link == Link::Lost && !(self.queued.is_empty() && self.held.is_empty())
-            })
-            .map(|at| at + RECONNECT_WAIT);
-        self.pending
-            .iter()
-            .map(|waiting| waiting.deadline)
-            .chain(
-                self.capture_requested
-                    .then_some(self.capture_asked + BOOTSTRAP_TIMEOUT),
-            )
-            .chain(
-                self.wants_capture()
-                    .then_some(self.capture_asked + LOOK_AGAIN),
-            )
-            .chain(lost)
-            .chain(self.files_due)
-            .min()
-    }
-
-    fn awaits_reading(&self) -> bool {
-        self.link == Link::Open
-            && !self.capture_requested
-            && self.future_checkpoint.is_none()
-            && self.subscribers.reading_behind()
-    }
-
-    fn unsent(&self) -> bool {
-        (self.metadata.is_some() || self.state.route() != self.told_route)
-            && !self.changes.is_closed()
-    }
-
-    fn tell_unsent(&mut self, room: mpsc::OwnedPermit<SessionChange>) {
-        if let Some(metadata) = self.metadata.take() {
-            drop(room.send(self.news(Told::Metadata(metadata))));
-        } else if self.state.route() != self.told_route {
-            self.told_route = self.state.route();
-            drop(room.send(self.news(Told::Route)));
-        }
-    }
-
-    fn connection_update(&mut self, update: Option<RemoteUpdate>) -> Turn {
-        if matches!(
-            &update,
-            None | Some(RemoteUpdate::Closed(_) | RemoteUpdate::Ended(_))
-        ) && let Some(result) = self
-            .in_flight
-            .as_mut()
-            .and_then(|active| active.result.as_mut().now_or_never())
-            && let Err(error) = self.finish_control(result)
-            && !matches!(update, Some(RemoteUpdate::Closed(_)))
+    async fn update(&mut self, update: Option<RemoteUpdate>) -> Turn {
+        let closed = matches!(update, Some(RemoteUpdate::Closed(_)));
+        if (closed || matches!(update, None | Some(RemoteUpdate::Ended(_))))
+            && let Some(answer) = self.controls.last_answer()
+            && let Err(error) = self.control_answered(answer)
+            && !closed
         {
             return Turn::Failed(error.text().into());
         }
-        match update {
-            Some(RemoteUpdate::Ended(end)) => Turn::Ended(end),
-            Some(RemoteUpdate::Closed(loss)) => Turn::Failed(loss),
-            Some(update) => Turn::from(self.update(update)),
-            None => Turn::Failed(text!("The remote host disconnected.").into()),
-        }
-    }
-
-    fn file_progress(&self, sent: u64, total: u64) {
-        if let Some(sending) = self
-            .sending
-            .as_ref()
-            .filter(|sending| sending.total == total)
-        {
-            drop(self.changes.try_send(self.news(Told::File {
-                name: Some(sending.file.file.name.clone()),
-                state: FileState::Sending,
-                sent,
-                total,
-                message: None,
-            })));
-        }
-    }
-
-    fn queue_file(&mut self, file: Outgoing) {
-        if file.done.is_closed() {
-        } else if self.lost_too_long() || self.link == Link::Lost && file.to == FileUse::Paste {
-            drop(file.done.send(Err(Error::Refused(reconnecting()))));
-        } else if self.files.len() >= FILES_WAITING {
-            drop(file.done.send(Err(Error::Refused(text!(
-                "Kodosi still sends earlier files to this session. Send this in a moment."
-            )))));
-        } else {
-            self.files.push_back(file);
-        }
-    }
-
-    async fn next_file(&mut self) {
-        if self.sending.is_some() || self.files.is_empty() {
-            self.files_due = None;
-            return;
-        }
-        let now = tokio::time::Instant::now();
-        if self.files_due.is_some_and(|deadline| now >= deadline) {
-            self.files_due = None;
-            self.fail_files(None, &reconnecting());
-            return;
-        }
-        if self.link != Link::Open || !self.connection.session.dosi && self.next_sequence.is_none()
-        {
-            // Time only a missing connection or checkpoint, never a healthy upload ahead of us.
-            self.files_due
-                .get_or_insert(self.lost_at.unwrap_or(now) + RECONNECT_WAIT);
-            return;
-        }
-        self.files_due = None;
-        let Some(file) = self.files.pop_front() else {
-            return;
-        };
-        let total = file.file.bytes.len() as u64;
-        let result = Box::pin(self.controls.send_file(file.file.clone(), file.to));
-        self.tell(Told::File {
-            name: Some(file.file.name.clone()),
-            state: FileState::Sending,
-            sent: 0,
-            total,
-            message: None,
-        })
-        .await;
-        self.sending = Some(Sending {
-            file,
-            total,
-            result,
-        });
-    }
-
-    fn fail_files(&mut self, only: Option<FileUse>, reason: &Text) {
-        for waiting in std::mem::take(&mut self.files) {
-            if only.is_some_and(|to| waiting.to != to) {
-                self.files.push_back(waiting);
-            } else {
-                drop(waiting.done.send(Err(Error::Text(reason.clone()))));
+        let outcome = match update {
+            None => return Turn::Failed(text!("The remote host disconnected.").into()),
+            Some(RemoteUpdate::Ended(end)) => return Turn::Ended(end),
+            Some(RemoteUpdate::Closed(loss)) => return Turn::Failed(loss),
+            Some(RemoteUpdate::Raw { sequence, bytes }) => self.screen.output(sequence, bytes),
+            Some(RemoteUpdate::Resize {
+                rows,
+                cols,
+                cell,
+                at_sequence,
+            }) => self.screen.resized(rows, cols, cell, at_sequence),
+            Some(RemoteUpdate::Checkpoint {
+                checkpoint,
+                next_sequence,
+            }) => {
+                let metadata = checkpoint.metadata.clone();
+                let shown = self.screen.snapshot(checkpoint, next_sequence);
+                if shown.is_ok()
+                    && let Some(metadata) = metadata
+                {
+                    self.tell(Told::Metadata(*metadata)).await;
+                }
+                shown
             }
-        }
+            Some(RemoteUpdate::Resync) => {
+                self.screen.start_over();
+                Ok(())
+            }
+            Some(RemoteUpdate::Metadata(metadata)) => {
+                self.tell(Told::Metadata(metadata)).await;
+                Ok(())
+            }
+            Some(RemoteUpdate::Stalled(stalled)) => {
+                self.tell(Told::Stalled(stalled)).await;
+                Ok(())
+            }
+            Some(RemoteUpdate::Direct(direct)) => {
+                self.tell(Told::Direct(direct)).await;
+                Ok(())
+            }
+            Some(RemoteUpdate::File { sent, total }) => {
+                self.file_progress(sent, total).await;
+                Ok(())
+            }
+        };
+        outcome.into()
     }
 
-    async fn sent(&mut self, sending: Sending, result: std::result::Result<Option<String>, Text>) {
-        let Sending { file, total, .. } = sending;
-        let result = result.and_then(|key| key.ok_or_else(|| crate::protocol::other_version()));
-        let (state, sent, message) = match &result {
-            Ok(_) => (FileState::Sent, total, None),
-            Err(message) => (FileState::Failed, 0, Some(message.clone())),
+    async fn maintain(&mut self) -> Result<()> {
+        if self.link.lost_too_long() {
+            self.controls.refuse_waiting(&reconnecting());
+            self.refuse_held(&reconnecting());
+        }
+        self.screen.tend();
+        if self.screen.may_look_again() {
+            self.ask_for_screen().await?;
+        }
+        Ok(())
+    }
+
+    fn due(&self) -> Option<Instant> {
+        let waits = self.controls.has_waiting() || !self.held.is_empty();
+        let given_up = match self.link {
+            Link::Lost(since) if waits => Some(since + RECONNECT_WAIT),
+            _ => None,
         };
-        self.tell(Told::File {
-            name: Some(file.file.name),
-            state,
-            sent,
-            total,
-            message,
-        })
-        .await;
-        drop(file.done.send(result.map_err(Error::Text)));
+        let screen = self.screen.due(self.link == Link::Open);
+        given_up
+            .into_iter()
+            .chain(screen)
+            .chain(self.files.due)
+            .min()
     }
 
     async fn turn(&mut self, mut timer: Pin<&mut tokio::time::Sleep>) -> Turn {
-        let interrupted = self.link != Link::Open;
-        if !interrupted && *self.hidden.borrow() && self.idle() {
+        let open = self.link == Link::Open;
+        if open && *self.hidden.borrow() && self.is_idle() {
             self.pause().await;
             return Turn::Next;
         }
-        if !interrupted {
+        if open {
             for work in std::mem::take(&mut self.held) {
                 work(Ok(self));
             }
-            self.next_control();
+            self.controls.send_next(&self.screen, &self.host);
         }
-        self.next_file().await;
-        let (reading, unsent) = (self.awaits_reading(), self.unsent());
+        self.send_next_file().await;
         let due = self.due();
         if let Some(at) = due
             && timer.deadline() != at
@@ -1658,14 +603,9 @@ impl RemoteActor {
         }
         let outcome = tokio::select! {
             () = self.cancellation.cancelled() => return Turn::Stop(text!("Disconnected from the session.")),
-            result = async { match self.in_flight.as_mut() { Some(active) => active.result.as_mut().await, None => std::future::pending().await } } => self.finish_control(result),
-            result = async { match self.sending.as_mut() { Some(sending) => sending.result.as_mut().await, None => std::future::pending().await } } => {
-                if let Some(sending) = self.sending.take() {
-                    self.sent(sending, result.map_err(|error| error.text())).await;
-                }
-                Ok(())
-            }
-            update = self.connection.updates.recv(), if !interrupted => match self.connection_update(update) {
+            answer = self.controls.answer() => self.control_answered(answer),
+            (file, result) = self.files.sent() => { self.file_sent(file, result).await; Ok(()) }
+            update = self.connection.updates.recv(), if open => match self.update(update).await {
                 Turn::Next => Ok(()),
                 turn => return turn,
             },
@@ -1673,75 +613,52 @@ impl RemoteActor {
                 Some(step) => step(self).await,
                 None => return Turn::Stop(text!("Disconnected from the session.")),
             },
-            Some(()) = self.leaving.next() => Ok(()),
-            Some(_) = self.carrying.next() => Ok(()),
-            Ok(()) = self.hidden.changed() => Ok(()),
-            () = std::future::poll_fn(|context| abandoned(&mut self.pending, context)), if !self.pending.is_empty() => Ok(()),
-            () = self.subscribers.read_up(), if reading => Ok(()),
-            room = async { self.changes.clone().reserve_owned().await }, if unsent => {
-                if let Ok(room) = room {
-                    self.tell_unsent(room);
+            () = self.screen.views.stirred() => {
+                if self.screen.views.behind() {
+                    self.wake().await;
                 }
                 Ok(())
             }
+            () = self.screen.views.read_up(), if open && self.screen.reads_on() => Ok(()),
+            Some(_) = self.carrying.next() => Ok(()),
+            Ok(()) = self.hidden.changed() => Ok(()),
             () = timer, if due.is_some() => Ok(()),
         };
-        if let Err(error) = outcome {
-            return Turn::Failed(error.text().into());
+        match outcome {
+            Ok(()) => self.maintain().await.into(),
+            failed => failed.into(),
         }
-        Turn::from(self.maintain().await)
     }
 
     async fn run(mut self) {
-        let timer = tokio::time::sleep_until(tokio::time::Instant::now());
+        let timer = tokio::time::sleep_until(Instant::now());
         tokio::pin!(timer);
-        let mut ended = None;
-        let loss = loop {
-            if self.cancellation.is_cancelled() {
-                break text!("Disconnected from the session.").into();
+        let (loss, ended) = loop {
+            if self.cancellation.is_cancelled()
+                || matches!(self.link, Link::Lost(_)) && self.screen.views.is_empty()
+            {
+                break (text!("Disconnected from the session.").into(), None);
             }
             match self.turn(timer.as_mut()).await {
                 Turn::Next => {}
                 Turn::Failed(failure) => {
                     if let Some(loss) = self.interrupt(failure).await {
-                        break loss;
+                        break (loss, None);
                     }
                 }
-                Turn::Stop(reason) => break reason.into(),
-                Turn::Ended(end) => {
-                    ended = Some(end.final_sequence);
-                    break end.reason.into();
-                }
-            }
-            if self.link == Link::Lost && self.subscribers.is_empty() {
-                break text!("Disconnected from the session.").into();
+                Turn::Stop(reason) => break (reason.into(), None),
+                Turn::Ended(end) => break (end.reason.into(), Some(end.final_sequence)),
             }
         };
         let reason = &loss.reason;
         self.cancellation.cancel();
         self.connection.disconnect();
         self.steps.close();
-        self.subscribers.close(
-            reason,
-            ended.or(self.next_sequence).unwrap_or(self.delivered),
-        );
-        if let Some(sending) = self.sending.take() {
-            self.sent(sending, Err(reason.clone())).await;
-        }
-        self.fail_files(None, reason);
-        for waiting in self.pending.drain(..) {
-            waiting.reply.reject(Error::Text(reason.clone()));
-        }
-        for mut queued in self.queued.drain(..) {
-            queued.reject(Error::Text(reason.clone()));
-        }
-        let active = self.in_flight.take();
-        for reply in active.into_iter().flat_map(|active| active.replies) {
-            drop(reply.send(Err(Error::Text(reason.clone()))));
-        }
-        for work in self.held.drain(..) {
-            work(Err(Error::Text(reason.clone())));
-        }
+        self.screen.close(reason, ended);
+        self.stop_file(reason.clone()).await;
+        self.files.refuse(None, reason);
+        self.controls.close(reason);
+        self.refuse_held(reason);
         self.tell(if ended.is_some() {
             Told::Ended
         } else {
