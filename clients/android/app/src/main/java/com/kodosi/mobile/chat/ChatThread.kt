@@ -133,16 +133,16 @@ private sealed interface ThreadEntry {
 private fun entries(rows: List<ChatRow>, me: String?, now: Boolean): List<ThreadEntry> = buildList {
     var anchor = "start"
     var grouped = false
-    var at: Long? = null
+    var day: LongRange? = null
     for (row in rows) {
-        if (row.at > 0) {
-            if (at != null && !ChatWords.sameDay(at, row.at)) {
+        if (row.at > 0 && (day == null || row.at !in day)) {
+            if (day != null) {
                 // A new day starts the agent's block again, under its header, as on the other apps.
                 add(ThreadEntry.Day("day.${row.id}", row.at))
                 grouped = false
                 anchor = "day.${row.id}"
             }
-            at = row.at
+            day = ChatWords.dayOf(row.at)
         }
         when (val kind = row.kind) {
             is ChatRow.Kind.Person -> {

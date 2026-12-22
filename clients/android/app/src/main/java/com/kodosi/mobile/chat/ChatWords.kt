@@ -17,6 +17,7 @@ import com.kodosi.mobile.sessions.AgentPermissions
 import com.kodosi.mobile.sessions.label
 import com.kodosi.mobile.ui.AppSymbol
 import java.time.Instant
+import java.time.LocalDate
 import java.time.ZoneId
 import java.util.Locale
 import kotlin.math.roundToLong
@@ -220,10 +221,11 @@ internal object ChatWords {
         }
     }
 
-    fun sameDay(first: Long, second: Long): Boolean {
+    fun dayOf(at: Long): LongRange {
         val zone = ZoneId.systemDefault()
-        return Instant.ofEpochMilli(first).atZone(zone).toLocalDate() ==
-            Instant.ofEpochMilli(second).atZone(zone).toLocalDate()
+        val date = Instant.ofEpochMilli(at).atZone(zone).toLocalDate()
+        fun start(day: LocalDate) = day.atStartOfDay(zone).toInstant().toEpochMilli()
+        return start(date)..<start(date.plusDays(1))
     }
 
     @Composable
