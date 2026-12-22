@@ -1035,12 +1035,16 @@ fn run(command: ToEngine) {
         } => resize_page(page, width, height),
         ToEngine::ClosePage { page } => close(with(|engine| engine.close_page(page)).flatten()),
         ToEngine::Adblock { enabled, excluded } => filters::configure(enabled, excluded),
-        ToEngine::Reload { tab } => {
-            if let Some(browser) = with(|engine| engine.browser_of(tab)).flatten() {
-                browser.reload();
-            }
-        }
+        ToEngine::Back { tab } => on_page(tab, Browser::go_back),
+        ToEngine::Forward { tab } => on_page(tab, Browser::go_forward),
+        ToEngine::Reload { tab } => on_page(tab, Browser::reload),
         ToEngine::Quit => quit(),
+    }
+}
+
+fn on_page(tab: i64, act: impl FnOnce(&Browser)) {
+    if let Some(browser) = with(|engine| engine.browser_of(tab)).flatten() {
+        act(&browser);
     }
 }
 

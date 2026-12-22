@@ -285,7 +285,13 @@ impl Live {
             Act::Open { address } => self.navigate(Navigation::Open(input::address(&address))),
             Act::Back | Act::Forward => {
                 self.interrupt_input();
-                self.move_in_history(if matches!(act, Act::Back) { -1 } else { 1 });
+                if let Some(tab) = self.front().map(|tab| tab.id) {
+                    self.may_download = true;
+                    self.engine.command(match act {
+                        Act::Back => ToEngine::Back { tab },
+                        _ => ToEngine::Forward { tab },
+                    });
+                }
             }
             Act::Reload => self.navigate(Navigation::Reload),
             Act::Tab { id } => {

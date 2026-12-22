@@ -255,32 +255,4 @@ impl Live {
             self.engine.command(ToEngine::Reload { tab });
         }
     }
-
-    pub(super) fn move_in_history(&mut self, step: i64) {
-        let Some(session) = self.active_session() else {
-            return;
-        };
-        self.may_download = true;
-        let devtools = self.engine.devtools.clone();
-        tokio::spawn(async move {
-            let Ok(history) = devtools
-                .call("Page.getNavigationHistory", json!({}), Some(&session))
-                .await
-            else {
-                return;
-            };
-            let entry = history["currentIndex"]
-                .as_i64()
-                .and_then(|index| usize::try_from(index + step).ok())
-                .and_then(|index| history["entries"].get(index))
-                .and_then(|entry| entry["id"].as_i64());
-            if let Some(entry) = entry {
-                devtools.send(
-                    "Page.navigateToHistoryEntry",
-                    &json!({ "entryId": entry }),
-                    Some(&session),
-                );
-            }
-        });
-    }
 }

@@ -118,6 +118,12 @@ pub enum ToEngine {
         enabled: bool,
         excluded: Vec<String>,
     },
+    Back {
+        tab: i64,
+    },
+    Forward {
+        tab: i64,
+    },
     Reload {
         tab: i64,
     },
