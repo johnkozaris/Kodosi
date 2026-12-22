@@ -92,6 +92,8 @@ targets:
       - path: ../assets/canvas
         type: folder
         buildPhase: resources
+      - path: ../apple/Resources/Localizable.xcstrings
+        buildPhase: resources
       - path: Resources
     postBuildScripts:
       - name: Install Notices

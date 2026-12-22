@@ -83,14 +83,14 @@ def main() -> int:
         app_name = args[args.index("--app") + 1]
         selected = {app_name: APPS[app_name]}
     roots = {folder: intermediates(folder, *app) for folder, app in selected.items()}
-    if remove_gone and not all(roots.values()):
+    if remove_gone and sum(map(bool, roots.values())) < len(APPS):
         print("Build both apps before --remove-gone.", file=sys.stderr)
         return 1
     catalogs: dict[Path, list[Path]] = {}
     for folder, folder_roots in roots.items():
         if not folder_roots:
             continue
-        catalog = CLIENTS / folder / "Resources/Localizable.xcstrings"
+        catalog = CLIENTS / "apple/Resources/Localizable.xcstrings"
         catalogs.setdefault(catalog, []).extend(newest_texts(folder_roots, selected[folder][1], selected[folder][1]))
         if folder in CORE_PACKAGES:
             catalogs.setdefault(catalog, []).extend(newest_texts(folder_roots, *CORE_PACKAGES[folder]))

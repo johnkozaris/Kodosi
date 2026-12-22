@@ -124,7 +124,7 @@ private extension TextSize {
         case .small: String(localized: "Small")
         case .normal: String(localized: "Normal")
         case .large: String(localized: "Large")
-        case .larger: String(localized: "Larger")
+        case .larger: String(localized: "Larger (after Large)", defaultValue: "Larger")
         }
     }
 }

@@ -113,7 +113,7 @@ final class DesktopSettings {
 
         var label: String {
             switch self {
-            case .block: String(localized: "Block")
+            case .block: String(localized: "Block (cursor)", defaultValue: "Block")
             case .bar: String(localized: "Bar")
             case .underline: String(localized: "Underline")
             }

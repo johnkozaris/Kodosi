@@ -69,6 +69,7 @@ private extension TerminalAppearance.TextSize {
 struct BarSection: View {
     @Environment(\.theme) private var theme
     @AppStorage(BarLayout.storageKey) private var layout = BarLayout()
+    private static let noPlace = String(localized: "None (bar)", defaultValue: "None")
 
     var body: some View {
         ListGroup(title: "Next to Sessions") {
@@ -80,7 +81,7 @@ struct BarSection: View {
                     let place = layout.slots[slot]
                     Menu {
                         Picker(selection: Binding(get: { place }, set: { put($0, in: slot) })) {
-                            Label("None", icon: .empty).tag(BarPlace?.none)
+                            Label(Self.noPlace, icon: .empty).tag(BarPlace?.none)
                             ForEach(BarPlace.allCases, id: \.self) { choice in
                                 Label(choice.title, icon: choice.symbol).tag(BarPlace?.some(choice))
                             }
@@ -92,7 +93,7 @@ struct BarSection: View {
                     }
                     .buttonStyle(.kodosi(place == nil ? .ghost : .secondary))
                     .accessibilityLabel(Text("Key \(slot + 2)"))
-                    .accessibilityValue(Text(verbatim: place?.title ?? String(localized: "None")))
+                    .accessibilityValue(Text(verbatim: place?.title ?? Self.noPlace))
                     .accessibilityIdentifier("settings.bar.\(slot)")
                 }
                 Menu {

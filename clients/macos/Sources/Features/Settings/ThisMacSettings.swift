@@ -57,7 +57,7 @@ struct ThisMacSettings: View {
     }
 
     private var permissions: some View {
-        ListGroup(title: "Permissions", footer: "Programs in your terminals have the permissions that you give Kodosi.") {
+        ListGroup(title: "Permissions (macOS)", footer: "Programs in your terminals have the permissions that you give Kodosi.") {
             ListRow(String(localized: "Full Disk Access"), subtitle: String(localized: "Lets Kodosi copy sign-ins from Safari and other browsers")) {
                 Button("Open System Settings") { PrivacyGuide.shared.show(.fullDiskAccess, theme: theme) }
                     .buttonStyle(.kodosi(.secondary, size: .small))

@@ -100,7 +100,7 @@ targets:
         buildPhase: resources
       - path: Resources/Assets.xcassets
         buildPhase: resources
-      - path: Resources/Localizable.xcstrings
+      - path: ../apple/Resources/Localizable.xcstrings
         buildPhase: resources
       - path: Resources/InfoPlist.xcstrings
         buildPhase: resources
