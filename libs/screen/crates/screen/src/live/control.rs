@@ -146,7 +146,7 @@ impl Live {
                 true
             });
         }
-        self.raise_pace(now);
+        self.flow.acted(now);
         self.send_input(input);
     }
 

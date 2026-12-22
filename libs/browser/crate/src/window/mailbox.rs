@@ -5,28 +5,16 @@ use std::{
 };
 
 use bytes::Bytes;
-use stream::viewer::Pictures;
-use tokio::sync::Notify;
+use stream::Pictures;
 
 use crate::message::{Pointer, State, ToViewer};
 
 pub(super) const SOUND_LIFETIME: Duration = Duration::from_millis(40);
 
+#[derive(Default)]
 pub(crate) struct Mailbox {
     pub(crate) pictures: Arc<Pictures>,
     pub(super) waiting: Mutex<MailboxContents>,
-    pub(super) ready: Arc<Notify>,
-}
-
-impl Default for Mailbox {
-    fn default() -> Self {
-        let ready = Arc::default();
-        Self {
-            pictures: Pictures::waking(&ready),
-            waiting: Mutex::default(),
-            ready,
-        }
-    }
 }
 
 #[derive(Default)]
@@ -66,7 +54,7 @@ impl Mailbox {
         }
         queue.push_back((at, message));
         drop(waiting);
-        self.ready.notify_one();
+        self.pictures.ready.notify_one();
     }
 
     pub(super) fn put(&self, mut state: State) {
@@ -81,7 +69,7 @@ impl Mailbox {
         }
         waiting.state = Some(ToViewer::State(Box::new(state)));
         drop(waiting);
-        self.ready.notify_one();
+        self.pictures.ready.notify_one();
     }
 
     pub(super) fn motion(&self, pointer: &Pointer) {
@@ -99,7 +87,7 @@ impl Mailbox {
             pointers.push(pointer.clone());
         }
         drop(waiting);
-        self.ready.notify_one();
+        self.pictures.ready.notify_one();
     }
 
     pub(super) fn next(&self) -> Option<Bytes> {

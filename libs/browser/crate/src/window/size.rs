@@ -54,7 +54,7 @@ impl Live {
             window: self.id,
             size,
         });
-        self.flow.invalidate_picture();
+        self.flow.outdate();
         self.size = size;
         self.state.width = size.width;
         self.state.height = size.height;

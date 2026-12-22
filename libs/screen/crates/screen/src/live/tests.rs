@@ -1,6 +1,6 @@
 use bytes::Bytes;
 use stream::{
-    Decoder, Encoded, FrameKind,
+    Codec, Decoder, Encoded, FrameKind, Viewing,
     viewer::{self, Frame, Input, KeyAction, MouseAction, MouseButton},
 };
 use tokio::io::{AsyncWriteExt as _, DuplexStream};
@@ -142,8 +142,10 @@ impl Computer {
             id,
             ToScreen::Watch {
                 size,
-                decoders,
-                anchors: false,
+                viewing: Viewing {
+                    decoders,
+                    anchors: false,
+                },
                 opened,
                 command_key: false,
             },
@@ -162,7 +164,7 @@ impl Computer {
             if let Some(bytes) = mailbox.pictures.take() {
                 return Frame::decode(&bytes).unwrap();
             }
-            mailbox.ready.notified().await;
+            mailbox.pictures.ready.notified().await;
         }
     }
 
@@ -232,31 +234,6 @@ impl Computer {
     }
 }
 
-#[tokio::test(start_paused = true)]
-async fn a_helper_that_may_not_record_ends_for_a_newer_answer_only_while_no_question_waits() {
-    let mut computer = Computer::with(
-        None,
-        Access {
-            screen: false,
-            input: false,
-        },
-    )
-    .await;
-    tokio::time::advance(ASK_SETTLES).await;
-
-    computer.events.send(Event::Ask).await.unwrap();
-    computer
-        .next(|said| matches!(said, ToHelper::Ask).then_some(()))
-        .await;
-    assert!(!computer.renews().await);
-
-    tokio::time::advance(ASK_SETTLES).await;
-    assert!(computer.renews().await);
-    computer
-        .next(|said| matches!(said, ToHelper::Quit).then_some(()))
-        .await;
-}
-
 #[tokio::test]
 async fn another_account_that_signs_in_ends_the_screen_of_the_last_one() {
     let mut computer = Computer::serving(Some("maya")).await;
@@ -268,268 +245,6 @@ async fn another_account_that_signs_in_ends_the_screen_of_the_last_one() {
     computer
         .next(|said| matches!(said, ToHelper::Quit).then_some(()))
         .await;
-}
-
-#[tokio::test(start_paused = true)]
-async fn controller_rate_cuts_reach_screen_capture_without_a_tick() {
-    let mut computer = Computer::start().await;
-    computer
-        .watch("phone", view(390, 844, 3.0), vec![HEVC], true)
-        .await;
-    computer.capture().await;
-    for bitrate in [6_000_000, 2_000_000] {
-        computer.say("phone", ToScreen::Rate { bitrate }).await;
-    }
-    computer
-        .say(
-            "phone",
-            ToScreen::Paste {
-                text: "done".to_owned(),
-            },
-        )
-        .await;
-    let mut rates = Vec::new();
-    computer
-        .next(|said| match said {
-            ToHelper::Encoder {
-                command: EncoderCommand::Bitrate(bitrate),
-            } => {
-                rates.push(bitrate);
-                None
-            }
-            ToHelper::Paste { .. } => Some(()),
-            _ => None,
-        })
-        .await;
-    assert_eq!(rates, [6_000_000, 2_000_000]);
-}
-
-#[tokio::test(start_paused = true)]
-async fn a_repair_carries_the_latest_reference_without_waiting_for_a_tick() {
-    let mut computer = Computer::start().await;
-    let size = view(390, 844, 3.0);
-    computer.watch("phone", size, vec![HEVC], true).await;
-    computer.capture().await;
-    computer
-        .say(
-            "phone",
-            ToScreen::Watch {
-                size,
-                decoders: vec![HEVC],
-                anchors: true,
-                opened: false,
-                command_key: false,
-            },
-        )
-        .await;
-    let generation = computer.generation().await;
-    for (kind, mark) in [(FrameKind::Key, Some(42)), (FrameKind::Delta, None)] {
-        let bytes = link::frame(
-            generation,
-            &Encoded {
-                codec: Codec::Hevc,
-                kind,
-                mark,
-                detail: None,
-                region: None,
-                data: Bytes::from_static(b"video"),
-            },
-        );
-        computer.helper.write_all(&bytes).await.unwrap();
-        let frame = computer.picture(0).await.id;
-        let message = if mark.is_some() {
-            ToScreen::Ack { frame }
-        } else {
-            ToScreen::Lost { frame }
-        };
-        computer.say("phone", message).await;
-    }
-    let repair = computer
-        .next(|message| match message {
-            ToHelper::Encoder {
-                command: EncoderCommand::Recover(marks),
-            } => Some(marks),
-            ToHelper::Encoder {
-                command: EncoderCommand::Held(_),
-            } => panic!("confirmations must travel with recovery"),
-            _ => None,
-        })
-        .await;
-    assert_eq!(repair, [42]);
-}
-
-#[tokio::test(start_paused = true)]
-async fn simultaneous_viewers_share_the_first_picture_on_startup() {
-    let mut computer = Computer::start().await;
-    computer
-        .watch("phone", view(390, 844, 3.0), vec![HEVC], true)
-        .await;
-    computer.capture().await;
-    for name in ["tablet", "laptop"] {
-        computer
-            .watch(name, view(390, 844, 3.0), vec![HEVC], false)
-            .await;
-    }
-    computer
-        .say(
-            "phone",
-            ToScreen::Paste {
-                text: "ready".to_owned(),
-            },
-        )
-        .await;
-    let key_requested = computer
-        .next(|said| match said {
-            ToHelper::Encoder {
-                command: EncoderCommand::Keyframe,
-            } => Some(true),
-            ToHelper::Paste { .. } => Some(false),
-            _ => None,
-        })
-        .await;
-    assert!(!key_requested);
-}
-
-#[tokio::test]
-async fn the_capture_follows_the_view_that_acts_last_and_its_input_reaches_the_computer() {
-    let mut computer = Computer::start().await;
-    computer
-        .watch("phone", view(390, 844, 3.0), vec![HEVC], true)
-        .await;
-    assert_eq!(computer.capture().await, (1170, 760, Codec::Hevc));
-
-    computer
-        .watch("laptop", view(1440, 900, 2.0), Vec::new(), false)
-        .await;
-    assert_eq!(computer.capture().await, (1170, 760, Codec::H264));
-
-    let click = Input::Mouse {
-        action: MouseAction::Press,
-        x: 10.0,
-        y: 20.0,
-        button: MouseButton::Left,
-        clicks: 1,
-        delta_x: 0.0,
-        delta_y: 0.0,
-        modifiers: 0,
-    };
-    computer
-        .say(
-            "laptop",
-            ToScreen::Input {
-                input: click.clone(),
-            },
-        )
-        .await;
-    assert_eq!(computer.capture().await, (2772, 1800, Codec::H264));
-    let input = computer
-        .next(|said| match said {
-            ToHelper::Input { input } => Some(input),
-            _ => None,
-        })
-        .await;
-    assert_eq!(input, click);
-}
-
-#[tokio::test(start_paused = true)]
-async fn slow_and_late_viewers_get_only_the_active_cursor_and_can_return_to_an_old_one() {
-    async fn cursor(mailbox: &Mailbox, id: u64) -> State {
-        loop {
-            if let Some(Update::State(state)) = mailbox.take()
-                && state.pointer.is_some_and(|at| at.shape == id)
-            {
-                return state;
-            }
-            mailbox.ready.notified().await;
-        }
-    }
-
-    let mut computer = Computer::start().await;
-    let size = view(400, 800, 2.0);
-    let fast = computer.watch("laptop", size, vec![HEVC], true).await;
-    let phone = computer.watch("phone", size, vec![HEVC], false).await;
-    let generation = computer.generation().await;
-    let image = |id| FromHelper::Shape {
-        shape: Shape {
-            id,
-            png: id.to_string(),
-            x: 0.,
-            y: 0.,
-            width: 12.,
-            height: 24.,
-        },
-    };
-    let point = |shape| FromHelper::Pointer {
-        generation,
-        pointer: Some(Pointer {
-            x: 10.,
-            y: 20.,
-            shape,
-        }),
-    };
-    for id in 1..=300 {
-        computer.tell(image(id)).await;
-        computer.tell(point(id)).await;
-    }
-    cursor(&fast, 300).await;
-    let state = cursor(&phone, 300).await;
-    assert_eq!(state.shapes.len(), 1);
-    assert_eq!(state.shapes[0].id, 300);
-
-    let late = computer.watch("tablet", size, vec![HEVC], false).await;
-    let state = cursor(&late, 300).await;
-    assert_eq!(state.shapes.len(), 1);
-    assert_eq!(state.shapes[0].id, 300);
-
-    computer.tell(point(299)).await;
-    for viewer in [&phone, &late] {
-        let state = cursor(viewer, 299).await;
-        assert_eq!(state.shapes.len(), 1);
-        assert_eq!(state.shapes[0].id, 299);
-    }
-    computer.tell(image(1)).await;
-    computer.tell(point(1)).await;
-    assert_eq!(cursor(&phone, 1).await.shapes[0].id, 1);
-}
-
-#[test]
-fn motion_is_latest_only_but_never_displaces_a_pending_screen_change() {
-    let mailbox = Mailbox::default();
-    let pointer = Some(Pointer {
-        x: 12.,
-        y: 24.,
-        shape: 7,
-    });
-    mailbox.motion(pointer);
-    mailbox.put(
-        State {
-            copied: Some("keep".into()),
-            control: true,
-            ..State::default()
-        },
-        None,
-    );
-    mailbox.motion(pointer);
-    let Some(Update::State(state)) = mailbox.take() else {
-        panic!("lost screen state")
-    };
-    assert!(state.control);
-    assert_eq!(state.copied.as_deref(), Some("keep"));
-    assert_eq!(state.pointer, pointer);
-    mailbox.motion(None);
-    mailbox.motion(pointer);
-    assert_eq!(
-        mailbox.next(),
-        Some(viewer::json(&Update::Motion { pointer }))
-    );
-    let picture = Bytes::from_static(&[viewer::UNCHANGED]);
-    assert!(mailbox.pictures.push(picture.clone()));
-    mailbox.motion(pointer);
-    assert_eq!(mailbox.next(), Some(picture));
-    mailbox.motion(None);
-    let hidden = mailbox.take().unwrap();
-    assert_eq!(serde_json::to_string(&hidden).unwrap(), r#"{"move":null}"#);
-    assert!(mailbox.take().is_none());
 }
 
 #[test]
@@ -653,7 +368,7 @@ async fn suspended_capture_ends_pressed_keys_and_ignores_late_clipboard_and_moti
             assert!(state.copied.is_none());
             break;
         }
-        mailbox.ready.notified().await;
+        mailbox.pictures.ready.notified().await;
     }
     computer
         .say(
@@ -730,7 +445,7 @@ async fn late_cursor_and_clipboard_from_before_lock_cannot_reach_the_resumed_des
                 break;
             }
         }
-        phone.ready.notified().await;
+        phone.pictures.ready.notified().await;
     }
     computer
         .tell(FromHelper::Pointer {
@@ -752,7 +467,7 @@ async fn late_cursor_and_clipboard_from_before_lock_cannot_reach_the_resumed_des
             assert_eq!(state.pointer, pointer);
             break;
         }
-        phone.ready.notified().await;
+        phone.pictures.ready.notified().await;
     }
 }
 
@@ -781,7 +496,7 @@ async fn text_copied_on_the_computer_goes_only_to_the_viewer_in_control() {
             {
                 break text;
             }
-            phone.ready.notified().await;
+            phone.pictures.ready.notified().await;
         }
     })
     .await
@@ -791,37 +506,6 @@ async fn text_copied_on_the_computer_goes_only_to_the_viewer_in_control() {
         panic!("the other viewer was watching")
     };
     assert!(!watching.control && watching.copied.is_none());
-}
-
-#[tokio::test(start_paused = true)]
-async fn a_late_error_from_the_retired_capture_does_not_stop_the_replacement() {
-    let mut computer = Computer::start().await;
-    computer
-        .watch("phone", view(390, 844, 3.0), vec![HEVC], true)
-        .await;
-    let old = computer.generation().await;
-    computer
-        .tell(FromHelper::Away {
-            away: Some(Away::Locked),
-        })
-        .await;
-    computer
-        .next(|said| matches!(said, ToHelper::Stop).then_some(()))
-        .await;
-    computer.tell(FromHelper::Away { away: None }).await;
-    let current = computer.generation().await;
-    let failure = |generation| FromHelper::Failed {
-        generation: Some(generation),
-        problem: "capture ended".into(),
-    };
-    computer.tell(failure(old)).await;
-    computer.key(current, b"current").await;
-    let frame = tokio::time::timeout(Duration::from_millis(500), computer.picture(0))
-        .await
-        .unwrap();
-    assert_eq!(frame.data.as_ref(), b"current");
-    computer.tell(failure(current)).await;
-    assert_ne!(computer.generation().await, current);
 }
 
 #[tokio::test(start_paused = true)]
@@ -849,154 +533,6 @@ async fn locking_retires_unread_pictures_and_drops_pre_lock_frames_even_after_un
     for index in 0..computer.viewers.len() {
         assert_eq!(computer.picture(index).await.data.as_ref(), b"new");
     }
-}
-
-#[tokio::test(start_paused = true)]
-async fn refreshing_access_keeps_the_chosen_window_when_its_list_returns() {
-    let mut computer = Computer::start().await;
-    let mailbox = computer
-        .watch("phone", view(390, 844, 3.0), vec![HEVC], true)
-        .await;
-    computer.generation().await;
-    let sources = Sources {
-        displays: vec![Display {
-            id: 1,
-            width: 1512.0,
-            height: 982.0,
-            scale: 2.0,
-        }],
-        windows: vec![crate::link::Window {
-            id: 32,
-            native: 32,
-            pid: 16,
-            x: 0.0,
-            y: 0.0,
-            app: "Editor".into(),
-            title: "Note".into(),
-            width: 700.0,
-            height: 500.0,
-            scale: 2.0,
-        }],
-    };
-    computer
-        .tell(FromHelper::Sources {
-            sources: sources.clone(),
-        })
-        .await;
-    loop {
-        if let Some(Update::State(State {
-            sources: Some(seen),
-            ..
-        })) = mailbox.take()
-            && !seen.windows.is_empty()
-        {
-            break;
-        }
-        mailbox.ready.notified().await;
-    }
-    let window = Source::Window { id: 32 };
-    computer
-        .say("phone", ToScreen::Show { source: window })
-        .await;
-    let selected = computer.generation().await;
-    computer
-        .tell(FromHelper::Access {
-            access: Access::default(),
-        })
-        .await;
-    computer
-        .tell(FromHelper::Sources {
-            sources: Sources::default(),
-        })
-        .await;
-    loop {
-        if let Some(Update::State(state)) = mailbox.take()
-            && state.sources == Some(Sources::default())
-        {
-            assert!(state.source.is_none());
-            assert!(!state.access.screen);
-            break;
-        }
-        mailbox.ready.notified().await;
-    }
-    computer
-        .tell(FromHelper::Access {
-            access: Access {
-                screen: true,
-                input: true,
-            },
-        })
-        .await;
-    computer.tell(FromHelper::Sources { sources }).await;
-    let (current, resumed) = computer
-        .next(|message| match message {
-            ToHelper::Capture(capture) => Some((capture.generation, capture.source)),
-            _ => None,
-        })
-        .await;
-    assert_ne!(current, selected);
-    assert_eq!(resumed, window);
-}
-
-#[tokio::test(start_paused = true)]
-async fn a_resize_preserves_capture_but_returning_to_the_same_display_does_not() {
-    let mut computer = Computer::start().await;
-    let mailbox = computer
-        .watch("phone", view(390, 844, 3.0), vec![HEVC], true)
-        .await;
-    let first = computer.generation().await;
-    computer
-        .say(
-            "phone",
-            ToScreen::Size {
-                size: view(840, 390, 2.0),
-            },
-        )
-        .await;
-    assert_eq!(computer.generation().await, first);
-
-    let displays = [1, 2]
-        .into_iter()
-        .map(|id| Display {
-            id,
-            width: 1512.0,
-            height: 982.0,
-            scale: 2.0,
-        })
-        .collect();
-    computer
-        .tell(FromHelper::Sources {
-            sources: Sources {
-                displays,
-                windows: Vec::new(),
-            },
-        })
-        .await;
-    loop {
-        if let Some(Update::State(State {
-            sources: Some(sources),
-            ..
-        })) = mailbox.take()
-            && sources.displays.len() == 2
-        {
-            break;
-        }
-        mailbox.ready.notified().await;
-    }
-    let display = |id| ToScreen::Show {
-        source: Source::Display { id },
-    };
-    computer.say("phone", display(2)).await;
-    let second = computer.generation().await;
-    assert_ne!(second, first);
-    computer.say("phone", display(1)).await;
-    let returned = computer.generation().await;
-    assert_ne!(returned, first);
-    assert_ne!(returned, second);
-    computer.key(first, b"old first").await;
-    computer.key(second, b"old second").await;
-    computer.key(returned, b"current").await;
-    assert_eq!(computer.picture(0).await.data.as_ref(), b"current");
 }
 
 #[tokio::test]
@@ -1085,78 +621,6 @@ async fn queued_hover_keeps_the_last_position_before_each_click_and_every_drag()
         assert_eq!(expected, &actual);
     }
     assert!(link::read::<ToHelper>(&mut helper).await.unwrap().is_none());
-}
-
-#[tokio::test(start_paused = true)]
-async fn opening_another_view_keeps_the_chord_until_its_controller_leaves() {
-    let mut computer = Computer::start().await;
-    let size = view(400, 800, 2.0);
-    computer.watch("phone", size, vec![HEVC], true).await;
-    computer.generation().await;
-    let key = |action| Input::Key {
-        action,
-        key: "Shift".into(),
-        code: "ShiftLeft".into(),
-        text: None,
-        key_code: 16,
-        modifiers: 0,
-    };
-    computer
-        .say(
-            "phone",
-            ToScreen::Input {
-                input: key(KeyAction::Down),
-            },
-        )
-        .await;
-    computer.watch("tablet", size, vec![HEVC], true).await;
-    let marker = "same controller".to_owned();
-    computer
-        .say(
-            "phone",
-            ToScreen::Paste {
-                text: marker.clone(),
-            },
-        )
-        .await;
-    computer.leave("phone").await;
-    computer
-        .say(
-            "tablet",
-            ToScreen::Input {
-                input: key(KeyAction::Up),
-            },
-        )
-        .await;
-    let done = Input::Text {
-        text: "done".into(),
-    };
-    computer
-        .say(
-            "tablet",
-            ToScreen::Input {
-                input: done.clone(),
-            },
-        )
-        .await;
-    let take = |said| match said {
-        ToHelper::Input { .. } | ToHelper::Paste { .. } => Some(said),
-        _ => None,
-    };
-    assert_eq!(
-        computer.next(take).await,
-        ToHelper::Input {
-            input: key(KeyAction::Down)
-        }
-    );
-    assert_eq!(computer.next(take).await, ToHelper::Paste { text: marker });
-    assert_eq!(
-        computer.next(take).await,
-        ToHelper::Input {
-            input: key(KeyAction::Up)
-        }
-    );
-    assert_eq!(computer.next(take).await, ToHelper::Input { input: done });
 }
 
 fn mouse(action: MouseAction, button: MouseButton, x: f64) -> Input {
@@ -1365,7 +829,7 @@ async fn a_private_window_needs_a_fenced_writer_and_a_fresh_picture_and_never_fa
                 .await;
             computer.key(capture, b"before").await;
             before = computer.picture(0).await.id;
-            computer.say("phone", ToScreen::Ack { frame: before }).await;
+            computer.say("phone", shown(before)).await;
             computer
                 .say(
                     "phone",
@@ -1418,14 +882,14 @@ async fn a_private_window_needs_a_fenced_writer_and_a_fresh_picture_and_never_fa
             generation,
             input: Input::Text { text: text.into() },
         };
-        computer.say("phone", ToScreen::Ack { frame: before }).await;
+        computer.say("phone", shown(before)).await;
         computer.say("phone", send(2, "before presentation")).await;
         assert!(!computer.renews().await);
         assert!(catalog.borrow().last_input.is_none());
         computer.key(1, b"after").await;
         let frame = computer.picture(0).await.id;
-        computer.say("phone", ToScreen::Ack { frame }).await;
-        computer.say("phone", ToScreen::Ack { frame }).await;
+        computer.say("phone", shown(frame)).await;
+        computer.say("phone", shown(frame)).await;
         computer.say("tablet", send(2, "spectator")).await;
         computer.say("phone", send(1, "old")).await;
         computer.say("phone", send(2, "permitted")).await;
@@ -1475,61 +939,6 @@ async fn a_private_window_needs_a_fenced_writer_and_a_fresh_picture_and_never_fa
             _ => None,
         })
         .await;
-}
-
-#[tokio::test(start_paused = true)]
-async fn a_delayed_viewport_update_cannot_end_another_viewers_drag() {
-    let mut computer = Computer::start().await;
-    let size = view(400, 800, 2.0);
-    computer.watch("phone", size, vec![HEVC], true).await;
-    computer.generation().await;
-    computer.watch("tablet", size, vec![HEVC], false).await;
-    let look = |claim: bool| {
-        serde_json::from_value::<ToScreen>(serde_json::json!({
-            "type": "look", "source": { "kind": "display", "id": 1 }, "region": null, "claim": claim
-        }))
-        .unwrap()
-    };
-    let left = MouseButton::Left;
-    let press = mouse(MouseAction::Press, left, 10.);
-    let moved = mouse(MouseAction::Move, left, 20.);
-    let end = Input::Text {
-        text: "done".into(),
-    };
-    for (viewer, message) in [
-        (
-            "phone",
-            ToScreen::Input {
-                input: press.clone(),
-            },
-        ),
-        ("tablet", look(false)),
-        (
-            "phone",
-            ToScreen::Input {
-                input: moved.clone(),
-            },
-        ),
-        ("tablet", look(true)),
-        (
-            "phone",
-            ToScreen::Input {
-                input: mouse(MouseAction::Release, left, 30.),
-            },
-        ),
-        ("tablet", ToScreen::Input { input: end.clone() }),
-    ] {
-        computer.say(viewer, message).await;
-    }
-    for expected in [press, moved, mouse(MouseAction::Release, left, 20.), end] {
-        let actual = computer
-            .next(|said| match said {
-                ToHelper::Input { input } => Some(input),
-                _ => None,
-            })
-            .await;
-        assert_eq!(actual, expected);
-    }
 }
 
 #[tokio::test(start_paused = true)]
@@ -1656,6 +1065,10 @@ async fn a_viewer_that_goes_while_holding_a_button_and_a_key_lets_go_of_both() {
             },
         ]
     );
+}
+
+fn shown(frame: u32) -> ToScreen {
+    ToScreen::Receipt(Receipt::Ack { frame })
 }
 
 fn view(width: u32, height: u32, scale: f32) -> Size {

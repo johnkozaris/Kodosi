@@ -1,10 +1,7 @@
 //! A viewer connection lives from the join request through its last delivery.
 //! The host owns admission and the order in which its mailbox yields data.
 
-use std::sync::{
-    Arc,
-    atomic::{AtomicU64, Ordering},
-};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use bytes::Bytes;
 use tokio::{
@@ -12,17 +9,9 @@ use tokio::{
     sync::{Notify, mpsc, oneshot},
 };
 
-use crate::viewer::{Pictures, Viewer};
+use crate::viewer::Viewer;
 
 static NEXT: AtomicU64 = AtomicU64::new(1);
-
-impl Pictures {
-    /// Pictures that wake the pipe of their viewer.
-    pub fn waking(ready: &Arc<Notify>) -> Arc<Self> {
-        let ready = Arc::clone(ready);
-        Arc::new(Self::new(move || ready.notify_one()))
-    }
-}
 
 pub struct Connection<E: Send + 'static> {
     viewer: String,

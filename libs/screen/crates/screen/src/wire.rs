@@ -1,5 +1,8 @@
 use serde::{Deserialize, Serialize};
-use stream::{Decoder, Region, Size, viewer::Input};
+use stream::{
+    Region, Size, Viewing,
+    viewer::{Input, Receipt},
+};
 
 use crate::link::{Access, Away, Pointer, Shape, Source, Sources};
 
@@ -12,21 +15,13 @@ use crate::link::{Access, Away, Pointer, Shape, Source, Sources};
 pub(crate) enum ToScreen {
     Watch {
         size: Size,
-        decoders: Vec<Decoder>,
-        #[serde(default)]
-        anchors: bool,
+        #[serde(flatten)]
+        viewing: Viewing,
         #[serde(default)]
         opened: bool,
         #[serde(default)]
         command_key: bool,
     },
-    Ack {
-        frame: u32,
-    },
-    Detail {
-        tile: [u32; 2],
-    },
-    Keyframe,
     Size {
         size: Size,
     },
@@ -46,15 +41,11 @@ pub(crate) enum ToScreen {
         #[serde(default)]
         claim: bool,
     },
-    Rate {
-        bitrate: u64,
-    },
-    Lost {
-        frame: u32,
-    },
     Paste {
         text: String,
     },
+    #[serde(untagged)]
+    Receipt(Receipt),
 }
 
 #[derive(Debug, PartialEq, Serialize)]

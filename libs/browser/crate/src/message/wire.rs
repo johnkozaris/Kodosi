@@ -1,6 +1,9 @@
 use bytes::Bytes;
 use serde::{Deserialize, Serialize};
-use stream::{Decoder, Size, viewer};
+use stream::{
+    Size, Viewing,
+    viewer::{self, Receipt},
+};
 
 use super::{Pointer, State};
 
@@ -13,9 +16,8 @@ use super::{Pointer, State};
 pub(crate) enum ToWindow {
     Watch {
         size: Size,
-        decoders: Vec<Decoder>,
-        #[serde(default)]
-        anchors: bool,
+        #[serde(flatten)]
+        viewing: Viewing,
         #[serde(default)]
         opened: bool,
         #[serde(default)]
@@ -27,25 +29,14 @@ pub(crate) enum ToWindow {
         selection: u32,
         stream: Option<u32>,
     },
-    Ack {
-        frame: u32,
-    },
-    Detail {
-        tile: [u32; 2],
-    },
-    Keyframe,
     Size {
         size: Size,
     },
     Input {
         input: Input,
     },
-    Rate {
-        bitrate: u64,
-    },
-    Lost {
-        frame: u32,
-    },
+    #[serde(untagged)]
+    Receipt(Receipt),
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]

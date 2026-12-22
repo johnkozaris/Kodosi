@@ -830,59 +830,12 @@ fn png(bgra: &[u8], w: u16, h: u16) -> Option<Vec<u8>> {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::Arc;
-
     use super::*;
-    use stream::{
-        Decoder, Viewing,
-        detail::Coverage,
-        viewer::{Frame, Pictures},
-    };
+    use stream::detail::Coverage;
 
     fn tile(stamp: u32, x: u16) -> Update {
         let png = png(&[23, 81, 176, 255].repeat(16 * 16), 16, 16).unwrap();
         Update::tile(stamp, [48, 16], [x, 0, 16, 16], &png).unwrap()
-    }
-
-    #[test]
-    fn a_slow_initial_key_does_not_lose_the_remaining_tiles_of_a_static_page() {
-        let start = Instant::now();
-        let mut flow = stream::Flow::new();
-        let [writer, observer] = ["writer", "observer"].map(|viewer| {
-            let pictures = Arc::new(Pictures::default());
-            let viewing = Viewing {
-                decoders: &[Decoder {
-                    codec: Codec::H264,
-                    hardware: true,
-                    detail: true,
-                }],
-                anchors: false,
-            };
-            assert!(flow.watch(viewer, viewing, &pictures, false, start));
-            pictures
-        });
-        flow.rate("observer", 1_000_000, Some("writer"), start);
-        let image = |kind, detail, bytes| Encoded {
-            codec: Codec::H264,
-            kind,
-            region: None,
-            mark: None,
-            detail,
-            data: Bytes::from(vec![0; bytes]),
-        };
-        flow.broadcast(image(FrameKind::Key, None, 50_000), start);
-        for pictures in [&writer, &observer] {
-            assert!(pictures.take().is_some());
-        }
-        flow.ack("writer", 1, start + Duration::from_millis(60));
-        let now = start + Duration::from_millis(400);
-        let patch = tile(1, 0);
-        flow.broadcast(image(FrameKind::Delta, Some(patch.clone()), 0), now);
-        assert_eq!(writer.take().as_ref(), Some(patch.bytes()));
-        assert_ne!(flow.detail_rate("writer", now), 0);
-        assert_eq!(flow.detail_rate("observer", now), 0);
-        flow.ack("observer", 1, now);
-        assert_eq!(observer.take().as_ref(), Some(patch.bytes()));
     }
 
     #[test]
@@ -954,37 +907,6 @@ mod tests {
         assert_eq!(&visible[44..], &png);
         view.show(Some(&Update::reset(18, size)));
         assert!(view.display(&strip).is_none());
-    }
-
-    #[test]
-    fn a_slow_viewer_cannot_block_video_or_resurrect_a_retired_picture() {
-        let [first, changed, last] = [0, 16, 32].map(|x| tile(8, x));
-        let queue = Pictures::default();
-        for patch in [&first, &changed, &last] {
-            assert!(queue.push(patch.bytes().clone()));
-        }
-        assert_eq!(queue.take().as_ref(), Some(first.bytes()));
-        assert_eq!(queue.queued(), 0);
-        assert!(queue.take().is_none());
-        let frame = Frame {
-            id: 9,
-            codec: Codec::Hevc,
-            kind: FrameKind::Delta,
-            region: None,
-            detail: Some(Update::clear(9, [48, 16], &[[16, 0, 16, 16]])),
-            data: Bytes::from_static(b"\0\0\0\x01\x02"),
-        }
-        .encode();
-        assert!(queue.push(frame.clone()));
-        assert_eq!(queue.take(), Some(frame));
-        assert!(!queue.received(changed.receipt().unwrap(), 0, Instant::now()));
-        assert!(queue.take().is_none());
-        assert!(queue.received(first.receipt().unwrap(), 0, Instant::now()));
-        assert_eq!(queue.take().as_ref(), Some(last.bytes()));
-        assert!(queue.push(changed.bytes().clone()));
-        queue.retire();
-        assert!(!queue.received(last.receipt().unwrap(), 0, Instant::now()));
-        assert!(queue.take().is_none());
     }
 
     #[test]

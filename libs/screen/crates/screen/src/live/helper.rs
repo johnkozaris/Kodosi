@@ -6,10 +6,7 @@ use std::{
     time::Duration,
 };
 
-use stream::{
-    EncoderCommand,
-    viewer::{Input, MouseAction},
-};
+use stream::viewer::{Input, MouseAction};
 use tokio::{io::AsyncWriteExt as _, sync::mpsc};
 
 use super::{Live, capture::reshaped, tokio_now};
@@ -195,8 +192,7 @@ impl Live {
                     self.publish();
                     if self.writer.is_some() {
                         self.authorized.store(serial, Ordering::Release);
-                        self.flow.keyframe_asked(tokio_now());
-                        self.encode(EncoderCommand::Keyframe);
+                        self.flow.refresh();
                     }
                     let _ = fence.reply.send(true);
                 }
@@ -237,6 +233,10 @@ impl Live {
     }
 
     pub(super) async fn flush(&mut self) -> bool {
+        let control = self.control.as_deref();
+        for command in self.flow.commands(control, tokio_now()) {
+            self.pending.push(ToHelper::Encoder { command });
+        }
         for message in self.pending.drain(..) {
             match self.helper.try_send(message) {
                 Ok(()) => {}

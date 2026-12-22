@@ -195,7 +195,7 @@ impl Coverage {
     }
 
     pub fn reached(&self, tile: &Update) -> bool {
-        self.size != [0; 2] && crate::flow::precedes(tile.stamp(), self.latest)
+        self.size != [0; 2] && crate::frame::precedes(tile.stamp(), self.latest)
     }
 
     pub fn display(&self, tile: &Update) -> Option<Bytes> {
@@ -204,7 +204,7 @@ impl Coverage {
         }
         let rect @ [x, y, w, h] = tile.rectangles().next()?;
         let cols = self.size[0].div_ceil(BLOCK);
-        let current = |&at: &u32| crate::flow::precedes(at, tile.stamp());
+        let current = |&at: &u32| crate::frame::precedes(at, tile.stamp());
         if rows(cols, rect).all(|row| self.cleared[row].iter().all(current)) {
             return Some(tile.0.clone());
         }

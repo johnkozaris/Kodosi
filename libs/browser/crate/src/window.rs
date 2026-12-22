@@ -15,9 +15,9 @@ use std::{
 
 use bytes::Bytes;
 use stream::{
-    Decoder, Encoded, EncoderCommand, Flow, Format, HOPELESS, Pacer, Size, Viewing,
+    Encoded, Flow, HOPELESS, Size, Viewing,
     pipe::Connection,
-    viewer::{self},
+    viewer::{self, Receipt},
 };
 use tokio::sync::{mpsc, oneshot, watch};
 
@@ -296,7 +296,7 @@ impl Pipe {
     pub async fn receive(&mut self) -> Option<Bytes> {
         let mailbox = &self.mailbox;
         self.connection
-            .receive(&mailbox.ready, || mailbox.next())
+            .receive(&mailbox.pictures.ready, || mailbox.next())
             .await
     }
 }
@@ -355,8 +355,7 @@ struct Seat {
     mailbox: Arc<Mailbox>,
     size: Option<Size>,
     watching: Option<Watching>,
-    decoders: Vec<Decoder>,
-    anchors: bool,
+    viewing: Viewing,
     still_since: Option<Instant>,
     listener: Option<(u32, Instant)>,
 }
@@ -364,13 +363,6 @@ struct Seat {
 impl Seat {
     fn hosts_layer(&self) -> bool {
         self.watching == Some(Watching::Layer)
-    }
-
-    fn viewing(&self) -> Viewing<'_> {
-        Viewing {
-            decoders: &self.decoders,
-            anchors: self.anchors,
-        }
     }
 }
 
@@ -385,7 +377,6 @@ struct Live {
     id: i64,
     folder: PathBuf,
     flow: Flow,
-    pacer: Pacer,
     seats: HashMap<String, Seat>,
     state: State,
     published: watch::Sender<State>,
@@ -397,7 +388,6 @@ struct Live {
     reported: Vec<EngineTab>,
     active: Option<i64>,
     capturing: Option<Front>,
-    format: Format,
     capture_failed_at: Option<Instant>,
     layering: Option<Front>,
     layer: Layer,
@@ -436,11 +426,10 @@ impl Live {
         let state = published.borrow().clone();
         let now = Instant::now();
         Self {
+            flow: Flow::new(engine.encodable().to_vec()),
             engine,
             id,
             folder,
-            flow: Flow::new(),
-            pacer: Pacer::new(now),
             seats: HashMap::new(),
             state,
             published,
@@ -452,7 +441,6 @@ impl Live {
             reported: Vec::new(),
             active: None,
             capturing: None,
-            format: Format::default(),
             capture_failed_at: None,
             layering: None,
             layer: Layer::Coming,
@@ -513,6 +501,7 @@ impl Live {
                 }
                 () = &mut stopped => break WindowEnd::Disconnected,
             }
+            self.steer();
             let now_watched = self.watched();
             watched.send_if_modified(|current| {
                 if *current == now_watched {
@@ -532,6 +521,15 @@ impl Live {
         reason
     }
 
+    /// Tells the browser's encoder what it has to do after this step.
+    fn steer(&mut self) {
+        let control = self.control.as_ref().map(|control| control.viewer.as_str());
+        for command in self.flow.commands(control, Instant::now()) {
+            let window = self.id;
+            self.engine.command(ToEngine::Encoder { window, command });
+        }
+    }
+
     fn tick(&mut self) -> bool {
         self.send_navigation();
         let now = Instant::now();
@@ -542,16 +540,8 @@ impl Live {
             self.capture_failed_at = None;
             self.update_capture();
         }
-        let control = self.control.as_ref().map(|control| control.viewer.as_str());
-        if self.flow.steer(control, now).is_some() {
-            self.send_bitrate();
-        }
-        if let Some(pace) = self.pacer.settle(now) {
-            self.engine
-                .command(self.encoder(EncoderCommand::Pace(pace)));
-        }
-        let mut hopeless = self.flow.hopeless(now);
-        hopeless.extend(
+        let mut gone = self.flow.tick(now);
+        gone.extend(
             self.seats
                 .iter()
                 .filter(|(_, seat)| {
@@ -560,21 +550,14 @@ impl Live {
                 })
                 .map(|(viewer, _)| viewer.clone()),
         );
-        if !hopeless.is_empty() {
-            for viewer in hopeless {
+        if !gone.is_empty() {
+            for viewer in gone {
                 if let Some(left) = self.seats.remove(&viewer) {
                     self.gone(&left);
                 }
             }
             self.update_capture();
             self.dirty = true;
-        }
-        self.flow.tell_unchanged(now);
-        self.ask_if_needed(now);
-        if self.flow.has_held() {
-            let marks = self.flow.held();
-            self.engine
-                .command(self.encoder(EncoderCommand::Held(marks)));
         }
         if self.dirty {
             self.publish();
@@ -655,8 +638,7 @@ impl Live {
                         mailbox,
                         size: None,
                         watching: None,
-                        decoders: Vec::new(),
-                        anchors: false,
+                        viewing: Viewing::default(),
                         still_since: None,
                         listener: None,
                     },
@@ -796,8 +778,7 @@ impl Live {
         match message {
             ToWindow::Watch {
                 size,
-                decoders,
-                anchors,
+                viewing,
                 opened,
                 layer,
                 chooser,
@@ -825,13 +806,10 @@ impl Live {
                 };
                 let start_layer = watching == Watching::Layer && !seat.hosts_layer();
                 seat.watching = Some(watching);
-                seat.decoders = decoders;
-                seat.anchors = anchors;
+                seat.viewing = viewing.clone();
                 let pictures = &seat.mailbox.pictures;
                 let start_video = watching == Watching::Video
-                    && self
-                        .flow
-                        .watch(viewer, seat.viewing(), pictures, local, now);
+                    && self.flow.watch(viewer, viewing, pictures, local, now);
                 if start_layer {
                     self.flow.leave(viewer);
                     pictures.retire();
@@ -846,15 +824,13 @@ impl Live {
                 }
                 self.used_at = now;
                 if opened {
-                    self.raise_pace(now);
+                    self.flow.acted(now);
                     self.opened(viewer);
                 }
                 self.control.get_or_insert_with(|| Control::of(viewer));
                 self.keep_size(viewer, size);
                 self.update_capture();
-                if start_video {
-                    self.start_video(now);
-                } else if start_layer {
+                if start_layer {
                     self.engine.command(ToEngine::Still { window: self.id });
                 }
                 self.welcome(viewer);
@@ -862,35 +838,22 @@ impl Live {
             ToWindow::Listen { selection, stream } => {
                 self.listen(viewer, selection, stream, now);
             }
-            ToWindow::Detail { tile } => self.flow.detail(viewer, tile, now),
-            ToWindow::Ack { frame } => {
-                if let Some(seat) = self.seats.get_mut(viewer).filter(|seat| seat.hosts_layer()) {
-                    seat.still_since = None;
-                } else {
-                    self.flow.ack(viewer, frame, now);
-                }
-            }
-            ToWindow::Rate { bitrate } => {
-                let control = self.control.as_ref().map(|control| control.viewer.as_str());
-                if self.flow.rate(viewer, bitrate, control, now).is_some() {
-                    self.send_bitrate();
-                }
-            }
-            ToWindow::Lost { frame } => {
-                self.flow.lost(viewer, frame, now);
-                self.ask_if_needed(now);
-            }
-            ToWindow::Keyframe if self.seats.get(viewer).is_some_and(Seat::hosts_layer) => {
-                self.engine.command(ToEngine::Still { window: self.id });
-            }
-            ToWindow::Keyframe => {
-                if let Some(ask) = self.flow.reset(viewer, now) {
-                    self.ask(ask);
+            ToWindow::Receipt(receipt) => {
+                let seat = self.seats.get_mut(viewer);
+                let Some(seat) = seat.filter(|seat| seat.hosts_layer()) else {
+                    return self.flow.receipt(viewer, receipt, now);
+                };
+                match receipt {
+                    Receipt::Ack { .. } => seat.still_since = None,
+                    Receipt::Keyframe => {
+                        self.engine.command(ToEngine::Still { window: self.id });
+                    }
+                    _ => {}
                 }
             }
             ToWindow::Size { size } => self.keep_size(viewer, size),
             ToWindow::Input { input } => {
-                self.raise_pace(now);
+                self.flow.acted(now);
                 self.input(viewer, input);
             }
         }

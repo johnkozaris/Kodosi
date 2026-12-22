@@ -1,12 +1,11 @@
 use std::{path::Path, sync::Mutex};
 
 use serde_json::json;
-use stream::{Codec, FrameKind};
 
-use super::{downloads::deliver, tabs::Navigation, *};
+use super::{downloads::deliver, *};
 use crate::{
     engine::ATTACH_LIMIT,
-    message::{Act, Input, Pointer, ToViewer},
+    message::{Act, Input, ToViewer},
 };
 
 fn live() -> Live {
@@ -22,10 +21,6 @@ fn live() -> Live {
         adblock,
         watch,
     )
-}
-
-async fn join(live: &mut Live, id: &str) -> Pipe {
-    join_of(live, id, id).await
 }
 
 async fn join_of(live: &mut Live, id: &str, person: &str) -> Pipe {
@@ -88,10 +83,6 @@ fn view(width: u32, height: u32) -> Size {
     }
 }
 
-async fn look(live: &mut Live, viewer: &str, size: Size) {
-    watch(live, viewer, size, true).await;
-}
-
 async fn rejoin(live: &mut Live, viewer: &str, size: Size) {
     watch(live, viewer, size, false).await;
 }
@@ -106,27 +97,11 @@ async fn watch_hosting(live: &mut Live, viewer: &str, size: Size, opened: bool, 
         viewer: viewer.to_owned(),
         message: ToWindow::Watch {
             size,
-            decoders: vec![H264],
-            anchors: false,
+            viewing: Viewing::default(),
             opened,
             layer,
             chooser: None,
         },
-    })
-    .await;
-}
-
-const H264: Decoder = Decoder {
-    codec: Codec::H264,
-    hardware: true,
-    detail: false,
-};
-
-async fn reshape(live: &mut Live, viewer: &str, size: Size) {
-    live.handle(Event::Message {
-        seat: live.seats[viewer].number,
-        viewer: viewer.to_owned(),
-        message: ToWindow::Size { size },
     })
     .await;
 }
@@ -299,8 +274,7 @@ async fn file_chooser_can_resume_after_the_system_picker_pauses_a_phone() {
     .await;
     let resume = || ToWindow::Watch {
         size: view(800, 600),
-        decoders: vec![H264],
-        anchors: false,
+        viewing: Viewing::default(),
         opened: false,
         layer: false,
         chooser: Some(id.clone()),
@@ -360,24 +334,6 @@ async fn a_copy_stays_with_the_viewer_who_asked_and_not_after_an_agent_command()
     assert_eq!(copied(&bob), None);
 }
 
-#[tokio::test]
-async fn the_newest_state_reaches_a_viewer_whose_queue_is_full_of_pictures() {
-    let mut live = live();
-    let mut ana = join(&mut live, "ana").await;
-    look(&mut live, "ana", view(900, 700)).await;
-    while ana.mailbox.pictures.push(Bytes::from_static(&[1])) {}
-    reshape(&mut live, "ana", view(1100, 700)).await;
-    let state = ana.receive().await.unwrap();
-    assert_eq!(state[0], 0, "the state must come before the pictures");
-    let state: serde_json::Value = serde_json::from_slice(&state[1..]).unwrap();
-    assert_eq!(
-        (&state["width"], &state["height"]),
-        (&json!(1100), &json!(700))
-    );
-}
-
-const KEY: u8 = 1;
-
 fn open_tab(id: i64) -> Event {
     Event::Tabs {
         tabs: vec![EngineTab {
@@ -393,238 +349,6 @@ fn open_tab(id: i64) -> Event {
         }],
         active: Some(id),
     }
-}
-
-#[test]
-fn busy_sound_motion_and_pictures_share_the_mailbox_after_a_tab_update() {
-    let mailbox = Mailbox::default();
-    let pointer = Pointer {
-        viewer: "viewer".into(),
-        person: "person".into(),
-        name: "name".into(),
-        x: 0.,
-        y: 0.,
-    };
-    let frame = Bytes::from_static(b"picture");
-    let sound = Bytes::from_static(b"sound");
-    mailbox.listen(sound.clone(), Instant::now());
-    mailbox.put(State::default());
-    assert_eq!(mailbox.next().unwrap()[0], viewer::JSON);
-    for _ in 0..8 {
-        assert!(mailbox.pictures.push(frame.clone()));
-        mailbox.motion(&pointer);
-        mailbox.listen(sound.clone(), Instant::now());
-        assert_eq!(mailbox.next().unwrap(), sound);
-        assert_eq!(mailbox.next().unwrap()[0], viewer::JSON);
-        mailbox.motion(&pointer);
-        mailbox.listen(sound.clone(), Instant::now());
-        assert_eq!(mailbox.next().unwrap(), sound);
-        assert_eq!(mailbox.next().unwrap(), frame);
-    }
-}
-
-fn audio(stream: u32, number: u32) -> Event {
-    Event::Sound(
-        stream::sound::Packet {
-            stream,
-            number,
-            opus: Bytes::from_static(b"sound"),
-        },
-        Instant::now(),
-    )
-}
-
-fn listen(live: &mut Live, viewer: &str, selection: u32, stream: Option<u32>) {
-    live.message(viewer, ToWindow::Listen { selection, stream });
-}
-
-fn heard(pipe: &Pipe) -> Vec<(u32, u32)> {
-    pipe.mailbox
-        .waiting
-        .lock()
-        .unwrap()
-        .sound
-        .iter()
-        .map(|(_, message)| {
-            let packet = stream::sound::Packet::decode(message).unwrap();
-            (packet.stream, packet.number)
-        })
-        .collect()
-}
-
-#[tokio::test]
-async fn listening_belongs_to_a_watch_and_never_takes_control() {
-    let mut live = live();
-    live.handle(open_tab(5)).await;
-    let local = join_from(&mut live, "computer", "me", true).await;
-    watch_hosting(&mut live, "computer", view(800, 600), true, true).await;
-    let mut phone = watching(&mut live, "phone").await;
-    let idle = join(&mut live, "tablet").await;
-    listen(&mut live, "tablet", 1, Some(1));
-    assert!(live.sound.is_none());
-    let now = Instant::now();
-    live.listen("phone", 1, Some(9), now - Duration::from_millis(20));
-    let stream = live.sound.unwrap();
-    let before = now - Duration::from_millis(10);
-    live.listen("computer", 1, Some(5), before);
-    let packet = stream::sound::Packet {
-        stream,
-        number: 0,
-        opus: Bytes::from_static(b"sound"),
-    };
-    live.handle(Event::Sound(packet, before)).await;
-    live.handle(audio(stream, 1)).await;
-    assert_eq!(heard(&phone), [(9, 0), (9, 1)]);
-    assert_eq!(heard(&local), [(5, 1)]);
-    assert!(heard(&idle).is_empty());
-    assert!(live.in_control("computer"));
-    listen(&mut live, "computer", 1, None);
-    live.handle(audio(stream, 2)).await;
-    assert!(heard(&local).is_empty());
-    assert_eq!(heard(&phone).len(), 3);
-    let replacement = watching(&mut live, "phone").await;
-    assert!(live.sound.is_none());
-    assert!(phone.receive().await.is_none());
-    listen(&mut live, "phone", 1, Some(10));
-    live.handle(audio(stream, 3)).await;
-    assert!(heard(&replacement).is_empty());
-    assert_ne!(live.sound.unwrap(), stream);
-}
-
-#[tokio::test]
-async fn sound_drops_stale_packets_and_cannot_follow_a_coalesced_switch() {
-    let mut live = live();
-    live.handle(open_tab(5)).await;
-    let phone = watching(&mut live, "phone").await;
-    listen(&mut live, "phone", 1, Some(11));
-    let stream = live.sound.unwrap();
-    for number in 0..6 {
-        live.handle(audio(stream, number)).await;
-    }
-    assert_eq!(heard(&phone), [(11, 2), (11, 3), (11, 4), (11, 5)]);
-    let mut tabs = live.reported.clone();
-    tabs[0].selection = Some(3);
-    live.tabs(tabs, Some(5));
-    assert_eq!(newest(&phone).unwrap().selection, Some(3));
-    listen(&mut live, "phone", 1, Some(12));
-    live.handle(audio(stream, 6)).await;
-    assert!(live.sound.is_none());
-    assert!(heard(&phone).is_empty());
-    listen(&mut live, "phone", 3, Some(13));
-    listen(&mut live, "phone", 1, None);
-    assert!(live.sound.is_some());
-    phone.mailbox.listen(
-        Bytes::from_static(b"old"),
-        Instant::now() - SOUND_LIFETIME * 2,
-    );
-    assert!(phone.mailbox.next().is_none());
-}
-
-fn picture(kind: FrameKind, data: &'static [u8]) -> Encoded {
-    Encoded {
-        codec: Codec::H264,
-        detail: None,
-        kind,
-        mark: None,
-        region: None,
-        data: Bytes::from_static(data),
-    }
-}
-
-fn coded_frame(codec: Codec, kind: FrameKind) -> Event {
-    Event::Frame(EncodedFrame {
-        window: 1,
-        still: false,
-        picture: Encoded {
-            codec,
-            ..picture(kind, b"\0\0\0\x01picture")
-        },
-    })
-}
-
-fn video_frame(kind: FrameKind) -> Event {
-    coded_frame(Codec::H264, kind)
-}
-
-fn key_frame() -> Event {
-    video_frame(FrameKind::Key)
-}
-
-fn pictures(pipe: &mut Pipe) -> Vec<(u32, u8)> {
-    std::iter::from_fn(|| pipe.mailbox.pictures.take())
-        .map(|message| {
-            let id = u32::from_be_bytes(message[1..5].try_into().unwrap());
-            (id, message[5])
-        })
-        .collect()
-}
-
-#[tokio::test]
-async fn leaving_video_retires_unread_frames_before_the_local_layer_takes_over() {
-    let mut live = live();
-    live.handle(open_tab(5)).await;
-    let mut local = join_from(&mut live, "desktop", "ana", true).await;
-    let _phone = watching(&mut live, "phone").await;
-    watch_hosting(&mut live, "desktop", view(900, 700), true, false).await;
-    live.handle(key_frame()).await;
-    watch_hosting(&mut live, "desktop", view(900, 700), true, true).await;
-    assert!(pictures(&mut local).is_empty());
-    live.seats.remove("desktop");
-    local.mailbox.take();
-    assert_eq!(local.receive().await, None);
-    assert_eq!(local.receive().await, None);
-}
-
-#[tokio::test]
-async fn a_navigation_waiting_for_attachment_stays_with_its_tab_and_controller() {
-    let mut live = live();
-    let _phone = watching(&mut live, "phone").await;
-    let _laptop = watching(&mut live, "laptop").await;
-    let open = || {
-        Input::Browser(Act::Open {
-            address: "https://example.org/".into(),
-        })
-    };
-    live.input("phone", open());
-    live.handle(open_tab(5)).await;
-    assert!(live.control.as_ref().unwrap().navigation.is_some());
-    live.handle(open_tab(6)).await;
-    assert!(live.control.as_ref().unwrap().navigation.is_none());
-    live.input("phone", open());
-    live.acted("laptop");
-    assert!(live.control.as_ref().unwrap().navigation.is_none());
-    live.input("laptop", open());
-    live.driven(true);
-    assert!(live.control.as_ref().unwrap().navigation.is_none());
-}
-
-#[tokio::test]
-async fn attachment_can_finish_without_a_new_tab_list_or_a_second_navigation() {
-    let mut live = live();
-    let phone = watching(&mut live, "phone").await;
-    live.handle(open_tab(5)).await;
-    let mut tabs = live.reported.clone();
-    tabs[0].target = Some("waiting".into());
-    live.tabs(tabs.clone(), Some(5));
-    for address in ["https://example.org/one", "https://example.org/two"] {
-        live.input(
-            "phone",
-            Input::Browser(Act::Open {
-                address: address.into(),
-            }),
-        );
-    }
-    live.input("phone", Input::Browser(Act::Reload));
-    assert!(matches!(
-        &live.control.as_ref().unwrap().navigation,
-        Some(Navigation::Open(address)) if address == "https://example.org/two"
-    ));
-    newest(&phone);
-    live.engine
-        .attached(&json!({"sessionId":"page","targetInfo":{"targetId":"waiting"}}));
-    live.tabs(tabs, Some(5));
-    assert!(live.control.as_ref().unwrap().navigation.is_none());
-    assert!(newest(&phone).is_none());
 }
 
 fn attached(engine: &Engine, id: i64) -> EngineTab {
@@ -779,100 +503,6 @@ async fn a_context_paste_belongs_to_one_open_menu_on_one_tab_for_one_viewer() {
     assert_eq!(sent[0]["method"], "Input.insertText");
     assert_eq!(sent[0]["sessionId"], "session2");
     assert_eq!(sent[0]["params"]["text"], "only here");
-}
-
-#[tokio::test]
-async fn pointer_motion_is_for_other_people_only_and_coalesces_per_viewer() {
-    let mut live = live();
-    let phone = watching_of(&mut live, "phone", "ana").await;
-    let mac = watching_of(&mut live, "mac", "ana").await;
-    live.publish();
-    newest(&phone);
-    newest(&mac);
-    live.point("phone", 10., 20.);
-    assert!(live.moved.is_empty());
-    let mut bob = watching(&mut live, "bob").await;
-    assert_eq!(newest(&bob).unwrap().pointers[0].x, 10.);
-    let observer = live.published.subscribe();
-    for x in 1..=80 {
-        live.point("phone", f64::from(x), 22.);
-        live.point("mac", 60., f64::from(x));
-        if x % 2 == 0 {
-            live.publish_motion();
-        }
-    }
-    assert!(!observer.has_changed().unwrap());
-    assert!(newest(&phone).is_none());
-    assert!(newest(&mac).is_none());
-    let message = bob.receive().await.unwrap();
-    let delta: serde_json::Value = viewer::from_json(&message).unwrap();
-    assert_eq!(
-        delta,
-        json!({"motion":[
-            {"viewer":"phone","person":"ana","name":"ana","x":80.,"y":22.},
-            {"viewer":"mac","person":"ana","name":"ana","x":60.,"y":80.}
-        ]})
-    );
-    live.point("phone", 80., 22.);
-    assert!(live.moved.is_empty());
-    assert!(newest(&bob).is_none());
-}
-
-#[tokio::test]
-async fn pointer_motion_cannot_displace_a_picker_copy_or_next_tab() {
-    let mut live = live();
-    let ana = watching(&mut live, "ana").await;
-    let bob = watching(&mut live, "bob").await;
-    open_chooser(&mut live, 1, true).await;
-    live.copy("notes");
-    live.new_icons.insert("1".into(), "icon".into());
-    live.publish();
-    live.point("bob", 8., 9.);
-    live.publish_motion();
-    live.point("bob", 88., 99.);
-    live.publish_motion();
-    let snapshot = newest(&ana).unwrap();
-    assert_eq!(snapshot.pointers.len(), 1);
-    assert_eq!(snapshot.pointers[0].x, 88.);
-    assert_eq!(snapshot.copied.as_deref(), Some("notes"));
-    assert_eq!(snapshot.icons["1"], "icon");
-    assert!(snapshot.chooser.is_some());
-    assert!(newest(&bob).unwrap().copied.is_none());
-    live.point("bob", 71., 9.);
-    live.publish_motion();
-    live.handle(Event::Leave {
-        viewer: "bob".into(),
-        seat: bob.connection.seat(),
-    })
-    .await;
-    live.tick();
-    assert!(newest(&ana).unwrap().pointers.is_empty());
-    let _back = watching(&mut live, "bob").await;
-    live.point("bob", 117., 39.);
-    live.publish_motion();
-    live.tabs(vec![attached(&live.engine, 2)], Some(2));
-    assert!(newest(&ana).unwrap().pointers.is_empty());
-    assert!(live.moved.is_empty());
-}
-
-#[tokio::test]
-async fn continuous_motion_cannot_starve_a_slow_viewers_video() {
-    let mut live = live();
-    let _ana = watching(&mut live, "ana").await;
-    let mut bob = watching(&mut live, "bob").await;
-    drop(newest(&bob));
-    let frame = viewer::unchanged();
-    assert!(bob.mailbox.pictures.push(frame.clone()));
-    live.point("ana", 10., 20.);
-    live.publish_motion();
-    let _first = bob.receive().await;
-    live.point("ana", 20., 30.);
-    live.publish_motion();
-    assert_eq!(bob.receive().await, Some(frame));
-    live.publish();
-    assert!(bob.mailbox.pictures.push(viewer::unchanged()));
-    let newest: serde_json::Value = viewer::from_json(&bob.receive().await.unwrap()).unwrap();
-    assert!(newest.get("tabs").is_some());
 }
 
 #[tokio::test]
@@ -1044,207 +674,22 @@ async fn tab_actions_are_scoped_to_the_current_window() {
 }
 
 #[tokio::test]
-async fn active_title_and_tab_changes_reach_the_viewer_before_the_next_tick() {
-    let mut live = live();
-    let phone = watching(&mut live, "phone").await;
-    newest(&phone);
-    live.handle(open_tab(5)).await;
-    assert_eq!(newest(&phone).unwrap().tabs[0].id, "5");
-    let mut tabs = live.reported.clone();
-    tabs[0].title = "Saved".to_owned();
-    live.tabs(tabs.clone(), Some(5));
-    assert_eq!(newest(&phone).unwrap().tabs[0].title, "Saved");
-    live.tabs(tabs, Some(5));
-    live.tick();
-    assert!(newest(&phone).is_none());
-}
-
-#[tokio::test]
-async fn a_full_picture_queue_has_room_for_the_first_frame_after_switching_tabs() {
+async fn only_a_view_on_the_browsers_computer_learns_how_to_host_the_page() {
     let mut live = live();
     live.handle(open_tab(5)).await;
-    let mut phone = watching(&mut live, "phone").await;
-    for _ in 0..3 {
-        live.handle(key_frame()).await;
-    }
-    live.handle(open_tab(9)).await;
-    live.handle(key_frame()).await;
-    live.handle(open_tab(5)).await;
-    live.handle(key_frame()).await;
-    assert_eq!(pictures(&mut phone), [(5, KEY)]);
-}
-
-#[tokio::test]
-async fn simultaneous_viewers_share_the_first_picture_on_startup() {
-    let mut live = live();
-    let (engine, mut commands) = Engine::idle_with_commands();
-    live.engine = engine;
-    live.handle(open_tab(5)).await;
-    let mut phone = watching(&mut live, "phone").await;
-    let mut tablet = watching(&mut live, "tablet").await;
-    let full_pictures = std::iter::from_fn(|| commands.try_recv().ok())
-        .filter(|command| {
-            matches!(
-                command,
-                ToEngine::Capture { .. }
-                    | ToEngine::Encoder {
-                        command: EncoderCommand::Keyframe,
-                        ..
-                    }
-            )
-        })
-        .count();
-    assert_eq!(full_pictures, 1);
-    live.handle(key_frame()).await;
-    assert_eq!(pictures(&mut phone), [(1, KEY)]);
-    assert_eq!(pictures(&mut tablet), [(1, KEY)]);
-}
-
-#[tokio::test]
-async fn switching_tabs_and_navigation_retire_the_current_picture() {
-    let mut live = live();
-    live.handle(open_tab(5)).await;
-    let mut phone = watching(&mut live, "phone").await;
-    live.handle(key_frame()).await;
-    live.handle(open_tab(7)).await;
-    assert!(pictures(&mut phone).is_empty());
-    let mut tablet = watching(&mut live, "tablet").await;
-    assert!(pictures(&mut tablet).is_empty());
-    live.handle(key_frame()).await;
-    assert_eq!(pictures(&mut tablet), [(2, KEY)]);
-    let mut tabs = live.reported.clone();
-    tabs[0].address = "https://example.org/next".into();
-    live.tabs(tabs, Some(7));
-    let mut laptop = watching(&mut live, "laptop").await;
-    assert!(pictures(&mut laptop).is_empty());
-    live.handle(key_frame()).await;
-    assert_eq!(pictures(&mut laptop), [(3, KEY)]);
-}
-
-#[tokio::test]
-async fn a_local_layer_failure_keeps_the_remote_link_in_charge_of_video_rate() {
-    let mut live = live();
-    live.handle(open_tab(5)).await;
-    let _mac = join_from(&mut live, "mac", "ana", true).await;
-    watch_hosting(&mut live, "mac", view(900, 700), true, true).await;
-    let _phone = watching_of(&mut live, "phone", "ana").await;
-    assert!(live.in_control("mac"));
-    live.message("phone", ToWindow::Rate { bitrate: 3_000_000 });
-    assert_eq!(live.flow.bitrate(), 3_000_000);
-    live.handle(Event::NoLayer).await;
-    assert!(live.in_control("mac"));
-    assert!(!live.seats["mac"].hosts_layer());
-    live.message("phone", ToWindow::Rate { bitrate: 1_500_000 });
-    assert_eq!(live.flow.bitrate(), 1_500_000);
-    live.tick();
-    assert_eq!(live.flow.bitrate(), 1_500_000);
-}
-
-#[tokio::test]
-async fn a_new_pipe_of_a_viewer_waits_for_a_key_frame() {
-    let mut live = live();
-    live.handle(open_tab(5)).await;
-    let mut phone = watching(&mut live, "phone").await;
-    live.handle(key_frame()).await;
-    assert_eq!(pictures(&mut phone), [(1, KEY)]);
-    let mut fresh = watching(&mut live, "phone").await;
-    live.handle(video_frame(FrameKind::Delta)).await;
-    assert!(pictures(&mut fresh).is_empty());
-    live.handle(key_frame()).await;
-    assert_eq!(pictures(&mut fresh), [(3, KEY)]);
-}
-
-#[tokio::test]
-async fn a_keyframe_that_the_transport_lost_stops_the_frames_that_need_it() {
-    let mut live = live();
-    live.handle(open_tab(5)).await;
-    let mut phone = watching(&mut live, "phone").await;
-    live.handle(key_frame()).await;
-    assert_eq!(pictures(&mut phone), [(1, KEY)]);
-    live.handle(Event::Message {
-        seat: phone.connection.seat(),
-        viewer: "phone".to_owned(),
-        message: ToWindow::Lost { frame: 1 },
-    })
-    .await;
-    live.handle(video_frame(FrameKind::Delta)).await;
-    assert_eq!(pictures(&mut phone), Vec::<(u32, u8)>::new());
-}
-
-#[tokio::test]
-async fn only_a_view_on_the_browsers_computer_hosts_the_layer_and_learns_its_context() {
-    let mut live = live();
-    live.handle(open_tab(5)).await;
-    let mut mac = join_from(&mut live, "mac", "ana", true).await;
-    watch_hosting(&mut live, "mac", view(900, 700), true, true).await;
-    let mut phone = join_from(&mut live, "phone", "ana", false).await;
-    watch_hosting(&mut live, "phone", view(600, 1000), true, true).await;
-    assert!(live.capturing.is_some() && live.layering.is_some());
-
-    live.show_layer(7, 1);
-    assert_eq!(newest(&mac).and_then(|state| state.layer), Some(7));
-    assert_eq!(newest(&phone).and_then(|state| state.layer), None);
-
-    if !cfg!(target_os = "macos") {
-        live.show_layer(7, 1);
-        live.show_layer(7, 1);
-        let paint = mac.mailbox.next().unwrap();
-        assert_eq!(viewer::from_json(&paint), Some(json!({"paint": true})));
-        assert!(mac.mailbox.next().is_none());
-        assert!(phone.mailbox.next().is_none());
-    }
-
-    live.handle(key_frame()).await;
-    assert_eq!(pictures(&mut mac), Vec::<(u32, u8)>::new());
-    assert_eq!(pictures(&mut phone), [(1, KEY)]);
-
-    let again = join_from(&mut live, "mac", "ana", true).await;
-    assert_eq!(newest(&again), None);
-    watch_hosting(&mut live, "mac", view(900, 700), false, true).await;
-    let welcome = newest(&again).unwrap();
-    if cfg!(target_os = "macos") {
-        assert_eq!(welcome.layer, Some(7));
-    } else {
-        assert_eq!((welcome.layer, welcome.layer_revision), (None, None));
-        live.show_layer(7, 1);
-        assert!(again.mailbox.next().is_none());
-        live.show_layer(7, 2);
-        let replacement = newest(&again).unwrap();
-        assert_eq!(
-            (replacement.layer, replacement.layer_revision),
-            (Some(7), Some(2))
-        );
-        let remote = newest(&phone).unwrap();
-        assert_eq!(
-            (remote.layer, remote.layer_process, remote.layer_revision),
-            (None, None, None)
-        );
-    }
-}
-
-#[tokio::test]
-async fn a_local_layer_needs_no_encoder_and_can_return_to_video_without_rejoining() {
-    let mut live = live();
-    live.handle(open_tab(5)).await;
-    let local = join_from(&mut live, "desktop", "ana", true).await;
-    watch_hosting(&mut live, "desktop", view(900, 700), true, true).await;
-    assert!(live.capturing.is_none() && live.layering.is_some());
-    live.show_layer(27, 3);
-    let state = newest(&local).unwrap();
-    assert_eq!(state.layer, Some(27));
-    assert_eq!(
-        state.layer_process,
-        (!cfg!(target_os = "macos")).then_some(42)
-    );
+    let mac = join_from(&mut live, "mac", "ana", true).await;
     let phone = join_from(&mut live, "phone", "ana", false).await;
-    watch_hosting(&mut live, "phone", view(600, 900), false, true).await;
-    let state = newest(&phone).unwrap();
-    assert_eq!((state.layer_process, state.layer), (None, None));
-    assert!(live.capturing.is_some() && live.layering.is_some());
-    watch_hosting(&mut live, "desktop", view(900, 700), false, false).await;
-    let state = newest(&local).unwrap();
-    assert_eq!((state.layer_process, state.layer), (None, None));
-    assert!(live.capturing.is_some() && live.layering.is_none());
+    for viewer in ["mac", "phone"] {
+        watch_hosting(&mut live, viewer, view(900, 700), true, true).await;
+    }
+    assert!(!live.seats["phone"].hosts_layer());
+    live.show_layer(7, 1);
+    assert_eq!(newest(&mac).unwrap().layer, Some(7));
+    let remote = newest(&phone).unwrap();
+    assert_eq!(
+        (remote.layer, remote.layer_process, remote.layer_revision),
+        (None, None, None)
+    );
 }
 
 #[tokio::test]

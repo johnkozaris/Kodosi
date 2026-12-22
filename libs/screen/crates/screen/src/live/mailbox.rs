@@ -1,29 +1,17 @@
 use std::sync::{Arc, PoisonError};
 
 use bytes::Bytes;
-use stream::viewer::{self, Pictures};
-use tokio::sync::Notify;
+use stream::{Pictures, viewer};
 
 use crate::{
     link::{self, Pointer, Shape},
     wire::{State, Update},
 };
 
+#[derive(Default)]
 pub(crate) struct Mailbox {
     pub(crate) pictures: Arc<Pictures>,
     state: std::sync::Mutex<Waiting>,
-    pub(crate) ready: Arc<Notify>,
-}
-
-impl Default for Mailbox {
-    fn default() -> Self {
-        let ready = Arc::default();
-        Self {
-            pictures: Pictures::waking(&ready),
-            state: std::sync::Mutex::default(),
-            ready,
-        }
-    }
 }
 
 #[derive(Default)]
@@ -60,7 +48,7 @@ impl Mailbox {
         };
         waiting.update = Some(Update::State(state));
         drop(waiting);
-        self.ready.notify_one();
+        self.pictures.ready.notify_one();
     }
 
     pub(super) fn motion(&self, pointer: Option<Pointer>) {
@@ -74,7 +62,7 @@ impl Mailbox {
             waiting.update = Some(Update::Motion { pointer });
         }
         drop(waiting);
-        self.ready.notify_one();
+        self.pictures.ready.notify_one();
     }
 
     pub(crate) fn next(&self) -> Option<Bytes> {

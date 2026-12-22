@@ -249,9 +249,9 @@ impl Encoder {
         match *command {
             EncoderCommand::Keyframe => self.backend.want_key(),
             #[cfg(target_os = "macos")]
-            EncoderCommand::Recover(ref marks) => self.backend.recover(marks),
+            EncoderCommand::Recover => self.backend.recover(),
             #[cfg(not(target_os = "macos"))]
-            EncoderCommand::Recover(_) => self.backend.want_key(),
+            EncoderCommand::Recover => self.backend.want_key(),
             #[cfg(target_os = "macos")]
             EncoderCommand::Held(ref marks) => self.backend.held(marks),
             #[cfg(not(target_os = "macos"))]

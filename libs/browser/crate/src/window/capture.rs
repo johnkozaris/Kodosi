@@ -1,7 +1,7 @@
 use std::time::{Duration, Instant};
 
 use bytes::Bytes;
-use stream::{Ask, Encoded, EncoderCommand, FrameKind, viewer::Frame};
+use stream::{Encoded, FrameKind, viewer::Frame};
 
 use super::{Live, Seat, Watching};
 use crate::link::{EncodedFrame, ToEngine};
@@ -19,49 +19,19 @@ pub(super) enum Layer {
 }
 
 impl Live {
-    pub(super) fn raise_pace(&mut self, now: Instant) {
-        if let Some(pace) = self.pacer.acted(now) {
-            self.engine
-                .command(self.encoder(EncoderCommand::Pace(pace)));
-        }
-    }
-
     pub(super) fn stop_video(&mut self) {
-        self.flow.stopped();
+        self.flow.stop();
         for seat in self.seats.values_mut() {
             seat.mailbox.pictures.retire();
             seat.still_since = None;
         }
     }
 
-    pub(super) fn start_video(&mut self, now: Instant) {
-        if self.capturing.is_some()
-            && let Some(ask) = self.flow.start(now)
-        {
-            self.ask(ask);
-        }
-    }
-
-    pub(super) fn ask_if_needed(&mut self, now: Instant) {
-        if self.capturing.is_some()
-            && let Some(ask) = self.flow.ask(now)
-        {
-            self.ask(ask);
-        }
-    }
-
-    pub(super) fn ask(&mut self, ask: Ask) {
-        let command = self.flow.repair(ask);
-        self.engine.command(self.encoder(command));
-    }
-
     pub(super) fn frame(&mut self, frame: EncodedFrame) {
         if self.capturing.is_none() {
             return;
         }
-        if let Some(ask) = self.flow.broadcast(frame.picture, Instant::now()) {
-            self.ask(ask);
-        }
+        self.flow.frame(frame.picture, Instant::now());
     }
 
     pub(super) fn still(&mut self, picture: Encoded) {
@@ -86,20 +56,6 @@ impl Live {
             if seat.mailbox.pictures.push(message.clone()) {
                 seat.still_since = Some(now);
             }
-        }
-    }
-
-    pub(super) fn encoder(&self, command: EncoderCommand) -> ToEngine {
-        ToEngine::Encoder {
-            window: self.id,
-            command,
-        }
-    }
-
-    pub(super) fn send_bitrate(&mut self) {
-        if self.capturing.is_some() {
-            self.engine
-                .command(self.encoder(EncoderCommand::Bitrate(self.flow.bitrate())));
         }
     }
 
@@ -142,35 +98,23 @@ impl Live {
 
     pub(super) fn update_capture(&mut self) {
         self.update_sound();
-        let format = stream::choose(self.engine.encodable(), self.flow.viewings());
         let window = self.id;
         let front = self.active.map(|tab| (tab, self.state.selection));
         let video = front.filter(|_| !self.flow.is_empty());
         if video != self.capturing {
-            self.engine.command(match video {
-                Some((tab, _)) => ToEngine::Capture {
+            self.capturing = video;
+            if let Some((tab, _)) = video {
+                let control = self.control.as_ref().map(|control| control.viewer.as_str());
+                let settings = self.flow.start(control, Instant::now());
+                self.engine.command(ToEngine::Capture {
                     window,
                     tab,
-                    settings: stream::Settings {
-                        format,
-                        bitrate: self.flow.bitrate(),
-                        pace: self.pacer.pace(),
-                    },
-                },
-                None => ToEngine::Stop { window },
-            });
-            self.capturing = video;
-            self.format = format;
-            if video.is_some() {
-                self.flow.keyframe_asked(Instant::now());
+                    settings,
+                });
             } else {
                 self.stop_video();
+                self.engine.command(ToEngine::Stop { window });
             }
-        } else if video.is_some() && format != self.format {
-            self.engine
-                .command(self.encoder(EncoderCommand::Format(format)));
-            self.format = format;
-            self.flow.keyframe_asked(Instant::now());
         }
         let layer = front.filter(|_| self.seats.values().any(Seat::hosts_layer));
         if layer != self.layering {
@@ -211,15 +155,14 @@ impl Live {
             if seat.hosts_layer() {
                 seat.watching = Some(Watching::Video);
                 seat.still_since = None;
-                let (pictures, local) = (&seat.mailbox.pictures, seat.viewer.local);
-                self.flow
-                    .watch(viewer, seat.viewing(), pictures, local, now);
+                let (viewing, pictures) = (seat.viewing.clone(), &seat.mailbox.pictures);
+                let local = seat.viewer.local;
+                self.flow.watch(viewer, viewing, pictures, local, now);
                 moved = true;
             }
         }
         self.update_capture();
         if moved {
-            self.start_video(now);
             self.publish();
         }
     }

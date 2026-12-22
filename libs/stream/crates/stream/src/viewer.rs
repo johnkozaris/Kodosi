@@ -1,9 +1,3 @@
-use std::{
-    collections::VecDeque,
-    sync::{Mutex, MutexGuard, PoisonError},
-    time::{Duration, Instant},
-};
-
 use bytes::{BufMut, Bytes, BytesMut};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
@@ -14,206 +8,6 @@ pub const FRAME: u8 = 1;
 pub const UNCHANGED: u8 = 2;
 pub const SOUND: u8 = 3;
 const NUMBERED: usize = 1 + 4;
-
-// State can overtake unread pictures. A lock screen or tab switch
-// must discard those pictures and free the slots for the next source.
-pub struct Pictures {
-    queue: Mutex<Queue>,
-    wake: Box<dyn Fn() + Send + Sync>,
-}
-
-#[derive(Default, PartialEq)]
-enum Detail {
-    #[default]
-    Current,
-    Missed,
-    Retried,
-}
-
-#[derive(Default)]
-struct Queue {
-    video: VecDeque<Bytes>,
-    tiles: VecDeque<detail::Update>,
-    detail: Detail,
-    flight: VecDeque<SentTile>,
-    shortest: Option<(Instant, Duration)>,
-    credit: usize,
-    slots: usize,
-}
-
-struct SentTile {
-    receipt: [u32; 2],
-    bytes: usize,
-    at: Instant,
-}
-
-impl Queue {
-    fn received(&mut self, receipt: [u32; 2], bitrate: u32, now: Instant) -> bool {
-        let Some(index) = self.flight.iter().position(|tile| tile.receipt == receipt) else {
-            return false;
-        };
-        let Some(sent) = self.flight.remove(index) else {
-            return false;
-        };
-        let elapsed = now.saturating_duration_since(sent.at);
-        let (since, round) = self
-            .shortest
-            .filter(|(at, _)| now.saturating_duration_since(*at) < crate::flow::ROUND_WINDOW)
-            .unwrap_or((now, elapsed));
-        let round = round.min(elapsed);
-        self.shortest = Some((since, round));
-        let allowance = u128::from(bitrate) * round.as_micros() / 8_000_000;
-        self.credit = allowance.min(64 * 1024) as usize;
-        self.slots = if bitrate == 0 || elapsed > round + Duration::from_millis(25) {
-            (self.slots / 2).max(1)
-        } else {
-            (self.slots.max(1) + 1).min(8)
-        };
-        !self.tiles.is_empty()
-    }
-
-    fn take(&mut self, now: Instant) -> Option<Bytes> {
-        if let Some(frame) = self.video.pop_front() {
-            return Some(frame);
-        }
-        let next = self.tiles.front()?;
-        if self
-            .flight
-            .front()
-            .is_some_and(|sent| now.saturating_duration_since(sent.at) >= Duration::from_secs(2))
-        {
-            self.flight.clear();
-            self.shortest = None;
-            self.slots = 1;
-        }
-        if !self.flight.is_empty()
-            && (self.flight.len() >= self.slots
-                || self.flight.iter().map(|t| t.bytes).sum::<usize>() + next.bytes().len()
-                    > self.credit)
-        {
-            return None;
-        }
-        let tile = self.tiles.pop_front()?;
-        self.flight.push_back(SentTile {
-            receipt: tile.receipt()?,
-            bytes: tile.bytes().len(),
-            at: now,
-        });
-        Some(tile.bytes().clone())
-    }
-
-    fn push(&mut self, message: Bytes) -> bool {
-        if message.first() == Some(&detail::MESSAGE) {
-            if self.tiles.len() >= detail::MAX_TILES
-                || self.tiles.iter().map(|p| p.bytes().len()).sum::<usize>() + message.len()
-                    > detail::MAX_REFRESH
-            {
-                if self.detail == Detail::Current {
-                    self.detail = Detail::Missed;
-                }
-                return false;
-            }
-            let Some(tile) = detail::Update::decode(message).filter(detail::Update::is_tile) else {
-                return false;
-            };
-            if tile.bytes().len() <= 2048
-                && let Some(index) = self.tiles.iter().position(|old| old.bytes().len() > 2048)
-            {
-                self.tiles.insert(index, tile);
-            } else {
-                self.tiles.push_back(tile);
-            }
-            return true;
-        }
-        if self.video.len() >= crate::flow::QUEUED_MOST {
-            return false;
-        }
-        if (!self.tiles.is_empty() || self.detail != Detail::Current)
-            && message.first() == Some(&FRAME)
-        {
-            let frame = Frame::decode(&message);
-            // One repair per still picture. An observer that cannot keep up with
-            // a full refresh must not force every viewer to receive it forever.
-            if frame.as_ref().is_some_and(|f| f.kind != FrameKind::Delta) {
-                if self.detail == Detail::Missed {
-                    self.detail = Detail::Retried;
-                }
-            } else if frame
-                .as_ref()
-                .and_then(|f| f.detail.as_ref())
-                .is_some_and(|update| {
-                    update.is_reset() || self.detail == Detail::Retried && update.changes_pixels()
-                })
-            {
-                self.detail = Detail::Current;
-            }
-            let changes = frame.and_then(|f| f.detail);
-            self.tiles
-                .retain(|tile| changes.as_ref().is_some_and(|update| update.keeps(tile)));
-        }
-        self.video.push_back(message);
-        true
-    }
-}
-
-impl Default for Pictures {
-    fn default() -> Self {
-        Self::new(|| {})
-    }
-}
-
-impl Pictures {
-    /// `wake` runs when there is something new for the viewer to take.
-    pub fn new(wake: impl Fn() + Send + Sync + 'static) -> Self {
-        Self {
-            queue: Mutex::default(),
-            wake: Box::new(wake),
-        }
-    }
-
-    fn queue(&self) -> MutexGuard<'_, Queue> {
-        self.queue.lock().unwrap_or_else(PoisonError::into_inner)
-    }
-
-    pub fn retire(&self) {
-        *self.queue() = Queue::default();
-    }
-
-    pub fn queued(&self) -> usize {
-        self.queue().video.len()
-    }
-
-    pub(crate) fn needs_detail(&self, now: Instant) -> bool {
-        let queue = self.queue();
-        queue.detail == Detail::Missed
-            && queue.video.is_empty()
-            && queue.tiles.is_empty()
-            && queue
-                .flight
-                .back()
-                .is_none_or(|last| now.saturating_duration_since(last.at) >= Duration::from_secs(2))
-    }
-
-    pub fn push(&self, message: Bytes) -> bool {
-        let taken = self.queue().push(message);
-        if taken {
-            (self.wake)();
-        }
-        taken
-    }
-
-    pub fn received(&self, tile: [u32; 2], bitrate: u32, now: Instant) -> bool {
-        let more = self.queue().received(tile, bitrate, now);
-        if more {
-            (self.wake)();
-        }
-        more
-    }
-
-    pub fn take(&self) -> Option<Bytes> {
-        self.queue().take(Instant::now())
-    }
-}
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct Viewer {
@@ -290,6 +84,22 @@ pub fn from_json<T: DeserializeOwned>(message: &[u8]) -> Option<T> {
         Some((&JSON, body)) => serde_json::from_slice(body).ok(),
         _ => None,
     }
+}
+
+/// What a viewer says about its pictures.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(tag = "type", rename_all = "camelCase")]
+pub enum Receipt {
+    /// It shows this picture.
+    Ack { frame: u32 },
+    /// It has this part of the exact picture.
+    Detail { tile: [u32; 2] },
+    /// It cannot show what comes, and needs to start again.
+    Keyframe,
+    /// The network lost this picture.
+    Lost { frame: u32 },
+    /// The network carries so much for it, or nothing is known.
+    Rate { bitrate: u64 },
 }
 
 /// The bits of `modifiers` in an input.
@@ -507,130 +317,7 @@ impl Pressed {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::Arc;
-
     use super::*;
-
-    fn pixel(stamp: u32, x: u16) -> detail::Update {
-        let png = [
-            137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 1, 0, 0, 0, 1,
-            8, 2, 0, 0, 0, 144, 119, 83, 222, 0, 0, 0, 12, 73, 68, 65, 84, 120, 156, 99, 248, 47,
-            178, 23, 0, 3, 230, 1, 209, 114, 115, 96, 200, 0, 0, 0, 0, 73, 69, 78, 68, 174, 66, 96,
-            130,
-        ];
-        detail::Update::tile(stamp, [2048, 1], [x, 0, 1, 1], &png).unwrap()
-    }
-
-    #[test]
-    fn a_full_detail_queue_recovers_only_after_the_viewer_catches_up() {
-        let mut flow = crate::Flow::new();
-        let start = Instant::now();
-        let pictures = Arc::new(Pictures::default());
-        let viewing = crate::Viewing {
-            decoders: &[],
-            anchors: false,
-        };
-        assert!(flow.watch("phone", viewing, &pictures, false, start));
-        let key = Encoded {
-            codec: Codec::H264,
-            kind: FrameKind::Key,
-            mark: None,
-            region: None,
-            detail: None,
-            data: Bytes::from_static(b"frame"),
-        };
-        assert_eq!(flow.broadcast(key, start), None);
-        pictures.take().unwrap();
-        flow.ack("phone", 1, start);
-        let size = [2048, 1];
-        let repair = Some(crate::Ask::Keyframe);
-        for (id, kind, update, expected) in [
-            (1, FrameKind::Key, detail::Update::reset(1, size), repair),
-            (2, FrameKind::Key, detail::Update::reset(2, size), None),
-            (3, FrameKind::Anchor, detail::Update::reset(3, size), None),
-            (
-                4,
-                FrameKind::Delta,
-                detail::Update::clear(4, size, &[]),
-                None,
-            ),
-            (5, FrameKind::Delta, detail::Update::reset(5, size), repair),
-        ] {
-            let frame = Frame {
-                id,
-                codec: Codec::H264,
-                kind,
-                region: None,
-                detail: Some(update),
-                data: Bytes::from_static(b"frame"),
-            };
-            assert!(pictures.push(frame.encode()));
-            pictures.take().unwrap();
-            for x in 0..=detail::MAX_TILES {
-                let tile = pixel(id, u16::try_from(x).unwrap());
-                assert_eq!(pictures.push(tile.bytes().clone()), x < detail::MAX_TILES);
-            }
-            let now = start + Duration::from_secs(3 * u64::from(id));
-            assert_eq!(flow.ask(now), None);
-            while let Some(message) = pictures.take() {
-                let packet = detail::Update::decode(message).unwrap();
-                pictures.received(packet.receipt().unwrap(), 8_000_000, now);
-            }
-            assert_eq!(flow.ask(now), expected, "frame {id}");
-            assert_eq!(flow.ask(now), None);
-        }
-    }
-
-    #[test]
-    fn a_delta_reset_supersedes_missed_tiles_but_a_partial_clear_does_not() {
-        let pictures = Pictures::default();
-        for x in 0..=detail::MAX_TILES {
-            pictures.push(pixel(1, u16::try_from(x).unwrap()).bytes().clone());
-        }
-        let delta = |id, update| {
-            Frame {
-                id,
-                codec: Codec::H264,
-                kind: FrameKind::Delta,
-                region: None,
-                detail: Some(update),
-                data: Bytes::from_static(b"frame"),
-            }
-            .encode()
-        };
-        let size = [2048, 1];
-        pictures.push(delta(2, detail::Update::clear(2, size, &[[0, 0, 1024, 1]])));
-        pictures.take().unwrap();
-        assert!(pictures.needs_detail(Instant::now()));
-        pictures.push(delta(3, detail::Update::reset(3, size)));
-        pictures.take().unwrap();
-        assert!(!pictures.needs_detail(Instant::now()));
-    }
-
-    #[test]
-    fn tile_receipts_open_a_bounded_window_and_stalls_do_not_block_new_video() {
-        let mut queue = Queue::default();
-        let tiles = [0, 1, 2, 3, 4].map(|x| pixel(12, x));
-        queue.tiles.extend(tiles.iter().cloned());
-        let start = Instant::now();
-        let round = Duration::from_millis(60);
-        assert_eq!(queue.take(start).as_ref(), Some(tiles[0].bytes()));
-        assert!(queue.take(start).is_none());
-        assert!(queue.received(tiles[0].receipt().unwrap(), 8_000_000, start + round));
-        for tile in &tiles[1..3] {
-            assert_eq!(queue.take(start + round).as_ref(), Some(tile.bytes()));
-        }
-        assert!(queue.take(start + round).is_none());
-        assert!(!queue.received(tiles[0].receipt().unwrap(), 8_000_000, start + round));
-        assert!(queue.received(tiles[2].receipt().unwrap(), 0, start + 2 * round));
-        assert!(queue.take(start + 2 * round).is_none());
-        queue.video.push_back(unchanged());
-        assert_eq!(queue.take(start + 2 * round), Some(unchanged()));
-        let later = start + Duration::from_secs(3);
-        assert_eq!(queue.take(later).as_ref(), Some(tiles[3].bytes()));
-        assert!(queue.take(later).is_none());
-        assert!(!queue.received(tiles[1].receipt().unwrap(), 8_000_000, later));
-    }
 
     #[test]
     fn a_second_press_cannot_overwrite_the_outstanding_button() {

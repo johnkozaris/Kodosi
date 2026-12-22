@@ -8,12 +8,9 @@ pub enum Codec {
 }
 
 impl Codec {
-    pub fn decoded_by(self, decoders: &[Decoder]) -> bool {
-        self == Self::H264 || decoders.iter().any(|decoder| decoder.codec == self)
-    }
-
-    pub fn can_deliver(self, decoders: &[Decoder], message: &[u8]) -> bool {
-        self.decoded_by(decoders)
+    #[cfg(feature = "host")]
+    pub(crate) fn can_deliver(self, decoders: &[Decoder], message: &[u8]) -> bool {
+        (self == Self::H264 || decoders.iter().any(|decoder| decoder.codec == self))
             && (message.first() != Some(&crate::detail::MESSAGE)
                 || decoders.iter().any(|decoder| decoder.detail))
     }
@@ -63,7 +60,9 @@ pub struct Settings {
 #[serde(rename_all = "camelCase")]
 pub enum EncoderCommand {
     Keyframe,
-    Recover(Vec<u64>),
+    /// The next picture builds only on one that every viewer has.
+    Recover,
+    /// Every viewer has the pictures with these marks.
     Held(Vec<u64>),
     Bitrate(u32),
     Pace(crate::Pace),
@@ -80,13 +79,20 @@ impl Default for Format {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Viewing<'a> {
-    pub decoders: &'a [Decoder],
+/// What a viewer can show.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+pub struct Viewing {
+    pub decoders: Vec<Decoder>,
+    /// It goes on after a gap at a picture that builds on one it has.
+    #[serde(default)]
     pub anchors: bool,
 }
 
-pub fn choose<'a>(encodable: &[Codec], viewers: impl IntoIterator<Item = Viewing<'a>>) -> Format {
+#[cfg(feature = "host")]
+pub(crate) fn choose<'a>(
+    encodable: &[Codec],
+    viewers: impl IntoIterator<Item = &'a Viewing>,
+) -> Format {
     let mut hevc = encodable.contains(&Codec::Hevc);
     let mut anchors = true;
     let mut detail = false;
@@ -105,63 +111,46 @@ pub fn choose<'a>(encodable: &[Codec], viewers: impl IntoIterator<Item = Viewing
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "host"))]
 mod tests {
     use super::*;
 
-    const H264: Decoder = Decoder {
-        codec: Codec::H264,
-        hardware: true,
-        detail: false,
-    };
-    const HEVC: Decoder = Decoder {
-        codec: Codec::Hevc,
-        hardware: true,
-        detail: false,
-    };
-    const SOFTWARE_HEVC: Decoder = Decoder {
-        codec: Codec::Hevc,
-        hardware: false,
-        detail: false,
-    };
-
-    fn viewing(decoders: &[Decoder], anchors: bool) -> Viewing<'_> {
-        Viewing { decoders, anchors }
-    }
-
     #[test]
-    fn anchors_require_hardware_hevc_and_recovery_support_from_every_viewer() {
-        let both = [Codec::H264, Codec::Hevc];
-        let first = viewing(&[HEVC], true);
-        let together = |other| choose(&both, [first, other]);
-        assert!(together(viewing(&[H264, HEVC], true)).anchors);
-        assert_eq!(
-            together(viewing(&[HEVC], false)),
-            Format {
-                codec: Codec::Hevc,
-                anchors: false,
+    fn everyone_can_show_what_is_chosen() {
+        let viewing = |codec, hardware, anchors| Viewing {
+            decoders: vec![Decoder {
+                codec,
+                hardware,
                 detail: false,
-            }
-        );
-        assert_eq!(together(viewing(&[SOFTWARE_HEVC], true)), Format::default());
-        assert_eq!(choose(&[Codec::H264], [first]), Format::default());
-    }
-
-    #[test]
-    fn hevc_streams_only_when_the_source_encodes_it_and_every_viewer_decodes_it_in_hardware() {
+            }],
+            anchors,
+        };
+        let good = viewing(Codec::Hevc, true, true);
+        let chosen = |encodable: &[Codec], other: Viewing| {
+            let format = choose(encodable, [&good, &other]);
+            (format.codec, format.anchors)
+        };
         let both = [Codec::H264, Codec::Hevc];
-        let apple = [H264, HEVC];
-        let qt = [H264];
-        let slow = [H264, SOFTWARE_HEVC];
-        assert_eq!(choose(&both, [viewing(&apple, true)]).codec, Codec::Hevc);
-        assert_eq!(
-            choose(&both, [viewing(&apple, true), viewing(&qt, false)]).codec,
-            Codec::H264
-        );
-        assert_eq!(choose(&both, [viewing(&slow, false)]).codec, Codec::H264);
-        assert_eq!(
-            choose(&[Codec::H264], [viewing(&apple, true)]).codec,
-            Codec::H264
-        );
+        for (encodable, other, expected) in [
+            (&both[..], good.clone(), (Codec::Hevc, true)),
+            (
+                &both,
+                viewing(Codec::Hevc, true, false),
+                (Codec::Hevc, false),
+            ),
+            (
+                &both,
+                viewing(Codec::Hevc, false, true),
+                (Codec::H264, false),
+            ),
+            (
+                &both,
+                viewing(Codec::H264, true, true),
+                (Codec::H264, false),
+            ),
+            (&both[..1], good.clone(), (Codec::H264, false)),
+        ] {
+            assert_eq!(chosen(encodable, other), expected);
+        }
     }
 }

@@ -66,7 +66,7 @@ impl Live {
             self.retire_tab();
         } else if changed_address {
             self.close_menu(None);
-            self.flow.invalidate_picture();
+            self.flow.outdate();
             self.dismiss_chooser();
         }
         self.active = active;

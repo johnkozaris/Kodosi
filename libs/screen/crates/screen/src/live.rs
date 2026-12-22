@@ -13,8 +13,8 @@ use std::{
 };
 
 use stream::{
-    Codec, EncoderCommand, Flow, Pacer, Region, Size, Viewing,
-    viewer::{Pressed, Viewer},
+    Flow, Region, Size,
+    viewer::{Pressed, Receipt, Viewer},
 };
 use tokio::sync::{mpsc, oneshot, watch};
 
@@ -116,13 +116,11 @@ pub(crate) struct Live {
     owners: watch::Receiver<Option<String>>,
     child: Option<tokio::process::Child>,
     showing: Option<Showing>,
-    encodable: Vec<Codec>,
     largest: (f64, f64),
     access: Access,
     away: Option<Away>,
     calls: Calls,
     flow: Flow,
-    pacer: Pacer,
     seats: HashMap<String, Seat>,
     sources: Sources,
     source: Option<Source>,
@@ -175,7 +173,6 @@ impl Live {
             Arc::clone(&authorized),
         ));
         let (priority, handoffs) = mpsc::channel(4);
-        let now = tokio_now();
         let live = Self {
             helper,
             pending: Vec::new(),
@@ -183,13 +180,11 @@ impl Live {
             owners,
             child: started.child,
             showing: started.showing,
-            encodable: started.encodable,
             largest: (f64::from(started.largest.0), f64::from(started.largest.1)),
             access: started.access,
             away: started.away,
             calls,
-            flow: Flow::new(),
-            pacer: Pacer::new(now),
+            flow: Flow::new(started.encodable),
             seats: HashMap::new(),
             sources: Sources::default(),
             source: None,
@@ -206,7 +201,7 @@ impl Live {
             failure: None,
             resizing: None,
             dirty: false,
-            idle_since: Some(now),
+            idle_since: Some(tokio_now()),
             asked: None,
             access_waiters: Vec::new(),
             catalog: watch::channel(Catalog {
@@ -448,23 +443,18 @@ impl Live {
         match message {
             ToScreen::Watch {
                 size,
-                decoders,
-                anchors,
+                viewing,
                 opened,
                 command_key,
             } => {
                 let Some(seat) = self.seats.get_mut(viewer) else {
                     return;
                 };
-                let viewing = Viewing {
-                    decoders: &decoders,
-                    anchors,
-                };
                 let (pictures, local) = (&seat.mailbox.pictures, seat.viewer.local);
-                let start_video = self.flow.watch(viewer, viewing, pictures, local, now);
+                let new = self.flow.watch(viewer, viewing, pictures, local, now);
                 seat.size = Some(size);
                 seat.command_key = command_key;
-                if start_video {
+                if new {
                     seat.mailbox.forget_cursors();
                     seat.initial = None;
                     seat.fresh_after = self.flow.latest();
@@ -473,25 +463,24 @@ impl Live {
                     seat.has_sources = false;
                 }
                 if opened {
-                    self.raise_pace(now);
+                    self.flow.acted(now);
                 }
                 if self.control.is_none()
                     || (opened && self.pressed.idle() && self.writer.is_none())
                 {
                     self.take_control(viewer);
                 }
-                if start_video {
+                if new {
                     self.changed_watchers();
-                    self.start_video(now);
                 } else {
                     self.update_capture();
                     self.dirty = true;
                 }
             }
-            ToScreen::Detail { tile } => self.flow.detail(viewer, tile, now),
-            ToScreen::Ack { frame } => {
-                self.flow.ack(viewer, frame, now);
-                if let Some(seat) = self.seats.get_mut(viewer)
+            ToScreen::Receipt(receipt) => {
+                self.flow.receipt(viewer, receipt, now);
+                if let Receipt::Ack { frame } = receipt
+                    && let Some(seat) = self.seats.get_mut(viewer)
                     && frame.wrapping_sub(seat.fresh_after) > 0
                     && frame.wrapping_sub(seat.fresh_after)
                         <= self.flow.latest().wrapping_sub(seat.fresh_after)
@@ -514,23 +503,6 @@ impl Live {
                     }
                 }
             }
-            ToScreen::Rate { bitrate } => {
-                if let Some(bitrate) = self
-                    .flow
-                    .rate(viewer, bitrate, self.control.as_deref(), now)
-                {
-                    self.encode(EncoderCommand::Bitrate(bitrate));
-                }
-            }
-            ToScreen::Lost { frame } => {
-                self.flow.lost(viewer, frame, now);
-                self.ask_if_needed(now);
-            }
-            ToScreen::Keyframe => {
-                if let Some(ask) = self.flow.reset(viewer, now) {
-                    self.ask(ask);
-                }
-            }
             ToScreen::Size { size } => {
                 if let Some(seat) = self.seats.get_mut(viewer) {
                     seat.size = Some(size);
@@ -548,7 +520,7 @@ impl Live {
             }
             ToScreen::Show { source } => {
                 if self.pinned.is_none() && self.sources.size(source).is_some() {
-                    self.raise_pace(now);
+                    self.flow.acted(now);
                     self.chosen = true;
                     self.show(Some(source));
                 }
@@ -567,7 +539,7 @@ impl Live {
                 if self.take_control(viewer) {
                     self.update_capture();
                 }
-                self.raise_pace(now);
+                self.flow.acted(now);
                 self.say(ToHelper::Paste { text });
             }
             ToScreen::Look {
@@ -589,7 +561,7 @@ impl Live {
                     }
                     self.take_control(viewer);
                 }
-                self.raise_pace(now);
+                self.flow.acted(now);
                 self.update_capture();
             }
         }
@@ -604,24 +576,12 @@ impl Live {
             self.capture_failed_at = None;
             self.update_capture();
         }
-        if let Some(bitrate) = self.flow.steer(self.control.as_deref(), now) {
-            self.encode(EncoderCommand::Bitrate(bitrate));
-        }
-        if let Some(pace) = self.pacer.settle(now) {
-            self.encode(EncoderCommand::Pace(pace));
-        }
-        let hopeless = self.flow.hopeless(now);
-        if !hopeless.is_empty() {
-            for viewer in hopeless {
+        let gone = self.flow.tick(now);
+        if !gone.is_empty() {
+            for viewer in gone {
                 self.seats.remove(&viewer);
             }
             self.changed_watchers();
-        }
-        self.flow.tell_unchanged(now);
-        self.ask_if_needed(now);
-        let marks = self.flow.held();
-        if !marks.is_empty() {
-            self.encode(EncoderCommand::Held(marks));
         }
         if self.dirty {
             self.publish();

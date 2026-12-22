@@ -609,7 +609,7 @@ impl Pipe {
     pub async fn receive(&mut self) -> Option<Bytes> {
         let mailbox = &self.mailbox;
         self.connection
-            .receive(&mailbox.ready, || mailbox.next())
+            .receive(&mailbox.pictures.ready, || mailbox.next())
             .await
     }
 }
