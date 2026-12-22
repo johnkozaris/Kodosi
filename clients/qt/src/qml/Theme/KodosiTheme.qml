@@ -51,12 +51,9 @@ QtObject {
     readonly property color lowlight: look.lowlight
     readonly property color tileOrange: "#d98a5f"
     readonly property color tileAmber: "#d9a441"
-    readonly property color tileGreen: "#5fa57e"
     readonly property color tileTeal: "#4f9bb0"
     readonly property color tileBlue: "#5b82c9"
     readonly property color tilePurple: "#8c7bd1"
-    readonly property color tilePink: "#c96f8e"
-    readonly property color tileRed: "#cf6a62"
     readonly property color tileGraphite: "#6b6560"
     readonly property color onTint: "#ffffff"
     // What a browser puts behind a page that sets no ground of its own.
