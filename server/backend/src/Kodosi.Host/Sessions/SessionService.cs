@@ -167,15 +167,16 @@ public sealed class SessionService(KodosiDbContext db, ConnectionDirectory conne
         if (body.UserIds is null || body.UserIds.Length > Limits.MaxSessionMembers || body.UserIds.Any(x => x == Guid.Empty || x == userId))
             throw ApiException.Invalid($"Choose up to {Limits.MaxSessionMembers} friends, excluding yourself.");
         var selected = body.UserIds.ToHashSet();
-        var most = (await plans.LimitsAsync(db, userId, ct)).SharePeople;
-        if (selected.Count > most) throw ApiException.OverLimit("sharePeople", most, $"You can share a session with at most {Limits.Count(most, "person", "people")}.");
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         if (!selected.SetEquals(await LockFriendshipsAsync(userId, [.. selected], ct))) throw ApiException.Forbidden("Share a session only with accepted friends.");
         var existing = await db.SessionMembers.Where(x => x.SessionId == id).ToListAsync(ct);
         if (selected.SetEquals(existing.Select(x => x.UserId))) return await DescribeAsync(session, userId, ct);
+        var added = selected.Except(existing.Select(x => x.UserId)).ToArray();
+        var most = (await plans.LimitsAsync(db, userId, ct)).SharePeople;
+        if (added.Length > 0 && selected.Count > most) throw ApiException.OverLimit("sharePeople", most, $"You can share a session with at most {Limits.Count(most, "person", "people")}.");
         var affected = existing.Select(x => x.UserId).Union(selected).Append(userId).ToArray();
         db.SessionMembers.RemoveRange(existing.Where(x => !selected.Contains(x.UserId)));
-        foreach (var recipient in selected.Except(existing.Select(x => x.UserId))) db.SessionMembers.Add(new SessionMember { SessionId = id, UserId = recipient });
+        foreach (var recipient in added) db.SessionMembers.Add(new SessionMember { SessionId = id, UserId = recipient });
         session.AuthorizationRevision = checked(session.AuthorizationRevision + 1);
         await db.SaveChangesAsync(ct); await transaction.CommitAsync(ct);
         await SessionAccess.RevokeAsync(db, connections, [session], ct);

@@ -38,12 +38,13 @@ public sealed class PlanTests(PostgresFixture postgres)
     }
 
     [Fact]
-    public async Task APlanLimitsProjectsPeopleAndSharesAndAnotherPlanLetsThemThrough()
+    public async Task APlanLimitsProjectsPeopleAndSharesAndAnotherPlanLetsThemThroughAndASmallerOneStillLetsPeopleGo()
     {
         var ct = TestContext.Current.CancellationToken;
         await using var store = await TestStore.CreateAsync(postgres);
         var alice = await store.UserAsync("alice"); var bob = await store.UserAsync("bob"); var carol = await store.UserAsync("carol");
-        await store.BefriendAsync(alice, bob); await store.BefriendAsync(alice, carol);
+        var dave = await store.UserAsync("dave");
+        await store.BefriendAsync(alice, bob); await store.BefriendAsync(alice, carol); await store.BefriendAsync(alice, dave);
         store.Plans = Catalog();
         var project = Guid.CreateVersion7();
         await store.Projects.CreateAsync(alice.User.Id, new(project, "Workspace"), ct);
@@ -60,7 +61,13 @@ public sealed class PlanTests(PostgresFixture postgres)
         (await store.Db.Users.FindAsync([alice.User.Id], ct))!.Plan = "unlimited"; await store.Db.SaveChangesAsync(ct);
         await store.Projects.CreateAsync(alice.User.Id, new(Guid.CreateVersion7(), "Second"), ct);
         await store.Projects.InviteAsync(project, alice.Approved, new(Guid.CreateVersion7(), carol.User.Id), ct);
-        await store.Sessions.ShareAsync(session, alice.User.Id, alice.Device.Id, new(incarnation, 1, [bob.User.Id, carol.User.Id]), ct);
+        await store.Sessions.ShareAsync(session, alice.User.Id, alice.Device.Id, new(incarnation, 1, [bob.User.Id, carol.User.Id, dave.User.Id]), ct);
+
+        (await store.Db.Users.FindAsync([alice.User.Id], ct))!.Plan = null; await store.Db.SaveChangesAsync(ct);
+        var left = await store.Sessions.ShareAsync(session, alice.User.Id, alice.Device.Id, new(incarnation, 2, [bob.User.Id, carol.User.Id]), ct);
+        Assert.DoesNotContain(dave.User.Id, left.SharedWith);
+        await store.RefusedAsync(403, "You can share a session with at most 1 person.",
+            () => store.Sessions.ShareAsync(session, alice.User.Id, alice.Device.Id, new(incarnation, 3, [bob.User.Id, dave.User.Id]), ct));
     }
 
     [Fact]
