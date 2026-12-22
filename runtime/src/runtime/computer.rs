@@ -41,8 +41,6 @@ pub(super) mod restore;
 mod terminal;
 mod wake;
 
-pub(crate) use publish::not_published;
-
 pub(super) type Dosi = crate::dosi::Engine;
 
 /// The state of a computer's part.

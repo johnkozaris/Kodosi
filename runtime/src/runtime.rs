@@ -75,13 +75,10 @@ mod wake;
 mod tests;
 
 pub(crate) use commands::sharing_changed;
+#[cfg(feature = "host")]
+pub(crate) use commands::{hosted_elsewhere, shared_with_project};
 pub use handle::RuntimeHandle;
 pub(crate) use sharing::Origin;
-#[cfg(feature = "host")]
-pub(crate) use {
-    commands::{hosted_elsewhere, shared_with_project},
-    here::not_published,
-};
 
 type DosiMessage = crate::dosi::Message;
 

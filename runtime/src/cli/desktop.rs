@@ -8,7 +8,12 @@ use clap::{Subcommand, ValueEnum};
 use desktop::{Action as Change, Batch, Direction, Failure, MAX_TEXT, Operation, Point};
 use serde_json::{Value, json};
 
-use super::{canvas, devices, link::Cli, print_json, print_text};
+use super::{
+    canvas, devices,
+    link::Cli,
+    print_json, print_text,
+    render::{rows, text},
+};
 use crate::{
     Error, Result,
     desktop::{DesktopReply, DesktopTool},
@@ -252,12 +257,10 @@ pub(super) async fn run(action: Action, cli: &mut Cli) -> Result<u8> {
         return outside(cli.json);
     };
     let entry = context.session(id).ok().or_else(|| {
-        context.latest.get("dosi.canvases")?["canvases"]
-            .as_array()?
-            .iter()
-            .find(|c| c["id"] == id.to_string())
+        let mut canvases = rows(context.latest("dosi.canvases"), "canvases");
+        canvases.find(|canvas| canvas["id"] == id.to_string())
     });
-    let Some(incarnation) = entry.and_then(|e| e["incarnationId"].as_str()) else {
+    let Some(incarnation) = entry.and_then(|entry| entry["incarnationId"].as_str()) else {
         return outside(cli.json);
     };
     let target =
@@ -384,119 +387,105 @@ async fn batch(cli: &mut Cli, target: &Value) -> Value {
 }
 
 fn output(result: &Value, json: bool) -> Result<u8> {
-    let code = result["code"].as_str();
-    let failed = code.is_some() || result["effect"] == "not_observed" || !result.is_object();
+    let failed =
+        !result.is_object() || result["code"].is_string() || result["effect"] == "not_observed";
     if json {
         print_json(result)?;
-        return Ok(u8::from(failed));
-    }
-
-    if let Some(steps) = result["steps"].as_array() {
-        for (i, step) in steps.iter().enumerate() {
-            print_text(&format!(
-                "Step {}: {} ({})",
-                i + 1,
-                step["effect"],
-                step["delivery"]
-            ))?;
-        }
-    }
-    if let Some(code) = code {
-        let recovery = match code {
-            "ambiguous_window" => {
-                "More than one window matches. Run desktop windows --find NAME, then desktop use @REF."
-            }
-            "window_not_found" | "target_gone" => {
-                "No matching window. Check desktop windows, then use the current title or @ref."
-            }
-            "no_window" => "Run desktop use APP to start.",
-            "sharing_off" => "The selected computer isn't sharing its desktop.",
-            "permission_required" => {
-                "Check Kodosi’s window-control permissions on the selected computer."
-            }
-            "recording_required" | "accessibility_required" => {
-                "Check the host's Screen Recording and Accessibility settings."
-            }
-            "busy" => "Another action or session is using this computer.",
-            "user_busy" => "No input sent. Let the user finish, then inspect again.",
-            "paused" => "Input paused. Run desktop wait-resume once, then use the new controls.",
-            "stopped" => "The user ended control. Do not reopen the window.",
-            "locked" => "The computer is locked. Wait for the owner to unlock it.",
-            "asleep" => "The selected computer is asleep. Wake it before trying again.",
-            "another_account" => "Another account is active. Wait for the owner to switch back.",
-            "window_identity_unavailable" => {
-                "Kodosi could not identify windows in this desktop session."
-            }
-            "stale_view" => "Inspect again. This reference or image is out of date.",
-            "offline" => "The selected computer is unavailable. No other computer was used.",
-            "unsupported" => "Open Kodosi on the host and check native window access.",
-            "outcome_unknown" => "An event may have landed. Inspect before deciding what to do.",
-            _ => "Desktop controls are only available to the running program in a private session.",
-        };
-        print_text(result["message"].as_str().unwrap_or(recovery))?;
     } else {
-        if let Some(computers) = result["computers"].as_array() {
-            print_text(&format!(
-                "Current: {}",
-                result["computer"]["name"].as_str().unwrap_or("here")
-            ))?;
-            for computer in computers {
-                print_text(&format!(
-                    "{}  {}",
-                    computer["device"].as_str().unwrap_or_default(),
-                    computer["name"].as_str().unwrap_or_default()
-                ))?;
-            }
-        }
-        if let Some(windows) = result["windows"].as_array() {
-            for window in windows {
-                print_text(&format!(
-                    "{}  {}  {}",
-                    window["ref"].as_str().unwrap_or_default(),
-                    window["app"].as_str().unwrap_or_default(),
-                    window["title"].as_str().unwrap_or_default()
-                ))?;
-            }
-        }
-        for key in ["state", "delivery", "effect", "view"] {
-            if let Some(value) = result[key].as_str() {
-                print_text(&format!("{key}: {value}"))?;
-            }
-        }
-        if let Some(controls) = result["controls"].as_array() {
-            for row in controls {
-                let mut context = Vec::new();
-                if row["read_only"] == true {
-                    context.push("read only".to_owned());
-                }
-                if let Some(enabled) = row["enabled"].as_bool() {
-                    context.push(if enabled { "enabled" } else { "disabled" }.to_owned());
-                }
-                if let Some(selected) = row["selected"].as_bool() {
-                    context.push(if selected { "selected" } else { "not selected" }.to_owned());
-                }
-                if let Some(parent) = row["parent"].as_str() {
-                    context.push(format!("parent {parent}"));
-                }
-                print_text(&format!(
-                    "{}  {}  {}  {}{}",
-                    row["ref"].as_str().unwrap_or_default(),
-                    row["role"],
-                    row["label"],
-                    row.get("value").map_or_else(String::new, Value::to_string),
-                    if context.is_empty() {
-                        String::new()
-                    } else {
-                        format!(" ({})", context.join(", "))
-                    }
-                ))?;
-            }
-            if result["partial"] == true {
-                print_text("Partial view. Narrow the search with --find.")?;
-            }
+        for line in shown(result) {
+            print_text(&line)?;
         }
     }
     Ok(u8::from(failed))
+}
+
+fn shown(result: &Value) -> Vec<String> {
+    let steps = rows(result, "steps").enumerate().map(|(at, step)| {
+        let (effect, delivery) = (&step["effect"], &step["delivery"]);
+        format!("Step {}: {effect} ({delivery})", at + 1)
+    });
+    let mut lines: Vec<_> = steps.collect();
+    if let Some(code) = result["code"].as_str() {
+        let reason = result["message"].as_str();
+        lines.push(reason.unwrap_or_else(|| recovery(code)).to_owned());
+        return lines;
+    }
+    if result["computers"].is_array() {
+        let current = result["computer"]["name"].as_str().unwrap_or("here");
+        lines.push(format!("Current: {current}"));
+    }
+    let computers = rows(result, "computers");
+    lines.extend(computers.map(|own| format!("{}  {}", text(own, "device"), text(own, "name"))));
+    lines.extend(rows(result, "windows").map(|window| {
+        let (app, title) = (text(window, "app"), text(window, "title"));
+        format!("{}  {app}  {title}", text(window, "ref"))
+    }));
+    for key in ["state", "delivery", "effect", "view"] {
+        lines.extend(result[key].as_str().map(|value| format!("{key}: {value}")));
+    }
+    lines.extend(rows(result, "controls").map(control));
+    if result["controls"].is_array() && result["partial"] == true {
+        lines.push("Partial view. Narrow the search with --find.".to_owned());
+    }
+    lines
+}
+
+fn recovery(code: &str) -> &'static str {
+    match code {
+        "ambiguous_window" => {
+            "More than one window matches. Run desktop windows --find NAME, then desktop use @REF."
+        }
+        "window_not_found" | "target_gone" => {
+            "No matching window. Check desktop windows, then use the current title or @ref."
+        }
+        "no_window" => "Run desktop use APP to start.",
+        "sharing_off" => "The selected computer isn't sharing its desktop.",
+        "permission_required" => {
+            "Check Kodosi’s window-control permissions on the selected computer."
+        }
+        "recording_required" | "accessibility_required" => {
+            "Check the host's Screen Recording and Accessibility settings."
+        }
+        "busy" => "Another action or session is using this computer.",
+        "user_busy" => "No input sent. Let the user finish, then inspect again.",
+        "paused" => "Input paused. Run desktop wait-resume once, then use the new controls.",
+        "stopped" => "The user ended control. Do not reopen the window.",
+        "locked" => "The computer is locked. Wait for the owner to unlock it.",
+        "asleep" => "The selected computer is asleep. Wake it before trying again.",
+        "another_account" => "Another account is active. Wait for the owner to switch back.",
+        "window_identity_unavailable" => {
+            "Kodosi could not identify windows in this desktop session."
+        }
+        "stale_view" => "Inspect again. This reference or image is out of date.",
+        "offline" => "The selected computer is unavailable. No other computer was used.",
+        "unsupported" => "Open Kodosi on the host and check native window access.",
+        "outcome_unknown" => "An event may have landed. Inspect before deciding what to do.",
+        _ => "Desktop controls are only available to the running program in a private session.",
+    }
+}
+
+fn control(row: &Value) -> String {
+    let either = |key: &str, yes: &str, no: &str| {
+        let word = row[key].as_bool().map(|is| if is { yes } else { no });
+        word.map(str::to_owned)
+    };
+    let notes = [
+        (row["read_only"] == true).then(|| "read only".to_owned()),
+        either("enabled", "enabled", "disabled"),
+        either("selected", "selected", "not selected"),
+        row["parent"]
+            .as_str()
+            .map(|parent| format!("parent {parent}")),
+    ];
+    let notes: Vec<_> = notes.into_iter().flatten().collect();
+    let value = row.get("value").map_or_else(String::new, Value::to_string);
+    let (role, label) = (&row["role"], &row["label"]);
+    let line = format!("{}  {role}  {label}  {value}", text(row, "ref"));
+    if notes.is_empty() {
+        line
+    } else {
+        format!("{line} ({})", notes.join(", "))
+    }
 }
 
 #[cfg(test)]
