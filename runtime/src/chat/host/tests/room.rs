@@ -3,7 +3,7 @@ use std::{path::PathBuf, sync::Arc, time::Duration};
 use base64::Engine as _;
 use tokio::sync::{oneshot, watch};
 
-use super::{super::room::Asked, *};
+use super::*;
 use crate::{agents, canvas::PipeEnds};
 
 /// The chat of a session with the link of its agent, and Sam, who looks at it.
@@ -81,45 +81,19 @@ impl Room {
 
     async fn hears(&mut self, events: Vec<Value>) -> bool {
         self.batch += 1;
-        let (reply, heard) = oneshot::channel();
-        let (link, batch) = (self.link.to_owned(), self.batch);
-        self.job(Job::Events {
-            link,
-            batch,
-            events,
-            process_session: None,
-            reply,
-        })
-        .await;
-        heard.await.expect("an answer")
-    }
-
-    async fn job(&self, job: Job) {
-        let jobs = self.chat.jobs().upgrade().expect("the chat");
-        drop(jobs.send(job).await);
+        let link = self.link.to_owned();
+        self.chat.hear(link, self.batch, events, None).await
     }
 
     /// What there is for the agent.
     async fn commands(&self) -> Vec<Value> {
-        let (reply, next) = oneshot::channel();
-        self.job(Job::Next {
-            link: self.link.into(),
-            reply,
-        })
-        .await;
+        let next = self.chat.next(self.link.into()).await;
         let next = tokio::time::timeout(Duration::from_secs(5), next).await;
-        next.expect("commands in time").unwrap().unwrap()
+        next.expect("commands in time").expect("the chat follows")
     }
 
-    async fn decision(&self, link: &str, ask: &str) -> oneshot::Receiver<Asked> {
-        let (reply, asked) = oneshot::channel();
-        self.job(Job::Ask {
-            link: link.into(),
-            ask: ask.into(),
-            reply,
-        })
-        .await;
-        asked
+    async fn decision(&self, link: &str, ask: &str) -> oneshot::Receiver<Value> {
+        self.chat.decision(link.into(), ask.into()).await
     }
 
     /// The chat as someone who opens it now sees it.
@@ -226,17 +200,14 @@ async fn an_agent_reaches_the_chat_of_its_session_at_the_addresses_that_the_sess
 #[tokio::test]
 async fn only_the_session_s_own_program_names_the_conversation_that_its_app_shows() {
     let room = Room::of("claude").await;
-    let shown = |process_session| Job::AppShows {
-        conversation: Some("shown".to_owned()),
-        process_session: Some(process_session),
+    let shows = |program| {
+        room.chat
+            .shows(Some("shown".to_owned()), None, Some(program))
     };
-    room.job(Job::Terminal {
-        process_session: 40,
-    })
-    .await;
-    room.job(shown(41)).await;
+    room.chat.runs_in(40).await;
+    shows(41).await;
     assert_eq!(room.chat.app_conversation().await, None);
-    room.job(shown(40)).await;
+    shows(40).await;
     assert_eq!(room.chat.app_conversation().await.as_deref(), Some("shown"));
 }
 
@@ -473,16 +444,13 @@ async fn an_answer_goes_once_to_the_question_that_the_person_saw() {
     assert!(first.try_recv().is_err() && second.try_recv().is_err());
 
     room.hears(vec![json!({"k":"releaseAsk","ask":"a"})]).await;
-    assert!(matches!(first.await, Ok(Asked::Closed)));
+    assert!(first.await.is_err());
     assert_eq!(room.seen().await.asks, asks[1..]);
     drop(second);
     send(&room.sam, &answer(&asks[0], ChatAnswer::Allow)).await;
     send(&room.sam, &answer(&asks[1], ChatAnswer::Allow)).await;
     room.says("").await;
-    let hears = |asked: Result<Asked, _>| match asked {
-        Ok(Asked::Decision(decision)) => Some(decision["behavior"] == "allow"),
-        Ok(Asked::Closed) | Err(_) => None,
-    };
+    let hears = |decision: Result<Value, _>| Some(decision.ok()?["behavior"] == "allow");
     assert_eq!(hears(room.decision("stale", "b").await.await), None);
     assert_eq!(hears(room.decision("current", "a").await.await), None);
     assert_eq!(hears(room.decision("current", "b").await.await), Some(true));
