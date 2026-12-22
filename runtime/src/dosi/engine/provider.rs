@@ -119,8 +119,8 @@ impl Engine {
         self.save();
         let pick = self.saved.setup.pick(key.agent);
         let system_prompt = folder::system_prompt(
-            &self.text(DosiFile::Instructions),
-            &self.text(DosiFile::Memory),
+            self.text(DosiFile::Instructions),
+            self.text(DosiFile::Memory),
             self.skills_text.as_deref().unwrap_or_default(),
         );
         let launch = adapter.launch(

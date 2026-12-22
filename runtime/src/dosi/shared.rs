@@ -8,10 +8,6 @@ use super::{
     outbox::Outbox,
     store::Store,
 };
-#[cfg(feature = "host")]
-use super::{
-    DosiFile, Failure, PerFile, WorkspaceEdit, WorkspaceResult, WorkspaceWrite, saves::PendingSave,
-};
 use crate::network::Backoff;
 
 const REASONING_BYTES: usize = 8 * 1024;
@@ -35,8 +31,6 @@ pub(super) struct Written {
 pub(super) struct Again {
     pub write: Option<DosiRecord>,
     pub sync: Option<u64>,
-    #[cfg(feature = "host")]
-    pub saves: Vec<WorkspaceWrite>,
 }
 
 pub(super) struct Shared {
@@ -51,8 +45,6 @@ pub(super) struct Shared {
     heard: u64,
     reading: Reading,
     pub outbox: Outbox,
-    #[cfg(feature = "host")]
-    saves: PerFile<PendingSave>,
     pub replacing: bool,
     backoff: Backoff,
 }
@@ -73,8 +65,6 @@ impl Shared {
             heard: 0,
             reading: Reading::Idle,
             outbox: store.outbox(user, device),
-            #[cfg(feature = "host")]
-            saves: PerFile::of(|file| PendingSave::open(store, user, file)),
             replacing: false,
             backoff: Backoff::new(),
         }
@@ -160,62 +150,6 @@ impl Shared {
         self.replacing = true;
         self.reading = Reading::Idle;
         self.outbox.reset();
-        #[cfg(feature = "host")]
-        for file in DosiFile::ALL {
-            self.saves[file].reset();
-        }
-    }
-
-    #[cfg(feature = "host")]
-    pub(super) fn save(
-        &mut self,
-        edit: WorkspaceEdit,
-        from_settings: bool,
-    ) -> std::io::Result<Option<WorkspaceWrite>> {
-        let save = &mut self.saves[edit.file];
-        save.stage(edit, from_settings)?;
-        Ok(if self.replacing { None } else { save.next() })
-    }
-
-    #[cfg(feature = "host")]
-    pub(super) fn saved(
-        &mut self,
-        edit: &WorkspaceEdit,
-        result: Result<WorkspaceResult, Failure>,
-    ) -> Option<WorkspaceWrite> {
-        self.saves[edit.file].saved(edit, result)
-    }
-
-    #[cfg(feature = "host")]
-    pub(super) fn workspace_saves(&mut self) -> Vec<WorkspaceWrite> {
-        if self.replacing {
-            return Vec::new();
-        }
-        DosiFile::ALL
-            .into_iter()
-            .filter_map(|file| self.saves[file].next())
-            .collect()
-    }
-
-    #[cfg(feature = "host")]
-    pub(super) fn problem(&self, file: DosiFile) -> Option<crate::text::Text> {
-        self.saves[file].problem()
-    }
-
-    /// Leaves in the log what this computer takes over, and names the files that the server
-    /// does not have although it was read from its start.
-    #[cfg(feature = "host")]
-    pub(super) fn workspace(&mut self, log: &mut super::DosiLog) -> Vec<DosiFile> {
-        let mut missing = Vec::new();
-        for file in DosiFile::ALL {
-            let save = &mut self.saves[file];
-            match log.files[file].take() {
-                Some(text) => log.files[file] = save.receive(text, log.sequence),
-                None if self.synced.is_none() && !save.waits() => missing.push(file),
-                None => {}
-            }
-        }
-        missing
     }
 
     pub(super) fn retry(&mut self) -> Again {
@@ -223,12 +157,7 @@ impl Shared {
         let wanted =
             self.reading == Reading::Wanted || (self.reading == Reading::Idle && self.needs_sync());
         let sync = wanted.then(|| self.sync()).flatten();
-        Again {
-            write,
-            sync,
-            #[cfg(feature = "host")]
-            saves: self.workspace_saves(),
-        }
+        Again { write, sync }
     }
 
     pub(super) fn backoff(&mut self) -> Duration {

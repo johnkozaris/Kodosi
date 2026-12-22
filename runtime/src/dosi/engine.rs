@@ -12,9 +12,8 @@ use uuid::Uuid;
 use super::{
     AGENTS, DosiAgent, DosiBody, DosiComputer, DosiFile, DosiFound, DosiItem, DosiLive,
     DosiLiveItem, DosiQueued, DosiRecord, DosiSnapshot, DosiState, DosiTone, DosiVoice, PerFile,
-    SharedText, WorkspaceEdit,
     adapters::Adapter,
-    chat::{Account, Chat, Heard, Message, Output},
+    chat::{Account, Chat, Failure, Heard, Message, Output},
     conversation, expression, folder, live,
     process::Child,
 };
@@ -196,7 +195,7 @@ pub(crate) struct Engine {
     process: Option<Running>,
     processes: u64,
     token: String,
-    files: PerFile<workspace::FileState>,
+    files: PerFile<workspace::File>,
     skills_text: Option<String>,
     told: live::Book,
     pub(crate) transcript: Option<String>,
@@ -293,7 +292,7 @@ impl Engine {
             self.saved.mirrored_user = user;
             self.save();
         }
-        self.chat.resume_workspace(out);
+        self.send_saves(out);
     }
 
     fn quiet(&mut self) {
@@ -373,8 +372,8 @@ impl Engine {
                 picks: AGENTS.map(|agent| self.saved.setup.pick(agent)).to_vec(),
             },
             agents: self.agents.clone(),
-            instructions_edited: self.files.instructions.edited,
-            memory_edited: self.files.memory.edited,
+            instructions_edited: self.files.instructions.text.is_some(),
+            memory_edited: self.files.memory.text.is_some(),
             instructions_problem: self.file_problem(DosiFile::Instructions),
             memory_problem: self.file_problem(DosiFile::Memory),
             folder: self.folder.to_string_lossy().into_owned(),
@@ -522,25 +521,18 @@ impl Engine {
         match message {
             Message::Written { generation, result } => self.chat.written(generation, result, out),
             Message::Synced { generation, result } => {
-                let Some(mut synced) = self.chat.synced(generation, result, out) else {
-                    return;
-                };
-                self.heard(synced.heard, out);
-                for file in DosiFile::ALL {
-                    if let Some(SharedText { text }) = synced.files[file].take()
-                        && let Err(error) = self.adopt(&WorkspaceEdit { file, text }, &[], out)
-                    {
-                        tracing::warn!(%error, file = file.name(), "Dosi's file from another computer was not kept");
-                    }
-                }
+                self.synced(generation, result, out);
                 self.advance(out);
             }
             Message::Saved {
                 generation,
                 edit,
                 result,
-            } => self.chat.saved(generation, &edit, result, out),
-            Message::Retry { generation } => self.chat.retry(generation, out),
+            } => self.saved(generation, &edit, result, out),
+            Message::Retry { generation } => {
+                self.chat.retry(generation, out);
+                self.send_saves(out);
+            }
             Message::Gone { generation, turn } => {
                 if self.chat.gone(generation, &turn, out) {
                     self.advance(out);
@@ -553,8 +545,10 @@ impl Engine {
     fn heard(&mut self, heard: Vec<Heard>, out: &mut Output) {
         for heard in heard {
             match heard {
-                Heard::RecordsLost => self.quiet(),
-                Heard::Missing(file) => self.offer(file, out),
+                Heard::RecordsLost => {
+                    self.quiet();
+                    self.forget_sent_files();
+                }
                 Heard::ConversationReplaced => self.replaced(out),
                 Heard::Stopped(turn) => {
                     let running = self
@@ -808,6 +802,7 @@ impl Engine {
     pub(crate) fn retry_now(&mut self, out: &mut Output) {
         self.check_fresh();
         self.chat.retry_now(out);
+        self.send_saves(out);
     }
 
     pub(crate) fn check_fresh(&mut self) -> bool {

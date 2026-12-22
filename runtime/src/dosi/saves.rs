@@ -117,11 +117,7 @@ impl PendingSave {
         Some(write.clone())
     }
 
-    pub(super) fn saved(
-        &mut self,
-        edit: &WorkspaceEdit,
-        result: Result<WorkspaceResult, Failure>,
-    ) -> Option<WorkspaceWrite> {
+    pub(super) fn saved(&mut self, edit: &WorkspaceEdit, result: Result<WorkspaceResult, Failure>) {
         self.sending = None;
         match result {
             Ok(WorkspaceResult::Confirmed(sequence)) => {
@@ -139,9 +135,8 @@ impl PendingSave {
                             "{name} could not be saved.",
                             name = edit.file.name()
                         )));
-                        return None;
                     }
-                    return self.next();
+                    return;
                 }
                 self.latest = None;
                 if let Err(error) = std::fs::remove_file(&self.path)
@@ -154,19 +149,14 @@ impl PendingSave {
                 self.base = current;
                 self.problem = Some(SaveProblem::Conflict);
             }
-            Err(failure) if !failure.retry => {
-                if self
-                    .latest
-                    .as_ref()
-                    .is_some_and(|write| write.edit != *edit)
-                {
-                    return self.next();
-                }
+            Err(failure)
+                if !failure.retry
+                    && self.latest.as_ref().is_none_or(|write| write.edit == *edit) =>
+            {
                 self.problem = Some(SaveProblem::Rejected(failure.message));
             }
             Err(_) => {}
         }
-        None
     }
 
     /// The text of another computer, unless an edit of this one is still on its way.

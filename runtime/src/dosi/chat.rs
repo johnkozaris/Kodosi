@@ -10,7 +10,7 @@ use uuid::Uuid;
 
 use super::{
     DosiAsk, DosiBody, DosiComputer, DosiConversation, DosiEntry, DosiItem, DosiLive, DosiLog,
-    DosiPage, DosiRecord, DosiRemote, DosiSnapshot, DosiState, DosiVoice, PerFile, SharedText,
+    DosiPage, DosiRecord, DosiRemote, DosiSnapshot, DosiState, DosiVoice,
     conversation::{self, Conversation, Delivery},
     live,
     outbox::Failed,
@@ -18,7 +18,7 @@ use super::{
     store::{Book, Marks, Store},
 };
 #[cfg(feature = "host")]
-use super::{DosiFile, WorkspaceEdit, WorkspaceResult, WorkspaceWrite};
+use super::{WorkspaceEdit, WorkspaceResult, WorkspaceWrite};
 use crate::{Error, Result, network};
 
 mod asks;
@@ -92,19 +92,8 @@ pub(crate) struct Account {
     pub computer: String,
 }
 
-#[cfg_attr(
-    feature = "phone",
-    expect(dead_code, reason = "only a computer acts on what the server tells")
-)]
-pub(super) struct Synced {
-    pub heard: Vec<Heard>,
-    pub files: PerFile<Option<SharedText>>,
-}
-
 pub(super) enum Heard {
     RecordsLost,
-    #[cfg(feature = "host")]
-    Missing(DosiFile),
     ConversationReplaced,
     #[cfg_attr(
         feature = "phone",
