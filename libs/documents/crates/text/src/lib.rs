@@ -1,4 +1,5 @@
 pub mod diff;
+mod look;
 mod map;
 pub mod merge;
 mod node;
@@ -8,6 +9,7 @@ mod schema;
 mod selection;
 mod step;
 
+pub use look::RunLook;
 pub use map::StepMap;
 pub use node::{Attrs, Fragment, Mark, Node, Slice};
 pub use resolved::ResolvedPos;

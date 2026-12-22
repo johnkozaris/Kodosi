@@ -7,13 +7,13 @@ use document::{Assets, Hash, Unwritable, hash_from_hex, hex};
 use package::{Package, Parts, RELATIONSHIPS, Relation, escape, namespaces_of, rewrite, tag_name};
 use roxmltree::Node as Xml;
 use serde_json::Value;
-use text::{Mark, Node};
+use text::{Mark, Node, RunLook};
 
 use crate::{
     model::{Model, schema},
     read::{
-        MAIN_PART, ParagraphLook, RunLook, is_word, is_word_attribute, paragraph_look,
-        picture_relation, run_look, word_attribute, word_child,
+        MAIN_PART, ParagraphLook, is_word, is_word_attribute, paragraph_look, picture_relation,
+        run_look, word_attribute, word_child,
     },
 };
 
@@ -290,27 +290,6 @@ pub(crate) fn write(model: &Model, file: &[u8], assets: &Assets) -> Result<Vec<u
 
 fn text_attr<'n>(node: &'n Node, name: &str) -> Option<&'n str> {
     node.attrs().get(name).and_then(Value::as_str)
-}
-
-fn look_of(marks: &[Mark]) -> RunLook {
-    let style = schema().mark_in("textStyle", marks);
-    let value = |name: &str| {
-        style
-            .and_then(|mark| mark.text_attr(name))
-            .map(str::to_owned)
-    };
-    RunLook {
-        bold: schema().mark_in("bold", marks).is_some(),
-        italic: schema().mark_in("italic", marks).is_some(),
-        underline: schema().mark_in("underline", marks).is_some(),
-        strike: schema().mark_in("strike", marks).is_some(),
-        superscript: schema().mark_in("superscript", marks).is_some(),
-        subscript: schema().mark_in("subscript", marks).is_some(),
-        color: value("color"),
-        size: value("size"),
-        font: value("font"),
-        highlight: value("highlight"),
-    }
 }
 
 #[derive(PartialEq, Eq, Clone)]
@@ -635,7 +614,7 @@ impl Out<'_> {
     }
 
     fn run_props(&self, marks: &[Mark]) -> Result<String, String> {
-        let wanted = look_of(marks);
+        let wanted = RunLook::of(schema(), marks);
         let raw = match schema()
             .mark_in("run", marks)
             .and_then(|mark| mark.text_attr("props"))

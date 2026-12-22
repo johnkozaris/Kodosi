@@ -4,7 +4,7 @@ use document::{Assets, Unreadable, hex, short_hash};
 use package::{Package, Relation, relation_id};
 use roxmltree::Node as Xml;
 use serde_json::{Value, json};
-use text::{Fragment, Mark, Node};
+use text::{Fragment, Mark, Node, RunLook};
 
 use crate::{
     model::{Model, Source, schema},
@@ -47,20 +47,6 @@ pub(crate) fn word_attribute<'a>(node: Xml<'a, '_>, name: &str) -> Option<&'a st
 
 fn truth(value: Option<&str>) -> bool {
     !matches!(value, Some("0" | "false" | "off"))
-}
-
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub(crate) struct RunLook {
-    pub bold: bool,
-    pub italic: bool,
-    pub underline: bool,
-    pub strike: bool,
-    pub superscript: bool,
-    pub subscript: bool,
-    pub color: Option<String>,
-    pub size: Option<String>,
-    pub font: Option<String>,
-    pub highlight: Option<String>,
 }
 
 pub(crate) fn run_look(properties: Xml<'_, '_>) -> RunLook {
@@ -427,7 +413,7 @@ impl<'input> Reader<'_, 'input> {
                 "run",
                 Some(&json!({ "props": props })),
             )?);
-            marks.extend(look_marks(&run_look(properties))?);
+            marks.extend(run_look(properties).marks(schema())?);
         }
         for child in children {
             if is_word(child, "t") || is_word(child, "delText") {
@@ -618,39 +604,6 @@ fn with_marks(name: &str, marks: &[Mark]) -> Result<Node, text::Failed> {
 
 fn change_mark(name: &str, element: Xml<'_, '_>) -> Result<Mark, text::Failed> {
     Mark::named(schema(), name, Some(&change_attrs(element)))
-}
-
-pub(crate) fn look_marks(look: &RunLook) -> Result<Vec<Mark>, text::Failed> {
-    let mut marks = Vec::new();
-    for (on, name) in [
-        (look.bold, "bold"),
-        (look.italic, "italic"),
-        (look.underline, "underline"),
-        (look.strike, "strike"),
-        (look.superscript, "superscript"),
-        (look.subscript, "subscript"),
-    ] {
-        if on {
-            marks.push(Mark::named(schema(), name, None)?);
-        }
-    }
-    if look.color.is_some()
-        || look.size.is_some()
-        || look.font.is_some()
-        || look.highlight.is_some()
-    {
-        marks.push(Mark::named(
-            schema(),
-            "textStyle",
-            Some(&json!({
-                "color": look.color,
-                "size": look.size,
-                "font": look.font,
-                "highlight": look.highlight,
-            })),
-        )?);
-    }
-    Ok(marks)
 }
 
 fn all_text(element: Xml<'_, '_>) -> String {

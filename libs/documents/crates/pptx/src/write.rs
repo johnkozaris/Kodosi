@@ -10,12 +10,12 @@ use package::{
 };
 use roxmltree::{Document, Node as Xml};
 use serde_json::Value;
-use text::{Mark, Node};
+use text::{Mark, Node, RunLook};
 
 use crate::{
     blank::{DRAWING, MAIN, SLIDE_TYPE, layout_link, slide_xml},
     model::{Model, Shape, Slide, schema},
-    read::{self, PRESENTATION, RunLook, local, name_end, run_look},
+    read::{self, PRESENTATION, local, name_end, run_look},
 };
 
 const PRESENTATION_RELATIONS: &str = "ppt/_rels/presentation.xml.rels";
@@ -31,23 +31,6 @@ const FILLS: [&str; 6] = [
 
 fn failed(error: impl std::fmt::Display) -> Unwritable {
     Unwritable(error.to_string())
-}
-
-fn look_of(marks: &[Mark]) -> RunLook {
-    let style = schema().mark_in("textStyle", marks);
-    let value = |name: &str| {
-        style
-            .and_then(|mark| mark.text_attr(name))
-            .map(str::to_owned)
-    };
-    RunLook {
-        bold: schema().mark_in("bold", marks).is_some(),
-        italic: schema().mark_in("italic", marks).is_some(),
-        underline: schema().mark_in("underline", marks).is_some(),
-        color: value("color"),
-        size: value("size"),
-        font: value("font"),
-    }
 }
 
 fn fill_xml(color: &str) -> String {
@@ -95,7 +78,7 @@ impl Out<'_> {
     }
 
     fn run_props(&self, marks: &[Mark]) -> Result<String, String> {
-        let wanted = look_of(marks);
+        let wanted = RunLook::of(schema(), marks);
         let raw = match schema()
             .mark_in("run", marks)
             .and_then(|mark| mark.text_attr("props"))
