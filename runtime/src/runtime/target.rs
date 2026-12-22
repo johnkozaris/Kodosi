@@ -1,8 +1,9 @@
 //! A session as the thing that a command reaches, here or on another computer.
 
-use std::{path::PathBuf, pin::Pin, time::Duration};
+use std::{path::PathBuf, time::Duration};
 
 use bytes::Bytes;
+use futures_util::future::BoxFuture;
 use uuid::Uuid;
 
 use super::{Runtime, input::input_failure};
@@ -11,7 +12,8 @@ use crate::terminal::TerminalSession;
 use crate::{
     Error, Result,
     network::TerminalControl,
-    terminal::{RemoteTerminal, Subscription, TerminalPixelGeometry, TerminalSize},
+    terminal::{Answer, RemoteTerminal, Subscription, TerminalPixelGeometry, TerminalSize},
+    text::Text,
 };
 
 #[derive(Clone)]
@@ -29,7 +31,7 @@ impl CanvasTarget {
         &self,
         path: PathBuf,
         page: bool,
-    ) -> Pin<Box<dyn Future<Output = std::result::Result<String, crate::text::Text>> + Send>> {
+    ) -> BoxFuture<'static, std::result::Result<String, Text>> {
         let target = self.clone();
         Box::pin(async move {
             let file = crate::terminal::SentFile::read(path, false)
@@ -56,12 +58,7 @@ impl CanvasTarget {
     pub(super) fn canvas(
         &self,
         request: crate::canvas::CanvasRequest,
-    ) -> Pin<
-        Box<
-            dyn Future<Output = std::result::Result<crate::canvas::CanvasAnswer, crate::text::Text>>
-                + Send,
-        >,
-    > {
+    ) -> BoxFuture<'static, std::result::Result<crate::canvas::CanvasAnswer, Text>> {
         match self {
             #[cfg(feature = "host")]
             Self::Here { canvas, .. } => {
@@ -96,7 +93,7 @@ impl CanvasTarget {
         name: String,
         person: Option<String>,
         consumer: Uuid,
-    ) -> Pin<Box<dyn Future<Output = Result<crate::canvas::PipeEnds>> + Send>> {
+    ) -> Answer<crate::canvas::PipeEnds> {
         match self {
             #[cfg(feature = "host")]
             Self::Here { canvas, chat } => {
@@ -111,10 +108,7 @@ impl CanvasTarget {
                     .map_err(Error::Text)
                 })
             }
-            Self::Remote(terminal) => {
-                let opened = terminal.document(pipe, key, name);
-                Box::pin(opened)
-            }
+            Self::Remote(terminal) => terminal.document(pipe, key, name),
         }
     }
 }
@@ -135,49 +129,35 @@ impl TerminalTarget {
         }
     }
 
-    pub(super) fn subscribe(&self) -> Pin<Box<dyn Future<Output = Result<Subscription>> + Send>> {
+    pub(super) fn subscribe(&self) -> Answer<Subscription> {
         match self {
             #[cfg(feature = "host")]
-            Self::Local(terminal) => Box::pin(terminal.subscribe()),
-            Self::Remote(terminal) => Box::pin(terminal.subscribe()),
+            Self::Local(terminal) => terminal.subscribe(),
+            Self::Remote(terminal) => terminal.subscribe(),
         }
     }
 
-    pub(super) fn checkpoint(
-        &self,
-        connection: Uuid,
-    ) -> Pin<Box<dyn Future<Output = Result<crate::network::CheckpointCut>> + Send>> {
+    pub(super) fn checkpoint(&self, connection: Uuid) -> Answer<crate::network::CheckpointCut> {
         match self {
             #[cfg(feature = "host")]
-            Self::Local(terminal) => Box::pin(terminal.checkpoint(connection)),
-            Self::Remote(terminal) => Box::pin(terminal.checkpoint(connection)),
+            Self::Local(terminal) => terminal.checkpoint(connection),
+            Self::Remote(terminal) => terminal.checkpoint(connection),
         }
     }
 
-    pub(super) fn focus(
-        &self,
-        connection: Uuid,
-        focused: bool,
-        returning: bool,
-    ) -> Pin<Box<dyn Future<Output = Result<()>> + Send>> {
+    pub(super) fn focus(&self, connection: Uuid, focused: bool, returning: bool) -> Answer<()> {
         match self {
             #[cfg(feature = "host")]
-            Self::Local(terminal) => Box::pin(terminal.focus(connection, focused, returning)),
-            Self::Remote(terminal) => {
-                let result = terminal.focus(connection, focused, returning);
-                Box::pin(async move { result.await.map(|_| ()) })
-            }
+            Self::Local(terminal) => terminal.focus(connection, focused, returning),
+            Self::Remote(terminal) => terminal.focus(connection, focused, returning),
         }
     }
 
-    pub(super) fn read(
-        &self,
-        history: bool,
-    ) -> Pin<Box<dyn Future<Output = Result<String>> + Send>> {
+    pub(super) fn read(&self, history: bool) -> Answer<String> {
         match self {
             #[cfg(feature = "host")]
-            Self::Local(terminal) => Box::pin(terminal.read(history)),
-            Self::Remote(terminal) => Box::pin(terminal.read(history)),
+            Self::Local(terminal) => terminal.read(history),
+            Self::Remote(terminal) => terminal.read(history),
         }
     }
 
@@ -234,15 +214,7 @@ impl TerminalTarget {
                             .map_err(Error::before_send)?,
                     );
                 }
-                let result = terminal
-                    .control(
-                        None,
-                        TerminalControl::Paste {
-                            names,
-                            text: text.to_owned(),
-                        },
-                    )
-                    .await?;
+                let result = terminal.paste(names, text.to_owned()).await?;
                 if result["accepted"] == true {
                     Ok(())
                 } else if let Some(message) = result.get("refused") {
@@ -254,22 +226,15 @@ impl TerminalTarget {
         }
     }
 
-    pub(super) fn send_input(
-        &self,
-        bytes: Bytes,
-    ) -> Pin<Box<dyn Future<Output = Result<()>> + Send>> {
+    pub(super) fn send_input(&self, bytes: Bytes) -> Answer<()> {
         match self {
             #[cfg(feature = "host")]
-            Self::Local(terminal) => Box::pin(terminal.send_input(bytes)),
-            Self::Remote(terminal) => Box::pin(terminal.send_input(bytes)),
+            Self::Local(terminal) => terminal.send_input(bytes),
+            Self::Remote(terminal) => terminal.send_input(bytes),
         }
     }
 
-    pub(super) fn type_line(
-        &self,
-        text: String,
-        message: bool,
-    ) -> Pin<Box<dyn Future<Output = Result<()>> + Send>> {
+    pub(super) fn type_line(&self, text: String, message: bool) -> Answer<()> {
         let target = self.clone();
         Self::type_with(text, message, move |bytes, delivery| {
             target.write(bytes, message.then_some(delivery))
@@ -280,7 +245,7 @@ impl TerminalTarget {
         text: String,
         message: bool,
         write: impl Fn(Bytes, Uuid) -> F + Send + 'static,
-    ) -> Pin<Box<dyn Future<Output = Result<()>> + Send>> {
+    ) -> Answer<()> {
         let delivery = Uuid::now_v7();
         let typed = write(Bytes::from(text), delivery);
         Box::pin(async move {
@@ -296,85 +261,51 @@ impl TerminalTarget {
         })
     }
 
-    pub(super) fn write(
-        &self,
-        bytes: Bytes,
-        delivery: Option<Uuid>,
-    ) -> Pin<Box<dyn Future<Output = Result<()>> + Send>> {
+    pub(super) fn write(&self, bytes: Bytes, delivery: Option<Uuid>) -> Answer<()> {
         let Some(delivery) = delivery else {
             return self.send_input(bytes);
         };
         match self {
             #[cfg(feature = "host")]
-            Self::Local(terminal) => Box::pin(terminal.message(bytes, delivery)),
-            Self::Remote(terminal) => {
-                let result = terminal.control(
-                    None,
-                    TerminalControl::Message {
-                        delivery,
-                        bytes: bytes.to_vec(),
-                    },
-                );
-                Box::pin(async move { result.await.map(|_| ()) })
-            }
+            Self::Local(terminal) => terminal.message(bytes, delivery),
+            Self::Remote(terminal) => terminal.tell(TerminalControl::Message {
+                delivery,
+                bytes: bytes.to_vec(),
+            }),
         }
     }
 
-    pub(super) fn change_agent(
-        &self,
-        change: crate::agents::AgentSettings,
-    ) -> Pin<Box<dyn Future<Output = Result<()>> + Send>> {
+    pub(super) fn change_agent(&self, change: crate::agents::AgentSettings) -> Answer<()> {
+        self.tell_other_computer(TerminalControl::Agent {
+            change: Box::new(change),
+        })
+    }
+
+    pub(super) fn ask_changes(&self) -> Answer<()> {
+        self.tell_other_computer(TerminalControl::Changes)
+    }
+
+    fn tell_other_computer(&self, control: TerminalControl) -> Answer<()> {
         match self {
             #[cfg(feature = "host")]
-            Self::Local(_) => Box::pin(async {
-                Err(Error::Invalid(
-                    "expected a terminal on another computer".to_owned(),
-                ))
-            }),
-            Self::Remote(terminal) => {
-                let result = terminal.control(
-                    None,
-                    TerminalControl::Agent {
-                        change: Box::new(change),
-                    },
-                );
-                Box::pin(async move { result.await.map(|_| ()) })
-            }
+            Self::Local(_) => crate::terminal::refused(Error::Invalid(
+                "expected a terminal on another computer".to_owned(),
+            )),
+            Self::Remote(terminal) => terminal.tell(control),
         }
     }
 
-    pub(super) fn ask_changes(&self) -> Pin<Box<dyn Future<Output = Result<()>> + Send>> {
-        match self {
-            #[cfg(feature = "host")]
-            Self::Local(_) => Box::pin(async {
-                Err(Error::Invalid(
-                    "expected a terminal on another computer".to_owned(),
-                ))
-            }),
-            Self::Remote(terminal) => {
-                let result = terminal.control(None, TerminalControl::Changes);
-                Box::pin(async move { result.await.map(|_| ()) })
-            }
-        }
-    }
-
-    pub(super) fn end(&self, closing: bool) -> Pin<Box<dyn Future<Output = Result<()>> + Send>> {
+    pub(super) fn end(&self, closing: bool) -> Answer<()> {
         match self {
             #[cfg(feature = "host")]
             Self::Local(terminal) if closing => Box::pin(terminal.close()),
             #[cfg(feature = "host")]
-            Self::Local(terminal) => Box::pin(terminal.interrupt()),
-            Self::Remote(terminal) => {
-                let result = terminal.control(
-                    None,
-                    if closing {
-                        TerminalControl::Close
-                    } else {
-                        TerminalControl::Interrupt
-                    },
-                );
-                Box::pin(async move { result.await.map(|_| ()) })
-            }
+            Self::Local(terminal) => terminal.interrupt(),
+            Self::Remote(terminal) => terminal.tell(if closing {
+                TerminalControl::Close
+            } else {
+                TerminalControl::Interrupt
+            }),
         }
     }
 
@@ -384,27 +315,11 @@ impl TerminalTarget {
         size: TerminalSize,
         geometry: Option<TerminalPixelGeometry>,
         claim: bool,
-    ) -> Pin<Box<dyn Future<Output = Result<()>> + Send>> {
+    ) -> Answer<()> {
         match self {
             #[cfg(feature = "host")]
-            Self::Local(terminal) => Box::pin(terminal.resize(connection, size, geometry, claim)),
-            Self::Remote(terminal) => {
-                let result = terminal.control(
-                    Some(connection),
-                    TerminalControl::Resize {
-                        rows: size.rows(),
-                        cols: size.cols(),
-                        width_pixels: geometry.map_or(0, TerminalPixelGeometry::width_pixels),
-                        height_pixels: geometry.map_or(0, TerminalPixelGeometry::height_pixels),
-                        cell_width_pixels: geometry
-                            .map_or(0, TerminalPixelGeometry::cell_width_pixels),
-                        cell_height_pixels: geometry
-                            .map_or(0, TerminalPixelGeometry::cell_height_pixels),
-                        claim,
-                    },
-                );
-                Box::pin(async move { result.await.map(|_| ()) })
-            }
+            Self::Local(terminal) => terminal.resize(connection, size, geometry, claim),
+            Self::Remote(terminal) => terminal.resize(connection, size, geometry, claim),
         }
     }
 }
@@ -504,7 +419,7 @@ impl Runtime {
         Error::Text(self.computer_is(id, false))
     }
 
-    pub(super) fn computer_is(&self, id: Uuid, online: bool) -> crate::text::Text {
+    pub(super) fn computer_is(&self, id: Uuid, online: bool) -> Text {
         let host = self
             .remotes
             .get(&id)

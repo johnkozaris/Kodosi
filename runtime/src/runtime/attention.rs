@@ -490,7 +490,7 @@ impl Runtime {
             let Some(connection) = self.streaming(&id) else {
                 continue;
             };
-            let seen = connection.control(None, TerminalControl::Seen);
+            let seen = connection.tell(TerminalControl::Seen);
             tokio::spawn(async move {
                 if let Err(error) = seen.await {
                     tracing::debug!(%error, "a terminal did not hear that its person saw it");

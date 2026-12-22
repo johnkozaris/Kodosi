@@ -16,6 +16,7 @@ use uuid::Uuid;
 use super::SentFile;
 use super::context::{Contexts, LocalMachine, TerminalContext};
 use super::emulator::{SessionTerminal, SessionTerminalHandle, TerminalEffect};
+use super::mailbox::{Answer, Mailbox, Reply, refused};
 use super::status::ProgramStatusRecords;
 use super::subscribers::{MAX_RAW_BYTES, Subscribers};
 use super::title::titles_look_same;
@@ -32,7 +33,7 @@ use crate::{
     text::Text,
 };
 
-const COMMAND_CAPACITY: usize = 64;
+const HOST_REQUESTS: usize = 64;
 const MAX_PENDING_BYTES: usize = 4 * 1024 * 1024;
 const READ_BYTES: usize = MAX_RAW_BYTES;
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(5);
@@ -66,10 +67,10 @@ enum InputKind {
 }
 
 enum Request {
-    Subscribe(oneshot::Sender<Result<Subscription>>),
+    Subscribe(Reply<Subscription>),
     Checkpoint {
         connection: Uuid,
-        reply: oneshot::Sender<Result<CheckpointCut>>,
+        reply: Reply<CheckpointCut>,
     },
     Unsubscribe(Uuid),
     Input {
@@ -79,7 +80,7 @@ enum Request {
     Paste {
         paths: Vec<PathBuf>,
         text: String,
-        reply: oneshot::Sender<Result<()>>,
+        reply: Reply<()>,
     },
     Send {
         write: PendingWrite,
@@ -88,31 +89,31 @@ enum Request {
     AwaitResume(tokio_util::sync::DropGuard),
     Read {
         history: bool,
-        reply: oneshot::Sender<Result<String>>,
+        reply: Reply<String>,
     },
-    PrimaryHistory(oneshot::Sender<Result<Vec<u8>>>),
+    PrimaryHistory(Reply<Vec<u8>>),
     Resize {
         connection: Uuid,
         size: TerminalSize,
         geometry: Option<TerminalPixelGeometry>,
         claim: bool,
-        reply: oneshot::Sender<Result<()>>,
+        reply: Reply<()>,
     },
     Focus {
         connection: Uuid,
         focused: bool,
         returning: bool,
-        reply: oneshot::Sender<Result<()>>,
+        reply: Reply<()>,
     },
-    Interrupt(oneshot::Sender<Result<()>>),
+    Interrupt(Reply<()>),
     Run {
         command: String,
-        reply: oneshot::Sender<Result<()>>,
+        reply: Reply<()>,
     },
     Start(String),
     Foreground {
         variable: &'static str,
-        reply: oneshot::Sender<Result<Foreground>>,
+        reply: Reply<Foreground>,
     },
     Account {
         group: Option<u32>,
@@ -139,10 +140,9 @@ pub(crate) struct TerminalSession {
     pub(crate) process: Option<kodosi_os::process::Identity>,
     pub canvas: CanvasHandle,
     pub chat: ChatHandle,
-    commands: mpsc::Sender<Request>,
+    mailbox: Mailbox<Request>,
     pub host_requests: mpsc::Sender<HostRequest>,
     output: broadcast::Sender<PublishedFrame>,
-    cancellation: CancellationToken,
     completion: watch::Receiver<Completion>,
     input_budget: Arc<Semaphore>,
     files: PathBuf,
@@ -202,10 +202,12 @@ impl TerminalSession {
         .map_err(|error| Error::Other(format!("Terminal startup failed: {error}")))??;
         #[cfg(unix)]
         chat.runs_in(pty.child_pid()).await;
-        let (commands, receiver) = mpsc::channel(COMMAND_CAPACITY);
-        let (host_requests, host_receiver) = mpsc::channel(COMMAND_CAPACITY);
-        let (output, _) = broadcast::channel(256);
         let cancellation = CancellationToken::new();
+        let (mailbox, commands) = Mailbox::new(cancellation.clone(), REQUEST_TIMEOUT, || {
+            Error::Other("terminal request timed out".to_owned())
+        });
+        let (host_requests, host) = mpsc::channel(HOST_REQUESTS);
+        let (output, _) = broadcast::channel(256);
         let (completed, completion) = watch::channel(None);
         let input_budget = Arc::new(Semaphore::new(MAX_PENDING_BYTES));
         let canvas_state = canvas.state();
@@ -215,10 +217,9 @@ impl TerminalSession {
             process: kodosi_os::process::Identity::of(pty.child_pid()),
             canvas: canvas.clone(),
             chat: chat.clone(),
-            commands,
+            mailbox,
             host_requests,
             output: output.clone(),
-            cancellation: cancellation.clone(),
             completion,
             input_budget: Arc::clone(&input_budget),
             files: files.clone(),
@@ -229,8 +230,8 @@ impl TerminalSession {
             pty,
             reader,
             emulator,
-            commands: receiver,
-            host: host_receiver,
+            commands,
+            host,
             output,
             changes,
             cancellation,
@@ -296,59 +297,46 @@ impl TerminalSession {
     }
 
     pub(crate) fn is_closed(&self) -> bool {
-        self.cancellation.is_cancelled() || self.commands.is_closed()
+        self.mailbox.is_closed()
     }
 
-    pub(crate) fn subscribe(&self) -> impl Future<Output = Result<Subscription>> + Send + use<> {
-        let (reply, response) = oneshot::channel();
-        await_reply(self.send(Request::Subscribe(reply)), response)
+    pub(crate) fn subscribe(&self) -> Answer<Subscription> {
+        self.mailbox.ask(Request::Subscribe)
     }
 
-    pub(crate) fn checkpoint(
-        &self,
-        connection: Uuid,
-    ) -> impl Future<Output = Result<CheckpointCut>> + Send + use<> {
-        let (reply, response) = oneshot::channel();
-        await_reply(
-            self.send(Request::Checkpoint { connection, reply }),
-            response,
-        )
+    pub(crate) fn checkpoint(&self, connection: Uuid) -> Answer<CheckpointCut> {
+        self.mailbox
+            .ask(|reply| Request::Checkpoint { connection, reply })
     }
 
     pub(crate) fn unsubscribe(&self, connection: Uuid) {
-        drop(self.send(Request::Unsubscribe(connection)));
+        drop(self.mailbox.send(Request::Unsubscribe(connection)));
     }
 
     #[cfg(all(test, unix))]
     pub(crate) fn input(&self, connection: Uuid, bytes: Bytes) -> Result<()> {
         let write = PendingWrite::new(bytes, &self.input_budget, None)?;
-        self.send(Request::Input { connection, write })
+        self.mailbox.send(Request::Input { connection, write })
     }
 
-    pub(crate) fn write_input(
-        &self,
-        connection: Uuid,
-        bytes: Bytes,
-    ) -> impl Future<Output = Result<()>> + Send + use<> {
-        self.write_for(bytes, None, move |write| Request::Input {
-            connection,
-            write,
-        })
+    pub(crate) fn write_input(&self, connection: Uuid, bytes: Bytes) -> Answer<()> {
+        self.write_for(bytes, None, |write| Request::Input { connection, write })
     }
 
-    fn write_for<F: FnOnce(PendingWrite) -> Request>(
+    fn write_for(
         &self,
         bytes: Bytes,
         authorization: Option<CancellationToken>,
-        command: F,
-    ) -> impl Future<Output = Result<()>> + Send + use<F> {
-        let (reply, response) = oneshot::channel();
-        let admission =
-            PendingWrite::new(bytes, &self.input_budget, authorization).and_then(|mut write| {
-                write.completion = Some(InputCompletion::Local(reply));
-                self.send(command(write))
-            });
-        await_reply(admission, response)
+        request: impl FnOnce(PendingWrite) -> Request,
+    ) -> Answer<()> {
+        PendingWrite::new(bytes, &self.input_budget, authorization)
+            .and_then(|mut write| {
+                self.mailbox.post(|reply| {
+                    write.completion = Some(InputCompletion::Local(reply));
+                    request(write)
+                })
+            })
+            .unwrap_or_else(refused)
     }
 
     pub(crate) async fn paste(
@@ -373,36 +361,23 @@ impl TerminalSession {
             kept.append(&mut paths);
             paths = kept;
         }
-        let (reply, response) = oneshot::channel();
-        let admission = self
-            .send(Request::Paste { paths, text, reply })
-            .map_err(Error::before_send);
-        await_reply(admission, response).await
+        self.mailbox
+            .post(|reply| Request::Paste { paths, text, reply })
+            .map_err(Error::before_send)?
+            .await
     }
 
-    pub(crate) fn send_input(
-        &self,
-        bytes: Bytes,
-    ) -> impl Future<Output = Result<()>> + Send + use<> {
-        self.write_for(bytes, None, |write| Request::Send {
-            write,
-            kind: InputKind::Keys,
-        })
+    pub(crate) fn send_input(&self, bytes: Bytes) -> Answer<()> {
+        self.send_as(bytes, None, InputKind::Keys)
     }
 
-    pub(crate) fn message(
-        &self,
-        bytes: Bytes,
-        delivery: Uuid,
-    ) -> impl Future<Output = Result<()>> + Send + use<> {
-        self.write_for(bytes, None, move |write| Request::Send {
-            write,
-            kind: InputKind::Message {
-                delivery,
-                connection: None,
-                expected: None,
-            },
-        })
+    pub(crate) fn message(&self, bytes: Bytes, delivery: Uuid) -> Answer<()> {
+        let kind = InputKind::Message {
+            delivery,
+            connection: None,
+            expected: None,
+        };
+        self.send_as(bytes, None, kind)
     }
 
     pub(crate) fn prompt(
@@ -410,21 +385,20 @@ impl TerminalSession {
         bytes: Bytes,
         agent: crate::agents::Agent,
         delivery: Uuid,
-    ) -> impl Future<Output = Result<()>> + Send + use<> {
-        self.write_for(bytes, None, move |write| Request::Send {
-            write,
-            kind: InputKind::Message {
-                delivery,
-                connection: None,
-                expected: Some(agent),
-            },
-        })
+    ) -> Answer<()> {
+        let kind = InputKind::Message {
+            delivery,
+            connection: None,
+            expected: Some(agent),
+        };
+        self.send_as(bytes, None, kind)
     }
 
     pub(crate) fn await_resume(&self) -> Result<CancellationToken> {
         let token = CancellationToken::new();
         self.chat.await_resume(token.clone().drop_guard())?;
-        self.send(Request::AwaitResume(token.clone().drop_guard()))?;
+        self.mailbox
+            .send(Request::AwaitResume(token.clone().drop_guard()))?;
         Ok(token)
     }
 
@@ -433,24 +407,25 @@ impl TerminalSession {
         bytes: Bytes,
         token: CancellationToken,
         delivery: Uuid,
-    ) -> impl Future<Output = Result<()>> + Send + use<> {
-        self.write_for(bytes, Some(token), move |write| Request::Send {
-            write,
-            kind: InputKind::Resume(delivery),
-        })
+    ) -> Answer<()> {
+        self.send_as(bytes, Some(token), InputKind::Resume(delivery))
     }
 
-    pub(crate) fn read(
+    fn send_as(
         &self,
-        history: bool,
-    ) -> impl Future<Output = Result<String>> + Send + use<> {
-        let (reply, response) = oneshot::channel();
-        await_reply(self.send(Request::Read { history, reply }), response)
+        bytes: Bytes,
+        authorization: Option<CancellationToken>,
+        kind: InputKind,
+    ) -> Answer<()> {
+        self.write_for(bytes, authorization, |write| Request::Send { write, kind })
     }
 
-    pub(crate) fn primary_history(&self) -> impl Future<Output = Result<Vec<u8>>> + Send + use<> {
-        let (reply, response) = oneshot::channel();
-        await_reply(self.send(Request::PrimaryHistory(reply)), response)
+    pub(crate) fn read(&self, history: bool) -> Answer<String> {
+        self.mailbox.ask(|reply| Request::Read { history, reply })
+    }
+
+    pub(crate) fn primary_history(&self) -> Answer<Vec<u8>> {
+        self.mailbox.ask(Request::PrimaryHistory)
     }
 
     pub(crate) fn resize(
@@ -459,54 +434,43 @@ impl TerminalSession {
         size: TerminalSize,
         geometry: Option<TerminalPixelGeometry>,
         claim: bool,
-    ) -> impl Future<Output = Result<()>> + Send + use<> {
-        let (reply, response) = oneshot::channel();
-        let admission = validate_pixels(size, geometry).and_then(|()| {
-            self.send(Request::Resize {
-                connection,
-                size,
-                geometry,
-                claim,
-                reply,
+    ) -> Answer<()> {
+        validate_pixels(size, geometry)
+            .and_then(|()| {
+                self.mailbox.post(|reply| Request::Resize {
+                    connection,
+                    size,
+                    geometry,
+                    claim,
+                    reply,
+                })
             })
-        });
-        await_reply(admission, response)
+            .unwrap_or_else(refused)
     }
 
-    pub(crate) fn focus(
-        &self,
-        connection: Uuid,
-        focused: bool,
-        returning: bool,
-    ) -> impl Future<Output = Result<()>> + Send + use<> {
-        let (reply, response) = oneshot::channel();
-        await_reply(
-            self.send(Request::Focus {
-                connection,
-                focused,
-                returning,
-                reply,
-            }),
-            response,
-        )
+    pub(crate) fn focus(&self, connection: Uuid, focused: bool, returning: bool) -> Answer<()> {
+        self.mailbox.ask(|reply| Request::Focus {
+            connection,
+            focused,
+            returning,
+            reply,
+        })
     }
 
-    pub(crate) fn interrupt(&self) -> impl Future<Output = Result<()>> + Send + use<> {
-        let (reply, response) = oneshot::channel();
-        await_reply(self.send(Request::Interrupt(reply)), response)
+    pub(crate) fn interrupt(&self) -> Answer<()> {
+        self.mailbox.ask(Request::Interrupt)
     }
 
-    pub(crate) fn run(&self, command: String) -> impl Future<Output = Result<()>> + Send + use<> {
-        let (reply, response) = oneshot::channel();
-        await_reply(self.send(Request::Run { command, reply }), response)
+    pub(crate) fn run(&self, command: String) -> Answer<()> {
+        self.mailbox.ask(|reply| Request::Run { command, reply })
     }
 
     pub(crate) fn start(&self, command: String) -> Result<()> {
-        self.send(Request::Start(command))
+        self.mailbox.send(Request::Start(command))
     }
 
     pub(crate) fn set_account(&self, group: Option<u32>, account: Option<u8>) -> Result<()> {
-        self.send(Request::Account { group, account })
+        self.mailbox.send(Request::Account { group, account })
     }
 
     pub(crate) fn set_settings(
@@ -514,34 +478,31 @@ impl TerminalSession {
         group: Option<u32>,
         settings: crate::agents::AgentSettings,
     ) -> Result<()> {
-        self.send(Request::Settings { group, settings })
+        self.mailbox.send(Request::Settings { group, settings })
     }
 
     pub(crate) fn set_pending(&self, pending: Option<crate::agents::AgentSettings>) -> Result<()> {
-        self.send(Request::Pending(pending))
+        self.mailbox.send(Request::Pending(pending))
     }
 
     pub(crate) fn offer_continue(&self) -> Result<()> {
-        self.send(Request::OfferContinue)
+        self.mailbox.send(Request::OfferContinue)
     }
 
     pub(crate) fn set_changes(
         &self,
         changes: Option<crate::worktree::WorktreeChanges>,
     ) -> Result<()> {
-        self.send(Request::Changes(changes))
+        self.mailbox.send(Request::Changes(changes))
     }
 
-    pub(crate) fn foreground(
-        &self,
-        variable: &'static str,
-    ) -> impl Future<Output = Result<Foreground>> + Send + use<> {
-        let (reply, response) = oneshot::channel();
-        await_reply(self.send(Request::Foreground { variable, reply }), response)
+    pub(crate) fn foreground(&self, variable: &'static str) -> Answer<Foreground> {
+        self.mailbox
+            .ask(|reply| Request::Foreground { variable, reply })
     }
 
     pub(crate) fn close(&self) -> impl Future<Output = Result<()>> + Send + use<> {
-        self.cancellation.cancel();
+        self.mailbox.close();
         let mut completion = self.completion.clone();
         async move {
             tokio::time::timeout(STOP_TIMEOUT, async {
@@ -561,35 +522,12 @@ impl TerminalSession {
     }
 
     pub(crate) fn cancel(&self) {
-        self.cancellation.cancel();
+        self.mailbox.close();
     }
-
-    fn send(&self, command: Request) -> Result<()> {
-        if self.is_closed() {
-            return Err(Error::Stopped);
-        }
-        self.commands
-            .try_send(command)
-            .map_err(|error| match error {
-                mpsc::error::TrySendError::Full(_) => Error::Busy,
-                mpsc::error::TrySendError::Closed(_) => Error::Stopped,
-            })
-    }
-}
-
-async fn await_reply<T>(
-    admission: Result<()>,
-    response: oneshot::Receiver<Result<T>>,
-) -> Result<T> {
-    admission?;
-    tokio::time::timeout(REQUEST_TIMEOUT, response)
-        .await
-        .map_err(|_| Error::Other("terminal request timed out".to_owned()))?
-        .map_err(|_| Error::Stopped)?
 }
 
 enum InputCompletion {
-    Local(oneshot::Sender<Result<()>>),
+    Local(Reply<()>),
     Remote(oneshot::Sender<std::result::Result<serde_json::Value, Text>>),
 }
 
@@ -2059,7 +1997,7 @@ impl LocalActor {
         size: TerminalSize,
         geometry: Option<TerminalPixelGeometry>,
         claim: bool,
-        reply: oneshot::Sender<Result<()>>,
+        reply: Reply<()>,
     ) -> Option<Text> {
         if reply.is_closed() {
             return None;

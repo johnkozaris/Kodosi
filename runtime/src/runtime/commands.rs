@@ -12,6 +12,7 @@ use crate::protocol::SessionStatus;
 use crate::{
     Command, CommandEnvelope, Error, Result,
     protocol::{AppLifecycle, PowerBusy, SessionEntry, parse_id, same_participants},
+    terminal::Answer,
 };
 
 #[cfg(feature = "host")]
@@ -355,8 +356,7 @@ impl Runtime {
         self.reachable(id)?;
         self.job_capacity()?;
         let target = self.target(id)?;
-        let read: std::pin::Pin<Box<dyn Future<Output = Result<String>> + Send>> = if *conversation
-        {
+        let read: Answer<String> = if *conversation {
             #[cfg(feature = "host")]
             let folders = self.local.get(&id).map_or_else(Vec::new, |local| {
                 vec![
@@ -506,7 +506,7 @@ impl Runtime {
                 let Some(terminal) = self.remote(id) else {
                     return self.open_for_action(id, command);
                 };
-                let seen = terminal.control(None, crate::network::TerminalControl::Seen);
+                let seen = terminal.tell(crate::network::TerminalControl::Seen);
                 self.hold_action(id, command);
                 let request = command.request_id().to_owned();
                 self.attention.told(key, tokio::time::Instant::now());
@@ -514,7 +514,7 @@ impl Runtime {
                     Completion::Seen {
                         id,
                         request,
-                        result: seen.await.map(|_| ()),
+                        result: seen.await,
                     }
                 });
             }

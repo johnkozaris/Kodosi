@@ -20,6 +20,7 @@ use tokio::{
 use tokio_util::sync::{CancellationToken, WaitForCancellationFutureOwned};
 use uuid::Uuid;
 
+use super::mailbox::{Answer, Mailbox, Reply, refused};
 use super::subscribers::{DATA_BYTES, DATA_CAPACITY, MAX_RAW_BYTES, Subscribers};
 use super::validation::validate_terminal_checkpoint;
 use super::{
@@ -36,7 +37,7 @@ use crate::{
     text::Text,
 };
 
-const CONTROL_CAPACITY: usize = 64;
+const MOST_QUEUED: usize = 64;
 const FILES_WAITING: usize = 8;
 const INPUT_BUDGET: usize = 4 * 1024 * 1024;
 const BOOTSTRAP_TIMEOUT: Duration = Duration::from_secs(5);
@@ -61,8 +62,7 @@ impl LinkState {
 
 #[derive(Clone)]
 pub(crate) struct RemoteTerminal {
-    requests: mpsc::Sender<Request>,
-    cancellation: CancellationToken,
+    mailbox: Mailbox<Request>,
     input_budget: Arc<Semaphore>,
     state: Arc<LinkState>,
     hidden: watch::Sender<bool>,
@@ -72,22 +72,22 @@ pub(crate) struct RemoteTerminal {
 
 enum Request {
     Reconnected(Box<RemoteConnection>),
-    Subscribe(oneshot::Sender<Result<Subscription>>),
+    Subscribe(Reply<Subscription>),
     Checkpoint {
         connection: Uuid,
-        reply: oneshot::Sender<Result<CheckpointCut>>,
+        reply: Reply<CheckpointCut>,
     },
     Unsubscribe(Uuid),
     Control(QueuedControl),
     Canvas {
         request: crate::canvas::CanvasRequest,
-        reply: oneshot::Sender<Result<Value>>,
+        reply: Reply<Value>,
     },
     Document {
         pipe: Uuid,
         key: String,
         name: String,
-        reply: oneshot::Sender<Result<crate::canvas::PipeEnds>>,
+        reply: Reply<crate::canvas::PipeEnds>,
     },
     File(Outgoing),
 }
@@ -95,13 +95,13 @@ enum Request {
 struct Outgoing {
     file: SentFile,
     to: FileUse,
-    done: oneshot::Sender<Result<String>>,
+    done: Reply<String>,
 }
 
 struct QueuedControl {
     connection: Option<Uuid>,
     control: TerminalControl,
-    reply: Option<oneshot::Sender<Result<Value>>>,
+    reply: Option<Reply<Value>>,
     budget: Option<OwnedSemaphorePermit>,
     returning: bool,
     confirm_input: bool,
@@ -128,20 +128,23 @@ impl RemoteTerminal {
     ) -> Self {
         let incarnation_id = connection.session.incarnation_id;
         let instance_id = Uuid::now_v7();
-        let (requests, receiver) = mpsc::channel(CONTROL_CAPACITY);
         let cancellation = CancellationToken::new();
+        let (mailbox, requests) = Mailbox::new(cancellation.clone(), CONTROL_TIMEOUT, || {
+            Error::Text(text!(
+                "The session's computer did not confirm the request, and Kodosi did not send it again."
+            ))
+        });
         let (hidden, hidden_seen) = watch::channel(false);
         let actor = RemoteActor::new(
             connection,
-            receiver,
-            cancellation.clone(),
+            requests,
+            cancellation,
             changes,
             instance_id,
             hidden_seen,
         );
         let terminal = Self {
-            requests,
-            cancellation,
+            mailbox,
             input_budget: Arc::new(Semaphore::new(INPUT_BUDGET)),
             state: Arc::clone(&actor.state),
             hidden,
@@ -153,7 +156,7 @@ impl RemoteTerminal {
     }
 
     pub(crate) fn is_closed(&self) -> bool {
-        self.cancellation.is_cancelled() || self.requests.is_closed()
+        self.mailbox.is_closed()
     }
 
     pub(crate) fn is_interrupted(&self) -> bool {
@@ -175,64 +178,39 @@ impl RemoteTerminal {
     }
 
     pub(crate) fn resume(&self, connection: RemoteConnection) -> bool {
-        self.send(Request::Reconnected(Box::new(connection)))
+        self.mailbox
+            .send(Request::Reconnected(Box::new(connection)))
             .is_ok()
     }
 
-    pub(crate) fn subscribe(&self) -> impl Future<Output = Result<Subscription>> + Send + use<> {
-        let (reply, result) = oneshot::channel();
-        wait_for(
-            self.send(Request::Subscribe(reply)),
-            result,
-            BOOTSTRAP_TIMEOUT + Duration::from_secs(1),
-        )
+    pub(crate) fn subscribe(&self) -> Answer<Subscription> {
+        self.mailbox.ask(Request::Subscribe)
     }
 
-    pub(crate) fn checkpoint(
-        &self,
-        connection: Uuid,
-    ) -> impl Future<Output = Result<CheckpointCut>> + Send + use<> {
-        let (reply, result) = oneshot::channel();
-        wait_for(
-            self.send(Request::Checkpoint { connection, reply }),
-            result,
-            BOOTSTRAP_TIMEOUT + Duration::from_secs(1),
-        )
+    pub(crate) fn checkpoint(&self, connection: Uuid) -> Answer<CheckpointCut> {
+        self.mailbox
+            .ask(|reply| Request::Checkpoint { connection, reply })
     }
 
     pub(crate) fn unsubscribe(&self, connection: Uuid) {
-        drop(self.send(Request::Unsubscribe(connection)));
+        drop(self.mailbox.send(Request::Unsubscribe(connection)));
     }
 
-    pub(crate) fn write_input(
-        &self,
-        connection: Uuid,
-        bytes: Bytes,
-        confirm: bool,
-    ) -> impl Future<Output = Result<()>> + Send + use<> {
-        let (reply, result) = oneshot::channel();
-        let admission = self
-            .queue_input(Some(connection), bytes, Some(reply), confirm)
-            .map_err(Error::before_send);
-        async move {
-            wait_for(admission, result, CONTROL_TIMEOUT)
-                .await
-                .map(|_| ())
-        }
+    pub(crate) fn write_input(&self, connection: Uuid, bytes: Bytes, confirm: bool) -> Answer<()> {
+        self.post_input(Some(connection), bytes, confirm)
+            .map_or_else(|error| refused(error.before_send()), done)
     }
 
     #[cfg(test)]
     pub(crate) fn input(&self, connection: Uuid, bytes: Bytes) -> Result<()> {
-        self.queue_input(Some(connection), bytes, None, false)
+        let queued = self.queued_input(Some(connection), bytes, false)?;
+        self.mailbox.send(Request::Control(queued))
     }
 
-    pub(crate) fn read(
-        &self,
-        history: bool,
-    ) -> impl Future<Output = Result<String>> + Send + use<> {
+    pub(crate) fn read(&self, history: bool) -> Answer<String> {
         let subscribing = self.subscribe();
         let terminal = self.clone();
-        async move {
+        Box::pin(async move {
             let subscription = subscribing.await?;
             let policy = ghostty_vt::TerminalPolicy {
                 console: subscription.checkpoint.console,
@@ -243,29 +221,33 @@ impl RemoteTerminal {
                     .map_err(|error| Error::Other(error.to_string()));
             terminal.unsubscribe(subscription.connection_id);
             text
-        }
+        })
     }
 
-    pub(crate) fn send_input(
-        &self,
-        bytes: Bytes,
-    ) -> impl Future<Output = Result<()>> + Send + use<> {
-        let (reply, result) = oneshot::channel();
-        let admission = self.queue_input(None, bytes, Some(reply), true);
-        async move {
-            wait_for(admission, result, CONTROL_TIMEOUT)
-                .await
-                .map(|_| ())
-        }
+    pub(crate) fn send_input(&self, bytes: Bytes) -> Answer<()> {
+        self.post_input(None, bytes, true)
+            .map_or_else(refused, done)
     }
 
-    fn queue_input(
+    fn post_input(
         &self,
         connection: Option<Uuid>,
         bytes: Bytes,
-        reply: Option<oneshot::Sender<Result<Value>>>,
         confirm_input: bool,
-    ) -> Result<()> {
+    ) -> Result<Answer<Value>> {
+        let mut queued = self.queued_input(connection, bytes, confirm_input)?;
+        self.mailbox.post(|reply| {
+            queued.reply = Some(reply);
+            Request::Control(queued)
+        })
+    }
+
+    fn queued_input(
+        &self,
+        connection: Option<Uuid>,
+        bytes: Bytes,
+        confirm_input: bool,
+    ) -> Result<QueuedControl> {
         if bytes.len() > super::TERMINAL_INPUT_MAX_BYTES {
             return Err(Error::Invalid("terminal input exceeds 1 MiB".to_owned()));
         }
@@ -273,79 +255,78 @@ impl RemoteTerminal {
         let budget = Arc::clone(&self.input_budget)
             .try_acquire_many_owned(count)
             .map_err(|_| Error::Busy)?;
-        self.send(Request::Control(QueuedControl {
+        Ok(QueuedControl {
             connection,
             control: TerminalControl::Input {
                 bytes: bytes.into(),
             },
-            reply,
+            reply: None,
             budget: Some(budget),
             returning: false,
             confirm_input,
-        }))
+        })
     }
 
-    pub(crate) fn control(
-        &self,
-        connection: Option<Uuid>,
-        control: TerminalControl,
-    ) -> impl Future<Output = Result<Value>> + Send + use<> {
-        self.send_control(connection, control, false)
+    pub(crate) fn tell(&self, control: TerminalControl) -> Answer<()> {
+        done(self.control(None, control, false))
     }
 
-    pub(crate) fn focus(
+    pub(crate) fn focus(&self, connection: Uuid, focused: bool, returning: bool) -> Answer<()> {
+        let control = TerminalControl::Focus { focused };
+        done(self.control(Some(connection), control, returning))
+    }
+
+    pub(crate) fn resize(
         &self,
         connection: Uuid,
-        focused: bool,
-        returning: bool,
-    ) -> impl Future<Output = Result<Value>> + Send + use<> {
-        self.send_control(
-            Some(connection),
-            TerminalControl::Focus { focused },
-            returning,
-        )
+        size: TerminalSize,
+        geometry: Option<TerminalPixelGeometry>,
+        claim: bool,
+    ) -> Answer<()> {
+        let control = TerminalControl::Resize {
+            rows: size.rows(),
+            cols: size.cols(),
+            width_pixels: geometry.map_or(0, TerminalPixelGeometry::width_pixels),
+            height_pixels: geometry.map_or(0, TerminalPixelGeometry::height_pixels),
+            cell_width_pixels: geometry.map_or(0, TerminalPixelGeometry::cell_width_pixels),
+            cell_height_pixels: geometry.map_or(0, TerminalPixelGeometry::cell_height_pixels),
+            claim,
+        };
+        done(self.control(Some(connection), control, false))
     }
 
-    fn send_control(
+    pub(crate) fn paste(&self, names: Vec<String>, text: String) -> Answer<Value> {
+        self.control(None, TerminalControl::Paste { names, text }, false)
+    }
+
+    fn control(
         &self,
         connection: Option<Uuid>,
         control: TerminalControl,
         returning: bool,
-    ) -> impl Future<Output = Result<Value>> + Send + use<> {
-        let (reply, result) = oneshot::channel();
+    ) -> Answer<Value> {
         let paste = matches!(control, TerminalControl::Paste { .. });
-        let admission = if matches!(control, TerminalControl::Input { .. }) {
-            Err(Error::Invalid(
+        if matches!(control, TerminalControl::Input { .. }) {
+            return refused(Error::Invalid(
                 "Raw input requires a terminal subscription.".to_owned(),
-            ))
-        } else {
-            self.send(Request::Control(QueuedControl {
-                connection,
-                control,
-                reply: Some(reply),
-                budget: None,
-                returning,
-                confirm_input: false,
-            }))
-        };
-        let admission = if paste {
-            admission.map_err(Error::before_send)
-        } else {
-            admission
-        };
-        wait_for(admission, result, CONTROL_TIMEOUT)
+            ));
+        }
+        self.mailbox
+            .post(|reply| {
+                Request::Control(QueuedControl {
+                    connection,
+                    control,
+                    reply: Some(reply),
+                    budget: None,
+                    returning,
+                    confirm_input: false,
+                })
+            })
+            .unwrap_or_else(|error| refused(if paste { error.before_send() } else { error }))
     }
 
-    pub(crate) fn canvas(
-        &self,
-        request: crate::canvas::CanvasRequest,
-    ) -> impl Future<Output = Result<Value>> + Send + use<> {
-        let (reply, result) = oneshot::channel();
-        wait_for(
-            self.send(Request::Canvas { request, reply }),
-            result,
-            CONTROL_TIMEOUT,
-        )
+    pub(crate) fn canvas(&self, request: crate::canvas::CanvasRequest) -> Answer<Value> {
+        self.mailbox.ask(|reply| Request::Canvas { request, reply })
     }
 
     pub(crate) fn document(
@@ -353,18 +334,13 @@ impl RemoteTerminal {
         pipe: Uuid,
         key: String,
         name: String,
-    ) -> impl Future<Output = Result<crate::canvas::PipeEnds>> + Send + use<> {
-        let (reply, result) = oneshot::channel();
-        wait_for(
-            self.send(Request::Document {
-                pipe,
-                key,
-                name,
-                reply,
-            }),
-            result,
-            CONTROL_TIMEOUT,
-        )
+    ) -> Answer<crate::canvas::PipeEnds> {
+        self.mailbox.ask(|reply| Request::Document {
+            pipe,
+            key,
+            name,
+            reply,
+        })
     }
 
     pub(crate) fn attach(
@@ -373,7 +349,9 @@ impl RemoteTerminal {
         to: FileUse,
     ) -> impl Future<Output = Result<String>> + Send + use<> {
         let (done, attached) = oneshot::channel();
-        let queued = self.send(Request::File(Outgoing { file, to, done }));
+        let queued = self
+            .mailbox
+            .send(Request::File(Outgoing { file, to, done }));
         async move {
             queued?;
             attached.await.unwrap_or(Err(Error::Stale))
@@ -381,43 +359,19 @@ impl RemoteTerminal {
     }
 
     pub(crate) fn disconnect(&self) {
-        self.cancellation.cancel();
-    }
-
-    fn send(&self, request: Request) -> Result<()> {
-        if self.is_closed() {
-            return Err(Error::Stopped);
-        }
-        self.requests
-            .try_send(request)
-            .map_err(|error| match error {
-                mpsc::error::TrySendError::Full(_) => Error::Busy,
-                mpsc::error::TrySendError::Closed(_) => Error::Stopped,
-            })
+        self.mailbox.close();
     }
 }
 
-async fn wait_for<T>(
-    admission: Result<()>,
-    reply: oneshot::Receiver<Result<T>>,
-    timeout: Duration,
-) -> Result<T> {
-    admission?;
-    tokio::time::timeout(timeout, reply)
-        .await
-        .map_err(|_| {
-            Error::Text(text!(
-                "The session's computer did not confirm the request, and Kodosi did not send it again."
-            ))
-        })?
-        .map_err(|_| Error::Stopped)?
+fn done(answer: Answer<Value>) -> Answer<()> {
+    Box::pin(async move { answer.await.map(drop) })
 }
 
 enum CaptureReply {
-    Subscribe(oneshot::Sender<Result<Subscription>>),
+    Subscribe(Reply<Subscription>),
     Checkpoint {
         connection: Uuid,
-        reply: oneshot::Sender<Result<CheckpointCut>>,
+        reply: Reply<CheckpointCut>,
     },
 }
 
@@ -487,7 +441,7 @@ struct Sending {
 
 struct InFlight {
     result: Pin<Box<dyn Future<Output = crate::network::Result<Value>> + Send>>,
-    replies: Vec<oneshot::Sender<Result<Value>>>,
+    replies: Vec<Reply<Value>>,
     input: bool,
     delivers: bool,
     focus: Option<bool>,
@@ -769,7 +723,7 @@ impl RemoteActor {
     }
 
     fn hold(&mut self, request: Request) {
-        if self.held.len() < CONTROL_CAPACITY {
+        if self.held.len() < MOST_QUEUED {
             self.held.push_back(request);
         } else {
             reject(request, Error::Busy);
@@ -948,12 +902,7 @@ impl RemoteActor {
                     && self.last_resize.is_none_or(|sequence| sequence < cut)))
     }
 
-    fn subscribe_from(
-        &mut self,
-        reply: oneshot::Sender<Result<Subscription>>,
-        checkpoint: Checkpoint,
-        cut: u64,
-    ) {
+    fn subscribe_from(&mut self, reply: Reply<Subscription>, checkpoint: Checkpoint, cut: u64) {
         let result =
             self.subscribers
                 .subscribe(self.connection.session.incarnation_id, checkpoint, cut);
@@ -1155,7 +1104,7 @@ impl RemoteActor {
     }
 
     fn queue(&mut self, mut queued: QueuedControl) {
-        if self.queued.len() >= CONTROL_CAPACITY {
+        if self.queued.len() >= MOST_QUEUED {
             queued.reject(Error::Busy);
             return;
         }
@@ -1386,7 +1335,7 @@ impl RemoteActor {
         connection: Option<Uuid>,
         confirm_input: bool,
         bytes: &mut Vec<u8>,
-        replies: &mut Vec<oneshot::Sender<Result<Value>>>,
+        replies: &mut Vec<Reply<Value>>,
         budgets: &mut Vec<OwnedSemaphorePermit>,
     ) {
         while let Some(next) = self.queued.front()
@@ -1463,7 +1412,7 @@ impl RemoteActor {
     fn begin(
         &mut self,
         control: TerminalControl,
-        replies: Vec<oneshot::Sender<Result<Value>>>,
+        replies: Vec<Reply<Value>>,
         resize_owner: Option<(Uuid, CancellationToken)>,
         budgets: Vec<OwnedSemaphorePermit>,
         delivers: bool,
@@ -1485,7 +1434,7 @@ impl RemoteActor {
         });
     }
 
-    fn deliver(&self, replies: Vec<oneshot::Sender<Result<Value>>>) {
+    fn deliver(&self, replies: Vec<Reply<Value>>) {
         let delivered = self.controls.delivered();
         self.carrying.push(tokio::spawn(async move {
             let failure = delivered.await.err().map(|error| error.text());

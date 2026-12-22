@@ -3,12 +3,11 @@
 use std::collections::HashMap;
 
 use bytes::Bytes;
-use futures_util::FutureExt as _;
 use tokio::sync::{OwnedSemaphorePermit, oneshot};
 use uuid::Uuid;
 
 use super::{Runtime, completion::Completion, target::TerminalTarget};
-use crate::{Command, Error, Result};
+use crate::{Command, Error, Result, terminal::Answer};
 
 const MAX_TYPING: usize = 32;
 
@@ -173,9 +172,7 @@ impl Runtime {
                 let number = self.inputs.sent;
                 let admission = match target {
                     #[cfg(feature = "host")]
-                    TerminalTarget::Local(terminal) => {
-                        terminal.write_input(connection, bytes).boxed()
-                    }
+                    TerminalTarget::Local(terminal) => terminal.write_input(connection, bytes),
                     TerminalTarget::Remote(terminal) => {
                         *self.inputs.waiting.entry(session).or_default() += 1;
                         // Clearing an earlier warning requires a host receipt. Normal typing stays pipelined.
@@ -184,7 +181,7 @@ impl Runtime {
                             bytes,
                             self.inputs.notices.contains_key(&session),
                         );
-                        async move { written.await.map_err(input_failure) }.boxed()
+                        Box::pin(async move { written.await.map_err(input_failure) })
                     }
                 };
                 self.spawn(async move {
@@ -305,11 +302,7 @@ impl Runtime {
         }
     }
 
-    fn terminal_response(
-        &self,
-        command: &Command,
-        connection: Uuid,
-    ) -> Result<std::pin::Pin<Box<dyn Future<Output = Result<()>> + Send>>> {
+    fn terminal_response(&self, command: &Command, connection: Uuid) -> Result<Answer<()>> {
         self.job_capacity()?;
         let target = || self.target(self.command_session(command)?);
         match command {
