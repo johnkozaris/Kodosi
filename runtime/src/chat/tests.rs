@@ -962,12 +962,17 @@ fn codex_uses_the_requested_command_and_the_offered_permission_duration() {
     ] {
         let mut play = Play::codex(&[], &[]);
         let thread = play.agent.conversation().unwrap().to_owned();
+        let actual = "printf 'first'\ncat ./stamp.txt";
         codex_note(
             &mut play,
             "item/started",
             json!({"item":{
-                "type":"commandExecution","id":"job","command":"initial","status":"inProgress"
+                "type":"commandExecution","id":"job","command":actual,"status":"inProgress",
+                "commandActions":[{"type":"read","path":"stamp.txt","command":"cat ./stamp.txt"}]
             }}),
+        );
+        assert!(
+            matches!(&play.tools()[0].detail, Some(ToolDetail::Command { command, .. }) if command == actual)
         );
         let mut decisions = vec![json!("accept"), json!("cancel")];
         decisions.extend(extra);
@@ -987,6 +992,7 @@ fn codex_uses_the_requested_command_and_the_offered_permission_duration() {
         let AskBody::Permission { tool, always, .. } = &play.view.asks[0].body else {
             panic!("a permission");
         };
+        assert_eq!(tool.kind, ToolKind::Command);
         assert!(
             matches!(&tool.detail, Some(ToolDetail::Command { command, .. }) if command == "cargo check --all")
         );
@@ -4006,12 +4012,12 @@ fn a_stop_of_the_chat_ends_the_turn_of_codex_and_the_command_that_codex_lets_run
     let tools = play.tools();
     let tool = tools.last().expect("the command");
     assert_eq!(tool.state, ToolState::Stopped);
+    let summary = "python3 -u -c \"import time; [print(i) or time.sleep(1) for i in range(25)]\"";
+    assert_eq!(tool.target, summary);
     assert_eq!(
         tool.detail,
         Some(ToolDetail::Command {
-            command:
-                "python3 -u -c \"import time; [print(i) or time.sleep(1) for i in range(25)]\""
-                    .to_owned(),
+            command: format!("/bin/zsh -lc '{summary}'"),
             output: "0\n1\n2\n3\n".to_owned(),
             background: false,
         })

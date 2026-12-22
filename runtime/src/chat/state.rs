@@ -195,6 +195,7 @@ impl AskBody {
             if command.trim().is_empty() || command.len() > MOST_OUTPUT {
                 return None;
             }
+            tool.kind = ToolKind::Command;
             tool.target.clear();
             tool.detail = Some(ToolDetail::Command {
                 command: command.to_owned(),

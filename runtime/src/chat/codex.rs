@@ -2478,17 +2478,19 @@ fn mcp_call(item: &Value) -> ToolDetail {
 
 fn command(item: &Value, places: &Places) -> ChatTool {
     let actions = list(item, "commandActions").collect::<Vec<_>>();
-    let asked = actions
-        .iter()
-        .map(|action| text(action, "command"))
-        .filter(|command| !command.is_empty())
-        .collect::<Vec<_>>()
-        .join(" && ");
-    let command = if asked.is_empty() {
-        text(item, "command").to_owned()
-    } else {
-        asked
-    };
+    // The provider can classify just the last read in a compound shell command.
+    // Use those actions for the label, and the original command for inspection.
+    let actual = text(item, "command");
+    let summary = joined(
+        actions.iter().map(|action| text(action, "command")),
+        "\n",
+        if actual.is_empty() {
+            MOST_OUTPUT
+        } else {
+            MOST_TARGET
+        },
+    );
+    let command = if actual.is_empty() { &summary } else { actual };
     let all = |kinds: &[&str]| {
         !actions.is_empty()
             && actions
@@ -2512,7 +2514,8 @@ fn command(item: &Value, places: &Places) -> ChatTool {
             .unwrap_or_default();
         (ToolKind::Search, subject)
     } else {
-        (ToolKind::Command, command.clone())
+        let label = if summary.is_empty() { actual } else { &summary };
+        (ToolKind::Command, start_of(label, MOST_TARGET).to_owned())
     };
     ChatTool {
         name: "shell".to_owned(),
@@ -2520,7 +2523,7 @@ fn command(item: &Value, places: &Places) -> ChatTool {
         state: ToolState::Running,
         target: start_of(&target, MOST_TARGET).to_owned(),
         detail: Some(ToolDetail::Command {
-            command: start_of(&command, MOST_OUTPUT).to_owned(),
+            command: start_of(command, MOST_OUTPUT).to_owned(),
             output: String::new(),
             background: false,
         }),
