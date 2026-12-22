@@ -265,7 +265,7 @@ fn arguments(agent: Agent) -> Result<&'static [&'static str], String> {
 async fn ask(process: &mut Process, agent: Agent) -> Result<Vec<UsageLimit>, String> {
     match agent {
         Agent::Claude => {
-            while let Some(message) = process.line().await? {
+            while let Some(message) = process.line().await {
                 if let Some(report) = message.get("usage_report") {
                     return Ok(claude(report));
                 }
@@ -294,7 +294,7 @@ async fn ask(process: &mut Process, agent: Agent) -> Result<Vec<UsageLimit>, Str
             &process.request(agent, 1, "account.getQuota").await?,
         )),
         Agent::Antigravity => {
-            let reply = process.line().await?.ok_or_else(|| server::ended(agent))?;
+            let reply = process.line().await.ok_or_else(|| server::ended(agent))?;
             let now = crate::identity::now_ms();
             Ok(antigravity_plan(&reply, now, now)
                 .map(|plan| plan.reading().limits)

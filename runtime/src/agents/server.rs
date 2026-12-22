@@ -74,7 +74,8 @@ impl<R: tokio::io::AsyncRead + Unpin> Lines<R> {
         loop {
             let buffer = self.reader.fill_buf().await.ok()?;
             if buffer.is_empty() {
-                return None;
+                let rest = std::mem::take(&mut self.bytes);
+                return (!rest.is_empty()).then_some(rest);
             }
             let end = buffer.iter().position(|byte| *byte == b'\n');
             let count = end.unwrap_or(buffer.len());
@@ -97,7 +98,7 @@ impl<R: tokio::io::AsyncRead + Unpin> Lines<R> {
 pub(super) struct Process {
     helper: kodosi_os::process::Helper,
     input: Option<ChildStdin>,
-    output: BufReader<ChildStdout>,
+    output: Lines<ChildStdout>,
 }
 
 impl Process {
@@ -136,12 +137,11 @@ impl Process {
             .child
             .stdout
             .take()
-            .map(BufReader::new)
             .ok_or_else(|| format!("{} gave no output.", agent.label()))?;
         Ok(Self {
             input: helper.child.stdin.take(),
             helper,
-            output,
+            output: Lines::new(output, MAX_MESSAGE),
         })
     }
 
@@ -170,7 +170,7 @@ impl Process {
             json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params}).to_string();
         self.send(encode_frame(&body).as_bytes()).await?;
         loop {
-            let frame = read_frame(&mut self.output, MAX_MESSAGE)
+            let frame = read_frame(&mut self.output.reader, MAX_MESSAGE)
                 .await
                 .map_err(|error| error.to_string())?
                 .ok_or_else(|| ended(agent))?;
@@ -183,29 +183,18 @@ impl Process {
 
     pub(super) async fn line_answer(&mut self, agent: Agent, id: u64) -> Result<Value, String> {
         loop {
-            let message = self.line().await?.ok_or_else(|| ended(agent))?;
+            let message = self.line().await.ok_or_else(|| ended(agent))?;
             if let Some(result) = answer(&message, id)? {
                 return Ok(result);
             }
         }
     }
 
-    pub(super) async fn line(&mut self) -> Result<Option<Value>, String> {
+    pub(super) async fn line(&mut self) -> Option<Value> {
         loop {
-            let mut bytes = Vec::new();
-            let read = (&mut self.output)
-                .take(MAX_MESSAGE as u64 + 1)
-                .read_until(b'\n', &mut bytes)
-                .await
-                .map_err(|error| error.to_string())?;
-            if read == 0 {
-                return Ok(None);
-            }
-            if bytes.len() > MAX_MESSAGE {
-                return Err("The agent sent a message that is too long.".to_owned());
-            }
-            if let Ok(value) = serde_json::from_slice(&bytes) {
-                return Ok(Some(value));
+            let line = self.output.next().await?;
+            if let Ok(message) = serde_json::from_slice(&line) {
+                return Some(message);
             }
         }
     }
