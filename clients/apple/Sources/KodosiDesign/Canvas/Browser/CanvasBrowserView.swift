@@ -22,7 +22,6 @@ public struct CanvasBrowserView: View {
     let session: RuntimeSession
     var typing = false
     var ask: CanvasAsk?
-    @Environment(\.displayScale) private var displayScale
     @Environment(\.onScreen) private var onScreen
     @Environment(\.scenePhase) private var scenePhase
     @State private var soundHint = false
@@ -32,7 +31,6 @@ public struct CanvasBrowserView: View {
     @State private var choice = 0
     @State private var signInHelp = false
     @State private var tries = 0
-    @State private var copies = 0
     #if os(macOS)
         @State private var pointedTab: String?
     #endif
@@ -67,11 +65,6 @@ public struct CanvasBrowserView: View {
     private var address: String {
         let page = activeTab?.address
         return draft ?? submitted ?? (page == Self.blankPage ? "" : page ?? "")
-    }
-
-    private struct Watch: Equatable {
-        let watching: Bool
-        let tries: Int
     }
 
     private struct Wake: Equatable {
@@ -139,7 +132,6 @@ public struct CanvasBrowserView: View {
                         .padding(12).allowsHitTesting(false)
                         .transition(.opacity)
                 }
-                CopiedNotice(copies: copies)
                 if onScreen, showing == .live || feed.window.dialog != nil {
                     BrowserPartsLayer(feed: feed, answering: $answering, ask: ask)
                 }
@@ -151,22 +143,7 @@ public struct CanvasBrowserView: View {
                 }
             }
             .animation(theme.motion.fade, value: showing)
-            .clipped()
-            .onGeometryChange(for: CGSize.self) { $0.size } action: { feed.viewSize = $0 }
-            .onChange(of: displayScale, initial: true) { _, scale in feed.viewScale = scale }
-            .onChange(of: feed.offline) { _, offline in
-                if !offline, feed.failure != nil {
-                    tries += 1
-                }
-            }
-            .task(id: Watch(watching: browser.problem == nil && onScreen, tries: tries)) {
-                if browser.problem == nil, onScreen {
-                    await feed.watch { words in
-                        Pasteboard.copy(words)
-                        copies += 1
-                    }
-                }
-            }
+            .watches(feed, runs: browser.problem == nil && onScreen, tries: $tries)
             .task(id: Wake(asleep: browser.state == .asleep, onScreen: onScreen)) {
                 if browser.state == .asleep, browser.problem == nil, onScreen {
                     await feed.wakeIfAsleep()

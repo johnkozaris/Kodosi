@@ -32,13 +32,13 @@ struct VideoChannelTests {
     private func frame(x: CGFloat = 20) throws -> Bool {
         try ScreenDisplay.frame.withUnsafeBytes { buffer in
             let region = CGRect(x: x, y: 30, width: 640, height: 360)
-            return try link.frame(#require(VideoFrame(codec: 0, region: region, bytes: buffer)))
+            return try #require(link.video).frame(#require(VideoFrame(codec: 0, region: region, bytes: buffer)))
         }
     }
 
     @Test func `callbacks from an earlier connection cannot affect the next canvas`() async throws {
         _ = try #require(await channel.start(link))
-        let old = link.video
+        let old = try #require(link.video)
         let news = link.onNews
         channel.stop()
         let fresh = DocumentLink(commands: CommandSink(), session: "desktop", key: "screen")
@@ -46,7 +46,7 @@ struct VideoChannelTests {
         old.stale(true)
         old.message(Data(#""old""#.utf8))
         news(.closed)
-        fresh.message(Data(#""current""#.utf8))
+        fresh.video?.message(Data(#""current""#.utf8))
         channel.stop()
         var messages: [String] = []
         for await event in events {
@@ -74,14 +74,14 @@ struct VideoChannelTests {
         let display = Display()
         let events = try #require(await channel.start(link, turn: { UInt64($0) }))
         channel.show(on: 1, display)
-        link.message(Data(#""2""#.utf8))
+        link.video?.message(Data(#""2""#.utf8))
         #expect(try frame(x: 1))
-        link.message(Data(#""4""#.utf8))
+        link.video?.message(Data(#""4""#.utf8))
         #expect(try frame(x: 2))
         let pending = display.pending.withLock { $0 }
         try #require(pending.count == 2)
         pending[0]()
-        link.message(Data(#""waiting""#.utf8))
+        link.video?.message(Data(#""waiting""#.utf8))
         pending[1]()
         channel.stop()
         var received: [String] = []

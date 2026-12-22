@@ -2,14 +2,6 @@ import Foundation
 import KodosiKit
 import Synchronization
 
-struct VideoCalls {
-    var frame: @Sendable (VideoFrame) -> Bool = { _ in true }
-    var detail: @Sendable (Data) -> Void = { _ in }
-    var message: @Sendable (Data) -> Void = { _ in }
-    var sound: (@Sendable (UInt32, UnsafeBufferPointer<Int16>) -> Void)?
-    var stale: @Sendable (Bool) -> Void = { _ in }
-}
-
 public final class DocumentLink: Sendable {
     public enum News: Equatable, Sendable {
         case open
@@ -23,6 +15,7 @@ public final class DocumentLink: Sendable {
         var next: UInt64?
         var onFrame: @Sendable (Data) -> Void = { _ in }
         var onNews: @Sendable (News) -> Void = { _ in }
+        weak var video: any VideoReceiver?
 
         @discardableResult
         mutating func close() -> String? {
@@ -57,7 +50,6 @@ public final class DocumentLink: Sendable {
     private let key: String
     private let videoPipes: VideoPipes?
     private let state = Mutex(State())
-    private let callbacks = Mutex(VideoCalls())
 
     init(commands: CommandSink, session: String, key: String, videoPipes: VideoPipes? = nil) {
         self.commands = commands
@@ -85,21 +77,10 @@ public final class DocumentLink: Sendable {
         set { state.withLock { $0.onNews = newValue } }
     }
 
-    var video: VideoCalls {
-        get { callbacks.withLock { $0 } }
-        set { callbacks.withLock { $0 = newValue } }
-    }
-
-    func frame(_ frame: VideoFrame) -> Bool {
-        video.frame(frame)
-    }
-
-    func message(_ json: Data) {
-        video.message(json)
-    }
-
-    func stale(_ stale: Bool) {
-        video.stale(stale)
+    /// What the pictures and sounds of the pipe go to.
+    var video: any VideoReceiver? {
+        get { state.withLock { $0.video } }
+        set { state.withLock { $0.video = newValue } }
     }
 
     func restartVideo() {
@@ -280,8 +261,8 @@ public final class DocumentLink: Sendable {
                 _ = try await commands.request("document.open", [
                     "sessionId": .string(session), "pipe": .string(pipe), "key": .string(key),
                 ])
-                if self.pipe == pipe {
-                    videoPipes?.watch(pipe, by: self)
+                if self.pipe == pipe, let video {
+                    videoPipes?.watch(pipe, by: video)
                 }
                 return
             } catch let error as RuntimeError where error == .rejected(Int32(KODOSI_FFI_BUSY)) || error == .unavailable {

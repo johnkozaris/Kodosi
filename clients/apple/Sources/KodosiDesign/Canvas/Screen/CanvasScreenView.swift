@@ -137,7 +137,6 @@ private struct ThisScreen: View {
 struct ScreenStage: View {
     @Environment(\.appearsActive) private var appearsActive
     @Environment(\.theme) private var theme
-    @Environment(\.displayScale) private var displayScale
     @Environment(\.onScreen) private var onScreen
     let computer: String
     let feed: ScreenFeed
@@ -145,12 +144,6 @@ struct ScreenStage: View {
     var controlled: DesktopTools?
     @State private var inside = false
     @State private var tries = 0
-    @State private var copies = 0
-
-    private struct Watch: Equatable {
-        let onScreen: Bool
-        let tries: Int
-    }
 
     var body: some View {
         let showing = feed.showing
@@ -177,26 +170,10 @@ struct ScreenStage: View {
                 }
                 VideoCover(showing: showing, computer: computer, failed: String(localized: "Can't show the screen", bundle: .module),
                            failure: feed.failure, identifier: "canvas.screen") { tries += 1 }
-                CopiedNotice(copies: copies)
             }
         }
         .animation(theme.motion.fade, value: showing)
-        .clipped()
-        .onGeometryChange(for: CGSize.self) { $0.size } action: { feed.viewSize = $0 }
-        .onChange(of: displayScale, initial: true) { _, scale in feed.viewScale = scale }
-        .onChange(of: feed.offline) { _, offline in
-            if !offline, feed.failure != nil {
-                tries += 1
-            }
-        }
-        .task(id: Watch(onScreen: onScreen, tries: tries)) {
-            if onScreen, feed.shared {
-                await feed.watch { words in
-                    Pasteboard.copy(words)
-                    copies += 1
-                }
-            }
-        }
+        .watches(feed, runs: onScreen && feed.shared, tries: $tries)
     }
 }
 

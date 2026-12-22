@@ -65,9 +65,9 @@ struct CanvasRig {
 
     func picture(on pipe: String) throws {
         let shown = try ScreenDisplay.frame.withUnsafeBytes { bytes in
-            try video.frame(pipe, #require(VideoFrame(codec: 0, region: nil, bytes: bytes)))
+            try video[pipe]?.frame(#require(VideoFrame(codec: 0, region: nil, bytes: bytes)))
         }
-        #expect(shown)
+        #expect(shown == true)
     }
 }
 
@@ -117,7 +117,7 @@ func `a rejected part retires the whole pipe before another edit can complete th
     defer { watching.cancel() }
     let pipe = try await rig.open()
     _ = try await rig.log.next("document.send")
-    rig.video.message(pipe, Data(#"""
+    rig.video[pipe]?.message(Data(#"""
     {"source":{"kind":"display","id":2},"width":640,"height":480,"pointer":{"x":1,"y":10,"shape":1},
      "access":{"screen":true,"input":true},"control":true}
     """#.utf8))
@@ -131,7 +131,7 @@ func `a rejected part retires the whole pipe before another edit can complete th
     feed.send(.key(.keyDown, key: "a", code: "KeyA"))
     #expect(try rig.input() != nil && rig.input() != nil)
 
-    rig.video.stale(pipe, true)
+    rig.video[pipe]?.stale(true)
     try await waitForUpdate { feed.showing == .resting }
     feed.send(.text("not visible"))
     feed.send(.key(.keyDown, key: "b", code: "KeyB"))
@@ -143,7 +143,7 @@ func `a rejected part retires the whole pipe before another edit can complete th
     #expect(try rig.input()?["action"] as? String == "release")
     #expect(try rig.input()?["action"] as? String == "up")
 
-    rig.video.stale(pipe, false)
+    rig.video[pipe]?.stale(false)
     try await waitForUpdate { feed.showing == .live }
     for text in ["cut\0here", String(repeating: "é", count: 512 * 1024 + 1)] {
         feed.paste(text)
@@ -162,7 +162,7 @@ func `a rejected part retires the whole pipe before another edit can complete th
     let pipe = try await rig.open()
     _ = try await rig.log.next("document.send")
     func late(_ stale: Bool) async throws {
-        rig.video.stale(pipe, stale)
+        rig.video[pipe]?.stale(stale)
         try await waitForUpdate { feed.showing == (stale ? .resting : .live) }
     }
 
@@ -196,7 +196,7 @@ func `a rejected part retires the whole pipe before another edit can complete th
     let pipe = try await rig.open()
     _ = try await rig.log.next("document.send")
     func choose(_ id: String) async throws -> BrowserWindow.Chooser {
-        rig.video.message(pipe, Data(#"""
+        rig.video[pipe]?.message(Data(#"""
         {"width":800,"height":600,"shape":"text","pointers":[],"chooser":{"id":"\#(id)","several":false}}
         """#.utf8))
         try await waitForUpdate { feed.window.chooser?.id == id }

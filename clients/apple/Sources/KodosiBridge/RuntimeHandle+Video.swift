@@ -14,7 +14,7 @@ extension RuntimeHandle {
             }
             let bytes = UnsafeRawBufferPointer(start: given.data, count: Int(given.length))
             guard let picture = VideoFrame(codec: given.codec, region: region, bytes: bytes),
-                  runtime.videoPipes.frame(String(cString: pipe), picture)
+                  runtime.videoPipes[String(cString: pipe)]?.frame(picture) != false
             else { return Int32(KODOSI_VIDEO_FAILED) }
             return Int32(KODOSI_VIDEO_TAKEN)
         }
@@ -23,38 +23,38 @@ extension RuntimeHandle {
     static let onVideoMessage: kodosi_video_message_cb_t = { pipe, json, len, ud in
         autoreleasepool {
             guard let pipe, let json, let runtime = resolve(ud) else { return }
-            runtime.videoPipes.message(String(cString: pipe), Data(bytes: json, count: Int(len)))
+            runtime.videoPipes[String(cString: pipe)]?.message(Data(bytes: json, count: Int(len)))
         }
     }
 
     static let onVideoDetail: kodosi_video_message_cb_t = { pipe, update, len, ud in
         guard let pipe, let update, let runtime = resolve(ud) else { return }
-        runtime.videoPipes.detail(String(cString: pipe), Data(bytes: update, count: Int(len)))
+        runtime.videoPipes[String(cString: pipe)]?.detail(Data(bytes: update, count: Int(len)))
     }
 
     static let onVideoSound: kodosi_video_sound_cb_t = { pipe, stream, samples, count, ud in
         guard let pipe, let samples, count == 960, let runtime = resolve(ud) else { return }
-        runtime.videoPipes.sound(String(cString: pipe), stream, UnsafeBufferPointer(start: samples, count: Int(count)))
+        runtime.videoPipes[String(cString: pipe)]?.sound(stream, UnsafeBufferPointer(start: samples, count: Int(count)))
     }
 
     static let onVideoStale: kodosi_video_stale_cb_t = { pipe, stale, ud in
         autoreleasepool {
             guard let pipe, let runtime = resolve(ud) else { return }
-            runtime.videoPipes.stale(String(cString: pipe), stale)
+            runtime.videoPipes[String(cString: pipe)]?.stale(stale)
         }
     }
 }
 
 extension RuntimeHandle: VideoWatching {
-    public func watch(_ pipe: String) {
+    func watch(_ pipe: String) {
         video(pipe, "watch") { kodosi_video_watch($0, $1) }
     }
 
-    public func restart(_ pipe: String) {
+    func restart(_ pipe: String) {
         video(pipe, "restart") { kodosi_video_restart($0, $1) }
     }
 
-    public func unwatch(_ pipe: String) {
+    func unwatch(_ pipe: String) {
         guard let life = currentLife else { return }
         DispatchQueue.global(qos: .userInitiated).async { [self] in
             video(pipe, "unwatch", in: life) { kodosi_video_unwatch($0, $1) }

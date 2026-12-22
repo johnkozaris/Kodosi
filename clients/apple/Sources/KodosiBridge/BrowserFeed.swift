@@ -59,7 +59,7 @@ public final class BrowserFeed: VideoFeed {
         channel.post(["type": "size", "size": size.json])
     }
 
-    override func watch(_ size: VideoSize, opened: Bool) {
+    override func ask(for size: VideoSize, opened: Bool) {
         channel.post([
             "type": "watch", "size": size.json, "decoders": DeviceDecoder.json, "anchors": true, "opened": .bool(opened),
             "layer": .bool(Self.hostsLayer),
@@ -97,37 +97,16 @@ public final class BrowserFeed: VideoFeed {
         return picture == .kept || still != nil ? .resting : .opening
     }
 
-    public func watch(copied: (String) -> Void = { _ in }) async {
+    override public func watch(copied: (String) -> Void = { _ in }) async {
         guard let link = store?.browser(of: session), let heard = await channel.start(link) else { return }
-        failure = nil
         joining = true
-        defer {
-            channel.stop()
-            disconnect()
-            joining = false
-            waiting = nil
-            opened = false
-            keepPicture()
-        }
-        do {
-            try await link.open()
-        } catch {
-            if !Task.isCancelled {
-                failure = error.localizedDescription
-            }
-            return
-        }
-        for await item in heard {
-            guard !Task.isCancelled else { return }
-            switch item {
-            case .news(.open):
-                join()
-            case .news(.closed):
-                return
-            default:
-                take(item, copied: copied)
-            }
-        }
+        await follow(link, heard) { take($0, copied: copied) }
+        channel.stop()
+        disconnect()
+        joining = false
+        waiting = nil
+        opened = false
+        keepPicture()
     }
 
     public var download: BrowserWindow.Download? {
