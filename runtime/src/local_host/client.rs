@@ -15,7 +15,7 @@ impl Client {
         for event in &mut welcome.events {
             crate::text::render(event, language);
         }
-        let (reader, writer) = stream.into_split();
+        let (reader, writer) = tokio::io::split(stream);
         Ok(Self {
             events: Events(FrameReader::new(reader)),
             commands: Commands(writer),
@@ -130,7 +130,7 @@ impl TerminalClient {
         let terminal = welcome
             .terminal
             .ok_or_else(|| Error::Invalid("the host did not name the terminal".into()))?;
-        let (reader, writer) = stream.into_split();
+        let (reader, writer) = tokio::io::split(stream);
         let mut reader = FrameReader::new(reader);
         reader.maximum = TERMINAL_FRAME_MAX;
         Ok(Self {
@@ -148,7 +148,7 @@ pub struct VideoClient {
 impl VideoClient {
     pub async fn connect(root: &Path, pipe: Uuid) -> Result<Self> {
         let (stream, _) = connect(root, None, Some(pipe), ClientKind::App).await?;
-        let (reader, writer) = stream.into_split();
+        let (reader, writer) = tokio::io::split(stream);
         let mut reader = FrameReader::new(reader);
         reader.maximum = VIDEO_FRAME_MAX;
         Ok(Self { reader, writer })

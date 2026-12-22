@@ -13,7 +13,7 @@ const PORTAL_SUSPEND: u32 = 4;
 const POWER_SUPPLIES: &str = "/sys/class/power_supply";
 
 // Since systemd 257 a logind `sleep` lock also blocks the user's own suspend, so none is taken.
-pub(super) struct Awake {
+pub struct Awake {
     _idle: Option<OwnedFd>,
     _desktop: Option<DesktopHold>,
 }
@@ -42,7 +42,7 @@ impl Drop for DesktopHold {
 }
 
 impl Awake {
-    pub(super) fn hold(reason: &str) -> io::Result<Self> {
+    pub fn hold(reason: &str) -> io::Result<Self> {
         let idle = idle_lock(reason);
         let desktop = desktop_hold(reason);
         if idle.is_none() && desktop.is_none() {
@@ -101,11 +101,11 @@ fn desktop_hold(reason: &str) -> Option<DesktopHold> {
     })
 }
 
-pub(super) const fn sleeps_with_its_screen() -> bool {
+pub const fn sleeps_with_its_screen() -> bool {
     false
 }
 
-pub(super) fn on_battery() -> bool {
+pub fn on_battery() -> bool {
     let Ok(supplies) = std::fs::read_dir(POWER_SUPPLIES) else {
         return false;
     };
@@ -126,7 +126,7 @@ pub(super) fn on_battery() -> bool {
     discharging
 }
 
-pub(super) fn can_sleep() -> io::Result<()> {
+pub fn can_sleep() -> io::Result<()> {
     let answer: Option<String> = bus::ask_system(async |bus| {
         bus.call_method(
             Some(LOGIN),
@@ -151,7 +151,7 @@ pub(super) fn can_sleep() -> io::Result<()> {
     }
 }
 
-pub(super) fn sleep() -> io::Result<super::Sleep> {
+pub fn sleep() -> io::Result<super::Sleep> {
     bus::ask_system(async |bus| {
         Some(
             bus.call_method(

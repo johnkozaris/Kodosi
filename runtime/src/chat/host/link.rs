@@ -318,7 +318,7 @@ async fn accept(
 }
 
 async fn connection(mut stream: kodosi_os::ipc::Stream, rooms: Rooms) {
-    let peer = stream.peer_pid();
+    let peer = kodosi_os::ipc::peer_pid(&stream);
     let mut kept = Vec::new();
     while let Ok(Some(request)) = http::read(&mut stream, &mut kept).await {
         let Some((status, body)) = respond(&mut stream, &mut kept, &rooms, peer, request).await

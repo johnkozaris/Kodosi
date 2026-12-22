@@ -1,5 +1,7 @@
+//! The local time.
 #![allow(unsafe_code)]
 
+/// How many seconds the local time was ahead of UTC at this moment.
 #[cfg(unix)]
 pub fn utc_offset_at(unix_secs: i64) -> Option<i32> {
     use nix::libc;
@@ -14,38 +16,37 @@ pub fn utc_offset_at(unix_secs: i64) -> Option<i32> {
     i32::try_from(unsafe { local.assume_init() }.tm_gmtoff).ok()
 }
 
+/// How many seconds the local time was ahead of UTC at this moment.
 #[cfg(windows)]
-pub fn utc_offset_at(_unix_secs: i64) -> Option<i32> {
-    use windows_sys::Win32::Foundation::SYSTEMTIME;
-    use windows_sys::Win32::System::SystemInformation::{GetLocalTime, GetSystemTime};
-
-    // Convert a civil Y-M-D h:m:s to seconds since 1970-01-01 (Howard Hinnant's algorithm).
-    let civil_secs = |st: SYSTEMTIME| -> i64 {
-        let mut y = i64::from(st.wYear);
-        let m = i64::from(st.wMonth);
-        let d = i64::from(st.wDay);
-        if m <= 2 {
-            y -= 1;
-        }
-        let era = y.div_euclid(400);
-        let yoe = y - era * 400;
-        let doy = (153 * (m + if m > 2 { -3 } else { 9 }) + 2) / 5 + d - 1;
-        let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
-        let days = era * 146_097 + doe - 719_468;
-        days * 86_400
-            + i64::from(st.wHour) * 3_600
-            + i64::from(st.wMinute) * 60
-            + i64::from(st.wSecond)
+pub fn utc_offset_at(unix_secs: i64) -> Option<i32> {
+    use windows_sys::Win32::{
+        Foundation::{FILETIME, SYSTEMTIME},
+        System::Time::{
+            FileTimeToSystemTime, SystemTimeToFileTime, SystemTimeToTzSpecificLocalTime,
+        },
     };
 
-    // SAFETY: zeroed SYSTEMTIME is valid and each call writes only its out-parameter.
-    let mut utc: SYSTEMTIME = unsafe { std::mem::zeroed() };
-    let mut local: SYSTEMTIME = unsafe { std::mem::zeroed() };
-    unsafe {
-        GetSystemTime(&raw mut utc);
-        GetLocalTime(&raw mut local);
-    }
-    let diff = civil_secs(local) - civil_secs(utc);
-    let minutes = (diff + if diff >= 0 { 30 } else { -30 }) / 60;
-    i32::try_from(minutes * 60).ok()
+    const PER_SECOND: u64 = 10_000_000;
+    const FROM_1601_TO_1970: i64 = 11_644_473_600;
+
+    let utc = u64::try_from(unix_secs.checked_add(FROM_1601_TO_1970)?).ok()?;
+    let ticks = utc.checked_mul(PER_SECOND)?;
+    let mut file = FILETIME {
+        dwLowDateTime: ticks as u32,
+        dwHighDateTime: (ticks >> 32) as u32,
+    };
+    let (mut utc_time, mut local_time) = (SYSTEMTIME::default(), SYSTEMTIME::default());
+    // SAFETY: each call reads and writes only these three values.
+    let converted = unsafe {
+        FileTimeToSystemTime(&raw const file, &raw mut utc_time) != 0
+            && SystemTimeToTzSpecificLocalTime(
+                std::ptr::null(),
+                &raw const utc_time,
+                &raw mut local_time,
+            ) != 0
+            && SystemTimeToFileTime(&raw const local_time, &raw mut file) != 0
+    };
+    let ticks = (u64::from(file.dwHighDateTime) << 32) | u64::from(file.dwLowDateTime);
+    let ahead = (ticks / PER_SECOND).checked_signed_diff(utc)?;
+    i32::try_from(ahead).ok().filter(|_| converted)
 }

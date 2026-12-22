@@ -152,7 +152,7 @@ pub(super) fn find_executables<'a>(
     })
 }
 
-pub(super) fn default_shell() -> PathBuf {
+pub fn default_shell() -> PathBuf {
     if let Some(pwsh) = super::find_executable("pwsh") {
         return pwsh;
     }
@@ -166,7 +166,7 @@ pub(super) fn default_shell() -> PathBuf {
     std::env::var_os("ComSpec").map_or_else(|| PathBuf::from("cmd.exe"), PathBuf::from)
 }
 
-pub(super) fn session_environment() -> Option<Vec<(OsString, OsString)>> {
+pub fn session_environment() -> Option<Vec<(OsString, OsString)>> {
     let mut token: HANDLE = std::ptr::null_mut();
     if unsafe {
         OpenProcessToken(
@@ -210,23 +210,23 @@ pub(super) fn session_environment() -> Option<Vec<(OsString, OsString)>> {
     Some(variables)
 }
 
-pub(super) fn without_terminal(command: &mut std::process::Command) {
+pub fn without_terminal(command: &mut std::process::Command) {
     command.creation_flags(CREATE_NO_WINDOW);
 }
 
-pub(super) struct EndRequest;
+pub struct EndRequest;
 
 impl EndRequest {
-    pub(super) const fn new() -> std::io::Result<Self> {
+    pub const fn new() -> std::io::Result<Self> {
         Ok(Self)
     }
 
-    pub(super) async fn received(&self) {
+    pub async fn received(&mut self) {
         std::future::pending::<()>().await;
     }
 }
 
-pub(super) fn detach(command: &mut std::process::Command) {
+pub fn detach(command: &mut std::process::Command) {
     command.creation_flags(DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP);
     for kind in [STD_INPUT_HANDLE, STD_OUTPUT_HANDLE, STD_ERROR_HANDLE] {
         let handle = unsafe { GetStdHandle(kind) };
@@ -236,9 +236,9 @@ pub(super) fn detach(command: &mut std::process::Command) {
     }
 }
 
-pub(super) const fn reset_signals() {}
+pub const fn reset_signals() {}
 
-pub(super) fn is_running(pid: u32) -> bool {
+pub fn is_running(pid: u32) -> bool {
     let Some(handle) = opened(pid) else {
         return std::io::Error::last_os_error().raw_os_error()
             != Some(ERROR_INVALID_PARAMETER.cast_signed());
@@ -274,14 +274,14 @@ pub(super) fn host_name() -> Option<String> {
     computer_name()
 }
 
-pub(super) fn allow_foreground(pid: u32) {
+pub fn allow_foreground(pid: u32) {
     unsafe { AllowSetForegroundWindow(pid) };
 }
 
-pub(super) struct Group(OwnedHandle);
+pub struct Group(OwnedHandle);
 
 impl Group {
-    pub(super) fn of(pid: u32) -> std::io::Result<Self> {
+    pub fn of(pid: u32) -> std::io::Result<Self> {
         let job = closing_job()?;
         let process = unsafe { OpenProcess(PROCESS_SET_QUOTA | PROCESS_TERMINATE, 0, pid) };
         if process.is_null() {
@@ -294,12 +294,12 @@ impl Group {
         Ok(Self(job))
     }
 
-    pub(super) fn end(&self, _force: bool) {
+    pub fn end(&self, _force: bool) {
         unsafe { TerminateJobObject(self.0.as_raw_handle(), 1) };
     }
 }
 
-pub(super) fn closing_job() -> std::io::Result<OwnedHandle> {
+pub fn closing_job() -> std::io::Result<OwnedHandle> {
     let job = unsafe { CreateJobObjectW(std::ptr::null(), std::ptr::null()) };
     if job.is_null() {
         return Err(std::io::Error::last_os_error());
