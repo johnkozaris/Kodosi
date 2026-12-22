@@ -148,6 +148,13 @@
                 coordinator.reportCaret(view, async: true)
             }
 
+            // A sheet over the start page takes the keyboard from the launcher for as long as it is open.
+            if closes, coordinator.viewFocused {
+                coordinator.closedWithKeys = style != .message
+            } else if editable, coordinator.closedWithKeys {
+                coordinator.closedWithKeys = false
+                scroll.requestFocusWhenAttached()
+            }
             if !editable { scroll.cancelPendingFocus() }
             if coordinator.lastFocusRequest != focusRequest || (closes && coordinator.viewFocused) {
                 coordinator.lastFocusRequest = focusRequest
@@ -181,6 +188,7 @@
             var updatingFromView = false
             var updatingFromBinding = false
             var viewFocused = false
+            var closedWithKeys = false
             var lastFocusRequest = FocusRequest()
             var lastCaretToken = -1
             private var target: ChatTarget?

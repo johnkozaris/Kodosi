@@ -27,6 +27,7 @@ struct AppShell: View {
                         .zIndex(1)
                     VStack(spacing: 0) {
                         destination.frame(maxWidth: .infinity, maxHeight: .infinity)
+                            .environment(\.terminalInteractionEnabled, terminalsInteractive)
                         if deps.listener.target != nil || !workbench.dosiOpen || workbench.sidebarCollapsed,
                            deps.listener.busy || deps.listener.audioIssue != nil
                         {
@@ -114,7 +115,6 @@ struct AppShell: View {
             switch workbench.section {
             case .sessions:
                 TilingStage(workbench: workbench)
-                    .environment(\.terminalInteractionEnabled, terminalsInteractive)
             case .projects: ProjectsView()
             case .people: PeopleView()
             case .settings: SettingsView()

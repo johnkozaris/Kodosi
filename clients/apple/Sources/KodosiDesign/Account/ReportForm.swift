@@ -4,7 +4,7 @@ import SwiftUI
 public struct ReportForm: View {
     @Environment(\.theme) private var theme
     @State private var note = ""
-    @State private var sending = false
+    @State private var waiting: Task<Void, Never>?
     @State private var failure: String?
     @FocusState private var writing: Bool
     let name: String
@@ -78,21 +78,26 @@ public struct ReportForm: View {
         .animation(theme.motion.spring, value: failure)
         .animation(theme.motion.hover, value: writing)
         .interactiveDismissDisabled(sending)
+        .onDisappear { waiting?.cancel() }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("people.report")
     }
 
+    private var sending: Bool {
+        waiting != nil
+    }
+
     private func report() {
         guard !sending else { return }
-        sending = true
         failure = nil
-        Task {
-            defer { sending = false }
+        waiting = Task {
+            defer { waiting = nil }
             do {
                 try await send(note)
-                reported()
+                // A late answer must not close the next report.
+                if !Task.isCancelled { reported() }
             } catch {
-                failure = error.localizedDescription
+                if !Task.isCancelled { failure = error.localizedDescription }
             }
         }
     }

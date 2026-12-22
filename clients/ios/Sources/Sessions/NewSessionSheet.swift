@@ -115,7 +115,7 @@ struct NewSessionSheet: View {
         .onChange(of: launcher?.computer) { folders.removeAll() }
         .presentationDetents([.large])
         .kodosiSheet()
-        .interactiveDismissDisabled(draft.starting)
+        .interactiveDismissDisabled(draft.starting || !draft.prompt.isEmpty)
         .sensoryFeedback(.success, trigger: made)
     }
 

@@ -144,7 +144,6 @@ private struct ProjectSessions: View {
         {
             SessionTileView(session: current, isFocused: false, projectEmbedded: true)
                 .environment(\.terminalStageVisible, deps.workbench.section == .projects)
-                .transformEnvironment(\.terminalInteractionEnabled) { $0 = $0 && interactive }
                 .id(current.id)
                 .transition(.identity)
                 .terminalScope(current.terminalLook)
@@ -153,12 +152,6 @@ private struct ProjectSessions: View {
         .padding([.horizontal, .bottom], 6)
         .environment(\.tileRadius, Radius.xl)
         .environment(\.canvasPlace, place)
-    }
-
-    private var interactive: Bool {
-        let workbench = deps.workbench
-        return workbench.section == .projects && workbench.detailsSessionId == nil && workbench.sharingSessionId == nil
-            && !workbench.showsPalette && !workbench.showsHistory && !workbench.showsMachines && !workbench.showsNewProject
     }
 
     private func tabs(_ sessions: [RuntimeSession], current: RuntimeSession?) -> some View {
