@@ -34,7 +34,7 @@ use crate::identity::{
     pins::{IdentityBundle, Pins, VerifiedIdentity},
     qr_code,
     signed_device_list::{DeviceListEntry, build_bootstrap_list, build_replacement_list},
-    storage::{CredentialLocation, Secrets},
+    storage::Secrets,
 };
 
 #[derive(Clone)]
@@ -72,7 +72,8 @@ pub(crate) struct Inner {
     update_required: AtomicBool,
     restoring: std::sync::Mutex<Option<crate::protocol::AuthRestoringReason>>,
     deleted: std::sync::Mutex<Option<String>>,
-    credential_location: CredentialLocation,
+    secrets: Secrets,
+    pub(crate) pins: Arc<std::sync::Mutex<Pins>>,
     pub(crate) friends_changed: tokio::sync::Notify,
     retry: tokio::sync::Notify,
     login_interrupt: std::sync::Mutex<CancellationToken>,
@@ -110,8 +111,6 @@ pub(crate) struct State {
     tokens: Option<Tokens>,
     unsaved_tokens: bool,
     token_save_failing: bool,
-    secrets: Secrets,
-    pub(crate) pins: Arc<std::sync::Mutex<Pins>>,
     blocked_devices: BTreeSet<(String, String)>,
     account_cancel: CancellationToken,
     link: Option<enrollment::PendingLink>,
@@ -146,7 +145,6 @@ impl BackendClient {
             &config.secret_service,
             config.isolated,
         );
-        let credential_location = secrets.location();
         let (events, _) = broadcast::channel(128);
         Ok(Self {
             inner: Arc::new(Inner {
@@ -158,8 +156,6 @@ impl BackendClient {
                     tokens: None,
                     unsaved_tokens: false,
                     token_save_failing: false,
-                    secrets,
-                    pins: Arc::new(std::sync::Mutex::new(pins)),
                     blocked_devices,
                     account_cancel: CancellationToken::new(),
                     link: None,
@@ -194,7 +190,8 @@ impl BackendClient {
                 update_required: AtomicBool::new(false),
                 restoring: std::sync::Mutex::new(None),
                 deleted: std::sync::Mutex::new(None),
-                credential_location,
+                secrets,
+                pins: Arc::new(std::sync::Mutex::new(pins)),
                 friends_changed: tokio::sync::Notify::new(),
                 retry: tokio::sync::Notify::new(),
                 login_interrupt: std::sync::Mutex::new(CancellationToken::new()),
@@ -257,7 +254,7 @@ impl BackendClient {
     }
 
     fn credential_fields(&self, event: &mut Value) {
-        if let Some((store, folder)) = self.inner.credential_location.get() {
+        if let Some((store, folder)) = self.inner.secrets.location() {
             event["credentialStore"] = json!(store);
             if let Some(folder) = folder {
                 event["credentialFolder"] = json!(folder.display().to_string());

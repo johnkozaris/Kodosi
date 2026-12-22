@@ -113,7 +113,7 @@ impl BackendClient {
     pub(super) async fn device_events(&self) -> Result<Vec<NetworkEvent>> {
         let credentials = self.credentials()?;
         self.settle_offer(&credentials).await;
-        let devices = if self.pinned(&credentials.user_id).await? {
+        let devices = if self.pinned(&credentials.user_id)? {
             match self
                 .fetch_identity_with(&credentials, &credentials.user_id)
                 .await
@@ -160,7 +160,7 @@ impl BackendClient {
 
     async fn reapproval_credentials(&self) -> Result<Credentials> {
         let credentials = self.credentials()?;
-        if credentials.enrolled || !self.pinned(&credentials.user_id).await? {
+        if credentials.enrolled || !self.pinned(&credentials.user_id)? {
             return Ok(credentials);
         }
         match self
@@ -174,8 +174,8 @@ impl BackendClient {
             }
             result => result?,
         };
-        let mut state = self.inner.state.lock().await;
-        if !state
+        if !self
+            .inner
             .pins
             .lock()
             .map_err(|_| Error::Closed)?
@@ -183,17 +183,16 @@ impl BackendClient {
         {
             return Ok(credentials);
         }
-        state.link = None;
-        drop(state);
+        self.inner.state.lock().await.link = None;
         self.replace_local_keys(credentials).await
     }
 
     pub(super) async fn replace_local_keys(&self, credentials: Credentials) -> Result<Credentials> {
-        let secrets = self.inner.state.lock().await.secrets.clone();
         let user = credentials.user_id.clone();
         let previous = credentials.keys.device_id.clone();
         let keys = Arc::new(
-            secrets
+            self.inner
+                .secrets
                 .run(credentials.cancel.clone(), move |store| {
                     DeviceKeys::replace_revoked(store, &user, &previous)
                 })
@@ -231,12 +230,10 @@ impl BackendClient {
         if reset.is_some_and(|reset| !reset.ready) {
             return self.device_events().await;
         }
-        let pins = {
-            let mut state = self.inner.state.lock().await;
-            state.link = None;
-            Arc::clone(&state.pins)
-        };
-        pins.lock()
+        self.inner.state.lock().await.link = None;
+        self.inner
+            .pins
+            .lock()
             .map_err(|_| Error::Closed)?
             .forget(&credentials.user_id)?;
         self.enroll_fresh(&credentials).await?;

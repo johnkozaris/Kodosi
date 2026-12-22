@@ -73,8 +73,9 @@ impl BackendClient {
         if credentials.enrolled {
             return Err(Error::Text(text!("This device is already approved.")));
         }
-        let pins = Arc::clone(&self.inner.state.lock().await.pins);
-        if pins
+        if self
+            .inner
+            .pins
             .lock()
             .map_err(|_| Error::Closed)?
             .is_revoked(&credentials.user_id, &credentials.keys.device_id)
@@ -153,13 +154,13 @@ impl BackendClient {
         credentials: &Credentials,
         recovery: Option<(String, ProjectKeyPair)>,
     ) -> Result<Arc<DeviceKeys>> {
-        let secrets = self.inner.state.lock().await.secrets.clone();
         let (user, device) = (
             credentials.user_id.clone(),
             credentials.keys.device_id.clone(),
         );
         let keys = Arc::new(
-            secrets
+            self.inner
+                .secrets
                 .run(credentials.cancel.clone(), move |store| {
                     DeviceKeys::set_recovery(store, &user, &device, recovery)
                 })

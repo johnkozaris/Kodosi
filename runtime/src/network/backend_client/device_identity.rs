@@ -4,12 +4,9 @@ use crate::identity::pins::owner_key;
 use crate::identity::pins::{Anchor, Root, root_of};
 
 impl BackendClient {
-    pub(super) async fn pinned(&self, user_id: &str) -> Result<bool> {
+    pub(super) fn pinned(&self, user_id: &str) -> Result<bool> {
         Ok(self
             .inner
-            .state
-            .lock()
-            .await
             .pins
             .lock()
             .map_err(|_| Error::Closed)?
@@ -20,7 +17,7 @@ impl BackendClient {
         &self,
         credentials: &Credentials,
     ) -> Result<(IdentityBundle, Root)> {
-        if self.pinned(&credentials.user_id).await? {
+        if self.pinned(&credentials.user_id)? {
             return Err(Error::Trust(text!(
                 "The server has no trusted devices for this account, but this device knows some."
             )));
@@ -70,7 +67,7 @@ impl BackendClient {
         if let Err(error) = self.mark_relist(credentials) {
             tracing::warn!(%error, "this device did not note that it lists the friends again");
         }
-        let pins = Arc::clone(&self.inner.state.lock().await.pins);
+        let pins = Arc::clone(&self.inner.pins);
         own_identity(pins, bundle, Some(root), identity::now_ms()).await?;
         Ok(())
     }
@@ -165,14 +162,18 @@ impl BackendClient {
             }
         }
         #[cfg(feature = "host")]
-        self.name_owner(&started.user_id).await?;
+        self.name_owner(&started.user_id)?;
         Ok(enrolled)
     }
 
     #[cfg(feature = "host")]
-    async fn name_owner(&self, user: &str) -> Result<()> {
-        let pins = Arc::clone(&self.inner.state.lock().await.pins);
-        let root = pins.lock().map_err(|_| Error::Closed)?.root(user);
+    fn name_owner(&self, user: &str) -> Result<()> {
+        let root = self
+            .inner
+            .pins
+            .lock()
+            .map_err(|_| Error::Closed)?
+            .root(user);
         let key = root.map(|root| owner_key(&self.inner.config.issuer, user, &root));
         self.inner.owner.send_if_modified(|owner| {
             let changed = *owner != key;
@@ -206,10 +207,8 @@ impl BackendClient {
             ));
         }
         let now = identity::now_ms();
-        let pins = Arc::clone(&self.inner.state.lock().await.pins);
-        let (credentials, replaced) = self
-            .adopt_replaced_identity(credentials, &bundle, &pins)
-            .await?;
+        let (credentials, replaced) = self.adopt_replaced_identity(credentials, &bundle).await?;
+        let pins = Arc::clone(&self.inner.pins);
         let mut verified = own_identity(pins, bundle, created, now).await?;
         if let Some(current) = verified.as_ref().filter(|current| {
             device_enrolled(current, &credentials)
@@ -238,14 +237,13 @@ impl BackendClient {
         &self,
         credentials: Credentials,
         bundle: &IdentityBundle,
-        pins: &Arc<std::sync::Mutex<Pins>>,
     ) -> Result<(Credentials, bool)> {
         {
-            let mut guard = pins.lock().map_err(|_| Error::Closed)?;
-            if !guard.own_identity_replaced(bundle) {
+            let mut pins = self.inner.pins.lock().map_err(|_| Error::Closed)?;
+            if !pins.own_identity_replaced(bundle) {
                 return Ok((credentials, false));
             }
-            guard.forget(&credentials.user_id)?;
+            pins.forget(&credentials.user_id)?;
         }
         {
             let mut state = self.inner.state.lock().await;
@@ -291,7 +289,7 @@ impl BackendClient {
         bundle: &IdentityBundle,
         root: Option<Root>,
     ) -> Result<VerifiedIdentity> {
-        let pins = Arc::clone(&self.inner.state.lock().await.pins);
+        let pins = Arc::clone(&self.inner.pins);
         let bundle = bundle.clone();
         tokio::task::spawn_blocking(move || {
             let anchor = root.as_ref().map_or(Anchor::Pinned, Anchor::Root);
@@ -341,8 +339,9 @@ impl BackendClient {
                         "Returned device identity belongs to another account.",
                     ));
                 }
-                let pins = Arc::clone(&self.inner.state.lock().await.pins);
-                if pins
+                if self
+                    .inner
+                    .pins
                     .lock()
                     .map_err(|_| Error::Closed)?
                     .own_identity_replaced(&bundle)

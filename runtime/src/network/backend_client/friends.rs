@@ -109,8 +109,12 @@ impl BackendClient {
             .bearer(Method::GET, "api/me/identity", &credentials.token, None)
             .await?;
         let own = self.verify_bundle(&bundle, None).await?;
-        let pins = std::sync::Arc::clone(&self.inner.state.lock().await.pins);
-        let removed = pins.lock().map_err(|_| Error::Closed)?.revoked(user);
+        let removed = self
+            .inner
+            .pins
+            .lock()
+            .map_err(|_| Error::Closed)?
+            .revoked(user);
         let mut chain = Chain::new(user, &own.devices, &removed);
         if let Some(kept) = kept {
             chain.anchor(kept)?;
@@ -254,8 +258,7 @@ impl BackendClient {
             return Ok(false);
         }
         let alone = {
-            let state = self.inner.state.lock().await;
-            let pins = state.pins.lock().map_err(|_| Error::Closed)?;
+            let pins = self.inner.pins.lock().map_err(|_| Error::Closed)?;
             pins.devices(&credentials.user_id)
                 .all(|device| *device == credentials.keys.device_id || is_recovery_device(device))
         };
@@ -394,9 +397,6 @@ impl BackendClient {
         }
         let pinned = self
             .inner
-            .state
-            .lock()
-            .await
             .pins
             .lock()
             .map_err(|_| Error::Closed)?
@@ -527,8 +527,7 @@ impl BackendClient {
             .await?;
         let (list, _) = self.sync_friends(&credentials).await?;
         let unfixed = {
-            let state = self.inner.state.lock().await;
-            let pins = state.pins.lock().map_err(|_| Error::Closed)?;
+            let pins = self.inner.pins.lock().map_err(|_| Error::Closed)?;
             friends
                 .iter()
                 .filter_map(|friend| {
@@ -553,7 +552,7 @@ impl BackendClient {
             .unwrap_or_else(|| FriendList::new(&credentials.user_id));
         let mut state = self.inner.state.lock().await;
         let replaced = {
-            let pins = state.pins.lock().map_err(|_| Error::Closed)?;
+            let pins = self.inner.pins.lock().map_err(|_| Error::Closed)?;
             friends
                 .iter()
                 .filter_map(|friend| {

@@ -40,14 +40,7 @@ async fn queued_command_never_becomes_a_new_account_request() {
 async fn a_sign_in_without_a_network_keeps_the_saved_sign_in() {
     let (_root, network) = fixture();
     let saved = r#"{"access_token":"access","refresh_token":"refresh","expires_at":0}"#;
-    network
-        .inner
-        .state
-        .lock()
-        .await
-        .secrets
-        .store("tokens", saved)
-        .unwrap();
+    network.inner.secrets.store("tokens", saved).unwrap();
     let error = network
         .execute("auth.login.start", request())
         .await
@@ -57,9 +50,6 @@ async fn a_sign_in_without_a_network_keeps_the_saved_sign_in() {
     assert_eq!(
         network
             .inner
-            .state
-            .lock()
-            .await
             .secrets
             .load("tokens")
             .unwrap()
@@ -74,9 +64,6 @@ async fn quit_retains_saved_signin_but_logout_removes_it() {
     let (_root, network) = fixture();
     network
         .inner
-        .state
-        .lock()
-        .await
         .secrets
         .store("tokens", "saved-token")
         .unwrap();
@@ -84,9 +71,6 @@ async fn quit_retains_saved_signin_but_logout_removes_it() {
     assert_eq!(
         network
             .inner
-            .state
-            .lock()
-            .await
             .secrets
             .load("tokens")
             .unwrap()
@@ -97,24 +81,11 @@ async fn quit_retains_saved_signin_but_logout_removes_it() {
     let (_root, network) = fixture();
     network
         .inner
-        .state
-        .lock()
-        .await
         .secrets
         .store("tokens", "saved-token")
         .unwrap();
     network.execute("auth.logout", request()).await.unwrap();
-    assert!(
-        network
-            .inner
-            .state
-            .lock()
-            .await
-            .secrets
-            .load("tokens")
-            .unwrap()
-            .is_none()
-    );
+    assert!(network.inner.secrets.load("tokens").unwrap().is_none());
 }
 
 #[tokio::test]
@@ -127,7 +98,7 @@ async fn logout_cancels_credentials_without_deleting_device_identity() {
             user_id: user.clone(),
             display_name: "You".to_owned(),
             token: Zeroizing::new("secret".into()),
-            keys: Arc::new(DeviceKeys::load_or_create(&state.secrets, &user).unwrap()),
+            keys: Arc::new(DeviceKeys::load_or_create(&network.inner.secrets, &user).unwrap()),
             enrolled: true,
             notice: None,
             generation: network.generation(),
@@ -149,8 +120,7 @@ async fn logout_cancels_credentials_without_deleting_device_identity() {
         Err(Error::Stale)
     ));
     assert!(network.inner.state.lock().await.tokens.is_none());
-    let restored =
-        DeviceKeys::load_or_create(&network.inner.state.lock().await.secrets, &user).unwrap();
+    let restored = DeviceKeys::load_or_create(&network.inner.secrets, &user).unwrap();
     assert_eq!(restored.device_id, device);
 }
 
@@ -584,7 +554,7 @@ pub(super) async fn signed_in_at(address: &str) -> (tempfile::TempDir, BackendCl
             user_id: user.clone(),
             display_name: "You".to_owned(),
             token: Zeroizing::new("token".into()),
-            keys: Arc::new(DeviceKeys::load_or_create(&state.secrets, &user).unwrap()),
+            keys: Arc::new(DeviceKeys::load_or_create(&network.inner.secrets, &user).unwrap()),
             enrolled: true,
             notice: None,
             generation: network.generation(),
@@ -780,7 +750,7 @@ async fn an_app_below_the_server_range_asks_once_for_an_update() {
 }
 
 async fn device_key_kept(network: &BackendClient, user: &str) -> bool {
-    let secrets = network.inner.state.lock().await.secrets.clone();
+    let secrets = network.inner.secrets.clone();
     secrets.load(&format!("{user}.device")).unwrap().is_some()
 }
 

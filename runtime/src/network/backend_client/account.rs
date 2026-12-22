@@ -20,14 +20,15 @@ impl BackendClient {
         if self.identity().is_some() || !self.inner.restore_pending.load(Ordering::Acquire) {
             return Ok(());
         }
-        let secrets = self.inner.state.lock().await.secrets.clone();
         let cancel = self
             .inner
             .login_interrupt
             .lock()
             .map_err(|_| Error::Closed)?
             .clone();
-        let saved = match secrets
+        let saved = match self
+            .inner
+            .secrets
             .run(cancel.clone(), |store| store.load("tokens"))
             .await
         {
@@ -145,7 +146,7 @@ impl BackendClient {
         if self.generation() != expected_generation || self.inner.shutdown.is_cancelled() {
             return Err(Error::Stale);
         }
-        let secrets = self.inner.state.lock().await.secrets.clone();
+        let secrets = &self.inner.secrets;
         let key_user = user.clone();
         let keys = Arc::new(
             secrets
@@ -243,19 +244,20 @@ impl BackendClient {
     }
 
     async fn save_tokens(&self, credentials: &Credentials) -> Result<()> {
-        let (secrets, saved, expires_at) = {
+        let (saved, expires_at) = {
             let state = self.inner.state.lock().await;
             self.check_credentials(credentials)?;
             match state.tokens.as_ref() {
                 Some(tokens) if state.unsaved_tokens => (
-                    state.secrets.clone(),
                     Zeroizing::new(serde_json::to_string(tokens)?),
                     tokens.expires_at,
                 ),
                 _ => return Ok(()),
             }
         };
-        let result = secrets
+        let result = self
+            .inner
+            .secrets
             .run(credentials.cancel.clone(), move |store| {
                 store.store("tokens", &saved)
             })
@@ -392,12 +394,12 @@ impl BackendClient {
         state.changed_friends.clear();
         #[cfg(feature = "host")]
         state.friend_misses.clear();
-        let secrets = state.secrets.clone();
         drop(state);
         if let Ok(mut kept) = self.inner.sessions.lock() {
             kept.clear();
         }
         let result = if erase_tokens {
+            let secrets = &self.inner.secrets;
             let deletion = secrets.run(CancellationToken::new(), |store| store.delete("tokens"));
             tokio::time::timeout(Duration::from_secs(3), deletion)
                 .await
@@ -469,13 +471,13 @@ impl BackendClient {
             .map_err(|_| Error::Closed)?
             .as_ref()
             .map(|credentials| credentials.user_id.clone());
-        let secrets = self.inner.state.lock().await.secrets.clone();
         self.logout().await?;
         if let Ok(mut deleted) = self.inner.deleted.lock() {
             deleted.clone_from(&user);
         }
         if let Some(user) = user {
-            secrets
+            self.inner
+                .secrets
                 .run(CancellationToken::new(), move |store| {
                     DeviceKeys::forget(store, &user)
                 })

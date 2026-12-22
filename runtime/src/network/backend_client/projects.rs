@@ -929,8 +929,12 @@ impl BackendClient {
         {
             return Ok(saved);
         }
-        let pins = Arc::clone(&self.inner.state.lock().await.pins);
-        let pinned = pins.lock().map_err(|_| Error::Closed)?.root(owner);
+        let pinned = self
+            .inner
+            .pins
+            .lock()
+            .map_err(|_| Error::Closed)?
+            .root(owner);
         match pinned {
             Some(pinned) => Ok(pinned),
             None => Ok(self.fetch_identity_with(credentials, owner).await?.root),

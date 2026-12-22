@@ -34,24 +34,6 @@ pub(crate) struct Secrets {
     place: Arc<std::sync::Mutex<Option<Place>>>,
 }
 
-#[derive(Clone)]
-pub(crate) struct CredentialLocation {
-    place: Arc<std::sync::Mutex<Option<Place>>>,
-    folder: PathBuf,
-}
-
-impl CredentialLocation {
-    pub(crate) fn get(&self) -> Option<(CredentialStore, Option<PathBuf>)> {
-        Some(match self.place.lock().ok()?.as_ref()? {
-            Place::Files => (CredentialStore::PrivateFile, Some(self.folder.clone())),
-            Place::System(_) if cfg!(windows) => {
-                (CredentialStore::ProtectedFile, Some(self.folder.clone()))
-            }
-            Place::System(_) => (CredentialStore::Keychain, None),
-        })
-    }
-}
-
 impl Secrets {
     pub(crate) fn new(root: PathBuf, service: &str, isolated: bool) -> Self {
         let place = if isolated {
@@ -70,11 +52,13 @@ impl Secrets {
         }
     }
 
-    pub(crate) fn location(&self) -> CredentialLocation {
-        CredentialLocation {
-            place: Arc::clone(&self.place),
-            folder: self.root.clone(),
-        }
+    pub(crate) fn location(&self) -> Option<(CredentialStore, Option<PathBuf>)> {
+        let folder = || Some(self.root.clone());
+        Some(match self.place.lock().ok()?.as_ref()? {
+            Place::Files => (CredentialStore::PrivateFile, folder()),
+            Place::System(_) if cfg!(windows) => (CredentialStore::ProtectedFile, folder()),
+            Place::System(_) => (CredentialStore::Keychain, None),
+        })
     }
 
     pub(crate) async fn run<T: Send + 'static>(
@@ -366,7 +350,7 @@ mod tests {
                 .is_none()
         );
         store.delete("tokens").unwrap();
-        assert!(store.location().get().is_none());
+        assert!(store.location().is_none());
         assert!(!root.join(LOCATION_FILE).exists());
 
         store.keep("kodosi.tokens", "secret", || false).unwrap();
@@ -444,14 +428,14 @@ mod tests {
         let store = Secrets::new(data.path().join("secrets"), "test", true);
         *store.place.lock().unwrap() = None;
         assert!(store.keep("kodosi.tokens", "secret", || false).is_err());
-        assert!(store.location().get().is_none());
+        assert!(store.location().is_none());
 
         let root = data.path().join("claimed");
         fs::create_dir_all(root.join("kodosi.tokens/taken")).unwrap();
         let store = Secrets::new(root.clone(), "test", true);
         *store.place.lock().unwrap() = None;
         assert!(store.keep("kodosi.tokens", "secret", || false).is_err());
-        assert!(store.location().get().is_none());
+        assert!(store.location().is_none());
         assert!(!root.join(LOCATION_FILE).exists());
     }
 
