@@ -1,10 +1,10 @@
-use aws_lc_rs::signature::{ML_DSA_65, PqdsaKeyPair, VerificationAlgorithm};
+use aws_lc_rs::signature::PqdsaKeyPair;
 
 use super::wire_codec::{
     LpReader, LpWriter, MAX_SIGNED_DEVICE_LIST_BODY_LEN, ML_DSA_65_SIGNATURE_LEN, decode_expiry,
     encode_expiry, validate_canonical_device_id, validate_canonical_user_id, validate_timestamps,
 };
-use crate::network::{Error, Result};
+use crate::network::{Error, Result, crypto};
 const DEVICE_LIST_V1: &[u8] = b"kodosi-device-list-v1";
 
 const DEVICE_LIST_CONTEXT: &str = "device list";
@@ -256,23 +256,12 @@ pub(crate) fn verify_signed_device_list(
     signature: &[u8],
     signer_sig_pubkey: &[u8],
 ) -> Result<SignedDeviceList> {
-    if signature.len() != ML_DSA_65_SIGNATURE_LEN {
+    let signed = [DEVICE_LIST_V1, body_bytes].concat();
+    if !crypto::verify(signer_sig_pubkey, &signed, signature) {
         return Err(Error::Invalid {
-            reason: format!(
-                "{DEVICE_LIST_CONTEXT}: signature length {} does not equal ML_DSA_65_SIGNATURE_LEN ({ML_DSA_65_SIGNATURE_LEN})",
-                signature.len()
-            ),
+            reason: "device list signature verification failed".to_owned(),
         });
     }
-    let mut payload = Vec::with_capacity(DEVICE_LIST_V1.len() + body_bytes.len());
-    payload.extend_from_slice(DEVICE_LIST_V1);
-    payload.extend_from_slice(body_bytes);
-
-    ML_DSA_65
-        .verify_sig(signer_sig_pubkey, &payload, signature)
-        .map_err(|_| Error::Invalid {
-            reason: "device list signature verification failed".to_owned(),
-        })?;
 
     SignedDeviceList::parse_body(body_bytes)
 }

@@ -2,6 +2,8 @@ use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64};
 use serde_json::{Value, json};
 
 use super::{BackendClient, Credentials, Result, SessionDto, crypto};
+#[cfg(feature = "host")]
+use crate::identity::{ML_DSA_65_SIGNATURE_LEN, pins::decode};
 
 impl BackendClient {
     pub(super) fn close_request(credentials: &Credentials, current: &SessionDto) -> Result<Value> {
@@ -40,8 +42,6 @@ impl BackendClient {
 
 #[cfg(feature = "host")]
 pub(crate) fn close_signature_holds(dto: &SessionDto, public: &[u8]) -> bool {
-    use aws_lc_rs::signature::{ML_DSA_65, VerificationAlgorithm as _};
-
     let Some(request) = &dto.close_request else {
         return false;
     };
@@ -54,8 +54,8 @@ pub(crate) fn close_signature_holds(dto: &SessionDto, public: &[u8]) -> bool {
     ) else {
         return false;
     };
-    crate::identity::pins::decode(&request.signature, 3309)
-        .is_ok_and(|signature| ML_DSA_65.verify_sig(public, &preimage, &signature).is_ok())
+    decode(&request.signature, ML_DSA_65_SIGNATURE_LEN)
+        .is_ok_and(|signature| crypto::verify(public, &preimage, &signature))
 }
 
 #[cfg(all(test, feature = "host"))]

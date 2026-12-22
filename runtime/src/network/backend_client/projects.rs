@@ -1,4 +1,3 @@
-use aws_lc_rs::signature::{ML_DSA_65, VerificationAlgorithm as _};
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::*;
@@ -781,10 +780,11 @@ impl BackendClient {
                     continue;
                 }
                 let preimage = project_key_proof(user, &key.device_id, &public)?;
-                let signature = identity::pins::decode(&key.signature, 3309)?;
-                ML_DSA_65
-                    .verify_sig(&device.sig_public_key, &preimage, &signature)
-                    .map_err(|_| invalid("The project recipient key is not authentic."))?;
+                let signature =
+                    identity::pins::decode(&key.signature, identity::ML_DSA_65_SIGNATURE_LEN)?;
+                if !crypto::verify(&device.sig_public_key, &preimage, &signature) {
+                    return Err(invalid("The project recipient key is not authentic."));
+                }
                 recipients.push(key);
             }
         }

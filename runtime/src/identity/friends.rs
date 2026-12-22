@@ -3,7 +3,7 @@ use std::{
     path::PathBuf,
 };
 
-use aws_lc_rs::signature::{ML_DSA_65, PqdsaKeyPair, VerificationAlgorithm};
+use aws_lc_rs::signature::PqdsaKeyPair;
 use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64};
 use serde::{Deserialize, Serialize};
 
@@ -135,13 +135,9 @@ impl FriendList {
         let signer = devices
             .get(&self.signer_device_id)
             .ok_or_else(|| untrusted("The friend list is not signed by an approved device."))?;
-        ML_DSA_65
-            .verify_sig(
-                &signer.sig_public_key,
-                &signed(body),
-                &decode(signature, ML_DSA_65_SIGNATURE_LEN)?,
-            )
-            .map_err(|_| untrusted("The friend list signature is not valid."))
+        let signature = decode(signature, ML_DSA_65_SIGNATURE_LEN)?;
+        crypto::verify(&signer.sig_public_key, &signed(body), &signature)
+            .ok_or_else(|| untrusted("The friend list signature is not valid."))
     }
 
     fn parse(body: &[u8], user_id: &str) -> Result<Self> {

@@ -1,9 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use aws_lc_rs::{
-    aead, agreement, hkdf, kem, rand,
-    signature::{ML_DSA_65, VerificationAlgorithm as _},
-};
+use aws_lc_rs::{aead, agreement, hkdf, kem, rand};
 use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -12,6 +9,7 @@ use zeroize::Zeroizing;
 use crate::{
     hex::sha256_hex,
     identity::{
+        ML_DSA_65_SIGNATURE_LEN,
         keys::{
             AGREEMENT_BYTES, DeviceKeys, PROJECT_KEM_PUBLIC_BYTES, PROJECT_PUBLIC_BYTES,
             ProjectKeyPair,
@@ -171,12 +169,9 @@ pub(crate) fn verify_signature(
     signature: &str,
     public: &[u8],
 ) -> Result<()> {
-    let mut signed = domain.to_vec();
-    signed.extend_from_slice(body);
-    let signature = decode(signature, 3309)?;
-    ML_DSA_65
-        .verify_sig(public, &signed, &signature)
-        .map_err(|_| invalid("The project signature is invalid."))
+    let signature = decode(signature, ML_DSA_65_SIGNATURE_LEN)?;
+    crypto::verify(public, &[domain, body].concat(), &signature)
+        .ok_or_else(|| invalid("The project signature is invalid."))
 }
 
 pub(crate) fn verify_state(

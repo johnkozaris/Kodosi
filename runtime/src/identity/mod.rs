@@ -11,7 +11,7 @@ pub(crate) mod signed_device_list;
 pub(crate) mod storage;
 mod wire_codec;
 
-pub(crate) use wire_codec::{LpWriter, ML_DSA_65_PUBLIC_KEY_LEN};
+pub(crate) use wire_codec::{LpWriter, ML_DSA_65_PUBLIC_KEY_LEN, ML_DSA_65_SIGNATURE_LEN};
 
 pub(crate) fn now_ms() -> u64 {
     std::time::SystemTime::now()

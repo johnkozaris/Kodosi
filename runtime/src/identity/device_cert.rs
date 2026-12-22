@@ -1,11 +1,11 @@
-use aws_lc_rs::signature::{KeyPair, ML_DSA_65, PqdsaKeyPair, VerificationAlgorithm};
+use aws_lc_rs::signature::{KeyPair, PqdsaKeyPair};
 
 use super::wire_codec::{
     DEVICE_LABEL_MAX_UTF16_CODE_UNITS, LpReader, LpWriter, MAX_DEVICE_CERTIFICATE_BODY_LEN,
     ML_DSA_65_PUBLIC_KEY_LEN, ML_DSA_65_SIGNATURE_LEN, decode_expiry, encode_expiry,
     validate_canonical_device_id, validate_canonical_user_id, validate_timestamps,
 };
-use crate::network::{Error, Result};
+use crate::network::{Error, Result, crypto};
 const DEVICE_CERT_V3: &[u8] = b"kodosi-device-cert-v3";
 
 const DEVICE_CERT_CONTEXT: &str = "device cert";
@@ -146,23 +146,12 @@ pub(crate) fn verify_certificate(
     signature: &[u8],
     signer_sig_pubkey: &[u8],
 ) -> Result<DeviceCertificate> {
-    if signature.len() != ML_DSA_65_SIGNATURE_LEN {
+    let signed = [DEVICE_CERT_V3, body_bytes].concat();
+    if !crypto::verify(signer_sig_pubkey, &signed, signature) {
         return Err(Error::Invalid {
-            reason: format!(
-                "{DEVICE_CERT_CONTEXT}: signature length {} does not equal ML_DSA_65_SIGNATURE_LEN ({ML_DSA_65_SIGNATURE_LEN})",
-                signature.len()
-            ),
+            reason: "device certificate signature verification failed".to_owned(),
         });
     }
-    let mut payload = Vec::with_capacity(DEVICE_CERT_V3.len() + body_bytes.len());
-    payload.extend_from_slice(DEVICE_CERT_V3);
-    payload.extend_from_slice(body_bytes);
-
-    ML_DSA_65
-        .verify_sig(signer_sig_pubkey, &payload, signature)
-        .map_err(|_| Error::Invalid {
-            reason: "device certificate signature verification failed".to_owned(),
-        })?;
 
     let cert = DeviceCertificate::parse_body(body_bytes)?;
 

@@ -1,4 +1,7 @@
-use aws_lc_rs::{aead, rand, signature::PqdsaKeyPair};
+use aws_lc_rs::{
+    aead, rand,
+    signature::{ML_DSA_65, PqdsaKeyPair, VerificationAlgorithm as _},
+};
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
@@ -70,6 +73,10 @@ pub(crate) fn sign(key: &PqdsaKeyPair, preimage: &[u8]) -> Result<Vec<u8>> {
         .map_err(|_| invalid("Device signature failed."))?;
     signature.truncate(len);
     Ok(signature)
+}
+
+pub(crate) fn verify(public: &[u8], preimage: &[u8], signature: &[u8]) -> bool {
+    ML_DSA_65.verify_sig(public, preimage, signature).is_ok()
 }
 
 pub(crate) fn sign_pop_challenge(key: &PqdsaKeyPair, challenge: &[u8]) -> Result<Vec<u8>> {
@@ -147,9 +154,7 @@ pub(crate) fn terminal_close_preimage(
 mod tests {
     use super::*;
     use crate::hex::from_hex;
-    use aws_lc_rs::signature::{
-        KeyPair as _, ML_DSA_65, ML_DSA_65_SIGNING, VerificationAlgorithm as _,
-    };
+    use aws_lc_rs::signature::{KeyPair as _, ML_DSA_65_SIGNING};
 
     #[test]
     fn sealing_authenticates_the_context_and_appends_one_tag_even_for_empty_data() {
