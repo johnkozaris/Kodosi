@@ -2,58 +2,35 @@ use std::{collections::BTreeMap, io};
 
 use super::{Notes, search::summarize};
 use crate::{
-    body::task,
+    body::{Body, task},
     book::Unit,
-    contract::{DayEntry, LeafState, ToView},
+    contract::{DayEntry, ToView},
     date,
 };
 
 impl Notes {
-    pub(super) fn week(&self, monday: &str) -> (Vec<LeafState>, Vec<String>) {
-        let mut leaves = Vec::new();
-        let mut deferred = Vec::new();
-        if let Some(replica) = self.units.get(&format!("week:{monday}"))
-            && let Unit::Week { days } = &replica.local
-        {
-            for day in days.keys() {
-                let leaf = format!("day:{day}");
-                if let Some(state) = self.opening_leaf(leaf.clone()) {
-                    leaves.push(state);
-                } else {
-                    deferred.push(leaf);
-                }
-            }
-            if let Some((_, Unit::Week { days: incoming })) = &replica.waiting {
-                deferred.extend(
-                    incoming
-                        .keys()
-                        .filter(|day| !days.contains_key(*day))
-                        .map(|day| format!("day:{day}")),
-                );
-            }
-        }
-        (leaves, deferred)
+    /// Everything that is written in the calendar, by day.
+    pub(super) fn calendar(&self) -> impl Iterator<Item = (&String, &Body)> {
+        let weeks = self.units.values().filter_map(|unit| match &unit.local {
+            Unit::Week { days } => Some(days),
+            _ => None,
+        });
+        weeks.flatten().filter(|(_, body)| !body.is_blank())
     }
 
     pub(super) fn days(&self) -> Vec<DayEntry> {
-        let mut entries = Vec::new();
-        for replica in self.units.values() {
-            let Unit::Week { days } = &replica.local else {
-                continue;
-            };
-            for (day, body) in days {
-                if !body.is_blank() {
-                    entries.push(DayEntry {
-                        day: day.clone(),
-                        summary: summarize(body),
-                    });
-                }
-            }
-        }
+        let mut entries: Vec<_> = self
+            .calendar()
+            .map(|(day, body)| DayEntry {
+                day: day.clone(),
+                summary: summarize(body),
+            })
+            .collect();
         entries.sort_by(|a, b| b.day.cmp(&a.day));
         entries
     }
 
+    /// Puts words from outside the notebook at the end of a day.
     pub(super) fn add(&mut self, day: &str, text: &str, out: &mut Vec<ToView>) -> io::Result<()> {
         let text = text.replace("\r\n", "\n").replace('\r', "\n");
         let text = text.trim();
@@ -61,20 +38,27 @@ impl Notes {
             return Ok(());
         }
         let leaf = format!("day:{day}");
-        let mut body = self.current_body(&leaf)?;
-        body.text = if body.text.trim().is_empty() {
-            text.to_owned()
-        } else {
-            format!("{}\n{text}", body.text.trim_end())
+        let written = self.body(&leaf)?.text;
+        let text = match written.trim_end() {
+            "" => text.to_owned(),
+            before => format!("{before}\n{text}"),
         };
-        body.tidy();
-        if self.put(&leaf, body.clone())? {
-            let rev = self.rev(&leaf);
-            out.push(ToView::Leaf { leaf, rev, body });
-        }
+        self.rewrite(leaf, text, out)?;
         Ok(())
     }
 
+    /// Gives a day other lines. Its handwriting stays beside the lines that it was written at.
+    fn rewrite(&mut self, leaf: String, text: String, out: &mut Vec<ToView>) -> io::Result<bool> {
+        let mut body = self.body(&leaf)?;
+        body.replace_text(text);
+        let fits = self.put(&leaf, body, None)?;
+        if fits {
+            out.push(ToView::Leaf(self.state(leaf)?));
+        }
+        Ok(fits)
+    }
+
+    /// Moves the open tasks of earlier days to today, each below the task that it belongs to.
     pub(super) fn carry(&mut self, today: &str, out: &mut Vec<ToView>) -> io::Result<()> {
         let leaf = format!("day:{today}");
         let body = self.stored_body(&leaf);
@@ -87,15 +71,9 @@ impl Notes {
         let mut added = BTreeMap::<Option<usize>, Vec<usize>>::new();
         let mut cleared = Vec::new();
         let earlier = self
-            .units
-            .values()
-            .filter_map(|replica| match &replica.local {
-                Unit::Week { days } => Some(days),
-                _ => None,
-            })
-            .flatten()
-            .filter(|(day, _)| day.as_str() < today)
-            .map(|(day, page)| (day.as_str(), page));
+            .calendar()
+            .map(|(day, page)| (day.as_str(), page))
+            .filter(|(day, _)| *day < today);
         for (day, page) in std::iter::once((today, &body)).chain(earlier) {
             let mut path = Vec::<(usize, &str)>::new();
             let mut rest = Vec::new();
@@ -147,27 +125,12 @@ impl Notes {
                     order.extend(children.into_iter().rev().map(Some));
                 }
             }
-            let mut body = self.current_body(&leaf)?;
-            body.replace_text(merged.join("\n"));
-            if !self.put(&leaf, body.clone())? {
+            if !self.rewrite(leaf, merged.join("\n"), out)? {
                 return Ok(());
             }
-            out.push(ToView::Leaf {
-                leaf: leaf.clone(),
-                rev: self.rev(&leaf),
-                body,
-            });
         }
         for (leaf, text) in cleared {
-            let mut body = self.current_body(&leaf)?;
-            body.replace_text(text);
-            if self.put(&leaf, body.clone())? {
-                out.push(ToView::Leaf {
-                    leaf: leaf.clone(),
-                    rev: self.rev(&leaf),
-                    body,
-                });
-            }
+            self.rewrite(leaf, text, out)?;
         }
         Ok(())
     }

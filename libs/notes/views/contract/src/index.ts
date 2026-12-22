@@ -3,6 +3,7 @@ export type { Body } from "./generated/Body";
 export type { Changes } from "./generated/Changes";
 export type { Color } from "./generated/Color";
 export type { DayEntry } from "./generated/DayEntry";
+export type { Edit } from "./generated/Edit";
 export type { EditBase } from "./generated/EditBase";
 export type { FileMeta } from "./generated/FileMeta";
 export type { Ink } from "./generated/Ink";

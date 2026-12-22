@@ -1231,6 +1231,7 @@ export class Sheet {
       return;
     }
     const body = this.book.body(leaf);
+    const files = await this.book.filesOf(leaf);
     const remaining = this.book.pages.filter((other) => other.id !== id);
     if (!this.book.list(remaining)) return;
     if (this.activeLeaf === leaf) {
@@ -1244,6 +1245,8 @@ export class Sheet {
         const restoredId = crypto.randomUUID();
         const restored: PageEntry = { ...page, id: restoredId };
         if (!this.book.list(this.book.pages.toSpliced(at, 0, restored))) return;
+        for (const { id, name, mime, size, data } of files)
+          void this.book.putFile(id, name, mime, size, data);
         this.book.edited(`page:${restoredId}`, body.text, body.ink, body.files);
         this.selectLeaf(`page:${restoredId}`, false);
       },

@@ -1,10 +1,10 @@
 use std::{collections::BTreeSet, io, ops::Bound};
 
-use super::{Notes, files::valid_file};
+use super::{Notes, files::is_whole};
 use crate::{
     book::Unit,
     chunks,
-    contract::{Reach, ToView},
+    contract::{Reach, SyncState, ToView},
     store::Replica,
 };
 
@@ -17,6 +17,7 @@ pub struct Push {
     pub bytes: Vec<u8>,
 }
 
+/// Why a unit stays on this device until somebody changes it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Refusal {
     Invalid,
@@ -36,13 +37,15 @@ impl Notes {
         self.reach = reach;
     }
 
-    pub(super) fn sync_state(&self) -> (Reach, bool, Option<String>) {
-        let unsent = self.units.values().any(|replica| replica.dirty);
-        let oversized = self
-            .refused
-            .iter()
-            .find_map(|(name, why)| (*why == Refusal::TooLarge).then(|| name.clone()));
-        (self.reach, unsent, oversized)
+    pub(super) fn sync_state(&self) -> SyncState {
+        SyncState {
+            reach: self.reach,
+            unsent: self.units.values().any(|replica| replica.dirty),
+            oversized: self
+                .refused
+                .iter()
+                .find_map(|(name, why)| (*why == Refusal::TooLarge).then(|| name.clone())),
+        }
     }
 
     pub fn sync(&mut self) -> Vec<String> {
@@ -51,12 +54,23 @@ impl Notes {
             return Vec::new();
         }
         self.told = Some(now.clone());
-        let (reach, unsent, oversized) = now;
-        self.said(&[ToView::Sync {
-            reach,
-            unsent,
-            oversized,
-        }])
+        self.said(&[ToView::Sync(now)])
+    }
+
+    /// Whether the other devices can have this unit now: what it names has to be there first.
+    fn is_ready(&self, name: &str, replica: &Replica) -> bool {
+        let there = |block| {
+            self.units
+                .get(block)
+                .is_some_and(|r| r.version > 0 && !r.dirty && !r.local.is_blank())
+        };
+        replica.dirty
+            && replica.waiting.is_none()
+            && !self.refused.contains_key(name)
+            && (!matches!(replica.local, Unit::Ink { .. })
+                || replica.local.is_blank()
+                || self.references(name))
+            && replica.local.blocks().all(there)
     }
 
     pub fn push(&mut self) -> io::Result<Option<Push>> {
@@ -64,51 +78,36 @@ impl Notes {
             return Ok(None);
         }
         let (name, bytes) = loop {
+            // Each one in its turn, so that a page that changes all the time keeps none waiting.
             let after = (Bound::Excluded(self.pushed_last.as_str()), Bound::Unbounded);
             let Some((name, replica)) = self
                 .units
                 .range::<str, _>(after)
-                .chain(self.units.iter())
-                .find(|(name, replica)| {
-                    replica.dirty
-                        && replica.waiting.is_none()
-                        && !self.refused.contains_key(*name)
-                        && (!matches!(replica.local, Unit::Ink { .. })
-                            || replica.local.is_blank()
-                            || self.references(name))
-                        && replica.local.blocks().all(|key| {
-                            self.units
-                                .get(key)
-                                .is_some_and(|r| r.version > 0 && !r.dirty && !r.local.is_blank())
-                        })
-                })
+                .chain(&self.units)
+                .find(|(name, replica)| self.is_ready(name, replica))
             else {
                 return Ok(None);
             };
-            if let Some(bytes) = replica.local.for_sync()? {
-                break (name.clone(), bytes);
+            let (name, bytes) = (name.clone(), replica.local.for_sync()?);
+            self.pushed_last.clone_from(&name);
+            if let Some(bytes) = bytes {
+                break (name, bytes);
             }
-            self.refused.insert(name.clone(), Refusal::TooLarge);
-            self.pushed_last.clone_from(name);
+            self.refused.insert(name, Refusal::TooLarge);
         };
-        let Some(replica) = self.units.get_mut(&name) else {
-            return Ok(None);
-        };
-        let mut expired = BTreeSet::new();
-        if !replica.unanswered.contains(&replica.local) {
-            let mut next = replica.clone();
+        let mut next = self.units[&name].clone();
+        let expected = next.version;
+        let sent = next.local.clone();
+        if !next.unanswered.contains(&sent) {
+            let mut expired = BTreeSet::new();
             if next.unanswered.len() == MOST_UNANSWERED {
                 expired.extend(next.unanswered.remove(0).blocks().map(str::to_owned));
             }
-            next.unanswered.push(next.local.clone());
-            self.store.keep(&name, &next)?;
-            *replica = next;
+            next.unanswered.push(sent.clone());
+            self.keep(&name, next)?;
+            self.retire(expired)?;
         }
-        let expected = replica.version;
-        let sent = replica.local.clone();
-        self.retire(expired)?;
         self.sending = Some((name.clone(), sent));
-        self.pushed_last.clone_from(&name);
         Ok(Some(Push {
             unit: name,
             expected,
@@ -120,17 +119,15 @@ impl Notes {
         let Some((name, sent)) = self.sending.take() else {
             return Ok(());
         };
-        let Some(replica) = self.units.get_mut(&name) else {
+        let Some(mut next) = self.units.get(&name).cloned() else {
             return Ok(());
         };
-        let old = chunks::referenced(replica);
-        let mut next = replica.clone();
+        let old = chunks::referenced(&next);
         next.unanswered.clear();
         next.version = version;
         next.dirty = next.local != sent;
         next.base = next.dirty.then_some(sent);
-        self.store.keep(&name, &next)?;
-        *replica = next;
+        self.keep(&name, next)?;
         self.refused.remove(&name);
         self.retire(old)
     }
@@ -152,40 +149,28 @@ impl Notes {
         let Some((name, sent)) = self.sending.take() else {
             return Ok(());
         };
-        let Some(replica) = self.units.get_mut(&name) else {
+        let Some(mut next) = self.units.get(&name).cloned() else {
             return Ok(());
         };
-        let expired = sent.blocks().map(str::to_owned).collect();
-        if replica.unanswered.contains(&sent) {
-            let mut next = replica.clone();
-            next.unanswered.retain(|unanswered| unanswered != &sent);
-            self.store.keep(&name, &next)?;
-            *replica = next;
+        if next.local == sent {
+            self.refused.insert(name.clone(), why);
         }
-        if replica.local == sent {
-            self.refused.insert(name, why);
-        }
-        self.retire(expired)
+        next.unanswered.retain(|unanswered| unanswered != &sent);
+        self.keep(&name, next)?;
+        self.retire(sent.blocks().map(str::to_owned).collect())
     }
 
     pub fn fetched(&mut self, unit: &str, version: u64, bytes: &[u8]) -> io::Result<Vec<String>> {
-        let Some(blank) = Unit::blank(unit) else {
+        let (Some(blank), Some(theirs)) = (Unit::blank(unit), Unit::decode(bytes)) else {
             return Ok(Vec::new());
         };
-        let Some(theirs) = Unit::decode(bytes) else {
-            return Ok(Vec::new());
-        };
-        if let Unit::File { size, data, .. } = &theirs
-            && theirs != blank
-            && !valid_file(*size, data)
-        {
-            return Ok(Vec::new());
-        }
-        if std::mem::discriminant(&theirs) != std::mem::discriminant(&blank)
-            || theirs
+        let whole = match &theirs {
+            Unit::File(file) => theirs == blank || is_whole(file),
+            _ => theirs
                 .blocks()
-                .any(|key| !matches!(Unit::blank(key), Some(Unit::Ink { .. })))
-        {
+                .all(|name| matches!(Unit::blank(name), Some(Unit::Ink { .. }))),
+        };
+        if !whole || std::mem::discriminant(&theirs) != std::mem::discriminant(&blank) {
             return Ok(Vec::new());
         }
         let mut out = Vec::new();
@@ -196,16 +181,17 @@ impl Notes {
         Ok(self.said(&out))
     }
 
+    /// Takes the pages whose last block of ink has come.
     pub(super) fn resume_waiting(&mut self, out: &mut Vec<ToView>) -> io::Result<()> {
-        let ready = self
+        let ready: Vec<_> = self
             .units
             .iter()
-            .filter_map(|(name, r)| {
-                let (version, pending) = r.waiting.as_ref()?;
+            .filter_map(|(name, replica)| {
+                let (version, pending) = replica.waiting.as_ref()?;
                 (!pending.missing_ink(&self.units))
                     .then(|| (name.clone(), *version, pending.clone()))
             })
-            .collect::<Vec<_>>();
+            .collect();
         for (name, version, unit) in ready {
             self.accept(&name, version, unit, out)?;
         }
@@ -219,22 +205,16 @@ impl Notes {
         theirs: Unit,
         out: &mut Vec<ToView>,
     ) -> io::Result<()> {
-        let Some(blank) = Unit::blank(unit) else {
+        let Some(mut next) = self.replica(unit) else {
             return Ok(());
         };
-        let mut next = self
-            .units
-            .get(unit)
-            .cloned()
-            .unwrap_or_else(|| Replica::new(blank));
         if version <= next.version || next.waiting.as_ref().is_some_and(|(v, _)| version < *v) {
             return Ok(());
         }
         let old = chunks::referenced(&next);
         if theirs.missing_ink(&self.units) {
             next.waiting = Some((version, theirs));
-            self.store.keep(unit, &next)?;
-            self.units.insert(unit.to_owned(), next);
+            self.keep(unit, next)?;
             return self.retire(old);
         }
         next.waiting = None;
@@ -272,26 +252,61 @@ impl Notes {
         next.dirty = next.local != theirs;
         next.base = next.dirty.then_some(theirs);
         let after = next.local.expanded(&self.units)?;
-        self.store.keep(unit, &next)?;
-        self.units.insert(unit.to_owned(), next);
+        self.keep(unit, next)?;
         self.sending.take_if(|(name, _)| name == unit);
         self.refused.remove(unit);
-        self.changed(unit, &before, &after, out)?;
+        self.changed(unit, before, after, out)?;
         self.retire(old)
+    }
+
+    /// Tells the views what another device changed.
+    fn changed(
+        &mut self,
+        unit: &str,
+        before: Unit,
+        after: Unit,
+        out: &mut Vec<ToView>,
+    ) -> io::Result<()> {
+        if before == after {
+            return Ok(());
+        }
+        match (before, after) {
+            (Unit::Pages(before), _) => self.publish_list(before, None, out)?,
+            (Unit::Page { body: was }, Unit::Page { body }) => {
+                self.past.turn(unit, was, body);
+                out.push(ToView::Leaf(self.state(unit.to_owned())?));
+            }
+            (Unit::Week { days: mut before }, Unit::Week { mut days }) => {
+                let all: BTreeSet<_> = before.keys().chain(days.keys()).cloned().collect();
+                for day in all {
+                    let (was, body) = (before.remove(&day), days.remove(&day));
+                    if was != body {
+                        let leaf = format!("day:{day}");
+                        self.past
+                            .turn(&leaf, was.unwrap_or_default(), body.unwrap_or_default());
+                        out.push(ToView::Leaf(self.state(leaf)?));
+                    }
+                }
+                out.push(ToView::Days { days: self.days() });
+            }
+            (Unit::File(_), _) => out.push(ToView::FileChanged {
+                id: unit.trim_start_matches("file:").to_owned(),
+            }),
+            _ => {}
+        }
+        Ok(())
     }
 
     pub fn start_over(&mut self) -> io::Result<()> {
         self.sending = None;
         self.refused.clear();
-        for (name, replica) in &mut self.units {
-            let mut next = replica.clone();
-            next.unanswered.clear();
-            next.waiting = None;
-            next.version = 0;
-            next.base = None;
-            next.dirty = !next.local.is_blank();
-            self.store.keep(name, &next)?;
-            *replica = next;
+        for (name, replica) in self.units.clone() {
+            let next = Replica {
+                receipts: replica.receipts,
+                dirty: !replica.local.is_blank(),
+                ..Replica::new(replica.local)
+            };
+            self.keep(&name, next)?;
         }
         self.discard_unattached()
     }

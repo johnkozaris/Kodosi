@@ -5,17 +5,32 @@ use std::{
 
 use crate::{
     body::{self, Body, DONE, OPEN},
-    book::PageEntry,
+    book::{List, PageEntry},
     diff,
-    ink::{Ink, PAGE},
+    ink::{Ink, PAGE, Stroke},
 };
 
-pub(crate) fn text(base: &str, mine: &str, theirs: &str) -> String {
-    if mine == base || mine == theirs {
-        return theirs.to_owned();
+/// The result when only one side changed something, or both did the same.
+fn one_sided<'a, T: PartialEq + ?Sized>(
+    base: Option<&T>,
+    mine: &'a T,
+    theirs: &'a T,
+) -> Option<&'a T> {
+    if base == Some(mine) || mine == theirs {
+        Some(theirs)
+    } else {
+        (base == Some(theirs)).then_some(mine)
     }
-    if theirs == base {
-        return mine.to_owned();
+}
+
+/// The side that changed it, and mine when both did.
+fn pick<T: PartialEq + Clone>(base: Option<&T>, mine: &T, theirs: &T) -> T {
+    one_sided(base, mine, theirs).unwrap_or(mine).clone()
+}
+
+pub(crate) fn text(base: &str, mine: &str, theirs: &str) -> String {
+    if let Some(one) = one_sided(Some(base), mine, theirs) {
+        return one.to_owned();
     }
     let (base, mine, theirs) = (body::lines(base), body::lines(mine), body::lines(theirs));
     let (my, their) = (diff::changed(&base, &mine), diff::changed(&base, &theirs));
@@ -105,11 +120,8 @@ fn side<'a>(
 }
 
 fn settle(base: &[&str], mine: &[&str], theirs: &[&str], merged: &mut Vec<String>) {
-    let mut take = |lines: &[&str]| merged.extend(lines.iter().map(|line| (*line).to_owned()));
-    if mine == base || mine == theirs {
-        take(theirs);
-    } else if theirs == base {
-        take(mine);
+    if let Some(one) = one_sided(Some(base), mine, theirs) {
+        merged.extend(one.iter().map(|line| (*line).to_owned()));
     } else if base.len() == mine.len() && mine.len() == theirs.len() {
         for ((base, mine), theirs) in base.iter().zip(mine).zip(theirs) {
             line(base, mine, theirs, merged);
@@ -149,13 +161,9 @@ fn line(base: &str, mine: &str, theirs: &str, merged: &mut Vec<String>) {
         })
     };
     let (was, my, their) = (parts(base), parts(mine), parts(theirs));
-    let indent = if my.0 == was.0 { their.0 } else { my.0 };
-    let state = if my.1 == was.1 { their.1 } else { my.1 };
-    let words = if my.2 == was.2 || my.2 == their.2 {
-        their.2
-    } else if their.2 == was.2 {
-        my.2
-    } else {
+    let indent = pick(Some(&was.0), &my.0, &their.0);
+    let state = pick(Some(&was.1), &my.1, &their.1);
+    let Some(words) = one_sided(Some(was.2), my.2, their.2) else {
         merged.push(theirs.to_owned());
         merged.push(mine.to_owned());
         return;
@@ -168,19 +176,27 @@ fn line(base: &str, mine: &str, theirs: &str, merged: &mut Vec<String>) {
 }
 
 pub(crate) fn body(base: &Body, mine: &Body, theirs: &Body) -> Body {
+    let mut files = theirs.files.clone();
+    files.extend(mine.files.clone());
     let mut merged = Body {
         text: text(&base.text, &mine.text, &theirs.text),
         ink: BTreeMap::new(),
-        files: BTreeMap::new(),
+        files,
     };
+    for (id, ink) in mine.ink.iter().chain(&theirs.ink) {
+        // One side took the drawing away while the other went on with it.
+        if !overlay(id) && adds(ink, base.ink.get(id)) && !shows(&merged.text, id) {
+            let gap = if merged.text.is_empty() { "" } else { "\n" };
+            merged.text += &format!("{gap}![](ink:{id})");
+        }
+    }
     let ids: BTreeSet<&String> = mine.ink.keys().chain(theirs.ink.keys()).collect();
     for id in ids {
+        let was = base.ink.get(id);
         let mut ink = match (mine.ink.get(id), theirs.ink.get(id)) {
-            (Some(mine), Some(theirs)) => drawing(base.ink.get(id), mine, theirs),
-            (Some(only), None) | (None, Some(only))
-                if (id == PAGE || id.starts_with("file:")) && base.ink.contains_key(id) =>
-            {
-                drawing(base.ink.get(id), only, &Ink::default())
+            (Some(mine), Some(theirs)) => drawing(was, mine, theirs),
+            (Some(only), None) | (None, Some(only)) if overlay(id) && was.is_some() => {
+                drawing(was, only, &Ink::default())
             }
             (Some(only), None) | (None, Some(only)) => only.clone(),
             (None, None) => continue,
@@ -209,17 +225,27 @@ pub(crate) fn body(base: &Body, mine: &Body, theirs: &Body) -> Body {
         }
         merged.ink.insert(id.clone(), ink);
     }
-    let file_ids: BTreeSet<&String> = mine.files.keys().chain(theirs.files.keys()).collect();
-    for id in file_ids {
-        let file = match (mine.files.get(id), theirs.files.get(id)) {
-            (Some(mine), Some(_)) => mine.clone(),
-            (Some(only), None) | (None, Some(only)) => only.clone(),
-            (None, None) => continue,
-        };
-        merged.files.insert(id.clone(), file);
-    }
     merged.tidy();
     merged
+}
+
+/// Ink that lies over the page or a picture and has no line of its own.
+fn overlay(id: &str) -> bool {
+    id == PAGE || id.starts_with("file:")
+}
+
+fn shows(text: &str, id: &str) -> bool {
+    text.lines().any(|line| body::drawing(line) == Some(id))
+}
+
+fn adds(ink: &Ink, was: Option<&Ink>) -> bool {
+    let old: BTreeSet<_> = was
+        .into_iter()
+        .flat_map(|was| &was.strokes)
+        .map(|s| s.id)
+        .collect();
+    ink.strokes.iter().any(|stroke| !old.contains(&stroke.id))
+        || (ink.sketch.is_some() && ink.sketch != was.and_then(|was| was.sketch.clone()))
 }
 
 pub(crate) fn shared(one: &Body, other: &Body) -> Body {
@@ -236,13 +262,10 @@ pub(crate) fn shared(one: &Body, other: &Body) -> Body {
 }
 
 fn drawing(base: Option<&Ink>, mine: &Ink, theirs: &Ink) -> Ink {
-    if base == Some(mine) || theirs == mine {
-        return theirs.clone();
+    if let Some(one) = one_sided(base, mine, theirs) {
+        return one.clone();
     }
-    if base == Some(theirs) {
-        return mine.clone();
-    }
-    let ids = |strokes: &[crate::Stroke]| strokes.iter().map(|s| s.id).collect::<BTreeSet<_>>();
+    let ids = |strokes: &[Stroke]| strokes.iter().map(|s| s.id).collect::<BTreeSet<_>>();
     let old = base.map(|b| ids(&b.strokes)).unwrap_or_default();
     let my = ids(&mine.strokes);
     let their = ids(&theirs.strokes);
@@ -267,85 +290,55 @@ fn drawing(base: Option<&Ink>, mine: &Ink, theirs: &Ink) -> Ink {
         }
     }
     strokes.extend(pending);
-    let paper = match base.and_then(|b| b.paper) {
-        was if mine.paper == was => theirs.paper,
-        _ => mine.paper,
-    };
-    let sketch = if mine.sketch.as_ref() == base.and_then(|b| b.sketch.as_ref()) {
-        &theirs.sketch
-    } else {
-        &mine.sketch
-    };
+    let bare = Ink::default();
+    let was = base.unwrap_or(&bare);
     Ink {
         height: mine.height.max(theirs.height),
         strokes,
         parts: Vec::new(),
-        sketch: sketch.clone(),
-        paper,
+        sketch: pick(Some(&was.sketch), &mine.sketch, &theirs.sketch),
+        paper: pick(Some(&was.paper), &mine.paper, &theirs.paper),
     }
 }
 
-pub(crate) fn pages(
-    base: &[PageEntry],
-    mine: &[PageEntry],
-    theirs: &[PageEntry],
-) -> Vec<PageEntry> {
-    if mine == base || mine == theirs {
-        return theirs.to_vec();
+pub(crate) fn list(base: &List, mine: &List, theirs: &List) -> List {
+    List {
+        pages: pages(&base.pages, &mine.pages, &theirs.pages),
+        categories: categories(&base.categories, &mine.categories, &theirs.categories),
     }
-    if theirs == base {
-        return mine.to_vec();
+}
+
+fn pages(base: &[PageEntry], mine: &[PageEntry], theirs: &[PageEntry]) -> Vec<PageEntry> {
+    if let Some(one) = one_sided(Some(base), mine, theirs) {
+        return one.to_vec();
     }
-    let find = |list: &[PageEntry], id: &str| list.iter().find(|page| page.id == id).cloned();
+    fn find<'a>(list: &'a [PageEntry], id: &str) -> Option<&'a PageEntry> {
+        list.iter().find(|page| page.id == id)
+    }
     let mut merged = Vec::new();
     for their in theirs {
         let was = find(base, &their.id);
-        match find(mine, &their.id) {
-            Some(my) => {
-                let created_at = match (my.created_at, their.created_at) {
-                    (0, other) | (other, 0) => other,
-                    (a, b) => a.min(b),
-                };
-                let updated_at = my.updated_at.max(their.updated_at);
-                let pinned = if was.as_ref().is_some_and(|was| was.pinned == my.pinned) {
-                    their.pinned
-                } else {
-                    my.pinned
-                };
-                let kind = if was.as_ref().is_some_and(|was| was.kind == my.kind) {
-                    their.kind
-                } else {
-                    my.kind
-                };
-                let category = if was.as_ref().is_some_and(|was| was.category == my.category) {
-                    their.category.clone()
-                } else {
-                    my.category
-                };
-                merged.push(PageEntry {
-                    id: my.id,
-                    name: if was.as_ref().is_some_and(|was| was.name == my.name) {
-                        their.name.clone()
-                    } else {
-                        my.name
-                    },
-                    kind,
-                    created_at,
-                    updated_at,
-                    pinned,
-                    category,
-                });
+        let Some(my) = find(mine, &their.id) else {
+            if was != Some(their) {
+                merged.push(their.clone());
             }
-            None if was.as_ref() == Some(their) => {}
-            None => merged.push(their.clone()),
-        }
+            continue;
+        };
+        merged.push(PageEntry {
+            id: my.id.clone(),
+            name: pick(was.map(|was| &was.name), &my.name, &their.name),
+            kind: pick(was.map(|was| &was.kind), &my.kind, &their.kind),
+            created_at: match (my.created_at, their.created_at) {
+                (0, other) | (other, 0) => other,
+                (a, b) => a.min(b),
+            },
+            updated_at: my.updated_at.max(their.updated_at),
+            pinned: pick(was.map(|was| &was.pinned), &my.pinned, &their.pinned),
+            category: pick(was.map(|was| &was.category), &my.category, &their.category),
+        });
     }
     for (at, my) in mine.iter().enumerate() {
-        if merged.iter().any(|page| page.id == my.id) {
-            continue;
-        }
-        let was = find(base, &my.id);
-        if was.as_ref() == Some(my) {
+        if find(&merged, &my.id).is_some() || find(base, &my.id) == Some(my) {
             continue;
         }
         let place = mine[..at]
@@ -358,291 +351,22 @@ pub(crate) fn pages(
     merged
 }
 
-pub(crate) fn categories(base: &[String], mine: &[String], theirs: &[String]) -> Vec<String> {
-    if mine == base || mine == theirs {
-        return theirs.to_vec();
-    }
-    if theirs == base {
-        return mine.to_vec();
+fn categories(base: &[String], mine: &[String], theirs: &[String]) -> Vec<String> {
+    if let Some(one) = one_sided(Some(base), mine, theirs) {
+        return one.to_vec();
     }
     let mut merged: Vec<String> = theirs
         .iter()
-        .filter(|cat| !base.contains(cat) || mine.contains(cat))
+        .filter(|name| !base.contains(name) || mine.contains(name))
         .cloned()
         .collect();
-    for cat in mine {
-        if !merged.contains(cat) && !base.contains(cat) {
-            merged.push(cat.clone());
+    for name in mine {
+        if !merged.contains(name) && !base.contains(name) {
+            merged.push(name.clone());
         }
     }
     merged
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::{book::Kind, ink::Stroke};
-
-    #[test]
-    fn edits_in_different_places_both_stay() {
-        let base = "Finish the total\n[ ] Fix the total\n[ ] Ask Leo\nA thought";
-        let mine = "Finish the total\n[x] Fix the total\n[ ] Ask Leo\nA thought";
-        let theirs = "Finish the total\n[ ] Fix the total\n[ ] Ask Leo\nA thought\nAnother thought";
-        assert_eq!(
-            text(base, mine, theirs),
-            "Finish the total\n[x] Fix the total\n[ ] Ask Leo\nA thought\nAnother thought"
-        );
-    }
-
-    #[test]
-    fn a_tick_and_a_rewrite_of_one_task_merge() {
-        assert_eq!(
-            text("[ ] Ask Leo", "[x] Ask Leo", "[ ] Ask Leo and Ana"),
-            "[x] Ask Leo and Ana"
-        );
-        assert_eq!(
-            text("Ask Leo", "[ ] Ask Leo", "Ask Leo today"),
-            "[ ] Ask Leo today"
-        );
-    }
-
-    #[test]
-    fn two_rewrites_of_one_line_keep_both() {
-        assert_eq!(
-            text("a\nb\nc", "a\nmine\nc", "a\ntheirs\nc"),
-            "a\ntheirs\nmine\nc"
-        );
-    }
-
-    #[test]
-    fn a_line_that_one_side_deleted_stays_deleted() {
-        assert_eq!(text("a\nb\nc", "a\nc", "a\nb\nc\nd"), "a\nc\nd");
-        assert_eq!(
-            text("a\nb\nc", "a\nb changed\nc", "a\nc"),
-            "a\nb changed\nc"
-        );
-        assert_eq!(text("a\nb\nc\nd", "a\nd", "a\nc\nd"), "a\nd");
-    }
-
-    #[test]
-    fn a_task_that_both_added_and_one_ticked_is_one_done_task() {
-        assert_eq!(
-            text("Today", "Today\n[x] Ask Leo", "Today\n[ ] Ask Leo"),
-            "Today\n[x] Ask Leo"
-        );
-        assert_eq!(
-            text("Today", "Today\n[ ] Ask Leo", "Today\n[x] Ask Leo\nMore"),
-            "Today\n[x] Ask Leo\nMore"
-        );
-    }
-
-    fn stroke(id: u64) -> Stroke {
-        Stroke {
-            id: crate::StrokeId(id),
-            width: 8,
-            points: [0, 0, 0].into(),
-            subunits: None,
-            row: None,
-            tool: None,
-            color: None,
-        }
-    }
-
-    fn ink(ids: &[u64]) -> Ink {
-        Ink {
-            height: 200,
-            strokes: ids.iter().copied().map(stroke).collect(),
-            parts: Vec::new(),
-            sketch: None,
-            paper: None,
-        }
-    }
-
-    fn sketch(ids: &[u64]) -> Body {
-        Body {
-            text: "![](ink:s)".to_owned(),
-            ink: BTreeMap::from([("s".to_owned(), ink(ids))]),
-            files: BTreeMap::new(),
-        }
-    }
-
-    #[test]
-    fn merging_any_pair_of_offline_erasures_and_additions_never_revives_or_duplicates_ink() {
-        let ids = |mask: u8| {
-            (0..4)
-                .filter(|i| mask & (1 << i) != 0)
-                .collect::<Vec<u64>>()
-        };
-        let before = 0b0011;
-        let base = sketch(&ids(before));
-        for left in 0..16 {
-            for right in 0..16 {
-                let merged = body(&base, &sketch(&ids(left)), &sketch(&ids(right)));
-                let mut actual = merged.ink["s"]
-                    .strokes
-                    .iter()
-                    .map(|s| s.id.0)
-                    .collect::<Vec<_>>();
-                actual.sort_unstable();
-                let retained = before & left & right;
-                let added = !before & (left | right);
-                assert_eq!(
-                    actual,
-                    ids(retained | added),
-                    "left {left:b}, right {right:b}"
-                );
-            }
-        }
-    }
-
-    #[test]
-    fn strokes_from_two_devices_all_stay_and_an_erased_one_stays_erased() {
-        let merged = body(&sketch(&[1, 2]), &sketch(&[2, 3]), &sketch(&[1, 2, 4]));
-        let ids: Vec<u64> = merged.ink["s"]
-            .strokes
-            .iter()
-            .map(|stroke| stroke.id.0)
-            .collect();
-        assert_eq!(ids, [2, 4, 3]);
-    }
-
-    #[test]
-    fn a_drawing_goes_when_its_line_goes() {
-        let mut gone = sketch(&[1]);
-        gone.text = String::new();
-        assert!(body(&sketch(&[1]), &gone, &sketch(&[1])).ink.is_empty());
-    }
-
-    #[test]
-    fn handwriting_follows_its_row_through_a_concurrent_text_insert_and_undo() {
-        let mut base = Body {
-            text: "Plan\nRoof".into(),
-            ink: BTreeMap::from([(PAGE.to_owned(), ink(&[1]))]),
-            ..Body::default()
-        };
-        base.ink.get_mut(PAGE).unwrap().strokes[0].row = Some(1);
-        let insert = serde_json::from_value::<crate::Changes>(serde_json::json!({
-            "text":{"at":0,"remove":0,"insert":"Studio\n"},
-            "ink":{"page:":{"height":200,"rows":[[1,2]]}}
-        }))
-        .unwrap();
-        let typed = insert.apply(base.clone()).unwrap();
-        assert_eq!(typed.ink[PAGE].strokes[0].row, Some(2));
-        let mut written = base.clone();
-        written.ink.get_mut(PAGE).unwrap().strokes.push(Stroke {
-            row: Some(1),
-            ..stroke(2)
-        });
-        for (a, b) in [(&typed, &written), (&written, &typed)] {
-            let mut merged = body(&base, a, b);
-            assert_eq!(merged.text, "Studio\nPlan\nRoof");
-            assert_eq!(merged.ink[PAGE].strokes.len(), 2);
-            assert!(merged.ink[PAGE].strokes.iter().all(|s| s.row == Some(2)));
-            merged.replace_text(base.text.clone());
-            assert_eq!(merged, written);
-        }
-    }
-
-    #[test]
-    fn a_pen_only_page_survives_sync_without_a_markdown_placeholder() {
-        let mut pen = Body::default();
-        let mut layer = ink(&[1]);
-        layer.strokes[0].row = Some(0);
-        layer.paper = Some(crate::Paper::Narrow);
-        pen.ink.insert(PAGE.to_owned(), layer);
-        let typed = Body {
-            text: "\nTyped below".into(),
-            ..Body::default()
-        };
-        let merged = body(&Body::default(), &pen, &typed);
-        assert_eq!(merged.text, typed.text);
-        assert_eq!(merged.ink, pen.ink);
-        assert!(body(&pen, &Body::default(), &pen).ink.is_empty());
-    }
-
-    #[test]
-    fn revising_or_removing_a_sketch_never_overwrites_concurrent_pen_marks() {
-        let change = |body: Body, edit: serde_json::Value| {
-            serde_json::from_value::<crate::Changes>(serde_json::json!({"ink": {"s": edit}}))
-                .unwrap()
-                .apply(body)
-                .unwrap()
-        };
-        let roof = |d: &str| serde_json::json!({"height": 200, "sketch": [{"d":d, "rgb":12, "tenths":15}]});
-        let base = change(sketch(&[1]), roof("M0 90L100 25"));
-        let pen = change(
-            base.clone(),
-            serde_json::json!({"height": 200, "insert": [[1, stroke(2)]]}),
-        );
-        assert_eq!(pen.ink["s"].sketch, base.ink["s"].sketch);
-        for edit in [
-            roof("M0 90L100 50"),
-            serde_json::json!({"height":200, "sketch":[]}),
-        ] {
-            let revised = change(base.clone(), edit);
-            for (mine, theirs) in [(&revised, &pen), (&pen, &revised)] {
-                let merged = body(&base, mine, theirs);
-                assert_eq!(merged.ink["s"].sketch, revised.ink["s"].sketch);
-                assert_eq!(merged.ink["s"].strokes, [stroke(1), stroke(2)]);
-            }
-        }
-    }
-
-    #[test]
-    fn erasing_all_marks_on_a_picture_keeps_only_concurrent_additions() {
-        let mut picture = Body {
-            text: "![](file:studio)".into(),
-            files: BTreeMap::from([(
-                "studio".into(),
-                crate::FileMeta {
-                    name: "studio.svg".into(),
-                    mime: "image/svg+xml".into(),
-                    size: 120,
-                    local_path: None,
-                },
-            )]),
-            ..Body::default()
-        };
-        let bare = picture.clone();
-        let key = "file:studio";
-        picture.ink.insert(key.into(), ink(&[1]));
-        let mut annotated = picture.clone();
-        annotated.ink.insert(key.into(), ink(&[1, 2]));
-        for (mine, theirs) in [(&bare, &annotated), (&annotated, &bare)] {
-            let merged = body(&picture, mine, theirs);
-            assert_eq!(merged.text, bare.text);
-            assert_eq!(merged.files, bare.files);
-            assert_eq!(merged.ink[key].strokes, [stroke(2)]);
-        }
-        assert_eq!(body(&picture, &bare, &picture), bare);
-        let gone = Body::default();
-        assert_eq!(body(&picture, &gone, &annotated), gone);
-    }
-
-    fn page(id: &str, name: &str) -> PageEntry {
-        PageEntry {
-            id: id.to_owned(),
-            name: name.to_owned(),
-            kind: Kind::Notes,
-            created_at: 0,
-            updated_at: 0,
-            pinned: false,
-            category: String::new(),
-        }
-    }
-
-    #[test]
-    fn pages_added_on_two_devices_both_stay_and_a_removed_one_stays_removed() {
-        let base = [page("a", "Launch"), page("b", "Ideas")];
-        let mine = [page("a", "Launch week"), page("c", "Mine")];
-        let theirs = [page("a", "Launch"), page("b", "Ideas"), page("d", "Theirs")];
-        assert_eq!(
-            pages(&base, &mine, &theirs),
-            [
-                page("a", "Launch week"),
-                page("c", "Mine"),
-                page("d", "Theirs")
-            ]
-        );
-    }
-}
+mod tests;

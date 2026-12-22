@@ -8,7 +8,12 @@ use std::{
 use base64::Engine as _;
 use serde::{Deserialize, Deserializer, Serialize, Serializer, de};
 
-use crate::{Body, Color, Ink, Stroke, StrokeId, Tool, book::Unit, store::Replica};
+use crate::{
+    body::Body,
+    book::Unit,
+    ink::{Color, Ink, Stroke, StrokeId, Tool},
+    store::Replica,
+};
 
 #[cfg(any(target_arch = "aarch64", target_arch = "x86_64"))]
 static BASE64: std::sync::LazyLock<base64::engine::Simd> = std::sync::LazyLock::new(|| {
@@ -204,19 +209,6 @@ impl Unit {
         })
     }
 
-    fn bodies(&self) -> impl Iterator<Item = &Body> {
-        let page = match self {
-            Self::Page { body } => Some(body),
-            _ => None,
-        };
-        let week = match self {
-            Self::Week { days } => Some(days),
-            _ => None,
-        };
-        page.into_iter()
-            .chain(week.into_iter().flat_map(BTreeMap::values))
-    }
-
     fn visit_bodies(
         &mut self,
         mut visit: impl FnMut(&mut Body) -> io::Result<()>,
@@ -246,9 +238,16 @@ impl Unit {
     }
 }
 
-pub(crate) fn body(mut body: Body, units: &Units) -> io::Result<Body> {
+/// The page with every stroke in its place instead of the blocks that they are kept in.
+pub(crate) fn expanded(mut body: Body, units: &Units) -> io::Result<Body> {
     expand(&mut body, units)?;
     Ok(body)
+}
+
+pub(crate) fn random_name() -> io::Result<String> {
+    let mut bytes = [0; 16];
+    getrandom::fill(&mut bytes).map_err(io::Error::other)?;
+    Ok(format!("{:032x}", u128::from_le_bytes(bytes)))
 }
 
 fn charge(left: &mut usize, stroke: &Stroke) -> io::Result<()> {
@@ -532,9 +531,7 @@ fn seal(ink: &mut Ink, cutoff: usize, new: &mut Blocks) -> io::Result<()> {
         if let Part::Tail(block) = &part
             && block.bytes() >= cutoff
         {
-            let mut id = [0; 16];
-            getrandom::fill(&mut id).map_err(io::Error::other)?;
-            let key = format!("ink:{:032x}", u128::from_le_bytes(id));
+            let key = format!("ink:{}", random_name()?);
             for (i, stroke) in block.strokes.iter().enumerate() {
                 run(&mut ink.parts, &key, i as u32, stroke.row);
             }

@@ -42,6 +42,7 @@ function opened(body: Body) {
     pages: [],
     categories: [],
     days: [],
+    previews: {},
     full: false,
     reach: "here",
     unsent: false,
@@ -61,7 +62,15 @@ test("editing a large leaf sends just the changed Unicode range or new stroke", 
   book.flush(leaf);
   const first = sent[0]!;
   expect(first.change).toEqual({ text: { at: 0, remove: 2, insert: "🖋" } });
-  book.take({ type: "saved", epoch: "original", to: book.view, seq: first.seq, leaf, rev: 6 });
+  book.take({
+    type: "saved",
+    lost: false,
+    epoch: "original",
+    to: book.view,
+    seq: first.seq,
+    leaf,
+    rev: 6,
+  });
   const added = { id: 501, width: 4, points: [12, 4, 1] };
   expect(book.edited(leaf, after, { s: { height: 240, strokes: [...strokes, added] } }, {})).toBe(
     true,
@@ -69,7 +78,15 @@ test("editing a large leaf sends just the changed Unicode range or new stroke", 
   book.flush(leaf);
   const second = sent[1]!;
   expect(second.change).toEqual({ ink: { s: { height: 240, insert: [[500, added]] } } });
-  book.take({ type: "saved", epoch: "original", to: book.view, leaf, rev: 7, seq: second.seq });
+  book.take({
+    type: "saved",
+    lost: false,
+    epoch: "original",
+    to: book.view,
+    leaf,
+    rev: 7,
+    seq: second.seq,
+  });
   expect(book.body(leaf).ink.s?.strokes).toHaveLength(501);
   book.close();
 });
@@ -82,9 +99,25 @@ test("ink goes to local storage on lift even with no cloud space, and pending st
   book.edited(leaf, "", { "page:": { height: 1000, strokes: [one] } }, {});
   expect(sent).toHaveLength(1);
   book.edited(leaf, "", { "page:": { height: 1000, strokes: [one, two] } }, {});
-  book.take({ type: "saved", to: book.view, leaf, seq: sent[0]!.seq, epoch: "original", rev: 6 });
+  book.take({
+    type: "saved",
+    lost: false,
+    to: book.view,
+    leaf,
+    seq: sent[0]!.seq,
+    epoch: "original",
+    rev: 6,
+  });
   expect(sent[1]?.change.ink?.["page:"]?.insert).toEqual([[1, two]]);
-  book.take({ type: "saved", to: book.view, leaf, seq: sent[1]!.seq, epoch: "original", rev: 7 });
+  book.take({
+    type: "saved",
+    lost: false,
+    to: book.view,
+    leaf,
+    seq: sent[1]!.seq,
+    epoch: "original",
+    rev: 7,
+  });
   expect(book.body(leaf).ink["page:"]?.strokes).toEqual([one, two]);
   book.close();
 });
@@ -97,7 +130,8 @@ test("a refused ink save keeps the visible draft and retries it with the next ed
   book.edited(leaf, original.text, ink, {});
   book.flush(leaf);
   book.take({
-    type: "full",
+    type: "refused",
+    full: true,
     to: book.view,
     leaf,
     epoch: "original",
@@ -111,7 +145,15 @@ test("a refused ink save keeps the visible draft and retries it with the next ed
   book.edited(leaf, "Notes!", ink, {});
   book.flush(leaf);
   expect(sent[1]?.change.ink?.["page:"]?.insert).toEqual([[0, first]]);
-  book.take({ type: "saved", to: book.view, leaf, seq: sent[1]!.seq, epoch: "original", rev: 6 });
+  book.take({
+    type: "saved",
+    lost: false,
+    to: book.view,
+    leaf,
+    seq: sent[1]!.seq,
+    epoch: "original",
+    rev: 6,
+  });
   expect(book.hasFailed(leaf)).toBe(false);
   book.close();
 });
@@ -151,7 +193,8 @@ test("close rebases edits after a lost receipt", () => {
   if (!first || !second) throw new Error("The view did not flush both edits on close.");
   expect(second.base).toEqual({ after: first.seq });
   book.take({
-    type: "rebase",
+    type: "refused",
+    full: false,
     to: book.view,
     leaf,
     epoch: "reopened",
@@ -170,6 +213,7 @@ test("close rebases edits after a lost receipt", () => {
   expect(settled).not.toHaveBeenCalled();
   book.take({
     type: "saved",
+    lost: false,
     epoch: "reopened",
     to: book.view,
     leaf,
@@ -192,7 +236,15 @@ test("disposal waits for each leaf and ignores duplicate or unrelated receipts",
   expect(sent).toHaveLength(2);
   const receipt = (at: number, to = book.view) => {
     const edit = sent[at]!;
-    book.take({ type: "saved", to, epoch: "original", leaf: edit.leaf, seq: edit.seq, rev: 6 });
+    book.take({
+      type: "saved",
+      lost: false,
+      to,
+      epoch: "original",
+      leaf: edit.leaf,
+      seq: edit.seq,
+      rev: 6,
+    });
   };
   receipt(1);
   receipt(0, crypto.randomUUID());
@@ -223,7 +275,15 @@ test("dismissing a view while a file is being saved keeps both the upload and th
   await Promise.resolve();
   expect(sent).toHaveLength(1);
   expect(settled).not.toHaveBeenCalled();
-  book.take({ type: "saved", to: book.view, epoch: "original", leaf, seq: sent[0]!.seq, rev: 6 });
+  book.take({
+    type: "saved",
+    lost: false,
+    to: book.view,
+    epoch: "original",
+    leaf,
+    seq: sent[0]!.seq,
+    rev: 6,
+  });
   await work;
   expect(settled).toHaveBeenCalledTimes(1);
 });
@@ -268,11 +328,20 @@ test("an unconfirmed import can still be saved after its waiter times out", asyn
     book.close();
     jest.runOnlyPendingTimers();
     expect(await result).toBe("pending");
-    book.take({ type: "saved", to: book.view, epoch: "original", leaf, rev: 6, seq: sent[0]!.seq });
+    book.take({
+      type: "saved",
+      lost: false,
+      to: book.view,
+      epoch: "original",
+      leaf,
+      rev: 6,
+      seq: sent[0]!.seq,
+    });
     expect(book.body(leaf).text).toBe("imported");
     const failed = book.saveAndWait(leaf, "too big", {}, {});
     book.take({
-      type: "full",
+      type: "refused",
+      full: true,
       to: book.view,
       epoch: "original",
       leaf,
@@ -319,10 +388,26 @@ test("distant edits remain separate when a single splice would exceed the frame 
   ).toBe(true);
   const first = sent[0]!;
   expect(first.change.text).toEqual({ at: 0, remove: 0, insert: "!" });
-  book.take({ type: "saved", to: book.view, leaf, seq: first.seq, epoch: "original", rev: 6 });
+  book.take({
+    type: "saved",
+    lost: false,
+    to: book.view,
+    leaf,
+    seq: first.seq,
+    epoch: "original",
+    rev: 6,
+  });
   const second = sent[1]!;
   expect(second.change.text).toEqual({ at: start.length, remove: 0, insert: "?" });
-  book.take({ type: "saved", to: book.view, leaf, seq: second.seq, epoch: "original", rev: 7 });
+  book.take({
+    type: "saved",
+    lost: false,
+    to: book.view,
+    leaf,
+    seq: second.seq,
+    epoch: "original",
+    rev: 7,
+  });
   expect(book.body(leaf).text).toBe(`${start}?`);
   book.close();
 });
@@ -343,6 +428,7 @@ test("a day omitted from a partial opening is not writable as an empty note", ()
       pages: [],
       categories: [],
       days: [],
+      previews: {},
       leaves: [],
       full: false,
       reach: "synced",
@@ -411,6 +497,7 @@ test("a deferred day stays read-only through a broken reply until all of its ink
       pages: [],
       categories: [],
       days: [],
+      previews: {},
       leaves: [],
       full: false,
       reach: "here",
@@ -424,7 +511,7 @@ test("a deferred day stays read-only through a broken reply until all of its ink
       leaves: [],
       deferred: [leaf],
     });
-    expect(sent.at(-1)).toEqual({ type: "getLeaf", view: book.view, leaf });
+    expect(sent.at(-1)).toEqual({ type: "getLeaf", leaf });
     expect(book.has("day:2026-12-14")).toBe(true);
     const strokes = [{ id: 7, width: 4, points: [16, 64, 100] }];
     const body = { text: "Roof", ink: { "page:": { strokes, height: 1000 } }, files: {} };
@@ -472,7 +559,15 @@ test("typing during an unconfirmed save is sent against the acknowledged revisio
   book.edited(leaf, "first and second", {}, {});
   expect(book.hasFailed(leaf)).toBe(true);
   expect(sent.every((edit) => edit.seq === first.seq)).toBe(true);
-  book.take({ type: "saved", epoch: "original", to: book.view, leaf, seq: first.seq, rev: 6 });
+  book.take({
+    type: "saved",
+    lost: false,
+    epoch: "original",
+    to: book.view,
+    leaf,
+    seq: first.seq,
+    rev: 6,
+  });
   expect(book.hasFailed(leaf)).toBe(false);
   expect(sent.at(-1)).toMatchObject({
     leaf,
@@ -536,6 +631,7 @@ test("a large rebase fits the wire limit and accepts later edits", () => {
     pages: [],
     categories: [],
     days: [],
+    previews: {},
     full: false,
     reach: "here",
     unsent: false,
@@ -550,7 +646,8 @@ test("a large rebase fits the wire limit and accepts later edits", () => {
 
   sent.length = 0;
   book.take({
-    type: "rebase",
+    type: "refused",
+    full: false,
     to: book.view,
     leaf,
     epoch: "e1",
@@ -585,6 +682,7 @@ test("a large rebase fits the wire limit and accepts later edits", () => {
   const merged = `RemoteTitle\n!Title\n${"b".repeat(size)}`;
   book.take({
     type: "saved",
+    lost: false,
     to: book.view,
     epoch: "e1",
     leaf,
@@ -617,6 +715,7 @@ test("a remote change between two pending edits rebases as one sequence", () => 
     pages: [],
     categories: [],
     days: [],
+    previews: {},
     full: false,
     reach: "here",
     unsent: false,
@@ -636,7 +735,8 @@ test("a remote change between two pending edits rebases as one sequence", () => 
   remoteLines[1500] = "remote-middle-edit";
   const remoteText = remoteLines.join("\n");
   book.take({
-    type: "rebase",
+    type: "refused",
+    full: false,
     to: book.view,
     leaf,
     epoch: "e1",
@@ -699,6 +799,7 @@ test("undo restores files before their links and rolls back on missing bytes", (
     pages: [],
     categories: [],
     days: [],
+    previews: {},
     full: false,
     reach: "here",
     unsent: false,
@@ -718,7 +819,7 @@ test("undo restores files before their links and rolls back on missing bytes", (
   expect(book.edited(leaf, "", {}, {})).toBe(true);
   book.flush(leaf);
   const del = sent[0] as Extract<ToNotes, { type: "edit" }>;
-  book.take({ type: "saved", to: book.view, epoch: "e1", leaf, seq: del.seq, rev: 2 });
+  book.take({ type: "saved", lost: false, to: book.view, epoch: "e1", leaf, seq: del.seq, rev: 2 });
 
   sent.length = 0;
   expect(book.edited(leaf, initialText, {}, files)).toBe(true);
@@ -729,49 +830,17 @@ test("undo restores files before their links and rolls back on missing bytes", (
   expect(undoEdit.type).toBe("edit");
 
   book.take({
-    type: "missingFiles",
-    ids: Object.keys(files),
+    type: "saved",
+    lost: true,
     to: book.view,
     leaf,
     seq: undoEdit.seq,
     epoch: "e1",
-    seen: del.seq,
-    rev: 2,
+    rev: 3,
     body: { text: "", ink: {}, files: {} },
   });
   expect(missing).toEqual([leaf]);
   expect(book.body(leaf).text).toBe("");
-  book.close();
-});
-
-test("a missing file leaves later typing and a second attachment pending until their own receipt", async () => {
-  const body = { text: "___", ink: {}, files: {} };
-  const { book, leaf, sent } = opened(body);
-  const meta = { name: "one.txt", mime: "text/plain", size: 1 };
-  const first = book.saveAndWait(leaf, "___\n![](file:gone)", {}, { gone: meta });
-  const typed = "___\n![](file:gone)\nLater\n![](file:ok)";
-  const later = book.saveAndWait(leaf, typed, {}, { gone: meta, ok: meta });
-  const receipt = { to: book.view, leaf, epoch: "original" };
-  const rejection = {
-    ...receipt,
-    type: "missingFiles" as const,
-    ids: ["gone"],
-    seq: sent[0]!.seq,
-    seen: 0,
-    rev: 5,
-    body,
-  };
-  book.take(rejection);
-  book.take(rejection);
-  expect(await first).toBe("rejected");
-  expect(sent).toHaveLength(2);
-  expect(book.body(leaf)).toEqual({
-    text: "___\nLater\n![](file:ok)",
-    ink: {},
-    files: { ok: meta },
-  });
-  book.take({ ...receipt, type: "saved", seq: sent[1]!.seq, rev: 6 });
-  expect(await later).toBe("saved");
   book.close();
 });
 
@@ -788,7 +857,8 @@ test("a full sketch batch keeps unsaved typing until a smaller draft saves", () 
   book.edited(leaf, text, {}, {});
   book.edited(leaf, mixed.text, mixed.ink, {});
   book.take({
-    type: "full",
+    type: "refused",
+    full: true,
     to: book.view,
     leaf,
     epoch: "original",
@@ -802,7 +872,15 @@ test("a full sketch batch keeps unsaved typing until a smaller draft saves", () 
   book.edited(leaf, text, {}, {});
   book.flush(leaf);
   expect(sent[1]?.change).toEqual({ text: { at: 5, remove: 0, insert: "\nKeep this sentence." } });
-  book.take({ type: "saved", to: book.view, epoch: "original", leaf, rev: 6, seq: sent[1]!.seq });
+  book.take({
+    type: "saved",
+    lost: false,
+    to: book.view,
+    epoch: "original",
+    leaf,
+    rev: 6,
+    seq: sent[1]!.seq,
+  });
   expect(book.body(leaf).text).toBe(text);
   expect(book.hasFailed(leaf)).toBe(false);
   book.close();
@@ -815,7 +893,8 @@ test("a full page rolls back just the sketch and its editor-inserted blank line"
     const { book, leaf, sent } = opened(original);
     book.edited(leaf, "Notes\n![](ink:s)\n\nMore", ink, {});
     book.take({
-      type: "full",
+      type: "refused",
+      full: true,
       to: book.view,
       leaf,
       seq: sent[0]!.seq,
@@ -843,7 +922,8 @@ test("a refused sketch above handwriting rolls back only its own anchor shift", 
     const text = "Notes\n![](ink:s)\n\nMore";
     book.edited(leaf, text, ink, {});
     book.take({
-      type: "full",
+      type: "refused",
+      full: true,
       to: book.view,
       leaf,
       seq: sent[0]!.seq,
@@ -883,6 +963,7 @@ test("a refused sketch insertion or replacement rolls back cleanly and reports t
     pages: [],
     categories: [],
     days: [],
+    previews: {},
     full: false,
     reach: "here",
     unsent: false,
@@ -899,7 +980,8 @@ test("a refused sketch insertion or replacement rolls back cleanly and reports t
   );
   const edit = sent.at(-1) as Extract<ToNotes, { type: "edit" }>;
   book.take({
-    type: "full",
+    type: "refused",
+    full: true,
     to: book.view,
     leaf,
     epoch: "e1",
