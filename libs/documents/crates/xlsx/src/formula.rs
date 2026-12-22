@@ -480,54 +480,37 @@ pub(crate) fn translate_shared(formula: &str, rows: i64, columns: i64) -> String
 mod tests {
     use super::*;
 
-    fn rows(formula: &str, at: u32, count: i32) -> String {
-        shift_formula(formula, true, "Sheet1", Some(Shift { at, count }), None)
-    }
-
     #[test]
-    fn a_rename_preserves_both_ends_of_a_three_dimensional_reference() {
-        let mut text =
-            r#"SUM(Jan:Mar!A1,'Jan:End Month'!B2,'First Month:Jan'!C3,[2]Jan:Mar!D4)&"Jan:Mar!A1""#
-                .to_owned();
-        edit_sheets(
-            &mut text,
-            &BTreeMap::from([("JAN".into(), Some("New Year".into()))]),
-        );
-        assert_eq!(
-            text,
-            r#"SUM('New Year:Mar'!A1,'New Year:End Month'!B2,'First Month:New Year'!C3,[2]Jan:Mar!D4)&"Jan:Mar!A1""#
-        );
-    }
-
-    #[test]
-    fn only_local_sheet_references_follow_a_rename() {
-        let mut text = r#"SUM(Data!B1,[2]Data!A1,Tab[Data!A1])&"Data!A1""#.to_owned();
-        edit_sheets(
-            &mut text,
-            &BTreeMap::from([("DATA".into(), Some("June".into()))]),
-        );
-        assert_eq!(text, r#"SUM('June'!B1,[2]Data!A1,Tab[Data!A1])&"Data!A1""#);
-    }
-
-    #[test]
-    fn inserted_rows_move_references_below_them() {
-        assert_eq!(rows("A1+A5", 2, 3), "A1+A8");
-        assert_eq!(
-            rows("sheet1!A5+[2]Sheet1!A5+Table[A5]", 2, 3),
-            "sheet1!A8+[2]Sheet1!A5+Table[A5]"
-        );
-        assert_eq!(rows("SUM($B$2:B9)", 3, 1), "SUM($B$2:B10)");
-    }
-
-    #[test]
-    fn deleted_rows_shrink_ranges_and_break_single_cells() {
-        assert_eq!(rows("SUM(A1:A9)", 2, -2), "SUM(A1:A7)");
-        assert_eq!(rows("A3*2", 2, -1), "#REF!*2");
-        assert_eq!(rows("SUM(A3:A4)", 2, -2), "SUM(#REF!)");
-    }
-
-    #[test]
-    fn a_shared_formula_moves_its_relative_references() {
+    fn references_follow_the_rows_that_come_and_go() {
+        for (formula, at, count, expected) in [
+            ("A1+A5", 2, 3, "A1+A8"),
+            ("SUM($B$2:B9)", 3, 1, "SUM($B$2:B10)"),
+            (
+                "sheet1!A5+[2]Sheet1!A5+Table[A5]",
+                2,
+                3,
+                "sheet1!A8+[2]Sheet1!A5+Table[A5]",
+            ),
+            ("SUM(A1:A9)", 2, -2, "SUM(A1:A7)"),
+            ("A3*2", 2, -1, "#REF!*2"),
+            ("SUM(A3:A4)", 2, -2, "SUM(#REF!)"),
+        ] {
+            let shift = Some(Shift { at, count });
+            let moved = shift_formula(formula, true, "Sheet1", shift, None);
+            assert_eq!(moved, expected);
+        }
         assert_eq!(translate_shared("A1*$B$1+B$2", 2, 1), "B3*$B$1+C$2");
+    }
+
+    #[test]
+    fn a_rename_reaches_only_the_references_to_that_sheet() {
+        let mut formula = r#"SUM(Jan!B1,Jan:Mar!A1,'Jan:End Month'!B2,'First Month:Jan'!C3,[2]Jan:Mar!D4,[2]Jan!A1,Tab[Jan!A1])&"Jan!A1""#
+            .to_owned();
+        let names = BTreeMap::from([("JAN".to_owned(), Some("New Year".to_owned()))]);
+        edit_sheets(&mut formula, &names);
+        assert_eq!(
+            formula,
+            r#"SUM('New Year'!B1,'New Year:Mar'!A1,'New Year:End Month'!B2,'First Month:New Year'!C3,[2]Jan:Mar!D4,[2]Jan!A1,Tab[Jan!A1])&"Jan!A1""#
+        );
     }
 }
