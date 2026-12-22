@@ -1,5 +1,13 @@
 import { expect, test } from "bun:test";
-import { cut, insert, parse, parseImportedMarkdown, print, setLineKind } from "./lines";
+import {
+  cut,
+  insert,
+  insertBlock,
+  parse,
+  parseImportedMarkdown,
+  print,
+  setLineKind,
+} from "./lines";
 import { parseTable, printTable } from "./table";
 
 const page = [
@@ -46,6 +54,17 @@ test("pasting a block mid-line keeps trailing words outside the block after reop
     expect(again[edit.caret.line]).toEqual({ kind: "text", text: "🖊right" });
     expect(edit.caret.at).toBe(0);
   }
+});
+
+test("a table added right below another stays a table of its own", () => {
+  const table = "| a | b |\n| --- | --- |\n| 1 | 2 |";
+  const below = parse(`${table}\n`);
+  const apart = `${table}\n\n${table}\n`;
+  expect(print(insertBlock(below, 3, ...parse(table)).lines)).toBe(apart);
+  expect(print(insertBlock(parse(table), 2, ...parse(table)).lines)).toBe(apart);
+  expect(print(insert(below, { line: 3, at: 0 }, table).lines)).toBe(apart);
+  const rows = "| 3 | 4 |\n| 5 | 6 |";
+  expect(print(insert(below, { line: 3, at: 0 }, rows).lines)).toBe(`${table}\n${rows}\n`);
 });
 
 test("editing a narrow header preserves wider rows and one-column tables", () => {

@@ -1,12 +1,11 @@
 import { say } from "@notes/words";
 import { composingKey, iconButton, make } from "./dom";
+import { TABLE_RULE } from "./lines";
 
 export interface TableModel {
   headers: string[];
   rows: string[][];
 }
-
-const SEPARATOR = /^\s*\|(?:\s*:?-{2,}:?\s*\|)+\s*$/;
 
 function splitCells(raw: string): string[] {
   const trimmed = raw.trim();
@@ -35,7 +34,7 @@ function splitCells(raw: string): string[] {
 
 export function parseTable(rawLines: readonly string[]): TableModel {
   const headers = splitCells(rawLines[0] ?? "| | |");
-  const start = rawLines[1] && SEPARATOR.test(rawLines[1]) ? 2 : 1;
+  const start = TABLE_RULE.test(rawLines[1] ?? "") ? 2 : 1;
   const rows = rawLines.slice(start).map(splitCells);
   if (!rows.length) rows.push([]);
   const width = rows.reduce((cols, row) => Math.max(cols, row.length), headers.length);

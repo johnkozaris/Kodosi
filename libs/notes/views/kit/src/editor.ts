@@ -393,8 +393,8 @@ export class Editor {
   }
 
   activeKind(): LineKind | undefined {
-    const idx = this.current();
-    return idx === undefined ? undefined : this.page.lines[idx]?.kind;
+    const line = this.lineInHand();
+    return line === undefined ? undefined : this.page.lines[line]?.kind;
   }
 
   selectedText(): string {
@@ -472,7 +472,7 @@ export class Editor {
   applyBlock(action: InsertAction, stripSlash = false): void {
     if (!this.editable) return;
     const sel = this.selected();
-    const index = sel?.to.line ?? this.current() ?? Math.max(0, this.page.lines.length - 1);
+    const index = sel?.to.line ?? this.lineInHand() ?? Math.max(0, this.page.lines.length - 1);
     const target = this.lines[index];
     const lines =
       stripSlash && target?.kind === "text" && target.text.startsWith("/")
@@ -515,8 +515,11 @@ export class Editor {
       return;
     }
 
-    this.apply(setLineKind(lines, index, action), action !== "code");
-    if (action === "code") {
+    const change = setLineKind(lines, index, action, this.tasks);
+    if (change.lines === this.lines) return;
+    const code = change.lines[index]?.kind === "code";
+    this.apply(change, !code);
+    if (code) {
       requestAnimationFrame(() => {
         const codeEl = this.lineAt(index)?.querySelector<HTMLElement>(".code-body");
         codeEl?.focus();
@@ -526,7 +529,7 @@ export class Editor {
 
   insertSketch(sketch?: Sketch): void {
     if (!this.editable) return;
-    const index = this.current() ?? Math.max(0, this.page.lines.length - 1);
+    const index = this.lineInHand() ?? Math.max(0, this.page.lines.length - 1);
     this.insertDrawingAt(index, this.lines, sketch);
   }
 
@@ -616,7 +619,7 @@ export class Editor {
     if (!this.editable) return;
     const index = surface
       ? this.page.lines.findIndex((line) => line.kind === "ink" && line.text === surface)
-      : (this.current() ?? Math.max(0, this.page.lines.length - 1));
+      : (this.lineInHand() ?? Math.max(0, this.page.lines.length - 1));
     if (index < 0) return;
     const file: Line = { kind: "file", text: id };
     const drawing = surface && this.page.inks[surface];
@@ -835,6 +838,13 @@ export class Editor {
     )
       return this.lineOf(active);
     return active && this.root.contains(active) ? this.selected()?.to.line : undefined;
+  }
+
+  // A table is one element for all of its lines, and its cells and code have a caret of their own.
+  private lineInHand(): number | undefined {
+    const block = document.activeElement?.closest<HTMLElement>(".table-wrap, .code-block");
+    const line = block ? this.elements.lastIndexOf(block) : -1;
+    return line < 0 ? this.current() : line;
   }
 
   toggle(line: number): void {

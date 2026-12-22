@@ -40,6 +40,7 @@ const TASK = /^(?:\[[ x]\]|[-*] \[[ xX]\]) /;
 const TYPED_TASK = /^(?:[-*] )?\[[ xX]?\] /;
 const TYPED_OL = /^(\d+)\. /;
 const TABLE_ROW = /^\s*\|.+\|\s*$/;
+export const TABLE_RULE = /^\s*\|(?:\s*:?-{2,}:?\s*\|)+\s*$/;
 const HR_LINE = /^(?:---+|\*\*\*+|___+)$/;
 const FENCE_LINE = /^```(.*)$/;
 const MAX_INDENT = 4;
@@ -315,9 +316,11 @@ export function insert(lines: readonly Line[], caret: Place, text: string, tasks
     }
   } else if (head) {
     put.unshift({ ...line, text: head });
+  } else if (joins(lines[caret.line - 1], put)) {
+    put.unshift(BLANK);
   }
-  // Blocks use their own text as an identifier or markup. Keep the suffix editable.
-  if (tail && !isTextLine(put.at(-1)!)) put.push({ ...line, text: "" });
+  // Blocks use their own text as an identifier or markup. Go on in a line of its own.
+  if (!isTextLine(put.at(-1)!)) put.push(tail ? { ...line, text: "" } : BLANK);
   const last = put.length - 1;
   const end = put[last]!;
   if (tail) put[last] = { ...end, text: end.text + tail };
@@ -327,13 +330,19 @@ export function insert(lines: readonly Line[], caret: Place, text: string, tasks
   };
 }
 
+// Tables that touch are read back as one, with the second header and its rule among the rows.
+function joins(above: Line | undefined, put: readonly Line[]): boolean {
+  return above?.kind === "table" && put[0]?.kind === "table" && TABLE_RULE.test(put[1]?.text ?? "");
+}
+
 export function insertBlock(lines: readonly Line[], index: number, ...blocks: Line[]): Change {
   const current = at(lines, index);
   const empty = current.kind === "text" && !current.text.trim();
   const start = empty ? index : index + 1;
+  const put = joins(lines[start - 1], blocks) ? [BLANK, ...blocks] : blocks;
   return {
-    lines: lines.toSpliced(start, empty ? 1 : 0, ...blocks, BLANK),
-    caret: { line: start + blocks.length, at: 0 },
+    lines: lines.toSpliced(start, empty ? 1 : 0, ...put, BLANK),
+    caret: { line: start + put.length, at: 0 },
   };
 }
 
@@ -347,9 +356,22 @@ export function toggled(lines: readonly Line[], index: number): Line[] {
   });
 }
 
-export function setLineKind(lines: readonly Line[], index: number, kind: LineKind): Change {
+export function setLineKind(
+  lines: readonly Line[],
+  index: number,
+  kind: LineKind,
+  tasks = true,
+): Change {
   if (kind === "hr") return insertBlock(lines, index, { kind, text: "" });
   const line = at(lines, index);
+  if (line.kind === "code" && kind === "code") {
+    const put = parse(line.text, tasks);
+    const last = put.at(-1)!;
+    return {
+      lines: lines.toSpliced(index, 1, ...put),
+      caret: { line: index + put.length - 1, at: isTextLine(last) ? last.text.length : 0 },
+    };
+  }
   const caret = { line: index, at: line.text.length };
   if (!isTextLine(line)) return { lines, caret };
   const next = line.kind === kind ? "text" : kind;
