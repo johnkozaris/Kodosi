@@ -5,7 +5,6 @@
 #include <QString>
 #include <QVariantMap>
 
-#include <functional>
 #include <memory>
 
 namespace kodosi {
@@ -48,17 +47,7 @@ public:
     };
     Q_ENUM(AppFont)
 
-    struct StyleHooks {
-        std::function<Qt::ColorScheme()> colorScheme;
-        std::function<void(Qt::ColorScheme)> setColorScheme;
-        std::function<void()> unsetColorScheme;
-    };
-
     explicit AppearanceModel(std::unique_ptr<QSettings> settings, QObject* parent = nullptr);
-    AppearanceModel(
-        std::unique_ptr<QSettings> settings,
-        StyleHooks styleHooks,
-        QObject* parent = nullptr);
 
     [[nodiscard]] Preference preference() const noexcept;
     [[nodiscard]] bool dark() const noexcept;
@@ -86,9 +75,6 @@ public:
     Q_INVOKABLE [[nodiscard]] static int stableBits(const QString& key);
     Q_INVOKABLE [[nodiscard]] static QString leadingSummary(const QVariantMap& session, bool summaryFirst);
 
-    void followSystemColorScheme(Qt::ColorScheme scheme);
-    void followSystemMotion(bool reduced);
-
 signals:
     void preferenceChanged();
     void darkChanged();
@@ -102,7 +88,6 @@ signals:
 
 private:
     std::unique_ptr<QSettings> m_settings;
-    StyleHooks m_styleHooks;
     Preference m_preference = Preference::Dark;
     bool m_dark = false;
     bool m_keepsTerminalsDark = false;

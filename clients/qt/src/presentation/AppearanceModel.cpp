@@ -46,50 +46,13 @@ std::optional<AppearanceModel::Preference> preferenceFromName(const QString& nam
     return std::nullopt;
 }
 
-AppearanceModel::StyleHooks applicationStyleHooks()
-{
-    auto* hints = QGuiApplication::styleHints();
-    Q_ASSERT(hints != nullptr);
-    return {
-        .colorScheme = [hints] { return hints->colorScheme(); },
-        .setColorScheme =
-            [hints](const Qt::ColorScheme scheme) {
-                hints->setColorScheme(scheme);
-            },
-        .unsetColorScheme = [hints] { hints->unsetColorScheme(); },
-    };
-}
-
 }
 
 AppearanceModel::AppearanceModel(std::unique_ptr<QSettings> settings, QObject* parent)
-    : AppearanceModel(std::move(settings), applicationStyleHooks(), parent)
-{
-    auto* hints = QGuiApplication::styleHints();
-    connect(hints, &QStyleHints::colorSchemeChanged, this, &AppearanceModel::followSystemColorScheme);
-    const auto* accessibility = hints->accessibility();
-    connect(
-        accessibility,
-        &QAccessibilityHints::motionPreferenceChanged,
-        this,
-        [this](const Qt::MotionPreference motion) {
-            followSystemMotion(motion == Qt::MotionPreference::ReducedMotion);
-        });
-    followSystemMotion(accessibility->motionPreference() == Qt::MotionPreference::ReducedMotion);
-}
-
-AppearanceModel::AppearanceModel(
-    std::unique_ptr<QSettings> settings,
-    StyleHooks styleHooks,
-    QObject* parent)
     : QObject(parent)
     , m_settings(std::move(settings))
-    , m_styleHooks(std::move(styleHooks))
 {
     Q_ASSERT(m_settings != nullptr);
-    Q_ASSERT(m_styleHooks.colorScheme);
-    Q_ASSERT(m_styleHooks.setColorScheme);
-    Q_ASSERT(m_styleHooks.unsetColorScheme);
     m_preference = preferenceFromName(m_settings->value(preferenceKey).toString()).value_or(m_preference);
     m_reducesMotion = m_settings->value(motionKey).toString() == QStringLiteral("true");
     m_keepsTerminalsDark = m_settings->value(terminalsKey).toString() == QStringLiteral("true");
@@ -99,6 +62,15 @@ AppearanceModel::AppearanceModel(
     const auto storedFont = appFontNames.indexOf(m_settings->value(appFontKey).toString());
     m_appFont = storedFont < 0 ? AppFont::SystemFont : static_cast<AppFont>(storedFont);
     applyPreference();
+
+    auto* hints = QGuiApplication::styleHints();
+    connect(hints, &QStyleHints::colorSchemeChanged, this, &AppearanceModel::updateDark);
+    const auto* accessibility = hints->accessibility();
+    const auto motion = [this](Qt::MotionPreference preference) {
+        updateMotion(preference == Qt::MotionPreference::ReducedMotion, m_reducesMotion);
+    };
+    connect(accessibility, &QAccessibilityHints::motionPreferenceChanged, this, motion);
+    motion(accessibility->motionPreference());
 }
 
 AppearanceModel::Preference AppearanceModel::preference() const noexcept
@@ -342,16 +314,6 @@ bool AppearanceModel::setSummaryFirst(const bool enabled)
     return true;
 }
 
-void AppearanceModel::followSystemColorScheme(const Qt::ColorScheme scheme)
-{
-    updateDark(scheme);
-}
-
-void AppearanceModel::followSystemMotion(const bool reduced)
-{
-    updateMotion(reduced, m_reducesMotion);
-}
-
 bool AppearanceModel::store(const QString& key, const QVariant& value)
 {
     const auto existed = m_settings->contains(key);
@@ -382,17 +344,18 @@ bool AppearanceModel::persist(const Preference preference)
 
 void AppearanceModel::applyPreference()
 {
+    auto* hints = QGuiApplication::styleHints();
     switch (m_preference) {
     case Preference::System:
-        m_styleHooks.unsetColorScheme();
-        updateDark(m_styleHooks.colorScheme());
+        hints->unsetColorScheme();
+        updateDark(hints->colorScheme());
         break;
     case Preference::Light:
-        m_styleHooks.setColorScheme(Qt::ColorScheme::Light);
+        hints->setColorScheme(Qt::ColorScheme::Light);
         updateDark(Qt::ColorScheme::Light);
         break;
     case Preference::Dark:
-        m_styleHooks.setColorScheme(Qt::ColorScheme::Dark);
+        hints->setColorScheme(Qt::ColorScheme::Dark);
         updateDark(Qt::ColorScheme::Dark);
         break;
     }

@@ -98,9 +98,6 @@ public:
     explicit LightTrack(QQuickItem* parent = nullptr);
     ~LightTrack() override;
 
-    [[nodiscard]] double angle() const { return m_angle; }
-    [[nodiscard]] bool turning() const { return m_turning; }
-
 signals:
     void modeChanged();
     void fractionChanged();

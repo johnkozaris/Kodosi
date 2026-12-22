@@ -16,7 +16,6 @@ public:
 
     static void join(const QObject* sign, std::function<void(std::int64_t now)> onStep);
     static void leave(const QObject* sign);
-    [[nodiscard]] static bool running();
     [[nodiscard]] static std::int64_t now();
 };
 

@@ -77,7 +77,6 @@ public:
             m_timer.stop();
     }
 
-    [[nodiscard]] bool running() const { return m_timer.isActive(); }
     [[nodiscard]] std::int64_t now() const { return m_now; }
 
 private:
@@ -147,11 +146,6 @@ void SignClock::leave(const QObject* sign)
 {
     if (!shared.isNull())
         shared->leave(sign);
-}
-
-bool SignClock::running()
-{
-    return !shared.isNull() && shared->running();
 }
 
 std::int64_t SignClock::now()
