@@ -39,6 +39,17 @@ pub(crate) fn locals<'a, 'input: 'a>(
         .filter(move |child| child.is_element() && child.tag_name().name() == name)
 }
 
+pub(crate) fn part_of<'a>(
+    sheet: Xml<'_, '_>,
+    relations: &'a HashMap<String, Relation>,
+) -> Result<&'a str, Unreadable> {
+    relation_id(sheet, "id")
+        .and_then(|id| relations.get(id))
+        .filter(|relation| !relation.external)
+        .map(|relation| relation.target.as_str())
+        .ok_or_else(|| Unreadable("the workbook has a sheet without a local part".into()))
+}
+
 pub(crate) fn read(file: &[u8]) -> Result<Model, Unreadable> {
     let mut package = Package::open(file).map_err(broken)?;
     let workbook_xml = package
@@ -52,11 +63,7 @@ pub(crate) fn read(file: &[u8]) -> Result<Model, Unreadable> {
     let mut sheets = Vec::new();
     let mut numbers = BTreeSet::new();
     for entry in locals(list, "sheet") {
-        let relation = relation_id(entry, "id")
-            .and_then(|id| relations.get(id))
-            .filter(|relation| !relation.external)
-            .ok_or_else(|| Unreadable("the workbook has a sheet without a local part".into()))?;
-        let part = &relation.target;
+        let part = part_of(entry, &relations)?;
         let xml = package
             .text(part)
             .ok_or_else(|| Unreadable(format!("cannot read sheet {part}")))?;
@@ -73,7 +80,6 @@ pub(crate) fn read(file: &[u8]) -> Result<Model, Unreadable> {
         if !numbers.insert(sheet.number) {
             return Err(Unreadable("the workbook repeats a sheet number".into()));
         }
-        sheet.part = Some(part.clone());
         sheets.push(sheet);
     }
     let names = local(workbook.root_element(), "definedNames").map_or_else(Vec::new, |names| {

@@ -407,7 +407,6 @@ fn apply_one(model: &mut Model, change: &mut Change) -> Result<(), Refused> {
                     )));
                 }
                 sheet.number = source.number;
-                sheet.part = Some(source.part.clone());
                 sheet.chart = source.chart;
             } else {
                 sheet.number = model
@@ -937,9 +936,8 @@ pub(crate) fn compare(from: &Model, to: &Model) -> Vec<Change> {
                 id: sheet.id.clone(),
                 name: sheet.name.clone(),
                 index: Some(index),
-                source: sheet.part.as_ref().map(|part| SheetSource {
+                source: Some(SheetSource {
                     number: sheet.number,
-                    part: part.clone(),
                     chart: sheet.chart,
                 }),
             });

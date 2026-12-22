@@ -17,7 +17,7 @@ use crate::{
     model::{Cell, Frozen, Look, Model, Sheet, Value},
     read::{
         self, ANCHORS, STYLES_PART, WORKBOOK_PART, cell_of, column_styles_of, formula_of,
-        frozen_of, hidden_columns_of, is_on, local, locals, merges_of, widths_of,
+        frozen_of, hidden_columns_of, is_on, local, locals, merges_of, part_of, widths_of,
     },
 };
 
@@ -784,7 +784,7 @@ fn workbook_edits(
             continue;
         }
         let number = sheet.number;
-        let part = sheet.part_name();
+        let part = format!("xl/worksheets/sheetN{number}.xml");
         let relation = format!("rIdSheet{number}");
         parts.insert(part.clone(), Some(new_sheet_xml(sheet)?.into_bytes()));
         let _ = write!(
@@ -1158,6 +1158,23 @@ fn strip_counts(xml: &str) -> Result<String, String> {
     Ok(new_xml)
 }
 
+/// The part of each sheet by its number. Another program can name the parts anew when it saves.
+fn sheet_parts(package: &mut Package<'_>) -> Result<HashMap<u32, String>, String> {
+    let xml = package
+        .text(WORKBOOK_PART)
+        .ok_or("the workbook is missing")?;
+    let parsed = Document::parse(&xml).map_err(|error| error.to_string())?;
+    let list = local(parsed.root_element(), "sheets").ok_or("the workbook has no sheets")?;
+    let relations = package.relations(WORKBOOK_PART);
+    locals(list, "sheet")
+        .filter_map(|sheet| {
+            let number = sheet.attribute("sheetId")?.parse().ok()?;
+            let part = part_of(sheet, &relations).map_err(|error| error.0);
+            Some(part.map(|part| (number, part.to_owned())))
+        })
+        .collect()
+}
+
 fn write_parts(
     model: &Model,
     file: &[u8],
@@ -1165,17 +1182,18 @@ fn write_parts(
 ) -> Result<Option<Vec<u8>>, String> {
     let mut package = Package::open(file).map_err(|error| error.to_string())?;
     let strings = read::shared_strings(&mut package).map_err(|error| error.0)?;
+    let saved = sheet_parts(&mut package)?;
     let mut parts = Parts::new();
     for sheet in model.sheets.iter().filter(|sheet| !sheet.chart) {
-        let part = sheet.part_name();
-        if sheet.part.is_none() && !package.has(&part) {
+        // The workbook gets the sheets that the file lacks.
+        let Some(part) = saved.get(&sheet.number) else {
             continue;
-        }
+        };
         let xml = package
-            .text(&part)
+            .text(part)
             .ok_or_else(|| format!("cannot read sheet {part}"))?;
         if let Some(patched) = write_sheet(&xml, sheet, &strings)? {
-            parts.insert(part, Some(patched.into_bytes()));
+            parts.insert(part.clone(), Some(patched.into_bytes()));
         }
     }
     workbook_edits(model, &mut package, &mut parts)?;
@@ -1223,7 +1241,7 @@ fn keep_saved_results(current: &mut Model, saved: &Model, time: Duration) {
         let Some(index) = saved
             .sheets
             .iter()
-            .position(|known| known.part_name() == sheet.part_name())
+            .position(|known| known.number == sheet.number)
         else {
             continue;
         };

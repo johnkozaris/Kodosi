@@ -1632,6 +1632,96 @@ fn a_journal_rotated_after_adding_a_tab_can_recover_the_next_unsaved_cell() {
     );
 }
 
+/// Excel numbers the parts in tab order on every save. Only `sheetId` stays with its sheet.
+fn saved_by_excel(tabs: &[(u32, &str, f64)]) -> Vec<u8> {
+    let (mut sheets, mut relations) = (String::new(), String::new());
+    let mut parts = vec![
+        ("[Content_Types].xml".to_owned(), TYPES.to_owned()),
+        ("_rels/.rels".to_owned(), ROOT_RELATIONS.to_owned()),
+        ("xl/styles.xml".to_owned(), STYLES.to_owned()),
+    ];
+    for (place, (number, name, value)) in (1..).zip(tabs) {
+        sheets += &format!(r#"<sheet name="{name}" sheetId="{number}" r:id="rId{place}"/>"#);
+        relations += &format!(
+            r#"<Relationship Id="rId{place}" Type="worksheet" Target="worksheets/sheet{place}.xml"/>"#
+        );
+        parts.push((
+            format!("xl/worksheets/sheet{place}.xml"),
+            format!(
+                r#"<worksheet><sheetData><row r="1"><c r="A1"><v>{value}</v></c></row></sheetData></worksheet>"#
+            ),
+        ));
+    }
+    let tab = r#"<sheet name="Data" sheetId="1" r:id="rId1"/>"#;
+    let known = RELATIONS.find("<Relationship ").unwrap()..RELATIONS.find("</").unwrap();
+    parts.push(("xl/workbook.xml".into(), WORKBOOK.replace(tab, &sheets)));
+    parts.push((
+        "xl/_rels/workbook.xml.rels".into(),
+        RELATIONS.replace(&RELATIONS[known], &relations),
+    ));
+    let parts: Vec<_> = parts.iter().map(|(name, xml)| (&**name, &**xml)).collect();
+    xlsx_package(&parts)
+}
+
+#[test]
+fn a_tab_keeps_its_own_cells_when_excel_moved_or_deleted_another_one() {
+    use document::{Effect, Input};
+
+    let tabs = [(1, "First", 10.0), (2, "Second", 20.0), (3, "Third", 30.0)];
+    for outside in [&[tabs[1], tabs[0], tabs[2]][..], &tabs[1..]] {
+        let mut live = edited(
+            &saved_by_excel(&tabs),
+            json!({"kind":"cells","sheet":"2","cells":[{"row":4,"column":0,"value":7}]}),
+        );
+        let file = saved_by_excel(outside);
+        let events = live.step(Input::FileChanged {
+            file: file.clone(),
+            writer: "Excel".into(),
+        });
+        assert!(events.contains(&Effect::FileTaken));
+        let after = read(&saved(live.model(), &file));
+        let found: Vec<_> = after
+            .sheets
+            .iter()
+            .map(|sheet| (&*sheet.name, sheet.cells[&(0, 0)].value.clone()))
+            .collect();
+        let expected: Vec<_> = outside
+            .iter()
+            .map(|(_, name, value)| (*name, Some(Value::Number(*value))))
+            .collect();
+        assert_eq!(found, expected);
+        let second = &after.named("Second").unwrap().cells;
+        assert_eq!(second[&(4, 0)].value, Some(Value::Number(7.0)));
+    }
+}
+
+#[test]
+fn a_tab_added_here_still_saves_after_excel_gave_its_part_another_name() {
+    use document::{Effect, Input, ToDocument, contract};
+
+    let original = saved_by_excel(&[(1, "First", 10.0)]);
+    let mut live = with_local_tab(&original);
+    live.step(Input::Saved { rev: live.rev() });
+    let file = saved_by_excel(&[(1, "First", 10.0), (2, "LocalTab", 99.0)]);
+    let events = live.step(Input::FileChanged {
+        file: file.clone(),
+        writer: "Excel".into(),
+    });
+    assert!(events.contains(&Effect::FileTaken));
+    live.step(Input::Message {
+        pipe: 1,
+        frame: contract::encode_message(&ToDocument::Change {
+            seq: 2,
+            base: live.rev(),
+            body: json!({"kind":"cells","sheet":"k9a8s7d6","cells":[{"row":4,"column":0,"value":7}]}),
+        }),
+    });
+    let after = read(&saved(live.model(), &file));
+    let tab = &after.named("LocalTab").unwrap().cells;
+    assert_eq!(tab[&(0, 0)].value, Some(Value::Number(99.0)));
+    assert_eq!(tab[&(4, 0)].value, Some(Value::Number(7.0)));
+}
+
 #[test]
 fn a_new_tab_cannot_inherit_a_deleted_tabs_editor_id_from_a_losing_save() {
     use document::{Effect, Input, ToDocument, contract};

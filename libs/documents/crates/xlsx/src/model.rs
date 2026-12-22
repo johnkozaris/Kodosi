@@ -58,7 +58,6 @@ pub(crate) struct Sheet {
     pub(crate) id: String,
     pub(crate) number: u32,
     pub(crate) name: String,
-    pub(crate) part: Option<String>,
     pub(crate) cells: BTreeMap<(u32, u32), Cell>,
     pub(crate) merges: Vec<[u32; 4]>,
     pub(crate) widths: BTreeMap<u32, f64>,
@@ -221,7 +220,6 @@ fn line_keys<'de, D: Deserializer<'de>, V: Deserialize<'de>>(
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SheetSource {
     pub(crate) number: u32,
-    pub(crate) part: String,
     pub(crate) chart: bool,
 }
 
@@ -437,12 +435,6 @@ impl Sheet {
                 })
                 .collect::<Vec<_>>(),
         })
-    }
-
-    pub(crate) fn part_name(&self) -> String {
-        self.part
-            .clone()
-            .unwrap_or_else(|| format!("xl/worksheets/sheetN{}.xml", self.number))
     }
 
     pub(crate) fn size(&self) -> (u32, u32) {
