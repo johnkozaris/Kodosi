@@ -77,6 +77,37 @@ fn literal_replacements_match_the_newline_in_the_request() {
 }
 
 #[test]
+fn a_replacement_with_its_newline_reaches_the_last_line_of_the_file() {
+    for (file, find, with, expected) in [
+        (
+            "host: a\nport: 80\n",
+            "port: 80\n",
+            "port: 8080\n",
+            "host: a\nport: 8080\n",
+        ),
+        (
+            "host: a\r\nport: 80",
+            "port: 80\n",
+            "port: 1\n",
+            "host: a\r\nport: 1",
+        ),
+        ("one\ntwo\n", "one\ntwo\n", "three\n", "three\n"),
+        ("one\ntwo\n", "two\n", "", "one\n"),
+        ("x\none\nx\nx\n", "x\n", "", "one\n"),
+        ("x\nx\n", "x\n", "y\n", "y\ny\n"),
+        ("one\n", "\n", "\ntwo\n", "one\ntwo\n"),
+    ] {
+        let mut model = read(file);
+        ops(
+            &mut model,
+            json!([{ "op": "replaceText", "find": find, "with": with, "all": true }]),
+        )
+        .unwrap();
+        assert_eq!(saved(&model, file), expected);
+    }
+}
+
+#[test]
 fn a_save_keeps_the_mark_the_line_endings_and_the_last_line_ending() {
     for mark in ["", "\u{feff}"] {
         for newline in ["\n", "\r\n"] {

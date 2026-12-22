@@ -58,8 +58,9 @@ impl Op {
                 if find.is_empty() {
                     return Err("The text to find is empty.".to_owned());
                 }
-                let found: Vec<usize> =
-                    text.joined.match_indices(&find).map(|(at, _)| at).collect();
+                // The text leaves out the newline that ends its last line.
+                let file = text.joined.clone() + "\n";
+                let found: Vec<usize> = file.match_indices(&find).map(|(at, _)| at).collect();
                 match found.len() {
                     0 => return Err(format!("The file has no {find:?}.")),
                     1 => {}
@@ -71,14 +72,22 @@ impl Op {
                     _ => {}
                 }
                 let with = with.replace("\r\n", "\n");
-                Ok(found
+                let mut edits: Vec<Edit> = found
                     .into_iter()
                     .map(|at| Edit {
                         from: at,
                         to: at + find.len(),
                         text: with.clone(),
                     })
-                    .collect())
+                    .collect();
+                if let Some(last) = edits.last_mut().filter(|last| last.to == file.len()) {
+                    last.to = text.joined.len();
+                    last.text.truncate(with.trim_suffix('\n').len());
+                    if with.is_empty() {
+                        without_last_newline(text, &mut edits);
+                    }
+                }
+                Ok(edits)
             }
             Self::InsertLines { text: new, after } => {
                 let new = lines_of(new);
@@ -106,6 +115,17 @@ impl Op {
                 Ok(text.lines_edit(lines, &[]).into_iter().collect())
             }
         }
+    }
+}
+
+/// The lines that go at the end of the text take the newline before them along.
+fn without_last_newline(text: &Text, edits: &mut [Edit]) {
+    let mut first = edits.len() - 1;
+    while first > 0 && edits[first - 1].to == edits[first].from {
+        first -= 1;
+    }
+    if text.joined[..edits[first].from].ends_with('\n') {
+        edits[first].from -= 1;
     }
 }
 
