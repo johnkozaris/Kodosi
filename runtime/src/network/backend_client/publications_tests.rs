@@ -133,3 +133,31 @@ async fn a_removal_that_the_server_did_not_hear_shows_at_once_and_can_be_repeate
         json!([])
     );
 }
+
+#[tokio::test]
+async fn a_session_that_the_server_refuses_does_not_hold_back_the_removals_of_the_others() {
+    let (_root, network, server) = host().await;
+    let first = hosted(&network, &server, (None, &["ben"]), &[]).await;
+    let second = hosted(&network, &server, (None, &["ben", "cara"]), &["cara"]).await;
+    for publication in [&first, &second] {
+        *publication.pending_revocations.lock().await = true;
+    }
+    let refused = network.publications().await[0]
+        .sharing
+        .read()
+        .await
+        .local
+        .session_id;
+    server.lock().unwrap().refuses.insert(refused.to_string());
+    assert!(network.reconcile_shares().await.is_err());
+    for publication in [first, second] {
+        let info = publication.sharing.read().await.local.clone();
+        let waits = info.session_id == refused;
+        assert_eq!(*publication.pending_revocations.lock().await, waits);
+        let listed = server.lock().unwrap().sessions[&info.session_id.to_string()]["sharedWith"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("ben"));
+        assert_eq!(listed, waits);
+    }
+}

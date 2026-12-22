@@ -271,38 +271,51 @@ impl BackendClient {
 
     pub(super) async fn reconcile_shares(&self) -> Result<()> {
         let mut changed = false;
+        let mut failure = None;
         for publication in self.publications().await {
-            let mut pending = publication.pending_revocations.lock().await;
-            if !*pending {
-                continue;
-            }
-            let credentials = self.credentials()?;
-            let info = publication.sharing.read().await.local.clone();
-            let current = self.read_session(&credentials, info.session_id).await?;
-            if !info.matches(&current, &credentials) {
-                return Err(Error::Stale);
-            }
-            if current.project_id.is_none() && info.project_id.is_none() {
-                let retained = current
-                    .shared_with
-                    .iter()
-                    .filter(|id| info.shared_with.contains(*id))
-                    .cloned()
-                    .collect::<BTreeSet<_>>();
-                if retained.len() != current.shared_with.len() {
-                    self.write_shares(&publication, &credentials, &current, retained)
-                        .await?;
+            match self.finish_revocations(&publication).await {
+                Ok(finished) => changed |= finished,
+                // The other sessions would only wait for the same silent server.
+                Err(error) if error.unanswered() => {
+                    failure = Some(error);
+                    break;
                 }
+                Err(error) => failure = failure.or(Some(error)),
             }
-            *pending = false;
-            changed = true;
         }
         if changed {
             let credentials = self.credentials()?;
             let event = self.session_event().await?;
             self.emit_for(credentials.generation, Some(credentials.user_id), event);
         }
-        Ok(())
+        failure.map_or(Ok(()), Err)
+    }
+
+    async fn finish_revocations(&self, publication: &Publication) -> Result<bool> {
+        let mut pending = publication.pending_revocations.lock().await;
+        if !*pending {
+            return Ok(false);
+        }
+        let credentials = self.credentials()?;
+        let info = publication.sharing.read().await.local.clone();
+        let current = self.read_session(&credentials, info.session_id).await?;
+        if !info.matches(&current, &credentials) {
+            return Err(Error::Stale);
+        }
+        if current.project_id.is_none() && info.project_id.is_none() {
+            let retained = current
+                .shared_with
+                .iter()
+                .filter(|id| info.shared_with.contains(*id))
+                .cloned()
+                .collect::<BTreeSet<_>>();
+            if retained.len() != current.shared_with.len() {
+                self.write_shares(publication, &credentials, &current, retained)
+                    .await?;
+            }
+        }
+        *pending = false;
+        Ok(true)
     }
 
     pub(super) async fn review_access(&self) -> Result<()> {
