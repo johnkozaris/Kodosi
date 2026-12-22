@@ -1,4 +1,6 @@
-use std::collections::HashMap;
+//! The streams of the speech service that the apps have open, and the person's settings for it.
+
+use std::{collections::HashMap, task::Poll};
 
 use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64};
 use serde_json::{Value, json};
@@ -15,18 +17,13 @@ use crate::{
 
 pub(super) struct Stream {
     consumer: Uuid,
-    instance: Uuid,
-    send: mpsc::Sender<Input>,
+    input: mpsc::Sender<Input>,
+    frames: mpsc::Receiver<Frame>,
     _cancel: DropGuard,
     pub(super) meeting: Option<(String, ListenSide)>,
 }
 
-pub(super) struct Message {
-    stream: String,
-    instance: Uuid,
-    frame: Frame,
-}
-
+#[derive(Default)]
 pub(super) struct Speech {
     revision: u64,
     settings: Settings,
@@ -34,24 +31,6 @@ pub(super) struct Speech {
     saving: bool,
     refresh: bool,
     pub(super) streams: HashMap<String, Stream>,
-    send: mpsc::Sender<Message>,
-    receive: mpsc::Receiver<Message>,
-}
-
-impl Default for Speech {
-    fn default() -> Self {
-        let (send, receive) = mpsc::channel(64);
-        Self {
-            revision: 0,
-            settings: Settings::default(),
-            reading: false,
-            saving: false,
-            refresh: false,
-            streams: HashMap::new(),
-            send,
-            receive,
-        }
-    }
 }
 
 impl Speech {
@@ -66,8 +45,20 @@ impl Speech {
         })
     }
 
-    pub(super) async fn receive(&mut self) -> Option<Message> {
-        self.receive.recv().await
+    /// What a stream says next, with its name.
+    pub(super) async fn next(&mut self) -> (String, Frame) {
+        let lost = || Frame::Closed {
+            problem: Some(speech::unavailable().text()),
+        };
+        std::future::poll_fn(|context| {
+            for (name, stream) in &mut self.streams {
+                if let Poll::Ready(frame) = stream.frames.poll_recv(context) {
+                    return Poll::Ready((name.clone(), frame.unwrap_or_else(lost)));
+                }
+            }
+            Poll::Pending
+        })
+        .await
     }
 }
 
@@ -247,33 +238,25 @@ impl Runtime {
                 } else {
                     None
                 };
-                let instance = Uuid::now_v7();
-                let (send, input) = mpsc::channel(128);
+                let (input, audio) = mpsc::channel(128);
+                let (tell, frames) = mpsc::channel(64);
                 let cancel = lifetime.child_token();
                 self.speech.streams.insert(
                     stream.clone(),
                     Stream {
                         consumer,
-                        instance,
-                        send,
+                        input,
+                        frames,
                         _cancel: cancel.clone().drop_guard(),
                         meeting,
                     },
                 );
-                let (source, stream, tx) =
-                    (source.clone(), stream.clone(), self.speech.send.clone());
+                let source = source.clone();
                 tokio::spawn(async move {
-                    let message = |frame| Message {
-                        stream: stream.clone(),
-                        instance,
-                        frame,
-                    };
-                    let deliver = |frame| tx.try_send(message(frame)).map_err(|_| Error::Busy);
-                    let problem = run(client, source, input, &cancel, deliver)
-                        .await
-                        .err()
-                        .map(|error| error.text());
-                    drop(tx.send(message(Frame::Closed { problem })).await);
+                    let output = |frame| tell.try_send(frame).map_err(|_| Error::Busy);
+                    let result = run(client, source, audio, &cancel, output).await;
+                    let problem = result.err().map(|error| error.text());
+                    drop(tell.send(Frame::Closed { problem }).await);
                 });
                 self.result(command);
             }
@@ -288,9 +271,7 @@ impl Runtime {
                 };
                 let input = match feed {
                     Feed::Cancel => {
-                        if let Some(owner) = self.speech.streams.remove(stream) {
-                            self.speech_closed(&owner, stream.clone(), Some(Error::Stale));
-                        }
+                        self.speech_end(stream, Some(Error::Stale));
                         return Ok(());
                     }
                     Feed::Audio { data } => BASE64
@@ -301,10 +282,8 @@ impl Runtime {
                     Feed::Flush => Some(Input::Flush),
                     Feed::Finish => Some(Input::Finish),
                 };
-                if !input.is_some_and(|i| owner.send.try_send(i).is_ok())
-                    && let Some(owner) = self.speech.streams.remove(stream)
-                {
-                    self.speech_closed(&owner, stream.clone(), Some(Error::Busy));
+                if !input.is_some_and(|input| owner.input.try_send(input).is_ok()) {
+                    self.speech_end(stream, Some(Error::Busy));
                 }
             }
             _ => return Err(Error::Stale),
@@ -336,36 +315,27 @@ impl Runtime {
         );
     }
 
-    pub(super) fn speech_message(&mut self, message: Message) {
-        let Message {
-            stream,
-            instance,
-            frame,
-        } = message;
-        let Some(owner) = self
-            .speech
-            .streams
-            .get(&stream)
-            .filter(|s| s.instance == instance)
-        else {
+    fn speech_end(&mut self, stream: &str, error: Option<Error>) {
+        if let Some((stream, owner)) = self.speech.streams.remove_entry(stream) {
+            self.speech_closed(&owner, stream, error);
+        }
+    }
+
+    pub(super) fn speech_frame(&mut self, stream: String, frame: Frame) {
+        let Some(owner) = self.speech.streams.get(&stream) else {
             return;
         };
-        let consumer = owner.consumer;
-        if let Frame::Closed { problem } = frame {
-            if let Some(owner) = self.speech.streams.remove(&stream) {
-                self.speech_closed(&owner, stream, problem.map(Error::Text));
+        let (consumer, meeting) = (owner.consumer, owner.meeting.clone());
+        match frame {
+            Frame::Closed { problem } => self.speech_end(&stream, problem.map(Error::Text)),
+            Frame::Heard { words, until } => {
+                if let Some((call, side)) = meeting
+                    && let Err(error) = self.hear_meeting(consumer, &call, side, words, until)
+                {
+                    self.speech_end(&stream, Some(error));
+                }
             }
-        } else if let Frame::Heard { words, until } = frame {
-            let Some((call, side)) = owner.meeting.clone() else {
-                return;
-            };
-            if let Err(error) = self.hear_meeting(consumer, &call, side, words, until)
-                && let Some(owner) = self.speech.streams.remove(&stream)
-            {
-                self.speech_closed(&owner, stream, Some(error));
-            }
-        } else {
-            self.speech_emit(consumer, stream, frame);
+            frame => self.speech_emit(consumer, stream, frame),
         }
     }
 }
@@ -435,13 +405,14 @@ mod tests {
         };
         runtime.speech_updated(None, Ok((1, settings)));
         let active = CancellationToken::new();
-        let (send, _input) = mpsc::channel(1);
+        let (input, _audio) = mpsc::channel(1);
+        let (_tell, frames) = mpsc::channel(1);
         runtime.speech.streams.insert(
             Uuid::now_v7().to_string(),
             Stream {
                 consumer: Uuid::now_v7(),
-                instance: Uuid::now_v7(),
-                send,
+                input,
+                frames,
                 _cancel: active.clone().drop_guard(),
                 meeting: None,
             },
