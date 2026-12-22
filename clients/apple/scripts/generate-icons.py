@@ -17,7 +17,7 @@ import icons
 FONTS = sorted((APPLE.parent / "assets/fonts").glob("KodosiNF-*.otf"))
 DESIGN = APPLE / "Sources/KodosiDesign"
 CATALOG = DESIGN / "Resources/Icons.xcassets"
-NAMES = DESIGN / "Components/KodosiIconNames.swift"
+NAMES = DESIGN / "Controls/KodosiIconNames.swift"
 TALK_CATALOG = APPLE.parent / "ios/Talk/Assets.xcassets"
 TALK_ICONS = ("dosi.fill",)
 
