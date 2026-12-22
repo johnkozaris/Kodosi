@@ -10,7 +10,11 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 use super::{print_json, render};
-use crate::{Error, Result, local_host, protocol::ClientKind};
+use crate::{
+    Error, Result,
+    local_host::{self, FromHost},
+    protocol::ClientKind,
+};
 
 pub(super) struct Cli {
     client: local_host::Client,
@@ -32,8 +36,7 @@ impl Cli {
     /// The next event of the account that the command works with.
     pub(super) async fn next(&mut self) -> Result<Value> {
         loop {
-            let mut frame = self.client.next().await?;
-            if let Some(event) = frame.get_mut("event").map(Value::take)
+            if let FromHost::Event { event } = self.client.next().await?
                 && self.context.observe(&event)
             {
                 return Ok(event);
@@ -72,7 +75,7 @@ impl Cli {
     async fn answer(&mut self, operation: &str, request_id: &str) -> Result<Value> {
         let mut deadline = tokio::time::Instant::now() + crate::protocol::answer_time(operation);
         loop {
-            let frame = tokio::time::timeout_at(deadline, self.client.next())
+            let said = tokio::time::timeout_at(deadline, self.client.next())
                 .await
                 .map_err(|_| {
                     Error::Other(
@@ -80,21 +83,19 @@ impl Cli {
                             .into(),
                     )
                 })??;
-            if frame["kind"] == "rejected" && frame["requestId"] == request_id {
-                return Err(Error::Other(
-                    frame["message"]
-                        .as_str()
-                        .unwrap_or("command rejected")
-                        .to_owned(),
-                ));
-            }
-            let Some(event) = frame.get("event") else {
-                continue;
+            let event = match said {
+                FromHost::Event { event } => event,
+                FromHost::Rejected {
+                    request_id: Some(rejected),
+                    message,
+                    ..
+                } if rejected == request_id => return Err(Error::Text(message)),
+                _ => continue,
             };
-            if !self.context.observe(event) {
+            if !self.context.observe(&event) {
                 continue;
             }
-            if let Some(answer) = crate::protocol::answer(event, request_id) {
+            if let Some(answer) = crate::protocol::answer(&event, request_id) {
                 return answer.map_err(Error::Other);
             }
             if event["requestId"] != request_id {
@@ -107,8 +108,8 @@ impl Cli {
                     + crate::protocol::answer_time(operation);
             }
             if self.json {
-                print_json(event)?;
-            } else if let Some(line) = render::meanwhile(event) {
+                print_json(&event)?;
+            } else if let Some(line) = render::meanwhile(&event) {
                 writeln!(io::stdout().lock(), "{line}")?;
             }
         }

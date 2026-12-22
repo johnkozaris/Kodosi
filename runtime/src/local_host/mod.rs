@@ -21,6 +21,7 @@ use crate::{
     CommandEnvelope, Error, Event, EventBody, HostKind, Result, RuntimeHandle,
     protocol::{ClientKind, SessionKind},
     terminal,
+    text::Text,
 };
 
 pub(crate) mod desktop;
@@ -135,6 +136,27 @@ enum ClientRequest {
     },
 }
 
+/// What a host says to an app or a command.
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum FromHost<E = Value> {
+    Event {
+        event: E,
+    },
+    #[serde(rename_all = "camelCase")]
+    Rejected {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        request_id: Option<String>,
+        operation: String,
+        message: Text,
+    },
+    /// The client fell behind, so a snapshot follows.
+    Resync,
+    Stopping,
+}
+
+const STOP: &str = "host.stop";
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct HostDescription {
@@ -171,16 +193,16 @@ pub use client::{
     wait_until_stopped,
 };
 use framing::{
-    CONTROL, INPUT, REFRESH, RESIZE, TERMINAL_FRAME_MAX, VIDEO_FRAME_MAX, control_frame,
-    input_ack_frame, read_frame, read_json, read_took, resize_frame, write_checkpoint, write_data,
-    write_frame, write_json, write_shown,
+    CONTROL, Control, INPUT, REFRESH, RESIZE, TERMINAL_FRAME_MAX, VIDEO_FRAME_MAX, control_frame,
+    input_ack_frame, read_frame, read_json, read_took, write_checkpoint, write_data, write_frame,
+    write_json, write_shown,
 };
 pub use framing::{
-    FrameReader, TerminalFrame, read_shown, read_terminal, write_control, write_input,
+    FrameReader, InputAck, TerminalFrame, read_shown, read_terminal, write_control, write_input,
     write_refresh, write_resize, write_took,
 };
+use server::{Door, endpoint, local_error, lock_root, role_endpoint, root_identity};
 pub use server::{HostLock, LocalServer, lock_data_root, serve};
-use server::{endpoint, local_error, lock_root, next_client, role_endpoint, root_identity};
 
 pub(crate) fn namespace(root: &Path) -> String {
     root_identity(root)[..24].to_owned()
