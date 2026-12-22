@@ -34,9 +34,9 @@ async fn reconnect_preserves_unconfirmed_typing_until_new_input_is_acknowledged(
     let notice = runtime.entries()[0].message.clone().unwrap();
     assert!(notice.to_string().contains("unconfirmed"));
     show(&mut runtime, consumer, &lifetime, &[remote.id]);
-    assert!(runtime.answers().contains_key(open.request_id()));
+    assert!(runtime.answers.contains_key(open.request_id()));
     runtime.change(changes.recv().await.unwrap());
-    assert!(!runtime.answers().contains_key(open.request_id()));
+    assert!(!runtime.answers.contains_key(open.request_id()));
     assert!(runtime.reconnect_due().is_none());
     assert_eq!(remote_state(&runtime, remote.id).1, SessionStatus::Running);
     updates.send(first_snapshot()).await.unwrap();
@@ -101,7 +101,7 @@ async fn a_late_explicit_open_cannot_restore_an_old_terminal() {
         replacement.incarnation_id.to_string()
     );
     assert!(runtime.remote(id).is_none());
-    assert!(!runtime.answers().contains_key(command.request_id()));
+    assert!(!runtime.answers.contains_key(command.request_id()));
 }
 
 #[tokio::test]

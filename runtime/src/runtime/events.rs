@@ -1,7 +1,5 @@
 //! Events to the clients, and who waits for which answer.
 
-use std::collections::HashMap;
-
 use serde_json::{Value, json};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
@@ -66,78 +64,69 @@ impl Runtime {
         Event::new(self.scope.user.clone(), self.scope.epoch, value)
     }
 
-    pub(super) fn emit(&self, value: Value) {
-        match self.event(value) {
-            Ok(mut event) => {
-                if let Some(request) = event.event.request_id() {
-                    if event.event.is_answer() {
-                        self.lane.ended(request);
-                    }
-                    let mut answers = self.answers();
-                    let Some(answer) = answers.get(request) else {
-                        tracing::debug!(
-                            kind = event.event.kind(),
-                            "an answer for a client that left was dropped"
-                        );
-                        return;
-                    };
-                    event.recipient = Some(answer.consumer);
-                    if event.event.is_answer() {
-                        answers.remove(request);
-                    }
-                }
-                if matches!(
-                    &event.event,
-                    crate::EventBody::CanvasResult {
-                        answer: crate::canvas::CanvasAnswer::DesktopTool { .. }
-                            | crate::canvas::CanvasAnswer::Desktop { .. },
-                        ..
-                    }
-                ) {
-                    if let Some(queue) = event.recipient.and_then(|id| self.direct.get(&id)) {
-                        drop(queue.try_send(event));
-                    }
-                    return;
-                }
-                self.send_event(event);
+    pub(super) fn emit(&mut self, value: Value) {
+        let mut event = match self.event(value) {
+            Ok(event) => event,
+            Err(error) => return tracing::error!(%error, "invalid runtime event"),
+        };
+        if let Some(request) = event.event.request_id() {
+            let last = event.event.is_answer();
+            if last {
+                self.lane.ended(request);
             }
-            Err(error) => tracing::error!(%error, "invalid runtime event"),
+            let Some(consumer) = self.answers.get(request).map(|answer| answer.consumer) else {
+                return tracing::debug!(
+                    kind = event.event.kind(),
+                    "an answer for a client that left was dropped"
+                );
+            };
+            if last {
+                self.answers.remove(request);
+            }
+            event.recipient = Some(consumer);
+        }
+        let of_the_desktop = matches!(
+            &event.event,
+            crate::EventBody::CanvasResult {
+                answer: crate::canvas::CanvasAnswer::DesktopTool { .. }
+                    | crate::canvas::CanvasAnswer::Desktop { .. },
+                ..
+            }
+        );
+        if !of_the_desktop {
+            self.send_event(event);
+        } else if let Some(queue) = event.recipient.and_then(|id| self.direct.get(&id)) {
+            drop(queue.try_send(event));
         }
     }
 
-    pub(super) fn send_event(&self, event: Event) {
+    pub(super) fn send_event(&mut self, event: Event) {
         self.send_waiting_list();
         drop(self.events.send(event));
     }
 
-    pub(super) fn send_waiting_list(&self) {
+    pub(super) fn send_waiting_list(&mut self) {
         self.send_list(catalog::Catalog::take);
     }
 
     pub(super) fn send_list(
-        &self,
+        &mut self,
         list: impl FnOnce(&mut catalog::Catalog, tokio::time::Instant) -> Option<Event>,
     ) {
-        let list = list(&mut self.catalog(), tokio::time::Instant::now());
+        let list = list(&mut self.catalog, tokio::time::Instant::now());
         if let Some(list) = list {
             drop(self.events.send(list));
         }
     }
 
-    pub(super) fn answers(&self) -> std::sync::MutexGuard<'_, HashMap<String, Answer>> {
-        self.answers
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-    }
-
     pub(super) fn expect_answer(
-        &self,
+        &mut self,
         command: &Command,
         consumer: Uuid,
         lifetime: CancellationToken,
     ) -> Result<()> {
         let request = command.request_id();
-        let mut answers = self.answers();
+        let answers = &mut self.answers;
         if answers.contains_key(request) {
             return Err(Error::Invalid(
                 "That request is already in progress.".to_owned(),
@@ -160,15 +149,14 @@ impl Runtime {
                 recorder: None,
             },
         );
-        drop(answers);
         Ok(())
     }
 
-    pub(super) fn refuse(&self, command: &Command, consumer: Uuid, error: &Error) {
+    pub(super) fn refuse(&mut self, command: &Command, consumer: Uuid, error: &Error) {
         self.tell(consumer, answer(command, Err(error)));
     }
 
-    pub(super) fn tell(&self, consumer: Uuid, value: Value) {
+    pub(super) fn tell(&mut self, consumer: Uuid, value: Value) {
         match self.event(value) {
             Ok(mut event) => {
                 event.recipient = Some(consumer);
@@ -179,13 +167,13 @@ impl Runtime {
     }
 
     pub(super) fn prune_answers(&mut self) {
-        self.answers()
+        self.answers
             .retain(|_, answer| !answer.lifetime.is_cancelled());
         self.visible
             .retain(|_, shown| !shown.lifetime.is_cancelled());
     }
 
-    pub(super) fn error(&self, command: &Command, error: &Error) {
+    pub(super) fn error(&mut self, command: &Command, error: &Error) {
         let error = match error {
             Error::Stopped => &Error::NotFound,
             error => error,
@@ -193,12 +181,12 @@ impl Runtime {
         self.emit(answer(command, Err(error)));
     }
 
-    pub(super) fn result(&self, command: &Command) {
+    pub(super) fn result(&mut self, command: &Command) {
         self.emit(answer(command, Ok(())));
     }
 
     /// Answers a command that worked, with the fields of the object `fields`.
-    pub(super) fn result_with(&self, command: &Command, fields: Value) {
+    pub(super) fn result_with(&mut self, command: &Command, fields: Value) {
         let mut value = answer(command, Ok(()));
         if let (Some(value), Value::Object(fields)) = (value.as_object_mut(), fields) {
             value.extend(fields);
@@ -206,9 +194,9 @@ impl Runtime {
         self.emit(value);
     }
 
-    pub(super) fn finish(&self, command: &Command) {
+    pub(super) fn finish(&mut self, command: &Command) {
         self.lane.ended(command.request_id());
-        if self.answers().contains_key(command.request_id()) {
+        if self.answers.contains_key(command.request_id()) {
             self.result(command);
         }
     }

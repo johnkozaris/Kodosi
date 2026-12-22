@@ -174,7 +174,7 @@ impl Runtime {
         });
     }
 
-    fn artwork_answer(&self, request: ArtworkRequest, data: Option<String>) {
+    fn artwork_answer(&mut self, request: ArtworkRequest, data: Option<String>) {
         let data = data.filter(|_| {
             self.gallery()
                 .iter()
@@ -187,7 +187,7 @@ impl Runtime {
         });
     }
 
-    fn notes_reply(&self, reply: &ToView) {
+    fn notes_reply(&mut self, reply: &ToView) {
         if let Ok(frame) = serde_json::to_string(reply) {
             self.emit(json!({"type":"notes.frame","frame":frame}));
         }

@@ -187,7 +187,7 @@ impl Runtime {
         }
     }
 
-    fn dosi_input_failed(&self, error: &Error) {
+    fn dosi_input_failed(&mut self, error: &Error) {
         tracing::warn!(%error, "an answer of Dosi did not reach its terminal");
         self.tell_apps(&json!({
             "type": "session.notice",

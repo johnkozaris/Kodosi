@@ -1,10 +1,6 @@
 //! Who may do what: a request that changes access goes to the owner first.
 
-use std::{
-    collections::VecDeque,
-    sync::atomic::{AtomicBool, Ordering},
-    time::Duration,
-};
+use std::{collections::VecDeque, time::Duration};
 
 use serde_json::Value;
 use tokio::time::Instant;
@@ -86,7 +82,7 @@ pub(super) struct Lane {
 struct Running {
     request: String,
     until: Instant,
-    ended: AtomicBool,
+    ended: bool,
 }
 
 struct Queued {
@@ -95,19 +91,15 @@ struct Queued {
 }
 
 impl Lane {
-    pub(super) fn ended(&self, request: &str) {
-        if let Some(running) = self
-            .running
-            .as_ref()
-            .filter(|running| running.request == request)
-        {
-            running.ended.store(true, Ordering::Release);
+    pub(super) fn ended(&mut self, request: &str) {
+        if let Some(running) = &mut self.running {
+            running.ended |= running.request == request;
         }
     }
 
     fn due(&self) -> Option<Instant> {
         let running = self.running.as_ref().map(|running| {
-            if running.ended.load(Ordering::Acquire) {
+            if running.ended {
                 Instant::now()
             } else {
                 running.until
@@ -164,7 +156,7 @@ impl Runtime {
         self.lane.running = Some(Running {
             request: held.command.request_id().to_owned(),
             until: Instant::now() + READING,
-            ended: AtomicBool::new(false),
+            ended: false,
         });
         self.decide(held)
     }
@@ -183,11 +175,10 @@ impl Runtime {
             self.error(&command, &Error::Refused(others_first()));
         }
         if let Some(running) = &self.lane.running {
-            let ended = running.ended.load(Ordering::Acquire);
-            if !ended && running.until > now {
+            if !running.ended && running.until > now {
                 return;
             }
-            if !ended {
+            if !running.ended {
                 tracing::warn!(
                     "a request that changes who has access took too long, so the next one goes on"
                 );
@@ -377,8 +368,8 @@ impl Runtime {
             .map(|(consumer, _)| *consumer)
     }
 
-    pub(super) fn tell_apps(&self, value: &Value) {
-        for app in self.apps() {
+    pub(super) fn tell_apps(&mut self, value: &Value) {
+        for app in self.apps().collect::<Vec<_>>() {
             self.tell(app, value.clone());
         }
     }

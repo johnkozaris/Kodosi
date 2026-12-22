@@ -312,7 +312,7 @@ impl Runtime {
         Ok(())
     }
 
-    fn speech_emit(&self, consumer: Uuid, stream: String, frame: Frame) {
+    fn speech_emit(&mut self, consumer: Uuid, stream: String, frame: Frame) {
         self.send_event(Event {
             account_user_id: self.scope.user.clone(),
             account_epoch: self.scope.epoch,

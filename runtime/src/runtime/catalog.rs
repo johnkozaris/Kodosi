@@ -103,12 +103,6 @@ impl Listing {
 }
 
 impl Runtime {
-    pub(super) fn catalog(&self) -> std::sync::MutexGuard<'_, Catalog> {
-        self.catalog
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-    }
-
     pub(super) fn session_entries(&self) -> impl Iterator<Item = &SessionEntry> {
         let remotes = self.remotes.values().filter(|entry| !entry.dosi);
         remotes.chain(self.local_entries())
@@ -163,7 +157,7 @@ impl Runtime {
     }
 
     pub(super) fn publish_asked_catalog(&mut self) {
-        self.catalog().ask();
+        self.catalog.ask();
         self.dosi_canvases_told = None;
         self.publish_catalog();
     }

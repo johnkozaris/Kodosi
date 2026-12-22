@@ -211,7 +211,7 @@ impl Runtime {
         self.ask_for_pictures();
     }
 
-    fn picture_answered(&self, command: &Command, file: &Result<PathBuf>) {
+    fn picture_answered(&mut self, command: &Command, file: &Result<PathBuf>) {
         match file {
             Ok(file) => self.result_with(command, json!({ "file": file })),
             Err(error) => self.error(command, error),

@@ -342,7 +342,7 @@ impl Runtime {
         }
     }
 
-    pub(super) fn observation(&self, consumer: Uuid) -> Result<Observation> {
+    pub(super) fn observation(&mut self, consumer: Uuid) -> Result<Observation> {
         self.send_waiting_list();
         let receiver = self.events.subscribe();
         let mut events = self.snapshot_events()?;

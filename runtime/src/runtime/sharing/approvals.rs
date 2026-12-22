@@ -37,7 +37,7 @@ impl Asked {
         }
     }
 
-    fn end(self, runtime: &Runtime, why: &Error) {
+    fn end(self, runtime: &mut Runtime, why: &Error) {
         match self {
             Self::Command(held) => runtime.error(&held.command, why),
             Self::SignIn(sign_in) => drop(sign_in.reply.send(Err(match why {
@@ -122,7 +122,7 @@ impl Runtime {
         until
     }
 
-    pub(super) fn tell_waiting(&self, request: &str, operation: &str, message: &Text) {
+    pub(super) fn tell_waiting(&mut self, request: &str, operation: &str, message: &Text) {
         self.emit(json!({"type":"sharing.waiting","requestId":request,
             "operation":operation,"message":message}));
     }
@@ -232,7 +232,7 @@ impl Runtime {
             .collect()
     }
 
-    pub(in crate::runtime) fn show_approvals(&self, consumer: Uuid) {
+    pub(in crate::runtime) fn show_approvals(&mut self, consumer: Uuid) {
         for event in self.open_questions(consumer) {
             self.send_event(event);
         }

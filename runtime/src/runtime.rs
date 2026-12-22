@@ -144,8 +144,8 @@ struct Runtime {
     auth_pending: bool,
     latest_auth: Option<Value>,
     cached_events: BTreeMap<String, Value>,
-    catalog: std::sync::Mutex<catalog::Catalog>,
-    answers: std::sync::Mutex<HashMap<String, Answer>>,
+    catalog: catalog::Catalog,
+    answers: HashMap<String, Answer>,
 }
 
 /// How the runtime ends after the step that it is in.
@@ -277,8 +277,8 @@ impl Runtime {
             auth_pending: false,
             latest_auth: None,
             cached_events: BTreeMap::new(),
-            catalog: std::sync::Mutex::default(),
-            answers: std::sync::Mutex::default(),
+            catalog: catalog::Catalog::default(),
+            answers: HashMap::new(),
         }
     }
 
@@ -388,7 +388,7 @@ impl Runtime {
             self.unread.due(&watched),
             self.projects.due(),
             self.pipes_due(),
-            self.catalog().due(),
+            self.catalog.due(),
             self.faces.due(),
             self.drafts.due,
             self.approvals_due(),

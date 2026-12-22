@@ -71,7 +71,7 @@ impl Runtime {
                     .map(|meeting| meeting.app)
                     .or_else(|| self.apps().next())
                     .ok_or_else(|| Error::Invalid("Open Kodosi on this Mac first.".into()))?;
-                self.answers()
+                self.answers
                     .get_mut(request_id)
                     .ok_or(Error::Stale)?
                     .recorder = Some(app);
@@ -79,12 +79,7 @@ impl Runtime {
                 return Ok(());
             }
             Command::MeetingReply { ticket, report, .. } => {
-                if self
-                    .answers()
-                    .get(ticket)
-                    .and_then(|answer| answer.recorder)
-                    != Some(consumer)
-                {
+                if self.answers.get(ticket).and_then(|answer| answer.recorder) != Some(consumer) {
                     return Err(Error::Stale);
                 }
                 self.meeting_reply(ticket, report);
@@ -224,7 +219,7 @@ impl Runtime {
         Ok(())
     }
 
-    fn meeting_reply(&self, ticket: &str, report: &MeetingReport) {
+    fn meeting_reply(&mut self, ticket: &str, report: &MeetingReport) {
         let event = match report {
             MeetingReport::Failed { message } => {
                 json!({"type":"meeting.error","operation":"meeting.control","requestId":ticket,"message":message})
@@ -248,9 +243,9 @@ impl Runtime {
         });
     }
 
-    pub(super) fn fail_meeting_requests(&self, only_missing_apps: bool, message: &str) {
+    pub(super) fn fail_meeting_requests(&mut self, only_missing_apps: bool, message: &str) {
         let lost: Vec<_> = self
-            .answers()
+            .answers
             .iter()
             .filter(|(_, answer)| {
                 answer
@@ -420,7 +415,7 @@ impl Runtime {
         Ok(())
     }
 
-    fn notes_asked(&self, app: Uuid, result: Result<()>) {
+    fn notes_asked(&mut self, app: Uuid, result: Result<()>) {
         if let Err(error) = result {
             self.tell(app, json!({"type":"meeting.notice","message":error.text()}));
         }
