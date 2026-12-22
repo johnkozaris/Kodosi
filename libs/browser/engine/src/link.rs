@@ -323,6 +323,7 @@ mod tests {
             address: String::new(),
             selection: Some(1),
             loading: false,
+            dialog: None,
             blocked: 0,
         }
     }

@@ -319,6 +319,8 @@ public struct BrowserWindow: Decodable, Equatable, Sendable {
     public enum DialogKind: String, Decodable, Sendable { case alert, confirm, prompt, beforeunload }
 
     public struct Dialog: Decodable, Equatable, Sendable {
+        public let id: String
+        public let origin: String
         public let kind: DialogKind
         public let message: String
         public let text: String
@@ -433,7 +435,7 @@ public enum BrowserInput: Encodable, Equatable, Sendable {
     case closeTab(String)
     case choose(menu: Int, choice: Int?)
     case paste(menu: Int, text: String)
-    case dialog(accept: Bool, text: String?)
+    case dialog(id: String, accept: Bool, text: String?)
     case files([String], chooser: String)
     case adblock(enabled: Bool, site: Bool)
 
@@ -473,7 +475,8 @@ public enum BrowserInput: Encodable, Equatable, Sendable {
             try container.encode("paste", forKey: .kind)
             try container.encode(menu, forKey: .menu)
             try container.encode(text, forKey: .text)
-        case let .dialog(accept, text):
+        case let .dialog(id, accept, text):
+            try container.encode(id, forKey: .id)
             try container.encode("dialog", forKey: .kind)
             try container.encode(accept, forKey: .accept)
             try container.encodeIfPresent(text, forKey: .text)

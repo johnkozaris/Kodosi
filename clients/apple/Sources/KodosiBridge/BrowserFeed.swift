@@ -164,6 +164,7 @@ public final class BrowserFeed {
         mute()
         window.selection = nil
         window.menu = nil
+        window.dialog = nil
         settling?.cancel()
         if !pointers.isEmpty {
             pointers.removeAll()
