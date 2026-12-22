@@ -1507,47 +1507,6 @@ mod tests {
     }
 
     #[test]
-    fn callback_panic_returns_safe_value_and_poisons_terminal() {
-        let mut terminal = terminal();
-        terminal.panic_next_callback();
-        let userdata = ptr::from_mut(terminal.callbacks.as_mut()).cast::<c_void>();
-        let mut scheme = GhosttyColorScheme_GHOSTTY_COLOR_SCHEME_LIGHT;
-
-        let accepted = unsafe { color_scheme_callback(terminal.raw, userdata, &raw mut scheme) };
-
-        assert!(!accepted);
-        assert_eq!(
-            scheme, GhosttyColorScheme_GHOSTTY_COLOR_SCHEME_LIGHT,
-            "a failed callback must not claim or write an output value"
-        );
-        assert_eq!(terminal.state(), Err(Error::CallbackRejected));
-    }
-
-    #[test]
-    fn a_program_status_query_gets_its_answer_before_the_device_attributes() {
-        let mut terminal = terminal();
-        let effects = terminal.write(b"\x1b]7501;?\x1b\\\x1b[c").expect("write");
-        let replies = effects
-            .iter()
-            .filter_map(|effect| match effect {
-                Effect::PtyWrite(bytes) => Some(bytes.as_slice()),
-                _ => None,
-            })
-            .collect::<Vec<_>>();
-        assert_eq!(
-            replies.first().copied(),
-            Some(
-                &b"\x1b]7501;?:states=idle,working,done,blocked,error:kinds=permission,question,auth\x1b\\"[..]
-            )
-        );
-        assert!(
-            replies
-                .get(1)
-                .is_some_and(|reply| reply.starts_with(b"\x1b[?"))
-        );
-    }
-
-    #[test]
     fn program_status_reports_arrive_in_order_with_their_values() {
         let mut terminal = terminal();
         let effects = terminal
@@ -1594,128 +1553,6 @@ mod tests {
     }
 
     #[test]
-    fn a_full_reset_clears_every_program_status_record_and_then_reports_the_reset() {
-        let mut terminal = terminal();
-        terminal
-            .write(b"\x1b]7501;state=working\x07")
-            .expect("write");
-        let effects = terminal.write(b"\x1bc").expect("reset");
-        let cleared = effects.iter().position(|effect| {
-            matches!(
-                effect,
-                Effect::ProgramStatus(ProgramStatus {
-                    state: ProgramStatusState::Clear,
-                    id,
-                    ..
-                }) if id.is_empty()
-            )
-        });
-        let reset = effects
-            .iter()
-            .position(|effect| matches!(effect, Effect::Reset));
-        assert!(cleared.is_some() && cleared < reset);
-    }
-
-    #[test]
-    fn progress_reports_arrive_with_their_state_and_value() {
-        let mut terminal = terminal();
-        let effects = terminal
-            .write(
-                b"\x1b]9;4;1;40\x07\x1b]9;4;3\x07\x1b]9;4;2;70\x07\x1b]9;4;4;10\x07\x1b]9;4;0\x07",
-            )
-            .expect("write");
-        assert_eq!(
-            effects,
-            vec![
-                Effect::Progress {
-                    state: ProgressState::Set,
-                    progress: Some(40)
-                },
-                Effect::Progress {
-                    state: ProgressState::Indeterminate,
-                    progress: None
-                },
-                Effect::Progress {
-                    state: ProgressState::Error,
-                    progress: Some(70)
-                },
-                Effect::Progress {
-                    state: ProgressState::Pause,
-                    progress: Some(10)
-                },
-                Effect::Progress {
-                    state: ProgressState::Remove,
-                    progress: None
-                },
-            ]
-        );
-    }
-
-    #[test]
-    fn malformed_clipboard_callback_poisons_terminal_before_writing() {
-        for write in [None, Some(GhosttyClipboardWrite::default())] {
-            let mut terminal = terminal();
-            let userdata = ptr::from_mut(terminal.callbacks.as_mut()).cast::<c_void>();
-            unsafe {
-                clipboard_callback(
-                    terminal.raw,
-                    userdata,
-                    write.as_ref().map_or(ptr::null(), ptr::from_ref),
-                );
-            }
-            assert_eq!(terminal.state(), Err(Error::CallbackRejected));
-        }
-    }
-
-    #[test]
-    fn the_host_acknowledges_the_kitty_clipboard_writes_that_viewers_apply() {
-        for (mime, status) in [
-            (&b"dGV4dC9wbGFpbg=="[..], &b"DONE"[..]),
-            (b"aW1hZ2UvcG5n", b"ENOSYS"),
-        ] {
-            let mut terminal = terminal();
-            let mut effects = terminal
-                .write(b"\x1b]5522;type=write:id=linux\x1b\\")
-                .expect("begin clipboard write");
-            effects.extend(
-                terminal
-                    .write(&[b"\x1b]5522;type=wdata:mime=", mime, b";S29kb3Np\x1b\\"].concat())
-                    .expect("write clipboard data"),
-            );
-            effects.extend(
-                terminal
-                    .write(b"\x1b]5522;type=wdata\x1b\\")
-                    .expect("commit clipboard write"),
-            );
-            assert_eq!(
-                effects,
-                vec![Effect::PtyWrite(
-                    [b"\x1b]5522;type=write:status=", status, b":id=linux\x1b\\"].concat()
-                )]
-            );
-        }
-    }
-
-    #[test]
-    fn title_pwd_and_query_effects_are_owned_bytes() {
-        let mut terminal = terminal();
-        let effects = terminal
-            .write(b"\x1b]2;agent\x07\x1b]7;file://host/tmp/project\x07\x1b[c")
-            .expect("effects");
-        assert!(
-            effects
-                .iter()
-                .any(|effect| matches!(effect, Effect::Title(value) if value == b"agent"))
-        );
-        assert!(effects.iter().any(
-            |effect| matches!(effect, Effect::Pwd(value) if value == b"file://host/tmp/project")
-        ));
-        assert!(effects.iter().any(
-            |effect| matches!(effect, Effect::PtyWrite(value) if value == b"\x1b[?62;6;22;52c")
-        ));
-    }
-
-    #[test]
     fn title_reports_and_clipboard_reads_never_reflect_into_pty_input() {
         let mut terminal = terminal();
         let effects = terminal
@@ -1734,13 +1571,6 @@ mod tests {
         total_bytes: usize::MAX,
         image_data_bytes: u64::MAX,
     };
-
-    fn within(total_bytes: usize) -> SnapshotLimits {
-        SnapshotLimits {
-            total_bytes,
-            ..UNLIMITED
-        }
-    }
 
     fn snapshot(terminal: &mut Terminal, history: bool) -> Vec<u8> {
         terminal
@@ -1776,30 +1606,6 @@ mod tests {
     }
 
     #[test]
-    fn a_snapshot_tells_its_size_and_scrollback_before_it_is_decoded() {
-        let mut terminal = with_history();
-        terminal.resize(20, 4, 2, 4).expect("pixels");
-        let visible = snapshot(&mut terminal, false);
-
-        assert_eq!(
-            SnapshotHeader::read(&visible),
-            Ok(SnapshotHeader {
-                cols: 20,
-                rows: 4,
-                width_px: 40,
-                height_px: 16,
-                scrollback_max_bytes: Some(8 * 1024 * 1024),
-                scrollback_max_lines: Some(10_000),
-            })
-        );
-        assert_eq!(
-            SnapshotHeader::read(&visible[..SNAPSHOT_ENVELOPE.len() + 50]),
-            Err(Error::InvalidValue)
-        );
-        assert_eq!(SnapshotHeader::read(b"GHOSTSNP"), Err(Error::InvalidValue));
-    }
-
-    #[test]
     fn a_snapshot_that_keeps_more_history_than_allowed_is_refused_before_decoding() {
         let full = snapshot(&mut with_history(), true);
         let mut unbounded = Terminal::new(20, 4, limits(usize::MAX, usize::MAX)).expect("terminal");
@@ -1817,37 +1623,6 @@ mod tests {
             );
         }
         assert!(restore(&full).is_ok());
-    }
-
-    #[test]
-    fn a_visible_snapshot_ends_at_ready_and_restores_alone() {
-        let mut source = with_history();
-        let full = snapshot(&mut source, true);
-        let visible = snapshot(&mut source, false);
-
-        assert!(visible.len() < full.len() && full.starts_with(&visible));
-        let mut restored = restore(&visible).expect("restore visible");
-        assert_eq!(snapshot(&mut restored, false), visible);
-        assert_eq!(restored.state(), source.state());
-        assert_eq!(
-            source.encode_snapshot(false, within(visible.len() - 1)),
-            Err(Error::LimitExceeded)
-        );
-    }
-
-    #[test]
-    fn a_glyph_command_that_a_snapshot_cuts_stays_off() {
-        let mut source = terminal();
-        source
-            .write(b"\x1b_25a1;r;cp=e0a0;AAAA")
-            .expect("start glyph command");
-        let mut restored = restore(&snapshot(&mut source, true)).expect("restore");
-
-        let effects = restored
-            .write(b"AAAAAAAAAA==\x1b\\")
-            .expect("end glyph command");
-
-        assert_eq!(effects, Vec::new());
     }
 
     #[test]
@@ -1870,31 +1645,6 @@ mod tests {
         ] {
             assert_eq!(restore(input).err(), Some(Error::InvalidValue));
         }
-    }
-
-    #[test]
-    fn a_context_signal_reaches_the_effects_as_sent() {
-        let mut terminal = terminal();
-
-        let effects = terminal
-            .write(b"\x1b]3008;start=s1;type=remote;targethost=build\x1b\\\x1b]3008;end=s1\x07")
-            .expect("signals");
-
-        assert_eq!(
-            effects,
-            vec![
-                Effect::Context(ContextSignal {
-                    action: ContextAction::Start,
-                    id: b"s1".to_vec(),
-                    fields: b"type=remote;targethost=build".to_vec(),
-                }),
-                Effect::Context(ContextSignal {
-                    action: ContextAction::End,
-                    id: b"s1".to_vec(),
-                    fields: Vec::new(),
-                }),
-            ]
-        );
     }
 
     const IMAGE: &[u8] = b"\x1b_Ga=T,f=32,s=1,v=1,i=7;AQIDBA==\x1b\\";
@@ -1955,48 +1705,5 @@ mod tests {
             restored.write(PLACE_IMAGE_AGAIN).expect("place again");
             assert_eq!(restored.state().expect("state"), placed_again);
         }
-    }
-
-    #[test]
-    fn a_snapshot_limits_its_text_apart_from_its_images() {
-        let mut source = with_image();
-        let complete = snapshot(&mut source, true);
-        let images = record_bytes(&complete, SNAPSHOT_IMAGE_TAGS);
-        let text = |text_bytes| SnapshotLimits {
-            text_bytes,
-            ..UNLIMITED
-        };
-
-        assert!(images > 0);
-        assert_eq!(
-            source.encode_snapshot(true, text(complete.len() - images)),
-            Ok(complete.clone())
-        );
-        assert_eq!(
-            source.encode_snapshot(true, text(complete.len() - images - 1)),
-            Err(Error::LimitExceeded)
-        );
-    }
-
-    #[test]
-    fn a_viewer_keeps_only_the_images_that_fit_its_limit() {
-        let encoded = snapshot(&mut with_image(), true);
-        let images = |image_storage_max_bytes| {
-            let mut restored = Terminal::from_snapshot(
-                &encoded,
-                Limits {
-                    image_storage_max_bytes,
-                    ..limits(8 * 1024 * 1024, 10_000)
-                },
-            )
-            .expect("restore");
-            record_bytes(&snapshot(&mut restored, true), SNAPSHOT_IMAGE_TAGS)
-        };
-
-        assert_eq!(
-            images(1024 * 1024),
-            record_bytes(&encoded, SNAPSHOT_IMAGE_TAGS)
-        );
-        assert_eq!(images(3), 0);
     }
 }

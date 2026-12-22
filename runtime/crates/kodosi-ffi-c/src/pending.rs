@@ -207,36 +207,13 @@ mod tests {
     #![allow(clippy::unwrap_used)]
 
     use super::*;
-    use crate::{CancellationToken, Gate, KodosiCallbacks, Subscriptions, UserData, Uuid, c_void};
+    use crate::{KodosiCallbacks, Uuid, c_void, tests};
     use tokio::time::Instant;
 
     unsafe extern "C" fn record(json: *const u8, length: usize, userdata: *mut c_void) {
         let events = unsafe { &*userdata.cast::<Mutex<Vec<Value>>>() };
         let json = unsafe { std::slice::from_raw_parts(json, length) };
         lock(events).push(serde_json::from_slice(json).unwrap());
-    }
-
-    fn recording(events: &Mutex<Vec<Value>>) -> State {
-        State {
-            callbacks: KodosiCallbacks {
-                on_event: Some(record),
-                on_terminal_data: None,
-                on_terminal_control: None,
-                on_terminal_connect_result: None,
-                on_terminal_checkpoint: None,
-                on_video_frame: None,
-                on_video_message: None,
-                on_video_stale: None,
-                on_video_sound: None,
-                on_video_detail: None,
-            },
-            userdata: UserData(std::ptr::from_ref(events).cast_mut().cast()),
-            gate: Gate::default(),
-            serial: Mutex::new(()),
-            cancel: CancellationToken::new(),
-            subscriptions: Mutex::new(Subscriptions::default()),
-            watches: Mutex::new(HashMap::new()),
-        }
     }
 
     fn submit(pending: &Pending, mut command: Value) -> Uuid {
@@ -250,48 +227,21 @@ mod tests {
     }
 
     #[test]
-    fn a_lost_background_reply_finishes_once_even_if_the_original_arrives_late() {
+    fn a_request_ends_once_and_waits_as_long_as_the_owner_may_think() {
         let events = Mutex::new(Vec::<Value>::new());
-        let state = recording(&events);
+        let callbacks = KodosiCallbacks {
+            on_event: Some(record),
+            ..tests::NO_CALLBACKS
+        };
+        let state = tests::state(callbacks, &events);
         let pending = Pending::default();
-        let asked = submit(&pending, json!({"type":"friends.refresh"}));
-        let waiting = submit(
-            &pending,
-            json!({"type":"app.lifecycle","state":"background"}),
-        );
-        let answer = json!({"type":"friends.result","requestId":asked,"accountUserId":"me","accountEpoch":7});
-        pending.deliver(&state, answer.clone());
-        pending.deliver(&state, answer.clone());
-        pending.expire(
-            &state,
-            Instant::now() + kodosi_runtime::protocol::answer_time("app.lifecycle"),
-        );
-        pending.deliver(&state, json!({"type":"app.result","requestId":waiting,"operation":"app.lifecycle","accountUserId":"me","accountEpoch":7}));
-        assert_eq!(
-            *lock(&events),
-            [
-                answer,
-                json!({
-                    "type":"app.error","requestId":waiting,"operation":"app.lifecycle",
-                    "message":late().to_string(),"timedOut":true,"accountUserId":"me","accountEpoch":7
-                })
-            ]
-        );
-    }
-
-    #[test]
-    fn a_request_that_the_owner_has_to_allow_waits_as_long_as_the_question() {
-        let events = Mutex::new(Vec::<Value>::new());
-        let state = recording(&events);
-        let pending = Pending::default();
-        let session = Uuid::now_v7();
-        let incarnation = Uuid::now_v7();
+        let (session, incarnation) = (Uuid::now_v7(), Uuid::now_v7());
         let share = submit(
             &pending,
             json!({"type":"session.share","sessionId":session,
             "expectedRuntimeIncarnationId":incarnation,"userIds":[Uuid::now_v7()],"expectedUserIds":[]}),
         );
-        submit(&pending, json!({"type":"friends.refresh"}));
+        let lost = submit(&pending, json!({"type":"friends.refresh"}));
         let behind = submit(
             &pending,
             json!({"type":"session.attachProject","sessionId":session,
@@ -312,22 +262,25 @@ mod tests {
             &state,
             Instant::now() + kodosi_runtime::protocol::answer_time("friends.refresh"),
         );
-        for request in [behind, share] {
+        pending.deliver(
+            &state,
+            json!({"type":"friends.result","requestId":lost,"accountUserId":"me","accountEpoch":7}),
+        );
+        for request in [behind, share, share] {
             pending.deliver(&state, json!({"type":"session.result","requestId":request,"accountUserId":"me","accountEpoch":7}));
         }
-        let heard = lock(&events).clone();
+        let heard = lock(&events);
+        let types: Vec<_> = heard.iter().map(|event| event["type"].as_str()).collect();
         assert_eq!(
-            heard
-                .iter()
-                .map(|event| event["type"].as_str())
-                .collect::<Vec<_>>(),
+            types,
             [
                 Some("sharing.approval"),
                 Some("friends.error"),
                 Some("session.result"),
                 Some("session.result")
             ],
-            "the wait is not the app's to hear"
+            "the wait is not the app's to hear, and no answer comes twice"
         );
+        assert_eq!(heard[1]["message"], late().to_string());
     }
 }

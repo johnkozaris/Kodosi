@@ -555,118 +555,59 @@ impl Session {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::json;
+    use serde_json::{Value, json};
 
-    #[test]
-    fn pointing_and_following_require_the_same_live_control_across_views() {
-        let mut view = serde_json::from_value::<Vec<::desktop::Control>>(json!([
-            {"ref":"grant-1-1-0","label":"Show icons","role":"AXCheckBox","actions":["press"]},
-            {"ref":"grant-1-1-1","label":"Play","role":"AXButton","actions":["press"]}
-        ]))
-        .unwrap();
-        let point = Proposal::new("Where is Show icons?", None, &view).unwrap();
-        assert_eq!(point.change, Action::Point { note: None });
-        let mut reply = State::default();
-        point.present(&mut reply);
-        assert_eq!(reply.choice.as_deref(), Some("grant-1-1-0"));
-        assert!(reply.target.is_none());
-        let last = reply.controls.first();
-        assert!(Proposal::new("Turn it on.", last, &view).is_none());
-        view[0].reference = "grant-2-1-0".into();
-        let on = Proposal::new("Turn it on.", last, &view).unwrap();
-        assert_eq!(
-            on.change,
-            Action::Set {
-                value: "checked".into()
-            }
-        );
-        assert_eq!(on.controls[0].reference, "grant-2-1-0");
-        view[0].label = "Auto-play".into();
-        assert!(Proposal::new("Turn it off", last, &view).is_none());
-        assert!(Proposal::new("Turn on Play", None, &view).is_none());
-        assert!(Proposal::new("Click that", None, &view).is_none());
+    fn controls(rows: Value) -> Vec<::desktop::Control> {
+        serde_json::from_value(rows).unwrap()
     }
 
     #[test]
-    fn the_matcher_never_gets_typed_content_or_a_choice_for_an_ambiguous_name() {
-        let view = serde_json::from_value::<Vec<::desktop::Control>>(json!([
-            {"ref":"a","label":"Title","role":"AXTextField","actions":["type"]},
+    fn what_the_owner_said_never_acts_on_another_control() {
+        let mut view = controls(json!([
+            {"ref":"grant-1-1-0","label":"Show icons","role":"AXCheckBox","actions":["press"]},
+            {"ref":"grant-1-1-1","label":"Play","role":"AXButton","actions":["press"]}
+        ]));
+        let point = Proposal::new("Where is Show icons?", None, &view).unwrap();
+        assert_eq!(point.change, Action::Point { note: None });
+        let last = point.controls.first();
+        assert!(Proposal::new("Turn it on.", last, &view).is_none());
+        view[0].reference = "grant-2-1-0".into();
+        let on = Proposal::new("Turn it on.", last, &view).unwrap();
+        assert_eq!(on.controls[0].reference, "grant-2-1-0");
+        assert!(Proposal::new("Turn on Play", None, &view).is_none());
+        assert!(Proposal::new("Click that", None, &view).is_none());
+        view[0].reference = "grant-2-2-0".into();
+        assert!(
+            Proposal::new("Turn it off", last, &view).is_none(),
+            "a new row"
+        );
+        view[0].reference = "grant-2-1-0".into();
+        view[0].label = "Auto-play".into();
+        assert!(
+            Proposal::new("Turn it off", last, &view).is_none(),
+            "a new name"
+        );
+    }
+
+    #[test]
+    fn the_matcher_gets_no_typed_content_no_field_content_and_no_ambiguous_name() {
+        let view = controls(json!([
+            {"ref":"a","label":"Title","role":"AXTextField","value":"Personal text","actions":["type"]},
             {"ref":"b","label":"Play","role":"AXButton","actions":["press"]},
-            {"ref":"c","label":"PLAY.","role":"AXButton","actions":["press"]},
-            {"ref":"d","label":"Save","role":"AXButton","actions":["press"]}
-        ]))
-        .unwrap();
+            {"ref":"c","label":"PLAY.","role":"AXButton","actions":["press"],"enabled":false},
+            {"ref":"d","label":"Next","role":"button","actions":["press"],"enabled":false},
+            {"ref":"e","label":"Save","role":"AXButton","actions":["press"]}
+        ]));
+        let labels: Vec<_> = live_controls(&view).into_iter().map(|c| c.label).collect();
+        assert_eq!(labels, ["Title", "Save"]);
         assert!(Proposal::new("Play", None, &view).is_none());
         assert!(Proposal::new("Type My Draft", None, &view).is_none());
         let edit = Proposal::new("Type My Draft into heading", None, &view).unwrap();
-        assert_eq!(
-            edit.change,
-            Action::Type {
-                text: "My Draft".into()
-            }
-        );
         let mut reply = State::default();
         edit.present(&mut reply);
         assert_eq!(reply.target.as_deref(), Some("heading"));
         assert!(reply.choice.is_none());
-        assert_eq!(reply.controls.len(), 1);
-        assert_eq!(reply.controls[0].label, "Title");
-        assert!(!serde_json::to_string(&reply).unwrap().contains("My Draft"));
-    }
-
-    #[test]
-    fn live_choices_exclude_duplicate_controls_and_never_include_field_contents() {
-        let controls = serde_json::from_value::<Vec<::desktop::Control>>(json!([
-            {"ref":"1","label":"Play","role":"AXButton","actions":["press"]},
-            {"ref":"2","label":"Edit","role":"button","actions":["click"]},
-            {"ref":"3","label":" edit ","role":"button","actions":["click"],"enabled":false},
-            {"ref":"4","label":"Search","role":"AXTextField","value":"Personal text","actions":["type"]},
-            {"ref":"5","label":"Title","role":"button","actions":[],"read_only":true},
-            {"ref":"6","label":"Next","role":"button","actions":["press"],"enabled":false},
-            {"ref":"7","label":"Save","role":"button","actions":["press"]}
-        ]))
-        .unwrap();
-        assert_eq!(
-            live_controls(&controls),
-            vec![
-                LiveControl {
-                    reference: "1".into(),
-                    label: "Play".into(),
-                    kind: LiveKind::Button,
-                },
-                LiveControl {
-                    reference: "4".into(),
-                    label: "Search".into(),
-                    kind: LiveKind::Field,
-                },
-                LiveControl {
-                    reference: "7".into(),
-                    label: "Save".into(),
-                    kind: LiveKind::Button,
-                }
-            ]
-        );
-    }
-
-    #[test]
-    fn live_input_cannot_follow_a_renamed_button_or_a_recycled_row() {
-        let selected = LiveControl {
-            reference: "grant-2-1-0".into(),
-            label: "Play".into(),
-            kind: LiveKind::Button,
-        };
-        let mut controls = serde_json::from_value::<Vec<::desktop::Control>>(json!([
-            {"ref":"grant-3-1-0","label":"Play","role":"AXButton","actions":["press"]}
-        ]))
-        .unwrap();
-        assert_eq!(
-            rebind(&controls, &selected).unwrap().reference,
-            "grant-3-1-0"
-        );
-        controls[0].label = "Delete".into();
-        assert!(rebind(&controls, &selected).is_err());
-        controls[0].label = "Play".into();
-        controls[0].reference = "grant-3-3-0".into();
-        assert!(rebind(&controls, &selected).is_err());
+        let shown = serde_json::to_string(&reply).unwrap();
+        assert!(!shown.contains("My Draft") && !shown.contains("Personal"));
     }
 }

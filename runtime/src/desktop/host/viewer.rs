@@ -102,82 +102,39 @@ mod tests {
 
     #[test]
     fn physical_control_cannot_be_given_away_by_a_spectator() {
-        let local = Viewer::Local;
-        let phone = Viewer::Remote {
+        let remote = || Viewer::Remote {
             connection: Uuid::now_v7(),
             device: "phone".into(),
             lifetime: CancellationToken::new(),
         };
-        let other = Viewer::Remote {
-            connection: Uuid::now_v7(),
-            device: "phone".into(),
-            lifetime: CancellationToken::new(),
-        };
+        let (local, phone, other) = (Viewer::Local, remote(), remote());
         let watching = [(phone.seat().unwrap(), "Phone".into())];
-        assert!(phone.present(&watching));
-        assert!(!other.present(&watching));
-        assert!(!phone.present(&[]));
-        assert!(local.present(&[]));
+        assert!(phone.present(&watching) && local.present(&[]));
+        assert!(!other.present(&watching) && !phone.present(&[]));
         for next in [Phase::Human, Phase::Agent, Phase::Paused, Phase::Live] {
-            assert!(!Viewer::may_change(
-                Phase::Paused,
-                Some(&local),
-                next,
-                Some(&phone)
-            ));
-            assert!(!Viewer::may_change(
-                Phase::Human,
-                Some(&local),
-                next,
-                Some(&phone)
-            ));
-            assert!(!Viewer::may_change(
-                Phase::Human,
-                Some(&phone),
-                next,
-                Some(&other)
-            ));
+            for (phase, owner, viewer) in [
+                (Phase::Paused, &local, &phone),
+                (Phase::Human, &local, &phone),
+                (Phase::Human, &phone, &other),
+            ] {
+                assert!(!Viewer::may_change(phase, Some(owner), next, Some(viewer)));
+            }
         }
-        for phase in [Phase::Starting, Phase::Pausing, Phase::Human] {
-            assert!(Viewer::may_change(
-                phase,
-                Some(&phone),
-                Phase::Human,
-                Some(&local)
-            ));
+        for (phase, owner, next, viewer) in [
+            (Phase::Starting, Some(&phone), Phase::Human, &local),
+            (Phase::Pausing, Some(&phone), Phase::Human, &local),
+            (Phase::Human, Some(&phone), Phase::Human, &local),
+            (Phase::Human, Some(&phone), Phase::Agent, &phone),
+            (Phase::Human, Some(&phone), Phase::Live, &phone),
+            (Phase::Live, Some(&phone), Phase::Agent, &phone),
+            (Phase::Agent, None, Phase::Live, &phone),
+            (Phase::Paused, None, Phase::Human, &other),
+        ] {
+            assert!(Viewer::may_change(phase, owner, next, Some(viewer)));
         }
-        assert!(Viewer::may_change(
-            Phase::Human,
-            Some(&phone),
-            Phase::Agent,
-            Some(&phone)
-        ));
-        assert!(Viewer::may_change(
-            Phase::Agent,
-            None,
-            Phase::Live,
-            Some(&phone)
-        ));
-        assert!(Viewer::may_change(
-            Phase::Human,
-            Some(&phone),
-            Phase::Live,
-            Some(&phone)
-        ));
-        assert!(Viewer::may_change(
-            Phase::Live,
-            Some(&phone),
-            Phase::Agent,
-            Some(&phone)
-        ));
-        assert!(Viewer::may_change(
-            Phase::Paused,
-            None,
-            Phase::Human,
-            Some(&other)
-        ));
+        let stopping = Phase::Stopping;
         assert!(!Viewer::may_change(
-            Phase::Stopping,
+            stopping,
             None,
             Phase::Human,
             Some(&local)

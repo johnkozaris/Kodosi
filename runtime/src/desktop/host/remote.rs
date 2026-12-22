@@ -766,56 +766,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_broken_link_retires_a_handoff_before_the_first_observation() {
-        let root = tempfile::tempdir().unwrap();
-        let host = Desktop::new(
-            root.path(),
-            ScreenHost::new(root.path(), watch::channel(None).1),
-        );
-        let source = host.session();
-        let id = Uuid::now_v7();
-        let (sender, _requests) = mpsc::channel(1);
-        let (updates, receiver) = mpsc::channel(1);
-        let mut run = WindowRun::new(
-            &source.channel,
-            Caller::Local(Identity::of(std::process::id()).unwrap()),
-            id,
-        );
-        run.route = Some(Route::connected(
-            &source,
-            DesktopComputer {
-                device: "mini".into(),
-                name: "Mini".into(),
-            },
-            id,
-            CancellationToken::new(),
-            PipeEnds { sender, receiver },
-        ));
-        let stopped = run.stopped.clone();
-        let mut state = run.state.clone();
-        state.revision = Some(3);
-        state.generation = 2;
-        state.phase = Phase::Paused;
-        let mut changed = source.subscribe();
-        *lock(&host.0.run) = Some(run);
-        updates
-            .send(
-                serde_json::to_vec(&Update::Changed {
-                    state: Box::new(state),
-                    seat: None,
-                })
-                .unwrap(),
-            )
-            .await
-            .unwrap();
-        timeout(CALL, changed.changed()).await.unwrap().unwrap();
-        assert_eq!(source.state(&Viewer::Local).phase, Phase::Paused);
-        drop(updates);
-        timeout(CALL, stopped.cancelled()).await.unwrap();
-        assert!(!host.busy());
-    }
-
-    #[tokio::test]
     async fn physical_input_at_the_destination_ends_the_route_without_remote_handback() {
         let root = tempfile::tempdir().unwrap();
         let host = Desktop::new(

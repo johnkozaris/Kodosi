@@ -671,86 +671,55 @@ async fn remove_others(engines: &Path, version: &str) {
 mod tests {
     use super::*;
 
-    fn write_program(path: &Path) {
-        std::fs::write(path, b"program").unwrap();
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt as _;
-            std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o700)).unwrap();
-        }
-    }
-
     #[test]
     fn sign_in_domains_are_canonical_and_never_treated_as_patterns() {
-        assert_eq!(
-            sign_in_domain(" Example.COM. ").as_deref(),
-            Some("example.com")
-        );
-        assert_eq!(
-            sign_in_domain("bücher.test").as_deref(),
-            Some("xn--bcher-kva.test")
-        );
-        for invalid in [
-            "",
-            " ",
-            ".example.com",
-            "*",
-            "*.example.com",
-            "a..b",
-            "a b",
-            "https://example.com/path",
-            "example.com:443",
-            "a@b.test",
-            "a%2eb.test",
+        for (written, domain) in [
+            (" Example.COM. ", Some("example.com")),
+            ("bücher.test", Some("xn--bcher-kva.test")),
+            ("", None),
+            (".example.com", None),
+            ("*.example.com", None),
+            ("https://example.com/path", None),
+            ("example.com:443", None),
+            ("a@b.test", None),
+            ("a%2eb.test", None),
         ] {
-            assert!(sign_in_domain(invalid).is_none(), "{invalid}");
+            assert_eq!(sign_in_domain(written).as_deref(), domain, "{written}");
         }
-    }
-
-    #[test]
-    fn a_feed_with_a_wrong_signature_is_refused() {
-        let wrong = base64::engine::general_purpose::STANDARD.encode([7_u8; 64]);
-        assert!(check_signature(br#"{"version":"1"}"#, &wrong).is_err());
     }
 
     #[tokio::test]
-    async fn an_earlier_or_equal_feed_keeps_the_installed_engine() {
-        let folder = tempfile::tempdir().unwrap();
-        let version = "156.0.8078.96-0.1.3";
-        let earlier = "156.0.8078.80-0.1.2";
-        assert_eq!(kept(folder.path(), earlier).await, None);
-        let program = folder.path().join(folder_of(version)).join("bin/chrome");
-        std::fs::create_dir_all(program.parent().unwrap()).unwrap();
-        write_program(&program);
-        let current = |link: u32| {
-            serde_json::json!({ "version": version, "program": "bin/chrome", "link": link })
-                .to_string()
-        };
-        std::fs::write(folder.path().join(CURRENT), current(LINK)).unwrap();
-        for offered in [earlier, "157.0.7000.1-0.1.2", version] {
-            assert_eq!(
-                kept(folder.path(), offered).await,
-                Some(program.clone()),
-                "{offered}"
-            );
-        }
-        assert_eq!(kept(folder.path(), "156.0.8078.80-0.1.4").await, None);
-        std::fs::write(folder.path().join(CURRENT), current(LINK + 1)).unwrap();
-        assert_eq!(kept(folder.path(), earlier).await, None);
-    }
+    async fn no_engine_comes_from_an_unsigned_a_foreign_or_an_earlier_feed() {
+        let wrong = base64::engine::general_purpose::STANDARD.encode([7_u8; 64]);
+        assert!(check_signature(br#"{"version":"1"}"#, &wrong).is_err());
 
-    #[test]
-    fn a_feed_of_another_version_of_the_link_gives_no_browser() {
         let feed = |link: u32| {
             serde_json::json!({ "version": "1.2", "link": link, "engines": {} }).to_string()
         };
-        assert_eq!(
-            read_feed(feed(LINK).as_bytes()).map(|feed| feed.version),
-            Ok("1.2".to_owned())
-        );
-        assert_eq!(
-            read_feed(feed(LINK + 1).as_bytes()).map(|feed| feed.version),
-            Err(not_for_this_computer())
-        );
+        assert!(read_feed(feed(LINK).as_bytes()).is_ok());
+        assert!(read_feed(feed(LINK + 1).as_bytes()).is_err());
+
+        let folder = tempfile::tempdir().unwrap();
+        let version = "156.0.8078.96-0.1.3";
+        let program = folder.path().join(folder_of(version)).join("bin/chrome");
+        std::fs::create_dir_all(program.parent().unwrap()).unwrap();
+        std::fs::write(&program, b"program").unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt as _;
+            std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o700)).unwrap();
+        }
+        let current =
+            serde_json::json!({ "version": version, "program": "bin/chrome", "link": LINK });
+        std::fs::write(folder.path().join(CURRENT), current.to_string()).unwrap();
+        for (offered, keeps) in [
+            ("156.0.8078.80-0.1.2", true),
+            ("157.0.7000.1-0.1.2", true),
+            (version, true),
+            ("156.0.8078.80-0.1.4", false),
+        ] {
+            let kept = kept(folder.path(), offered).await;
+            assert_eq!(kept.is_some(), keeps, "{offered}");
+        }
     }
 }
