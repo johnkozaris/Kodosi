@@ -90,7 +90,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
 
     private func prepareApp() -> Bool {
         var preferences: UnsafePointer<CChar>?
-        var role = kodosi_prepare({ _, _, _ in
+        var role = kodosi_prepare({ @Sendable _, _, _ in
             Task { @MainActor in AppWindow.main.bringToFront() }
         }, nil, &preferences)
         if role == KODOSI_APP_SECONDARY {
