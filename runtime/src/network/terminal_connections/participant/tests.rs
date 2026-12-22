@@ -28,7 +28,7 @@ async fn view_of(terminal: bool, room: usize) -> View {
             channel,
             requests,
             updates_tx,
-            Finder::relay(),
+            Finder::idle(),
             (
                 watch::channel(false).1,
                 watch::channel(Path::Relay).1,

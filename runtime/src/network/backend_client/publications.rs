@@ -83,7 +83,7 @@ impl BackendClient {
         credentials.check()?;
         let id = info.session_id;
         let lifetime = credentials.account.lifetime.child_token();
-        let publication = Publication::new(info, requests, output, status, dto, lifetime);
+        let publication = Publication::new(info, requests, status, dto, lifetime);
         let publication = Arc::new(publication);
         {
             let active = &mut credentials.account.state().publications;
@@ -92,7 +92,7 @@ impl BackendClient {
             }
             active.insert(id, Arc::clone(&publication));
         }
-        terminal_connections::spawn_host(self.clone(), publication);
+        terminal_connections::spawn_host(self.clone(), publication, output);
         Ok(())
     }
 

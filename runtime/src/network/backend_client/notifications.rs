@@ -5,43 +5,10 @@ use uuid::Uuid;
 use super::{
     BackendClient, Credentials, Duration, Error, Result, invalid,
     projects::Lookups,
-    terminal_connections,
+    terminal_connections::{self, Wait},
     wire::{Change, Elsewhere, Notice, TerminalNotice},
 };
-use crate::network::{Backoff, NetworkEvent};
-
-#[derive(Debug, PartialEq, Eq)]
-struct Retry {
-    delay: u64,
-    hurried: bool,
-}
-
-impl Default for Retry {
-    fn default() -> Self {
-        Self {
-            delay: 1,
-            hurried: false,
-        }
-    }
-}
-
-impl Retry {
-    const fn hurries(&self) -> bool {
-        !self.hurried
-    }
-
-    fn waited(&mut self, ended: terminal_connections::Wait) {
-        if matches!(
-            ended,
-            terminal_connections::Wait::Slept | terminal_connections::Wait::Asked
-        ) {
-            *self = Self::default();
-        } else {
-            self.hurried = ended == terminal_connections::Wait::Wanted;
-            self.delay = (self.delay * 2).min(15);
-        }
-    }
-}
+use crate::network::{Backoff, Moment, NetworkEvent};
 
 #[derive(Debug, PartialEq, Eq)]
 pub(super) enum Scope {
@@ -177,7 +144,6 @@ impl BackendClient {
             let ended = cancel
                 .run_until_cancelled(network.stay_connected(&credentials))
                 .await;
-            network.inner.link.stop_wanting();
             cancel.cancel();
             if ended.is_some_and(|ended| matches!(ended, Err(Error::AccountBanned))) {
                 let _operation = network.inner.operations.write().await;
@@ -194,40 +160,45 @@ impl BackendClient {
     /// Keeps the connection of this device to the server, unless the app is in the background.
     async fn stay_connected(&self, admitted: &Credentials) -> Result<()> {
         let link = &self.inner.link;
-        let mut retry = Retry::default();
+        loop {
+            link.until_background(false).await;
+            let _wanted = link.want();
+            tokio::select! {
+                biased;
+                () = link.until_background(true) => {}
+                ended = self.connect_again(admitted) => return ended,
+            }
+        }
+    }
+
+    /// Connects again after each end, until this device is not approved any more.
+    async fn connect_again(&self, admitted: &Credentials) -> Result<()> {
+        let mut backoff = Backoff::between(Duration::from_secs(1), Duration::from_secs(15));
+        let mut hurried = false;
         let mut failure = crate::diagnostics::Repeats::new();
         while self.credentials().is_ok_and(|current| current.enrolled) {
-            if link.in_background() {
-                link.stop_wanting();
-                link.until_background(false).await;
-                retry = Retry::default();
-                continue;
-            }
-            link.start_wanting();
-            let started = crate::network::Moment::now();
-            let result = tokio::select! {
-                biased;
-                () = link.until_background(true) => continue,
-                result = self.notification_connection(admitted) => result,
-            };
+            let started = Moment::now();
+            let result = self.notification_connection(admitted).await;
             if started.monotonic.elapsed() >= terminal_connections::STABLE_CONNECTION
-                || started.slept_until(crate::network::Moment::now())
+                || started.slept_until(Moment::now())
             {
-                retry = Retry::default();
+                backoff.worked();
+                hurried = false;
                 failure.worked();
             }
-            if matches!(result, Err(Error::AccountBanned)) {
-                return result;
+            match result {
+                Err(Error::AccountBanned) => return result,
+                Err(error) if failure.new_failure(&error) => {
+                    tracing::warn!(%error, "notification stream interrupted");
+                }
+                _ => {}
             }
-            if let Err(error) = result
-                && failure.new_failure(&error)
-            {
-                tracing::warn!(%error, "notification stream interrupted");
-            }
-            let delay = crate::network::stagger(Duration::from_secs(retry.delay));
-            tokio::select! {
-                () = link.until_background(true) => {}
-                ended = link.wait_to_reconnect(delay, retry.hurries()) => retry.waited(ended),
+            // Whoever needs the connection hurries it once, and then lets it take its time.
+            let link = &self.inner.link;
+            let ended = link.wait_to_reconnect(backoff.wait(), !hurried).await;
+            hurried = ended == Wait::Needed;
+            if ended == Wait::Anew {
+                backoff.worked();
             }
         }
         Ok(())

@@ -6,7 +6,7 @@ use futures_util::stream::FuturesUnordered;
 
 use super::{channel::Channel, link::Pipe, wire::Frame, *};
 #[cfg(feature = "host")]
-use super::{link::Caller, wire::Refuse};
+use super::{link::Visitor, wire::Refuse};
 use crate::text::Text;
 
 #[cfg(feature = "host")]
@@ -201,7 +201,7 @@ async fn connect(
         .await?
         .ok_or_else(|| Error::Trust(text!("That computer is not an approved device of yours.")))?;
     let pipe = network.inner.link.call(device).await?;
-    Channel::connect(pipe, &*network.channel_keys(credentials)?, device, &key).await
+    Channel::connect(pipe, &network.peers(credentials)?.keys, device, &key).await
 }
 
 #[cfg(feature = "host")]
@@ -227,12 +227,12 @@ pub(crate) fn answer(network: BackendClient, answering: Answering) {
 }
 
 #[cfg(feature = "host")]
-async fn take_call(network: BackendClient, caller: Caller, answering: Answering) {
-    let Caller { pipe, user, device } = caller;
+async fn take_call(network: BackendClient, caller: Visitor, answering: Answering) {
+    let Visitor { pipe, user, device } = caller;
     let result = async {
         let credentials = network.credentials()?;
-        let keys = network.channel_keys(&credentials)?;
-        let mut channel = Channel::accept(pipe, &keys).await?;
+        let peers = network.peers(&credentials)?;
+        let mut channel = Channel::accept(pipe, &peers.keys).await?;
         let key = channel.peer_key()?;
         if let Err(refuse) = admit(&network, &credentials, (&user, &device), &key).await {
             channel.send(&Frame::Refuse(refuse)).await?;

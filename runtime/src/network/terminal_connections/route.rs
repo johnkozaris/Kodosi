@@ -3,10 +3,11 @@ use std::{collections::VecDeque, net::SocketAddr};
 use bytes::Buf as _;
 use futures_util::future::OptionFuture;
 use tokio::{sync::watch, time::Instant};
+use tokio_util::task::AbortOnDropHandle;
 
 use super::{
     channel::Transport,
-    peers::{Lane, LaneEvent, Media},
+    peers::{Lane, LaneEvent, Media, RelayPlace},
     wire::Frame,
     *,
 };
@@ -642,13 +643,13 @@ fn number(rest: &[u8]) -> Result<u64> {
 pub(super) struct Finder {
     frames: mpsc::Receiver<Frame>,
     side: Side,
-    relayed: Option<(Arc<Peers>, Uuid)>,
-    stop: CancellationToken,
+    _place: Option<RelayPlace>,
 }
 
 enum Side {
     Viewer {
         answers: watch::Sender<Vec<SocketAddr>>,
+        _looking: AbortOnDropHandle<()>,
     },
     #[cfg(feature = "host")]
     Host {
@@ -658,68 +659,55 @@ enum Side {
         pipe: Uuid,
         own: bool,
         frames: mpsc::Sender<Frame>,
-        answering: Option<tokio::task::AbortHandle>,
-    },
-    Relay {
-        #[cfg_attr(feature = "phone", expect(dead_code, reason = "only a host answers"))]
-        frames: mpsc::Sender<Frame>,
+        answering: Option<AbortOnDropHandle<()>>,
     },
 }
 
 impl Finder {
     pub(super) fn viewer(
-        peers: Option<Arc<Peers>>,
+        peers: Arc<Peers>,
         paths: Paths,
         (host_key, pipe, own): (Vec<u8>, Uuid, bool),
         link: Arc<Link>,
     ) -> Self {
-        let Some(peers) = peers else {
-            return Self::relay();
-        };
         let (frames, outgoing) = mpsc::channel(4);
-        let stop = CancellationToken::new();
         let (answers, answered) = watch::channel(Vec::new());
-        peers.wanted(pipe);
-        let relayed = Some((Arc::clone(&peers), pipe));
-        tokio::spawn(stop.clone().run_until_cancelled_owned(look(
-            peers,
-            paths,
-            (host_key, pipe, own, link),
-            frames,
-            answered,
-        )));
+        let place = RelayPlace::new(&peers, pipe);
+        let to = (host_key, pipe, own, link);
+        let looking = tokio::spawn(look(peers, paths, to, frames, answered));
         Self {
             frames: outgoing,
-            side: Side::Viewer { answers },
-            relayed,
-            stop,
+            side: Side::Viewer {
+                answers,
+                _looking: AbortOnDropHandle::new(looking),
+            },
+            _place: Some(place),
         }
     }
 
-    pub(super) fn relay() -> Self {
-        let (frames, outgoing) = mpsc::channel(4);
+    /// Looks for nothing.
+    #[cfg(test)]
+    pub(super) fn idle() -> Self {
         Self {
-            frames: outgoing,
-            side: Side::Relay { frames },
-            relayed: None,
-            stop: CancellationToken::new(),
+            frames: mpsc::channel(1).1,
+            side: Side::Viewer {
+                answers: watch::Sender::default(),
+                _looking: AbortOnDropHandle::new(tokio::spawn(std::future::pending())),
+            },
+            _place: None,
         }
     }
 
     #[cfg(feature = "host")]
     pub(super) fn host(
-        peers: Option<Arc<Peers>>,
+        peers: Arc<Peers>,
         paths: Paths,
         (viewer_key, pipe, own): (Vec<u8>, Uuid, bool),
     ) -> Self {
-        let Some(peers) = peers else {
-            return Self::relay();
-        };
         let (frames, outgoing) = mpsc::channel(4);
-        peers.wanted(pipe);
         Self {
             frames: outgoing,
-            relayed: Some((Arc::clone(&peers), pipe)),
+            _place: Some(RelayPlace::new(&peers, pipe)),
             side: Side::Host {
                 peers,
                 paths,
@@ -729,7 +717,6 @@ impl Finder {
                 frames,
                 answering: None,
             },
-            stop: CancellationToken::new(),
         }
     }
 
@@ -739,7 +726,7 @@ impl Finder {
 
     pub(super) fn heard(&mut self, frame: Frame) {
         match (&mut self.side, frame) {
-            (Side::Viewer { answers }, Frame::PathAnswer { addresses }) => {
+            (Side::Viewer { answers, .. }, Frame::PathAnswer { addresses }) => {
                 drop(answers.send(addresses));
             }
             #[cfg(feature = "host")]
@@ -755,44 +742,16 @@ impl Finder {
                 },
                 Frame::PathOffer { addresses },
             ) => {
-                if let Some(earlier) = answering.take() {
-                    earlier.abort();
-                }
-                *answering = Some(
-                    tokio::spawn(self.stop.clone().run_until_cancelled_owned(answer(
-                        Arc::clone(peers),
-                        paths.clone(),
-                        (key.clone(), *pipe, *own),
-                        addresses,
-                        frames.clone(),
-                    )))
-                    .abort_handle(),
+                let answer = answer(
+                    Arc::clone(peers),
+                    paths.clone(),
+                    (key.clone(), *pipe, *own),
+                    addresses,
+                    frames.clone(),
                 );
-            }
-            #[cfg(feature = "host")]
-            (Side::Relay { frames }, Frame::PathOffer { .. }) => {
-                drop(frames.try_send(Frame::PathAnswer {
-                    addresses: Vec::new(),
-                }));
+                *answering = Some(AbortOnDropHandle::new(tokio::spawn(answer)));
             }
             _ => {}
-        }
-    }
-}
-
-impl Drop for Finder {
-    fn drop(&mut self) {
-        self.stop.cancel();
-        if let Some((peers, pipe)) = self.relayed.take() {
-            peers.forget_relayed(pipe);
-        }
-        #[cfg(feature = "host")]
-        if let Side::Host {
-            answering: Some(answering),
-            ..
-        } = &self.side
-        {
-            answering.abort();
         }
     }
 }

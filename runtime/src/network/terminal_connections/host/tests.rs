@@ -95,7 +95,7 @@ fn stream(
         authorization: CancellationToken::new(),
     };
     let peer = watch::channel(None).1;
-    let finder = Finder::relay();
+    let finder = Finder::idle();
     Stream::new(
         channel, output, requests, controller, finder, peer, has_screen,
     )
@@ -951,7 +951,7 @@ async fn an_unapproved_host_refuses_to_publish_without_calling_the_server() {
             let (session, _host) =
                 publication(&listed("owner", "laptop", project, members), members);
             let session = Arc::new(session);
-            let mut output = session.output.lock().await.take().unwrap();
+            let mut output = broadcast::channel(1).1;
             for _ in 0..3 {
                 let result = run(&network, &session, &mut output).await;
                 assert!(matches!(result, Err(Error::EnrollmentRequired)));

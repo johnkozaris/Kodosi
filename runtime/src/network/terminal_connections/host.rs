@@ -5,7 +5,7 @@ use tokio::{sync::watch, task::JoinSet};
 
 use super::{
     channel::{Channel, Transport},
-    link::{HostEvent, Hosted, Pipe},
+    link::{HostEvent, Hosted, Pipe, Visitor},
     media,
     pacer::Pacer,
     peers::Media,
@@ -33,6 +33,8 @@ type Reply = oneshot::Receiver<std::result::Result<Value, Text>>;
 type FileAnswer =
     std::pin::Pin<Box<dyn Future<Output = (FileOffer, std::result::Result<Taken, Text>)> + Send>>;
 
+type FileMemory = tokio::sync::SemaphorePermit<'static>;
+
 static FILE_MEMORY: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(4 * MOST_FILE_BYTES);
 
 enum Taken {
@@ -54,8 +56,9 @@ struct Receiving {
     offer: FileOffer,
     bytes: Vec<u8>,
     asked: tokio::time::Instant,
-    _memory: tokio::sync::SemaphorePermit<'static>,
+    memory: FileMemory,
 }
+
 type Inputs = FuturesOrdered<std::pin::Pin<Box<dyn Future<Output = (u64, bool)> + Send>>>;
 type Controls = FuturesUnordered<std::pin::Pin<Box<dyn Future<Output = ControlReply> + Send>>>;
 
@@ -253,7 +256,7 @@ async fn run(
                 event = hosted.events.recv() => match event.ok_or(Error::Closed)? {
                     HostEvent::Refused(error) => return Err(error),
                     HostEvent::AccessChanged => review(network, publication, &network.credentials()?, &viewers).await?,
-                    HostEvent::Viewer { pipe, user, device } => {
+                    HostEvent::Viewer(Visitor { pipe, user, device }) => {
                         if tasks.len() < VIEWERS * 2 {
                             tasks.spawn(viewer(
                                 network.clone(),
@@ -451,22 +454,29 @@ async fn close_when_asked(
 }
 
 async fn close(publication: &Publication) -> Result<()> {
-    let (reply, response) = oneshot::channel();
-    tokio::time::timeout(
-        Duration::from_secs(5),
-        publication.requests.send(HostRequest::Control {
-            connection_id: Uuid::nil(),
-            control: TerminalControl::Close,
-            authorization: CancellationToken::new(),
-            reply,
-        }),
-    )
-    .await
-    .map_err(|_| Error::Busy)?
-    .map_err(|_| Error::Closed)?;
+    let closed = ask(&publication.requests, |reply| HostRequest::Control {
+        connection_id: Uuid::nil(),
+        control: TerminalControl::Close,
+        authorization: CancellationToken::new(),
+        reply,
+    })
+    .await?;
     publication.closing.store(true, Ordering::Release);
-    tokio::spawn(tokio::time::timeout(CONTROL_TIMEOUT, response));
+    tokio::spawn(tokio::time::timeout(CONTROL_TIMEOUT, closed));
     Ok(())
+}
+
+/// Hands the session a request, which it has to take soon.
+async fn ask<T>(
+    requests: &mpsc::Sender<HostRequest>,
+    request: impl FnOnce(oneshot::Sender<T>) -> HostRequest,
+) -> Result<oneshot::Receiver<T>> {
+    let (reply, answer) = oneshot::channel();
+    tokio::time::timeout(Duration::from_secs(5), requests.send(request(reply)))
+        .await
+        .map_err(|_| Error::Busy)?
+        .map_err(|_| Error::Closed)?;
+    Ok(answer)
 }
 
 async fn viewer(
@@ -526,9 +536,9 @@ async fn connect(
     cancel: &CancellationToken,
 ) -> Result<()> {
     let id = pipe.id();
-    let keys = network.channel_keys(credentials)?;
+    let peers = network.peers(credentials)?;
     let (route, paths) = Route::new(pipe, Role::Host);
-    let mut channel = Channel::accept(route, &keys).await?;
+    let mut channel = Channel::accept(route, &peers.keys).await?;
     let key = channel.peer_key()?;
     let before = match admit(network, publication, credentials, (&user, &device), &key).await {
         Ok(access) => access,
@@ -575,7 +585,6 @@ async fn connect(
         .map_err(|_| Error::Closed)?;
     let authorization = cancel.child_token();
     let _authorization = authorization.clone().drop_guard();
-    let peers = network.peers(credentials).ok();
     let own = user == credentials.user_id;
     let link = paths.link();
     let finder = Finder::host(peers, paths, (key, id, own));
@@ -1295,25 +1304,12 @@ impl<'a, T: Transport> Stream<'a, T> {
         if offer.to != FileUse::Paste {
             return self.file_answered((offer, Ok(Taken::Missing))).await;
         }
-        let reply = self
-            .submit_file(
-                HostFile::Known {
-                    name: offer.name.clone(),
-                    size: offer.size,
-                    digest,
-                },
-                &offer,
-            )
-            .await?;
-        self.file_answer = Some(Box::pin(async move {
-            let known = match tokio::time::timeout(CONTROL_TIMEOUT, reply).await {
-                Ok(Ok(Ok(answer))) => Ok(Taken::of(&answer)),
-                Ok(Ok(Err(message))) => Err(message),
-                _ => Err(text!("The session did not take the file.")),
-            };
-            (offer, known)
-        }));
-        Ok(())
+        let known = HostFile::Known {
+            name: offer.name.clone(),
+            size: offer.size,
+            digest,
+        };
+        self.hand_in(known, offer, None).await
     }
 
     async fn part(&mut self, id: Uuid, offset: u64, bytes: &[u8]) -> Result<()> {
@@ -1349,7 +1345,7 @@ impl<'a, T: Transport> Stream<'a, T> {
         let Receiving {
             offer,
             bytes,
-            _memory: memory,
+            memory,
             ..
         } = receiving;
         let file = SentFile::new(Bytes::from(bytes), offer.name.clone())
@@ -1360,15 +1356,34 @@ impl<'a, T: Transport> Stream<'a, T> {
             self.file_answer = Some(Box::pin(std::future::ready((offer, damaged))));
             return Ok(());
         };
-        let reply = self.submit_file(HostFile::Whole(file), &offer).await?;
+        self.hand_in(HostFile::Whole(file), offer, Some(memory))
+            .await
+    }
+
+    /// Hands the session a file, or asks whether it has it. `memory` is kept until it answered.
+    async fn hand_in(
+        &mut self,
+        file: HostFile,
+        offer: FileOffer,
+        memory: Option<FileMemory>,
+    ) -> Result<()> {
+        let whole = matches!(file, HostFile::Whole(_));
+        let answer = ask(self.requests, |reply| HostRequest::File {
+            connection_id: self.controller.connection,
+            authorization: self.controller.authorization.clone(),
+            file,
+            to: offer.to,
+            reply,
+        })
+        .await?;
         self.file_answer = Some(Box::pin(async move {
-            let taken = match tokio::time::timeout(CONTROL_TIMEOUT, reply).await {
+            let taken = match tokio::time::timeout(CONTROL_TIMEOUT, answer).await {
                 Ok(Ok(Ok(answer))) => match Taken::of(&answer) {
-                    Taken::Missing => Err(text!("The session did not take the file.")),
-                    done @ Taken::Done(_) => Ok(done),
+                    Taken::Missing if whole => Err(not_taken()),
+                    taken => Ok(taken),
                 },
                 Ok(Ok(Err(message))) => Err(message),
-                _ => Err(text!("The session did not take the file.")),
+                _ => Err(not_taken()),
             };
             drop(memory);
             (offer, taken)
@@ -1404,7 +1419,7 @@ impl<'a, T: Transport> Stream<'a, T> {
                             ),
                             offer,
                             asked: tokio::time::Instant::now(),
-                            _memory: memory,
+                            memory,
                         });
                         if size == 0
                             && let Some(receiving) = self.file.take()
@@ -1427,40 +1442,19 @@ impl<'a, T: Transport> Stream<'a, T> {
         Ok(())
     }
 
-    async fn submit_file(&mut self, file: HostFile, offer: &FileOffer) -> Result<Reply> {
-        let (reply, response) = oneshot::channel();
-        tokio::time::timeout(
-            Duration::from_secs(5),
-            self.requests.send(HostRequest::File {
-                connection_id: self.controller.connection,
-                authorization: self.controller.authorization.clone(),
-                file,
-                to: offer.to,
-                reply,
-            }),
-        )
-        .await
-        .map_err(|_| Error::Busy)?
-        .map_err(|_| Error::Closed)?;
-        Ok(response)
-    }
-
     async fn submit(&mut self, control: TerminalControl) -> Result<Reply> {
-        let (reply, response) = oneshot::channel();
-        tokio::time::timeout(
-            Duration::from_secs(5),
-            self.requests.send(HostRequest::Control {
-                connection_id: self.controller.connection,
-                control,
-                authorization: self.controller.authorization.clone(),
-                reply,
-            }),
-        )
+        ask(self.requests, |reply| HostRequest::Control {
+            connection_id: self.controller.connection,
+            control,
+            authorization: self.controller.authorization.clone(),
+            reply,
+        })
         .await
-        .map_err(|_| Error::Busy)?
-        .map_err(|_| Error::Closed)?;
-        Ok(response)
     }
+}
+
+fn not_taken() -> Text {
+    text!("The session did not take the file.")
 }
 
 #[cfg(test)]

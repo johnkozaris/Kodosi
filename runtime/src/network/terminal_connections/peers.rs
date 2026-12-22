@@ -39,7 +39,7 @@ mod relay;
 #[cfg(test)]
 pub(super) mod tests;
 
-pub(super) use relay::Grant;
+pub(super) use relay::{Grant, RelayPlace};
 
 const STUN_WAIT: Duration = Duration::from_millis(800);
 const STUN_GRACE: Duration = Duration::from_millis(150);
@@ -77,7 +77,7 @@ const LEAST_DATAGRAM: usize = 1162;
 const FIRST_RTT: Duration = Duration::from_millis(50);
 
 pub(crate) struct Peers {
-    keys: Arc<ChannelKeys>,
+    pub(crate) keys: Arc<ChannelKeys>,
     networks: fn() -> Vec<Network>,
     relay: Locked<Option<String>>,
     grants: Locked<HashMap<Uuid, Option<Grant>>>,
@@ -617,10 +617,6 @@ impl Peers {
             expected: Locked::new(HashMap::new()),
             changes: watch::Sender::new(0),
         })
-    }
-
-    pub(crate) fn uses(&self, keys: &Arc<ChannelKeys>) -> bool {
-        Arc::ptr_eq(&self.keys, keys)
     }
 
     pub(crate) fn relay_at(&self, relay: Option<String>) {

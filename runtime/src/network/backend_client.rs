@@ -55,7 +55,6 @@ pub(crate) struct Inner {
     initialized: AtomicBool,
     pub(crate) link: Arc<terminal_connections::Link>,
     pub(crate) calls: terminal_connections::Lines,
-    channel_keys: std::sync::Mutex<Option<Arc<terminal_connections::ChannelKeys>>>,
     peers: std::sync::Mutex<Option<Arc<terminal_connections::Peers>>>,
     update_required: AtomicBool,
     deleted: std::sync::Mutex<Option<String>>,
@@ -168,7 +167,6 @@ impl BackendClient {
                 initialized: AtomicBool::new(false),
                 link: Arc::default(),
                 calls: terminal_connections::Lines::default(),
-                channel_keys: std::sync::Mutex::new(None),
                 peers: std::sync::Mutex::new(None),
                 update_required: AtomicBool::new(false),
                 deleted: std::sync::Mutex::new(None),
@@ -590,41 +588,21 @@ impl BackendClient {
         });
     }
 
-    pub(crate) fn channel_keys(
-        &self,
-        credentials: &Credentials,
-    ) -> Result<Arc<terminal_connections::ChannelKeys>> {
-        let kept = self
-            .inner
-            .channel_keys
-            .lock()
-            .map_err(|_| Error::Closed)?
-            .as_ref()
-            .filter(|keys| keys.belongs_to(credentials.keys.signing_public()))
-            .map(Arc::clone);
-        if let Some(keys) = kept {
-            return Ok(keys);
-        }
-        let keys = Arc::new(terminal_connections::ChannelKeys::new(
-            credentials.keys.signing_pkcs8(),
-            credentials.keys.signing_public(),
-        )?);
-        *self.inner.channel_keys.lock().map_err(|_| Error::Closed)? = Some(Arc::clone(&keys));
-        Ok(keys)
-    }
-
+    /// The keys of this device for channels, and its direct connections to others. A device that
+    /// got new keys starts again.
     pub(crate) fn peers(
         &self,
         credentials: &Credentials,
     ) -> Result<Arc<terminal_connections::Peers>> {
-        let keys = self.channel_keys(credentials)?;
-        let mut peers = self.inner.peers.lock().map_err(|_| Error::Closed)?;
-        if let Some(kept) = peers.as_ref().filter(|kept| kept.uses(&keys)) {
-            return Ok(Arc::clone(kept));
+        let mut kept = self.inner.peers.lock().map_err(|_| Error::Closed)?;
+        let own = credentials.keys.signing_public();
+        if let Some(peers) = kept.as_ref().filter(|peers| peers.keys.belongs_to(own)) {
+            return Ok(Arc::clone(peers));
         }
-        let fresh = terminal_connections::Peers::new(keys);
-        *peers = Some(Arc::clone(&fresh));
-        drop(peers);
+        let keys = terminal_connections::ChannelKeys::new(credentials.keys.signing_pkcs8(), own)?;
+        let fresh = terminal_connections::Peers::new(Arc::new(keys));
+        *kept = Some(Arc::clone(&fresh));
+        drop(kept);
         Ok(fresh)
     }
 

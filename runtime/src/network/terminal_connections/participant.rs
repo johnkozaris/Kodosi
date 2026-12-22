@@ -129,7 +129,7 @@ struct Pending {
     read: Option<Vec<u8>>,
 }
 
-pub(super) async fn connect(
+pub(crate) async fn connect(
     network: BackendClient,
     credentials: Credentials,
     id: Uuid,
@@ -162,7 +162,7 @@ pub(super) async fn connect(
     let (commands, commands_rx) = mpsc::channel(128);
     let session = dto.clone().into();
     let cancel = cancellation.clone();
-    let peers = network.peers(&credentials).ok();
+    let peers = network.peers(&credentials)?;
     let own = dto.owner_user_id == credentials.user_id;
     let (late, path, link) = (paths.late(), paths.path(), paths.link());
     let finder = Finder::viewer(
@@ -213,7 +213,7 @@ async fn open(
         .ok_or_else(|| Error::Trust(text!("The hosting device is not approved.")))?;
     let mut channel = Channel::connect(
         route,
-        &*network.channel_keys(credentials)?,
+        &network.peers(credentials)?.keys,
         &dto.host_device_id,
         &public,
     )
@@ -339,11 +339,11 @@ struct Viewer<T> {
     input_sent: u64,
     input_confirmed: u64,
     deliveries: VecDeque<(u64, oneshot::Sender<()>)>,
-    late: Option<watch::Receiver<bool>>,
+    late: watch::Receiver<bool>,
     stalled: bool,
-    path: Option<watch::Receiver<Path>>,
+    path: watch::Receiver<Path>,
     told_path: Path,
-    link: Option<watch::Receiver<Option<Media>>>,
+    link: watch::Receiver<Option<Media>>,
     pipes: BTreeMap<Uuid, ViewerPipe>,
     finder: Finder,
     upload: Option<Upload>,
@@ -385,11 +385,11 @@ impl<T: Transport> Viewer<T> {
             input_sent: 0,
             input_confirmed: 0,
             deliveries: VecDeque::new(),
-            late: Some(late),
+            late,
             stalled: false,
-            path: Some(path),
+            path,
             told_path: Path::Relay,
-            link: Some(link),
+            link,
             pipes: BTreeMap::new(),
             finder,
             upload: None,
@@ -466,21 +466,10 @@ impl<T: Transport> Viewer<T> {
             _ = trust.tick() => return Ok(true),
             () = timer => self.expire()?,
             () = self.updates.closed() => {}
-            alive = changed(&mut self.late) => {
-                if !alive {
-                    self.late = None;
-                }
-            }
-            alive = changed(&mut self.path) => {
-                if !alive {
-                    self.path = None;
-                }
-            }
-            alive = changed(&mut self.link) => {
-                if !alive {
-                    self.link = None;
-                }
-                let media = self.link.as_mut().and_then(|link| link.borrow_and_update().clone());
+            Ok(()) = self.late.changed() => {}
+            Ok(()) = self.path.changed() => {}
+            Ok(()) = self.link.changed() => {
+                let media = self.link.borrow_and_update();
                 for pipe in self.pipes.values_mut() {
                     pipe.relink(media.as_ref());
                 }
@@ -645,13 +634,6 @@ impl<T: Transport> Viewer<T> {
                     },
                 );
             }
-            pipe => self.pipe_request(pipe).await?,
-        }
-        Ok(())
-    }
-
-    async fn pipe_request(&mut self, request: RemoteRequest) -> Result<()> {
-        match request {
             RemoteRequest::PipeOpen {
                 pipe,
                 key,
@@ -683,10 +665,6 @@ impl<T: Transport> Viewer<T> {
                     self.channel.send(&Frame::PipeClose { pipe }).await?;
                 }
             }
-            RemoteRequest::Control { .. }
-            | RemoteRequest::File { .. }
-            | RemoteRequest::Delivered { .. }
-            | RemoteRequest::Checkpoint => {}
         }
         Ok(())
     }
@@ -849,8 +827,8 @@ impl<T: Transport> Viewer<T> {
                 if let Some(open) = self.pipes.get_mut(&pipe) {
                     // The host can offer a flow before the viewer announces its lane.
                     open.video = Video::Offered(flow);
-                    if let Some(media) = self.link.as_ref().and_then(|link| link.borrow().clone()) {
-                        open.relink(Some(&media));
+                    if let Some(media) = self.link.borrow().as_ref() {
+                        open.relink(Some(media));
                     }
                 }
             }
@@ -951,7 +929,7 @@ impl<T: Transport> Viewer<T> {
 
     async fn tell_stalled(&mut self) -> Result<()> {
         let waits = self.input_sent > self.input_confirmed || !self.pending.is_empty();
-        let stalled = waits && self.late.as_ref().is_some_and(|late| *late.borrow());
+        let stalled = waits && *self.late.borrow();
         if stalled == self.stalled {
             return Ok(());
         }
@@ -960,10 +938,7 @@ impl<T: Transport> Viewer<T> {
     }
 
     async fn tell_path(&mut self) -> Result<()> {
-        let path = self
-            .path
-            .as_ref()
-            .map_or(Path::Relay, |path| *path.borrow());
+        let path = *self.path.borrow();
         if path == self.told_path {
             return Ok(());
         }
@@ -974,13 +949,6 @@ impl<T: Transport> Viewer<T> {
 
     async fn update(&mut self, update: RemoteUpdate) -> Result<()> {
         self.updates.send(update).await.map_err(|_| Error::Closed)
-    }
-}
-
-async fn changed<T: Send + Sync>(watched: &mut Option<watch::Receiver<T>>) -> bool {
-    match watched {
-        Some(watched) => watched.changed().await.is_ok(),
-        None => std::future::pending().await,
     }
 }
 

@@ -51,7 +51,8 @@ mod scream;
 pub(crate) use calls::{Answering, answer as answer_calls};
 pub(crate) use calls::{Lines, ask as ask_computer};
 pub(crate) use channel::ChannelKeys;
-pub(crate) use link::{Link, Wait};
+pub(crate) use link::{Link, Wait, run as run_link};
+pub(crate) use participant::connect as connect_remote;
 pub(crate) use peers::Peers;
 
 pub(crate) type Socket = WebSocketStream<MaybeTlsStream<TcpStream>>;
@@ -94,7 +95,6 @@ pub(crate) struct Publication {
     pub(super) pending_revocations: Mutex<bool>,
     closing: AtomicBool,
     requests: mpsc::Sender<HostRequest>,
-    output: Mutex<Option<PublicationOutput>>,
     status: PublishedStatus,
 }
 #[cfg(feature = "host")]
@@ -102,7 +102,6 @@ impl Publication {
     pub(crate) fn new(
         info: LocalPublication,
         requests: mpsc::Sender<HostRequest>,
-        output: PublicationOutput,
         status: PublishedStatus,
         dto: SessionDto,
         cancel: CancellationToken,
@@ -118,7 +117,6 @@ impl Publication {
             pending_revocations: Mutex::new(false),
             closing: AtomicBool::new(false),
             requests,
-            output: Mutex::new(Some(output)),
             status,
         }
     }
@@ -219,34 +217,20 @@ async fn carry_pipe(
     drop(commands.send(RemoteRequest::PipeClose { pipe }).await);
 }
 
+/// `output` is what the session says from now on.
 #[cfg(feature = "host")]
-pub(crate) fn spawn_host(network: BackendClient, publication: Arc<Publication>) {
+pub(crate) fn spawn_host(
+    network: BackendClient,
+    publication: Arc<Publication>,
+    output: PublicationOutput,
+) {
     tokio::spawn(async move {
         let _completion = publication.drained.drop_guard_ref();
-        let Some(output) = publication.output.lock().await.take() else {
-            return;
-        };
         publication
             .cancel
             .run_until_cancelled(host::stay_reachable(&network, &publication, output))
             .await;
     });
-}
-
-pub(crate) async fn connect_remote(
-    network: BackendClient,
-    credentials: Credentials,
-    id: Uuid,
-) -> Result<RemoteConnection> {
-    participant::connect(network, credentials, id).await
-}
-
-pub(crate) async fn run_link(
-    network: &BackendClient,
-    credentials: &Credentials,
-    notices: &mpsc::UnboundedSender<wire::Notice>,
-) -> Result<()> {
-    link::run(network, credentials, notices).await
 }
 
 async fn socket(network: &BackendClient, credentials: &Credentials) -> Result<Socket> {
