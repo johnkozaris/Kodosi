@@ -32,20 +32,8 @@ pub enum Step {
     MarkSet {
         steps: Vec<Self>,
     },
-    AddNodeMark {
-        pos: usize,
-        mark: Mark,
-    },
-    RemoveNodeMark {
-        pos: usize,
-        mark: Mark,
-    },
     Attr {
         pos: usize,
-        attr: String,
-        value: Value,
-    },
-    DocAttr {
         attr: String,
         value: Value,
     },
@@ -79,6 +67,23 @@ fn mark_steps(schema: &Schema, json: &Value) -> Result<Vec<Step>, Failed> {
 }
 
 impl Step {
+    /// Puts these nodes in place of what is between two positions.
+    pub fn replace(from: usize, to: usize, nodes: Vec<Node>) -> Self {
+        Self::Replace {
+            from,
+            to,
+            slice: Slice::new(Fragment::from_array(nodes), 0, 0),
+            structure: false,
+        }
+    }
+
+    /// The tree after these steps.
+    pub fn run(schema: &Schema, doc: &Node, steps: &[Value]) -> Result<Node, Failed> {
+        steps.iter().try_fold(doc.clone(), |doc, step| {
+            Self::from_json(schema, step)?.apply(schema, &doc)
+        })
+    }
+
     pub fn from_json(schema: &Schema, json: &Value) -> Result<Self, Failed> {
         let mark = || Mark::from_json(schema, &json["mark"]);
         let slice = || Slice::from_json(schema, json.get("slice"));
@@ -112,20 +117,8 @@ impl Step {
             "markSet" => Self::MarkSet {
                 steps: mark_steps(schema, json)?,
             },
-            "addNodeMark" => Self::AddNodeMark {
-                pos: number(json, "pos")?,
-                mark: mark()?,
-            },
-            "removeNodeMark" => Self::RemoveNodeMark {
-                pos: number(json, "pos")?,
-                mark: mark()?,
-            },
             "attr" => Self::Attr {
                 pos: number(json, "pos")?,
-                attr: text(json, "attr")?,
-                value: json.get("value").cloned().unwrap_or_default(),
-            },
-            "docAttr" => Self::DocAttr {
                 attr: text(json, "attr")?,
                 value: json.get("value").cloned().unwrap_or_default(),
             },
@@ -190,24 +183,9 @@ impl Step {
                 "stepType": "markSet",
                 "steps": steps.iter().map(|step| step.to_json(schema)).collect::<Vec<_>>(),
             }),
-            Self::AddNodeMark { pos, mark } => json!({
-                "stepType": "addNodeMark",
-                "pos": pos,
-                "mark": mark.to_json(schema),
-            }),
-            Self::RemoveNodeMark { pos, mark } => json!({
-                "stepType": "removeNodeMark",
-                "pos": pos,
-                "mark": mark.to_json(schema),
-            }),
             Self::Attr { pos, attr, value } => json!({
                 "stepType": "attr",
                 "pos": pos,
-                "attr": attr,
-                "value": value,
-            }),
-            Self::DocAttr { attr, value } => json!({
-                "stepType": "docAttr",
                 "attr": attr,
                 "value": value,
             }),
@@ -268,30 +246,7 @@ impl Step {
             Self::MarkSet { steps } => steps
                 .iter()
                 .try_fold(doc.clone(), |doc, step| step.apply(schema, &doc)),
-            Self::AddNodeMark { pos, mark } => {
-                let Some(node) = doc.node_at(*pos)? else {
-                    return failed("No node at mark step's position");
-                };
-                update_node(
-                    schema,
-                    doc,
-                    *pos,
-                    &node,
-                    mark.add_to_set(schema, node.marks()),
-                )
-            }
-            Self::RemoveNodeMark { pos, mark } => {
-                let Some(node) = doc.node_at(*pos)? else {
-                    return failed("No node at mark step's position");
-                };
-                update_node(schema, doc, *pos, &node, mark.remove_from_set(node.marks()))
-            }
             Self::Attr { pos, attr, value } => set_attr(schema, doc, *pos, attr, value),
-            Self::DocAttr { attr, value } => {
-                let mut attrs = doc.attrs().as_ref().clone();
-                attrs.insert(attr.clone(), value.clone());
-                doc.with_doc_attrs(schema, &Value::Object(attrs))
-            }
         }
     }
 
@@ -305,10 +260,7 @@ impl Step {
                 .iter()
                 .filter_map(Self::range)
                 .reduce(|(from, to), (next_from, next_to)| (from.min(next_from), to.max(next_to))),
-            Self::AddNodeMark { pos, .. }
-            | Self::RemoveNodeMark { pos, .. }
-            | Self::Attr { pos, .. } => Some((*pos, *pos)),
-            Self::DocAttr { .. } => None,
+            Self::Attr { pos, .. } => Some((*pos, *pos)),
         }
     }
 
@@ -352,8 +304,7 @@ fn add_mark(
         schema,
         &old.content,
         &|node: &Node, parent: &Node| {
-            if !schema.is_atom(node.kind()) || !schema.allows_mark_type(parent.kind(), mark.kind())
-            {
+            if !schema.is_atom(node.kind()) || !schema.allows_marks(parent.kind()) {
                 return node.clone();
             }
             node.with_marks(mark.add_to_set(schema, node.marks()))
@@ -377,28 +328,6 @@ fn set_attr(
     let mut attrs = node.attrs().as_ref().clone();
     attrs.insert(attr.to_owned(), value.clone());
     let updated = node.with_attrs(schema, &Value::Object(attrs))?;
-    let slice = Slice::new(
-        Fragment::new(vec![updated]),
-        0,
-        usize::from(!node.is_leaf()),
-    );
-    doc.replace(schema, pos, pos + 1, &slice)
-}
-
-fn update_node(
-    schema: &Schema,
-    doc: &Node,
-    pos: usize,
-    node: &Node,
-    marks: Vec<Mark>,
-) -> Result<Node, Failed> {
-    let updated = Node::new(
-        schema,
-        node.kind(),
-        Some(&Value::Object(node.attrs().as_ref().clone())),
-        Fragment::default(),
-        marks,
-    )?;
     let slice = Slice::new(
         Fragment::new(vec![updated]),
         0,

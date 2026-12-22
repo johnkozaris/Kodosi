@@ -5,16 +5,12 @@ use std::{
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use text::{Node, Schema, SchemaSpec};
+use text::{Node, Schema};
 
 use crate::{Op, merge::Written};
 
-static SCHEMA: LazyLock<Schema> = LazyLock::new(|| {
-    let spec: SchemaSpec = serde_json::from_str(include_str!("../schema.json"))
-        .unwrap_or_else(|error| unreachable!("the schema is part of this crate: {error}"));
-    Schema::new(&spec)
-        .unwrap_or_else(|error| unreachable!("the schema is part of this crate: {error}"))
-});
+static SCHEMA: LazyLock<Schema> =
+    LazyLock::new(|| Schema::built_in(include_str!("../schema.json")));
 
 pub(crate) fn schema() -> &'static Schema {
     &SCHEMA

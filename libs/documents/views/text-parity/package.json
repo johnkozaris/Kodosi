@@ -6,8 +6,6 @@
   "type": "module",
   "dependencies": {
     "prosemirror-model": "catalog:",
-    "prosemirror-schema-basic": "catalog:",
-    "prosemirror-schema-list": "catalog:",
     "prosemirror-transform": "catalog:"
   }
 }

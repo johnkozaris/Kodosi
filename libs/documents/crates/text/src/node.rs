@@ -15,13 +15,6 @@ pub struct Mark {
 }
 
 impl Mark {
-    pub fn new(schema: &Schema, kind: MarkId, attrs: Option<&Value>) -> Result<Self, Failed> {
-        Ok(Self {
-            kind,
-            attrs: schema.mark_attrs(kind, attrs)?,
-        })
-    }
-
     pub fn kind(&self) -> MarkId {
         self.kind
     }
@@ -34,7 +27,10 @@ impl Mark {
         let Some(kind) = schema.mark_id(name) else {
             return failed(format!("There is no mark type {name} in this schema"));
         };
-        Self::new(schema, kind, attrs)
+        Ok(Self {
+            kind,
+            attrs: schema.mark_attrs(kind, attrs)?,
+        })
     }
 
     pub fn text_attr(&self, name: &str) -> Option<&str> {
@@ -94,7 +90,7 @@ impl Mark {
     }
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 struct Inner {
     kind: NodeId,
     attrs: Attrs,
@@ -108,14 +104,14 @@ struct Inner {
 pub struct Node(Arc<Inner>);
 
 impl Node {
-    pub fn new(
+    fn build(
         schema: &Schema,
-        kind: NodeId,
+        name: &str,
         attrs: Option<&Value>,
         content: Fragment,
-        marks: Vec<Mark>,
+        mut marks: Vec<Mark>,
     ) -> Result<Self, Failed> {
-        let mut marks = marks;
+        let kind = schema.node_id(name)?;
         marks.sort_by_key(Mark::kind);
         Ok(Self(Arc::new(Inner {
             kind,
@@ -133,30 +129,36 @@ impl Node {
         attrs: Option<&Value>,
         content: Vec<Self>,
     ) -> Result<Self, Failed> {
-        let Some(kind) = schema.node_id(name) else {
-            return failed(format!("There is no node type {name} in this schema"));
-        };
-        let content = Fragment::from_array(content);
-        Self::new(schema, kind, attrs, content, Vec::new())
+        Self::build(
+            schema,
+            name,
+            attrs,
+            Fragment::from_array(content),
+            Vec::new(),
+        )
     }
 
-    pub fn text(schema: &Schema, text: &str, marks: Vec<Mark>) -> Result<Self, Failed> {
-        let units: Vec<u16> = text.encode_utf16().collect();
-        Self::text_units(schema, units.into(), marks)
+    /// What stands in a line beside the text, such as a picture or a break.
+    pub fn leaf(
+        schema: &Schema,
+        name: &str,
+        attrs: Option<&Value>,
+        marks: Vec<Mark>,
+    ) -> Result<Self, Failed> {
+        Self::build(schema, name, attrs, Fragment::default(), marks)
     }
 
-    fn text_units(schema: &Schema, text: Arc<[u16]>, marks: Vec<Mark>) -> Result<Self, Failed> {
+    pub fn text(schema: &Schema, text: &str, mut marks: Vec<Mark>) -> Result<Self, Failed> {
         if text.is_empty() {
             return failed("Empty text nodes are not allowed");
         }
-        let mut marks = marks;
         marks.sort_by_key(Mark::kind);
         Ok(Self(Arc::new(Inner {
-            kind: schema.text_node(),
+            kind: schema.node_id("text")?,
             attrs: Attrs::default(),
             content: Fragment::default(),
             marks: marks.into(),
-            text: Some(text),
+            text: Some(text.encode_utf16().collect()),
             leaf: true,
         })))
     }
@@ -229,59 +231,31 @@ impl Node {
             && self.0.marks == other.0.marks
     }
 
+    fn changed(&self, change: impl FnOnce(&mut Inner)) -> Self {
+        let mut inner = Inner::clone(&self.0);
+        change(&mut inner);
+        Self(Arc::new(inner))
+    }
+
     pub(crate) fn copy(&self, content: Fragment) -> Self {
-        Self(Arc::new(Inner {
-            kind: self.0.kind,
-            attrs: Arc::clone(&self.0.attrs),
-            content,
-            marks: Arc::clone(&self.0.marks),
-            text: self.0.text.clone(),
-            leaf: self.0.leaf,
-        }))
+        self.changed(|inner| inner.content = content)
     }
 
     pub(crate) fn with_marks(&self, marks: Vec<Mark>) -> Self {
-        Self(Arc::new(Inner {
-            kind: self.0.kind,
-            attrs: Arc::clone(&self.0.attrs),
-            content: self.0.content.clone(),
-            marks: marks.into(),
-            text: self.0.text.clone(),
-            leaf: self.0.leaf,
-        }))
+        self.changed(|inner| inner.marks = marks.into())
     }
 
+    /// The node alone, without what it holds.
     pub(crate) fn with_attrs(&self, schema: &Schema, attrs: &Value) -> Result<Self, Failed> {
-        Ok(Self(Arc::new(Inner {
-            kind: self.0.kind,
-            attrs: schema.node_attrs(self.0.kind, Some(attrs))?,
-            content: Fragment::default(),
-            marks: Arc::clone(&self.0.marks),
-            text: None,
-            leaf: self.0.leaf,
-        })))
-    }
-
-    pub(crate) fn with_doc_attrs(&self, schema: &Schema, attrs: &Value) -> Result<Self, Failed> {
-        Ok(Self(Arc::new(Inner {
-            kind: self.0.kind,
-            attrs: schema.node_attrs(self.0.kind, Some(attrs))?,
-            content: self.0.content.clone(),
-            marks: Arc::clone(&self.0.marks),
-            text: None,
-            leaf: self.0.leaf,
-        })))
+        let attrs = schema.node_attrs(self.kind(), Some(attrs))?;
+        Ok(self.changed(|inner| {
+            inner.attrs = attrs;
+            inner.content = Fragment::default();
+        }))
     }
 
     fn with_units(&self, text: Arc<[u16]>) -> Self {
-        Self(Arc::new(Inner {
-            kind: self.0.kind,
-            attrs: Arc::clone(&self.0.attrs),
-            content: Fragment::default(),
-            marks: Arc::clone(&self.0.marks),
-            text: Some(text),
-            leaf: true,
-        }))
+        self.changed(|inner| inner.text = Some(text))
     }
 
     pub(crate) fn joined_text(&self, other: &Self) -> Self {
@@ -398,11 +372,8 @@ impl Node {
             };
             return Self::text(schema, text, marks);
         }
-        let Some(kind) = schema.node_id(name) else {
-            return failed(format!("Unknown node type: {name}"));
-        };
         let content = Fragment::from_json_at(schema, json.get("content"), depth + 1)?;
-        Self::new(schema, kind, json.get("attrs"), content, marks)
+        Self::build(schema, name, json.get("attrs"), content, marks)
     }
 }
 
@@ -685,19 +656,13 @@ fn insert_into(
     let (index, offset) = content.find_index(distance)?;
     let child = content.maybe_child(index);
     if offset == distance || child.is_some_and(Node::is_text) {
-        if let Some(parent) = parent
-            && open_start <= 0
-            && open_end <= 0
-            && !schema.can_replace(parent, index, index, insert)
-        {
-            return Ok(None);
-        }
-        return Ok(Some(
-            content
-                .cut(0, distance)?
-                .append(insert)
-                .append(&content.cut_end(distance)?),
-        ));
+        let whole = content
+            .cut(0, distance)?
+            .append(insert)
+            .append(&content.cut_end(distance)?);
+        let closed = parent.filter(|_| open_start <= 0 && open_end <= 0);
+        let fits = closed.is_none_or(|parent| schema.valid_content(parent.kind(), &whole));
+        return Ok(fits.then_some(whole));
     }
     let Some(child) = child else {
         return failed("No node at the position");

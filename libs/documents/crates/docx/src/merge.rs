@@ -4,7 +4,7 @@ use std::{
 };
 
 use serde_json::{Map, Value, json};
-use text::{Failed, Fragment, Node, Slice, Step, diff::changed, merge::stretches};
+use text::{Failed, Node, Step, diff::changed, merge::stretches};
 
 use crate::{
     apply::block_id,
@@ -141,14 +141,9 @@ impl Written {
             }
             if left == 0 && nodes.is_empty() {
                 let empty = paragraph_of("", None, Some(&new_id(doc, 0)), None);
-                nodes.push(empty.map_err(Failed)?);
+                nodes.push(empty?);
             }
-            let step = Step::Replace {
-                from: positions[at.start],
-                to: positions[at.end],
-                slice: Slice::new(Fragment::from_array(nodes), 0, 0),
-                structure: false,
-            };
+            let step = Step::replace(positions[at.start], positions[at.end], nodes);
             steps.push(step.to_json(schema()));
         }
         Ok((steps, sources))

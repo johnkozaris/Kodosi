@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 
 use document::{Ordered, Refused};
 use serde_json::{Value, json};
-use text::{Node, Step};
+use text::Step;
 
 use crate::{
     model::{
@@ -250,14 +250,6 @@ fn shape_mut<'m>(model: &'m mut Model, slide: &str, shape: &str) -> Result<&'m m
         .ok_or_else(|| no_shape(shape))
 }
 
-pub(crate) fn run_steps(tree: &Node, steps: &[Value]) -> Result<Node, text::Failed> {
-    let mut tree = tree.clone();
-    for step in steps {
-        tree = Step::from_json(schema(), step)?.apply(schema(), &tree)?;
-    }
-    Ok(tree)
-}
-
 fn set_fields(shape: &mut Shape, fields: &ShapeFields) {
     let ShapeFields {
         x,
@@ -335,7 +327,7 @@ fn apply_one(model: &mut Model, change: &Change) -> Result<(), Refused> {
                 .text
                 .as_ref()
                 .ok_or_else(|| Refused::Invalid(format!("The shape {shape} holds no text.")))?;
-            target.text = Some(run_steps(tree, steps).map_err(invalid)?);
+            target.text = Some(Step::run(schema(), tree, steps).map_err(invalid)?);
             model.raws.extend(keep.clone());
         }
         Change::MoveSlide { slide, position } => {
@@ -508,15 +500,9 @@ fn shape_changes(
         });
     }
     if let (true, Some(old_text), Some(new_text)) = (old.text != new.text, &old.text, &new.text) {
-        let steps = vec![
-            Step::Replace {
-                from: 0,
-                to: old_text.content().size(),
-                slice: text::Slice::new(new_text.content().clone(), 0, 0),
-                structure: false,
-            }
-            .to_json(schema()),
-        ];
+        let end = old_text.content().size();
+        let step = Step::replace(0, end, new_text.content().children().to_vec());
+        let steps = vec![step.to_json(schema())];
         let mut keep = BTreeMap::new();
         pieces_in(&Value::from(steps.clone()), raws, &mut keep);
         out.push(Change::Text {

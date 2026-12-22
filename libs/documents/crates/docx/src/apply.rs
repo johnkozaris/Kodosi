@@ -32,7 +32,7 @@ fn touched_blocks(doc: &Node, from: usize, to: usize) -> Vec<String> {
         .collect()
 }
 
-pub(crate) fn run_steps(doc: &Node, steps: &[Value]) -> Result<(Node, Vec<String>), text::Failed> {
+fn run_steps(doc: &Node, steps: &[Value]) -> Result<(Node, Vec<String>), text::Failed> {
     let mut doc = doc.clone();
     let mut touched = HashSet::new();
     for json in steps {
@@ -75,7 +75,7 @@ pub(crate) fn apply(
                 };
                 let conflict = ops
                     .iter()
-                    .flat_map(Op::targets)
+                    .filter_map(Op::target)
                     .find(|target| touched.iter().any(|block| block == target));
                 if let Some(block) = conflict {
                     return Err(Refused::Behind(format!(
@@ -85,7 +85,7 @@ pub(crate) fn apply(
                 }
             }
             let steps = ops::to_steps(&model.doc, &ops, track.then_some(author.as_str()))
-                .map_err(Refused::Invalid)?;
+                .map_err(invalid)?;
             (steps, BTreeMap::new(), BTreeMap::new())
         }
         Change::Written(written) => {

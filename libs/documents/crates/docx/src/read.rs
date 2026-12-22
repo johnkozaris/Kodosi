@@ -4,7 +4,7 @@ use document::{Assets, Unreadable, hex, short_hash};
 use package::{Package, Relation, relation_id};
 use roxmltree::Node as Xml;
 use serde_json::{Value, json};
-use text::{Fragment, Mark, Node, RunLook};
+use text::{Mark, Node, RunLook};
 
 use crate::{
     model::{Model, Source, schema},
@@ -415,17 +415,18 @@ impl<'input> Reader<'_, 'input> {
             )?);
             marks.extend(run_look(properties).marks(schema())?);
         }
+        let leaf = |name| Node::leaf(schema(), name, None, marks.clone());
         for child in children {
             if is_word(child, "t") || is_word(child, "delText") {
                 if let Some(text) = child.text().filter(|text| !text.is_empty()) {
                     out.push(Node::text(schema(), text, marks.clone())?);
                 }
             } else if is_word(child, "tab") {
-                out.push(with_marks("tab", &marks)?);
+                out.push(leaf("tab")?);
             } else if is_page_break(child) {
-                out.push(with_marks("pageBreak", &marks)?);
+                out.push(leaf("pageBreak")?);
             } else if is_word(child, "br") {
-                out.push(with_marks("hardBreak", &marks)?);
+                out.push(leaf("hardBreak")?);
             } else if is_word(child, "drawing") {
                 out.push(self.drawing(element, child, &marks)?);
             }
@@ -462,19 +463,13 @@ impl<'input> Reader<'_, 'input> {
         };
         let hash = self.assets.put(&bytes);
         let asset = hex(&hash);
-        let kind = schema().node_id("image").unwrap_or_default();
-        Node::new(
-            schema(),
-            kind,
-            Some(&json!({
-                "asset": asset,
-                "width": pixels("cx"),
-                "height": pixels("cy"),
-                "raw": raw,
-            })),
-            Fragment::default(),
-            marks.to_vec(),
-        )
+        let attrs = json!({
+            "asset": asset,
+            "width": pixels("cx"),
+            "height": pixels("cy"),
+            "raw": raw,
+        });
+        Node::leaf(schema(), "image", Some(&attrs), marks.to_vec())
     }
 
     fn picture_run(&self, run: Xml<'_, 'input>, drawing: Xml<'_, 'input>) -> String {
@@ -595,11 +590,6 @@ fn simple_table(element: Xml<'_, '_>) -> bool {
         }
     }
     rows > 0
-}
-
-fn with_marks(name: &str, marks: &[Mark]) -> Result<Node, text::Failed> {
-    let kind = schema().node_id(name).unwrap_or_default();
-    Node::new(schema(), kind, None, Fragment::default(), marks.to_vec())
 }
 
 fn change_mark(name: &str, element: Xml<'_, '_>) -> Result<Mark, text::Failed> {

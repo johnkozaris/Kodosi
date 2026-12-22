@@ -3,7 +3,7 @@ use std::collections::BTreeMap;
 use document::{Ordered, Refused};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use text::{Fragment, Node, Slice, Step};
+use text::{Node, Step, places_of};
 
 use crate::{
     model::{Change, Model, Query, SLIDE_IDS, Shape, ShapeFields, number_in, schema},
@@ -114,19 +114,17 @@ fn emu(points: f64) -> i64 {
     (points * 12_700.0).round() as i64
 }
 
-fn plain_tree(text: &str) -> Result<Node, String> {
-    let paragraph = |line: &str| {
-        let words = match line {
-            "" => Vec::new(),
-            line => vec![Node::text(schema(), line, Vec::new())?],
-        };
-        Node::named(schema(), "paragraph", None, words)
-    };
+fn paragraphs_of(text: &str) -> Result<Vec<Node>, String> {
     text.split('\n')
-        .map(paragraph)
+        .map(|line| {
+            let words = match line {
+                "" => Vec::new(),
+                line => vec![Node::text(schema(), line, Vec::new())?],
+            };
+            Node::named(schema(), "paragraph", None, words)
+        })
         .collect::<Result<_, _>>()
-        .and_then(|paragraphs| Node::named(schema(), "doc", None, paragraphs))
-        .map_err(|failed| failed.0)
+        .map_err(|failed: text::Failed| failed.0)
 }
 
 fn shape_of<'m>(model: &'m Model, slide: &str, shape: &str) -> Result<&'m Shape, String> {
@@ -145,70 +143,14 @@ fn set_text(model: &Model, slide: &str, shape: &str, text: &str) -> Result<Chang
         .text
         .as_ref()
         .ok_or_else(|| format!("The shape {shape} holds no text."))?;
-    let new = plain_tree(text)?;
-    let step = Step::Replace {
-        from: 0,
-        to: tree.content().size(),
-        slice: Slice::new(new.content().clone(), 0, 0),
-        structure: false,
-    };
+    let new = paragraphs_of(text)?;
+    let step = Step::replace(0, tree.content().size(), new);
     Ok(Change::Text {
         slide: slide.to_owned(),
         shape: shape.to_owned(),
         steps: vec![step.to_json(schema())],
         keep: BTreeMap::new(),
     })
-}
-
-fn places_in(tree: &Node, find: &str) -> Vec<(usize, usize)> {
-    let width = find.encode_utf16().count();
-    let mut places = Vec::new();
-    let mut paragraph_start = 1;
-    for paragraph in tree.content().children() {
-        let mut position = paragraph_start;
-        for child in paragraph.content().children() {
-            if let Some(text) = child.text_of() {
-                // Matches use byte offsets, and text steps use UTF-16 offsets.
-                let mut byte = 0;
-                let mut from = position;
-                for (start, matched) in text.match_indices(find) {
-                    from += text[byte..start].encode_utf16().count();
-                    places.push((from, from + width));
-                    from += width;
-                    byte = start + matched.len();
-                }
-            }
-            position += child.node_size();
-        }
-        paragraph_start += paragraph.node_size();
-    }
-    places.reverse();
-    places
-}
-
-fn replace_in_tree(tree: &Node, find: &str, with: &str) -> Result<Vec<Value>, String> {
-    let mut steps = Vec::new();
-    for (from, to) in places_in(tree, find) {
-        let marks = tree
-            .node_at(from)
-            .ok()
-            .flatten()
-            .map_or_default(|node| node.marks().to_vec());
-        let slice = if with.is_empty() {
-            Slice::empty()
-        } else {
-            let node = Node::text(schema(), with, marks).map_err(|failed| failed.0)?;
-            Slice::new(Fragment::from_array(vec![node]), 0, 0)
-        };
-        let step = Step::Replace {
-            from,
-            to,
-            slice,
-            structure: false,
-        };
-        steps.push(step.to_json(schema()));
-    }
-    Ok(steps)
 }
 
 fn replace_everywhere(
@@ -229,7 +171,12 @@ fn replace_everywhere(
             let Some(tree) = &shape.text else {
                 continue;
             };
-            let steps = replace_in_tree(tree, find, with)?;
+            let steps = places_of(tree, 0, find)
+                .into_iter()
+                .rev()
+                .map(|place| Ok(Step::reword(schema(), tree, place, with)?.to_json(schema())))
+                .collect::<Result<Vec<_>, text::Failed>>()
+                .map_err(|failed| failed.0)?;
             if !steps.is_empty() {
                 changes.push(Change::Text {
                     slide: slide.id.clone(),
@@ -380,7 +327,10 @@ impl Op {
                     line: None,
                     asset: None,
                     link: None,
-                    text: Some(plain_tree(text)?),
+                    text: Some(
+                        Node::named(schema(), "doc", None, paragraphs_of(text)?)
+                            .map_err(|failed| failed.0)?,
+                    ),
                     look: Value::Null,
                     order: order as u64,
                     source: None,

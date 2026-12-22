@@ -6,6 +6,7 @@ mod ops;
 mod place;
 mod read;
 mod styles;
+mod tracked;
 mod writable;
 mod write;
 

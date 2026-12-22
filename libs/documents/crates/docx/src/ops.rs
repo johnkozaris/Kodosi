@@ -1,10 +1,11 @@
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use text::{Fragment, Mark, Node, Slice, Step, StepMap};
+use text::{Failed, Mark, Node, Step, places_of};
 
 use crate::{
-    apply::run_steps,
+    apply::block_id,
     model::{Model, Query, schema},
+    tracked::{self, is_paragraph},
 };
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -68,30 +69,19 @@ pub enum Op {
 }
 
 impl Op {
-    pub(crate) fn targets(&self) -> Vec<String> {
-        let block = match self {
+    pub(crate) fn target(&self) -> Option<&str> {
+        match self {
             Self::ReplaceText { block, .. }
             | Self::FormatText { block, .. }
             | Self::AcceptChanges { block }
-            | Self::RejectChanges { block } => block.clone(),
-            Self::InsertParagraph { after, .. } | Self::InsertTable { after, .. } => after.clone(),
-            Self::DeleteBlock { block } | Self::SetStyle { block, .. } => Some(block.clone()),
-            Self::SetCell { table, .. } => Some(table.clone()),
-        };
-        block.into_iter().collect()
+            | Self::RejectChanges { block } => block.as_deref(),
+            Self::InsertParagraph { after, .. } | Self::InsertTable { after, .. } => {
+                after.as_deref()
+            }
+            Self::DeleteBlock { block } | Self::SetStyle { block, .. } => Some(block),
+            Self::SetCell { table, .. } => Some(table),
+        }
     }
-}
-
-fn node_of(name: &str, attrs: Option<&Value>, content: Vec<Node>) -> Result<Node, String> {
-    Node::named(schema(), name, attrs, content).map_err(|failed| failed.0)
-}
-
-fn mark_of(name: &str, attrs: Option<&Value>) -> Result<Mark, String> {
-    Mark::named(schema(), name, attrs).map_err(|failed| failed.0)
-}
-
-fn by(author: &str) -> Value {
-    json!({ "author": author, "date": "" })
 }
 
 pub(crate) fn paragraph_of(
@@ -99,50 +89,42 @@ pub(crate) fn paragraph_of(
     style: Option<&str>,
     id: Option<&str>,
     by: Option<&Value>,
-) -> Result<Node, String> {
-    let marks = match by {
-        Some(by) => vec![mark_of("insertion", Some(by))?],
-        None => Vec::new(),
-    };
-    let content = if text.is_empty() {
-        Vec::new()
-    } else {
-        vec![Node::text(schema(), text, marks).map_err(|failed| failed.0)?]
-    };
-    let attrs = json!({ "style": style, "id": id, "inserted": by });
-    node_of("paragraph", Some(&attrs), content)
-}
-
-fn table_of(rows: &[Vec<String>], id: &str) -> Result<Node, String> {
-    let mut built = Vec::with_capacity(rows.len());
-    for row in rows {
-        let mut cells = Vec::with_capacity(row.len());
-        for cell in row {
-            let paragraph = paragraph_of(cell, None, None, None)?;
-            cells.push(node_of("tableCell", None, vec![paragraph])?);
-        }
-        built.push(node_of("tableRow", None, cells)?);
+) -> Result<Node, Failed> {
+    let mut content = Vec::new();
+    if !text.is_empty() {
+        let marks = by.map(|by| tracked::mark("insertion", by)).transpose()?;
+        content.push(Node::text(schema(), text, marks.into_iter().collect())?);
     }
-    node_of("table", Some(&json!({ "id": id })), built)
+    let attrs = json!({ "style": style, "id": id, "inserted": by });
+    Node::named(schema(), "paragraph", Some(&attrs), content)
 }
 
-fn block_start(doc: &Node, block: &str) -> Option<(usize, Node)> {
+fn table_of(rows: &[Vec<String>], id: &str) -> Result<Node, Failed> {
+    let node = |name, content| Node::named(schema(), name, None, content);
+    let cell = |text: &String| node("tableCell", vec![paragraph_of(text, None, None, None)?]);
+    let rows = rows
+        .iter()
+        .map(|row| node("tableRow", row.iter().map(cell).collect::<Result<_, _>>()?))
+        .collect::<Result<_, _>>()?;
+    Node::named(schema(), "table", Some(&json!({ "id": id })), rows)
+}
+
+pub(crate) fn block_start<'d>(doc: &'d Node, block: &str) -> Result<(usize, &'d Node), Failed> {
     let mut position = 0;
     for child in doc.content().children() {
-        if child.attrs().get("id").and_then(Value::as_str) == Some(block) {
-            return Some((position, child.clone()));
+        if block_id(child) == Some(block) {
+            return Ok((position, child));
         }
         position += child.node_size();
     }
-    None
+    Err(Failed(format!("There is no block {block}.")))
 }
 
-fn end_after(doc: &Node, after: Option<&str>) -> Result<usize, String> {
+fn end_after(doc: &Node, after: Option<&str>) -> Result<usize, Failed> {
     let Some(after) = after else {
         return Ok(doc.content().size());
     };
-    let (start, node) =
-        block_start(doc, after).ok_or_else(|| format!("There is no block {after}."))?;
+    let (start, node) = block_start(doc, after)?;
     Ok(start + node.node_size())
 }
 
@@ -151,210 +133,52 @@ pub(crate) fn new_id(doc: &Node, taken: usize) -> String {
         .content()
         .children()
         .iter()
-        .filter_map(|child| child.attrs().get("id").and_then(Value::as_str))
-        .filter_map(|id| id.strip_prefix("new-"))
-        .filter_map(|number| number.parse::<usize>().ok())
+        .filter_map(|child| block_id(child)?.strip_prefix("new-")?.parse::<usize>().ok())
         .max()
         .unwrap_or(0);
     format!("new-{}", highest + taken + 1)
 }
 
-fn insert_step(position: usize, node: Node) -> Step {
-    Step::Replace {
-        from: position,
-        to: position,
-        slice: Slice::new(Fragment::from_array(vec![node]), 0, 0),
-        structure: false,
+fn find_places(doc: &Node, block: Option<&str>, find: &str) -> Result<Vec<(usize, usize)>, Failed> {
+    if find.is_empty() {
+        return Err(Failed("The text to find is empty.".to_owned()));
     }
-}
-
-struct Stretch {
-    units: Vec<u16>,
-    positions: Vec<usize>,
-}
-
-fn stretches_in(node: &Node, start: usize, out: &mut Vec<Stretch>) {
-    if schema().is_textblock(node.kind()) {
-        let mut stretch = Stretch {
-            units: Vec::new(),
-            positions: Vec::new(),
-        };
-        let mut position = start;
-        for child in node.content().children() {
-            if let Some(text) = child.text_of() {
-                for unit in text.encode_utf16() {
-                    stretch.units.push(unit);
-                    stretch.positions.push(position);
-                    position += 1;
-                }
-            } else {
-                if !stretch.units.is_empty() {
-                    out.push(std::mem::replace(
-                        &mut stretch,
-                        Stretch {
-                            units: Vec::new(),
-                            positions: Vec::new(),
-                        },
-                    ));
-                }
-                position += child.node_size();
-            }
+    let places = match block {
+        Some(block) => {
+            let (start, node) = block_start(doc, block)?;
+            places_of(node, start + 1, find)
         }
-        if !stretch.units.is_empty() {
-            out.push(stretch);
-        }
-        return;
+        None => places_of(doc, 0, find),
+    };
+    if places.is_empty() {
+        return Err(Failed(format!("The text \"{find}\" is not there.")));
     }
-    let mut position = start;
-    for child in node.content().children() {
-        stretches_in(child, position + 1, out);
-        position += child.node_size();
-    }
-}
-
-fn find_places(doc: &Node, block: Option<&str>, find: &str) -> Result<Vec<(usize, usize)>, String> {
-    let needle: Vec<u16> = find.encode_utf16().collect();
-    if needle.is_empty() {
-        return Err("The text to find is empty.".to_owned());
-    }
-    let mut stretches = Vec::new();
-    if let Some(block) = block {
-        let (start, node) =
-            block_start(doc, block).ok_or_else(|| format!("There is no block {block}."))?;
-        stretches_in(&node, start + 1, &mut stretches);
-    } else {
-        let mut position = 0;
-        for child in doc.content().children() {
-            stretches_in(child, position + 1, &mut stretches);
-            position += child.node_size();
-        }
-    }
-    let mut places = Vec::new();
-    for stretch in &stretches {
-        let mut index = 0;
-        while index + needle.len() <= stretch.units.len() {
-            if stretch.units[index..index + needle.len()] == needle[..] {
-                let from = stretch.positions[index];
-                let to = stretch.positions[index + needle.len() - 1] + 1;
-                places.push((from, to));
-                index += needle.len();
-            } else {
-                index += 1;
-            }
-        }
-    }
-    places.reverse();
     Ok(places)
 }
 
-fn marks_at(doc: &Node, position: usize) -> Vec<Mark> {
-    doc.node_at(position)
-        .ok()
-        .flatten()
-        .map_or_default(|node| node.marks().to_vec())
-}
-
-fn replace_text_steps(
+fn replace_text(
     doc: &Node,
     (from, to): (usize, usize),
     with: &str,
     by: Option<&Value>,
-) -> Result<Vec<Step>, String> {
-    let mut marks = marks_at(doc, from);
+) -> Result<Vec<Step>, Failed> {
     let Some(by) = by else {
-        let slice = if with.is_empty() {
-            Slice::empty()
-        } else {
-            let node = Node::text(schema(), with, marks).map_err(|failed| failed.0)?;
-            Slice::new(Fragment::from_array(vec![node]), 0, 0)
-        };
-        return Ok(vec![Step::Replace {
-            from,
-            to,
-            slice,
-            structure: false,
-        }]);
+        return Ok(vec![Step::reword(schema(), doc, (from, to), with)?]);
     };
     let mut steps = vec![Step::AddMark {
         from,
         to,
-        mark: mark_of("deletion", Some(by))?,
+        mark: tracked::mark("deletion", by)?,
     }];
     if !with.is_empty() {
-        marks.push(mark_of("insertion", Some(by))?);
-        let node = Node::text(schema(), with, marks).map_err(|failed| failed.0)?;
-        steps.push(insert_step(to, node));
-    }
-    Ok(steps)
-}
-
-fn is_opaque(node: &Node) -> bool {
-    schema().node_name(node.kind()) == "inlineOpaque"
-}
-
-fn word_deletions(node: &Node, offset: usize, deletion: &Mark) -> Vec<Step> {
-    let mut steps = Vec::new();
-    let mut position = offset;
-    for child in node.content().children() {
-        let end = position + child.node_size();
-        let deleted = child
-            .marks()
-            .iter()
-            .any(|mark| schema().mark_name(mark.kind()) == "deletion");
-        if !deleted && !is_opaque(child) {
-            steps.push(Step::AddMark {
-                from: position,
-                to: end,
-                mark: deletion.clone(),
-            });
-        }
-        position = end;
-    }
-    steps
-}
-
-fn is_paragraph(node: &Node) -> bool {
-    schema().node_name(node.kind()) == "paragraph"
-}
-
-fn has_change(node: &Node, name: &str) -> bool {
-    node.attrs().get(name).is_some_and(|value| !value.is_null())
-}
-
-fn deletion_steps(start: usize, node: &Node, by: &Value) -> Result<Vec<Step>, String> {
-    let mut steps = word_deletions(node, start + 1, &mark_of("deletion", Some(by))?);
-    if !has_change(node, "deleted") {
-        steps.push(Step::Attr {
-            pos: start,
-            attr: "deleted".to_owned(),
-            value: by.clone(),
-        });
-    }
-    Ok(steps)
-}
-
-fn cell_steps(position: usize, cell: &Node, text: &str, by: &Value) -> Result<Vec<Step>, String> {
-    let deletion = mark_of("deletion", Some(by))?;
-    let blocks = cell.content().children();
-    let mut steps = Vec::new();
-    let mut start = position + 1;
-    let mut end = start;
-    for (index, block) in blocks.iter().enumerate() {
-        steps.extend(word_deletions(block, start + 1, &deletion));
-        if index + 1 < blocks.len() && !has_change(block, "deleted") {
-            steps.push(Step::Attr {
-                pos: start,
-                attr: "deleted".to_owned(),
-                value: by.clone(),
-            });
-        }
-        end = start + block.node_size() - 1;
-        start += block.node_size();
-    }
-    if !text.is_empty() {
-        let insertion = mark_of("insertion", Some(by))?;
-        let node = Node::text(schema(), text, vec![insertion]).map_err(|failed| failed.0)?;
-        steps.push(insert_step(end, node));
+        let old = doc.node_at(from)?;
+        let mut marks = old.map_or_default(|node| node.marks().to_vec());
+        marks.push(tracked::mark("insertion", by)?);
+        steps.push(Step::replace(
+            to,
+            to,
+            vec![Node::text(schema(), with, marks)?],
+        ));
     }
     Ok(steps)
 }
@@ -364,46 +188,40 @@ fn format_marks(
     italic: bool,
     underline: bool,
     color: Option<&str>,
-) -> Result<Vec<Mark>, String> {
+) -> Result<Vec<Mark>, Failed> {
     let mut marks = Vec::new();
     for (on, name) in [(bold, "bold"), (italic, "italic"), (underline, "underline")] {
         if on {
-            marks.push(mark_of(name, None)?);
+            marks.push(Mark::named(schema(), name, None)?);
         }
     }
     if let Some(color) = color {
-        marks.push(mark_of("textStyle", Some(&json!({ "color": color })))?);
+        let look = json!({ "color": color });
+        marks.push(Mark::named(schema(), "textStyle", Some(&look))?);
     }
     Ok(marks)
 }
 
-fn cell_position(
-    doc: &Node,
+fn cell_position<'d>(
+    doc: &'d Node,
     table: &str,
     row: usize,
     column: usize,
-) -> Result<(usize, Node), String> {
-    let (start, node) =
-        block_start(doc, table).ok_or_else(|| format!("There is no table {table}."))?;
-    let mut position = start + 1;
-    let target = node
-        .maybe_child(row)
-        .ok_or_else(|| format!("There is no row {row}."))?;
-    for earlier in &node.content().children()[..row] {
-        position += earlier.node_size();
-    }
-    position += 1;
-    let cell = target
-        .maybe_child(column)
-        .ok_or_else(|| format!("There is no column {column}."))?;
-    for earlier in &target.content().children()[..column] {
-        position += earlier.node_size();
-    }
-    Ok((position, cell.clone()))
+) -> Result<(usize, &'d Node), Failed> {
+    let (start, node) = block_start(doc, table)?;
+    let child = |node: &'d Node, index: usize, name: &str| {
+        let before = node.content().children().iter().take(index);
+        node.maybe_child(index)
+            .map(|child| (1 + before.map(Node::node_size).sum::<usize>(), child))
+            .ok_or_else(|| Failed(format!("There is no {name} {index}.")))
+    };
+    let (row_at, row) = child(node, row, "row")?;
+    let (cell_at, cell) = child(row, column, "column")?;
+    Ok((start + row_at + cell_at, cell))
 }
 
-fn op_steps(doc: &Node, op: &Op, by: Option<&Value>, taken: usize) -> Result<Vec<Step>, String> {
-    match op {
+fn op_steps(doc: &Node, op: &Op, by: Option<&Value>, taken: usize) -> Result<Vec<Step>, Failed> {
+    Ok(match op {
         Op::ReplaceText {
             find,
             with,
@@ -411,57 +229,35 @@ fn op_steps(doc: &Node, op: &Op, by: Option<&Value>, taken: usize) -> Result<Vec
             all,
         } => {
             let places = find_places(doc, block.as_deref(), find)?;
-            if places.is_empty() {
-                return Err(format!("The text \"{find}\" is not there."));
-            }
-            let chosen: Vec<_> = if *all {
-                places
-            } else {
-                places.into_iter().next_back().into_iter().collect()
-            };
+            let chosen = if *all { &places[..] } else { &places[..1] };
             let mut steps = Vec::new();
-            for place in chosen {
-                steps.extend(replace_text_steps(doc, place, with, by)?);
+            for place in chosen.iter().rev() {
+                steps.extend(replace_text(doc, *place, with, by)?);
             }
-            Ok(steps)
+            steps
         }
         Op::InsertParagraph { text, after, style } => {
             let position = end_after(doc, after.as_deref())?;
             let id = new_id(doc, taken);
             let node = paragraph_of(text, style.as_deref(), Some(&id), by)?;
-            Ok(vec![insert_step(position, node)])
+            vec![Step::replace(position, position, vec![node])]
         }
         Op::DeleteBlock { block } => {
-            let (start, node) =
-                block_start(doc, block).ok_or_else(|| format!("There is no block {block}."))?;
-            if let Some(by) = by.filter(|_| is_paragraph(&node)) {
-                return deletion_steps(start, &node, by);
+            let (start, node) = block_start(doc, block)?;
+            if let Some(by) = by.filter(|_| is_paragraph(node)) {
+                return tracked::delete_paragraph(start, node, by);
             }
+            let mut left = Vec::new();
             if doc.child_count() == 1 {
-                let replacement = paragraph_of("", None, Some(&new_id(doc, taken)), None)?;
-                return Ok(vec![Step::Replace {
-                    from: start,
-                    to: start + node.node_size(),
-                    slice: Slice::new(Fragment::from_array(vec![replacement]), 0, 0),
-                    structure: false,
-                }]);
+                left.push(paragraph_of("", None, Some(&new_id(doc, taken)), None)?);
             }
-            Ok(vec![Step::Replace {
-                from: start,
-                to: start + node.node_size(),
-                slice: Slice::empty(),
-                structure: false,
-            }])
+            vec![Step::replace(start, start + node.node_size(), left)]
         }
-        Op::SetStyle { block, style } => {
-            let (start, _) =
-                block_start(doc, block).ok_or_else(|| format!("There is no block {block}."))?;
-            Ok(vec![Step::Attr {
-                pos: start,
-                attr: "style".to_owned(),
-                value: json!(style),
-            }])
-        }
+        Op::SetStyle { block, style } => vec![Step::Attr {
+            pos: block_start(doc, block)?.0,
+            attr: "style".to_owned(),
+            value: json!(style),
+        }],
         Op::FormatText {
             find,
             block,
@@ -470,26 +266,19 @@ fn op_steps(doc: &Node, op: &Op, by: Option<&Value>, taken: usize) -> Result<Vec
             underline,
             color,
         } => {
-            let marks = format_marks(*bold, *italic, *underline, color.as_deref())?;
-            let places = find_places(doc, block.as_deref(), find)?;
-            let (from, to) = places
-                .last()
-                .copied()
-                .ok_or_else(|| format!("The text \"{find}\" is not there."))?;
-            Ok(marks
+            let (from, to) = find_places(doc, block.as_deref(), find)?[0];
+            format_marks(*bold, *italic, *underline, color.as_deref())?
                 .into_iter()
                 .map(|mark| Step::AddMark { from, to, mark })
-                .collect())
+                .collect()
         }
         Op::InsertTable { rows, after } => {
             if rows.is_empty() || rows.iter().any(Vec::is_empty) {
-                return Err("A table needs cells.".to_owned());
+                return Err(Failed("A table needs cells.".to_owned()));
             }
             let position = end_after(doc, after.as_deref())?;
-            Ok(vec![insert_step(
-                position,
-                table_of(rows, &new_id(doc, taken))?,
-            )])
+            let table = table_of(rows, &new_id(doc, taken))?;
+            vec![Step::replace(position, position, vec![table])]
         }
         Op::SetCell {
             table,
@@ -500,191 +289,25 @@ fn op_steps(doc: &Node, op: &Op, by: Option<&Value>, taken: usize) -> Result<Vec
             let (position, cell) = cell_position(doc, table, *row, *column)?;
             let paragraphs = cell.content().children().iter().all(is_paragraph);
             if let Some(by) = by.filter(|_| paragraphs) {
-                return cell_steps(position, &cell, text, by);
+                return tracked::replace_cell(position, cell, text, by);
             }
-            let slice = Slice::new(
-                Fragment::from_array(vec![paragraph_of(text, None, None, None)?]),
-                0,
-                0,
-            );
-            Ok(vec![Step::Replace {
-                from: position + 1,
-                to: position + cell.node_size() - 1,
-                slice,
-                structure: false,
-            }])
+            let end = position + cell.node_size() - 1;
+            let paragraph = paragraph_of(text, None, None, None)?;
+            vec![Step::replace(position + 1, end, vec![paragraph])]
         }
-        Op::AcceptChanges { block } => decide_steps(doc, block.as_deref(), true),
-        Op::RejectChanges { block } => decide_steps(doc, block.as_deref(), false),
-    }
+        Op::AcceptChanges { block } => return tracked::decide(doc, block.as_deref(), true),
+        Op::RejectChanges { block } => return tracked::decide(doc, block.as_deref(), false),
+    })
 }
 
-const ENDS: [&str; 2] = ["inserted", "deleted"];
-
-#[derive(Default)]
-struct Changes {
-    words: Vec<(usize, usize, Mark)>,
-    ends: Vec<(usize, &'static str)>,
-}
-
-impl Changes {
-    fn add_ends(&mut self, node: &Node, position: usize) {
-        for name in ENDS {
-            if has_change(node, name) {
-                self.ends.push((position, name));
-            }
-        }
-    }
-
-    fn add_under(&mut self, node: &Node, offset: usize) {
-        let mut position = offset;
-        for child in node.content().children() {
-            let end = position + child.node_size();
-            if child.is_text() || child.is_leaf() {
-                self.words.extend(
-                    child
-                        .marks()
-                        .iter()
-                        .filter(|mark| is_change(mark))
-                        .map(|mark| (position, end, mark.clone())),
-                );
-            } else {
-                self.add_ends(child, position);
-                self.add_under(child, position + 1);
-            }
-            position = end;
-        }
-    }
-}
-
-fn is_change(mark: &Mark) -> bool {
-    matches!(schema().mark_name(mark.kind()), "insertion" | "deletion")
-}
-
-fn decide_steps(doc: &Node, block: Option<&str>, accept: bool) -> Result<Vec<Step>, String> {
-    let mut changes = Changes::default();
-    match block {
-        Some(block) => {
-            let (start, node) =
-                block_start(doc, block).ok_or_else(|| format!("There is no block {block}."))?;
-            changes.add_ends(&node, start);
-            changes.add_under(&node, start + 1);
-        }
-        None => changes.add_under(doc, 0),
-    }
-    if changes.words.is_empty() && changes.ends.is_empty() {
-        return Err("There are no tracked changes there.".to_owned());
-    }
-    let stays = |name: &str| matches!(name, "insertion" | "inserted") == accept;
-    let mut steps: Vec<Step> = changes
-        .words
-        .iter()
-        .filter(|(_, _, mark)| stays(schema().mark_name(mark.kind())))
-        .map(|(from, to, mark)| Step::RemoveMark {
-            from: *from,
-            to: *to,
-            mark: mark.clone(),
-        })
-        .collect();
-    steps.extend(
-        changes
-            .ends
-            .iter()
-            .filter(|(_, name)| stays(name))
-            .map(|(pos, name)| Step::Attr {
-                pos: *pos,
-                attr: (*name).to_owned(),
-                value: Value::Null,
-            }),
-    );
-    let mut gone: Vec<(usize, usize)> = changes
-        .words
-        .iter()
-        .filter(|(_, _, mark)| !stays(schema().mark_name(mark.kind())))
-        .map(|(from, to, _)| (*from, *to))
-        .collect();
-    gone.dedup();
-    steps.extend(gone.into_iter().rev().map(|(from, to)| Step::Replace {
-        from,
-        to,
-        slice: Slice::empty(),
-        structure: false,
-    }));
-    let failed = |failed: text::Failed| failed.0;
-    let maps: Vec<StepMap> = steps.iter().map(Step::map).collect();
-    let mut current = doc.clone();
-    for step in &steps {
-        current = step.apply(schema(), &current).map_err(failed)?;
-    }
-    for (pos, name) in changes.ends.into_iter().rev() {
-        if stays(name) {
-            continue;
-        }
-        let at = maps.iter().fold(pos, |pos, map| map.map(pos, 1));
-        for step in end_removal(&current, at, name)? {
-            current = step.apply(schema(), &current).map_err(failed)?;
-            steps.push(step);
-        }
-    }
-    Ok(steps)
-}
-
-fn end_removal(doc: &Node, at: usize, name: &str) -> Result<Vec<Step>, String> {
-    let failed = |failed: text::Failed| failed.0;
-    let node = doc
-        .node_at(at)
-        .map_err(failed)?
-        .ok_or_else(|| format!("There is no paragraph at {at}."))?;
-    let end = at + node.node_size();
-    let alone = doc.resolve(at).map_err(failed)?.parent().child_count() == 1;
-    let next = doc
-        .resolve(end)
-        .map_err(failed)?
-        .node_after()
-        .map_err(failed)?;
-    let words = node
-        .content()
-        .children()
-        .iter()
-        .any(|child| !is_opaque(child));
-    let removed = Step::Replace {
-        from: at,
-        to: end,
-        slice: Slice::empty(),
-        structure: false,
-    };
-    if !words && !alone {
-        return Ok(vec![removed]);
-    }
-    if words && next.as_ref().is_some_and(is_paragraph) {
-        return Ok(vec![
-            removed,
-            Step::Replace {
-                from: at + 1,
-                to: at + 1,
-                slice: Slice::new(node.content().clone(), 0, 0),
-                structure: false,
-            },
-        ]);
-    }
-    Ok(vec![Step::Attr {
-        pos: at,
-        attr: name.to_owned(),
-        value: Value::Null,
-    }])
-}
-
-pub(crate) fn to_steps(doc: &Node, ops: &[Op], author: Option<&str>) -> Result<Vec<Value>, String> {
-    let by = author.map(by);
+pub(crate) fn to_steps(doc: &Node, ops: &[Op], author: Option<&str>) -> Result<Vec<Value>, Failed> {
+    let by = author.map(tracked::by);
     let mut doc = doc.clone();
     let mut all = Vec::new();
     for (taken, op) in ops.iter().enumerate() {
         for step in op_steps(&doc, op, by.as_ref(), taken)? {
-            let json = step.to_json(schema());
-            let (next, _) =
-                run_steps(&doc, std::slice::from_ref(&json)).map_err(|failed| failed.0)?;
-            doc = next;
-            all.push(json);
+            doc = step.apply(schema(), &doc)?;
+            all.push(step.to_json(schema()));
         }
     }
     Ok(all)
@@ -692,41 +315,21 @@ pub(crate) fn to_steps(doc: &Node, ops: &[Op], author: Option<&str>) -> Result<V
 
 fn block_json(node: &Node) -> Value {
     let kind = schema().node_name(node.kind());
-    let id = node.attrs().get("id").cloned().unwrap_or_default();
-    match kind {
-        "table" => {
-            let rows: Vec<Vec<String>> = node
-                .content()
-                .children()
-                .iter()
-                .map(|row| {
-                    row.content()
-                        .children()
-                        .iter()
-                        .map(Node::text_content)
-                        .collect()
-                })
-                .collect();
-            json!({ "id": id, "kind": kind, "rows": rows })
-        }
-        _ => json!({
-            "id": id,
-            "kind": kind,
-            "style": node.attrs().get("style"),
-            "text": node.text_content(),
-        }),
+    let id = block_id(node);
+    if kind == "table" {
+        let cells = |row: &Node| -> Vec<String> {
+            let cells = row.content().children().iter();
+            cells.map(Node::text_content).collect()
+        };
+        let rows: Vec<_> = node.content().children().iter().map(cells).collect();
+        return json!({ "id": id, "kind": kind, "rows": rows });
     }
-}
-
-fn tracked_changes(node: &Node) -> usize {
-    let own = node.marks().iter().filter(|mark| is_change(mark)).count()
-        + ENDS.iter().filter(|name| has_change(node, name)).count();
-    own + node
-        .content()
-        .children()
-        .iter()
-        .map(tracked_changes)
-        .sum::<usize>()
+    json!({
+        "id": id,
+        "kind": kind,
+        "style": node.attrs().get("style"),
+        "text": node.text_content(),
+    })
 }
 
 pub(crate) fn answer(model: &Model, query: &Query) -> Value {
@@ -737,15 +340,11 @@ pub(crate) fn answer(model: &Model, query: &Query) -> Value {
                 .content()
                 .children()
                 .iter()
-                .filter(|node| {
-                    block.as_deref().is_none_or(|block| {
-                        node.attrs().get("id").and_then(Value::as_str) == Some(block)
-                    })
-                })
+                .filter(|node| block.is_none() || block.as_deref() == block_id(node))
                 .map(block_json)
                 .collect();
             json!({ "blocks": blocks })
         }
-        Query::Check => json!({ "trackedChanges": tracked_changes(&model.doc) }),
+        Query::Check => json!({ "trackedChanges": tracked::count(&model.doc) }),
     }
 }
