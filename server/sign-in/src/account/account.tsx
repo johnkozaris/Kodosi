@@ -1,13 +1,13 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
-import { dropDrawn, handOver } from "../frame/carry";
+import { dropDrawn } from "../frame/carry";
+import { useLeaving } from "../frame/leave";
 import { Page } from "../frame/page";
-import { useCursor } from "../frame/use-cursor";
 import { cn } from "../parts/cn";
 import { Languages } from "../parts/languages";
 import { Legal } from "../parts/legal";
 import { Avatar } from "../parts/person";
-import { Way as Button, Note, QuietLink, quietLink } from "../parts/text";
+import { Way as Button, Note, QuietButton, QuietLink } from "../parts/text";
 import { Apps, Details, LinkedAccounts, SignedIn, SignIn } from "./groups";
 import type { KcContext } from "./KcContext";
 import {
@@ -51,6 +51,8 @@ function detail(person: Person, name: string): string {
   return person.fields.find((field) => field.name === name)?.value.trim() ?? "";
 }
 
+const reload = () => location.reload();
+
 export function Account({
   kcContext,
   open,
@@ -63,9 +65,12 @@ export function Account({
   const first = useRef<HTMLDivElement>(null);
   const title = useRef<HTMLHeadingElement>(null);
   const [state, setState] = useState<State>(null);
-  const [leaving, setLeaving] = useState(false);
+  const [leaving, setLeaving] = useLeaving({
+    shell: first,
+    waits: state === null,
+    onReturn: reload,
+  });
   const [blocked, setBlocked] = useState<Refused | null>(null);
-  const cursor = useCursor({ busy: state === null || leaving });
 
   useEffect(() => {
     document.documentElement.lang = kcContext.locale || "en";
@@ -81,31 +86,12 @@ export function Account({
     };
   }, [open]);
 
-  useLayoutEffect(() => {
-    const leavePage = () => handOver(first.current, cursor.current?.box() ?? null, "");
-    const back = (event: PageTransitionEvent) => {
-      if (event.persisted) location.reload();
-    };
-    window.addEventListener("pagehide", leavePage);
-    window.addEventListener("pageshow", back);
-    return () => {
-      window.removeEventListener("pagehide", leavePage);
-      window.removeEventListener("pageshow", back);
-    };
-  }, [cursor]);
-
   const loaded = state !== null && state !== "unreachable" ? state : null;
   const came = loaded?.service.came ?? null;
 
   useLayoutEffect(() => {
     if (state === "unreachable") dropDrawn();
   }, [state]);
-
-  useEffect(() => {
-    if (!leaving) return;
-    const timer = window.setTimeout(() => setLeaving(false), 20_000);
-    return () => clearTimeout(timer);
-  }, [leaving]);
 
   const change = <Name extends keyof Facts>(name: Name, to: (now: Facts[Name]) => Facts[Name]) =>
     setState((now) =>
@@ -140,22 +126,18 @@ export function Account({
       foot={
         <>
           <Languages
-            label={say("language")}
             current={kcContext.locale}
             languages={languages.map((tag) => ({ tag, label: words.languageName(tag) }))}
-            onChoose={(tag) =>
-              loaded?.service.setLanguage(tag).catch((error: unknown) => {
+            onChoose={async (tag) => {
+              try {
+                await loaded?.service.setLanguage(tag);
+              } catch (error) {
                 if (error instanceof Refused) setBlocked(error);
                 throw error;
-              })
-            }
+              }
+            }}
           />
-          <Legal
-            links={[
-              { label: say("terms"), href: kcContext.properties.KODOSI_TERMS_URL },
-              { label: say("privacy"), href: kcContext.properties.KODOSI_PRIVACY_URL },
-            ]}
-          />
+          <Legal properties={kcContext.properties} />
         </>
       }
     >
@@ -166,7 +148,7 @@ export function Account({
             {say("title")}
           </h1>
           <div role="alert" className="w-full">
-            <Note tone="danger" text={say("unreachable")} />
+            <Note text={say("unreachable")} />
           </div>
           <div className="mt-5 w-full max-w-[260px]">
             <Button
@@ -259,23 +241,15 @@ export function Account({
                       {say("backTo", words.named(kcContext.referrerName ?? "") || "Kodosi")}
                     </QuietLink>
                   )}
-                  <button
-                    type="button"
-                    className={quietLink}
-                    onClick={() => loaded.service.signOut()}
-                  >
+                  <QuietButton onClick={() => loaded.service.signOut()}>
                     {say("signOut")}
-                  </button>
+                  </QuietButton>
                 </div>
                 {kcContext.deleteAccountAllowed && (
                   <div className="rise mt-10 flex justify-center [animation-delay:280ms]">
-                    <button
-                      type="button"
-                      className={cn(quietLink, "text-danger")}
-                      onClick={() => act("delete_account")}
-                    >
+                    <QuietButton className="text-danger" onClick={() => act("delete_account")}>
                       {say("deleteAccount")}
-                    </button>
+                    </QuietButton>
                   </div>
                 )}
               </>

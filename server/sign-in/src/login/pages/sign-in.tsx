@@ -1,7 +1,4 @@
-import { useScript as usePasskeyFill } from "keycloakify/login/pages/Login.useScript";
-import { useScript as usePasskeyAtName } from "keycloakify/login/pages/LoginPasskeysConditionalAuthenticate.useScript";
-import { useScript as usePasskeyFillAtPassword } from "keycloakify/login/pages/LoginPassword.useScript";
-import { useScript as usePasskeyFillAtName } from "keycloakify/login/pages/LoginUsername.useScript";
+import { useScript as usePasskeys } from "keycloakify/login/pages/Login.useScript";
 import { FingerprintPattern } from "lucide-react";
 import { useState } from "react";
 
@@ -10,12 +7,12 @@ import { buttonClass } from "../../parts/button";
 import { CodeTiles } from "../../parts/code";
 import { Go, PasswordRow, SwitchRow, TextRow } from "../../parts/rows";
 import { Note, QuietLink, Way } from "../../parts/text";
-import { heldCode } from "../device";
+import { heldCode, showsCodes } from "../device";
 import { i18n, isMessage, nameLabel, say } from "../i18n";
+import type { Page } from "../KcContext";
 import { Stage } from "../stage";
 import { keepWay, lastWay } from "../ways";
 import { PASSKEY_BUTTON, PasskeyForms } from "./passkey";
-import type { Page } from "./props";
 
 const PASSKEY_PROBLEMS = [
   "webauthn-error-api-get",
@@ -24,156 +21,81 @@ const PASSKEY_PROBLEMS = [
   "webauthn-error-user-not-found",
 ] as const;
 
-function passkeyProblem(kcContext: {
-  message?: { summary: string; type: string } | undefined;
-}): string | undefined {
-  const said = kcContext.message;
-  return said?.type === "error" && PASSKEY_PROBLEMS.some((key) => isMessage(said.summary, key))
-    ? said.summary
-    : undefined;
-}
+export function SignIn(kcContext: Page<"login.ftl" | "login-username.ftl" | "login-password.ftl">) {
+  const { url, client, message, messagesPerField } = kcContext;
+  const named = kcContext.pageId === "login-password.ftl" ? undefined : kcContext;
+  const secret = kcContext.pageId === "login-username.ftl" ? undefined : kcContext;
+  const asksName = named && !named.usernameHidden;
+  const passkey = kcContext.enableWebAuthnConditionalUI === true;
+  usePasskeys({ webAuthnButtonId: PASSKEY_BUTTON, kcContext, i18n });
 
-type Provider = { alias: string; loginUrl: string; displayName: string; providerId?: string };
-
-function OtherWays({
-  forgot,
-  passkey,
-  problem,
-  providers,
-  register,
-}: {
-  forgot?: string | undefined;
-  passkey: boolean;
-  problem?: string | undefined;
-  providers?: Provider[] | undefined;
-  register?: string | undefined;
-}) {
+  const problem = messagesPerField.getFirstError("username", "password");
+  const note =
+    passkey &&
+    message?.type === "error" &&
+    PASSKEY_PROBLEMS.some((key) => isMessage(message.summary, key))
+      ? message.summary
+      : undefined;
+  const code = showsCodes(client) && heldCode();
   const [last] = useState(lastWay);
-  const sorted = (providers ?? []).toSorted(
+  const providers = (named?.social?.providers ?? []).toSorted(
     (a, b) => Number(b.alias === last) - Number(a.alias === last),
   );
   return (
-    <>
-      {forgot && <QuietLink href={forgot}>{say("kdsForgot")}</QuietLink>}
-      {(passkey || sorted.length > 0) && (
-        <div className="mt-2 flex w-full flex-col gap-2">
-          {passkey && (
-            <Way
-              id={PASSKEY_BUTTON}
-              icon={<FingerprintPattern />}
-              onClick={() => keepWay(null)}
-              aria-describedby={problem ? "passkey-note" : undefined}
-            >
-              {say("kdsPasskeySignIn")}
-            </Way>
-          )}
-          <div aria-live="polite">
-            {passkey && problem && <Note tone="danger" text={problem} id="passkey-note" />}
-          </div>
-          {sorted.length > 0 && (
-            <div className="grid grid-cols-[repeat(auto-fit,minmax(104px,1fr))] gap-2">
-              {sorted.map((provider) => (
-                <Way
-                  key={provider.alias}
-                  id={`social-${provider.alias}`}
-                  href={provider.loginUrl}
-                  aria-label={say("kdsContinueWith", provider.displayName)}
-                  icon={<BrandMark {...provider} />}
-                  mark={provider.alias === last ? say("kdsLastUsed") : undefined}
-                  onClick={() => keepWay(provider.alias)}
-                >
-                  {provider.displayName}
-                </Way>
-              ))}
-            </div>
-          )}
-        </div>
-      )}
-      {register && (
-        <p className="mt-3 text-footnote text-ink-muted">
-          {say("kdsNewHere")} <QuietLink href={register}>{say("kdsMakeAccount")}</QuietLink>
-        </p>
-      )}
-    </>
-  );
-}
-
-export function Login(props: Page<"login.ftl">) {
-  usePasskeyFill({ webAuthnButtonId: PASSKEY_BUTTON, ...props, i18n });
-  return <SignIn {...props} />;
-}
-
-export function LoginUsername(props: Page<"login-username.ftl">) {
-  usePasskeyFillAtName({ webAuthnButtonId: PASSKEY_BUTTON, ...props, i18n });
-  return <SignIn {...props} />;
-}
-
-export function LoginPassword(props: Page<"login-password.ftl">) {
-  usePasskeyFillAtPassword({ webAuthnButtonId: PASSKEY_BUTTON, ...props, i18n });
-  return <SignIn {...props} />;
-}
-
-export function PasskeyAtName(props: Page<"login-passkeys-conditional-authenticate.ftl">) {
-  usePasskeyAtName({ authButtonId: PASSKEY_BUTTON, ...props, i18n });
-  return <SignIn {...props} />;
-}
-
-function SignIn({
-  kcContext,
-}: Page<
-  | "login.ftl"
-  | "login-username.ftl"
-  | "login-password.ftl"
-  | "login-passkeys-conditional-authenticate.ftl"
->) {
-  const { messagesPerField, url } = kcContext;
-  const name = kcContext.pageId === "login-password.ftl" ? undefined : kcContext;
-  const options = name?.pageId === "login-passkeys-conditional-authenticate.ftl" ? undefined : name;
-  const password =
-    kcContext.pageId === "login.ftl" || kcContext.pageId === "login-password.ftl"
-      ? kcContext
-      : undefined;
-  const showName = name && !name.usernameHidden;
-  const fields: [string, ...string[]] = !name
-    ? ["password"]
-    : password
-      ? ["username", "password"]
-      : ["username"];
-  const wrong = messagesPerField.existsError(...fields);
-  const passkey =
-    kcContext.pageId === "login-passkeys-conditional-authenticate.ftl" ||
-    kcContext.enableWebAuthnConditionalUI === true;
-  const note = passkey ? passkeyProblem(kcContext) : undefined;
-  const client = kcContext.client as typeof kcContext.client | undefined;
-  const app = client?.attributes["oauth2.device.authorization.grant.enabled"] === "true";
-  const code = app ? heldCode() : null;
-  return (
     <Stage
-      kcContext={kcContext}
       title={say("kdsSignIn")}
       lead={code && <CodeTiles small code={code} label={say("kdsCodeFromApp")} />}
-      wrong={wrong}
-      problem={wrong ? messagesPerField.getFirstError(...fields) : undefined}
-      quiet={wrong || !!note}
+      problem={problem}
+      quiet={!!note}
       below={
-        <OtherWays
-          forgot={
-            password?.realm.resetPasswordAllowed ? password.url.loginResetCredentialsUrl : undefined
-          }
-          passkey={passkey}
-          problem={note}
-          providers={options?.social?.providers}
-          register={
-            options?.realm.password &&
-            options.realm.registrationAllowed &&
-            !options.registrationDisabled
-              ? options.url.registrationUrl
-              : undefined
-          }
-        />
+        <>
+          {secret?.realm.resetPasswordAllowed && (
+            <QuietLink href={secret.url.loginResetCredentialsUrl}>{say("kdsForgot")}</QuietLink>
+          )}
+          {(passkey || providers.length > 0) && (
+            <div className="mt-2 flex w-full flex-col gap-2">
+              {passkey && (
+                <Way
+                  id={PASSKEY_BUTTON}
+                  icon={<FingerprintPattern />}
+                  onClick={() => keepWay(null)}
+                  aria-describedby={note && "passkey-note"}
+                >
+                  {say("kdsPasskeySignIn")}
+                </Way>
+              )}
+              <div aria-live="polite">{note && <Note text={note} id="passkey-note" />}</div>
+              {providers.length > 0 && (
+                <div className="grid grid-cols-[repeat(auto-fit,minmax(104px,1fr))] gap-2">
+                  {providers.map((provider) => (
+                    <Way
+                      key={provider.alias}
+                      id={`social-${provider.alias}`}
+                      href={provider.loginUrl}
+                      aria-label={say("kdsContinueWith", provider.displayName)}
+                      icon={<BrandMark {...provider} />}
+                      mark={provider.alias === last ? say("kdsLastUsed") : undefined}
+                      onClick={() => keepWay(provider.alias)}
+                    >
+                      {provider.displayName}
+                    </Way>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+          {named?.realm.password &&
+            named.realm.registrationAllowed &&
+            !named.registrationDisabled && (
+              <p className="mt-3 text-footnote text-ink-muted">
+                {say("kdsNewHere")}{" "}
+                <QuietLink href={named.url.registrationUrl}>{say("kdsMakeAccount")}</QuietLink>
+              </p>
+            )}
+        </>
       }
     >
-      {(!name || name.realm.password) && (
+      {(!named || named.realm.password) && (
         <form
           id="kc-form-login"
           action={url.loginAction}
@@ -181,37 +103,34 @@ function SignIn({
           noValidate
           onSubmit={() => keepWay(null)}
         >
-          {showName && (
+          {asksName && (
             <TextRow
               id="username"
               name="username"
-              label={options ? nameLabel(options.realm) : say("kdsUsernameOrEmail")}
-              defaultValue={name.login.username ?? ""}
-              autoFocus={!password || !name.login.username}
+              label={nameLabel(named.realm)}
+              defaultValue={named.login.username ?? ""}
+              autoFocus={!secret || !named.login.username}
               autoComplete={passkey ? "username webauthn" : "username"}
               autoCapitalize="none"
               spellCheck={false}
               required
-              aria-invalid={wrong}
-              end={!password && <Go label={say("kdsContinue")} name="login" id="kc-login" />}
+              invalid={!!problem}
+              end={!secret && <Go label={say("kdsContinue")} name="login" id="kc-login" />}
             />
           )}
-          {password && (
+          {secret && (
             <PasswordRow
               id="password"
               name="password"
               label={say("kdsPassword")}
               autoComplete="current-password"
-              autoFocus={!showName || !!name.login.username}
+              autoFocus={!asksName || !!named.login.username}
               required
-              aria-invalid={wrong}
-              show={say("kdsShowPassword")}
-              hide={say("kdsHidePassword")}
-              capsLock={say("kdsCapsLock")}
+              invalid={!!problem}
               end={<Go label={say("kdsSignIn")} name="login" id="kc-login" />}
             />
           )}
-          {!showName && !password && (
+          {!asksName && !secret && (
             <div className="p-3">
               <button
                 type="submit"
@@ -223,12 +142,12 @@ function SignIn({
               </button>
             </div>
           )}
-          {showName && options?.realm.rememberMe && (
+          {asksName && named.realm.rememberMe && (
             <SwitchRow
               id="rememberMe"
               name="rememberMe"
               label={say("kdsKeepSignedIn")}
-              defaultChecked={!!options.login.rememberMe}
+              defaultChecked={!!named.login.rememberMe}
             />
           )}
           {kcContext.pageId === "login.ftl" && (
@@ -241,12 +160,7 @@ function SignIn({
           )}
         </form>
       )}
-      {passkey && (
-        <PasskeyForms
-          action={url.loginAction}
-          known={kcContext.authenticators?.authenticators.map((one) => one.credentialId)}
-        />
-      )}
+      {passkey && <PasskeyForms url={url} authenticators={kcContext.authenticators} />}
     </Stage>
   );
 }

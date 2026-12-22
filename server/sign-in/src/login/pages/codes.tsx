@@ -6,28 +6,20 @@ import { cn } from "../../parts/cn";
 import { CodeCells } from "../../parts/code";
 import { option, Pill } from "../../parts/pill";
 import { ActionRow, Go, rule, SignOutOthers, SwitchRow, TextRow } from "../../parts/rows";
-import { QuietLink, quietLink } from "../../parts/text";
+import { CancelAction, QuietLink } from "../../parts/text";
 import { IconTile } from "../../parts/tile";
 import { say } from "../i18n";
+import type { Page } from "../KcContext";
 import { Stage } from "../stage";
-import type { Page } from "./props";
 
 const DIGITS = 6;
 
-export function Otp({ kcContext }: Page<"login-otp.ftl">) {
-  const { otpLogin, url, messagesPerField } = kcContext;
+export function Otp({ otpLogin, url, messagesPerField }: Page<"login-otp.ftl">) {
   const apps = otpLogin.userOtpCredentials;
   const [app, setApp] = useState(otpLogin.selectedCredentialId ?? apps[0]?.id);
-  const wrong = messagesPerField.existsError("totp");
+  const problem = messagesPerField.getFirstError("totp");
   return (
-    <Stage
-      kcContext={kcContext}
-      title={say("kdsCodeTitle")}
-      lead={say("kdsCodeLead")}
-      wrong={wrong}
-      problem={wrong ? messagesPerField.get("totp") : undefined}
-      quiet={wrong}
-    >
+    <Stage title={say("kdsCodeTitle")} lead={say("kdsCodeLead")} problem={problem}>
       <form id="kc-otp-login-form" action={url.loginAction} method="post" noValidate>
         {apps.length > 1 && (
           <div className="flex justify-center px-4 pt-4">
@@ -57,7 +49,7 @@ export function Otp({ kcContext }: Page<"login-otp.ftl">) {
           name="otp"
           length={DIGITS}
           label={say("kdsCode")}
-          invalid={wrong}
+          invalid={!!problem}
           autoFocus
         />
         <input type="hidden" name="login" value="true" />
@@ -66,17 +58,17 @@ export function Otp({ kcContext }: Page<"login-otp.ftl">) {
   );
 }
 
-export function RecoveryInput({ kcContext }: Page<"login-recovery-authn-code-input.ftl">) {
-  const { url, messagesPerField, recoveryAuthnCodesInputBean } = kcContext;
-  const wrong = messagesPerField.existsError("recoveryCodeInput");
+export function RecoveryInput({
+  url,
+  messagesPerField,
+  recoveryAuthnCodesInputBean,
+}: Page<"login-recovery-authn-code-input.ftl">) {
+  const problem = messagesPerField.getFirstError("recoveryCodeInput");
   return (
     <Stage
-      kcContext={kcContext}
       title={say("kdsRecoveryCodeTitle")}
-      lead={say("kdsRecoveryCodeLead", `${recoveryAuthnCodesInputBean.codeNumber}`)}
-      wrong={wrong}
-      problem={wrong ? messagesPerField.get("recoveryCodeInput") : undefined}
-      quiet={wrong}
+      lead={say("kdsRecoveryCodeLead", recoveryAuthnCodesInputBean.codeNumber)}
+      problem={problem}
     >
       <form id="kc-recovery-code-login-form" action={url.loginAction} method="post" noValidate>
         <TextRow
@@ -88,7 +80,7 @@ export function RecoveryInput({ kcContext }: Page<"login-recovery-authn-code-inp
           autoCapitalize="none"
           spellCheck={false}
           required
-          aria-invalid={wrong}
+          invalid={!!problem}
           end={<Go label={say("kdsSignIn")} name="login" id="kc-login" />}
         />
       </form>
@@ -96,26 +88,20 @@ export function RecoveryInput({ kcContext }: Page<"login-recovery-authn-code-inp
   );
 }
 
-export function ConfigTotp({ kcContext }: Page<"login-config-totp.ftl">) {
-  const { url, totp, mode, messagesPerField, isAppInitiatedAction } = kcContext;
-  const wrong = messagesPerField.existsError("totp", "userLabel");
-  const named = totp.otpCredentials.length >= 1;
+export function ConfigTotp({
+  url,
+  totp,
+  mode,
+  messagesPerField,
+  isAppInitiatedAction,
+}: Page<"login-config-totp.ftl">) {
   const form = "kc-totp-settings-form";
   return (
     <Stage
-      kcContext={kcContext}
       title={say("kdsAuthenticatorTitle")}
       lead={say("kdsAuthenticatorLead")}
-      wrong={wrong}
-      problem={wrong ? messagesPerField.getFirstError("totp", "userLabel") : undefined}
-      quiet={wrong || kcContext.message?.type === "warning"}
-      below={
-        isAppInitiatedAction && (
-          <button type="submit" form={form} name="cancel-aia" value="true" className={quietLink}>
-            {say("kdsCancel")}
-          </button>
-        )
-      }
+      problem={messagesPerField.getFirstError("totp", "userLabel")}
+      below={isAppInitiatedAction && <CancelAction form={form} />}
     >
       <div className="flex flex-col items-center gap-3 px-5 pt-6 pb-5 text-center">
         {mode === "manual" ? (
@@ -155,11 +141,11 @@ export function ConfigTotp({ kcContext }: Page<"login-config-totp.ftl">) {
           name="userLabel"
           label={say("kdsPhoneName")}
           autoComplete="off"
-          required={named}
-          aria-invalid={messagesPerField.existsError("userLabel")}
+          required={totp.otpCredentials.length >= 1}
+          invalid={messagesPerField.existsError("userLabel")}
           end={<Go label={say("kdsFinish")} id="saveTOTPBtn" />}
         />
-        <SignOutOthers shown={!!isAppInitiatedAction} label={say("kdsSignOutOthers")} />
+        <SignOutOthers shown={isAppInitiatedAction} />
         <input type="hidden" id="totpSecret" name="totpSecret" value={totp.totpSecret} />
         {mode && <input type="hidden" id="mode" name="mode" value={mode} />}
       </form>
@@ -167,27 +153,29 @@ export function ConfigTotp({ kcContext }: Page<"login-config-totp.ftl">) {
   );
 }
 
-export function RecoveryConfig({ kcContext }: Page<"login-recovery-authn-code-config.ftl">) {
-  const { url, recoveryAuthnCodesConfigBean: codes, isAppInitiatedAction } = kcContext;
+export function RecoveryConfig({
+  url,
+  recoveryAuthnCodesConfigBean: codes,
+  isAppInitiatedAction,
+}: Page<"login-recovery-authn-code-config.ftl">) {
   const [kept, setKept] = useState(false);
-  const [copyState, setCopyState] = useState<"ready" | "copying" | "copied" | "failed">("ready");
+  const [copied, setCopied] = useState<boolean>();
   const list = codes.generatedRecoveryAuthnCodesList;
   const text = list.map((code, i) => `${i + 1}: ${code}`).join("\n");
   const form = "kc-recovery-codes-settings-form";
   const action = buttonClass({ variant: "ghost", size: "sm" });
 
   useEffect(() => {
-    if (copyState !== "copied") return;
-    const timer = window.setTimeout(() => setCopyState("ready"), 1600);
+    if (!copied) return;
+    const timer = window.setTimeout(() => setCopied(undefined), 1600);
     return () => clearTimeout(timer);
-  }, [copyState]);
+  }, [copied]);
   const copy = async () => {
-    setCopyState("copying");
     try {
       await navigator.clipboard.writeText(text);
-      setCopyState("copied");
+      setCopied(true);
     } catch {
-      setCopyState("failed");
+      setCopied(false);
     }
   };
   const download = () => {
@@ -200,17 +188,9 @@ export function RecoveryConfig({ kcContext }: Page<"login-recovery-authn-code-co
 
   return (
     <Stage
-      kcContext={kcContext}
       title={say("kdsRecoveryTitle")}
       lead={say("kdsRecoveryLead")}
-      quiet={kcContext.message?.type === "warning"}
-      below={
-        isAppInitiatedAction && (
-          <button type="submit" form={form} name="cancel-aia" value="true" className={quietLink}>
-            {say("kdsCancel")}
-          </button>
-        )
-      }
+      below={isAppInitiatedAction && <CancelAction form={form} />}
     >
       <ol className="grid grid-cols-2 gap-x-2.5 gap-y-1.5 px-4 pt-5 pb-2">
         {list.map((code, i) => (
@@ -221,9 +201,9 @@ export function RecoveryConfig({ kcContext }: Page<"login-recovery-authn-code-co
         ))}
       </ol>
       <div className="flex justify-center gap-1 px-4 pb-3">
-        <button type="button" onClick={copy} disabled={copyState === "copying"} className={action}>
-          {copyState === "copied" ? <Check /> : <Copy />}
-          {say(copyState === "copied" ? "kdsCopied" : "kdsCopy")}
+        <button type="button" onClick={copy} className={action}>
+          {copied ? <Check /> : <Copy />}
+          {say(copied ? "kdsCopied" : "kdsCopy")}
         </button>
         <button type="button" onClick={download} className={action}>
           <Download />
@@ -231,7 +211,7 @@ export function RecoveryConfig({ kcContext }: Page<"login-recovery-authn-code-co
         </button>
       </div>
       <output className="block px-5 pb-3 text-center text-footnote text-ink-muted empty:pb-0">
-        {copyState === "failed" && say("kdsCannotCopy")}
+        {copied === false && say("kdsCannotCopy")}
       </output>
       <form id={form} action={url.loginAction} method="post">
         <input
@@ -253,7 +233,7 @@ export function RecoveryConfig({ kcContext }: Page<"login-recovery-authn-code-co
           checked={kept}
           onChange={(event) => setKept(event.target.checked)}
         />
-        <SignOutOthers shown={!!isAppInitiatedAction} label={say("kdsSignOutOthers")} />
+        <SignOutOthers shown={isAppInitiatedAction} />
         <ActionRow
           id="saveRecoveryAuthnCodesBtn"
           disabled={!kept}

@@ -6,27 +6,19 @@ import { cn } from "../../parts/cn";
 import { CodeCells, CodeTiles } from "../../parts/code";
 import { rule } from "../../parts/rows";
 import { QuietLink } from "../../parts/text";
-import { codeFromApp, dropCode, heldCode, keepCode } from "../device";
+import { codeFromApp, dropCode, heldCode, keepCode, showsCodes } from "../device";
 import { say, sayKey } from "../i18n";
+import type { Page } from "../KcContext";
 import { Stage } from "../stage";
-import type { Page } from "./props";
 
 const FIELD = "device_user_code";
 
-export function DeviceCode({ kcContext }: Page<"login-oauth2-device-verify-user-code.ftl">) {
-  const { url, message } = kcContext;
-  const wrong = message?.type === "error";
-  const [fromApp] = useState(() => (wrong ? null : codeFromApp()));
+export function DeviceCode({ url, message }: Page<"login-oauth2-device-verify-user-code.ftl">) {
+  const problem = message?.type === "error" ? message.summary : undefined;
+  const [fromApp] = useState(() => (problem ? null : codeFromApp()));
   useEffect(dropCode, []);
   return (
-    <Stage
-      kcContext={kcContext}
-      title={say("kdsDeviceTitle")}
-      lead={say("kdsDeviceLead")}
-      wrong={wrong}
-      problem={wrong ? message.summary : undefined}
-      quiet={wrong}
-    >
+    <Stage title={say("kdsDeviceTitle")} lead={say("kdsDeviceLead")} problem={problem}>
       <form
         id="kc-user-verify-device-user-code-form"
         action={url.oauth2DeviceVerificationAction}
@@ -44,7 +36,7 @@ export function DeviceCode({ kcContext }: Page<"login-oauth2-device-verify-user-
           kind="letters"
           half
           label={say("kdsCodeFromApp")}
-          invalid={wrong}
+          invalid={!!problem}
           given={fromApp}
           autoFocus={!fromApp}
         />
@@ -53,15 +45,13 @@ export function DeviceCode({ kcContext }: Page<"login-oauth2-device-verify-user-
   );
 }
 
-export function Grant({ kcContext }: Page<"login-oauth-grant.ftl">) {
-  const { url, oauth, client } = kcContext;
+export function Grant({ url, oauth, client }: Page<"login-oauth-grant.ftl">) {
   const program = client.name ? sayKey(client.name) : client.clientId;
-  const app = client.attributes["oauth2.device.authorization.grant.enabled"] === "true";
-  const code = app ? heldCode() : null;
+  const app = showsCodes(client);
+  const code = app && heldCode();
   const { tosUri, policyUri } = client.attributes;
   return (
     <Stage
-      kcContext={kcContext}
       title={code ? say("kdsCheckTitle") : say(app ? "kdsConnectTitle" : "kdsGrantTitle", program)}
       lead={code ? say("kdsCheckLead", program) : app ? say("kdsConnectLead", program) : undefined}
       below={

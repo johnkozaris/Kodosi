@@ -4,18 +4,26 @@ import { FingerprintPattern, RotateCw } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
 import { ActionRow, composingKey, SignOutOthers, TextRow } from "../../parts/rows";
-import { quietLink } from "../../parts/text";
+import { CancelAction } from "../../parts/text";
 import { IconTile } from "../../parts/tile";
 import { i18n, say } from "../i18n";
+import type { Page } from "../KcContext";
 import { Stage } from "../stage";
-import type { Page } from "./props";
 
 export const PASSKEY_BUTTON = "authenticateWebAuthnButton";
 
-export function PasskeyForms({ action, known }: { action: string; known?: string[] | undefined }) {
+/** Keycloak's passkey scripts write their result into these forms and send them. */
+export function PasskeyForms({
+  url,
+  authenticators,
+}: {
+  url: { loginAction: string };
+  authenticators?: { authenticators: { credentialId: string }[] } | undefined;
+}) {
+  const known = authenticators?.authenticators ?? [];
   return (
     <>
-      <form id="webauth" action={action} method="post" hidden>
+      <form id="webauth" action={url.loginAction} method="post" hidden>
         <input type="hidden" id="clientDataJSON" name="clientDataJSON" />
         <input type="hidden" id="authenticatorData" name="authenticatorData" />
         <input type="hidden" id="signature" name="signature" />
@@ -23,9 +31,9 @@ export function PasskeyForms({ action, known }: { action: string; known?: string
         <input type="hidden" id="userHandle" name="userHandle" />
         <input type="hidden" id="error" name="error" />
       </form>
-      {!!known?.length && (
+      {known.length > 0 && (
         <form id="authn_select" hidden>
-          {known.map((id) => (
+          {known.map(({ credentialId: id }) => (
             <input key={id} type="hidden" name="authn_use_chk" readOnly value={id} />
           ))}
         </form>
@@ -34,24 +42,34 @@ export function PasskeyForms({ action, known }: { action: string; known?: string
   );
 }
 
-export function Passkey({ kcContext }: Page<"webauthn-authenticate.ftl">) {
-  const { url, authenticators } = kcContext;
+function AskPasskey({ title }: { title: string }) {
   const [asks, setAsks] = useState(false);
+  return (
+    <ActionRow
+      id={PASSKEY_BUTTON}
+      type="button"
+      onClick={() => setAsks(true)}
+      tile={<IconTile tint="copper" icon={<FingerprintPattern />} waits={asks} />}
+      title={title}
+      detail={asks && say("kdsPasskeyWaiting")}
+    />
+  );
+}
+
+function CancelPasskey({ url, children }: { url: { loginAction: string }; children?: string }) {
+  return (
+    <form action={url.loginAction} id="kc-webauthn-settings-form" method="post">
+      <CancelAction id="cancelWebAuthnAIA">{children}</CancelAction>
+    </form>
+  );
+}
+
+export function Passkey(kcContext: Page<"webauthn-authenticate.ftl">) {
   usePasskey({ authButtonId: PASSKEY_BUTTON, kcContext, i18n });
   return (
-    <Stage kcContext={kcContext} title={say("kdsPasskeyTitle")} lead={say("kdsPasskeyLead")}>
-      <ActionRow
-        id={PASSKEY_BUTTON}
-        type="button"
-        onClick={() => setAsks(true)}
-        tile={<IconTile tint="copper" icon={<FingerprintPattern />} waits={asks} />}
-        title={say("kdsPasskeyUse")}
-        detail={asks ? say("kdsPasskeyWaiting") : undefined}
-      />
-      <PasskeyForms
-        action={url.loginAction}
-        known={authenticators.authenticators.map((one) => one.credentialId)}
-      />
+    <Stage title={say("kdsPasskeyTitle")} lead={say("kdsPasskeyLead")}>
+      <AskPasskey title={say("kdsPasskeyUse")} />
+      <PasskeyForms {...kcContext} />
     </Stage>
   );
 }
@@ -63,39 +81,21 @@ function computerName(): string {
   return "";
 }
 
-export function NewPasskey({ kcContext }: Page<"webauthn-register.ftl">) {
+export function NewPasskey(kcContext: Page<"webauthn-register.ftl">) {
   const { url, isSetRetry, isAppInitiatedAction } = kcContext;
-  const [asks, setAsks] = useState(false);
   const name = useRef<HTMLInputElement>(null);
   useNewPasskey({ authButtonId: PASSKEY_BUTTON, kcContext, i18n });
+  // Keycloak's script asks for the name of the passkey in a dialog. The page has a field for it.
   useEffect(() => {
-    const box = window.prompt;
-    window.prompt = (_question, first) => name.current?.value.trim() || first || "";
-    return () => {
-      window.prompt = box;
-    };
+    window.prompt = () => name.current?.value.trim() || say("kdsWayPasskey");
   }, []);
   return (
     <Stage
-      kcContext={kcContext}
       title={say("kdsPasskeyNewTitle")}
       lead={say("kdsPasskeyNewLead")}
-      quiet={kcContext.message?.type === "warning"}
       below={
         !isSetRetry &&
-        isAppInitiatedAction && (
-          <form action={url.loginAction} id="kc-webauthn-settings-form" method="post">
-            <button
-              type="submit"
-              id="cancelWebAuthnAIA"
-              name="cancel-aia"
-              value="true"
-              className={quietLink}
-            >
-              {say("kdsNotNow")}
-            </button>
-          </form>
-        )
+        isAppInitiatedAction && <CancelPasskey url={url}>{say("kdsNotNow")}</CancelPasskey>
       }
     >
       <form id="register" action={url.loginAction} method="post">
@@ -112,15 +112,8 @@ export function NewPasskey({ kcContext }: Page<"webauthn-register.ftl">) {
             document.getElementById(PASSKEY_BUTTON)?.click();
           }}
         />
-        <ActionRow
-          id={PASSKEY_BUTTON}
-          type="button"
-          onClick={() => setAsks(true)}
-          tile={<IconTile tint="copper" icon={<FingerprintPattern />} waits={asks} />}
-          title={say("kdsPasskeyCreate")}
-          detail={asks ? say("kdsPasskeyWaiting") : undefined}
-        />
-        <SignOutOthers shown={!!isAppInitiatedAction} label={say("kdsSignOutOthers")} />
+        <AskPasskey title={say("kdsPasskeyCreate")} />
+        <SignOutOthers shown={isAppInitiatedAction} />
         <input type="hidden" id="clientDataJSON" name="clientDataJSON" />
         <input type="hidden" id="attestationObject" name="attestationObject" />
         <input type="hidden" id="publicKeyCredentialId" name="publicKeyCredentialId" />
@@ -133,28 +126,16 @@ export function NewPasskey({ kcContext }: Page<"webauthn-register.ftl">) {
   );
 }
 
-export function PasskeyFailed({ kcContext }: Page<"webauthn-error.ftl">) {
-  const { url, isAppInitiatedAction, execution } = kcContext;
+export function PasskeyFailed({
+  url,
+  isAppInitiatedAction,
+  execution,
+}: Page<"webauthn-error.ftl">) {
   return (
     <Stage
-      kcContext={kcContext}
       title={say("kdsPasskeyFailedTitle")}
       sign="failed"
-      below={
-        isAppInitiatedAction && (
-          <form action={url.loginAction} id="kc-webauthn-settings-form" method="post">
-            <button
-              type="submit"
-              id="cancelWebAuthnAIA"
-              name="cancel-aia"
-              value="true"
-              className={quietLink}
-            >
-              {say("kdsCancel")}
-            </button>
-          </form>
-        )
-      }
+      below={isAppInitiatedAction && <CancelPasskey url={url} />}
     >
       <form id="kc-error-credential-form" action={url.loginAction} method="post">
         <ActionRow

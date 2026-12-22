@@ -1,48 +1,38 @@
-import { lazy } from "react";
+import { type ComponentType, lazy } from "react";
 
 import { Opening } from "../frame/opening";
 import { say, speak } from "./i18n";
-import type { KcContext } from "./KcContext";
+import type { KcContext, Pages } from "./KcContext";
 import { DeviceCode, Grant } from "./pages/device";
 import { NewPasskey, Passkey, PasskeyFailed } from "./pages/passkey";
-import { Login, LoginPassword, LoginUsername, PasskeyAtName } from "./pages/sign-in";
+import { SignIn } from "./pages/sign-in";
+import { Here } from "./stage";
 
-const AccountActions = lazy(() => import("./AccountActions"));
+// These come with the first load. The others follow when they are needed.
+const first: Pages = {
+  "login.ftl": SignIn,
+  "login-username.ftl": SignIn,
+  "login-password.ftl": SignIn,
+  "login-oauth2-device-verify-user-code.ftl": DeviceCode,
+  "login-oauth-grant.ftl": Grant,
+  "webauthn-authenticate.ftl": Passkey,
+  "webauthn-register.ftl": NewPasskey,
+  "webauthn-error.ftl": PasskeyFailed,
+};
+const MorePages = lazy(() => import("./more-pages"));
 
 export default function KcPage({ kcContext }: { kcContext: KcContext }) {
   speak(kcContext);
+  const Shown = (first[kcContext.pageId] ?? MorePages) as ComponentType<KcContext>;
   return (
     <Opening
       problem={say("kdsErrorTitle")}
       action={say("kdsBackToSignIn")}
       href={kcContext.url.loginRestartFlowUrl || kcContext.url.loginUrl}
     >
-      <Route kcContext={kcContext} />
+      <Here value={kcContext}>
+        <Shown {...kcContext} />
+      </Here>
     </Opening>
   );
-}
-
-function Route({ kcContext }: { kcContext: KcContext }) {
-  switch (kcContext.pageId) {
-    case "login.ftl":
-      return <Login kcContext={kcContext} />;
-    case "login-username.ftl":
-      return <LoginUsername kcContext={kcContext} />;
-    case "login-password.ftl":
-      return <LoginPassword kcContext={kcContext} />;
-    case "login-oauth2-device-verify-user-code.ftl":
-      return <DeviceCode kcContext={kcContext} />;
-    case "login-oauth-grant.ftl":
-      return <Grant kcContext={kcContext} />;
-    case "webauthn-authenticate.ftl":
-      return <Passkey kcContext={kcContext} />;
-    case "login-passkeys-conditional-authenticate.ftl":
-      return <PasskeyAtName kcContext={kcContext} />;
-    case "webauthn-register.ftl":
-      return <NewPasskey kcContext={kcContext} />;
-    case "webauthn-error.ftl":
-      return <PasskeyFailed kcContext={kcContext} />;
-    default:
-      return <AccountActions kcContext={kcContext} />;
-  }
 }

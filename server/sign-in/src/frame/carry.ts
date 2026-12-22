@@ -1,5 +1,5 @@
 import { CARRY_FRESH_MS, CARRY_KEY } from "./carry-storage";
-import { still } from "./motion";
+import { play, springSoft, still } from "./motion";
 
 interface Carry {
   t: number;
@@ -67,4 +67,11 @@ export function handOver(shell: Element | null, cursor: Box | null, title: strin
 
 export function dropDrawn() {
   document.getElementById("carry")?.remove();
+}
+
+export function fadeDrawn() {
+  const drawn = document.getElementById("carry");
+  if (!drawn) return;
+  const fade = play(drawn, [{ opacity: 1 }, { opacity: 0 }], springSoft, { fill: "forwards" });
+  void fade.finished.finally(() => drawn.remove());
 }

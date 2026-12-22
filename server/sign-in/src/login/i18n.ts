@@ -2550,6 +2550,19 @@ export function nameLabel(realm: {
   return say(realm.registrationEmailAsUsername ? "kdsEmail" : "kdsUsernameOrEmail");
 }
 
+const FIELDS: Record<string, Key> = {
+  firstName: "kdsFirstName",
+  lastName: "kdsLastName",
+  email: "kdsEmail",
+  username: "kdsUsername",
+};
+
+/** The label of a field of a person's profile. A realm can have fields of its own. */
+export function fieldLabel(name: string, label: string): string {
+  const key = FIELDS[name];
+  return key ? say(key) : sayKey(label);
+}
+
 /** Whether a text of Keycloak is the message with this key. */
 export function isMessage(text: string | undefined, key: Key): boolean {
   return !!text && (text === key || plain(text) === plain(say(key)));

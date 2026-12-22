@@ -5,6 +5,7 @@ import { createRoot } from "react-dom/client";
 
 import { loadWords, wordsOf } from "./account/words";
 import { Unavailable, Waiting } from "./frame/opening";
+import { speak } from "./login/i18n";
 import KcPage from "./login/KcPage";
 
 const root = createRoot(document.getElementById("root") as HTMLElement);
@@ -18,6 +19,12 @@ if (kcContext?.themeType === "login") {
   );
 } else if (kcContext) {
   const AGAIN = "kodosi.again";
+  speak({
+    ...kcContext,
+    realm: { internationalizationEnabled: true },
+    locale: { currentLanguageTag: kcContext.locale || "en", supported: [] },
+    "x-keycloakify": { messages: {} },
+  });
   root.render(<Waiting />);
   void Promise.all([import("./account/KcPage"), loadWords(kcContext.locale)]).then(
     ([{ default: AccountPage }]) => {

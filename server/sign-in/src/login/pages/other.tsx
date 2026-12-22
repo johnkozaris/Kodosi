@@ -6,8 +6,10 @@ import UserProfileFormFields from "keycloakify/login/UserProfileFormFields";
 import type { KcContext } from "../KcContext";
 import { Stage } from "../stage";
 
-const { useI18n: useOwnWords, ofTypeI18n } = i18nBuilder.build();
-type OwnWords = typeof ofTypeI18n;
+// These pages say Keycloak's words, which Keycloakify has in every language but Korean.
+const { useI18n, ofTypeI18n } = i18nBuilder
+  .withExtraLanguages({ ko: { label: "한국어", getMessages: () => import("../ko") } })
+  .build();
 
 function Frame({
   kcContext,
@@ -18,13 +20,13 @@ function Frame({
   displayMessage = true,
   displayInfo,
   children,
-}: TemplateProps<KcContext, OwnWords>) {
+}: TemplateProps<KcContext, typeof ofTypeI18n>) {
   return (
     <Stage
-      kcContext={kcContext}
-      {...(documentTitle ? { tab: documentTitle } : {})}
+      tab={documentTitle}
       title={headerNode}
       quiet={!displayMessage}
+      warns={!kcContext.isAppInitiatedAction}
       wide
       below={
         (socialProvidersNode || (displayInfo && infoNode)) && (
@@ -40,25 +42,12 @@ function Frame({
   );
 }
 
-export default function Other({
-  kcContext,
-}: {
-  kcContext: Exclude<
-    KcContext,
-    {
-      pageId:
-        | "turnstile-form.ftl"
-        | "turnstile-registration-form.ftl"
-        | "kodosi-email.ftl"
-        | "kodosi-code.ftl";
-    }
-  >;
-}) {
-  const { i18n: own } = useOwnWords({ kcContext });
+export default function Other(kcContext: Parameters<typeof DefaultPage>[0]["kcContext"]) {
+  const { i18n } = useI18n({ kcContext });
   return (
     <DefaultPage
       kcContext={kcContext}
-      i18n={own}
+      i18n={i18n}
       classes={{}}
       Template={Frame}
       doUseDefaultCss={false}

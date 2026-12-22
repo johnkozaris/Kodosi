@@ -25,7 +25,7 @@ import { Shell } from "../frame/shell";
 import { BrandMark } from "../parts/brands";
 import { cn } from "../parts/cn";
 import { ActionRow, composingKey, ItemRow, RowAction, RowIcon, rule } from "../parts/rows";
-import { Note, quietLink } from "../parts/text";
+import { Note, QuietButton } from "../parts/text";
 import { IconTile, type Tint } from "../parts/tile";
 import {
   type AccountService,
@@ -83,9 +83,7 @@ function Group({
       <Shell ref={shell} carries={!!first} busy={!!busy}>
         {children}
       </Shell>
-      <div aria-live="polite">
-        {note && <Note tone="danger" text={note} id={noteId ?? `${id}-note`} />}
-      </div>
+      <div aria-live="polite">{note && <Note text={note} id={noteId ?? `${id}-note`} />}</div>
       {under && <div className="mt-3 flex justify-center">{under}</div>}
     </section>
   );
@@ -415,9 +413,7 @@ export function SignedIn({
       note={note}
       under={
         others.length > 1 && (
-          <button
-            type="button"
-            className={quietLink}
+          <QuietButton
             disabled={busy}
             onClick={() =>
               void end(
@@ -427,7 +423,7 @@ export function SignedIn({
             }
           >
             {say("signOutOthers")}
-          </button>
+          </QuietButton>
         )
       }
     >

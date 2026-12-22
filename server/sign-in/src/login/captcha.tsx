@@ -1,19 +1,22 @@
 import { RotateCw, TriangleExclamationPoint } from "lucide-react";
-import { type SubmitEvent, useCallback, useEffect, useRef, useState } from "react";
+import { type SubmitEvent, useEffect, useEffectEvent, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 
 import { cn } from "../parts/cn";
 import { RowAction, rule } from "../parts/rows";
 import { isMessage, say } from "./i18n";
 import type { KcContext } from "./KcContext";
 
-interface PersonCheck {
+interface Config {
   service: "recaptcha" | "turnstile";
   siteKey: string;
   action?: string | undefined;
   language?: string | undefined;
+  /** Whether the service draws a box. reCAPTCHA can also ask when the button is pressed. */
   widget: boolean;
 }
 
+/** What Keycloak's reCAPTCHA and the two Turnstile providers put into a page. */
 interface Given {
   recaptchaRequired?: boolean;
   recaptchaVisible?: boolean;
@@ -26,7 +29,6 @@ interface Given {
   captchaSiteKey?: string;
   captchaAction?: string;
   captchaLanguage?: string;
-  scripts?: string[];
 }
 
 const SCRIPTS = {
@@ -40,6 +42,7 @@ const OWN_SCRIPT = {
 const PASSED = "kodosiPersonPassed";
 const FAILED = "kodosiPersonFailed";
 const LAPSED = "kodosiPersonLapsed";
+// After this, a form goes without the answer, and Keycloak decides.
 const PATIENCE_MS = 8000;
 
 const REFUSALS = [
@@ -51,22 +54,12 @@ const REFUSALS = [
   "turnstileIpBlocked",
 ] as const;
 
+/** Scripts that put a widget into Keycloak's own pages. Ours has a place for it. */
 export function isInjection(src: string): boolean {
   return /\/turnstile-injector\.js([?#]|$)/.test(src) || /\/config\.js\?(.*&)?siteKey=/.test(src);
 }
 
-function injectedKey(scripts: string[] | undefined): string | null {
-  for (const src of scripts ?? []) {
-    if (!isInjection(src)) continue;
-    try {
-      const key = new URL(src, location.href).searchParams.get("siteKey");
-      if (key) return key;
-    } catch {}
-  }
-  return null;
-}
-
-function personCheckOf(kcContext: object): PersonCheck | null {
+function configOf(kcContext: KcContext): Config | null {
   const given = kcContext as Given;
   if (given.recaptchaRequired && given.recaptchaSiteKey)
     return {
@@ -85,122 +78,116 @@ function personCheckOf(kcContext: object): PersonCheck | null {
       language: given.captchaLanguage,
       widget: true,
     };
-  const injected = injectedKey(given.scripts);
-  if (injected) return { service: "turnstile", siteKey: injected, widget: true };
+  for (const src of kcContext.scripts?.filter(isInjection) ?? []) {
+    const siteKey = new URL(src, location.href).searchParams.get("siteKey");
+    if (siteKey) return { service: "turnstile", siteKey, widget: true };
+  }
   return null;
 }
 
-interface Widgets {
-  turnstile?: { reset(target?: string | HTMLElement): void };
-  grecaptcha?: { reset(id?: number): void };
-}
+export type PersonCheck = ReturnType<typeof usePersonCheck>;
 
-export function usePersonCheck(kcContext: KcContext, form: string) {
-  const config = personCheckOf(kcContext);
-  const [passed, setPassed] = useState(!config?.widget);
-  const [failed, setFailed] = useState(false);
-  const [held, setHeld] = useState(false);
-  const [retried, setRetried] = useState(false);
-  const free = useRef(false);
+/**
+ * The check that a person sends the form. A form that is sent earlier is held until the answer is
+ * there. With `atOnce`, the form goes by itself then.
+ */
+export function usePersonCheck(kcContext: KcContext, form: string, { atOnce = false } = {}) {
+  const { message, scripts } = kcContext;
+  const [config] = useState(() => configOf(kcContext));
   const service = config?.service;
-  const widget = !!config?.widget;
-  const given = (kcContext as Given).scripts;
+  const [phase, setPhase] = useState<"open" | "held" | "passed" | "failed">(
+    config?.widget ? "open" : "passed",
+  );
+  const refused =
+    message?.type === "error" && REFUSALS.some((key) => isMessage(message.summary, key));
+  const [retried, setRetried] = useState(false);
+  const stopped = refused && !retried;
+
+  const send = useEffectEvent(() => {
+    (document.getElementById(form) as HTMLFormElement | null)?.requestSubmit();
+  });
+  const pass = useEffectEvent(() => {
+    const goes = phase === "held" || (atOnce && !stopped);
+    // The form asks `hold` again when it goes, so the answer must be known before.
+    flushSync(() => setPhase("passed"));
+    if (goes) send();
+  });
 
   useEffect(() => {
-    if (!held) return;
-    const timer = window.setTimeout(
-      () => {
-        free.current = true;
-        setHeld(false);
-        (document.getElementById(form) as HTMLFormElement | null)?.requestSubmit();
-      },
-      passed ? 0 : PATIENCE_MS,
-    );
+    if (phase !== "held") return;
+    const timer = window.setTimeout(() => pass(), PATIENCE_MS);
     return () => clearTimeout(timer);
-  }, [held, passed, form]);
-
-  const again = useCallback(() => {
-    const names = window as unknown as Widgets;
-    setFailed(false);
-    setPassed(false);
-    if (service === "turnstile") names.turnstile?.reset();
-    else names.grecaptcha?.reset();
-  }, [service]);
-
-  const hold = (event: SubmitEvent) => {
-    if (passed || free.current) {
-      free.current = false;
-      return false;
-    }
-    event.preventDefault();
-    if (failed) again();
-    setHeld(true);
-    return true;
-  };
+  }, [phase]);
 
   useEffect(() => {
     if (!service) return;
-    const names = window as unknown as Record<string, unknown>;
-    names[PASSED] = () => {
-      setFailed(false);
-      setPassed(true);
+    const names = {
+      [PASSED]: () => pass(),
+      [FAILED]: () => setPhase("failed"),
+      [LAPSED]: () => setPhase("open"),
+      onSubmitRecaptcha: () => send(),
     };
-    names[FAILED] = () => {
-      setPassed(false);
-      setFailed(true);
-      setHeld(false);
+    Object.assign(window, names);
+    const own = OWN_SCRIPT[service];
+    const listening = new AbortController();
+    const blocked = ({ target }: Event) => {
+      if (target instanceof HTMLScriptElement && own.test(target.src)) pass();
     };
-    names[LAPSED] = () => setPassed(false);
-    names.onSubmitRecaptcha = () =>
-      (document.getElementById(form) as HTMLFormElement | null)?.requestSubmit();
-    let own: HTMLScriptElement | undefined;
-    if (!given?.some((src) => OWN_SCRIPT[service].test(src))) {
-      own = document.createElement("script");
-      own.src = SCRIPTS[service];
-      own.async = true;
-      document.head.appendChild(own);
-    }
-    const patience = widget
-      ? window.setTimeout(() => {
-          if (!names.grecaptcha && !names.turnstile) setPassed(true);
-        }, PATIENCE_MS)
-      : 0;
+    window.addEventListener("error", blocked, { capture: true, signal: listening.signal });
+    const patience = window.setTimeout(() => {
+      if (!widget()) pass();
+    }, PATIENCE_MS);
+    const script = document.createElement("script");
+    script.src = SCRIPTS[service];
+    script.async = true;
+    if (!scripts?.some((src) => own.test(src))) document.head.appendChild(script);
     return () => {
+      listening.abort();
       clearTimeout(patience);
-      own?.remove();
-      delete names[PASSED];
-      delete names[FAILED];
-      delete names[LAPSED];
-      delete names.onSubmitRecaptcha;
+      script.remove();
     };
-  }, [service, widget, form, given]);
+  }, [service, scripts]);
 
-  const { message } = kcContext;
-  const refused =
-    message?.type === "error" && REFUSALS.some((key) => isMessage(message.summary, key));
-  const problem = failed
-    ? say("kdsCheckFailed")
-    : refused && !retried
-      ? message.summary
-      : undefined;
-  const retry = () => {
-    setRetried(true);
-    again();
+  return {
+    config,
+    waits: phase === "held" || (atOnce && phase === "open"),
+    refused,
+    /** Keycloak refused the last answer, and the person has not asked for a new check. */
+    stopped,
+    problem: phase === "failed" ? say("kdsCheckFailed") : stopped ? message.summary : undefined,
+    /** Holds the form back until the answer is there. */
+    hold: (event: SubmitEvent) => {
+      if (phase === "passed") return;
+      event.preventDefault();
+      if (phase === "failed") widget()?.reset();
+      setPhase("held");
+    },
+    release: () => setPhase((now) => (now === "held" ? "open" : now)),
+    retry: () => {
+      setRetried(true);
+      setPhase((now) => (now === "held" ? now : "open"));
+      widget()?.reset();
+    },
   };
-
-  return { config, passed, held, hold, failed, refused, retried, problem, retry };
 }
 
-export function askOnPress(config: PersonCheck | null) {
-  if (!config || config.widget || config.service !== "recaptcha") return {};
+function widget(): { reset(): void } | undefined {
+  const { turnstile, grecaptcha } = window as unknown as Record<string, { reset(): void }>;
+  return turnstile ?? grecaptcha;
+}
+
+/** A check without a box runs when this button is pressed. */
+export function askOnPress({ config }: PersonCheck) {
+  if (!config || config.widget) return {};
   return {
     "data-sitekey": config.siteKey,
     "data-callback": "onSubmitRecaptcha",
     "data-action": config.action,
+    className: "g-recaptcha",
   };
 }
 
-export function PersonCheckRow({ check }: { check: ReturnType<typeof usePersonCheck> }) {
+export function PersonCheckRow({ check }: { check: PersonCheck }) {
   const { config, problem } = check;
   const box = useRef<HTMLDivElement>(null);
   const [shown, setShown] = useState(false);
@@ -218,6 +205,7 @@ export function PersonCheckRow({ check }: { check: ReturnType<typeof usePersonCh
   }, []);
 
   if (!config?.widget) return null;
+  const turnstile = config.service === "turnstile";
   return (
     <fieldset aria-label={say("kdsNotRobot")} className={cn("min-w-0", (shown || problem) && rule)}>
       <div className={cn(shown && "flex justify-center px-3 py-3")}>
@@ -225,34 +213,21 @@ export function PersonCheckRow({ check }: { check: ReturnType<typeof usePersonCh
           ref={box}
           className={cn(
             "max-w-full overflow-hidden rounded-md",
-            config.service === "turnstile" && !look.small && "w-full",
+            turnstile && !look.small && "w-full",
           )}
         >
-          {config.service === "recaptcha" ? (
-            <div
-              className="g-recaptcha"
-              data-sitekey={config.siteKey}
-              data-action={config.action}
-              data-theme={look.theme}
-              data-size={look.small ? "compact" : "normal"}
-              data-callback={PASSED}
-              data-expired-callback={LAPSED}
-              data-error-callback={FAILED}
-            />
-          ) : (
-            <div
-              className="cf-turnstile"
-              data-sitekey={config.siteKey}
-              data-action={config.action}
-              data-language={config.language}
-              data-theme={look.theme}
-              data-size={look.small ? "compact" : "flexible"}
-              data-appearance="interaction-only"
-              data-callback={PASSED}
-              data-expired-callback={LAPSED}
-              data-error-callback={FAILED}
-            />
-          )}
+          <div
+            className={turnstile ? "cf-turnstile" : "g-recaptcha"}
+            data-sitekey={config.siteKey}
+            data-action={config.action}
+            data-language={config.language}
+            data-theme={look.theme}
+            data-size={look.small ? "compact" : turnstile ? "flexible" : "normal"}
+            data-appearance={turnstile ? "interaction-only" : undefined}
+            data-callback={PASSED}
+            data-expired-callback={LAPSED}
+            data-error-callback={FAILED}
+          />
         </div>
       </div>
       {problem && (

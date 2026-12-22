@@ -12,8 +12,8 @@ import type { ReactNode } from "react";
 import { ActionRow } from "../../parts/rows";
 import { IconTile, type Tint } from "../../parts/tile";
 import { say, sayKey, valueIn } from "../i18n";
+import type { Page } from "../KcContext";
 import { Stage } from "../stage";
-import type { Page } from "./props";
 
 function wayOf(name: string): { title: string; icon: ReactNode; tint: Tint } {
   if (/webauthn|passkey/.test(name))
@@ -27,10 +27,9 @@ function wayOf(name: string): { title: string; icon: ReactNode; tint: Tint } {
   return { title: sayKey(name), icon: <KeyRound />, tint: "graphite" };
 }
 
-export function Ways({ kcContext }: Page<"select-authenticator.ftl">) {
-  const { url, auth } = kcContext;
+export function Ways({ url, auth }: Page<"select-authenticator.ftl">) {
   return (
-    <Stage kcContext={kcContext} title={say("kdsWaysTitle")}>
+    <Stage title={say("kdsWaysTitle")}>
       <form id="kc-select-credential-form" action={url.loginAction} method="post">
         {auth.authenticationSelections.map((selection) => {
           const way = wayOf(selection.displayName);
@@ -57,7 +56,7 @@ function duplicateOf(said: string | undefined): { detail: string; value: string 
   return { detail: "email", value: "" };
 }
 
-export function LinkAccount({ kcContext }: Page<"login-idp-link-confirm.ftl">) {
+export function LinkAccount(kcContext: Page<"login-idp-link-confirm.ftl">) {
   const { url, idpAlias, message } = kcContext;
   const service = (kcContext as { idpDisplayName?: string }).idpDisplayName || idpAlias;
   const { detail, value } = duplicateOf(message?.summary);
@@ -84,7 +83,6 @@ export function LinkAccount({ kcContext }: Page<"login-idp-link-confirm.ftl">) {
   );
   return (
     <Stage
-      kcContext={kcContext}
       {...(taken ? { tab: say("kdsHandleTakenTab") } : {})}
       title={
         taken ? (
@@ -111,8 +109,12 @@ export function LinkAccount({ kcContext }: Page<"login-idp-link-confirm.ftl">) {
   );
 }
 
-export function ReplaceLink({ kcContext }: Page<"login-idp-link-confirm-override.ftl">) {
-  const { url, idpDisplayName, brokerContext, message } = kcContext;
+export function ReplaceLink({
+  url,
+  idpDisplayName,
+  brokerContext,
+  message,
+}: Page<"login-idp-link-confirm-override.ftl">) {
   const linked = valueIn(
     message?.summary,
     "federatedIdentityConfirmOverrideMessage",
@@ -124,7 +126,6 @@ export function ReplaceLink({ kcContext }: Page<"login-idp-link-confirm-override
   const next = brokerContext?.username;
   return (
     <Stage
-      kcContext={kcContext}
       title={say("kdsReplaceTitle", idpDisplayName)}
       lead={linked ? say("kdsReplaceLead", linked) : say("kdsReplaceLeadPlain", idpDisplayName)}
       quiet
