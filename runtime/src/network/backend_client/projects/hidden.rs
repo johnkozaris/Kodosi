@@ -156,11 +156,7 @@ impl BackendClient {
         credentials: &Credentials,
         hidden: Hidden,
     ) -> Result<Option<Uuid>> {
-        let list: Value = self
-            .inner
-            .http
-            .device(Method::GET, "api/projects", credentials, None)
-            .await?;
+        let list: Value = credentials.device().get("api/projects").await?;
         list.get(hidden.field())
             .and_then(Value::as_str)
             .map(|project| {
@@ -279,10 +275,9 @@ impl BackendClient {
         let id = Uuid::now_v7();
         let mut project = json!({"id":id,"name":hidden.name()});
         project[hidden.field()] = json!(true);
-        let created = self
-            .inner
-            .http
-            .device::<Value>(Method::POST, "api/projects", credentials, Some(project))
+        let created = credentials
+            .device()
+            .tell(Method::POST, "api/projects", project)
             .await;
         match created {
             Ok(_) => Ok(id),

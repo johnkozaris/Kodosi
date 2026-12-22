@@ -45,8 +45,17 @@ meanwhile goes nowhere.
 
 There are two builds. `host` is a computer: it runs sessions, agents and the canvas, and serves the
 apps and commands on it. `phone` only views other computers, and talks with Dosi. What only one of
-them has stands in `runtime/computer` or `runtime/phone`; everything else is the same code. A
-session has one interface ([terminal/mod.rs](../runtime/src/terminal/mod.rs)), wherever it runs.
+them has stands in [computer](../runtime/src/runtime/computer) or
+[phone](../runtime/src/runtime/phone); everything else is the same code. A session has one interface
+([terminal/mod.rs](../runtime/src/terminal/mod.rs)), wherever it runs. What this device knows of a
+session on another computer comes from three sources: the server's list, what the session said last,
+and the view that follows it. Its entry in the list is worked out from them each time.
+
+Clients send commands and hear events. Both are typed in the runtime
+([protocol](../runtime/src/protocol)), and their contract file is written from these types. A command
+ends in one of three ways: it worked, it worked and brought something back, or it failed with words
+for the person and what the failure means. News go to every client, an answer only to the one who
+asked.
 
 ## Sessions
 
@@ -96,6 +105,13 @@ Kodosi works with agents only through their own CLIs and their extension or serv
 types an agent's command into a shell, gives it a short note and the `kodosi` skills, and leaves
 execution, permissions, settings, and conversations with the provider. Whatever Kodosi changes in an
 agent's own folders while it runs, it restores when it stops.
+
+What a computer knows about an agent stands in one description for each agent
+(`runtime/src/agents/host/known/`): how it is installed and updated, the words that start it in each
+mode and how to read them back, the lines that change it while it runs, its models, its plan, and how
+it gets the note. The launcher is the only part that asks the agents' programs and the shell. It
+keeps each answer until the answer is old or the program changed, and everybody who asks at the same
+time gets the same one. A new agent is one more description.
 
 The chat is a second view of a session. Each supported agent reports structured events through its
 native interface (a plugin, an extension, an app server, or the Agent Client Protocol), and

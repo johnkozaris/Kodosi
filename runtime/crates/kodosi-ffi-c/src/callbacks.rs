@@ -1,13 +1,8 @@
+//! The calls into the app. None runs after the runtime, the view or the watch it belongs to has ended.
+
 use std::cell::RefCell;
 
-use super::{
-    Arc, CancellationToken, Condvar, HashMap, KODOSI_FFI_OK, KODOSI_MAX_FRAME_BYTES,
-    KODOSI_TERMINAL_CONTROL_MAX_BYTES, KODOSI_TERMINAL_SNAPSHOT_MAX_BYTES, KodosiCallbacks, Mutex,
-    MutexGuard, Uuid, c_void,
-    subscriptions::{SubscriptionState, Subscriptions},
-    terminal,
-    video::Watch,
-};
+use super::{video::Watch, *};
 
 thread_local! {
     static CALLBACK_GATES: RefCell<Vec<*const Gate>> = const { RefCell::new(Vec::new()) };
@@ -24,20 +19,18 @@ impl UserData {
 }
 
 pub(super) fn lock<T>(value: &Mutex<T>) -> MutexGuard<'_, T> {
-    value
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
+    value.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 #[derive(Default)]
 pub(super) struct Gate {
-    pub(super) state: Mutex<GateState>,
+    state: Mutex<GateState>,
     idle: Condvar,
 }
 #[derive(Default)]
-pub(super) struct GateState {
+struct GateState {
     closed: bool,
-    pub(super) active: usize,
+    active: usize,
 }
 pub(super) struct Permit<'a>(&'a Gate);
 impl Gate {
@@ -47,7 +40,6 @@ impl Gate {
             return None;
         }
         state.active += 1;
-        drop(state);
         Some(Permit(self))
     }
     pub(super) fn close(&self) {
@@ -58,14 +50,11 @@ impl Gate {
         state.closed && state.active == 0
     }
     pub(super) fn wait(&self) {
-        let mut state = lock(&self.state);
-        while state.active != 0 {
-            state = self
-                .idle
-                .wait(state)
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-        }
-        drop(state);
+        let idle = self
+            .idle
+            .wait_while(lock(&self.state), |state| state.active != 0)
+            .unwrap_or_else(PoisonError::into_inner);
+        drop(idle);
     }
 }
 impl Drop for Permit<'_> {
@@ -102,36 +91,35 @@ pub(super) struct State {
     pub(super) subscriptions: Mutex<Subscriptions>,
     pub(super) watches: Mutex<HashMap<Uuid, Arc<Watch>>>,
 }
+fn id_in(value: &Value, name: &str) -> Option<Uuid> {
+    Uuid::parse_str(value.get(name)?.as_str()?).ok()
+}
+
 impl State {
-    pub(super) fn catalog(&self, snapshot: &serde_json::Value) {
-        let Some(sessions) = snapshot
-            .get("sessions")
-            .and_then(serde_json::Value::as_array)
-        else {
-            return;
-        };
-        let sessions = sessions
-            .iter()
-            .filter_map(|session| {
-                session
-                    .get("id")
-                    .and_then(serde_json::Value::as_str)
-                    .and_then(|id| Uuid::parse_str(id).ok())
-            })
-            .collect();
-        lock(&self.subscriptions).catalog(sessions);
+    pub(super) fn new(callbacks: KodosiCallbacks, userdata: UserData) -> Self {
+        Self {
+            callbacks,
+            userdata,
+            gate: Gate::default(),
+            serial: Mutex::default(),
+            cancel: CancellationToken::new(),
+            subscriptions: Mutex::default(),
+            watches: Mutex::default(),
+        }
     }
+
     pub(super) fn subscription(
         &self,
         session: Uuid,
         id: &str,
         generation: u64,
-    ) -> Option<Arc<SubscriptionState>> {
+    ) -> Result<Arc<SubscriptionState>, i32> {
         lock(&self.subscriptions)
             .entries
             .get(&session)
             .filter(|entry| entry.matches(id, generation) && !entry.cancel.is_cancelled())
             .cloned()
+            .ok_or(KODOSI_FFI_STALE_SUBSCRIPTION)
     }
     pub(super) fn remove(&self, session: Uuid, token: &Arc<SubscriptionState>) {
         lock(&self.subscriptions).remove_if(session, |entry| Arc::ptr_eq(entry, token));
@@ -141,26 +129,21 @@ impl State {
         subscription: Option<&SubscriptionState>,
         action: impl FnOnce() -> R,
     ) -> Option<R> {
-        let _serial = match subscription {
-            Some(subscription) => lock(&subscription.serial),
-            None => lock(&self.serial),
-        };
+        let _serial = lock(subscription.map_or(&self.serial, |view| &view.serial));
         let _permit = self.gate.enter()?;
-        let _subscription = if let Some(subscription) = subscription {
-            Some(subscription.gate.enter()?)
-        } else {
-            None
+        let _subscription = match subscription {
+            Some(subscription) => Some(subscription.gate.enter()?),
+            None => None,
         };
         let _scope = CallbackScope::enter(&self.gate);
         Some(action())
     }
-    pub(super) fn event(&self, mut event: serde_json::Value) {
-        kodosi_runtime::text::render(&mut event, kodosi_runtime::text::language());
-        let event = &event;
-        let Ok(bytes) = serde_json::to_vec(event) else {
+    pub(super) fn event(&self, mut event: Value) {
+        text::render(&mut event, text::language());
+        let Ok(bytes) = serde_json::to_vec(&event) else {
             return;
         };
-        let kind = event.get("type").and_then(serde_json::Value::as_str);
+        let kind = event.get("type").and_then(Value::as_str);
         if bytes.len() > KODOSI_MAX_FRAME_BYTES {
             tracing::warn!(
                 kind,
@@ -169,18 +152,18 @@ impl State {
             );
             return;
         }
-        if kind == Some("sessions.snapshot") {
-            self.catalog(event);
+        if kind == Some("sessions.snapshot")
+            && let Some(sessions) = event.get("sessions").and_then(Value::as_array)
+        {
+            let sessions = sessions.iter().filter_map(|session| id_in(session, "id"));
+            lock(&self.subscriptions).catalog(sessions.collect());
         }
         if kind.is_some_and(|kind| kind.starts_with("term.") && kind != "term.notification")
-            && let Some(session) = event
-                .get("sessionId")
-                .and_then(serde_json::Value::as_str)
-                .and_then(|id| Uuid::parse_str(id).ok())
+            && let Some(session) = id_in(&event, "sessionId")
         {
             let entry = lock(&self.subscriptions).entries.get(&session).cloned();
             if let Some(entry) = entry {
-                self.send_control(&entry, event);
+                self.send_control(&entry, &event);
             }
         }
         if let Some(callback) = self.callbacks.on_event {
@@ -189,11 +172,11 @@ impl State {
             });
         }
     }
-    pub(super) fn control(&self, subscription: &SubscriptionState, mut payload: serde_json::Value) {
-        kodosi_runtime::text::render(&mut payload, kodosi_runtime::text::language());
+    pub(super) fn control(&self, subscription: &SubscriptionState, mut payload: Value) {
+        text::render(&mut payload, text::language());
         self.send_control(subscription, &payload);
     }
-    fn send_control(&self, subscription: &SubscriptionState, payload: &serde_json::Value) {
+    fn send_control(&self, subscription: &SubscriptionState, payload: &Value) {
         let Ok(bytes) = serde_json::to_vec(payload) else {
             return;
         };
@@ -271,13 +254,8 @@ impl State {
     pub(super) fn close(&self) {
         self.gate.close();
         self.cancel.cancel();
-        let entries: Vec<_> = lock(&self.subscriptions)
-            .entries
-            .drain()
-            .map(|(_, value)| value)
-            .collect();
-        for entry in entries {
-            entry.retire();
+        for (_, subscription) in lock(&self.subscriptions).entries.drain() {
+            subscription.retire();
         }
         for (_, watch) in lock(&self.watches).drain() {
             watch.retire();

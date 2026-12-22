@@ -7,17 +7,17 @@ use std::{
     sync::Arc,
 };
 
-use serde_json::Value;
-use tokio::sync::{mpsc, oneshot, watch};
+use tokio::sync::{oneshot, watch};
 use uuid::Uuid;
 
-use super::{MAX_JOBS, MAX_SESSIONS, Origin, Runtime, RuntimeHandle, entry, events, saver, target};
+use super::{MAX_JOBS, MAX_SESSIONS, Origin, Runtime, RuntimeHandle, entry, saver, target};
 use crate::{
-    Command, Config, Error, Result,
-    dosi::{Chat, Output},
+    Command, Config, Error, EventBody, Result,
+    dosi::Chat,
     local_host::{HostDescription, HostLock, LocalServer},
     network::{BackendClient, RemoteSession},
     protocol::{SessionEntry, SessionStatus},
+    steps::Step,
 };
 use local::{Local, remove_files};
 
@@ -40,8 +40,6 @@ mod restart;
 pub(super) mod restore;
 mod terminal;
 mod wake;
-
-pub(crate) use publish::not_published;
 
 pub(super) type Dosi = crate::dosi::Engine;
 
@@ -112,7 +110,7 @@ impl Here {
     pub(super) fn unopened(config: Config) -> (Self, Dosi) {
         let root = config.data_root.clone();
         let launcher = launcher(&config);
-        let dosi = dosi_engine(&config, &launcher).0;
+        let dosi = dosi_engine(&config, &launcher);
         let services = crate::canvas::CanvasServices::new(&root, true, watch::channel(None).1);
         let restore = restore::Restore::load(&root);
         let links = crate::chat::Links::unserved();
@@ -121,9 +119,9 @@ impl Here {
         (here, dosi)
     }
 
-    /// Everything that happens here reaches the runtime in other ways.
-    pub(super) async fn hear(&mut self) -> std::convert::Infallible {
-        std::future::pending().await
+    /// What Dosi's agent does.
+    pub(super) async fn hear(&mut self, dosi: &mut Dosi) -> Step<Dosi> {
+        dosi.next().await
     }
 
     pub(super) const fn due(&self) -> Option<tokio::time::Instant> {
@@ -157,10 +155,7 @@ fn launcher(config: &Config) -> Arc<crate::agents::Launcher> {
     ))
 }
 
-fn dosi_engine(
-    config: &Config,
-    launcher: &Arc<crate::agents::Launcher>,
-) -> (Dosi, mpsc::Receiver<crate::dosi::Message>) {
+fn dosi_engine(config: &Config, launcher: &Arc<crate::agents::Launcher>) -> Dosi {
     crate::dosi::Engine::load(
         &config.data_root,
         &config.home,
@@ -178,7 +173,7 @@ pub(super) async fn open(
     network: &BackendClient,
     handle: &RuntimeHandle,
     clients: watch::Sender<usize>,
-) -> Result<(Here, Dosi, mpsc::Receiver<crate::dosi::Message>, Door)> {
+) -> Result<(Here, Dosi, Door)> {
     let root = config.data_root.clone();
     let lock = crate::local_host::lock_data_root(&root).await?;
     let launcher = launcher(&config);
@@ -195,7 +190,7 @@ pub(super) async fn open(
     crate::canvas::close_left(&root).await;
     restore.keep_returning(&root).await;
     remove_files(crate::terminal::pictures_root(&root)).await;
-    let (dosi, dosi_messages) = dosi_engine(&config, &launcher);
+    let dosi = dosi_engine(&config, &launcher);
     let services = crate::canvas::CanvasServices::new(&root, config.isolated, network.owner());
     services.desktop.connect(network);
     let links = crate::chat::Links::serve(&root).await;
@@ -214,7 +209,7 @@ pub(super) async fn open(
         server: Some(server),
         _lock: lock,
     };
-    Ok((here, dosi, dosi_messages, door))
+    Ok((here, dosi, door))
 }
 
 impl Runtime {
@@ -239,8 +234,8 @@ impl Runtime {
         self.start_waiting_restores();
     }
 
-    pub(super) const fn heard_here(&mut self, heard: std::convert::Infallible) {
-        match heard {}
+    pub(super) fn heard_here(&mut self, step: Step<Dosi>) {
+        step(&mut self.dosi);
     }
 
     pub(super) fn waits_here(&mut self, _session: &str, _wait: crate::terminal::Waiting) {}
@@ -261,7 +256,7 @@ impl Runtime {
         self.stop_locals().await;
         self.here.links.shutdown().await;
         self.stop_dosi_canvas().await;
-        self.here.launcher.release_all_quiet().await;
+        self.here.launcher.quiet.release_all().await;
         let config = &self.here.config;
         if config.manages_home()
             && let Err(error) = crate::agents::unmount_antigravity_plugin(
@@ -279,6 +274,7 @@ impl Runtime {
         self.here.look.saved().await;
         self.here.power.saved().await;
         self.here.launcher.saved().await;
+        self.here.recent.saved().await;
     }
 
     /// Keeps session creation serialized with the bounded IPC reply. A failed write drops the
@@ -424,8 +420,8 @@ impl Runtime {
     }
 
     /// Events that only a computer adds to the state that an app starts with.
-    pub(super) fn events_here(&self) -> Vec<Value> {
-        vec![self.meeting_state()]
+    pub(super) fn events_here(&self) -> impl Iterator<Item = EventBody> {
+        std::iter::once(self.meeting_state())
     }
 
     pub(super) fn note_sign_in(&mut self, command: &Command, origin: Origin) {

@@ -120,7 +120,7 @@ pub(crate) fn owned_by_user(handle: HANDLE, kind: SE_OBJECT_TYPE) -> io::Result<
     Ok(sid_string(owner)? == user_sid()?)
 }
 
-pub(crate) struct Descriptor(Local);
+pub struct Descriptor(Local);
 
 unsafe impl Send for Descriptor {}
 unsafe impl Sync for Descriptor {}

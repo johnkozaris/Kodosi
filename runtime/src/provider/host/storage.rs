@@ -1,11 +1,14 @@
+//! Where the providers keep their conversations, and which one belongs to which folder.
+
 use std::{
     fs::File,
-    io::{Read, Seek, SeekFrom},
+    io::{self, Read as _, Seek as _, SeekFrom},
     path::{Component, Path, PathBuf},
     time::SystemTime,
 };
 
 use rusqlite::{Connection, OpenFlags, OptionalExtension};
+use serde_json::Value;
 
 use super::{ConversationRef, Provider, decode};
 
@@ -71,7 +74,8 @@ pub(super) fn encoded_claude_directory(directory: &Path) -> Result<String, Strin
 fn provider_home(provider: Provider) -> Result<(&'static str, &'static str), String> {
     provider
         .agent()
-        .home()
+        .known()
+        .home
         .ok_or_else(|| "This agent keeps no conversations".to_owned())
 }
 
@@ -132,8 +136,9 @@ pub(super) fn conversation_file(
         Provider::Claude => {
             let project = open_directory(&root, &encoded_claude_directory(directory)?)?;
             let mut file = open_file(&project, &format!("{id}.jsonl"))?;
-            let cwd = claude_directory(&mut file)?;
-            if cwd.as_deref() != Some(directory) {
+            let head = read(&mut file, MAX_IDENTITY_BYTES)
+                .map_err(|error| format!("Could not read conversation identity: {error}"))?;
+            if claude_directory(&head)?.as_deref() != Some(directory) {
                 return Err(
                     "Claude conversation does not belong to this working directory".to_owned(),
                 );
@@ -154,74 +159,62 @@ pub(super) fn conversation_file(
     }
 }
 
-fn claude_directory(file: &mut File) -> Result<Option<PathBuf>, String> {
+/// At most this many bytes from where the file stands.
+pub(super) fn read(file: &mut File, most: u64) -> io::Result<Vec<u8>> {
     let mut bytes = Vec::new();
-    file.take(MAX_IDENTITY_BYTES)
-        .read_to_end(&mut bytes)
-        .map_err(|error| format!("Could not read conversation identity: {error}"))?;
-    claude_directory_from_bytes(&bytes)
+    file.take(most).read_to_end(&mut bytes)?;
+    Ok(bytes)
 }
 
-fn claude_directory_from_bytes(bytes: &[u8]) -> Result<Option<PathBuf>, String> {
-    for line in bytes.split(|byte| *byte == b'\n').take(32) {
-        let Ok(value) = serde_json::from_slice::<serde_json::Value>(line) else {
-            continue;
-        };
-        if let Some(cwd) = value.get("cwd").and_then(serde_json::Value::as_str) {
-            return canonical_directory(cwd).map(Some);
-        }
-    }
-    Ok(None)
+/// The last bytes of a file, and whether they are all of it.
+pub(super) fn read_end(file: &mut File, most: u64) -> io::Result<(Vec<u8>, bool)> {
+    let start = file.metadata()?.len().saturating_sub(most);
+    file.seek(SeekFrom::Start(start))?;
+    Ok((read(file, most)?, start == 0))
+}
+
+pub(super) fn lines(bytes: &[u8]) -> impl DoubleEndedIterator<Item = &[u8]> {
+    bytes.split(|byte| *byte == b'\n')
+}
+
+pub(super) fn record(line: &[u8]) -> Option<Value> {
+    serde_json::from_slice(line).ok()
+}
+
+fn claude_directory(head: &[u8]) -> Result<Option<PathBuf>, String> {
+    let mut records = lines(head).take(32).filter_map(record);
+    let directory = records.find_map(|record| record["cwd"].as_str().map(canonical_directory));
+    directory.transpose()
 }
 
 pub(super) fn claude_conversation(file: &mut File, id: &str) -> Option<ConversationRef> {
     let metadata = file.metadata().ok()?;
     let split = metadata.len() > MAX_CATALOG_BYTES;
-    let mut head = Vec::new();
-    let head_bytes = if split {
-        MAX_IDENTITY_BYTES
-    } else {
-        metadata.len()
-    };
-    file.take(head_bytes).read_to_end(&mut head).ok()?;
-    let directory =
-        claude_directory_from_bytes(&head[..head.len().min(MAX_IDENTITY_BYTES as usize)])
-            .ok()??;
-    let mut tail = Vec::new();
+    let head = read(
+        file,
+        if split {
+            MAX_IDENTITY_BYTES
+        } else {
+            MAX_CATALOG_BYTES
+        },
+    )
+    .ok()?;
+    let identity = &head[..head.len().min(MAX_IDENTITY_BYTES as usize)];
+    let directory = claude_directory(identity).ok()??;
+    let mut end = Vec::new();
     if split {
-        file.seek(SeekFrom::Start(metadata.len() - MAX_IDENTITY_BYTES - 1))
-            .ok()?;
-        file.take(MAX_IDENTITY_BYTES + 1)
-            .read_to_end(&mut tail)
-            .ok()?;
+        (end, _) = read_end(file, MAX_IDENTITY_BYTES + 1).ok()?;
     }
 
+    // The end may start within a record.
+    let records = lines(&head).chain(lines(&end).skip(1)).filter_map(record);
     let (mut custom, mut automatic, mut summary, mut prompt) = (None, None, None, None);
-    let newline = |byte: &u8| *byte == b'\n';
-    for line in head.split(newline).chain(tail.split(newline).skip(1)) {
-        let Ok(value) = serde_json::from_slice::<serde_json::Value>(line) else {
-            continue;
-        };
-        let label = |key| {
-            value
-                .get(key)
-                .and_then(serde_json::Value::as_str)
-                .and_then(claude_label)
-        };
-        if let Some(name) = label("customTitle") {
-            custom = Some(name);
-        }
-        if let Some(name) = label("aiTitle") {
-            automatic = Some(name);
-        }
-        if let Some(name) = label("summary") {
-            summary = Some(name);
-        }
-        if prompt.is_none()
-            && let Some(text) = decode::claude_user_text(&value)
-        {
-            prompt = claude_label(&text);
-        }
+    for record in records {
+        let label = |key: &str| record[key].as_str().and_then(claude_label);
+        custom = label("customTitle").or(custom);
+        automatic = label("aiTitle").or(automatic);
+        summary = label("summary").or(summary);
+        prompt = prompt.or_else(|| claude_label(&decode::claude_user_text(&record)?));
     }
     Some(ConversationRef {
         provider: Provider::Claude,
@@ -235,11 +228,7 @@ pub(super) fn claude_conversation(file: &mut File, id: &str) -> Option<Conversat
 
 fn claude_label(text: &str) -> Option<String> {
     let title = text.split_whitespace().collect::<Vec<_>>().join(" ");
-    if title.is_empty() {
-        None
-    } else {
-        Some(title.chars().take(160).collect())
-    }
+    (!title.is_empty()).then(|| title.chars().take(160).collect())
 }
 
 pub(super) fn copilot_index(state_root: &Path) -> Result<Option<Connection>, String> {

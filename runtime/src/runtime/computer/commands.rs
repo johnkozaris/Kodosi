@@ -2,7 +2,6 @@
 
 use std::{path::PathBuf, sync::Arc};
 
-use serde_json::json;
 use uuid::Uuid;
 
 use super::{
@@ -12,7 +11,7 @@ use super::{
 use crate::{
     Command, Error, Result,
     agents::AgentStart,
-    protocol::{WakeTest, parse_id},
+    protocol::{Reply, WakeTest, parse_id},
     runtime::commands::run_on_host,
 };
 
@@ -42,12 +41,13 @@ impl Runtime {
             }),
             Command::ListSessionDetails { after, .. } => {
                 let details = self.session_details();
-                let version = self.note_details(&details);
-                let mut fields = json!({ "detailsVersion": version });
-                if *after != Some(version) {
-                    fields["details"] = json!(details);
-                }
-                self.result_with(command, fields);
+                let details_version = self.note_details(&details);
+                let news = *after != Some(details_version);
+                let reply = Reply::Details {
+                    details_version,
+                    details: news.then_some(details),
+                };
+                self.reply(command, reply);
                 Ok(())
             }
             Command::RestoreSessions { .. } => {
@@ -159,7 +159,7 @@ impl Runtime {
             choices.map_err(Error::from)
         };
         self.spawn_for(command, reading, |runtime, command, repositories| {
-            runtime.result_with(command, json!({ "repositories": repositories }));
+            runtime.reply(command, Reply::Repositories { repositories });
             Ok(())
         });
         Ok(())
@@ -175,7 +175,7 @@ impl Runtime {
         };
         let listing = crate::folders::list(home, path, recent);
         self.spawn_for(command, listing, |runtime, command, folders| {
-            runtime.result_with(command, json!({ "folders": folders }));
+            runtime.reply(command, Reply::Folders { folders });
             Ok(())
         });
         Ok(())
@@ -232,7 +232,7 @@ impl Runtime {
                     }
                 };
                 let held = match quiet_settings.clone() {
-                    Some(settings) => launcher.hold_quiet(id, settings).await,
+                    Some(settings) => launcher.quiet.hold(id, settings).await,
                     None => false,
                 };
                 let ran = terminal.run(line).await;
@@ -241,7 +241,7 @@ impl Runtime {
                         terminal.chat.opens_in(opens).await;
                     }
                 } else if held && let Some(settings) = quiet_settings {
-                    launcher.release_quiet_hold(id, settings).await;
+                    launcher.quiet.release_hold(id, &settings);
                 }
                 ran
             }

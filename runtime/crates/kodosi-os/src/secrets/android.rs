@@ -13,7 +13,7 @@ struct Android {
 
 static ANDROID: OnceLock<Android> = OnceLock::new();
 
-pub(super) fn initialize(env: &mut Env<'_>) -> Result<(), jni::errors::Error> {
+pub fn initialize_android(env: &mut Env<'_>) -> Result<(), jni::errors::Error> {
     if ANDROID.get().is_none() {
         let class = env.find_class(jni_str!("com/kodosi/mobile/runtime/KeystoreSecrets"))?;
         let android = Android {
@@ -25,16 +25,16 @@ pub(super) fn initialize(env: &mut Env<'_>) -> Result<(), jni::errors::Error> {
     Ok(())
 }
 
-pub(super) const fn available() -> bool {
+pub const fn system_store_available() -> bool {
     true
 }
 
-pub(super) struct Store {
+pub struct SecretStore {
     service: String,
 }
 
-impl Store {
-    pub(super) fn new(service: &str, directory: &Path) -> Self {
+impl SecretStore {
+    pub fn new(service: &str, directory: &Path) -> Self {
         Self {
             service: format!("{}:{service}", directory.display()),
         }
@@ -61,7 +61,7 @@ impl Store {
             .map_err(|_| io::Error::other("Android credential storage is unavailable"))
     }
 
-    pub(super) fn load(&self, name: &str) -> io::Result<Option<Zeroizing<String>>> {
+    pub fn load(&self, name: &str) -> io::Result<Option<Zeroizing<String>>> {
         let bytes = self.with_java(name, |env, class, name| {
             let value = env
                 .call_static_method(
@@ -89,7 +89,7 @@ impl Store {
             .transpose()
     }
 
-    pub(super) fn store(&self, name: &str, value: &str) -> io::Result<()> {
+    pub fn store(&self, name: &str, value: &str) -> io::Result<()> {
         self.with_java(name, |env, class, name| {
             let bytes = env.byte_array_from_slice(value.as_bytes())?;
             env.call_static_method(
@@ -105,7 +105,7 @@ impl Store {
         })
     }
 
-    pub(super) fn delete(&self, name: &str) -> io::Result<()> {
+    pub fn delete(&self, name: &str) -> io::Result<()> {
         self.with_java(name, |env, class, name| {
             env.call_static_method(
                 class,

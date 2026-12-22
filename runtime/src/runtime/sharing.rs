@@ -1,19 +1,14 @@
 //! Who may do what: a request that changes access goes to the owner first.
 
-use std::{
-    collections::VecDeque,
-    sync::atomic::{AtomicBool, Ordering},
-    time::Duration,
-};
+use std::{borrow::Cow, collections::VecDeque, time::Duration};
 
-use serde_json::Value;
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 use super::Runtime;
 use crate::{
-    Command, Error, Result, network,
+    Command, Error, EventBody, Result, network,
     protocol::{APPROVAL_WAIT, ClientKind, SessionEntry, answer_time},
 };
 
@@ -86,7 +81,7 @@ pub(super) struct Lane {
 struct Running {
     request: String,
     until: Instant,
-    ended: AtomicBool,
+    ended: bool,
 }
 
 struct Queued {
@@ -95,19 +90,15 @@ struct Queued {
 }
 
 impl Lane {
-    pub(super) fn ended(&self, request: &str) {
-        if let Some(running) = self
-            .running
-            .as_ref()
-            .filter(|running| running.request == request)
-        {
-            running.ended.store(true, Ordering::Release);
+    pub(super) fn ended(&mut self, request: &str) {
+        if let Some(running) = &mut self.running {
+            running.ended |= running.request == request;
         }
     }
 
     fn due(&self) -> Option<Instant> {
         let running = self.running.as_ref().map(|running| {
-            if running.ended.load(Ordering::Acquire) {
+            if running.ended {
                 Instant::now()
             } else {
                 running.until
@@ -151,7 +142,7 @@ impl Runtime {
         self.tell_waiting(
             command.request_id(),
             command.operation(),
-            &text!("Waiting for an earlier request to end."),
+            text!("Waiting for an earlier request to end."),
         );
         self.lane.queued.push_back(Queued {
             held,
@@ -164,7 +155,7 @@ impl Runtime {
         self.lane.running = Some(Running {
             request: held.command.request_id().to_owned(),
             until: Instant::now() + READING,
-            ended: AtomicBool::new(false),
+            ended: false,
         });
         self.decide(held)
     }
@@ -183,11 +174,10 @@ impl Runtime {
             self.error(&command, &Error::Refused(others_first()));
         }
         if let Some(running) = &self.lane.running {
-            let ended = running.ended.load(Ordering::Acquire);
-            if !ended && running.until > now {
+            if !running.ended && running.until > now {
                 return;
             }
-            if !ended {
+            if !running.ended {
                 tracing::warn!(
                     "a request that changes who has access took too long, so the next one goes on"
                 );
@@ -258,11 +248,14 @@ impl Runtime {
     }
 
     fn computer_online(&self, computer: &str) -> Result<()> {
-        self.cached_events
-            .get("devices.hosts")
-            .and_then(|hosts| hosts["deviceIds"].as_array())
-            .is_none_or(|hosts| hosts.iter().any(|host| host.as_str() == Some(computer)))
-            .ok_or_else(|| Error::Text(text!("That computer is not online.")))
+        match self.lists.get("devices.hosts") {
+            Some(EventBody::DevicesHosts { device_ids })
+                if !device_ids.iter().any(|online| online == computer) =>
+            {
+                Err(Error::Text(text!("That computer is not online.")))
+            }
+            _ => Ok(()),
+        }
     }
 
     pub(super) fn checked(&mut self, held: Held, facts: &Facts, current: bool) {
@@ -344,30 +337,22 @@ impl Runtime {
             return Ok(None);
         }
         let id = self.command_session(command)?;
-        let Some(entry) = self.remotes.get(&id) else {
+        let Some(remote) = self.remotes.get(&id) else {
             return Ok(None);
         };
-        if !entry.is_owner {
+        let listed = &remote.listed;
+        if !self.owns(listed) {
             return Err(Error::Refused(text!(
                 "Only the owner can share this session."
             )));
         }
-        if !self.host_online(id) {
-            return Err(entry.host_name.as_deref().map_or_else(
-                || self.offline(id),
-                |computer| {
-                    Error::Text(text!(
-                        "{computer} is offline. Share when it is back.",
-                        computer = shown(computer)
-                    ))
-                },
-            ));
+        if !listed.online {
+            return Err(Error::Text(text!(
+                "{computer} is offline. Share when it is back.",
+                computer = shown(&listed.host_name)
+            )));
         }
-        entry
-            .host_device_id
-            .clone()
-            .map(Some)
-            .ok_or(Error::NotFound)
+        Ok(Some(listed.host_device_id.clone()))
     }
 
     pub(super) fn apps(&self) -> impl Iterator<Item = Uuid> + '_ {
@@ -377,20 +362,14 @@ impl Runtime {
             .map(|(consumer, _)| *consumer)
     }
 
-    pub(super) fn tell_apps(&self, value: &Value) {
-        for app in self.apps() {
-            self.tell(app, value.clone());
+    pub(super) fn tell_apps(&mut self, event: &EventBody) {
+        for app in self.apps().collect::<Vec<_>>() {
+            self.tell(app, event.clone());
         }
     }
 
-    pub(super) fn owned_terminal(&self, id: Uuid) -> Option<&SessionEntry> {
-        let remote = || self.remotes.get(&id).filter(|entry| entry.is_owner);
-        self.local_entry(id).or_else(remote)
-    }
-
-    fn owned(&self) -> impl Iterator<Item = &SessionEntry> {
-        let remotes = self.remotes.values().filter(|entry| entry.is_owner);
-        remotes.chain(self.local_entries())
+    pub(super) fn owned_terminal(&self, id: Uuid) -> Option<Cow<'_, SessionEntry>> {
+        self.entry(id).filter(|entry| entry.is_owner)
     }
 }
 

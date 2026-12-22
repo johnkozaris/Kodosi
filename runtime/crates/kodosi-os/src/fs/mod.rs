@@ -1,3 +1,5 @@
+//! Files that only their person can read, and files that others may exchange while they are read.
+
 use std::{
     fs::File,
     io::{self, Write as _},
@@ -13,14 +15,19 @@ mod windows;
 #[cfg(windows)]
 use windows as imp;
 
+pub use imp::{
+    append_private, can_read, can_write, canonicalize, default_data_root, open_dir, open_private,
+    path_from_file_url, read_private,
+};
+#[cfg(unix)]
+pub(crate) use unix::is_executable;
+#[cfg(windows)]
+pub(crate) use windows::create_user_only_dir;
+
 pub fn home_dir() -> io::Result<PathBuf> {
     std::env::home_dir()
         .filter(|home| !home.is_empty())
         .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "cannot find the home folder"))
-}
-
-pub fn default_data_root() -> io::Result<PathBuf> {
-    imp::default_data_root()
 }
 
 pub fn create_private_dir(path: &Path) -> io::Result<()> {
@@ -34,11 +41,6 @@ pub fn create_private_dir(path: &Path) -> io::Result<()> {
         ));
     }
     imp::create_private_dir(path)
-}
-
-#[cfg(windows)]
-pub(crate) fn create_user_only_dir(path: &Path) -> io::Result<()> {
-    imp::create_user_only_dir(path)
 }
 
 pub fn write_private(path: &Path, bytes: &[u8]) -> io::Result<()> {
@@ -111,26 +113,6 @@ pub fn replace_keeping_permissions(path: &Path, bytes: &[u8]) -> io::Result<()> 
     publish(temporary, path, parent, Publish::Replace).map(drop)
 }
 
-pub fn open_private(path: &Path) -> io::Result<File> {
-    imp::open_private(path)
-}
-
-pub fn read_private(path: &Path) -> io::Result<Option<zeroize::Zeroizing<Vec<u8>>>> {
-    imp::read_private(path)
-}
-
-pub fn append_private(path: &Path) -> io::Result<File> {
-    imp::append_private(path)
-}
-
-pub fn canonicalize(path: &Path) -> io::Result<PathBuf> {
-    imp::canonicalize(path)
-}
-
-pub fn open_dir(path: &Path) -> io::Result<File> {
-    imp::open_dir(path)
-}
-
 #[cfg(target_os = "macos")]
 pub fn clone_dir(source: &Path, target: &Path, max_entries: usize) -> io::Result<()> {
     use rustix::fs::{CloneFlags, fclonefileat};
@@ -195,23 +177,6 @@ pub fn move_to_trash(path: &Path) -> io::Result<()> {
     #[cfg(not(target_os = "macos"))]
     let trash = trash::TrashContext::default();
     trash.delete(path).map_err(io::Error::other)
-}
-
-pub fn path_from_file_url(host: &str, path: &str) -> Option<PathBuf> {
-    imp::path_from_file_url(host, path)
-}
-
-pub fn can_read(path: &Path) -> bool {
-    imp::can_read(path)
-}
-
-pub fn can_write(path: &Path) -> bool {
-    imp::can_write(path)
-}
-
-#[cfg(unix)]
-pub(crate) fn is_executable(path: &Path) -> bool {
-    path.is_file() && imp::is_executable(path)
 }
 
 fn component(name: &str) -> io::Result<&str> {

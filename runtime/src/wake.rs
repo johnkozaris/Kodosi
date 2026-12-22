@@ -6,9 +6,11 @@ use tokio::{sync::watch, time::Instant};
 use uuid::Uuid;
 
 use crate::{
-    Command, EventBody,
+    Command, Error, Result,
     network::BackendClient,
-    protocol::{WakeDetails, WakeMedium, WakeSetting, WakeSignal, WakeTest},
+    protocol::{
+        Reply, WakeDetails, WakeMedium, WakeSetting, WakeSignal, WakeTest, check::Checked as _,
+    },
     text::Text,
 };
 
@@ -380,15 +382,8 @@ impl Rouse {
         let asleep = Command::Sleep {
             request_id: Uuid::now_v7().to_string(),
         };
-        let answer = match serde_json::to_value(asleep) {
-            Ok(request) => self.network.ask_computer(&self.sleeper, request).await,
-            Err(error) => return Tested::Refused(Text::plain(error.to_string())),
-        };
-        match answer.map(serde_json::from_value::<EventBody>) {
-            Ok(Ok(EventBody::PowerResult { .. })) => {}
-            Ok(Ok(EventBody::PowerError { message, .. })) => return Tested::Refused(message),
-            Ok(_) => return Tested::Refused(crate::protocol::other_version()),
-            Err(error) => return Tested::Refused(error.text()),
+        if let Err(error) = asked(&self.network, &self.sleeper, &asleep).await {
+            return Tested::Refused(error.text());
         }
         let gone = self.hosts.wait_for(|list| list.asleep(&self.sleeper));
         if !matches!(tokio::time::timeout(TEST_SLEEP_WAIT, gone).await, Ok(Ok(_))) {
@@ -405,24 +400,25 @@ impl Rouse {
         let Some(hardware) = card.filter(|_| roused.woke && roused.signaled) else {
             return Tested::Roused(roused);
         };
-        let record = serde_json::to_value(Command::RecordWakeTest {
+        let record = Command::RecordWakeTest {
             request_id: Uuid::now_v7().to_string(),
             hardware,
             woke: true,
-        });
-        let answer = match record {
-            Ok(request) => network.ask_computer(&sleeper, request).await.ok(),
-            Err(_) => None,
         };
-        match answer.map(serde_json::from_value::<EventBody>) {
-            Some(Ok(EventBody::PowerResult {
-                wake: Some(details),
-                ..
-            })) if details.validate().is_ok() => Tested::Recorded(details),
-            Some(Ok(EventBody::PowerError { message, .. })) => Tested::Refused(message),
+        match asked(&network, &sleeper, &record).await {
+            Ok(Some(Reply::WakesNow { wake })) if wake.is_valid() => Tested::Recorded(wake),
+            Err(Error::Refused(reason)) => Tested::Refused(reason),
             _ => Tested::Roused(roused),
         }
     }
+}
+
+async fn asked(
+    network: &BackendClient,
+    computer: &str,
+    command: &Command,
+) -> Result<Option<Reply>> {
+    network.ask_computer(computer, command).await?.ended()
 }
 
 async fn ask_signal(
@@ -430,16 +426,12 @@ async fn ask_signal(
     helper: String,
     sleeper: WakeDetails,
 ) -> (String, Option<WakeSignal>) {
-    let request = serde_json::to_value(Command::SignalWake {
+    let command = Command::SignalWake {
         request_id: Uuid::now_v7().to_string(),
         sleeper,
-    });
-    let answer = match request {
-        Ok(request) => network.ask_computer(&helper, request).await.ok(),
-        Err(_) => None,
     };
-    let signal = match answer.map(serde_json::from_value::<EventBody>) {
-        Some(Ok(EventBody::PowerResult { signal, .. })) => signal,
+    let signal = match asked(&network, &helper, &command).await {
+        Ok(Some(Reply::Signaled { signal })) => Some(signal),
         _ => None,
     };
     (helper, signal)

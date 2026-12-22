@@ -2,15 +2,14 @@
 
 use std::{borrow::Cow, collections::HashSet, path::PathBuf, time::Duration};
 
-use serde_json::json;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 use super::{Origin, Runtime, sharing, target::type_line};
 use crate::{
-    Command, CommandEnvelope, Error, Result,
+    Command, CommandEnvelope, Error, EventBody, Result,
     network::TerminalControl,
-    protocol::{AppLifecycle, PowerBusy, SessionEntry, parse_id, same_participants},
+    protocol::{AppLifecycle, PowerBusy, Reply, SessionEntry, parse_id, same_participants},
     terminal::{Answer, SentFile},
 };
 
@@ -88,7 +87,7 @@ impl Runtime {
                 Ok(())
             }
             Command::Resync { .. } => {
-                for mut event in self.snapshot_events()? {
+                for mut event in self.snapshot_events() {
                     event.recipient = Some(consumer);
                     self.send_event(event);
                 }
@@ -117,7 +116,7 @@ impl Runtime {
             }
             Command::SuggestBranch { .. } => {
                 let branch = crate::names::new_branch(&self.session_names());
-                self.result_with(command, json!({ "branch": branch }));
+                self.reply(command, Reply::Branch { branch });
             }
             Command::RenameSession { .. } => self.rename(command)?,
             Command::Input { text, enter, .. } => self.send_input(command, text, *enter)?,
@@ -186,18 +185,22 @@ impl Runtime {
                 if !self.listed(&parse_id(session_id)?) {
                     return Err(Error::NotFound);
                 }
-                self.emit(json!({"type":"session.show", "sessionId":session_id}));
+                self.emit(EventBody::SessionShow {
+                    session_id: session_id.clone(),
+                });
                 self.result(command);
             }
             Command::ShowProject { project_id, .. } => {
-                self.emit(json!({"type":"project.show", "projectId":project_id}));
+                self.emit(EventBody::ProjectShow {
+                    project_id: project_id.clone(),
+                });
                 self.result(command);
             }
             Command::RetryConnection { .. } => {
                 self.network.retry_now();
                 self.retry_views_now();
-                self.dosi_retry_now();
-                self.emit(self.dosi.snapshot());
+                self.dosi.retry_now();
+                self.emit(self.dosi_snapshot());
                 self.result(command);
             }
             Command::Lifecycle {
@@ -213,7 +216,7 @@ impl Runtime {
                 }
                 self.network.resume();
                 self.retry_views_now();
-                self.dosi_retry_now();
+                self.dosi.retry_now();
                 self.result(command);
             }
             Command::NetworkChanged { .. } => {
@@ -221,7 +224,7 @@ impl Runtime {
                 self.wakes.network_changed();
                 self.ask_wakes();
                 self.retry_views_now();
-                self.dosi_retry_now();
+                self.dosi.retry_now();
                 self.result(command);
             }
             command if command.is_dosi() => self.dosi_command(command)?,
@@ -257,7 +260,7 @@ impl Runtime {
                 let entry = self
                     .session_entries()
                     .find(|entry| entry.id == *session_id)
-                    .cloned();
+                    .map(Cow::into_owned);
                 self.faces.pick(
                     self.scope.user.as_deref(),
                     session_id,
@@ -359,9 +362,12 @@ impl Runtime {
     }
 
     fn session_names(&self) -> HashSet<&str> {
-        let entries = self.remotes.values().chain(self.local_entries());
-        entries
-            .map(|entry| entry.name.as_str())
+        let there = self
+            .remotes
+            .values()
+            .map(|remote| remote.listed.name.as_str());
+        there
+            .chain(self.local_entries().map(|entry| entry.name.as_str()))
             .chain(self.starting_names())
             .collect()
     }
@@ -388,7 +394,7 @@ impl Runtime {
             target.read(history)
         };
         self.spawn_for(command, read, |runtime, command, text| {
-            runtime.result_with(command, json!({ "text": text }));
+            runtime.reply(command, Reply::Read { text });
             Ok(())
         });
         Ok(())
@@ -432,7 +438,7 @@ impl Runtime {
             && command
                 .session_id()
                 .and_then(|id| Uuid::parse_str(id).ok())
-                .is_some_and(|id| !self.hosts(&id) && !self.listed.contains_key(&id))
+                .is_some_and(|id| !self.hosts(&id) && !self.remotes.contains_key(&id))
     }
 
     fn end_session(&mut self, command: &Command) -> Result<()> {
@@ -452,7 +458,7 @@ impl Runtime {
             let key = id.to_string();
             let chat = self.session_entries().any(|entry| {
                 entry.id == key
-                    && self.faces.shown(self.scope.user.as_deref(), entry)
+                    && self.faces.shown(self.scope.user.as_deref(), &entry)
                         == crate::terminal::TerminalFace::Chat
             });
             if chat {
@@ -564,9 +570,7 @@ impl Runtime {
     fn change_membership(&mut self, command: &Command) -> Result<()> {
         let id = self.membership_checks(command)?;
         match command {
-            Command::LeaveSession { .. }
-                if self.hosts(&id) || self.remotes.get(&id).is_some_and(|entry| entry.is_owner) =>
-            {
+            Command::LeaveSession { .. } if self.owned_terminal(id).is_some() => {
                 return Err(Error::Refused(text!("You cannot leave your own session.")));
             }
             Command::HideSession { .. } if self.hosts(&id) => {
@@ -580,7 +584,7 @@ impl Runtime {
         self.administer(id, command.clone())
     }
 
-    fn require_owner(&self, id: Uuid) -> Result<&SessionEntry> {
+    fn require_owner(&self, id: Uuid) -> Result<Cow<'_, SessionEntry>> {
         self.owned_terminal(id)
             .ok_or_else(|| Error::Refused(text!("Only the owner can change this session.")))
     }
@@ -655,43 +659,13 @@ impl Runtime {
             self.refuse(command, consumer, &rejected(error));
             return;
         }
-        let outcome = if self.is_stale(envelope)
-            && !matches!(
-                command,
-                Command::Visible { .. }
-                    | Command::Presence { .. }
-                    | Command::Lifecycle { .. }
-                    | Command::NetworkChanged { .. }
-                    | Command::Resync { .. }
-                    | Command::Look { .. }
-                    | Command::NotesSend { .. }
-            ) {
+        let app_only = command
+            .only_from_the_app()
+            .filter(|_| origin != Origin::App);
+        let outcome = if self.is_stale(envelope) && !command.is_about_the_client() {
             Err(Error::Stale)
-        } else if origin != Origin::App
-            && (command.is_speech()
-                || matches!(
-                    command,
-                    Command::TalkStart {
-                        speech: Some(_),
-                        ..
-                    }
-                ))
-        {
-            Err(Error::Invalid(
-                "Only the app can use speech settings.".into(),
-            ))
-        } else if command.is_draft() && (origin != Origin::App || envelope.computer.is_some()) {
-            Err(Error::Invalid(
-                "Only the app can access chat drafts.".into(),
-            ))
-        } else if origin != Origin::App && command.desktop_owner_only() {
-            Err(Error::Invalid(
-                "Use the Kodosi app to control a window.".to_owned(),
-            ))
-        } else if origin != Origin::App && command.from_recorder() {
-            Err(Error::Invalid(
-                "Only the recording app can write a meeting transcript.".to_owned(),
-            ))
+        } else if let Some(reason) = app_only {
+            Err(Error::Invalid(reason.to_owned()))
         } else {
             let requester = sharing::Requester {
                 consumer,

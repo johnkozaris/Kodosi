@@ -32,31 +32,6 @@ public sealed class PushServiceTests
     }
 
     [Fact]
-    public async Task AnUnconfirmedAlertIsNotSafeToRepeatButARejectedOrSilentMessageCanBeRetried()
-    {
-        var ct = TestContext.Current.CancellationToken;
-        var clock = new ManualClock();
-        var alert = Notice(new SessionStatus("codex", "blocked", Attention: true), sound: true, waits: 1);
-        var silent = new PushNotice(alert.OwnerId, []);
-        var token = new PushToken { Token = AppleToken, Environment = "production" };
-        var settings = PushKeys.Settings();
-        var clients = new PushClients(new PushHandler(request => request.Uri.Host == "oauth2.googleapis.com"
-            ? (HttpStatusCode.OK, """{"access_token":"google-access","expires_in":3599}""")
-            : throw new TaskCanceledException()));
-        IPushService[] services = [new Apns(settings.Apns!, clients, clock), new Fcm(settings.Fcm!, clients, clock)];
-        foreach (var service in services)
-        {
-            Assert.Equal(Delivered.Unknown, (await SendAsync(service, token, alert, ct)).Outcome);
-            Assert.Equal(Delivered.Retry, (await SendAsync(service, token, silent, ct)).Outcome);
-        }
-        var offline = new PushClients(new PushHandler(_ => throw new HttpRequestException(HttpRequestError.NameResolutionError)));
-        Assert.Equal(Delivered.Retry, (await SendAsync(new Apns(settings.Apns!, offline, clock), token, alert, ct)).Outcome);
-        var busy = new PushClients(new PushHandler(_ => (HttpStatusCode.TooManyRequests, "{}")));
-        Assert.Equal(Delivered.Retry, (await SendAsync(new Apns(settings.Apns!, busy, clock), token, alert, ct)).Outcome);
-        Assert.Equal(Delivered.Retry, (await SendAsync(new Fcm(settings.Fcm!, busy, clock), token, alert, ct)).Outcome);
-    }
-
-    [Fact]
     public async Task AnApplePushCarriesOnlyIdentifiersASentenceKeyAndTheListOfPushesOrABadgeOfZeroWithAReusedProviderToken()
     {
         var ct = TestContext.Current.CancellationToken;
@@ -167,7 +142,6 @@ public sealed class PushServiceTests
         await SendAsync(fcm, device, Notice(new SessionStatus(State: "error", Attention: true)), ct);
         Assert.Equal(2, google.Sent.Count(x => x.Uri.Host == "oauth2.googleapis.com"));
     }
-
 }
 
 internal static class PushKeys

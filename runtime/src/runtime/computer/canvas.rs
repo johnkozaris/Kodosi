@@ -3,7 +3,6 @@
 use std::path::PathBuf;
 
 use kodosi_os::process::Identity;
-use serde_json::{Value, json};
 use uuid::Uuid;
 
 use super::super::Runtime;
@@ -12,7 +11,7 @@ use crate::{
     agents::Agent,
     canvas::{CanvasAnswer, CanvasHandle, Show},
     desktop::{DesktopReply, DesktopTool},
-    protocol::parse_id,
+    protocol::{Reply, SharedScreen, parse_id},
     text::Text,
 };
 
@@ -83,7 +82,7 @@ impl Runtime {
             } => {
                 let (folder, arguments) = (PathBuf::from(folder), arguments.clone());
                 self.canvas_job(command, async move {
-                    Ok(canvas.browse(folder, arguments, session, agent).await?)
+                    Ok(canvas.browse(folder, &arguments, &session, agent).await?)
                 });
             }
             Command::CanvasDocument {
@@ -150,34 +149,39 @@ impl Runtime {
         let browsers = self.here.services.browsers.clone();
         let asked = command.clone();
         self.change_settings(command, async move {
-            match &asked {
-                Command::BrowserCopy { name, scope, .. } => browsers
-                    .copy_sign_ins(name, scope)
-                    .await
-                    .map(|sites| json!({ "sites": sites })),
-                Command::BrowserForget { .. } => browsers
-                    .forget_sign_ins()
-                    .await
-                    .map(|sites| json!({ "sites": sites })),
-                Command::BrowserClear { .. } => browsers.clear().await.map(|()| json!({})),
-                Command::BrowserGet { .. } => browsers.get().await.map(|()| json!({})),
+            Ok(match &asked {
+                Command::BrowserCopy { name, scope, .. } => Some(Reply::SignInsCopied {
+                    sites: browsers.copy_sign_ins(name, scope).await? as u64,
+                }),
+                Command::BrowserForget { .. } => Some(Reply::SignInsForgotten {
+                    sites: browsers.forget_sign_ins().await? as u64,
+                }),
+                Command::BrowserClear { .. } => {
+                    browsers.clear().await?;
+                    None
+                }
+                Command::BrowserGet { .. } => {
+                    browsers.get().await?;
+                    None
+                }
                 Command::BrowserSet {
                     form_predictions,
                     cross_site_cookies,
                     adblock,
                     excluded_hosts,
                     ..
-                } => browsers
-                    .use_privacy(shared_browser::Privacy {
+                } => {
+                    let privacy = shared_browser::Privacy {
                         form_predictions: *form_predictions,
                         cross_site_cookies: *cross_site_cookies,
                         adblock: *adblock,
                         excluded_hosts: excluded_hosts.clone(),
-                    })
-                    .await
-                    .map(|()| json!({})),
-                _ => browsers.status().await.map(|status| json!(status)),
-            }
+                    };
+                    browsers.use_privacy(privacy).await;
+                    None
+                }
+                _ => Some(browsers.status().await?),
+            })
         });
         Ok(())
     }
@@ -186,32 +190,40 @@ impl Runtime {
     fn change_settings(
         &mut self,
         command: &Command,
-        change: impl Future<Output = std::result::Result<Value, Text>> + Send + 'static,
+        change: impl Future<Output = std::result::Result<Option<Reply>, Text>> + Send + 'static,
     ) {
         let command = command.clone();
         self.spawn(change, move |runtime, result, _| match result {
-            Ok(fields) => runtime.result_with(&command, fields),
+            Ok(Some(reply)) => runtime.reply(&command, reply),
+            Ok(None) => runtime.result(&command),
             Err(message) => runtime.error(&command, &Error::Text(message)),
         });
     }
 
     pub(in crate::runtime) fn use_screen(&mut self, command: &Command) -> Result<()> {
         let screen = self.here.services.screen.clone();
-        let turn_on = matches!(command, Command::ScreenAllow { allowed: true, .. });
-        if matches!(command, Command::ScreenAllow { allowed: false, .. }) {
+        let allow = match command {
+            Command::ScreenAllow { allowed, .. } => Some(*allowed),
+            _ => None,
+        };
+        if allow == Some(false) {
             self.here.services.desktop.revoke();
             screen.turn_off();
         }
         self.job_capacity()?;
         self.change_settings(command, async move {
-            if turn_on {
+            if allow == Some(true) {
                 screen.turn_on().await?;
             }
             let access = screen.access().await;
-            Ok(json!({
-                "allowed": screen.is_allowed(),
-                "available": screen.shares_a_display().await,
-                "access": access,
+            let screen = SharedScreen {
+                allowed: screen.is_allowed(),
+                available: screen.shares_a_display().await,
+                access,
+            };
+            Ok(Some(match allow {
+                Some(_) => Reply::ScreenAllowed { screen },
+                None => Reply::Screen { screen },
             }))
         });
         Ok(())

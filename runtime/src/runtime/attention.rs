@@ -3,13 +3,13 @@ use std::{
     time::Duration,
 };
 
-use serde_json::json;
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 use super::Runtime;
 use crate::{
+    EventBody,
     network::{Elsewhere, Marked, TerminalControl, TerminalStatus},
     protocol::{Cue, Presence},
     terminal::{RemoteTerminal, Waiting},
@@ -387,7 +387,10 @@ impl Runtime {
         for (id, wait) in self.attention.take_started() {
             self.waits_here(&id, wait);
             if let Some(cue) = self.attention.call(&id, wait, now) {
-                self.emit(json!({"type":"term.attention", "sessionId":id, "cue":cue}));
+                self.emit(EventBody::TerminalAttention {
+                    session_id: id,
+                    cue,
+                });
             }
         }
     }
@@ -402,7 +405,10 @@ impl Runtime {
         }
         let now = tokio::time::Instant::now();
         for (id, cue) in self.attention.call_waits(now) {
-            self.emit(json!({"type":"term.attention", "sessionId":id, "cue":cue}));
+            self.emit(EventBody::TerminalAttention {
+                session_id: id,
+                cue,
+            });
         }
     }
 
@@ -476,7 +482,6 @@ impl Runtime {
     }
 
     pub(super) fn streaming(&self, id: &str) -> Option<&RemoteTerminal> {
-        self.remote(Uuid::parse_str(id).ok()?)
-            .filter(|terminal| !terminal.is_interrupted())
+        self.views.get(&Uuid::parse_str(id).ok()?)?.streaming()
     }
 }

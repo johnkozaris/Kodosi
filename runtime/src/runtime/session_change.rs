@@ -2,10 +2,10 @@
 
 use super::{Runtime, remote_views::View};
 use crate::{
-    protocol::{SessionEntry, SessionKind},
+    EventBody,
+    protocol::{Joined, SessionEntry, SessionKind},
     terminal::{SessionChange, TerminalMetadata, Told},
 };
-use serde_json::json;
 use uuid::Uuid;
 
 /// Puts what a terminal says about itself into its entry.
@@ -15,7 +15,6 @@ pub(super) fn apply(entry: &mut SessionEntry, record: TerminalMetadata) {
     entry.working_dir = record.directory;
     entry.repository_dir = record.repository_dir;
     entry.title = record.title;
-    entry.title_program.clone_from(&record.program);
     entry.program_live = crate::agents::live_of(
         record.program.as_deref(),
         record.face,
@@ -38,6 +37,15 @@ pub(super) fn apply(entry: &mut SessionEntry, record: TerminalMetadata) {
     entry.look = record.look;
     entry.stopped = record.stopped;
     entry.changes = record.changes;
+}
+
+/// Somebody else who looks at a session now and did not before.
+pub(super) fn newcomer(before: &[String], now: &[String], me: Option<&str>) -> Option<Joined> {
+    let new = |user: &&String| !before.contains(user) && Some(user.as_str()) != me;
+    now.iter().find(new).map(|user| Joined {
+        user_id: user.clone(),
+        at: crate::identity::now_ms(),
+    })
 }
 
 impl Runtime {
@@ -77,34 +85,37 @@ impl Runtime {
 
     fn remote_told(&mut self, id: Uuid, told: Told) {
         match told {
-            Told::Metadata(metadata) => {
-                if let Some(entry) = self.remotes.get_mut(&id) {
-                    let before = entry.clone();
-                    apply(entry, metadata);
-                    if *entry != before {
-                        self.publish_catalog();
-                    }
-                }
-            }
-            Told::Route => {
-                let route = self.route(id);
-                if let Some(entry) = self
-                    .remotes
-                    .get_mut(&id)
-                    .filter(|entry| (entry.stalled, entry.direct) != route)
+            Told::Metadata(record) => {
+                let looked_on = self.views.get_mut(&id).is_some_and(View::hears_again);
+                if let Some(remote) = self.remotes.get_mut(&id)
+                    && remote.record != record
                 {
-                    (entry.stalled, entry.direct) = route;
+                    let (before, now) = (&remote.record.connected_users, &record.connected_users);
+                    if looked_on
+                        && let joined @ Some(_) = newcomer(before, now, self.scope.user.as_deref())
+                    {
+                        remote.joined = joined;
+                    }
+                    remote.record = record;
                     self.publish_catalog();
                 }
             }
+            Told::Stalled(stalled) => self.view_told(id, |view| view.stalled = stalled),
+            Told::Direct(direct) => self.view_told(id, |view| view.direct = direct),
             Told::File {
                 name,
                 state,
                 sent,
                 total,
                 message,
-            } => self.emit(json!({"type":"session.file", "sessionId":id, "name":name,
-                "state":state, "sent":sent, "total":total, "message":message})),
+            } => self.emit(EventBody::SessionFile {
+                session_id: id.to_string(),
+                name,
+                state,
+                sent,
+                total,
+                message,
+            }),
             Told::Paused => self.remote_paused(id),
             Told::Wanted => self.remote_wanted(id),
             Told::Resumed => self.remote_resumed(id),
@@ -112,7 +123,6 @@ impl Runtime {
             Told::Closed(loss) => self.remote_lost(id, loss, false),
             Told::Ended => {
                 self.forget_view(id);
-                self.listed.remove(&id);
                 self.remotes.remove(&id);
                 self.publish_catalog();
             }

@@ -3,12 +3,13 @@ use tokio::time::{Duration, Instant};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
-use super::{MAX_SESSIONS, Runtime, attention::Shown};
+use super::{MAX_SESSIONS, Runtime, attention::Shown, remotes::Remote};
 use crate::{
     Command, Error, Result,
     network::{RemoteConnection, RemoteLoss, STABLE_CONNECTION},
     protocol::ConnectionState,
     terminal::RemoteTerminal,
+    text::Text,
 };
 
 const MAX_WAITING: usize = 32;
@@ -24,9 +25,25 @@ pub(super) struct View {
     owners: HashMap<Uuid, CancellationToken>,
     actions: HashSet<String>,
     terminal: Option<RemoteTerminal>,
+    link: Link,
+    /// Whether its session told about itself over this connection.
+    heard: bool,
+    pub(super) stalled: bool,
+    pub(super) direct: bool,
     phase: Phase,
     failures: u32,
     failure: crate::diagnostics::Repeats,
+    problem: Option<Text>,
+}
+
+/// The connection of its session, as the session told last.
+#[derive(Default, PartialEq, Eq)]
+enum Link {
+    #[default]
+    Open,
+    Lost,
+    /// Nobody looked, so the session let it go.
+    Paused,
 }
 
 #[derive(Default)]
@@ -57,10 +74,37 @@ impl View {
             .map(|opening| (opening.attempt, opening.cancellation.clone()))
     }
 
+    /// Why its session does not show.
+    pub(super) fn problem(&self) -> Option<Text> {
+        self.problem.clone()
+    }
+
     fn terminal(&self) -> Option<&RemoteTerminal> {
         self.terminal
             .as_ref()
             .filter(|terminal| !terminal.is_closed())
+    }
+
+    /// Its session while the connection to the other computer stands.
+    pub(super) fn streaming(&self) -> Option<&RemoteTerminal> {
+        self.terminal().filter(|_| self.link == Link::Open)
+    }
+
+    /// Whether nothing follows the session now, not even a connection that comes back soon.
+    pub(super) fn rests(&self) -> bool {
+        self.terminal().is_none() || self.link == Link::Paused
+    }
+
+    /// Its session tells about itself. Says whether it did so before over this connection.
+    pub(super) fn hears_again(&mut self) -> bool {
+        std::mem::replace(&mut self.heard, true)
+    }
+
+    fn linked(&mut self, link: Link) {
+        self.link = link;
+        self.heard = false;
+        self.stalled = false;
+        self.direct = false;
     }
 
     fn opening(&self) -> Option<&Opening> {
@@ -99,8 +143,7 @@ impl View {
     }
 
     fn due(&self) -> bool {
-        matches!(self.phase, Phase::Idle | Phase::Active(_))
-            && self.terminal().is_none_or(RemoteTerminal::is_paused)
+        matches!(self.phase, Phase::Idle | Phase::Active(_)) && self.rests()
     }
 
     fn failed(&mut self) {
@@ -142,8 +185,9 @@ impl Runtime {
     }
 
     pub(super) fn streams(&self, id: Uuid) -> bool {
-        self.remote(id)
-            .is_some_and(|terminal| !terminal.is_interrupted())
+        self.views
+            .get(&id)
+            .is_some_and(|view| view.streaming().is_some())
     }
 
     pub(super) fn remote_state(&self, id: Uuid) -> ConnectionState {
@@ -160,19 +204,23 @@ impl Runtime {
         }
     }
 
-    pub(super) fn route(&self, id: Uuid) -> (bool, bool) {
-        self.remote(id)
-            .filter(|terminal| !terminal.is_interrupted())
-            .map_or((false, false), RemoteTerminal::route)
+    pub(super) fn recovering(&self, id: Uuid) -> bool {
+        self.views.get(&id).is_some_and(|view| {
+            view.terminal().is_some()
+                && match view.link {
+                    Link::Open => false,
+                    Link::Lost => true,
+                    Link::Paused => view.opening().is_none(),
+                }
+                && view.shown(id, &self.visible)
+        })
     }
 
-    pub(super) fn recovering(&self, id: Uuid) -> bool {
-        let Some(view) = self.views.get(&id) else {
-            return false;
-        };
-        view.terminal().is_some_and(|terminal| {
-            terminal.is_interrupted() && !(terminal.is_paused() && view.opening().is_some())
-        }) && view.shown(id, &self.visible)
+    pub(super) fn view_told(&mut self, id: Uuid, change: impl FnOnce(&mut View)) {
+        if let Some(view) = self.views.get_mut(&id) {
+            change(view);
+            self.publish_catalog();
+        }
     }
 
     fn reserve_view(
@@ -202,7 +250,9 @@ impl Runtime {
         let view = Self::reserve_view(
             &mut self.views,
             id,
-            self.listed.get(&id).map(|listed| listed.incarnation_id),
+            self.remotes
+                .get(&id)
+                .map(|remote| remote.listed.incarnation_id),
         )?;
         view.owners.retain(|_, token| !token.is_cancelled());
         if view.owners.len() >= MAX_CONSUMERS && !view.owners.contains_key(&consumer) {
@@ -237,15 +287,6 @@ impl Runtime {
         };
         if view.owners.is_empty() && !view.busy() {
             let waiting = self.retire_view(id);
-            let status = self.remote_status(id, self.host_online(id));
-            if let Some(entry) = self.remotes.get_mut(&id) {
-                entry.connection_state = ConnectionState::Offline;
-                entry.connected_users.clear();
-                entry.direct = false;
-                entry.stalled = false;
-                entry.status = status;
-            }
-            self.show_shared_status(id);
             self.publish_catalog();
             for command in waiting {
                 self.result(&command);
@@ -319,7 +360,6 @@ impl Runtime {
     pub(super) fn see(&mut self, consumer: Uuid, shown: Shown) {
         self.visible.insert(consumer, shown);
         let mut due = Vec::new();
-        let mut changed = false;
         for (&id, view) in &self.views {
             if !view.owners.contains_key(&consumer) {
                 continue;
@@ -327,15 +367,6 @@ impl Runtime {
             let shown = view.shown(id, &self.visible);
             if let Some(terminal) = view.terminal() {
                 terminal.show(shown || view.busy());
-                if terminal.is_interrupted() {
-                    let status = self.remote_status(id, self.host_online(id));
-                    if let Some(entry) = self.remotes.get_mut(&id)
-                        && entry.status != status
-                    {
-                        entry.status = status;
-                        changed = true;
-                    }
-                }
             }
             if shown && view.due() {
                 due.push(id);
@@ -344,9 +375,7 @@ impl Runtime {
         for id in due {
             self.connect(id);
         }
-        if changed {
-            self.publish_catalog();
-        }
+        self.publish_catalog();
         self.attend();
     }
 
@@ -373,10 +402,7 @@ impl Runtime {
                 }
                 return Ok(());
             }
-            if view
-                .terminal()
-                .is_some_and(|terminal| !terminal.is_interrupted())
-            {
+            if view.streaming().is_some() {
                 if let Some(command) = command {
                     self.result(command);
                 }
@@ -403,7 +429,9 @@ impl Runtime {
         let view = Self::reserve_view(
             &mut self.views,
             id,
-            self.listed.get(&id).map(|listed| listed.incarnation_id),
+            self.remotes
+                .get(&id)
+                .map(|remote| remote.listed.incarnation_id),
         )?;
         view.phase = Phase::Opening(Opening {
             attempt,
@@ -411,13 +439,7 @@ impl Runtime {
             commands: command.into_iter().cloned().collect(),
             handing_off: false,
         });
-        let keeps_screen = view.terminal().is_some();
-        if let Some(entry) = self.remotes.get_mut(&id) {
-            if !keeps_screen {
-                entry.connection_state = ConnectionState::Connecting;
-            }
-            entry.message = None;
-        }
+        view.problem = None;
         self.publish_catalog();
         let network = self.network.clone();
         let generation = self.scope.network_generation;
@@ -477,20 +499,21 @@ impl Runtime {
             }
             return;
         }
-        let session = self
-            .listed
-            .get(&id)
-            .cloned()
-            .unwrap_or_else(|| connection.session.clone());
+        // A link can open a session before the server listed it.
+        self.remotes
+            .entry(id)
+            .or_insert_with(|| Remote::new(connection.session.clone(), None));
         view.terminal = Some(RemoteTerminal::spawn(connection, self.changes.clone()));
-        let entry = self.remote_entry(session);
-        self.remotes.insert(id, entry);
+        view.linked(Link::Open);
         self.opened(id);
     }
 
     pub(super) fn remote_resumed(&mut self, id: Uuid) {
-        let opening = self.views.get(&id).and_then(View::opening);
-        if opening.is_some_and(|opening| opening.handing_off) {
+        let Some(view) = self.views.get_mut(&id) else {
+            return;
+        };
+        view.linked(Link::Open);
+        if view.opening().is_some_and(|opening| opening.handing_off) {
             self.opened(id);
         }
     }
@@ -502,14 +525,7 @@ impl Runtime {
         let commands = view.finish_open();
         view.phase = Phase::Active(Instant::now());
         view.failure.worked();
-        let status = self.remote_status(id, self.host_online(id));
-        if let Some(entry) = self.remotes.get_mut(&id) {
-            entry.connection_state = ConnectionState::Connected;
-            entry.status = status;
-            entry.stalled = false;
-            entry.direct = false;
-            entry.message = None;
-        }
+        view.problem = None;
         self.publish_catalog();
         for command in commands {
             if matches!(command, Command::OpenRemote { .. }) {
@@ -538,14 +554,8 @@ impl Runtime {
         }
         let kept = view.terminal().is_some();
         let online = self.host_online(id);
-        let status = self.remote_status(id, online);
-        let state = self.remote_state(id);
-        if let Some(entry) = self.remotes.get_mut(&id) {
-            entry.status = status;
-            entry.connection_state = state;
-            if !kept {
-                entry.message = (blocked || online).then(|| error.text());
-            }
+        if !kept && let Some(view) = self.views.get_mut(&id) {
+            view.problem = (blocked || online).then(|| error.text());
         }
         self.publish_catalog();
         let error = if blocked || online {
@@ -575,6 +585,7 @@ impl Runtime {
         let Some(view) = self.views.get_mut(&id) else {
             return;
         };
+        view.linked(Link::Lost);
         if !interrupted || view.owners.is_empty() {
             view.disconnect();
             // The actor reports interruptions in order. A lost transport before
@@ -594,30 +605,16 @@ impl Runtime {
         }
         let kept = view.terminal().is_some();
         let online = self.host_online(id);
-        let status = self.remote_status(id, online);
-        let state = self.remote_state(id);
-        if let Some(entry) = self.remotes.get_mut(&id) {
-            entry.connected_users.clear();
-            entry.direct = false;
-            entry.stalled = false;
-            entry.status = status;
-            entry.connection_state = state;
-            entry.message = (!kept && online).then_some(reason);
-        }
-        if !kept {
-            self.show_shared_status(id);
+        if let Some(view) = self.views.get_mut(&id) {
+            view.problem = (!kept && online).then_some(reason);
         }
         self.publish_catalog();
     }
 
     pub(super) fn remote_paused(&mut self, id: Uuid) {
-        if let Some(entry) = self.remotes.get_mut(&id) {
-            entry.connected_users.clear();
-        }
-        self.show_shared_status(id);
-        self.publish_catalog();
-        let view = &self.views[&id];
-        if view.due() && view.shown(id, &self.visible) {
+        self.view_told(id, |view| view.linked(Link::Paused));
+        let due = |view: &View| view.due() && view.shown(id, &self.visible);
+        if self.views.get(&id).is_some_and(due) {
             self.connect(id);
         }
     }

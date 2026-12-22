@@ -108,7 +108,7 @@ pub(in crate::runtime) async fn agent_line(
     changed: AgentSettings,
 ) -> Option<AgentLine> {
     let agent = Agent::named(&program)?;
-    let Some((_, variable)) = agent.home() else {
+    let Some((_, variable)) = agent.known().home else {
         return match server_line(&terminal, &notes, &changed).await {
             Some(line) => Some(line),
             None => app_line(&terminal, &notes, &changed).await,

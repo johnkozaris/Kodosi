@@ -3,11 +3,10 @@ use std::{
     path::Path,
 };
 
-use serde_json::{Value, json};
 use uuid::Uuid;
 
 use super::{Runtime, saver::Saver, unread::UnreadMarks};
-use crate::{Error, Result};
+use crate::{Error, EventBody, Result, projects::Snapshot, protocol::ProjectEntry};
 
 pub(super) struct ProjectSeen {
     accounts: BTreeMap<String, BTreeMap<String, u64>>,
@@ -84,15 +83,13 @@ impl Projects {
 
 impl Runtime {
     pub(super) fn project_name(&self, id: &str) -> Option<String> {
-        self.cached_events
-            .get("projects.snapshot")?
-            .get("projects")?
-            .as_array()?
-            .iter()
-            .find(|project| project["id"] == id)?
-            .get("name")?
-            .as_str()
-            .map(str::to_owned)
+        let Some(EventBody::ProjectsSnapshot { projects, .. }) =
+            self.lists.get("projects.snapshot")
+        else {
+            return None;
+        };
+        let project = projects.iter().find(|project| project.id == id)?;
+        Some(project.name.clone())
     }
 
     pub(super) fn take_back_projects(&mut self, now: tokio::time::Instant) {
@@ -103,49 +100,25 @@ impl Runtime {
         }
     }
 
-    pub(super) fn with_unread(&self, mut snapshot: Value) -> Value {
-        let seen = self.projects.seen.of(self.scope.user.as_deref());
-        for project in snapshot
-            .get_mut("projects")
-            .and_then(Value::as_array_mut)
-            .into_iter()
-            .flatten()
-        {
-            let id = project["id"].as_str().unwrap_or_default();
-            let position = seen
-                .and_then(|seen| seen.get(id))
-                .copied()
-                .unwrap_or_default();
-            let unread = self.projects.unread.contains(id)
-                || self
-                    .projects
-                    .latest
-                    .get(id)
-                    .is_some_and(|latest| *latest > position);
-            project["unread"] = json!(unread);
+    pub(super) fn mark_unread(&self, projects: &mut [ProjectEntry]) {
+        let state = &self.projects;
+        let seen = state.seen.of(self.scope.user.as_deref());
+        for project in projects {
+            let position = seen.and_then(|seen| seen.get(&project.id)).copied();
+            let latest = state.latest.get(&project.id).copied();
+            project.unread = state.unread.contains(&project.id)
+                || latest.is_some_and(|latest| latest > position.unwrap_or_default());
         }
-        snapshot
     }
 
-    pub(super) fn take_project_marks(&mut self, mut snapshot: Value) -> Value {
-        let mut marked = BTreeSet::new();
-        let mut present = BTreeSet::new();
-        for project in snapshot
-            .get_mut("projects")
-            .and_then(Value::as_array_mut)
-            .into_iter()
-            .flatten()
-            .filter_map(Value::as_object_mut)
-        {
-            let unread = project.remove("markedUnread") == Some(json!(true));
-            if let Some(id) = project.get("id").and_then(Value::as_str) {
-                present.insert(id.to_owned());
-                if unread {
-                    marked.insert(id.to_owned());
-                }
-            }
-        }
-        if snapshot["projectsTruncated"] == true {
+    pub(super) fn take_project_marks(
+        &mut self,
+        projects: &[ProjectEntry],
+        truncated: bool,
+        mut marked: BTreeSet<String>,
+    ) {
+        let present = projects.iter().map(|project| project.id.clone()).collect();
+        if truncated {
             self.projects.unread.keep_unlisted(&present, &mut marked);
         } else {
             self.projects.latest.retain(|id, _| present.contains(id));
@@ -154,38 +127,37 @@ impl Runtime {
         self.projects.unread.listed(marked, &BTreeSet::new());
         let marks = &self.projects.unread;
         self.projects.looked.retain(|id| marks.contains(id));
-        snapshot
     }
 
     pub(super) fn publish_projects(&mut self) {
-        if let Some((kind, snapshot)) = self.cached_events.remove_entry("projects.snapshot") {
-            let snapshot = self.with_unread(snapshot);
-            self.cached_events.insert(kind, snapshot.clone());
-            self.emit(snapshot);
-        }
-    }
-
-    pub(super) fn content_changed(&mut self, content: &Value) {
-        let Some(id) = content["projectId"].as_str() else {
+        let Some(mut list) = self.lists.remove("projects.snapshot") else {
             return;
         };
+        if let EventBody::ProjectsSnapshot { projects, .. } = &mut list {
+            self.mark_unread(projects);
+        }
+        self.keep_list(list.clone());
+        self.emit(list);
+    }
+
+    pub(super) fn content_changed(&mut self, content: &Snapshot) {
+        let id = &content.project_id;
         let user = self.scope.user.as_deref();
         let known = self.projects.latest.get(id).copied().unwrap_or_default();
-        let latest = content["messages"]
-            .as_array()
-            .into_iter()
-            .flatten()
+        let latest = content
+            .messages
+            .iter()
             .filter(|message| {
-                message["deleted"] != true
-                    && (message["agent"].is_string() || message["authorId"].as_str() != user)
+                !message.deleted
+                    && (message.agent.is_some() || user != Some(message.author_id.as_str()))
             })
-            .filter_map(|message| message["position"].as_u64())
+            .map(|message| message.position)
             .max()
             .filter(|latest| *latest > known);
         if let Some(latest) = latest {
-            self.projects.latest.insert(id.to_owned(), latest);
+            self.projects.latest.insert(id.clone(), latest);
         }
-        let cleared = content["clearedPosition"].as_u64().unwrap_or_default();
+        let cleared = content.cleared_position;
         let marked = user.is_some_and(|user| self.projects.seen.raise(user, id, cleared, latest));
         if latest.is_some() || (marked && cleared > 0) {
             self.publish_projects();

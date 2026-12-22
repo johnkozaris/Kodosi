@@ -14,21 +14,18 @@ A Kodosi session has a terminal. A provider owns a conversation. A device sessio
   identity continuity, bounded resource use and ordered terminal state.
 - Leave execution, permissions, settings and conversation storage to the provider. Use disposable
   data for validation. Never reset live databases or touch real provider data or working files.
-- Plan coordinated device updates. Account for offline devices and preserve user data,
-  supported upgrade paths and external contracts. Verify changes with a real consumer and add
-  a new EF Core migration for live database changes.
+- Devices update together. Skip compatibility shims for old builds, saved data and protocol
+  versions. Add a new EF Core migration for live database changes.
 
 ## Working here
 
 - Keep dependencies local to the project. Use a fresh worktree from `origin/main` unless your own
   is clean, merged and idle with no unpublished work. Keep at most four idle worktrees per machine.
   Leave other people's worktrees alone. Stop simulators, emulators and containers you start.
-- Run the [affected checks](docs/DEVELOPMENT.md#commands) and exercise the real workflow in
-  the target app. Use the affected provider or device when its behavior matters.
-- Keep focused tests that reproduce a fault or protect a concrete failure boundary such as
-  data loss, consent, identity, sharing or protocol behavior. Remove duplication only after
-  checking what would go undetected. Prefer observable events or virtual clocks to sleeps.
-  Use deadlines to bound hangs.
+- Use the [affected checks](docs/DEVELOPMENT.md#commands). Verify UI changes in the target app
+  and contract changes with a consumer. Keep tests only for security, encryption, consent,
+  auth/sharing boundaries, protocol/FFI contracts, provider-data safety, or data loss. Avoid
+  smoke drivers, constant/default/mock tests, and timing-dependent tests.
 - Translate new [user-facing text](docs/DEVELOPMENT.md#texts-and-languages) and update translated
   guides with the originals. Keep design rationale in the relevant document and implementation
   details in code.

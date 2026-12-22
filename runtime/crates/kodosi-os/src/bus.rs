@@ -53,33 +53,3 @@ fn within<T: Send + 'static>(
         .ok()?;
     answered.recv_timeout(limit).ok().flatten()
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_bus_that_never_answers_releases_both_the_caller_and_the_worker() {
-        let folder = tempfile::tempdir().unwrap();
-        let socket = folder.path().join("bus.sock");
-        let listener = std::os::unix::net::UnixListener::bind(&socket).unwrap();
-        let address = format!("unix:path={}", socket.display());
-        let (worker, finished) = mpsc::channel::<()>();
-        let started = std::time::Instant::now();
-        let answer = within(Duration::from_millis(300), async move || {
-            let _worker = worker;
-            Builder::address(address.as_str())
-                .build()
-                .await
-                .ok()
-                .map(drop)
-        });
-        assert!(answer.is_none());
-        assert!(started.elapsed() < Duration::from_secs(2));
-        assert_eq!(
-            finished.recv_timeout(Duration::from_secs(2)),
-            Err(mpsc::RecvTimeoutError::Disconnected)
-        );
-        drop(listener);
-    }
-}

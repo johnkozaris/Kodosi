@@ -51,10 +51,9 @@ impl BackendClient {
             return Ok(());
         }
         let body = publication_body(&info, &credentials.keys.device_id, info.project_id);
-        let mut dto: SessionDto = self
-            .inner
-            .http
-            .device(Method::POST, "api/sessions", &credentials, Some(body))
+        let mut dto: SessionDto = credentials
+            .device()
+            .ask(Method::POST, "api/sessions", body)
             .await?;
         if !info.matches(&dto, &credentials) {
             return Err(Error::Stale);
@@ -278,15 +277,10 @@ impl BackendClient {
         current: &SessionDto,
         users: &BTreeSet<String>,
     ) -> Result<SessionDto> {
-        self.inner.http.device(
-            Method::PUT,
-            &format!("api/sessions/{}/members", current.id),
-            credentials,
-            Some(json!({
+        credentials.device().ask(Method::PUT, &format!("api/sessions/{}/members", current.id), json!({
                 "incarnationId":current.incarnation_id, "expectedRevision":current.authorization_revision,
                 "userIds": users
-            })),
-        ).await
+            })).await
     }
 
     pub(super) async fn reconcile_shares(&self) -> Result<()> {

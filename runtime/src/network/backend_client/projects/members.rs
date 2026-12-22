@@ -92,29 +92,17 @@ impl BackendClient {
         credentials: &Credentials,
         project: Uuid,
     ) -> Result<Vec<ProjectMember>> {
-        let detail: Value = self
-            .inner
-            .http
-            .device(
-                Method::GET,
-                &format!("api/projects/{project}"),
-                credentials,
-                None,
-            )
+        let detail: Value = credentials
+            .device()
+            .get(&format!("api/projects/{project}"))
             .await?;
         Ok(serde_json::from_value(detail["members"].clone())?)
     }
 
     async fn member_bundle(&self, credentials: &Credentials, user: &str) -> Result<IdentityBundle> {
-        let bundle: IdentityBundle = self
-            .inner
-            .http
-            .device(
-                Method::GET,
-                &format!("api/users/{user}/identity"),
-                credentials,
-                None,
-            )
+        let bundle: IdentityBundle = credentials
+            .device()
+            .get(&format!("api/users/{user}/identity"))
             .await?;
         if bundle.user_id != user {
             return Err(invalid("The project identity belongs to another user."));
@@ -223,15 +211,9 @@ impl BackendClient {
             let keys = if let Some(keys) = lookups.keys.get(user) {
                 keys.clone()
             } else {
-                let keys: Vec<RecipientKey> = self
-                    .inner
-                    .http
-                    .device(
-                        Method::GET,
-                        &format!("api/users/{user}/project-keys"),
-                        credentials,
-                        None,
-                    )
+                let keys: Vec<RecipientKey> = credentials
+                    .device()
+                    .get(&format!("api/users/{user}/project-keys"))
                     .await?;
                 lookups.keys.insert(user.clone(), keys.clone());
                 keys

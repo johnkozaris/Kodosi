@@ -458,10 +458,6 @@ fn agent_browser_command(binary: &Path, sockets: &Path) -> tokio::process::Comma
     command
 }
 
-pub(super) fn is_highlight(arguments: &[String]) -> bool {
-    positional(arguments).next() == Some("highlight")
-}
-
 pub(crate) struct BrowserCommand<'a> {
     pub(super) arguments: &'a [String],
     pub(super) name: &'a str,

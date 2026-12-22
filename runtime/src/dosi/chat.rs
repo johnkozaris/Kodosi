@@ -1,88 +1,42 @@
-use std::{
-    collections::BTreeSet,
-    path::Path,
-    time::{Duration, Instant},
-};
+//! The conversation with Dosi as every device of the person has it. Inputs change it, `tick` does
+//! what time brings, and `take` says what to tell the apps and what to write to the log or read
+//! of it now.
 
-use serde_json::{Value, json};
-use tokio::sync::mpsc;
+use std::{collections::BTreeSet, path::Path, time::Duration};
+
+use tokio::time::Instant;
 use uuid::Uuid;
 
 use super::{
     DosiAsk, DosiBody, DosiComputer, DosiConversation, DosiEntry, DosiItem, DosiLive, DosiLog,
-    DosiPage, DosiRecord, DosiRemote, DosiSnapshot, DosiState, DosiVoice, PerFile, SharedText,
-    conversation::{self, Conversation, Delivery},
+    DosiPage, DosiRecord, DosiRemote, DosiSnapshot, DosiState, DosiVoice,
+    conversation::{self, Ask, Asked, Conversation, Delivery},
     live,
     outbox::Failed,
     shared::Shared,
     store::{Book, Marks, Store},
 };
-#[cfg(feature = "host")]
-use super::{DosiFile, WorkspaceEdit, WorkspaceResult, WorkspaceWrite};
 use crate::{Error, Result, network};
 
 mod asks;
+#[cfg(feature = "host")]
+mod here;
 mod replay;
 mod sync;
 
-const REMOTE_LIFE: i64 = 10 * 60 * 1000;
+const REMOTE_LIFE: Duration = Duration::from_mins(10);
 const REMOTE_STOP: Duration = Duration::from_secs(8);
-const MESSAGES: usize = 256;
-const MAX_ASKS: usize = 64;
 pub(super) const MAX_WAITING: usize = 8;
-
-pub(crate) struct Failure {
-    pub retry: bool,
-    pub message: crate::text::Text,
-}
-
-pub(crate) enum Message {
-    Written {
-        generation: u64,
-        result: std::result::Result<u64, Failure>,
-    },
-    Synced {
-        generation: u64,
-        result: network::Result<DosiLog>,
-    },
-    Retry {
-        generation: u64,
-    },
-    Gone {
-        generation: u64,
-        turn: String,
-    },
-    #[cfg(feature = "host")]
-    Saved {
-        generation: u64,
-        edit: WorkspaceEdit,
-        result: std::result::Result<WorkspaceResult, Failure>,
-    },
-    #[cfg(feature = "host")]
-    Run(super::engine::Run),
-}
 
 #[derive(Default)]
 pub(crate) struct Output {
-    pub events: Vec<Value>,
-    #[cfg(feature = "phone")]
+    /// Items that are new or changed.
     pub items: Vec<DosiItem>,
+    /// The apps get the whole conversation again.
     pub snapshot: bool,
     pub write: Option<DosiRecord>,
-    pub sync: Option<u64>,
-    #[cfg(feature = "host")]
-    pub typing: Vec<super::engine::Typing>,
-    #[cfg(feature = "host")]
-    pub saves: Vec<WorkspaceWrite>,
-}
-
-impl Output {
-    pub(super) fn item(&mut self, item: &DosiItem) {
-        self.events
-            .push(json!({"type":"dosi.item","item":item.clone().shown()}));
-        #[cfg(feature = "phone")]
-        self.items.push(item.clone());
-    }
+    /// The last record that is known here. The log is read from the next one on.
+    pub read: Option<u64>,
 }
 
 #[derive(Clone, PartialEq, Eq)]
@@ -92,34 +46,17 @@ pub(crate) struct Account {
     pub computer: String,
 }
 
+/// What another device wrote for a turn of this computer.
 #[cfg_attr(
     feature = "phone",
-    expect(dead_code, reason = "only a computer acts on what the server tells")
+    expect(dead_code, reason = "only a computer runs turns")
 )]
-pub(super) struct Synced {
-    pub heard: Vec<Heard>,
-    pub files: PerFile<Option<SharedText>>,
-}
-
-pub(super) enum Heard {
-    RecordsLost,
-    #[cfg(feature = "host")]
-    Missing(DosiFile),
-    ConversationReplaced,
-    #[cfg_attr(
-        feature = "phone",
-        expect(dead_code, reason = "only a computer runs turns")
-    )]
+pub(crate) enum Heard {
     Stopped(String),
-    #[cfg_attr(feature = "phone", expect(dead_code, reason = "only a computer asks"))]
     Answered(DosiItem),
 }
 
-enum Log {
-    Local { next: u64 },
-    Shared(Shared),
-}
-
+/// A turn that runs on another computer.
 pub(super) struct Remote {
     turn: String,
     computer: String,
@@ -130,45 +67,20 @@ pub(super) struct Remote {
 }
 
 impl Remote {
-    fn live(&self) -> bool {
-        conversation::now() - self.last < REMOTE_LIFE
-            && self
-                .stopping
-                .is_none_or(|stopping| stopping.elapsed() < REMOTE_STOP)
+    /// How long the turn still counts as running if nobody hears of it again.
+    fn left(&self) -> Option<Duration> {
+        let silent = u64::try_from(conversation::now() - self.last).unwrap_or_default();
+        let left = REMOTE_LIFE.checked_sub(Duration::from_millis(silent))?;
+        let left = match self.stopping {
+            Some(stopping) => left.min(REMOTE_STOP.checked_sub(stopping.elapsed())?),
+            None => left,
+        };
+        (!left.is_zero()).then_some(left)
     }
 
     pub(super) const fn stopping(&self) -> bool {
         self.stopping.is_some()
     }
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Asked {
-    Waiting,
-    Withdrawing,
-    Failed,
-    Taken,
-    Withdrawn,
-}
-
-pub(super) struct Ask {
-    pub turn: String,
-    pub item: String,
-    pub computer: DosiComputer,
-    from: String,
-    pub text: String,
-    #[cfg_attr(
-        feature = "phone",
-        expect(dead_code, reason = "only a computer answers")
-    )]
-    pub attachments: Vec<super::DosiAttachment>,
-    #[cfg_attr(
-        feature = "phone",
-        expect(dead_code, reason = "only a computer answers")
-    )]
-    pub context: Option<String>,
-    pub voice: Option<DosiVoice>,
-    state: Asked,
 }
 
 #[derive(Clone, Copy)]
@@ -180,19 +92,19 @@ struct Seen {
 
 pub(crate) struct Chat {
     pub(super) store: Store,
-    messages: mpsc::Sender<Message>,
-    log: Log,
+    /// What `take` tells beside what follows from the rest.
+    pub(super) out: Output,
+    shared: Option<Shared>,
+    /// The next record of the log of a device without an account.
+    next: u64,
     generation: u64,
     device: String,
     conversation: Option<Conversation>,
     remote: Option<Remote>,
-    asks: Vec<Ask>,
     /// What this device asked in an earlier chat and nobody took, until the next chat shows it.
     unread: Vec<DosiItem>,
     last: Option<DosiComputer>,
     marks: Marks,
-    marks_unsaved: bool,
-    holding: bool,
     devices: Option<BTreeSet<String>>,
 }
 
@@ -224,63 +136,44 @@ impl DosiItem {
 }
 
 impl Chat {
-    pub(crate) fn load(data_root: &Path) -> (Self, mpsc::Receiver<Message>) {
-        let (messages, receiver) = mpsc::channel(MESSAGES);
+    pub(crate) fn load(data_root: &Path) -> Self {
         let mut chat = Self {
             store: Store::open(data_root),
-            messages,
-            log: Log::Local { next: 1 },
+            out: Output::default(),
+            shared: None,
+            next: 1,
             generation: 0,
             device: String::new(),
             conversation: None,
             remote: None,
-            asks: Vec::new(),
             unread: Vec::new(),
             last: None,
             marks: Marks::default(),
-            marks_unsaved: false,
-            holding: false,
             devices: None,
         };
         chat.open(None);
-        (chat, receiver)
-    }
-
-    pub(crate) fn sender(&self) -> mpsc::Sender<Message> {
-        self.messages.clone()
+        chat
     }
 
     pub(crate) const fn generation(&self) -> u64 {
         self.generation
     }
 
-    pub(crate) fn deliver(&self, reply: impl Future<Output = Message> + Send + 'static) {
-        let messages = self.sender();
-        tokio::spawn(async move { drop(messages.send(reply.await).await) });
-    }
-
-    pub(super) fn later(&self, delay: Duration, message: Message) {
-        self.deliver(async move {
-            tokio::time::sleep(delay).await;
-            message
-        });
-    }
-
-    pub(super) fn differs(&self, account: Option<&Account>) -> bool {
-        match (&self.log, account) {
-            (Log::Local { .. }, None) => false,
-            (Log::Shared(shared), Some(account)) => {
-                shared.user != account.user || self.device != account.device
-            }
+    /// Whether the chat belongs to another account or device than this one.
+    pub(crate) fn differs(&self, account: Option<&Account>) -> bool {
+        let same = |shared: &Shared, account: &Account| {
+            shared.account.user == account.user && shared.account.device == account.device
+        };
+        match (&self.shared, account) {
+            (None, None) => false,
+            (Some(shared), Some(account)) => !same(shared, account),
             _ => true,
         }
     }
 
-    pub(super) fn switch_account(&mut self, account: Option<Account>, out: &mut Output) {
+    pub(crate) fn switch_account(&mut self, account: Option<Account>) {
         self.generation += 1;
         self.open(account);
-        self.request_sync(out);
-        out.snapshot = true;
     }
 
     fn open(&mut self, account: Option<Account>) {
@@ -291,91 +184,92 @@ impl Chat {
         self.marks = account
             .as_ref()
             .map_or_else(Marks::default, |account| self.store.marks(account.user));
-        self.marks_unsaved = false;
         self.devices = None;
         self.device = account
             .as_ref()
             .map_or_default(|account| account.device.clone());
-        self.log = match account {
-            Some(account) => Log::Shared(Shared::new(
-                account.user,
-                account.computer,
-                (log.sequence > 0).then_some(log.sequence),
-                &self.store,
-                &self.device,
-            )),
-            None => Log::Local {
-                next: log.sequence + 1,
-            },
-        };
+        self.next = log.sequence + 1;
+        self.shared = account.map(|account| {
+            let synced = (log.sequence > 0).then_some(log.sequence);
+            Shared::new(account, synced, &self.store)
+        });
         self.conversation = None;
         self.remote = None;
-        self.asks.clear();
         self.unread.clear();
         self.last = None;
-        let mut out = Output::default();
-        self.hold(|chat| {
-            chat.replay(log.entries, true, &mut out, &mut Vec::new());
-            chat.restore_requests(&mut out);
-        });
+        self.replay(log.entries, true);
+        self.restore_requests();
         if log.reset
-            && let Log::Shared(shared) = &mut self.log
+            && let Some(shared) = &mut self.shared
         {
             shared.reset();
             self.remote = None;
         }
+        self.out = Output {
+            snapshot: true,
+            ..Output::default()
+        };
     }
 
-    fn hold<T>(&mut self, work: impl FnOnce(&mut Self) -> T) -> T {
-        self.holding = true;
-        let result = work(self);
-        self.holding = false;
+    /// Does what time brings.
+    fn forget_silent_turn(&mut self) {
+        if self
+            .remote
+            .as_ref()
+            .is_some_and(|remote| remote.left().is_none())
+        {
+            self.remote = None;
+            self.out.snapshot = true;
+        }
+    }
+
+    /// When time alone changes something here, or allows it.
+    pub(crate) fn due(&self) -> Option<Instant> {
+        let rests = self.shared.as_ref().and_then(Shared::due);
+        let silent = self.remote.as_ref().and_then(Remote::left);
+        let silent = silent.map(|left| Instant::now() + left);
+        rests.into_iter().chain(silent).min()
+    }
+
+    /// Something beside the chat changed that its snapshot tells.
+    pub(crate) const fn show_again(&mut self) {
+        self.out.snapshot = true;
+    }
+
+    /// What to do now. The chat counts on it that it is done.
+    pub(crate) fn take(&mut self) -> Output {
+        self.forget_silent_turn();
         self.keep_marks();
-        result
-    }
-
-    fn marked(&mut self) {
-        self.marks_unsaved = true;
-        if !self.holding {
-            self.keep_marks();
+        let (write, read) = (self.next_write(), self.next_read());
+        Output {
+            write,
+            read,
+            ..std::mem::take(&mut self.out)
         }
     }
 
-    fn keep_marks(&mut self) {
-        if !std::mem::take(&mut self.marks_unsaved) {
+    /// Saves which requests and answers are settled. Nothing may act on them before.
+    pub(super) fn keep_marks(&mut self) {
+        let changed = self.marks.take_change();
+        let Some(shared) = self.shared.as_ref().filter(|_| changed) else {
             return;
-        }
+        };
         let waiting = self
-            .asks
-            .iter()
-            .filter(|ask| {
-                ask.state == Asked::Waiting
-                    && !self.device.is_empty()
-                    && ask.computer.device == self.device
-            })
-            .map(|ask| ask.turn.clone())
+            .asks()
+            .filter(|(_, ask)| ask.state == Asked::Waiting && ask.computer.device == self.device)
+            .map(|(item, _)| item.turn.clone())
             .min();
         self.marks.trim(waiting.as_deref());
-        if let Log::Shared(shared) = &self.log {
-            self.store.set_marks(shared.user, &self.marks);
-        }
-    }
-
-    fn settle_turn(&mut self, turn: &str) {
-        if self.marks.settle(turn) {
-            self.marked();
-        }
+        self.store.set_marks(shared.account.user, &self.marks);
     }
 
     fn leave(&mut self) {
         if let Some(left) = self.conversation.take() {
-            let mine = self.asks.iter().filter(|ask| {
+            let mine = left.asks().filter(|(_, ask)| {
                 ask.state == Asked::Waiting && ask.voice.is_none() && ask.from == self.device
             });
-            self.unread
-                .extend(mine.filter_map(|ask| left.item(&ask.item).cloned()));
+            self.unread.extend(mine.map(|(item, _)| item.clone()));
         }
-        self.asks.clear();
         self.remote = None;
     }
 
@@ -400,91 +294,62 @@ impl Chat {
         .to_string()
     }
 
-    pub(super) const fn ready(&self) -> bool {
-        match &self.log {
-            Log::Local { .. } => true,
-            Log::Shared(shared) => shared.synced().is_some(),
-        }
+    pub(super) fn ready(&self) -> bool {
+        self.shared
+            .as_ref()
+            .is_none_or(|shared| shared.synced().is_some())
     }
 
     pub(super) fn sync_problem(&self) -> Option<crate::text::Text> {
-        match &self.log {
-            Log::Local { .. } => None,
-            Log::Shared(shared) => shared.sync_problem.clone().or_else(|| {
-                shared
-                    .outbox
-                    .sending_answer()
-                    .then(|| text!("Waiting for your answer to sync…"))
-            }),
-        }
+        let shared = self.shared.as_ref()?;
+        shared.problem.clone().or_else(|| {
+            shared
+                .outbox
+                .sending_answer()
+                .then(|| text!("Waiting for your answer to sync…"))
+        })
     }
 
-    pub(crate) const fn book_user(&self) -> Option<Uuid> {
-        match &self.log {
-            Log::Local { .. } => None,
-            Log::Shared(shared) => Some(shared.user),
-        }
+    pub(crate) fn book_user(&self) -> Option<Uuid> {
+        self.shared.as_ref().map(|shared| shared.account.user)
     }
 
-    #[cfg(feature = "host")]
     pub(super) fn book(&self) -> Book {
         self.book_user().map_or(Book::Local, Book::Shared)
-    }
-
-    #[cfg(feature = "host")]
-    pub(super) fn computer(&self) -> String {
-        match &self.log {
-            Log::Local { .. } => String::new(),
-            Log::Shared(shared) => shared.computer.clone(),
-        }
-    }
-
-    #[cfg(feature = "host")]
-    pub(super) fn device(&self) -> &str {
-        &self.device
     }
 
     pub(super) const fn conversation(&self) -> Option<&Conversation> {
         self.conversation.as_ref()
     }
 
-    #[cfg(feature = "host")]
-    pub(super) const fn conversation_mut(&mut self) -> Option<&mut Conversation> {
-        self.conversation.as_mut()
+    fn asks(&self) -> impl Iterator<Item = (&DosiItem, &Ask)> {
+        self.conversation.iter().flat_map(Conversation::asks)
     }
 
-    #[cfg(feature = "host")]
-    pub(super) fn current(&mut self, out: &mut Output) -> &mut Conversation {
-        match self.conversation {
-            Some(ref mut current) => current,
-            None => self.begin(out),
-        }
-    }
-
-    pub(crate) fn renew(&mut self, out: &mut Output) -> Result<()> {
+    pub(crate) fn renew(&mut self) -> Result<()> {
         if !self.ready() {
             return Err(Error::Busy);
         }
-        self.begin(out);
+        self.retry_now();
+        self.begin();
         Ok(())
     }
 
-    fn begin(&mut self, out: &mut Output) -> &mut Conversation {
+    fn begin(&mut self) -> &mut Conversation {
         self.leave();
         let mut current = Conversation::begun(self.fresh_id());
-        self.arrive(&mut current, true, out);
-        self.append(
-            DosiRecord::Begin {
-                conversation: current.id.clone(),
-            },
-            out,
-        );
-        out.snapshot = true;
+        self.arrive(&mut current, true);
+        self.append(DosiRecord::Begin {
+            conversation: current.id.clone(),
+        });
+        self.out.snapshot = true;
         self.conversation.insert(current)
     }
 
     pub(super) fn remote(&self) -> Option<&Remote> {
-        self.remote.as_ref().filter(|remote| remote.live())
+        self.remote
+            .as_ref()
+            .filter(|remote| remote.left().is_some())
     }
 
     #[cfg(feature = "phone")]
@@ -494,11 +359,9 @@ impl Chat {
 
     #[cfg(feature = "phone")]
     pub(crate) fn awaits(&self, turn: &str) -> bool {
+        let mut asks = self.asks();
         self.works_on(turn)
-            || self
-                .asks
-                .iter()
-                .any(|ask| ask.turn == turn && ask.state == Asked::Waiting)
+            || asks.any(|(item, ask)| item.turn == turn && ask.state == Asked::Waiting)
     }
 
     pub(crate) fn watched(&self) -> Option<(String, String)> {
@@ -510,12 +373,10 @@ impl Chat {
         Some((device.clone(), remote.turn.clone()))
     }
 
-    pub(crate) fn live(&mut self, mut live: DosiLive, out: &mut Output) -> bool {
-        let Some(remote) = self
-            .remote
-            .as_mut()
-            .filter(|remote| remote.live() && remote.turn == live.turn)
-        else {
+    /// Takes the words that another computer writes now. Says whether they follow what is shown.
+    pub(crate) fn live(&mut self, mut live: DosiLive) -> bool {
+        let running = self.remote().is_some_and(|remote| remote.turn == live.turn);
+        let Some(remote) = self.remote.as_mut().filter(|_| running) else {
             return true;
         };
         let records = self.conversation.as_ref();
@@ -530,13 +391,11 @@ impl Chat {
         let Some(changed) = live::take(&mut remote.unfinished, live) else {
             return false;
         };
-        for item in changed {
-            out.item(item);
-        }
+        self.out.items.extend(changed.cloned());
         true
     }
 
-    pub(super) fn details(&self) -> DosiSnapshot {
+    pub(crate) fn snapshot(&self) -> DosiSnapshot {
         let state = match self.remote() {
             Some(remote) if remote.stopping() => DosiState::Stopping,
             Some(_) => DosiState::Working,
@@ -554,7 +413,7 @@ impl Chat {
             instructions_problem: None,
             memory_problem: None,
             folder: String::new(),
-            shared: self.book_user().is_some(),
+            shared: self.shared.is_some(),
             sync_problem: self.sync_problem(),
             remote: self.remote().map(|remote| DosiRemote {
                 computer: remote.computer.clone(),
@@ -565,8 +424,8 @@ impl Chat {
             queued: Vec::new(),
             asks: self
                 .waiting()
-                .map(|ask| DosiAsk {
-                    item: ask.item.clone(),
+                .map(|(item, ask)| DosiAsk {
+                    item: item.id.clone(),
                     computer: ask.computer.clone(),
                     cancellation: (ask.state == Asked::Withdrawing)
                         .then(|| text!("Cancellation pending")),

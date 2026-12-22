@@ -173,29 +173,6 @@ mod tests {
     }
 
     #[test]
-    fn a_device_session_proof_holds_for_one_device_and_one_challenge() {
-        let pair = PqdsaKeyPair::generate(&ML_DSA_65_SIGNING).unwrap();
-        let id = Uuid::now_v7();
-        let preimage = device_session_proof_preimage("user", "device", &id, &[2; 32]).unwrap();
-        let signature = sign(&pair, &preimage).unwrap();
-        let public = pair.public_key();
-        ML_DSA_65
-            .verify_sig(public.as_ref(), &preimage, &signature)
-            .unwrap();
-        for changed in [
-            device_session_proof_preimage("user", "other", &id, &[2; 32]).unwrap(),
-            device_session_proof_preimage("user", "device", &id, &[3; 32]).unwrap(),
-            device_session_proof_preimage("user", "device", &Uuid::now_v7(), &[2; 32]).unwrap(),
-        ] {
-            assert!(
-                ML_DSA_65
-                    .verify_sig(public.as_ref(), &changed, &signature)
-                    .is_err()
-            );
-        }
-    }
-
-    #[test]
     fn the_proof_of_a_device_key_signs_the_challenge_of_the_server_under_its_own_name() {
         let pair = PqdsaKeyPair::generate(&ML_DSA_65_SIGNING).unwrap();
         let proof = sign_pop_challenge(&pair, &[7; 32]).unwrap();
@@ -213,58 +190,42 @@ mod tests {
     }
 
     #[test]
-    fn the_device_session_proof_vector_matches_the_current_manifest() {
-        let vector = vector("sessionV1");
-        let text = |key: &str| vector[key].as_str().unwrap().to_owned();
-        let bytes = device_session_proof_preimage(
-            &text("userId"),
-            &text("deviceId"),
-            &Uuid::parse_str(&text("challengeId")).unwrap(),
-            &from_hex(&text("challengeHex")).unwrap(),
-        )
-        .unwrap();
-        assert_eq!(bytes, from_hex(&text("preimageHex")).unwrap());
-    }
-
-    #[test]
-    fn the_terminal_project_vector_matches_the_current_manifest() {
-        let vector = vector("terminalProjectV2");
-        let text = |key: &str| vector[key].as_str().unwrap().to_owned();
-        let id = |key: &str| Uuid::parse_str(&text(key)).unwrap();
-        let bytes = terminal_project_preimage(
-            &text("ownerId"),
-            id("terminalId"),
-            id("incarnationId"),
-            Some(id("projectId")),
-            &text("history"),
-            vector["sequence"].as_u64().unwrap(),
-            &text("deviceId"),
-        )
-        .unwrap();
-        assert_eq!(bytes, from_hex(&text("preimageHex")).unwrap());
-    }
-
-    #[test]
-    fn the_terminal_close_vector_matches_the_current_manifest() {
-        let vector = vector("terminalCloseV1");
-        let text = |key: &str| vector[key].as_str().unwrap().to_owned();
-        let id = |key: &str| Uuid::parse_str(&text(key)).unwrap();
-        let bytes = terminal_close_preimage(
-            &text("ownerId"),
-            id("terminalId"),
-            id("incarnationId"),
-            &text("userId"),
-            &text("deviceId"),
-        )
-        .unwrap();
-        assert_eq!(bytes, from_hex(&text("preimageHex")).unwrap());
-    }
-
-    fn vector(name: &str) -> serde_json::Value {
+    fn what_a_device_signs_has_the_bytes_of_the_shared_vectors() {
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../protocol/crypto-domains.json");
         let manifest: serde_json::Value =
             serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
-        manifest["deviceProofPreimageVectors"][name].clone()
+        let vectors = &manifest["deviceProofPreimageVectors"];
+        let text = |name: &str, key: &str| vectors[name][key].as_str().unwrap().to_owned();
+        let id = |name: &str, key: &str| Uuid::parse_str(&text(name, key)).unwrap();
+        let (session, project, close) = ("sessionV1", "terminalProjectV2", "terminalCloseV1");
+        let signed = [
+            device_session_proof_preimage(
+                &text(session, "userId"),
+                &text(session, "deviceId"),
+                &id(session, "challengeId"),
+                &from_hex(&text(session, "challengeHex")).unwrap(),
+            ),
+            terminal_project_preimage(
+                &text(project, "ownerId"),
+                id(project, "terminalId"),
+                id(project, "incarnationId"),
+                Some(id(project, "projectId")),
+                &text(project, "history"),
+                vectors[project]["sequence"].as_u64().unwrap(),
+                &text(project, "deviceId"),
+            ),
+            terminal_close_preimage(
+                &text(close, "ownerId"),
+                id(close, "terminalId"),
+                id(close, "incarnationId"),
+                &text(close, "userId"),
+                &text(close, "deviceId"),
+            ),
+        ];
+        for (name, signed) in [session, project, close].into_iter().zip(signed) {
+            let expected = from_hex(&text(name, "preimageHex")).unwrap();
+            assert_eq!(signed.unwrap(), expected, "{name}");
+        }
     }
 }

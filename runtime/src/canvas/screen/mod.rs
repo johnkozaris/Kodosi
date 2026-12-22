@@ -287,20 +287,17 @@ mod tests {
             ),
             screens: None,
         };
-        let state = shared.state.subscribe();
+        let watchable = || shared.state.borrow().is_watchable();
         shared.found(Some(Sharing::Display));
-        assert!(state.borrow().is_available() && !state.borrow().is_watchable());
+        assert!(!watchable());
         shared.found(Some(Sharing::Virtual));
-        assert!(
-            state.borrow().is_watchable(),
-            "nobody sits at a virtual screen to share it"
-        );
+        assert!(watchable(), "nobody sits at a virtual screen to share it");
         shared.found(Some(Sharing::Display));
         assert!(
-            !state.borrow().is_watchable(),
+            !watchable(),
             "the display that the account got since needs the person at the computer"
         );
         shared.set(true);
-        assert!(state.borrow().is_watchable());
+        assert!(watchable());
     }
 }

@@ -172,7 +172,7 @@ async fn send(endpoint: &kodosi_os::ipc::Endpoint, activation: &Value) -> Result
     let mut stream = kodosi_os::ipc::connect(endpoint)
         .await
         .map_err(local_error)?;
-    if let Some(pid) = stream.peer_pid() {
+    if let Some(pid) = kodosi_os::ipc::peer_pid(&stream) {
         kodosi_os::process::allow_foreground(pid);
     }
     write_json(
