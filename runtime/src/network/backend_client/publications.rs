@@ -138,12 +138,11 @@ impl BackendClient {
             return Ok(());
         }
         info.name.clone_from(&dto.name);
-        let (removed, shown) = follow_sharing(info, dto, change);
-        let changed = removed
+        let changed = follow_sharing(info, dto, change)
             || previous.authorization_revision != dto.authorization_revision
             || previous.close_request != dto.close_request;
         previous.clone_from(dto);
-        self.report_sharing(credentials, info, &shown);
+        self.report_sharing(credentials, &sharing);
         if changed {
             publication.invalidate();
         }
@@ -151,15 +150,11 @@ impl BackendClient {
     }
 
     // Send in the same order as the writes. The raw session list can arrive late.
-    fn report_sharing(
-        &self,
-        credentials: &Credentials,
-        info: &LocalPublication,
-        shown: &BTreeSet<String>,
-    ) {
+    fn report_sharing(&self, credentials: &Credentials, sharing: &Sharing) {
+        let info = &sharing.local;
         self.emit_for(credentials.generation, Some(credentials.user_id.clone()), json!({
             "type":"network.sharing", "sessionId":info.session_id, "incarnationId":info.incarnation_id,
-            "sharedWith":shown, "projectId":info.project_id, "projectSequence":info.project_sequence
+            "sharedWith":sharing.shown(), "projectId":info.project_id, "projectSequence":info.project_sequence
         }));
     }
 
@@ -222,6 +217,7 @@ impl BackendClient {
         // Revoke locally before sending. Only a confirmed write can add anyone.
         info.shared_with.retain(|user| users.contains(user));
         *pending = true;
+        self.report_sharing(&credentials, &sharing);
         drop(sharing);
         publication.invalidate();
         self.write_shares(&publication, &credentials, &current, users)
@@ -251,7 +247,7 @@ impl BackendClient {
         users.retain(|user| dto.shared_with.contains(user));
         sharing.local.shared_with = users;
         sharing.reported = dto;
-        self.report_sharing(credentials, &sharing.local, &sharing.local.shared_with);
+        self.report_sharing(credentials, &sharing);
         publication.invalidate();
         Ok(())
     }
@@ -317,12 +313,24 @@ impl BackendClient {
     }
 }
 
+impl Sharing {
+    /// The people of the project that both sides name, or else the owner's own choice.
+    pub(super) fn shown(&self) -> BTreeSet<String> {
+        let project = self.local.project_id;
+        if project.is_some() && project == self.reported.project_id {
+            self.reported.shared_with.iter().cloned().collect()
+        } else {
+            self.local.shared_with.clone()
+        }
+    }
+}
+
 /// The server can narrow `shared_with` but cannot add recipients to it.
 pub(super) fn follow_sharing(
     info: &mut LocalPublication,
     dto: &SessionDto,
     change: Option<(Option<Uuid>, u64)>,
-) -> (bool, BTreeSet<String>) {
+) -> bool {
     if let Some((project, sequence)) = change {
         if info.project_id != project {
             info.shared_with.clear();
@@ -330,15 +338,10 @@ pub(super) fn follow_sharing(
         info.project_id = project;
         info.project_sequence = sequence;
     }
-    let reported = dto.shared_with.iter().cloned().collect::<BTreeSet<_>>();
-    let removed = !info.shared_with.is_subset(&reported);
-    info.shared_with.retain(|user| reported.contains(user));
-    let shown = if info.project_id.is_some() && info.project_id == dto.project_id {
-        reported
-    } else {
-        info.shared_with.clone()
-    };
-    (removed, shown)
+    let before = info.shared_with.len();
+    info.shared_with
+        .retain(|user| dto.shared_with.contains(user));
+    info.shared_with.len() != before
 }
 
 pub(crate) fn publication_body(
@@ -357,3 +360,7 @@ pub(crate) fn publication_body(
         "dosi": info.dosi,
     })
 }
+
+#[cfg(test)]
+#[path = "publications_tests.rs"]
+mod tests;

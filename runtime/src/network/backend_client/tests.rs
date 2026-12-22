@@ -242,7 +242,7 @@ async fn missing_publication_discards_pending_grants_before_reconciliation() {
 fn the_people_of_a_project_never_become_the_host_s_own_choice() {
     let (id, incarnation, project) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
     let member = Uuid::now_v7().to_string();
-    let mut info = LocalPublication {
+    let info = LocalPublication {
         session_id: id,
         incarnation_id: incarnation,
         name: "shell".into(),
@@ -252,7 +252,7 @@ fn the_people_of_a_project_never_become_the_host_s_own_choice() {
         restored_from: None,
         dosi: false,
     };
-    let mut dto = SessionDto {
+    let dto = SessionDto {
         id,
         incarnation_id: incarnation,
         name: "shell".into(),
@@ -274,20 +274,26 @@ fn the_people_of_a_project_never_become_the_host_s_own_choice() {
         marked_unread: false,
         dosi: false,
     };
-    let (_, shown) = follow_sharing(&mut info, &dto, None);
-    assert_eq!(shown, BTreeSet::from([member.clone()]));
-    assert!(info.shared_with.is_empty());
+    let mut sharing = terminal_connections::Sharing {
+        local: info,
+        reported: dto,
+    };
+    let follow = |sharing: &mut terminal_connections::Sharing, change| {
+        follow_sharing(&mut sharing.local, &sharing.reported, change)
+    };
+    assert!(!follow(&mut sharing, None));
+    assert_eq!(sharing.shown(), BTreeSet::from([member.clone()]));
+    assert!(sharing.local.shared_with.is_empty());
 
-    dto.project_id = None;
-    let (_, shown) = follow_sharing(&mut info, &dto, Some((None, 5)));
-    assert!(shown.is_empty());
-    assert!(info.shared_with.is_empty());
+    sharing.reported.project_id = None;
+    assert!(!follow(&mut sharing, Some((None, 5))));
+    assert!(sharing.shown().is_empty());
+    assert!(sharing.local.shared_with.is_empty());
 
-    info.shared_with.insert(member);
-    dto.shared_with.clear();
-    let (removed, shown) = follow_sharing(&mut info, &dto, None);
-    assert!(removed);
-    assert!(shown.is_empty());
+    sharing.local.shared_with.insert(member);
+    sharing.reported.shared_with.clear();
+    assert!(follow(&mut sharing, None));
+    assert!(sharing.shown().is_empty());
 }
 
 const LINK_USER: &str = "11111111-1111-1111-1111-111111111111";
