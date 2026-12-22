@@ -965,7 +965,6 @@ async fn a_viewer_whose_device_the_host_cannot_check_is_asked_to_try_again() {
         &credentials,
         ("friend", "phone"),
         &[1; 32],
-        &Viewers::default(),
     )
     .await
     .unwrap_err();
@@ -1060,7 +1059,7 @@ fn approving(
 async fn asks_to_close(publication: &Publication, user: &str, device: &str, signer: &DeviceKeys) {
     use crate::network::{crypto, wire::CloseRequest};
     use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64};
-    let mut dto = publication.dto.write().await;
+    let dto = &mut publication.sharing.write().await.reported;
     let preimage = crypto::terminal_close_preimage(
         &dto.owner_user_id,
         dto.id,
@@ -1077,23 +1076,78 @@ async fn asks_to_close(publication: &Publication, user: &str, device: &str, sign
 }
 
 #[tokio::test]
+async fn a_delayed_device_check_cannot_replace_a_viewer_or_use_a_revoked_grant() {
+    let storage = tempfile::tempdir().unwrap();
+    let (network, credentials, laptop, owner, _) =
+        owner_on_a_laptop("http://127.0.0.1:9", storage.path(), &[]);
+    let (session, _host) = publication(
+        &published(&owner, &laptop.device_id, None, &["friend"]),
+        &["friend"],
+    );
+    let checked = async || {
+        access(&network, &session, &credentials, "friend")
+            .await
+            .unwrap()
+    };
+    let viewers = Viewers::default();
+    let seat = |channel| Seat {
+        viewers: Arc::clone(&viewers),
+        channel,
+        joined: false,
+    };
+    let viewer = || Admitted {
+        user: "friend".into(),
+        device: "phone".into(),
+        key: vec![],
+        cancel: CancellationToken::new(),
+    };
+    let mut first = seat(Uuid::now_v7());
+    first
+        .join(&session, &credentials, checked().await, viewer())
+        .await
+        .unwrap();
+    let mut duplicate = seat(first.channel);
+    assert!(
+        duplicate
+            .join(&session, &credentials, checked().await, viewer())
+            .await
+            .is_err()
+    );
+    assert!(!duplicate.leave());
+    let last = checked().await;
+    for _ in 1..VIEWERS {
+        seat(Uuid::now_v7())
+            .join(&session, &credentials, checked().await, viewer())
+            .await
+            .unwrap();
+    }
+    let mut late = seat(Uuid::now_v7());
+    assert!(
+        late.join(&session, &credentials, last, viewer())
+            .await
+            .is_err()
+    );
+    assert!(first.leave());
+    let before = checked().await;
+    session.sharing.write().await.local.shared_with.clear();
+    assert!(
+        late.join(&session, &credentials, before, viewer())
+            .await
+            .is_err()
+    );
+}
+
+#[tokio::test]
 async fn only_a_device_with_the_key_that_the_identity_of_its_person_names_enters_a_terminal() {
     let address = server(|_| (304, Value::Null)).await;
     let storage = tempfile::tempdir().unwrap();
     let (network, credentials, laptop, owner, _) = owner_on_a_laptop(&address, storage.path(), &[]);
     let (publication, _host) = publication(&published(&owner, &laptop.device_id, None, &[]), &[]);
-    let viewers = Viewers::default();
     let enters = async |device: &str, key: &[u8]| {
-        admit(
-            &network,
-            &publication,
-            &credentials,
-            (&owner, device),
-            key,
-            &viewers,
-        )
-        .await
-        .map_err(|refused| refused.code)
+        admit(&network, &publication, &credentials, (&owner, device), key)
+            .await
+            .map(drop)
+            .map_err(|refused| refused.code)
     };
 
     assert_eq!(
@@ -1331,7 +1385,6 @@ async fn the_host_reads_the_identity_again_when_the_one_that_it_keeps_does_not_n
             DeviceKeys::generate().unwrap(),
             DeviceKeys::generate().unwrap(),
         );
-        let viewers = Viewers::default();
         let enters = async |device: &DeviceKeys| {
             admit(
                 &network,
@@ -1339,9 +1392,9 @@ async fn the_host_reads_the_identity_again_when_the_one_that_it_keeps_does_not_n
                 &credentials,
                 (&owner, &device.device_id),
                 device.signing_public(),
-                &viewers,
             )
             .await
+            .map(drop)
             .map_err(|refused| refused.code)
         };
 
@@ -1392,17 +1445,31 @@ async fn a_person_enters_only_by_the_choice_of_the_owner_and_never_by_the_list_o
                     &published("owner", "laptop", published_project, listed),
                     chosen,
                 );
-                session.info.write().await.project_id = chosen_project;
+                session.sharing.write().await.local.project_id = chosen_project;
                 let may_enter =
                     listed.contains(&"friend") && (chosen.contains(&"friend") || same_project);
                 assert_eq!(
-                    allowed(&network, &session, &credentials, "friend").await,
+                    access(&network, &session, &credentials, "friend")
+                        .await
+                        .is_some(),
                     may_enter
                 );
-                assert!(!allowed(&network, &session, &credentials, "listed").await);
-                session.info.write().await.dosi = true;
-                assert!(!allowed(&network, &session, &credentials, "friend").await);
-                assert!(allowed(&network, &session, &credentials, "owner").await);
+                assert!(
+                    access(&network, &session, &credentials, "listed")
+                        .await
+                        .is_none()
+                );
+                session.sharing.write().await.local.dosi = true;
+                assert!(
+                    access(&network, &session, &credentials, "friend")
+                        .await
+                        .is_none()
+                );
+                assert!(
+                    access(&network, &session, &credentials, "owner")
+                        .await
+                        .is_some()
+                );
             }
         }
     }

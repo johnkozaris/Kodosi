@@ -1,4 +1,6 @@
 use super::*;
+#[cfg(feature = "host")]
+use super::{super::LocalPublication, publications::follow_sharing};
 use crate::identity::friends::{Friend, FriendList, Head, SignedFriendList};
 
 const REQUEST: &str = "11111111-1111-4111-8111-111111111111";
@@ -216,7 +218,7 @@ async fn missing_publication_discards_pending_grants_before_reconciliation() {
             dosi: false,
         },
     ));
-    *publication.pending_shares.lock().await = Some(BTreeSet::from([friend]));
+    *publication.pending_revocations.lock().await = true;
     network
         .inner
         .publications
@@ -225,12 +227,13 @@ async fn missing_publication_discards_pending_grants_before_reconciliation() {
         .insert(id, Arc::clone(&publication));
     publication.clear_sharing().await;
     network.reconcile_shares().await.unwrap();
-    let info = publication.info.read().await;
+    let sharing = publication.sharing.read().await;
+    let info = &sharing.local;
     assert!(info.shared_with.is_empty());
     assert!(info.project_id.is_none());
     assert_eq!(info.incarnation_id, incarnation);
-    drop(info);
-    assert!(publication.pending_shares.lock().await.is_none());
+    drop(sharing);
+    assert!(!*publication.pending_revocations.lock().await);
     assert!(!publication.cancel.is_cancelled());
 }
 

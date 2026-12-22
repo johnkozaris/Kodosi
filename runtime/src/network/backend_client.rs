@@ -23,8 +23,6 @@ use super::{
     invalid, terminal_connections, untrusted,
     wire::{self, SessionDto},
 };
-#[cfg(feature = "host")]
-use super::{HostRequest, LocalPublication, PublicationOutput, PublishedMark};
 use crate::identity::{
     self,
     device_cert::{build_cert_for, build_self_cert},
@@ -761,38 +759,9 @@ impl BackendClient {
             "session.share" => {
                 let id = wire::id(&args, "sessionId")?;
                 let expected = wire::id(&args, "expectedRuntimeIncarnationId")?;
-                let users = args
-                    .get("userIds")
-                    .and_then(Value::as_array)
-                    .ok_or_else(|| Error::Text(text!("Choose friends to share with.")))?
-                    .iter()
-                    .map(|value| {
-                        value
-                            .as_str()
-                            .map(str::to_owned)
-                            .ok_or_else(|| invalid("Invalid friend identity."))
-                    })
-                    .collect::<Result<BTreeSet<_>>>()?;
-                if let Some(expected_users) =
-                    args.get("expectedUserIds").filter(|value| !value.is_null())
-                {
-                    let expected_users: BTreeSet<String> =
-                        serde_json::from_value(expected_users.clone())?;
-                    let publication = self
-                        .inner
-                        .publications
-                        .lock()
-                        .await
-                        .get(&id)
-                        .cloned()
-                        .ok_or(Error::Stale)?;
-                    if publication.info.read().await.shared_with != expected_users {
-                        return Err(Error::Text(crate::runtime::sharing_changed()));
-                    }
-                }
-                self.require_trusted_friends(&self.credentials()?, &users)
-                    .await?;
-                self.set_shares(id, expected, users).await?;
+                let users = serde_json::from_value(args["userIds"].clone())?;
+                let reviewed = serde_json::from_value(args["expectedUserIds"].clone())?;
+                self.set_shares(id, expected, reviewed, users).await?;
                 events.push(self.session_event().await?);
                 events.push(session_result(operation, &args));
             }
@@ -978,16 +947,7 @@ impl BackendClient {
 
     async fn current_session(&self, credentials: &Credentials, args: &Value) -> Result<SessionDto> {
         let id = wire::id(args, "sessionId")?;
-        let current: SessionDto = self
-            .inner
-            .http
-            .device(
-                Method::GET,
-                &format!("api/sessions/{id}"),
-                credentials,
-                None,
-            )
-            .await?;
+        let current = self.read_session(credentials, id).await?;
         if current.incarnation_id != wire::id(args, "expectedRuntimeIncarnationId")? {
             return Err(Error::Stale);
         }
@@ -1049,60 +1009,19 @@ impl BackendClient {
                     .collect::<Vec<_>>()
             };
             for (publication, dto) in owned {
-                if publication.changing.load(Ordering::Acquire)
-                    || publication.pending_shares.lock().await.is_some()
+                // A quit and relaunch can leave the old incarnation in the list.
+                if let Err(error) = self
+                    .observe_publication(&publication, &credentials, dto)
+                    .await
+                    && !matches!(error, Error::Stale)
                 {
-                    continue;
+                    return Err(error);
                 }
-                let local = {
-                    let info = publication.info.read().await;
-                    (info.project_id, info.project_sequence)
-                };
-                let change = self.project_change(&credentials, local, dto).await;
-                let mut info = publication.info.write().await;
-                if info.incarnation_id != dto.incarnation_id
-                    || dto.host_device_id != credentials.keys.device_id
-                {
-                    continue;
-                }
-                info.name.clone_from(&dto.name);
-                let change = change.filter(|_| (info.project_id, info.project_sequence) == local);
-                let (removed, shown) = follow_sharing(&mut info, dto, change);
-                let sharing = json!({
-                    "type":"network.sharing", "sessionId":dto.id, "incarnationId":dto.incarnation_id,
-                    "sharedWith":shown, "projectId":info.project_id, "projectSequence":info.project_sequence
-                });
-                drop(info);
-                let previous = publication.dto.read().await.clone();
-                *publication.dto.write().await = dto.clone();
-                if removed
-                    || previous.authorization_revision != dto.authorization_revision
-                    || previous.close_request != dto.close_request
-                {
-                    publication.invalidate();
-                }
-                self.emit_for(
-                    credentials.generation,
-                    Some(credentials.user_id.clone()),
-                    sharing,
-                );
             }
         }
         Ok(
             json!({"type":"network.sessions","sessions":sessions.into_iter().map(super::RemoteSession::from).collect::<Vec<_>>()}),
         )
-    }
-
-    #[cfg(feature = "host")]
-    async fn exclude_friend(&self, user: &str) {
-        for publication in self.inner.publications.lock().await.values() {
-            let mut info = publication.info.write().await;
-            if info.project_id.is_none() && info.shared_with.remove(user) {
-                *publication.pending_shares.lock().await = Some(info.shared_with.clone());
-                drop(info);
-                publication.invalidate();
-            }
-        }
     }
 
     async fn project_list(&self) -> Result<Value> {
@@ -1237,87 +1156,6 @@ impl BackendClient {
         Ok((keys, project))
     }
 
-    #[cfg(feature = "host")]
-    pub(crate) async fn publish(
-        &self,
-        info: LocalPublication,
-        requests: mpsc::Sender<HostRequest>,
-        output: PublicationOutput,
-        attention: PublishedMark,
-    ) -> Result<()> {
-        let generation = self.generation();
-        let _operation = self.inner.operations.read().await;
-        terminal_connections::check_generation(self, generation)?;
-        let credentials = self.credentials()?;
-        if !credentials.enrolled {
-            return Err(Error::EnrollmentRequired);
-        }
-        if let Some(project) = info.project_id {
-            self.refresh_project_keys(
-                &credentials,
-                project,
-                false,
-                &mut projects::Lookups::default(),
-            )
-            .await?;
-        }
-        if let Some(publication) = self.inner.publications.lock().await.get(&info.session_id) {
-            if publication.info.read().await.incarnation_id != info.incarnation_id {
-                return Err(Error::Stale);
-            }
-            return Ok(());
-        }
-        let body = publication_body(&info, &credentials.keys.device_id, info.project_id);
-        let mut dto: SessionDto = self
-            .inner
-            .http
-            .device(Method::POST, "api/sessions", &credentials, Some(body))
-            .await?;
-        if info.project_id.is_none()
-            && dto.shared_with.iter().cloned().collect::<BTreeSet<_>>() != info.shared_with
-        {
-            dto=self.inner.http.device(Method::PUT,&format!("api/sessions/{}/members",info.session_id),&credentials,Some(json!({"incarnationId":info.incarnation_id,"expectedRevision":dto.authorization_revision,"userIds":info.shared_with}))).await?;
-        }
-        self.check_credentials(&credentials)?;
-        let publication = Arc::new(terminal_connections::Publication::new(
-            info, requests, output, attention, dto,
-        ));
-        self.inner.publications.lock().await.insert(
-            publication.info.read().await.session_id,
-            Arc::clone(&publication),
-        );
-        terminal_connections::spawn_host(self.clone(), publication, credentials);
-        Ok(())
-    }
-
-    #[cfg(feature = "host")]
-    pub(crate) async fn unpublish(&self, id: Uuid) -> Result<()> {
-        let generation = self.generation();
-        let draining = self.inner.publications.lock().await.get(&id).cloned();
-        if let Some(publication) = draining {
-            let _drained =
-                tokio::time::timeout(Duration::from_secs(12), publication.drained.cancelled())
-                    .await;
-        }
-        let _operation = self.inner.operations.read().await;
-        terminal_connections::check_generation(self, generation)?;
-        let publication = self.inner.publications.lock().await.get(&id).cloned();
-        if let Some(publication) = publication {
-            publication.cancel.cancel();
-            publication.invalidate();
-            let info = publication.info.read().await.clone();
-            self.delete_session(id, info.incarnation_id).await?;
-            let mut publications = self.inner.publications.lock().await;
-            if publications
-                .get(&id)
-                .is_some_and(|current| Arc::ptr_eq(current, &publication))
-            {
-                publications.remove(&id);
-            }
-        }
-        Ok(())
-    }
-
     pub(crate) async fn end_hosted(&self, id: Uuid, incarnation: Uuid) -> Result<()> {
         let generation = self.generation();
         let _operation = self.inner.operations.read().await;
@@ -1355,106 +1193,6 @@ impl BackendClient {
             cancel: CancellationToken::new(),
         });
         self.inner.identity_settled.store(true, Ordering::Release);
-    }
-
-    #[cfg(feature = "host")]
-    async fn set_shares(&self, id: Uuid, incarnation: Uuid, users: BTreeSet<String>) -> Result<()> {
-        let publication = self
-            .inner
-            .publications
-            .lock()
-            .await
-            .get(&id)
-            .cloned()
-            .ok_or_else(|| Error::Text(crate::runtime::hosted_elsewhere()))?;
-        if publication.info.read().await.incarnation_id != incarnation {
-            return Err(Error::Stale);
-        }
-        let credentials = self.credentials()?;
-        let previous = publication
-            .info
-            .read()
-            .await
-            .shared_with
-            .intersection(
-                &publication
-                    .dto
-                    .read()
-                    .await
-                    .shared_with
-                    .iter()
-                    .cloned()
-                    .collect(),
-            )
-            .cloned()
-            .collect::<BTreeSet<_>>();
-        publication.changing.store(true, Ordering::Release);
-        publication.invalidate();
-        publication.info.write().await.shared_with = users.clone();
-        *publication.pending_shares.lock().await = Some(users.clone());
-        let result=async {
-            let current:SessionDto=self.inner.http.device(Method::GET,&format!("api/sessions/{id}"),&credentials,None).await?;
-            if current.incarnation_id != incarnation { return Err(Error::Stale); }
-            if current.shared_with.iter().cloned().collect::<BTreeSet<_>>() == users { return Ok(current); }
-            if !users.is_subset(&previous) && (current.authorization_revision != publication.dto.read().await.authorization_revision
-                || current.shared_with.iter().cloned().collect::<BTreeSet<_>>() != previous) {
-                return Err(Error::Backend { status: 409, message: text!("The sharing of this session changed. Refresh before you add people."), limit: None });
-            }
-            self.inner.http.device::<SessionDto>(Method::PUT,&format!("api/sessions/{id}/members"),&credentials,Some(json!({"incarnationId":incarnation,"expectedRevision":current.authorization_revision,"userIds":users}))).await
-        }.await;
-        if let Ok(dto) = &result {
-            *publication.dto.write().await = dto.clone();
-            *publication.pending_shares.lock().await = None;
-        } else if matches!(
-            &result,
-            Err(Error::Backend {
-                status: 400 | 401 | 403 | 404 | 409,
-                ..
-            })
-        ) {
-            let retained = previous
-                .intersection(&users)
-                .cloned()
-                .collect::<BTreeSet<_>>();
-            *publication.pending_shares.lock().await =
-                (retained != previous).then_some(retained.clone());
-            publication.info.write().await.shared_with = retained;
-        }
-        publication.changing.store(false, Ordering::Release);
-        publication.refresh.notify_one();
-        result.map(|_| ())
-    }
-
-    #[cfg(feature = "host")]
-    async fn reconcile_shares(&self) -> Result<()> {
-        let publications = self
-            .inner
-            .publications
-            .lock()
-            .await
-            .values()
-            .cloned()
-            .collect::<Vec<_>>();
-        for publication in publications {
-            let pending = publication.pending_shares.lock().await.clone();
-            if let Some(users) = pending {
-                let info = publication.info.read().await.clone();
-                self.set_shares(info.session_id, info.incarnation_id, users)
-                    .await?;
-                let credentials = self.credentials()?;
-                let event = self.session_event().await?;
-                self.emit_for(credentials.generation, Some(credentials.user_id), event);
-            }
-        }
-        Ok(())
-    }
-
-    #[cfg(feature = "host")]
-    async fn review_access(&self) -> Result<()> {
-        for publication in self.inner.publications.lock().await.values() {
-            publication.invalidate();
-        }
-        Ok(())
     }
 
     pub(crate) fn channel_keys(
@@ -1513,7 +1251,7 @@ impl BackendClient {
         }
     }
 
-    pub(crate) async fn fetch_session(
+    pub(super) async fn read_session(
         &self,
         credentials: &Credentials,
         id: Uuid,
@@ -1528,6 +1266,19 @@ impl BackendClient {
                 None,
             )
             .await?;
+        self.check_credentials(credentials)?;
+        if dto.id != id {
+            return Err(Error::Stale);
+        }
+        Ok(dto)
+    }
+
+    pub(crate) async fn fetch_session(
+        &self,
+        credentials: &Credentials,
+        id: Uuid,
+    ) -> Result<SessionDto> {
+        let dto = self.read_session(credentials, id).await?;
         if let Ok(mut kept) = self.inner.sessions.lock() {
             kept.insert(id, dto.clone());
         }
@@ -1599,49 +1350,6 @@ fn path_segment(value: &str) -> Result<String> {
         .map_err(|()| invalid("Invalid URL."))?
         .push(value);
     Ok(url.path().trim_start_matches('/').to_owned())
-}
-
-/// The server can narrow `shared_with` but cannot add recipients to it.
-#[cfg(feature = "host")]
-fn follow_sharing(
-    info: &mut LocalPublication,
-    dto: &SessionDto,
-    change: Option<(Option<Uuid>, u64)>,
-) -> (bool, BTreeSet<String>) {
-    if let Some((project, sequence)) = change {
-        if info.project_id != project {
-            info.shared_with.clear();
-        }
-        info.project_id = project;
-        info.project_sequence = sequence;
-    }
-    let reported = dto.shared_with.iter().cloned().collect::<BTreeSet<_>>();
-    let removed = !info.shared_with.is_subset(&reported);
-    info.shared_with.retain(|user| reported.contains(user));
-    let shown = if info.project_id.is_some() && info.project_id == dto.project_id {
-        reported
-    } else {
-        info.shared_with.clone()
-    };
-    (removed, shown)
-}
-
-#[cfg(feature = "host")]
-pub(crate) fn publication_body(
-    info: &LocalPublication,
-    device_id: &str,
-    project: Option<Uuid>,
-) -> Value {
-    json!({
-        "id": info.session_id,
-        "incarnationId": info.incarnation_id,
-        "name": info.name,
-        "hostDeviceId": device_id,
-        "hostName": host_label(),
-        "projectId": project,
-        "restoredFrom": info.restored_from,
-        "dosi": info.dosi,
-    })
 }
 
 pub(crate) fn host_label() -> String {
@@ -1724,6 +1432,10 @@ mod projects;
 #[cfg(test)]
 pub(crate) use projects::NotesServer;
 pub(crate) use projects::{NoteWrite, NotesPage, ProjectMember};
+#[cfg(feature = "host")]
+mod publications;
+#[cfg(feature = "host")]
+pub(crate) use publications::publication_body;
 mod push;
 mod recovery;
 mod session_close;

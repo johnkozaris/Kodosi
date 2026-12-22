@@ -1,10 +1,10 @@
+#[cfg(feature = "host")]
+use std::sync::atomic::AtomicBool;
 use std::{
     collections::BTreeMap,
     sync::{Arc, atomic::Ordering},
     time::Duration,
 };
-#[cfg(feature = "host")]
-use std::{collections::BTreeSet, sync::atomic::AtomicBool};
 
 use bytes::Bytes;
 use futures_util::{SinkExt as _, StreamExt as _};
@@ -65,14 +65,31 @@ static CONNECTION_FAILURE: std::sync::Mutex<crate::diagnostics::Repeats> =
     std::sync::Mutex::new(crate::diagnostics::Repeats::new());
 
 #[cfg(feature = "host")]
+impl LocalPublication {
+    pub(super) fn matches(&self, dto: &SessionDto, credentials: &Credentials) -> bool {
+        self.session_id == dto.id
+            && self.incarnation_id == dto.incarnation_id
+            && dto.host_device_id == credentials.keys.device_id
+            && dto.owner_user_id == credentials.user_id
+            && self.dosi == dto.dosi
+    }
+}
+
+// Readers must see the owner's choices and the server's report from the same update.
+#[cfg(feature = "host")]
+pub(super) struct Sharing {
+    pub local: LocalPublication,
+    pub reported: SessionDto,
+}
+
+#[cfg(feature = "host")]
 pub(crate) struct Publication {
     pub(super) drained: CancellationToken,
-    pub info: RwLock<LocalPublication>,
-    pub dto: RwLock<SessionDto>,
+    pub(super) sharing: RwLock<Sharing>,
     pub cancel: CancellationToken,
     pub refresh: Notify,
-    pub changing: AtomicBool,
-    pub(super) pending_shares: Mutex<Option<BTreeSet<String>>>,
+    // Serialize writes per session. A retry may only remove access, never replay a grant.
+    pub(super) pending_revocations: Mutex<bool>,
     closing: AtomicBool,
     requests: mpsc::Sender<HostRequest>,
     output: Mutex<Option<PublicationOutput>>,
@@ -88,13 +105,14 @@ impl Publication {
         dto: SessionDto,
     ) -> Self {
         Self {
-            info: RwLock::new(info),
-            dto: RwLock::new(dto),
+            sharing: RwLock::new(Sharing {
+                local: info,
+                reported: dto,
+            }),
             cancel: CancellationToken::new(),
             refresh: Notify::new(),
-            changing: AtomicBool::new(false),
             drained: CancellationToken::new(),
-            pending_shares: Mutex::new(None),
+            pending_revocations: Mutex::new(false),
             closing: AtomicBool::new(false),
             requests,
             output: Mutex::new(Some(output)),
@@ -102,11 +120,11 @@ impl Publication {
         }
     }
     pub(crate) async fn clear_sharing(&self) {
-        let mut info = self.info.write().await;
+        let mut pending = self.pending_revocations.lock().await;
+        let info = &mut self.sharing.write().await.local;
         info.shared_with.clear();
         info.project_id = None;
-        drop(info);
-        *self.pending_shares.lock().await = None;
+        *pending = false;
     }
 
     pub(crate) fn invalidate(&self) {
@@ -231,9 +249,10 @@ pub(crate) fn spawn_host(
                 delay = 1;
                 continue;
             }
-            if publication.changing.load(Ordering::Acquire) {
-                tokio::select! { ()=publication.cancel.cancelled()=>break, ()=publication.refresh.notified()=>{}, ()=tokio::time::sleep(Duration::from_millis(200))=>{} }
-                continue;
+            tokio::select! {
+                () = publication.cancel.cancelled() => break,
+                () = credentials.cancel.cancelled() => break,
+                _ = publication.pending_revocations.lock() => {}
             }
             let started = tokio::time::Instant::now();
             let result = tokio::select! {

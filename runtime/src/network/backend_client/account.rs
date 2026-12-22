@@ -435,7 +435,7 @@ impl BackendClient {
         use futures_util::{StreamExt as _, stream};
         let pending = stream::iter(publications.into_values())
             .map(|publication| async move {
-                let info = publication.info.read().await.clone();
+                let info = publication.sharing.read().await.local.clone();
                 self.inner
                     .http
                     .device::<Value>(

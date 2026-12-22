@@ -75,6 +75,87 @@ struct Admitted {
 
 type Viewers = Arc<std::sync::Mutex<BTreeMap<Uuid, Admitted>>>;
 
+// Identity lookup can yield. Reserve against the access we checked, and release only
+// a seat this attempt actually acquired. A rejected duplicate must not evict the original.
+struct Seat {
+    viewers: Viewers,
+    channel: Uuid,
+    joined: bool,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+struct Access {
+    project: Option<Uuid>,
+    sequence: u64,
+    direct: bool,
+    listed: bool,
+    revision: u64,
+}
+
+impl Sharing {
+    fn access(&self, user: &str) -> Access {
+        Access {
+            project: self.local.project_id,
+            sequence: self.local.project_sequence,
+            direct: self.local.shared_with.contains(user),
+            listed: self.reported.shared_with.iter().any(|id| id == user),
+            revision: self.reported.authorization_revision,
+        }
+    }
+}
+
+impl Seat {
+    async fn join(
+        &mut self,
+        publication: &Publication,
+        credentials: &Credentials,
+        before: Access,
+        viewer: Admitted,
+    ) -> std::result::Result<(), Refuse> {
+        let sharing = publication.sharing.read().await;
+        let current = sharing.access(&viewer.user);
+        if !sharing.local.matches(&sharing.reported, credentials)
+            || (viewer.user != credentials.user_id && !current.listed)
+        {
+            return Err(refuse(
+                "access",
+                text!("This session is not shared with you."),
+            ));
+        }
+        if before != current
+            || publication.pending_revocations.try_lock().is_err()
+            || publication.cancel.is_cancelled()
+            || credentials.cancel.is_cancelled()
+        {
+            return Err(refuse(
+                "busy",
+                text!("The session's computer could not check this device. Try again."),
+            ));
+        }
+        let busy = || {
+            refuse(
+                "busy",
+                text!("Too many devices are connected to this session."),
+            )
+        };
+        let mut viewers = self.viewers.lock().map_err(|_| busy())?;
+        if viewers.len() >= VIEWERS || viewers.contains_key(&self.channel) {
+            return Err(busy());
+        }
+        viewers.insert(self.channel, viewer);
+        self.joined = true;
+        Ok(())
+    }
+
+    fn leave(&mut self) -> bool {
+        std::mem::take(&mut self.joined)
+            && self
+                .viewers
+                .lock()
+                .is_ok_and(|mut viewers| viewers.remove(&self.channel).is_some())
+    }
+}
+
 struct Shared {
     reported: Option<TerminalStatus>,
     marked: Option<crate::terminal::Waiting>,
@@ -209,38 +290,13 @@ async fn current_publication(
 ) -> Result<SessionDto> {
     let _operation = network.inner.operations.read().await;
     network.check_credentials(credentials)?;
-    let info = publication.info.read().await.clone();
-    match network
-        .inner
-        .http
-        .device::<SessionDto>(
-            Method::GET,
-            &format!("api/sessions/{}", info.session_id),
-            credentials,
-            None,
-        )
-        .await
-    {
+    let info = publication.sharing.read().await.local.clone();
+    match network.read_session(credentials, info.session_id).await {
         Ok(dto) => {
-            if dto.incarnation_id != info.incarnation_id
-                || dto.host_device_id != credentials.keys.device_id
-                || dto.owner_user_id != credentials.user_id
-            {
-                return Err(Error::Stale);
-            }
-            let local = (info.project_id, info.project_sequence);
-            if let Some((project, sequence)) =
-                network.project_change(credentials, local, &dto).await
-            {
-                let mut local = publication.info.write().await;
-                if local.project_id != project {
-                    local.shared_with.clear();
-                }
-                local.project_id = project;
-                local.project_sequence = sequence;
-            }
-            *publication.dto.write().await = dto.clone();
-            Ok(dto)
+            network
+                .observe_publication(publication, credentials, &dto)
+                .await?;
+            Ok(publication.sharing.read().await.reported.clone())
         }
         Err(Error::Backend { status: 404, .. }) => {
             network.check_credentials(credentials)?;
@@ -258,7 +314,10 @@ async fn current_publication(
                 .http
                 .device(Method::POST, "api/sessions", credentials, Some(body))
                 .await?;
-            *publication.dto.write().await = dto.clone();
+            if !info.matches(&dto, credentials) {
+                return Err(Error::Stale);
+            }
+            publication.sharing.write().await.reported = dto.clone();
             tracing::info!(
                 "the server no longer had a session, so it has it again without its sharing"
             );
@@ -268,26 +327,23 @@ async fn current_publication(
     }
 }
 
-async fn allowed(
+async fn access(
     network: &BackendClient,
     publication: &Publication,
     credentials: &Credentials,
     user: &str,
-) -> bool {
+) -> Option<Access> {
+    let sharing = publication.sharing.read().await;
+    let checked = sharing.access(user);
     if user == credentials.user_id {
-        return true;
+        return Some(checked);
     }
-    let local = publication.info.read().await;
-    if local.dosi {
-        return false;
+    if sharing.local.dosi || !checked.listed {
+        return None;
     }
-    let published = publication.dto.read().await;
-    let listed = published.shared_with.iter().any(|member| member == user);
-    let chosen_project = local.project_id.is_some() && local.project_id == published.project_id;
-    drop(published);
-    let shared = listed && local.shared_with.contains(user);
-    drop(local);
-    shared || listed && chosen_project && network.signed_friend(credentials, user).await
+    let project = checked.project.is_some() && checked.project == sharing.reported.project_id;
+    drop(sharing);
+    (checked.direct || project && network.signed_friend(credentials, user).await).then_some(checked)
 }
 
 async fn review(
@@ -296,19 +352,13 @@ async fn review(
     credentials: &Credentials,
     viewers: &Viewers,
 ) -> Result<()> {
-    let session = publication.info.read().await.session_id;
-    match network
-        .inner
-        .http
-        .device::<SessionDto>(
-            Method::GET,
-            &format!("api/sessions/{session}"),
-            credentials,
-            None,
-        )
-        .await
-    {
-        Ok(dto) => *publication.dto.write().await = dto,
+    let session = publication.sharing.read().await.local.session_id;
+    match network.read_session(credentials, session).await {
+        Ok(dto) => {
+            network
+                .observe_publication(publication, credentials, &dto)
+                .await?
+        }
         Err(error) if error.unanswered() => {
             tracing::warn!(%error, "session access check got no answer; it will be tried again");
         }
@@ -319,12 +369,15 @@ async fn review(
         .map_or_default(|viewers| viewers.values().cloned().collect::<Vec<_>>());
     let mut identities = BTreeMap::new();
     for viewer in connected {
-        if !allowed(network, publication, credentials, &viewer.user).await {
+        if access(network, publication, credentials, &viewer.user)
+            .await
+            .is_none()
+        {
             viewer.cancel.cancel();
             continue;
         }
         if !identities.contains_key(&viewer.user) {
-            let project = publication.info.read().await.project_id;
+            let project = publication.sharing.read().await.local.project_id;
             let identity =
                 if let Some(project) = project.filter(|_| viewer.user != credentials.user_id) {
                     network
@@ -358,14 +411,16 @@ async fn close_when_asked(
     publication: &Publication,
     credentials: &Credentials,
 ) -> Result<()> {
-    let dto = publication.dto.read().await.clone();
+    let dto = publication.sharing.read().await.reported.clone();
     let Some(request) = &dto.close_request else {
         return Ok(());
     };
     if publication.closing.load(Ordering::Acquire) {
         return Ok(());
     }
-    if allowed(network, publication, credentials, &request.user_id).await
+    if access(network, publication, credentials, &request.user_id)
+        .await
+        .is_some()
         && !crate::identity::recovery::is_recovery_device(&request.device_id)
     {
         let device = (request.user_id.as_str(), request.device_id.as_str());
@@ -416,6 +471,11 @@ async fn viewer(
     cancel: CancellationToken,
 ) {
     let channel = pipe.id();
+    let mut seat = Seat {
+        viewers,
+        channel,
+        joined: false,
+    };
     let result = cancel
         .run_until_cancelled(connect(
             &network,
@@ -424,17 +484,13 @@ async fn viewer(
             output,
             pipe,
             (user, device),
-            &viewers,
+            &mut seat,
             &cancel,
         ))
         .await
         .unwrap_or(Ok(()));
-    let admitted = viewers
-        .lock()
-        .ok()
-        .and_then(|mut viewers| viewers.remove(&channel));
-    if let Some(admitted) = admitted {
-        admitted.cancel.cancel();
+    if seat.leave() {
+        cancel.cancel();
         let _outcome = tokio::time::timeout(
             Duration::from_millis(500),
             publication.requests.send(HostRequest::Disconnected {
@@ -457,7 +513,7 @@ async fn connect(
     output: PublicationOutput,
     pipe: Pipe,
     (user, device): (String, String),
-    viewers: &Viewers,
+    seat: &mut Seat,
     cancel: &CancellationToken,
 ) -> Result<()> {
     let id = pipe.id();
@@ -465,21 +521,15 @@ async fn connect(
     let (route, paths) = Route::new(pipe, Role::Host);
     let mut channel = Channel::accept(route, &keys).await?;
     let key = channel.peer_key()?;
-    if let Err(refuse) = admit(
-        network,
-        publication,
-        credentials,
-        (&user, &device),
-        &key,
-        viewers,
-    )
-    .await
-    {
-        channel.send(&Frame::Refuse(refuse)).await?;
-        channel.close().await;
-        return Ok(());
-    }
-    let info = publication.info.read().await.clone();
+    let before = match admit(network, publication, credentials, (&user, &device), &key).await {
+        Ok(access) => access,
+        Err(refuse) => {
+            channel.send(&Frame::Refuse(refuse)).await?;
+            channel.close().await;
+            return Ok(());
+        }
+    };
+    let info = publication.sharing.read().await.local.clone();
     let accept = Frame::Accept(Accept {
         protocol_version: crate::protocol::CHANNEL_VERSION,
         session_id: info.session_id,
@@ -498,8 +548,10 @@ async fn connect(
         key: key.clone(),
         cancel: cancel.clone(),
     };
-    if let Ok(mut viewers) = viewers.lock() {
-        viewers.insert(id, admitted);
+    if let Err(refuse) = seat.join(publication, credentials, before, admitted).await {
+        channel.send(&Frame::Refuse(refuse)).await?;
+        channel.close().await;
+        return Ok(());
     }
     channel.send(&accept).await?;
     publication
@@ -552,25 +604,15 @@ async fn admit(
     credentials: &Credentials,
     (user, device): (&str, &str),
     key: &[u8],
-    viewers: &Viewers,
-) -> std::result::Result<(), Refuse> {
-    if !allowed(network, publication, credentials, user).await {
-        return Err(refuse(
-            "access",
-            text!("This session is not shared with you."),
-        ));
-    }
+) -> std::result::Result<Access, Refuse> {
+    let checked = access(network, publication, credentials, user)
+        .await
+        .ok_or_else(|| refuse("access", text!("This session is not shared with you.")))?;
     if crate::identity::recovery::is_recovery_device(device) {
         return Err(refuse("access", text!("This device is not approved.")));
     }
-    if viewers.lock().is_ok_and(|viewers| viewers.len() >= VIEWERS) {
-        return Err(refuse(
-            "busy",
-            text!("Too many devices are connected to this session."),
-        ));
-    }
     match device_key(network, publication, credentials, (user, device)).await {
-        Ok(Some(approved)) if approved == key => Ok(()),
+        Ok(Some(approved)) if approved == key => Ok(checked),
         Ok(_) => Err(refuse("access", text!("This device is not approved."))),
         Err(Error::Trust(_)) => Err(refuse(
             "access",
@@ -595,7 +637,7 @@ async fn device_key(
             .get(device)
             .map(|certificate| certificate.sig_public_key.clone())
     };
-    let project = publication.info.read().await.project_id;
+    let project = publication.sharing.read().await.local.project_id;
     if let Some(project) = project.filter(|_| user != credentials.user_id) {
         return network
             .project_identity(credentials, project, user)
