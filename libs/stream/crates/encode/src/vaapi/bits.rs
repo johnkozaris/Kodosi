@@ -39,14 +39,49 @@ impl Bits {
         });
     }
 
+    pub(super) fn crop(&mut self, (right, bottom): (usize, usize)) {
+        let cropped = right > 0 || bottom > 0;
+        self.flag(cropped);
+        if cropped {
+            self.number(0);
+            self.number(right);
+            self.number(0);
+            self.number(bottom);
+        }
+    }
+
+    pub(super) fn video_signal(&mut self) {
+        const UNSPECIFIED_FORMAT: u32 = 5;
+        const BT709: u32 = 1;
+        self.flag(false); // No aspect ratio.
+        self.flag(false); // No overscan.
+        self.flag(true);
+        self.put(UNSPECIFIED_FORMAT, 3);
+        self.flag(false); // Limited range.
+        self.flag(true);
+        self.put(BT709, 8);
+        self.put(BT709, 8);
+        self.put(BT709, 8);
+    }
+
     pub(super) fn align(&mut self) {
         self.put(1, 1);
         self.count = self.bytes.len() * 8;
     }
 
     pub(super) fn unit(&self, header: &[u8]) -> (Vec<u8>, usize) {
-        let mut unit = vec![0, 0, 0, 1];
-        unit.extend(escape(header, &self.bytes));
+        let mut unit = Vec::with_capacity(4 + header.len() + self.bytes.len());
+        unit.extend_from_slice(&[0, 0, 0, 1]);
+        unit.extend_from_slice(header);
+        let mut zeros = 0;
+        for &byte in &self.bytes {
+            if zeros >= 2 && byte <= 3 {
+                unit.push(3);
+                zeros = 0;
+            }
+            zeros = if byte == 0 { zeros + 1 } else { 0 };
+            unit.push(byte);
+        }
         let unused = (8 - self.count % 8) % 8;
         let length = unit.len() * 8 - unused;
         (unit, length)
@@ -58,29 +93,18 @@ impl Bits {
     }
 }
 
-fn escape(header: &[u8], rbsp: &[u8]) -> Vec<u8> {
-    let mut nal = header.to_vec();
-    let mut zeros = 0;
-    for &byte in rbsp {
-        if zeros >= 2 && byte <= 3 {
-            nal.push(3);
-            zeros = 0;
-        }
-        zeros = if byte == 0 { zeros + 1 } else { 0 };
-        nal.push(byte);
-    }
-    nal
-}
-
 #[cfg(test)]
 mod tests {
-    use super::escape;
+    use super::Bits;
 
     #[test]
     fn the_bytes_that_would_look_like_a_start_code_get_an_escape() {
-        assert_eq!(
-            escape(&[0x67], &[0x42, 0, 0, 0, 1, 0, 0, 3]),
-            [0x67, 0x42, 0, 0, 3, 0, 1, 0, 0, 3, 3]
-        );
+        let mut bits = Bits::default();
+        for byte in [0x42, 0, 0, 0, 1, 0, 0, 3] {
+            bits.put(byte, 8);
+        }
+        let (unit, length) = bits.unit(&[0x67]);
+        assert_eq!(unit, [0, 0, 0, 1, 0x67, 0x42, 0, 0, 3, 0, 1, 0, 0, 3, 3]);
+        assert_eq!(length, unit.len() * 8);
     }
 }

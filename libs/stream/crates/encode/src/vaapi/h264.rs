@@ -1,9 +1,9 @@
 use super::{
     bits::Bits,
-    session::{Frame, PACKED_SETS, PACKED_SLICE, Shape, packed},
+    session::{Frame, INITIAL_QUANTIZER, INTRA_PERIOD, Shape},
     va::{
-        self, Display, Id, NO_ID, OUT_OF_RANGE, PictureH264, PictureParametersH264, SequenceH264,
-        SliceH264, Status,
+        self, Id, NO_ID, OUT_OF_RANGE, PictureH264, PictureParametersH264, SequenceH264, SliceH264,
+        Status,
     },
 };
 use crate::FRAME_RATE;
@@ -12,13 +12,8 @@ pub(super) const BLOCK: usize = 16;
 const BLOCKS: (usize, usize) = (BLOCK, BLOCK);
 const LOG2_FRAME_NUMBERS: u32 = 8;
 const FRAME_NUMBERS: u32 = 1 << LOG2_FRAME_NUMBERS;
-const INITIAL_QUANTIZER: u8 = 26;
-/// Keyframes come only on request, but drivers expect a period and some divide by it.
-const INTRA_PERIOD: u32 = 1 << 15;
 const HIGH: u32 = 100;
 const CONSTRAINED: u32 = 0b0000_1100;
-const UNSPECIFIED_FORMAT: u32 = 5;
-const BT709: u32 = 1;
 const LONGEST_MOTION: usize = 15;
 const SEQUENCE_SET: u8 = 0x67;
 const PICTURE_SET: u8 = 0x68;
@@ -45,24 +40,8 @@ impl Syntax {
         }
     }
 
-    pub(super) fn buffers(
-        &self,
-        display: &Display,
-        context: Id,
-        frame: &Frame,
-        buffers: &mut Vec<Id>,
-    ) -> Result<(), Status> {
+    pub(super) fn write(&self, frame: &mut Frame<'_>) -> Result<(), Status> {
         let current = picture(frame.number, frame.current, 0);
-        let previous = (!frame.key).then(|| {
-            picture(
-                frame.number.wrapping_sub(1),
-                frame.previous,
-                va::SHORT_TERM_REFERENCE,
-            )
-        });
-        if frame.key {
-            buffers.push(display.create_parameters(context, va::SEQUENCE, &*self.sequence)?);
-        }
         let mut parameters = PictureParametersH264 {
             current,
             references: [PictureH264::NONE; 16],
@@ -72,23 +51,6 @@ impl Syntax {
             fields: u32::from(frame.key) | PICTURE_FIELDS,
             ..PictureParametersH264::default()
         };
-        if let Some(previous) = previous {
-            parameters.references[0] = previous;
-        }
-        buffers.push(display.create_parameters(context, va::PICTURE, &parameters)?);
-        if frame.key {
-            let length = self.parameter_sets.len() * 8;
-            packed(
-                display,
-                context,
-                PACKED_SETS,
-                &self.parameter_sets,
-                length,
-                buffers,
-            )?;
-        }
-        let (header, length) = slice_header(frame, current.frame_index);
-        packed(display, context, PACKED_SLICE, &header, length, buffers)?;
         let mut slice = SliceH264 {
             blocks: u32::try_from(blocks(self.shape)).map_err(|_| OUT_OF_RANGE)?,
             block_info: NO_ID,
@@ -96,14 +58,25 @@ impl Syntax {
             idr_id: frame.idr,
             list0: [PictureH264::NONE; 32],
             list1: [PictureH264::NONE; 32],
-            quantizer_delta: quantizer_delta(frame.quantizer),
+            quantizer_delta: frame.quantizer_delta,
             ..SliceH264::default()
         };
-        if let Some(previous) = previous {
+        if !frame.key {
+            let previous = picture(
+                frame.number.wrapping_sub(1),
+                frame.previous,
+                va::SHORT_TERM_REFERENCE,
+            );
+            parameters.references[0] = previous;
             slice.list0[0] = previous;
         }
-        buffers.push(display.create_parameters(context, va::SLICE, &slice)?);
-        Ok(())
+        frame.write(
+            self.sequence.as_ref(),
+            &self.parameter_sets,
+            &parameters,
+            &slice,
+            slice_header(frame, current.frame_index),
+        )
     }
 }
 
@@ -122,10 +95,6 @@ fn picture(number: u32, surface: Id, flags: u32) -> PictureH264 {
 fn blocks(shape: Shape) -> usize {
     let (width, height) = shape.coded(BLOCKS);
     (width / BLOCK) * (height / BLOCK)
-}
-
-fn quantizer_delta(quantizer: u8) -> i8 {
-    quantizer.cast_signed() - INITIAL_QUANTIZER.cast_signed()
 }
 
 fn sequence(shape: Shape) -> SequenceH264 {
@@ -195,29 +164,14 @@ fn sequence_set(shape: Shape) -> Vec<u8> {
     bits.number(height / BLOCK - 1);
     bits.flag(true);
     bits.flag(true);
-    let (right, bottom) = shape.crop(BLOCKS);
-    bits.flag(right > 0 || bottom > 0);
-    if right > 0 || bottom > 0 {
-        bits.number(0);
-        bits.number(right);
-        bits.number(0);
-        bits.number(bottom);
-    }
+    bits.crop(shape.crop(BLOCKS));
     bits.flag(true);
     write_usability(&mut bits);
     bits.ended(&[SEQUENCE_SET])
 }
 
 fn write_usability(bits: &mut Bits) {
-    bits.flag(false);
-    bits.flag(false);
-    bits.flag(true);
-    bits.put(UNSPECIFIED_FORMAT, 3);
-    bits.flag(false);
-    bits.flag(true);
-    bits.put(BT709, 8);
-    bits.put(BT709, 8);
-    bits.put(BT709, 8);
+    bits.video_signal();
     for _ in 0..5 {
         bits.flag(false);
     }
@@ -255,7 +209,7 @@ fn picture_set() -> Vec<u8> {
 }
 
 /// Mesa reads a slice's NAL unit type only from a packed slice header.
-fn slice_header(frame: &Frame, frame_number: u32) -> (Vec<u8>, usize) {
+fn slice_header(frame: &Frame<'_>, frame_number: u32) -> (Vec<u8>, usize) {
     let mut bits = Bits::default();
     bits.number(0);
     bits.number(usize::from(if frame.key { SLICE_I } else { SLICE_P }));
@@ -271,7 +225,7 @@ fn slice_header(frame: &Frame, frame_number: u32) -> (Vec<u8>, usize) {
         bits.flag(false);
         bits.number(0);
     }
-    bits.signed(quantizer_delta(frame.quantizer));
+    bits.signed(frame.quantizer_delta);
     bits.number(0);
     bits.number(0);
     bits.number(0);

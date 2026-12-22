@@ -2,7 +2,7 @@ use std::ffi::c_int;
 
 use super::{
     bits::Bits,
-    session::{Frame, PACKED_SETS, PACKED_SLICE, Shape, packed},
+    session::{Frame, INITIAL_QUANTIZER, INTRA_PERIOD, Shape},
     va::{
         self, Display, Id, OUT_OF_RANGE, PictureHevc, PictureParametersHevc, SequenceHevc,
         SliceHevc, Status,
@@ -10,12 +10,8 @@ use super::{
 };
 use crate::FRAME_RATE;
 
-const INITIAL_QUANTIZER: u8 = 26;
 const LOG2_ORDER_LSB: u32 = 8;
-const INTRA_PERIOD: u32 = 1 << 15;
 const MAIN: u8 = 1;
-const UNSPECIFIED_FORMAT: u32 = 5;
-const BT709: u32 = 1;
 const VIDEO_SET: u8 = 32;
 const SEQUENCE_SET: u8 = 33;
 const PICTURE_SET: u8 = 34;
@@ -151,21 +147,10 @@ impl Syntax {
         self.tools.block()
     }
 
-    pub(super) fn buffers(
-        &self,
-        display: &Display,
-        context: Id,
-        frame: &Frame,
-        buffers: &mut Vec<Id>,
-    ) -> Result<(), Status> {
+    pub(super) fn write(&self, frame: &mut Frame<'_>) -> Result<(), Status> {
         let tools = self.tools;
         let order = frame.number.cast_signed();
         let current = picture(frame.current, order, 0);
-        let previous = (!frame.key)
-            .then(|| picture(frame.previous, order.wrapping_sub(1), va::CURRENT_BEFORE));
-        if frame.key {
-            buffers.push(display.create_parameters(context, va::SEQUENCE, &self.sequence)?);
-        }
         let coding = if frame.key { CODING_I } else { CODING_P };
         let mut parameters = PictureParametersHevc {
             current,
@@ -184,28 +169,11 @@ impl Syntax {
                 | (u32::from(tools.transform_skip()) << 8),
             ..PictureParametersHevc::default()
         };
-        if let Some(previous) = previous {
-            parameters.references[0] = previous;
-        }
-        buffers.push(display.create_parameters(context, va::PICTURE, &parameters)?);
-        if frame.key {
-            let length = self.parameter_sets.len() * 8;
-            packed(
-                display,
-                context,
-                PACKED_SETS,
-                &self.parameter_sets,
-                length,
-                buffers,
-            )?;
-        }
         let slice_type = match (frame.key, tools.both_lists) {
             (true, _) => SLICE_I,
             (false, true) => SLICE_B,
             (false, false) => SLICE_P,
         };
-        let (header, length) = slice_header(frame, tools, slice_type);
-        packed(display, context, PACKED_SLICE, &header, length, buffers)?;
         let temporal_motion = tools.temporal_motion() && !frame.key;
         let mut slice = SliceHevc {
             trees: self.trees,
@@ -213,7 +181,7 @@ impl Syntax {
             list0: [PictureHevc::NONE; 15],
             list1: [PictureHevc::NONE; 15],
             merge_candidates: 5,
-            quantizer_delta: quantizer_delta(frame.quantizer),
+            quantizer_delta: frame.quantizer_delta,
             fields: 1
                 | (u32::from(temporal_motion) << 4)
                 | (u32::from(tools.sao()) << 5)
@@ -221,14 +189,21 @@ impl Syntax {
                 | (1 << 13),
             ..SliceHevc::default()
         };
-        if let Some(previous) = previous {
+        if !frame.key {
+            let previous = picture(frame.previous, order.wrapping_sub(1), va::CURRENT_BEFORE);
+            parameters.references[0] = previous;
             slice.list0[0] = previous;
             if slice_type == SLICE_B {
                 slice.list1[0] = previous;
             }
         }
-        buffers.push(display.create_parameters(context, va::SLICE, &slice)?);
-        Ok(())
+        frame.write(
+            &self.sequence,
+            &self.parameter_sets,
+            &parameters,
+            &slice,
+            slice_header(frame, tools, slice_type),
+        )
     }
 }
 
@@ -239,10 +214,6 @@ fn picture(surface: Id, order: i32, flags: u32) -> PictureHevc {
         flags,
         reserved: [0; 4],
     }
-}
-
-fn quantizer_delta(quantizer: u8) -> i8 {
-    quantizer.cast_signed() - INITIAL_QUANTIZER.cast_signed()
 }
 
 fn sequence(shape: Shape, tools: Capabilities) -> Result<SequenceHevc, Status> {
@@ -347,14 +318,7 @@ fn sequence_set(shape: Shape, tools: Capabilities) -> Vec<u8> {
     let (width, height) = shape.coded(tools.block());
     bits.number(width);
     bits.number(height);
-    let (right, bottom) = shape.crop(tools.block());
-    bits.flag(right > 0 || bottom > 0);
-    if right > 0 || bottom > 0 {
-        bits.number(0);
-        bits.number(right);
-        bits.number(0);
-        bits.number(bottom);
-    }
+    bits.crop(shape.crop(tools.block()));
     bits.number(0);
     bits.number(0);
     bits.number(LOG2_ORDER_LSB as usize - 4);
@@ -374,15 +338,7 @@ fn sequence_set(shape: Shape, tools: Capabilities) -> Vec<u8> {
     bits.flag(tools.temporal_motion());
     bits.flag(false);
     bits.flag(true);
-    bits.flag(false);
-    bits.flag(false);
-    bits.flag(true);
-    bits.put(UNSPECIFIED_FORMAT, 3);
-    bits.flag(false);
-    bits.flag(true);
-    bits.put(BT709, 8);
-    bits.put(BT709, 8);
-    bits.put(BT709, 8);
+    bits.video_signal();
     for _ in 0..8 {
         bits.flag(false);
     }
@@ -415,7 +371,7 @@ fn picture_set(tools: Capabilities) -> Vec<u8> {
     bits.ended(&header(PICTURE_SET))
 }
 
-fn slice_header(frame: &Frame, tools: Capabilities, slice_type: u8) -> (Vec<u8>, usize) {
+fn slice_header(frame: &Frame<'_>, tools: Capabilities, slice_type: u8) -> (Vec<u8>, usize) {
     let mut bits = Bits::default();
     bits.flag(true);
     if frame.key {
@@ -448,7 +404,7 @@ fn slice_header(frame: &Frame, tools: Capabilities, slice_type: u8) -> (Vec<u8>,
         }
         bits.number(0);
     }
-    bits.signed(quantizer_delta(frame.quantizer));
+    bits.signed(frame.quantizer_delta);
     bits.align();
     let unit_type = if frame.key { IDR } else { TRAILING };
     bits.unit(&header(unit_type))

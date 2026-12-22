@@ -10,6 +10,11 @@ use super::{
 };
 
 const HEADROOM: usize = 64 * 1024;
+const PACKED_SETS: u32 = 1;
+const PACKED_SLICE: u32 = 3;
+pub(super) const INITIAL_QUANTIZER: u8 = 26;
+/// Keyframes come only on request, but drivers expect a period and some divide by it.
+pub(super) const INTRA_PERIOD: u32 = 1 << 15;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) struct Shape {
@@ -31,14 +36,59 @@ impl Shape {
     }
 }
 
-pub(super) struct Frame {
+pub(super) struct Frame<'a> {
+    display: &'a Display,
+    context: Id,
+    buffers: &'a mut Vec<Id>,
     pub(super) key: bool,
     pub(super) number: u32,
     pub(super) idr: u16,
-    pub(super) quantizer: u8,
+    pub(super) quantizer_delta: i8,
     pub(super) current: Id,
     pub(super) previous: Id,
     pub(super) coded: Id,
+}
+
+impl Frame<'_> {
+    pub(super) fn write(
+        &mut self,
+        sequence: &impl Sized,
+        sets: &[u8],
+        picture: &impl Sized,
+        slice: &impl Sized,
+        (header, bits): (Vec<u8>, usize),
+    ) -> Result<(), Status> {
+        if self.key {
+            self.parameter(va::SEQUENCE, sequence)?;
+        }
+        self.parameter(va::PICTURE, picture)?;
+        if self.key {
+            self.packed(PACKED_SETS, sets, sets.len() * 8)?;
+        }
+        self.packed(PACKED_SLICE, &header, bits)?;
+        self.parameter(va::SLICE, slice)
+    }
+
+    fn parameter(&mut self, kind: c_int, data: &impl Sized) -> Result<(), Status> {
+        self.buffers
+            .push(self.display.create_parameters(self.context, kind, data)?);
+        Ok(())
+    }
+
+    fn packed(&mut self, kind: u32, header: &[u8], bits: usize) -> Result<(), Status> {
+        let parameters = PackedHeader {
+            kind,
+            bit_length: u32::try_from(bits).map_err(|_| OUT_OF_RANGE)?,
+            has_emulation_bytes: 1,
+            reserved: [0; 4],
+        };
+        self.parameter(va::PACKED_HEADER, &parameters)?;
+        self.buffers.push(
+            self.display
+                .create_buffer(self.context, va::PACKED_DATA, header)?,
+        );
+        Ok(())
+    }
 }
 
 enum Mode {
@@ -49,28 +99,6 @@ enum Mode {
 enum Syntax {
     H264(h264::Syntax),
     Hevc(hevc::Syntax),
-}
-
-pub(super) const PACKED_SETS: u32 = 1;
-pub(super) const PACKED_SLICE: u32 = 3;
-
-pub(super) fn packed(
-    display: &Display,
-    context: Id,
-    kind: u32,
-    header: &[u8],
-    length: usize,
-    buffers: &mut Vec<Id>,
-) -> Result<(), Status> {
-    let parameters = PackedHeader {
-        kind,
-        bit_length: u32::try_from(length).map_err(|_| OUT_OF_RANGE)?,
-        has_emulation_bytes: 1,
-        reserved: [0; 4],
-    };
-    buffers.push(display.create_parameters(context, va::PACKED_HEADER, &parameters)?);
-    buffers.push(display.create_buffer(context, va::PACKED_DATA, header)?);
-    Ok(())
 }
 
 pub(super) struct Session {
@@ -266,11 +294,15 @@ impl Session {
             self.idrs = self.idrs.wrapping_add(1);
         }
         let turn = |frames: u32| self.reconstructed[usize::from(frames % 2 == 1)];
-        let frame = Frame {
+        let buffers = &mut self.parameters;
+        let mut frame = Frame {
+            display: &self.display,
+            context: self.encoder,
+            buffers,
             key,
             number: self.frames,
             idr: self.idrs,
-            quantizer,
+            quantizer_delta: quantizer.cast_signed() - INITIAL_QUANTIZER.cast_signed(),
             current: turn(self.frames),
             previous: turn(self.frames.wrapping_sub(1)),
             coded: self.coded,
@@ -298,10 +330,9 @@ impl Session {
         } else {
             Vec::new()
         };
-        let buffers = &mut self.parameters;
         let made = match &self.syntax {
-            Syntax::H264(syntax) => syntax.buffers(&self.display, self.encoder, &frame, buffers),
-            Syntax::Hevc(syntax) => syntax.buffers(&self.display, self.encoder, &frame, buffers),
+            Syntax::H264(syntax) => syntax.write(&mut frame),
+            Syntax::Hevc(syntax) => syntax.write(&mut frame),
         };
         if made.is_ok() && !regions.is_empty() {
             // The driver reads through the pointer during submission, so
