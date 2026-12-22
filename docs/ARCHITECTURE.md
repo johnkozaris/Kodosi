@@ -26,8 +26,9 @@ the app returns.
 
 Clients draw what the runtime decides. Rules that must behave the same in every app, such as the
 layout of the main stage, what a device shows of a session's canvas, the view a session opens in,
-how words read as Markdown, how a picture is prepared for an agent, and which video frames reach a
-decoder, live in the runtime, which each app calls through its C interface.
+how words read as Markdown, what a step of an agent or Dosi says, how a picture is prepared for an
+agent, and which video frames reach a decoder, live in the runtime. Each app gets them in its events
+or calls its C interface.
 
 The backend is a single ASP.NET Core service with PostgreSQL. It stores accounts, metadata, and
 ciphertext, connects devices, and relays their encrypted traffic. It reads each session's name,

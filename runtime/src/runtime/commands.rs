@@ -6,8 +6,6 @@ use serde_json::json;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
-#[cfg(feature = "host")]
-use super::creation::{allow_copilot_link, mount_antigravity_plugin};
 use super::{Origin, Runtime, completion::Completion, sharing};
 #[cfg(feature = "host")]
 use crate::protocol::SessionStatus;
@@ -16,15 +14,19 @@ use crate::{
     protocol::{AppLifecycle, PowerBusy, SessionEntry, parse_id, same_participants},
 };
 
+#[cfg(feature = "host")]
+mod host;
+#[cfg(not(feature = "host"))]
+mod viewer;
+
+#[cfg(not(feature = "host"))]
+pub(super) use viewer::no_dosi;
+
 const CONVERSATION_WAIT: Duration = Duration::from_secs(10);
 pub(super) const GO_ON: &str = "[Kodosi] Kodosi restarted and resumed this session (any background processes from before the restart have stopped). Continue your work.";
 
 fn run_on_host() -> crate::text::Text {
     text!("Start a program on the computer that hosts this session.")
-}
-#[cfg(not(feature = "host"))]
-pub(super) fn no_dosi() -> crate::text::Text {
-    text!("Dosi runs on the computer that hosts your sessions.")
 }
 
 impl Runtime {
@@ -97,6 +99,9 @@ impl Runtime {
     }
 
     pub(super) fn apply(&mut self, command: &Command) -> Result<()> {
+        if let Some(done) = self.on_host(command) {
+            return done;
+        }
         match command {
             Command::ListSessions { .. } => {
                 self.publish_asked_catalog();
@@ -108,15 +113,6 @@ impl Runtime {
                     self.result(command);
                 }
             }
-            #[cfg(feature = "host")]
-            Command::CreateSession { .. } => self.create(command.clone())?,
-            #[cfg(feature = "host")]
-            Command::RestoreSessions { .. } => {
-                self.restore_saved();
-                self.result(command);
-            }
-            #[cfg(not(feature = "host"))]
-            Command::RestoreSessions { .. } => self.result(command),
             Command::ListSessionDetails { after, .. } => {
                 let details = self.session_details();
                 let version = self.note_details(&details);
@@ -132,52 +128,12 @@ impl Runtime {
                 value["branch"] = json!(crate::names::new_branch(&self.session_names()));
                 self.emit(value);
             }
-            #[cfg(not(feature = "host"))]
-            Command::CreateSession { .. } => {
-                return Err(Error::Refused(text!("This device cannot start sessions.")));
-            }
             Command::RenameSession { .. } => self.rename(command)?,
             Command::Input { .. } => self.send_input(command)?,
             Command::ChangeAgent { .. } => self.change_agent(command)?,
             Command::Paste { .. } => self.paste(command)?,
-            #[cfg(feature = "host")]
-            Command::Message { .. } => self.send_message(command)?,
-            #[cfg(not(feature = "host"))]
-            Command::Message { .. } => {
-                return Err(Error::Refused(text!(
-                    "This device sends no messages to agents."
-                )));
-            }
             Command::Read { .. } => self.read(command)?,
             Command::CanvasAsk { .. } | Command::CanvasAttach { .. } => self.ask_canvas(command)?,
-            #[cfg(feature = "host")]
-            Command::BrowserStatus { .. }
-            | Command::BrowserCopy { .. }
-            | Command::BrowserForget { .. }
-            | Command::BrowserClear { .. }
-            | Command::BrowserGet { .. }
-            | Command::BrowserSet { .. } => self.use_browser_settings(command)?,
-            #[cfg(not(feature = "host"))]
-            Command::BrowserStatus { .. }
-            | Command::BrowserCopy { .. }
-            | Command::BrowserForget { .. }
-            | Command::BrowserClear { .. }
-            | Command::BrowserGet { .. }
-            | Command::BrowserSet { .. } => {
-                return Err(Error::Refused(text!(
-                    "The browsers of a computer are in the app on that computer."
-                )));
-            }
-            #[cfg(feature = "host")]
-            Command::ScreenStatus { .. } | Command::ScreenAllow { .. } => {
-                self.use_screen(command)?;
-            }
-            #[cfg(not(feature = "host"))]
-            Command::ScreenStatus { .. } | Command::ScreenAllow { .. } => {
-                return Err(Error::Refused(text!(
-                    "Only the app on a computer shares its screen."
-                )));
-            }
             Command::DocumentSend { .. } => self.send_to_document(command)?,
             Command::DocumentClose { .. } => self.close_document(command)?,
             Command::ChatSend { .. } => self.send_to_chat(command)?,
@@ -204,22 +160,6 @@ impl Runtime {
             Command::NotesSend {
                 notebook, frame, ..
             } => self.notes_send(*notebook, frame),
-            #[cfg(feature = "host")]
-            Command::CanvasShow { .. }
-            | Command::CanvasDesktop { .. }
-            | Command::CanvasBrowse { .. }
-            | Command::CanvasDocument { .. } => {
-                self.use_canvas(command)?;
-            }
-            #[cfg(not(feature = "host"))]
-            Command::CanvasShow { .. }
-            | Command::CanvasDesktop { .. }
-            | Command::CanvasBrowse { .. }
-            | Command::CanvasDocument { .. } => {
-                return Err(Error::Invalid(
-                    "Agents show files on the canvas of their own session.".to_owned(),
-                ));
-            }
             Command::Show { session_id, .. } => {
                 if !self.listed(&parse_id(session_id)?) {
                     return Err(Error::NotFound);
@@ -262,18 +202,6 @@ impl Runtime {
                 self.dosi_retry_now();
                 self.result(command);
             }
-            #[cfg(feature = "host")]
-            Command::Look { look, .. } => {
-                if self.look.change(*look) {
-                    for local in self.local.values_mut() {
-                        local.entry.look = *look;
-                    }
-                    self.publish_catalog();
-                }
-                self.result(command);
-            }
-            #[cfg(not(feature = "host"))]
-            Command::Look { .. } => self.result(command),
             command if command.is_dosi() => self.dosi_command(command)?,
             #[cfg(feature = "talk")]
             command if command.is_talk() => self.talk_command(command)?,
@@ -332,13 +260,6 @@ impl Runtime {
             }
             Command::ContinueSession { .. } => self.continue_session(command)?,
             Command::ShowChanges { .. } => self.show_changes(command)?,
-            #[cfg(feature = "host")]
-            Command::RunInSession { .. } => self.run_in_session(command)?,
-            #[cfg(not(feature = "host"))]
-            Command::RunInSession { .. } => {
-                self.command_session(command)?;
-                return Err(Error::Text(run_on_host()));
-            }
             Command::OpenRemote { .. }
             | Command::DisconnectRemote { .. }
             | Command::Visible { .. }
@@ -352,103 +273,11 @@ impl Runtime {
             | Command::AttachSession { .. }
             | Command::LeaveSession { .. }
             | Command::HideSession { .. } => self.change_membership(command)?,
-            #[cfg(feature = "host")]
-            Command::DiscoverConversations { .. }
-            | Command::ReadConversation { .. }
-            | Command::InspectProvider { .. }
-            | Command::InspectAgents { .. }
-            | Command::InspectAgentModels { .. }
-            | Command::InspectUsage { .. }
-            | Command::InspectAgentUpdates { .. }
-            | Command::InstallAgent { .. }
-            | Command::UpdateAgent { .. }
-            | Command::InspectAgentTasks { .. }
-            | Command::AddAgentAccount { .. }
-            | Command::ChooseAgent { .. } => self.provider(command)?,
-            #[cfg(not(feature = "host"))]
-            Command::DiscoverConversations { .. }
-            | Command::ReadConversation { .. }
-            | Command::InspectProvider { .. } => {
-                return Err(Error::Refused(text!(
-                    "Open agent conversations on the computer that runs the agent."
-                )));
-            }
-            #[cfg(not(feature = "host"))]
-            Command::ListRepositories { .. } => {
-                return Err(Error::Refused(text!("Link repositories from a computer.")));
-            }
-            #[cfg(feature = "host")]
-            Command::ListRepositories { project_id, .. } => {
-                self.job_capacity()?;
-                let folders = self.repository_folders(project_id.as_deref());
-                let client = self.network.inner.http.client.clone();
-                let command = command.clone();
-                self.spawn(async move {
-                    let result = crate::projects::providers::choices(&client, folders)
-                        .await
-                        .map_err(Error::from);
-                    Completion::Repositories { command, result }
-                });
-            }
-            #[cfg(not(feature = "host"))]
-            Command::InspectAgents { .. }
-            | Command::InspectAgentModels { .. }
-            | Command::InspectUsage { .. }
-            | Command::InspectAgentUpdates { .. }
-            | Command::InstallAgent { .. }
-            | Command::UpdateAgent { .. }
-            | Command::InspectAgentTasks { .. }
-            | Command::AddAgentAccount { .. }
-            | Command::ChooseAgent { .. }
-            | Command::ListFolders { .. } => {
-                return Err(Error::Refused(text!("This device cannot start sessions.")));
-            }
-            #[cfg(feature = "host")]
-            Command::Sleep { .. } => self.sleep(command)?,
-            #[cfg(feature = "host")]
-            Command::KeepAwake { keep_awake, .. } => self.keep_awake(command, *keep_awake),
             Command::Wake { device_id, .. } => {
                 self.start_wake(command, device_id, PowerBusy::Waking)?
             }
             Command::TestWake { device_id, .. } => {
                 self.start_wake(command, device_id, PowerBusy::Testing)?
-            }
-            #[cfg(feature = "host")]
-            Command::DescribeWake { .. } => self.describe_wake(command)?,
-            #[cfg(feature = "host")]
-            Command::SignalWake { sleeper, .. } => self.signal_wake(command, sleeper)?,
-            #[cfg(feature = "host")]
-            Command::RecordWakeTest { hardware, woke, .. } => {
-                let test = crate::protocol::WakeTest {
-                    hardware: hardware.clone(),
-                    woke: *woke,
-                };
-                self.record_wake_test(command, test)?;
-            }
-            #[cfg(not(feature = "host"))]
-            Command::Sleep { .. }
-            | Command::KeepAwake { .. }
-            | Command::DescribeWake { .. }
-            | Command::SignalWake { .. }
-            | Command::RecordWakeTest { .. } => {
-                return Err(Error::Invalid(
-                    "A power command goes to a computer.".to_owned(),
-                ));
-            }
-            #[cfg(feature = "host")]
-            Command::ListFolders { path, .. } => {
-                self.job_capacity()?;
-                let home = self.config.home.clone();
-                let recent = if path.is_none() {
-                    self.recent.with(self.running_folders())
-                } else {
-                    Vec::new()
-                };
-                let (command, path) = (command.clone(), path.clone());
-                self.spawn(async move {
-                    let result = crate::folders::list(home, path, recent).await;
-                    Completion::Folders { command, result }
-                });
             }
             Command::Resize { .. } | Command::Focus { .. } | Command::Blur { .. } => {
                 return Err(Error::Invalid(
@@ -603,81 +432,6 @@ impl Runtime {
             return Ok(());
         }
         self.administer(id, command.clone())
-    }
-
-    #[cfg(feature = "host")]
-    fn run_in_session(&mut self, command: &Command) -> Result<()> {
-        let id = self.command_session(command)?;
-        let Command::RunInSession {
-            command: line,
-            agent,
-            ..
-        } = command
-        else {
-            return Err(Error::Invalid("expected a command to run".to_owned()));
-        };
-        self.job_capacity()?;
-        let (terminal, folder, name) = self
-            .local
-            .get(&id)
-            .map(|local| {
-                (
-                    local.terminal.clone(),
-                    local.entry.working_dir.clone().map(PathBuf::from),
-                    local.entry.name.clone(),
-                )
-            })
-            .ok_or_else(|| Error::Text(run_on_host()))?;
-        let launcher = std::sync::Arc::clone(&self.launcher);
-        let antigravity_mount = self.config.manages_home().then(|| {
-            (
-                self.config.home.clone(),
-                crate::agents::notes_folder(&self.config.data_root),
-            )
-        });
-        let (line, agent) = (line.clone(), agent.clone());
-        let command = command.clone();
-        self.spawn(async move {
-            let result = async {
-                let (line, quiet_settings, opens) = match (line, agent) {
-                    (Some(line), None) => (line, None, None),
-                    (None, Some(agent)) => {
-                        if agent.agent == crate::agents::Agent::Antigravity
-                            && let Some((home, notes)) = antigravity_mount
-                        {
-                            mount_antigravity_plugin(home, notes).await;
-                        }
-                        let launch = launcher.line(&agent, &name).await.map_err(Error::Invalid)?;
-                        if let (Some(home), Some(folder)) = (launch.copilot_home, folder) {
-                            allow_copilot_link(home, folder).await;
-                        }
-                        let opens = launch.opens_in.map(crate::agents::Agent::name);
-                        (launch.line, launch.quiet_settings, Some(opens))
-                    }
-                    _ => {
-                        return Err(Error::Invalid(
-                            "Run either a command or an agent.".to_owned(),
-                        ));
-                    }
-                };
-                let held = match quiet_settings.clone() {
-                    Some(settings) => launcher.hold_quiet(id, settings).await,
-                    None => false,
-                };
-                let ran = terminal.run(line).await;
-                if ran.is_ok() {
-                    if let Some(opens) = opens {
-                        terminal.chat.opens_in(opens).await;
-                    }
-                } else if held && let Some(settings) = quiet_settings {
-                    launcher.release_quiet_hold(id, settings).await;
-                }
-                ran
-            }
-            .await;
-            Completion::Terminal { command, result }
-        });
-        Ok(())
     }
 
     pub(super) fn closed_and_gone(&self, command: &Command) -> bool {
@@ -866,20 +620,6 @@ impl Runtime {
     fn require_owner(&self, id: Uuid) -> Result<&SessionEntry> {
         self.owned_terminal(id)
             .ok_or_else(|| Error::Refused(text!("Only the owner can change this session.")))
-    }
-
-    #[cfg(feature = "host")]
-    pub(super) fn started_by(&self, request: &str) -> bool {
-        self.local
-            .values()
-            .map(|local| &local.creation)
-            .chain(self.creating.values())
-            .any(|command| command.request_id() == request)
-    }
-
-    #[cfg(not(feature = "host"))]
-    pub(super) const fn started_by(&self, _request: &str) -> bool {
-        false
     }
 }
 
