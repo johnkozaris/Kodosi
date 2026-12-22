@@ -289,7 +289,7 @@ mod tests {
         let share = submit(
             &pending,
             json!({"type":"session.share","sessionId":session,
-            "expectedRuntimeIncarnationId":incarnation,"userIds":[Uuid::now_v7()]}),
+            "expectedRuntimeIncarnationId":incarnation,"userIds":[Uuid::now_v7()],"expectedUserIds":[]}),
         );
         submit(&pending, json!({"type":"friends.refresh"}));
         let behind = submit(
