@@ -1,8 +1,8 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use document::Unreadable;
-use package::{Package, Relation, escape, relation_id};
-use roxmltree::{Document, Node as Xml};
+use package::{Package, Relation, Xml, child, children, escape, relation_id};
+use roxmltree::Document;
 
 use crate::{
     blank, formats,
@@ -26,19 +26,6 @@ fn broken(error: impl std::fmt::Display) -> Unreadable {
     Unreadable(error.to_string())
 }
 
-pub(crate) fn local<'a, 'input>(node: Xml<'a, 'input>, name: &str) -> Option<Xml<'a, 'input>> {
-    node.children()
-        .find(|child| child.is_element() && child.tag_name().name() == name)
-}
-
-pub(crate) fn locals<'a, 'input: 'a>(
-    node: Xml<'a, 'input>,
-    name: &'a str,
-) -> impl Iterator<Item = Xml<'a, 'input>> {
-    node.children()
-        .filter(move |child| child.is_element() && child.tag_name().name() == name)
-}
-
 pub(crate) fn part_of<'a>(
     sheet: Xml<'_, '_>,
     relations: &'a HashMap<String, Relation>,
@@ -58,11 +45,11 @@ pub(crate) fn read(file: &[u8]) -> Result<Model, Unreadable> {
     let relations = package.relations(WORKBOOK_PART);
     let strings = shared_strings(&mut package)?;
     let workbook = Document::parse(&workbook_xml).map_err(broken)?;
-    let list = local(workbook.root_element(), "sheets")
+    let list = child(workbook.root_element(), "sheets")
         .ok_or_else(|| Unreadable("the workbook has no sheets".to_owned()))?;
     let mut sheets = Vec::new();
     let mut numbers = BTreeSet::new();
-    for entry in locals(list, "sheet") {
+    for entry in children(list, "sheet") {
         let part = part_of(entry, &relations)?;
         let xml = package
             .text(part)
@@ -82,8 +69,8 @@ pub(crate) fn read(file: &[u8]) -> Result<Model, Unreadable> {
         }
         sheets.push(sheet);
     }
-    let names = local(workbook.root_element(), "definedNames").map_or_else(Vec::new, |names| {
-        locals(names, "definedName")
+    let names = child(workbook.root_element(), "definedNames").map_or_else(Vec::new, |names| {
+        children(names, "definedName")
             .map(|name| DefinedName {
                 name: name.attribute("name").unwrap_or_default().to_owned(),
                 sheet_number: name
@@ -97,7 +84,7 @@ pub(crate) fn read(file: &[u8]) -> Result<Model, Unreadable> {
     let last_number = numbers.last().copied().unwrap_or(0);
     let styles = package.text(STYLES_PART);
     let looks = read_looks(styles.as_deref().unwrap_or(blank::STYLES))?;
-    let dates_from_1904 = local(workbook.root_element(), "workbookPr")
+    let dates_from_1904 = child(workbook.root_element(), "workbookPr")
         .and_then(|properties| properties.attribute("date1904"))
         .is_some_and(|value| matches!(value, "1" | "true"));
     Ok(Model {
@@ -117,7 +104,7 @@ pub(crate) fn shared_strings(package: &mut Package<'_>) -> Result<Vec<String>, U
         .text(STRINGS_PART)
         .ok_or_else(|| Unreadable("cannot read the workbook's shared strings".into()))?;
     let parsed = Document::parse(&text).map_err(broken)?;
-    Ok(locals(parsed.root_element(), "si")
+    Ok(children(parsed.root_element(), "si")
         .map(|item| string_item(item))
         .collect())
 }
@@ -135,14 +122,14 @@ fn string_item(item: Xml<'_, '_>) -> String {
 
 pub(crate) fn cell_of(element: Xml<'_, '_>, strings: &[String]) -> Result<Cell, Unreadable> {
     let kind = element.attribute("t").unwrap_or("n");
-    let text = local(element, "v").and_then(|value| value.text());
+    let text = child(element, "v").and_then(|value| value.text());
     let value = match kind {
         "s" => text
             .and_then(|index| index.parse::<usize>().ok())
             .and_then(|index| strings.get(index))
             .map(|text| Value::Text(text.clone())),
         "str" | "d" => text.map(|text| Value::Text(text.to_owned())),
-        "inlineStr" => local(element, "is").map(|item| Value::Text(string_item(item))),
+        "inlineStr" => child(element, "is").map(|item| Value::Text(string_item(item))),
         "b" => text.map(|text| Value::Bool(text == "1")),
         "e" => text.map(|text| Value::Error {
             error: text.to_owned(),
@@ -183,8 +170,8 @@ pub(crate) fn is_on(value: Option<&str>) -> bool {
 fn column_entries<'a, 'input: 'a>(
     root: Xml<'a, 'input>,
 ) -> impl Iterator<Item = (std::ops::RangeInclusive<u32>, Xml<'a, 'input>)> {
-    local(root, "cols").into_iter().flat_map(|columns| {
-        locals(columns, "col").filter_map(|column| {
+    child(root, "cols").into_iter().flat_map(|columns| {
+        children(columns, "col").filter_map(|column| {
             let number = |name: &str| column.attribute(name)?.parse::<u32>().ok();
             let first = number("min")?.checked_sub(1)?;
             let last = number("max")?.checked_sub(1)?;
@@ -221,10 +208,10 @@ pub(crate) fn hidden_columns_of(root: Xml<'_, '_>) -> BTreeSet<u32> {
 }
 
 pub(crate) fn frozen_of(root: Xml<'_, '_>) -> Frozen {
-    let Some(view) = local(root, "sheetViews").and_then(|views| local(views, "sheetView")) else {
+    let Some(view) = child(root, "sheetViews").and_then(|views| child(views, "sheetView")) else {
         return Frozen::default();
     };
-    let Some(pane) = local(view, "pane")
+    let Some(pane) = child(view, "pane")
         .filter(|pane| matches!(pane.attribute("state"), Some("frozen" | "frozenSplit")))
     else {
         return Frozen::default();
@@ -242,8 +229,8 @@ pub(crate) fn frozen_of(root: Xml<'_, '_>) -> Frozen {
 }
 
 pub(crate) fn merges_of(root: Xml<'_, '_>) -> Vec<[u32; 4]> {
-    local(root, "mergeCells").map_or_else(Vec::new, |merges| {
-        locals(merges, "mergeCell")
+    child(root, "mergeCells").map_or_else(Vec::new, |merges| {
+        children(merges, "mergeCell")
             .filter_map(|merge| parse_range(merge.attribute("ref")?))
             .collect()
     })
@@ -256,14 +243,14 @@ fn read_sheet(
 ) -> Result<Sheet, Unreadable> {
     let parsed = Document::parse(xml).map_err(broken)?;
     let root = parsed.root_element();
-    let data = local(root, "sheetData");
+    let data = child(root, "sheetData");
     let mut sheet = Sheet {
         chart: data.is_none(),
         ..Sheet::default()
     };
     if let Some(data) = data {
         let mut shared: HashMap<String, (String, u32, u32)> = HashMap::new();
-        for row in locals(data, "row") {
+        for row in children(data, "row") {
             if let Some(line) = row
                 .attribute("r")
                 .and_then(|row| row.parse::<u32>().ok())
@@ -280,12 +267,12 @@ fn read_sheet(
                     sheet.row_looks.insert(line, look);
                 }
             }
-            for element in locals(row, "c") {
+            for element in children(row, "c") {
                 let Some((row, column)) = element.attribute("r").and_then(parse_cell) else {
                     continue;
                 };
                 let mut cell = cell_of(element, strings)?;
-                if let Some(formula) = local(element, "f") {
+                if let Some(formula) = child(element, "f") {
                     cell.formula = formula_of(formula, row, column, &mut shared)
                         .filter(|text| !text.is_empty());
                 }
@@ -372,11 +359,11 @@ fn read_looks(text: &str) -> Result<Vec<Look>, Unreadable> {
     let parsed = Document::parse(text).map_err(broken)?;
     let root = parsed.root_element();
     let fonts: Vec<Xml<'_, '_>> =
-        local(root, "fonts").map_or_default(|fonts| locals(fonts, "font").collect());
+        child(root, "fonts").map_or_default(|fonts| children(fonts, "font").collect());
     let fills: Vec<Xml<'_, '_>> =
-        local(root, "fills").map_or_default(|fills| locals(fills, "fill").collect());
-    let number_formats: BTreeMap<&str, &str> = local(root, "numFmts").map_or_default(|formats| {
-        locals(formats, "numFmt")
+        child(root, "fills").map_or_default(|fills| children(fills, "fill").collect());
+    let number_formats: BTreeMap<&str, &str> = child(root, "numFmts").map_or_default(|formats| {
+        children(formats, "numFmt")
             .filter_map(|format| {
                 Some((
                     format.attribute("numFmtId")?,
@@ -385,7 +372,7 @@ fn read_looks(text: &str) -> Result<Vec<Look>, Unreadable> {
             })
             .collect()
     });
-    let Some(formats) = local(root, "cellXfs") else {
+    let Some(formats) = child(root, "cellXfs") else {
         return Ok(Vec::new());
     };
     let index_of = |element: Xml<'_, '_>, name: &str| {
@@ -393,26 +380,26 @@ fn read_looks(text: &str) -> Result<Vec<Look>, Unreadable> {
             .attribute(name)
             .and_then(|value| value.parse::<usize>().ok())
     };
-    Ok(locals(formats, "xf")
+    Ok(children(formats, "xf")
         .map(|format| {
             let mut look = Look::default();
             if let Some(font) = index_of(format, "fontId").and_then(|index| fonts.get(index)) {
-                look.bold = local(*font, "b").is_some();
-                look.italic = local(*font, "i").is_some();
-                look.underline = local(*font, "u").is_some();
-                look.strike = local(*font, "strike").is_some();
-                look.color = color_of(local(*font, "color"));
-                look.size = local(*font, "sz")
+                look.bold = child(*font, "b").is_some();
+                look.italic = child(*font, "i").is_some();
+                look.underline = child(*font, "u").is_some();
+                look.strike = child(*font, "strike").is_some();
+                look.color = color_of(child(*font, "color"));
+                look.size = child(*font, "sz")
                     .and_then(|size| size.attribute("val"))
                     .and_then(|size| size.parse().ok());
-                look.font = local(*font, "name")
+                look.font = child(*font, "name")
                     .and_then(|name| name.attribute("val"))
                     .map(str::to_owned);
             }
             if let Some(fill) = index_of(format, "fillId").and_then(|index| fills.get(index)) {
-                look.fill = local(*fill, "patternFill")
+                look.fill = child(*fill, "patternFill")
                     .filter(|pattern| pattern.attribute("patternType") == Some("solid"))
-                    .and_then(|pattern| color_of(local(pattern, "fgColor")));
+                    .and_then(|pattern| color_of(child(pattern, "fgColor")));
             }
             look.number_format = format.attribute("numFmtId").and_then(|id| {
                 number_formats
@@ -421,7 +408,7 @@ fn read_looks(text: &str) -> Result<Vec<Look>, Unreadable> {
                     .or_else(|| formats::built_in_code(id.parse().ok()?))
                     .map(str::to_owned)
             });
-            if let Some(alignment) = local(format, "alignment") {
+            if let Some(alignment) = child(format, "alignment") {
                 look.align = alignment.attribute("horizontal").map(str::to_owned);
                 look.vertical = alignment.attribute("vertical").map(str::to_owned);
                 look.wrap = alignment.attribute("wrapText") == Some("1");

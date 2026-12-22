@@ -6,8 +6,11 @@ use std::{
 };
 
 use document::Unwritable;
-use package::{Package, Parts, RELATIONSHIPS, escape, rewrite, spliced, tag_name};
-use roxmltree::{Document, Node as Xml};
+use package::{
+    Edit, Edits, RELATIONSHIPS, Relation, Xml, appended, attributes_but, child, children, escape,
+    relation_id, spliced, tag_name, xml_of,
+};
+use roxmltree::Document;
 
 use crate::{
     blank,
@@ -17,12 +20,10 @@ use crate::{
     model::{Cell, Frozen, Look, Model, Sheet, Value},
     read::{
         self, ANCHORS, STYLES_PART, WORKBOOK_PART, cell_of, column_styles_of, formula_of,
-        frozen_of, hidden_columns_of, is_on, local, locals, merges_of, part_of, widths_of,
+        frozen_of, hidden_columns_of, is_on, merges_of, part_of, widths_of,
     },
 };
 
-const CONTENT_TYPES: &str = "[Content_Types].xml";
-const WORKBOOK_RELATIONS: &str = "xl/_rels/workbook.xml.rels";
 const SHEET_KIND: &str =
     "http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet";
 const SHEET_TYPE: &str =
@@ -70,8 +71,6 @@ const AFTER_CALCULATION: [&str; 9] = [
     "extLst",
 ];
 
-type Edit = (std::ops::Range<usize>, String);
-
 fn failed(error: impl std::fmt::Display) -> Unwritable {
     Unwritable(error.to_string())
 }
@@ -113,21 +112,9 @@ fn cell_xml(row: u32, column: u32, cell: &Cell) -> String {
     xml
 }
 
-fn kept_formula_cell(xml: &str, element: Xml<'_, '_>, formula: Xml<'_, '_>, cell: &Cell) -> String {
-    let (kind, inner) = value_xml(cell, &xml[formula.range()]);
-    let mut text = String::from("<c");
-    for attribute in element
-        .attributes()
-        .filter(|attribute| attribute.namespace().is_none())
-        .filter(|attribute| !matches!(attribute.name(), "s" | "t"))
-    {
-        let _ = write!(
-            text,
-            r#" {}="{}""#,
-            attribute.name(),
-            escape(attribute.value())
-        );
-    }
+fn kept_formula_cell(element: Xml<'_, '_>, formula: Xml<'_, '_>, cell: &Cell) -> String {
+    let (kind, inner) = value_xml(cell, xml_of(formula));
+    let mut text = format!("<c{}", attributes_but(element, &["s", "t"]));
     if let Some(style) = cell.style {
         let _ = write!(text, r#" s="{style}""#);
     }
@@ -136,8 +123,8 @@ fn kept_formula_cell(xml: &str, element: Xml<'_, '_>, formula: Xml<'_, '_>, cell
     }
     let others: String = element
         .children()
-        .filter(|child| child.is_element() && !matches!(child.tag_name().name(), "f" | "v" | "is"))
-        .map(|child| &xml[child.range()])
+        .filter(|part| part.is_element() && !matches!(part.tag_name().name(), "f" | "v" | "is"))
+        .map(xml_of)
         .collect();
     let _ = write!(text, ">{inner}{others}</c>");
     text
@@ -150,14 +137,13 @@ struct Shared {
 }
 
 fn cell_edit(
-    xml: &str,
     element: Xml<'_, '_>,
     (row, column): (u32, u32),
     model: Option<&Cell>,
     file: Cell,
     shared: &mut Shared,
 ) -> Option<String> {
-    let formula = local(element, "f");
+    let formula = child(element, "f");
     let text = formula
         .and_then(|formula| formula_of(formula, row, column, &mut shared.groups))
         .filter(|text| !text.is_empty());
@@ -176,7 +162,7 @@ fn cell_edit(
                     == text.as_deref() =>
         {
             (file.value != cell.value || file.style != cell.style)
-                .then(|| kept_formula_cell(xml, element, formula, cell))
+                .then(|| kept_formula_cell(element, formula, cell))
         }
         (Some(cell), None) if cell.formula.is_none() => {
             (file != *cell).then(|| cell_xml(row, column, cell))
@@ -192,14 +178,14 @@ fn cell_edit(
 
 fn patch_sheet(xml: &str, sheet: &Sheet, strings: &[String]) -> Result<Option<String>, String> {
     let parsed = Document::parse(xml).map_err(|error| error.to_string())?;
-    let data = local(parsed.root_element(), "sheetData").ok_or("the sheet has no data")?;
+    let data = child(parsed.root_element(), "sheetData").ok_or("the sheet has no data")?;
     let mut waiting: BTreeMap<u32, BTreeMap<u32, &Cell>> = BTreeMap::new();
     for ((row, column), cell) in &sheet.cells {
         waiting.entry(*row).or_default().insert(*column, cell);
     }
-    let mut edits: Vec<(std::ops::Range<usize>, String)> = Vec::new();
+    let mut edits: Vec<Edit> = Vec::new();
     let mut shared = Shared::default();
-    for row_element in locals(data, "row") {
+    for row_element in children(data, "row") {
         let Some(row) = row_element
             .attribute("r")
             .and_then(|row| row.parse::<u32>().ok())
@@ -209,7 +195,7 @@ fn patch_sheet(xml: &str, sheet: &Sheet, strings: &[String]) -> Result<Option<St
         };
         let mut wanted = waiting.remove(&row).unwrap_or_default();
         let mut last_end = None;
-        for element in locals(row_element, "c") {
+        for element in children(row_element, "c") {
             let Some((_, column)) = element.attribute("r").and_then(parse_cell) else {
                 continue;
             };
@@ -225,7 +211,7 @@ fn patch_sheet(xml: &str, sheet: &Sheet, strings: &[String]) -> Result<Option<St
             }
             let model = wanted.remove(&column);
             let file = cell_of(element, strings).map_err(|error| error.0)?;
-            if let Some(new) = cell_edit(xml, element, (row, column), model, file, &mut shared) {
+            if let Some(new) = cell_edit(element, (row, column), model, file, &mut shared) {
                 edits.push((element.range(), new));
             }
             last_end = Some(element.range().end);
@@ -235,25 +221,24 @@ fn patch_sheet(xml: &str, sheet: &Sheet, strings: &[String]) -> Result<Option<St
                 .iter()
                 .map(|(column, cell)| cell_xml(row, *column, cell))
                 .collect();
-            edits.push(close_row_edit(xml, row_element, last_end, added));
+            edits.push(match last_end {
+                Some(end) => (end..end, added),
+                None => appended(row_element, added),
+            });
         }
     }
     if !waiting.is_empty() {
-        add_rows(xml, data, sheet, &waiting, &mut edits);
+        add_rows(data, sheet, &waiting, &mut edits);
     }
     if edits.is_empty() {
         return Ok(None);
     }
-    edits.extend(dimension_edit(xml, parsed.root_element(), sheet));
+    edits.extend(dimension_edit(parsed.root_element(), sheet));
     Ok(Some(spliced(xml, edits)))
 }
 
-fn dimension_edit(
-    xml: &str,
-    root: Xml<'_, '_>,
-    sheet: &Sheet,
-) -> Option<(std::ops::Range<usize>, String)> {
-    let dimension = local(root, "dimension")?;
+fn dimension_edit(root: Xml<'_, '_>, sheet: &Sheet) -> Option<Edit> {
+    let dimension = child(root, "dimension")?;
     let stated = dimension.attribute("ref")?;
     let [top, left, bottom, right] = parse_range(stated)?;
     let (rows, columns) = sheet.size();
@@ -265,39 +250,17 @@ fn dimension_edit(
         cell_name(top, left),
         cell_name(rows.max(bottom + 1) - 1, columns.max(right + 1) - 1)
     );
-    let text = xml[dimension.range()].replacen(stated, &grown, 1);
+    let text = xml_of(dimension).replacen(stated, &grown, 1);
     Some((dimension.range(), text))
 }
 
-fn appended(xml: &str, element: Xml<'_, '_>, added: String) -> Edit {
-    let range = element.range();
-    let text = &xml[range.clone()];
-    if let Some(open) = text.strip_suffix("/>") {
-        (
-            range,
-            format!("{open}>{added}</{}>", tag_name(xml, element)),
-        )
-    } else {
-        let closing = range.start + text.rfind("</").unwrap_or(text.len());
-        (closing..closing, added)
-    }
-}
-
-fn close_row_edit(xml: &str, row: Xml<'_, '_>, last_end: Option<usize>, added: String) -> Edit {
-    match last_end {
-        Some(end) => (end..end, added),
-        None => appended(xml, row, added),
-    }
-}
-
 fn add_rows(
-    xml: &str,
     data: Xml<'_, '_>,
     sheet: &Sheet,
     waiting: &BTreeMap<u32, BTreeMap<u32, &Cell>>,
     edits: &mut Vec<Edit>,
 ) {
-    let rows: Vec<(u32, Xml<'_, '_>)> = locals(data, "row")
+    let rows: Vec<(u32, Xml<'_, '_>)> = children(data, "row")
         .filter_map(|row| {
             let number = row.attribute("r")?.parse::<u32>().ok()?.checked_sub(1)?;
             Some((number, row))
@@ -320,11 +283,11 @@ fn add_rows(
     }
     edits.push(match rows.last() {
         Some((_, element)) => (element.range().end..element.range().end, last),
-        None => appended(xml, data, last),
+        None => appended(data, last),
     });
 }
 
-fn anchor_edits(xml: &str, root: Xml<'_, '_>, sheet: &Sheet) -> Vec<Edit> {
+fn anchor_edits(root: Xml<'_, '_>, sheet: &Sheet) -> Vec<Edit> {
     let elements = root
         .descendants()
         .filter(Xml::is_element)
@@ -343,8 +306,7 @@ fn anchor_edits(xml: &str, root: Xml<'_, '_>, sheet: &Sheet) -> Vec<Edit> {
             if anchor.ranges.is_empty() {
                 return Some((element.range(), String::new()));
             }
-            let text = &xml[element.range()];
-            let new = text.replacen(
+            let new = xml_of(element).replacen(
                 &format!(r#"{}="{old}""#, anchor.attribute),
                 &format!(r#"{}="{}""#, anchor.attribute, anchor.ranges),
                 1,
@@ -357,13 +319,13 @@ fn anchor_edits(xml: &str, root: Xml<'_, '_>, sheet: &Sheet) -> Vec<Edit> {
 fn whole_sheet(xml: &str, sheet: &Sheet) -> Result<String, String> {
     let parsed = Document::parse(xml).map_err(|error| error.to_string())?;
     let root = parsed.root_element();
-    let data = local(root, "sheetData").ok_or("the sheet has no data")?;
-    let mut edits = anchor_edits(xml, root, sheet);
+    let data = child(root, "sheetData").ok_or("the sheet has no data")?;
+    let mut edits = anchor_edits(root, sheet);
     edits.push((
         data.range(),
         format!("<sheetData>{}</sheetData>", rows_xml(sheet)),
     ));
-    if let Some(dimension) = local(root, "dimension") {
+    if let Some(dimension) = child(root, "dimension") {
         let (rows, columns) = sheet.size();
         let name = format!(
             r#"<dimension ref="A1:{}{}"/>"#,
@@ -447,7 +409,7 @@ fn columns_edit(root: Xml<'_, '_>, data_start: usize, sheet: &Sheet) -> Option<E
         }
         text.push_str("/>");
     }
-    let columns = local(root, "cols");
+    let columns = child(root, "cols");
     if text.is_empty() {
         return columns.map(|columns| (columns.range(), String::new()));
     }
@@ -482,28 +444,17 @@ fn pane_xml(frozen: Frozen, prefix: &str) -> String {
     text
 }
 
-fn sheet_view_xml(xml: &str, view: Xml<'_, '_>, frozen: Frozen) -> String {
-    let name = tag_name(xml, view);
+fn sheet_view_xml(view: Xml<'_, '_>, frozen: Frozen) -> String {
+    let name = tag_name(view);
     let prefix = name
         .rsplit_once(':')
         .map_or_else(String::new, |(prefix, _)| format!("{prefix}:"));
-    let mut text = format!("<{name}");
-    for attribute in view.attributes() {
-        let place = attribute.namespace().is_none() && attribute.name() == "topLeftCell";
-        if place && frozen.is_frozen() {
-            continue;
-        }
-        let own = attribute
-            .namespace()
-            .and_then(|space| view.lookup_prefix(space))
-            .map_or_else(String::new, |prefix| format!("{prefix}:"));
-        let _ = write!(
-            text,
-            r#" {own}{}="{}""#,
-            attribute.name(),
-            escape(attribute.value())
-        );
-    }
+    let gone: &[&str] = if frozen.is_frozen() {
+        &["topLeftCell"]
+    } else {
+        &[]
+    };
+    let mut text = format!("<{name}{}", attributes_but(view, gone));
     if frozen.is_frozen() && (frozen.top, frozen.left) != (0, 0) {
         let _ = write!(
             text,
@@ -513,22 +464,23 @@ fn sheet_view_xml(xml: &str, view: Xml<'_, '_>, frozen: Frozen) -> String {
     }
     text.push('>');
     text.push_str(&pane_xml(frozen, &prefix));
-    for child in view.children().filter(|child| {
-        child.is_element() && !matches!(child.tag_name().name(), "pane" | "selection")
-    }) {
-        text.push_str(&xml[child.range()]);
+    for part in view
+        .children()
+        .filter(|part| part.is_element() && !matches!(part.tag_name().name(), "pane" | "selection"))
+    {
+        text.push_str(xml_of(part));
     }
     let _ = write!(text, "</{name}>");
     text
 }
 
-fn panes_edit(xml: &str, root: Xml<'_, '_>, sheet: &Sheet) -> Option<Edit> {
+fn panes_edit(root: Xml<'_, '_>, sheet: &Sheet) -> Option<Edit> {
     if frozen_of(root) == sheet.frozen {
         return None;
     }
-    let views = local(root, "sheetViews");
-    if let Some(view) = views.and_then(|views| local(views, "sheetView")) {
-        return Some((view.range(), sheet_view_xml(xml, view, sheet.frozen)));
+    let views = child(root, "sheetViews");
+    if let Some(view) = views.and_then(|views| child(views, "sheetView")) {
+        return Some((view.range(), sheet_view_xml(view, sheet.frozen)));
     }
     let text = format!(
         r#"<sheetViews><sheetView workbookViewId="0">{}</sheetView></sheetViews>"#,
@@ -546,7 +498,7 @@ fn panes_edit(xml: &str, root: Xml<'_, '_>, sheet: &Sheet) -> Option<Edit> {
     Some((at..at, text))
 }
 
-fn merges_edit(root: Xml<'_, '_>, xml: &str, sheet: &Sheet) -> Option<Edit> {
+fn merges_edit(root: Xml<'_, '_>, sheet: &Sheet) -> Option<Edit> {
     if merges_of(root) == sheet.merges {
         return None;
     }
@@ -562,7 +514,7 @@ fn merges_edit(root: Xml<'_, '_>, xml: &str, sheet: &Sheet) -> Option<Edit> {
             sheet.merges.len()
         )
     };
-    if let Some(merges) = local(root, "mergeCells") {
+    if let Some(merges) = child(root, "mergeCells") {
         return Some((merges.range(), text));
     }
     let at = root
@@ -570,13 +522,13 @@ fn merges_edit(root: Xml<'_, '_>, xml: &str, sheet: &Sheet) -> Option<Edit> {
         .filter(Xml::is_element)
         .find(|element| AFTER_MERGES.contains(&element.tag_name().name()))
         .map_or_else(
-            || root.range().start + xml[root.range()].rfind("</").unwrap_or(0),
+            || appended(root, String::new()).0.start,
             |element| element.range().start,
         );
     Some((at..at, text))
 }
 
-fn row_edit(xml: &str, row: Xml<'_, '_>, sheet: &Sheet, line: u32) -> Option<Edit> {
+fn row_edit(row: Xml<'_, '_>, sheet: &Sheet, line: u32) -> Option<Edit> {
     let wanted = sheet.heights.get(&line).copied();
     let stated = row.attribute("ht").and_then(|height| height.parse().ok());
     let hidden = sheet.hidden_rows.contains(&line);
@@ -584,44 +536,29 @@ fn row_edit(xml: &str, row: Xml<'_, '_>, sheet: &Sheet, line: u32) -> Option<Edi
         return None;
     }
     let start = row.range().start;
-    let end = start + xml[start..].find('>')?;
-    let closed = xml[..end].ends_with('/');
-    let mut tag = format!("<{} ", tag_name(xml, row));
-    let kept: Vec<String> = row
-        .attributes()
-        .filter(|attribute| !matches!(attribute.name(), "ht" | "customHeight" | "hidden"))
-        .map(|attribute| {
-            let prefix = attribute
-                .namespace()
-                .and_then(|space| row.lookup_prefix(space))
-                .map_or_else(String::new, |prefix| format!("{prefix}:"));
-            format!(
-                r#"{prefix}{}="{}""#,
-                attribute.name(),
-                escape(attribute.value())
-            )
-        })
-        .collect();
-    tag.push_str(&kept.join(" "));
+    let end = xml_of(row).find('>')?;
+    let closed = xml_of(row)[..end].ends_with('/');
+    let kept = attributes_but(row, &["ht", "customHeight", "hidden"]);
+    let mut tag = format!("<{}{kept}", tag_name(row));
     if hidden {
         tag.push_str(r#" hidden="1""#);
     }
     if let Some(height) = wanted {
         let _ = write!(tag, r#" ht="{height}" customHeight="1""#);
     }
-    Some((start..end - usize::from(closed), tag))
+    Some((start..start + end - usize::from(closed), tag))
 }
 
 fn layout_edits(xml: &str, sheet: &Sheet) -> Result<Vec<Edit>, String> {
     let parsed = Document::parse(xml).map_err(|error| error.to_string())?;
     let root = parsed.root_element();
-    let data = local(root, "sheetData").ok_or("the sheet has no data")?;
+    let data = child(root, "sheetData").ok_or("the sheet has no data")?;
     let mut edits: Vec<Edit> = Vec::new();
-    edits.extend(panes_edit(xml, root, sheet));
+    edits.extend(panes_edit(root, sheet));
     edits.extend(columns_edit(root, data.range().start, sheet));
-    edits.extend(merges_edit(root, xml, sheet));
+    edits.extend(merges_edit(root, sheet));
     let mut known = BTreeSet::new();
-    for row in locals(data, "row") {
+    for row in children(data, "row") {
         let Some(line) = row
             .attribute("r")
             .and_then(|row| row.parse::<u32>().ok())
@@ -630,7 +567,7 @@ fn layout_edits(xml: &str, sheet: &Sheet) -> Result<Vec<Edit>, String> {
             continue;
         };
         known.insert(line);
-        edits.extend(row_edit(xml, row, sheet, line));
+        edits.extend(row_edit(row, sheet, line));
     }
     let missing: BTreeMap<u32, BTreeMap<u32, &Cell>> = sheet
         .heights
@@ -640,7 +577,7 @@ fn layout_edits(xml: &str, sheet: &Sheet) -> Result<Vec<Edit>, String> {
         .map(|line| (*line, BTreeMap::new()))
         .collect();
     if !missing.is_empty() {
-        add_rows(xml, data, sheet, &missing, &mut edits);
+        add_rows(data, sheet, &missing, &mut edits);
     }
     Ok(edits)
 }
@@ -666,172 +603,93 @@ fn new_sheet_xml(sheet: &Sheet) -> Result<String, String> {
     Ok(write_sheet(&blank, sheet, &[])?.unwrap_or(blank))
 }
 
-fn without(xml: &str, gone: impl Fn(Xml<'_, '_>) -> bool) -> Result<String, String> {
-    let parsed = Document::parse(xml).map_err(|error| error.to_string())?;
-    let edits = parsed
-        .root_element()
-        .children()
-        .filter(|node| node.is_element() && gone(*node))
-        .map(|node| (node.range(), String::new()))
-        .collect();
-    Ok(spliced(xml, edits))
+/// The entry of a tab with this name, and otherwise as the file spells it.
+fn named_entry(entry: Xml<'_, '_>, name: &str) -> String {
+    let xml = xml_of(entry);
+    let stated = entry.attribute_node("name");
+    let Some(stated) = stated.filter(|stated| stated.value() != name) else {
+        return xml.to_owned();
+    };
+    let start = entry.range().start;
+    let value = stated.range_value();
+    format!(
+        "{}{}{}",
+        &xml[..value.start - start],
+        escape(name).replace('\'', "&apos;"),
+        &xml[value.end - start..]
+    )
 }
 
-fn with_added(xml: &str, added: &str) -> Result<String, String> {
-    let closing = xml.rfind("</").ok_or("the package is broken")?;
-    Ok(format!("{}{added}{}", &xml[..closing], &xml[closing..]))
+fn add_sheet(sheet: &Sheet, prefix: &str, package: &mut Edits<'_>) -> Result<String, String> {
+    let number = sheet.number;
+    let part = format!("xl/worksheets/sheetN{number}.xml");
+    let id = format!("rIdSheet{number}");
+    package.add(&part, new_sheet_xml(sheet)?, SHEET_TYPE);
+    let relation = Relation {
+        kind: SHEET_KIND.to_owned(),
+        target: part,
+        external: false,
+    };
+    package.relate(WORKBOOK_PART, &id, relation);
+    Ok(format!(
+        r#"<{prefix}sheet xmlns:r="{RELATIONSHIPS}" name="{}" sheetId="{number}" r:id="{id}"/>"#,
+        escape(&sheet.name)
+    ))
 }
 
-fn removed_sheets(
-    model: &Model,
-    list: Xml<'_, '_>,
-    package: &mut Package<'_>,
-    parts: &mut Parts,
-) -> Result<(String, String, bool), String> {
-    let removed: Vec<&str> = locals(list, "sheet")
-        .filter(|entry| {
-            entry
-                .attribute("sheetId")
-                .and_then(|id| id.parse::<u32>().ok())
-                .is_some_and(|number| model.sheets.iter().all(|sheet| sheet.number != number))
-        })
-        .filter_map(|entry| entry.attribute((RELATIONSHIPS, "id")))
-        .collect();
-    let relations = package.relations(WORKBOOK_PART);
-    let gone_parts: Vec<String> = removed
-        .iter()
-        .filter_map(|id| relations.get(*id))
-        .map(|relation| relation.target.clone())
-        .collect();
-    for part in &gone_parts {
-        let (folder, file) = part.rsplit_once('/').unwrap_or(("", part));
-        let own_relations = format!("{folder}/_rels/{file}.rels");
-        if package.has(&own_relations) {
-            parts.insert(own_relations, None);
-        }
-        parts.insert(part.clone(), None);
-    }
-    let relations_xml = without(
-        &package
-            .text(WORKBOOK_RELATIONS)
-            .ok_or("the workbook relationships are missing")?,
-        |node| node.attribute("Id").is_some_and(|id| removed.contains(&id)),
-    )?;
-    let types_xml = without(
-        &package
-            .text(CONTENT_TYPES)
-            .ok_or("the content types are missing")?,
-        |node| {
-            node.attribute("PartName")
-                .and_then(|name| name.strip_prefix('/'))
-                .is_some_and(|name| gone_parts.iter().any(|part| part == name))
-        },
-    )?;
-    Ok((relations_xml, types_xml, !removed.is_empty()))
-}
-
-fn workbook_edits(
-    model: &Model,
-    package: &mut Package<'_>,
-    parts: &mut Parts,
-) -> Result<(), String> {
-    let xml = package
-        .text(WORKBOOK_PART)
-        .ok_or("the workbook is missing")?;
+fn workbook_edits(model: &Model, package: &mut Edits<'_>) -> Result<(), String> {
+    let xml = package.text(WORKBOOK_PART)?;
     let parsed = Document::parse(&xml).map_err(|error| error.to_string())?;
-    let list = local(parsed.root_element(), "sheets").ok_or("the workbook has no sheets")?;
-    let known: Vec<_> = locals(list, "sheet")
-        .filter_map(|sheet| {
-            let number = sheet.attribute("sheetId")?.parse::<u32>().ok()?;
-            Some((number, sheet.attribute_node("name")?, sheet.range()))
-        })
+    let list = child(parsed.root_element(), "sheets").ok_or("the workbook has no sheets")?;
+    let known: Vec<(u32, Xml<'_, '_>)> = children(list, "sheet")
+        .filter_map(|entry| Some((entry.attribute("sheetId")?.parse().ok()?, entry)))
         .collect();
     let mut edits = name_edits(
         model,
         parsed.root_element(),
-        known.iter().map(|entry| entry.0),
+        known.iter().map(|(number, _)| *number),
     );
-    let same = known.len() == model.sheets.len()
-        && known
-            .iter()
-            .zip(&model.sheets)
-            .all(|((number, name, _), sheet)| {
-                *number == sheet.number && name.value() == sheet.name
-            });
-    if same {
-        if !edits.is_empty() {
-            parts.insert(
-                WORKBOOK_PART.to_owned(),
-                Some(spliced(&xml, edits).into_bytes()),
-            );
-        }
-        return Ok(());
-    }
-    let (relations_xml, types_xml, removed) = removed_sheets(model, list, package, parts)?;
-    let mut relations_added = String::new();
-    let mut types_added = String::new();
-    let mut entries = String::new();
-    for sheet in &model.sheets {
-        if let Some((_, name, range)) = known.iter().find(|(number, ..)| *number == sheet.number) {
-            if name.value() == sheet.name {
-                entries.push_str(&xml[range.clone()]);
-            } else {
-                let value = name.range_value();
-                entries.push_str(&xml[range.start..value.start]);
-                entries.push_str(&escape(&sheet.name).replace('\'', "&apos;"));
-                entries.push_str(&xml[value.end..range.end]);
+    let stated = known
+        .iter()
+        .map(|(number, entry)| (*number, entry.attribute("name").unwrap_or_default()));
+    let wanted = model
+        .sheets
+        .iter()
+        .map(|sheet| (sheet.number, sheet.name.as_str()));
+    if !stated.eq(wanted) {
+        let relations = package.package.relations(WORKBOOK_PART);
+        for (number, entry) in &known {
+            if model.sheets.iter().all(|sheet| sheet.number != *number)
+                && let Some(id) = relation_id(*entry, "id")
+            {
+                package.unrelate(WORKBOOK_PART, id);
+                if let Some(relation) = relations.get(id) {
+                    package.remove(&relation.target);
+                }
             }
-            continue;
         }
-        let number = sheet.number;
-        let part = format!("xl/worksheets/sheetN{number}.xml");
-        let relation = format!("rIdSheet{number}");
-        parts.insert(part.clone(), Some(new_sheet_xml(sheet)?.into_bytes()));
-        let _ = write!(
-            relations_added,
-            r#"<Relationship Id="{relation}" Type="{SHEET_KIND}" Target="worksheets/sheetN{number}.xml"/>"#
-        );
-        let _ = write!(
-            types_added,
-            r#"<Override PartName="/{part}" ContentType="{SHEET_TYPE}"/>"#
-        );
-        let _ = write!(
-            entries,
-            r#"<sheet xmlns:r="{RELATIONSHIPS}" name="{}" sheetId="{number}" r:id="{relation}"/>"#,
-            escape(&sheet.name)
-        );
+        let prefix = tag_name(list).trim_end_matches("sheets");
+        let mut entries = String::new();
+        for sheet in &model.sheets {
+            let entry = known.iter().find(|(number, _)| *number == sheet.number);
+            entries.push_str(&match entry {
+                Some((_, entry)) => named_entry(*entry, &sheet.name),
+                None => add_sheet(sheet, prefix, package)?,
+            });
+        }
+        edits.push(match (known.first(), known.last()) {
+            (Some((_, first)), Some((_, last))) => (first.range().start..last.range().end, entries),
+            _ => appended(list, entries),
+        });
     }
-    let start = known
-        .first()
-        .map_or_else(|| list.range().end, |(_, _, range)| range.start);
-    let end = known
-        .last()
-        .map_or_else(|| list.range().end, |(_, _, range)| range.end);
-    edits.push((start..end, entries));
-    parts.insert(
-        WORKBOOK_PART.to_owned(),
-        Some(spliced(&xml, edits).into_bytes()),
-    );
-    if !relations_added.is_empty() || removed {
-        let relations = with_added(&relations_xml, &relations_added)?;
-        parts.insert(WORKBOOK_RELATIONS.to_owned(), Some(relations.into_bytes()));
-        let types = with_added(&types_xml, &types_added)?;
-        parts.insert(CONTENT_TYPES.to_owned(), Some(types.into_bytes()));
+    if !edits.is_empty() {
+        package.put(WORKBOOK_PART, spliced(&xml, edits));
     }
     Ok(())
 }
 
-fn so_far(package: &mut Package<'_>, parts: &Parts, part: &str) -> Result<String, String> {
-    if let Some(bytes) = parts.get(part).and_then(Option::as_ref) {
-        return Ok(String::from_utf8_lossy(bytes).into_owned());
-    }
-    package
-        .text(part)
-        .ok_or_else(|| format!("the file has no {part}"))
-}
-
 fn name_edits(model: &Model, root: Xml<'_, '_>, original: impl Iterator<Item = u32>) -> Vec<Edit> {
-    let Some(names) = local(root, "definedNames") else {
+    let Some(names) = child(root, "definedNames") else {
         return Vec::new();
     };
     let original: Vec<_> = original.collect();
@@ -847,7 +705,7 @@ fn name_edits(model: &Model, root: Xml<'_, '_>, original: impl Iterator<Item = u
         .map(|name| ((name.sheet_number, name.name.as_str()), &name.text))
         .collect();
     let mut edits = Vec::new();
-    for name in locals(names, "definedName") {
+    for name in children(names, "definedName") {
         let scope = if let Some(attr) = name.attribute_node("localSheetId") {
             let Some(&number) = attr
                 .value()
@@ -886,20 +744,16 @@ enum Recalculation {
     AsTheFileHasIt,
 }
 
-fn recalculation_edit(
-    package: &mut Package<'_>,
-    parts: &mut Parts,
-    recalculation: Recalculation,
-) -> Result<(), String> {
+fn recalculation_edit(package: &mut Edits<'_>, recalculation: Recalculation) -> Result<(), String> {
     let asked = match recalculation {
         Recalculation::Asked => true,
         Recalculation::NotAsked => false,
         Recalculation::AsTheFileHasIt => return Ok(()),
     };
-    let xml = so_far(package, parts, WORKBOOK_PART)?;
+    let xml = package.text(WORKBOOK_PART)?;
     let parsed = Document::parse(&xml).map_err(|error| error.to_string())?;
     let root = parsed.root_element();
-    let properties = local(root, "calcPr");
+    let properties = child(root, "calcPr");
     let request = properties.and_then(|properties| {
         properties.attributes().find(|attribute| {
             attribute.namespace().is_none() && attribute.name() == "fullCalcOnLoad"
@@ -918,7 +772,7 @@ fn recalculation_edit(
             (start..request.range().end, String::new())
         }
         (Some(properties), None) => {
-            let at = properties.range().start + 1 + tag_name(&xml, properties).len();
+            let at = properties.range().start + 1 + tag_name(properties).len();
             (at..at, r#" fullCalcOnLoad="1""#.to_owned())
         }
         (None, _) => {
@@ -927,16 +781,13 @@ fn recalculation_edit(
                 .filter(Xml::is_element)
                 .find(|element| AFTER_CALCULATION.contains(&element.tag_name().name()))
                 .map_or_else(
-                    || root.range().start + xml[root.range()].rfind("</").unwrap_or(0),
+                    || appended(root, String::new()).0.start,
                     |element| element.range().start,
                 );
             (at..at, r#"<calcPr fullCalcOnLoad="1"/>"#.to_owned())
         }
     };
-    parts.insert(
-        WORKBOOK_PART.to_owned(),
-        Some(spliced(&xml, vec![edit]).into_bytes()),
-    );
+    package.put(WORKBOOK_PART, spliced(&xml, vec![edit]));
     Ok(())
 }
 
@@ -974,8 +825,8 @@ struct NumberFormats {
 
 impl NumberFormats {
     fn of(root: Xml<'_, '_>) -> Self {
-        let codes: Vec<(u32, String)> = local(root, "numFmts").map_or_else(Vec::new, |list| {
-            locals(list, "numFmt")
+        let codes: Vec<(u32, String)> = child(root, "numFmts").map_or_else(Vec::new, |list| {
+            children(list, "numFmt")
                 .filter_map(|format| {
                     let id = format.attribute("numFmtId")?.parse().ok()?;
                     Some((id, format.attribute("formatCode")?.to_owned()))
@@ -1036,13 +887,22 @@ fn cell_format_xml(look: &Look, font: usize, fill: usize, format: u32) -> String
     xml
 }
 
-fn add_looks(model: &Model, package: &mut Package<'_>, parts: &mut Parts) -> Result<(), String> {
-    let own = package.text(STYLES_PART);
+/// The list with more in it. How many it holds may stay unsaid, so the count goes.
+fn grown(list: Xml<'_, '_>, added: &str) -> Edit {
+    let name = tag_name(list);
+    let held: String = list.children().map(xml_of).collect();
+    let attributes = attributes_but(list, &["count"]);
+    let text = format!("<{name}{attributes}>{held}{added}</{name}>");
+    (list.range(), text)
+}
+
+fn add_looks(model: &Model, package: &mut Edits<'_>) -> Result<(), String> {
+    let own = package.package.text(STYLES_PART);
     let xml = own.as_deref().unwrap_or(blank::STYLES);
-    let parsed = Document::parse(&xml).map_err(|error| error.to_string())?;
+    let parsed = Document::parse(xml).map_err(|error| error.to_string())?;
     let root = parsed.root_element();
     let count =
-        |name: &str, item: &str| local(root, name).map_or(0, |list| locals(list, item).count());
+        |name: &str, item: &str| child(root, name).map_or(0, |list| children(list, item).count());
     let new_looks = &model.looks[count("cellXfs", "xf").min(model.looks.len())..];
     if new_looks.is_empty() {
         return Ok(());
@@ -1072,101 +932,54 @@ fn add_looks(model: &Model, package: &mut Package<'_>, parts: &mut Parts) -> Res
             .map_or(0, |code| formats.id(code));
         cells_added.push_str(&cell_format_xml(look, fonts - 1, fill, format));
     }
-    let formats = formats.added;
-    let mut edits: Vec<(usize, String)> = Vec::new();
+    let mut edits = Vec::new();
     for (name, added) in [
-        ("fonts", &fonts_added),
-        ("fills", &fills_added),
-        ("cellXfs", &cells_added),
+        ("numFmts", formats.added),
+        ("fonts", fonts_added),
+        ("fills", fills_added),
+        ("cellXfs", cells_added),
     ] {
-        if added.is_empty() {
-            continue;
-        }
-        let list = local(root, name).ok_or_else(|| format!("the styles have no {name}"))?;
-        let text = &xml[list.range()];
-        let closing = list.range().start + text.rfind("</").ok_or("the styles are broken")?;
-        edits.push((closing, added.clone()));
-    }
-    if !formats.is_empty() {
-        if let Some(list) = local(root, "numFmts") {
-            let text = &xml[list.range()];
-            let closing = list.range().start + text.rfind("</").ok_or("the styles are broken")?;
-            edits.push((closing, formats));
-        } else {
-            let at = local(root, "fonts").map_or(0, |fonts| fonts.range().start);
-            edits.push((at, format!("<numFmts>{formats}</numFmts>")));
+        match child(root, name) {
+            _ if added.is_empty() => {}
+            Some(list) => edits.push(grown(list, &added)),
+            None if name == "numFmts" => {
+                let first = root.first_element_child().ok_or("the styles are empty")?;
+                let at = first.range().start;
+                edits.push((at..at, format!("<numFmts>{added}</numFmts>")));
+            }
+            None => return Err(format!("the styles have no {name}")),
         }
     }
-    edits.sort_by_key(|(at, _)| *at);
-    let mut new_xml = xml.to_owned();
-    for (at, text) in edits.into_iter().rev() {
-        new_xml.insert_str(at, &text);
+    let styles = spliced(xml, edits);
+    if own.is_some() {
+        package.put(STYLES_PART, styles);
+        return Ok(());
     }
-    new_xml = strip_counts(&new_xml)?;
-    if own.is_none() {
-        add_styles_part(package, parts)?;
-    }
-    parts.insert(STYLES_PART.to_owned(), Some(new_xml.into_bytes()));
-    Ok(())
-}
-
-/// A workbook may come without styles. The first look that someone gives a cell needs them.
-fn add_styles_part(package: &mut Package<'_>, parts: &mut Parts) -> Result<(), String> {
-    if package
-        .relations(WORKBOOK_PART)
+    // A workbook may come without styles. The first look that someone gives a cell needs them.
+    let relations = package.package.relations(WORKBOOK_PART);
+    if relations
         .values()
         .any(|relation| relation.kind.ends_with("/styles"))
     {
         return Err("the file keeps its styles somewhere else".to_owned());
     }
-    for (part, added) in [
-        (
-            WORKBOOK_RELATIONS,
-            format!(r#"<Relationship Id="rIdStyles" Type="{STYLES_KIND}" Target="styles.xml"/>"#),
-        ),
-        (
-            CONTENT_TYPES,
-            format!(r#"<Override PartName="/{STYLES_PART}" ContentType="{STYLES_TYPE}"/>"#),
-        ),
-    ] {
-        let xml = with_added(&so_far(package, parts, part)?, &added)?;
-        parts.insert(part.to_owned(), Some(xml.into_bytes()));
-    }
+    let relation = Relation {
+        kind: STYLES_KIND.to_owned(),
+        target: STYLES_PART.to_owned(),
+        external: false,
+    };
+    package.relate(WORKBOOK_PART, "rIdStyles", relation);
+    package.add(STYLES_PART, styles, STYLES_TYPE);
     Ok(())
 }
 
-fn strip_counts(xml: &str) -> Result<String, String> {
-    let parsed = Document::parse(xml).map_err(|error| error.to_string())?;
-    let mut edits = Vec::new();
-    for name in ["numFmts", "fonts", "fills", "cellXfs"] {
-        let Some(list) = local(parsed.root_element(), name) else {
-            continue;
-        };
-        let start = list.range().start;
-        let tag_end = xml[start..].find('>').map_or(start, |end| start + end);
-        let tag = &xml[start..tag_end];
-        if let Some(found) = tag.find(" count=\"")
-            && let Some(close) = tag[found + 8..].find('"')
-        {
-            edits.push(start + found..start + found + 8 + close + 1);
-        }
-    }
-    let mut new_xml = xml.to_owned();
-    for range in edits.into_iter().rev() {
-        new_xml.replace_range(range, "");
-    }
-    Ok(new_xml)
-}
-
 /// The part of each sheet by its number. Another program can name the parts anew when it saves.
-fn sheet_parts(package: &mut Package<'_>) -> Result<HashMap<u32, String>, String> {
-    let xml = package
-        .text(WORKBOOK_PART)
-        .ok_or("the workbook is missing")?;
+fn sheet_parts(package: &mut Edits<'_>) -> Result<HashMap<u32, String>, String> {
+    let xml = package.text(WORKBOOK_PART)?;
     let parsed = Document::parse(&xml).map_err(|error| error.to_string())?;
-    let list = local(parsed.root_element(), "sheets").ok_or("the workbook has no sheets")?;
-    let relations = package.relations(WORKBOOK_PART);
-    locals(list, "sheet")
+    let list = child(parsed.root_element(), "sheets").ok_or("the workbook has no sheets")?;
+    let relations = package.package.relations(WORKBOOK_PART);
+    children(list, "sheet")
         .filter_map(|sheet| {
             let number = sheet.attribute("sheetId")?.parse().ok()?;
             let part = part_of(sheet, &relations).map_err(|error| error.0);
@@ -1180,31 +993,23 @@ fn write_parts(
     file: &[u8],
     recalculation: Recalculation,
 ) -> Result<Option<Vec<u8>>, String> {
-    let mut package = Package::open(file).map_err(|error| error.to_string())?;
-    let strings = read::shared_strings(&mut package).map_err(|error| error.0)?;
+    let mut package = Edits::open(file).map_err(|error| error.to_string())?;
+    let strings = read::shared_strings(&mut package.package).map_err(|error| error.0)?;
     let saved = sheet_parts(&mut package)?;
-    let mut parts = Parts::new();
     for sheet in model.sheets.iter().filter(|sheet| !sheet.chart) {
         // The workbook gets the sheets that the file lacks.
         let Some(part) = saved.get(&sheet.number) else {
             continue;
         };
-        let xml = package
-            .text(part)
-            .ok_or_else(|| format!("cannot read sheet {part}"))?;
+        let xml = package.text(part)?;
         if let Some(patched) = write_sheet(&xml, sheet, &strings)? {
-            parts.insert(part.clone(), Some(patched.into_bytes()));
+            package.put(part, patched);
         }
     }
-    workbook_edits(model, &mut package, &mut parts)?;
-    recalculation_edit(&mut package, &mut parts, recalculation)?;
-    add_looks(model, &mut package, &mut parts)?;
-    if parts.is_empty() {
-        return Ok(None);
-    }
-    rewrite(file, &parts)
-        .map(Some)
-        .map_err(|error| error.to_string())
+    workbook_edits(model, &mut package)?;
+    recalculation_edit(&mut package, recalculation)?;
+    add_looks(model, &mut package)?;
+    package.finish()
 }
 
 /// `LibreOffice` ignores `fullCalcOnLoad`, so a timed-out evaluation also strips cached results.

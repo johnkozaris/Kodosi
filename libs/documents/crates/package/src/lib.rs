@@ -1,8 +1,19 @@
+mod edits;
+mod markdown;
+mod pieces;
+mod xml;
+
 use std::{
     collections::{BTreeMap, HashMap, HashSet},
-    fmt::Write as _,
     io::{Cursor, Read as _, Write as _},
-    ops::Range,
+};
+
+pub use edits::Edits;
+pub use markdown::spans;
+pub use pieces::Pieces;
+pub use xml::{
+    Edit, Xml, appended, attributes_but, child, children, escape, namespaces_of, read_piece,
+    relation_id, spliced, standalone, tag_name, text_in, xml_of,
 };
 
 use zip::{CompressionMethod, ExtraField, ZipArchive, ZipWriter, write::SimpleFileOptions};
@@ -139,10 +150,6 @@ impl<'a> Package<'a> {
         self.names.contains(name)
     }
 
-    pub fn names(&self) -> impl Iterator<Item = &str> {
-        self.names.iter().map(String::as_str)
-    }
-
     pub fn bytes(&mut self, name: &str) -> Option<Vec<u8>> {
         let entry = self.archive.by_name(name).ok()?;
         let mut bytes = Vec::with_capacity(usize::try_from(entry.size()).unwrap_or(0));
@@ -155,9 +162,7 @@ impl<'a> Package<'a> {
     }
 
     pub fn relations(&mut self, part: &str) -> HashMap<String, Relation> {
-        let (folder, file) = part.rsplit_once('/').unwrap_or(("", part));
-        let name = format!("{folder}/_rels/{file}.rels");
-        let Some(text) = self.text(name.trim_start_matches('/')) else {
+        let Some(text) = self.text(&relations_of(part)) else {
             return HashMap::new();
         };
         let Ok(rels) = roxmltree::Document::parse(&text) else {
@@ -176,7 +181,7 @@ impl<'a> Package<'a> {
                         target: if external {
                             target.to_owned()
                         } else {
-                            join_part(folder, target)
+                            join_part(folder_of(part), target)
                         },
                         external,
                     },
@@ -190,25 +195,26 @@ pub const PACKAGE_RELATIONSHIPS: &str =
     "http://schemas.openxmlformats.org/package/2006/relationships";
 pub const RELATIONSHIPS: &str =
     "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
-const STRICT_RELATIONSHIPS: &str = "http://purl.oclc.org/ooxml/officeDocument/relationships";
-
-pub fn relation_id<'a>(node: roxmltree::Node<'a, '_>, name: &str) -> Option<&'a str> {
-    node.attributes()
-        .find(|attribute| {
-            attribute.name() == name
-                && matches!(
-                    attribute.namespace(),
-                    Some(RELATIONSHIPS | STRICT_RELATIONSHIPS)
-                )
-        })
-        .map(|attribute| attribute.value())
-}
+pub(crate) const STRICT_RELATIONSHIPS: &str =
+    "http://purl.oclc.org/ooxml/officeDocument/relationships";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Relation {
     pub kind: String,
     pub target: String,
     pub external: bool,
+}
+
+pub(crate) fn folder_of(part: &str) -> &str {
+    part.rsplit_once('/').map_or("", |(folder, _)| folder)
+}
+
+/// The part that lists what another part relates to.
+pub(crate) fn relations_of(part: &str) -> String {
+    match part.rsplit_once('/') {
+        Some((folder, file)) => format!("{folder}/_rels/{file}.rels"),
+        None => format!("_rels/{part}.rels"),
+    }
 }
 
 fn join_part(folder: &str, target: &str) -> String {
@@ -230,54 +236,6 @@ fn join_part(folder: &str, target: &str) -> String {
 }
 
 pub type Parts = BTreeMap<String, Option<Vec<u8>>>;
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Span {
-    pub text: String,
-    pub bold: bool,
-    pub italic: bool,
-}
-
-#[must_use]
-pub fn spans(line: &str) -> Vec<Span> {
-    let mut out = Vec::new();
-    let mut rest = line;
-    let mut text = String::new();
-    let (mut bold, mut italic) = (false, false);
-    while let Some(at) = rest.find('*') {
-        let mark = if rest[at..].starts_with("**") {
-            "**"
-        } else {
-            "*"
-        };
-        let after = &rest[at + mark.len()..];
-        let open = if mark == "**" { bold } else { italic };
-        if !open && !after.contains(mark) {
-            text.push_str(&rest[..at + mark.len()]);
-            rest = after;
-            continue;
-        }
-        text.push_str(&rest[..at]);
-        rest = after;
-        if !text.is_empty() {
-            out.push(Span {
-                text: std::mem::take(&mut text),
-                bold,
-                italic,
-            });
-        }
-        if mark == "**" {
-            bold.toggle();
-        } else {
-            italic.toggle();
-        }
-    }
-    text.push_str(rest);
-    if !text.is_empty() {
-        out.push(Span { text, bold, italic });
-    }
-    out
-}
 
 pub fn rewrite(file: &[u8], parts: &Parts) -> Result<Vec<u8>, PackageError> {
     let mut archive = ZipArchive::new(Cursor::new(file)).map_err(broken)?;
@@ -319,60 +277,6 @@ pub fn create<N: AsRef<str>, B: AsRef<[u8]>>(
         writer.write_all(bytes.as_ref()).map_err(broken)?;
     }
     Ok(writer.finish().map_err(broken)?.into_inner())
-}
-
-pub fn escape(text: &str) -> String {
-    let mut escaped = String::with_capacity(text.len());
-    for letter in text.chars() {
-        match letter {
-            '&' => escaped.push_str("&amp;"),
-            '<' => escaped.push_str("&lt;"),
-            '>' => escaped.push_str("&gt;"),
-            '"' => escaped.push_str("&quot;"),
-            '\t'
-            | '\n'
-            | '\r'
-            | '\u{20}'..='\u{D7FF}'
-            | '\u{E000}'..='\u{FFFD}'
-            | '\u{10000}'..='\u{10FFFF}' => escaped.push(letter),
-            _ => {}
-        }
-    }
-    escaped
-}
-
-pub fn spliced(xml: &str, mut edits: Vec<(Range<usize>, String)>) -> String {
-    edits.sort_by_key(|(range, _)| (range.start, range.end));
-    let mut new_xml = String::with_capacity(xml.len());
-    let mut at = 0;
-    for (range, text) in edits {
-        new_xml.push_str(&xml[at..range.start]);
-        new_xml.push_str(&text);
-        at = range.end;
-    }
-    new_xml.push_str(&xml[at..]);
-    new_xml
-}
-
-/// The source spelling of a qualified name, including any prefix.
-pub fn tag_name<'a>(xml: &'a str, element: roxmltree::Node<'_, '_>) -> &'a str {
-    xml[element.range().start + 1..]
-        .split([' ', '\n', '\r', '\t', '/', '>'])
-        .next()
-        .unwrap_or_default()
-}
-
-pub fn namespaces_of(root: roxmltree::Node<'_, '_>) -> String {
-    let mut text = String::new();
-    for namespace in root.namespaces() {
-        text.push_str(" xmlns");
-        if let Some(name) = namespace.name() {
-            text.push(':');
-            text.push_str(name);
-        }
-        let _ = write!(text, r#"="{}""#, escape(namespace.uri()));
-    }
-    text
 }
 
 #[cfg(test)]

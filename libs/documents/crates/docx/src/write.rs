@@ -1,24 +1,21 @@
-use std::{
-    collections::{HashMap, HashSet},
-    fmt::Write as _,
-};
+use std::{collections::HashMap, fmt::Write as _};
 
 use document::{Assets, Hash, Unwritable, hash_from_hex, hex};
-use package::{Package, Parts, RELATIONSHIPS, Relation, escape, namespaces_of, rewrite, tag_name};
-use roxmltree::Node as Xml;
+use package::{
+    Edits, RELATIONSHIPS, Relation, Xml, attributes_but, escape, namespaces_of, read_piece,
+    tag_name, xml_of,
+};
 use serde_json::Value;
 use text::{Mark, Node, RunLook};
 
 use crate::{
     model::{Model, schema},
     read::{
-        MAIN_PART, ParagraphLook, is_word, is_word_attribute, paragraph_look, picture_relation,
-        run_look, word_attribute, word_child,
+        MAIN_PART, ParagraphLook, is_word, paragraph_look, picture_relation, run_look,
+        word_attribute, word_child,
     },
 };
 
-const RELATIONS_PART: &str = "word/_rels/document.xml.rels";
-const CONTENT_TYPES: &str = "[Content_Types].xml";
 const HYPERLINK_KIND: &str =
     "http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink";
 const IMAGE_KIND: &str =
@@ -151,13 +148,10 @@ fn rank(order: &[&str], name: &str) -> usize {
 struct Out<'m> {
     model: &'m Model,
     assets: &'m Assets,
-    package: Package<'m>,
+    edits: Edits<'m>,
     namespaces: String,
     relations: HashMap<String, Relation>,
-    links: Vec<(String, String)>,
-    images: Vec<(String, Hash, String)>,
     text_width: u64,
-    next_relation: u32,
     next_change: u32,
     next_picture: u32,
 }
@@ -221,26 +215,21 @@ fn text_width_of(section: Xml<'_, '_>) -> u64 {
 }
 
 pub(crate) fn write(model: &Model, file: &[u8], assets: &Assets) -> Result<Vec<u8>, Unwritable> {
-    let mut package = Package::open(file).map_err(failed)?;
-    let xml = package
-        .text(MAIN_PART)
-        .ok_or_else(|| Unwritable("the file has no document part".to_owned()))?;
+    let mut edits = Edits::open(file).map_err(failed)?;
+    let xml = edits.text(MAIN_PART).map_err(failed)?;
     let parsed = roxmltree::Document::parse(&xml).map_err(failed)?;
     let root = parsed.root_element();
     let body = word_child(root, "body")
         .ok_or_else(|| Unwritable("the document has no body".to_owned()))?;
     let section = body.children().rfind(|child| is_word(*child, "sectPr"));
-    let relations = package.relations(MAIN_PART);
+    let relations = edits.package.relations(MAIN_PART);
     let mut out = Out {
         model,
         assets,
-        package,
+        edits,
         namespaces: namespaces_of(body),
         relations,
-        links: Vec::new(),
-        images: Vec::new(),
         text_width: section.map_or(TEXT_WIDTH, text_width_of),
-        next_relation: 1,
         next_change: FIRST_CHANGE_ID,
         next_picture: 1,
     };
@@ -251,7 +240,7 @@ pub(crate) fn write(model: &Model, file: &[u8], assets: &Assets) -> Result<Vec<u
     let range = body.range();
     let raw = &xml[range.clone()];
     let (open, tail) = if let Some(tag) = raw.strip_suffix("/>") {
-        let _ = write!(blocks, "</{}>", tag_name(&xml, body));
+        let _ = write!(blocks, "</{}>", tag_name(body));
         (range.start + tag.len(), range.end)
     } else {
         let close = range.start
@@ -283,9 +272,9 @@ pub(crate) fn write(model: &Model, file: &[u8], assets: &Assets) -> Result<Vec<u
     if new_xml == xml {
         return Ok(file.to_vec());
     }
-    let mut parts = Parts::from([(MAIN_PART.to_owned(), Some(new_xml.into_bytes()))]);
-    out.finish_parts(&mut parts).map_err(failed)?;
-    rewrite(file, &parts).map_err(failed)
+    out.edits.put(MAIN_PART, new_xml);
+    let written = out.edits.finish().map_err(failed)?;
+    Ok(written.unwrap_or_else(|| file.to_vec()))
 }
 
 fn text_attr<'n>(node: &'n Node, name: &str) -> Option<&'n str> {
@@ -310,12 +299,11 @@ impl Wrappers {
 }
 
 impl Out<'_> {
-    fn raw(&self, name: &str) -> Result<&str, String> {
+    /// The piece that an attribute names.
+    fn piece(&self, node: &Node, attribute: &str) -> Result<&str, String> {
         self.model
-            .raws
-            .get(name)
-            .map(String::as_str)
-            .ok_or_else(|| format!("the piece {name} is missing"))
+            .pieces
+            .xml(text_attr(node, attribute).unwrap_or_default())
     }
 
     fn block(&mut self, node: &Node) -> Result<String, String> {
@@ -328,27 +316,21 @@ impl Out<'_> {
         match schema().node_name(node.kind()) {
             "paragraph" => self.paragraph(node),
             "table" => self.table(node),
-            "opaque" => self
-                .raw(text_attr(node, "raw").unwrap_or_default())
-                .map(str::to_owned),
+            "opaque" => self.piece(node, "raw").map(str::to_owned),
             other => Err(format!("{other} cannot stand as a block")),
         }
     }
 
     fn parse_piece<T>(&self, xml: &str, read: impl FnOnce(Xml<'_, '_>) -> T) -> Result<T, String> {
-        self.parse_pieces(xml, |pieces| pieces.first_element_child().map(read))?
-            .ok_or_else(|| "an empty piece".to_owned())
-    }
-
-    fn parse_pieces<T>(&self, xml: &str, read: impl FnOnce(Xml<'_, '_>) -> T) -> Result<T, String> {
-        let wrapped = format!("<piece{}>{xml}</piece>", self.namespaces);
-        let parsed = roxmltree::Document::parse(&wrapped).map_err(|error| error.to_string())?;
-        Ok(read(parsed.root_element()))
+        read_piece(xml, &self.namespaces, |pieces| {
+            pieces.first_element_child().map(read)
+        })?
+        .ok_or_else(|| "an empty piece".to_owned())
     }
 
     fn paragraph_props(&mut self, node: &Node) -> Result<String, String> {
         let raw = match text_attr(node, "props") {
-            Some(name) => self.raw(name)?.to_owned(),
+            Some(_) => self.piece(node, "props")?.to_owned(),
             None => String::new(),
         };
         let wanted = |name: &str| text_attr(node, name).map(str::to_owned);
@@ -386,7 +368,7 @@ impl Out<'_> {
                 {
                     continue;
                 }
-                let xml = &raw[shifted(properties, child)];
+                let xml = xml_of(child);
                 let kept = if is_word(child, "spacing") {
                     let line = missing.line.take();
                     if current.line == line {
@@ -395,7 +377,7 @@ impl Out<'_> {
                         let line = line.as_deref().map_or_else(Vec::new, |line| {
                             vec![("line", line), ("lineRule", "auto")]
                         });
-                        with_attributes(child, xml, &["line", "lineRule"], &line)
+                        with_attributes(child, &["line", "lineRule"], &line)
                     }
                 } else if is_word(child, "ind") {
                     let indent = missing.indent.take();
@@ -411,11 +393,11 @@ impl Out<'_> {
                             .as_deref()
                             .map_or_else(Vec::new, |indent| vec![(side, indent)]);
                         let gone = ["start", "left", "startChars", "leftChars"];
-                        with_attributes(child, xml, &gone, &indent)
+                        with_attributes(child, &gone, &indent)
                     }
                 } else if is_word(child, "rPr") && !marked {
                     marked = true;
-                    mark_props(child, xml, &changes)
+                    mark_props(child, &changes)
                 } else {
                     Some(xml.to_owned())
                 };
@@ -501,16 +483,15 @@ impl Out<'_> {
     }
 
     fn link_open(&mut self, link: &Mark) -> String {
-        let href = link.text_attr("href").unwrap_or_default().to_owned();
-        let id = match link.text_attr("relation") {
-            Some(relation) if self.links_to(relation, &href) => relation.to_owned(),
-            _ => {
-                let (id, new) = self.relation_to(HYPERLINK_KIND, &href, true);
-                if new {
-                    self.links.push((id.clone(), href));
-                }
-                id
-            }
+        let wanted = Relation {
+            kind: HYPERLINK_KIND.to_owned(),
+            target: link.text_attr("href").unwrap_or_default().to_owned(),
+            external: true,
+        };
+        let own = link.text_attr("relation");
+        let id = match own.filter(|id| self.relations.get(*id) == Some(&wanted)) {
+            Some(id) => id.to_owned(),
+            None => self.relation_to(wanted),
         };
         format!(
             r#"<w:hyperlink xmlns:r="{RELATIONSHIPS}" r:id="{}">"#,
@@ -518,40 +499,24 @@ impl Out<'_> {
         )
     }
 
-    fn links_to(&self, relation: &str, href: &str) -> bool {
-        self.relations.get(relation).is_some_and(|known| {
-            known.kind == HYPERLINK_KIND && known.external && known.target == href
-        })
-    }
-
-    fn relation_to(&mut self, kind: &str, target: &str, external: bool) -> (String, bool) {
+    fn relation_to(&mut self, relation: Relation) -> String {
         let known = self
             .relations
             .iter()
-            .filter(|(_, relation)| {
-                relation.kind == kind && relation.target == target && relation.external == external
-            })
+            .filter(|(_, known)| **known == relation)
             .map(|(id, _)| id)
             .min();
         if let Some(id) = known {
-            return (id.clone(), false);
+            return id.clone();
         }
-        let id = loop {
-            let id = format!("rIdDoc{}", self.next_relation);
-            self.next_relation += 1;
-            if !self.relations.contains_key(&id) {
-                break id;
-            }
-        };
-        self.relations.insert(
-            id.clone(),
-            Relation {
-                kind: kind.to_owned(),
-                target: target.to_owned(),
-                external,
-            },
-        );
-        (id, true)
+        let free = |id: &String| !self.relations.contains_key(id);
+        let id = (1..)
+            .map(|number| format!("rIdDoc{number}"))
+            .find(free)
+            .unwrap_or_default();
+        self.edits.relate(MAIN_PART, &id, relation.clone());
+        self.relations.insert(id.clone(), relation);
+        id
     }
 
     fn inline(&mut self, node: &Node, deleted: bool) -> Result<String, String> {
@@ -571,13 +536,9 @@ impl Out<'_> {
                 "<w:r>{}<w:tab/></w:r>",
                 self.run_props(node.marks())?
             )),
-            "inlineOpaque" => self
-                .raw(text_attr(node, "raw").unwrap_or_default())
-                .map(str::to_owned),
-            "image" => match text_attr(node, "raw") {
-                Some(raw) if self.shows(raw, node)? => self.raw(raw).map(str::to_owned),
-                _ => self.new_image(node),
-            },
+            "inlineOpaque" => self.piece(node, "raw").map(str::to_owned),
+            "image" if self.shows(node)? => self.piece(node, "raw").map(str::to_owned),
+            "image" => self.new_image(node),
             other => Err(format!("{other} cannot stand in a paragraph")),
         }
     }
@@ -619,7 +580,7 @@ impl Out<'_> {
             .mark_in("run", marks)
             .and_then(|mark| mark.text_attr("props"))
         {
-            Some(name) => self.raw(name)?.to_owned(),
+            Some(name) => self.model.pieces.xml(name)?.to_owned(),
             None => String::new(),
         };
         if raw.is_empty() {
@@ -651,10 +612,7 @@ impl Out<'_> {
                 })
                 .map(|child| {
                     let name = child.tag_name().name();
-                    (
-                        rank(RUN_ORDER, name),
-                        raw[shifted(properties, child)].to_owned(),
-                    )
+                    (rank(RUN_ORDER, name), xml_of(child).to_owned())
                 })
                 .collect();
             let mut look = wanted.clone();
@@ -677,8 +635,8 @@ impl Out<'_> {
         let mut xml = format!("<w:tbl>{}", self.table_props(node, columns)?);
         for (index, row) in rows.iter().enumerate() {
             xml.push_str("<w:tr>");
-            if let Some(name) = text_attr(row, "props") {
-                xml.push_str(self.raw(name)?);
+            if text_attr(row, "props").is_some() {
+                xml.push_str(self.piece(row, "props")?);
             }
             let below = places.get(index + 1);
             for (cell, place) in row.content().children().iter().zip(&places[index]) {
@@ -715,18 +673,12 @@ impl Out<'_> {
     }
 
     fn table_props(&self, node: &Node, columns: u64) -> Result<String, String> {
-        let raw = match text_attr(node, "props") {
-            Some(name) => self.raw(name)?.to_owned(),
-            None => return Ok(format!("{NEW_TABLE}{}", grid_of(columns, self.text_width))),
-        };
-        self.parse_pieces(&raw, |pieces| {
-            let children: Vec<Xml<'_, '_>> = pieces.children().filter(Xml::is_element).collect();
-            let start = children.first().map_or(0, |child| child.range().start);
-            let mut xml = String::new();
-            if !children.iter().any(|child| is_word(*child, "tblPr")) {
-                xml.push_str("<w:tblPr/>");
-            }
-            let grid = children.iter().find(|child| is_word(**child, "tblGrid"));
+        if text_attr(node, "props").is_none() {
+            return Ok(format!("{NEW_TABLE}{}", grid_of(columns, self.text_width)));
+        }
+        read_piece(self.piece(node, "props")?, &self.namespaces, |pieces| {
+            let properties = word_child(pieces, "tblPr").map_or("<w:tblPr/>", xml_of);
+            let grid = word_child(pieces, "tblGrid");
             let widths: Vec<u64> = grid.map_or_else(Vec::new, |grid| {
                 grid.children()
                     .filter(|column| is_word(*column, "gridCol"))
@@ -738,28 +690,18 @@ impl Out<'_> {
                     .collect()
             });
             let total: u64 = widths.iter().sum();
-            let new_grid = grid_of(columns, if total > 0 { total } else { self.text_width });
-            match grid {
-                Some(_) if widths.len() as u64 == columns => xml.push_str(&raw),
-                Some(grid) => {
-                    let range = grid.range();
-                    xml.push_str(&raw[..range.start - start]);
-                    xml.push_str(&new_grid);
-                    xml.push_str(&raw[range.end - start..]);
-                }
-                None => {
-                    xml.push_str(&raw);
-                    xml.push_str(&new_grid);
-                }
-            }
-            xml
+            let grid = match grid {
+                Some(grid) if widths.len() as u64 == columns => xml_of(grid).to_owned(),
+                _ => grid_of(columns, if total > 0 { total } else { self.text_width }),
+            };
+            format!("{properties}{grid}")
         })
     }
 
     fn cell_props(&self, cell: &Node, span: u64, merge: Merge) -> Result<String, String> {
         let mut children = Vec::new();
-        if let Some(name) = text_attr(cell, "props") {
-            let raw = self.raw(name)?;
+        if text_attr(cell, "props").is_some() {
+            let raw = self.piece(cell, "props")?;
             let kept = self.parse_piece(raw, |properties| {
                 let now = word_child(properties, "gridSpan")
                     .and_then(|node| word_attribute(node, "val"))
@@ -776,7 +718,7 @@ impl Out<'_> {
                         .map(|child| {
                             (
                                 rank(CELL_ORDER, child.tag_name().name()),
-                                raw[shifted(properties, child)].to_owned(),
+                                xml_of(child).to_owned(),
                             )
                         })
                         .collect::<Vec<_>>(),
@@ -804,16 +746,19 @@ impl Out<'_> {
         Ok(wrapped("tcPr", children))
     }
 
-    /// Another program can give the relation of a picture to another one.
-    fn shows(&mut self, raw: &str, node: &Node) -> Result<bool, String> {
+    /// Whether the piece of a picture still shows it. Another program can give its relation to another one.
+    fn shows(&mut self, node: &Node) -> Result<bool, String> {
+        if text_attr(node, "raw").is_none() {
+            return Ok(false);
+        }
         let asset = text_attr(node, "asset").unwrap_or_default();
         let Some((hash, _)) = new_picture(self.assets, asset) else {
             return Ok(true);
         };
-        let relation = self.parse_piece(self.raw(raw)?, |run| {
+        let relation = self.parse_piece(self.piece(node, "raw")?, |run| {
             picture_relation(run).and_then(|id| self.relations.get(id))
         })?;
-        let there = relation.and_then(|relation| self.package.bytes(&relation.target));
+        let there = relation.and_then(|relation| self.edits.package.bytes(&relation.target));
         Ok(there.as_deref() == self.assets.get(&hash).map(|bytes| &**bytes))
     }
 
@@ -827,11 +772,14 @@ impl Out<'_> {
                 .and_then(Value::as_f64)
                 .unwrap_or(0.0)
         };
-        let media = media_of(&hash, extension);
-        let (id, new) = self.relation_to(IMAGE_KIND, &format!("word/{media}"), false);
-        if new {
-            self.images.push((id.clone(), hash, extension.to_owned()));
-        }
+        let part = format!("word/media/{}.{extension}", hex(&hash[..8]));
+        let bytes = self.assets.get(&hash).ok_or("an asset is missing")?;
+        self.edits.add_picture(&part, bytes, extension);
+        let id = self.relation_to(Relation {
+            kind: IMAGE_KIND.to_owned(),
+            target: part,
+            external: false,
+        });
         let picture = self.next_picture;
         self.next_picture += 1;
         Ok(picture_run(
@@ -841,99 +789,19 @@ impl Out<'_> {
             number("height") * EMU_PER_PIXEL,
         ))
     }
-
-    fn finish_parts(mut self, parts: &mut Parts) -> Result<(), String> {
-        if self.links.is_empty() && self.images.is_empty() {
-            return Ok(());
-        }
-        let relations = self
-            .package
-            .text(RELATIONS_PART)
-            .ok_or("the document has no relationships")?;
-        let mut added = String::new();
-        for (id, href) in &self.links {
-            let _ = write!(
-                added,
-                r#"<Relationship Id="{id}" Type="{HYPERLINK_KIND}" Target="{}" TargetMode="External"/>"#,
-                escape(href)
-            );
-        }
-        let mut extensions = HashSet::new();
-        for (id, hash, extension) in &self.images {
-            let target = media_of(hash, extension);
-            let _ = write!(
-                added,
-                r#"<Relationship Id="{id}" Type="{IMAGE_KIND}" Target="{target}"/>"#
-            );
-            let bytes = self.assets.get(hash).ok_or("an asset is missing")?;
-            parts.insert(format!("word/{target}"), Some(bytes.to_vec()));
-            extensions.insert(extension.clone());
-        }
-        let closing = relations
-            .rfind("</")
-            .ok_or("the relationships are broken")?;
-        let updated = format!("{}{added}{}", &relations[..closing], &relations[closing..]);
-        parts.insert(RELATIONS_PART.to_owned(), Some(updated.into_bytes()));
-        if !extensions.is_empty() {
-            let types = self
-                .package
-                .text(CONTENT_TYPES)
-                .ok_or("the content types are missing")?;
-            let mut known = types.clone();
-            for extension in &extensions {
-                if !types.contains(&format!(r#"Extension="{extension}""#)) {
-                    let closing = known.rfind("</").ok_or("the content types are broken")?;
-                    known.insert_str(
-                        closing,
-                        &format!(
-                            r#"<Default Extension="{extension}" ContentType="image/{extension}"/>"#
-                        ),
-                    );
-                }
-            }
-            parts.insert(CONTENT_TYPES.to_owned(), Some(known.into_bytes()));
-        }
-        Ok(())
-    }
 }
 
-fn shifted(properties: Xml<'_, '_>, child: Xml<'_, '_>) -> std::ops::Range<usize> {
-    let start = properties.range().start;
-    child.range().start - start..child.range().end - start
-}
-
-fn with_attributes(
-    element: Xml<'_, '_>,
-    xml: &str,
-    gone: &[&str],
-    added: &[(&str, &str)],
-) -> Option<String> {
-    let start = element.range().start;
-    let mut text = xml.to_owned();
-    let mut left = added.len();
-    let attributes: Vec<_> = element.attributes().collect();
-    for attribute in attributes.iter().rev() {
-        if !is_word_attribute(attribute) || !gone.contains(&attribute.name()) {
-            left += 1;
-            continue;
-        }
-        let range = attribute.range();
-        let end = range.end - start;
-        let from = text[..range.start - start].trim_end().len();
-        text.replace_range(from..end, "");
-    }
-    if left == 0 {
+/// The element with these Word attributes in place of others, or nothing when it would say nothing.
+fn with_attributes(element: Xml<'_, '_>, gone: &[&str], added: &[(&str, &str)]) -> Option<String> {
+    let kept = attributes_but(element, gone);
+    if kept.is_empty() && added.is_empty() {
         return None;
     }
-    let name_end = text
-        .find(|letter: char| letter.is_ascii_whitespace() || letter == '/' || letter == '>')
-        .unwrap_or(text.len());
-    let new = added.iter().fold(String::new(), |mut new, (name, value)| {
-        let _ = write!(new, r#" w:{name}="{}""#, escape(value));
-        new
+    let added = added.iter().fold(String::new(), |mut text, (name, value)| {
+        let _ = write!(text, r#" w:{name}="{}""#, escape(value));
+        text
     });
-    text.insert_str(name_end, &new);
-    Some(text)
+    Some(format!("<{}{added}{kept}/>", tag_name(element)))
 }
 
 pub(crate) fn look_properties(look: &ParagraphLook) -> String {
@@ -1023,11 +891,11 @@ fn add_run_look(look: &RunLook, children: &mut Vec<(usize, String)>) {
     }
 }
 
-fn mark_props(properties: Xml<'_, '_>, xml: &str, changes: &str) -> Option<String> {
+fn mark_props(properties: Xml<'_, '_>, changes: &str) -> Option<String> {
     let kept: String = properties
         .children()
         .filter(|child| child.is_element() && !is_word(*child, "ins") && !is_word(*child, "del"))
-        .map(|child| &xml[shifted(properties, child)])
+        .map(xml_of)
         .collect();
     let inner = format!("{changes}{kept}");
     (!inner.is_empty()).then(|| format!("<w:rPr>{inner}</w:rPr>"))
@@ -1059,10 +927,6 @@ fn grid_of(columns: u64, width: u64) -> String {
     }
     xml.push_str("</w:tblGrid>");
     xml
-}
-
-fn media_of(hash: &Hash, extension: &str) -> String {
-    format!("media/{}.{extension}", hex(&hash[..8]))
 }
 
 pub(crate) const PICTURES: [(&[u8], &str); 3] = [

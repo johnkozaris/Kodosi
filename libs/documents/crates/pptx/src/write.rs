@@ -1,25 +1,20 @@
-use std::{
-    collections::{HashMap, HashSet},
-    fmt::Write as _,
-};
+use std::{collections::HashMap, fmt::Write as _};
 
 use document::{Assets, Unreadable, Unwritable};
 use package::{
-    PACKAGE_RELATIONSHIPS, Package, Parts, RELATIONSHIPS, escape, namespaces_of, relation_id,
-    rewrite, spliced,
+    Edit, Edits, Pieces, RELATIONSHIPS, Relation, Xml, appended, attributes_but, child, children,
+    escape, namespaces_of, read_piece, relation_id, spliced, tag_name, xml_of,
 };
-use roxmltree::{Document, Node as Xml};
+use roxmltree::Document;
 use serde_json::Value;
 use text::{Mark, Node, RunLook};
 
 use crate::{
-    blank::{DRAWING, MAIN, SLIDE_TYPE, layout_link, slide_xml},
+    blank::{DRAWING, MAIN, SLIDE_TYPE, slide_xml},
     model::{Model, Shape, Slide, schema},
-    read::{self, PRESENTATION, local, name_end, run_look},
+    read::{self, PRESENTATION, names_of, run_look},
 };
 
-const PRESENTATION_RELATIONS: &str = "ppt/_rels/presentation.xml.rels";
-const CONTENT_TYPES: &str = "[Content_Types].xml";
 const FILLS: [&str; 6] = [
     "noFill",
     "solidFill",
@@ -50,69 +45,38 @@ fn fill_xml(color: &str) -> String {
     )
 }
 
-fn with_piece<T>(
-    xml: &str,
-    namespaces: &str,
-    read: impl FnOnce(Xml<'_, '_>) -> T,
-) -> Result<T, String> {
-    let wrapped = format!("<piece{namespaces}>{xml}</piece>");
-    let parsed = Document::parse(&wrapped).map_err(|error| error.to_string())?;
-    let piece = parsed
-        .root_element()
-        .first_element_child()
-        .ok_or("an empty piece")?;
-    Ok(read(piece))
-}
-
 struct Out<'m> {
-    raws: &'m HashMap<String, String>,
+    pieces: &'m Pieces,
     namespaces: String,
 }
 
 impl Out<'_> {
-    fn raw(&self, name: &str) -> Result<&str, String> {
-        self.raws
-            .get(name)
-            .map(String::as_str)
-            .ok_or_else(|| format!("the piece {name} is missing"))
+    fn parse_piece<T>(&self, xml: &str, read: impl FnOnce(Xml<'_, '_>) -> T) -> Result<T, String> {
+        read_piece(xml, &self.namespaces, |pieces| {
+            pieces.first_element_child().map(read)
+        })?
+        .ok_or_else(|| "an empty piece".to_owned())
     }
 
     fn run_props(&self, marks: &[Mark]) -> Result<String, String> {
         let wanted = RunLook::of(schema(), marks);
-        let raw = match schema()
-            .mark_in("run", marks)
-            .and_then(|mark| mark.text_attr("props"))
-        {
-            Some(name) => self.raw(name)?.to_owned(),
-            None => String::new(),
+        let run = schema().mark_in("run", marks);
+        let Some(name) = run.and_then(|mark| mark.text_attr("props")) else {
+            return Ok(new_run_props(&wanted, "", ""));
         };
-        if raw.is_empty() {
-            return Ok(new_run_props(&wanted, "a:rPr", ""));
-        }
-        with_piece(&raw, &self.namespaces, |properties| {
+        let raw = self.pieces.xml(name)?;
+        self.parse_piece(raw, |properties| {
             if run_look(properties) == wanted {
-                return raw.clone();
+                return raw.to_owned();
             }
-            let attributes: String = properties
-                .attributes()
-                .filter(|attribute| !matches!(attribute.name(), "b" | "i" | "u" | "sz"))
-                .fold(String::new(), |mut text, attribute| {
-                    let _ = write!(
-                        text,
-                        r#" {}="{}""#,
-                        attribute.name(),
-                        escape(attribute.value())
-                    );
-                    text
-                });
-            let start = properties.range().start;
+            let attributes = attributes_but(properties, &["b", "i", "u", "sz"]);
             let kept: String = properties
                 .children()
                 .filter(Xml::is_element)
-                .filter(|child| !matches!(child.tag_name().name(), "solidFill" | "latin"))
-                .map(|child| raw[child.range().start - start..child.range().end - start].to_owned())
+                .filter(|part| !matches!(part.tag_name().name(), "solidFill" | "latin"))
+                .map(xml_of)
                 .collect();
-            new_run_props(&wanted, "a:rPr", &format!("{attributes}\u{0}{kept}"))
+            new_run_props(&wanted, &attributes, &kept)
         })
     }
 
@@ -136,11 +100,11 @@ impl Out<'_> {
                     .get("raw")
                     .and_then(Value::as_str)
                     .unwrap_or_default();
-                xml.push_str(self.raw(name)?);
+                xml.push_str(self.pieces.xml(name)?);
             }
         }
         if let Some(end) = attrs.get("end").and_then(Value::as_str) {
-            xml.push_str(self.raw(end)?);
+            xml.push_str(self.pieces.xml(end)?);
         }
         xml.push_str("</a:p>");
         Ok(xml)
@@ -150,57 +114,31 @@ impl Out<'_> {
         let attrs = paragraph.attrs();
         let align = attrs.get("align").and_then(Value::as_str);
         let level = attrs.get("level").and_then(Value::as_u64).unwrap_or(0);
+        let mut look = String::new();
+        if level > 0 {
+            let _ = write!(look, r#" lvl="{level}""#);
+        }
+        if let Some(align) = align {
+            let _ = write!(look, r#" algn="{}""#, escape(align));
+        }
         let Some(name) = attrs.get("props").and_then(Value::as_str) else {
-            if align.is_none() && level == 0 {
-                return Ok(String::new());
-            }
-            let mut xml = String::from("<a:pPr");
-            if level > 0 {
-                let _ = write!(xml, r#" lvl="{level}""#);
-            }
-            if let Some(align) = align {
-                let _ = write!(xml, r#" algn="{}""#, escape(align));
-            }
-            xml.push_str("/>");
-            return Ok(xml);
+            return Ok(if look.is_empty() {
+                look
+            } else {
+                format!("<a:pPr{look}/>")
+            });
         };
-        let raw = self.raw(name)?.to_owned();
-        with_piece(&raw, &self.namespaces, |properties| {
-            let same = properties.attribute("algn") == align
-                && properties
-                    .attribute("lvl")
-                    .and_then(|level| level.parse::<u64>().ok())
-                    .unwrap_or(0)
-                    == level;
-            if same {
-                return raw.clone();
+        let raw = self.pieces.xml(name)?;
+        self.parse_piece(raw, |properties| {
+            let stated = properties
+                .attribute("lvl")
+                .and_then(|level| level.parse::<u64>().ok());
+            if properties.attribute("algn") == align && stated.unwrap_or(0) == level {
+                return raw.to_owned();
             }
-            let mut xml = String::from("<a:pPr");
-            for attribute in properties
-                .attributes()
-                .filter(|attribute| !matches!(attribute.name(), "algn" | "lvl"))
-            {
-                let _ = write!(
-                    xml,
-                    r#" {}="{}""#,
-                    attribute.name(),
-                    escape(attribute.value())
-                );
-            }
-            if level > 0 {
-                let _ = write!(xml, r#" lvl="{level}""#);
-            }
-            if let Some(align) = align {
-                let _ = write!(xml, r#" algn="{}""#, escape(align));
-            }
-            let start = properties.range().start;
-            let inner: String = properties
-                .children()
-                .filter(Xml::is_element)
-                .map(|child| raw[child.range().start - start..child.range().end - start].to_owned())
-                .collect();
-            let _ = write!(xml, ">{inner}</a:pPr>");
-            xml
+            let kept = attributes_but(properties, &["algn", "lvl"]);
+            let held: String = properties.children().map(xml_of).collect();
+            format!("<a:pPr{kept}{look}>{held}</a:pPr>")
         })
     }
 
@@ -213,49 +151,34 @@ impl Out<'_> {
     }
 }
 
-fn new_run_props(look: &RunLook, tag: &str, kept: &str) -> String {
-    let (attributes, children) = kept.split_once('\u{0}').unwrap_or((kept, ""));
-    let mut xml = format!("<{tag}{attributes}");
+fn new_run_props(look: &RunLook, attributes: &str, children: &str) -> String {
+    let mut attributes = attributes.to_owned();
     if look.bold {
-        xml.push_str(r#" b="1""#);
+        attributes.push_str(r#" b="1""#);
     }
     if look.italic {
-        xml.push_str(r#" i="1""#);
+        attributes.push_str(r#" i="1""#);
     }
     if look.underline {
-        xml.push_str(r#" u="sng""#);
+        attributes.push_str(r#" u="sng""#);
     }
     if let Some(size) = &look.size {
-        let _ = write!(xml, r#" sz="{}""#, escape(size));
+        let _ = write!(attributes, r#" sz="{}""#, escape(size));
     }
-    let mut inner = String::new();
-    if let Some(color) = &look.color {
-        inner.push_str(&fill_xml(color));
-    }
+    let mut inner = look.color.as_deref().map_or_default(fill_xml);
     if let Some(font) = &look.font {
         let _ = write!(inner, r#"<a:latin typeface="{}"/>"#, escape(font));
     }
     inner.push_str(children);
-    if inner.is_empty() {
-        if attributes.is_empty() && xml.len() == tag.len() + 1 {
-            return String::new();
-        }
-        xml.push_str("/>");
-    } else {
-        let _ = write!(xml, ">{inner}</{tag}>");
+    match (attributes.is_empty(), inner.is_empty()) {
+        (true, true) => String::new(),
+        (false, true) => format!("<a:rPr{attributes}/>"),
+        _ => format!("<a:rPr{attributes}>{inner}</a:rPr>"),
     }
-    xml
 }
 
 fn shape_id(element: Xml<'_, '_>) -> Option<String> {
-    let names = element
-        .children()
-        .filter(Xml::is_element)
-        .find(|child| child.tag_name().name().starts_with("nv"))?;
-    let properties = names
-        .descendants()
-        .find(|node| node.is_element() && node.tag_name().name() == "cNvPr")?;
-    properties.attribute("id").map(str::to_owned)
+    names_of(element)?.attribute("id").map(str::to_owned)
 }
 
 fn frame_xml(shape: &Shape, children: Option<&read::Frame>) -> String {
@@ -276,26 +199,12 @@ fn frame_xml(shape: &Shape, children: Option<&read::Frame>) -> String {
     )
 }
 
-fn moved_frame(xml: &str, transform: Xml<'_, '_>, shape: &Shape) -> String {
-    let tag = |element: Xml<'_, '_>| {
-        let text = &xml[element.range()];
-        name_end(text).map_or("", |end| &text[1..end])
-    };
+fn moved_frame(transform: Xml<'_, '_>, shape: &Shape) -> String {
     let named = |name: &str| {
-        local(transform, name).map_or_else(|| format!("a:{name}"), |child| tag(child).to_owned())
+        child(transform, name).map_or_else(|| format!("a:{name}"), |part| tag_name(part).to_owned())
     };
-    let mut frame = format!("<{}", tag(transform));
-    for attribute in transform
-        .attributes()
-        .filter(|attribute| attribute.name() != "rot")
-    {
-        let _ = write!(
-            frame,
-            r#" {}="{}""#,
-            &xml[attribute.range_qname()],
-            escape(attribute.value())
-        );
-    }
+    let name = tag_name(transform);
+    let mut frame = format!("<{name}{}", attributes_but(transform, &["rot"]));
     if shape.rotation != 0 {
         let _ = write!(frame, r#" rot="{}""#, shape.rotation);
     }
@@ -309,39 +218,27 @@ fn moved_frame(xml: &str, transform: Xml<'_, '_>, shape: &Shape) -> String {
         shape.width,
         shape.height
     );
-    for child in transform
+    for part in transform
         .children()
-        .filter(|child| child.is_element() && !matches!(child.tag_name().name(), "off" | "ext"))
+        .filter(|part| part.is_element() && !matches!(part.tag_name().name(), "off" | "ext"))
     {
-        frame.push_str(&xml[child.range()]);
+        frame.push_str(xml_of(part));
     }
-    let _ = write!(frame, "</{}>", tag(transform));
+    let _ = write!(frame, "</{name}>");
     frame
 }
 
-fn appended(xml: &str, element: Xml<'_, '_>, added: String) -> (std::ops::Range<usize>, String) {
-    let range = element.range();
-    let text = &xml[range.clone()];
-    if let Some(open) = text.strip_suffix("/>") {
-        let name = name_end(text).map_or("", |end| &text[1..end]);
-        return (range, format!("{open}>{added}</{name}>"));
-    }
-    let at = range.start + text.rfind("</").unwrap_or(0);
-    (at..at, added)
-}
-
 fn added_properties(
-    xml: &str,
     properties: Xml<'_, '_>,
     frame: Option<String>,
     fill: Option<String>,
-) -> Vec<(std::ops::Range<usize>, String)> {
+) -> Vec<Edit> {
     let Some(first) = properties.first_element_child() else {
         let added: String = frame.into_iter().chain(fill).collect();
         return if added.is_empty() {
             Vec::new()
         } else {
-            vec![appended(xml, properties, added)]
+            vec![appended(properties, added)]
         };
     };
     let start = first.range().start;
@@ -384,24 +281,23 @@ fn new_shape_xml(out: &Out<'_>, shape: &Shape) -> Result<String, String> {
 
 fn patch_shape(
     out: &Out<'_>,
-    xml: &str,
     element: Xml<'_, '_>,
     old: Option<&Shape>,
     new: &Shape,
-    edits: &mut Vec<(std::ops::Range<usize>, String)>,
+    edits: &mut Vec<Edit>,
 ) -> Result<(), String> {
     let same_frame = old.is_some_and(|old| {
         (old.x, old.y, old.width, old.height, old.rotation)
             == (new.x, new.y, new.width, new.height, new.rotation)
     });
-    let properties = local(element, "spPr").or_else(|| local(element, "grpSpPr"));
+    let properties = child(element, "spPr").or_else(|| child(element, "grpSpPr"));
     let transform = properties
-        .and_then(|properties| local(properties, "xfrm"))
-        .or_else(|| local(element, "xfrm"));
+        .and_then(|properties| child(properties, "xfrm"))
+        .or_else(|| child(element, "xfrm"));
     let mut frame = None;
     if !same_frame {
         match transform {
-            Some(transform) => edits.push((transform.range(), moved_frame(xml, transform, new))),
+            Some(transform) => edits.push((transform.range(), moved_frame(transform, new))),
             None => frame = Some(frame_xml(new, read::span_of(element).as_ref())),
         }
     }
@@ -419,20 +315,17 @@ fn patch_shape(
         }
     }
     if let Some(properties) = properties {
-        edits.extend(added_properties(xml, properties, frame, fill));
+        edits.extend(added_properties(properties, frame, fill));
     }
     if old.is_none_or(|old| old.text != new.text)
-        && let (Some(body), Some(tree)) = (local(element, "txBody"), &new.text)
+        && let (Some(body), Some(tree)) = (child(element, "txBody"), &new.text)
     {
-        let paragraphs: Vec<Xml<'_, '_>> = body
-            .children()
-            .filter(|child| child.is_element() && child.tag_name().name() == "p")
-            .collect();
+        let paragraphs: Vec<Xml<'_, '_>> = children(body, "p").collect();
         let replaced = out.paragraphs(tree)?;
         if let (Some(first), Some(last)) = (paragraphs.first(), paragraphs.last()) {
             edits.push((first.range().start..last.range().end, replaced));
         } else {
-            edits.push(appended(xml, body, replaced));
+            edits.push(appended(body, replaced));
         }
     }
     Ok(())
@@ -462,18 +355,18 @@ fn patch_slide(
         };
         match slide.shapes.iter().find(|shape| shape.id == old.id) {
             Some(new) if new == old => {}
-            Some(new) => patch_shape(out, xml, *element, Some(old), new, &mut edits)?,
+            Some(new) => patch_shape(out, *element, Some(old), new, &mut edits)?,
             None => edits.push((element.range(), String::new())),
         }
     }
-    let end = tree.range().start
-        + xml[tree.range()]
-            .rfind("</")
-            .ok_or("the shapes are broken")?;
+    let mut added = String::new();
     for shape in &slide.shapes {
         if !elements.contains_key(&shape.id) {
-            edits.push((end..end, shape_xml(out, slide, shape)?));
+            added.push_str(&shape_xml(out, slide, shape)?);
         }
+    }
+    if !added.is_empty() {
+        edits.push(appended(tree, added));
     }
     if edits.is_empty() {
         return Ok(None);
@@ -485,7 +378,7 @@ fn shape_xml(out: &Out<'_>, slide: &Slide, shape: &Shape) -> Result<String, Stri
     let Some(source) = &shape.source else {
         return new_shape_xml(out, shape);
     };
-    let piece = out.raw(source)?;
+    let piece = out.pieces.xml(source)?;
     let parsed = Document::parse(piece).map_err(|error| error.to_string())?;
     let held = slide.sources.get(source).map(|sourced| Shape {
         x: sourced.frame.x,
@@ -498,14 +391,7 @@ fn shape_xml(out: &Out<'_>, slide: &Slide, shape: &Shape) -> Result<String, Stri
         ..shape.clone()
     });
     let mut edits = Vec::new();
-    patch_shape(
-        out,
-        piece,
-        parsed.root_element(),
-        held.as_ref(),
-        shape,
-        &mut edits,
-    )?;
+    patch_shape(out, parsed.root_element(), held.as_ref(), shape, &mut edits)?;
     Ok(spliced(piece, edits))
 }
 
@@ -521,179 +407,100 @@ fn slide_list(
     model: &Model,
     out: &Out<'_>,
     on_disk: &Model,
-    package: &mut Package<'_>,
-    parts: &mut Parts,
+    package: &mut Edits<'_>,
 ) -> Result<(), String> {
-    if model
-        .slides
-        .iter()
-        .map(|slide| &slide.id)
-        .eq(on_disk.slides.iter().map(|slide| &slide.id))
-    {
+    let ids = |model: &Model| -> Vec<String> {
+        model.slides.iter().map(|slide| slide.id.clone()).collect()
+    };
+    if ids(model) == ids(on_disk) {
         return Ok(());
     }
-    let xml = package
-        .text(PRESENTATION)
-        .ok_or("the presentation is missing")?;
+    let xml = package.text(PRESENTATION)?;
     let parsed = Document::parse(&xml).map_err(|error| error.to_string())?;
-    let list = local(parsed.root_element(), "sldIdLst").ok_or("the slide list is missing")?;
-    let mut entries: HashMap<&str, Xml<'_, '_>> = list
-        .children()
-        .filter(|node| node.has_tag_name("sldId"))
+    let list = child(parsed.root_element(), "sldIdLst").ok_or("the slide list is missing")?;
+    let mut entries: HashMap<&str, Xml<'_, '_>> = children(list, "sldId")
         .filter_map(|entry| Some((read::slide_id(entry)?, entry)))
         .collect();
-    let relations_xml = package
-        .text(PRESENTATION_RELATIONS)
-        .ok_or("the relationships are missing")?;
-    let types_xml = package
-        .text(CONTENT_TYPES)
-        .ok_or("the content types are missing")?;
-    let rels = Document::parse(&relations_xml).map_err(|error| error.to_string())?;
-    let types = Document::parse(&types_xml).map_err(|error| error.to_string())?;
-    let ids: HashSet<_> = rels
-        .root_element()
-        .children()
-        .filter_map(|node| node.attribute("Id"))
-        .collect();
+    let relations = package.package.relations(PRESENTATION);
     let layout = on_disk
         .slides
         .first()
         .and_then(|slide| slide.part.as_ref())
         .and_then(|part| {
-            let links = package.relations(part);
-            let layout = read::linked_part(&links, read::LAYOUT_KIND)?;
-            Some(layout_link(&format!("/{layout}")))
+            let links = package.package.relations(part);
+            Some(read::linked_part(&links, read::LAYOUT_KIND)?.to_owned())
         });
-    let mut next = 0;
+    let mut number = 0;
     let mut list_xml = String::new();
-    let mut added_relations = String::new();
-    let mut added_types = String::new();
     for slide in &model.slides {
         if let Some(entry) = entries.remove(slide.id.as_str()) {
-            list_xml.push_str(&xml[entry.range()]);
+            list_xml.push_str(xml_of(entry));
             continue;
         }
-        let number = slide
-            .id
-            .parse::<u64>()
-            .map_err(|_| "a slide id is not a number")?;
-        let (relation, name, part, links) = loop {
-            next += 1;
-            let relation = format!("rId{next}");
-            let name = format!("slide{next}.xml");
-            let part = format!("ppt/slides/{name}");
-            let links = format!("ppt/slides/_rels/{name}.rels");
-            if !ids.contains(relation.as_str()) && !package.has(&part) && !package.has(&links) {
-                break (relation, name, part, links);
+        let (id, part) = loop {
+            number += 1;
+            let id = format!("rId{number}");
+            let part = format!("ppt/slides/slide{number}.xml");
+            let links = format!("ppt/slides/_rels/slide{number}.xml.rels");
+            let there = package.package.has(&part) || package.package.has(&links);
+            if !there && !relations.contains_key(&id) {
+                break (id, part);
             }
         };
-        parts.insert(part.clone(), Some(new_slide_xml(out, slide)?.into_bytes()));
+        package.add(&part, new_slide_xml(out, slide)?, SLIDE_TYPE);
         if let Some(layout) = &layout {
-            parts.insert(links, Some(layout.as_bytes().to_vec()));
+            package.relate(&part, "rId1", related(read::LAYOUT_KIND, layout));
         }
+        package.relate(PRESENTATION, &id, related("slide", &part));
         let _ = write!(
             list_xml,
-            r#"<p:sldId xmlns:p="{MAIN}" xmlns:r="{RELATIONSHIPS}" id="{number}" r:id="{relation}"/>"#
-        );
-        let _ = write!(
-            added_relations,
-            r#"<Relationship xmlns="{PACKAGE_RELATIONSHIPS}" Id="{relation}" Type="{RELATIONSHIPS}/slide" Target="slides/{name}"/>"#
-        );
-        let _ = write!(
-            added_types,
-            r#"<Override xmlns="http://schemas.openxmlformats.org/package/2006/content-types" PartName="/{part}" ContentType="{SLIDE_TYPE}"/>"#
+            r#"<p:sldId xmlns:p="{MAIN}" xmlns:r="{RELATIONSHIPS}" id="{}" r:id="{id}"/>"#,
+            escape(&slide.id)
         );
     }
-    let mut removed = HashSet::new();
     for old in &on_disk.slides {
         if let Some(entry) = entries.get(old.id.as_str())
             && let Some(part) = &old.part
         {
-            removed.insert(relation_id(*entry, "id").ok_or("a slide has no relationship")?);
-            let links = part.rsplit_once('/').map_or_else(
-                || format!("_rels/{part}.rels"),
-                |(folder, file)| format!("{folder}/_rels/{file}.rels"),
-            );
-            parts.insert(links, None);
-            parts.insert(part.clone(), None);
+            let id = relation_id(*entry, "id").ok_or("a slide has no relationship")?;
+            package.unrelate(PRESENTATION, id);
+            package.remove(part);
         }
     }
-    if !removed.is_empty() || !added_relations.is_empty() {
-        let rels = catalog(
-            rels.root_element(),
-            "Relationship",
-            added_relations,
-            |node| node.attribute("Id").is_some_and(|id| removed.contains(id)),
-        )?;
-        let types = catalog(types.root_element(), "Override", added_types, |node| {
-            node.attribute("PartName")
-                .and_then(|part| part.strip_prefix('/'))
-                .is_some_and(|part| parts.get(part).is_some_and(Option::is_none))
-        })?;
-        parts.insert(PRESENTATION_RELATIONS.to_owned(), Some(rels.into_bytes()));
-        parts.insert(CONTENT_TYPES.to_owned(), Some(types.into_bytes()));
-    }
-    let presentation = catalog(list, "sldId", list_xml, |_| true)?;
-    parts.insert(PRESENTATION.to_owned(), Some(presentation.into_bytes()));
+    let mut edits: Vec<Edit> = children(list, "sldId")
+        .map(|entry| (entry.range(), String::new()))
+        .collect();
+    edits.push(appended(list, list_xml));
+    package.put(PRESENTATION, spliced(&xml, edits));
     Ok(())
 }
 
-fn catalog(
-    root: Xml<'_, '_>,
-    name: &str,
-    added: String,
-    remove: impl Fn(Xml<'_, '_>) -> bool,
-) -> Result<String, String> {
-    let xml = root.document().input_text();
-    let namespace = root
-        .tag_name()
-        .namespace()
-        .ok_or("the part has no namespace")?;
-    let mut edits: Vec<_> = root
-        .children()
-        .filter(|node| node.has_tag_name((namespace, name)) && remove(*node))
-        .map(|node| (node.range(), String::new()))
-        .collect();
-    let end = root
-        .last_child()
-        .ok_or("the part has no entries")?
-        .range()
-        .end;
-    edits.push((end..end, added));
-    Ok(spliced(xml, edits))
+fn related(kind: &str, target: &str) -> Relation {
+    Relation {
+        kind: format!("{RELATIONSHIPS}/{kind}"),
+        target: target.to_owned(),
+        external: false,
+    }
 }
 
 fn write_parts(model: &Model, file: &[u8], assets: &Assets) -> Result<Option<Vec<u8>>, String> {
     let mut read_assets = assets.clone();
     let on_disk = read::read(file, &mut read_assets).map_err(|Unreadable(problem)| problem)?;
-    let mut package = Package::open(file).map_err(|error| error.to_string())?;
-    let mut parts = Parts::new();
+    let mut package = Edits::open(file).map_err(|error| error.to_string())?;
     let mut out = Out {
-        raws: &model.raws,
+        pieces: &model.pieces,
         namespaces: format!(r#" xmlns:a="{DRAWING}" xmlns:r="{RELATIONSHIPS}" xmlns:p="{MAIN}""#),
     };
     for old in &on_disk.slides {
-        let Some(new) = model.slide(&old.id) else {
-            continue;
-        };
-        if new.shapes == old.shapes {
-            continue;
-        }
-        let Some(part) = &old.part else {
-            continue;
-        };
-        let xml = package.text(part).ok_or("a slide is missing")?;
-        if let Some(patched) = patch_slide(&mut out, &xml, new, old)? {
-            parts.insert(part.clone(), Some(patched.into_bytes()));
+        if let Some(new) = model.slide(&old.id).filter(|new| new.shapes != old.shapes)
+            && let Some(part) = &old.part
+            && let Some(patched) = patch_slide(&mut out, &package.text(part)?, new, old)?
+        {
+            package.put(part, patched);
         }
     }
-    slide_list(model, &out, &on_disk, &mut package, &mut parts)?;
-    if parts.is_empty() {
-        return Ok(None);
-    }
-    rewrite(file, &parts)
-        .map(Some)
-        .map_err(|error| error.to_string())
+    slide_list(model, &out, &on_disk, &mut package)?;
+    package.finish()
 }
 
 pub(crate) fn write(model: &Model, file: &[u8], assets: &Assets) -> Result<Vec<u8>, Unwritable> {
@@ -709,5 +516,5 @@ pub(crate) fn frame_in(xml: &str, shape: &str) -> Option<read::Frame> {
             && node.tag_name().name() == "sp"
             && shape_id(*node).as_deref() == Some(shape)
     })?;
-    read::frame_of(local(element, "spPr"))
+    read::frame_of(child(element, "spPr"))
 }

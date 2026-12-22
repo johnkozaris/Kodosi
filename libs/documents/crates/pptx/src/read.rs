@@ -1,8 +1,10 @@
 use std::collections::HashMap;
 
-use document::{Assets, Unreadable, hex, short_hash};
-use package::{Package, Relation, relation_id};
-use roxmltree::{Document, Node as Xml};
+use document::{Assets, Unreadable, hex};
+use package::{
+    Package, Pieces, Relation, Xml, child, children, relation_id, standalone, text_in, xml_of,
+};
+use roxmltree::Document;
 use serde_json::{Map, Value, json};
 use text::{Mark, Node, RunLook};
 
@@ -16,11 +18,6 @@ const WHOLE_SCALE: f64 = 100_000.0;
 
 fn broken(error: impl std::fmt::Display) -> Unreadable {
     Unreadable(error.to_string())
-}
-
-pub(crate) fn local<'a, 'input>(node: Xml<'a, 'input>, name: &str) -> Option<Xml<'a, 'input>> {
-    node.children()
-        .find(|child| child.is_element() && child.tag_name().name() == name)
 }
 
 /// `roxmltree`'s `attribute("id")` matches any namespace, so it can return `r:id`.
@@ -46,14 +43,14 @@ pub(crate) struct Frame {
 }
 
 pub(crate) fn frame_of(properties: Option<Xml<'_, '_>>) -> Option<Frame> {
-    let transform = properties.and_then(|node| local(node, "xfrm"))?;
+    let transform = properties.and_then(|node| child(node, "xfrm"))?;
     let number = |node: Option<Xml<'_, '_>>, name: &str| {
         node.and_then(|node| node.attribute(name))
             .and_then(|value| value.parse().ok())
             .unwrap_or(0)
     };
-    let offset = local(transform, "off");
-    let extent = local(transform, "ext");
+    let offset = child(transform, "off");
+    let extent = child(transform, "ext");
     Some(Frame {
         x: number(offset, "x"),
         y: number(offset, "y"),
@@ -67,7 +64,7 @@ pub(crate) fn frame_of(properties: Option<Xml<'_, '_>>) -> Option<Frame> {
 }
 
 fn given_frame(element: Xml<'_, '_>) -> Option<Frame> {
-    frame_of(local(element, "spPr").or_else(|| local(element, "grpSpPr")))
+    frame_of(child(element, "spPr").or_else(|| child(element, "grpSpPr")))
         .or_else(|| frame_of(Some(element)))
 }
 
@@ -78,10 +75,10 @@ pub(crate) fn span_of(group: Xml<'_, '_>) -> Option<Frame> {
     let mut frames = Vec::new();
     let mut groups = vec![group];
     while let Some(group) = groups.pop() {
-        for child in group.children().filter(Xml::is_element) {
-            match given_frame(child) {
+        for shape in group.children().filter(Xml::is_element) {
+            match given_frame(shape) {
                 Some(frame) => frames.push(frame),
-                None if child.tag_name().name() == "grpSp" => groups.push(child),
+                None if shape.tag_name().name() == "grpSp" => groups.push(shape),
                 None => {}
             }
         }
@@ -106,11 +103,11 @@ pub(crate) fn span_of(group: Xml<'_, '_>) -> Option<Frame> {
 }
 
 fn color_of(fill: Option<Xml<'_, '_>>) -> Option<String> {
-    let solid = fill.and_then(|node| local(node, "solidFill"))?;
-    if let Some(color) = local(solid, "srgbClr") {
+    let solid = fill.and_then(|node| child(node, "solidFill"))?;
+    if let Some(color) = child(solid, "srgbClr") {
         return color.attribute("val").map(str::to_owned);
     }
-    local(solid, "schemeClr")
+    child(solid, "schemeClr")
         .and_then(|color| color.attribute("val"))
         .map(|name| format!("scheme:{name}"))
 }
@@ -124,7 +121,7 @@ pub(crate) fn names_of<'a, 'input>(shape: Xml<'a, 'input>) -> Option<Xml<'a, 'in
 }
 
 fn placeholder_key(shape: Xml<'_, '_>) -> Option<String> {
-    let placeholder = descendant(local(shape, "nvSpPr")?, "ph")?;
+    let placeholder = descendant(child(shape, "nvSpPr")?, "ph")?;
     let kind = placeholder.attribute("type").unwrap_or("body");
     let index = placeholder.attribute("idx").unwrap_or("0");
     Some(format!("{kind}:{index}"))
@@ -144,7 +141,7 @@ pub(crate) fn run_look(properties: Xml<'_, '_>) -> RunLook {
             .is_some_and(|value| value != "none"),
         color: color_of(Some(properties)),
         size: properties.attribute("sz").map(str::to_owned),
-        font: local(properties, "latin")
+        font: child(properties, "latin")
             .and_then(|font| font.attribute("typeface"))
             .map(str::to_owned),
         ..RunLook::default()
@@ -156,7 +153,7 @@ type Levels = Vec<Map<String, Value>>;
 fn merge_levels(levels: &mut Levels, list: Xml<'_, '_>) {
     levels.resize(TEXT_LEVELS, Map::new());
     for (index, level) in levels.iter_mut().enumerate() {
-        let Some(properties) = local(list, &format!("lvl{}pPr", index + 1)) else {
+        let Some(properties) = child(list, &format!("lvl{}pPr", index + 1)) else {
             continue;
         };
         if let Some(align) = properties.attribute("algn") {
@@ -168,13 +165,13 @@ fn merge_levels(levels: &mut Levels, list: Xml<'_, '_>) {
                 json!(margin.parse::<i64>().unwrap_or(0)),
             );
         }
-        if local(properties, "buNone").is_some() {
+        if child(properties, "buNone").is_some() {
             level.insert("bullet".to_owned(), json!(false));
-        } else if local(properties, "buChar").is_some() || local(properties, "buAutoNum").is_some()
+        } else if child(properties, "buChar").is_some() || child(properties, "buAutoNum").is_some()
         {
             level.insert("bullet".to_owned(), json!(true));
         }
-        let Some(run) = local(properties, "defRPr") else {
+        let Some(run) = child(properties, "defRPr") else {
             continue;
         };
         let look = run_look(run);
@@ -245,12 +242,12 @@ impl Inherited {
             }
             anchor = placeholder.anchor.clone().or(anchor);
         }
-        if let Some(list) = body.and_then(|body| local(body, "lstStyle")) {
+        if let Some(list) = body.and_then(|body| child(body, "lstStyle")) {
             merge_levels(&mut levels, list);
         }
-        let properties = body.and_then(|body| local(body, "bodyPr"));
+        let properties = body.and_then(|body| child(body, "bodyPr"));
         let scale = properties
-            .and_then(|node| local(node, "normAutofit"))
+            .and_then(|node| child(node, "normAutofit"))
             .and_then(|fit| fit.attribute("fontScale"))
             .and_then(|scale| scale.parse::<f64>().ok())
             .map(|scale| scale / WHOLE_SCALE);
@@ -263,7 +260,7 @@ impl Inherited {
 }
 
 struct Reader<'p, 'file> {
-    raws: &'p mut HashMap<String, String>,
+    pieces: &'p mut Pieces,
     relations: &'p HashMap<String, Relation>,
     slides: &'p HashMap<String, String>,
     images: &'p mut HashMap<String, String>,
@@ -271,25 +268,10 @@ struct Reader<'p, 'file> {
     assets: &'p mut Assets,
 }
 
-fn xml_of<'input>(node: Xml<'_, 'input>) -> &'input str {
-    &node.document().input_text()[node.range()]
-}
-
 impl Reader<'_, '_> {
-    fn keep(&mut self, xml: &str) -> String {
-        let hash = short_hash(xml);
-        self.raws
-            .entry(hash.clone())
-            .or_insert_with(|| xml.to_owned());
-        hash
-    }
-
     fn text_tree(&mut self, body: Xml<'_, '_>) -> Result<Node, text::Failed> {
         let mut paragraphs = Vec::new();
-        for paragraph in body
-            .children()
-            .filter(|child| child.is_element() && child.tag_name().name() == "p")
-        {
+        for paragraph in children(body, "p") {
             paragraphs.push(self.paragraph(paragraph)?);
         }
         if paragraphs.is_empty() {
@@ -299,9 +281,9 @@ impl Reader<'_, '_> {
     }
 
     fn paragraph(&mut self, paragraph: Xml<'_, '_>) -> Result<Node, text::Failed> {
-        let properties = local(paragraph, "pPr");
+        let properties = child(paragraph, "pPr");
         let bullet = properties.is_some_and(|node| {
-            local(node, "buChar").is_some() || local(node, "buAutoNum").is_some()
+            child(node, "buChar").is_some() || child(node, "buAutoNum").is_some()
         });
         let attrs = json!({
             "align": properties.and_then(|node| node.attribute("algn")),
@@ -310,27 +292,19 @@ impl Reader<'_, '_> {
                 .and_then(|level| level.parse::<u32>().ok())
                 .unwrap_or(0),
             "bullet": bullet,
-            "props": properties.map(|node| self.keep(xml_of(node))),
-            "end": local(paragraph, "endParaRPr").map(|node| self.keep(xml_of(node))),
+            "props": properties.map(|node| self.pieces.keep(xml_of(node))),
+            "end": child(paragraph, "endParaRPr").map(|node| self.pieces.keep(xml_of(node))),
         });
         let mut inlines = Vec::new();
-        for child in paragraph.children().filter(Xml::is_element) {
-            match child.tag_name().name() {
+        for part in paragraph.children().filter(Xml::is_element) {
+            match part.tag_name().name() {
                 "pPr" | "endParaRPr" => {}
-                "r" => self.run(child, &mut inlines)?,
+                "r" => self.run(part, &mut inlines)?,
                 "br" => inlines.push(Node::named(schema(), "hardBreak", None, Vec::new())?),
                 _ => {
-                    let raw = self.keep(xml_of(child));
-                    let text: String = child
-                        .descendants()
-                        .filter(Xml::is_text)
-                        .filter_map(|node| node.text())
-                        .collect();
-                    inlines.push(node(
-                        "inlineOpaque",
-                        json!({ "raw": raw, "text": text }),
-                        Vec::new(),
-                    )?);
+                    let raw = self.pieces.keep(xml_of(part));
+                    let attrs = json!({ "raw": raw, "text": text_in(part) });
+                    inlines.push(node("inlineOpaque", attrs, Vec::new())?);
                 }
             }
         }
@@ -339,8 +313,8 @@ impl Reader<'_, '_> {
 
     fn run(&mut self, run: Xml<'_, '_>, out: &mut Vec<Node>) -> Result<(), text::Failed> {
         let mut marks = Vec::new();
-        if let Some(properties) = local(run, "rPr") {
-            let props = self.keep(xml_of(properties));
+        if let Some(properties) = child(run, "rPr") {
+            let props = self.pieces.keep(xml_of(properties));
             marks.push(Mark::named(
                 schema(),
                 "run",
@@ -348,12 +322,12 @@ impl Reader<'_, '_> {
             )?);
             marks.extend(run_look(properties).marks(schema())?);
             if let Some(link) =
-                local(properties, "hlinkClick").and_then(|click| self.link_of(click))
+                child(properties, "hlinkClick").and_then(|click| self.link_of(click))
             {
                 marks.push(Mark::named(schema(), "link", Some(&link))?);
             }
         }
-        if let Some(text) = local(run, "t")
+        if let Some(text) = child(run, "t")
             .and_then(|text| text.text())
             .filter(|text| !text.is_empty())
         {
@@ -379,13 +353,13 @@ impl Reader<'_, '_> {
         let Some(names) = names_of(element) else {
             return Ok(None);
         };
-        let properties = local(element, "spPr").or_else(|| local(element, "grpSpPr"));
+        let properties = child(element, "spPr").or_else(|| child(element, "grpSpPr"));
         let placeholder = placeholder_key(element);
         let frame = given_frame(element)
             .or_else(|| span_of(element))
             .or_else(|| placeholder.as_ref().and_then(|key| inherited.frame(key)))
             .unwrap_or_default();
-        let body = local(element, "txBody");
+        let body = child(element, "txBody");
         let text = match body {
             Some(body) => Some(self.text_tree(body)?),
             None => None,
@@ -394,7 +368,11 @@ impl Reader<'_, '_> {
             inherited.text_look(placeholder.as_deref(), Some(body))
         });
         let asset = self.picture(element);
-        let link = local(names, "hlinkClick").and_then(|click| self.link_of(click));
+        let link = child(names, "hlinkClick").and_then(|click| self.link_of(click));
+        let whole = standalone(element);
+        let source = Document::parse(&whole)
+            .is_ok()
+            .then(|| self.pieces.keep(&whole));
         Ok(Some(Shape {
             id: names.attribute("id").unwrap_or_default().to_owned(),
             name: names.attribute("name").unwrap_or_default().to_owned(),
@@ -406,37 +384,18 @@ impl Reader<'_, '_> {
             height: frame.height,
             rotation: frame.rotation,
             geometry: properties
-                .and_then(|node| local(node, "prstGeom"))
+                .and_then(|node| child(node, "prstGeom"))
                 .and_then(|node| node.attribute("prst"))
                 .map(str::to_owned),
             fill: color_of(properties),
-            line: properties.and_then(|node| color_of(local(node, "ln"))),
+            line: properties.and_then(|node| color_of(child(node, "ln"))),
             asset,
             link,
             text,
             look,
             order,
-            source: self.whole(element),
+            source,
         }))
-    }
-
-    fn whole(&mut self, element: Xml<'_, '_>) -> Option<String> {
-        let piece = xml_of(element);
-        let own = own_namespaces(piece);
-        let declarations: String = element
-            .namespaces()
-            .filter(|namespace| namespace.name() != Some("xml"))
-            .filter_map(|namespace| {
-                let attribute = namespace
-                    .name()
-                    .map_or_else(|| "xmlns".to_owned(), |name| format!("xmlns:{name}"));
-                (!own.contains(&attribute.as_str()))
-                    .then(|| format!(r#" {attribute}="{}""#, package::escape(namespace.uri())))
-            })
-            .collect();
-        let name_end = name_end(piece)?;
-        let whole = format!("{}{declarations}{}", &piece[..name_end], &piece[name_end..]);
-        Document::parse(&whole).is_ok().then(|| self.keep(&whole))
     }
 
     fn link_of(&self, click: Xml<'_, '_>) -> Option<Value> {
@@ -456,7 +415,7 @@ impl Reader<'_, '_> {
     }
 
     fn picture(&mut self, element: Xml<'_, '_>) -> Option<String> {
-        let blip = descendant(local(element, "blipFill")?, "blip")?;
+        let blip = descendant(child(element, "blipFill")?, "blip")?;
         let image = self.relations.get(relation_id(blip, "embed")?)?;
         if image.external || !image.kind.ends_with("/image") {
             return None;
@@ -489,58 +448,20 @@ impl Reader<'_, '_> {
     }
 }
 
-pub(crate) fn name_end(piece: &str) -> Option<usize> {
-    piece.find(|character: char| {
-        character.is_ascii_whitespace() || character == '/' || character == '>'
-    })
-}
-
-fn own_namespaces(piece: &str) -> Vec<&str> {
-    let mut names = Vec::new();
-    let Some(mut rest) = name_end(piece).map(|end| &piece[end..]) else {
-        return names;
-    };
-    loop {
-        rest = rest.trim_start();
-        if rest.starts_with('/') || rest.starts_with('>') {
-            return names;
-        }
-        let Some(equals) = rest.find('=') else {
-            return names;
-        };
-        let name = rest[..equals].trim_end();
-        rest = rest[equals + 1..].trim_start();
-        let Some(quote) = rest
-            .chars()
-            .next()
-            .filter(|quote| matches!(quote, '"' | '\''))
-        else {
-            return names;
-        };
-        let Some(close) = rest[1..].find(quote) else {
-            return names;
-        };
-        if name == "xmlns" || name.starts_with("xmlns:") {
-            names.push(name);
-        }
-        rest = &rest[close + 2..];
-    }
-}
-
 fn placeholders(root: Xml<'_, '_>) -> HashMap<String, Placeholder> {
     root.descendants()
         .filter(|node| node.is_element() && node.tag_name().name() == "sp")
         .filter_map(|shape| {
-            let body = local(shape, "txBody");
+            let body = child(shape, "txBody");
             let mut levels = Levels::new();
-            if let Some(list) = body.and_then(|body| local(body, "lstStyle")) {
+            if let Some(list) = body.and_then(|body| child(body, "lstStyle")) {
                 merge_levels(&mut levels, list);
             }
             let placeholder = Placeholder {
-                frame: frame_of(local(shape, "spPr")),
+                frame: frame_of(child(shape, "spPr")),
                 levels,
                 anchor: body
-                    .and_then(|body| local(body, "bodyPr"))
+                    .and_then(|body| child(body, "bodyPr"))
                     .and_then(|properties| properties.attribute("anchor"))
                     .map(str::to_owned),
             };
@@ -556,7 +477,7 @@ fn text_styles(root: Xml<'_, '_>) -> [Levels; 3] {
             .iter_mut()
             .zip(["titleStyle", "bodyStyle", "otherStyle"])
         {
-            if let Some(style) = local(list, name) {
+            if let Some(style) = child(list, name) {
                 merge_levels(levels, style);
             }
         }
@@ -599,8 +520,8 @@ fn theme_of(package: &mut Package<'_>, relations: &HashMap<String, Relation>) ->
         .collect();
     if let Some(fonts) = descendant(parsed.root_element(), "fontScheme") {
         for (part, name) in [("majorFont", "+mj-lt"), ("minorFont", "+mn-lt")] {
-            let face = local(fonts, part)
-                .and_then(|font| local(font, "latin"))
+            let face = child(fonts, part)
+                .and_then(|font| child(font, "latin"))
                 .and_then(|latin| latin.attribute("typeface"));
             if let Some(face) = face {
                 theme.insert(name.to_owned(), json!(face));
@@ -662,13 +583,13 @@ pub(crate) fn read(file: &[u8], assets: &mut Assets) -> Result<Model, Unreadable
     let relations = package.relations(PRESENTATION);
     let presentation = Document::parse(&presentation_xml).map_err(broken)?;
     let root = presentation.root_element();
-    let size = local(root, "sldSz");
+    let size = child(root, "sldSz");
     let mut model = Model {
         width: dimension(size, "cx"),
         height: dimension(size, "cy"),
         ..Model::default()
     };
-    let list = local(root, "sldIdLst");
+    let list = child(root, "sldIdLst");
     let mut entries = Vec::new();
     let mut slide_ids = HashMap::new();
     for entry in list
@@ -703,7 +624,7 @@ pub(crate) fn read(file: &[u8], assets: &mut Assets) -> Result<Model, Unreadable
         let inherited = inherited(master, layout);
         let mut draw = |root: Xml<'_, '_>, relations: &HashMap<String, Relation>| {
             Reader {
-                raws: &mut model.raws,
+                pieces: &mut model.pieces,
                 relations,
                 slides: &slide_ids,
                 images: &mut images,

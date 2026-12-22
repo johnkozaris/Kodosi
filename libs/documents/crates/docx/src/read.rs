@@ -1,8 +1,7 @@
 use std::collections::HashMap;
 
 use document::{Assets, Unreadable, hex, short_hash};
-use package::{Package, Relation, relation_id};
-use roxmltree::Node as Xml;
+use package::{Package, Pieces, Relation, Xml, relation_id, text_in, xml_of};
 use serde_json::{Value, json};
 use text::{Mark, Node, RunLook};
 
@@ -45,14 +44,17 @@ pub(crate) fn word_attribute<'a>(node: Xml<'a, '_>, name: &str) -> Option<&'a st
         .map(|attribute| attribute.value())
 }
 
-fn truth(value: Option<&str>) -> bool {
-    !matches!(value, Some("0" | "false" | "off"))
+/// Whether a property is on, when the file says something about it.
+pub(crate) fn is_set(properties: Xml<'_, '_>, name: &str) -> Option<bool> {
+    let property = word_child(properties, name)?;
+    Some(!matches!(
+        word_attribute(property, "val"),
+        Some("0" | "false" | "off")
+    ))
 }
 
 pub(crate) fn run_look(properties: Xml<'_, '_>) -> RunLook {
-    let on = |name: &str| {
-        word_child(properties, name).is_some_and(|node| truth(word_attribute(node, "val")))
-    };
+    let on = |name: &str| is_set(properties, name) == Some(true);
     let value = |name: &str, attribute: &str| {
         word_child(properties, name)
             .and_then(|node| word_attribute(node, attribute))
@@ -136,7 +138,7 @@ pub(crate) fn change_attrs(element: Xml<'_, '_>) -> Value {
     })
 }
 
-fn own_properties(properties: Xml<'_, '_>, xml: &str) -> Option<String> {
+fn own_properties(properties: Xml<'_, '_>) -> Option<String> {
     let mut left = properties.children().filter(Xml::is_element).count();
     let mut gone = Vec::new();
     if let Some(mark) = word_child(properties, "rPr") {
@@ -155,19 +157,18 @@ fn own_properties(properties: Xml<'_, '_>, xml: &str) -> Option<String> {
         return None;
     }
     let start = properties.range().start;
-    let mut own = xml.to_owned();
+    let mut own = xml_of(properties).to_owned();
     for range in gone.into_iter().rev() {
         own.replace_range(range.start - start..range.end - start, "");
     }
     Some(own)
 }
 
-struct Reader<'t, 'input> {
-    source: &'input str,
+struct Reader<'t> {
     relations: HashMap<String, Relation>,
     package: Package<'t>,
     assets: &'t mut Assets,
-    raws: HashMap<String, String>,
+    pieces: Pieces,
     seen: HashMap<String, usize>,
     sources: HashMap<String, Source>,
 }
@@ -183,11 +184,10 @@ pub(crate) fn read(file: &[u8], assets: &mut Assets) -> Result<Model, Unreadable
     let relations = package.relations(MAIN_PART);
     let view = view_data(&mut package, body);
     let mut reader = Reader {
-        source: &xml,
         relations,
         package,
         assets,
-        raws: HashMap::new(),
+        pieces: Pieces::default(),
         seen: HashMap::new(),
         sources: HashMap::new(),
     };
@@ -202,11 +202,10 @@ pub(crate) fn read(file: &[u8], assets: &mut Assets) -> Result<Model, Unreadable
         blocks.push(node("paragraph", json!({ "id": "empty" }), Vec::new()).map_err(broken)?);
     }
     let doc = Node::named(schema(), "doc", None, blocks).map_err(broken)?;
-    let (raws, sources) = (reader.raws, reader.sources);
     Ok(Model {
         doc,
-        sources,
-        raws,
+        sources: reader.sources,
+        pieces: reader.pieces,
         view,
     })
 }
@@ -238,21 +237,9 @@ fn node(name: &str, attrs: Value, content: Vec<Node>) -> Result<Node, text::Fail
     Node::named(schema(), name, Some(&attrs), content)
 }
 
-impl<'input> Reader<'_, 'input> {
-    fn xml_of(&self, node: Xml<'_, 'input>) -> &'input str {
-        &self.source[node.range()]
-    }
-
-    fn keep(&mut self, xml: &str) -> String {
-        let hash = short_hash(xml);
-        self.raws
-            .entry(hash.clone())
-            .or_insert_with(|| xml.to_owned());
-        hash
-    }
-
-    fn keep_child(&mut self, parent: Xml<'_, 'input>, name: &str) -> Option<String> {
-        word_child(parent, name).map(|child| self.keep(self.xml_of(child)))
+impl Reader<'_> {
+    fn keep_child(&mut self, parent: Xml<'_, '_>, name: &str) -> Option<String> {
+        word_child(parent, name).map(|child| self.pieces.keep(xml_of(child)))
     }
 
     fn next_id(&mut self, xml: &str) -> String {
@@ -262,8 +249,8 @@ impl<'input> Reader<'_, 'input> {
         format!("{hash}-{count}")
     }
 
-    fn top_block(&mut self, element: Xml<'_, 'input>) -> Result<Node, text::Failed> {
-        let xml = self.xml_of(element);
+    fn top_block(&mut self, element: Xml<'_, '_>) -> Result<Node, text::Failed> {
+        let xml = xml_of(element);
         let id = self.next_id(xml);
         let block = self.block(element, Some(&id))?;
         self.sources.insert(
@@ -276,32 +263,28 @@ impl<'input> Reader<'_, 'input> {
         Ok(block)
     }
 
-    fn block(&mut self, element: Xml<'_, 'input>, id: Option<&str>) -> Result<Node, text::Failed> {
+    fn block(&mut self, element: Xml<'_, '_>, id: Option<&str>) -> Result<Node, text::Failed> {
         if is_word(element, "p") {
             self.paragraph(element, id)
         } else if is_word(element, "tbl") && simple_table(element) {
             self.table(element, id)
         } else {
-            let raw = self.keep(self.xml_of(element));
+            let raw = self.pieces.keep(xml_of(element));
             node(
                 "opaque",
-                json!({ "id": id, "raw": raw, "text": all_text(element) }),
+                json!({ "id": id, "raw": raw, "text": text_in(element) }),
                 Vec::new(),
             )
         }
     }
 
-    fn paragraph(
-        &mut self,
-        element: Xml<'_, 'input>,
-        id: Option<&str>,
-    ) -> Result<Node, text::Failed> {
+    fn paragraph(&mut self, element: Xml<'_, '_>, id: Option<&str>) -> Result<Node, text::Failed> {
         let properties = word_child(element, "pPr");
         let look = properties.map_or_default(paragraph_look);
         let props = properties
-            .and_then(|node| own_properties(node, self.xml_of(node)))
+            .and_then(own_properties)
             .filter(|own| *own != look_properties(&look))
-            .map(|own| self.keep(&own));
+            .map(|own| self.pieces.keep(&own));
         let attrs = json!({
             "id": id,
             "style": look.style,
@@ -311,9 +294,7 @@ impl<'input> Reader<'_, 'input> {
             "line": look.line,
             "indent": look.indent,
             "props": props,
-            "pageBreak": properties
-                .and_then(|node| word_child(node, "pageBreakBefore"))
-                .is_some_and(|node| !matches!(word_attribute(node, "val"), Some("0" | "false"))),
+            "pageBreak": properties.and_then(|node| is_set(node, "pageBreakBefore")) == Some(true),
             "inserted": look.inserted,
             "deleted": look.deleted,
         });
@@ -328,7 +309,7 @@ impl<'input> Reader<'_, 'input> {
 
     fn inline(
         &mut self,
-        element: Xml<'_, 'input>,
+        element: Xml<'_, '_>,
         marks: &[Mark],
         out: &mut Vec<Node>,
     ) -> Result<(), text::Failed> {
@@ -355,7 +336,7 @@ impl<'input> Reader<'_, 'input> {
         Ok(())
     }
 
-    fn link_mark(&self, element: Xml<'_, 'input>) -> Result<Option<Mark>, text::Failed> {
+    fn link_mark(&self, element: Xml<'_, '_>) -> Result<Option<Mark>, text::Failed> {
         let Some(id) = relation_id(element, "id") else {
             return Ok(None);
         };
@@ -372,13 +353,13 @@ impl<'input> Reader<'_, 'input> {
 
     fn opaque_inline(
         &mut self,
-        element: Xml<'_, 'input>,
+        element: Xml<'_, '_>,
         out: &mut Vec<Node>,
     ) -> Result<(), text::Failed> {
-        let raw = self.keep(self.xml_of(element));
+        let raw = self.pieces.keep(xml_of(element));
         out.push(node(
             "inlineOpaque",
-            json!({ "raw": raw, "text": all_text(element) }),
+            json!({ "raw": raw, "text": text_in(element) }),
             Vec::new(),
         )?);
         Ok(())
@@ -386,14 +367,14 @@ impl<'input> Reader<'_, 'input> {
 
     fn run(
         &mut self,
-        element: Xml<'_, 'input>,
+        element: Xml<'_, '_>,
         marks: &[Mark],
         out: &mut Vec<Node>,
     ) -> Result<(), text::Failed> {
         let children = element.children().filter(Xml::is_element);
         if children.clone().any(|child| !held_in_tree(child)) {
-            let raw = self.keep(self.xml_of(element));
-            let mut text = all_text(element);
+            let raw = self.pieces.keep(xml_of(element));
+            let mut text = text_in(element);
             if children.clone().any(is_page_break) {
                 text.push(PAGE_BREAK);
             }
@@ -407,7 +388,7 @@ impl<'input> Reader<'_, 'input> {
         let properties = word_child(element, "rPr");
         let mut marks = marks.to_vec();
         if let Some(properties) = properties {
-            let props = self.keep(self.xml_of(properties));
+            let props = self.pieces.keep(xml_of(properties));
             marks.push(Mark::named(
                 schema(),
                 "run",
@@ -436,11 +417,11 @@ impl<'input> Reader<'_, 'input> {
 
     fn drawing(
         &mut self,
-        run: Xml<'_, 'input>,
-        drawing: Xml<'_, 'input>,
+        run: Xml<'_, '_>,
+        drawing: Xml<'_, '_>,
         marks: &[Mark],
     ) -> Result<Node, text::Failed> {
-        let raw = self.keep(&self.picture_run(run, drawing));
+        let raw = self.pieces.keep(&self.picture_run(run, drawing));
         let picture = picture_relation(drawing)
             .and_then(|id| self.relations.get(id))
             .map(|relation| relation.target.clone())
@@ -457,7 +438,7 @@ impl<'input> Reader<'_, 'input> {
         let Some(bytes) = picture else {
             return node(
                 "inlineOpaque",
-                json!({ "raw": raw, "text": all_text(drawing) }),
+                json!({ "raw": raw, "text": text_in(drawing) }),
                 Vec::new(),
             );
         };
@@ -472,8 +453,8 @@ impl<'input> Reader<'_, 'input> {
         Node::leaf(schema(), "image", Some(&attrs), marks.to_vec())
     }
 
-    fn picture_run(&self, run: Xml<'_, 'input>, drawing: Xml<'_, 'input>) -> String {
-        let xml = self.xml_of(run);
+    fn picture_run(&self, run: Xml<'_, '_>, drawing: Xml<'_, '_>) -> String {
+        let xml = xml_of(run);
         let alone = run
             .children()
             .filter(Xml::is_element)
@@ -485,23 +466,23 @@ impl<'input> Reader<'_, 'input> {
             return xml.to_owned();
         }
         let start = run.range().start;
-        let properties = word_child(run, "rPr").map_or("", |properties| self.xml_of(properties));
+        let properties = word_child(run, "rPr").map_or("", |properties| xml_of(properties));
         format!(
             "{}{properties}{}{}",
             &xml[..first.range().start - start],
-            self.xml_of(drawing),
+            xml_of(drawing),
             &xml[last.range().end - start..],
         )
     }
 
-    fn table(&mut self, element: Xml<'_, 'input>, id: Option<&str>) -> Result<Node, text::Failed> {
-        let table_props = word_child(element, "tblPr").map(|node| self.xml_of(node));
-        let grid = word_child(element, "tblGrid").map(|node| self.xml_of(node));
+    fn table(&mut self, element: Xml<'_, '_>, id: Option<&str>) -> Result<Node, text::Failed> {
+        let table_props = word_child(element, "tblPr").map(xml_of);
+        let grid = word_child(element, "tblGrid").map(xml_of);
         let joined = [table_props, grid]
             .into_iter()
             .flatten()
             .collect::<String>();
-        let props = self.keep(&joined);
+        let props = self.pieces.keep(&joined);
         let mut rows = Vec::new();
         for row in element.children().filter(|child| is_word(*child, "tr")) {
             let mut cells = Vec::new();
@@ -594,12 +575,4 @@ fn simple_table(element: Xml<'_, '_>) -> bool {
 
 fn change_mark(name: &str, element: Xml<'_, '_>) -> Result<Mark, text::Failed> {
     Mark::named(schema(), name, Some(&change_attrs(element)))
-}
-
-fn all_text(element: Xml<'_, '_>) -> String {
-    element
-        .descendants()
-        .filter(Xml::is_text)
-        .filter_map(|node| node.text())
-        .collect()
 }

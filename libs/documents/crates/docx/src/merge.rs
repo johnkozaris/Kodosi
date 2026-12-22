@@ -3,7 +3,8 @@ use std::{
     ops::Range,
 };
 
-use serde_json::{Map, Value, json};
+use package::Pieces;
+use serde_json::{Value, json};
 use text::{Failed, Node, Step, diff::changed, merge::stretches};
 
 use crate::{
@@ -17,7 +18,7 @@ use crate::{
 pub struct Written {
     base: Vec<String>,
     hunks: Vec<(Range<usize>, Vec<Block>)>,
-    pub(crate) keep: BTreeMap<String, String>,
+    pub(crate) keep: Pieces,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -41,10 +42,10 @@ fn keys_of(doc: &Node) -> Vec<String> {
 
 pub(crate) fn compare(from: &Model, to: &Model) -> Vec<Change> {
     let (base, keys) = (keys_of(&from.doc), keys_of(&to.doc));
-    let mut keep = BTreeMap::new();
+    let mut keep = Pieces::default();
     let mut block = |index: usize| {
         let node = to.doc.content().children()[index].clone();
-        collect_raws(&node.to_json(schema()), to, &mut keep);
+        keep.take_in(&to.pieces.named_in(&node.to_json(schema())));
         let source = block_id(&node).and_then(|id| to.sources.get(id));
         Block {
             key: keys[index].clone(),
@@ -157,31 +158,4 @@ fn with_id(node: &Node, id: &str) -> Result<Node, Failed> {
     let mut json = node.to_json(schema());
     json["attrs"]["id"] = json!(id);
     Node::from_json(schema(), &json)
-}
-
-fn collect_raws(json: &Value, model: &Model, keep: &mut BTreeMap<String, String>) {
-    match json {
-        Value::Object(fields) => {
-            add_raws(fields, model, keep);
-            for value in fields.values() {
-                collect_raws(value, model, keep);
-            }
-        }
-        Value::Array(values) => {
-            for value in values {
-                collect_raws(value, model, keep);
-            }
-        }
-        _ => {}
-    }
-}
-
-fn add_raws(fields: &Map<String, Value>, model: &Model, keep: &mut BTreeMap<String, String>) {
-    for name in ["props", "raw"] {
-        if let Some(raw) = fields.get(name).and_then(Value::as_str)
-            && let Some(xml) = model.raws.get(raw)
-        {
-            keep.insert(raw.to_owned(), xml.clone());
-        }
-    }
 }

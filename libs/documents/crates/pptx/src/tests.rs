@@ -1,7 +1,7 @@
-use std::{collections::BTreeMap, io::Write as _};
+use std::io::Write as _;
 
 use document::{Assets, Format, Refused};
-use package::Package;
+use package::{Package, Pieces};
 use serde_json::{Value, json};
 
 use crate::{Change, Model, Op, Pptx, Query, ShapeFields, write::frame_in};
@@ -339,7 +339,7 @@ fn a_slide_or_a_shape_takes_only_an_id_that_a_file_can_hold() {
     let change = Change::AddShape {
         slide: "256".to_owned(),
         shape: view_text_box("9e0a2c44-77b1-4c63-a1f5-0f6d4e2b8c13"),
-        keep: BTreeMap::new(),
+        keep: Pieces::default(),
     };
     assert!(matches!(
         apply_change(&mut model, change),
@@ -354,7 +354,7 @@ fn a_slide_or_a_shape_takes_only_an_id_that_a_file_can_hold() {
     let change = Change::AddShape {
         slide: slide.clone(),
         shape: view_text_box("402193877"),
-        keep: BTreeMap::new(),
+        keep: Pieces::default(),
     };
     apply_change(&mut model, change).unwrap();
     let with_slide = saved(&model, &file);
@@ -384,7 +384,7 @@ fn a_change_that_the_file_could_not_save_is_refused_and_changes_nothing() {
         slide: "256".to_owned(),
         shape: "2".to_owned(),
         steps,
-        keep: BTreeMap::new(),
+        keep: Pieces::default(),
     };
     let typed = |node: Value| {
         title(vec![json!({
@@ -397,7 +397,7 @@ fn a_change_that_the_file_could_not_save_is_refused_and_changes_nothing() {
     let added = |shape: Value| Change::AddShape {
         slide: "256".to_owned(),
         shape,
-        keep: BTreeMap::new(),
+        keep: Pieces::default(),
     };
     let unknown = "0123456789abcdef";
     let mut picture = view_text_box("9");
@@ -483,7 +483,8 @@ fn a_change_that_the_file_could_not_save_is_refused_and_changes_nothing() {
 #[test]
 fn a_person_or_an_agent_cannot_send_what_the_file_does_not_take() {
     let mut model = read(&deck());
-    let pieces = BTreeMap::from([("0123456789abcdef".to_owned(), "<a:rPr/>".to_owned())]);
+    let mut pieces = Pieces::default();
+    pieces.keep("<a:rPr/>");
     let fields = |fields: ShapeFields| Change::Shape {
         slide: "256".to_owned(),
         shape: "3".to_owned(),
@@ -495,7 +496,7 @@ fn a_person_or_an_agent_cannot_send_what_the_file_does_not_take() {
             ..ShapeFields::default()
         })
     };
-    let added = |shape: Value, keep: BTreeMap<String, String>| Change::AddShape {
+    let added = |shape: Value, keep: Pieces| Change::AddShape {
         slide: "256".to_owned(),
         shape,
         keep,
@@ -510,7 +511,7 @@ fn a_person_or_an_agent_cannot_send_what_the_file_does_not_take() {
             keep: pieces.clone(),
         },
         added(view_text_box("9"), pieces),
-        added(red, BTreeMap::new()),
+        added(red, Pieces::default()),
         fields(ShapeFields {
             line: Some(Some("FF0000".to_owned())),
             ..ShapeFields::default()
@@ -538,7 +539,7 @@ fn a_person_or_an_agent_cannot_send_what_the_file_does_not_take() {
         }),
         fill(Some("00FF00")),
         fill(Some("scheme:accent1")),
-        added(view_text_box("9"), BTreeMap::new()),
+        added(view_text_box("9"), Pieces::default()),
     ] {
         assert!(Pptx::sendable(&model, &change).is_ok(), "{change:?}");
     }
@@ -573,7 +574,7 @@ fn a_merge_brings_the_pieces_of_a_write_so_that_later_edits_still_save() {
             "to": 1,
             "slice": { "content": [{ "type": "text", "text": "The " }] },
         })],
-        keep: BTreeMap::new(),
+        keep: Pieces::default(),
     };
     apply_change(&mut model, typed).unwrap();
     let xml = part(&saved(&model, &written), "ppt/slides/slide1.xml");
@@ -644,7 +645,7 @@ fn a_move_of_a_group_a_table_or_a_chart_reaches_the_file_and_comes_back_with_it(
     let back = Change::AddShape {
         slide: "256".to_owned(),
         shape: moved_group,
-        keep: BTreeMap::new(),
+        keep: Pieces::default(),
     };
     apply_change(&mut model, back).unwrap();
     assert!(part(&saved(&model, &without), "ppt/slides/slide1.xml").contains(group));

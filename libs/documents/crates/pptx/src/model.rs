@@ -1,9 +1,6 @@
-use std::{
-    collections::{BTreeMap, HashMap},
-    ops::RangeInclusive,
-    sync::LazyLock,
-};
+use std::{collections::HashMap, ops::RangeInclusive, sync::LazyLock};
 
+use package::Pieces;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use text::{Node, Schema};
@@ -98,7 +95,7 @@ pub struct Model {
     pub(crate) width: i64,
     pub(crate) height: i64,
     pub(crate) slides: Vec<Slide>,
-    pub(crate) raws: HashMap<String, String>,
+    pub(crate) pieces: Pieces,
     pub(crate) theme: Value,
 }
 
@@ -155,8 +152,8 @@ pub enum Change {
         slide: String,
         shape: String,
         steps: Vec<Value>,
-        #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-        keep: BTreeMap<String, String>,
+        #[serde(default, skip_serializing_if = "Pieces::is_empty")]
+        keep: Pieces,
     },
     MoveSlide {
         slide: String,
@@ -172,8 +169,8 @@ pub enum Change {
     AddShape {
         slide: String,
         shape: Value,
-        #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-        keep: BTreeMap<String, String>,
+        #[serde(default, skip_serializing_if = "Pieces::is_empty")]
+        keep: Pieces,
     },
     RemoveShape {
         slide: String,

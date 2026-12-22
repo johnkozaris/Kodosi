@@ -1,6 +1,7 @@
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{HashMap, HashSet};
 
 use document::{Ordered, Refused};
+use package::Pieces;
 use serde_json::{Value, json};
 use text::Step;
 
@@ -168,7 +169,7 @@ fn returning(model: &Model, change: Change) -> Change {
             if !held && Shape::from_snapshot(&shape).is_ok_and(|parsed| is_box(&parsed)) {
                 shape["source"] = Value::Null;
                 if let Some(text) = shape.get_mut("text") {
-                    without_gone_pieces(text, &model.raws);
+                    without_gone_pieces(text, &model.pieces);
                 }
             }
             Change::AddShape { slide, shape, keep }
@@ -183,8 +184,8 @@ fn returning(model: &Model, change: Change) -> Change {
     }
 }
 
-fn without_gone_pieces(node: &mut Value, raws: &HashMap<String, String>) {
-    let gone = |key: &Value| key.as_str().is_some_and(|key| !raws.contains_key(key));
+fn without_gone_pieces(node: &mut Value, pieces: &Pieces) {
+    let gone = |key: &Value| key.as_str().is_some_and(|key| !pieces.holds(key));
     let attrs = node.get_mut("attrs").and_then(Value::as_object_mut);
     for (name, key) in attrs.into_iter().flatten() {
         if matches!(name.as_str(), "props" | "end") && gone(key) {
@@ -220,7 +221,7 @@ fn without_gone_pieces(node: &mut Value, raws: &HashMap<String, String>) {
             }
             child = shown;
         }
-        without_gone_pieces(&mut child, raws);
+        without_gone_pieces(&mut child, pieces);
         match kept.last_mut() {
             Some(last)
                 if last["type"] == "text"
@@ -275,13 +276,8 @@ fn set_fields(shape: &mut Shape, fields: &ShapeFields) {
     }
 }
 
-fn add_shape(
-    model: &mut Model,
-    slide: &str,
-    shape: &Value,
-    keep: &BTreeMap<String, String>,
-) -> Result<(), Refused> {
-    model.raws.extend(keep.clone());
+fn add_shape(model: &mut Model, slide: &str, shape: &Value, keep: &Pieces) -> Result<(), Refused> {
+    model.pieces.take_in(keep);
     let mut shape = Shape::from_snapshot(shape).map_err(Refused::Invalid)?;
     let number = number_in(&shape.id, &SHAPE_IDS).ok_or_else(|| {
         Refused::Invalid(format!(
@@ -300,7 +296,7 @@ fn add_shape(
         shape.look.clone_from(&target.text_look);
     }
     if let Some(source) = &shape.source
-        && keep.contains_key(source)
+        && keep.holds(source)
     {
         target.sources.insert(source.clone(), Sourced::of(&shape));
     }
@@ -328,7 +324,7 @@ fn apply_one(model: &mut Model, change: &Change) -> Result<(), Refused> {
                 .as_ref()
                 .ok_or_else(|| Refused::Invalid(format!("The shape {shape} holds no text.")))?;
             target.text = Some(Step::run(schema(), tree, steps).map_err(invalid)?);
-            model.raws.extend(keep.clone());
+            model.pieces.take_in(keep);
         }
         Change::MoveSlide { slide, position } => {
             model
@@ -422,32 +418,9 @@ fn stacked_anew(old: &Slide, new: &Slide) -> bool {
         })
 }
 
-fn pieces_in(json: &Value, raws: &HashMap<String, String>, keep: &mut BTreeMap<String, String>) {
-    match json {
-        Value::Object(fields) => {
-            for (name, value) in fields {
-                if let ("props" | "end" | "raw" | "source", Some(key)) =
-                    (name.as_str(), value.as_str())
-                    && let Some(xml) = raws.get(key)
-                {
-                    keep.insert(key.to_owned(), xml.clone());
-                }
-                pieces_in(value, raws, keep);
-            }
-        }
-        Value::Array(values) => {
-            for value in values {
-                pieces_in(value, raws, keep);
-            }
-        }
-        _ => {}
-    }
-}
-
-fn added(slide: &str, shape: &Shape, raws: &HashMap<String, String>) -> Change {
+fn added(slide: &str, shape: &Shape, pieces: &Pieces) -> Change {
     let shape = shape.snapshot();
-    let mut keep = BTreeMap::new();
-    pieces_in(&shape, raws, &mut keep);
+    let keep = pieces.named_in(&shape);
     Change::AddShape {
         slide: slide.to_owned(),
         shape,
@@ -460,7 +433,7 @@ fn shape_changes(
     old: &Shape,
     new: &Shape,
     stacked: bool,
-    raws: &HashMap<String, String>,
+    pieces: &Pieces,
     out: &mut Vec<Change>,
 ) {
     if !same_shape(old, new) {
@@ -468,7 +441,7 @@ fn shape_changes(
             slide: slide.to_owned(),
             shape: old.id.clone(),
         });
-        out.push(added(slide, new, raws));
+        out.push(added(slide, new, pieces));
         return;
     }
     let mut fields = ShapeFields::default();
@@ -503,8 +476,7 @@ fn shape_changes(
         let end = old_text.content().size();
         let step = Step::replace(0, end, new_text.content().children().to_vec());
         let steps = vec![step.to_json(schema())];
-        let mut keep = BTreeMap::new();
-        pieces_in(&Value::from(steps.clone()), raws, &mut keep);
+        let keep = pieces.named_in(&Value::from(steps.clone()));
         out.push(Change::Text {
             slide: slide.to_owned(),
             shape: new.id.clone(),
@@ -523,7 +495,7 @@ pub(crate) fn compare(from: &Model, to: &Model) -> Vec<Change> {
                 position: slide.position,
             });
             for shape in &slide.shapes {
-                changes.push(added(&slide.id, shape, &to.raws));
+                changes.push(added(&slide.id, shape, &to.pieces));
             }
             continue;
         };
@@ -537,9 +509,9 @@ pub(crate) fn compare(from: &Model, to: &Model) -> Vec<Change> {
         for shape in &slide.shapes {
             match old.shapes.iter().find(|known| known.id == shape.id) {
                 Some(known) => {
-                    shape_changes(&slide.id, known, shape, stacked, &to.raws, &mut changes);
+                    shape_changes(&slide.id, known, shape, stacked, &to.pieces, &mut changes);
                 }
-                None => changes.push(added(&slide.id, shape, &to.raws)),
+                None => changes.push(added(&slide.id, shape, &to.pieces)),
             }
         }
         for shape in &old.shapes {

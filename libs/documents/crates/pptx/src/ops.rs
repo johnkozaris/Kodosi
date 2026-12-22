@@ -1,6 +1,5 @@
-use std::collections::BTreeMap;
-
 use document::{Ordered, Refused};
+use package::Pieces;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use text::{Node, Step, places_of};
@@ -149,7 +148,7 @@ fn set_text(model: &Model, slide: &str, shape: &str, text: &str) -> Result<Chang
         slide: slide.to_owned(),
         shape: shape.to_owned(),
         steps: vec![step.to_json(schema())],
-        keep: BTreeMap::new(),
+        keep: Pieces::default(),
     })
 }
 
@@ -182,7 +181,7 @@ fn replace_everywhere(
                     slide: slide.id.clone(),
                     shape: shape.id.clone(),
                     steps,
-                    keep: BTreeMap::new(),
+                    keep: Pieces::default(),
                 });
             }
         }
@@ -338,7 +337,7 @@ impl Op {
                 changes.push(Change::AddShape {
                     slide: slide.clone(),
                     shape: shape.snapshot(),
-                    keep: BTreeMap::new(),
+                    keep: Pieces::default(),
                 });
             }
             Op::RemoveShape { slide, shape } => {

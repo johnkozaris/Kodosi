@@ -3,6 +3,7 @@ use std::{
     sync::LazyLock,
 };
 
+use package::Pieces;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use text::{Node, Schema};
@@ -28,7 +29,7 @@ pub(crate) struct Source {
 pub struct Model {
     pub(crate) doc: Node,
     pub(crate) sources: HashMap<String, Source>,
-    pub(crate) raws: HashMap<String, String>,
+    pub(crate) pieces: Pieces,
     pub(crate) view: Value,
 }
 
@@ -43,8 +44,8 @@ pub enum Change {
         steps: Vec<Value>,
         #[serde(default)]
         touched: Vec<String>,
-        #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-        keep: BTreeMap<String, String>,
+        #[serde(default, skip_serializing_if = "Pieces::is_empty")]
+        keep: Pieces,
         #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
         sources: BTreeMap<String, String>,
     },

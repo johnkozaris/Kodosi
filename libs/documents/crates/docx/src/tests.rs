@@ -1,7 +1,7 @@
 use std::{collections::BTreeMap, io::Write as _, path::Path};
 
 use document::{Assets, Format, Live, Ordered, Refused};
-use package::Package;
+use package::{Package, Pieces};
 use serde_json::{Value, json};
 
 use crate::{Change, Docx, Model, Op, Query, model::schema};
@@ -69,7 +69,7 @@ fn stepped(model: &mut Model, steps: Vec<Value>) {
     let change = Change::Steps {
         steps,
         touched: Vec::new(),
-        keep: BTreeMap::default(),
+        keep: Pieces::default(),
         sources: BTreeMap::default(),
     };
     applied(model, change).unwrap();
@@ -192,7 +192,7 @@ fn a_view_can_send_steps_and_the_saved_file_reads_the_same() {
     let change = Change::Steps {
         steps: vec![step],
         touched: Vec::new(),
-        keep: BTreeMap::default(),
+        keep: Pieces::default(),
         sources: BTreeMap::default(),
     };
     match applied(&mut model, change).unwrap() {
@@ -218,7 +218,7 @@ fn old_steps_are_behind_and_old_ops_only_when_they_meet() {
         change: Change::Steps {
             steps: Vec::new(),
             touched: vec![first.clone()],
-            keep: BTreeMap::default(),
+            keep: Pieces::default(),
             sources: BTreeMap::default(),
         },
     };
@@ -226,7 +226,7 @@ fn old_steps_are_behind_and_old_ops_only_when_they_meet() {
     let steps = Change::Steps {
         steps: Vec::new(),
         touched: Vec::new(),
-        keep: BTreeMap::default(),
+        keep: Pieces::default(),
         sources: BTreeMap::default(),
     };
     let result = Docx::apply(&mut model, steps, &since, &mut Assets::default());
@@ -541,7 +541,7 @@ fn a_change_that_the_file_could_not_save_is_refused_and_changes_nothing() {
         let change = Change::Steps {
             steps: steps.clone(),
             touched: Vec::new(),
-            keep: BTreeMap::default(),
+            keep: Pieces::default(),
             sources: BTreeMap::default(),
         };
         assert!(
@@ -576,7 +576,8 @@ fn a_link_keeps_its_relation_only_while_the_relation_goes_to_its_address() {
 #[test]
 fn a_person_or_an_agent_cannot_send_the_pieces_that_only_a_merge_brings() {
     let model = read(&docx_file(THREE));
-    let pieces = BTreeMap::from([("0123456789abcdef".to_owned(), "<w:p/>".to_owned())]);
+    let mut pieces = Pieces::default();
+    pieces.keep("<w:p/>");
     let steps = |keep, sources| Change::Steps {
         steps: Vec::new(),
         touched: Vec::new(),
@@ -588,10 +589,19 @@ fn a_person_or_an_agent_cannot_send_the_pieces_that_only_a_merge_brings() {
         track: false,
         author: String::new(),
     };
-    assert!(Docx::sendable(&model, &steps(BTreeMap::new(), BTreeMap::new())).is_ok());
+    assert!(Docx::sendable(&model, &steps(Pieces::default(), BTreeMap::new())).is_ok());
     assert!(Docx::sendable(&model, &ops).is_ok());
-    assert!(Docx::sendable(&model, &steps(pieces.clone(), BTreeMap::new())).is_err());
-    assert!(Docx::sendable(&model, &steps(BTreeMap::new(), pieces)).is_err());
+    assert!(Docx::sendable(&model, &steps(pieces, BTreeMap::new())).is_err());
+    assert!(
+        Docx::sendable(
+            &model,
+            &steps(
+                Pieces::default(),
+                BTreeMap::from([("1".to_owned(), "<w:p/>".to_owned())])
+            )
+        )
+        .is_err()
+    );
     assert!(serde_json::from_value::<Change>(json!({ "kind": "written" })).is_err());
 }
 
