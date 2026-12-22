@@ -77,7 +77,7 @@ pub(super) fn own_name() -> Option<String> {
 /// What the talk does with what happens.
 impl Runtime {
     pub(super) fn catch_up_here(&mut self) {
-        self.talk_tick();
+        self.tend_talk();
     }
 
     pub(super) fn heard_here(&mut self, heard: crate::talk::Message) {
@@ -100,6 +100,7 @@ impl Runtime {
 
     pub(super) fn dosi_told_here(&mut self, out: &Output) {
         self.talk_hears(&out.items);
+        self.tend_talk();
     }
 
     pub(super) fn events_here(&self) -> impl Iterator<Item = EventBody> {

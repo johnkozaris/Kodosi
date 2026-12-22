@@ -41,21 +41,14 @@ impl Chat {
             record,
         };
         self.store.append(self.book(), std::slice::from_ref(&entry));
-        let delivery = match entry.record {
-            DosiRecord::Ask { .. } => Delivery::Waiting,
-            _ => Delivery::Sent,
-        };
         match entry.record {
             DosiRecord::Item { conversation, item }
             | DosiRecord::Ask {
                 conversation, item, ..
             } => {
-                if let Some(current) = self
-                    .conversation
-                    .as_mut()
-                    .filter(|current| current.id == conversation)
-                {
-                    current.upsert(item, sequence, true, false, delivery);
+                let current = self.conversation.as_mut();
+                if let Some(current) = current.filter(|current| current.id == conversation) {
+                    current.saved(&item.id, sequence);
                 }
             }
             DosiRecord::Turn {
@@ -183,10 +176,9 @@ impl Chat {
                 }
             }
             DosiRecord::Stop { turn } => {
-                let mut asks = self.asks.iter_mut();
-                if let Some(ask) =
-                    asks.find(|ask| ask.turn == turn && ask.state == Asked::Withdrawing)
-                {
+                let asked = self.conversation.as_mut();
+                let asked = asked.and_then(|conversation| conversation.ask_mut(&turn));
+                if let Some((_, ask)) = asked.filter(|(_, ask)| ask.state == Asked::Withdrawing) {
                     ask.state = Asked::Waiting;
                     self.out.snapshot = true;
                 }

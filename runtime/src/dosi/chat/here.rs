@@ -36,13 +36,24 @@ impl Chat {
         }
     }
 
-    /// The request that waits longest for this computer. One from a removed device never runs.
-    pub(in crate::dosi) fn asked_here(&self) -> Option<&Ask> {
-        self.asks.iter().find(|ask| {
+    /// The request that waits longest for this computer, with what belongs to it. One from a removed
+    /// device never runs.
+    pub(in crate::dosi) fn asked_here(&self) -> Option<(DosiQueued, Option<String>)> {
+        let (item, ask) = self.asks().find(|(_, ask)| {
             ask.state == Asked::Waiting
                 && ask.computer.device == self.device
                 && self.current_device(&ask.from)
-        })
+        })?;
+        let DosiBody::Person { text, attachments } = &item.body else {
+            return None;
+        };
+        let request = DosiQueued {
+            id: item.turn.clone(),
+            text: text.clone(),
+            attachments: attachments.clone(),
+            voice: ask.voice,
+        };
+        Some((request, ask.context.clone()))
     }
 
     /// Tells the other devices that a turn runs here, or that it is over.

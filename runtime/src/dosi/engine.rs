@@ -14,7 +14,7 @@ use uuid::Uuid;
 use super::{
     AGENTS, DosiAgent, DosiAttachment, DosiBody, DosiComputer, DosiFile, DosiFound, DosiItem,
     DosiLive, DosiLiveItem, DosiQueued, DosiSnapshot, DosiState, DosiTone, DosiVoice, PerFile,
-    adapters::Adapter,
+    adapters::per_turn,
     attachments,
     chat::{Account, Chat, Heard},
     conversation::{self, Conversation},
@@ -439,7 +439,7 @@ impl Engine {
         let continues = self.saved.conversations.iter().any(|saved| {
             key.matches(saved) && saved.native_conversation_id.is_some() && !saved.retired
         });
-        if !Adapter::per_turn(agent)
+        if !per_turn(agent)
             && self.chat.conversation_id() == Some(conversation)
             && continues
             && self

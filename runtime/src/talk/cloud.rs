@@ -1,3 +1,5 @@
+//! The ears of a talk at Soniox.
+
 use std::sync::{
     Arc,
     atomic::{AtomicBool, Ordering},
@@ -29,10 +31,8 @@ impl Mic {
         }
         let Ok(slot) = self.input.try_reserve() else {
             if !self.stopped.swap(true, Ordering::AcqRel) && !self.input.is_closed() {
-                drop(
-                    self.messages
-                        .send(Message::SpeechError(speech::unavailable().text())),
-                );
+                let problem = speech::unavailable().text();
+                drop(self.messages.send(Message::Failed(problem)));
             }
             return;
         };
@@ -103,7 +103,7 @@ impl Listening {
             if let Err(error) = stream.await
                 && !cancel.is_cancelled()
             {
-                drop(sender.send(Message::SpeechError(error.text())));
+                drop(sender.send(Message::Failed(error.text())));
             }
         });
         (mic, listening)

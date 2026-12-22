@@ -450,7 +450,7 @@ impl Runtime {
                     if let Some(change) = change { self.change(change); }
                 }
                 answer = self.notes.said() => self.notes_answer(answer),
-                Some(message) = self.speech.receive() => self.speech_message(message),
+                (stream, frame) = self.speech.next() => self.speech_frame(stream, frame),
                 heard = self.here.hear(&mut self.dosi) => self.heard_here(heard),
                 event = network_events.recv() => {
                     match event {

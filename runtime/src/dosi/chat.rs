@@ -10,7 +10,7 @@ use uuid::Uuid;
 use super::{
     DosiAsk, DosiBody, DosiComputer, DosiConversation, DosiEntry, DosiItem, DosiLive, DosiLog,
     DosiPage, DosiRecord, DosiRemote, DosiSnapshot, DosiState, DosiVoice,
-    conversation::{self, Conversation, Delivery},
+    conversation::{self, Ask, Asked, Conversation, Delivery},
     live,
     outbox::Failed,
     shared::Shared,
@@ -26,7 +26,6 @@ mod sync;
 
 const REMOTE_LIFE: Duration = Duration::from_mins(10);
 const REMOTE_STOP: Duration = Duration::from_secs(8);
-const MAX_ASKS: usize = 64;
 pub(super) const MAX_WAITING: usize = 8;
 
 #[derive(Default)]
@@ -84,35 +83,6 @@ impl Remote {
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Asked {
-    Waiting,
-    Withdrawing,
-    Failed,
-    Taken,
-    Withdrawn,
-}
-
-pub(super) struct Ask {
-    pub turn: String,
-    pub item: String,
-    pub computer: DosiComputer,
-    from: String,
-    pub text: String,
-    #[cfg_attr(
-        feature = "phone",
-        expect(dead_code, reason = "only a computer answers")
-    )]
-    pub attachments: Vec<super::DosiAttachment>,
-    #[cfg_attr(
-        feature = "phone",
-        expect(dead_code, reason = "only a computer answers")
-    )]
-    pub context: Option<String>,
-    pub voice: Option<DosiVoice>,
-    state: Asked,
-}
-
 #[derive(Clone, Copy)]
 struct Seen {
     sequence: u64,
@@ -131,7 +101,6 @@ pub(crate) struct Chat {
     device: String,
     conversation: Option<Conversation>,
     remote: Option<Remote>,
-    asks: Vec<Ask>,
     /// What this device asked in an earlier chat and nobody took, until the next chat shows it.
     unread: Vec<DosiItem>,
     last: Option<DosiComputer>,
@@ -177,7 +146,6 @@ impl Chat {
             device: String::new(),
             conversation: None,
             remote: None,
-            asks: Vec::new(),
             unread: Vec::new(),
             last: None,
             marks: Marks::default(),
@@ -227,7 +195,6 @@ impl Chat {
         });
         self.conversation = None;
         self.remote = None;
-        self.asks.clear();
         self.unread.clear();
         self.last = None;
         self.replay(log.entries, true);
@@ -288,24 +255,21 @@ impl Chat {
             return;
         };
         let waiting = self
-            .asks
-            .iter()
-            .filter(|ask| ask.state == Asked::Waiting && ask.computer.device == self.device)
-            .map(|ask| ask.turn.as_str())
+            .asks()
+            .filter(|(_, ask)| ask.state == Asked::Waiting && ask.computer.device == self.device)
+            .map(|(item, _)| item.turn.clone())
             .min();
-        self.marks.trim(waiting);
+        self.marks.trim(waiting.as_deref());
         self.store.set_marks(shared.account.user, &self.marks);
     }
 
     fn leave(&mut self) {
         if let Some(left) = self.conversation.take() {
-            let mine = self.asks.iter().filter(|ask| {
+            let mine = left.asks().filter(|(_, ask)| {
                 ask.state == Asked::Waiting && ask.voice.is_none() && ask.from == self.device
             });
-            self.unread
-                .extend(mine.filter_map(|ask| left.item(&ask.item).cloned()));
+            self.unread.extend(mine.map(|(item, _)| item.clone()));
         }
-        self.asks.clear();
         self.remote = None;
     }
 
@@ -358,6 +322,10 @@ impl Chat {
         self.conversation.as_ref()
     }
 
+    fn asks(&self) -> impl Iterator<Item = (&DosiItem, &Ask)> {
+        self.conversation.iter().flat_map(Conversation::asks)
+    }
+
     pub(crate) fn renew(&mut self) -> Result<()> {
         if !self.ready() {
             return Err(Error::Busy);
@@ -391,11 +359,9 @@ impl Chat {
 
     #[cfg(feature = "phone")]
     pub(crate) fn awaits(&self, turn: &str) -> bool {
+        let mut asks = self.asks();
         self.works_on(turn)
-            || self
-                .asks
-                .iter()
-                .any(|ask| ask.turn == turn && ask.state == Asked::Waiting)
+            || asks.any(|(item, ask)| item.turn == turn && ask.state == Asked::Waiting)
     }
 
     pub(crate) fn watched(&self) -> Option<(String, String)> {
@@ -458,8 +424,8 @@ impl Chat {
             queued: Vec::new(),
             asks: self
                 .waiting()
-                .map(|ask| DosiAsk {
-                    item: ask.item.clone(),
+                .map(|(item, ask)| DosiAsk {
+                    item: item.id.clone(),
                     computer: ask.computer.clone(),
                     cancellation: (ask.state == Asked::Withdrawing)
                         .then(|| text!("Cancellation pending")),
