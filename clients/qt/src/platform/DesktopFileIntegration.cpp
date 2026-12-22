@@ -27,6 +27,21 @@ DesktopFileIntegration::~DesktopFileIntegration()
     delete m_dialog.data();
 }
 
+bool DesktopFileIntegration::busy() const
+{
+    return m_dialog;
+}
+
+void DesktopFileIntegration::setTransientParent(QWindow* window)
+{
+    m_window = window;
+}
+
+void DesktopFileIntegration::setNotesWindow(QWindow* window)
+{
+    m_notesWindow = window;
+}
+
 QString DesktopFileIntegration::here(const QString& path)
 {
     const QFileInfo info(path);

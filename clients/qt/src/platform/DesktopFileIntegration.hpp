@@ -22,9 +22,9 @@ public:
     using QObject::QObject;
     ~DesktopFileIntegration() override;
 
-    [[nodiscard]] bool busy() const { return m_dialog; }
-    void setTransientParent(QWindow* window) { m_window = window; }
-    void setNotesWindow(QWindow* window) { m_notesWindow = window; }
+    [[nodiscard]] bool busy() const;
+    void setTransientParent(QWindow* window);
+    void setNotesWindow(QWindow* window);
 
     Q_INVOKABLE bool requestDirectory(const QString& purpose, const QString& initialDirectory = {});
     Q_INVOKABLE void cancelDirectory(const QString& purpose);
