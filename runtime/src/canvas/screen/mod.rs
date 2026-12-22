@@ -2,18 +2,15 @@ mod helper;
 
 use std::{
     path::Path,
-    sync::{
-        Arc, Weak,
-        atomic::{AtomicBool, Ordering},
-    },
+    sync::{Arc, Weak},
 };
 
+use ::screen::{Screens, Wanted};
 use serde::{Deserialize, Serialize};
 use shared_browser::Viewer;
 use tokio::sync::watch;
 
-use self::helper::Screens;
-use super::{PipeEnds, ScreenAccess, ScreenShown};
+use super::{PipeEnds, ScreenAccess, ScreenShown, pipe};
 use crate::{runtime::saver::Saver, text::Text};
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -21,14 +18,29 @@ struct Setting {
     allowed: bool,
 }
 
+/// Which screen this computer has, and whether the person at it shares it.
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct ScreenState {
+    allowed: bool,
+    screen: Option<Sharing>,
+}
+
+impl ScreenState {
+    pub(crate) const fn is_available(self) -> bool {
+        self.screen.is_some()
+    }
+
+    /// Nobody sits at a virtual screen, so nobody has to share it.
+    fn is_watchable(self) -> bool {
+        self.allowed || self.screen == Some(Sharing::Virtual)
+    }
+}
+
 #[derive(Clone)]
 pub(crate) struct ScreenHost(Arc<Shared>);
 
 struct Shared {
-    allowed: watch::Sender<bool>,
-    available: watch::Sender<bool>,
-    virtual_screen: AtomicBool,
-    watchable: watch::Sender<bool>,
+    state: watch::Sender<ScreenState>,
     saver: Saver,
     screens: Option<Screens>,
 }
@@ -41,17 +53,17 @@ impl ScreenHost {
         );
         let host = Self(Arc::new_cyclic(|host: &Weak<Shared>| {
             let host = Weak::clone(host);
-            let screens = Screens::new(data_root, owner, move || {
+            let screens = helper::screens(data_root, owner, move || {
                 if let Some(host) = host.upgrade() {
                     host.stop();
                 }
             });
-            let allowed = setting.allowed && screens.is_some();
+            let state = ScreenState {
+                allowed: setting.allowed && screens.is_some(),
+                screen: None,
+            };
             Shared {
-                allowed: watch::channel(allowed).0,
-                available: watch::channel(false).0,
-                virtual_screen: AtomicBool::new(false),
-                watchable: watch::channel(allowed).0,
+                state: watch::channel(state).0,
                 saver,
                 screens,
             }
@@ -62,33 +74,30 @@ impl ScreenHost {
         host
     }
 
-    pub(crate) async fn available(&self) -> bool {
-        let sharing = if self.0.screens.is_some() {
+    async fn look(&self) -> Option<Sharing> {
+        let screen = if self.0.screens.is_some() {
             desktop_shares().await
         } else {
             None
         };
-        self.0.found(sharing)
+        self.0.found(screen);
+        screen
     }
 
-    pub(crate) fn availability(&self) -> watch::Receiver<bool> {
-        self.0.available.subscribe()
+    pub(crate) fn state(&self) -> watch::Receiver<ScreenState> {
+        self.0.state.subscribe()
     }
 
-    pub(crate) fn allowed(&self) -> watch::Receiver<bool> {
-        self.0.allowed.subscribe()
-    }
-
-    pub(crate) fn watchable(&self) -> watch::Receiver<bool> {
-        self.0.watchable.subscribe()
+    pub(crate) fn is_allowed(&self) -> bool {
+        self.0.state.borrow().allowed
     }
 
     pub(crate) fn can_watch(&self) -> bool {
-        *self.0.watchable.borrow()
+        self.0.state.borrow().is_watchable()
     }
 
     pub(crate) async fn shares_a_display(&self) -> bool {
-        self.available().await && !self.0.virtual_screen.load(Ordering::Relaxed)
+        self.look().await == Some(Sharing::Display)
     }
 
     pub(crate) async fn turn_on(&self) -> Result<(), Text> {
@@ -99,22 +108,26 @@ impl ScreenHost {
             return Ok(());
         };
         self.0.set(true);
-        screens.ask().await;
+        if let Err(problem) = screens.ask().await {
+            tracing::warn!(%problem, "Kodosi Screen could not ask for its permissions");
+        }
         Ok(())
     }
 
     pub(crate) fn turn_off(&self) {
         self.0.set(false);
-        if let Some(screens) = self.0.screens.clone() {
-            tokio::spawn(screens.stop());
-        }
+        self.0.end();
     }
 
     pub(crate) async fn access(&self) -> Option<ScreenAccess> {
         if !self.shares_a_display().await {
             return None;
         }
-        self.screens().await.ok()?.access().await
+        let access = self.screens().await.ok()?.access().await.ok()?;
+        Some(ScreenAccess {
+            screen: access.screen,
+            input: access.input,
+        })
     }
 
     pub(crate) fn keeps_a_desktop(&self) -> bool {
@@ -125,73 +138,71 @@ impl ScreenHost {
     }
 
     pub(crate) async fn offered(&self) -> Result<(), Text> {
-        self.available().await.ok_or_else(cannot_share)
-    }
-
-    async fn check(&self) -> Result<(), Text> {
-        self.offered().await?;
-        self.0.watchable.borrow().ok_or_else(off)
+        self.look().await.map(drop).ok_or_else(cannot_share)
     }
 
     pub(crate) async fn watch(&self, viewer: Viewer) -> Result<PipeEnds, Text> {
-        self.screens().await?.watch(viewer).await
+        let watching = self.screens().await?.watch(viewer).await;
+        watching.map(pipe::carry).map_err(|problem| match problem {
+            ::screen::Error::Occupied => text!(
+                "Kodosi is controlling one window on this computer. The whole screen comes back when control ends."
+            ),
+            problem => Text::plain(problem.to_string()),
+        })
     }
 
     pub(crate) async fn windows(&self) -> Option<::screen::Listing> {
-        self.0.screens.as_ref()?.windows().await
+        self.0.screens.as_ref()?.windows().await.ok()
     }
 
     pub(crate) async fn show(&self, shown: ScreenShown) -> Result<(), Text> {
-        self.screens().await?.show(shown).await;
+        let wanted = match shown {
+            ScreenShown::Screen => Wanted::Screen,
+            ScreenShown::Window { words } => Wanted::Window(words),
+        };
+        self.screens().await?.show(wanted).await;
         Ok(())
     }
 
     pub(crate) async fn close(&self) {
-        if let Some(screens) = self.0.screens.clone() {
+        if let Some(screens) = &self.0.screens {
             screens.stop().await;
         }
         self.0.saver.saved().await;
     }
 
     async fn screens(&self) -> Result<Screens, Text> {
-        self.check().await?;
+        self.offered().await?;
+        self.can_watch().ok_or_else(off)?;
         self.0.screens.clone().ok_or_else(off)
     }
 }
 
 impl Shared {
-    fn found(&self, sharing: Option<Sharing>) -> bool {
-        self.virtual_screen
-            .store(sharing == Some(Sharing::Virtual), Ordering::Relaxed);
-        let available = sharing.is_some();
-        self.available
-            .send_if_modified(|now| std::mem::replace(now, available) != available);
-        self.update_watchable();
-        available
+    fn found(&self, screen: Option<Sharing>) {
+        self.state
+            .send_if_modified(|state| std::mem::replace(&mut state.screen, screen) != screen);
     }
 
     fn set(&self, allowed: bool) -> bool {
         let changed = self
-            .allowed
-            .send_if_modified(|now| std::mem::replace(now, allowed) != allowed);
-        self.update_watchable();
+            .state
+            .send_if_modified(|state| std::mem::replace(&mut state.allowed, allowed) != allowed);
         if changed {
             self.saver.save_json(&Setting { allowed });
         }
         changed
     }
 
-    fn update_watchable(&self) {
-        let watchable = *self.allowed.borrow() || self.virtual_screen.load(Ordering::Relaxed);
-        self.watchable
-            .send_if_modified(|now| std::mem::replace(now, watchable) != watchable);
+    fn stop(&self) {
+        if self.set(false) {
+            self.end();
+        }
     }
 
-    fn stop(&self) {
-        if self.set(false)
-            && let Some(screens) = self.screens.clone()
-        {
-            tokio::spawn(screens.stop());
+    fn end(&self) {
+        if let Some(screens) = self.screens.clone() {
+            tokio::spawn(async move { screens.stop().await });
         }
     }
 }
@@ -204,6 +215,8 @@ enum Sharing {
 
 #[cfg(target_os = "linux")]
 async fn desktop_shares() -> Option<Sharing> {
+    use std::sync::atomic::{AtomicBool, Ordering};
+
     static PORTAL_SHARES: AtomicBool = AtomicBool::new(false);
     let desktop = match tokio::task::spawn_blocking(::screen::Screen::find)
         .await
@@ -234,7 +247,7 @@ const DESKTOP_CHECK: std::time::Duration = std::time::Duration::from_mins(1);
 #[cfg(target_os = "linux")]
 async fn watch_desktop(host: Weak<Shared>) {
     while let Some(shared) = host.upgrade() {
-        ScreenHost(shared).available().await;
+        ScreenHost(shared).look().await;
         tokio::time::sleep(DESKTOP_CHECK).await;
     }
 }
@@ -242,7 +255,7 @@ async fn watch_desktop(host: Weak<Shared>) {
 #[cfg(not(target_os = "linux"))]
 async fn watch_desktop(host: Weak<Shared>) {
     if let Some(shared) = host.upgrade() {
-        ScreenHost(shared).available().await;
+        ScreenHost(shared).look().await;
     }
 }
 
@@ -258,41 +271,36 @@ fn off() -> Text {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::atomic::AtomicBool;
-
     use tokio::sync::watch;
 
-    use super::{Shared, Sharing};
+    use super::{ScreenState, Shared, Sharing};
     use crate::runtime::saver::Saver;
 
     #[tokio::test]
     async fn devices_watch_a_virtual_screen_at_once_and_a_display_only_once_it_is_shared() {
         let folder = tempfile::tempdir().unwrap();
         let shared = Shared {
-            allowed: watch::channel(false).0,
-            available: watch::channel(false).0,
-            virtual_screen: AtomicBool::new(false),
-            watchable: watch::channel(false).0,
+            state: watch::channel(ScreenState::default()).0,
             saver: Saver::file(
                 folder.path().join("screen.json"),
                 "whether the screen is shared",
             ),
             screens: None,
         };
-        let watchable = shared.watchable.subscribe();
-        assert!(shared.found(Some(Sharing::Display)));
-        assert!(!*watchable.borrow());
+        let state = shared.state.subscribe();
+        shared.found(Some(Sharing::Display));
+        assert!(state.borrow().is_available() && !state.borrow().is_watchable());
         shared.found(Some(Sharing::Virtual));
         assert!(
-            *watchable.borrow(),
+            state.borrow().is_watchable(),
             "nobody sits at a virtual screen to share it"
         );
         shared.found(Some(Sharing::Display));
         assert!(
-            !*watchable.borrow(),
+            !state.borrow().is_watchable(),
             "the display that the account got since needs the person at the computer"
         );
         shared.set(true);
-        assert!(*watchable.borrow());
+        assert!(state.borrow().is_watchable());
     }
 }

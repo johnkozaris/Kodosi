@@ -205,7 +205,7 @@ impl Runtime {
                 }
                 let access = screen.access().await;
                 Ok::<_, Text>(json!({
-                    "allowed": *screen.allowed().borrow(),
+                    "allowed": screen.is_allowed(),
                     "available": screen.shares_a_display().await,
                     "access": access,
                 }))

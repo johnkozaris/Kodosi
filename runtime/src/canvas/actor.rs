@@ -20,7 +20,7 @@ use super::{
     engine::BrowserHost,
     files::{self, Files, Showing, Stamp, key_of},
     render,
-    screen::ScreenHost,
+    screen::{ScreenHost, ScreenState},
     viewers::not_the_owner,
 };
 use crate::desktop::Viewer;
@@ -180,8 +180,7 @@ impl CanvasHandle {
             browser: None,
             retiring_browser: None,
             screen: services.screen.clone(),
-            watchable: services.screen.watchable(),
-            available: services.screen.availability(),
+            screen_state: services.screen.state(),
             screen_shown: false,
             screen_back: false,
             open: None,
@@ -215,8 +214,8 @@ impl CanvasHandle {
         self.state.clone()
     }
 
-    pub(crate) fn screen_availability(&self) -> watch::Receiver<bool> {
-        self.screen.availability()
+    pub(crate) fn screen_state(&self) -> watch::Receiver<ScreenState> {
+        self.screen.state()
     }
 
     pub(crate) fn current(&self) -> Option<Canvas> {
@@ -485,8 +484,7 @@ struct Actor {
     browser: Option<(Arc<Browser>, browser::Updates)>,
     retiring_browser: Option<CancellationToken>,
     screen: ScreenHost,
-    watchable: watch::Receiver<bool>,
-    available: watch::Receiver<bool>,
+    screen_state: watch::Receiver<ScreenState>,
     screen_shown: bool,
     screen_back: bool,
     open: Option<CanvasOpen>,
@@ -524,12 +522,7 @@ impl Actor {
                         tokio::spawn(async move { browser.change_profile().await });
                     }
                 }
-                changed = self.watchable.changed() => {
-                    if changed.is_ok() {
-                        self.publish();
-                    }
-                }
-                changed = self.available.changed(), if self.screen_back => {
+                changed = self.screen_state.changed() => {
                     if changed.is_ok() {
                         self.bring_back_screen();
                         self.publish();
@@ -576,7 +569,7 @@ impl Actor {
             items: self.files.items(),
             browser: self.browser.as_ref().map(|(_, updates)| updates.snapshot()),
             screen: self.screen_shown.then(|| CanvasScreen {
-                shared: *self.watchable.borrow(),
+                shared: self.screen.can_watch(),
             }),
             open: self.open.as_ref().filter(shows).cloned(),
             change: self.change.as_ref().filter(shows).cloned(),
@@ -807,7 +800,7 @@ impl Actor {
     }
 
     fn bring_back_screen(&mut self) {
-        if self.screen_back && *self.available.borrow_and_update() {
+        if self.screen_back && self.screen_state.borrow().is_available() {
             self.screen_back = false;
             self.screen_shown = true;
         }

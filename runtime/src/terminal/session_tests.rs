@@ -412,7 +412,7 @@ fn real_terminal() -> (LocalActor, tempfile::TempDir) {
         canvas_state: canvas.state(),
         canvas_due: false,
         published_canvas: CanvasView::default(),
-        screen_available: watch::channel(false).1,
+        screen_state: watch::channel(ScreenState::default()).1,
         chat_linked: chat.linked(),
         published_chat: (None, 0, None),
         chat,

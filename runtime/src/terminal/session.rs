@@ -28,7 +28,7 @@ use super::{
 };
 use crate::{
     Error, Result,
-    canvas::{Canvas, CanvasHandle, CanvasView},
+    canvas::{Canvas, CanvasHandle, CanvasView, screen::ScreenState},
     chat::{ChatHandle, SessionChat},
     network::{CheckpointCut, FileUse, HostFile, HostRequest, PublishedFrame, TerminalControl},
     text::Text,
@@ -210,7 +210,7 @@ impl TerminalSession {
         let (completed, completion) = watch::channel(None);
         let input_budget = Arc::new(Semaphore::new(MOST_WAITING_INPUT));
         let canvas_state = canvas.state();
-        let screen_available = canvas.screen_availability();
+        let screen_state = canvas.screen_state();
         let session = Self {
             incarnation_id,
             process: kodosi_os::process::Identity::of(pty.child_pid()),
@@ -271,7 +271,7 @@ impl TerminalSession {
             canvas_state,
             canvas_due: false,
             published_canvas: CanvasView::default(),
-            screen_available,
+            screen_state,
             chat_linked: chat.linked(),
             published_chat: (None, 0, None),
             chat,
@@ -765,7 +765,7 @@ struct LocalActor {
     canvas_state: watch::Receiver<Canvas>,
     canvas_due: bool,
     published_canvas: CanvasView,
-    screen_available: watch::Receiver<bool>,
+    screen_state: watch::Receiver<ScreenState>,
     chat: ChatHandle,
     chat_linked: watch::Receiver<Option<ChatAgent>>,
     published_chat: (Option<TerminalFace>, u8, Option<AgentRuns>),
@@ -829,7 +829,7 @@ impl LocalActor {
             status: self.status.summary(),
             context: self.published_context.clone(),
             canvas: self.canvas.current().map(Box::new),
-            screen_available: *self.screen_available.borrow(),
+            screen_available: self.screen_state.borrow().is_available(),
             face: self.face(),
             helpers: self.helpers(),
             look: self.look,
@@ -959,8 +959,8 @@ impl LocalActor {
     }
 
     fn publish_screen(&mut self) {
-        if self.screen_available.has_changed().unwrap_or(false) {
-            self.screen_available.mark_unchanged();
+        if self.screen_state.has_changed().unwrap_or(false) {
+            self.screen_state.mark_unchanged();
             self.metadata_dirty = true;
         }
     }
@@ -2312,7 +2312,7 @@ impl LocalActor {
                     false
                 }
                 changed = self.host_look.changed(), if look_open => { if changed.is_ok() { self.follow_look().await; } else { look_open = false; } false }
-                changed = self.screen_available.changed(), if screen_open => { if changed.is_ok() { self.metadata_dirty = true; } else { screen_open = false; } false }
+                changed = self.screen_state.changed(), if screen_open => { if changed.is_ok() { self.metadata_dirty = true; } else { screen_open = false; } false }
                 transfer = self.reader.transfer(&mut buffer, input.as_deref()) => match transfer {
                     Ok(Transfer::Read(0)) => break text!("The session ended."),
                     Ok(Transfer::Read(count)) => {

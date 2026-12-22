@@ -123,7 +123,7 @@ impl Session {
             let current = catalog.borrow_and_update();
             (current.interruption, current.physical)
         };
-        let mut watchable = self.host.0.screen.watchable();
+        let mut screen = self.host.0.screen.state();
         tokio::spawn(async move {
             let mut tick = tokio::time::interval(Duration::from_secs(1));
             tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
@@ -135,7 +135,7 @@ impl Session {
                         session.stop(Some(&id),reason);
                         break
                     },
-                    result = watchable.changed() => if result.is_err() { session.stop(Some(&id),"refused"); break },
+                    result = screen.changed() => if result.is_err() { session.stop(Some(&id),"refused"); break },
                     _ = tick.tick() => {}
                 }
                 let (interrupted, local, obstructed, last_input, watchers, stopped) = {

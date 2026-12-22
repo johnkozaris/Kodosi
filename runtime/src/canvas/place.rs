@@ -4,7 +4,7 @@ use tokio::sync::{broadcast, mpsc, watch};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
-use super::{Canvas, CanvasHandle, Viewers};
+use super::{Canvas, CanvasHandle, Viewers, screen::ScreenState};
 use crate::{
     network::{FileUse, HostFile, HostRequest, PublishedFrame, TerminalControl},
     terminal::{SessionChange, TerminalMetadata},
@@ -37,7 +37,7 @@ impl Place {
             id,
             folder,
             shown: canvas.state(),
-            screen_available: canvas.screen_availability(),
+            screen_state: canvas.screen_state(),
             viewers: Viewers::of(canvas.clone()),
             canvas: canvas.clone(),
             requests,
@@ -71,7 +71,7 @@ struct Actor {
     folder: PathBuf,
     canvas: CanvasHandle,
     shown: watch::Receiver<Canvas>,
-    screen_available: watch::Receiver<bool>,
+    screen_state: watch::Receiver<ScreenState>,
     viewers: Viewers,
     requests: mpsc::Receiver<HostRequest>,
     output: broadcast::Sender<PublishedFrame>,
@@ -97,7 +97,7 @@ impl Actor {
                     self.untold = true;
                     self.publish();
                 }
-                Ok(()) = self.screen_available.changed() => self.publish(),
+                Ok(()) = self.screen_state.changed() => self.publish(),
                 room = telling.reserve(), if self.untold => {
                     let Ok(room) = room else { break };
                     self.untold = false;
@@ -115,7 +115,7 @@ impl Actor {
         drop(self.output.send(PublishedFrame::Metadata(TerminalMetadata {
             directory: Some(self.folder.to_string_lossy().into_owned()),
             canvas: self.canvas.current().map(Box::new),
-            screen_available: *self.screen_available.borrow(),
+            screen_available: self.screen_state.borrow().is_available(),
             ..TerminalMetadata::default()
         })));
     }
