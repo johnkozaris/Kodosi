@@ -20,9 +20,9 @@ impl BackendClient {
             body["environment"] = json!(environment);
         }
         available(
-            self.inner
-                .http
-                .device(Method::PUT, PUSH_TOKEN, &credentials, Some(body))
+            credentials
+                .device()
+                .tell(Method::PUT, PUSH_TOKEN, body)
                 .await,
         )
     }
@@ -64,17 +64,17 @@ impl BackendClient {
             return Ok(());
         }
         available(
-            self.inner
-                .http
-                .device(Method::DELETE, PUSH_TOKEN, credentials, None)
+            credentials
+                .device()
+                .tell(Method::DELETE, PUSH_TOKEN, Value::Null)
                 .await,
         )
     }
 }
 
-fn available(result: Result<Value>) -> Result<()> {
+fn available(result: Result<()>) -> Result<()> {
     match result {
-        Ok(_) | Err(Error::Backend { status: 404, .. }) => Ok(()),
-        Err(error) => Err(error),
+        Err(Error::Backend { status: 404, .. }) => Ok(()),
+        result => result,
     }
 }

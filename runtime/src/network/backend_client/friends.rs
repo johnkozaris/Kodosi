@@ -46,12 +46,7 @@ impl BackendClient {
             || "api/me/friend-list".to_owned(),
             |after| format!("api/me/friend-list?after={after}"),
         );
-        match self
-            .inner
-            .http
-            .device(Method::GET, &path, credentials, None)
-            .await
-        {
+        match credentials.device().get(&path).await {
             Ok(stored) => Ok(Some(stored)),
             Err(Error::Backend { status: 404, .. }) => Ok(None),
             Err(error) => Err(error),
@@ -103,11 +98,7 @@ impl BackendClient {
         {
             return Err(broken());
         }
-        let bundle: IdentityBundle = self
-            .inner
-            .http
-            .bearer(Method::GET, "api/me/identity", &credentials.token, None)
-            .await?;
+        let bundle = self.own_bundle(credentials).await?;
         let own = self.verify_bundle(&bundle, None).await?;
         let removed = self
             .inner
@@ -163,15 +154,7 @@ impl BackendClient {
             &credentials.keys.device_id,
             credentials.keys.signing_key(),
         )?;
-        let _response: Value = self
-            .inner
-            .http
-            .device(
-                Method::PUT,
-                "api/me/friend-list",
-                credentials,
-                Some(json!({"expectedRevision":expected,"revision":head.revision,"body":signed.body,"signature":signed.signature})),
-            )
+        credentials.device().tell(Method::PUT, "api/me/friend-list", json!({"expectedRevision":expected,"revision":head.revision,"body":signed.body,"signature":signed.signature}))
             .await?;
         self.inner
             .state
@@ -290,13 +273,10 @@ impl BackendClient {
         user_id: &str,
         known: Option<&str>,
     ) -> Result<Option<(IdentityBundle, String)>> {
-        let fresh: Option<(IdentityBundle, String)> = self
-            .inner
-            .http
-            .tagged(
+        let fresh: Option<(IdentityBundle, String)> = credentials
+            .device()
+            .changed(
                 &format!("api/users/{}/identity", path_segment(user_id)?),
-                credentials,
-                true,
                 known,
             )
             .await?;
@@ -520,11 +500,7 @@ impl BackendClient {
             tracing::warn!(%error, "the friends were not listed again after starting fresh");
         }
         let (friends, requests) = self.friend_directory(&credentials).await?;
-        let blocked: Value = self
-            .inner
-            .http
-            .device(Method::GET, "api/friends/blocked", &credentials, None)
-            .await?;
+        let blocked: Value = credentials.device().get("api/friends/blocked").await?;
         let (list, _) = self.sync_friends(&credentials).await?;
         let unfixed = {
             let pins = self.inner.pins.lock().map_err(|_| Error::Closed)?;
@@ -588,16 +564,8 @@ impl BackendClient {
     }
 
     async fn friend_directory(&self, credentials: &Credentials) -> Result<(Vec<Value>, Value)> {
-        let friends = self
-            .inner
-            .http
-            .device(Method::GET, "api/friends", credentials, None)
-            .await?;
-        let requests = self
-            .inner
-            .http
-            .device(Method::GET, "api/friends/requests", credentials, None)
-            .await?;
+        let friends = credentials.device().get("api/friends").await?;
+        let requests = credentials.device().get("api/friends/requests").await?;
         Ok((friends, requests))
     }
 
@@ -669,24 +637,21 @@ impl BackendClient {
                 format!("api/friends/requests/{}/{action}", path_segment(handle)?),
             ),
         };
-        let _response: Value = self
-            .inner
-            .http
-            .device(method, &path, credentials, None)
+        credentials
+            .device()
+            .tell(method, &path, Value::Null)
             .await?;
         Ok(())
     }
 
     pub(crate) async fn check_friend_request(&self, handle: &str) -> Result<String> {
         let credentials = self.credentials()?;
-        let person: Value = self
-            .inner
-            .http
-            .device(
+        let person: Value = credentials
+            .device()
+            .ask(
                 Method::POST,
                 "api/friends/requests",
-                &credentials,
-                Some(json!({"username":handle,"check":true})),
+                json!({"username":handle,"check":true}),
             )
             .await?;
         Ok(wire::id(&person, "userId")?.to_string())
@@ -702,11 +667,7 @@ impl BackendClient {
             if !credentials.enrolled {
                 return Err(Error::EnrollmentRequired);
             }
-            let profile: Value = self
-                .inner
-                .http
-                .bearer(Method::GET, "api/me", &credentials.token, None)
-                .await?;
+            let profile: Value = credentials.person().get("api/me").await?;
             let own = self
                 .fetch_identity_with(&credentials, &credentials.user_id)
                 .await?;
@@ -718,15 +679,9 @@ impl BackendClient {
         let typed = wire::text(args, "username")?;
         if operation == "friends.report" {
             let body = json!({"username":typed,"note":args.get("note").and_then(Value::as_str).unwrap_or_default()});
-            let _response: Value = self
-                .inner
-                .http
-                .device(
-                    Method::POST,
-                    "api/friends/reports",
-                    &credentials,
-                    Some(body),
-                )
+            credentials
+                .device()
+                .tell(Method::POST, "api/friends/reports", body)
                 .await?;
             return Ok(Vec::new());
         }
@@ -884,15 +839,9 @@ impl BackendClient {
             self.friend_request(credentials, "accept", asked).await?;
             return Ok(Befriended::Accepted);
         }
-        let _response: Value = self
-            .inner
-            .http
-            .device(
-                Method::POST,
-                "api/friends/requests",
-                credentials,
-                Some(json!({"userId":user})),
-            )
+        credentials
+            .device()
+            .tell(Method::POST, "api/friends/requests", json!({"userId":user}))
             .await?;
         self.keep_friend(credentials, user, &handle, root).await?;
         Ok(Befriended::Requested)

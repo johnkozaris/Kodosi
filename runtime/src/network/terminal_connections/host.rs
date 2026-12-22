@@ -294,10 +294,9 @@ async fn current_publication(
                 &credentials.keys.device_id,
                 None,
             );
-            let dto: SessionDto = network
-                .inner
-                .http
-                .device(Method::POST, "api/sessions", credentials, Some(body))
+            let dto: SessionDto = credentials
+                .device()
+                .ask(Method::POST, "api/sessions", body)
                 .await?;
             if !info.matches(&dto, credentials) {
                 return Err(Error::Stale);

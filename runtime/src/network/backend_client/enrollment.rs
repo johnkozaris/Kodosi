@@ -252,29 +252,12 @@ impl BackendClient {
     }
 
     async fn request_reset(&self, credentials: &Credentials) -> Result<Option<PendingReset>> {
-        self.inner
-            .http
-            .bearer(
-                Method::POST,
-                "api/me/identity/reset",
-                &credentials.token,
-                Some(json!({"deviceId":credentials.keys.device_id,"deviceLabel":host_label(),"signingPublicKey":BASE64.encode(credentials.keys.signing_public())})),
-            )
+        credentials.person().ask(Method::POST, "api/me/identity/reset", json!({"deviceId":credentials.keys.device_id,"deviceLabel":host_label(),"signingPublicKey":BASE64.encode(credentials.keys.signing_public())}))
             .await
     }
 
     async fn pending_reset(&self, credentials: &Credentials) -> Result<Option<PendingReset>> {
-        match self
-            .inner
-            .http
-            .bearer(
-                Method::GET,
-                "api/me/identity/reset",
-                &credentials.token,
-                None,
-            )
-            .await
-        {
+        match credentials.person().get("api/me/identity/reset").await {
             Ok(reset) => Ok(Some(reset)),
             Err(Error::Backend { status: 404, .. }) => Ok(None),
             Err(error) => Err(error),
@@ -283,14 +266,12 @@ impl BackendClient {
 
     pub(super) async fn cancel_reset(&self, reset: &str) -> Result<()> {
         let credentials = self.credentials()?;
-        let _response: Value = self
-            .inner
-            .http
-            .bearer(
+        credentials
+            .person()
+            .tell(
                 Method::DELETE,
                 &format!("api/me/identity/reset/{}", path_segment(reset)?),
-                &credentials.token,
-                None,
+                Value::Null,
             )
             .await?;
         Ok(())
@@ -345,7 +326,7 @@ impl BackendClient {
         })
         .await
         .map_err(|_| Error::Closed)??;
-        let link:Value=self.inner.http.bearer(Method::POST,"api/devices/link/init",&credentials.token,Some(json!({"deviceId":credentials.keys.device_id,"deviceLabel":label,"signingPublicKey":BASE64.encode(credentials.keys.signing_public()),"nonce":BASE64.encode(nonce),"proof":BASE64.encode(proof)}))).await?;
+        let link:Value=credentials.person().ask(Method::POST, "api/devices/link/init", json!({"deviceId":credentials.keys.device_id,"deviceLabel":label,"signingPublicKey":BASE64.encode(credentials.keys.signing_public()),"nonce":BASE64.encode(nonce),"proof":BASE64.encode(proof)})).await?;
         self.inner.state.lock().await.link = Some(PendingLink {
             device_code: wire::text(&link, "deviceCode")?.to_owned(),
             request_id: wire::text(&link, "requestId")?.to_owned(),
@@ -357,27 +338,22 @@ impl BackendClient {
     }
 
     async fn link_requests(&self, credentials: &Credentials) -> Result<Vec<LinkRequest>> {
-        self.inner
-            .http
-            .device(Method::GET, "api/devices/link/requests", credentials, None)
-            .await
+        credentials.device().get("api/devices/link/requests").await
     }
 
     pub(super) async fn cancel_link(&self) -> Result<()> {
         let credentials = self.credentials()?;
         let link = self.inner.state.lock().await.link.clone();
         if let Some(link) = link {
-            let _response: Value = self
-                .inner
-                .http
-                .bearer(
+            credentials
+                .person()
+                .tell(
                     Method::DELETE,
                     &format!(
                         "api/devices/link/requests/{}",
                         path_segment(&link.request_id)?
                     ),
-                    &credentials.token,
-                    None,
+                    Value::Null,
                 )
                 .await?;
             self.inner.state.lock().await.link = None;
@@ -431,14 +407,12 @@ impl BackendClient {
                 resolved("expired");
                 return Ok(());
             }
-            let result: Value = self
-                .inner
-                .http
-                .bearer(
+            let result: Value = credentials
+                .person()
+                .ask(
                     Method::POST,
                     "api/devices/link/poll",
-                    &credentials.token,
-                    Some(json!({"deviceCode":link.device_code})),
+                    json!({"deviceCode":link.device_code}),
                 )
                 .await?;
             match wire::text(&result, "state")? {
@@ -501,21 +475,14 @@ impl BackendClient {
         result: &Value,
     ) -> Result<()> {
         let proof = wire::decode_b64(result, "approvalProof", PROOF_LEN)?;
-        let bundle: IdentityBundle = self
-            .inner
-            .http
-            .bearer(Method::GET, "api/me/identity", &credentials.token, None)
-            .await?;
-        self.check_credentials(credentials)?;
+        let bundle = self.own_bundle(credentials).await?;
         let root = bundle.root()?;
-        if bundle.user_id != credentials.user_id
-            || !link.key.proves_approval(
-                &credentials.user_id,
-                &credentials.keys.device_id,
-                &root,
-                &proof,
-            )?
-        {
+        if !link.key.proves_approval(
+            &credentials.user_id,
+            &credentials.keys.device_id,
+            &root,
+            &proof,
+        )? {
             return Err(Error::Trust(text!(
                 "The approval did not come from a device that has your code. Request approval again."
             )));
@@ -524,14 +491,12 @@ impl BackendClient {
         if !device_identity::device_enrolled(&verified, credentials) {
             return Err(untrusted("Approval contained another device's keys."));
         }
-        let _response: Value = self
-            .inner
-            .http
-            .bearer(
+        credentials
+            .person()
+            .tell(
                 Method::POST,
                 "api/devices/link/ack",
-                &credentials.token,
-                Some(json!({"deviceCode":link.device_code,"deviceId":credentials.keys.device_id})),
+                json!({"deviceCode":link.device_code,"deviceId":credentials.keys.device_id}),
             )
             .await?;
         Ok(())
@@ -727,15 +692,9 @@ impl BackendClient {
         )?;
         body["requestId"] = json!(pending.request_id);
         body["approvalProof"] = json!(BASE64.encode(approval));
-        let _response: Value = self
-            .inner
-            .http
-            .device(
-                Method::POST,
-                "api/devices/link/approve",
-                credentials,
-                Some(body),
-            )
+        credentials
+            .device()
+            .tell(Method::POST, "api/devices/link/approve", body)
             .await?;
         if let Err(error) = self.fetch_identity(&credentials.user_id).await {
             tracing::warn!(%error, "the devices were not read after an approval; they will be read again");

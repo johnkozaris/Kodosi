@@ -1,4 +1,6 @@
 use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64};
+#[cfg(feature = "host")]
+use reqwest::Method;
 use serde_json::{Value, json};
 
 use super::{BackendClient, Credentials, Result, SessionDto, crypto};
@@ -31,10 +33,9 @@ impl BackendClient {
             "api/sessions/{}/close-request?incarnationId={}",
             dto.id, dto.incarnation_id
         );
-        let _response: Value = self
-            .inner
-            .http
-            .device(reqwest::Method::DELETE, &path, credentials, None)
+        credentials
+            .device()
+            .tell(Method::DELETE, &path, Value::Null)
             .await?;
         Ok(())
     }

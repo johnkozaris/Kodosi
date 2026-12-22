@@ -23,8 +23,7 @@ impl BackendClient {
             credentials.keys.project_public(),
         )?;
         let signature = crypto::sign(credentials.keys.signing_key(), &proof)?;
-        let _response: Value = self.inner.http.device(Method::PUT, "api/me/project-key", credentials,
-            Some(json!({"publicKey":BASE64.encode(credentials.keys.project_public()),"signature":BASE64.encode(signature)}))).await?;
+        credentials.device().tell(Method::PUT, "api/me/project-key", json!({"publicKey":BASE64.encode(credentials.keys.project_public()),"signature":BASE64.encode(signature)})).await?;
         let mut cache = self.inner.projects.lock().await;
         let current = self.credentials()?;
         if current.generation != credentials.generation
@@ -73,15 +72,9 @@ impl BackendClient {
                 "The project owner needs to open this project once to prepare its conversation.",
             ));
         }
-        let detail: Value = self
-            .inner
-            .http
-            .device(
-                Method::GET,
-                &format!("api/projects/{project}"),
-                credentials,
-                None,
-            )
+        let detail: Value = credentials
+            .device()
+            .get(&format!("api/projects/{project}"))
             .await?;
         let mut users = participants.to_vec();
         if users.is_empty() {
@@ -133,15 +126,9 @@ impl BackendClient {
             &recipients,
             &project_crypto::secret()?,
         )?;
-        let result = self
-            .inner
-            .http
-            .device::<Value>(
-                Method::PUT,
-                &format!("api/projects/{project}/keys"),
-                credentials,
-                Some(body),
-            )
+        let result = credentials
+            .device()
+            .tell(Method::PUT, &format!("api/projects/{project}/keys"), body)
             .await;
         if !matches!(result, Err(Error::Backend { status: 409, .. })) {
             result?;
@@ -209,15 +196,9 @@ impl BackendClient {
                 .states
                 .last_key_value()
                 .map_or(0, |(version, _)| *version);
-            let history: KeyHistory = self
-                .inner
-                .http
-                .device(
-                    Method::GET,
-                    &format!("api/projects/{project}/keys?afterVersion={after}"),
-                    credentials,
-                    None,
-                )
+            let history: KeyHistory = credentials
+                .device()
+                .get(&format!("api/projects/{project}/keys?afterVersion={after}"))
                 .await?;
             if history.version < after {
                 return Err(invalid("The server returned an older project."));
@@ -599,15 +580,9 @@ impl BackendClient {
                 }
                 return Ok(());
             };
-            let stored = self
-                .inner
-                .http
-                .device::<Value>(
-                    Method::PUT,
-                    &format!("api/projects/{project}/keys"),
-                    credentials,
-                    Some(body),
-                )
+            let stored = credentials
+                .device()
+                .tell(Method::PUT, &format!("api/projects/{project}/keys"), body)
                 .await;
             attempts += 1;
             match stored {

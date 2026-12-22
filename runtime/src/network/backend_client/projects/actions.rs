@@ -98,14 +98,12 @@ impl BackendClient {
                     .await
                     .sequence(&credentials, project)?
                     .unwrap_or_default();
-                let _cleared: Value = self
-                    .inner
-                    .http
-                    .device(
+                credentials
+                    .device()
+                    .tell(
                         Method::PUT,
                         &format!("api/projects/{project}/cleared"),
-                        &credentials,
-                        Some(json!({"position":position})),
+                        json!({"position":position}),
                     )
                     .await?;
                 self.sync_project(&credentials, project, None).await?;

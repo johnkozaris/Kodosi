@@ -70,15 +70,9 @@ impl BackendClient {
         project: Uuid,
         query: &str,
     ) -> Result<ContentPage> {
-        let page: ContentPage = self
-            .inner
-            .http
-            .device(
-                Method::GET,
-                &format!("api/projects/{project}/content?{query}"),
-                credentials,
-                None,
-            )
+        let page: ContentPage = credentials
+            .device()
+            .get(&format!("api/projects/{project}/content?{query}"))
             .await?;
         self.ensure_project_keys(credentials, project, Some(page.key_version))
             .await?;
@@ -391,13 +385,12 @@ impl BackendClient {
             json!({"expectedVersion": expected, "deviceId": credentials.keys.device_id});
         request["body"] = Value::String(body);
         request["signature"] = Value::String(signature);
-        self.inner
-            .http
-            .device(
+        credentials
+            .device()
+            .ask(
                 Method::PUT,
                 &format!("api/projects/{project}/content/{id}"),
-                credentials,
-                Some(request),
+                request,
             )
             .await
     }
