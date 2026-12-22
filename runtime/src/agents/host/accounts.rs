@@ -1,13 +1,14 @@
+//! The accounts of each agent on this computer: folders beside its usual one, and those that the
+//! person's shell names.
+
 use std::{
     io::Read as _,
     path::{Component, Path, PathBuf},
 };
 
-use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD_INDIFFERENT};
-use serde_json::Value;
-
 use super::{
-    Agent, AgentAccount, AgentCatalog, AgentChoice, AgentInfo, shell::Facts, shell_word, usage,
+    Agent, AgentAccount, AgentCatalog, AgentChoice, AgentInfo, AgentPick, shell::Facts, shell_word,
+    start::lacks,
 };
 use crate::text::Text;
 
@@ -20,8 +21,9 @@ pub(super) fn catalog(home: &Path, facts: &Facts) -> AgentCatalog {
         agents: Agent::ALL
             .into_iter()
             .map(|agent| {
-                let installed =
-                    facts.executable(agent.program()).is_some() || facts.defines(agent.program());
+                let known = agent.known();
+                let installed = facts.has(agent.program());
+                let outputs = known.output.choices();
                 AgentInfo {
                     agent,
                     program: agent.program().to_owned(),
@@ -31,14 +33,18 @@ pub(super) fn catalog(home: &Path, facts: &Facts) -> AgentCatalog {
                     } else {
                         Vec::new()
                     },
-                    install: install(agent).to_owned(),
-                    adds_accounts: cfg!(unix) && agent.home().is_some(),
-                    reports_usage: usage::reports(agent),
-                    permissions: agent.permissions(),
-                    outputs: agent.outputs(),
-                    default_permissions: agent.default_permissions(),
-                    default_output: agent.default_output(),
-                    fast: agent.has_fast(),
+                    install: known.install.to_owned(),
+                    adds_accounts: cfg!(unix) && known.home.is_some(),
+                    reports_usage: known.plan.is_some(),
+                    permissions: known.permissions.choices(),
+                    outputs: if outputs.len() > 1 {
+                        outputs
+                    } else {
+                        Vec::new()
+                    },
+                    default_permissions: known.usual_permissions,
+                    default_output: known.usual_output(),
+                    fast: !known.fast.starts.is_empty(),
                     chat: agent.has_chat(),
                     own_chat: agent.runs_in_chat(),
                     dosi: crate::dosi::runs_on(agent),
@@ -51,7 +57,7 @@ pub(super) fn catalog(home: &Path, facts: &Facts) -> AgentCatalog {
 
 fn accounts(home: &Path, facts: &Facts, agent: Agent) -> Vec<AgentAccount> {
     let program = agent.program();
-    let Some((usual, variable)) = agent.home() else {
+    let Some((usual, variable)) = agent.known().home else {
         return vec![AgentAccount {
             name: program.to_owned(),
             command: program.to_owned(),
@@ -73,42 +79,83 @@ fn accounts(home: &Path, facts: &Facts, agent: Agent) -> Vec<AgentAccount> {
             .map(|path| (folder_name(&path, usual, program), path)),
     );
     others.sort();
-    let mut folders = vec![chosen.clone()];
-    let mut names = vec!["default".to_owned()];
-    let mut accounts = Vec::new();
+    let mut accounts = vec![account(agent, home, "default", program, &chosen)];
+    let mut folders = vec![chosen];
     for (name, path) in others {
-        if folders.contains(&path) {
+        let command = home_command(variable, &path, program);
+        let Some(command) = command.filter(|_| !folders.contains(&path)) else {
             continue;
-        }
-        if let Some(command) = home_command(variable, &path, program) {
-            let name = unique(&names, &name);
-            accounts.push(account(agent, home, &name, &command, &path));
-            names.push(name);
-            folders.push(path);
-        }
+        };
+        let taken = |name: &String| accounts.iter().any(|account| &account.name == name);
+        let numbered = (2..).map(|number| format!("{name}-{number}"));
+        let mut names = std::iter::once(name.clone()).chain(numbered);
+        let name = names.find(|name| !taken(name)).unwrap_or_default();
+        accounts.push(account(agent, home, &name, &command, &path));
+        folders.push(path);
     }
-    accounts.sort_by(|left, right| left.name.cmp(&right.name));
-    accounts.insert(0, account(agent, home, "default", program, &chosen));
+    accounts[1..].sort_by(|left, right| left.name.cmp(&right.name));
     accounts
 }
 
-fn unique(taken: &[String], name: &str) -> String {
-    let mut candidate = name.to_owned();
-    let mut number = 1;
-    while taken.contains(&candidate) {
-        number += 1;
-        candidate = format!("{name}-{number}");
-    }
-    candidate
-}
-
 fn account(agent: Agent, home: &Path, name: &str, command: &str, folder: &Path) -> AgentAccount {
+    let identity = (agent.known().identity)(home, folder).filter(|identity| {
+        !identity.is_empty() && identity.len() <= 256 && !identity.chars().any(char::is_control)
+    });
     AgentAccount {
         name: name.to_owned(),
         command: command.to_owned(),
-        identity: identity(agent, home, folder),
+        identity,
         folder: Some(tilde(folder, home)),
     }
+}
+
+impl AgentCatalog {
+    pub(crate) fn info(&self, agent: Agent) -> Option<&AgentInfo> {
+        self.agents.iter().find(|info| info.agent == agent)
+    }
+}
+
+impl AgentInfo {
+    pub(crate) fn account_named(&self, name: &str) -> Result<&AgentAccount, String> {
+        let mut accounts = self.accounts.iter();
+        accounts
+            .find(|account| account.name == name)
+            .ok_or_else(|| {
+                let names: Vec<_> = self.accounts.iter().map(|own| own.name.as_str()).collect();
+                lacks(
+                    self.agent,
+                    &format!("account named {name}"),
+                    "Accounts",
+                    &names,
+                )
+            })
+    }
+
+    /// The account that the person picked last, while it is there.
+    pub(super) fn usual_account(&self, pick: &AgentPick) -> Option<&AgentAccount> {
+        let mut accounts = self.accounts.iter();
+        let picked = accounts.find(|own| Some(&own.name) == pick.account.as_ref());
+        picked.or_else(|| self.accounts.first())
+    }
+}
+
+impl AgentAccount {
+    pub(crate) fn folder_in(&self, home: &Path) -> Option<PathBuf> {
+        let folder = self.folder.as_deref()?;
+        Some(folder.strip_prefix('~').map_or_else(
+            || folder.into(),
+            |rest| home.join(rest.trim_start_matches(['/', '\\'])),
+        ))
+    }
+}
+
+/// The command that starts the agent with the account in this folder.
+pub(crate) fn account_command(agent: Agent, home: &Path, folder: &Path) -> String {
+    let another = agent.known().home;
+    another
+        .filter(|(usual, _)| folder != home.join(usual))
+        .and_then(|(_, variable)| home_command(variable, folder, agent.program()))
+        .unwrap_or_else(|| agent.program().to_owned())
 }
 
 pub(super) fn place(accounts: &[AgentAccount], home: &Path, folder: &Path) -> usize {
@@ -149,7 +196,7 @@ fn folder_name(path: &Path, usual: &str, program: &str) -> String {
     name
 }
 
-pub(super) fn home_command(variable: &str, path: &Path, program: &str) -> Option<String> {
+fn home_command(variable: &str, path: &Path, program: &str) -> Option<String> {
     if cfg!(windows) {
         return None;
     }
@@ -158,24 +205,17 @@ pub(super) fn home_command(variable: &str, path: &Path, program: &str) -> Option
 }
 
 fn referenced_home(text: &str, home: &Path, variable: &str) -> Option<PathBuf> {
-    let key = format!("{variable}=");
-    let names_another = |index: usize| {
-        text[..index]
-            .chars()
-            .next_back()
-            .is_some_and(|before| before.is_alphanumeric() || matches!(before, '_' | '$'))
-    };
-    text.match_indices(&key).find_map(|(index, _)| {
-        if names_another(index) {
-            return None;
-        }
-        let value = &text[index + key.len()..];
-        let value = match text[..index].chars().next_back() {
+    let assignment = format!("{variable}=");
+    let found = text.match_indices(&assignment).map(|(at, key)| {
+        let (before, value) = (&text[..at], &text[at + key.len()..]);
+        match before.chars().next_back() {
+            Some('_' | '$') => None,
+            Some(letter) if letter.is_alphanumeric() => None,
             Some(quote @ ('"' | '\'')) => value.split(quote).next(),
             _ => word(value),
-        };
-        expand(value?, home)
-    })
+        }
+    });
+    found.flatten().find_map(|value| expand(value, home))
 }
 
 fn word(text: &str) -> Option<&str> {
@@ -228,69 +268,21 @@ fn sibling_homes(home: &Path, agent: Agent, folder: &str) -> Vec<(String, PathBu
             let path = home.join(&name);
             (path.is_dir()
                 && (is_empty(&path)
-                    || records(agent)
+                    || agent
+                        .known()
+                        .account_files
                         .iter()
-                        .any(|record| path.join(record).is_file())))
+                        .any(|file| path.join(file).is_file())))
             .then_some((suffix, path))
         })
         .collect()
-}
-
-const fn records(agent: Agent) -> &'static [&'static str] {
-    match agent {
-        Agent::Claude => &[".claude.json"],
-        Agent::Codex => &["auth.json", "config.toml", "installation_id"],
-        Agent::Copilot | Agent::Cursor | Agent::Opencode | Agent::Antigravity => &["config.json"],
-    }
 }
 
 fn is_empty(path: &Path) -> bool {
     std::fs::read_dir(path).is_ok_and(|mut entries| entries.next().is_none())
 }
 
-pub(super) fn identity(agent: Agent, home: &Path, path: &Path) -> Option<String> {
-    let identity = match agent {
-        Agent::Claude => {
-            let file = if path == home.join(".claude") {
-                home.join(".claude.json")
-            } else {
-                path.join(".claude.json")
-            };
-            let value: Value = serde_json::from_str(&read(&file)?).ok()?;
-            value
-                .pointer("/oauthAccount/emailAddress")?
-                .as_str()?
-                .to_owned()
-        }
-        Agent::Codex => {
-            let value: Value = serde_json::from_str(&read(&path.join("auth.json"))?).ok()?;
-            let token = value.pointer("/tokens/id_token")?.as_str()?;
-            let claims = URL_SAFE_NO_PAD_INDIFFERENT
-                .decode(token.split('.').nth(1)?)
-                .ok()?;
-            let claims: Value = serde_json::from_slice(&claims).ok()?;
-            claims.get("email")?.as_str()?.to_owned()
-        }
-        Agent::Copilot => {
-            let text = read(&path.join("config.json"))?;
-            let json = text
-                .lines()
-                .filter(|line| !line.trim_start().starts_with("//"))
-                .collect::<Vec<_>>()
-                .join("\n");
-            let value: Value = serde_json::from_str(&json).ok()?;
-            value
-                .pointer("/lastLoggedInUser/login")?
-                .as_str()?
-                .to_owned()
-        }
-        Agent::Cursor | Agent::Opencode | Agent::Antigravity => return None,
-    };
-    (!identity.is_empty() && identity.len() <= 256 && !identity.chars().any(char::is_control))
-        .then_some(identity)
-}
-
-fn read(path: &Path) -> Option<String> {
+pub(super) fn read_text(path: &Path) -> Option<String> {
     let mut text = String::new();
     std::fs::File::open(path)
         .ok()?
@@ -300,35 +292,14 @@ fn read(path: &Path) -> Option<String> {
     Some(text)
 }
 
-pub(super) const fn install(agent: Agent) -> &'static str {
-    if cfg!(windows) {
-        return match agent {
-            Agent::Claude => "irm https://claude.ai/install.ps1 | iex",
-            Agent::Codex => "irm https://chatgpt.com/codex/install.ps1 | iex",
-            Agent::Copilot => "winget install GitHub.Copilot",
-            Agent::Cursor => "irm 'https://cursor.com/install?win32=true' | iex",
-            Agent::Opencode => "npm install -g @opencode/cli@latest --allow-scripts=@opencode/cli",
-            Agent::Antigravity => "irm https://antigravity.google/cli/install.ps1 | iex",
-        };
-    }
-    match agent {
-        Agent::Claude => "curl -fsSL https://claude.ai/install.sh | bash",
-        Agent::Codex => "curl -fsSL https://chatgpt.com/codex/install.sh | sh",
-        Agent::Copilot => "curl -fsSL https://gh.io/copilot-install | bash",
-        Agent::Cursor => "curl https://cursor.com/install -fsS | bash",
-        Agent::Opencode => "curl -fsSL https://opencode.ai/install | bash",
-        Agent::Antigravity => "curl -fsSL https://antigravity.google/cli/install.sh | bash",
-    }
-}
-
 pub(super) fn add(
     home: &Path,
     agent: Agent,
     name: &str,
     taken: &[String],
 ) -> Result<AgentAccount, Text> {
-    let (folder, variable) = agent
-        .home()
+    let home_of = agent.known().home;
+    let (folder, variable) = home_of
         .filter(|_| cfg!(unix))
         .ok_or_else(|| text!("Kodosi cannot add accounts for this agent."))?;
     let name = name
@@ -353,6 +324,8 @@ pub(super) fn add(
         ));
     }
     let path = home.join(format!("{folder}-{name}"));
+    let command = home_command(variable, &path, agent.program())
+        .ok_or_else(|| text!("Kodosi cannot start an agent from this folder."))?;
     create_folder(&path).map_err(|error| {
         if error.kind() == std::io::ErrorKind::AlreadyExists {
             text!("There is already an account named {name}.", name = &name)
@@ -360,8 +333,6 @@ pub(super) fn add(
             Text::plain(format!("Kodosi could not make {}: {error}", path.display()))
         }
     })?;
-    let command = home_command(variable, &path, agent.program())
-        .ok_or_else(|| text!("Kodosi cannot start an agent from this folder."))?;
     Ok(account(agent, home, &name, &command, &path))
 }
 

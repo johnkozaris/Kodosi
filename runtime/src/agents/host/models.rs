@@ -1,137 +1,39 @@
-use std::{path::Path, process::Stdio, time::Duration};
+//! What an agent says about its models when Kodosi runs it, in the form of the launcher.
 
-use serde_json::Value;
-use tokio::io::{AsyncRead, AsyncReadExt as _};
+use std::path::{Path, PathBuf};
 
-use super::{
-    Agent, AgentModel, AgentModels, AgentOption, ModelContext, Runner,
-    server::{COPILOT_SERVER, Process},
-    shell::Facts,
-    shell_word,
-};
-use crate::text::without_escapes;
+use super::{Agent, AgentModel, AgentModels, AgentOption, shell::Facts, shell_word};
 
-const RUN_TIME: Duration = Duration::from_secs(10);
-const MAX_OUTPUT: usize = 4 * 1024 * 1024;
-const MAX_MODELS: usize = 500;
+pub(super) const MOST_MODELS: usize = 500;
 
-const CLAUDE_MODELS: [(&str, &str); 4] = [
-    ("fable", "Fable"),
-    ("opus", "Opus"),
-    ("sonnet", "Sonnet"),
-    ("haiku", "Haiku"),
-];
+/// An agent that Kodosi asks what it has.
+pub(super) struct Cli<'a> {
+    pub facts: &'a Facts,
+    pub home: &'a Path,
+    program: Option<PathBuf>,
+}
 
-pub(super) fn claude_alias(name: &str) -> Option<&'static str> {
-    name.split(|letter: char| !letter.is_alphanumeric())
-        .find_map(|word| {
-            CLAUDE_MODELS
-                .iter()
-                .find(|(_, label)| label.eq_ignore_ascii_case(word))
-        })
-        .map(|(id, _)| *id)
+impl Cli<'_> {
+    pub(super) async fn run(&self, arguments: &[&str]) -> Option<String> {
+        self.facts.run(self.program.as_deref()?, arguments).await
+    }
 }
 
 pub(super) async fn models(facts: &Facts, home: &Path, agent: Agent) -> AgentModels {
-    let program = facts.executable(agent.program());
-    let program = program.as_deref();
-    let (models, efforts) = match agent {
-        Agent::Claude => {
-            let efforts = efforts(run(facts, program, &["--help"]).await.as_deref(), agent);
-            (
-                with_every_effort(fixed(&CLAUDE_MODELS, agent), &efforts),
-                efforts,
-            )
-        }
-        Agent::Codex => codex(run(facts, program, &["debug", "models"]).await.as_deref()),
-        Agent::Copilot => {
-            match copilot_catalog(copilot_server(facts, program, home).await.as_ref()) {
-                (models, efforts) if !models.is_empty() => (models, efforts),
-                _ => {
-                    let (config, help) = tokio::join!(
-                        run(facts, program, &["help", "config"]),
-                        run(facts, program, &["--help"])
-                    );
-                    let efforts = efforts(help.as_deref(), agent);
-                    (
-                        with_every_effort(copilot(config.as_deref()), &efforts),
-                        efforts,
-                    )
-                }
-            }
-        }
-        Agent::Cursor => (
-            cursor(run(facts, program, &["models"]).await.as_deref()),
-            Vec::new(),
-        ),
-        Agent::Opencode => (
-            opencode(run(facts, program, &["models"]).await.as_deref()),
-            Vec::new(),
-        ),
-        Agent::Antigravity => antigravity(run(facts, program, &["models"]).await.as_deref()),
+    let cli = Cli {
+        facts,
+        home,
+        program: facts.executable(agent.program()),
     };
-    AgentModels { models, efforts }
+    (agent.known().models)(&cli).await
 }
 
-pub(super) async fn run(
-    facts: &Facts,
-    program: Option<&Path>,
-    arguments: &[&str],
-) -> Option<String> {
-    let mut command = tokio::process::Command::new(program?);
-    command
-        .args(arguments)
-        .env("NO_COLOR", "1")
-        .env("TERM", "dumb")
-        .env("COPILOT_AUTO_UPDATE", "false")
-        .env("DISABLE_AUTOUPDATER", "1")
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null());
-    if let Some(path) = &facts.path {
-        command.env("PATH", path);
-    }
-    let mut helper = kodosi_os::process::spawn_helper(&mut command).ok()?;
-    let (status, output) = tokio::time::timeout(RUN_TIME, async {
-        let output = bounded_output(helper.child.stdout.as_mut()?).await?;
-        Some((helper.wait().await.ok()?, output))
-    })
-    .await
-    .ok()??;
-    status
-        .success()
-        .then(|| without_escapes(&String::from_utf8_lossy(&output)))
-}
-
-pub(super) async fn bounded_output(stdout: &mut (impl AsyncRead + Unpin)) -> Option<Vec<u8>> {
-    let mut output = Vec::new();
-    stdout
-        .take(MAX_OUTPUT as u64 + 1)
-        .read_to_end(&mut output)
-        .await
-        .ok()?;
-    (output.len() <= MAX_OUTPUT).then_some(output)
-}
-
-async fn copilot_server(facts: &Facts, program: Option<&Path>, home: &Path) -> Option<Value> {
-    let (_, variable) = Agent::Copilot.home()?;
-    let runner = Runner {
-        program: program?.to_owned(),
-        path: facts.path.clone(),
-        variables: facts
-            .variable(variable)
-            .map_or_default(|folder| vec![(variable.to_owned(), folder.to_owned())]),
-    };
-    let mut process = Process::start(Agent::Copilot, &runner, home, COPILOT_SERVER).ok()?;
-    let models = tokio::time::timeout(RUN_TIME, process.request(Agent::Copilot, 1, "models.list"))
-        .await
-        .ok()?
-        .ok();
-    process.finish().await;
-    models
-}
-
-fn model(id: &str, label: &str, agent: Agent, efforts: Vec<String>) -> Option<AgentModel> {
+pub(super) fn model(
+    agent: Agent,
+    id: &str,
+    label: &str,
+    efforts: Vec<String>,
+) -> Option<AgentModel> {
     let label = label.trim();
     if id.len() > 128 || label.len() > 128 || label.chars().any(char::is_control) {
         return None;
@@ -139,331 +41,63 @@ fn model(id: &str, label: &str, agent: Agent, efforts: Vec<String>) -> Option<Ag
     Some(AgentModel {
         id: id.to_owned(),
         label: if label.is_empty() { id } else { label }.to_owned(),
-        argument: format!("{} {}", agent.model_flag(), shell_word(id)?),
+        argument: format!("{} {}", agent.known().model_flag, shell_word(id)?),
         efforts,
         contexts: Vec::new(),
     })
 }
 
-fn fixed(models: &[(&str, &str)], agent: Agent) -> Vec<AgentModel> {
-    models
-        .iter()
-        .filter_map(|(id, label)| model(id, label, agent, Vec::new()))
-        .collect()
-}
-
-fn with_every_effort(mut models: Vec<AgentModel>, efforts: &[AgentOption]) -> Vec<AgentModel> {
-    for model in &mut models {
-        model.efforts = efforts.iter().map(|effort| effort.id.clone()).collect();
-    }
-    models
-}
-
-fn effort(agent: Agent, id: &str) -> Option<AgentOption> {
-    let (flag, start) = agent.effort_flag()?;
-    (!id.is_empty()
-        && id.len() <= 32
-        && id
-            .bytes()
-            .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-'))
-    .then(|| AgentOption {
-        id: id.to_owned(),
-        argument: format!("{flag} {start}{id}"),
+pub(super) fn options(agent: Agent, efforts: &[String]) -> Vec<AgentOption> {
+    let plain = |id: &&String| {
+        !id.is_empty()
+            && id.len() <= 32
+            && id
+                .bytes()
+                .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-')
+    };
+    let flag = agent.known().effort_flag.into_iter();
+    flag.flat_map(|(flag, start)| {
+        efforts.iter().filter(plain).map(move |id| AgentOption {
+            id: id.clone(),
+            argument: format!("{flag} {start}{id}"),
+        })
     })
+    .collect()
 }
 
+/// The efforts that any of the models has, in the order of the models' own lists.
+pub(super) fn every_level(models: &[AgentModel]) -> Vec<String> {
+    let mut levels: Vec<String> = Vec::new();
+    for AgentModel { efforts: own, .. } in models {
+        for (at, level) in own.iter().enumerate() {
+            if !levels.contains(level) {
+                let place = |next: &String| levels.iter().position(|known| known == next);
+                let before = own[at + 1..].iter().find_map(place);
+                levels.insert(before.unwrap_or(levels.len()), level.clone());
+            }
+        }
+    }
+    levels
+}
+
+/// The values that a help text names after a flag: `(low, high)` or `[possible values: low, high]`.
 pub(super) fn listed_values(help: &str, flag: &str) -> Vec<String> {
-    let Some(start) = help
+    let mut lines = help
         .lines()
-        .position(|line| line.trim_start().starts_with(&format!("{flag} ")))
-    else {
-        return Vec::new();
-    };
-    let lines = help.lines().skip(start).collect::<Vec<_>>();
-    let end = lines
-        .iter()
-        .skip(1)
-        .position(|line| line.trim_start().starts_with('-'))
-        .map_or(lines.len(), |end| end + 1);
-    let section = lines[..end].join(" ");
-    let inner = section
-        .split_once("possible values:")
-        .and_then(|(_, rest)| rest.split_once(']'))
-        .map(|(inner, _)| inner)
-        .or_else(|| {
-            section
-                .split_once('(')
-                .and_then(|(_, rest)| rest.split_once(')'))
-                .map(|(inner, _)| inner)
-        });
-    inner.map_or_default(|inner| {
-        inner
-            .split([',', '|'])
-            .map(str::trim)
-            .filter(|value| !value.is_empty())
-            .map(str::to_owned)
-            .collect()
-    })
-}
-
-fn efforts(help: Option<&str>, agent: Agent) -> Vec<AgentOption> {
-    let Some((flag, _)) = agent.effort_flag() else {
-        return Vec::new();
-    };
-    help.map_or_default(|help| listed_values(help, flag))
-        .iter()
-        .filter_map(|id| effort(agent, id))
-        .collect()
-}
-
-pub(super) fn codex(catalog: Option<&str>) -> (Vec<AgentModel>, Vec<AgentOption>) {
-    let Some(catalog) = catalog.and_then(|text| serde_json::from_str::<Value>(text).ok()) else {
-        return (Vec::new(), Vec::new());
-    };
-    let mut entries = catalog
-        .get("models")
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-        .filter(|entry| {
-            entry
-                .get("visibility")
-                .and_then(Value::as_str)
-                .is_none_or(|visibility| visibility == "list")
-        })
-        .collect::<Vec<_>>();
-    entries.sort_by_key(|entry| {
-        entry
-            .get("priority")
-            .and_then(Value::as_i64)
-            .unwrap_or(i64::MAX)
-    });
-    let mut levels: Vec<String> = Vec::new();
-    let models = entries
-        .into_iter()
-        .take(MAX_MODELS)
-        .filter_map(|entry| {
-            let id = entry.get("slug").and_then(Value::as_str)?;
-            let label = entry
-                .get("display_name")
-                .and_then(Value::as_str)
-                .unwrap_or(id);
-            let efforts = entry
-                .get("supported_reasoning_levels")
-                .and_then(Value::as_array)
-                .into_iter()
-                .flatten()
-                .filter_map(|level| {
-                    level
-                        .get("effort")
-                        .or(Some(level))
-                        .and_then(Value::as_str)
-                        .map(str::to_owned)
-                })
-                .collect::<Vec<_>>();
-            for level in &efforts {
-                if !levels.contains(level) {
-                    levels.push(level.clone());
-                }
-            }
-            model(id, label, Agent::Codex, efforts)
-        })
-        .collect();
-    let efforts = levels
-        .iter()
-        .filter_map(|level| effort(Agent::Codex, level))
-        .collect();
-    (models, efforts)
-}
-
-fn copilot_catalog(catalog: Option<&Value>) -> (Vec<AgentModel>, Vec<AgentOption>) {
-    let mut levels: Vec<String> = Vec::new();
-    let models = catalog
-        .and_then(|catalog| catalog.get("models"))
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-        .take(MAX_MODELS)
-        .filter_map(|entry| {
-            let id = entry.get("id").and_then(Value::as_str)?;
-            let label = entry.get("name").and_then(Value::as_str).unwrap_or(id);
-            let efforts = entry
-                .get("supportedReasoningEfforts")
-                .and_then(Value::as_array)
-                .into_iter()
-                .flatten()
-                .filter_map(Value::as_str)
-                .map(str::to_owned)
-                .collect::<Vec<_>>();
-            merge_levels(&mut levels, &efforts);
-            let mut model = model(id, label, Agent::Copilot, efforts)?;
-            model.contexts = copilot_contexts(entry.pointer("/billing/tokenPrices"));
-            Some(model)
-        })
-        .collect();
-    let efforts = levels
-        .iter()
-        .filter_map(|level| effort(Agent::Copilot, level))
-        .collect();
-    (models, efforts)
-}
-
-fn merge_levels(levels: &mut Vec<String>, own: &[String]) {
-    for (at, level) in own.iter().enumerate() {
-        if levels.contains(level) {
-            continue;
-        }
-        let before = own[at + 1..]
-            .iter()
-            .find_map(|next| levels.iter().position(|known| known == next));
-        levels.insert(before.unwrap_or(levels.len()), level.clone());
-    }
-}
-
-fn copilot_contexts(prices: Option<&Value>) -> Vec<ModelContext> {
-    let Some((usual, long)) = prices.and_then(|prices| Some((prices, prices.get("longContext")?)))
-    else {
-        return Vec::new();
-    };
-    let window = |prices: &Value| {
-        prices
-            .get("maxPromptTokens")
-            .and_then(Value::as_u64)
-            .filter(|tokens| *tokens > 0)
-            .map(window_label)
-    };
-    let (Some(usual_window), Some(long_window)) = (window(usual), window(long)) else {
-        return Vec::new();
-    };
-    let costs_more = [
-        "inputPrice",
-        "outputPrice",
-        "cacheReadPrice",
-        "cacheWritePrice",
-    ]
-    .into_iter()
-    .any(|price| {
-        let price = |prices: &Value| prices.get(price).and_then(Value::as_f64);
-        price(long)
-            .zip(price(usual))
-            .is_some_and(|(long, usual)| long > usual)
-    });
-    vec![
-        ModelContext {
-            id: "default".to_owned(),
-            label: usual_window,
-            costs_more: false,
-        },
-        ModelContext {
-            id: "long_context".to_owned(),
-            label: long_window,
-            costs_more,
-        },
-    ]
-}
-
-fn window_label(tokens: u64) -> String {
-    let thousands = (tokens + 500) / 1000;
-    if thousands < 1000 {
-        return format!("{thousands}K");
-    }
-    let hundredths = (tokens + 5_000) / 10_000;
-    let (whole, part) = (hundredths / 100, hundredths % 100);
-    match part {
-        0 => format!("{whole}M"),
-        part if part % 10 == 0 => format!("{whole}.{}M", part / 10),
-        part => format!("{whole}.{part:02}M"),
-    }
-}
-
-pub(super) fn copilot(config: Option<&str>) -> Vec<AgentModel> {
-    let Some(config) = config else {
-        return Vec::new();
-    };
-    config
-        .lines()
-        .skip_while(|line| !line.trim_start().starts_with("`model`:"))
-        .skip(1)
+        .skip_while(|line| !line.trim_start().starts_with(&format!("{flag} ")));
+    let first = lines.next().unwrap_or_default();
+    let more = lines.take_while(|line| !line.trim_start().starts_with('-'));
+    let section = std::iter::once(first)
+        .chain(more)
+        .collect::<Vec<_>>()
+        .join(" ");
+    let between = |start: &str, end: char| Some(section.split_once(start)?.1.split_once(end)?.0);
+    let values = between("possible values:", ']').or_else(|| between("(", ')'));
+    values
+        .unwrap_or_default()
+        .split([',', '|'])
         .map(str::trim)
-        .take_while(|line| line.starts_with("- \""))
-        .filter_map(|line| line.strip_circumfix("- \"", '"'))
-        .take(MAX_MODELS)
-        .filter_map(|id| model(id, id, Agent::Copilot, Vec::new()))
+        .filter(|value| !value.is_empty())
+        .map(str::to_owned)
         .collect()
-}
-
-pub(super) fn cursor(list: Option<&str>) -> Vec<AgentModel> {
-    list.into_iter()
-        .flat_map(str::lines)
-        .filter_map(|line| {
-            let (id, label) = line.trim().split_once(" - ")?;
-            let label = ["(current)", "(default)"]
-                .iter()
-                .fold(label.trim(), |label, mark| {
-                    label.trim_end_matches(mark).trim_end()
-                });
-            if id.contains(char::is_whitespace) {
-                return None;
-            }
-            model(id, label, Agent::Cursor, Vec::new())
-        })
-        .take(MAX_MODELS)
-        .collect()
-}
-
-pub(super) fn opencode(list: Option<&str>) -> Vec<AgentModel> {
-    list.into_iter()
-        .flat_map(str::lines)
-        .map(str::trim)
-        .filter(|line| line.contains('/') && !line.contains(char::is_whitespace))
-        .filter_map(|id| model(id, id, Agent::Opencode, Vec::new()))
-        .take(MAX_MODELS)
-        .collect()
-}
-
-const ANTIGRAVITY_LEVELS: [&str; 5] = ["low", "medium", "high", "xhigh", "max"];
-
-pub(super) fn antigravity(list: Option<&str>) -> (Vec<AgentModel>, Vec<AgentOption>) {
-    let mut models: Vec<AgentModel> = Vec::new();
-    for line in list.into_iter().flat_map(str::lines) {
-        let line = line.trim();
-        let (id, label) = line.split_once(char::is_whitespace).unwrap_or((line, ""));
-        let slug = id.bytes().all(|byte| {
-            byte.is_ascii_lowercase() || byte.is_ascii_digit() || b"-._".contains(&byte)
-        }) && id.contains('-');
-        if !slug {
-            continue;
-        }
-        let (id, level) = match id.rsplit_once('-') {
-            Some((model, level)) if ANTIGRAVITY_LEVELS.contains(&level) => (model, Some(level)),
-            _ => (id, None),
-        };
-        let label = label.trim();
-        let name = level
-            .and_then(|_| label.rsplit_once(" ("))
-            .map_or(label, |(name, _)| name);
-        let level = level.map(str::to_owned);
-        if let Some(known) = models.iter_mut().find(|model| model.id == id) {
-            known.efforts.extend(level);
-        } else if models.len() < MAX_MODELS
-            && let Some(model) = model(id, name, Agent::Antigravity, level.into_iter().collect())
-        {
-            models.push(model);
-        }
-    }
-    let rank = |level: &String| ANTIGRAVITY_LEVELS.iter().position(|known| known == level);
-    for model in &mut models {
-        model.efforts.sort_by_key(rank);
-        model.efforts.dedup();
-    }
-    let efforts = ANTIGRAVITY_LEVELS
-        .iter()
-        .filter(|level| {
-            models
-                .iter()
-                .any(|model| model.efforts.iter().any(|known| known == *level))
-        })
-        .filter_map(|level| effort(Agent::Antigravity, level))
-        .collect();
-    (models, efforts)
 }

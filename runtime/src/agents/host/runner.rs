@@ -1,50 +1,40 @@
-use std::path::Path;
-
-use super::{
-    Agent, AgentAccount, AgentCatalog, Installed, UsageLimit, accounts,
-    manage::{self, AgentManager},
-    shell,
+use std::{
+    ffi::OsString,
+    path::{Path, PathBuf},
 };
 
-pub(super) async fn installed(
-    home: &Path,
-    facts: &shell::Facts,
-    manager: &AgentManager,
-) -> Installed {
-    let (cursor, opencode) = tokio::join!(
-        manager.answer(home, facts, Agent::Cursor, "--help"),
-        manager.installed_version(home, facts, Agent::Opencode)
-    );
-    Installed {
-        cursor_plugins: cursor.is_some_and(|help| help.contains("--plugin-dir")),
-        opencode_version: manage::major_of(opencode.as_deref()),
-    }
-}
+use super::{Agent, AgentAccount, shell, shell::Facts};
 
-pub(super) async fn catalog_from_facts(
-    home: &Path,
-    facts: &shell::Facts,
-    manager: &AgentManager,
-) -> Result<(AgentCatalog, Installed), String> {
-    let folder = home.to_owned();
-    let found = facts.clone();
-    let (catalog, installed) = tokio::join!(
-        tokio::task::spawn_blocking(move || accounts::catalog(&folder, &found)),
-        installed(home, facts, manager)
-    );
-    catalog
-        .map(|catalog| (catalog, installed))
-        .map_err(|error| format!("Agent discovery failed: {error}"))
-}
-
-pub async fn executable(shell: &Path, program: &str) -> Option<std::path::PathBuf> {
-    shell::facts(shell, false).await.executable(program)
-}
-
+/// How Kodosi itself starts the program of an agent with one of its accounts.
 pub(crate) struct Runner {
-    pub program: std::path::PathBuf,
-    pub path: Option<std::ffi::OsString>,
+    pub program: PathBuf,
+    pub path: Option<OsString>,
     pub variables: Vec<(String, String)>,
+}
+
+impl Runner {
+    /// With the account that the person's shell uses.
+    pub(super) fn usual(facts: &Facts, agent: Agent) -> Option<Self> {
+        let runner = Self {
+            program: facts.executable(agent.program())?,
+            path: facts.path.clone(),
+            variables: Vec::new(),
+        };
+        let variable = agent.known().home.map(|(_, variable)| variable);
+        Some(match variable.and_then(|name| facts.variable(name)) {
+            Some(folder) => runner.with_account(agent, folder),
+            None => runner,
+        })
+    }
+
+    pub(super) fn with_account(mut self, agent: Agent, folder: &str) -> Self {
+        let home = agent.known().home;
+        self.variables = home
+            .map(|(_, variable)| (variable.to_owned(), folder.to_owned()))
+            .into_iter()
+            .collect();
+        self
+    }
 }
 
 pub(crate) async fn runner(
@@ -54,58 +44,10 @@ pub(crate) async fn runner(
     account: &AgentAccount,
 ) -> Option<Runner> {
     let facts = shell::facts(shell, false).await;
-    let program = facts.executable(agent.program())?;
-    let variables = match (agent.home(), account.folder_in(home)) {
-        (Some((_, variable)), Some(folder)) if account.command.starts_with("env ") => {
-            vec![(variable.to_owned(), folder.to_string_lossy().into_owned())]
-        }
-        (Some((_, variable)), _) => facts
-            .variable(variable)
-            .map_or_default(|value| vec![(variable.to_owned(), value.to_owned())]),
-        (None, _) => Vec::new(),
-    };
-    Some(Runner {
-        program,
-        path: facts.path,
-        variables,
+    let runner = Runner::usual(&facts, agent)?;
+    let own_folder = account.command.starts_with("env ");
+    Some(match account.folder_in(home).filter(|_| own_folder) {
+        Some(folder) => runner.with_account(agent, &folder.to_string_lossy()),
+        None => runner,
     })
-}
-
-pub(super) async fn add_account(
-    home: &Path,
-    agent: Agent,
-    name: &str,
-    taken: Vec<String>,
-) -> Result<AgentAccount, crate::text::Text> {
-    let home = home.to_owned();
-    let name = name.to_owned();
-    tokio::task::spawn_blocking(move || accounts::add(&home, agent, &name, &taken))
-        .await
-        .map_err(|error| {
-            crate::text::Text::plain(format!("Kodosi could not make the account: {error}"))
-        })?
-}
-
-pub(crate) fn account_command(agent: Agent, home: &Path, folder: &Path) -> String {
-    agent
-        .home()
-        .filter(|(usual, _)| folder != home.join(usual))
-        .and_then(|(_, variable)| accounts::home_command(variable, folder, agent.program()))
-        .unwrap_or_else(|| agent.program().to_owned())
-}
-
-impl AgentAccount {
-    pub(crate) fn folder_in(&self, home: &Path) -> Option<std::path::PathBuf> {
-        let folder = self.folder.as_deref()?;
-        Some(folder.strip_prefix('~').map_or_else(
-            || folder.into(),
-            |rest| home.join(rest.trim_start_matches(['/', '\\'])),
-        ))
-    }
-}
-
-impl UsageLimit {
-    pub(crate) fn active_at(&self, now_ms: u64) -> bool {
-        self.resets_at_ms.is_none_or(|reset| reset > now_ms)
-    }
 }

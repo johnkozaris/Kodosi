@@ -314,24 +314,6 @@ pub(super) fn read_json(file: &Path) -> Option<serde_json::Value> {
     serde_json::from_slice(&bytes).ok()
 }
 
-pub(crate) enum OwnTitle {
-    Command(String),
-    Off,
-}
-
-pub(crate) fn antigravity_title_command(home: &Path) -> Option<OwnTitle> {
-    let settings = home
-        .join(".gemini")
-        .join("antigravity-cli")
-        .join("settings.json");
-    let title = read_json(&settings)?.get("title")?.clone();
-    if title.get("enabled").and_then(serde_json::Value::as_bool) == Some(false) {
-        return Some(OwnTitle::Off);
-    }
-    let command = title.get("command")?.as_str()?.trim();
-    (!command.is_empty()).then(|| OwnTitle::Command(command.to_owned()))
-}
-
 fn antigravity_plugin_paths(home: &Path, notes: &Path) -> (std::path::PathBuf, std::path::PathBuf) {
     let source = notes.join(ANTIGRAVITY_PLUGIN);
     let source = kodosi_os::fs::canonicalize(&source).unwrap_or(source);

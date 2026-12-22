@@ -40,7 +40,7 @@ impl Runtime {
         let other_program = entry.program != before.program;
         if other_program {
             let ended_quiet = (before.program.as_deref() == Some(Agent::Copilot.name()))
-                .then(|| self.here.launcher.quiet_settings_of(id))
+                .then(|| self.here.launcher.quiet.held_by(id))
                 .flatten();
             local.conversation.program_changed(
                 entry.program.is_none(),
@@ -48,7 +48,7 @@ impl Runtime {
                 ended_quiet.clone(),
             );
             if ended_quiet.is_some() {
-                self.here.launcher.release_quiet(id);
+                self.here.launcher.quiet.release(id);
             }
             local.terminal.chat.forget_app_plan();
             local
@@ -102,7 +102,7 @@ impl Runtime {
             Said::LineEnded => {
                 let program = self.local_entry(id).map(|entry| entry.program.as_deref());
                 if program.is_some_and(|program| program != Some(Agent::Copilot.name())) {
-                    self.here.launcher.release_quiet(id);
+                    self.here.launcher.quiet.release(id);
                 }
             }
             Said::Bell => {

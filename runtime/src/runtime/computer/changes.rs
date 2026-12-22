@@ -219,7 +219,7 @@ impl Runtime {
                 .program
                 .as_deref()
                 .and_then(crate::agents::Agent::named);
-            let questions = agent.map_or(&[][..], crate::agents::Agent::screen_questions);
+            let questions = agent.map_or(&[][..], |agent| agent.known().questions);
             let chat = local.terminal.chat.clone();
             let terminal: Target = Arc::new(local.terminal.clone());
             let Some(line) = self.here.agent_changes.take(id) else {

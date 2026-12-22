@@ -1,0 +1,354 @@
+//! What a computer knows about each agent. A new agent is one more file here, beside its names in
+//! `Agent` and what it lets change while it runs in `AgentLive`.
+
+use std::{future::ready, path::Path};
+
+use futures_util::future::BoxFuture;
+use reqwest::Client;
+
+use super::{
+    Agent, AgentModels, AgentPick, AgentSettings, CONTEXT_VARIABLE, Notes, Output, Permissions,
+    UsageLimit,
+    manage::{Current, is_higher, version_in},
+    models::Cli,
+    running::last_value,
+    server::Process,
+    shell_word,
+};
+
+mod antigravity;
+mod claude;
+mod codex;
+mod copilot;
+mod cursor;
+mod opencode;
+
+pub(crate) use antigravity::{
+    GroupedPlan, OwnTitle, antigravity_plan, antigravity_status, antigravity_title_command,
+};
+pub(crate) use claude::claude_limits;
+pub(crate) use codex::{codex_instructions, codex_limits};
+pub(crate) use copilot::copilot_limits;
+
+pub(crate) struct Known {
+    /// The folder of its account in the person's home, and the variable that names another one.
+    pub home: Option<(&'static str, &'static str)>,
+    /// The files that tell the folder of an account from any other.
+    pub(super) account_files: &'static [&'static str],
+    /// Who is signed in, by the person's home and the folder of the account.
+    pub(super) identity: fn(&Path, &Path) -> Option<String>,
+
+    /// The line that installs it.
+    pub(super) install: &'static str,
+    /// The variable that makes this line install into ~/.local.
+    pub(super) install_folder: Option<&'static str>,
+    pub(super) brew: Option<&'static str>,
+    pub(super) winget: Option<&'static str>,
+    pub(super) package: Option<Package>,
+    /// The word with which it updates itself. Without one it is installed again.
+    pub(super) update: Option<&'static str>,
+    /// What says its newest version, where `version_in` finds it.
+    pub(super) newest: for<'a> fn(&'a Client, &'a Current) -> BoxFuture<'a, Option<String>>,
+    pub(super) version_in: fn(&str) -> Option<String>,
+    pub(super) is_newer: fn(&str, &str) -> bool,
+
+    pub prompt_flag: Option<&'static str>,
+    pub(super) model_flag: &'static str,
+    /// The flag of the effort, and what stands before the effort in the word after it.
+    pub(super) effort_flag: Option<(&'static str, &'static str)>,
+    pub(super) context_flag: Option<&'static str>,
+    /// The flag of the conversation's name, and the letters that a name cannot have.
+    pub(super) name_flag: Option<(&'static str, &'static [char])>,
+    pub(super) permissions: Mode<Permissions>,
+    pub(super) usual_permissions: Permissions,
+    pub(super) output: Mode<Output>,
+    pub(super) fast: Mode<bool>,
+    /// The words that it always starts with.
+    pub(super) always: &'static [&'static str],
+    pub(super) model_line: Option<ModelLine>,
+
+    pub(super) chat: Chat,
+    /// The questions on its screen that a typed line would answer.
+    pub questions: &'static [&'static str],
+    /// The model of the menu that its chat names so.
+    pub(super) model_named: fn(&str) -> Option<&str>,
+    /// The variable that tells a running one with Kodosi's note, when it has no account to show.
+    pub(super) note_variable: &'static str,
+    /// Its command with the note of Kodosi, when the command has to carry it.
+    pub(super) noted: fn(&str, &Notes) -> Option<String>,
+    /// Whether a running one, by its words and the variable that it shows, lacks that note.
+    pub(super) lacks_note: fn(&[String], Option<&str>, &Notes) -> bool,
+
+    pub(super) models: for<'a> fn(&'a Cli<'a>) -> BoxFuture<'a, AgentModels>,
+    pub(super) plan: Option<Plan>,
+}
+
+/// An agent that has nothing but a model.
+const PLAIN: Known = Known {
+    home: None,
+    account_files: &[],
+    identity: |_, _| None,
+    install: "",
+    install_folder: None,
+    brew: None,
+    winget: None,
+    package: None,
+    update: Some("update"),
+    newest: |_, _| Box::pin(ready(None)),
+    version_in,
+    is_newer: is_higher,
+    prompt_flag: None,
+    model_flag: "--model",
+    effort_flag: None,
+    context_flag: None,
+    name_flag: None,
+    permissions: Mode::NONE,
+    usual_permissions: Permissions::Unrestricted,
+    output: Mode {
+        starts: &[(Output::Standard, &[])],
+        ..Mode::NONE
+    },
+    fast: Mode::NONE,
+    always: &[],
+    model_line: None,
+    chat: Chat::None,
+    questions: &[],
+    model_named: |_| None,
+    note_variable: CONTEXT_VARIABLE,
+    noted: |_, _| None,
+    lacks_note: |_, _, _| false,
+    models: |_| Box::pin(ready(AgentModels::default())),
+    plan: None,
+};
+
+/// What npm, pnpm and bun install.
+pub(super) struct Package {
+    /// Its name and the tag of the channel that the person follows.
+    pub name: fn(&Current) -> (&'static str, &'static str),
+    /// It works only after its install script ran.
+    pub needs_script: bool,
+}
+
+/// How a program of the agent says how much of the plan is used.
+pub(super) struct Plan {
+    pub arguments: &'static [&'static str],
+    /// It answers requests. Another one says it by itself.
+    pub is_asked: bool,
+    pub read: for<'a> fn(&'a mut Process) -> BoxFuture<'a, Result<Vec<UsageLimit>, String>>,
+}
+
+#[derive(PartialEq, Eq)]
+pub(super) enum Chat {
+    None,
+    /// The agent in the terminal reports to the chat.
+    Linked,
+    /// The chat runs the agent's server in place of its terminal.
+    Served,
+}
+
+/// How a running agent takes another model.
+pub(super) enum ModelLine {
+    /// The effort has a line of its own.
+    Apart,
+    /// One line has it all, with this before the effort and the context window.
+    Together(&'static str, &'static str),
+}
+
+/// Something that a person chooses for an agent: when it asks, how much it shows, how fast it is.
+pub(super) struct Mode<T: 'static> {
+    /// Each choice that it has, with the words that start it so.
+    pub starts: &'static [(T, &'static [&'static str])],
+    /// The lines that change it while it runs.
+    pub lines: &'static [(T, &'static str)],
+    /// The flags that tell the choice of a running one. The first that names a known one counts.
+    pub flags: &'static [Flag<T>],
+    /// What it does without any of them.
+    pub usual: Option<T>,
+}
+
+pub(super) enum Flag<T: 'static> {
+    /// It stands alone. Without a choice, nobody knows what the agent does.
+    Alone(&'static str, Option<T>),
+    /// The word after it starts so, and names one of these.
+    Word(&'static str, &'static str, &'static [(&'static str, T)]),
+    /// The word after it is JSON that starts so, and its member names one of these.
+    Member(
+        &'static str,
+        &'static str,
+        &'static str,
+        &'static [(&'static str, T)],
+    ),
+}
+
+impl<T: Copy + PartialEq> Mode<T> {
+    const NONE: Self = Self {
+        starts: &[],
+        lines: &[],
+        flags: &[],
+        usual: None,
+    };
+
+    pub(super) fn start(&self, choice: T) -> Option<&'static [&'static str]> {
+        let start = self.starts.iter().find(|(own, _)| *own == choice);
+        start.map(|(_, words)| *words)
+    }
+
+    pub(super) fn line(&self, choice: T) -> Option<&'static str> {
+        let line = self.lines.iter().find(|(own, _)| *own == choice);
+        line.map(|(_, line)| *line)
+    }
+
+    pub(super) fn choices(&self) -> Vec<T> {
+        self.starts.iter().map(|(choice, _)| *choice).collect()
+    }
+
+    pub(super) fn read(&self, arguments: &[String]) -> Option<T> {
+        for flag in self.flags {
+            let (word, choices) = match flag {
+                Flag::Alone(flag, choice) if stands_in(arguments, flag) => return *choice,
+                Flag::Alone(..) => continue,
+                Flag::Word(flag, start, choices) => (
+                    last_value(arguments, flag, start)
+                        .and_then(|word| word.strip_prefix(start))
+                        .map(|word| word.trim_matches('"').to_owned()),
+                    choices,
+                ),
+                Flag::Member(flag, start, member, choices) => (
+                    last_value(arguments, flag, start)
+                        .and_then(|json| serde_json::from_str::<serde_json::Value>(json).ok())
+                        .and_then(|json| json[*member].as_str().map(str::to_owned)),
+                    choices,
+                ),
+            };
+            let named = choices
+                .iter()
+                .find(|(name, _)| Some(*name) == word.as_deref());
+            if let Some((_, choice)) = named {
+                return Some(*choice);
+            }
+        }
+        self.usual
+    }
+
+    /// What says the choice in these words, as it stands there.
+    pub(super) fn said(&self, arguments: &[String]) -> Vec<String> {
+        self.flags
+            .iter()
+            .filter_map(|flag| match flag {
+                Flag::Alone(flag, _) => stands_in(arguments, flag).then(|| (*flag).to_owned()),
+                Flag::Word(flag, start, _) | Flag::Member(flag, start, ..) => {
+                    let value = last_value(arguments, flag, start).and_then(shell_word)?;
+                    Some(format!("{flag} {value}"))
+                }
+            })
+            .collect()
+    }
+}
+
+fn stands_in(arguments: &[String], flag: &str) -> bool {
+    arguments.iter().skip(1).any(|argument| argument == flag)
+}
+
+/// What a person picked, as far as the agent has it, and else what it does usually.
+impl Known {
+    pub(super) fn permissions_of(&self, pick: &AgentPick) -> Permissions {
+        let picked = pick.permissions;
+        let has = picked.filter(|mode| self.permissions.start(*mode).is_some());
+        has.unwrap_or(self.usual_permissions)
+    }
+
+    pub(super) fn output_of(&self, pick: &AgentPick) -> Output {
+        let picked = pick.output;
+        let has = picked.filter(|output| self.output.start(*output).is_some());
+        has.unwrap_or_else(|| self.usual_output())
+    }
+
+    pub(super) fn usual_output(&self) -> Output {
+        let quiet = self.output.start(Output::Quiet);
+        quiet.map_or(Output::Standard, |_| Output::Quiet)
+    }
+
+    pub(super) fn fast_of(&self, pick: &AgentPick) -> bool {
+        pick.fast && self.fast.start(true).is_some()
+    }
+}
+
+impl Agent {
+    pub(crate) fn known(self) -> &'static Known {
+        match self {
+            Self::Claude => &claude::KNOWN,
+            Self::Codex => &codex::KNOWN,
+            Self::Copilot => &copilot::KNOWN,
+            Self::Cursor => &cursor::KNOWN,
+            Self::Opencode => &opencode::KNOWN,
+            Self::Antigravity => &antigravity::KNOWN,
+        }
+    }
+
+    pub(crate) fn runs_in_chat(self) -> bool {
+        self.known().chat == Chat::Served
+    }
+
+    pub(crate) fn has_chat(self) -> bool {
+        self.known().chat != Chat::None
+    }
+
+    /// The variable of its process that tells its account, or whether Kodosi started it.
+    pub(crate) fn shown_variable(self) -> &'static str {
+        let known = self.known();
+        known
+            .home
+            .map_or(known.note_variable, |(_, variable)| variable)
+    }
+
+    pub(super) fn conversation_name(self, name: &str) -> Option<&str> {
+        let (_, refused) = self.known().name_flag?;
+        let name = name.trim();
+        (!name.is_empty()
+            && name.chars().count() <= 100
+            && !name.contains(|letter: char| letter.is_control() || refused.contains(&letter)))
+        .then_some(name)
+    }
+
+    pub(crate) fn rename_line(self, name: &str) -> Option<String> {
+        self.conversation_name(name)
+            .map(|name| format!("/rename {name}"))
+    }
+
+    /// What the chat of a running agent says about its model.
+    pub(crate) fn running(self, model: &str, context: Option<&str>) -> Option<AgentSettings> {
+        Some(AgentSettings {
+            model: Some((self.known().model_named)(model)?.to_owned()),
+            context: context.map(str::to_owned),
+            ..AgentSettings::default()
+        })
+        .filter(AgentSettings::is_valid)
+    }
+
+    pub(crate) fn account_folder(
+        self,
+        home: &Path,
+        variable: Option<String>,
+    ) -> Option<std::path::PathBuf> {
+        let (usual, _) = self.known().home?;
+        Some(
+            variable
+                .map(std::path::PathBuf::from)
+                .filter(|folder| folder.is_absolute())
+                .map_or_else(|| home.join(usual), |folder| folder.components().collect()),
+        )
+    }
+
+    pub(crate) fn with_context(self, command: &str, notes: &Notes) -> String {
+        (self.known().noted)(command, notes).unwrap_or_else(|| command.to_owned())
+    }
+
+    pub(crate) fn started_without_note(
+        self,
+        arguments: &[String],
+        variable: Option<&str>,
+        notes: &Notes,
+    ) -> bool {
+        !arguments.is_empty() && (self.known().lacks_note)(arguments, variable, notes)
+    }
+}
