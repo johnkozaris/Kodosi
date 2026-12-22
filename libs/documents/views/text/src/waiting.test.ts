@@ -1,8 +1,8 @@
 import { expect, test } from "bun:test";
-import { type Node as ProseNode, Schema } from "@tiptap/pm/model";
-import { EditorState } from "@tiptap/pm/state";
-import { type Step, Transform } from "@tiptap/pm/transform";
 import { collab } from "prosemirror-collab";
+import { type Node as ProseNode, Schema } from "prosemirror-model";
+import { EditorState } from "prosemirror-state";
+import { type Step, Transform } from "prosemirror-transform";
 import { Waiting } from "./waiting";
 
 const schema = new Schema({
@@ -124,16 +124,13 @@ test("reopening an editor preserves unsent text and marks without repeating the 
     return second.apply(second.tr.addMark(planEnd + 2, planEnd + 4, schema.mark("strong")));
   });
   waiting.sending(1);
-  const reopened = new Schema(schema.spec);
-  const snapshot = reopened.nodeFromJSON(
-    docOf(["i2", "Remote intro"], ["p2", "Plan A"], ["e2", "Remote end"]).toJSON(),
-  );
+  const snapshot = docOf(["i2", "Remote intro"], ["p2", "Plan A"], ["e2", "Remote end"]);
   const carried = waiting.loaded(snapshot, state, "taken");
   expect(carried.lost).toBeUndefined();
   const moved = new Transform(snapshot);
   for (const step of carried.steps) moved.step(step);
   expect(moved.doc.child(1).textContent).toBe("Plan A B");
-  expect(moved.doc.child(1).lastChild?.marks[0]?.type).toBe(reopened.marks.strong);
+  expect(moved.doc.child(1).lastChild?.marks[0]?.type).toBe(schema.marks.strong);
 });
 
 test("reopening keeps local text for copying when a paragraph edit would overwrite remote formatting or identity", () => {
@@ -149,8 +146,7 @@ test("reopening keeps local text for copying when a paragraph edit would overwri
           .insertText(" B", 5),
       ),
     );
-    const remote = new Transform(doc).setNodeAttribute(0, attr, value).doc;
-    const snapshot = new Schema(schema.spec).nodeFromJSON(remote.toJSON());
+    const snapshot = new Transform(doc).setNodeAttribute(0, attr, value).doc;
     const carried = waiting.loaded(snapshot, state, "none");
     expect(carried.steps, attr).toHaveLength(0);
     expect(carried.lost, attr).toBe(" B");

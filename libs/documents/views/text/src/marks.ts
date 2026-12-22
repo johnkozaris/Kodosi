@@ -1,10 +1,9 @@
 import { colorOf } from "@documents/client";
 import type { Peer } from "@documents/contract";
-import type { Node as ProseNode } from "@tiptap/pm/model";
-import { type EditorState, Plugin, PluginKey } from "@tiptap/pm/state";
-import { Decoration, DecorationSet, type EditorView } from "@tiptap/pm/view";
 import { sendableSteps } from "prosemirror-collab";
-import "./peers.css";
+import type { Node as ProseNode } from "prosemirror-model";
+import { type EditorState, Plugin, PluginKey } from "prosemirror-state";
+import { Decoration, DecorationSet, type EditorView } from "prosemirror-view";
 
 interface Place {
   from: number;

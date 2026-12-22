@@ -1,70 +1,43 @@
-import { Bar, redoKey, undoKey, Zoom } from "@documents/bar";
-import {
-  type Area,
-  areaOf,
-  type Client,
-  type Person,
-  type Pictures,
-  settled,
-} from "@documents/client";
-import { SharedText } from "@documents/text";
+import { Bar, Zoom } from "@documents/bar";
+import { type Area, areaOf, type Client, type Pictures, settled } from "@documents/client";
+import { historyKeys, type Opened, SharedText } from "@documents/text";
 import { say } from "@documents/words";
-import { baseKeymap } from "@tiptap/pm/commands";
-import { redo, redoDepth, undo, undoDepth } from "@tiptap/pm/history";
-import { keymap } from "@tiptap/pm/keymap";
-import { Node as ProseNode } from "@tiptap/pm/model";
-import { type Command, EditorState, type Transaction } from "@tiptap/pm/state";
-import { EditorView } from "@tiptap/pm/view";
+import { Node as ProseNode } from "prosemirror-model";
+import { Plugin } from "prosemirror-state";
+import type { EditorView } from "prosemirror-view";
 import { schema } from "./schema";
 import { indented, indentOf, newLine, outdented, pastedSlice } from "./text";
 import "./plain.css";
 
-interface Snapshot {
-  doc: Record<string, unknown>;
-}
-
-class PlainEditor extends SharedText<Snapshot> implements Pictures {
-  protected view: EditorView | undefined;
-  private readonly bar: Bar;
-  private readonly zoom: Zoom;
-  private readonly undoKey = undoKey(() => this.run(undo));
-  private readonly redoKey = redoKey(() => this.run(redo));
-  private readonly page = document.createElement("div");
-  private canEdit = false;
+class PlainEditor extends SharedText<{ doc: unknown }> implements Pictures {
+  protected readonly bar: Bar;
+  protected readonly holder = document.createElement("div");
   private areas: Area[] = [];
 
   constructor(root: HTMLElement, client: Client) {
     super(root, client);
-    this.page.className = "document-page plain-page";
-    this.zoom = new Zoom({
-      area: this.page,
+    this.holder.className = "document-page plain-page";
+    const zoom = new Zoom({
+      area: this.holder,
       inset: 0,
-      scale: (scale) => this.page.style.setProperty("--zoom", String(scale)),
+      scale: (scale) => this.holder.style.setProperty("--zoom", String(scale)),
     });
-    this.bar = new Bar(say("Text"), this.zoom, this.status);
-    root.append(this.bar.element, this.page);
+    this.bar = new Bar(say("Text"), zoom, this.status);
+    root.append(this.bar.element, this.holder);
   }
 
-  protected open(snapshot: Snapshot, person: Person): EditorView {
-    this.view?.destroy();
-    this.view = undefined;
-    this.canEdit = person.canEdit;
+  protected open(snapshot: { doc: unknown }): Opened {
     const doc = ProseNode.fromJSON(schema, snapshot.doc);
     const indent = indentOf(doc);
-    const state = EditorState.create({
+    return {
       doc,
-      plugins: [
-        ...this.plugins({
-          Tab: indented(indent),
-          "Shift-Tab": outdented(indent),
-          Enter: newLine,
-        }),
-        keymap(baseKeymap),
-      ],
-    });
-    this.view = new EditorView(this.page, {
-      state,
-      editable: () => this.canEdit,
+      keys: {
+        Tab: indented(indent),
+        "Shift-Tab": outdented(indent),
+        Enter: newLine,
+        "Shift-Enter": newLine,
+      },
+      plugins: [new Plugin({ view: (view) => this.numbersLines(view) })],
       attributes: {
         class: "plain-text",
         spellcheck: "false",
@@ -72,7 +45,7 @@ class PlainEditor extends SharedText<Snapshot> implements Pictures {
         autocorrect: "off",
         translate: "no",
       },
-      clipboardTextSerializer: (slice) => slice.content.textBetween(0, slice.content.size, "\n"),
+      clipboardTextSerializer: ({ content }) => content.textBetween(0, content.size, "\n"),
       clipboardTextParser: (text) => pastedSlice(text),
       handlePaste: (view, event) => {
         const text = event.clipboardData?.getData("text/plain");
@@ -80,59 +53,35 @@ class PlainEditor extends SharedText<Snapshot> implements Pictures {
         view.dispatch(view.state.tr.replaceSelection(pastedSlice(text)).scrollIntoView());
         return true;
       },
-      dispatchTransaction: (transaction) => this.dispatch(transaction),
-    });
-    this.numberLines();
-    this.showBar();
-    return this.view;
+    };
   }
 
-  private dispatch(transaction: Transaction): void {
-    const view = this.view;
-    if (!view) return;
-    view.updateState(view.state.apply(transaction));
-    if (transaction.docChanged) this.numberLines();
-    this.send(transaction);
-    this.bar.update();
+  protected showKeys(view: EditorView): void {
+    const { keys, refresh } = historyKeys(view);
+    this.bar.show(keys, refresh);
   }
 
-  private numberLines(): void {
-    const digits = String(String(this.view?.state.doc.childCount ?? 1).length);
-    if (this.page.style.getPropertyValue("--digits") !== digits) {
-      this.page.style.setProperty("--digits", digits);
-    }
-  }
-
-  private run(command: Command): void {
-    const view = this.view;
-    if (view && this.canEdit) command(view.state, view.dispatch);
-  }
-
-  private showBar(): void {
-    this.bar.show(this.canEdit ? [this.undoKey, this.redoKey] : null, () => {
-      const state = this.view?.state;
-      if (!state) return;
-      this.undoKey.show({ enabled: undoDepth(state) > 0 });
-      this.redoKey.show({ enabled: redoDepth(state) > 0 });
-    });
+  /** Keeps room for the widest number of a line. */
+  private numbersLines(view: EditorView) {
+    const update = ({ state }: EditorView) => {
+      const digits = String(String(state.doc.childCount).length);
+      if (this.holder.style.getPropertyValue("--digits") !== digits) {
+        this.holder.style.setProperty("--digits", digits);
+      }
+    };
+    update(view);
+    return { update };
   }
 
   async pictures(): Promise<number> {
     await settled();
-    const root = this.view?.dom;
-    if (!root) return 0;
-    const page = areaOf(this.page);
-    const end = page.y + page.height;
-    const area = (top: number, bottom: number): Area => ({
-      x: page.x,
-      y: top,
-      width: page.width,
-      height: bottom - top,
-    });
+    if (!this.view) return 0;
+    const page = areaOf(this.holder);
+    const area = (top: number, bottom: number): Area => ({ ...page, y: top, height: bottom - top });
     this.areas = [];
     let top = page.y;
     let bottom = top;
-    for (const line of root.children) {
+    for (const line of this.view.dom.children) {
       const { y, height } = areaOf(line);
       if (y + height - top > window.innerHeight && bottom > top) {
         this.areas.push(area(top, bottom));
@@ -140,7 +89,7 @@ class PlainEditor extends SharedText<Snapshot> implements Pictures {
       }
       bottom = y + height;
     }
-    this.areas.push(area(top, end));
+    this.areas.push(area(top, page.y + page.height));
     return this.areas.length;
   }
 
@@ -148,12 +97,6 @@ class PlainEditor extends SharedText<Snapshot> implements Pictures {
     const area = this.areas[index];
     if (!area) throw new Error(`There is no page ${index + 1}.`);
     return area;
-  }
-
-  closed(): void {
-    this.canEdit = false;
-    this.view?.setProps({});
-    this.showBar();
   }
 }
 

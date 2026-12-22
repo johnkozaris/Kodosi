@@ -71,6 +71,5 @@
 
 .slides-text .ProseMirror {
   min-height: 1em;
-  outline: none;
   white-space: pre-wrap;
 }

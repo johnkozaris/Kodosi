@@ -1,9 +1,6 @@
 .docx-page {
-  padding: 16px;
-}
-
-.docx-page {
   --page-color: #ffffff;
+  padding: 16px;
 }
 
 .docx-sheet {
@@ -11,7 +8,7 @@
   margin: 0 auto;
 }
 
-.docx-page .tiptap {
+.docx-page .docx-text {
   position: absolute;
   top: 0;
   left: 0;
@@ -19,10 +16,8 @@
   transform-origin: 0 0;
   background: var(--page-color);
   color: #111111;
-  outline: none;
   box-shadow: 0 1px 3px rgb(0 0 0 / 0.25);
   white-space: pre-wrap;
-  word-wrap: break-word;
 }
 
 .docx-page table {
@@ -91,7 +86,7 @@
   border: 0;
 }
 
-.document-view[data-fit] .docx-page .tiptap {
+.document-view[data-fit] .docx-page .docx-text {
   padding: 24px clamp(16px, 6%, 56px);
 }
 
@@ -103,12 +98,12 @@
   --page-color: #1a1a1a;
 }
 
-.document-view[data-scheme="dark"][data-dark-pages] .docx-page .tiptap > :not(.page-space),
+.document-view[data-scheme="dark"][data-dark-pages] .docx-page .docx-text > :not(.page-space),
 .document-view[data-scheme="dark"][data-dark-pages]
   .docx-page
-  .tiptap
+  .docx-text
   > :not(.page-space)
   :is(img, .page-space, .peer-caret > span),
-.document-view[data-scheme="dark"][data-dark-pages] .docx-page .tiptap .peer-caret::before {
+.document-view[data-scheme="dark"][data-dark-pages] .docx-page .docx-text .peer-caret::before {
   filter: invert(1) hue-rotate(180deg);
 }

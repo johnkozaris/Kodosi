@@ -1,8 +1,11 @@
-import { type Editor, getMarkRange } from "@tiptap/core";
-import type { Mark, Node as ProseNode, ResolvedPos } from "@tiptap/pm/model";
-import { type EditorState, TextSelection, type Transaction } from "@tiptap/pm/state";
+import type { Mark, Node as ProseNode } from "prosemirror-model";
+import { type EditorState, TextSelection, type Transaction } from "prosemirror-state";
+import { schema } from "./schema";
 import type { DocxView, StyleLook } from "./styles";
 import { inTable } from "./tables";
+
+/** A change of the text, or null where it does not fit. */
+export type Edit = (state: EditorState) => Transaction | null;
 
 export type Align = "left" | "center" | "right" | "both";
 export type MarkName = "bold" | "italic" | "underline" | "strike" | "superscript" | "subscript";
@@ -24,7 +27,7 @@ const LOOK_MARKS = [
   "superscript",
   "subscript",
   "textStyle",
-];
+] as const;
 const MOST_LEVEL = 8;
 const INDENT_STEP = 720;
 const PAGE = { width: 595, left: 72, right: 72 };
@@ -43,102 +46,99 @@ function marksAt(state: EditorState): readonly Mark[] {
 }
 
 export function textLook(state: EditorState): TextLook {
-  return (marksAt(state).find((mark) => mark.type.name === "textStyle")?.attrs ?? {}) as TextLook;
+  return schema.marks.textStyle.isInSet(marksAt(state))?.attrs ?? {};
 }
 
-export function toggleMark(editor: Editor, name: MarkName): void {
-  editor.chain().focus().toggleMark(name).run();
+/** Whether all selected words have the mark, or what is typed next gets it. */
+export function isMarked(state: EditorState, name: MarkName): boolean {
+  const type = schema.marks[name];
+  const { empty, from, to } = state.selection;
+  if (empty) return type.isInSet(marksAt(state)) !== undefined;
+  const words: boolean[] = [];
+  state.doc.nodesBetween(from, to, (node) => {
+    if (node.isText) words.push(type.isInSet(node.marks) !== undefined);
+  });
+  return words.length > 0 && words.every(Boolean);
 }
 
-export function setTextLook(editor: Editor, patch: TextLook): void {
-  editor
-    .chain()
-    .focus()
-    .command(({ tr, state }) => {
-      const type = state.schema.marks.textStyle;
-      if (!type) return false;
-      const next = (attrs: Attrs) => {
-        const merged = { ...attrs, ...patch };
-        return Object.values(merged).some((value) => value != null) ? type.create(merged) : null;
-      };
-      if (tr.selection.empty) {
-        const mark = next(marksAt(state).find((known) => known.type === type)?.attrs ?? {});
-        tr.removeStoredMark(type);
-        if (mark) tr.addStoredMark(mark);
-        return true;
-      }
-      for (const range of tr.selection.ranges) {
-        const from = range.$from.pos;
-        const to = range.$to.pos;
-        state.doc.nodesBetween(from, to, (node, position) => {
-          if (!node.isText) return;
-          const start = Math.max(position, from);
-          const end = Math.min(position + node.nodeSize, to);
-          const mark = next(node.marks.find((known) => known.type === type)?.attrs ?? {});
-          tr.removeMark(start, end, type);
-          if (mark) tr.addMark(start, end, mark);
-        });
-      }
-      return true;
-    })
-    .run();
+export function toggleMark(name: MarkName): Edit {
+  return (state) => {
+    const type = schema.marks[name];
+    const { empty, from, to } = state.selection;
+    if (isMarked(state, name)) {
+      return empty ? state.tr.removeStoredMark(type) : state.tr.removeMark(from, to, type);
+    }
+    const mark = type.create();
+    return empty ? state.tr.addStoredMark(mark) : state.tr.addMark(from, to, mark);
+  };
 }
 
-export function clearLook(editor: Editor): void {
-  editor
-    .chain()
-    .focus()
-    .command(({ tr, state }) => {
-      const { empty, from, to } = tr.selection;
-      for (const name of LOOK_MARKS) {
-        const type = state.schema.marks[name];
-        if (!type) continue;
-        if (empty) tr.removeStoredMark(type);
-        else tr.removeMark(from, to, type);
-      }
-      return true;
-    })
-    .run();
+export function setTextLook(patch: TextLook): Edit {
+  const type = schema.marks.textStyle;
+  const changed = (marks: readonly Mark[]) => {
+    const look = { ...type.isInSet(marks)?.attrs, ...patch };
+    return Object.values(look).some((value) => value != null) ? type.create(look) : null;
+  };
+  return (state) => {
+    const { empty, from, to } = state.selection;
+    if (empty) {
+      const mark = changed(marksAt(state));
+      return mark ? state.tr.addStoredMark(mark) : state.tr.removeStoredMark(type);
+    }
+    const transaction = state.tr;
+    state.doc.nodesBetween(from, to, (node, position) => {
+      if (!node.isText) return;
+      const start = Math.max(position, from);
+      const end = Math.min(position + node.nodeSize, to);
+      const mark = changed(node.marks);
+      if (mark) transaction.addMark(start, end, mark);
+      else transaction.removeMark(start, end, type);
+    });
+    return transaction;
+  };
 }
+
+export const clearLook: Edit = (state) => {
+  const { empty, from, to } = state.selection;
+  const transaction = state.tr;
+  for (const type of LOOK_MARKS.map((name) => schema.marks[name])) {
+    if (empty) transaction.removeStoredMark(type);
+    else transaction.removeMark(from, to, type);
+  }
+  return transaction;
+};
 
 export function paragraphAt(state: EditorState): ProseNode | null {
   const parent = state.selection.$from.parent;
-  return parent.type.name === "paragraph" ? parent : null;
+  return parent.type === schema.nodes.paragraph ? parent : null;
 }
 
-function eachParagraph(editor: Editor, change: (paragraph: ProseNode) => Attrs | null): void {
-  editor
-    .chain()
-    .focus()
-    .command(({ tr, state }) => {
-      const { from, to } = state.selection;
-      state.doc.nodesBetween(from, to, (node, position) => {
-        if (node.type.name !== "paragraph") return true;
-        const next = change(node);
-        if (next) tr.setNodeMarkup(position, undefined, { ...node.attrs, ...next });
-        return false;
-      });
-      return true;
-    })
-    .run();
+/** Sets these attributes alone, so that others can set other ones of the same paragraph. */
+function paragraphs(change: (paragraph: ProseNode) => Attrs | null): Edit {
+  return (state) => {
+    const { from, to } = state.selection;
+    const transaction = state.tr;
+    state.doc.nodesBetween(from, to, (node, position) => {
+      if (node.type !== schema.nodes.paragraph) return true;
+      for (const [name, value] of Object.entries(change(node) ?? {})) {
+        if (node.attrs[name] !== value) transaction.setNodeAttribute(position, name, value);
+      }
+      return false;
+    });
+    return transaction;
+  };
 }
 
-export function dispatch(editor: Editor, transaction: Transaction | null): void {
-  if (!transaction) return;
-  editor.view.dispatch(transaction.scrollIntoView());
-  editor.view.focus();
+export function setStyle(style: string): Edit {
+  return paragraphs(() => ({ style }));
 }
 
-export function setStyle(editor: Editor, style: string): void {
-  eachParagraph(editor, () => ({ style }));
+export function setAlign(align: Align): Edit {
+  return paragraphs(() => ({ align }));
 }
 
-export function setAlign(editor: Editor, align: Align): void {
-  eachParagraph(editor, () => ({ align }));
-}
-
-export function setLine(editor: Editor, line: string): void {
-  eachParagraph(editor, () => ({ line }));
+export function setLine(line: string): Edit {
+  return paragraphs(() => ({ line }));
 }
 
 export function lineOf(state: EditorState): string | null {
@@ -184,11 +184,14 @@ export function listsOf(view: DocxView): { bullets: string | null; numbers: stri
   return { bullets: first(true), numbers: first(false) };
 }
 
-export function toggleList(editor: Editor, list: string): void {
-  const inList = paragraphAt(editor.state)?.attrs.numId === list;
-  eachParagraph(editor, (paragraph) =>
-    inList ? { numId: null, ilvl: null } : { numId: list, ilvl: paragraph.attrs.ilvl ?? "0" },
-  );
+export function toggleList(list: string): Edit {
+  return (state) => {
+    const change =
+      paragraphAt(state)?.attrs.numId === list
+        ? () => ({ numId: null, ilvl: null })
+        : ({ attrs }: ProseNode) => ({ numId: list, ilvl: attrs.ilvl ?? "0" });
+    return paragraphs(change)(state);
+  };
 }
 
 function inList(paragraph: ProseNode): boolean {
@@ -226,8 +229,8 @@ function indented(view: DocxView, paragraph: ProseNode, step: 1 | -1): Attrs | n
   return { indent: String(Math.max(0, (Math.ceil(now / INDENT_STEP) - 1) * INDENT_STEP)) };
 }
 
-export function indent(editor: Editor, view: DocxView, step: 1 | -1): void {
-  eachParagraph(editor, (paragraph) => indented(view, paragraph, step));
+export function indent(view: DocxView, step: 1 | -1): Edit {
+  return paragraphs((paragraph) => indented(view, paragraph, step));
 }
 
 export function canIndent(state: EditorState, view: DocxView, step: 1 | -1): boolean {
@@ -235,167 +238,16 @@ export function canIndent(state: EditorState, view: DocxView, step: 1 | -1): boo
   return paragraph !== null && indented(view, paragraph, step) !== null;
 }
 
-export function shiftLevel(editor: Editor, step: 1 | -1): void {
-  eachParagraph(editor, (paragraph) => (inList(paragraph) ? levelled(paragraph, step) : null));
+export function shiftLevel(step: 1 | -1): Edit {
+  return paragraphs((paragraph) => (inList(paragraph) ? levelled(paragraph, step) : null));
 }
 
-export function inListAt(state: EditorState): boolean {
+/** A step deeper in a list, and a tab in other words. */
+export const tab: Edit = (state) => {
   const paragraph = paragraphAt(state);
-  return paragraph !== null && inList(paragraph);
-}
-
-interface Tracked {
-  from: number;
-  to: number;
-  mark: Mark;
-}
-
-const ENDS = ["inserted", "deleted"] as const;
-
-interface TrackedEnd {
-  pos: number;
-  name: (typeof ENDS)[number];
-}
-
-function isChange(mark: Mark): boolean {
-  return mark.type.name === "insertion" || mark.type.name === "deletion";
-}
-
-function endsOf(node: ProseNode, pos: number): TrackedEnd[] {
-  return ENDS.filter((name) => node.attrs[name] != null).map((name) => ({ pos, name }));
-}
-
-function hasChangedEnd(node: ProseNode): boolean {
-  return ENDS.some((name) => node.attrs[name] != null);
-}
-
-function changeRunsIn(block: ProseNode, start: number): { from: number; to: number }[] {
-  const runs: { from: number; to: number }[] = [];
-  let joins = -1;
-  const add = (from: number, to: number) => {
-    const last = runs.at(-1);
-    if (last && joins === from) last.to = to;
-    else runs.push({ from, to });
-    joins = to;
-  };
-  block.forEach((node, offset) => {
-    const from = start + offset;
-    if (node.marks.some(isChange)) add(from, from + node.nodeSize);
-    else if (node.type.name === "inlineOpaque" && joins === from) joins += node.nodeSize;
-  });
-  const end = start + block.content.size;
-  if (hasChangedEnd(block)) add(end, end);
-  return runs;
-}
-
-function changeRunAt(at: ResolvedPos): { from: number; to: number } | undefined {
-  return changeRunsIn(at.parent, at.start()).find((run) => run.from <= at.pos && at.pos <= run.to);
-}
-
-export function changeNear(
-  state: EditorState,
-  forward: boolean,
-): { from: number; to: number } | undefined {
-  const runs: { from: number; to: number }[] = [];
-  state.doc.descendants((node, position) => {
-    if (!node.isTextblock) return true;
-    runs.push(...changeRunsIn(node, position + 1));
-    return false;
-  });
-  const { from, to } = state.selection;
-  return forward
-    ? runs.find((run) => run.from > to || (run.from === to && run.to > to))
-    : runs.findLast((run) => run.to < from || (run.to === from && run.from < from));
-}
-
-export function goToChange(editor: Editor, forward: boolean): void {
-  const run = changeNear(editor.state, forward);
-  if (run) editor.chain().focus().setTextSelection(run).scrollIntoView().run();
-}
-
-function changesAt(state: EditorState, all: boolean): { words: Tracked[]; ends: TrackedEnd[] } {
-  let { from, to } = all ? { from: 0, to: state.doc.content.size } : state.selection;
-  const words: Tracked[] = [];
-  const ends: TrackedEnd[] = [];
-  if (!all && from === to) {
-    const run = changeRunAt(state.doc.resolve(from));
-    if (!run) return { words, ends };
-    ({ from, to } = run);
-  }
-  state.doc.nodesBetween(from, to, (node, position) => {
-    if (node.isTextblock) {
-      const end = position + 1 + node.content.size;
-      if (from <= end && end <= to) ends.push(...endsOf(node, position));
-      return true;
-    }
-    if (!node.isInline) return;
-    for (const mark of node.marks.filter(isChange)) {
-      words.push({
-        from: Math.max(position, from),
-        to: Math.min(position + node.nodeSize, to),
-        mark,
-      });
-    }
-  });
-  return { words, ends };
-}
-
-export function hasChanges(doc: ProseNode): boolean {
-  let found = false;
-  doc.descendants((node) => {
-    if (!found && (node.marks.some(isChange) || hasChangedEnd(node))) found = true;
-    return !found;
-  });
-  return found;
-}
-
-export function canDecide(state: EditorState): boolean {
-  const { words, ends } = changesAt(state, false);
-  return words.length > 0 || ends.length > 0;
-}
-
-function removeEnd(transaction: Transaction, pos: number, name: TrackedEnd["name"]): void {
-  const node = transaction.doc.nodeAt(pos);
-  if (!node) return;
-  const end = pos + node.nodeSize;
-  const alone = transaction.doc.resolve(pos).parent.childCount === 1;
-  const next = transaction.doc.resolve(end).nodeAfter;
-  const words = node.content.content.some((child) => child.type.name !== "inlineOpaque");
-  if (!words && !alone) {
-    transaction.delete(pos, end);
-    return;
-  }
-  if (words && next?.type.name === "paragraph") {
-    transaction.delete(pos, end).insert(pos + 1, node.content);
-    return;
-  }
-  transaction.setNodeAttribute(pos, name, null);
-}
-
-function decision(state: EditorState, accept: boolean, all: boolean): Transaction | null {
-  const { words, ends } = changesAt(state, all);
-  if (words.length === 0 && ends.length === 0) return null;
-  const stays = (name: string) => (name === "insertion" || name === "inserted") === accept;
-  const transaction = state.tr;
-  for (const change of words.filter((change) => stays(change.mark.type.name))) {
-    transaction.removeMark(change.from, change.to, change.mark);
-  }
-  for (const end of ends.filter((end) => stays(end.name))) {
-    transaction.setNodeAttribute(end.pos, end.name, null);
-  }
-  for (const change of words.filter((change) => !stays(change.mark.type.name)).reverse()) {
-    transaction.delete(transaction.mapping.map(change.from), transaction.mapping.map(change.to));
-  }
-  for (const end of ends.filter((end) => !stays(end.name)).reverse()) {
-    removeEnd(transaction, transaction.mapping.map(end.pos), end.name);
-  }
-  return transaction;
-}
-
-export function decide(editor: Editor, accept: boolean, all: boolean): void {
-  const transaction = decision(editor.state, accept, all);
-  if (transaction) editor.view.dispatch(transaction);
-}
+  if (paragraph && inList(paragraph)) return shiftLevel(1)(state);
+  return state.tr.replaceSelectionWith(schema.nodes.tab.create()).scrollIntoView();
+};
 
 export function linkAddress(typed: string): string | null {
   const text = typed.trim();
@@ -411,52 +263,51 @@ export function linkAddress(typed: string): string | null {
   return url.hostname ? address : null;
 }
 
+/** The link that holds the selection. */
 export function linkAt(state: EditorState): { from: number; to: number; href: string } | null {
-  const type = state.schema.marks.link;
-  if (!type) return null;
   const { $from, from, to } = state.selection;
-  const range = getMarkRange($from, type);
-  if (!range || range.from > from || range.to < to) return null;
-  const href = state.doc.nodeAt(range.from)?.marks.find((mark) => mark.type === type)?.attrs.href as
-    | string
-    | undefined;
-  return { ...range, href: href ?? "" };
+  const { parent, parentOffset } = $from;
+  const type = schema.marks.link;
+  const sides = [parent.childAfter(parentOffset), parent.childBefore(parentOffset)];
+  const side = sides.find(({ node }) => node && type.isInSet(node.marks));
+  const mark = side?.node && type.isInSet(side.node.marks);
+  if (!side || !mark) return null;
+  let [first, end] = [side.index, side.index + 1];
+  while (first > 0 && mark.isInSet(parent.child(first - 1).marks)) first--;
+  while (end < parent.childCount && mark.isInSet(parent.child(end).marks)) end++;
+  const link = { from: $from.posAtIndex(first), to: $from.posAtIndex(end), href: mark.attrs.href };
+  return link.from <= from && to <= link.to ? link : null;
 }
 
-export function linked(state: EditorState, address: string, words: string): Transaction | null {
-  const type = state.schema.marks.link;
-  if (!type) return null;
+export function linked(address: string, words: string): Edit {
+  const type = schema.marks.link;
   const mark = type.create({ href: address });
-  const tr = state.tr;
-  const link = linkAt(state);
-  const { from, to, empty } = state.selection;
-  if (link) return tr.removeMark(link.from, link.to, type).addMark(link.from, link.to, mark);
-  if (!empty) return tr.addMark(from, to, mark);
-  const end = from + words.length;
-  tr.insertText(words, from).addMark(from, end, mark);
-  tr.setSelection(TextSelection.create(tr.doc, end));
-  return tr.setStoredMarks(
-    tr.doc
-      .resolve(end)
-      .marks()
-      .filter((known) => known.type !== type),
-  );
+  return (state) => {
+    const link = linkAt(state);
+    const { from, to, empty } = state.selection;
+    const transaction = state.tr;
+    if (link) return transaction.addMark(link.from, link.to, mark);
+    if (!empty) return transaction.addMark(from, to, mark);
+    const end = from + words.length;
+    transaction.insertText(words, from).addMark(from, end, mark);
+    const at = transaction.doc.resolve(end);
+    return transaction
+      .setSelection(new TextSelection(at))
+      .setStoredMarks(type.removeFromSet(at.marks()));
+  };
 }
 
-export function unlinked(state: EditorState): Transaction | null {
-  const type = state.schema.marks.link;
+export const unlinked: Edit = (state) => {
   const link = linkAt(state);
-  return type && link ? state.tr.removeMark(link.from, link.to, type) : null;
-}
+  return link && state.tr.removeMark(link.from, link.to, schema.marks.link);
+};
 
-export function pageBroken(state: EditorState): Transaction | null {
-  const type = state.schema.nodes.pageBreak;
-  if (!type || inTable(state) || !(state.selection instanceof TextSelection)) return null;
-  const tr = state.tr.deleteSelection();
-  const $at = tr.selection.$from;
-  const paragraph = $at.parent;
-  if (paragraph.type.name !== "paragraph") return null;
-  tr.insert($at.pos, type.create());
-  tr.split($at.pos + 1, 1, [{ type: paragraph.type, attrs: { ...paragraph.attrs, id: null } }]);
-  return tr.setSelection(TextSelection.create(tr.doc, $at.pos + 3));
-}
+export const pageBroken: Edit = (state) => {
+  if (inTable(state) || !(state.selection instanceof TextSelection)) return null;
+  const transaction = state.tr.deleteSelection();
+  const { pos, parent } = transaction.selection.$from;
+  if (parent.type !== schema.nodes.paragraph) return null;
+  transaction.insert(pos, schema.nodes.pageBreak.create());
+  transaction.split(pos + 1, 1, [{ type: parent.type, attrs: { ...parent.attrs, id: null } }]);
+  return transaction.setSelection(TextSelection.create(transaction.doc, pos + 3));
+};

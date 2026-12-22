@@ -1,8 +1,8 @@
 import type { Sent } from "@documents/client";
-import type { Node as ProseNode } from "@tiptap/pm/model";
-import type { EditorState } from "@tiptap/pm/state";
-import { ReplaceStep, Step, StepMap, Transform } from "@tiptap/pm/transform";
 import { sendableSteps } from "prosemirror-collab";
+import type { Node as ProseNode } from "prosemirror-model";
+import type { EditorState } from "prosemirror-state";
+import { ReplaceStep, type Step, StepMap, Transform } from "prosemirror-transform";
 
 interface Carried {
   steps: Step[];
@@ -191,7 +191,7 @@ function carry(
   waiting: readonly Step[],
   count: number,
   sent: Sent,
-  snapshot: ProseNode | null,
+  snapshot: ProseNode,
 ): Carried {
   const typed = new Transform(confirmed);
   for (const step of waiting) {
@@ -200,7 +200,7 @@ function carry(
   const batch = Math.min(count, typed.steps.length);
   const complete = typed.steps.length === waiting.length;
   const fits = (from: number, proving: boolean) =>
-    complete && snapshot ? way(typed, from, proving, snapshot) : null;
+    complete ? way(typed, from, proving, snapshot) : null;
   let steps: Step[] | null = null;
   if (sent === "none" || sent === "lost") steps = fits(0, false);
   else if (sent === "taken") steps = fits(batch, false);
@@ -232,22 +232,12 @@ export class Waiting {
   }
 
   loaded(snapshot: ProseNode, before: EditorState | undefined, sent: Sent): Carried {
-    let waiting = before ? (sendableSteps(before)?.steps ?? []) : [];
-    let confirmed = this.confirmed;
+    const waiting = before ? (sendableSteps(before)?.steps ?? []) : [];
+    const confirmed = this.confirmed;
     const count = sent === "none" ? 0 : this.sent;
     this.confirmed = snapshot;
     this.sent = 0;
     if (!confirmed || waiting.length === 0) return { steps: [], lost: undefined };
-    const schema = snapshot.type.schema;
-    if (confirmed.type.schema !== schema) {
-      try {
-        const base = schema.nodeFromJSON(confirmed.toJSON());
-        waiting = waiting.map((step) => Step.fromJSON(schema, step.toJSON()));
-        confirmed = base;
-      } catch {
-        return carry(confirmed, waiting, count, sent, null);
-      }
-    }
     return carry(confirmed, waiting, count, sent, snapshot);
   }
 }

@@ -1,10 +1,9 @@
 import { cssColor, cssString } from "@documents/client";
+import { type Kept, pasted, schemaOf, shown, tagged, unsentSteps } from "@documents/text";
 import { say } from "@documents/words";
-import type { Mark, MarkSpec, NodeSpec } from "@tiptap/pm/model";
-import { Node as ProseNode, Schema } from "@tiptap/pm/model";
-import type { EditorState } from "@tiptap/pm/state";
-import { sendableSteps } from "prosemirror-collab";
-import spec from "../../../crates/pptx/schema.json";
+import { type Mark, Node as ProseNode } from "prosemirror-model";
+import type { EditorState } from "prosemirror-state";
+import file from "../../../crates/pptx/schema.json";
 
 const POINTS_PER_SIZE_UNIT = 0.01;
 const PIXELS_PER_POINT = 96 / 72;
@@ -93,50 +92,55 @@ function alignOf(align: string): string {
   return { ctr: "center", r: "right", just: "justify" }[align] ?? "left";
 }
 
-const NODE_DOM: Record<string, NodeSpec["toDOM"]> = {
-  paragraph: (node) => [
-    "p",
-    {
-      "data-level": node.attrs.level,
-      ...(node.attrs.align ? { style: `text-align:${alignOf(node.attrs.align)}` } : {}),
+const RUN: Kept = {
+  color: {
+    data: "data-color",
+    fits: (value) => /^([\da-f]{6}|scheme:[\da-z]+)$/i.test(value),
+    css: (value) => {
+      const color = colorIn(null, value);
+      return color && `color:${color}`;
     },
-    0,
-  ],
-  hardBreak: () => ["br"],
-  inlineOpaque: (node) => ["span", String(node.attrs.text)],
-};
-
-const MARK_DOM: Record<string, MarkSpec["toDOM"]> = {
-  run: () => ["span", 0],
-  bold: () => ["strong", 0],
-  italic: () => ["em", 0],
-  underline: () => ["u", 0],
-  link: (mark) => ["a", { "data-link": "", title: linkTitle(mark.attrs as Link) }, 0],
-  textStyle: (mark) => {
-    const look = styleOf([mark]);
-    const color = colorIn(null, look.color);
-    const parts = [
-      color ? `color:${color}` : "",
-      `font-size:${look.points * PIXELS_PER_POINT}px`,
-      look.font.startsWith("+") ? "" : `font-family:${familyIn(null, look.font)}`,
-    ];
-    return ["span", { style: parts.filter(Boolean).join(";") }, 0];
+  },
+  size: {
+    data: "data-size",
+    fits: (value) => /^\d+$/.test(value),
+    css: (value) => `font-size:${Number(value) * POINTS_PER_SIZE_UNIT * PIXELS_PER_POINT}px`,
+  },
+  font: {
+    data: "data-font",
+    fits: Boolean,
+    css: (value) => (value.startsWith("+") ? undefined : `font-family:${familyIn(null, value)}`),
   },
 };
 
-function specOf<Spec extends object>(
-  entries: readonly ({ name: string } & Spec)[],
-  dom: Record<string, unknown>,
-): Record<string, Spec> {
-  return Object.fromEntries(
-    entries.map(({ name, ...rest }) => [name, { ...rest, toDOM: dom[name] } as unknown as Spec]),
-  );
-}
-
-export const schema = new Schema({
-  nodes: specOf<NodeSpec>(spec.nodes as ({ name: string } & NodeSpec)[], NODE_DOM),
-  marks: specOf<MarkSpec>(spec.marks as ({ name: string } & MarkSpec)[], MARK_DOM),
-});
+export const schema = schemaOf(
+  file,
+  {
+    paragraph: {
+      toDOM: ({ attrs: { level, align } }) => [
+        "p",
+        { "data-level": level, ...(align ? { style: `text-align:${alignOf(align)}` } : {}) },
+        0,
+      ],
+    },
+    hardBreak: { leafText: () => "\n", parseDOM: [{ tag: "br" }], toDOM: () => ["br"] },
+    inlineOpaque: {
+      leafText: ({ attrs }) => attrs.text,
+      toDOM: ({ attrs }) => ["span", attrs.text],
+    },
+  },
+  {
+    run: { toDOM: () => ["span", 0] },
+    bold: tagged("strong", "b"),
+    italic: tagged("em", "i"),
+    underline: tagged("u"),
+    link: { toDOM: ({ attrs }) => ["a", { "data-link": "", title: linkTitle(attrs) }, 0] },
+    textStyle: {
+      parseDOM: [{ tag: "span[data-look]", getAttrs: (element) => pasted(element, RUN) }],
+      toDOM: ({ attrs }) => ["span", { "data-look": "", ...shown(attrs, RUN) }, 0],
+    },
+  },
+);
 
 interface Piece {
   text: string;
@@ -335,7 +339,7 @@ export function unsentText(
 ): string {
   const words: string[] = [];
   for (const [key, state] of texts) {
-    if (!sendableSteps(state)) continue;
+    if (!unsentSteps(state)) continue;
     const json = shown(key);
     if (json && ProseNode.fromJSON(schema, json).eq(state.doc)) continue;
     const text = state.doc.textBetween(0, state.doc.content.size, "\n").trim();

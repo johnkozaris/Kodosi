@@ -4,7 +4,6 @@ import {
   areaOf,
   batchOf,
   type Client,
-  clickedLink,
   colorOf,
   type Editor,
   followLink,
@@ -17,15 +16,12 @@ import {
   settled,
 } from "@documents/client";
 import type { Changed, Peer } from "@documents/contract";
-import { history, redo, undo } from "@tiptap/pm/history";
-import { keymap } from "@tiptap/pm/keymap";
-import { Node as ProseNode } from "@tiptap/pm/model";
-import { EditorState } from "@tiptap/pm/state";
-import { Step } from "@tiptap/pm/transform";
-import { EditorView } from "@tiptap/pm/view";
+import { followsLinks, received, stepsIn, textPlugins, unsentSteps } from "@documents/text";
 import Konva from "konva";
 import { Plus, TextCursorInput, Trash } from "lucide";
-import { collab, receiveTransaction, sendableSteps } from "prosemirror-collab";
+import { Node as ProseNode } from "prosemirror-model";
+import { type Command, EditorState, TextSelection } from "prosemirror-state";
+import { EditorView } from "prosemirror-view";
 import {
   type Change,
   changesSlides,
@@ -80,6 +76,13 @@ function pixels(emu: number): number {
 function textKey(slide: string, shape: string): string {
   return `${slide}/${shape}`;
 }
+
+// What someone types over all words keeps the place and look of the first paragraph.
+const selectWords: Command = ({ doc, tr }, dispatch) => {
+  const words = TextSelection.between(doc.resolve(0), doc.resolve(doc.content.size));
+  dispatch?.(tr.setSelection(words));
+  return true;
+};
 
 interface SlidePicture {
   source: Promise<HTMLImageElement | undefined>;
@@ -214,9 +217,8 @@ class PptxEditor implements Editor, Pictures {
       EditorState.create({
         doc: ProseNode.fromJSON(schema, shape.text),
         plugins: [
-          collab({ clientID: this.clientKey }),
-          history(),
-          keymap({ "Mod-z": undo, "Mod-y": redo, "Shift-Mod-z": redo }),
+          ...textPlugins(this.clientKey, { "Mod-a": selectWords }),
+          followsLinks((link) => this.follow(link)),
         ],
       }),
     );
@@ -649,12 +651,6 @@ class PptxEditor implements Editor, Pictures {
           this.client.pull();
         }
       },
-      handleClick: (view, _position, event) => {
-        const link = clickedLink(view, event);
-        if (!link) return false;
-        this.follow(link.attrs as Link);
-        return true;
-      },
       handleDOMEvents: {
         blur: () => {
           this.closeText();
@@ -797,14 +793,9 @@ class PptxEditor implements Editor, Pictures {
     const changes: Change[] = [];
     for (const [key, target] of this.pendingText) {
       const state = this.texts.get(key);
-      const sendable = state && sendableSteps(state);
-      if (sendable) {
-        changes.push({
-          kind: "text",
-          ...target,
-          steps: sendable.steps.map((step) => step.toJSON()),
-        });
-      } else this.pendingText.delete(key);
+      const steps = state && unsentSteps(state);
+      if (steps) changes.push({ kind: "text", ...target, steps });
+      else this.pendingText.delete(key);
     }
     return changes;
   }
@@ -829,14 +820,7 @@ class PptxEditor implements Editor, Pictures {
     const key = textKey(slide, shape);
     const state = this.texts.get(key);
     if (!state) return;
-    const parsed = steps.map((json) => Step.fromJSON(schema, json));
-    const transaction = receiveTransaction(
-      state,
-      parsed,
-      parsed.map(() => author),
-      { mapSelectionBackward: true },
-    );
-    const next = state.apply(transaction);
+    const next = state.apply(received(state, stepsIn(state, steps), author));
     this.texts.set(key, next);
     if (this.current === slide && this.textShape === shape) this.textView?.updateState(next);
   }
