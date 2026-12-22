@@ -8,7 +8,6 @@ Item {
 
     required property var options
     required property string current
-    required property string identifier
     property bool bars: false
     property real autoWidth: 0
     readonly property int chosen: options.findIndex(entry => entry.id === current)
@@ -58,7 +57,6 @@ Item {
                 height: parent.height
                 give: 0.95
                 radius: height / 2
-                objectName: root.identifier + "." + (auto ? "menu.default" : modelData.id)
                 Accessible.name: modelData.label
                 Accessible.description: modelData.detail || ""
                 Accessible.role: Accessible.RadioButton

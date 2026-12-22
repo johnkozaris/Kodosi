@@ -89,7 +89,6 @@ ColumnLayout {
                 iconName: "chevrons"
                 iconTrailing: true
                 text: root.draft.fontFamily
-                objectName: "panel.settingsView.family"
                 Accessible.name: qsTr("Terminal font")
                 Accessible.description: root.draft.fontFamily
                 onClicked: {
@@ -109,8 +108,6 @@ ColumnLayout {
 
                         rows: root.fonts.map(name => ({ id: name, title: name, current: name === root.draft.fontFamily }))
                         listWidth: 280
-                        objectName: "panel.settingsView.family.list"
-                        Accessible.id: objectName
                         onPicked: id => {
                             root.draft.fontFamily = id;
                             fontPopover.close();
@@ -126,7 +123,6 @@ ColumnLayout {
             KSpinBox {
                 Accessible.name: qsTr("Terminal font size")
                 from: 8
-                objectName: "panel.settingsView.size"
                 to: 32
                 value: root.draft.fontSize
                 onValueModified: root.draft.fontSize = value
@@ -139,7 +135,6 @@ ColumnLayout {
                 Accessible.name: qsTr("Terminal line height")
                 editable: false
                 from: 80
-                objectName: "panel.settingsView.lineHeight"
                 stepSize: 5
                 to: 200
                 value: Math.round(root.draft.lineHeight * 100)
@@ -157,7 +152,6 @@ ColumnLayout {
 
             SegmentedPill {
                 compact: true
-                identifier: "panel.settingsView.cursor"
                 options: [
                     { value: 0, label: qsTr("Block") },
                     { value: 1, label: qsTr("Bar") },
@@ -169,7 +163,6 @@ ColumnLayout {
         }
         SwitchRow {
             title: qsTr("Blink the cursor")
-            identifier: "panel.settingsView.blink"
             on: root.draft.blink
             onSwitched: wanted => root.draft.blink = wanted
         }
@@ -181,7 +174,6 @@ ColumnLayout {
                 Accessible.name: qsTr("Scrollback lines")
                 implicitWidth: 150
                 from: 100
-                objectName: "panel.settingsView.scrollback"
                 stepSize: 1000
                 to: 100000
                 value: root.draft.scrollback
@@ -195,7 +187,6 @@ ColumnLayout {
 
         Item { Layout.fillWidth: true }
         KButton {
-            objectName: "panel.settingsView.reset"
             text: qsTr("Defaults")
             variant: KButton.Ghost
 
@@ -208,7 +199,6 @@ ColumnLayout {
             onClicked: root.draft = Models.DesktopSettings.terminal
         }
         KButton {
-            objectName: "panel.settingsView.apply-terminal-settings"
             variant: KButton.Primary
             visible: root.changed
             text: qsTr("Apply")
@@ -222,7 +212,6 @@ ColumnLayout {
 
         SwitchRow {
             title: qsTr("Keep terminals dark")
-            identifier: "settings.keepTerminalsDark"
             on: Models.DesktopSettings.keepsTerminalsDark
             onSwitched: wanted => Models.DesktopSettings.keepsTerminalsDark = wanted
         }
@@ -231,7 +220,6 @@ ColumnLayout {
 
             SegmentedPill {
                 compact: true
-                identifier: "settings.terminal.title"
                 options: [
                     { value: false, label: qsTr("Name") },
                     { value: true, label: qsTr("Summary") }
@@ -250,7 +238,6 @@ ColumnLayout {
             subtitle: Models.DesktopSettings.branchFolder || qsTr("Beside the repository")
 
             KButton {
-                objectName: "panel.settingsView.branchFolder.reset"
                 compact: true
                 text: qsTr("Beside the repository")
                 variant: KButton.Ghost
@@ -259,7 +246,6 @@ ColumnLayout {
                 onClicked: Models.DesktopSettings.branchFolder = ""
             }
             KButton {
-                objectName: "panel.settingsView.branchFolder"
                 compact: true
                 text: qsTr("Choose…")
 

@@ -2,8 +2,6 @@ import Kodosi 1.0
 import QtQuick
 
 Row {
-    id: root
-
     property bool shown: false
 
     visible: opacity > 0

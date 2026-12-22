@@ -8,8 +8,6 @@ import Kodosi.Models 1.0 as Models
 Item {
     id: root
 
-    objectName: "stage"
-    Accessible.id: objectName
     Accessible.role: Accessible.Pane
     Accessible.name: qsTr("Session stage, %1").arg(terminalCountText)
     Accessible.description: overflowAccessibilityDescription
@@ -161,8 +159,6 @@ Item {
 
             Flickable {
                 id: stageFlick
-                objectName: "stage.scroll"
-                Accessible.id: objectName
                 Accessible.role: Accessible.Pane
                 Accessible.name: qsTr("Session grid, %1").arg(
                     root.terminalCountText)
@@ -201,8 +197,6 @@ Item {
                     height: stageFlick.contentHeight
 
                     Repeater {
-                        objectName: "stage.entries"
-                        Accessible.id: objectName
                         model: Models.SessionTiling
 
                         delegate: Models.AccessibilityScope {
@@ -219,8 +213,6 @@ Item {
                             required property int orientation
                             required property real percentage
 
-                            objectName: "stage.entry." + stableId
-                            Accessible.id: objectName
                             x: layoutX
                             y: layoutY
                             width: layoutWidth
@@ -306,7 +298,6 @@ Item {
 
                                 SessionDivider {
                                     enabled: root.interactionEnabled
-                                    dividerId: layoutEntry.stableId
                                     orientation: layoutEntry.orientation
                                     percentage: layoutEntry.percentage
                                     coordinateSpace: stageContent
@@ -321,13 +312,10 @@ Item {
                         }
                     }
                 }
-
             }
 
             KScrollBar {
                 id: stageScrollBar
-                objectName: "stage.scrollbar"
-                Accessible.id: objectName
                 Accessible.name: qsTr("Session grid scroll bar")
                 Accessible.ignored: !visible
                 anchors.top: stageViewport.top

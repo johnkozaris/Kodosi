@@ -10,7 +10,6 @@ Item {
     property string text
     property var sign: null
     property string actionText
-    property string identifier
 
     signal actionClicked
     signal dismissed
@@ -23,7 +22,6 @@ Item {
     implicitHeight: Math.max(KodosiTheme.scaled(40), label.implicitHeight + 20)
     opacity: shown ? 1 : 0
     visible: opacity > 0
-    objectName: identifier
 
     Behavior on anchors.topMargin { NumberAnimation { duration: KodosiTheme.motionSpring; easing.type: Easing.OutBack; easing.overshoot: KodosiTheme.overshoot } }
     Behavior on opacity { NumberAnimation { duration: KodosiTheme.motionFade } }
@@ -51,14 +49,11 @@ Item {
             wrapMode: Text.WordWrap
             maximumLineCount: 3
             elide: Text.ElideRight
-            objectName: root.identifier + ".text"
-            Accessible.id: objectName
         }
         KButton {
             compact: true
             visible: root.actionText.length > 0
             text: root.actionText
-            objectName: root.identifier + ".action"
 
             onClicked: root.actionClicked()
         }
@@ -66,7 +61,6 @@ Item {
             Accessible.name: qsTr("Dismiss")
             glyph: "close"
             size: 26
-            objectName: root.identifier + ".dismiss"
 
             onClicked: root.dismissed()
         }

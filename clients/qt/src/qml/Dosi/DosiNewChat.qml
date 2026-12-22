@@ -18,7 +18,6 @@ KPopover {
     padding: 14
     focus: true
     transformOrigin: Popup.TopRight
-    objectName: "dosi.new.confirm"
     onOpened: cancel.forceActiveFocus(Qt.PopupFocusReason)
     onAvailableChanged: if (!available) close()
 
@@ -47,7 +46,6 @@ KPopover {
                 id: cancel
                 compact: true
                 text: qsTr("Cancel")
-                objectName: "dosi.new.cancel"
                 onClicked: confirm.close()
             }
             KButton {
@@ -55,7 +53,6 @@ KPopover {
                 variant: KButton.Danger
                 text: qsTr("Start new chat")
                 enabled: confirm.available
-                objectName: "dosi.new.start"
                 onClicked: {
                     confirm.close()
                     Models.Dosi.renew()

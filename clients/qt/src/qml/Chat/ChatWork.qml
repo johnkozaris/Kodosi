@@ -67,7 +67,6 @@ Column {
         duration: root.line.duration || ""
         ink: root.asks ? root.look.accent : root.look.inkFaint
         look: root.look
-        objectName: "chat.work." + root.line.id
         onClicked: root.toggle(root.line.id)
 
         Component {

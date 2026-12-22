@@ -8,7 +8,7 @@ import QtQuick
 Item {
     id: root
 
-    /// Each section has `value`, `key` for its identifier, `label` and `icon`.
+    /// Each section has `value`, `label` and `icon`.
     required property var sections
     required property int current
     readonly property int chosen: sections.findIndex(section => section.value === current)
@@ -51,7 +51,6 @@ Item {
         y: root.inset + (root.wraps ? Math.floor(index / root.columns) * (height + root.gap) : 0)
         width: root.wraps ? root.evenWidth : natural
         height: root.cellHeight
-        objectName: "panel.settings." + modelData.key
         Accessible.name: modelData.label
         Accessible.role: Accessible.PageTab
         Accessible.selected: selected

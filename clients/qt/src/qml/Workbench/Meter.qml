@@ -51,7 +51,6 @@ Item {
         x: 14
         y: 34
         width: root.width - 28
-        identifier: root.objectName
         current: root.current
         autoWidth: Math.ceil(autoMetrics.advanceWidth) + 20
         bars: root.bars

@@ -145,7 +145,6 @@ Item {
         }
     }
 
-    objectName: "chat.thread"
     Accessible.role: Accessible.List
     Accessible.name: agent
     onChatChanged: {
@@ -240,7 +239,6 @@ Item {
             shown: foot.showKeys
             message: foot.line.text || ""
             terminalLook: root.look
-            objectName: "chat.message.copy." + foot.line.id
         }
         Raised {
             anchors.verticalCenter: parent.verticalCenter
@@ -410,7 +408,6 @@ Item {
                         message: entry.line.text || ""
                         shown: hover.hovered
                         terminalLook: root.look
-                        objectName: "chat.message.copy." + entry.line.id
                     }
                 }
             }
@@ -731,7 +728,6 @@ Item {
                         height: KodosiTheme.scaled(20)
                         text: entry.line.words || ""
                         color: root.look.accentStrong
-                        objectName: "chat.live"
                     }
                 }
             }
@@ -751,7 +747,6 @@ Item {
     LatestKey {
         shown: !root.following && !list.atYEnd
         terminalLook: root.look
-        objectName: "chat.latest"
         onClicked: root.toEnd(true)
     }
 }

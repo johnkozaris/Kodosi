@@ -6,7 +6,6 @@ KMenu {
 
     property var target: null
     property bool titled: false
-    property string identifier: ""
 
     signal mentionChosen(var target)
     signal handOffChosen(var target)
@@ -28,13 +27,11 @@ KMenu {
     KMenuItem {
         text: qsTr("Mention")
         iconName: "at"
-        objectName: root.identifier + ".mention"
         onTriggered: root.mentionChosen(root.target)
     }
     KMenuItem {
         text: qsTr("Hand off")
         iconName: "turn"
-        objectName: root.identifier + ".handOff"
         onTriggered: root.handOffChosen(root.target)
     }
 }

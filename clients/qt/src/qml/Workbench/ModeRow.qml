@@ -31,7 +31,6 @@ Item {
         x: 14
         y: 32
         width: root.width - 28
-        identifier: root.objectName
         current: root.current
         options: root.options
         onPicked: id => root.picked(id)

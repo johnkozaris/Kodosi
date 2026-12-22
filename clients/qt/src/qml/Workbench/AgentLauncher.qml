@@ -213,8 +213,6 @@ ColumnLayout {
     }
 
     spacing: centered ? 24 : 16
-    objectName: "launcher"
-    Accessible.id: objectName
 
     Component.onCompleted: {
         showDraft()
@@ -306,8 +304,6 @@ ColumnLayout {
         Layout.alignment: root.centered ? Qt.AlignHCenter : Qt.AlignLeft
         Layout.preferredWidth: Math.min(560, root.width)
         implicitHeight: band.height + bodyHeight
-        objectName: "launcher.preview"
-        Accessible.id: objectName
 
         Raised {
             anchors.fill: parent
@@ -365,7 +361,6 @@ ColumnLayout {
                 y: band.height - height
                 height: 34
                 spacing: 2
-                objectName: "launcher.agents"
                 Accessible.role: Accessible.PageTabList
                 Accessible.name: qsTr("Agents")
 
@@ -376,7 +371,6 @@ ColumnLayout {
                     readonly property bool selected: modelData.id === root.agentId
                     readonly property string title: modelData.kind === "shell" ? qsTr("Terminal") : Models.Agents.label(modelData.kind)
 
-                    objectName: "launcher.agent." + (modelData.id || "shell")
                     Accessible.name: title
                     Accessible.role: Accessible.PageTab
                     Accessible.selected: selected
@@ -453,7 +447,6 @@ ColumnLayout {
                     id: more
 
                     visible: tabsRow.hidden > 0
-                    objectName: "launcher.more"
                     Accessible.name: root.showsAll ? qsTr("Hide agents that are not on this computer") : qsTr("Show %1 more agents").arg(tabsRow.hidden)
                     tip: Accessible.name
                     radius: KodosiTheme.radiusSm
@@ -514,7 +507,6 @@ ColumnLayout {
                 anchors.verticalCenter: parent.verticalCenter
                 anchors.verticalCenterOffset: 2
                 spacing: 5
-                objectName: "launcher.place"
 
                 KKey {
                     id: computerKey
@@ -523,7 +515,6 @@ ColumnLayout {
 
                     anchors.verticalCenter: parent.verticalCenter
                     visible: root.picksComputer
-                    objectName: "launcher.computer"
                     Accessible.name: qsTr("Computer")
                     Accessible.description: root.computerName
                     give: 0.96
@@ -588,8 +579,6 @@ ColumnLayout {
                 PlainLabel {
                     anchors.verticalCenter: parent.verticalCenter
                     visible: root.offline
-                    objectName: "launcher.offline"
-                    Accessible.id: objectName
                     text: qsTr("Offline")
                     color: root.look.caution
                     font.pixelSize: KodosiTheme.fontFootnote
@@ -601,7 +590,6 @@ ColumnLayout {
                     terminalLook: root.look
                     variant: KButton.Ghost
                     text: qsTr("Try again")
-                    objectName: "launcher.offline.retry"
 
                     onClicked: Models.Account.retryConnection()
                 }
@@ -611,7 +599,6 @@ ColumnLayout {
                     glyph: "close"
                     terminalLook: root.look
                     size: 26
-                    objectName: "launcher.close"
                     Accessible.name: qsTr("Close")
 
                     onClicked: root.closeRequested()
@@ -673,7 +660,6 @@ ColumnLayout {
                         enabled: root.available
                         title: folderPicker.folderName(root.directory)
                         open: root.menuKind === "folder"
-                        objectName: "launcher.folder"
                         Accessible.name: qsTr("Folder")
                         tip: open ? "" : folderPicker.shown(root.directory)
                         glyph: KIcon { size: KodosiTheme.scaled(13); name: "folder"; solid: true; color: KodosiTheme.tileTeal }
@@ -697,8 +683,6 @@ ColumnLayout {
                     }
                     UsageDial {
                         visible: !accountKey.visible && root.accountUsage !== null
-                        objectName: "launcher.usage"
-                        Accessible.id: objectName
                         limit: root.accountUsage
                         look: root.look
                         size: KodosiTheme.scaled(24)
@@ -713,7 +697,6 @@ ColumnLayout {
                         visible: root.info !== null && root.info.installed && (root.info.accounts.length > 1 || root.info.addsAccounts)
                         title: root.accountTitle(root.account)
                         open: root.menuKind === "account"
-                        objectName: "launcher.account"
                         Accessible.name: qsTr("Account")
                         tip: open ? "" : [root.account ? root.account.identity || "" : "", root.accountUsage ? root.accountUsage.spoken : ""]
                             .filter(part => part.length > 0).join("\n")
@@ -740,7 +723,6 @@ ColumnLayout {
                         quiet: root.modelTitle.length === 0
                         loading: !root.modelSet && root.loadingModels
                         open: root.menuKind === "model"
-                        objectName: "launcher.model"
                         Accessible.name: qsTr("Model and effort")
                         Accessible.description: [modelKey.title]
                             .concat(root.effortLevel >= 0 ? [Models.Agents.effort(root.effortId)] : [])
@@ -787,7 +769,6 @@ ColumnLayout {
                         title: qsTr("More")
                         quiet: root.permissions === root.defaultPermissions && root.output === root.defaultOutput && root.chat === root.offersChat
                         open: root.menuKind === "modes"
-                        objectName: "launcher.modes"
                         Accessible.name: qsTr("More")
                         Accessible.description: [AgentOptions.permissionLabel(root.permissions)]
                             .concat(root.outputs.length === 0 ? [] : [AgentOptions.outputLabel(root.output)])
@@ -837,7 +818,6 @@ ColumnLayout {
                         command: root.agentId.length === 0
                         hint: root.hint
                         clearsOnEscape: !root.inSheet
-                        objectName: "launcher.prompt"
                         Accessible.name: root.info ? qsTr("First prompt") : qsTr("Command")
                         onCommandChanged: root.showDraft()
                         onTextChanged: root.draft.edit(command, text, root.computer, root.directory)
@@ -859,14 +839,12 @@ ColumnLayout {
             enabled: !Models.SessionActions.busy
             title: root.projectName
             open: root.menuKind === "project"
-            objectName: "launcher.project"
             Accessible.name: qsTr("Project")
             tip: open ? "" : Accessible.name
             glyph: KIcon { size: KodosiTheme.scaled(14); name: "projects"; color: root.look.inkMuted }
             onClicked: root.toggleMenu("project")
         }
         KButton {
-            objectName: "launcher.start"
             variant: KButton.Primary
             iconName: "return"
             iconTrailing: true
@@ -881,7 +859,6 @@ ColumnLayout {
             visible: root.computer.length === 0
             glyph: "history"
             size: 32
-            objectName: "launcher.resume"
             Accessible.name: qsTr("Resume a conversation")
             onClicked: root.resumeRequested()
         }
@@ -901,8 +878,6 @@ ColumnLayout {
             id: choices
             rows: dropdown.rows
             listWidth: 250
-            objectName: "launcher.list." + dropdown.kind
-            Accessible.id: objectName
             onPicked: id => root.pick(dropdown.kind, id)
             onClosed: root.closeMenu()
         }
@@ -965,8 +940,6 @@ ColumnLayout {
                 width: parent.width
                 rows: root.accountRows()
                 listWidth: 330
-                objectName: "launcher.list.account"
-                Accessible.id: objectName
                 onPicked: id => root.pick("account", id)
                 onClosed: root.closeMenu()
             }
@@ -1002,7 +975,6 @@ ColumnLayout {
 
                         Layout.fillWidth: true
                         placeholderText: qsTr("work, personal…")
-                        objectName: "launcher.account.name"
                         Accessible.name: qsTr("Account name")
                         Keys.onEscapePressed: root.closeMenu()
                         onAccepted: newAccount.submit()
@@ -1012,7 +984,6 @@ ColumnLayout {
                         text: qsTr("Add")
                         working: root.launcher.addingAccount
                         enabled: newAccount.slug.length > 0 && !root.launcher.addingAccount
-                        objectName: "launcher.account.add"
                         onClicked: newAccount.submit()
                     }
                 }
@@ -1056,8 +1027,6 @@ ColumnLayout {
                 options: [{ id: "terminal", label: qsTr("Terminal"), detail: Models.Agents.opening(root.ownChat, false), caution: false },
                     { id: "chat", label: qsTr("Chat"), detail: Models.Agents.opening(root.ownChat, true), caution: false }]
                 current: root.chat ? "chat" : "terminal"
-                objectName: "launcher.view"
-                Accessible.id: objectName
                 onPicked: id => root.pick("chat", id)
             }
             Rectangle {
@@ -1071,8 +1040,6 @@ ColumnLayout {
                 title: qsTr("Permissions")
                 options: root.permissionOptions()
                 current: root.permissions
-                objectName: "launcher.permissions"
-                Accessible.id: objectName
                 onPicked: id => root.pick("permissions", id)
             }
             Rectangle {
@@ -1087,8 +1054,6 @@ ColumnLayout {
                 title: qsTr("Verbosity")
                 options: root.outputOptions()
                 current: root.output
-                objectName: "launcher.output"
-                Accessible.id: objectName
                 onPicked: id => root.pick("output", id)
             }
         }
@@ -1107,7 +1072,6 @@ ColumnLayout {
 
             ModelChoices {
                 id: modelList
-                identifier: "launcher"
                 rows: AgentOptions.modelRows(root.modelSet, root.modelId, root.loadingModels, root.agentLabel)
                 plan: root.plan
                 onPicked: (kind, value) => root.pick(kind, value)
@@ -1158,7 +1122,6 @@ ColumnLayout {
                     }
                     KSwitch {
                         on: root.fast
-                        objectName: "launcher.fast"
                         Accessible.name: qsTr("Fast mode")
                         Accessible.description: qsTr("Answers faster and costs more.")
                         onSwitched: wanted => root.launcher.choose("fast", root.info.agent, wanted)

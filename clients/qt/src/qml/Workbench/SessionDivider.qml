@@ -4,14 +4,11 @@ import QtQuick
 Item {
     id: root
 
-    required property string dividerId
     required property int orientation
     required property real percentage
     required property Item coordinateSpace
     required property var adjustmentHandler
 
-    objectName: "stage.divider." + dividerId
-    Accessible.id: objectName
     Accessible.role: Accessible.Slider
     Accessible.name: orientation === Qt.Horizontal
         ? qsTr("Resize session rows")

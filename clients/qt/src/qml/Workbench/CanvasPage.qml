@@ -127,7 +127,6 @@ LocalWebView {
         visible: opacity > 0
         transformOrigin: Item.Bottom
         focusPolicy: Qt.NoFocus
-        objectName: "canvas.page.ask"
         Accessible.name: root.askTitle
         contentItem: Row {
             spacing: 7

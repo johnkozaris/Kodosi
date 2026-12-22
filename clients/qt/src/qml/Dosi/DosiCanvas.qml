@@ -10,8 +10,6 @@ Item {
     readonly property var canvas: Models.Dosi.canvas
     readonly property string canvasId: canvas.id || ""
 
-    objectName: "dosi.canvas.pane"
-
     Repeater {
         model: root.canvasId ? [root.canvasId] : []
 

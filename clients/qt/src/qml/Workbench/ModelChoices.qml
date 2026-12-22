@@ -7,7 +7,6 @@ import Kodosi.Models 1.0 as Models
 Column {
     id: root
 
-    required property string identifier
     required property var rows
     required property var plan
 
@@ -30,8 +29,6 @@ Column {
         id: list
         rows: root.rows
         listWidth: root.width
-        objectName: root.identifier + ".list.model"
-        Accessible.id: objectName
         onPicked: id => root.picked("model", id === "menu.default" ? "" : id)
         onClosed: root.closed()
     }
@@ -42,8 +39,6 @@ Column {
         width: parent.width
         options: (root.plan?.efforts || []).map(entry => ({ id: entry.id, label: Models.Agents.effort(entry.id) }))
         current: root.plan?.effortId || ""
-        objectName: root.identifier + ".effort"
-        Accessible.id: objectName
         onPicked: value => root.picked("effort", value)
     }
     Divider { visible: context.visible }
@@ -53,8 +48,6 @@ Column {
         width: parent.width
         options: root.plan?.contexts || []
         current: root.plan?.contextId || ""
-        objectName: root.identifier + ".context"
-        Accessible.id: objectName
         onPicked: value => root.picked("context", value)
     }
 }

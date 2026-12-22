@@ -54,9 +54,6 @@ Item {
         terminalMenu.popupFor(source, position)
     }
 
-    objectName: "project"
-    Accessible.id: objectName
-
     ColumnLayout {
         anchors.fill: parent
         spacing: 0
@@ -84,8 +81,6 @@ Item {
                         font.pixelSize: KodosiTheme.fontHeadline
                         font.weight: Font.DemiBold
                         elide: Text.ElideRight
-                        objectName: "project.name"
-                        Accessible.id: objectName
 
                         TapHandler {
                             enabled: root.owner
@@ -100,7 +95,6 @@ Item {
                         bottomPadding: 2
                         leftPadding: 8
                         font.weight: Font.DemiBold
-                        objectName: "project.rename"
                         Accessible.name: qsTr("Project name")
                         onVisibleChanged: {
                             if (visible) {
@@ -137,7 +131,6 @@ Item {
                 SegmentedPill {
                     warm: true
                     terse: root.narrow
-                    identifier: "project.section"
                     currentValue: root.section
                     options: [
                         { value: 0, label: qsTr("Sessions"), icon: "terminal", count: root.sessionIds.length },
@@ -174,7 +167,6 @@ Item {
                     implicitHeight: 30
                     radius: 15
                     Accessible.name: qsTr("Project members")
-                    objectName: "project.people"
                     contentItem: Item {
                         AvatarStack {
                             id: avatars
@@ -223,7 +215,6 @@ Item {
                                         size: 24
                                         visible: !member.self
                                         Accessible.name: qsTr("Options for %1").arg(member.fullName)
-                                        objectName: "project.member.more." + member.modelData.userId
                                         onClicked: memberMenu.popup(memberMore, 0, memberMore.height + 4)
 
                                         KMenu {
@@ -268,7 +259,6 @@ Item {
                                         variant: KButton.Tinted
                                         text: qsTr("Invite")
                                         enabled: !Models.Projects.busy
-                                        objectName: "project.invite." + candidate.modelData.userId
                                         onClicked: Models.Projects.invite(candidate.modelData.userId)
                                     }
                                 }
@@ -291,7 +281,6 @@ Item {
                     active: true
                     Accessible.name: qsTr("Hide chat")
                     onClicked: Models.Projects.setPresentation("conversation", false)
-                    objectName: "project.conversation.hide"
                 }
                 KKey {
                     id: conversationKey
@@ -304,7 +293,6 @@ Item {
                     implicitWidth: keyRow.implicitWidth + (root.unread > 0 ? 14 : 10)
                     radius: height / 2
                     give: 0.96
-                    objectName: "project.conversation.toggle"
                     Accessible.name: qsTr("Show chat")
                     Accessible.description: root.unread > 0 ? qsTr("%n new messages", "", root.unread) : ""
                     background: Raised {
@@ -356,7 +344,6 @@ Item {
                     size: 30
                     open: options.visible
                     Accessible.name: qsTr("Project options")
-                    objectName: "project.options"
                     onClicked: options.visible ? options.close() : options.open()
 
                     KMenu {
@@ -393,7 +380,6 @@ Item {
                     z: 2
                     radius: KodosiTheme.radiusXl
                     label: qsTr("Share with project %1").arg(root.project.name || "")
-                    objectName: "project.drop"
                     onSessionDropped: id => Models.SessionActions.dropOnProject(id, Models.Projects.selectedProjectId)
                 }
 
@@ -420,8 +406,6 @@ Item {
                                 implicitHeight: friendOnlyRow.implicitHeight + 12
                                 radius: KodosiTheme.radiusMd
                                 color: KodosiTheme.raised
-                                objectName: "project.friendOnly." + modelData.userId
-                                Accessible.id: objectName
 
                                 RowLayout {
                                     id: friendOnlyRow
@@ -449,7 +433,6 @@ Item {
                                         compact: true
                                         variant: KButton.Tinted
                                         text: qsTr("Add friend")
-                                        objectName: "project.friendOnly.add." + friendOnlyNote.modelData.userId
                                         onClicked: Models.People.befriend(friendOnlyNote.modelData.handle)
                                     }
                                 }
@@ -499,7 +482,6 @@ Item {
                                                 radius: height / 2
                                                 focusInk: look.accentStrong
                                                 tip: session.folderName ? qsTr("%1 on %2").arg(session.folderName, session.hostLabel || "") : session.hostLabel || ""
-                                                objectName: "project.terminal." + sessionId
                                                 Accessible.name: session.name || qsTr("Session")
                                                 Accessible.role: Accessible.PageTab
                                                 Accessible.selected: selected
@@ -560,13 +542,12 @@ Item {
                                             glyph: "add"
                                             size: 28
                                             Accessible.name: qsTr("Add session")
-                                            objectName: "project.terminal.add"
                                             open: addMenu.visible
                                             onClicked: addMenu.popup(addButton, 0, addButton.height + 4)
 
                                             KMenu {
                                                 id: addMenu
-                                                KMenuItem { text: qsTr("New session"); iconName: "add"; objectName: "project.terminal.add.new"; onTriggered: root.newTerminal() }
+                                                KMenuItem { text: qsTr("New session"); iconName: "add"; onTriggered: root.newTerminal() }
                                                 KMenuSeparator { visible: root.mine.length > 0 }
                                                 PlainLabel {
                                                     visible: root.mine.length > 0
@@ -679,12 +660,11 @@ Item {
                                     }
                                 }
 
-                                KButton { text: qsTr("New session"); iconName: "add"; variant: KButton.Primary; objectName: "project.terminal.new"; onClicked: root.newTerminal() }
+                                KButton { text: qsTr("New session"); iconName: "add"; variant: KButton.Primary; onClicked: root.newTerminal() }
                                 KButton {
                                     id: shareMine
                                     visible: root.mine.length > 0
                                     text: qsTr("Share one of mine")
-                                    objectName: "project.terminal.share"
                                     onClicked: mineMenu.popup(shareMine, 0, shareMine.height + 4)
 
                                     KMenu {
@@ -737,7 +717,6 @@ Item {
                                                 radius: KodosiTheme.radiusLg
                                                 give: 0.98
                                                 Accessible.name: session.name || ""
-                                                objectName: "project.open." + modelData
                                                 background: Raised { radius: KodosiTheme.radiusLg; fill: card.hovered ? KodosiTheme.lifted : KodosiTheme.raised; elevation: card.hovered ? 2 : 1 }
                                                 contentItem: RowLayout {
                                                     spacing: 12
@@ -854,7 +833,6 @@ Item {
         KMenuItem {
             text: qsTr("Remove from project")
             iconName: "leave"
-            objectName: "project.terminal.remove"
             onTriggered: Models.SessionActions.attachProject(terminalMenu.sessionId, "")
         }
     }

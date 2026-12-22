@@ -29,7 +29,6 @@ ColumnLayout {
 
             SegmentedPill {
                 compact: true
-                identifier: "settings.appearance"
                 options: [
                     { value: "system", label: qsTr("Auto") },
                     { value: "light", label: qsTr("Light"), icon: "sun" },
@@ -44,7 +43,6 @@ ColumnLayout {
 
             SegmentedPill {
                 compact: true
-                identifier: "settings.textSize"
                 options: [
                     { value: "small", label: qsTr("Small") },
                     { value: "normal", label: qsTr("Normal") },
@@ -60,7 +58,6 @@ ColumnLayout {
 
             SegmentedPill {
                 compact: true
-                identifier: "settings.appFont"
                 options: [
                     { value: "system", label: qsTr("System") },
                     { value: "kodosi", label: "Kodosi" }
@@ -73,7 +70,6 @@ ColumnLayout {
             title: qsTr("Reduce motion")
             subtitle: Models.Appearance.systemReducesMotion ? qsTr("On in the system settings") : ""
             enabled: !Models.Appearance.systemReducesMotion
-            identifier: "settings.reduceMotion"
             on: Models.Appearance.reduceMotion
             onSwitched: wanted => Models.DesktopSettings.reducesMotion = wanted
         }
@@ -88,7 +84,6 @@ ColumnLayout {
                 ? qsTr("Quit and reopen Kodosi to switch to %1.").arg(Models.DesktopSettings.nextLanguage) : ""
 
             KPicker {
-                objectName: "settings.language"
                 values: [{ value: "", label: qsTr("Same as the system") }].concat(Models.DesktopSettings.languages)
                 current: Models.DesktopSettings.language
                 onPicked: value => Models.DesktopSettings.language = value
@@ -99,13 +94,11 @@ ColumnLayout {
             subtitle: !Models.DesktopSettings.keepRunning ? qsTr("Closing the window quits Kodosi.")
                 : Models.Tray.available ? qsTr("Your sessions keep running, and Kodosi stays in the system tray.")
                 : qsTr("Your sessions keep running. Open Kodosi again to see them.")
-            identifier: "settings.keepRunning"
             on: Models.DesktopSettings.keepRunning
             onSwitched: wanted => Models.DesktopSettings.keepRunning = wanted
         }
         SwitchRow {
             title: qsTr("Group unread sessions below Projects")
-            identifier: "settings.groupUnreads"
             on: Models.DesktopState.groupUnreads
             onSwitched: wanted => Models.DesktopState.groupUnreads = wanted
         }
@@ -115,7 +108,6 @@ ColumnLayout {
                 ? qsTr("The canvas opens when an agent shows or changes something on it, unless you closed it.")
                 : qsTr("You open the canvas yourself. Its keys show what is new.")
             wholeSubtitle: true
-            identifier: "settings.opensCanvas"
             on: Models.DesktopSettings.opensCanvas
             onSwitched: wanted => Models.DesktopSettings.opensCanvas = wanted
         }
@@ -127,7 +119,6 @@ ColumnLayout {
         SwitchRow {
             title: qsTr("Notifications")
             subtitle: qsTr("When an agent needs you, finishes or fails")
-            identifier: "settings.notifies"
             on: Models.DesktopSettings.notifies
             onSwitched: wanted => Models.DesktopSettings.notifies = wanted
         }
@@ -136,7 +127,6 @@ ColumnLayout {
             title: qsTr("Let my other devices see and control this computer")
             subtitle: qsTr("Kodosi shows who is watching and lets you stop it.")
             wholeSubtitle: true
-            identifier: "settings.screen.share"
             on: root.sharing.allowed === true
             onSwitched: wanted => Models.ScreenSharing.allow(wanted)
         }
@@ -147,7 +137,6 @@ ColumnLayout {
 
             KButton {
                 compact: true
-                objectName: "settings.screen.allow"
                 text: qsTr("Allow…")
 
                 onClicked: Models.ScreenSharing.allow(true)
@@ -170,7 +159,6 @@ ColumnLayout {
             subtitle: Models.DesktopSettings.updatesAutomatically
                 ? qsTr("Kodosi installs updates while nobody is using it.")
                 : qsTr("Kodosi installs updates when you restart it.")
-            identifier: "settings.updatesAutomatically"
             on: Models.DesktopSettings.updatesAutomatically
             onSwitched: wanted => Models.DesktopSettings.updatesAutomatically = wanted
         }
@@ -193,7 +181,6 @@ ColumnLayout {
 
                         required property var modelData
 
-                        objectName: "panel.settingsView." + modelData.page
                         Accessible.name: modelData.title
                         Accessible.role: Accessible.Link
                         underlined: true

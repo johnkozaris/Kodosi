@@ -29,7 +29,6 @@ Item {
     }
 
     implicitHeight: column.implicitHeight + 16
-    objectName: "dosi.composer"
     DropArea {
         anchors.fill: parent
         keys: ["text/uri-list"]
@@ -94,7 +93,6 @@ Item {
                 rightPadding: 10
                 checkable: true
                 underlined: true
-                objectName: "dosi.queue"
                 text: qsTr("%n messages queued", "", queue.count)
                 Accessible.name: text
                 Accessible.description: checked ? qsTranslate("Sidebar", "Expanded") : qsTranslate("Sidebar", "Collapsed")
@@ -161,7 +159,6 @@ Item {
                         anchors.verticalCenter: parent.verticalCenter
                         glyph: "close"
                         size: 22
-                        objectName: "dosi.queued.remove"
                         Accessible.name: qsTr("Do not send")
                         Accessible.description: preview.text
                         onVisualFocusChanged: if (visualFocus) queue.positionViewAtIndex(waiting.index, ListView.Contain)
@@ -205,7 +202,6 @@ Item {
                 text: qsTranslate("SessionTile", "Try again")
                 variant: KButton.Ghost
                 compact: true
-                objectName: "dosi.retry"
                 onClicked: Models.Account.retryConnection()
             }
         }
@@ -214,7 +210,6 @@ Item {
             height: implicitHeight
             visible: !Models.Dosi.attachments.empty
             attachments: Models.Dosi.attachments
-            identifier: "dosi.draft"
             ground: KodosiTheme.ground
         }
         MentionList {
@@ -222,12 +217,9 @@ Item {
             visible: names.list.length > 0
             suggestions: names.list
             highlighted: names.highlighted
-            identifier: "dosi.mention"
             onPicked: target => names.pick(target)
         }
         Item {
-            id: well
-
             width: column.width
             height: Math.min(150, Math.max(40, field.implicitHeight + 10))
 
@@ -281,8 +273,6 @@ Item {
                     }
                 }
                 KScrollView {
-                    id: input
-
                     Layout.fillWidth: true
                     Layout.fillHeight: true
                     contentWidth: availableWidth
@@ -308,7 +298,6 @@ Item {
                         bottomPadding: 6
                         leftPadding: 2
                         enabled: Models.Dosi.state !== "unavailable"
-                        objectName: "dosi.input"
                         Accessible.name: qsTr("Ask Dosi")
                         draft: Models.Dosi.draft
                         onEdited: words => Models.Dosi.draft = words
@@ -333,14 +322,12 @@ Item {
                     Layout.alignment: Qt.AlignBottom
                     glyph: "add"
                     size: 30
-                    objectName: "dosi.attach"
                     Accessible.name: qsTr("Attach files")
                     enabled: !Models.Dosi.sending && Models.Dosi.state !== "off" && Models.Dosi.state !== "unavailable"
                     onClicked: Models.DesktopFiles.requestDosiFiles(Models.Dosi.attachments.version)
                 }
                 ComposerActions {
                     Layout.alignment: Qt.AlignBottom
-                    identifier: "dosi"
                     stops: root.stops
                     ready: root.typed && !Models.Dosi.sending && Models.Dosi.attachments.preparing === 0
                     busy: Models.Dosi.sending

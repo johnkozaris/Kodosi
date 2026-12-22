@@ -9,14 +9,14 @@ Item {
 
     /// The sections in the order of `DesktopState.SettingsSection`, each with the page it opens.
     readonly property var sections: [
-        { value: Models.DesktopState.General, key: "general", label: qsTr("General"), icon: "settings", page: general },
-        { value: Models.DesktopState.Terminal, key: "terminal", label: qsTr("Terminal"), icon: "terminal", page: terminal },
-        { value: Models.DesktopState.Agents, key: "agents", label: qsTr("Agents"), icon: "agents", page: agents },
-        { value: Models.DesktopState.Dosi, key: "dosi", label: "Dosi", icon: "dosi", page: dosi },
-        { value: Models.DesktopState.Browser, key: "browser", label: qsTr("Browser"), icon: "browser-a", page: browser },
-        { value: Models.DesktopState.Documents, key: "documents", label: qsTr("Documents"), icon: "live-doc", page: documents },
-        { value: Models.DesktopState.Account, key: "account", label: qsTr("Account"), icon: "person", page: account },
-        { value: Models.DesktopState.Shortcuts, key: "shortcuts", label: qsTr("Shortcuts"), icon: "command", page: shortcuts }
+        { value: Models.DesktopState.General, label: qsTr("General"), icon: "settings", page: general },
+        { value: Models.DesktopState.Terminal, label: qsTr("Terminal"), icon: "terminal", page: terminal },
+        { value: Models.DesktopState.Agents, label: qsTr("Agents"), icon: "agents", page: agents },
+        { value: Models.DesktopState.Dosi, label: "Dosi", icon: "dosi", page: dosi },
+        { value: Models.DesktopState.Browser, label: qsTr("Browser"), icon: "browser-a", page: browser },
+        { value: Models.DesktopState.Documents, label: qsTr("Documents"), icon: "live-doc", page: documents },
+        { value: Models.DesktopState.Account, label: qsTr("Account"), icon: "person", page: account },
+        { value: Models.DesktopState.Shortcuts, label: qsTr("Shortcuts"), icon: "command", page: shortcuts }
     ]
 
     /// A computer that waits for approval opens Settings at the place that approves it.
@@ -24,9 +24,6 @@ Item {
         if (visible && Models.Account.signedIn && !Models.Devices.localDeviceEnrolled)
             Models.DesktopState.settingsSection = Models.DesktopState.Account;
     }
-
-    Accessible.id: objectName
-    objectName: "panel.settings"
 
     onVisibleChanged: showApproval()
     Component.onCompleted: showApproval()

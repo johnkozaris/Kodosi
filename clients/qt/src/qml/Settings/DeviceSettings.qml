@@ -91,7 +91,6 @@ ColumnLayout {
             KButton {
                 compact: true
                 variant: KButton.Primary
-                objectName: "panel.settingsView.reset.stop"
                 text: qsTr("Stop it")
 
                 onClicked: Models.Devices.stopReset()
@@ -123,7 +122,6 @@ ColumnLayout {
                     Accessible.name: qsTr("Remove…")
                     destructive: true
                     glyph: "minus-circle"
-                    objectName: "panel.settingsView.remove" + "." + deviceRow.modelData.deviceId
                     visible: Models.Devices.localDeviceEnrolled && !deviceRow.self
 
                     onClicked: {
@@ -159,7 +157,6 @@ ColumnLayout {
 
             KButton {
                 compact: true
-                objectName: "panel.settingsView.offer-device"
                 text: qsTr("Show a code")
 
                 onClicked: {
@@ -178,7 +175,6 @@ ColumnLayout {
                 Layout.preferredWidth: 180
                 Layout.preferredHeight: 30
                 font.family: "monospace"
-                objectName: "panel.settingsView.code"
                 placeholderText: qsTr("Code")
                 enabled: !Models.Devices.checking
                 onVisibleChanged: if (!visible) clear()
@@ -190,7 +186,6 @@ ColumnLayout {
                 variant: KButton.Primary
                 enabled: !Models.Devices.checking && code.text.trim().length > 0
                 working: Models.Devices.checking
-                objectName: "panel.settingsView.approve-device"
                 text: qsTr("Approve")
 
                 onClicked: {
@@ -211,7 +206,6 @@ ColumnLayout {
 
             KButton {
                 compact: true
-                objectName: "panel.settingsView.recovery-key"
                 text: Models.Devices.hasRecoveryKey ? qsTr("Make a new key…") : qsTr("Make a recovery key")
 
                 onClicked: Models.Devices.hasRecoveryKey ? replaceRecoveryKey.open() : Models.Devices.makeRecoveryKey()
@@ -245,7 +239,6 @@ ColumnLayout {
                     : phase === "ended" || phase === "failed" ? qsTr("Close") : qsTr("Cancel");
         }
 
-        objectName: "panel.settings.offer"
         standardButtons: Dialog.Close
         title: phase === "approved" ? "" : qsTr("Add a phone")
 
@@ -272,8 +265,6 @@ ColumnLayout {
                 visible: offer.showing
                 rows: Models.Devices.offerQr
                 Accessible.name: qsTr("QR code for the new phone")
-                objectName: "panel.settings.offer.qr"
-                Accessible.id: objectName
             }
             PlainLabel {
                 Layout.fillWidth: true
@@ -293,14 +284,12 @@ ColumnLayout {
                 size: 48
             }
             PlainLabel {
-                Accessible.id: objectName
                 Layout.fillWidth: true
                 Layout.preferredWidth: 340
                 visible: offer.phase === "approved" || offer.phase === "ended"
                 font.pixelSize: KodosiTheme.fontHeadline + 2
                 font.weight: Font.DemiBold
                 horizontalAlignment: Text.AlignHCenter
-                objectName: "panel.settings.offer.result"
                 text: offer.phase === "ended" ? qsTr("This code no longer works.")
                     : Models.Devices.offerDetail.length > 0 ? qsTr("%1 is approved.").arg(Models.Devices.offerDetail)
                     : qsTr("The device is approved.")
@@ -316,13 +305,11 @@ ColumnLayout {
                 wrapMode: Text.WordWrap
             }
             PlainLabel {
-                Accessible.id: objectName
                 Layout.fillWidth: true
                 Layout.preferredWidth: 340
                 visible: offer.phase === "failed"
                 color: KodosiTheme.danger
                 horizontalAlignment: Text.AlignHCenter
-                objectName: "panel.settings.offer.error"
                 text: Models.Devices.offerDetail
                 wrapMode: Text.WordWrap
             }
@@ -330,7 +317,6 @@ ColumnLayout {
                 Layout.alignment: Qt.AlignHCenter
                 visible: offer.phase === "ended" || offer.phase === "failed"
                 variant: KButton.Primary
-                objectName: "panel.settings.offer.again"
                 text: qsTr("Show a new code")
 
                 onClicked: Models.Devices.offer()
@@ -339,7 +325,6 @@ ColumnLayout {
     }
     KDialog {
         visible: root.visible && Models.Devices.checkedLabel.length > 0
-        objectName: "panel.settings.approve.confirmation"
         standardButtons: Dialog.Ok | Dialog.Cancel
         title: qsTr("Approve %1?").arg(Models.Devices.checkedLabel)
 
@@ -357,7 +342,6 @@ ColumnLayout {
     KDialog {
         id: replaceRecoveryKey
 
-        objectName: "panel.settings.recovery-key.replace"
         standardButtons: Dialog.Ok | Dialog.Cancel
         title: qsTr("Make a new recovery key?")
 
@@ -375,7 +359,6 @@ ColumnLayout {
         id: newRecoveryKey
 
         closePolicy: Popup.NoAutoClose
-        objectName: "panel.settings.recovery-key.new"
         standardButtons: Dialog.Ok
         title: qsTr("Your recovery key")
 
@@ -394,21 +377,18 @@ ColumnLayout {
             }
             // Selection copy would bypass the sensitive clipboard formats.
             PlainLabel {
-                Accessible.id: objectName
                 Accessible.name: qsTr("Recovery key")
                 Layout.fillWidth: true
                 font.family: "monospace"
                 font.pixelSize: KodosiTheme.scaled(16)
                 font.weight: Font.DemiBold
                 horizontalAlignment: Text.AlignHCenter
-                objectName: "panel.settings.recovery-key.text"
                 text: Models.Devices.newRecoveryKey
                 wrapMode: Text.WrapAnywhere
             }
             KButton {
                 Layout.alignment: Qt.AlignHCenter
                 iconName: root.copied ? "check" : "copy"
-                objectName: "panel.settings.recovery-key.copy"
                 text: root.copied ? qsTr("Copied") : qsTr("Copy")
 
                 onClicked: {

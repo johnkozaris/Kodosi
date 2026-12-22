@@ -12,7 +12,6 @@ KSheet {
     }
 
     instant: true
-    objectName: "launcher.sheet"
     padding: 24
     fill: KodosiTheme.surface
     widest: 608

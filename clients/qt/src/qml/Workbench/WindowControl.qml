@@ -143,7 +143,6 @@ Item {
         contentItem: ColumnLayout {
             Actions { Layout.fillWidth: true; expanded: true }
             Loader {
-                id: picture
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 active: watch.visible && root.watchable

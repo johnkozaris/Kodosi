@@ -9,7 +9,6 @@ KMenu {
 
     required property var session
     required property string sessionId
-    property string identifier: ""
     property bool agentOnly: false
     property bool chatting: false
     property bool projectEmbedded: false
@@ -53,7 +52,6 @@ KMenu {
     }
     AgentChoiceMenu {
         title: qsTr("Model")
-        objectName: root.identifier + ".agent.model"
         available: agentChanges.shown && agentChanges.changesModel && agentChanges.live.model === true
         onAboutToShow: agentChanges.launcher.loadModels(agentChanges.agent, true)
         hint: agentChanges.modelHint
@@ -64,7 +62,6 @@ KMenu {
     }
     AgentChoiceMenu {
         title: qsTr("Effort")
-        objectName: root.identifier + ".agent.effort"
         available: agentChanges.shown && agentChanges.live.effort === true && agentChanges.effortOptions.length > 0
         hint: agentChanges.effortHint
         options: agentChanges.effortOptions
@@ -74,7 +71,6 @@ KMenu {
     }
     AgentChoiceMenu {
         title: qsTr("Context window")
-        objectName: root.identifier + ".agent.context"
         available: agentChanges.shown && agentChanges.live.context === true && agentChanges.contextOptions.length > 1
         hint: agentChanges.contextHint
         options: agentChanges.contextOptions
@@ -86,12 +82,10 @@ KMenu {
         text: agentChanges.fastTitle
         current: agentChanges.fast
         visible: agentChanges.shown && agentChanges.live.fast === true
-        objectName: root.identifier + ".agent.fast"
         onTriggered: Models.SessionActions.changeAgent(root.sessionId, { fast: !agentChanges.fast })
     }
     AgentChoiceMenu {
         title: qsTr("Permissions")
-        objectName: root.identifier + ".agent.permissions"
         available: agentChanges.shown && (agentChanges.live.permissions || []).length > 0
         hint: agentChanges.permissionsHint
         options: agentChanges.permissionOptions
@@ -101,7 +95,6 @@ KMenu {
     }
     AgentChoiceMenu {
         title: qsTr("Verbosity")
-        objectName: root.identifier + ".agent.output"
         available: agentChanges.shown && agentChanges.output.length > 0
         hint: agentChanges.outputHint
         options: agentChanges.outputOptions
@@ -111,14 +104,12 @@ KMenu {
         text: qsTr("Minimize")
         iconName: "minimize"
         visible: !root.agentOnly
-        objectName: root.identifier + ".minimize"
         onTriggered: Models.SessionActions.minimize(root.sessionId)
     }
     KMenuItem {
         text: root.zoomed ? qsTr("Show all") : qsTr("Zoom")
         iconName: root.zoomed ? "shrink" : "expand"
         visible: !root.agentOnly && !root.projectEmbedded
-        objectName: root.identifier + ".focus"
         onTriggered: {
             Models.DesktopState.selectSession(root.sessionId);
             Models.DesktopState.toggleFocusForSelectedSession();
@@ -128,21 +119,18 @@ KMenu {
         text: root.canvasWide ? qsTr("Side by side") : qsTr("More room for the canvas")
         iconName: "canvas"
         visible: !root.agentOnly && root.canvasWidens
-        objectName: root.identifier + ".canvasWide"
         onTriggered: root.widenRequested(!root.canvasWide)
     }
     KMenuItem {
         text: qsTr("Share…")
         iconName: "share"
         visible: !root.agentOnly && root.shareable
-        objectName: root.identifier + ".share"
         onTriggered: root.shareRequested()
     }
     KMenuItem {
         text: qsTr("Details")
         iconName: "info"
         visible: !root.agentOnly
-        objectName: root.identifier + ".details"
         onTriggered: root.inspectRequested()
     }
     KMenuItem {
@@ -150,7 +138,6 @@ KMenu {
         iconName: "leave"
         destructive: true
         visible: !root.agentOnly && !!root.session.projectId && root.session.isOwner === true
-        objectName: root.identifier + ".removeFromProject"
         onTriggered: Models.SessionActions.attachProject(root.sessionId, "")
     }
 

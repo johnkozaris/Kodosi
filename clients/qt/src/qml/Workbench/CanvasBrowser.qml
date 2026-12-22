@@ -225,8 +225,6 @@ Item {
 
                     anchors.verticalCenter: parent.verticalCenter
                     spacing: 2
-                    objectName: "canvas.browser.tabs"
-                    Accessible.id: objectName
                     Accessible.role: Accessible.PageTabList
                     Accessible.name: qsTr("Tabs")
 
@@ -261,7 +259,6 @@ Item {
                             implicitWidth: Math.max(80, Math.min(200, tabContent.implicitWidth + 34))
                             focusPolicy: Qt.TabFocus
                             tip: !close.hovered ? modelData.address : ""
-                            objectName: "canvas.browser.tab." + modelData.id
                             Accessible.name: title
                             Accessible.role: Accessible.PageTab
                             Accessible.selected: selected
@@ -336,7 +333,6 @@ Item {
                                 size: 16
                                 focusPolicy: Qt.TabFocus
                                 visible: tab.selected || tab.hovered || tab.activeFocus || activeFocus
-                                objectName: "canvas.browser.close." + tab.modelData.id
                                 Accessible.name: qsTr("Close tab")
                                 onClicked: {
                                     if (visualFocus)
@@ -357,7 +353,6 @@ Item {
                 glyph: "add"
                 size: 26
                 Accessible.name: qsTr("New tab")
-                objectName: "canvas.browser.newTab"
                 onClicked: root.newTab()
             }
             KDialog {
@@ -392,9 +387,9 @@ Item {
             Layout.rightMargin: 6
             spacing: 4
 
-            BarKey { glyph: "chevron-left"; Accessible.name: qsTr("Back"); objectName: "canvas.browser.back"; onClicked: root.steer({ kind: "back" }) }
-            BarKey { glyph: "chevron-right"; Accessible.name: qsTr("Forward"); objectName: "canvas.browser.forward"; onClicked: root.steer({ kind: "forward" }) }
-            BarKey { glyph: "refresh"; Accessible.name: qsTr("Reload"); objectName: "canvas.browser.reload"; onClicked: root.steer({ kind: "reload" }) }
+            BarKey { glyph: "chevron-left"; Accessible.name: qsTr("Back"); onClicked: root.steer({ kind: "back" }) }
+            BarKey { glyph: "chevron-right"; Accessible.name: qsTr("Forward"); onClicked: root.steer({ kind: "forward" }) }
+            BarKey { glyph: "refresh"; Accessible.name: qsTr("Reload"); onClicked: root.steer({ kind: "reload" }) }
             KTextField {
                 id: address
 
@@ -406,7 +401,6 @@ Item {
                 enabled: !root.offline && root.failure.length === 0
                 leftPadding: icon.length > 0 ? 30 : 10
                 placeholderText: qsTr("Search or enter an address")
-                objectName: "canvas.browser.address"
                 Accessible.name: qsTr("Address")
                 text: root.waitingAddress || root.shownAddress
                 onTextChanged: {
@@ -445,17 +439,13 @@ Item {
                 open: video.waitingForSound && (soundDelay.running || soundHint.running)
                 enabled: video.listening || (root.canNavigate && root.parts.selection != null)
                 Accessible.name: active ? qsTr("Mute on this device") : qsTr("Turn on sound on this device")
-                objectName: "canvas.browser.sound"
                 onClicked: video.toggleSound()
             }
             KIconButton {
-                id: signIns
-
                 glyph: "key"
                 size: 26
                 enabled: root.canNavigate
                 Accessible.name: qsTr("Sign-in options")
-                objectName: "canvas.browser.signIns"
                 open: signInHelp.visible
                 onClicked: signInHelp.open()
             }
@@ -467,7 +457,6 @@ Item {
                 visible: root.browser.ownSignIns === true
                 text: qsTr("Shared")
                 iconName: "shared.fill"
-                objectName: "canvas.browser.shared"
                 Accessible.role: Accessible.StaticText
                 Accessible.name: text
                 Accessible.description: explanation
@@ -501,8 +490,6 @@ Item {
             color: root.pictured ? KodosiTheme.darkLook.terminal : KodosiTheme.sheet
             activeFocusOnTab: true
             Keys.enabled: !prompts.current
-            objectName: "canvas.browser.page"
-            Accessible.id: objectName
             Accessible.role: Accessible.Graphic
             Accessible.name: root.activeTab ? root.activeTab.title || root.activeTab.address : qsTr("Shared browser")
 
@@ -556,7 +543,6 @@ Item {
             }
             ClipboardNote {
                 id: notice
-                objectName: "canvas.browser.clipboard"
             }
             VideoCover {
                 anchors.fill: parent
@@ -564,7 +550,6 @@ Item {
                 computer: root.computer
                 failure: qsTr("Can't show the page")
                 problem: root.failure || video.problem
-                objectName: "canvas.browser.cover"
                 onRetried: {
                     if (root.failure.length > 0)
                         Models.Canvas.wake(root.sessionId);

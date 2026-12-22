@@ -39,7 +39,6 @@ KMenu {
 
     Column {
         width: root.availableWidth
-        objectName: "sidebar.usage.panel"
         Accessible.role: Accessible.Grouping
         Accessible.name: qsTr("Usage")
 
@@ -145,7 +144,6 @@ KMenu {
                         height: section.grouped ? groups.implicitHeight + 36 : section.windows.length > 0 ? 50 : 38
                         tip: modelData.identity || modelData.title
                         underlined: true
-                        objectName: "sidebar.usage." + section.modelData.agent + "." + modelData.name
                         Accessible.name: [modelData.title, Models.Agents.label(section.modelData.agent)]
                             .concat(usage ? usage.limits.map(limit => Models.Launcher.spokenWithReset(limit, root.now)) : []).join(", ")
                         Accessible.description: qsTr("Opens the launcher with this account")
@@ -248,7 +246,6 @@ KMenu {
                                     }
                                 }
                             }
-
                         }
                     }
                 }

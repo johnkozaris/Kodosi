@@ -25,7 +25,6 @@ KMenu {
             hint: modelData.detail || ""
             current: modelData.id === root.current
             enabled: modelData.enabled !== false
-            objectName: root.objectName + "." + modelData.id
             onTriggered: {
                 if (modelData.id !== root.current)
                     root.picked(modelData.id)

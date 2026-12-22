@@ -47,8 +47,6 @@ Item {
         selfId: Models.Account.userId
     }
 
-    objectName: "project.conversation"
-    Accessible.id: objectName
     onVisibleChanged: {
         if (visible && root.presentation.followLatest !== false) {
             Qt.callLater(function() {
@@ -75,7 +73,6 @@ Item {
                 iconName: root.copied ? "check" : "agent"
                 text: root.copied ? qsTr("Copied") : qsTr("Bring an agent")
                 Accessible.name: qsTr("Copy agent instructions")
-                objectName: "project.agent.instructions"
                 tip: qsTr("Copy the instructions. Paste them into your agent.")
                 onClicked: { Models.Projects.copyAgentInstructions(); root.copied = true; copiedTimer.restart(); }
             }
@@ -85,7 +82,6 @@ Item {
                 size: 26
                 open: chatOptions.visible
                 Accessible.name: qsTr("Chat options")
-                objectName: "project.conversation.options"
                 onClicked: chatOptions.visible ? chatOptions.close() : chatOptions.open()
 
                 KMenu {
@@ -99,7 +95,6 @@ Item {
                         iconName: "erase"
                         destructive: true
                         enabled: root.confirmed.length > 0
-                        objectName: "project.conversation.clear"
                         onTriggered: clearChat.open()
                     }
                 }
@@ -187,7 +182,6 @@ Item {
                         iconName: "arrow-up"
                         text: qsTr("Earlier")
                         Accessible.name: qsTr("Earlier messages")
-                        objectName: "project.messages.earlier"
                         onClicked: {
                             root.rememberPosition();
                             Models.Projects.setPresentation("followLatest", false);
@@ -455,7 +449,6 @@ Item {
                 variant: unread > 0 ? KButton.Primary : KButton.Secondary
                 text: unread > 0 ? qsTr("%n new", "", unread) : qsTr("Latest")
                 iconName: "arrow-down"
-                objectName: "project.messages.latest"
                 onClicked: { transcript.positionViewAtEnd(); Models.Projects.setPresentation("followLatest", true); }
             }
         }
@@ -484,7 +477,6 @@ Item {
                     elide: Text.ElideRight
                 }
                 KButton {
-                    objectName: "project.message.restore"
                     text: qsTr("Add to draft")
                     variant: KButton.Tinted
                     compact: true
@@ -495,7 +487,6 @@ Item {
                     }
                 }
                 KIconButton {
-                    objectName: "project.message.remove"
                     Accessible.name: qsTranslate("ChatDock", "Remove")
                     glyph: "close"
                     size: 24
@@ -511,7 +502,6 @@ Item {
             visible: names.list.length > 0
             suggestions: names.list
             highlighted: names.highlighted
-            identifier: "project.mention"
             onPicked: target => names.pick(target)
         }
         Item {
@@ -533,7 +523,6 @@ Item {
                     size: 30
                     glyph: "at"
                     Accessible.name: qsTr("Mention someone or a session")
-                    objectName: "project.message.mention"
                     onClicked: names.begin()
                 }
                 KScrollView {
@@ -556,7 +545,6 @@ Item {
                         topPadding: 6
                         bottomPadding: 6
                         leftPadding: 2
-                        objectName: "project.message.input"
                         Accessible.name: qsTr("Message the project")
                         onSubmitted: {
                             if (!names.complete() && root.canSend)
@@ -570,7 +558,6 @@ Item {
                 }
                 ComposerActions {
                     Layout.alignment: Qt.AlignBottom
-                    identifier: "project.message"
                     ready: root.canSend
                     busy: Models.Projects.busy
                     sendLabel: qsTr("Send message")
@@ -619,7 +606,6 @@ Item {
     }
     LinkDialog {
         id: linkReview
-        objectName: "project.linkReview"
 
         onCopyRequested: target => Models.DesktopFiles.copyText(target)
     }

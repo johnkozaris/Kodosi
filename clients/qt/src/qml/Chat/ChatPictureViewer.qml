@@ -119,7 +119,6 @@ KPopover {
     modal: true
     focus: true
     closePolicy: Popup.CloseOnEscape
-    objectName: "chat.picture.viewer"
     background: null
 
     onShownChanged: {
@@ -359,7 +358,6 @@ KPopover {
                         active: root.copied
                         enabled: root.whole
                         terminalLook: root.look
-                        objectName: "chat.picture.copy"
                         Accessible.name: qsTr("Copy picture")
                         Accessible.description: root.copied ? qsTr("Copied") : ""
                         tip: root.copied ? qsTr("Copied") : qsTr("Copy picture")
@@ -370,7 +368,6 @@ KPopover {
                         size: 32
                         enabled: root.whole
                         terminalLook: root.look
-                        objectName: "chat.picture.save"
                         Accessible.name: qsTr("Save picture…")
                         onClicked: Models.Chats.savePicture(root.chat.sessionId, root.shown)
                     }
@@ -389,7 +386,6 @@ KPopover {
                     glyph: "close"
                     size: 32
                     terminalLook: root.look
-                    objectName: "chat.picture.close"
                     Accessible.name: qsTr("Close")
                     onClicked: root.close()
                 }
@@ -415,7 +411,6 @@ KPopover {
                 size: 36
                 enabled: arrow.back ? root.index > 0 : root.index >= 0 && root.index < root.count - 1
                 terminalLook: root.look
-                objectName: arrow.back ? "chat.picture.previous" : "chat.picture.next"
                 Accessible.name: arrow.back ? qsTr("Previous picture") : qsTr("Next picture")
                 onClicked: root.step(arrow.back ? -1 : 1)
             }

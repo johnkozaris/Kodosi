@@ -21,14 +21,11 @@ Column {
     spacing: 4
 
     KKey {
-        id: line
-
         width: root.width
         implicitHeight: KodosiTheme.scaled(24)
         tip: root.step.target || ""
         focusInk: root.look.accentStrong
         activeFocusOnTab: root.step.opens === true
-        objectName: "chat.step." + root.step.id
         Accessible.role: root.step.opens ? Accessible.Button : Accessible.StaticText
         Accessible.name: [root.step.words, sign.label || stateWords.text].filter(Boolean).join(", ")
         onClicked: {

@@ -135,7 +135,6 @@ Flickable {
         SidebarSection {
             title: qsTr("Projects")
             addName: qsTr("New project")
-            identifier: "sidebar.projects"
             interactive: root.projectsFoldable
             foldable: root.projectsFoldable
             folded: root.projectsFolded
@@ -238,7 +237,6 @@ Flickable {
                         visible: active
                         sourceComponent: SidebarSection {
                             title: folder.unreads ? qsTr("Unreads") : qsTr("Sessions")
-                            identifier: folder.unreads ? "sidebar.unreads" : "sidebar.terminals"
                             interactive: !folder.unreads
                             onClicked: Models.DesktopState.activeView = Models.DesktopState.Sessions
                         }
@@ -272,7 +270,6 @@ Flickable {
                         height: 24
                         visible: folder.group.folder === true && !folder.computerFolded
                         underlined: true
-                        objectName: "sidebar.folder." + folder.group.key
                         Accessible.name: folder.group.host ? qsTr("%1 on %2").arg(folderLabel.text, folder.group.host) : folderLabel.text
                         contentItem: RowLayout {
                             spacing: 6
@@ -308,7 +305,6 @@ Flickable {
                                 visible: folder.group.repository === true
                                     && (folderHover.hovered || (branchPopover.visible && branchPopover.directory === folder.group.directory))
                                 open: branchPopover.visible && branchPopover.directory === folder.group.directory
-                                objectName: "sidebar.folder.branch." + folder.group.key
                                 Accessible.name: qsTr("New session on a new branch in %1").arg(folder.group.name)
                                 tip: branchPopover.visible ? "" : qsTr("New session on a new branch")
                                 onClicked: branchPopover.openAt(branchButton, folder.group.directory)
@@ -320,7 +316,6 @@ Flickable {
                                 size: 20
                                 glyph: "add"
                                 visible: folder.group.canStart === true && folderHover.hovered
-                                objectName: "sidebar.folder.new." + folder.group.key
                                 Accessible.name: agent.length > 0
                                     ? qsTr("New %1 in %2").arg(Models.Agents.label(agent), folder.group.name)
                                     : qsTr("New session in %1").arg(folder.group.name)
@@ -332,7 +327,6 @@ Flickable {
                                 glyph: "close"
                                 destructive: true
                                 visible: folder.group.offline === true && folderHover.hovered
-                                objectName: "sidebar.folder.close." + folder.group.key
                                 Accessible.name: qsTr("Close sessions")
                                 onClicked: closeDialog.askOffline((folder.group.sessions || []).map(session => session.id), folder.group.host || "")
                             }
@@ -552,7 +546,6 @@ Flickable {
 
         UnreadMenuItem {
             unread: Models.Projects.unreadProjects.indexOf(projectMenu.projectId) >= 0
-            objectName: "sidebar.project.unread"
             onTriggered: Models.Projects.markUnread(projectMenu.projectId, !unread)
         }
     }
@@ -566,12 +559,10 @@ Flickable {
         KMenuItem {
             text: Models.DesktopState.pinnedSessionIds.indexOf(terminalMenu.sessionId) >= 0 ? qsTr("Unpin") : qsTr("Pin")
             iconName: "pin"
-            objectName: "sidebar.terminal.pin"
             onTriggered: Models.DesktopState.togglePin(terminalMenu.sessionId)
         }
         UnreadMenuItem {
             unread: Models.Sessions.unseen.indexOf(terminalMenu.sessionId) >= 0
-            objectName: "sidebar.terminal.unread"
             onTriggered: Models.SessionActions.markUnread(terminalMenu.sessionId, !unread)
         }
         KMenuItem { text: qsTr("Rename"); iconName: "edit"; enabled: terminalMenu.session.isOwner === true; onTriggered: root.renamingId = terminalMenu.sessionId }

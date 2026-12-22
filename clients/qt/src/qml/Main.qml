@@ -193,7 +193,6 @@ ApplicationWindow {
         ? Qt.Window | Qt.ExpandedClientAreaHint | Qt.NoTitleBarBackgroundHint | Qt.CustomizeWindowHint
         : Qt.Window
     height: 820
-    objectName: "window.main"
     title: qsTr("Kodosi")
     topPadding: 0
     visible: true
@@ -248,8 +247,6 @@ ApplicationWindow {
     Later {
         id: quitQuestion
         sourceComponent: QuitDialog {
-            objectName: "window.quit"
-
             onAboutToShow: Models.DesktopState.bringToFront()
         }
     }
@@ -390,7 +387,6 @@ ApplicationWindow {
                     id: appNotice
 
                     shown: window.updateNotice || window.notice.length > 0
-                    identifier: "window.error"
                     text: window.updateNotice ? window.updateText : window.notice
                     actionText: window.updateNotice ? qsTr("Restart") : ""
                     onActionClicked: window.askToQuit(true)
@@ -415,7 +411,6 @@ ApplicationWindow {
                 }
                 NoticePill {
                     shown: window.deviceNotice.length > 0 && !appNotice.shown
-                    identifier: "window.devices"
                     sign: Models.Sessions.signNamed("hand")
                     text: window.deviceNotice
                     actionText: window.accountReady ? (Models.Devices.waitingReset.resetId !== undefined ? qsTr("Review…") : qsTr("Approve…"))
@@ -608,6 +603,5 @@ ApplicationWindow {
     }
     CloseSessionDialog {
         id: closeConfirmation
-        objectName: "window.closeConfirmation"
     }
 }

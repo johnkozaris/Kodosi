@@ -41,7 +41,6 @@ ColumnLayout {
                 visible: root.known && !root.downloading
                 enabled: !root.busy
                 working: Models.BrowserSettings.work === "engine"
-                objectName: "settings.browser.get"
                 text: root.engine.length > 0 ? qsTr("Check for updates") : qsTr("Download")
 
                 onClicked: Models.BrowserSettings.get()
@@ -63,7 +62,6 @@ ColumnLayout {
             title: qsTr("Block ads and trackers")
             subtitle: qsTr("Uses EasyList and EasyPrivacy filter lists")
             enabled: root.settable
-            identifier: "settings.browser.adblock"
             on: root.status.adblock !== false
             onSwitched: wanted => Models.BrowserSettings.choose({ adblock: wanted })
         }
@@ -86,7 +84,6 @@ ColumnLayout {
                 KButton {
                     compact: true
                     enabled: !root.busy
-                    objectName: "settings.browser.excluded." + excludedHost.modelData
                     text: qsTr("Remove")
 
                     onClicked: Models.BrowserSettings.choose({
@@ -103,7 +100,6 @@ ColumnLayout {
             title: qsTr("Form predictions from Google")
             subtitle: qsTr("Sends Google a code for each form to help fill it in")
             enabled: root.settable
-            identifier: "settings.browser.formPredictions"
             on: root.status.formPredictions === true
             onSwitched: wanted => Models.BrowserSettings.choose({ formPredictions: wanted })
         }
@@ -111,7 +107,6 @@ ColumnLayout {
             title: qsTr("Cross-site cookies")
             subtitle: qsTr("Sites inside a page, like a YouTube video, recognize you")
             enabled: root.settable
-            identifier: "settings.browser.crossSiteCookies"
             on: root.status.crossSiteCookies === true
             onSwitched: wanted => Models.BrowserSettings.choose({ crossSiteCookies: wanted })
         }
@@ -143,7 +138,6 @@ ColumnLayout {
                     compact: true
                     enabled: !root.busy
                     working: Models.BrowserSettings.work === source.modelData
-                    objectName: "settings.browser.copy." + source.modelData
                     text: qsTr("Copy…")
 
                     onClicked: {
@@ -167,7 +161,6 @@ ColumnLayout {
                 compact: true
                 enabled: !root.busy && root.status.sites > 0
                 working: Models.BrowserSettings.work === "forget"
-                objectName: "settings.browser.forget"
                 text: qsTr("Remove")
 
                 onClicked: Models.BrowserSettings.forgetSignIns()
@@ -182,7 +175,6 @@ ColumnLayout {
                 variant: KButton.Danger
                 enabled: !root.busy
                 working: Models.BrowserSettings.work === "clear"
-                objectName: "settings.browser.clear"
                 text: qsTr("Remove all…")
 
                 onClicked: clearConfirmation.open()
@@ -222,7 +214,6 @@ ColumnLayout {
                 Layout.fillWidth: true
                 enabled: !copyDialog.allSites
                 placeholderText: qsTr("Exact domain (example.com)")
-                objectName: "settings.browser.domain"
                 Accessible.name: placeholderText
             }
             PlainLabel {
@@ -241,7 +232,6 @@ ColumnLayout {
                 }
                 KSwitch {
                     on: copyDialog.allSites
-                    objectName: "settings.browser.allSites"
                     Accessible.name: scopeLabel.text
                     onSwitched: wanted => copyDialog.allSites = wanted
                 }

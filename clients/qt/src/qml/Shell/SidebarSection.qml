@@ -10,7 +10,6 @@ Item {
 
     property string title: ""
     property string addName: ""
-    property string identifier: ""
     property bool interactive: true
     property bool foldable: false
     property bool folded: false
@@ -36,7 +35,6 @@ Item {
         hoverEnabled: root.interactive
         Accessible.name: root.title
         Accessible.description: root.foldable ? (root.folded ? qsTr("Collapsed") : qsTr("Expanded")) : ""
-        objectName: root.identifier
         contentItem: RowLayout {
             spacing: 6
             PlainLabel {
@@ -70,7 +68,6 @@ Item {
         size: 22
         glyph: "add"
         visible: root.addName.length > 0
-        objectName: root.identifier + ".add"
         Accessible.name: root.addName
         onClicked: root.addClicked()
     }

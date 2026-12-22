@@ -54,7 +54,6 @@ FocusScope {
         return Mentions.peerTargets(root.chat.peers).find(target => target.id === terminal) || null
     }
 
-    objectName: "chat." + sessionId
     Accessible.role: Accessible.Pane
     Accessible.name: qsTr("Chat")
 
@@ -133,7 +132,6 @@ FocusScope {
         anchors.margins: 6
         enabled: root.chat.canWrite && !root.chat.asking
         keys: ["text/uri-list"]
-        objectName: root.objectName + ".files"
 
         onDropped: drop => {
             drop.accept(Qt.CopyAction)
@@ -154,7 +152,6 @@ FocusScope {
         anchors.margins: 6
         radius: KodosiTheme.radiusLg
         enabled: root.chat.canWrite && root.chat.peers.length > 0
-        objectName: root.objectName + ".drop"
 
         onEntered: drag => drag.accepted = root.peer(drag.getDataAsString("application/x-kodosi-session")) !== null
         onSessionDropped: (id, at) => {
@@ -173,7 +170,6 @@ FocusScope {
         id: dropMenu
 
         titled: true
-        identifier: "chat.drop"
         onMentionChosen: target => dock.mention(target)
         onHandOffChosen: target => {
             if (root.chat.handOff(target.id))

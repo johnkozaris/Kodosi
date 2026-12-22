@@ -27,7 +27,6 @@ KPopover {
             close()
     }
 
-    objectName: "sidebar.branch"
     width: 280
     transformOrigin: Popup.TopLeft
     padding: 16
@@ -59,7 +58,6 @@ KPopover {
             id: branchName
 
             Layout.fillWidth: true
-            objectName: "sidebar.branch.name"
             Accessible.name: qsTr("Branch name")
             placeholderText: qsTr("Branch name")
             onAccepted: root.start()
@@ -73,7 +71,6 @@ KPopover {
         }
         KButton {
             Layout.fillWidth: true
-            objectName: "sidebar.branch.start"
             variant: KButton.Primary
             enabled: branchName.text.trim().length > 0
             text: qsTr("Start")

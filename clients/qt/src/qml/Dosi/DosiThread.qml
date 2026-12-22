@@ -71,7 +71,6 @@ Item {
         latest.restart()
     }
 
-    objectName: "dosi.thread"
     Accessible.role: Accessible.List
     Accessible.name: qsTr("Conversation with Dosi")
 
@@ -176,7 +175,6 @@ Item {
                 iconName: "arrow-up"
                 text: qsTr("Earlier")
                 enabled: root.details.loadingEarlier !== true
-                objectName: "dosi.earlier"
                 onClicked: {
                     root.following = false
                     Models.Dosi.loadEarlier()
@@ -211,7 +209,6 @@ Item {
                     y: parent.gap
                     height: KodosiTheme.scaled(18)
                     text: qsTr("thinking")
-                    objectName: "dosi.thinking"
                 }
             }
             Item {
@@ -360,7 +357,6 @@ Item {
                             anchors.verticalCenter: parent.verticalCenter
                             glyph: "close"
                             size: 20
-                            objectName: "dosi.waiting.remove"
                             visible: !entry.row.cancellation
                             Accessible.name: qsTr("Do not send")
                             onClicked: Models.Dosi.unqueue(entry.row.id)
@@ -573,12 +569,10 @@ Item {
     }
     LatestKey {
         shown: !root.following
-        objectName: "dosi.latest"
         onClicked: root.showLatest()
     }
     LinkDialog {
         id: linkReview
-        objectName: "dosi.linkReview"
 
         onCopyRequested: target => Models.DesktopFiles.copyText(target)
     }

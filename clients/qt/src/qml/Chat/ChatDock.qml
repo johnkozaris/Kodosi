@@ -123,7 +123,6 @@ Item {
     }
 
     implicitHeight: Math.min(room, Math.max(dockLimit, dock.Layout.minimumHeight + 12), dock.implicitHeight + 12)
-    objectName: "chat.dock"
 
     ColumnLayout {
         id: dock
@@ -247,7 +246,6 @@ Item {
                     color: root.look.inkFaint
                     font.pixelSize: KodosiTheme.fontFootnote
                     horizontalAlignment: Text.AlignHCenter
-                    objectName: "chat.away"
                 }
                 Item {
                     id: commandList
@@ -259,7 +257,6 @@ Item {
                     Layout.minimumHeight: Math.min(implicitHeight, rowHeight + 8)
                     implicitHeight: Math.min(commandView.contentHeight, rowHeight * 6.5) + 8
                     visible: root.offersCommands
-                    objectName: "chat.commands"
                     Accessible.role: Accessible.List
                     Accessible.name: qsTr("Commands")
 
@@ -286,7 +283,6 @@ Item {
                             width: ListView.view.width
                             implicitHeight: commandList.rowHeight
                             focusPolicy: Qt.NoFocus
-                            objectName: "chat.command." + modelData.name
                             Accessible.name: "/" + modelData.name
                             Accessible.description: [modelData.hint, modelData.origin, modelData.description,
                                 modelData.terminal ? qsTr("Command needs terminal view") : ""].filter(Boolean).join(" · ")
@@ -371,7 +367,6 @@ Item {
                     suggestions: names.list
                     highlighted: names.highlighted
                     look: root.look
-                    identifier: "chat.mention"
                     onPicked: target => root.mention(target)
                     onMenuRequested: (target, row, position) => {
                         peerMenu.target = target
@@ -412,7 +407,6 @@ Item {
                 height: Math.max(0, Math.min(implicitHeight, parent.height - composerArea.keysHeight - composerArea.minimumText - 14))
                 visible: !root.chat.asking && !root.chat.attachments.empty
                 attachments: root.chat.attachments
-                identifier: "chat.draft"
                 look: root.look
             }
             KScrollView {
@@ -438,7 +432,6 @@ Item {
                     bottomPadding: 4
                     leftPadding: 10
                     enabled: root.chat.canWrite && !root.inTerminal
-                    objectName: "chat.input"
                     Accessible.name: placeholderText
                     onActiveFocusChanged: {
                         if (!activeFocus || root.chat.asking)
@@ -502,7 +495,6 @@ Item {
                 anchors.right: parent.right
                 anchors.bottom: parent.bottom
                 anchors.margins: 5
-                identifier: "chat"
                 look: root.look
                 enabled: root.chat.canWrite
                 stops: root.stops
@@ -515,7 +507,6 @@ Item {
     ChatPeerMenu {
         id: peerMenu
 
-        identifier: "chat.mention.menu"
         onMentionChosen: target => root.mention(target)
         onHandOffChosen: target => root.handOff(target)
     }

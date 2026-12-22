@@ -12,7 +12,6 @@ Item {
     implicitHeight: KodosiTheme.scaled(34)
     opacity: shown ? 1 : 0
     visible: opacity > 0
-    Accessible.id: objectName
     Accessible.role: Accessible.StaticText
     Accessible.name: label.text
     transform: Translate {

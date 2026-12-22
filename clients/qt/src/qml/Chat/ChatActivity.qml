@@ -86,7 +86,6 @@ Flickable {
 
         default property alias entries: column.data
         required property var list
-        required property string identifier
         required property string title
         required property string hint
         required property Item summary
@@ -107,13 +106,10 @@ Flickable {
             width: parent.width - 20
 
             KKey {
-                id: header
-
                 width: parent.width
                 implicitHeight: KodosiTheme.scaled(22)
                 tip: Accessible.description
                 focusInk: root.look.accentStrong
-                objectName: section.identifier
                 Accessible.name: section.title
                 Accessible.description: section.hint
                 onClicked: section.open = !section.open
@@ -135,7 +131,6 @@ Flickable {
             readonly property var current: list.find(task => task.state === "working") || list.find(task => task.state === "pending") || null
 
             list: root.chat.tasks
-            identifier: "chat.tasks"
             title: qsTr("Tasks: %1 of %2 done").arg(done).arg(list.length)
             hint: open ? qsTr("Hide the tasks") : qsTr("Show the tasks")
             summary: RowLayout {
@@ -225,7 +220,6 @@ Flickable {
             property var saying: []
 
             list: root.chat.helpers
-            identifier: "chat.helpers"
             title: qsTr("%n helpers work", "", list.length)
             hint: open ? qsTr("Hide the helpers") : qsTr("Show the helpers")
             summary: RowLayout {
@@ -273,7 +267,6 @@ Flickable {
                         enabled: said.length > 0
                         hoverEnabled: enabled
                         activeFocusOnTab: enabled
-                        objectName: "chat.helper." + modelData.id
                         Accessible.role: enabled ? Accessible.Button : Accessible.StaticText
                         Accessible.name: [name.length > 0 && task.length > 0 ? name + " · " + task : name + task, doing ? doing.target : "",
                             steps > 0 ? stepWords : "", says ? saidWords : ""].filter(part => part.length > 0).join(", ")
@@ -407,7 +400,6 @@ Flickable {
                     glyph: "close"
                     size: 22
                     terminalLook: root.look
-                    objectName: "chat.queued.remove." + waiting.modelData.id
                     Accessible.name: qsTr("Remove")
                     onClicked: root.chat.unqueue(waiting.modelData.id)
                 }
@@ -478,7 +470,6 @@ Flickable {
                                 font.pixelSize: KodosiTheme.fontFootnote
                                 selectionColor: root.look.accent
                                 selectedTextColor: root.look.accentInk
-                                objectName: "chat.queued.words." + waiting.modelData.id
                             }
                         }
                         Loader {
@@ -540,7 +531,6 @@ Flickable {
                         wrapMode: Text.Wrap
                         maximumLineCount: 3
                         elide: Text.ElideRight
-                        objectName: "chat.queued.refusal." + waiting.modelData.id
                     }
                     KKey {
                         id: showTerminal
@@ -551,7 +541,6 @@ Flickable {
                         implicitHeight: KodosiTheme.scaled(20)
                         radius: height / 2
                         focusInk: root.look.accentStrong
-                        objectName: "chat.queued.terminal"
                         Accessible.name: showWords.text
                         onClicked: root.terminalRequested()
 

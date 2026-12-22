@@ -41,7 +41,6 @@ ListGroup {
 
         property var options: []
         property string current: ""
-        property string identifier: ""
 
         signal picked(string value)
 
@@ -51,7 +50,6 @@ ListGroup {
 
         SegmentedPill {
             compact: true
-            identifier: mode.identifier
             options: mode.options
             currentValue: mode.current
             onActivated: value => {
@@ -78,7 +76,6 @@ ListGroup {
         KPicker {
             id: accountPicker
 
-            objectName: "settings.agents.account"
             Accessible.name: qsTr("Account")
             values: (root.info ? root.info.accounts : []).map(entry => ({ value: entry.name,
                 label: Models.Launcher.accountTitle(entry.name, root.info.program) }))
@@ -110,7 +107,6 @@ ListGroup {
             iconTrailing: true
             working: !root.modelSet && root.loadingModels
             text: root.modelTitle
-            objectName: "settings.agents.model"
             Accessible.name: qsTr("Model and effort")
             Accessible.description: (root.effortLevel >= 0 ? [Models.Agents.effort(root.effortId)] : [])
                 .concat(root.contextLabel.length > 0 ? [root.contextLabel] : []).join(", ")
@@ -130,7 +126,6 @@ ListGroup {
                 onOpened: modelList.reset()
                 contentItem: ModelChoices {
                     id: modelList
-                    identifier: "settings.agents"
                     rows: AgentOptions.modelRows(root.modelSet, root.modelId, root.loadingModels, root.agentLabel)
                     plan: root.plan
                     onPicked: (kind, value) => {
@@ -146,7 +141,6 @@ ListGroup {
         visible: root.info !== null && root.info.fast === true
         title: qsTr("Fast mode")
         subtitle: qsTr("Answers faster and costs more.")
-        identifier: "settings.agents.fast"
         on: root.fast
         onSwitched: wanted => Models.Launcher.choose("fast", root.agent, wanted)
     }
@@ -156,7 +150,6 @@ ListGroup {
         subtitle: Models.Agents.opening(root.info !== null && root.info.ownChat === true, root.chat)
         options: [{ value: "terminal", label: qsTr("Terminal") }, { value: "chat", label: qsTr("Chat") }]
         current: root.chat ? "chat" : "terminal"
-        identifier: "settings.agents.view"
         onPicked: value => Models.Launcher.choose("chat", root.agent, value === "chat")
     }
     ModeRow {
@@ -165,7 +158,6 @@ ListGroup {
         subtitle: AgentOptions.permissionDetail(root.agent, root.permissions)
         options: (root.info ? root.info.permissions || [] : []).map(id => ({ value: id, label: AgentOptions.permissionLabel(id) }))
         current: root.permissions
-        identifier: "settings.agents.permissions"
         onPicked: value => Models.Launcher.choose("permissions", root.agent, value)
     }
     ModeRow {
@@ -174,7 +166,6 @@ ListGroup {
         subtitle: AgentOptions.outputDetail(root.output)
         options: (root.plan ? root.plan.outputs || [] : []).map(id => ({ value: id, label: AgentOptions.outputLabel(id) }))
         current: root.output
-        identifier: "settings.agents.output"
         onPicked: value => Models.Launcher.choose("output", root.agent, value)
     }
 }

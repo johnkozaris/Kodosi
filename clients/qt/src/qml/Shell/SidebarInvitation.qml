@@ -59,14 +59,12 @@ Item {
                 compact: true
                 variant: KButton.Primary
                 text: qsTr("Join")
-                objectName: "sidebar.invitation.accept." + root.entry.id
                 onClicked: Models.Projects.acceptInvitation(root.entry.id)
             }
             KButton {
                 compact: true
                 variant: KButton.Ghost
                 text: qsTr("Not now")
-                objectName: "sidebar.invitation.decline." + root.entry.id
                 onClicked: Models.Projects.declineInvitation(root.entry.id)
             }
         }

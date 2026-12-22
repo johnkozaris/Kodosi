@@ -51,7 +51,6 @@ KKey {
     tip: !open ? qsTr("Ad blocking") : ""
     implicitWidth: showBadge ? (root.blockedCount > 99 ? 36 : 33) : 26
     implicitHeight: 26
-    objectName: "canvas.browser.adblock"
     Accessible.name: qsTr("Ad blocking")
     Accessible.description: root.status
     onClicked: popover.visible ? popover.close() : popover.open()
@@ -215,7 +214,6 @@ KKey {
                     }
                     KSwitch {
                         on: popover.siteMode ? !root.paused : root.on
-                        objectName: popover.siteMode ? "canvas.browser.adblock.site" : "canvas.browser.adblock.global"
                         Accessible.name: popover.siteMode ? qsTr("Block on this site") : qsTr("Block ads and trackers")
                         onSwitched: wanted => root.switched(wanted, popover.siteMode)
                     }
@@ -237,7 +235,6 @@ KKey {
                     id: offEverywhere
 
                     visible: root.on
-                    objectName: "canvas.browser.adblock.offEverywhere"
                     Accessible.name: qsTr("Turn off everywhere")
                     onClicked: root.switched(false, false)
 

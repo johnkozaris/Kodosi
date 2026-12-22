@@ -26,7 +26,6 @@ ColumnLayout {
         Layout.fillWidth: true
         compact: true
         placeholderText: qsTr("Find a setting")
-        objectName: "chat.settings.find"
         Accessible.name: placeholderText
         onTextChanged: root.finding = text
     }
@@ -47,8 +46,6 @@ ColumnLayout {
         horizontalAlignment: Text.AlignHCenter
     }
     ListView {
-        id: list
-
         Layout.fillWidth: true
         Layout.preferredHeight: Math.min(contentHeight, 420)
         visible: root.shown.length > 0
@@ -69,7 +66,6 @@ ColumnLayout {
 
             width: ListView.view.width
             implicitHeight: rowColumn.implicitHeight + 16
-            objectName: "chat.setting." + modelData.key
             onValueChanged: field.text = value
 
             Column {

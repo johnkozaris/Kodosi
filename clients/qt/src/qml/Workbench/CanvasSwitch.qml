@@ -18,7 +18,6 @@ Item {
     property bool named: false
     /// The width the switch may take.
     property real room: Infinity
-    property string identifier: "canvas.key"
     property Look look: KodosiTheme.lookNamed(session.look)
     readonly property string sessionId: session.id || ""
     readonly property var canvas: session.canvas || null
@@ -111,7 +110,6 @@ Item {
         visible: listed
         opacity: there || selected ? 1 : 0.5
         tip: (!there || words.length === 0) ? Accessible.name : ""
-        objectName: root.identifier + "." + kind
         Accessible.name: there ? root.title(kind) : root.opening(kind)
         Accessible.description: counted ? number.text : ""
         Accessible.role: Accessible.PageTab

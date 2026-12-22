@@ -18,7 +18,6 @@ AbstractButton {
 
     hoverEnabled: true
     scale: pressed ? give : 1
-    Accessible.id: objectName
     ToolTip.text: tip
     ToolTip.visible: hovered && tip.length > 0
     ToolTip.delay: Tip.delay

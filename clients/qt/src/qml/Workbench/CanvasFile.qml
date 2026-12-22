@@ -25,13 +25,11 @@ Item {
             text: qsTr("Open in its app")
             iconName: "open"
             variant: KButton.Primary
-            objectName: "canvas.file.open"
             onClicked: Models.DesktopFiles.openPath(root.item.recoveredPath || root.item.key)
         }
         KButton {
             text: qsTr("Save a copy")
             iconName: "save"
-            objectName: "canvas.file.save"
             onClicked: Models.CanvasFiles.saveCopy(root.sessionId, root.item.key)
         }
     }

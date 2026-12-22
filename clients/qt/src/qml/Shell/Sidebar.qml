@@ -61,8 +61,6 @@ Item {
         Models.Projects.open(id)
     }
 
-    objectName: "sidebar"
-    Accessible.id: objectName
     Accessible.name: qsTr("Projects and sessions")
     Accessible.role: Accessible.Pane
     implicitWidth: Models.DesktopState.sidebarWidth
@@ -114,7 +112,6 @@ Item {
                 give: 0.95
                 tip: Accessible.name
                 underlined: true
-                objectName: "dosi.close"
                 Accessible.name: qsTr("Back to sessions and projects")
                 onClicked: Models.DesktopState.dosiOpen = false
 
@@ -155,7 +152,6 @@ Item {
                 visible: root.dosi && !!Models.Dosi.canvas.id
                 glyph: "canvas"
                 active: shown
-                objectName: "dosi.canvas"
                 Accessible.name: shown ? qsTr("Hide canvas") : qsTr("Canvas")
                 Accessible.description: news ? qsTr("Something new") : ""
                 onClicked: {
@@ -177,7 +173,6 @@ Item {
                 glyph: "compose"
                 open: newChat.visible
                 enabled: newChat.available
-                objectName: "dosi.new"
                 Accessible.name: newChat.actionText
                 onClicked: newChat.open()
 
@@ -185,14 +180,12 @@ Item {
             }
             KIconButton {
                 glyph: "search"
-                objectName: "sidebar.palette"
                 Accessible.name: qsTr("Go to…")
                 tip: Models.Shortcuts.hints.goTo ? qsTr("Go to… (%1)").arg(Models.Shortcuts.hints.goTo) : qsTr("Go to…")
                 onClicked: root.paletteRequested()
             }
             KIconButton {
                 glyph: "sidebar"
-                objectName: "sidebar.toggle"
                 Accessible.name: qsTr("Hide sidebar")
                 onClicked: Models.DesktopState.sidebarOpen = false
             }
@@ -228,7 +221,6 @@ Item {
                 KKey {
                     id: newTerminal
                     anchors.fill: parent
-                    objectName: "sidebar.sessions.new"
                     Accessible.name: qsTr("New")
                     give: 0.98
                     underlined: true
@@ -256,7 +248,6 @@ Item {
             SegmentedPill {
                 symbolic: true
                 radius: KodosiTheme.radiusMd
-                identifier: "sidebar.layout"
                 currentValue: Models.DesktopState.stageLayoutMode === Models.DesktopState.Focus ? "single" : "grid"
                 options: [
                     { value: "single", icon: "single", label: qsTr("Single view") },
@@ -318,7 +309,6 @@ Item {
                     visible: !root.accountReady
                     give: 0.97
                     underlined: true
-                    objectName: "sidebar.signIn"
                     Accessible.name: root.signInText
 
                     background: Bezel {
@@ -362,7 +352,6 @@ Item {
                     give: 0.95
                     tip: Identity.selfName
                     underlined: true
-                    objectName: "sidebar.account"
                     Accessible.name: qsTr("Account")
 
                     contentItem: Item {

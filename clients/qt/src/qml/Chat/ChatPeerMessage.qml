@@ -206,7 +206,6 @@ Item {
                 message: root.text
                 shown: root.pointed
                 terminalLook: root.look
-                objectName: "chat.message.copy." + root.line.id
             }
         }
         Pictures { pictures: root.relay ? root.line.pictures || [] : [] }

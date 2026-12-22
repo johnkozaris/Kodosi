@@ -79,7 +79,6 @@ KSheet {
         list.positionViewAtIndex(index, ListView.Contain)
     }
 
-    objectName: "palette"
     width: Math.min(580, parent ? parent.width - 48 : 580)
     y: 96
     fill: KodosiTheme.surface
@@ -121,8 +120,6 @@ KSheet {
                     selectionColor: KodosiTheme.accent
                     selectedTextColor: KodosiTheme.accentInk
                     clip: true
-                    objectName: "palette.query"
-                    Accessible.id: objectName
                     Accessible.name: placeholder.text
                     Accessible.role: Accessible.EditableText
                     onTextChanged: root.index = 0
@@ -188,7 +185,6 @@ KSheet {
                 width: ListView.view.width
                 height: 36
                 radius: KodosiTheme.radiusMd
-                objectName: "palette.item." + modelData.id
                 Accessible.name: modelData.title
 
                 contentItem: RowLayout {

@@ -4,9 +4,6 @@ import QtQuick.Controls.Basic
 import QtQuick.Layouts
 
 KDialog {
-    id: root
-
-    objectName: "about"
     standardButtons: Dialog.Close
 
     ColumnLayout {

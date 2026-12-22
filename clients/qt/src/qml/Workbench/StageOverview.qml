@@ -18,9 +18,6 @@ Item {
         return true
     }
 
-    objectName: "stage.overview"
-    Accessible.id: objectName
-
     EmptyState {
         anchors.centerIn: parent
         width: Math.min(420, parent.width - 48)
@@ -34,7 +31,6 @@ Item {
         }
 
         KButton {
-            objectName: "stage.sessions.error.retry"
             variant: KButton.Primary
             iconName: "refresh"
             text: qsTr("Try again")
@@ -49,7 +45,6 @@ Item {
         CursorBlock { Layout.alignment: Qt.AlignHCenter; Layout.preferredWidth: 12; Layout.preferredHeight: 22; blinks: visible }
         ShimmerText {
             Layout.alignment: Qt.AlignHCenter
-            objectName: "stage.sessions.loading"
             text: qsTr("Loading")
             active: visible
             color: KodosiTheme.inkMuted

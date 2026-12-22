@@ -20,7 +20,6 @@ KKey {
 
     height: 34
     radius: KodosiTheme.radiusMd
-    objectName: "sidebar.project." + entry.id
     Accessible.name: entry.name || ""
     Accessible.description: unread ? qsTr("New messages") : ""
     Accessible.selected: selected
@@ -73,7 +72,6 @@ KKey {
 
     SessionDropArea {
         anchors.fill: parent
-        objectName: root.objectName + ".drop"
         onSessionDropped: id => Models.SessionActions.dropOnProject(id, root.entry.id)
     }
 }

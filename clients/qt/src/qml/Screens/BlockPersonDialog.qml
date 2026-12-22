@@ -5,8 +5,6 @@ import QtQuick.Controls.Basic
 import Kodosi.Models 1.0 as Models
 
 KDialog {
-    id: root
-
     property string username: ""
     property string fullName: ""
 

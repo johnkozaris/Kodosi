@@ -68,7 +68,6 @@ Item {
         spacing: 12
         opacity: root.line.length > 0 ? 1 : 0
         visible: opacity > 0
-        objectName: root.objectName + ".line"
         Accessible.role: Accessible.StaticText
         Accessible.name: card.line
         Accessible.description: card.retries ? root.problem : ""
@@ -101,7 +100,6 @@ Item {
             Layout.alignment: Qt.AlignHCenter
             visible: card.retries
             text: qsTr("Try again")
-            objectName: root.objectName + ".retry"
             onClicked: root.retried()
         }
     }
@@ -125,7 +123,6 @@ Item {
         anchors.topMargin: 10
         look: KodosiTheme.darkLook
         shown: root.showing === "resting" && root.restedLong
-        objectName: root.objectName + ".reconnecting"
     }
     Spinner {
         anchors.centerIn: parent

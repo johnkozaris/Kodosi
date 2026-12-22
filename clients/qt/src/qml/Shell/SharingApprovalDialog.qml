@@ -73,7 +73,6 @@ KDialog {
 
     closePolicy: Popup.NoAutoClose
     title: shown.title ?? ""
-    objectName: "sharing.question"
     width: Math.min(440, parent ? parent.width - 48 : 440)
     height: Math.min(implicitHeight, parent ? parent.height - 48 : implicitHeight)
     y: parent ? (parent.height - height) / 2 + rise : 0
@@ -235,8 +234,6 @@ KDialog {
 
                     property real drawn: 0
 
-                    objectName: "sharing.question.consent"
-                    Accessible.id: objectName
                     Layout.fillWidth: true
                     implicitHeight: Math.max(44, implicitContentHeight + topPadding + bottomPadding)
                     leftPadding: 12
@@ -347,7 +344,6 @@ KDialog {
             KButton {
                 id: cancel
 
-                objectName: "sharing.question.cancel"
                 variant: KButton.Secondary
                 text: qsTranslate("QPlatformTheme", "Cancel")
                 onClicked: root.answer(false)
@@ -355,7 +351,6 @@ KDialog {
             KButton {
                 id: confirm
 
-                objectName: "sharing.question.confirm"
                 variant: KButton.Danger
                 enabled: root.allowed
                 text: root.shown.confirm ?? ""

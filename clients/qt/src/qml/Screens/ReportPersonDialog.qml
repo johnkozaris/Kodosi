@@ -23,7 +23,6 @@ KDialog {
 
     closePolicy: Models.People.reporting ? Popup.NoAutoClose : Popup.CloseOnEscape | Popup.CloseOnPressOutside
     contentWidth: 360
-    objectName: "panel.people.report"
     title: qsTr("Report %1").arg(fullName)
     onOpened: note.forceActiveFocus()
 
@@ -68,14 +67,12 @@ KDialog {
                 DialogButtonBox.buttonRole: DialogButtonBox.AcceptRole
                 enabled: !Models.People.reporting
                 working: Models.People.reporting
-                objectName: "panel.people.report.send"
                 text: qsTr("Report")
                 variant: KButton.Danger
             }
             KButton {
                 DialogButtonBox.buttonRole: DialogButtonBox.RejectRole
                 enabled: !Models.People.reporting
-                objectName: "panel.people.report.cancel"
                 text: qsTr("Cancel")
                 variant: KButton.Ghost
             }
@@ -116,8 +113,6 @@ KDialog {
                     font.family: KodosiTheme.fontFamily
                     font.pixelSize: KodosiTheme.fontBody
                     background: null
-                    objectName: "panel.people.report.note"
-                    Accessible.id: objectName
                     Accessible.name: qsTr("What happened (optional)")
                     KeyNavigation.priority: KeyNavigation.BeforeItem
                     KeyNavigation.tab: sendReport

@@ -121,7 +121,6 @@ Item {
         fileMenu.popupFor(source, position);
     }
 
-    objectName: "canvas." + sessionId
     onVisibleChanged: {
         Qt.callLater(placeDocument);
         if (visible)
@@ -137,7 +136,6 @@ Item {
         if (placedKey.length > 0)
             DocumentViews.hide(sessionId, placedKey, documentPlace);
     }
-    Accessible.id: objectName
     Accessible.role: Accessible.Pane
     Accessible.name: qsTr("Canvas of %1").arg(session.name || qsTr("Session"))
 
@@ -181,7 +179,6 @@ Item {
     }
     LinkDialog {
         id: linkReview
-        objectName: "canvas.linkReview"
         trust: qsTr("The link comes from a canvas. Open it only if you trust it.")
 
         onCopyRequested: target => Models.DesktopFiles.copyText(target)
@@ -249,7 +246,6 @@ Item {
                         named: true
                         room: lead.width - (owner.visible ? owner.width + parent.spacing : 0)
                             - (computer.visible ? computer.width + parent.spacing : 0)
-                        identifier: root.dosi ? "canvas.key" : "stage.tile." + root.sessionId + ".canvas"
                         onPicked: section => Models.Canvas.show(root.sessionId, section)
                     }
                     KPicker {
@@ -257,7 +253,6 @@ Item {
 
                         anchors.verticalCenter: parent.verticalCenter
                         visible: root.dosi && values.length > 1
-                        objectName: "dosi.canvas.computer"
                         Accessible.name: qsTr("Computer")
                         values: root.dosi ? Models.Sessions.dosiCanvases.map(canvas => ({ value: canvas.computerId, label: canvas.hostLabel })) : []
                         current: root.session.computerId || ""
@@ -272,7 +267,6 @@ Item {
                 active: true
                 opacity: root.dosi && !hover.hovered ? 0.6 : 1
                 Accessible.name: qsTr("Hide canvas")
-                objectName: "canvas.hide"
                 onClicked: root.hide()
 
                 Behavior on opacity { NumberAnimation { duration: KodosiTheme.motionHover } }
@@ -288,7 +282,6 @@ Item {
                 session: root.session
                 sessionId: root.sessionId
                 look: root.look
-                identifier: "stage.tile." + root.sessionId
                 chatting: root.chatting
                 projectEmbedded: root.projectEmbedded
                 zoomed: root.zoomedSession
@@ -426,7 +419,6 @@ Item {
                                 compact: true
                                 iconName: "doc-add"
                                 text: qsTr("Add a file…")
-                                objectName: "canvas.files.add"
                                 onClicked: Models.DesktopFiles.requestFiles(root.sessionId)
                             }
                             KButton {
@@ -525,13 +517,11 @@ Item {
                 width: Math.min(340, parent.width - 32)
                 title: qsTr("This computer's screen")
                 message: root.screenShared ? qsTr("Your other devices show it on this canvas.") : qsTr("Sharing is off")
-                objectName: "canvas.screen.here"
                 art: IconWell { iconName: "display" }
 
                 KButton {
                     visible: !root.screenShared
                     text: qsTr("Turn on")
-                    objectName: "canvas.screen.here.share"
                     onClicked: Models.ScreenSharing.allow(true)
                 }
             }

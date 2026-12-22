@@ -36,7 +36,6 @@ KKey {
     implicitHeight: size
     give: named ? 0.97 : 0.95
     underlined: true
-    objectName: "sidebar.menu"
     Accessible.name: qsTr("Menu")
     tip: named || menu.visible ? "" : Accessible.name
     onClicked: {
@@ -121,7 +120,6 @@ KKey {
         KMenuItem {
             text: qsTr("Machines")
             iconName: "machines"
-            objectName: "sidebar.machines"
             onTriggered: root.machinesRequested()
         }
         KMenuItem {
@@ -129,7 +127,6 @@ KKey {
             text: qsTr("Notes")
             iconName: "notes"
             hint: Models.Shortcuts.hints.notes
-            objectName: "sidebar.notes"
             onTriggered: root.notesRequested()
         }
         UsageMenu {
@@ -139,13 +136,11 @@ KKey {
             text: qsTr("Friends")
             iconName: "friends"
             badge: Models.People.incoming.length
-            objectName: "sidebar.people"
             onTriggered: Models.DesktopState.activeView = Models.DesktopState.People
         }
         KMenuItem {
             text: qsTr("Resume a conversation")
             iconName: "history"
-            objectName: "sidebar.resume"
             onTriggered: root.resumeRequested()
         }
         KMenuSeparator {}
@@ -153,13 +148,11 @@ KKey {
             text: qsTr("Settings")
             iconName: "settings"
             hint: Models.Shortcuts.hints.settings
-            objectName: "sidebar.settings"
             onTriggered: Models.DesktopState.activeView = Models.DesktopState.Settings
         }
         KMenuItem {
             text: qsTr("About Kodosi")
             iconName: "about"
-            objectName: "sidebar.about"
             onTriggered: root.aboutRequested()
         }
         KMenuSeparator {}
@@ -167,13 +160,11 @@ KKey {
             visible: Models.Account.signedIn
             text: qsTr("Sign out…")
             iconName: "leave"
-            objectName: "sidebar.signOut"
             onTriggered: signOut.open()
         }
         KMenuItem {
             text: qsTr("Quit Kodosi")
             iconName: "power"
-            objectName: "sidebar.quit"
             onTriggered: Models.DesktopState.quitRequested()
         }
     }

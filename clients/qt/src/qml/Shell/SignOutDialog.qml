@@ -4,7 +4,6 @@ import QtQuick.Controls.Basic
 import Kodosi.Models 1.0 as Models
 
 KDialog {
-    objectName: "panel.settings.account.confirmation"
     standardButtons: Dialog.Ok | Dialog.Cancel
     title: qsTr("Sign out?")
 

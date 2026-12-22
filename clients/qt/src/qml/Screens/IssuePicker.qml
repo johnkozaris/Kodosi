@@ -56,7 +56,6 @@ ColumnLayout {
         id: search
         Layout.fillWidth: true
         visible: root.repositories.length > 0
-        objectName: "project.issue.find"
         placeholderText: qsTr("Find an issue")
     }
     ListView {

@@ -215,8 +215,6 @@ Column {
                 id: codeView
 
                 Item {
-                    id: codeBlock
-
                     implicitHeight: bar.height + 1 + view.height
 
                     Well {
@@ -249,7 +247,6 @@ Column {
                             size: KodosiTheme.scaled(22)
                             terminalLook: root.look
                             message: block.modelData.text || ""
-                            objectName: "chat.code.copy"
                         }
                     }
                     Rectangle {

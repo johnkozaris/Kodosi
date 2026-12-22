@@ -34,7 +34,6 @@ KKey {
 
     height: 38
     radius: KodosiTheme.radiusMd
-    objectName: "sidebar.session." + sessionId
     Accessible.name: session.name || ""
     Accessible.selected: selected
 
@@ -128,7 +127,6 @@ KKey {
             topPadding: 3
             bottomPadding: 3
             leftPadding: 8
-            objectName: root.objectName + ".name"
             Accessible.name: qsTr("Session name")
             onVisibleChanged: {
                 if (visible) {
@@ -190,7 +188,6 @@ KKey {
                 size: 24
                 glyph: "minimize"
                 visible: root.staged
-                objectName: root.objectName + ".minimize"
                 Accessible.name: qsTr("Minimize")
                 onClicked: Models.SessionActions.minimize(root.sessionId)
             }
@@ -199,7 +196,6 @@ KKey {
                 glyph: "close"
                 destructive: true
                 enabled: root.session.canClose === true
-                objectName: root.objectName + ".close"
                 Accessible.name: qsTr("Close session")
                 onClicked: root.closeRequested()
             }

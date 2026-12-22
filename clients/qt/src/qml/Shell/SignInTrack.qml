@@ -14,8 +14,6 @@ RowLayout {
     required property bool working
 
     spacing: 0
-    objectName: "signIn.progress"
-    Accessible.id: objectName
     Accessible.role: Accessible.ProgressBar
     Accessible.name: qsTr("Sign-in progress")
     Accessible.description: qsTr("%1 of 3 steps complete").arg(completed)

@@ -11,7 +11,6 @@ Item {
     property var suggestions: []
     property int highlighted: 0
     property Look look: KodosiTheme.look
-    property string identifier: ""
 
     signal picked(var target)
     signal menuRequested(var target, Item row, point position)
@@ -37,7 +36,6 @@ Item {
             width: list.width
             height: 32
             focusPolicy: Qt.NoFocus
-            objectName: root.identifier + "." + modelData.id
             Accessible.name: modelData.name
             contentItem: RowLayout {
                 spacing: 9

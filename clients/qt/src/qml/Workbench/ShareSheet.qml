@@ -88,7 +88,6 @@ KSheet {
             close();
     }
 
-    objectName: "panel.share"
     padding: 20
     widest: 380
     height: Math.min(implicitHeight, parent ? parent.height - 32 : implicitHeight)
@@ -147,7 +146,6 @@ KSheet {
             }
             KIconButton {
                 glyph: "close"
-                objectName: "sharing.close"
                 Accessible.name: qsTr("Close")
                 onClicked: root.close()
             }
@@ -190,7 +188,6 @@ KSheet {
                         implicitWidth: chipRow.implicitWidth + 16
                         give: 0.96
                         underlined: true
-                        objectName: "sharing.project." + modelData.id
                         Accessible.name: modelData.name
                         Accessible.checkable: true
                         Accessible.checked: selected
@@ -261,7 +258,6 @@ KSheet {
                         give: 0.95
                         tip: blocked ? blockedNote : label
                         underlined: true
-                        objectName: "sharing.friend." + modelData.userId
                         Accessible.name: label
                         Accessible.description: blocked ? blockedNote : ""
                         Accessible.checkable: true
@@ -315,7 +311,6 @@ KSheet {
             large: true
             text: root.actionTitle
             enabled: root.canSave
-            objectName: "sharing.save"
             onClicked: root.save()
         }
         PlainLabel {

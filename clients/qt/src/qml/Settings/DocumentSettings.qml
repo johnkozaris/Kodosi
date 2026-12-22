@@ -14,7 +14,6 @@ ColumnLayout {
     component Choice: SwitchRow {
         required property string name
 
-        identifier: "settings.documents." + name
         on: root.viewers[name] === true
         onSwitched: wanted => Models.DesktopSettings.setViewer(name, wanted)
     }

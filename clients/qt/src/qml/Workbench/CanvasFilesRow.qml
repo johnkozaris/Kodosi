@@ -27,7 +27,6 @@ RowLayout {
         Layout.preferredHeight: 24
         implicitWidth: 26
         tip: Accessible.name
-        objectName: "canvas.files.all"
         Accessible.name: qsTr("All files")
         Accessible.selected: root.shelf
         contentItem: Item {
@@ -88,7 +87,6 @@ RowLayout {
                     height: 24
                     implicitWidth: Math.min(220, tabRow.implicitWidth + 34)
                     tip: modelData.missing === true ? qsTr("%1 is missing").arg(modelData.key) : modelData.key
-                    objectName: "canvas.file." + modelData.key
                     Accessible.name: modelData.name
                     Accessible.role: Accessible.PageTab
                     Accessible.selected: selected
@@ -138,7 +136,6 @@ RowLayout {
                         anchors.verticalCenter: parent.verticalCenter
                         size: 16
                         visible: tab.closing
-                        objectName: "canvas.remove." + tab.modelData.key
                         onClicked: Models.Canvas.remove(root.sessionId, tab.modelData.key)
                     }
                 }
@@ -149,7 +146,6 @@ RowLayout {
         visible: root.canControl
         glyph: "add"
         size: 26
-        objectName: "canvas.files.add"
         Accessible.name: qsTr("Add a file…")
         onClicked: Models.DesktopFiles.requestFiles(root.sessionId)
     }

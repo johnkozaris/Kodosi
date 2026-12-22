@@ -74,7 +74,6 @@ Item {
     }
 
     implicitHeight: 30
-    objectName: "chat.facts"
 
     Component.onCompleted: {
         if (launcher)
@@ -217,8 +216,6 @@ Item {
         }
     }
     component Fact: Item {
-        id: fact
-
         property string tip: ""
         property Look look: KodosiTheme.look
         default property alias marks: markRow.data
@@ -279,8 +276,6 @@ Item {
     }
 
     Flickable {
-        id: strip
-
         anchors.fill: parent
         contentWidth: grid.implicitWidth
         contentHeight: height
@@ -312,7 +307,6 @@ Item {
                     anchors.verticalCenter: parent.verticalCenter
                     visible: root.model.length > 0 && actions.changesAgent
                     open: actions.visible
-                    objectName: "stage.tile." + root.sessionId + ".chat.model"
                     Accessible.name: qsTr("Model")
                     Accessible.description: [root.modelName, root.effortWords, root.modeWords].filter(part => part.length > 0).join(", ")
                     tip: actions.visible ? "" : keyFace.barsHovered ? root.effortWords : keyFace.modeHovered && !root.named ? root.modeWords : qsTr("Model")
@@ -350,12 +344,9 @@ Item {
                         agentOnly: true
                         session: root.session
                         sessionId: root.sessionId
-                        identifier: "stage.tile." + root.sessionId
                     }
                 }
                 ModelFace {
-                    id: plainFace
-
                     anchors.verticalCenter: parent.verticalCenter
                     visible: root.model.length > 0 && !actions.changesAgent
                     height: 30
@@ -402,7 +393,6 @@ Item {
                     anchors.verticalCenter: parent.verticalCenter
                     visible: root.useShown
                     open: usage.visible
-                    objectName: "chat.usage.key"
                     Accessible.name: qsTr("Usage")
                     Accessible.description: [root.context ? qsTr("Context: %1% used").arg(root.facts.context) : "",
                         root.limit ? root.limit.spoken || "" : "", root.context || root.limit !== null ? root.facts.cost || "" : root.spentWords]
@@ -509,7 +499,6 @@ Item {
                         padding: 14
                         focus: true
                         closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutsideParent
-                        objectName: "chat.usage"
                         onAboutToShow: root.now = Date.now()
 
                         contentItem: Column {
@@ -622,7 +611,6 @@ Item {
                     anchors.verticalCenter: parent.verticalCenter
                     visible: root.offersSettings
                     open: settings.visible
-                    objectName: "chat.settings.key"
                     Accessible.name: qsTr("Settings")
                     tip: settings.visible ? "" : qsTr("Settings")
                     marks: KIcon {
@@ -646,7 +634,6 @@ Item {
                         padding: 12
                         focus: true
                         closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutsideParent
-                        objectName: "chat.settings"
                         onAboutToShow: root.chat.askSettings()
 
                         contentItem: ChatSettings {
@@ -656,8 +643,6 @@ Item {
                     }
                 }
                 Fact {
-                    id: backgroundFact
-
                     anchors.verticalCenter: parent.verticalCenter
                     visible: (root.facts.background ?? 0) > 0
                     tip: qsTr("%n commands run in the background", "", root.facts.background ?? 0)

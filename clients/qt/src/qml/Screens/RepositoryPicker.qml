@@ -40,7 +40,6 @@ ColumnLayout {
     KSearchField {
         id: search
         Layout.fillWidth: true
-        objectName: "project.repository.find"
         placeholderText: qsTr("Find or paste a repository")
         onAccepted: root.submit()
         Keys.onEscapePressed: root.done()
@@ -70,7 +69,6 @@ ColumnLayout {
                 compact: true
                 variant: KButton.Tinted
                 text: root.choices.github === "missing" ? qsTr("Get it") : qsTr("Connect")
-                objectName: "project.github.connect"
                 onClicked: {
                     if (root.choices.github === "missing") {
                         Qt.openUrlExternally("https://cli.github.com")
@@ -100,7 +98,6 @@ ColumnLayout {
             height: modelData.folder ? 44 : 36
             radius: KodosiTheme.radiusMd
             enabled: !done
-            objectName: "project.repository.choice." + (modelData.url || "")
             Accessible.name: modelData.name || ""
             contentItem: RowLayout {
                 spacing: 10

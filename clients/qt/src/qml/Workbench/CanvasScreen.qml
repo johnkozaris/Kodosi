@@ -78,7 +78,6 @@ Item {
                 compact: true
                 iconName: video.source.kind === "window" ? "window" : "display"
                 text: root.sourceName()
-                objectName: "canvas.screen.source"
                 Accessible.name: root.sourceName()
                 Accessible.description: qsTr("Show another display or window")
                 onClicked: sources.popupFor(sourceKey, Qt.point(0, sourceKey.height + 4))
@@ -88,7 +87,6 @@ Item {
                 glyph: "shrink"
                 size: 26
                 Accessible.name: qsTr("Show the whole screen")
-                objectName: "canvas.screen.whole"
                 onClicked: {
                     root.followingAgent = false;
                     video.showWhole();
@@ -121,7 +119,6 @@ Item {
             font.pixelSize: KodosiTheme.fontFootnote
             font.weight: Font.Medium
             wrapMode: Text.Wrap
-            objectName: "canvas.screen.uncontrolled"
         }
         Rectangle {
             id: surface
@@ -131,8 +128,6 @@ Item {
             color: root.pictured ? KodosiTheme.darkLook.terminal : KodosiTheme.sheet
             clip: true
             activeFocusOnTab: true
-            objectName: "canvas.screen.picture"
-            Accessible.id: objectName
             Accessible.role: Accessible.Graphic
             Accessible.name: root.sourceName()
 
@@ -329,12 +324,10 @@ Item {
                 computer: root.computer
                 failure: qsTr("Can't show the screen")
                 problem: video.problem
-                objectName: "canvas.screen.cover"
                 onRetried: video.retry()
             }
             ClipboardNote {
                 id: notice
-                objectName: "canvas.screen.copied"
             }
         }
     }

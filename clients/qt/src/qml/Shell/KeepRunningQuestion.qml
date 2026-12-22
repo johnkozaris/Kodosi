@@ -8,7 +8,6 @@ KDialog {
 
     signal kept
 
-    objectName: "window.keepRunning"
     standardButtons: Dialog.Ok | Dialog.Discard
     title: qsTr("Keep Kodosi running when you close the window?")
 

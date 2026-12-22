@@ -18,8 +18,6 @@ Item {
         if (visible && selected)
             Models.Projects.act({ type: "issues", repositoryId: selected });
     }
-    objectName: "project.repositories"
-    Accessible.id: objectName
     onSelectedChanged: Qt.callLater(loadSelected)
     onVisibleChanged: if (!Models.Projects.issuesByRepository[selected]) Qt.callLater(loadSelected)
     Component.onCompleted: Qt.callLater(loadSelected)
@@ -85,7 +83,6 @@ Item {
                             radius: 15
                             Accessible.name: modelData.name
                             Accessible.selected: current
-                            objectName: "project.repository." + modelData.id
                             contentItem: Item {
                                 RowLayout {
                                     id: chipRow
@@ -115,7 +112,6 @@ Item {
                 variant: KButton.Ghost
                 iconName: "add"
                 text: qsTr("Link")
-                objectName: "project.repository.new"
                 onClicked: Models.Projects.setPresentation("newRepository", true)
             }
         }

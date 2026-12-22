@@ -141,7 +141,6 @@ Item {
                 variant: KButton.Ghost
                 iconName: "chevron-left"
                 compact: true
-                objectName: "launcher.folder.recents"
                 onClicked: root.launcher.closeFolders()
             }
             PlainLabel {
@@ -213,7 +212,6 @@ Item {
                 compact: true
                 iconName: "arrow-up"
                 text: root.listing.path === root.listing.home ? root.listing.parent || "" : root.folderName(root.listing.parent || "")
-                objectName: "launcher.folder.up"
                 Accessible.name: qsTr("Parent folder") + ", " + root.shown(root.listing.parent || "")
                 tip: root.listing.parent || ""
                 onClicked: root.up()
@@ -239,8 +237,6 @@ Item {
             subfolders: root.browsing
             initialHighlight: root.previousChild
             rows: root.browsing ? root.listing.folders.map(name => ({ id: name, title: name })) : root.recentRows()
-            objectName: root.browsing ? "launcher.list.browse" : "launcher.list.folder"
-            Accessible.id: objectName
             onPicked: id => {
                 if (root.launcher.openingFolder)
                     return
@@ -265,7 +261,6 @@ Item {
                 variant: root.browsing ? KButton.Primary : KButton.Secondary
                 working: root.launcher.openingFolder
                 enabled: !working && (!root.remote || !!root.places.home || !!root.launcher.folderError)
-                objectName: root.browsing ? "launcher.folder.use" : "launcher.folder.choose"
                 tip: root.browsing ? root.listing.path || "" : ""
                 onClicked: root.confirm()
             }

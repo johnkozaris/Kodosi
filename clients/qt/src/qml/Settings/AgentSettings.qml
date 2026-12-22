@@ -62,7 +62,6 @@ ColumnLayout {
         }
         SegmentedPill {
             compact: true
-            identifier: "settings.agents"
             options: root.agents.map(entry => ({ value: entry, label: Models.Agents.label(entry) }))
             currentValue: root.agent
             onActivated: value => root.chosen = value
@@ -93,7 +92,6 @@ ColumnLayout {
                 KButton {
                     compact: true
                     visible: fileRow.modelData.exists
-                    objectName: "panel.settingsView.open" + "." + fileRow.modelData.label
                     text: qsTr("Open")
 
                     onClicked: Models.DesktopFiles.openPath(fileRow.modelData.path)

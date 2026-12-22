@@ -19,7 +19,6 @@ KSheet {
     }
 
     height: Math.min(640, parent ? parent.height - 32 : 640)
-    objectName: "panel.history"
     padding: 0
     widest: 940
 
@@ -55,7 +54,6 @@ KSheet {
             }
             SegmentedPill {
                 compact: true
-                identifier: "panel.history.provider"
                 options: AgentOptions.historyProviders
                 currentValue: root.history.provider
                 onActivated: value => Models.ConversationHistory.open(value, root.history.directory)
@@ -63,7 +61,6 @@ KSheet {
             KButton {
                 compact: true
                 iconName: "folder"
-                objectName: "panel.history.folder"
                 text: root.history.directory.length > 0 ? Models.Sessions.folderName(root.history.directory) : qsTr("All folders")
 
                 onClicked: Models.DesktopFiles.requestDirectory("history", root.history.directory)
@@ -72,14 +69,12 @@ KSheet {
                 Accessible.name: qsTr("All folders")
                 glyph: "close"
                 size: 24
-                objectName: "panel.history.all-projects"
                 visible: root.history.directory.length > 0
                 onClicked: Models.ConversationHistory.open(root.history.provider, "")
             }
             KIconButton {
                 Accessible.name: qsTr("Close")
                 glyph: "close"
-                objectName: "panel.history.close"
 
                 onClicked: root.close()
             }
@@ -114,7 +109,6 @@ KSheet {
 
                         Accessible.name: title.text
                         Accessible.selected: selected
-                        objectName: "panel.history.conversation." + modelData.nativeConversationId
                         width: conversations.width
                         height: Math.max(48, labels.implicitHeight + 20)
                         radius: KodosiTheme.radiusLg
@@ -172,7 +166,6 @@ KSheet {
                             compact: true
                             variant: KButton.Ghost
                             enabled: !root.history.busy
-                            objectName: "panel.history.more-conversations"
                             text: qsTr("Show more")
                             visible: root.history.hasMore
 
@@ -199,7 +192,6 @@ KSheet {
                     spacing: 18
                     AgentMark { Layout.alignment: Qt.AlignHCenter; program: root.history.provider; size: 52; asleep: true }
                     KButton {
-                        objectName: "panel.history.search-earlier"
                         text: qsTr("Look for older conversations")
                         enabled: !root.history.busy
                         working: root.history.busy
@@ -273,7 +265,6 @@ KSheet {
                                 KButton {
                                     compact: true
                                     variant: KButton.Ghost
-                                    objectName: "panel.history.message." + entry.index + ".expand"
                                     text: entry.expanded ? qsTr("Show less") : entry.tool ? qsTr("Show tool output") : qsTr("Show more")
                                     visible: entry.content.length > 2000 || entry.tool
                                     onClicked: preview.toggle(entry.index)
@@ -315,7 +306,6 @@ KSheet {
                 size: 26
                 visible: root.selectedId.length > 0
                 enabled: !root.history.busy && root.history.hasOlder
-                objectName: "panel.history.earlier-messages"
                 onClicked: Models.ConversationHistory.loadOlder()
             }
             KIconButton {
@@ -324,7 +314,6 @@ KSheet {
                 size: 26
                 visible: root.selectedId.length > 0
                 enabled: !root.history.busy && root.history.hasNewer
-                objectName: "panel.history.later-messages"
                 onClicked: Models.ConversationHistory.loadNewer()
             }
             KButton {
@@ -332,7 +321,6 @@ KSheet {
                 variant: KButton.Ghost
                 visible: root.selectedId.length > 0 && root.history.hasNewer
                 enabled: !root.history.busy
-                objectName: "panel.history.latest-messages"
                 text: qsTr("Latest")
                 onClicked: Models.ConversationHistory.loadLatest()
             }
@@ -342,7 +330,6 @@ KSheet {
                 large: true
                 iconName: "play"
                 enabled: !root.history.busy && root.selectedId.length > 0
-                objectName: "panel.history.start"
                 text: qsTr("Resume in a new session")
 
                 onClicked: {

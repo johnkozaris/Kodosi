@@ -19,7 +19,6 @@ Item {
     signal terminalRequested()
 
     implicitHeight: Math.min(content.implicitHeight + 22, Math.max(76, room))
-    objectName: "chat.ask." + ask.id
     Accessible.role: Accessible.Grouping
     Accessible.name: ask.kind === "terminal" ? qsTr("Answer in terminal") : ask.kind === "permission" ? ask.title || "" : ask.kind === "plan" ? qsTr("Plan") : ask.topics || ""
 
@@ -59,7 +58,6 @@ Item {
 
         KButton {
             text: qsTr("Answer in terminal")
-            objectName: "chat.ask.terminal"
             terminalLook: root.look
             variant: KButton.Primary
             compact: true
@@ -198,13 +196,11 @@ Item {
                     payload: ({ kind: "allow" })
                     variant: KButton.Primary
                     text: qsTr("Allow once")
-                    objectName: "chat.ask.allow"
                 }
                 AnswerKey {
                     terminalLook: root.look
                     payload: ({ kind: "deny" })
                     text: qsTr("Deny")
-                    objectName: "chat.ask.deny"
                 }
                 AnswerKey {
                     id: always
@@ -217,7 +213,6 @@ Item {
                     payload: ({ kind: "always" })
                     text: root.ask.sessionOnly ? qsTr("Allow %1 for this session").arg(root.ask.always || "")
                         : qsTr("Always %1").arg(root.ask.always || "")
-                    objectName: "chat.ask.always"
 
                     contentItem: PlainLabel {
                         id: offer
@@ -333,7 +328,6 @@ Item {
                                         }
                                     }
 
-                                    objectName: "chat.ask.field." + asked.index
                                     text: asked.chosen[0] || ""
                                     Accessible.name: asked.label
                                     onTextEdited: root.chat.pick(root.ask.version, asked.index, [text])
@@ -384,7 +378,6 @@ Item {
                                             give: 0.98
                                             radius: KodosiTheme.radiusMd - 3
                                             focusInk: root.look.accentStrong
-                                            objectName: "chat.ask.option." + modelData.label
                                             Accessible.role: asked.modelData.multiple ? Accessible.CheckBox : Accessible.RadioButton
                                             Accessible.name: modelData.label
                                             Accessible.description: modelData.description
@@ -467,7 +460,6 @@ Item {
                 terminalLook: root.look
                 text: qsTr("Send")
                 enabled: card.complete
-                objectName: "chat.ask.send"
                 onVisualFocusChanged: if (visualFocus) viewport.positionViewAtChild(this, Flickable.Contain)
                 onClicked: root.chat.answer(root.ask.version, { kind: "answers", answers: card.questions.map((entry, index) => card.picked[index] || []) })
             }
@@ -545,14 +537,12 @@ Item {
                         payload: ({ kind: "plan", choice: modelData.choice })
                         variant: index === 0 ? KButton.Primary : KButton.Secondary
                         text: modelData.label
-                        objectName: "chat.ask.plan." + modelData.choice
                     }
                 }
                 AnswerKey {
                     terminalLook: root.look
                     payload: ({ kind: "deny" })
                     text: qsTr("Keep planning")
-                    objectName: "chat.ask.deny"
                 }
             }
         }

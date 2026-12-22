@@ -21,7 +21,6 @@ Switch {
     implicitWidth: 38
     implicitHeight: 22
     padding: 0
-    Accessible.id: objectName
 
     indicator: Rectangle {
         width: 38

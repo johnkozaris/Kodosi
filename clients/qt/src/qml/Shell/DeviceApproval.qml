@@ -38,8 +38,6 @@ ColumnLayout {
         visible: root.waiting && Models.Devices.approvalQr.length > 0
         rows: Models.Devices.approvalQr
         Accessible.name: qsTr("QR code of this code")
-        objectName: "panel.settings.enrollment.qr"
-        Accessible.id: objectName
     }
     CodeKeys {
         Layout.alignment: Qt.AlignHCenter
@@ -47,8 +45,6 @@ ColumnLayout {
         room: root.width
         code: Models.Devices.approvalCode
         Accessible.name: qsTr("Device approval code") + " " + Models.Devices.approvalCode
-        objectName: "panel.settings.enrollment.reason"
-        Accessible.id: objectName
     }
     GridLayout {
         Layout.alignment: Qt.AlignHCenter
@@ -60,7 +56,6 @@ ColumnLayout {
         KButton {
             Layout.fillWidth: root.narrow
             variant: root.waiting ? KButton.Ghost : KButton.Primary
-            objectName: "panel.settings.enrollment"
             text: root.waiting ? qsTr("Cancel") : qsTr("Get a code")
             visible: !root.resetWaits
 
@@ -68,7 +63,6 @@ ColumnLayout {
         }
         KButton {
             Layout.fillWidth: root.narrow
-            objectName: "panel.settings.use-recovery-key"
             text: qsTr("Use my recovery key")
             visible: !root.waiting && !root.recovering && !root.resetWaits
 
@@ -76,7 +70,6 @@ ColumnLayout {
         }
         KButton {
             Layout.fillWidth: root.narrow
-            objectName: "panel.settings.start-fresh"
             text: root.resetWaits ? qsTr("Start fresh") : qsTr("Start fresh…")
             variant: root.resetWaits ? KButton.Primary : KButton.Ghost
             visible: !root.waiting
@@ -85,7 +78,6 @@ ColumnLayout {
         }
         KButton {
             Layout.fillWidth: root.narrow
-            objectName: "panel.settings.stop-reset"
             text: qsTr("Do not start fresh")
             variant: KButton.Ghost
             visible: root.resetWaits
@@ -111,7 +103,6 @@ ColumnLayout {
                 Layout.preferredHeight: 30
                 inputMethodHints: Qt.ImhSensitiveData | Qt.ImhNoPredictiveText
                 font.family: "monospace"
-                objectName: "panel.settings.recovery-key"
                 placeholderText: qsTr("Recovery key")
                 onAccepted: if (recover.enabled) recover.clicked()
             }
@@ -121,7 +112,6 @@ ColumnLayout {
                 compact: true
                 variant: KButton.Primary
                 enabled: recoveryKeyField.text.trim().length > 0
-                objectName: "panel.settings.recover"
                 text: qsTr("Approve")
 
                 onClicked: Models.Devices.useRecoveryKey(recoveryKeyField.text.trim())
@@ -146,7 +136,6 @@ ColumnLayout {
         id: startFresh
 
         destructive: true
-        objectName: "panel.settings.start-fresh.confirmation"
         standardButtons: Dialog.Ok | Dialog.Cancel
         title: qsTr("Start fresh on this computer?")
 

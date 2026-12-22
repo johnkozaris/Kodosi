@@ -25,7 +25,6 @@ MenuItem {
     implicitHeight: visible ? 32 : 0
     leftPadding: 8
     rightPadding: 12
-    Accessible.id: objectName
 
     indicator: Item {}
     arrow: Item {}

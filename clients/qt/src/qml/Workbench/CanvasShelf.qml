@@ -15,8 +15,6 @@ KScrollView {
     signal menuRequested(file: var, source: Item, position: point)
 
     contentWidth: availableWidth
-    objectName: "canvas.shelf"
-    Accessible.id: objectName
 
     Flow {
         x: 16
@@ -35,7 +33,6 @@ KScrollView {
 
                 width: 104
                 height: 122
-                objectName: "canvas.card." + modelData.key
                 Accessible.name: modelData.name
                 contentItem: Column {
                     spacing: 8
@@ -110,7 +107,6 @@ KScrollView {
                     size: 18
                     visible: card.hovered
                     backed: true
-                    objectName: "canvas.card.remove." + card.modelData.key
                     onClicked: Models.Canvas.remove(root.sessionId, card.modelData.key)
                 }
             }

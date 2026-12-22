@@ -8,7 +8,6 @@ Row {
     /// The launcher of the computer that gets the agent.
     required property var launcher
     required property string agent
-    property string identifier: ""
     readonly property var task: (launcher.tasks || ({}))[agent] || ({})
     readonly property bool installing: task.status === "running" && task.kind === "install"
 
@@ -25,14 +24,12 @@ Row {
         text: qsTr("Installing…")
         color: KodosiTheme.inkMuted
         font.pixelSize: KodosiTheme.fontFootnote
-        objectName: root.identifier + ".busy"
     }
     KButton {
         visible: !root.installing
         compact: true
         variant: KButton.Secondary
         text: qsTr("Install")
-        objectName: root.identifier + ".install"
         onClicked: root.launcher.installAgent(root.agent)
     }
 }

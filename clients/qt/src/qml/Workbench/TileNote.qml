@@ -42,8 +42,6 @@ Item {
 
         PlainLabel {
             Layout.fillWidth: true
-            objectName: root.objectName + ".text"
-            Accessible.id: objectName
             text: root.outside
                 ? qsTr("%1 started by hand doesn't see Kodosi. Start it from Kodosi next time.")
                     .arg(Models.Agents.label(root.session.program || ""))
@@ -55,7 +53,6 @@ Item {
             elide: Text.ElideRight
         }
         KIconButton {
-            objectName: root.objectName + ".dismiss"
             Accessible.name: qsTr("Dismiss")
             glyph: "close"
             size: 22
