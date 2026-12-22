@@ -30,7 +30,7 @@ against the committed copy.
    library workflow.
 3. Update third-party notices from the real source and build outputs.
 4. If a VT header changed or the runtime needs a new symbol, update the allowlist in
-   `runtime/crates/ghostty-vt-sys/generate-bindings.sh` and re-run it on each platform (requires
+   `runtime/crates/ghostty-vt-sys/generate-bindings.sh` and run it once, on any platform (requires
    network access, `libclang`, and `rustfmt`).
 5. Update `ghostty_version!` in `runtime/crates/kodosi-pty/src/lib.rs` to match the version in the
    new commit's `build.zig.zon` (reported to programs running inside terminals).

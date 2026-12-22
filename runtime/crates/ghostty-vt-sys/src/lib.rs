@@ -16,12 +16,13 @@
     rustdoc::invalid_html_tags
 )]
 mod bindings {
-    #[cfg(any(target_os = "linux", target_os = "android"))]
-    include!("bindings_linux.rs");
-    #[cfg(any(target_os = "macos", target_os = "ios"))]
-    include!("bindings_macos.rs");
+    // Windows compilers store an enum as `int`, all others as `unsigned int`.
     #[cfg(windows)]
-    include!("bindings_windows.rs");
+    type Enum = ::std::os::raw::c_int;
+    #[cfg(not(windows))]
+    type Enum = ::std::os::raw::c_uint;
+
+    include!("bindings.rs");
 }
 
 #[allow(clippy::wildcard_imports)]

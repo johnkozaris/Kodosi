@@ -49,7 +49,7 @@ pub const GhosttyFormatterFormat_GHOSTTY_FORMATTER_FORMAT_VT: GhosttyFormatterFo
 pub const GhosttyFormatterFormat_GHOSTTY_FORMATTER_FORMAT_HTML: GhosttyFormatterFormat = 2;
 pub const GhosttyFormatterFormat_GHOSTTY_FORMATTER_FORMAT_MAX_VALUE: GhosttyFormatterFormat =
     2147483647;
-pub type GhosttyFormatterFormat = ::std::os::raw::c_uint;
+pub type GhosttyFormatterFormat = Enum;
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
 pub struct GhosttyString {
@@ -185,7 +185,7 @@ const _: () = {
 pub const GhosttyColorScheme_GHOSTTY_COLOR_SCHEME_LIGHT: GhosttyColorScheme = 0;
 pub const GhosttyColorScheme_GHOSTTY_COLOR_SCHEME_DARK: GhosttyColorScheme = 1;
 pub const GhosttyColorScheme_GHOSTTY_COLOR_SCHEME_MAX_VALUE: GhosttyColorScheme = 2147483647;
-pub type GhosttyColorScheme = ::std::os::raw::c_uint;
+pub type GhosttyColorScheme = Enum;
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
 pub struct GhosttyDeviceAttributesPrimary {
@@ -281,7 +281,7 @@ impl Default for GhosttyDeviceAttributes {
 pub const GhosttyFocusEvent_GHOSTTY_FOCUS_GAINED: GhosttyFocusEvent = 0;
 pub const GhosttyFocusEvent_GHOSTTY_FOCUS_LOST: GhosttyFocusEvent = 1;
 pub const GhosttyFocusEvent_GHOSTTY_FOCUS_MAX_VALUE: GhosttyFocusEvent = 2147483647;
-pub type GhosttyFocusEvent = ::std::os::raw::c_uint;
+pub type GhosttyFocusEvent = Enum;
 unsafe extern "C" {
     pub fn ghostty_focus_encode(
         event: GhosttyFocusEvent,
@@ -367,7 +367,7 @@ pub const GhosttyPointTag_GHOSTTY_POINT_TAG_VIEWPORT: GhosttyPointTag = 1;
 pub const GhosttyPointTag_GHOSTTY_POINT_TAG_SCREEN: GhosttyPointTag = 2;
 pub const GhosttyPointTag_GHOSTTY_POINT_TAG_HISTORY: GhosttyPointTag = 3;
 pub const GhosttyPointTag_GHOSTTY_POINT_TAG_MAX_VALUE: GhosttyPointTag = 2147483647;
-pub type GhosttyPointTag = ::std::os::raw::c_uint;
+pub type GhosttyPointTag = Enum;
 #[repr(C)]
 #[derive(Copy, Clone)]
 pub union GhosttyPointValue {
@@ -470,7 +470,7 @@ pub const GhosttyTerminalCompressionMode_GHOSTTY_TERMINAL_COMPRESSION_MODE_FULL:
     GhosttyTerminalCompressionMode = 1;
 pub const GhosttyTerminalCompressionMode_GHOSTTY_TERMINAL_COMPRESSION_MODE_MAX_VALUE:
     GhosttyTerminalCompressionMode = 2147483647;
-pub type GhosttyTerminalCompressionMode = ::std::os::raw::c_uint;
+pub type GhosttyTerminalCompressionMode = Enum;
 pub const GhosttyTerminalCompressionResult_GHOSTTY_TERMINAL_COMPRESSION_RESULT_UNSUPPORTED:
     GhosttyTerminalCompressionResult = 0;
 pub const GhosttyTerminalCompressionResult_GHOSTTY_TERMINAL_COMPRESSION_RESULT_PENDING:
@@ -479,12 +479,12 @@ pub const GhosttyTerminalCompressionResult_GHOSTTY_TERMINAL_COMPRESSION_RESULT_C
     GhosttyTerminalCompressionResult = 2;
 pub const GhosttyTerminalCompressionResult_GHOSTTY_TERMINAL_COMPRESSION_RESULT_MAX_VALUE:
     GhosttyTerminalCompressionResult = 2147483647;
-pub type GhosttyTerminalCompressionResult = ::std::os::raw::c_uint;
+pub type GhosttyTerminalCompressionResult = Enum;
 pub const GhosttyTerminalScreen_GHOSTTY_TERMINAL_SCREEN_PRIMARY: GhosttyTerminalScreen = 0;
 pub const GhosttyTerminalScreen_GHOSTTY_TERMINAL_SCREEN_ALTERNATE: GhosttyTerminalScreen = 1;
 pub const GhosttyTerminalScreen_GHOSTTY_TERMINAL_SCREEN_MAX_VALUE: GhosttyTerminalScreen =
     2147483647;
-pub type GhosttyTerminalScreen = ::std::os::raw::c_uint;
+pub type GhosttyTerminalScreen = Enum;
 pub const GhosttyClipboardLocation_GHOSTTY_CLIPBOARD_LOCATION_STANDARD: GhosttyClipboardLocation =
     0;
 pub const GhosttyClipboardLocation_GHOSTTY_CLIPBOARD_LOCATION_SELECTION: GhosttyClipboardLocation =
@@ -492,7 +492,7 @@ pub const GhosttyClipboardLocation_GHOSTTY_CLIPBOARD_LOCATION_SELECTION: Ghostty
 pub const GhosttyClipboardLocation_GHOSTTY_CLIPBOARD_LOCATION_PRIMARY: GhosttyClipboardLocation = 2;
 pub const GhosttyClipboardLocation_GHOSTTY_CLIPBOARD_LOCATION_MAX_VALUE: GhosttyClipboardLocation =
     2147483647;
-pub type GhosttyClipboardLocation = ::std::os::raw::c_uint;
+pub type GhosttyClipboardLocation = Enum;
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
 pub struct GhosttyClipboardContent {
@@ -532,7 +532,7 @@ pub const GhosttyClipboardWriteResult_GHOSTTY_CLIPBOARD_WRITE_RESULT_IO_ERROR:
     GhosttyClipboardWriteResult = 5;
 pub const GhosttyClipboardWriteResult_GHOSTTY_CLIPBOARD_WRITE_RESULT_MAX_VALUE:
     GhosttyClipboardWriteResult = 2147483647;
-pub type GhosttyClipboardWriteResult = ::std::os::raw::c_uint;
+pub type GhosttyClipboardWriteResult = Enum;
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
 pub struct GhosttyClipboardWriteReply {
@@ -649,7 +649,7 @@ pub const GhosttyTerminalProgressState_GHOSTTY_TERMINAL_PROGRESS_STATE_PAUSE:
     GhosttyTerminalProgressState = 4;
 pub const GhosttyTerminalProgressState_GHOSTTY_TERMINAL_PROGRESS_STATE_MAX_VALUE:
     GhosttyTerminalProgressState = 2147483647;
-pub type GhosttyTerminalProgressState = ::std::os::raw::c_uint;
+pub type GhosttyTerminalProgressState = Enum;
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
 pub struct GhosttyTerminalProgressReport {
@@ -690,7 +690,7 @@ pub const GhosttyProgramStatusState_GHOSTTY_PROGRAM_STATUS_STATE_CLEAR: GhosttyP
     5;
 pub const GhosttyProgramStatusState_GHOSTTY_PROGRAM_STATUS_STATE_MAX_VALUE:
     GhosttyProgramStatusState = 2147483647;
-pub type GhosttyProgramStatusState = ::std::os::raw::c_uint;
+pub type GhosttyProgramStatusState = Enum;
 pub const GhosttyProgramStatusKind_GHOSTTY_PROGRAM_STATUS_KIND_NONE: GhosttyProgramStatusKind = 0;
 pub const GhosttyProgramStatusKind_GHOSTTY_PROGRAM_STATUS_KIND_PERMISSION:
     GhosttyProgramStatusKind = 1;
@@ -699,7 +699,7 @@ pub const GhosttyProgramStatusKind_GHOSTTY_PROGRAM_STATUS_KIND_QUESTION: Ghostty
 pub const GhosttyProgramStatusKind_GHOSTTY_PROGRAM_STATUS_KIND_AUTH: GhosttyProgramStatusKind = 3;
 pub const GhosttyProgramStatusKind_GHOSTTY_PROGRAM_STATUS_KIND_MAX_VALUE: GhosttyProgramStatusKind =
     2147483647;
-pub type GhosttyProgramStatusKind = ::std::os::raw::c_uint;
+pub type GhosttyProgramStatusKind = Enum;
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
 pub struct GhosttyTerminalProgramStatus {
@@ -747,7 +747,7 @@ pub const GhosttyHierarchicalContextAction_GHOSTTY_HIERARCHICAL_CONTEXT_ACTION_E
     GhosttyHierarchicalContextAction = 1;
 pub const GhosttyHierarchicalContextAction_GHOSTTY_HIERARCHICAL_CONTEXT_ACTION_MAX_VALUE:
     GhosttyHierarchicalContextAction = 2147483647;
-pub type GhosttyHierarchicalContextAction = ::std::os::raw::c_uint;
+pub type GhosttyHierarchicalContextAction = Enum;
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
 pub struct GhosttyTerminalHierarchicalContext {
@@ -860,7 +860,7 @@ pub const GhosttyTerminalOption_GHOSTTY_TERMINAL_OPT_RESIZE_WINDOW: GhosttyTermi
 pub const GhosttyTerminalOption_GHOSTTY_TERMINAL_OPT_HIERARCHICAL_CONTEXT: GhosttyTerminalOption =
     49;
 pub const GhosttyTerminalOption_GHOSTTY_TERMINAL_OPT_MAX_VALUE: GhosttyTerminalOption = 2147483647;
-pub type GhosttyTerminalOption = ::std::os::raw::c_uint;
+pub type GhosttyTerminalOption = Enum;
 pub const GhosttyTerminalData_GHOSTTY_TERMINAL_DATA_INVALID: GhosttyTerminalData = 0;
 pub const GhosttyTerminalData_GHOSTTY_TERMINAL_DATA_COLS: GhosttyTerminalData = 1;
 pub const GhosttyTerminalData_GHOSTTY_TERMINAL_DATA_ROWS: GhosttyTerminalData = 2;
@@ -916,7 +916,7 @@ pub const GhosttyTerminalData_GHOSTTY_TERMINAL_DATA_MOUSE_SHIFT_CAPTURE: Ghostty
 pub const GhosttyTerminalData_GHOSTTY_TERMINAL_DATA_MODIFY_OTHER_KEYS_STATE_2: GhosttyTerminalData =
     44;
 pub const GhosttyTerminalData_GHOSTTY_TERMINAL_DATA_MAX_VALUE: GhosttyTerminalData = 2147483647;
-pub type GhosttyTerminalData = ::std::os::raw::c_uint;
+pub type GhosttyTerminalData = Enum;
 unsafe extern "C" {
     pub fn ghostty_terminal_new(
         allocator: *const GhosttyAllocator,
@@ -992,7 +992,7 @@ pub const GhosttyFormatterOption_GHOSTTY_FORMATTER_OPT_SELECTION: GhosttyFormatt
 pub const GhosttyFormatterOption_GHOSTTY_FORMATTER_OPT_EXTRAS: GhosttyFormatterOption = 5;
 pub const GhosttyFormatterOption_GHOSTTY_FORMATTER_OPT_MAX_VALUE: GhosttyFormatterOption =
     2147483647;
-pub type GhosttyFormatterOption = ::std::os::raw::c_uint;
+pub type GhosttyFormatterOption = Enum;
 unsafe extern "C" {
     pub fn ghostty_formatter_terminal_new(
         allocator: *const GhosttyAllocator,
@@ -1030,14 +1030,14 @@ pub const GhosttySnapshotDecoderOption_GHOSTTY_SNAPSHOT_DECODER_OPT_KITTY_IMAGE_
     GhosttySnapshotDecoderOption = 4;
 pub const GhosttySnapshotDecoderOption_GHOSTTY_SNAPSHOT_DECODER_OPT_MAX_VALUE:
     GhosttySnapshotDecoderOption = 2147483647;
-pub type GhosttySnapshotDecoderOption = ::std::os::raw::c_uint;
+pub type GhosttySnapshotDecoderOption = Enum;
 pub const GhosttySnapshotDecoderProgressKind_GHOSTTY_SNAPSHOT_DECODER_PROGRESS_KIND_PAGE:
     GhosttySnapshotDecoderProgressKind = 0;
 pub const GhosttySnapshotDecoderProgressKind_GHOSTTY_SNAPSHOT_DECODER_PROGRESS_KIND_IMAGE:
     GhosttySnapshotDecoderProgressKind = 1;
 pub const GhosttySnapshotDecoderProgressKind_GHOSTTY_SNAPSHOT_DECODER_PROGRESS_KIND_MAX_VALUE:
     GhosttySnapshotDecoderProgressKind = 2147483647;
-pub type GhosttySnapshotDecoderProgressKind = ::std::os::raw::c_uint;
+pub type GhosttySnapshotDecoderProgressKind = Enum;
 pub const GhosttySnapshotDecoderData_GHOSTTY_SNAPSHOT_DECODER_DATA_INVALID:
     GhosttySnapshotDecoderData = 0;
 pub const GhosttySnapshotDecoderData_GHOSTTY_SNAPSHOT_DECODER_DATA_MAX_CONTINUATION_BYTES:
@@ -1078,7 +1078,7 @@ pub const GhosttySnapshotDecoderData_GHOSTTY_SNAPSHOT_DECODER_DATA_KITTY_PENDING
     GhosttySnapshotDecoderData = 18;
 pub const GhosttySnapshotDecoderData_GHOSTTY_SNAPSHOT_DECODER_DATA_MAX_VALUE:
     GhosttySnapshotDecoderData = 2147483647;
-pub type GhosttySnapshotDecoderData = ::std::os::raw::c_uint;
+pub type GhosttySnapshotDecoderData = Enum;
 unsafe extern "C" {
     pub fn ghostty_snapshot_encode(
         terminal: GhosttyTerminal,
