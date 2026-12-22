@@ -134,10 +134,7 @@ struct SessionTileView: View, Equatable {
             guard !Task.isCancelled else { return }
             withAnimation(theme.motion.soft) { joined = nil }
         }
-        .onDisappear {
-            deps.sessions.focus.release(surfaceId: surfaceId)
-            deps.sessions.focus.registerRevoker(surfaceId: surfaceId, revoker: nil)
-        }
+        .onDisappear { deps.sessions.live[session.id]?.unfocus(by: surfaceId) }
         .confirmationDialog("Close \(session.name)?", isPresented: $confirmingClose, titleVisibility: .visible) {
             Button("Close", role: .destructive) { closeSession() }
             Button("Cancel", role: .cancel) {}
@@ -185,12 +182,10 @@ struct SessionTileView: View, Equatable {
                 }
             }
         } else {
-            let manager = deps.sessions.live
-            let managed = manager.session(for: session.id)
-            let state = manager.renderState(for: session.id)
+            let live = deps.sessions.live.terminal(of: session.id)
             let chatting = showsChat
             ZStack {
-                screen(manager: manager, managed: managed, state: state)
+                screen(live)
                     .opacity(chatting ? 0 : 1).allowsHitTesting(!chatting).accessibilityHidden(chatting)
                     .environment(\.terminalTileVisible, tileVisible && !chatting)
                 if session.showsChatProgress {
@@ -245,15 +240,15 @@ struct SessionTileView: View, Equatable {
         deps.activateSession(id)
     }
 
-    private func screen(manager: TerminalSessionManager, managed: ManagedTerminalSession, state: TerminalRenderState) -> some View {
+    private func screen(_ live: LiveTerminal) -> some View {
         VStack(spacing: 0) {
-            surface(manager: manager, managed: managed, state: state)
-            if let message = manager.inputError(for: session.id) {
+            surface(live)
+            if let message = live.inputError {
                 HStack(spacing: 8) {
                     Circle().fill(theme.colors.caution).frame(width: 6, height: 6)
                     Text(message).appTextStyle(.footnote).foregroundStyle(theme.colors.ink)
                     Spacer()
-                    Button("Dismiss") { manager.clearInputError(for: session.id) }.buttonStyle(.kodosi(.ghost, size: .small))
+                    Button("Dismiss") { live.inputError = nil }.buttonStyle(.kodosi(.ghost, size: .small))
                 }
                 .padding(.leading, 12).padding(.trailing, 4).frame(height: 34)
                 .raised(Radius.sm, fill: theme.colors.raised)
@@ -287,10 +282,11 @@ struct SessionTileView: View, Equatable {
         }
     }
 
-    private func surface(manager: TerminalSessionManager, managed: ManagedTerminalSession, state: TerminalRenderState) -> some View {
-        ZStack {
+    private func surface(_ live: LiveTerminal) -> some View {
+        let state = live.state
+        return ZStack {
             TerminalSurfaceWrapper(
-                renderer: managed.renderer, sessionId: session.id, sessionName: session.name, token: managed.token,
+                renderer: live.renderer, sessionId: session.id, sessionName: session.name, connection: live.connection,
                 isFocused: isSelected && state == .rendered && !renaming,
                 focusRequest: isSelected ? deps.workbench.keyRequest : 0,
                 allowsInput: session.canControl && state == .rendered,
@@ -301,30 +297,24 @@ struct SessionTileView: View, Equatable {
                 select()
             } onFocusChange: { focused in
                 if focused, session.canControl {
-                    deps.sessions.focus.acquire(
-                        sessionId: session.id, runtimeIncarnationId: session.incarnationId,
-                        subscriptionId: managed.token.subscriptionId,
-                        subscriptionGeneration: managed.token.subscriptionGeneration, surfaceId: surfaceId,
-                    )
-                    deps.typeAhead.deliver(to: session.id, accepts: managed.renderer.acceptsInput(from:))
+                    live.focus(by: surfaceId)
+                    deps.typeAhead.deliver(to: session.id, accepts: live.renderer.acceptsInput(from:))
                 } else {
-                    deps.sessions.focus.release(surfaceId: surfaceId)
+                    live.unfocus(by: surfaceId)
                 }
-            } registerFocusRevoker: { revoker in
-                deps.sessions.focus.registerRevoker(surfaceId: surfaceId, revoker: revoker)
             }
-            .id(managed.token.subscriptionId)
+            .id(live.connection.subscription)
             .accessibilityHidden(state != .rendered)
             switch state {
             case .rendered:
-                if managed.reflow.waiting, stageVisible, tileVisible, !showsChat {
+                if live.reflow.waiting, stageVisible, tileVisible, !showsChat {
                     TerminalPlaceholder()
                 }
             case .connecting: ConnectingCard()
             case let .closed(message):
-                failure(message: message ?? String(localized: "The session closed."), manager: manager)
+                failure(message ?? String(localized: "The session closed."))
             case let .failed(message):
-                failure(message: message, manager: manager)
+                failure(message)
             }
         }
         .overlay(alignment: .top) {
@@ -338,7 +328,7 @@ struct SessionTileView: View, Equatable {
             .animation(theme.motion.spring, value: waits)
         }
         .overlay(alignment: .bottomTrailing) {
-            let file = manager.file(for: session.id)
+            let file = live.file
             ZStack {
                 if let file, let computer = session.otherComputer {
                     FileNotice(name: file.name, computer: computer, fraction: file.fraction, arrived: file.arrived)
@@ -352,14 +342,11 @@ struct SessionTileView: View, Equatable {
         }
     }
 
-    private func failure(message: String, manager: TerminalSessionManager) -> some View {
+    private func failure(_ message: String) -> some View {
         SessionStateCard(symbol: .boltOff, title: String(localized: "This session is not available"), message: message, working: false) {
-            Button("Try again") {
-                deps.sessions.focus.releaseSession(sessionId: session.id)
-                manager.retryTerminal(sessionId: session.id)
-            }
-            .buttonStyle(.kodosi(.primary))
-            .accessibilityIdentifier("\(AccessibilityIdentifier.stageSession(session.id)).terminal.retry")
+            Button("Try again") { deps.sessions.live.restart(session.id) }
+                .buttonStyle(.kodosi(.primary))
+                .accessibilityIdentifier("\(AccessibilityIdentifier.stageSession(session.id)).terminal.retry")
         }
         .background(theme.colors.terminal)
     }

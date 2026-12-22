@@ -1,5 +1,6 @@
 import KodosiBridge
 import KodosiDesign
+import KodosiTerminalSessions
 import SwiftUI
 
 struct TerminalInputActions {
@@ -20,7 +21,7 @@ struct TerminalControls: View {
     let menu: SessionMenu?
 
     private var note: String? {
-        controller.inputNote ?? controller.inputError
+        controller.inputNote ?? controller.live?.inputError
     }
 
     private var parts: Set<TerminalControlPart> {

@@ -121,7 +121,7 @@ extension AppModel {
                 guard session.face != nil, let destination = chat.messageDestination else { return connecting }
                 return .message(destination: destination)
             }
-            guard sessions.live.renderState(for: session.id) == .rendered else { return connecting }
+            guard sessions.live[session.id]?.state == .rendered else { return connecting }
             return .paste(program: session.program)
         }
     }

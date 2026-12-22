@@ -40,8 +40,7 @@
         }
 
         func talkHear(_ samples: UnsafeBufferPointer<Float>) {
-            guard let generation = currentGeneration() else { return }
-            withHandle(matching: generation) { handle in
+            call { handle in
                 var start = 0
                 while start < samples.count {
                     let count = min(samples.count - start, Int(KODOSI_TALK_HEAR_MAX_SAMPLES))
@@ -72,8 +71,7 @@
 
         @discardableResult
         private func talk(_ act: String, _ call: (UnsafeMutableRawPointer) -> Int32) -> Bool {
-            guard let generation = currentGeneration() else { return false }
-            let result = withHandle(matching: generation, call)
+            let result = self.call(call)
             if let result, result != Int32(KODOSI_FFI_OK) {
                 Logger.runtime.error("talk \(act, privacy: .public) failed: \(result)")
             }

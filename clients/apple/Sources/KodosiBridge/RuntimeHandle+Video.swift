@@ -55,15 +55,14 @@ extension RuntimeHandle: VideoWatching {
     }
 
     public func unwatch(_ pipe: String) {
-        guard let generation = currentGeneration() else { return }
+        guard let life = currentLife else { return }
         DispatchQueue.global(qos: .userInitiated).async { [self] in
-            video(pipe, "unwatch", generation: generation) { kodosi_video_unwatch($0, $1) }
+            video(pipe, "unwatch", in: life) { kodosi_video_unwatch($0, $1) }
         }
     }
 
-    private func video(_ pipe: String, _ act: String, generation: UInt64? = nil, _ call: (UnsafeMutableRawPointer, UnsafePointer<CChar>) -> Int32) {
-        guard let generation = generation ?? currentGeneration() else { return }
-        let result = withHandle(matching: generation) { handle in
+    private func video(_ pipe: String, _ act: String, in life: UInt64? = nil, _ call: (UnsafeMutableRawPointer, UnsafePointer<CChar>) -> Int32) {
+        let result = self.call(in: life) { handle in
             pipe.withCString { call(handle, $0) }
         }
         if let result, result != Int32(KODOSI_FFI_OK), result != Int32(KODOSI_FFI_SESSION_NOT_FOUND) {

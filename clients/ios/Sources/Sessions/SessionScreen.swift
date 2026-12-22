@@ -81,7 +81,7 @@ private struct SessionScreenContent: View {
     }
 
     private var chatKeys: Int? {
-        keyboard.focusesTerminal(composing: composing) && controller.presence.watching && controller.presence.canControl &&
+        keyboard.focusesTerminal(composing: composing) && controller.watching && controller.session?.canControl == true &&
             !model.lock.locked && !canvasOpen && !model.reviewingShares && !showsSharing && prompt == nil ? 0 : nil
     }
 
@@ -99,7 +99,7 @@ private struct SessionScreenContent: View {
             connected: session?.isConnected == true,
             canControl: session?.canControl == true,
             incarnation: session?.incarnationId,
-            rendered: controller.renderState == .rendered,
+            rendered: controller.live?.state == .rendered,
             chatting: chatting,
             replacement: controller.replacement?.id,
         )
@@ -320,7 +320,7 @@ private struct SessionScreenContent: View {
                     } else if waitsForConnection(session) {
                         ReconnectingNotice(identifier: "terminal.reconnecting")
                     }
-                    if let note = controller.sizeNote, session?.isConnected == true, !chatting {
+                    if let note = controller.live?.sizeNote, session?.isConnected == true, !chatting {
                         TerminalSizeNote(note: note, resize: controller.resizeHere)
                             .transition(.move(edge: .top).combined(with: .opacity))
                     }
@@ -334,19 +334,19 @@ private struct SessionScreenContent: View {
                 }
                 .padding(8)
                 .animation(theme.motion.spring, value: waitsForConnection(session))
-                .animation(theme.motion.soft, value: controller.sizeNote)
+                .animation(theme.motion.soft, value: controller.live?.sizeNote)
                 .animation(theme.motion.spring, value: arrival)
             }
             .overlay(alignment: .bottomTrailing) {
                 ZStack {
-                    if let file = controller.file, let computer = session?.otherComputer {
+                    if let file = controller.live?.file, let computer = session?.otherComputer {
                         FileNotice(name: file.name, computer: computer, fraction: file.fraction, arrived: file.arrived)
                             .padding(10)
                             .transition(.opacity.combined(with: .offset(y: 8)))
                             .allowsHitTesting(false)
                     }
                 }
-                .animation(theme.motion.spring, value: controller.file == nil)
+                .animation(theme.motion.spring, value: controller.live?.file == nil)
             }
             .terminalScope(look(of: session))
     }
@@ -363,7 +363,7 @@ private struct SessionScreenContent: View {
         if showsChat(for: session), !session.isConnected {
             return true
         }
-        return session.waitsForConnection && controller.renderState == .rendered
+        return session.waitsForConnection && controller.live?.state == .rendered
     }
 
     @ContentBuilder
@@ -371,11 +371,11 @@ private struct SessionScreenContent: View {
         if let session {
             let chat = model.sessions.chats.chat(session.id)
             let showingChat = showsChat(for: session)
-            let surface = session.isConnected && !chatting ? controller.surface : nil
+            let terminal = chatting ? nil : controller.terminal
             let cover = showingChat ? nil
                 : SessionCover.of(session, unreachable: session.unreachable(online: model.account.online), opening: controller.opening,
                                   failure: controller.openFailure, power: session.hostDeviceId.flatMap { model.power.computers[$0] },
-                                  render: surface.map { _ in controller.renderState })
+                                  render: terminal?.state)
             let showOnCanvas: (CanvasShown) -> Void = { openCanvas(at: $0, in: session) }
             ZStack {
                 if showingChat, session.showsChatProgress {
@@ -400,10 +400,10 @@ private struct SessionScreenContent: View {
                     }
                     .transition(.identity)
                 }
-                if let surface {
-                    TerminalRowsFrame(renderer: surface.renderer, rows: surface.reflow.rows) { viewportHeight in
+                if let terminal {
+                    TerminalRowsFrame(renderer: terminal.renderer, rows: terminal.reflow.rows) { viewportHeight in
                         TerminalRendererView(
-                            session: surface.renderer,
+                            session: terminal.renderer,
                             viewportHeight: viewportHeight,
                             sessionName: session.name,
                             accessibilityIdentifier: "terminal.surface",
@@ -412,7 +412,7 @@ private struct SessionScreenContent: View {
                             allowsInput: controller.canType,
                             asksBeforeClipboardRead: !session.isOwner,
                             otherComputer: session.otherComputer,
-                            isSurfaceVisible: controller.presence.watching && controller.renderState == .rendered,
+                            isSurfaceVisible: controller.watching && terminal.state == .rendered,
                             onFocusChange: { focused in
                                 keyboard.terminalFocused(focused, allowed: keyboardAllowed)
                                 if focused {
@@ -424,7 +424,7 @@ private struct SessionScreenContent: View {
                     }
                     .onDisappear { keyboard.terminalGone() }
                     .padding(5)
-                    .id(surface.token.subscriptionId)
+                    .id(terminal.connection.subscription)
                     .transition(.identity)
                 }
                 if let cover {

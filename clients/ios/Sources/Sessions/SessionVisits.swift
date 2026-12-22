@@ -111,7 +111,7 @@ final class SessionVisits {
     }
 
     private func release(_ sessionId: String) {
-        sessions.live.releaseSession(for: sessionId)
+        sessions.live.release(sessionId)
         sessions.disconnect(sessionId)
     }
 }

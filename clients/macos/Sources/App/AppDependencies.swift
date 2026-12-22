@@ -373,8 +373,7 @@ final class AppDependencies: AppCore {
     func release(_ id: String) {
         if deferredSelection?.id == id { deferredSelection = nil }
         activationTasks.removeValue(forKey: id)?.cancel()
-        sessions.focus.releaseSession(sessionId: id)
-        sessions.live.releaseSession(for: id)
+        sessions.live.release(id)
         if session(id)?.kind == .remote {
             sessions.disconnect(id)
         }

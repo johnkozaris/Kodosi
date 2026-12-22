@@ -19,7 +19,7 @@ struct SessionCover: Equatable {
                                          identifier: "terminal.state.connecting")
 
     static func of(
-        _ session: RuntimeSession, unreachable: Bool, opening: Bool, failure: String?, power: ComputerPower?, render: TerminalRenderState?,
+        _ session: RuntimeSession, unreachable: Bool, opening: Bool, failure: String?, power: ComputerPower?, render: LiveTerminal.State?,
     ) -> SessionCover? {
         switch session.connectionState {
         case .blocked:

@@ -29,8 +29,7 @@ public final class SessionStore {
     public let chats: ChatStore
     @ObservationIgnored public let links: DocumentLinks
     @ObservationIgnored public let documentPages = CanvasDocumentPages()
-    @ObservationIgnored public let focus: TerminalProcessFocusCoordinator
-    @ObservationIgnored public let live: TerminalSessionManager
+    @ObservationIgnored public let live: LiveTerminals
     /// Runs for every change of the list, also when it empties, before anything else reads it.
     @ObservationIgnored public var changed: (_ before: [RuntimeSession]) -> Void = { _ in }
     /// Runs for a new list of the runtime, once the canvases, chats and terminals follow it.
@@ -46,20 +45,10 @@ public final class SessionStore {
         links = DocumentLinks(commands: commands, videoPipes: runtime.videoPipes)
         canvas = CanvasStore(commands: commands, links: links)
         chats = ChatStore(commands: commands, links: links)
-        let focus = TerminalProcessFocusCoordinator(commands: commands)
-        self.focus = focus
-        live = TerminalSessionManager(
-            runtimeHandle: runtime, commandSink: commands, style: style, beep: beep,
-            onFocusResult: { sessionId, incarnation, requestId, accepted in
-                focus.applyResult(sessionId: sessionId, runtimeIncarnationId: incarnation, requestId: requestId, accepted: accepted)
-            },
-        )
+        live = LiveTerminals(runtime: runtime, commands: commands, style: style, beep: beep)
     }
 
     public func reset() {
-        for session in entries {
-            focus.releaseSession(sessionId: session.id)
-        }
         live.reconcile(with: [])
         entries = []
         dosiCanvases = []
@@ -91,8 +80,7 @@ public final class SessionStore {
 
     private func receiveList(_ event: RuntimeEvent) throws {
         var received: [RuntimeSession] = try event.value("sessions")
-        let incarnations = Dictionary(received.lazy.map { ($0.id, $0.incarnationId) }, uniquingKeysWith: { first, _ in first })
-        guard incarnations.count == received.count else {
+        guard Set(received.map(\.id)).count == received.count else {
             throw RuntimeError.invalidResponse(String(localized: "Kodosi got a session list it cannot read."))
         }
         if let arrangement {
@@ -105,9 +93,6 @@ public final class SessionStore {
         let before = entries
         entries = received
         observe()
-        for old in before where incarnations[old.id] != old.incarnationId {
-            focus.releaseSession(sessionId: old.id)
-        }
         live.reconcile(with: received)
         settled(before)
     }

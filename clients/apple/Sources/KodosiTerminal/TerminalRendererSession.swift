@@ -9,106 +9,12 @@ import Synchronization
     import UIKit
 #endif
 
-public typealias TerminalFocusRevoker = @MainActor () -> Void
-
 private extension TerminalViewport {
     init(_ grid: TerminalGridMetrics) {
         self.init(
             columns: grid.columns, rows: grid.rows,
             cellWidthPixels: grid.cellWidthPixels, cellHeightPixels: grid.cellHeightPixels,
         )
-    }
-}
-
-final class TerminalAccessibilityUpdateRelay: Sendable {
-    typealias Handler = @MainActor @Sendable () -> Bool
-
-    static let screenReaderRuns = Atomic<Bool>(false)
-
-    private struct State {
-        var signalled = false
-        var workerRunning = false
-        var handlers: [UUID: Handler] = [:]
-    }
-
-    private static let refreshAttempts = 40
-    private static let refreshInterval = Duration.milliseconds(50)
-
-    private let state = Mutex(State())
-    @MainActor private var lastRefresh: ContinuousClock.Instant?
-
-    func register(_ handler: @escaping Handler) -> UUID {
-        let token = UUID()
-        state.withLock {
-            $0.handlers[token] = handler
-        }
-        return token
-    }
-
-    func unregister(_ token: UUID) {
-        _ = state.withLock {
-            $0.handlers.removeValue(forKey: token)
-        }
-    }
-
-    func signal() {
-        guard Self.screenReaderRuns.load(ordering: .relaxed) else { return }
-        let shouldStartWorker = state.withLock {
-            guard !$0.handlers.isEmpty else { return false }
-            $0.signalled = true
-            guard !$0.workerRunning else { return false }
-            $0.workerRunning = true
-            return true
-        }
-        guard shouldStartWorker else { return }
-
-        Task { @MainActor [weak self] in
-            await self?.runWorker()
-        }
-    }
-
-    @MainActor
-    private func runWorker() async {
-        var attempt = 0
-        var wait = lastRefresh.map { Self.refreshInterval - $0.duration(to: .now) } ?? .zero
-        while true {
-            if wait > .zero, await (try? Task.sleep(for: wait)) == nil {
-                break
-            }
-            lastRefresh = .now
-            let (fresh, current) = takeSignal()
-            if fresh {
-                attempt = 0
-            }
-            var viewportChanged = false
-            for handler in current {
-                viewportChanged = handler() || viewportChanged
-            }
-            attempt += 1
-            if current.isEmpty || viewportChanged || attempt >= Self.refreshAttempts {
-                if stopWorker() {
-                    return
-                }
-                attempt = 0
-            }
-            wait = Self.refreshInterval
-        }
-        state.withLock { $0.workerRunning = false }
-    }
-
-    private func takeSignal() -> (fresh: Bool, handlers: [Handler]) {
-        state.withLock {
-            defer { $0.signalled = false }
-            return ($0.signalled, Array($0.handlers.values))
-        }
-    }
-
-    private func stopWorker() -> Bool {
-        state.withLock {
-            guard !$0.signalled else { return false }
-            $0.workerRunning = false
-            return true
-        }
     }
 }
 
@@ -136,7 +42,6 @@ public final class TerminalRendererSession: ObservableObject {
     public var pastePicture: ((Data) -> Void)?
     private let backend: InMemoryTerminalSession
     private let allowsInput: @Sendable () -> Bool
-    private let accessibilityUpdateRelay: TerminalAccessibilityUpdateRelay
     let viewState: TerminalViewState
 
     public init(
@@ -146,9 +51,7 @@ public final class TerminalRendererSession: ObservableObject {
         onSurfaceAttached: @escaping @MainActor @Sendable () -> Void = {},
     ) {
         Self.configureDebugLoggingIfRequested()
-        let accessibilityUpdateRelay = TerminalAccessibilityUpdateRelay()
         self.allowsInput = allowsInput
-        self.accessibilityUpdateRelay = accessibilityUpdateRelay
         let backend = InMemoryTerminalSession(
             write: { data in
                 guard allowsInput() else { return }
@@ -182,109 +85,23 @@ public final class TerminalRendererSession: ObservableObject {
     }
 
     #if os(macOS)
-        @MainActor
-        private final class LeftViewPool {
-            static let shared = LeftViewPool()
-
-            private struct Entry {
-                weak var session: TerminalRendererSession?
-                var deadline: ContinuousClock.Instant
+        /// The terminals whose view is away, the first to go in front. They come back at once, unless the memory is needed.
+        private static var away: [TerminalRendererSession] = []
+        private static let memoryPressure = {
+            let source = DispatchSource.makeMemoryPressureSource(eventMask: [.warning, .critical], queue: .main)
+            source.setEventHandler {
+                MainActor.assumeIsolated { away.forEach { $0.evictLeftView() } }
             }
+            source.resume()
+            return source
+        }()
 
-            private static let limit = 4
-            private static let idleLimit: Duration = .seconds(900)
-            private var kept: [Entry] = []
-            private var pressure: any DispatchSourceMemoryPressure?
-            private var expiry: Task<Void, Never>?
-            private var expiryGeneration = 0
-
-            private init() {
-                let source = DispatchSource.makeMemoryPressureSource(
-                    eventMask: [.warning, .critical],
-                    queue: .main,
-                )
-                source.setEventHandler { [weak self] in
-                    MainActor.assumeIsolated {
-                        self?.releaseAll()
-                    }
-                }
-                source.resume()
-                pressure = source
-            }
-
-            func record(_ session: TerminalRendererSession) {
-                kept.removeAll { $0.session == nil || $0.session === session }
-                kept.append(Entry(session: session, deadline: .now + Self.idleLimit))
-                while kept.count > Self.limit {
-                    kept.removeFirst().session?.evictLeftView()
-                }
-                scheduleExpiry()
-            }
-
-            func forget(_ session: TerminalRendererSession) {
-                let before = kept.count
-                kept.removeAll { $0.session == nil || $0.session === session }
-                if kept.count != before, kept.isEmpty {
-                    cancelExpiry()
-                }
-            }
-
-            private func cancelExpiry() {
-                expiryGeneration &+= 1
-                expiry?.cancel()
-                expiry = nil
-            }
-
-            private func scheduleExpiry() {
-                guard expiry == nil, !kept.isEmpty else { return }
-                let mine = expiryGeneration
-                expiry = Task { [weak self] in
-                    await self?.expireLoop(mine)
-                }
-            }
-
-            private func expireLoop(_ mine: Int) async {
-                defer {
-                    if expiryGeneration == mine {
-                        expiry = nil
-                    }
-                }
-                while expiryGeneration == mine, !Task.isCancelled {
-                    kept.removeAll { $0.session == nil }
-                    guard let earliest = kept.map(\.deadline).min() else { return }
-                    let wait = ContinuousClock.now.duration(to: earliest)
-                    if wait > .zero {
-                        try? await Task.sleep(for: wait)
-                        guard expiryGeneration == mine, !Task.isCancelled else { return }
-                    }
-                    let now = ContinuousClock.now
-                    var expired: [TerminalRendererSession] = []
-                    kept.removeAll { entry in
-                        guard let session = entry.session else { return true }
-                        if entry.deadline <= now {
-                            expired.append(session)
-                            return true
-                        }
-                        return false
-                    }
-                    for session in expired {
-                        session.evictLeftView()
-                    }
-                }
-            }
-
-            private func releaseAll() {
-                cancelExpiry()
-                let all = kept
-                kept.removeAll()
-                for entry in all {
-                    entry.session?.evictLeftView()
-                }
-            }
-        }
+        private var expiry: Task<Void, Never>?
 
         public var onLeftViewEvicted: (@MainActor () -> Void)?
         private let mountedViews = NSHashTable<TerminalRendererHostedView>.weakObjects()
+        private nonisolated let wordsAreNew = Atomic<Bool>(false)
+        private var reads = false
 
         public var hasLiveView: Bool {
             mountedViews.anyObject != nil || leftView != nil
@@ -300,6 +117,13 @@ public final class TerminalRendererSession: ObservableObject {
 
         func unmountView(_ view: TerminalRendererHostedView) {
             mountedViews.remove(view)
+        }
+
+        /// Someone else works in the terminal now. The keyboard comes back when the person clicks in it.
+        public func giveUpKeyboard() {
+            for view in mountedViews.allObjects {
+                view.giveUpKeyboard()
+            }
         }
 
         func evictLeftView() {
@@ -320,19 +144,24 @@ public final class TerminalRendererSession: ObservableObject {
 
     func takeLeftView() -> TerminalRendererHostedView? {
         #if os(macOS)
-            LeftViewPool.shared.forget(self)
+            Self.away.removeAll { $0 === self }
+            expiry?.cancel()
         #endif
         defer { leftView = nil }
         return leftView
     }
 
     func keep(_ view: TerminalRendererHostedView) {
-        if leftView !== view {
-            leftView?.tearDownSurface()
-        }
+        releaseLeftView()
         leftView = view
         #if os(macOS)
-            LeftViewPool.shared.record(self)
+            _ = Self.memoryPressure
+            Self.away.append(self)
+            if Self.away.count > 4 { Self.away[0].evictLeftView() }
+            expiry = Task { [weak self] in
+                try? await Task.sleep(for: .seconds(900))
+                if !Task.isCancelled { self?.evictLeftView() }
+            }
         #endif
     }
 
@@ -361,19 +190,29 @@ public final class TerminalRendererSession: ObservableObject {
         backend.readViewportText(fromRow: row)
     }
 
-    func registerAccessibilityUpdateHandler(
-        _ handler: @escaping @MainActor @Sendable () -> Bool,
-    ) -> UUID {
-        accessibilityUpdateRelay.register(handler)
+    /// Tells a screen reader about new words. The terminal draws them a moment after it gets them, so this looks for them
+    /// for up to two seconds.
+    nonisolated func wordsChanged() {
+        #if os(macOS)
+            guard ScreenReader.runs.load(ordering: .relaxed), !wordsAreNew.exchange(true, ordering: .relaxed) else { return }
+            Task { @MainActor [weak self] in await self?.readAgain() }
+        #endif
     }
 
-    func unregisterAccessibilityUpdateHandler(_ token: UUID) {
-        accessibilityUpdateRelay.unregister(token)
-    }
-
-    func signalAccessibilityViewportChange() {
-        accessibilityUpdateRelay.signal()
-    }
+    #if os(macOS)
+        private func readAgain() async {
+            guard !reads else { return }
+            reads = true
+            var looks = 0
+            while looks < 40, !isDetached {
+                try? await Task.sleep(for: .milliseconds(50))
+                looks = wordsAreNew.exchange(false, ordering: .relaxed) ? 1 : looks + 1
+                if mountedViews.allObjects.map({ $0.refreshAccessibilityViewport() }).contains(true) { break }
+            }
+            wordsAreNew.store(false, ordering: .relaxed)
+            reads = false
+        }
+    #endif
 
     public func setStyle(_ style: TerminalStyle) {
         objectWillChange.send()
@@ -388,7 +227,7 @@ public final class TerminalRendererSession: ObservableObject {
     @discardableResult
     public nonisolated func receive(_ data: Data) -> Bool {
         guard backend.receive(data) else { return false }
-        accessibilityUpdateRelay.signal()
+        wordsChanged()
         return true
     }
 
@@ -400,7 +239,7 @@ public final class TerminalRendererSession: ObservableObject {
             cellWidthPixels: viewport.cellWidthPixels,
             cellHeightPixels: viewport.cellHeightPixels,
         )) else { return false }
-        accessibilityUpdateRelay.signal()
+        wordsChanged()
         return true
     }
 
@@ -409,7 +248,7 @@ public final class TerminalRendererSession: ObservableObject {
         guard let generation = backend.restoreCheckpointSynchronously(
             snapshot, console: console, maximumBytes: Int(KODOSI_TERMINAL_SNAPSHOT_MAX_BYTES),
         ) else { return nil }
-        accessibilityUpdateRelay.signal()
+        wordsChanged()
         return generation
     }
 

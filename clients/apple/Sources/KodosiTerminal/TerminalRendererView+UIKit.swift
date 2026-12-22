@@ -4,68 +4,7 @@
     import UIKit
 
     @MainActor
-    public struct TerminalRendererView: View {
-        @ObservedObject private var session: TerminalRendererSession
-        private let viewportHeight: CGFloat
-        private let sessionName: String
-        private let accessibilityIdentifier: String
-        private let shouldFocus: Bool
-        private let allowsFocus: Bool
-        private let allowsInput: Bool
-        private let asksBeforeClipboardRead: Bool
-        private let otherComputer: String?
-        private let isSurfaceVisible: Bool
-        private let onFocusChange: (Bool) -> Void
-        private let onTap: () -> Void
-
-        public init(
-            session: TerminalRendererSession,
-            viewportHeight: CGFloat,
-            sessionName: String,
-            accessibilityIdentifier: String,
-            shouldFocus: Bool,
-            allowsFocus: Bool,
-            allowsInput: Bool,
-            asksBeforeClipboardRead: Bool = true,
-            otherComputer: String? = nil,
-            isSurfaceVisible: Bool,
-            onFocusChange: @escaping (Bool) -> Void,
-            onTap: @escaping () -> Void,
-        ) {
-            _session = ObservedObject(wrappedValue: session)
-            self.viewportHeight = viewportHeight
-            self.sessionName = sessionName
-            self.accessibilityIdentifier = accessibilityIdentifier
-            self.shouldFocus = shouldFocus
-            self.allowsFocus = allowsFocus
-            self.allowsInput = allowsInput
-            self.asksBeforeClipboardRead = asksBeforeClipboardRead
-            self.otherComputer = otherComputer
-            self.isSurfaceVisible = isSurfaceVisible
-            self.onFocusChange = onFocusChange
-            self.onTap = onTap
-        }
-
-        public var body: some View {
-            TerminalRendererRepresentable(
-                session: session,
-                viewportHeight: viewportHeight,
-                sessionName: sessionName,
-                accessibilityIdentifier: accessibilityIdentifier,
-                shouldFocus: shouldFocus,
-                allowsFocus: allowsFocus,
-                allowsInput: allowsInput,
-                asksBeforeClipboardRead: asksBeforeClipboardRead,
-                otherComputer: otherComputer,
-                isSurfaceVisible: isSurfaceVisible,
-                onFocusChange: onFocusChange,
-                onTap: onTap,
-            )
-        }
-    }
-
-    @MainActor
-    final class TerminalRendererHostedView: UITerminalView {
+    public final class TerminalRendererHostedView: UITerminalView {
         let delegateProxy = TerminalRendererDelegateProxy()
         weak var owner: TerminalRendererSession?
         var allowsFocus = true
@@ -113,7 +52,7 @@
         }
 
         @discardableResult
-        override func becomeFirstResponder() -> Bool {
+        override public func becomeFirstResponder() -> Bool {
             guard allowsFocus else { return false }
             return super.becomeFirstResponder()
         }
@@ -131,21 +70,40 @@
     }
 
     @MainActor
-    private struct TerminalRendererRepresentable: UIViewRepresentable {
-        @ObservedObject var session: TerminalRendererSession
-        let viewportHeight: CGFloat
-        let sessionName: String
-        let accessibilityIdentifier: String
-        let shouldFocus: Bool
-        let allowsFocus: Bool
-        let allowsInput: Bool
-        let asksBeforeClipboardRead: Bool
-        let otherComputer: String?
-        let isSurfaceVisible: Bool
-        let onFocusChange: (Bool) -> Void
-        let onTap: () -> Void
+    public struct TerminalRendererView: UIViewRepresentable {
+        @ObservedObject private var session: TerminalRendererSession
+        private let viewportHeight: CGFloat
+        private let sessionName: String
+        private let accessibilityIdentifier: String
+        private let shouldFocus: Bool
+        private let allowsFocus: Bool
+        private let allowsInput: Bool
+        private let asksBeforeClipboardRead: Bool
+        private let otherComputer: String?
+        private let isSurfaceVisible: Bool
+        private let onFocusChange: (Bool) -> Void
+        private let onTap: () -> Void
 
-        func makeUIView(context _: Context) -> TerminalRendererHostedView {
+        public init(
+            session: TerminalRendererSession, viewportHeight: CGFloat, sessionName: String, accessibilityIdentifier: String,
+            shouldFocus: Bool, allowsFocus: Bool, allowsInput: Bool, asksBeforeClipboardRead: Bool, otherComputer: String?,
+            isSurfaceVisible: Bool, onFocusChange: @escaping (Bool) -> Void, onTap: @escaping () -> Void,
+        ) {
+            self.session = session
+            self.viewportHeight = viewportHeight
+            self.sessionName = sessionName
+            self.accessibilityIdentifier = accessibilityIdentifier
+            self.shouldFocus = shouldFocus
+            self.allowsFocus = allowsFocus
+            self.allowsInput = allowsInput
+            self.asksBeforeClipboardRead = asksBeforeClipboardRead
+            self.otherComputer = otherComputer
+            self.isSurfaceVisible = isSurfaceVisible
+            self.onFocusChange = onFocusChange
+            self.onTap = onTap
+        }
+
+        public func makeUIView(context _: Context) -> TerminalRendererHostedView {
             let view = session.takeLeftView() ?? {
                 let view = TerminalRendererHostedView(frame: .zero)
                 view.hearTaps()
@@ -158,20 +116,19 @@
             return view
         }
 
-        func updateUIView(_ view: TerminalRendererHostedView, context _: Context) {
+        public func updateUIView(_ view: TerminalRendererHostedView, context _: Context) {
             view.delegateProxy.beginViewUpdate()
             configure(view)
             synchronizeFocus(view)
             view.delegateProxy.endViewUpdate()
         }
 
-        static func dismantleUIView(_ view: TerminalRendererHostedView, coordinator _: ()) {
+        public static func dismantleUIView(_ view: TerminalRendererHostedView, coordinator _: ()) {
             view.onFocusChange = nil
             view.onTap = nil
             view.onCursorRowChange = nil
             view.onScreenChange = nil
             view.delegateProxy.target = nil
-            view.delegateProxy.viewportDidResize = nil
             view.disconnectClipboard()
             if view.owner?.inputView === view { view.owner?.inputView = nil }
             view.delegateProxy.filesPasted = nil
@@ -202,7 +159,6 @@
             view.allowsInput = allowsInput
             view.setSurfaceVisible(isSurfaceVisible)
             view.delegateProxy.target = session.viewState
-            view.delegateProxy.viewportDidResize = nil
             view.configureClipboard(sessionName: sessionName, ask: asksBeforeClipboardRead)
             view.delegateProxy.otherComputer = otherComputer
             view.delegateProxy.filesPasted = allowsInput ? session.pasteFiles : nil
@@ -218,9 +174,7 @@
                 view.controller = session.viewState.controller
             }
             view.configuration = session.viewState.configuration
-            view.onFocusChange = { focused in
-                onFocusChange(focused)
-            }
+            view.onFocusChange = onFocusChange
             view.onTap = onTap
             view.onCursorRowChange = { [weak cursor = session.cursor] row in
                 cursor?.row = row
