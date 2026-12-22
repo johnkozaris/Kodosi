@@ -236,7 +236,7 @@ private slots:
         };
         const auto answer = [&](const QString& type) {
             f.workspace.apply({ { QStringLiteral("type"), type }, { QStringLiteral("requestId"), sent().last().value(QStringLiteral("requestId")) },
-                { QStringLiteral("refused"), true }, { QStringLiteral("message"), QStringLiteral("Dosi is full") } }, 1);
+                { QStringLiteral("cause"), QStringLiteral("notSent") }, { QStringLiteral("message"), QStringLiteral("Dosi is full") } }, 1);
         };
         QFile file(f.root + QStringLiteral("/plan.txt"));
         QVERIFY(file.open(QIODevice::WriteOnly) && file.write("plan") == 4);

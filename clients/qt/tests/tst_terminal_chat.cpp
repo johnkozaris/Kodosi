@@ -1048,11 +1048,11 @@ private slots:
         chat->addFiles({ shotFile(folder, QStringLiteral("shot.png"), "PNG") });
         QVERIFY(open.prepared());
         chat->setDraft(QStringLiteral("What is on it?"));
-        const auto failed = [&open](bool refused = false) {
+        const auto failed = [&open](bool notSent = false) {
             const auto message = open.commands.of(QStringLiteral("chat.send")).last();
             open.chats.apply({ { QStringLiteral("type"), QStringLiteral("chat.error") },
                 { QStringLiteral("requestId"), message.value(QStringLiteral("requestId")) }, { QStringLiteral("operation"), QStringLiteral("chat.send") },
-                { QStringLiteral("refused"), refused },
+                { QStringLiteral("cause"), notSent ? QStringLiteral("notSent") : QString {} },
                 { QStringLiteral("message"), QStringLiteral("The message did not go out. Send it again.") } });
             return message.value(QStringLiteral("messageId")).toString();
         };

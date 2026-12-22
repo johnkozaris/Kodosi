@@ -105,7 +105,7 @@ extension AppDependencies {
         let stage = account.stage
         let inItsSheet = account.absorb(error: event, message: message)
             && ["devices.link.offer", "devices.link.check", "devices.link.approve"].contains(event.string("operation"))
-        guard !inItsSheet, !signInPresented || account.stage == stage, !event.failedRefresh, !event.refused else { return }
+        guard !inItsSheet, !signInPresented || account.stage == stage, !event.failedQuietly else { return }
         errorMessage = message
     }
 

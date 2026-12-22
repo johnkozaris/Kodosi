@@ -225,7 +225,7 @@ class ChatFrameTest {
         assertEquals(first, request.string("destination"))
         val requestId = request.string("requestId")
         sent.sink.receive(
-            answer("chat.error", requestId, "chat.send", """"message":"Conversation changed","refused":true""")
+            answer("chat.error", requestId, "chat.send", """"message":"Conversation changed","cause":"notSent"""")
         )
         testScheduler.runCurrent()
         assertEquals("First", chat.draft.text.toString())

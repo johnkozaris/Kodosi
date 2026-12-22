@@ -164,7 +164,7 @@ extension AppModel {
         } catch {
             if accountEpoch == epoch {
                 switch error {
-                case RuntimeError.refused, RuntimeError.rejected, RuntimeError.unavailable: try saveShare(item)
+                case RuntimeError.notSent, RuntimeError.rejected, RuntimeError.unavailable: try saveShare(item)
                 default: break
                 }
             }

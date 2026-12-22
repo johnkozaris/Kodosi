@@ -99,7 +99,7 @@ public extension ProjectStore {
         for friend in friends {
             do {
                 try await invite(friend, to: projectId)
-            } catch RuntimeError.refused {
+            } catch RuntimeError.declined {
                 continue
             } catch {
                 missed += 1
@@ -162,7 +162,7 @@ public extension ProjectStore {
 
     func report(_ error: any Error) {
         switch error {
-        case is CancellationError, RuntimeError.refused: return
+        case is CancellationError, RuntimeError.declined: return
         default: notify(error.localizedDescription)
         }
     }

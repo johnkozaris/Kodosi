@@ -729,7 +729,7 @@ struct AgentLauncher: View {
                 guard active else { return }
                 started()
                 deps.activateSession(id, inProject: projectId)
-            } catch RuntimeError.refused {
+            } catch RuntimeError.declined {
             } catch {
                 guard launch == attempt, epoch == deps.accountEpoch, request == deps.workbench.launcher,
                       revision == deps.workbench.launcherRevision, launcher.choice == choice, self.projectId == projectId, active else { return }

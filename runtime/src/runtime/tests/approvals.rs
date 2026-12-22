@@ -377,7 +377,7 @@ async fn a_question_that_the_app_refuses_that_waits_too_long_or_that_another_acc
         let error = heard
             .iter()
             .find(|(to, event)| *to == Some(command) && event["type"] == "session.error")
-            .map(|(_, event)| (event["message"].clone(), event.get("refused").cloned()));
+            .map(|(_, event)| (event["message"].clone(), event.get("cause").cloned()));
         (outcome, error)
     };
 
@@ -394,7 +394,7 @@ async fn a_question_that_the_app_refuses_that_waits_too_long_or_that_another_acc
             Some(json!("refused")),
             Some((
                 json!("You did not allow this in Kodosi."),
-                Some(json!(true))
+                Some(json!("declined"))
             ))
         ),
         "an app ends a request that the owner did not allow without an error"
@@ -415,7 +415,7 @@ async fn a_question_that_the_app_refuses_that_waits_too_long_or_that_another_acc
             Some(json!("expired")),
             Some((
                 json!("Kodosi did not get your OK in time."),
-                Some(json!(true))
+                Some(json!("declined"))
             ))
         )
     );
@@ -1465,7 +1465,7 @@ async fn a_friend_request_asks_the_owner_only_about_a_user_name_that_can_get_it(
                 *to,
                 event["type"].as_str(),
                 event["message"].as_str(),
-                event.get("refused")
+                event.get("cause")
             ))
             .collect::<Vec<_>>(),
         [(
@@ -1626,8 +1626,8 @@ async fn befriending_accepts_the_request_of_a_person_who_asked_and_else_asks_the
 
     let (_, answer, changes, _) = befriend_carl(&carl, "carl", true, false).await;
     assert_eq!(
-        (&answer["type"], &answer["refused"]),
-        (&json!("friends.error"), &json!(true)),
+        (&answer["type"], &answer["cause"]),
+        (&json!("friends.error"), &json!("declined")),
         "an app ends quietly when the owner said no"
     );
     assert_eq!(changes, Vec::<Value>::new(), "a refusal sends nothing");

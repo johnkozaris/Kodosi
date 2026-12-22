@@ -66,7 +66,7 @@ class CommandSinkTest {
                 "session.error",
                 requestId,
                 "session.share",
-                """"message":"You did not allow this.","refused":true"""
+                """"message":"You did not allow this.","cause":"declined""""
             )
         )
         assertTrue(pending.await().exceptionOrNull() is Refused)
@@ -78,7 +78,7 @@ class CommandSinkTest {
         val requestId = sent.last("session.paste").string("requestId")
 
         sink.receive(
-            answer("session.error", requestId, "session.paste", """"message":"Send this in a moment.","refused":true""")
+            answer("session.error", requestId, "session.paste", """"message":"Send this in a moment.","cause":"notSent"""")
         )
         val failure = pending.await().exceptionOrNull()
         assertTrue(failure is NotSent)

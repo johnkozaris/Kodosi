@@ -27,7 +27,7 @@ public enum AgentPicture {
             do {
                 try files.append(FileCopy.stage(named: "picture") { try $0.write(contentsOf: picture) })
             } catch {
-                throw RuntimeError.refused(error.localizedDescription)
+                throw RuntimeError.notSent(error.localizedDescription)
             }
         }
         try await send(files)

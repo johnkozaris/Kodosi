@@ -219,7 +219,7 @@ public struct SessionSharingEditor: View {
                     try await people.share(edit.original, with: edit.people, current: latest)
                 }
                 dismiss()
-            } catch RuntimeError.refused {
+            } catch RuntimeError.declined {
             } catch {
                 failure = error.localizedDescription
             }

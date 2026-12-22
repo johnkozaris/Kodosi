@@ -382,7 +382,13 @@
       {"type":"'auth.finalizing'"},
       {"confirmationUri":"string","requestId":"string","type":"'auth.deletion_pending'"},
       {"operation":"string","requestId":"string","type":"'auth.result'"},
-      {"message":"string","operation":"string","refused?":"boolean","requestId":"string","type":"'auth.error'"},
+      {
+        "cause?": "ErrorCause | null",
+        "message": "string",
+        "operation": "string",
+        "requestId": "string",
+        "type": "'auth.error'"
+      },
       {
         "blocked": "[BlockedEntry]",
         "friends": "[FriendEntry]",
@@ -398,7 +404,13 @@
         "text?": "string | null",
         "type": "'friends.result'"
       },
-      {"message":"string","operation":"string","refused?":"boolean","requestId":"string","type":"'friends.error'"},
+      {
+        "cause?": "ErrorCause | null",
+        "message": "string",
+        "operation": "string",
+        "requestId": "string",
+        "type": "'friends.error'"
+      },
       {
         "devices": "[DeviceEntry]",
         "localDeviceEnrolled": "boolean",
@@ -427,7 +439,13 @@
         "text?": "string | null",
         "type": "'devices.result'"
       },
-      {"message":"string","operation":"string","refused?":"boolean","requestId":"string","type":"'devices.error'"},
+      {
+        "cause?": "ErrorCause | null",
+        "message": "string",
+        "operation": "string",
+        "requestId": "string",
+        "type": "'devices.error'"
+      },
       {"operation":"string","requestId":"string","type":"'push.result'"},
       {"message":"string","operation":"string","requestId":"string","type":"'push.error'"},
       {"sessions":"[SessionEntry]","type":"'sessions.snapshot'"},
@@ -453,9 +471,9 @@
         "type": "'session.file'"
       },
       {
+        "cause?": "ErrorCause | null",
         "message": "string",
         "operation": "string",
-        "refused?": "boolean",
         "requestId": "string",
         "sessionId?": "string | null",
         "type": "'session.error'"
@@ -482,10 +500,10 @@
         "type": "'project.result'"
       },
       {
+        "cause?": "ErrorCause | null",
         "message": "string",
         "operation": "string",
         "projectId?": "string | null",
-        "refused?": "boolean",
         "requestId": "string",
         "type": "'project.error'"
       },
@@ -560,7 +578,13 @@
         "requestId": "string",
         "type": "'chat.result'"
       },
-      {"message":"string","operation":"string","refused?":"boolean","requestId":"string","type":"'chat.error'"},
+      {
+        "cause?": "ErrorCause | null",
+        "message": "string",
+        "operation": "string",
+        "requestId": "string",
+        "type": "'chat.error'"
+      },
       {"frame":"string","type":"'notes.frame'"},
       {"notebook?":"u64 | null","type":"'notes.state'"},
       {
@@ -607,7 +631,13 @@
         "requestId": "string",
         "type": "'dosi.result'"
       },
-      {"message":"string","operation":"string","refused?":"boolean","requestId":"string","type":"'dosi.error'"},
+      {
+        "cause?": "ErrorCause | null",
+        "message": "string",
+        "operation": "string",
+        "requestId": "string",
+        "type": "'dosi.error'"
+      },
       {"action":"MeetingAction","target":"MeetingTarget | null","ticket":"string","type":"'meeting.request'"},
       {"call":"string | null","type":"'meeting.state'"},
       {"message":"string","type":"'meeting.notice'"},
@@ -1255,6 +1285,7 @@
     "DosiWords": {"said":"string","step":"string"},
     "Effect": "'unchanged' | 'sent' | 'verified' | 'not_observed'",
     "Emotion": "'warm' | 'excited' | 'reassuringly' | 'serious' | 'curious' | 'chuckles'",
+    "ErrorCause": "'declined' | 'notSent' | 'refresh'",
     "Feed": {"by kind":{"audio":{"data":"string"},"cancel":{},"finish":{},"flush":{}}},
     "FileChange": {"added":"u32","display?":"string | null","lines":"[ChangeLine]","path":"string","removed":"u32"},
     "FileState": "'sending' | 'sent' | 'failed'",

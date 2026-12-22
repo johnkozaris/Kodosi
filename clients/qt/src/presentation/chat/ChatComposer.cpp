@@ -282,7 +282,7 @@ bool SessionChat::answered(const QJsonObject& event)
     if (!sending() || event.value(QStringLiteral("requestId")).toString() != m_sent.request)
         return false;
     finishSend(event.value(QStringLiteral("type")).toString() == QStringLiteral("chat.result"),
-        text(event, "message"), event.value(QStringLiteral("refused")).toBool());
+        text(event, "message"), text(event, "cause") == QStringLiteral("notSent"));
     return true;
 }
 
@@ -293,7 +293,7 @@ void SessionChat::abandonSend(const QString& reason)
         finishSend(false, reason, false);
 }
 
-void SessionChat::finishSend(bool accepted, const QString& reason, bool refused)
+void SessionChat::finishSend(bool accepted, const QString& reason, bool notSent)
 {
     const auto sent = std::exchange(m_sent, {});
     const bool current = sent.draftVersion == m_draftVersion;
@@ -319,7 +319,7 @@ void SessionChat::finishSend(bool accepted, const QString& reason, bool refused)
         m_files.removeIf([&sent](const File& file) { return sent.files.contains(file.path); });
         m_message.clear();
     } else {
-        if (refused)
+        if (notSent)
             m_message.clear();
         m_refusal = reason;
     }

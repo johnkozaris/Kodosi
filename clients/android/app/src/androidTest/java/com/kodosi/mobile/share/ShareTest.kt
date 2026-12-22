@@ -263,7 +263,7 @@ class ShareTest {
         commands.setAccount("owner", 1)
         fun reply(refused: Boolean = false) {
             val id = seen.last().string("requestId")
-            val body = fields("operation" to "dosi.send", "requestId" to id, "refused" to refused)
+            val body = fields("operation" to "dosi.send", "requestId" to id, "cause" to if (refused) "notSent" else null)
             commands.receive(RuntimeEvent(if (refused) "dosi.error" else "dosi.result", "owner", 1, body))
         }
         val store = DosiStore(commands, this)

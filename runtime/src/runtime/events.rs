@@ -7,7 +7,7 @@ use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 use super::{Runtime, catalog};
-use crate::{Command, Error, Event, Result};
+use crate::{Command, Error, Event, Result, protocol::ErrorCause};
 
 pub(super) struct Answer {
     pub(super) consumer: Uuid,
@@ -25,16 +25,8 @@ pub(super) fn answer(command: &Command, outcome: std::result::Result<(), &Error>
         }
         Err(error) => {
             let mut value = json!({"type":format!("{area}.error"), "requestId":command.request_id(), "operation":operation, "message":error.text()});
-            if matches!(error, Error::NotAllowed(_))
-                || matches!(
-                    (command, error),
-                    (
-                        Command::ChatSend { .. } | Command::DosiSend { .. } | Command::Paste { .. },
-                        Error::Refused(_)
-                    )
-                )
-            {
-                value["refused"] = json!(true);
+            if let Some(cause) = cause(command, error) {
+                value["cause"] = json!(cause);
             }
             value
         }
@@ -54,6 +46,26 @@ pub(super) fn answer(command: &Command, outcome: std::result::Result<(), &Error>
         _ => {}
     }
     value
+}
+
+fn cause(command: &Command, error: &Error) -> Option<ErrorCause> {
+    match (command, error) {
+        (_, Error::NotAllowed(_)) => Some(ErrorCause::Declined),
+        (
+            Command::ChatSend { .. } | Command::DosiSend { .. } | Command::Paste { .. },
+            Error::Refused(_),
+        ) => Some(ErrorCause::NotSent),
+        (
+            Command::ListSessions { .. }
+            | Command::ListProjects { .. }
+            | Command::RefreshAuth { .. }
+            | Command::RefreshDevices { .. }
+            | Command::RefreshFriends { .. }
+            | Command::ChatPicture { .. },
+            _,
+        ) => Some(ErrorCause::Refresh),
+        _ => None,
+    }
 }
 
 pub(super) const MAX_ANSWERS: usize = 256;

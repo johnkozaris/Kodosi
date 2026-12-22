@@ -61,15 +61,15 @@ struct SharingApprovalsTests {
         #expect(log.take("sharing.answer") == nil)
     }
 
-    @Test func `a request that the owner refused ends as refused, not as a failure to show`() async throws {
+    @Test func `a request that the owner declined ends as declined, not as a failure to show`() async throws {
         let projectId = UUID().uuidString.lowercased()
         let inviting = Task { try await commands.request("project.invite", ["projectId": .string(projectId), "userId": .string("user-2")]) }
         let invite = try await log.next("project.invite")
         try deliver("project.error", [
             "requestId": invite["requestId"] ?? "", "operation": "project.invite", "projectId": projectId,
-            "message": "You did not allow this in Kodosi.", "refused": true,
+            "message": "You did not allow this in Kodosi.", "cause": "declined",
         ])
-        await #expect(throws: RuntimeError.refused("You did not allow this in Kodosi.")) { try await inviting.value }
+        await #expect(throws: RuntimeError.declined("You did not allow this in Kodosi.")) { try await inviting.value }
     }
 
     private func ask(_ id: String) throws {

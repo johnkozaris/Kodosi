@@ -243,7 +243,7 @@ private struct MachinePage: View {
                 try await deps.createSession(
                     directory: machine.own ? deps.settings.lastWorkingDir : nil, computer: machine.own ? nil : machine.id, command: command,
                 )
-            } catch RuntimeError.refused {
+            } catch RuntimeError.declined {
             } catch {
                 deps.errorMessage = error.localizedDescription
             }

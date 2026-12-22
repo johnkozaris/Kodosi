@@ -384,7 +384,7 @@ impl BackendClient {
             Err(error) if error.user_facing() && !cancel.is_cancelled() => {
                 let mut answer = json!({"type":"auth.error","requestId":request,"operation":"auth.login.start","message":error.text()});
                 if matches!(error, Error::NotAllowed(_)) {
-                    answer["refused"] = json!(true);
+                    answer["cause"] = json!(crate::protocol::ErrorCause::Declined);
                 }
                 answer
             }

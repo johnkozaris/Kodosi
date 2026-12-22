@@ -852,9 +852,7 @@ void DosiModel::receive(const QJsonObject& event, bool accepted)
     if (!accepted) {
         if (history)
             emit changed();
-        // A message that was not sent is still in the box, so its reason must show.
-        if (sent || !event.value(QStringLiteral("refused")).toBool())
-            m_workspace.setError(event.value(QStringLiteral("message")).toString());
+        m_workspace.setError(event.value(QStringLiteral("message")).toString());
         return;
     }
     if (pending.operation == QStringLiteral("dosi.setup"))

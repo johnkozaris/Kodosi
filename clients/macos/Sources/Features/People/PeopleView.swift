@@ -138,7 +138,7 @@ struct PeopleView: View {
                 if deps.workbench.friendDraft == draft {
                     deps.workbench.friendDraft = ""
                 }
-            } catch RuntimeError.refused {
+            } catch RuntimeError.declined {
             } catch {
                 deps.errorMessage = error.localizedDescription
             }

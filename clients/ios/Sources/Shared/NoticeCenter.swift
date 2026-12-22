@@ -22,7 +22,7 @@ final class NoticeCenter {
 
     func show(_ error: any Error) {
         switch error {
-        case is CancellationError, RuntimeError.refused: return
+        case is CancellationError, RuntimeError.declined: return
         default: show(error.localizedDescription)
         }
     }

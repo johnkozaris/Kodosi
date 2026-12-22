@@ -1049,7 +1049,7 @@ async fn a_message_leaves_without_where_its_photo_was_taken_and_its_app_hears_wh
     runtime.change(changes.recv().await.unwrap());
     let refusal = chat_answer(&mut events, &request).await;
     assert_eq!(refusal["type"], "chat.error");
-    assert_eq!(refusal["refused"], true);
+    assert_eq!(refusal["cause"], "notSent");
     assert_eq!(refusal["message"], away.to_string());
     assert!(
         chat.events.try_recv().is_err(),
@@ -1220,12 +1220,12 @@ async fn a_dosi_upload_only_uses_the_chosen_owners_canvas_and_wont_join_a_replac
             if let crate::EventBody::DosiError {
                 request_id,
                 message,
-                refused,
+                cause,
                 ..
             } = event.event
                 && request_id == send.request_id()
             {
-                assert!(refused, "uploads alone do not submit a message");
+                assert_eq!(cause, Some(crate::protocol::ErrorCause::NotSent));
                 break message;
             }
         }

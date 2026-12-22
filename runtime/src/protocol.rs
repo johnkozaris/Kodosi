@@ -10,7 +10,7 @@ pub(crate) mod tests;
 mod validate;
 
 pub use command::{Command, CommandEnvelope};
-pub use event::{Event, EventBody, control_answer};
+pub use event::{ErrorCause, Event, EventBody, control_answer};
 pub(crate) use validate::MAX_LISTEN_TIME;
 #[cfg(feature = "host")]
 pub(crate) use validate::directory_input;

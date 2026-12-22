@@ -257,7 +257,7 @@ private struct ProjectSessions: View {
         Task {
             do {
                 try await deps.people.befriend(member.handle)
-            } catch RuntimeError.refused {
+            } catch RuntimeError.declined {
             } catch {
                 state.failure = error.localizedDescription
             }
@@ -269,7 +269,7 @@ private struct ProjectSessions: View {
             do {
                 try await deps.projects.attach(session.audience, to: projectId, current: deps.session(session.id))
                 workspace.shownSection = 0; deps.activateSession(session.id, inProject: projectId)
-            } catch RuntimeError.refused {
+            } catch RuntimeError.declined {
             } catch {
                 state.failure = error.localizedDescription
             }

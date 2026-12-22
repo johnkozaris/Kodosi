@@ -24,6 +24,18 @@ pub struct Event {
     pub recipient: Option<Uuid>,
 }
 
+/// What a failure means for the person, beyond its words.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub enum ErrorCause {
+    /// They said No in the app, or gave no answer. They know.
+    Declined,
+    /// Nothing was sent, so the words stay and can be sent again.
+    NotSent,
+    /// Only what is shown was not renewed. Kodosi tries again by itself.
+    Refresh,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, specta::Type, kodosi_protocol_derive::Event)]
 #[serde(tag = "type", rename_all_fields = "camelCase", deny_unknown_fields)]
 pub enum EventBody {
@@ -111,8 +123,8 @@ pub enum EventBody {
         request_id: String,
         operation: String,
         message: Text,
-        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-        refused: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        cause: Option<ErrorCause>,
     },
     #[serde(rename = "friends.snapshot")]
     FriendsSnapshot {
@@ -137,8 +149,8 @@ pub enum EventBody {
         request_id: String,
         operation: String,
         message: Text,
-        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-        refused: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        cause: Option<ErrorCause>,
     },
     #[serde(rename = "devices.list")]
     DevicesList {
@@ -189,8 +201,8 @@ pub enum EventBody {
         request_id: String,
         operation: String,
         message: Text,
-        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-        refused: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        cause: Option<ErrorCause>,
     },
     #[serde(rename = "push.result")]
     PushResult {
@@ -242,8 +254,8 @@ pub enum EventBody {
         message: Text,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         session_id: Option<String>,
-        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-        refused: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        cause: Option<ErrorCause>,
     },
     #[serde(rename = "project.snapshot")]
     ProjectSnapshot { content: crate::projects::Snapshot },
@@ -284,8 +296,8 @@ pub enum EventBody {
         message: Text,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         project_id: Option<String>,
-        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-        refused: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        cause: Option<ErrorCause>,
     },
     #[serde(rename = "sharing.approval")]
     SharingApproval {
@@ -423,8 +435,8 @@ pub enum EventBody {
         request_id: String,
         operation: String,
         message: Text,
-        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-        refused: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        cause: Option<ErrorCause>,
     },
     #[serde(rename = "notes.frame")]
     NotesFrame { frame: String },
@@ -519,8 +531,8 @@ pub enum EventBody {
         request_id: String,
         operation: String,
         message: Text,
-        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-        refused: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        cause: Option<ErrorCause>,
     },
     #[serde(rename = "meeting.request")]
     MeetingRequest {

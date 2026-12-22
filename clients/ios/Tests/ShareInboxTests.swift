@@ -89,8 +89,8 @@ struct ShareInboxTests {
         try #require(model.sendingShare == item.id)
         await #expect(throws: RuntimeError.unavailable) { try await send() }
         try #require(requests.count == 1)
-        try give(model, "dosi.error", "first", 1, ["requestId": requests[0], "operation": "dosi.send", "refused": true, "message": "Offline"])
-        await #expect(throws: RuntimeError.refused("Offline")) { try await first.value }
+        try give(model, "dosi.error", "first", 1, ["requestId": requests[0], "operation": "dosi.send", "cause": "notSent", "message": "Offline"])
+        await #expect(throws: RuntimeError.notSent("Offline")) { try await first.value }
         #expect(try inbox.items(for: owner) == [previous, item])
 
         let retry = Task.immediate { try await send() }

@@ -155,7 +155,7 @@ final class SessionChatTests {
         #expect(sent["destination"] as? String == first)
         #expect(sent["literal"] as? Bool == true)
         let refusal = try documentEvent("chat.error", [
-            "requestId": #require(sent["requestId"]), "operation": "chat.send", "message": "Conversation changed", "refused": true,
+            "requestId": #require(sent["requestId"]), "operation": "chat.send", "message": "Conversation changed", "cause": "notSent",
         ])
         #expect(commands.receive(refusal) == .caller)
         try await waitForUpdate { !self.chat.sending }

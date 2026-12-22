@@ -181,7 +181,7 @@ struct ProjectInfoSheet: View {
             do {
                 try await projects.invite(friend.userId, to: projectId)
                 done += 1
-            } catch is CancellationError, RuntimeError.refused {
+            } catch is CancellationError, RuntimeError.declined {
                 invited.remove(friend.userId)
             } catch {
                 invited.remove(friend.userId)

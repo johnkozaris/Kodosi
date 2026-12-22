@@ -185,7 +185,7 @@ struct AddFriendSheet: View {
             do {
                 try await model.people.befriend(invite)
                 dismiss()
-            } catch RuntimeError.refused {
+            } catch RuntimeError.declined {
             } catch {
                 failure = error.localizedDescription
             }

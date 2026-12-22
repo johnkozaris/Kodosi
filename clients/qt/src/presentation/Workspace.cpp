@@ -23,14 +23,6 @@ QString requestId()
 {
     return QUuid::createUuidV7().toString(QUuid::WithoutBraces);
 }
-
-bool isRefresh(const QString& operation)
-{
-    static const QStringList refreshes { QStringLiteral("session.list"), QStringLiteral("auth.refresh"),
-        QStringLiteral("friends.refresh"), QStringLiteral("devices.refresh"), QStringLiteral("project.list"),
-        QStringLiteral("app.presence"), QStringLiteral("app.look") };
-    return refreshes.contains(operation);
-}
 }
 
 Workspace::Workspace(CommandDispatcher& commands, SessionCatalogModel& sessions,
@@ -649,7 +641,9 @@ void Workspace::apply(const QJsonObject& event, std::uint64_t accountEpoch)
     if (type == QStringLiteral("friends.error") && m_people.answerReport(event))
         return;
 
-    auto quiet = event.value(QStringLiteral("refused")).toBool();
+    // The person said No themselves, or Kodosi tries again by itself.
+    const auto cause = event.value(QStringLiteral("cause")).toString();
+    auto quiet = cause == QStringLiteral("declined") || cause == QStringLiteral("refresh") || type == QStringLiteral("app.error");
     const auto pendingIt = m_pending.constFind(id);
     if (pendingIt != m_pending.cend()) {
         const auto pending = pendingIt.value();
@@ -692,14 +686,11 @@ void Workspace::apply(const QJsonObject& event, std::uint64_t accountEpoch)
         emit m_devices.changed();
         return;
     }
-    if (quiet)
-        return;
     const auto message = event.value(QStringLiteral("message")).toString();
     const auto operation = event.value(QStringLiteral("operation")).toString();
-    if (!isRefresh(operation))
-        setError(message);
-    if (type == QStringLiteral("session.error") && operation == QStringLiteral("session.list")) {
+    if (operation == QStringLiteral("session.list"))
         m_sessions.fail(message);
-    }
+    if (!quiet)
+        setError(message);
 }
 }

@@ -220,7 +220,11 @@ public final class CommandSink {
     private static func failure(_ event: RuntimeEvent) -> RuntimeError {
         if event.type == "app.error", event.bool("timedOut") == true { return .timedOut }
         let message = event.string("message") ?? String(localized: "That did not work.", bundle: .module)
-        return event.refused ? .refused(message) : .operation(message)
+        return switch event.cause {
+        case .declined: .declined(message)
+        case .notSent: .notSent(message)
+        case .refresh, nil: .operation(message)
+        }
     }
 
     public func cancelPending(_ error: any Error = RuntimeError.unavailable) {

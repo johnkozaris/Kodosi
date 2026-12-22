@@ -49,14 +49,18 @@ public struct RuntimeEvent: Decodable, Sendable {
         return try value.decode(as: type)
     }
 
-    public static let refreshes: Set<String> = ["session.list", "auth.refresh", "friends.refresh", "devices.refresh", "project.list"]
-
-    public var failedRefresh: Bool {
-        type.hasSuffix(".error") && Self.refreshes.contains(string("operation") ?? "")
+    /// What a failure means beyond its words.
+    public enum Cause: String {
+        case declined, notSent, refresh
     }
 
-    public var refused: Bool {
-        payload["refused"] == .bool(true)
+    public var cause: Cause? {
+        string("cause").flatMap(Cause.init)
+    }
+
+    /// The person said No themselves, or Kodosi tries again by itself.
+    public var failedQuietly: Bool {
+        cause == .declined || cause == .refresh
     }
 }
 
@@ -67,13 +71,14 @@ public enum RuntimeError: LocalizedError, Equatable {
     case operation(String)
     case timedOut
     case accountChanged
-    case refused(String)
+    case declined(String)
+    case notSent(String)
 
     public var errorDescription: String? {
         switch self {
         case .unavailable: String(localized: "Kodosi is not ready.", bundle: .module)
         case let .rejected(code): Self.words(for: code) ?? String(localized: "That did not work.", bundle: .module)
-        case let .invalidResponse(message), let .operation(message), let .refused(message): message
+        case let .invalidResponse(message), let .operation(message), let .declined(message), let .notSent(message): message
         case .timedOut: String(localized: "Kodosi cannot tell if that worked. Check before you try again.", bundle: .module)
         case .accountChanged: String(localized: "Your account changed before that finished.", bundle: .module)
         }

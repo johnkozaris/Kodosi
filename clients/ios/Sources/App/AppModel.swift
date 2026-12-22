@@ -455,7 +455,7 @@ final class AppModel {
               event.string("operation") != "project.act" else { return }
         let message = event.string("message") ?? String(localized: "That did not work.")
         people.absorb(error: event)
-        guard !account.absorb(error: event, message: message), !event.failedRefresh, !event.refused else { return }
+        guard !account.absorb(error: event, message: message), !event.failedQuietly else { return }
         notices.show(message)
     }
 }

@@ -245,7 +245,7 @@ private:
     void followDraft();
     void saveDraft();
     void storeDraft(const QString& key, const QString& operation, QJsonObject fields);
-    void finishSend(bool accepted, const QString& reason, bool refused);
+    void finishSend(bool accepted, const QString& reason, bool notSent);
     [[nodiscard]] bool addFilesOf(const QMimeData& mime);
     void clearAttachments();
     void prepare(Waiting waiting);

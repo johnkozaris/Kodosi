@@ -118,10 +118,10 @@ class CommandSink(private val words: Words) {
         if (failed) {
             val message = event.string("message") ?: words.didNotWork
             waiting.answer.completeExceptionally(
-                when {
-                    !event.refused -> RuntimeFailure(message)
-                    operation in SENDS -> NotSent(message)
-                    else -> Refused(message)
+                when (event.cause) {
+                    "declined" -> Refused(message)
+                    "notSent" -> NotSent(message)
+                    else -> RuntimeFailure(message)
                 }
             )
         } else {
@@ -157,9 +157,6 @@ class CommandSink(private val words: Words) {
         const val ANSWER_TIME = 60_000L
 
         val UNTIMED = setOf("chat.send", "canvas.attach", "chat.picture", "session.paste")
-
-        // The runtime calls these refused when it sent nothing. Nobody was asked.
-        val SENDS = setOf("chat.send", "dosi.send", "session.paste")
 
         const val OWNER_ANSWER_TIME = 5 * 60_000L
         val MAY_ASK_OWNER = setOf(

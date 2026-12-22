@@ -598,7 +598,7 @@ class AppModel(
             sessions.absorb(event)
             if (event.type == "document.error") links.receive(event)
             if (delivery != CommandSink.Delivery.APP) return
-            if (event.failedQuietly || event.refused) return
+            if (event.cause == "declined" || event.cause == "refresh" || event.type == "provider.error") return
             val message = event.string("message") ?: words.didNotWork
             if (event.type == "auth.error" && !account.state.value.authResolved) {
                 fail(message)

@@ -28,24 +28,11 @@ class RuntimeEvent(val type: String, val accountUserId: String?, val accountEpoc
 
     operator fun get(key: String): JsonElement? = payload[key]
 
-    val failedQuietly: Boolean
-        get() = type.endsWith(".error") && string("operation") in QUIET
-
-    val refused: Boolean
-        get() = type.endsWith(".error") && bool("refused") == true
+    /** What a failure means beyond its words: the person said No, nothing was sent, or only a refresh failed. */
+    val cause: String?
+        get() = string("cause")
 
     companion object {
-        private val QUIET =
-            setOf(
-                "session.list",
-                "auth.refresh",
-                "friends.refresh",
-                "devices.refresh",
-                "project.list",
-                "chat.picture",
-                "provider.agentTasks",
-                "provider.agentUpdates"
-            )
         fun parse(bytes: ByteArray): RuntimeEvent {
             val fields = RuntimeJson.parseToJsonElement(bytes.decodeToString()) as? JsonObject
                 ?: throw InvalidEvent("an event is not an object")

@@ -74,7 +74,7 @@ final class NewSession {
             let started = try await sessions.start(request)
             defaults.set(computer, forKey: Self.lastComputerKey)
             return started
-        } catch is CancellationError, RuntimeError.refused {
+        } catch is CancellationError, RuntimeError.declined {
             return nil
         } catch {
             failure = error.localizedDescription

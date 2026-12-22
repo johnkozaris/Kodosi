@@ -370,7 +370,7 @@ public final class SessionChat {
                 }
                 editMessage(next)
             } catch {
-                if case RuntimeError.refused = error { draftMessage = nil }
+                if case RuntimeError.notSent = error { draftMessage = nil }
                 attachments.refusal = .said(error.localizedDescription)
             }
         }

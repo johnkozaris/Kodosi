@@ -1033,7 +1033,7 @@ async fn a_sign_in_that_the_owner_did_not_allow_ends_without_an_error_to_show() 
     assert_eq!(
         answer,
         json!({"type":"auth.error","requestId":REQUEST,"operation":"auth.login.start",
-            "message":"You did not allow this in Kodosi.","refused":true})
+            "message":"You did not allow this in Kodosi.","cause":"declined"})
     );
     assert!(network.identity().is_none(), "the account never signed in");
     assert_eq!(server.await.unwrap().len(), 2);

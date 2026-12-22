@@ -345,7 +345,7 @@ struct ProjectPeoplePopover: View {
         Task {
             do {
                 try await deps.projects.invite(friend.userId, to: detail.project.id)
-            } catch RuntimeError.refused {
+            } catch RuntimeError.declined {
                 invited.remove(friend.userId)
             } catch {
                 invited.remove(friend.userId)
