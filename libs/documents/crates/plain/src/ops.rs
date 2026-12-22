@@ -54,7 +54,7 @@ impl Op {
         let count = text.count();
         match self {
             Self::ReplaceText { find, with, all } => {
-                let find = lines_of(find).join("\n");
+                let find = find.replace("\r\n", "\n");
                 if find.is_empty() {
                     return Err("The text to find is empty.".to_owned());
                 }
@@ -70,7 +70,7 @@ impl Op {
                     }
                     _ => {}
                 }
-                let with = lines_of(with).join("\n");
+                let with = with.replace("\r\n", "\n");
                 Ok(found
                     .into_iter()
                     .map(|at| Edit {

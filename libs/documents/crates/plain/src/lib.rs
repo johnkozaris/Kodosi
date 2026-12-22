@@ -192,7 +192,8 @@ impl Format for Plain {
         if bom {
             written.extend_from_slice(BOM);
         }
-        if text.joined.is_empty() && text.count() == 1 {
+        // An empty document and a file containing just its terminator share one empty line in the editor.
+        if text.joined.is_empty() && file != ending.as_bytes() {
             return Ok(written);
         }
         for (index, line) in text.lines().into_iter().enumerate() {

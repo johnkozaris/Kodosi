@@ -53,10 +53,27 @@ fn a_file_keeps_its_bytes_through_a_read_and_a_write() {
         "{\n  \"κλειδί\": \"日本\"\n}",
         "",
         "\u{feff}",
+        "\n",
+        "\u{feff}\r\n",
         "one\n\n\n",
     ] {
         assert_eq!(saved(&read(file), file), file);
     }
+}
+
+#[test]
+fn literal_replacements_match_the_newline_in_the_request() {
+    let source = "alpha and more\r\nalpha\r\nbeta\r\n";
+    let mut model = read(source);
+    ops(
+        &mut model,
+        json!([{ "op": "replaceText", "find": "alpha\n", "with": "one\r\ntwo\n" }]),
+    )
+    .unwrap();
+    assert_eq!(
+        saved(&model, source),
+        "alpha and more\r\none\r\ntwo\r\nbeta\r\n"
+    );
 }
 
 #[test]
