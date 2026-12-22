@@ -404,10 +404,12 @@ struct ChatDock<ModelKey: View, BarKey: View>: View {
     }
 
     private func stopTalking() {
-        talk.end()
-        #if os(macOS)
-            requestFocus()
-        #endif
+        Task {
+            await talk.finish()
+            #if os(macOS)
+                requestFocus()
+            #endif
+        }
     }
 
     #if os(macOS)

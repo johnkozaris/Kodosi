@@ -76,7 +76,7 @@ internal fun TalkBar(talk: ChatTalk) {
             Text("Soniox", Modifier.padding(horizontal = 6.dp), style = KodosiType.footnote, color = colors.inkMuted)
         }
         ActionIcon(AppSymbol.CLOSE, R.string.cancel, talk::cancel, face = 30.dp)
-        ActionIcon(AppSymbol.CHECK, R.string.sign_done, talk::end, face = 30.dp)
+        ActionIcon(AppSymbol.CHECK, R.string.sign_done, talk::done, face = 30.dp)
     }
 }
 

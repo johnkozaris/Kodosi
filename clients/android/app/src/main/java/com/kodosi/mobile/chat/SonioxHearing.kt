@@ -50,6 +50,10 @@ internal class SonioxHearing(
         }
     }
 
+    fun flush() {
+        stream.send(fields("kind" to "flush"))
+    }
+
     fun stop() {
         stopped = true
         recording?.cancel()

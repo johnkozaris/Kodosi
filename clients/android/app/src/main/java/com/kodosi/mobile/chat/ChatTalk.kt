@@ -27,6 +27,9 @@ private const val TICK_MILLIS = 100L
 private const val PAUSE_MILLIS = 6_000L
 private const val IDLE_MILLIS = 30_000L
 
+// A recognizer still holds the last words when someone is done.
+private const val LAST_WORDS_MILLIS = 1_000L
+
 // The first dictation may have to wait until its speech model is downloaded.
 private const val START_MILLIS = 120_000L
 
@@ -62,6 +65,7 @@ internal class ChatTalk(private val context: Context, private val keep: (String)
     private var lastSound = 0L
     private var lastWord = 0L
     private var patience = START_MILLIS
+    private var finishBy: Long? = null
     private val hearing = SpeechHearing(context, Heard())
     private var cloud: SonioxHearing? = null
     val usingSoniox: Boolean get() = cloud != null
@@ -88,6 +92,12 @@ internal class ChatTalk(private val context: Context, private val keep: (String)
         }
     }
 
+    fun done() {
+        if (!listening || finishBy != null) return finish()
+        finishBy = SystemClock.uptimeMillis() + LAST_WORDS_MILLIS
+        cloud?.flush() ?: hearing.flush()
+    }
+
     fun end() = finish()
 
     fun cancel() = finish(keepWords = false)
@@ -97,6 +107,7 @@ internal class ChatTalk(private val context: Context, private val keep: (String)
         val now = SystemClock.uptimeMillis()
         if (cloud == null) hearing.tick(now)
         if (!on) return
+        if (finishBy?.let { now >= it } == true) return finish()
         val paused = !words.isEmpty && now - lastSound >= PAUSE_MILLIS
         if (paused || now - lastWord >= patience) {
             finish(if (listening) null else TalkNote.FAILED)
@@ -116,6 +127,7 @@ internal class ChatTalk(private val context: Context, private val keep: (String)
         if (!on) return
         on = false
         listening = false
+        finishBy = null
         cloud?.stop() ?: hearing.stop()
         cloud = null
         level = 0f
@@ -147,7 +159,10 @@ internal class ChatTalk(private val context: Context, private val keep: (String)
 
         override fun partial(words: String) = heard(this@ChatTalk.words.hearing(words))
 
-        override fun segment(words: String) = heard(this@ChatTalk.words.settling(words, cloud != null))
+        override fun segment(words: String) {
+            heard(this@ChatTalk.words.settling(words, cloud != null))
+            if (finishBy != null) finish()
+        }
 
         override fun sessionEnded(words: String?) = segment(words.orEmpty())
 

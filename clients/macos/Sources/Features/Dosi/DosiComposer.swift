@@ -116,21 +116,25 @@ struct DosiComposer: View {
 
     private func send() {
         if deps.dosiDictation.phase != .off {
-            deps.dosiDictation.end()
+            finishDictation()
             return
         }
         guard canSend else { return }
         deps.sendToDosi()
     }
 
+    private func finishDictation() {
+        Task {
+            await deps.dosiDictation.finish()
+            focusRequest += 1
+        }
+    }
+
     @ContentBuilder
     private var action: some View {
         let talk = deps.dosiDictation
         if talk.phase != .off {
-            StopKey(tint: theme.colors.accent, label: Text("Stop dictation")) {
-                talk.end()
-                focusRequest += 1
-            }
+            StopKey(tint: theme.colors.accent, label: Text("Stop dictation"), action: finishDictation)
             .tip("Stop dictation")
             .accessibilityIdentifier("dosi.dictate.stop")
             .transition(AnyTransition.pop)
@@ -168,8 +172,10 @@ struct DosiVoiceKeys: View {
                 MeetingKey()
                 if talk.phase != .off {
                     StopKey(tint: theme.colors.accent, label: Text("Stop dictation")) {
-                        talk.end()
-                        deps.workbench.askDosi()
+                        Task {
+                            await talk.finish()
+                            deps.workbench.askDosi()
+                        }
                     }
                     .tip("Stop dictation")
                     .accessibilityIdentifier("dosi.dictate.stop")
