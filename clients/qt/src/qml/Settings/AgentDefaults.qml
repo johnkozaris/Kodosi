@@ -129,58 +129,16 @@ ListGroup {
 
                 x: modelButton.width - width
                 onOpened: modelList.reset()
-                contentItem: Column {
-                    width: 310
-
-                    PickerList {
-                        id: modelList
-
-                        rows: AgentOptions.modelRows(root.modelSet, root.modelId, root.loadingModels, root.agentLabel)
-                        listWidth: 310
-                        objectName: "settings.agents.list.model"
-                        Accessible.id: objectName
-                        onPicked: id => {
-                            Models.Launcher.choose("model", root.agent, id === "menu.default" ? "" : id)
-                            modelPopover.close()
-                        }
-                        onClosed: modelPopover.close()
+                contentItem: ModelChoices {
+                    id: modelList
+                    identifier: "settings.agents"
+                    rows: AgentOptions.modelRows(root.modelSet, root.modelId, root.loadingModels, root.agentLabel)
+                    plan: root.plan
+                    onPicked: (kind, value) => {
+                        Models.Launcher.choose(kind, root.agent, value)
+                        modelPopover.close()
                     }
-                    Rectangle {
-                        visible: root.efforts.length > 0
-                        width: parent.width
-                        height: 1
-                        color: KodosiTheme.alpha(KodosiTheme.hairline, 0.6)
-                    }
-                    EffortMeter {
-                        visible: root.efforts.length > 0
-                        width: parent.width
-                        options: root.efforts.map(entry => ({ id: entry.id, label: Models.DesktopSettings.effortLabel(entry.id) }))
-                        current: root.effortId
-                        objectName: "settings.agents.effort"
-                        Accessible.id: objectName
-                        onPicked: effort => {
-                            Models.Launcher.choose("effort", root.agent, effort)
-                            modelPopover.close()
-                        }
-                    }
-                    Rectangle {
-                        visible: root.contexts.length > 0
-                        width: parent.width
-                        height: 1
-                        color: KodosiTheme.alpha(KodosiTheme.hairline, 0.6)
-                    }
-                    ContextMeter {
-                        visible: root.contexts.length > 0
-                        width: parent.width
-                        options: root.contexts
-                        current: root.contextId
-                        objectName: "settings.agents.context"
-                        Accessible.id: objectName
-                        onPicked: context => {
-                            Models.Launcher.choose("context", root.agent, context)
-                            modelPopover.close()
-                        }
-                    }
+                    onClosed: modelPopover.close()
                 }
             }
         }

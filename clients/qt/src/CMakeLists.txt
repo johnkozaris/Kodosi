@@ -479,6 +479,7 @@ qt_add_qml_module(kodosi-ui
         qml/Controls/SlotMark.qml
         qml/Controls/Squircle.qml
         qml/Controls/StatusSign.qml
+        qml/Controls/StepMark.qml
         qml/Controls/Tag.qml
         qml/Controls/TrailChip.qml
         qml/Controls/SessionDragSource.qml
@@ -511,6 +512,7 @@ qt_add_qml_module(kodosi-ui
         qml/Theme/Mentions.qml
         qml/Workbench/AgentChoiceMenu.qml
         qml/Workbench/AgentLauncher.qml
+        qml/Workbench/ModelChoices.qml
         qml/Workbench/AgentOptions.qml
         qml/Workbench/CanvasBody.qml
         qml/Workbench/CanvasBrowser.qml

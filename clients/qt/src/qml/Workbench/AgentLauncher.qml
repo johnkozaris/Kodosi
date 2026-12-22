@@ -133,9 +133,6 @@ ColumnLayout {
     function outputOptions(): var {
         return outputs.map(id => ({ id: id, label: AgentOptions.outputLabel(id), detail: AgentOptions.outputDetail(id), caution: false }))
     }
-    function effortLevels(): var {
-        return efforts.map(entry => ({ id: entry.id, label: Models.DesktopSettings.effortLabel(entry.id) }))
-    }
     function computerRows(): var {
         return [{ id: "menu.here", kind: "choice", icon: "device", glyph: Models.Devices.computerIcons[""], title: qsTr("This computer"),
             current: computer.length === 0 }]
@@ -193,9 +190,7 @@ ColumnLayout {
                 return
             }
             root.launcher.choose("account", info.agent, id)
-        } else if (kind === "model") {
-            root.launcher.choose("model", info.agent, id === "menu.default" ? "" : id)
-        } else if (kind === "effort" || kind === "context") {
+        } else if (kind === "model" || kind === "effort" || kind === "context") {
             root.launcher.choose(kind, info.agent, id)
         } else if (kind === "permissions" || kind === "output") {
             root.launcher.choose(kind, info.agent, id)
@@ -1145,44 +1140,13 @@ ColumnLayout {
         contentItem: Column {
             width: 310
 
-            PickerList {
+            ModelChoices {
                 id: modelList
+                identifier: "launcher"
                 rows: AgentOptions.modelRows(root.modelSet, root.modelId, root.loadingModels, root.agentLabel)
-                listWidth: 310
-                objectName: "launcher.list.model"
-                Accessible.id: objectName
-                onPicked: id => root.pick("model", id)
+                plan: root.plan
+                onPicked: (kind, value) => root.pick(kind, value)
                 onClosed: root.closeMenu()
-            }
-            Rectangle {
-                visible: root.efforts.length > 0
-                width: parent.width
-                height: 1
-                color: KodosiTheme.alpha(KodosiTheme.hairline, 0.6)
-            }
-            EffortMeter {
-                visible: root.efforts.length > 0
-                width: parent.width
-                options: root.effortLevels()
-                current: root.effortId
-                objectName: "launcher.effort"
-                Accessible.id: objectName
-                onPicked: effort => root.pick("effort", effort)
-            }
-            Rectangle {
-                visible: root.contexts.length > 0
-                width: parent.width
-                height: 1
-                color: KodosiTheme.alpha(KodosiTheme.hairline, 0.6)
-            }
-            ContextMeter {
-                visible: root.contexts.length > 0
-                width: parent.width
-                options: root.contexts
-                current: root.contextId
-                objectName: "launcher.context"
-                Accessible.id: objectName
-                onPicked: context => root.pick("context", context)
             }
             Rectangle {
                 visible: root.hasFast

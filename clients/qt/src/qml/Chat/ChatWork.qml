@@ -611,24 +611,10 @@ Column {
                                         root.held()
                                         root.chat.toggle(batchCol.batch.id)
                                     }
-                                    Item {
-                                        x: -24
-                                        anchors.verticalCenter: parent.verticalCenter
-                                        width: 22
-                                        height: 22
+                                    StepMark {
+                                        look: root.look
+                                        color: root.look.surface
 
-                                        Rectangle {
-                                            anchors.fill: parent
-                                            radius: KodosiTheme.radiusXs + 2
-                                            color: root.look.surface
-                                        }
-                                        Raised {
-                                            anchors.fill: parent
-                                            anchors.margins: 1
-                                            radius: KodosiTheme.radiusXs
-                                            look: root.look
-                                            fill: root.look.raised
-                                        }
                                         KIcon {
                                             anchors.centerIn: parent
                                             width: 10

@@ -511,24 +511,9 @@ Column {
             width: line.width
             height: KodosiTheme.scaled(28)
 
-            Item {
-                x: -24
-                anchors.verticalCenter: parent.verticalCenter
-                width: 22
-                height: 22
+            StepMark {
+                framed: line.failed || !line.isSigil
 
-                Rectangle {
-                    anchors.fill: parent
-                    radius: KodosiTheme.radiusXs + 2
-                    color: KodosiTheme.ground
-                }
-                Raised {
-                    visible: line.failed || !line.isSigil
-                    anchors.fill: parent
-                    anchors.margins: 1
-                    radius: KodosiTheme.radiusXs
-                    fill: KodosiTheme.raised
-                }
                 DosiMini {
                     visible: !line.failed && line.isSigil
                     anchors.centerIn: parent
@@ -656,23 +641,7 @@ Column {
             width: line.width
             height: Math.max(KodosiTheme.scaled(28), qLabel.implicitHeight + 6)
 
-            Item {
-                x: -24
-                anchors.verticalCenter: parent.verticalCenter
-                width: 22
-                height: 22
-
-                Rectangle {
-                    anchors.fill: parent
-                    radius: KodosiTheme.radiusXs + 2
-                    color: KodosiTheme.ground
-                }
-                Raised {
-                    anchors.fill: parent
-                    anchors.margins: 1
-                    radius: KodosiTheme.radiusXs
-                    fill: KodosiTheme.raised
-                }
+            StepMark {
                 KIcon {
                     anchors.centerIn: parent
                     width: 10

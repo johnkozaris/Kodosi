@@ -1,3 +1,5 @@
+pragma ComponentBehavior: Bound
+
 import Kodosi 1.0
 import QtQuick
 import QtQuick.Shapes
@@ -25,38 +27,39 @@ Item {
 
     Behavior on drawn { NumberAnimation { duration: KodosiTheme.motionSoft; easing.type: Easing.OutCubic } }
 
+    component Arc: ShapePath {
+        id: arc
+
+        property real start: -90
+        required property real span
+
+        strokeWidth: root.lineWidth
+        fillColor: "transparent"
+        PathAngleArc {
+            centerX: root.width / 2
+            centerY: root.height / 2
+            radiusX: (root.width - root.lineWidth) / 2
+            radiusY: radiusX
+            startAngle: arc.start
+            sweepAngle: arc.span
+        }
+    }
+
     Shape {
         anchors.fill: parent
         preferredRendererType: Shape.CurveRenderer
 
-        ShapePath {
+        Arc {
+            start: 0
+            span: 360
             strokeColor: KodosiTheme.alpha(root.look.ink, root.limit ? 0.12 : 0.24)
-            strokeWidth: root.lineWidth
             strokeStyle: root.limit || root.loading ? ShapePath.SolidLine : ShapePath.DashLine
             dashPattern: [1.1, 1.5]
-            fillColor: "transparent"
-            PathAngleArc {
-                centerX: root.width / 2
-                centerY: root.height / 2
-                radiusX: root.width / 2 - root.lineWidth / 2
-                radiusY: radiusX
-                startAngle: 0
-                sweepAngle: 360
-            }
         }
-        ShapePath {
+        Arc {
+            span: 360 * root.drawn
             strokeColor: root.limit && root.limit.used > 0 ? root.tone : "transparent"
-            strokeWidth: root.lineWidth
-            fillColor: "transparent"
             capStyle: ShapePath.RoundCap
-            PathAngleArc {
-                centerX: root.width / 2
-                centerY: root.height / 2
-                radiusX: root.width / 2 - root.lineWidth / 2
-                radiusY: radiusX
-                startAngle: -90
-                sweepAngle: 360 * root.drawn
-            }
         }
     }
     Shape {
@@ -66,19 +69,10 @@ Item {
         visible: root.loading && !root.limit
         preferredRendererType: Shape.CurveRenderer
 
-        ShapePath {
+        Arc {
+            span: 86
             strokeColor: root.look.inkMuted
-            strokeWidth: root.lineWidth
-            fillColor: "transparent"
             capStyle: ShapePath.RoundCap
-            PathAngleArc {
-                centerX: root.width / 2
-                centerY: root.height / 2
-                radiusX: root.width / 2 - root.lineWidth / 2
-                radiusY: radiusX
-                startAngle: -90
-                sweepAngle: 86
-            }
         }
         RotationAnimator on rotation {
             running: loadingArc.visible && !KodosiTheme.reduceMotion && KodosiTheme.shown

@@ -47,30 +47,20 @@ Column {
             border.color: root.look.accentStrong
         }
         contentItem: Item {
-            Rectangle {
-                anchors.verticalCenter: parent.verticalCenter
+            StepMark {
                 x: -26
                 width: KodosiTheme.scaled(24)
-                height: KodosiTheme.scaled(24)
-                radius: KodosiTheme.radiusXs + 2
+                plateSize: KodosiTheme.scaled(20)
+                look: root.look
                 color: root.look.surface
 
-                Raised {
+                ChatWorkSign {
+                    id: sign
                     anchors.centerIn: parent
-                    width: KodosiTheme.scaled(20)
-                    height: KodosiTheme.scaled(20)
-                    radius: KodosiTheme.radiusXs
+                    mark: root.step.indicator || ""
+                    glyph: root.step.icon || "tools"
+                    size: 10
                     look: root.look
-                    fill: root.look.raised
-
-                    ChatWorkSign {
-                        id: sign
-                        anchors.centerIn: parent
-                        mark: root.step.indicator || ""
-                        glyph: root.step.icon || "tools"
-                        size: 10
-                        look: root.look
-                    }
                 }
             }
             Row {
