@@ -71,8 +71,12 @@ impl Listener {
                 Err(error) => return Err(error),
             }
         }
-        let inner = UnixListener::bind(&endpoint.path)?;
-        fs::set_permissions(&endpoint.path, Permissions::from_mode(0o600))?;
+        // It gets its name once it is private. Who looks for it before that must not find it unsafe.
+        let unnamed = endpoint.path.with_extension("new");
+        drop(fs::remove_file(&unnamed));
+        let inner = UnixListener::bind(&unnamed)?;
+        fs::set_permissions(&unnamed, Permissions::from_mode(0o600))?;
+        fs::rename(&unnamed, &endpoint.path)?;
         Ok(Self {
             inner,
             directory: endpoint.directory.clone(),
