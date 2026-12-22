@@ -1,8 +1,3 @@
-#[cfg(feature = "host")]
-use super::{
-    entry::{activity, continues},
-    talk_message,
-};
 use std::{
     collections::VecDeque,
     path::Path,
