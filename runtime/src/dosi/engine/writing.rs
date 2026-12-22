@@ -1,6 +1,9 @@
 //! What the agent writes in a turn, as items of the conversation.
 
-use std::{collections::HashMap, time::Instant};
+use std::{
+    collections::{HashMap, hash_map::Entry},
+    time::Instant,
+};
 
 use crate::dosi::{
     DosiBody, DosiItem, DosiToolStatus, DosiVoice,
@@ -9,7 +12,6 @@ use crate::dosi::{
     live,
     receipt::Shown,
 };
-use crate::speech::Emotion;
 
 const MAX_OUTPUT_BYTES: usize = 4 * 1024;
 
@@ -21,20 +23,43 @@ pub(in crate::dosi) struct Writing {
     tools: HashMap<String, String>,
 }
 
+/// A text or a thought.
 struct Block {
     item: String,
     clipped: bool,
+    /// When its first piece came.
     began: Option<Instant>,
     /// Words for this voice can hold cues, which nobody reads.
     cues: Option<Cues>,
 }
 
 impl Block {
-    fn append(&mut self, text: &mut String, emotion: &mut Option<Emotion>, more: &str, live: bool) {
-        self.clipped = match &mut self.cues {
-            Some(cues) => cues.append(text, emotion, more, live),
-            None => append_clipped(text, more, MAX_TEXT_BYTES),
+    fn append(&mut self, body: &mut DosiBody, more: &str, done: bool) {
+        self.clipped = match (body, &mut self.cues) {
+            (DosiBody::Text { text, emotion, .. }, Some(cues)) => {
+                cues.append(text, emotion, more, !done)
+            }
+            (DosiBody::Text { text, .. } | DosiBody::Reasoning { text, .. }, _) => {
+                append_clipped(text, more, MAX_TEXT_BYTES)
+            }
+            _ => return,
         };
+    }
+}
+
+const fn empty(thought: bool) -> DosiBody {
+    if thought {
+        DosiBody::Reasoning {
+            text: String::new(),
+            live: true,
+            seconds: None,
+        }
+    } else {
+        DosiBody::Text {
+            text: String::new(),
+            live: true,
+            emotion: None,
+        }
     }
 }
 
@@ -56,125 +81,58 @@ impl Writing {
         chat.push(self.turn.clone(), body)
     }
 
-    fn block<'a>(
-        &'a mut self,
+    /// Takes the next words of a text or a thought or, when it is `done`, all of them. Returns its
+    /// item, if that shows something.
+    pub(in crate::dosi) fn words<'a>(
+        &mut self,
         chat: &'a mut Conversation,
         name: &str,
-        empty: DosiBody,
-    ) -> Option<(&'a mut DosiItem, &'a mut Block)> {
-        if !self.blocks.contains_key(name) {
-            let block = Block {
-                item: self.push(chat, empty).id,
+        words: &str,
+        thought: bool,
+        done: bool,
+    ) -> Option<&'a DosiItem> {
+        let block = match self.blocks.entry(name.to_owned()) {
+            Entry::Occupied(known) => known.into_mut(),
+            Entry::Vacant(new) => new.insert(Block {
+                item: chat.push(self.turn.clone(), empty(thought)).id,
                 clipped: false,
-                began: None,
+                began: (!done).then(Instant::now),
                 cues: (self.voice == Some(DosiVoice::Soniox)).then(Cues::default),
-            };
-            self.blocks.insert(name.to_owned(), block);
-        }
-        let block = self.blocks.get_mut(name)?;
-        Some((chat.item_mut(&block.item)?, block))
-    }
-
-    /// Adds words to a text or a thought. Returns its item, if it shows something.
-    pub(in crate::dosi) fn stream(
-        &mut self,
-        chat: &mut Conversation,
-        name: &str,
-        more: &str,
-        reasoning: bool,
-    ) -> Option<String> {
-        let empty = if reasoning {
-            DosiBody::Reasoning {
-                text: String::new(),
-                live: true,
-                seconds: None,
-            }
-        } else {
-            DosiBody::Text {
-                text: String::new(),
-                live: true,
-                emotion: None,
-            }
+            }),
         };
-        let (item, block) = self.block(chat, name, empty)?;
-        if block.clipped {
+        let id = block.item.clone();
+        let body = &mut chat.item_mut(&id)?.body;
+        if done && !words.is_empty() {
+            *body = empty(thought);
+            block.clipped = false;
+            block.cues = block.cues.as_ref().map(|_| Cues::default());
+        }
+        if block.clipped && !done {
             return None;
         }
-        let text = match &mut item.body {
-            DosiBody::Text { text, emotion, .. } => {
-                block.append(text, emotion, more, true);
-                text
+        block.append(body, words, done);
+        let blank = match body {
+            DosiBody::Text { text, live, .. } => {
+                *live = !done;
+                text.trim().is_empty()
             }
-            DosiBody::Reasoning { text, .. } => {
-                block.began.get_or_insert_with(Instant::now);
-                block.clipped = append_clipped(text, more, MAX_TEXT_BYTES);
-                text
+            DosiBody::Reasoning {
+                text,
+                live,
+                seconds,
+            } => {
+                *live = !done;
+                let took = block.began.filter(|_| done).map(|began| began.elapsed());
+                *seconds = took.map(|took| u32::try_from(took.as_secs()).unwrap_or(u32::MAX));
+                !done && text.trim().is_empty()
             }
             _ => return None,
         };
-        (!text.trim().is_empty()).then(|| item.id.clone())
-    }
-
-    /// A text is over. `whole` repeats it, or is empty if only its pieces came.
-    pub(in crate::dosi) fn text_done(
-        &mut self,
-        chat: &mut Conversation,
-        name: &str,
-        whole: &str,
-    ) -> Option<DosiItem> {
-        let empty = DosiBody::Text {
-            text: String::new(),
-            live: true,
-            emotion: None,
-        };
-        let (item, block) = self.block(chat, name, empty)?;
-        let DosiBody::Text {
-            text,
-            emotion,
-            live,
-        } = &mut item.body
-        else {
-            return None;
-        };
-        if !whole.is_empty() {
-            (*text, *emotion) = (String::new(), None);
-            block.cues = block.cues.as_ref().map(|_| Cues::default());
+        if blank && done {
+            self.blocks.remove(name);
+            chat.remove(&id);
         }
-        block.append(text, emotion, whole, false);
-        *live = false;
-        if !text.trim().is_empty() {
-            return Some(item.clone());
-        }
-        chat.remove(&self.blocks.remove(name)?.item);
-        None
-    }
-
-    pub(in crate::dosi) fn reasoning_done(
-        &mut self,
-        chat: &mut Conversation,
-        name: &str,
-        whole: &str,
-    ) -> Option<DosiItem> {
-        let empty = DosiBody::Reasoning {
-            text: String::new(),
-            live: true,
-            seconds: None,
-        };
-        let (item, block) = self.block(chat, name, empty)?;
-        if let DosiBody::Reasoning {
-            text,
-            live,
-            seconds,
-        } = &mut item.body
-        {
-            if !whole.is_empty() {
-                *text = clip(whole, MAX_TEXT_BYTES);
-            }
-            *live = false;
-            let took = block.began.take().map(|began| began.elapsed().as_secs());
-            *seconds = took.map(|took| u32::try_from(took).unwrap_or(u32::MAX));
-        }
-        Some(item.clone())
+        chat.item(&id).filter(|_| !blank)
     }
 
     pub(in crate::dosi) fn tool_start(
@@ -240,13 +198,9 @@ impl Writing {
         // An agent that stops need not say that a text is over.
         for block in self.blocks.values_mut() {
             if let Some(item) = chat.item_mut(&block.item)
-                && let DosiBody::Text {
-                    text,
-                    emotion,
-                    live: true,
-                } = &mut item.body
+                && live::unfinished(&item.body)
             {
-                block.append(text, emotion, "", false);
+                block.append(&mut item.body, "", true);
             }
         }
         chat.settle(&self.turn, interrupted)

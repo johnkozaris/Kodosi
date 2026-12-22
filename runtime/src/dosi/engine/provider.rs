@@ -10,7 +10,7 @@ use crate::{
     agents::Runner,
     dosi::{
         TOKEN_VARIABLE,
-        adapters::{Choice, Event},
+        adapters::{Adapter, Choice, Event, adapter, per_turn},
         context,
         process::{self, Child, Said, Spawn},
         receipt,
@@ -51,7 +51,7 @@ enum State {
     Starting(AbortOnDropHandle<std::result::Result<Runner, String>>),
     Running {
         child: Child,
-        adapter: Adapter,
+        adapter: Box<dyn Adapter>,
         since: Instant,
         /// It continues a conversation of its own, and said nothing yet.
         resuming: bool,
@@ -82,9 +82,7 @@ impl Process {
     /// When it ends unless something happens: it never got ready, or nobody needs it any more.
     pub(super) fn over_at(&self) -> Option<Instant> {
         match &self.state {
-            State::Running { adapter, since, .. } if adapter.setting_up() => {
-                Some(*since + SETUP_WAIT)
-            }
+            State::Running { adapter, since, .. } if adapter.sets_up() => Some(*since + SETUP_WAIT),
             _ => self.idle_since.map(|since| since + IDLE_LIFE),
         }
     }
@@ -205,7 +203,7 @@ impl Engine {
     }
 
     fn spawn(&mut self, key: &Key, runner: Runner) -> std::io::Result<State> {
-        let mut adapter = Adapter::new(key.agent)
+        let mut adapter = adapter(key.agent)
             .ok_or_else(|| std::io::Error::other("Dosi cannot run on that agent."))?;
         let saved = key.record(&mut self.saved);
         let known = saved
@@ -213,7 +211,7 @@ impl Engine {
             .and_then(|saved| saved.native_conversation_id.clone());
         let resuming = known.is_some();
         let own = known.or_else(|| {
-            (!Adapter::per_turn(key.agent)).then(|| {
+            (!per_turn(key.agent)).then(|| {
                 let id = Uuid::now_v7().to_string();
                 if let Some(saved) = saved {
                     saved.native_conversation_id = Some(id.clone());
@@ -277,7 +275,8 @@ impl Engine {
         match said {
             Said::Line(line) => {
                 *resuming = false;
-                for event in adapter.parse(&line) {
+                let said = serde_json::from_str(&line);
+                for event in said.map_or_default(|said| adapter.parse(&said)) {
                     self.event(event);
                 }
             }
@@ -287,7 +286,7 @@ impl Engine {
                     lower.contains("no conversation found") || lower.contains("session not found")
                 });
                 if *resuming && lost {
-                    return self.session_missing();
+                    return self.conversation_lost();
                 }
                 let problem = adapter.problem().or(error).unwrap_or_else(|| {
                     text!("Dosi lost contact with the agent. Check what ran before sending again.")
@@ -310,14 +309,14 @@ impl Engine {
                     self.save();
                 }
             }
-            Event::SessionMissing => self.session_missing(),
+            Event::ConversationLost => self.conversation_lost(),
             Event::Reply(line) => {
                 let child = self.process.as_ref().and_then(Process::child);
                 if child.is_some_and(|child| !child.write(line)) {
                     self.finish(true, None);
                 }
             }
-            Event::TurnEnd { failed, message } => self.finish(failed, message),
+            Event::TurnEnd { failed, problem } => self.finish(failed, problem),
             event => self.write(event),
         }
     }
@@ -327,17 +326,20 @@ impl Engine {
         let (Some(turn), Some(chat)) = (&mut self.turn, self.chat.conversation_mut()) else {
             return;
         };
-        let mut stream = |block: &str, text: &str, reasoning| {
-            if let Some(item) = turn.writing.stream(chat, block, text, reasoning) {
-                turn.show(item);
-            }
-        };
         let done = match event {
-            Event::TextDelta { block, text } => return stream(&block, &text, false),
-            Event::ReasoningDelta { block, text } => return stream(&block, &text, true),
-            Event::TextDone { block, text } => turn.writing.text_done(chat, &block, &text),
-            Event::ReasoningDone { block, text } => {
-                turn.writing.reasoning_done(chat, &block, &text)
+            Event::Words {
+                block,
+                text,
+                thought,
+                done,
+            } => {
+                let item = turn.writing.words(chat, &block, &text, thought, done);
+                if let Some(item) = item.filter(|_| !done) {
+                    let id = item.id.clone();
+                    turn.show(id);
+                    return;
+                }
+                item.cloned()
             }
             Event::ToolStart { id, name, input } => {
                 turn.ran_tool = true;
@@ -359,7 +361,7 @@ impl Engine {
     }
 
     /// The agent lost its own conversation, so it starts another one and hears all of this one.
-    fn session_missing(&mut self) {
+    fn conversation_lost(&mut self) {
         let Some(Process { key, .. }) = self.process.take() else {
             return;
         };

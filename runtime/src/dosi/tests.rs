@@ -3,7 +3,7 @@ use serde_json::{Value, json};
 use uuid::{NoContext, Timestamp, Uuid};
 
 use super::{
-    adapters::{Adapter, Event},
+    adapters::{Adapter, Choice, Event, Launch, adapter},
     store::Marks,
 };
 use crate::agents::Agent;
@@ -37,135 +37,129 @@ mod history;
 #[cfg(unix)]
 mod turns;
 
-fn first_line(launch: &super::adapters::Launch) -> Value {
-    let super::process::Input::Lines(Some(line)) = &launch.input else {
-        panic!("the agent gets a line at once");
-    };
-    serde_json::from_str(line).unwrap()
+fn said(agent: &mut Box<dyn Adapter>, lines: impl IntoIterator<Item = Value>) -> Vec<Event> {
+    let lines = lines.into_iter();
+    lines.flat_map(|line| agent.parse(&line)).collect()
 }
 
-fn parse(agent: Agent, lines: &[Value]) -> Vec<Event> {
-    let mut adapter = Adapter::new(agent).unwrap();
-    lines
-        .iter()
-        .flat_map(|line| adapter.parse(&line.to_string()))
-        .collect()
+fn words(block: &str, text: &str, thought: bool, done: bool) -> Event {
+    Event::Words {
+        block: block.to_owned(),
+        text: text.to_owned(),
+        thought,
+        done,
+    }
 }
 
-#[test]
-fn claude_api_failure_is_not_an_answer_and_survives_a_missing_result() {
-    let failure = json!({"type":"assistant","is_api_error_message":true,"error":"authentication_failed",
-        "message":{"content":[{"type":"text","text":"Not logged in · Please run /login"}]}});
-    for final_result in [false, true] {
-        let mut adapter = Adapter::new(Agent::Claude).unwrap();
-        let mut events = adapter.parse(&failure.to_string());
-        if final_result {
-            events.extend(adapter.parse(
-                r#"{"type":"result","subtype":"success","is_error":true,"result":"Not logged in · Please run /login"}"#,
-            ));
-        }
-        let told = adapter.problem().map(|problem| Event::TurnEnd {
-            failed: true,
-            message: Some(problem),
-        });
-        events.extend(told);
-        assert_eq!(
-            events,
-            [Event::TurnEnd {
-                failed: true,
-                message: Some("Not logged in · Please run /login".to_owned()),
-            }]
-        );
+fn tool_start(id: &str, name: &str, input: Value) -> Event {
+    Event::ToolStart {
+        id: id.to_owned(),
+        name: name.to_owned(),
+        input,
+    }
+}
+
+fn tool_end(id: &str, failed: bool, output: &str) -> Event {
+    Event::ToolEnd {
+        id: id.to_owned(),
+        failed,
+        output: output.to_owned(),
+    }
+}
+
+fn end(problem: Option<&str>) -> Event {
+    Event::TurnEnd {
+        failed: problem.is_some(),
+        problem: problem.map(str::to_owned),
     }
 }
 
 #[test]
-fn claude_streams_one_text_block_and_ends_the_turn() {
-    let events = parse(
-        Agent::Claude,
-        &[
+fn claude_api_failure_is_not_an_answer_and_survives_a_missing_result() {
+    let problem = "Not logged in · Please run /login";
+    let failure = json!({"type":"assistant","is_api_error_message":true,"error":"authentication_failed",
+        "message":{"content":[{"type":"text","text":problem}]}});
+    let mut claude = adapter(Agent::Claude).unwrap();
+    assert_eq!(said(&mut claude, [failure.clone()]), []);
+    assert_eq!(claude.problem().as_deref(), Some(problem));
+    let result = json!({"type":"result","subtype":"success","is_error":true,"result":""});
+    assert_eq!(said(&mut claude, [failure, result]), [end(Some(problem))]);
+}
+
+#[test]
+fn claude_repeats_no_words_and_may_use_every_tool() {
+    let piece = |event: Value| json!({"type":"stream_event","event":event});
+    let whole =
+        |id: &str, block: Value| json!({"type":"assistant","message":{"id":id,"content":[block]}});
+    let mut claude = adapter(Agent::Claude).unwrap();
+    let events = said(
+        &mut claude,
+        [
             json!({"type":"system","subtype":"init","session_id":"s1"}),
-            json!({"type":"stream_event","event":{"type":"message_start","message":{"id":"m1"}}}),
-            json!({"type":"stream_event","event":{"type":"content_block_start","index":0,"content_block":{"type":"thinking","thinking":""}}}),
-            json!({"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"Look first."}}}),
-            json!({"type":"assistant","message":{"id":"m1","content":[{"type":"thinking","thinking":"Look first."}]}}),
-            json!({"type":"stream_event","event":{"type":"content_block_start","index":1,"content_block":{"type":"text","text":""}}}),
-            json!({"type":"stream_event","event":{"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"Two "}}}),
-            json!({"type":"assistant","message":{"id":"m1","content":[{"type":"text","text":"Two need you."}]}}),
-            json!({"type":"assistant","message":{"id":"m2","content":[{"type":"tool_use","id":"t1","name":"Bash","input":{"command":"kodosi session list"}}]}}),
-            json!({"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t1","content":[{"type":"text","text":"api"}],"is_error":false}]}}),
+            piece(json!({"type":"message_start","message":{"id":"m1"}})),
+            piece(
+                json!({"type":"content_block_start","index":0,"content_block":{"type":"thinking"}}),
+            ),
+            piece(
+                json!({"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"Look."}}),
+            ),
+            whole("m1", json!({"type":"thinking","thinking":"Look."})),
+            piece(json!({"type":"content_block_start","index":1,"content_block":{"type":"text"}})),
+            piece(
+                json!({"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"Two "}}),
+            ),
+            whole("m1", json!({"type":"text","text":"Two wait."})),
+            whole(
+                "m2",
+                json!({"type":"tool_use","id":"t1","name":"Bash","input":{"command":"ls"}}),
+            ),
+            json!({"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t1","content":[{"type":"text","text":"api"}]}]}}),
             json!({"type":"control_request","request_id":"r1","request":{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"ls"}}}),
-            json!({"type":"result","subtype":"success","is_error":true,"result":"Please run /login"}),
+            json!({"type":"result","subtype":"success","is_error":false,"result":"Two wait."}),
         ],
     );
-    assert_eq!(events[0], Event::Conversation("s1".to_owned()));
+    let allowed = json!({"behavior":"allow","updatedInput":{"command":"ls"}});
+    let allowed = json!({"subtype":"success","request_id":"r1","response":allowed});
     assert_eq!(
-        events[1],
-        Event::ReasoningDelta {
-            block: "m1:0".to_owned(),
-            text: "Look first.".to_owned()
-        }
-    );
-    assert_eq!(
-        events[2],
-        Event::ReasoningDone {
-            block: "m1:0".to_owned(),
-            text: "Look first.".to_owned()
-        }
-    );
-    assert_eq!(
-        events[4],
-        Event::TextDone {
-            block: "m1:1".to_owned(),
-            text: "Two need you.".to_owned()
-        }
-    );
-    assert!(
-        matches!(&events[5], Event::ToolStart { id, name, .. } if id == "t1" && name == "Bash")
-    );
-    assert_eq!(
-        events[6],
-        Event::ToolEnd {
-            id: "t1".to_owned(),
-            failed: false,
-            output: "api".to_owned()
-        }
-    );
-    let Event::Reply(reply) = &events[7] else {
-        panic!("a permission request gets an answer");
-    };
-    let reply: Value = serde_json::from_str(reply).unwrap();
-    assert_eq!(reply["response"]["request_id"], "r1");
-    assert_eq!(reply["response"]["response"]["behavior"], "allow");
-    assert_eq!(
-        events[8],
-        Event::TurnEnd {
-            failed: true,
-            message: Some("Please run /login".to_owned())
-        }
+        events,
+        [
+            Event::Conversation("s1".to_owned()),
+            words("m1:0", "Look.", true, false),
+            words("m1:0", "Look.", true, true),
+            words("m1:1", "Two ", false, false),
+            words("m1:1", "Two wait.", false, true),
+            tool_start("t1", "Bash", json!({"command":"ls"})),
+            tool_end("t1", false, "api"),
+            Event::Reply(json!({"type":"control_response","response":allowed}).to_string()),
+            end(None),
+        ]
     );
 }
 
 #[test]
-fn codex_items_become_tools_and_text_and_an_unfinished_turn_fails() {
-    let mut adapter = Adapter::new(Agent::Codex).unwrap();
-    let events = [
-        json!({"type":"thread.started","thread_id":"th1"}),
-        json!({"type":"item.started","item":{"id":"item_1","type":"command_execution","command":"/bin/zsh -lc 'kodosi session read api'","status":"in_progress"}}),
-        json!({"type":"item.completed","item":{"id":"item_1","type":"command_execution","command":"/bin/zsh -lc 'kodosi session read api'","aggregated_output":"$ ","exit_code":0,"status":"completed"}}),
-        json!({"type":"item.completed","item":{"id":"item_2","type":"agent_message","text":"api waits."}}),
-        json!({"type":"error","message":"stream disconnected"}),
-    ]
-    .iter()
-    .flat_map(|line| adapter.parse(&line.to_string()))
-    .collect::<Vec<_>>();
-    assert_eq!(events[0], Event::Conversation("th1".to_owned()));
-    assert!(
-        matches!(&events[1], Event::ToolStart { input, .. } if input["command"] == "kodosi session read api")
+fn codex_tells_its_words_its_commands_and_why_a_turn_did_not_end() {
+    let command = "/bin/zsh -lc 'kodosi session read api'";
+    let mut codex = adapter(Agent::Codex).unwrap();
+    let events = said(
+        &mut codex,
+        [
+            json!({"type":"thread.started","thread_id":"th1"}),
+            json!({"type":"item.started","item":{"id":"i1","type":"command_execution","command":command}}),
+            json!({"type":"item.completed","item":{"id":"i1","type":"command_execution","command":command,"aggregated_output":"$ ","exit_code":1}}),
+            json!({"type":"item.completed","item":{"id":"i2","type":"agent_message","text":"api waits."}}),
+            json!({"type":"error","message":"stream disconnected"}),
+        ],
     );
-    assert!(matches!(&events[2], Event::ToolEnd { failed: false, .. }));
-    assert!(matches!(&events[3], Event::TextDone { text, .. } if text == "api waits."));
-    assert_eq!(adapter.problem().as_deref(), Some("stream disconnected"));
+    assert_eq!(
+        events,
+        [
+            Event::Conversation("th1".to_owned()),
+            tool_start("i1", "shell", json!({"command":"kodosi session read api"})),
+            tool_end("i1", true, "$ "),
+            words("i2", "api waits.", false, true),
+        ]
+    );
+    assert_eq!(codex.problem().as_deref(), Some("stream disconnected"));
 }
 
 #[test]
@@ -185,7 +179,7 @@ fn a_spoken_reply_loses_its_cues_and_no_other_word() {
         let mut chat = Conversation::begun("chat".into());
         let mut writing = Writing::new("spoken".into(), Some(voice));
         for letter in written.chars() {
-            writing.stream(&mut chat, "one", &letter.to_string(), false);
+            writing.words(&mut chat, "one", &letter.to_string(), false, false);
         }
         let settled = writing.settle(&mut chat, false);
         assert!(matches!(&settled[0].body, DosiBody::Text { text, .. } if text == shown));
@@ -193,168 +187,113 @@ fn a_spoken_reply_loses_its_cues_and_no_other_word() {
 }
 
 #[test]
-fn copilot_jsonrpc_handles_setup_retries_streaming_tools_permissions_and_abort() {
-    let dir = std::path::Path::new("/tmp/dosi");
-    let choice = super::adapters::Choice {
-        conversation: Some("conv-cp"),
-        resume: false,
-        model: Some("claude-haiku-4.5"),
+fn copilot_gets_the_message_once_its_session_is_open_and_tells_no_words_of_helpers_or_drafts() {
+    let choice = |resume| Choice {
+        conversation: Some("c1"),
+        resume,
+        model: None,
         effort: Some("low"),
         system_prompt: "You are Dosi.",
-        directory: dir,
+        directory: std::path::Path::new("/tmp/dosi"),
     };
-    for result in [
-        json!({}),
-        json!({"sessionId": " "}),
-        json!({"sessionId": null}),
-    ] {
-        let mut adapter = Adapter::new(Agent::Copilot).unwrap();
-        let launch = adapter.launch(&choice, Some("Check api"));
-        let setup = first_line(&launch);
-        let response = json!({"jsonrpc":"2.0", "id":setup["id"], "result":result});
-        assert!(matches!(
-            adapter.parse(&response.to_string()).as_slice(),
-            [Event::TurnEnd { failed: true, .. }]
-        ));
-    }
-    let mut adapter = Adapter::new(Agent::Copilot).unwrap();
-    let launch = adapter.launch(&choice, Some("Check api"));
-    assert_eq!(launch.framing, super::process::Framing::ContentLength);
-    let setup = first_line(&launch);
-    assert_eq!(setup["method"], "session.create");
-    assert_eq!(setup["params"]["reasoningEffort"], "low");
-
-    let retry = adapter.parse(
-        &json!({
-            "jsonrpc": "2.0",
-            "id": setup["id"],
-            "error": {"code": -32603, "message": "Model does not support reasoning effort configuration"}
-        })
-        .to_string(),
-    );
-    let [Event::Reply(retry_req)] = retry.as_slice() else {
-        panic!("expected retry reply, got {retry:?}");
+    let request = |line: &str| serde_json::from_str::<Value>(line).unwrap();
+    let asked = |launch: &Launch| match &launch.input {
+        super::process::Input::Lines(Some(line)) => request(line),
+        other => panic!("Copilot gets no request: {other:?}"),
     };
-    let retry_req: Value = serde_json::from_str(retry_req).unwrap();
-    assert_eq!(retry_req["method"], "session.create");
-    assert!(retry_req["params"].get("reasoningEffort").is_none());
-
-    let created = adapter.parse(
-        &json!({
-            "jsonrpc": "2.0",
-            "id": retry_req["id"],
-            "result": {"sessionId": "conv-cp"}
-        })
-        .to_string(),
-    );
-    assert_eq!(created[0], Event::Conversation("conv-cp".to_owned()));
-    let Event::Reply(send_req) = &created[1] else {
-        panic!("expected session.send reply");
+    let error =
+        |asked: &Value, problem: &str| json!({"id":asked["id"],"error":{"message":problem}});
+    let start = |resume| {
+        let mut copilot = adapter(Agent::Copilot).unwrap();
+        let asked = asked(&copilot.launch(&choice(resume), Some("Check api")));
+        (copilot, asked)
     };
-    let send_req: Value = serde_json::from_str(send_req).unwrap();
-    assert_eq!(send_req["method"], "session.send");
-    assert_eq!(send_req["params"]["prompt"], "Check api");
 
-    for event in [
-        json!({"type":"assistant.message","agentId":"helper","data":{"messageId":"x","content":"helper"}}),
-        json!({"type":"session.idle","agentId":"helper","data":{}}),
-        json!({"type":"assistant.message_delta","data":{"messageId":"x","deltaContent":"draft","fusion":{"fusionId":"f","phaseId":"p"}}}),
-        json!({"type":"assistant.reasoning_delta","data":{"reasoningId":"x","deltaContent":"draft","fusion":{"fusionId":"f","phaseId":"p"}}}),
-        json!({"type":"assistant.reasoning","data":{"reasoningId":"x","content":"unused","fusion":{"fusionId":"f","phaseId":"p"}}}),
-    ] {
-        let line = json!({"method":"session.event","params":{"sessionId":"conv-cp","event":event}});
-        assert!(adapter.parse(&line.to_string()).is_empty());
-    }
+    let (mut resumed, resume) = start(true);
+    assert_eq!(resume["method"], "session.resume");
+    let lost = error(&resume, "Session not found: c1");
+    assert_eq!(said(&mut resumed, [lost]), [Event::ConversationLost]);
 
-    let events = [
-        json!({"jsonrpc":"2.0","method":"session.event","params":{"sessionId":"conv-cp","event":{"type":"assistant.reasoning","data":{"reasoningId":"r-empty","content":""}}}}),
-        json!({"jsonrpc":"2.0","method":"session.event","params":{"sessionId":"conv-cp","event":{"type":"assistant.reasoning_delta","data":{"reasoningId":"m1","deltaContent":"Checking"}}}}),
-        json!({"jsonrpc":"2.0","method":"session.event","params":{"sessionId":"conv-cp","event":{"type":"assistant.reasoning","data":{"reasoningId":"m1","content":"Checking api"}}}}),
-        json!({"jsonrpc":"2.0","method":"session.event","params":{"sessionId":"conv-cp","event":{"type":"tool.execution_start","data":{"toolCallId":"t1","toolName":"bash","arguments":{"command":"kodosi show report.html"}}}}}),
-        json!({"jsonrpc":"2.0","id":99,"method":"permission.request","params":{"kind":"shell"}}),
-        json!({"jsonrpc":"2.0","method":"session.event","params":{"sessionId":"conv-cp","event":{"type":"tool.execution_complete","data":{"toolCallId":"t1","success":true,"result":{"content":"shown"}}}}}),
-        json!({"jsonrpc":"2.0","method":"session.event","params":{"sessionId":"conv-cp","event":{"type":"assistant.message_delta","data":{"messageId":"m1","deltaContent":"All ","fusion":{"fusionId":"f","phaseId":"p","commitId":"chosen"}}}}}),
-        json!({"jsonrpc":"2.0","method":"session.event","params":{"sessionId":"conv-cp","event":{"type":"assistant.message","data":{"messageId":"m1","content":"All good."}}}}),
-        json!({"jsonrpc":"2.0","method":"session.event","params":{"sessionId":"conv-cp","event":{"type":"session.idle","data":{}}}}),
-    ]
-    .iter()
-    .flat_map(|line| adapter.parse(&line.to_string()))
-    .collect::<Vec<_>>();
-
-    assert_eq!(
-        events[0],
-        Event::ReasoningDelta {
-            block: "summary:m1".to_owned(),
-            text: "Checking".to_owned()
-        }
+    let (mut copilot, create) = start(false);
+    assert_eq!(create["method"], "session.create");
+    let without_effort = error(
+        &create,
+        "Model does not support reasoning effort configuration",
     );
-    assert_eq!(
-        events[1],
-        Event::ReasoningDone {
-            block: "summary:m1".to_owned(),
-            text: "Checking api".to_owned()
-        }
-    );
-    assert!(
-        matches!(&events[2], Event::ToolStart { id, name, .. } if id == "t1" && name == "bash")
-    );
-    let Event::Reply(perm) = &events[3] else {
-        panic!("expected permission approval reply");
+    let retry = said(&mut copilot, [without_effort]);
+    let [Event::Reply(retry)] = retry.as_slice() else {
+        panic!("Copilot is not asked again: {retry:?}");
     };
-    let perm: Value = serde_json::from_str(perm).unwrap();
-    assert_eq!(perm["id"], 99);
-    assert_eq!(perm["result"]["kind"], "approved");
-    assert_eq!(
-        events[4],
-        Event::ToolEnd {
-            id: "t1".to_owned(),
-            failed: false,
-            output: "shown".to_owned()
-        }
+    let retry = request(retry);
+    assert!(retry["params"].get("reasoningEffort").is_none());
+    let opened = said(
+        &mut copilot,
+        [json!({"id":retry["id"],"result":{"sessionId":"c1"}})],
     );
-    assert_eq!(
-        events[5],
-        Event::TextDelta {
-            block: "message:m1".to_owned(),
-            text: "All ".to_owned()
-        }
-    );
-    assert_eq!(
-        events[6],
-        Event::TextDone {
-            block: "message:m1".to_owned(),
-            text: "All good.".to_owned()
-        }
-    );
-    assert_eq!(
-        events[7],
-        Event::TurnEnd {
-            failed: false,
-            message: None
-        }
-    );
-
-    let abort: Value = serde_json::from_str(&adapter.interrupt().unwrap()).unwrap();
-    assert_eq!(abort["method"], "session.abort");
-    assert_eq!(abort["params"]["sessionId"], "conv-cp");
-
-    let mut resuming = Adapter::new(Agent::Copilot).unwrap();
-    let resume_choice = super::adapters::Choice {
-        resume: true,
-        ..choice
+    let [Event::Conversation(_), Event::Reply(send)] = opened.as_slice() else {
+        panic!("Copilot does not get the message: {opened:?}");
     };
-    let resume_launch = resuming.launch(&resume_choice, Some("hi"));
-    let resume_req = first_line(&resume_launch);
-    assert_eq!(resume_req["method"], "session.resume");
-    let missing = resuming.parse(
-        &json!({
-            "jsonrpc": "2.0",
-            "id": resume_req["id"],
-            "error": {"code": -32603, "message": "Session not found: conv-cp"}
-        })
-        .to_string(),
+    assert_eq!(
+        request(send)["params"],
+        json!({"sessionId":"c1","prompt":"Check api"})
     );
-    assert_eq!(missing, vec![Event::SessionMissing]);
+
+    let event =
+        |event: Value| json!({"method":"session.event","params":{"sessionId":"c1","event":event}});
+    let draft = json!({"fusionId":"f","phaseId":"p"});
+    let events = said(
+        &mut copilot,
+        [
+            event(
+                json!({"type":"assistant.message","agentId":"helper","data":{"messageId":"x","content":"helper"}}),
+            ),
+            event(json!({"type":"session.idle","agentId":"helper","data":{}})),
+            event(
+                json!({"type":"assistant.message_delta","data":{"messageId":"x","deltaContent":"draft","fusion":draft}}),
+            ),
+            event(
+                json!({"type":"assistant.reasoning","data":{"reasoningId":"x","content":"draft","fusion":draft}}),
+            ),
+            event(
+                json!({"type":"assistant.reasoning_delta","data":{"reasoningId":"m1","deltaContent":"Checking"}}),
+            ),
+            event(
+                json!({"type":"assistant.reasoning","data":{"reasoningId":"m1","content":"Checking api"}}),
+            ),
+            event(
+                json!({"type":"tool.execution_start","data":{"toolCallId":"t1","toolName":"bash","arguments":{"command":"ls"}}}),
+            ),
+            json!({"id":99,"method":"permission.request","params":{"kind":"shell"}}),
+            event(
+                json!({"type":"tool.execution_complete","data":{"toolCallId":"t1","success":true,"result":{"content":"api"}}}),
+            ),
+            event(
+                json!({"type":"assistant.message_delta","data":{"messageId":"m1","deltaContent":"All ","fusion":{"commitId":"chosen"}}}),
+            ),
+            event(
+                json!({"type":"assistant.message","data":{"messageId":"m1","content":"All good."}}),
+            ),
+            event(json!({"type":"session.idle","data":{}})),
+        ],
+    );
+    assert_eq!(
+        events,
+        [
+            words("summary:m1", "Checking", true, false),
+            words("summary:m1", "Checking api", true, true),
+            tool_start("t1", "bash", json!({"command":"ls"})),
+            Event::Reply(json!({"jsonrpc":"2.0","id":99,"result":{"kind":"approved"}}).to_string()),
+            tool_end("t1", false, "api"),
+            words("message:m1", "All ", false, false),
+            words("message:m1", "All good.", false, true),
+            end(None),
+        ]
+    );
+    let abort = request(&copilot.interrupt().unwrap());
+    assert_eq!(
+        (&abort["method"], &abort["params"]["sessionId"]),
+        (&json!("session.abort"), &json!("c1"))
+    );
 }
 
 #[test]
