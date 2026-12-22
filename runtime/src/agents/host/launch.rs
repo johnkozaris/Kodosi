@@ -169,19 +169,16 @@ impl Launcher {
     pub async fn models(&self, agent: Agent, ask: bool) -> AgentModelsReply {
         // Antigravity CLI opens the browser to sign in when it runs without a sign-in, so it runs
         // for its models only when the person asks, and only a list that it gave counts.
-        let explicit = agent == Agent::Antigravity;
-        if ask || !explicit {
-            let asked = Instant::now();
-            self.read_models(agent, |at, known| {
-                if explicit {
-                    !known.models.is_empty()
-                } else {
-                    at >= asked
-                }
-            })
-            .await;
-        }
-        let said = self.said_models(agent);
+        let asked = Instant::now();
+        let has_models = |known: &AgentModels| !known.models.is_empty();
+        let said = if agent != Agent::Antigravity {
+            Some(self.read_models(agent, |at, _| at >= asked).await)
+        } else if ask {
+            let known = self.read_models(agent, |_, known| has_models(known));
+            Some(known.await).filter(has_models)
+        } else {
+            self.said_models(agent)
+        };
         let listed = said.is_some();
         let AgentModels { models, efforts } = said.unwrap_or_default();
         AgentModelsReply {
