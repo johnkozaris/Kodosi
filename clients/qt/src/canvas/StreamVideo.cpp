@@ -1043,7 +1043,7 @@ void StreamVideo::type(const QString& text)
         input({ { QStringLiteral("kind"), QStringLiteral("text") }, { QStringLiteral("text"), text } });
 }
 
-std::optional<QString> StreamVideo::clipboardText() const
+std::optional<QString> StreamVideo::clipboardText()
 {
     const auto ready = [this] {
         return !windowOnly() && watching() && takesInput() && m_documents;
@@ -1059,9 +1059,12 @@ std::optional<QString> StreamVideo::clipboardText() const
     const QPointer<const QMimeData> data(board->mimeData());
     const auto text = data ? data->text() : QString {};
     if (board->mimeData() != data || !alive || !ready() || connection != m_documents->connection(m_pipe)
-        || text.size() > mostClipboardBytes || text.contains(QChar::Null) || !text.isValidUtf16()
-        || text.toUtf8().size() > mostClipboardBytes)
+        || text.contains(QChar::Null) || !text.isValidUtf16())
         return std::nullopt;
+    if (text.size() > mostClipboardBytes || text.toUtf8().size() > mostClipboardBytes) {
+        emit pasteTooLarge();
+        return std::nullopt;
+    }
     return text;
 }
 

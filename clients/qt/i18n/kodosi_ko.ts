@@ -944,10 +944,6 @@
         <source>Can&apos;t show the screen</source>
         <translation>화면을 표시할 수 없어요</translation>
     </message>
-    <message>
-        <source>Copied</source>
-        <translation>복사됨</translation>
-    </message>
 </context>
 <context>
     <name>CanvasShelf</name>
@@ -1530,6 +1526,17 @@
         <translation>
             <numerusform>전체 %n단계</numerusform>
         </translation>
+    </message>
+</context>
+<context>
+    <name>ClipboardNote</name>
+    <message>
+        <source>Copied</source>
+        <translation>복사됨</translation>
+    </message>
+    <message>
+        <source>Too much text to paste. Try a smaller selection.</source>
+        <translation>붙여넣을 텍스트가 너무 깁니다. 선택한 텍스트를 줄여 보세요.</translation>
     </message>
 </context>
 <context>

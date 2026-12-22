@@ -946,10 +946,6 @@
         <source>Can&apos;t show the screen</source>
         <translation>Δεν είναι δυνατή η εμφάνιση της οθόνης</translation>
     </message>
-    <message>
-        <source>Copied</source>
-        <translation>Αντιγράφηκε</translation>
-    </message>
 </context>
 <context>
     <name>CanvasShelf</name>
@@ -1542,6 +1538,17 @@
             <numerusform>Όλα τα %n βήμα</numerusform>
             <numerusform>Όλα τα %n βήματα</numerusform>
         </translation>
+    </message>
+</context>
+<context>
+    <name>ClipboardNote</name>
+    <message>
+        <source>Copied</source>
+        <translation>Αντιγράφηκε</translation>
+    </message>
+    <message>
+        <source>Too much text to paste. Try a smaller selection.</source>
+        <translation>Το κείμενο είναι πολύ μεγάλο για επικόλληση. Επίλεξε λιγότερο κείμενο.</translation>
     </message>
 </context>
 <context>

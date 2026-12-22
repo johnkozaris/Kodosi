@@ -63,6 +63,7 @@ signals:
     void showingChanged();
     void restChanged();
     void watchEnded();
+    void pasteTooLarge();
     void soundReady(quint32 stream);
 
 protected:
@@ -82,7 +83,7 @@ protected:
     virtual void moved() { }
 
     /// Empty when nothing was copied as text. Without a value, the text cannot be sent.
-    [[nodiscard]] std::optional<QString> clipboardText() const;
+    [[nodiscard]] std::optional<QString> clipboardText();
     void press(int key, const QString& typed, bool down, int modifiers);
     void post(const QJsonObject& message, bool motion = false);
     void listen(std::shared_ptr<BrowserSound> sound);

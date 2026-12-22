@@ -944,10 +944,6 @@
         <source>Can&apos;t show the screen</source>
         <translation>无法显示屏幕</translation>
     </message>
-    <message>
-        <source>Copied</source>
-        <translation>已复制</translation>
-    </message>
 </context>
 <context>
     <name>CanvasShelf</name>
@@ -1530,6 +1526,17 @@
         <translation>
             <numerusform>全部 %n 步</numerusform>
         </translation>
+    </message>
+</context>
+<context>
+    <name>ClipboardNote</name>
+    <message>
+        <source>Copied</source>
+        <translation>已复制</translation>
+    </message>
+    <message>
+        <source>Too much text to paste. Try a smaller selection.</source>
+        <translation>要粘贴的文字过多。请减少选中的文字。</translation>
     </message>
 </context>
 <context>

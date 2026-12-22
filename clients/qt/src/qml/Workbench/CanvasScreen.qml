@@ -187,6 +187,9 @@ Item {
             Models.ScreenVideo {
                 id: video
 
+                onCopied: notice.show(true)
+                onPasteTooLarge: notice.show(false)
+
                 windowOnly: !!root.controlled
                 onWindowMarkChanged: if (root.followingAgent) followMark()
                 authorized: root.controlled?.inputGeneration || 0
@@ -330,66 +333,9 @@ Item {
                 objectName: "canvas.screen.cover"
                 onRetried: video.retry()
             }
-            Item {
-                id: copiedNote
-
-                property bool shown: false
-
-                anchors.horizontalCenter: parent.horizontalCenter
-                anchors.bottom: parent.bottom
-                anchors.bottomMargin: 10
-                implicitWidth: copiedRow.implicitWidth + 24
-                implicitHeight: KodosiTheme.scaled(30)
-                opacity: shown ? 1 : 0
-                visible: opacity > 0
+            ClipboardNote {
+                id: notice
                 objectName: "canvas.screen.copied"
-                Accessible.role: Accessible.StaticText
-                Accessible.name: copiedLabel.text
-
-                Behavior on opacity { NumberAnimation { duration: KodosiTheme.motionFade } }
-
-                Connections {
-                    function onCopied() {
-                        copiedNote.shown = true;
-                        copiedNote.Accessible.announce(copiedLabel.text);
-                        copiedLeave.restart();
-                    }
-
-                    target: video
-                }
-                Timer {
-                    id: copiedLeave
-
-                    interval: 1500
-                    onTriggered: copiedNote.shown = false
-                }
-                Raised {
-                    anchors.fill: parent
-                    radius: height / 2
-                    look: KodosiTheme.darkLook
-                    fill: KodosiTheme.darkLook.lifted
-                    elevation: 2
-                }
-                RowLayout {
-                    id: copiedRow
-
-                    anchors.centerIn: parent
-                    spacing: 6
-
-                    KIcon {
-                        Layout.preferredWidth: KodosiTheme.scaled(12)
-                        Layout.preferredHeight: KodosiTheme.scaled(12)
-                        name: "check"
-                        color: KodosiTheme.darkLook.ready
-                    }
-                    PlainLabel {
-                        id: copiedLabel
-
-                        text: qsTr("Copied")
-                        color: KodosiTheme.darkLook.ink
-                        font.pixelSize: KodosiTheme.fontFootnote
-                    }
-                }
             }
         }
     }

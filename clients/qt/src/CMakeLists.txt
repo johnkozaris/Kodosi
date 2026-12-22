@@ -527,6 +527,7 @@ qt_add_qml_module(kodosi-ui
         qml/Workbench/DocumentViews.qml
         qml/Workbench/CanvasStage.qml
         qml/Workbench/ChoiceStrip.qml
+        qml/Workbench/ClipboardNote.qml
         qml/Workbench/ClipboardReadDialog.qml
         qml/Workbench/CloseSessionDialog.qml
         qml/Workbench/ContextMeter.qml

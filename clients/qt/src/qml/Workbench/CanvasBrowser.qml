@@ -803,6 +803,8 @@ Item {
             Models.BrowserVideo {
                 id: video
 
+                onPasteTooLarge: notice.show(false)
+
                 anchors.fill: parent
                 documents: Models.CanvasDocuments
                 canvas: Models.Canvas
@@ -823,6 +825,10 @@ Item {
                 visible: root.pictured && root.blank && root.browserState === "awake"
                 name: "browser-a"
                 color: KodosiTheme.alpha(KodosiTheme.darkLook.inkFaint, 0.6)
+            }
+            ClipboardNote {
+                id: notice
+                objectName: "canvas.browser.clipboard"
             }
             VideoCover {
                 anchors.fill: parent

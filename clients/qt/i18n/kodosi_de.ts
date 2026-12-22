@@ -946,10 +946,6 @@
         <source>Can&apos;t show the screen</source>
         <translation>Der Bildschirm kann nicht angezeigt werden</translation>
     </message>
-    <message>
-        <source>Copied</source>
-        <translation>Kopiert</translation>
-    </message>
 </context>
 <context>
     <name>CanvasShelf</name>
@@ -1542,6 +1538,17 @@
             <numerusform>Alle %n Schritt</numerusform>
             <numerusform>Alle %n Schritte</numerusform>
         </translation>
+    </message>
+</context>
+<context>
+    <name>ClipboardNote</name>
+    <message>
+        <source>Copied</source>
+        <translation>Kopiert</translation>
+    </message>
+    <message>
+        <source>Too much text to paste. Try a smaller selection.</source>
+        <translation>Zu viel Text zum Einfügen. Wähle weniger Text aus.</translation>
     </message>
 </context>
 <context>

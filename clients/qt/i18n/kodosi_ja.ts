@@ -944,10 +944,6 @@
         <source>Can&apos;t show the screen</source>
         <translation>画面を表示できません</translation>
     </message>
-    <message>
-        <source>Copied</source>
-        <translation>コピーしました</translation>
-    </message>
 </context>
 <context>
     <name>CanvasShelf</name>
@@ -1530,6 +1526,17 @@
         <translation>
             <numerusform>全%nステップ</numerusform>
         </translation>
+    </message>
+</context>
+<context>
+    <name>ClipboardNote</name>
+    <message>
+        <source>Copied</source>
+        <translation>コピーしました</translation>
+    </message>
+    <message>
+        <source>Too much text to paste. Try a smaller selection.</source>
+        <translation>貼り付けるテキストが長すぎます。選択範囲を小さくしてください。</translation>
     </message>
 </context>
 <context>
