@@ -289,6 +289,11 @@ impl Outbox {
 
     pub(super) fn rejected(&mut self, retry: bool) -> Option<DosiRecord> {
         if self.head == Head::Writing {
+            // The asking computer takes an answer only once, so a second try cannot type its keys again.
+            if retry {
+                self.head = Head::Retry;
+                return None;
+            }
             if let Some(review) = self
                 .pending
                 .front()
@@ -300,9 +305,6 @@ impl Outbox {
                     self.failed.retain_back(MAX_WAITING);
                     self.checkpoint();
                 }
-            } else if retry {
-                self.head = Head::Retry;
-                return None;
             }
             if matches!(self.pending.front(), Some(DosiRecord::Ask { .. })) {
                 self.head = Head::Ready;

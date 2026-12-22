@@ -1652,7 +1652,7 @@ async fn words_that_did_not_reach_the_server_go_at_once_when_the_network_is_back
 }
 
 #[tokio::test]
-async fn a_remote_answer_waits_for_receipt_and_an_interrupted_one_is_only_returned_for_review() {
+async fn a_remote_answer_is_tried_until_its_receipt_and_after_a_restart_only_returned_for_review() {
     let server = Arc::new(Mutex::new(Server::default()));
     let user = Uuid::now_v7();
     let mut studio = Rig::shared(&server, user, "Studio");
@@ -1672,9 +1672,19 @@ async fn a_remote_answer_waits_for_receipt_and_an_interrupted_one_is_only_return
     };
     phone.without_storage(|phone| assert!(send(phone).is_err()));
     assert!(pending(&phone));
-    send(&mut phone).unwrap();
+    let first = send(&mut phone).unwrap();
     assert!(phone.reject(true).write.is_none());
-    assert!(pending(&phone) && phone.items().iter().any(failed));
+    assert!(pending(&phone) && !phone.items().iter().any(failed));
+    let mut out = Output::default();
+    phone.viewer.retry_now(&mut out);
+    assert_eq!(out.write, Some(first));
+    let told = phone.reject(false).events;
+    let notice = phone.items().into_iter().find(failed).unwrap();
+    assert!(
+        told.iter()
+            .any(|event| event["item"]["id"] == notice.id.as_str())
+    );
+    assert!(pending(&phone));
     let lost = send(&mut phone).unwrap();
     assert!(phone.snapshot()["syncProblem"].is_object());
     assert!(pending(&phone));

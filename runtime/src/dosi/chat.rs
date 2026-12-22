@@ -1153,6 +1153,7 @@ impl Chat {
                                 .filter(|chat| chat.id == failed.conversation)
                         {
                             current.show_failure(failed.item.clone(), failed.notice.clone());
+                            out.item(&failed.notice);
                         }
                         out.snapshot = true;
                     }
