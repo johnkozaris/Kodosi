@@ -2215,6 +2215,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "kodosi-protocol-derive"
+version = "0.1.0"
+dependencies = [
+ "quote",
+ "syn 2.0.119",
+]
+
+[[package]]
 name = "kodosi-pty"
 version = "0.1.0"
 dependencies = [
@@ -2249,6 +2257,7 @@ dependencies = [
  "if-addrs",
  "image",
  "kodosi-os",
+ "kodosi-protocol-derive",
  "kodosi-pty",
  "libdeflater",
  "noq",

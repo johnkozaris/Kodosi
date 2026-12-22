@@ -469,6 +469,7 @@ mod tests {
             );
             assert_eq!(encoded["type"], value["type"]);
             assert_eq!(encoded["type"], event.event.kind());
+            assert_eq!(value["requestId"].as_str(), event.event.request_id());
         }
     }
 
@@ -528,6 +529,7 @@ mod tests {
             let command: protocol::CommandEnvelope = serde_json::from_value(value.clone())
                 .unwrap_or_else(|error| panic!("{value}: {error}"));
             assert_eq!(value["type"], command.command.operation());
+            assert_eq!(value["requestId"], command.command.request_id());
             assert!(matches(&schema, &serde_json::to_value(command).unwrap()));
         }
     }

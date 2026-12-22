@@ -142,8 +142,17 @@ pub struct ChatDraft {
     pub quote: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, specta::Type)]
-#[serde(tag = "type", rename_all = "camelCase", deny_unknown_fields)]
+#[derive(
+    Debug,
+    Clone,
+    Serialize,
+    Deserialize,
+    PartialEq,
+    Eq,
+    specta::Type,
+    kodosi_protocol_derive::Command,
+)]
+#[serde(tag = "type", rename_all_fields = "camelCase", deny_unknown_fields)]
 pub enum Command {
     #[serde(rename = "auth.login.start")]
     Login {
@@ -151,117 +160,58 @@ pub enum Command {
         browser: Option<SignInBrowser>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         language: Option<String>,
-        #[serde(rename = "requestId")]
         request_id: String,
     },
     #[serde(rename = "auth.login.finish")]
-    FinishLogin {
-        url: String,
-        #[serde(rename = "requestId")]
-        request_id: String,
-    },
+    FinishLogin { url: String, request_id: String },
     #[serde(rename = "auth.login.cancel")]
-    CancelLogin {
-        #[serde(rename = "requestId")]
-        request_id: String,
-    },
+    CancelLogin { request_id: String },
     #[serde(rename = "auth.logout")]
-    Logout {
-        #[serde(rename = "requestId")]
-        request_id: String,
-    },
+    Logout { request_id: String },
     #[serde(rename = "auth.deleteAccount")]
-    DeleteAccount {
-        #[serde(rename = "requestId")]
-        request_id: String,
-    },
+    DeleteAccount { request_id: String },
     #[serde(rename = "auth.deleteAccount.cancel")]
-    CancelDeleteAccount {
-        #[serde(rename = "requestId")]
-        request_id: String,
-    },
+    CancelDeleteAccount { request_id: String },
     #[serde(rename = "auth.refresh")]
-    RefreshAuth {
-        #[serde(rename = "requestId")]
-        request_id: String,
-    },
+    RefreshAuth { request_id: String },
     #[serde(rename = "devices.refresh")]
-    RefreshDevices {
-        #[serde(rename = "requestId")]
-        request_id: String,
-    },
+    RefreshDevices { request_id: String },
     #[serde(rename = "connection.retry")]
-    RetryConnection {
-        #[serde(rename = "requestId")]
-        request_id: String,
-    },
+    RetryConnection { request_id: String },
     #[serde(rename = "devices.revoke")]
     RevokeDevice {
-        #[serde(rename = "deviceId")]
         device_id: String,
-        #[serde(rename = "requestId")]
         request_id: String,
     },
     #[serde(rename = "devices.link.check")]
-    CheckDevice {
-        code: String,
-        #[serde(rename = "requestId")]
-        request_id: String,
-    },
+    CheckDevice { code: String, request_id: String },
     #[serde(rename = "devices.link.approve")]
-    ApproveDevice {
-        code: String,
-        #[serde(rename = "requestId")]
-        request_id: String,
-    },
+    ApproveDevice { code: String, request_id: String },
     #[serde(rename = "devices.link.startSelf")]
     LinkDevice {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         code: Option<String>,
-        #[serde(rename = "requestId")]
         request_id: String,
     },
     #[serde(rename = "devices.link.cancelSelf")]
-    CancelDeviceLink {
-        #[serde(rename = "requestId")]
-        request_id: String,
-    },
+    CancelDeviceLink { request_id: String },
     #[serde(rename = "devices.link.offer")]
-    OfferDevice {
-        #[serde(rename = "requestId")]
-        request_id: String,
-    },
+    OfferDevice { request_id: String },
     #[serde(rename = "devices.link.offer.cancel")]
-    CancelDeviceOffer {
-        #[serde(rename = "requestId")]
-        request_id: String,
-    },
+    CancelDeviceOffer { request_id: String },
     #[serde(rename = "devices.reset")]
-    ResetDevices {
-        #[serde(rename = "requestId")]
-        request_id: String,
-    },
+    ResetDevices { request_id: String },
     #[serde(rename = "devices.reset.cancel")]
     CancelReset {
-        #[serde(rename = "resetId")]
         reset_id: String,
-        #[serde(rename = "requestId")]
         request_id: String,
     },
     #[serde(rename = "devices.recovery.create")]
-    CreateRecoveryKey {
-        #[serde(rename = "requestId")]
-        request_id: String,
-    },
+    CreateRecoveryKey { request_id: String },
     #[serde(rename = "devices.recovery.use")]
-    UseRecoveryKey {
-        key: String,
-        #[serde(rename = "requestId")]
-        request_id: String,
-    },
+    UseRecoveryKey { key: String, request_id: String },
     #[serde(rename = "push.register")]
     RegisterPush {
-        #[serde(rename = "requestId")]
         request_id: String,
         platform: PushPlatform,
         token: String,
@@ -269,55 +219,42 @@ pub enum Command {
         environment: Option<PushEnvironment>,
     },
     #[serde(rename = "push.unregister")]
-    UnregisterPush {
-        #[serde(rename = "requestId")]
-        request_id: String,
-    },
+    UnregisterPush { request_id: String },
     #[serde(rename = "friends.refresh")]
-    RefreshFriends {
-        #[serde(rename = "requestId")]
-        request_id: String,
-    },
+    RefreshFriends { request_id: String },
     #[serde(rename = "friends.befriend")]
     Befriend {
         username: String,
-        #[serde(rename = "requestId")]
         request_id: String,
     },
     #[serde(rename = "friends.request.accept")]
     AcceptFriend {
         username: String,
-        #[serde(rename = "requestId")]
         request_id: String,
     },
     #[serde(rename = "friends.request.reject")]
     RejectFriend {
         username: String,
-        #[serde(rename = "requestId")]
         request_id: String,
     },
     #[serde(rename = "friends.request.cancel")]
     CancelFriend {
         username: String,
-        #[serde(rename = "requestId")]
         request_id: String,
     },
     #[serde(rename = "friends.remove")]
     RemoveFriend {
         username: String,
-        #[serde(rename = "requestId")]
         request_id: String,
     },
     #[serde(rename = "friends.block")]
     BlockFriend {
         username: String,
-        #[serde(rename = "requestId")]
         request_id: String,
     },
     #[serde(rename = "friends.unblock")]
     UnblockFriend {
         username: String,
-        #[serde(rename = "requestId")]
         request_id: String,
     },
     #[serde(rename = "friends.report")]
@@ -325,58 +262,41 @@ pub enum Command {
         username: String,
         #[serde(default)]
         note: String,
-        #[serde(rename = "requestId")]
         request_id: String,
     },
     #[serde(rename = "friends.identity.trust")]
     TrustFriend {
         username: String,
-        #[serde(rename = "requestId")]
         request_id: String,
     },
     #[serde(rename = "friends.verify")]
     VerifyFriend {
         username: String,
         invite: String,
-        #[serde(rename = "requestId")]
         request_id: String,
     },
     #[serde(rename = "friends.invite")]
-    FriendInvite {
-        #[serde(rename = "requestId")]
-        request_id: String,
-    },
+    FriendInvite { request_id: String },
     #[serde(rename = "session.list")]
-    ListSessions {
-        #[serde(rename = "requestId")]
-        request_id: String,
-    },
+    ListSessions { request_id: String },
     #[serde(rename = "session.restore")]
-    RestoreSessions {
-        #[serde(rename = "requestId")]
-        request_id: String,
-    },
+    RestoreSessions { request_id: String },
     #[serde(rename = "session.details")]
     ListSessionDetails {
-        #[serde(rename = "requestId")]
         request_id: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         after: Option<u64>,
     },
     #[serde(rename = "session.suggestBranch")]
-    SuggestBranch {
-        #[serde(rename = "requestId")]
-        request_id: String,
-    },
+    SuggestBranch { request_id: String },
     #[serde(rename = "session.create")]
     CreateSession {
-        #[serde(rename = "requestId")]
         request_id: String,
         #[serde(default)]
         name: String,
-        #[serde(rename = "workingDir", default)]
+        #[serde(default)]
         working_dir: Option<String>,
-        #[serde(rename = "projectId", default)]
+        #[serde(default)]
         project_id: Option<String>,
         #[serde(default)]
         resume: Option<ConversationIdentity>,
@@ -397,57 +317,39 @@ pub enum Command {
     },
     #[serde(rename = "session.rename")]
     RenameSession {
-        #[serde(rename = "requestId")]
         request_id: String,
-        #[serde(rename = "sessionId")]
         session_id: String,
-        #[serde(rename = "expectedRuntimeIncarnationId")]
         expected_runtime_incarnation_id: String,
         name: String,
     },
     #[serde(rename = "session.close")]
     CloseSession {
-        #[serde(rename = "requestId")]
         request_id: String,
-        #[serde(rename = "sessionId")]
         session_id: String,
-        #[serde(rename = "expectedRuntimeIncarnationId")]
         expected_runtime_incarnation_id: String,
     },
     #[serde(rename = "session.interrupt")]
     InterruptSession {
-        #[serde(rename = "requestId")]
         request_id: String,
-        #[serde(rename = "sessionId")]
         session_id: String,
-        #[serde(rename = "expectedRuntimeIncarnationId")]
         expected_runtime_incarnation_id: String,
     },
     #[serde(rename = "session.continue")]
     ContinueSession {
-        #[serde(rename = "requestId")]
         request_id: String,
-        #[serde(rename = "sessionId")]
         session_id: String,
-        #[serde(rename = "expectedRuntimeIncarnationId")]
         expected_runtime_incarnation_id: String,
     },
     #[serde(rename = "session.changes")]
     ShowChanges {
-        #[serde(rename = "requestId")]
         request_id: String,
-        #[serde(rename = "sessionId")]
         session_id: String,
-        #[serde(rename = "expectedRuntimeIncarnationId")]
         expected_runtime_incarnation_id: String,
     },
     #[serde(rename = "session.run")]
     RunInSession {
-        #[serde(rename = "requestId")]
         request_id: String,
-        #[serde(rename = "sessionId")]
         session_id: String,
-        #[serde(rename = "expectedRuntimeIncarnationId")]
         expected_runtime_incarnation_id: String,
         #[serde(default)]
         command: Option<String>,
@@ -456,11 +358,8 @@ pub enum Command {
     },
     #[serde(rename = "session.input")]
     Input {
-        #[serde(rename = "requestId")]
         request_id: String,
-        #[serde(rename = "sessionId")]
         session_id: String,
-        #[serde(rename = "expectedRuntimeIncarnationId")]
         expected_runtime_incarnation_id: String,
         text: String,
         #[serde(default)]
@@ -468,11 +367,8 @@ pub enum Command {
     },
     #[serde(rename = "session.paste")]
     Paste {
-        #[serde(rename = "requestId")]
         request_id: String,
-        #[serde(rename = "sessionId")]
         session_id: String,
-        #[serde(rename = "expectedRuntimeIncarnationId")]
         expected_runtime_incarnation_id: String,
         #[serde(default)]
         text: String,
@@ -483,35 +379,26 @@ pub enum Command {
     },
     #[serde(rename = "session.message")]
     Message {
-        #[serde(rename = "requestId")]
         request_id: String,
-        #[serde(rename = "sessionId")]
         session_id: String,
-        #[serde(rename = "expectedRuntimeIncarnationId")]
         expected_runtime_incarnation_id: String,
         text: String,
-        #[serde(rename = "fromSessionId", default)]
+        #[serde(default)]
         from_session_id: Option<String>,
         #[serde(default)]
         agent: Option<String>,
     },
     #[serde(rename = "session.agent")]
     ChangeAgent {
-        #[serde(rename = "requestId")]
         request_id: String,
-        #[serde(rename = "sessionId")]
         session_id: String,
-        #[serde(rename = "expectedRuntimeIncarnationId")]
         expected_runtime_incarnation_id: String,
         change: crate::agents::AgentSettings,
     },
     #[serde(rename = "session.read")]
     Read {
-        #[serde(rename = "requestId")]
         request_id: String,
-        #[serde(rename = "sessionId")]
         session_id: String,
-        #[serde(rename = "expectedRuntimeIncarnationId")]
         expected_runtime_incarnation_id: String,
         #[serde(default)]
         history: bool,
@@ -520,157 +407,104 @@ pub enum Command {
     },
     #[serde(rename = "session.show")]
     Show {
-        #[serde(rename = "requestId")]
         request_id: String,
-        #[serde(rename = "sessionId")]
         session_id: String,
     },
     #[serde(rename = "session.visible")]
     Visible {
-        #[serde(rename = "requestId")]
         request_id: String,
-        #[serde(rename = "sessionIds")]
         session_ids: Vec<String>,
         watching: bool,
-        #[serde(rename = "onScreen")]
         on_screen: bool,
     },
     #[serde(rename = "app.presence")]
-    Presence {
-        #[serde(rename = "requestId")]
-        request_id: String,
-        state: Presence,
-    },
+    Presence { request_id: String, state: Presence },
     #[serde(rename = "app.lifecycle")]
     Lifecycle {
-        #[serde(rename = "requestId")]
         request_id: String,
         state: AppLifecycle,
     },
     #[serde(rename = "app.network")]
-    NetworkChanged {
-        #[serde(rename = "requestId")]
-        request_id: String,
-    },
+    NetworkChanged { request_id: String },
     #[serde(rename = "app.resync")]
-    Resync {
-        #[serde(rename = "requestId")]
-        request_id: String,
-    },
+    Resync { request_id: String },
     #[serde(rename = "app.look")]
     Look {
-        #[serde(rename = "requestId")]
         request_id: String,
         look: crate::terminal::TerminalLook,
     },
     #[serde(rename = "session.openRemote")]
     OpenRemote {
-        #[serde(rename = "requestId")]
         request_id: String,
-        #[serde(rename = "sessionId")]
         session_id: String,
     },
     #[serde(rename = "session.disconnect")]
     DisconnectRemote {
-        #[serde(rename = "sessionId")]
         session_id: String,
-        #[serde(rename = "requestId")]
         request_id: String,
     },
     #[serde(rename = "session.share")]
     ShareSession {
-        #[serde(rename = "requestId")]
         request_id: String,
-        #[serde(rename = "sessionId")]
         session_id: String,
-        #[serde(rename = "expectedRuntimeIncarnationId")]
         expected_runtime_incarnation_id: String,
-        #[serde(rename = "userIds")]
         user_ids: Vec<String>,
-        #[serde(
-            rename = "expectedUserIds",
-            default,
-            skip_serializing_if = "Option::is_none"
-        )]
+        #[serde(default, skip_serializing_if = "Option::is_none")]
         expected_user_ids: Option<Vec<String>>,
     },
     #[serde(rename = "session.leave")]
     LeaveSession {
-        #[serde(rename = "requestId")]
         request_id: String,
-        #[serde(rename = "sessionId")]
         session_id: String,
-        #[serde(rename = "expectedRuntimeIncarnationId")]
         expected_runtime_incarnation_id: String,
     },
     #[serde(rename = "session.hide")]
     HideSession {
-        #[serde(rename = "requestId")]
         request_id: String,
-        #[serde(rename = "sessionId")]
         session_id: String,
-        #[serde(rename = "expectedRuntimeIncarnationId")]
         expected_runtime_incarnation_id: String,
     },
     #[serde(rename = "session.face")]
     PickFace {
-        #[serde(rename = "requestId")]
         request_id: String,
-        #[serde(rename = "sessionId")]
         session_id: String,
         face: crate::terminal::TerminalFace,
     },
     #[serde(rename = "session.arrange")]
     ArrangeSessions {
-        #[serde(rename = "requestId")]
         request_id: String,
-        #[serde(rename = "sessionIds")]
         session_ids: Vec<String>,
     },
     #[serde(rename = "session.unread")]
     MarkSession {
-        #[serde(rename = "requestId")]
         request_id: String,
-        #[serde(rename = "sessionId")]
         session_id: String,
         unread: bool,
     },
     #[serde(rename = "session.attachProject")]
     AttachSession {
-        #[serde(rename = "requestId")]
         request_id: String,
-        #[serde(rename = "sessionId")]
         session_id: String,
-        #[serde(rename = "expectedRuntimeIncarnationId")]
         expected_runtime_incarnation_id: String,
-        #[serde(rename = "projectId")]
         project_id: Option<String>,
-        #[serde(rename = "expectedProjectId")]
         expected_project_id: Option<String>,
-        #[serde(rename = "expectedUserIds")]
         expected_user_ids: Vec<String>,
     },
     #[serde(rename = "sharing.answer")]
     AnswerSharing {
-        #[serde(rename = "requestId")]
         request_id: String,
-        #[serde(rename = "approvalId")]
         approval_id: String,
         allow: bool,
     },
     #[serde(rename = "project.act")]
     ActInProject {
-        #[serde(rename = "requestId")]
         request_id: String,
-        #[serde(rename = "projectId")]
         project_id: String,
         action: crate::projects::Action,
     },
     #[serde(rename = "canvas.show")]
     CanvasShow {
-        #[serde(rename = "requestId")]
         request_id: String,
-        #[serde(rename = "sessionId")]
         session_id: String,
         #[serde(default)]
         paths: Vec<String>,
@@ -684,20 +518,15 @@ pub enum Command {
     },
     #[serde(rename = "canvas.browser")]
     CanvasBrowse {
-        #[serde(rename = "requestId")]
         request_id: String,
-        #[serde(rename = "sessionId")]
         session_id: String,
         folder: String,
         arguments: Vec<String>,
     },
     #[serde(rename = "canvas.desktop")]
     CanvasDesktop {
-        #[serde(rename = "requestId")]
         request_id: String,
-        #[serde(rename = "sessionId")]
         session_id: String,
-        #[serde(rename = "expectedRuntimeIncarnationId")]
         expected_runtime_incarnation_id: String,
         tool: crate::desktop::DesktopTool,
         #[serde(skip)]
@@ -706,17 +535,13 @@ pub enum Command {
     },
     #[serde(rename = "canvas.request")]
     CanvasAsk {
-        #[serde(rename = "requestId")]
         request_id: String,
-        #[serde(rename = "sessionId")]
         session_id: String,
         request: crate::canvas::CanvasRequest,
     },
     #[serde(rename = "canvas.attach")]
     CanvasAttach {
-        #[serde(rename = "requestId")]
         request_id: String,
-        #[serde(rename = "sessionId")]
         session_id: String,
         path: String,
         #[serde(default)]
@@ -724,96 +549,61 @@ pub enum Command {
     },
     #[serde(rename = "canvas.document")]
     CanvasDocument {
-        #[serde(rename = "requestId")]
         request_id: String,
-        #[serde(rename = "sessionId")]
         session_id: String,
         folder: String,
         arguments: Vec<String>,
     },
     #[serde(rename = "browser.status")]
-    BrowserStatus {
-        #[serde(rename = "requestId")]
-        request_id: String,
-    },
+    BrowserStatus { request_id: String },
     #[serde(rename = "browser.copy")]
     BrowserCopy {
-        #[serde(rename = "requestId")]
         request_id: String,
         name: String,
         scope: BrowserCopyScope,
     },
     #[serde(rename = "browser.forget")]
-    BrowserForget {
-        #[serde(rename = "requestId")]
-        request_id: String,
-    },
+    BrowserForget { request_id: String },
     #[serde(rename = "browser.clear")]
-    BrowserClear {
-        #[serde(rename = "requestId")]
-        request_id: String,
-    },
+    BrowserClear { request_id: String },
     #[serde(rename = "browser.get")]
-    BrowserGet {
-        #[serde(rename = "requestId")]
-        request_id: String,
-    },
+    BrowserGet { request_id: String },
     #[serde(rename = "browser.set")]
     BrowserSet {
-        #[serde(rename = "requestId")]
         request_id: String,
-        #[serde(rename = "formPredictions")]
         form_predictions: bool,
-        #[serde(rename = "crossSiteCookies")]
         cross_site_cookies: bool,
         adblock: bool,
-        #[serde(rename = "excludedHosts")]
         excluded_hosts: Vec<String>,
     },
     #[serde(rename = "screen.status")]
-    ScreenStatus {
-        #[serde(rename = "requestId")]
-        request_id: String,
-    },
+    ScreenStatus { request_id: String },
     #[serde(rename = "screen.allow")]
-    ScreenAllow {
-        #[serde(rename = "requestId")]
-        request_id: String,
-        allowed: bool,
-    },
+    ScreenAllow { request_id: String, allowed: bool },
     #[serde(rename = "document.open")]
     DocumentOpen {
-        #[serde(rename = "requestId")]
         request_id: String,
-        #[serde(rename = "sessionId")]
         session_id: String,
         pipe: String,
         key: String,
     },
     #[serde(rename = "document.send")]
     DocumentSend {
-        #[serde(rename = "requestId")]
         request_id: String,
         pipe: String,
         more: bool,
         data: String,
     },
     #[serde(rename = "document.close")]
-    DocumentClose {
-        #[serde(rename = "requestId")]
-        request_id: String,
-        pipe: String,
-    },
+    DocumentClose { request_id: String, pipe: String },
     #[serde(rename = "chat.send")]
     ChatSend {
-        #[serde(rename = "requestId")]
         request_id: String,
         pipe: String,
-        #[serde(rename = "messageId")]
         message_id: String,
         destination: String,
         text: String,
-        #[serde(rename = "promptFor", default, skip_serializing_if = "Option::is_none")]
+        #[serde(default, skip_serializing_if = "Option::is_none")]
         prompt_for: Option<PromptRecipient>,
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         literal: bool,
@@ -824,14 +614,13 @@ pub enum Command {
     },
     #[serde(rename = "chat.picture")]
     ChatPicture {
-        #[serde(rename = "requestId")]
         request_id: String,
         pipe: String,
         name: String,
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         small: bool,
     },
-    #[serde(rename = "chat.saveDraft", rename_all = "camelCase")]
+    #[serde(rename = "chat.saveDraft")]
     SaveDraft {
         request_id: String,
         session_id: String,
@@ -840,7 +629,7 @@ pub enum Command {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         expected: Option<ChatDraft>,
     },
-    #[serde(rename = "chat.appendDraft", rename_all = "camelCase")]
+    #[serde(rename = "chat.appendDraft")]
     AppendDraft {
         request_id: String,
         session_id: String,
@@ -849,263 +638,189 @@ pub enum Command {
     },
     #[serde(rename = "notes.send")]
     NotesSend {
-        #[serde(rename = "requestId")]
         request_id: String,
         notebook: u64,
         frame: String,
     },
     #[serde(rename = "project.show")]
     ShowProject {
-        #[serde(rename = "requestId")]
         request_id: String,
-        #[serde(rename = "projectId")]
         project_id: String,
     },
     #[serde(rename = "project.list")]
-    ListProjects {
-        #[serde(rename = "requestId")]
-        request_id: String,
-    },
+    ListProjects { request_id: String },
     #[serde(rename = "project.create")]
-    CreateProject {
-        #[serde(rename = "requestId")]
-        request_id: String,
-        name: String,
-    },
+    CreateProject { request_id: String, name: String },
     #[serde(rename = "project.rename")]
     RenameProject {
-        #[serde(rename = "requestId")]
         request_id: String,
-        #[serde(rename = "projectId")]
         project_id: String,
         name: String,
     },
     #[serde(rename = "project.delete")]
     DeleteProject {
-        #[serde(rename = "requestId")]
         request_id: String,
-        #[serde(rename = "projectId")]
         project_id: String,
     },
     #[serde(rename = "project.open")]
     OpenProject {
-        #[serde(rename = "requestId")]
         request_id: String,
-        #[serde(rename = "projectId")]
         project_id: String,
     },
     #[serde(rename = "project.seen")]
     SeeProject {
-        #[serde(rename = "requestId")]
         request_id: String,
-        #[serde(rename = "projectId")]
         project_id: String,
         position: u64,
         looking: bool,
     },
     #[serde(rename = "project.unread")]
     MarkProject {
-        #[serde(rename = "requestId")]
         request_id: String,
-        #[serde(rename = "projectId")]
         project_id: String,
         unread: bool,
     },
     #[serde(rename = "project.invite")]
     InviteProject {
-        #[serde(rename = "requestId")]
         request_id: String,
-        #[serde(rename = "projectId")]
         project_id: String,
-        #[serde(rename = "userId")]
         user_id: String,
     },
     #[serde(rename = "project.invitation.accept")]
     AcceptProject {
-        #[serde(rename = "requestId")]
         request_id: String,
-        #[serde(rename = "invitationId")]
         invitation_id: String,
     },
     #[serde(rename = "project.invitation.reject")]
     RejectProject {
-        #[serde(rename = "requestId")]
         request_id: String,
-        #[serde(rename = "invitationId")]
         invitation_id: String,
     },
     #[serde(rename = "project.removeMember")]
     RemoveProjectMember {
-        #[serde(rename = "requestId")]
         request_id: String,
-        #[serde(rename = "projectId")]
         project_id: String,
-        #[serde(rename = "userId")]
         user_id: String,
     },
     #[serde(rename = "project.leave")]
     LeaveProject {
-        #[serde(rename = "requestId")]
         request_id: String,
-        #[serde(rename = "projectId")]
         project_id: String,
     },
     #[serde(rename = "provider.discoverConversations")]
     DiscoverConversations {
-        #[serde(rename = "requestId")]
         request_id: String,
         provider: Provider,
-        #[serde(rename = "workingDirectory")]
         working_directory: Option<String>,
         #[serde(default)]
         cursor: Option<String>,
         #[serde(default)]
         limit: Option<usize>,
-        #[serde(rename = "maxBytes", default)]
+        #[serde(default)]
         max_bytes: Option<usize>,
     },
     #[serde(rename = "provider.readConversation")]
     ReadConversation {
-        #[serde(rename = "requestId")]
         request_id: String,
         provider: Provider,
-        #[serde(rename = "workingDirectory")]
         working_directory: String,
-        #[serde(rename = "nativeConversationId")]
         native_conversation_id: String,
-        #[serde(rename = "beforeByte", default)]
+        #[serde(default)]
         before_byte: Option<u64>,
         #[serde(default)]
         limit: Option<usize>,
-        #[serde(rename = "maxBytes", default)]
+        #[serde(default)]
         max_bytes: Option<usize>,
     },
     #[serde(rename = "provider.inspect")]
     InspectProvider {
-        #[serde(rename = "requestId")]
         request_id: String,
         provider: Provider,
-        #[serde(rename = "workingDirectory", default)]
+        #[serde(default)]
         working_directory: Option<String>,
     },
     #[serde(rename = "provider.agents")]
-    InspectAgents {
-        #[serde(rename = "requestId")]
-        request_id: String,
-    },
+    InspectAgents { request_id: String },
     #[serde(rename = "provider.agentModels")]
     InspectAgentModels {
-        #[serde(rename = "requestId")]
         request_id: String,
         agent: Agent,
         #[serde(default)]
         ask: bool,
     },
     #[serde(rename = "provider.usage")]
-    InspectUsage {
-        #[serde(rename = "requestId")]
-        request_id: String,
-    },
+    InspectUsage { request_id: String },
     #[serde(rename = "provider.agentUpdates")]
     InspectAgentUpdates {
-        #[serde(rename = "requestId")]
         request_id: String,
         #[serde(default)]
         force: bool,
     },
     #[serde(rename = "provider.installAgent")]
-    InstallAgent {
-        #[serde(rename = "requestId")]
-        request_id: String,
-        agent: Agent,
-    },
+    InstallAgent { request_id: String, agent: Agent },
     #[serde(rename = "provider.updateAgent")]
-    UpdateAgent {
-        #[serde(rename = "requestId")]
-        request_id: String,
-        agent: Agent,
-    },
+    UpdateAgent { request_id: String, agent: Agent },
     #[serde(rename = "provider.agentTasks")]
     InspectAgentTasks {
-        #[serde(rename = "requestId")]
         request_id: String,
         #[serde(default)]
         after: Option<u64>,
     },
     #[serde(rename = "provider.addAccount")]
     AddAgentAccount {
-        #[serde(rename = "requestId")]
         request_id: String,
         agent: Agent,
         name: String,
     },
     #[serde(rename = "provider.choose")]
     ChooseAgent {
-        #[serde(rename = "requestId")]
         request_id: String,
         change: AgentChoiceChange,
     },
     #[serde(rename = "folders.list")]
     ListFolders {
-        #[serde(rename = "requestId")]
         request_id: String,
         #[serde(default)]
         path: Option<String>,
     },
     #[serde(rename = "power.sleep")]
-    Sleep {
-        #[serde(rename = "requestId")]
-        request_id: String,
-    },
+    Sleep { request_id: String },
     #[serde(rename = "power.keepAwake")]
     KeepAwake {
-        #[serde(rename = "requestId")]
         request_id: String,
-        #[serde(rename = "keepAwake")]
         keep_awake: KeepAwake,
     },
     #[serde(rename = "power.wake")]
     Wake {
-        #[serde(rename = "requestId")]
         request_id: String,
-        #[serde(rename = "deviceId")]
         device_id: String,
     },
     #[serde(rename = "power.test")]
     TestWake {
-        #[serde(rename = "requestId")]
         request_id: String,
-        #[serde(rename = "deviceId")]
         device_id: String,
     },
     #[serde(rename = "power.describe")]
-    DescribeWake {
-        #[serde(rename = "requestId")]
-        request_id: String,
-    },
+    DescribeWake { request_id: String },
     #[serde(rename = "power.signal")]
     SignalWake {
-        #[serde(rename = "requestId")]
         request_id: String,
         sleeper: WakeDetails,
     },
     #[serde(rename = "power.tested")]
     RecordWakeTest {
-        #[serde(rename = "requestId")]
         request_id: String,
         hardware: String,
         woke: bool,
     },
     #[serde(rename = "repositories.list")]
     ListRepositories {
-        #[serde(rename = "requestId")]
         request_id: String,
-        #[serde(rename = "projectId", default)]
+        #[serde(default)]
         project_id: Option<String>,
     },
     #[serde(rename = "dosi.send")]
     DosiSend {
-        #[serde(rename = "requestId")]
         request_id: String,
         text: String,
         #[serde(default)]
@@ -1118,28 +833,20 @@ pub enum Command {
         files: Vec<String>,
     },
     #[serde(rename = "dosi.stop")]
-    DosiStop {
-        #[serde(rename = "requestId")]
-        request_id: String,
-    },
+    DosiStop { request_id: String },
     #[serde(rename = "dosi.unqueue")]
     DosiUnqueue {
-        #[serde(rename = "requestId")]
         request_id: String,
-        #[serde(rename = "queuedId")]
         queued_id: String,
     },
     #[serde(rename = "dosi.answer")]
     DosiAnswer {
-        #[serde(rename = "requestId")]
         request_id: String,
-        #[serde(rename = "itemId")]
         item_id: String,
         choices: Vec<String>,
     },
     #[serde(rename = "dosi.ask")]
     DosiAsk {
-        #[serde(rename = "requestId")]
         request_id: String,
         token: String,
         question: String,
@@ -1152,21 +859,11 @@ pub enum Command {
         terminal: Option<String>,
     },
     #[serde(rename = "dosi.search")]
-    DosiSearch {
-        #[serde(rename = "requestId")]
-        request_id: String,
-        words: String,
-    },
+    DosiSearch { request_id: String, words: String },
     #[serde(rename = "dosi.read")]
-    DosiRead {
-        #[serde(rename = "requestId")]
-        request_id: String,
-        #[serde(rename = "itemId")]
-        item_id: String,
-    },
+    DosiRead { request_id: String, item_id: String },
     #[serde(rename = "meeting.control")]
     MeetingControl {
-        #[serde(rename = "requestId")]
         request_id: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         target: Option<MeetingTarget>,
@@ -1174,26 +871,22 @@ pub enum Command {
     },
     #[serde(rename = "meeting.reply")]
     MeetingReply {
-        #[serde(rename = "requestId")]
         request_id: String,
         ticket: String,
         report: MeetingReport,
     },
     #[serde(rename = "meeting.start")]
     MeetingStart {
-        #[serde(rename = "requestId")]
         request_id: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         target: Option<MeetingTarget>,
         source: String,
-        #[serde(rename = "utcOffsetMinutes")]
         utc_offset_minutes: i16,
         notes: bool,
         room: bool,
     },
     #[serde(rename = "meeting.heard")]
     MeetingHeard {
-        #[serde(rename = "requestId")]
         request_id: String,
         call: String,
         side: ListenSide,
@@ -1202,79 +895,53 @@ pub enum Command {
     },
     #[serde(rename = "meeting.stop")]
     MeetingStop {
-        #[serde(rename = "requestId")]
         request_id: String,
         call: String,
         #[serde(default)]
         incomplete: bool,
     },
     #[serde(rename = "dosi.new")]
-    DosiNew {
-        #[serde(rename = "requestId")]
-        request_id: String,
-    },
+    DosiNew { request_id: String },
     #[serde(rename = "dosi.use")]
-    DosiUse {
-        #[serde(rename = "requestId")]
-        request_id: String,
-        on: bool,
-    },
+    DosiUse { request_id: String, on: bool },
     #[serde(rename = "dosi.setup")]
     DosiConfigure {
-        #[serde(rename = "requestId")]
         request_id: String,
         change: AgentChoiceChange,
     },
     #[serde(rename = "dosi.instructions.read")]
-    DosiReadInstructions {
-        #[serde(rename = "requestId")]
-        request_id: String,
-    },
+    DosiReadInstructions { request_id: String },
     #[serde(rename = "dosi.instructions.write")]
     DosiWriteInstructions {
-        #[serde(rename = "requestId")]
         request_id: String,
-        #[serde(rename = "expectedRevision")]
         expected_revision: String,
         #[serde(default)]
         text: Option<String>,
     },
     #[serde(rename = "dosi.memory.read")]
-    DosiReadMemory {
-        #[serde(rename = "requestId")]
-        request_id: String,
-    },
+    DosiReadMemory { request_id: String },
     #[serde(rename = "dosi.memory.write")]
     DosiWriteMemory {
-        #[serde(rename = "requestId")]
         request_id: String,
-        #[serde(rename = "expectedRevision")]
         expected_revision: String,
         #[serde(default)]
         text: Option<String>,
     },
     #[serde(rename = "dosi.history")]
-    DosiHistory {
-        #[serde(rename = "requestId")]
-        request_id: String,
-        before: String,
-    },
+    DosiHistory { request_id: String, before: String },
     #[serde(rename = "dosi.live")]
     DosiLive {
-        #[serde(rename = "requestId")]
         request_id: String,
         #[serde(default)]
         after: Option<u64>,
     },
     #[serde(rename = "dosi.warm")]
     DosiWarm {
-        #[serde(rename = "requestId")]
         request_id: String,
         conversation: String,
     },
     #[serde(rename = "speech.save")]
     SpeechSave {
-        #[serde(rename = "requestId")]
         request_id: String,
         revision: u64,
         enabled: bool,
@@ -1287,7 +954,6 @@ pub enum Command {
     },
     #[serde(rename = "speech.open")]
     SpeechOpen {
-        #[serde(rename = "requestId")]
         request_id: String,
         revision: u64,
         stream: String,
@@ -1295,14 +961,12 @@ pub enum Command {
     },
     #[serde(rename = "speech.feed")]
     SpeechFeed {
-        #[serde(rename = "requestId")]
         request_id: String,
         stream: String,
         feed: crate::speech::Feed,
     },
     #[serde(rename = "talk.start")]
     TalkStart {
-        #[serde(rename = "requestId")]
         request_id: String,
         #[serde(default)]
         device: Option<String>,
@@ -1314,44 +978,33 @@ pub enum Command {
     },
     #[serde(rename = "talk.stop")]
     TalkStop {
-        #[serde(rename = "requestId")]
         request_id: String,
         #[serde(default)]
         cue: bool,
     },
     #[serde(rename = "session.resize")]
+    #[request_in(identity)]
     Resize {
-        #[serde(rename = "sessionId")]
         session_id: String,
         #[serde(flatten)]
         identity: ResizeIdentity,
     },
     #[serde(rename = "session.focus")]
     Focus {
-        #[serde(rename = "requestId")]
         request_id: String,
-        #[serde(rename = "sessionId")]
         session_id: String,
-        #[serde(rename = "expectedRuntimeIncarnationId")]
         expected_runtime_incarnation_id: String,
-        #[serde(rename = "clientId")]
         client_id: String,
-        #[serde(rename = "subscriptionGeneration")]
         subscription_generation: u64,
         #[serde(default)]
         returning: bool,
     },
     #[serde(rename = "session.blur")]
     Blur {
-        #[serde(rename = "sessionId")]
         session_id: String,
-        #[serde(rename = "expectedRuntimeIncarnationId")]
         expected_runtime_incarnation_id: String,
-        #[serde(rename = "clientId")]
         client_id: String,
-        #[serde(rename = "subscriptionGeneration")]
         subscription_generation: u64,
-        #[serde(rename = "requestId")]
         request_id: String,
     },
 }
@@ -1645,7 +1298,7 @@ pub enum TalkPhase {
     Speaking,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
+#[derive(Debug, Clone, Serialize, Deserialize, specta::Type, kodosi_protocol_derive::Event)]
 #[serde(tag = "type", rename_all_fields = "camelCase", deny_unknown_fields)]
 pub enum EventBody {
     #[serde(rename = "system.ready")]
@@ -2748,159 +2401,8 @@ impl EventBody {
         serde_json::from_value(value).map_err(Error::from)
     }
 
-    pub fn request_id(&self) -> Option<&str> {
-        match self {
-            Self::AuthDeviceCode { request_id, .. }
-            | Self::AuthBrowser { request_id, .. }
-            | Self::AuthDeletionPending { request_id, .. }
-            | Self::AuthResult { request_id, .. }
-            | Self::AuthError { request_id, .. }
-            | Self::ConnectionResult { request_id, .. }
-            | Self::ConnectionError { request_id, .. }
-            | Self::AppResult { request_id, .. }
-            | Self::AppError { request_id, .. }
-            | Self::FriendsResult { request_id, .. }
-            | Self::FriendsError { request_id, .. }
-            | Self::DevicesResult { request_id, .. }
-            | Self::DevicesError { request_id, .. }
-            | Self::PushResult { request_id, .. }
-            | Self::PushError { request_id, .. }
-            | Self::SessionResult { request_id, .. }
-            | Self::SessionError { request_id, .. }
-            | Self::ProjectResult { request_id, .. }
-            | Self::ProjectError { request_id, .. }
-            | Self::SharingWaiting { request_id, .. }
-            | Self::SharingResult { request_id, .. }
-            | Self::SharingError { request_id, .. }
-            | Self::ProviderResult { request_id, .. }
-            | Self::ProviderError { request_id, .. }
-            | Self::FoldersResult { request_id, .. }
-            | Self::FoldersError { request_id, .. }
-            | Self::DosiResult { request_id, .. }
-            | Self::DosiError { request_id, .. }
-            | Self::MeetingResult { request_id, .. }
-            | Self::MeetingError { request_id, .. }
-            | Self::SpeechResult { request_id, .. }
-            | Self::SpeechError { request_id, .. }
-            | Self::TalkResult { request_id, .. }
-            | Self::TalkError { request_id, .. }
-            | Self::CanvasResult { request_id, .. }
-            | Self::CanvasError { request_id, .. }
-            | Self::BrowserResult { request_id, .. }
-            | Self::BrowserError { request_id, .. }
-            | Self::ScreenResult { request_id, .. }
-            | Self::ScreenError { request_id, .. }
-            | Self::DocumentResult { request_id, .. }
-            | Self::DocumentError { request_id, .. }
-            | Self::ChatResult { request_id, .. }
-            | Self::ChatError { request_id, .. }
-            | Self::PowerResult { request_id, .. }
-            | Self::PowerError { request_id, .. }
-            | Self::RepositoriesResult { request_id, .. }
-            | Self::RepositoriesError { request_id, .. } => Some(request_id),
-            _ => None,
-        }
-    }
-
     pub fn is_answer(&self) -> bool {
         self.request_id().is_some() && is_final(self.kind())
-    }
-
-    pub const fn kind(&self) -> &'static str {
-        match self {
-            Self::SystemReady { .. } => "system.ready",
-            Self::SystemUpdateRequired {} => "system.updateRequired",
-            Self::SystemRestart { .. } => "system.restart",
-            Self::Connection { .. } => "connection.state",
-            Self::ConnectionResult { .. } => "connection.result",
-            Self::ConnectionError { .. } => "connection.error",
-            Self::AppResult { .. } => "app.result",
-            Self::AppError { .. } => "app.error",
-            Self::AuthReady { .. } => "auth.ready",
-            Self::AuthRequired { .. } => "auth.required",
-            Self::AuthRestoring { .. } => "auth.restoring",
-            Self::AuthDeviceCode { .. } => "auth.device_code",
-            Self::AuthBrowser { .. } => "auth.browser",
-            Self::AuthFinalizing {} => "auth.finalizing",
-            Self::AuthDeletionPending { .. } => "auth.deletion_pending",
-            Self::AuthResult { .. } => "auth.result",
-            Self::AuthError { .. } => "auth.error",
-            Self::FriendsSnapshot { .. } => "friends.snapshot",
-            Self::FriendsResult { .. } => "friends.result",
-            Self::FriendsError { .. } => "friends.error",
-            Self::DevicesList { .. } => "devices.list",
-            Self::DevicesHosts { .. } => "devices.hosts",
-            Self::DeviceLinksSnapshot { .. } => "devices.link.snapshot",
-            Self::DeviceLinkResolved { .. } => "devices.link.resolved",
-            Self::DeviceLinkSelfResolved { .. } => "devices.link.selfResolved",
-            Self::DeviceLinkOfferResolved { .. } => "devices.link.offerResolved",
-            Self::DevicesResult { .. } => "devices.result",
-            Self::DevicesError { .. } => "devices.error",
-            Self::PushResult { .. } => "push.result",
-            Self::PushError { .. } => "push.error",
-            Self::SessionsSnapshot { .. } => "sessions.snapshot",
-            Self::SessionShow { .. } => "session.show",
-            Self::SessionNotice { .. } => "session.notice",
-            Self::SessionFile { .. } => "session.file",
-            Self::SessionResult { .. } => "session.result",
-            Self::SessionError { .. } => "session.error",
-            Self::ProjectSnapshot { .. } => "project.snapshot",
-            Self::ProjectsSnapshot { .. } => "projects.snapshot",
-            Self::ProjectResult { .. } => "project.result",
-            Self::ProjectError { .. } => "project.error",
-            Self::SharingApproval { .. } => "sharing.approval",
-            Self::SharingApprovalEnded { .. } => "sharing.approvalEnded",
-            Self::SharingWaiting { .. } => "sharing.waiting",
-            Self::SharingResult { .. } => "sharing.result",
-            Self::SharingError { .. } => "sharing.error",
-            Self::ProviderResult { .. } => "provider.result",
-            Self::ProviderError { .. } => "provider.error",
-            Self::FoldersResult { .. } => "folders.result",
-            Self::FoldersError { .. } => "folders.error",
-            Self::PowerState { .. } => "power.state",
-            Self::PowerResult { .. } => "power.result",
-            Self::PowerError { .. } => "power.error",
-            Self::RepositoriesResult { .. } => "repositories.result",
-            Self::RepositoriesError { .. } => "repositories.error",
-            Self::ProjectShow { .. } => "project.show",
-            Self::DosiSnapshot { .. } => "dosi.snapshot",
-            Self::DosiItem { .. } => "dosi.item",
-            Self::DosiCanvases { .. } => "dosi.canvases",
-            Self::DosiResult { .. } => "dosi.result",
-            Self::DosiError { .. } => "dosi.error",
-            Self::MeetingRequest { .. } => "meeting.request",
-            Self::MeetingState { .. } => "meeting.state",
-            Self::MeetingNotice { .. } => "meeting.notice",
-            Self::MeetingResult { .. } => "meeting.result",
-            Self::MeetingError { .. } => "meeting.error",
-            Self::SpeechState { .. } => "speech.state",
-            Self::SpeechFrame { .. } => "speech.frame",
-            Self::SpeechResult { .. } => "speech.result",
-            Self::SpeechError { .. } => "speech.error",
-            Self::TalkState { .. } => "talk.state",
-            Self::TalkFinish { .. } => "talk.finish",
-            Self::TalkResult { .. } => "talk.result",
-            Self::TalkError { .. } => "talk.error",
-            Self::CanvasResult { .. } => "canvas.result",
-            Self::CanvasError { .. } => "canvas.error",
-            Self::BrowserResult { .. } => "browser.result",
-            Self::BrowserError { .. } => "browser.error",
-            Self::ScreenResult { .. } => "screen.result",
-            Self::ScreenError { .. } => "screen.error",
-            Self::DocumentResult { .. } => "document.result",
-            Self::DocumentError { .. } => "document.error",
-            Self::DocumentOpened { .. } => "document.opened",
-            Self::DocumentLost { .. } => "document.lost",
-            Self::DocumentFrame { .. } => "document.frame",
-            Self::DocumentClosed { .. } => "document.closed",
-            Self::ChatResult { .. } => "chat.result",
-            Self::ChatError { .. } => "chat.error",
-            Self::NotesFrame { .. } => "notes.frame",
-            Self::NotesState { .. } => "notes.state",
-            Self::TerminalBell { .. } => "term.bell",
-            Self::TerminalAttention { .. } => "term.attention",
-            Self::TerminalNotification { .. } => "term.notification",
-        }
     }
 }
 
@@ -2962,164 +2464,6 @@ impl Command {
         ) || matches!(self, Self::DocumentOpen { key, .. } if key == crate::desktop::WINDOW_PIPE)
     }
 
-    pub fn operation(&self) -> &'static str {
-        match self {
-            Self::Login { .. } => "auth.login.start",
-            Self::FinishLogin { .. } => "auth.login.finish",
-            Self::CancelLogin { .. } => "auth.login.cancel",
-            Self::Logout { .. } => "auth.logout",
-            Self::DeleteAccount { .. } => "auth.deleteAccount",
-            Self::CancelDeleteAccount { .. } => "auth.deleteAccount.cancel",
-            Self::RefreshAuth { .. } => "auth.refresh",
-            Self::RefreshDevices { .. } => "devices.refresh",
-            Self::RetryConnection { .. } => "connection.retry",
-            Self::RevokeDevice { .. } => "devices.revoke",
-            Self::CheckDevice { .. } => "devices.link.check",
-            Self::ApproveDevice { .. } => "devices.link.approve",
-            Self::LinkDevice { .. } => "devices.link.startSelf",
-            Self::CancelDeviceLink { .. } => "devices.link.cancelSelf",
-            Self::OfferDevice { .. } => "devices.link.offer",
-            Self::CancelDeviceOffer { .. } => "devices.link.offer.cancel",
-            Self::ResetDevices { .. } => "devices.reset",
-            Self::CancelReset { .. } => "devices.reset.cancel",
-            Self::CreateRecoveryKey { .. } => "devices.recovery.create",
-            Self::UseRecoveryKey { .. } => "devices.recovery.use",
-            Self::RegisterPush { .. } => "push.register",
-            Self::UnregisterPush { .. } => "push.unregister",
-            Self::RefreshFriends { .. } => "friends.refresh",
-            Self::Befriend { .. } => "friends.befriend",
-            Self::AcceptFriend { .. } => "friends.request.accept",
-            Self::RejectFriend { .. } => "friends.request.reject",
-            Self::CancelFriend { .. } => "friends.request.cancel",
-            Self::RemoveFriend { .. } => "friends.remove",
-            Self::BlockFriend { .. } => "friends.block",
-            Self::UnblockFriend { .. } => "friends.unblock",
-            Self::ReportFriend { .. } => "friends.report",
-            Self::TrustFriend { .. } => "friends.identity.trust",
-            Self::VerifyFriend { .. } => "friends.verify",
-            Self::FriendInvite { .. } => "friends.invite",
-            Self::ListSessions { .. } => "session.list",
-            Self::RestoreSessions { .. } => "session.restore",
-            Self::ListSessionDetails { .. } => "session.details",
-            Self::SuggestBranch { .. } => "session.suggestBranch",
-            Self::CreateSession { .. } => "session.create",
-            Self::RenameSession { .. } => "session.rename",
-            Self::CloseSession { .. } => "session.close",
-            Self::InterruptSession { .. } => "session.interrupt",
-            Self::ContinueSession { .. } => "session.continue",
-            Self::ShowChanges { .. } => "session.changes",
-            Self::RunInSession { .. } => "session.run",
-            Self::Input { .. } => "session.input",
-            Self::Paste { .. } => "session.paste",
-            Self::Message { .. } => "session.message",
-            Self::ChangeAgent { .. } => "session.agent",
-            Self::Visible { .. } => "session.visible",
-            Self::Presence { .. } => "app.presence",
-            Self::Lifecycle { .. } => "app.lifecycle",
-            Self::NetworkChanged { .. } => "app.network",
-            Self::Resync { .. } => "app.resync",
-            Self::Look { .. } => "app.look",
-            Self::Read { .. } => "session.read",
-            Self::Show { .. } => "session.show",
-            Self::OpenRemote { .. } => "session.openRemote",
-            Self::DisconnectRemote { .. } => "session.disconnect",
-            Self::ShareSession { .. } => "session.share",
-            Self::LeaveSession { .. } => "session.leave",
-            Self::HideSession { .. } => "session.hide",
-            Self::PickFace { .. } => "session.face",
-            Self::ArrangeSessions { .. } => "session.arrange",
-            Self::MarkSession { .. } => "session.unread",
-            Self::AttachSession { .. } => "session.attachProject",
-            Self::AnswerSharing { .. } => "sharing.answer",
-            Self::ActInProject { .. } => "project.act",
-            Self::CanvasShow { .. } => "canvas.show",
-            Self::CanvasBrowse { .. } => "canvas.browser",
-            Self::CanvasDesktop { .. } => "canvas.desktop",
-            Self::CanvasAsk { .. } => "canvas.request",
-            Self::CanvasAttach { .. } => "canvas.attach",
-            Self::CanvasDocument { .. } => "canvas.document",
-            Self::BrowserStatus { .. } => "browser.status",
-            Self::BrowserCopy { .. } => "browser.copy",
-            Self::BrowserForget { .. } => "browser.forget",
-            Self::BrowserClear { .. } => "browser.clear",
-            Self::BrowserGet { .. } => "browser.get",
-            Self::BrowserSet { .. } => "browser.set",
-            Self::ScreenStatus { .. } => "screen.status",
-            Self::ScreenAllow { .. } => "screen.allow",
-            Self::DocumentOpen { .. } => "document.open",
-            Self::DocumentSend { .. } => "document.send",
-            Self::DocumentClose { .. } => "document.close",
-            Self::ChatSend { .. } => "chat.send",
-            Self::ChatPicture { .. } => "chat.picture",
-            Self::SaveDraft { .. } => "chat.saveDraft",
-            Self::AppendDraft { .. } => "chat.appendDraft",
-            Self::NotesSend { .. } => "notes.send",
-            Self::ShowProject { .. } => "project.show",
-            Self::ListProjects { .. } => "project.list",
-            Self::CreateProject { .. } => "project.create",
-            Self::RenameProject { .. } => "project.rename",
-            Self::DeleteProject { .. } => "project.delete",
-            Self::SeeProject { .. } => "project.seen",
-            Self::MarkProject { .. } => "project.unread",
-            Self::OpenProject { .. } => "project.open",
-            Self::InviteProject { .. } => "project.invite",
-            Self::AcceptProject { .. } => "project.invitation.accept",
-            Self::RejectProject { .. } => "project.invitation.reject",
-            Self::RemoveProjectMember { .. } => "project.removeMember",
-            Self::LeaveProject { .. } => "project.leave",
-            Self::DiscoverConversations { .. } => "provider.discoverConversations",
-            Self::ReadConversation { .. } => "provider.readConversation",
-            Self::InspectProvider { .. } => "provider.inspect",
-            Self::InspectAgents { .. } => "provider.agents",
-            Self::InspectAgentModels { .. } => "provider.agentModels",
-            Self::InspectUsage { .. } => "provider.usage",
-            Self::InspectAgentUpdates { .. } => "provider.agentUpdates",
-            Self::InstallAgent { .. } => "provider.installAgent",
-            Self::UpdateAgent { .. } => "provider.updateAgent",
-            Self::InspectAgentTasks { .. } => "provider.agentTasks",
-            Self::AddAgentAccount { .. } => "provider.addAccount",
-            Self::ChooseAgent { .. } => "provider.choose",
-            Self::ListFolders { .. } => "folders.list",
-            Self::Sleep { .. } => "power.sleep",
-            Self::KeepAwake { .. } => "power.keepAwake",
-            Self::Wake { .. } => "power.wake",
-            Self::TestWake { .. } => "power.test",
-            Self::DescribeWake { .. } => "power.describe",
-            Self::SignalWake { .. } => "power.signal",
-            Self::RecordWakeTest { .. } => "power.tested",
-            Self::ListRepositories { .. } => "repositories.list",
-            Self::DosiSend { .. } => "dosi.send",
-            Self::DosiStop { .. } => "dosi.stop",
-            Self::DosiUnqueue { .. } => "dosi.unqueue",
-            Self::DosiAnswer { .. } => "dosi.answer",
-            Self::DosiAsk { .. } => "dosi.ask",
-            Self::DosiSearch { .. } => "dosi.search",
-            Self::DosiRead { .. } => "dosi.read",
-            Self::MeetingControl { .. } => "meeting.control",
-            Self::MeetingReply { .. } => "meeting.reply",
-            Self::MeetingStart { .. } => "meeting.start",
-            Self::MeetingHeard { .. } => "meeting.heard",
-            Self::MeetingStop { .. } => "meeting.stop",
-            Self::DosiNew { .. } => "dosi.new",
-            Self::DosiUse { .. } => "dosi.use",
-            Self::DosiConfigure { .. } => "dosi.setup",
-            Self::DosiReadInstructions { .. } => "dosi.instructions.read",
-            Self::DosiWriteInstructions { .. } => "dosi.instructions.write",
-            Self::DosiReadMemory { .. } => "dosi.memory.read",
-            Self::DosiWriteMemory { .. } => "dosi.memory.write",
-            Self::DosiHistory { .. } => "dosi.history",
-            Self::DosiLive { .. } => "dosi.live",
-            Self::DosiWarm { .. } => "dosi.warm",
-            Self::TalkStart { .. } => "talk.start",
-            Self::SpeechSave { .. } => "speech.save",
-            Self::SpeechOpen { .. } => "speech.open",
-            Self::SpeechFeed { .. } => "speech.feed",
-            Self::TalkStop { .. } => "talk.stop",
-            Self::Resize { .. } => "session.resize",
-            Self::Focus { .. } => "session.focus",
-            Self::Blur { .. } => "session.blur",
-        }
-    }
     pub const fn is_dosi(&self) -> bool {
         matches!(
             self,
@@ -3190,164 +2534,6 @@ impl Command {
         )
     }
 
-    pub fn request_id(&self) -> &str {
-        match self {
-            Self::Resize { identity, .. } => &identity.request_id,
-            Self::Login { request_id, .. }
-            | Self::FinishLogin { request_id, .. }
-            | Self::CancelLogin { request_id }
-            | Self::Logout { request_id }
-            | Self::DeleteAccount { request_id }
-            | Self::CancelDeleteAccount { request_id }
-            | Self::RefreshAuth { request_id }
-            | Self::RefreshDevices { request_id }
-            | Self::RetryConnection { request_id }
-            | Self::RevokeDevice { request_id, .. }
-            | Self::CheckDevice { request_id, .. }
-            | Self::ApproveDevice { request_id, .. }
-            | Self::LinkDevice { request_id, .. }
-            | Self::CancelDeviceLink { request_id }
-            | Self::OfferDevice { request_id }
-            | Self::CancelDeviceOffer { request_id }
-            | Self::ResetDevices { request_id }
-            | Self::CancelReset { request_id, .. }
-            | Self::CreateRecoveryKey { request_id }
-            | Self::UseRecoveryKey { request_id, .. }
-            | Self::RegisterPush { request_id, .. }
-            | Self::UnregisterPush { request_id }
-            | Self::RefreshFriends { request_id }
-            | Self::Befriend { request_id, .. }
-            | Self::AcceptFriend { request_id, .. }
-            | Self::RejectFriend { request_id, .. }
-            | Self::CancelFriend { request_id, .. }
-            | Self::RemoveFriend { request_id, .. }
-            | Self::BlockFriend { request_id, .. }
-            | Self::UnblockFriend { request_id, .. }
-            | Self::ReportFriend { request_id, .. }
-            | Self::TrustFriend { request_id, .. }
-            | Self::VerifyFriend { request_id, .. }
-            | Self::FriendInvite { request_id }
-            | Self::ListSessions { request_id }
-            | Self::RestoreSessions { request_id }
-            | Self::ListSessionDetails { request_id, .. }
-            | Self::SuggestBranch { request_id }
-            | Self::CreateSession { request_id, .. }
-            | Self::RenameSession { request_id, .. }
-            | Self::CloseSession { request_id, .. }
-            | Self::InterruptSession { request_id, .. }
-            | Self::ContinueSession { request_id, .. }
-            | Self::ShowChanges { request_id, .. }
-            | Self::RunInSession { request_id, .. }
-            | Self::Input { request_id, .. }
-            | Self::Paste { request_id, .. }
-            | Self::Message { request_id, .. }
-            | Self::ChangeAgent { request_id, .. }
-            | Self::Visible { request_id, .. }
-            | Self::Presence { request_id, .. }
-            | Self::Lifecycle { request_id, .. }
-            | Self::NetworkChanged { request_id }
-            | Self::Resync { request_id }
-            | Self::Look { request_id, .. }
-            | Self::Read { request_id, .. }
-            | Self::Show { request_id, .. }
-            | Self::OpenRemote { request_id, .. }
-            | Self::DisconnectRemote { request_id, .. }
-            | Self::ShareSession { request_id, .. }
-            | Self::LeaveSession { request_id, .. }
-            | Self::HideSession { request_id, .. }
-            | Self::PickFace { request_id, .. }
-            | Self::ArrangeSessions { request_id, .. }
-            | Self::MarkSession { request_id, .. }
-            | Self::AttachSession { request_id, .. }
-            | Self::AnswerSharing { request_id, .. }
-            | Self::ActInProject { request_id, .. }
-            | Self::CanvasShow { request_id, .. }
-            | Self::CanvasBrowse { request_id, .. }
-            | Self::CanvasDesktop { request_id, .. }
-            | Self::CanvasAsk { request_id, .. }
-            | Self::CanvasAttach { request_id, .. }
-            | Self::CanvasDocument { request_id, .. }
-            | Self::BrowserStatus { request_id }
-            | Self::BrowserCopy { request_id, .. }
-            | Self::BrowserForget { request_id }
-            | Self::BrowserClear { request_id }
-            | Self::BrowserGet { request_id }
-            | Self::BrowserSet { request_id, .. }
-            | Self::ScreenStatus { request_id }
-            | Self::ScreenAllow { request_id, .. }
-            | Self::DocumentOpen { request_id, .. }
-            | Self::DocumentSend { request_id, .. }
-            | Self::DocumentClose { request_id, .. }
-            | Self::ChatSend { request_id, .. }
-            | Self::ChatPicture { request_id, .. }
-            | Self::SaveDraft { request_id, .. }
-            | Self::AppendDraft { request_id, .. }
-            | Self::NotesSend { request_id, .. }
-            | Self::ListProjects { request_id }
-            | Self::ShowProject { request_id, .. }
-            | Self::CreateProject { request_id, .. }
-            | Self::RenameProject { request_id, .. }
-            | Self::DeleteProject { request_id, .. }
-            | Self::SeeProject { request_id, .. }
-            | Self::MarkProject { request_id, .. }
-            | Self::OpenProject { request_id, .. }
-            | Self::InviteProject { request_id, .. }
-            | Self::AcceptProject { request_id, .. }
-            | Self::RejectProject { request_id, .. }
-            | Self::RemoveProjectMember { request_id, .. }
-            | Self::LeaveProject { request_id, .. }
-            | Self::DiscoverConversations { request_id, .. }
-            | Self::ReadConversation { request_id, .. }
-            | Self::InspectProvider { request_id, .. }
-            | Self::InspectAgents { request_id }
-            | Self::InspectAgentModels { request_id, .. }
-            | Self::InspectUsage { request_id }
-            | Self::InspectAgentUpdates { request_id, .. }
-            | Self::InstallAgent { request_id, .. }
-            | Self::UpdateAgent { request_id, .. }
-            | Self::InspectAgentTasks { request_id, .. }
-            | Self::AddAgentAccount { request_id, .. }
-            | Self::ChooseAgent { request_id, .. }
-            | Self::ListFolders { request_id, .. }
-            | Self::Sleep { request_id }
-            | Self::KeepAwake { request_id, .. }
-            | Self::Wake { request_id, .. }
-            | Self::TestWake { request_id, .. }
-            | Self::DescribeWake { request_id }
-            | Self::SignalWake { request_id, .. }
-            | Self::RecordWakeTest { request_id, .. }
-            | Self::ListRepositories { request_id, .. }
-            | Self::DosiSend { request_id, .. }
-            | Self::DosiStop { request_id }
-            | Self::DosiUnqueue { request_id, .. }
-            | Self::DosiAnswer { request_id, .. }
-            | Self::DosiAsk { request_id, .. }
-            | Self::DosiSearch { request_id, .. }
-            | Self::DosiRead { request_id, .. }
-            | Self::MeetingControl { request_id, .. }
-            | Self::MeetingReply { request_id, .. }
-            | Self::MeetingStart { request_id, .. }
-            | Self::MeetingHeard { request_id, .. }
-            | Self::MeetingStop { request_id, .. }
-            | Self::DosiNew { request_id }
-            | Self::DosiUse { request_id, .. }
-            | Self::DosiConfigure { request_id, .. }
-            | Self::DosiReadInstructions { request_id }
-            | Self::DosiWriteInstructions { request_id, .. }
-            | Self::DosiReadMemory { request_id }
-            | Self::DosiWriteMemory { request_id, .. }
-            | Self::DosiHistory { request_id, .. }
-            | Self::DosiLive { request_id, .. }
-            | Self::DosiWarm { request_id, .. }
-            | Self::TalkStart { request_id, .. }
-            | Self::SpeechSave { request_id, .. }
-            | Self::SpeechOpen { request_id, .. }
-            | Self::SpeechFeed { request_id, .. }
-            | Self::TalkStop { request_id, .. }
-            | Self::Focus { request_id, .. }
-            | Self::Blur { request_id, .. } => request_id,
-        }
-    }
     pub fn session_id(&self) -> Option<&str> {
         match self {
             Self::RenameSession { session_id, .. }

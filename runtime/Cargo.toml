@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/ghostty-vt", "crates/ghostty-vt-sys", "crates/kodosi-ffi-c", "crates/kodosi-os", "crates/kodosi-pty"]
+members = ["crates/ghostty-vt", "crates/ghostty-vt-sys", "crates/kodosi-ffi-c", "crates/kodosi-os", "crates/kodosi-pty", "crates/kodosi-protocol-derive"]
 resolver = "3"
 
 
@@ -74,6 +74,7 @@ talk = ["dep:ptts", "dep:rustfft", "dep:tract-onnx", "dep:xn"]
 host = ["desktop/client", "dep:clap", "dep:documents", "dep:documents-cli", "dep:fast_image_resize", "dep:httparse", "dep:image", "dep:kodosi-pty", "dep:libdeflater", "dep:rusqlite", "dep:same-file", "dep:screen", "dep:semver", "dep:serde_yaml", "dep:shared-browser", "dep:tar", "dep:tempfile", "pulldown-cmark/html", "shared-browser/host", "tokio/process", "tokio/signal"]
 
 [dependencies]
+kodosi-protocol-derive = { path = "crates/kodosi-protocol-derive" }
 desktop = { path = "../libs/desktop", features = ["schema"] }
 ghostty-vt = { path = "crates/ghostty-vt" }
 kodosi-os = { workspace = true }
