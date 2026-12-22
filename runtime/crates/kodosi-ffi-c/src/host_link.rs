@@ -1,3 +1,5 @@
+//! The way of a computer's app to its host, which is a process of its own and may start again.
+
 use std::{
     collections::VecDeque,
     path::{Path, PathBuf},
@@ -9,34 +11,34 @@ use kodosi_runtime::{
     protocol::ClientKind,
     text::Text,
 };
-use serde_json::{Value, json};
 use tokio::sync::{
     mpsc::{self, error::TrySendError},
     oneshot,
 };
 
-use super::pending::Pending;
-use super::{
-    Arc, Bytes, CommandEnvelope, Config, Duration, Error, Instance, KODOSI_FFI_BUSY, KODOSI_FFI_OK,
-    KODOSI_FFI_PAYLOAD_TOO_LARGE, KODOSI_FFI_RUNTIME_STOPPED, KODOSI_FFI_SESSION_NOT_FOUND,
-    KODOSI_FFI_TERMINAL_CHECKPOINT_REJECTED, KodosiStartFailure, Mutex, Ordering, State,
-    SubscriptionState, Uuid, code, lock, start_error, terminal, video,
-};
+use super::{pending::Pending, *};
 
 const COMMAND_QUEUE: usize = 128;
 const TERMINAL_QUEUE: usize = 64;
 const VIDEO_QUEUE: usize = 4;
 const RECONNECT_FIRST: Duration = Duration::from_millis(250);
 const RECONNECT_LAST: Duration = Duration::from_secs(30);
+
 fn lost() -> Text {
-    kodosi_runtime::text!(
-        "The Kodosi host stopped before it answered, and Kodosi did not send the request again."
-    )
+    text!("The Kodosi host stopped before it answered, and Kodosi did not send the request again.")
+}
+
+/// Hands something to a task that must not hold up the app.
+fn give<T>(queue: &mpsc::Sender<T>, item: T, closed: i32) -> Done {
+    queue.try_send(item).map_err(|error| match error {
+        TrySendError::Full(_) => KODOSI_FFI_BUSY,
+        TrySendError::Closed(_) => closed,
+    })
 }
 
 enum ToHost {
     Command(Box<CommandEnvelope>),
-    QuietStop(tokio::time::Instant, oneshot::Sender<bool>),
+    QuietStop(Instant, oneshot::Sender<bool>),
 }
 
 #[derive(Clone)]
@@ -69,15 +71,8 @@ struct Unacknowledged {
 }
 
 impl Link {
-    pub(super) async fn open(
-        config: &Config,
-    ) -> std::result::Result<(Self, Runner), Box<KodosiStartFailure>> {
-        let client = local_host::connect_or_start(&config.data_root, ClientKind::App)
-            .await
-            .map_err(|error| {
-                tracing::error!(%error, "could not reach the Kodosi host");
-                start_error(&error)
-            })?;
+    pub(super) async fn open(config: &Config) -> Result<(Self, Runner), Error> {
+        let client = local_host::connect_or_start(&config.data_root, ClientKind::App).await?;
         let (queue, receiver) = mpsc::channel(COMMAND_QUEUE);
         let link = Self {
             queue: Arc::new(Mutex::new(queue)),
@@ -95,7 +90,7 @@ impl Link {
 
     pub(super) async fn stop_if_quiet(&self) -> bool {
         let (reply, result) = oneshot::channel();
-        let deadline = tokio::time::Instant::now() + super::STOP_BUDGET;
+        let deadline = Instant::now() + STOP_BUDGET;
         if lock(&self.queue)
             .try_send(ToHost::QuietStop(deadline, reply))
             .is_err()
@@ -111,13 +106,10 @@ impl Link {
         accepted
     }
 
-    pub(super) fn command(&self, envelope: CommandEnvelope) -> i32 {
+    pub(super) fn command(&self, envelope: CommandEnvelope) -> Done {
         self.pending.submit(envelope, |command| {
-            match lock(&self.queue).try_send(ToHost::Command(Box::new(command))) {
-                Ok(()) => KODOSI_FFI_OK,
-                Err(TrySendError::Full(_)) => KODOSI_FFI_BUSY,
-                Err(TrySendError::Closed(_)) => KODOSI_FFI_RUNTIME_STOPPED,
-            }
+            let command = ToHost::Command(Box::new(command));
+            give(&lock(&self.queue), command, KODOSI_FFI_RUNTIME_STOPPED)
         })
     }
 
@@ -126,7 +118,7 @@ impl Link {
         instance: &Instance,
         session: Uuid,
         subscription: Arc<SubscriptionState>,
-    ) -> bool {
+    ) -> Done {
         let root = self.root.clone();
         let state = Arc::clone(&instance.state);
         instance.spawn(async move {
@@ -140,15 +132,13 @@ impl Link {
             state.remove(session, &subscription);
         })
     }
-}
 
-impl Link {
     pub(super) fn watch_video(
         &self,
         instance: &Instance,
         pipe: Uuid,
         watch: Arc<video::Watch>,
-    ) -> bool {
+    ) -> Done {
         let root = self.root.clone();
         let state = Arc::clone(&instance.state);
         instance.spawn(async move {
@@ -160,14 +150,15 @@ impl Link {
             watch.retire();
         })
     }
-}
 
-pub(super) fn stopped(_: &Link) -> std::future::Pending<()> {
-    std::future::pending()
-}
+    /// The host may stop and start again. That does not end the link.
+    pub(super) fn stopped(&self) -> std::future::Pending<()> {
+        std::future::pending()
+    }
 
-pub(super) fn shutdown(_: &Link) -> std::future::Ready<()> {
-    std::future::ready(())
+    pub(super) fn shutdown(&self) -> std::future::Ready<()> {
+        std::future::ready(())
+    }
 }
 
 impl Connected {
@@ -176,50 +167,40 @@ impl Connected {
         _instance: &Instance,
         _subscription: &Arc<SubscriptionState>,
         envelope: CommandEnvelope,
-    ) -> i32 {
-        match self.outbox.try_send(Outgoing::Control(Box::new(envelope))) {
-            Ok(()) => KODOSI_FFI_OK,
-            Err(TrySendError::Full(_)) => KODOSI_FFI_BUSY,
-            Err(TrySendError::Closed(_)) => KODOSI_FFI_SESSION_NOT_FOUND,
-        }
+    ) -> Done {
+        let control = Outgoing::Control(Box::new(envelope));
+        give(&self.outbox, control, KODOSI_FFI_SESSION_NOT_FOUND)
     }
 
-    pub(super) fn input(&self, _instance: &Instance, _session: Uuid, bytes: &[u8]) -> i32 {
+    pub(super) fn input(&self, _instance: &Instance, _session: Uuid, bytes: &[u8]) -> Done {
         if bytes.len() > terminal::TERMINAL_INPUT_MAX_BYTES {
-            return KODOSI_FFI_PAYLOAD_TOO_LARGE;
+            return Err(KODOSI_FFI_PAYLOAD_TOO_LARGE);
         }
         let mut waiting = lock(&self.unacknowledged);
         if waiting.bytes + bytes.len() > terminal::TERMINAL_INPUT_MAX_BYTES {
-            return KODOSI_FFI_BUSY;
+            return Err(KODOSI_FFI_BUSY);
         }
-        match self
-            .outbox
-            .try_send(Outgoing::Input(Bytes::copy_from_slice(bytes)))
-        {
-            Ok(()) => {
-                waiting.bytes += bytes.len();
-                waiting.frames.push_back(bytes.len());
-                KODOSI_FFI_OK
-            }
-            Err(TrySendError::Full(_)) => KODOSI_FFI_BUSY,
-            Err(TrySendError::Closed(_)) => KODOSI_FFI_SESSION_NOT_FOUND,
-        }
+        let input = Outgoing::Input(Bytes::copy_from_slice(bytes));
+        give(&self.outbox, input, KODOSI_FFI_SESSION_NOT_FOUND)?;
+        waiting.bytes += bytes.len();
+        waiting.frames.push_back(bytes.len());
+        Ok(())
     }
 }
 
 impl Runner {
-    pub(super) fn spawn(self, instance: &Instance) -> bool {
+    pub(super) fn spawn(self, instance: &Instance) -> Done {
         let state = Arc::clone(&instance.state);
         let link = instance.link.clone();
-        link.pending.monitor(instance)
-            && instance.spawn(async move {
-                let cancel = state.cancel.clone();
-                tokio::select! {
-                    biased;
-                    () = cancel.cancelled() => {}
-                    () = self.run(link, &state) => {}
-                }
-            })
+        link.pending.monitor(instance)?;
+        instance.spawn(async move {
+            let cancel = state.cancel.clone();
+            tokio::select! {
+                biased;
+                () = cancel.cancelled() => {}
+                () = self.run(link, &state) => {}
+            }
+        })
     }
 
     async fn run(self, link: Link, state: &State) {
@@ -294,7 +275,7 @@ async fn serve(
                 None => return false,
             },
         };
-        if reply.is_closed() || tokio::time::Instant::now() >= deadline {
+        if reply.is_closed() || Instant::now() >= deadline {
             continue;
         }
         // Preserve the command order and drain intervening events until this host
@@ -391,7 +372,7 @@ async fn stream_terminal(root: &Path, state: &State, session: Uuid, token: &Subs
     } = client;
     let (reason, final_sequence) = tokio::select! {
         closed = read_frames(&mut reader, state, token, &next, &unacknowledged) => closed,
-        () = write_frames(&mut writer, session, token, &mut outgoing) => (kodosi_runtime::text!("The connection to the session ended."), next.load(Ordering::Acquire)),
+        () = write_frames(&mut writer, session, token, &mut outgoing) => (text!("The connection to the session ended."), next.load(Ordering::Acquire)),
     };
     state.control(
         token,
