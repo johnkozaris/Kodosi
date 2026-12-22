@@ -116,7 +116,7 @@ impl Chat {
         }
     }
 
-    fn retry_later(&mut self) {
+    pub(in crate::dosi) fn retry_later(&mut self) {
         let Log::Shared(shared) = &mut self.log else {
             return;
         };
@@ -154,8 +154,6 @@ impl Chat {
         let again = shared.retry();
         self.send_or_retry(again.write, out);
         self.read(again.sync, out);
-        #[cfg(feature = "host")]
-        out.saves.extend(again.saves);
     }
 
     pub(in crate::dosi) fn written(
@@ -250,7 +248,7 @@ impl Chat {
         generation: u64,
         result: network::Result<DosiLog>,
         out: &mut Output,
-    ) -> Option<Synced> {
+    ) -> Option<Vec<Heard>> {
         if generation != self.generation {
             return None;
         }
@@ -282,10 +280,7 @@ impl Chat {
             self.remote = None;
             out.snapshot = true;
             self.request_sync(out);
-            return Some(Synced {
-                heard: vec![Heard::RecordsLost],
-                files: PerFile::default(),
-            });
+            return Some(vec![Heard::RecordsLost]);
         }
         let restoring = shared.synced().is_none();
         let previous = self.conversation.as_ref().map(|current| current.id.clone());
@@ -317,13 +312,7 @@ impl Chat {
         let Log::Shared(shared) = &mut self.log else {
             return None;
         };
-        #[cfg(feature = "host")]
-        let missing = shared.workspace(&mut log);
         let again = shared.synced_to(log.sequence);
-        #[cfg(feature = "host")]
-        if replacing {
-            self.resume_workspace(out);
-        }
         self.devices = devices;
         if self
             .last
@@ -337,8 +326,6 @@ impl Chat {
             if replacing {
                 chat.restore_requests(out);
             }
-            #[cfg(feature = "host")]
-            heard.extend(missing.into_iter().map(Heard::Missing));
             chat.replay(log.entries, restoring, out, &mut heard);
             // A first sync can replay several earlier conversations. Only a
             // switch away from one already on screen retires local work.
@@ -377,66 +364,6 @@ impl Chat {
             self.request_sync(out);
         }
         out.snapshot = true;
-        Some(Synced {
-            heard,
-            files: log.files,
-        })
-    }
-
-    #[cfg(feature = "host")]
-    pub(in crate::dosi) fn resume_workspace(&mut self, out: &mut Output) {
-        if let Log::Shared(shared) = &mut self.log {
-            out.saves.extend(shared.workspace_saves());
-        }
-    }
-
-    #[cfg(feature = "host")]
-    pub(in crate::dosi) fn workspace_problem(&self, file: DosiFile) -> Option<crate::text::Text> {
-        match &self.log {
-            Log::Shared(shared) => shared.problem(file),
-            Log::Local { .. } => None,
-        }
-    }
-
-    #[cfg(feature = "host")]
-    pub(in crate::dosi) fn save(
-        &mut self,
-        edit: WorkspaceEdit,
-        from_settings: bool,
-        out: &mut Output,
-    ) -> std::io::Result<()> {
-        if let Log::Shared(shared) = &mut self.log {
-            let problem = shared.problem(edit.file).is_some();
-            out.saves.extend(shared.save(edit, from_settings)?);
-            out.snapshot |= problem;
-        }
-        Ok(())
-    }
-
-    #[cfg(feature = "host")]
-    pub(in crate::dosi) fn saved(
-        &mut self,
-        generation: u64,
-        edit: &WorkspaceEdit,
-        result: std::result::Result<WorkspaceResult, Failure>,
-        out: &mut Output,
-    ) {
-        if generation != self.generation {
-            return;
-        }
-        let Log::Shared(shared) = &mut self.log else {
-            return;
-        };
-        let retry = result.as_ref().is_err_and(|failure| failure.retry);
-        if let Err(failure) = &result
-            && !retry
-        {
-            tracing::warn!(message = %failure.message, file = edit.file.name(), "Dosi's file was not shared");
-        }
-        out.saves.extend(shared.saved(edit, result));
-        out.snapshot |= shared.problem(edit.file).is_some();
-        if retry {
-            self.retry_later();
-        }
+        Some(heard)
     }
 }
