@@ -10,6 +10,7 @@ use package::{Package, Parts, RELATIONSHIPS, escape, rewrite, spliced};
 use roxmltree::{Document, Node as Xml};
 
 use crate::{
+    blank,
     calculate::{calculated, without_results},
     formats,
     formula::{cell_name, column_name, parse_cell, parse_range, range_name},
@@ -26,6 +27,9 @@ const SHEET_KIND: &str =
     "http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet";
 const SHEET_TYPE: &str =
     "application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml";
+const STYLES_KIND: &str =
+    "http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles";
+const STYLES_TYPE: &str = "application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml";
 const SHEET_MAIN: &str = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
 const AFTER_MERGES: [&str; 22] = [
     "phoneticPr",
@@ -844,13 +848,13 @@ fn workbook_edits(
     Ok(())
 }
 
-fn workbook_so_far(package: &mut Package<'_>, parts: &Parts) -> Result<String, String> {
-    if let Some(bytes) = parts.get(WORKBOOK_PART).and_then(Option::as_ref) {
+fn so_far(package: &mut Package<'_>, parts: &Parts, part: &str) -> Result<String, String> {
+    if let Some(bytes) = parts.get(part).and_then(Option::as_ref) {
         return Ok(String::from_utf8_lossy(bytes).into_owned());
     }
     package
-        .text(WORKBOOK_PART)
-        .ok_or_else(|| "the workbook is missing".to_owned())
+        .text(part)
+        .ok_or_else(|| format!("the file has no {part}"))
 }
 
 fn name_edits(model: &Model, root: Xml<'_, '_>, original: impl Iterator<Item = u32>) -> Vec<Edit> {
@@ -919,7 +923,7 @@ fn recalculation_edit(
         Recalculation::NotAsked => false,
         Recalculation::AsTheFileHasIt => return Ok(()),
     };
-    let xml = workbook_so_far(package, parts)?;
+    let xml = so_far(package, parts, WORKBOOK_PART)?;
     let parsed = Document::parse(&xml).map_err(|error| error.to_string())?;
     let root = parsed.root_element();
     let properties = local(root, "calcPr");
@@ -1060,12 +1064,8 @@ fn cell_format_xml(look: &Look, font: usize, fill: usize, format: u32) -> String
 }
 
 fn add_looks(model: &Model, package: &mut Package<'_>, parts: &mut Parts) -> Result<(), String> {
-    let Some(xml) = package.text(STYLES_PART) else {
-        return model
-            .looks
-            .is_empty()
-            .ok_or_else(|| "the file has no styles".to_owned());
-    };
+    let own = package.text(STYLES_PART);
+    let xml = own.as_deref().unwrap_or(blank::STYLES);
     let parsed = Document::parse(&xml).map_err(|error| error.to_string())?;
     let root = parsed.root_element();
     let count =
@@ -1125,12 +1125,40 @@ fn add_looks(model: &Model, package: &mut Package<'_>, parts: &mut Parts) -> Res
         }
     }
     edits.sort_by_key(|(at, _)| *at);
-    let mut new_xml = xml.clone();
+    let mut new_xml = xml.to_owned();
     for (at, text) in edits.into_iter().rev() {
         new_xml.insert_str(at, &text);
     }
     new_xml = strip_counts(&new_xml)?;
+    if own.is_none() {
+        add_styles_part(package, parts)?;
+    }
     parts.insert(STYLES_PART.to_owned(), Some(new_xml.into_bytes()));
+    Ok(())
+}
+
+/// A workbook may come without styles. The first look that someone gives a cell needs them.
+fn add_styles_part(package: &mut Package<'_>, parts: &mut Parts) -> Result<(), String> {
+    if package
+        .relations(WORKBOOK_PART)
+        .values()
+        .any(|relation| relation.kind.ends_with("/styles"))
+    {
+        return Err("the file keeps its styles somewhere else".to_owned());
+    }
+    for (part, added) in [
+        (
+            WORKBOOK_RELATIONS,
+            format!(r#"<Relationship Id="rIdStyles" Type="{STYLES_KIND}" Target="styles.xml"/>"#),
+        ),
+        (
+            CONTENT_TYPES,
+            format!(r#"<Override PartName="/{STYLES_PART}" ContentType="{STYLES_TYPE}"/>"#),
+        ),
+    ] {
+        let xml = with_added(&so_far(package, parts, part)?, &added)?;
+        parts.insert(part.to_owned(), Some(xml.into_bytes()));
+    }
     Ok(())
 }
 

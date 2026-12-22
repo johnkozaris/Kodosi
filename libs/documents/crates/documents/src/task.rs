@@ -460,13 +460,15 @@ impl Task {
             };
             self.first_unsaved = None;
             self.last_unsaved = None;
-            if let Some(expected) = expected {
-                self.save_changes(expected)?;
-            }
+            let writable = match expected {
+                Some(expected) => self.save_changes(expected)?,
+                None => true,
+            };
             if self.document.rev() != self.document.saved_rev() {
                 let effects = self.document.step(Input::SaveWaits);
                 self.send_all(effects);
-                self.retry_at = Some(Instant::now() + RETRY_SAVE);
+                // Only another edit can make a revision fit that the file cannot take.
+                self.retry_at = writable.then(|| Instant::now() + RETRY_SAVE);
                 return Ok(());
             }
         }
@@ -476,7 +478,7 @@ impl Task {
         Ok(())
     }
 
-    fn save_changes(&mut self, expected: Stamp) -> io::Result<()> {
+    fn save_changes(&mut self, expected: Stamp) -> io::Result<bool> {
         for effect in self.document.save(self.disk.file()?) {
             match effect {
                 Effect::Write { rev, file } => {
@@ -484,7 +486,7 @@ impl Task {
                         Ok(saved) => saved,
                         Err(problem) => {
                             tracing::debug!(%problem, "the save waits");
-                            return Ok(());
+                            return Ok(true);
                         }
                     };
                     self.writable_log()?.saved(rev, &hash_of(&saved))?;
@@ -492,11 +494,14 @@ impl Task {
                     let effects = self.document.step(Input::Saved { rev });
                     self.send_all(effects);
                 }
-                Effect::Send { to, frame, catchup } => self.send(&to, &frame, catchup),
+                Effect::Unwritable(problem) => {
+                    tracing::warn!(%problem, "an edited document stays unsaved");
+                    return Ok(false);
+                }
                 _ => {}
             }
         }
-        Ok(())
+        Ok(true)
     }
 
     fn start_new_journal(&mut self) -> io::Result<()> {

@@ -341,6 +341,59 @@ fn a_workbook_saves_with_its_chart_sheet_as_it_is() {
 }
 
 #[test]
+fn a_workbook_without_styles_can_be_saved_with_a_look_on_one_cell() {
+    let without = |part: &str, from: &str, to: &str| {
+        let start = part.find(from).unwrap();
+        let end = start + part[start..].find(to).unwrap() + to.len();
+        format!("{}{}", &part[..start], &part[end..])
+    };
+    let file = xlsx_package(&[
+        (
+            "[Content_Types].xml",
+            &without(TYPES, r#"<Override PartName="/xl/styles.xml""#, "/>"),
+        ),
+        ("_rels/.rels", ROOT_RELATIONS),
+        ("xl/workbook.xml", WORKBOOK),
+        (
+            "xl/_rels/workbook.xml.rels",
+            &without(RELATIONS, r#"<Relationship Id="rId2""#, "/>"),
+        ),
+        (
+            "xl/worksheets/sheet1.xml",
+            &SHEET
+                .replace(r#" x14ac:custom="kept""#, "")
+                .replace(r#" s="1""#, ""),
+        ),
+        ("xl/sharedStrings.xml", STRINGS),
+    ]);
+    let mut model = read(&file);
+    ops(&mut model, vec![set("A2", Value::Number(4.0))]).unwrap();
+    assert!(
+        !Package::open(&saved(&model, &file))
+            .unwrap()
+            .has("xl/styles.xml")
+    );
+    let bold = crate::model::Look {
+        bold: true,
+        ..Default::default()
+    };
+    format(&mut model, "A2:A2", bold);
+    let file = saved(&model, &file);
+    assert_eq!(
+        Package::open(&file).unwrap().relations("xl/workbook.xml")["rIdStyles"].target,
+        "xl/styles.xml"
+    );
+    assert!(part(&file, "[Content_Types].xml").contains("/xl/styles.xml"));
+    let again = read(&file);
+    let look = |row| {
+        let style = again.sheets[0].cells[&(row, 0)].style.unwrap_or(0);
+        again.looks[style as usize].bold
+    };
+    assert!(look(1));
+    assert!(!look(0));
+}
+
+#[test]
 fn a_new_look_keeps_the_workbook_font_and_existing_styles() {
     let styles = STYLES.replace(
         r#"<sz val="11"/><name val="Calibri"/>"#,

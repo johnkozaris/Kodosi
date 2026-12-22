@@ -697,6 +697,7 @@ impl World {
                     let effects = self.document.step(Input::Saved { rev });
                     self.run_effects(effects);
                 }
+                Effect::Unwritable(problem) => panic!("{problem}"),
                 Effect::Unsaved | Effect::FileTaken => {}
             }
         }

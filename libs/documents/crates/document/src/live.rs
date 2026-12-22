@@ -10,7 +10,7 @@ use crate::{
         self, Catchup, Changed, ClosedReason, Frame, Hash, Peer, RefusedReason, Rev, Seq, ToClient,
         ToDocument, Viewer,
     },
-    format::{Assets, FileIds, Format, Ordered, Refused, Unreadable},
+    format::{Assets, FileIds, Format, Ordered, Refused, Unreadable, Unwritable},
 };
 
 const MOST_SAVED_STATES: usize = 32;
@@ -73,6 +73,8 @@ pub enum Effect {
         rev: Rev,
         file: Vec<u8>,
     },
+    /// This revision does not fit the file, however often it is tried.
+    Unwritable(Unwritable),
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -727,7 +729,7 @@ impl<F: Format> Document<F> {
                 rev: self.rev,
                 file,
             }],
-            Err(_) => self.save_waits(),
+            Err(problem) => vec![Effect::Unwritable(problem)],
         }
     }
 
