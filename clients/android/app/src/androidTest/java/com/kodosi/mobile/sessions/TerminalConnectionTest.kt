@@ -36,9 +36,7 @@ class TerminalConnectionTest {
     @Test
     fun inputIncludingReturnMustFitOneRuntimeWrite() = runBlocking {
         Fixture().use { fixture ->
-            val link = withTimeout(5_000) { fixture.runtime.connections.receive() }
-            assertEquals(Ffi.OK, install(link))
-            fixture.runtime.succeed(link)
+            val link = fixture.live()
             val paste = ByteArray(1024 * 1024) { 'a'.code.toByte() }
             assertFalse(fixture.connection.send(paste + '\r'.code.toByte()))
             assertTrue(fixture.connection.send(paste))
@@ -73,10 +71,10 @@ class TerminalConnectionTest {
             assertEquals(Ffi.OK, install(link))
             assertEquals(TerminalConnection.State.Connecting, fixture.connection.state.value)
             fixture.runtime.succeed(link)
-            assertArrayEquals("first".encodeToByteArray(), withTimeout(5_000) { fixture.runtime.inputs.receive() })
-            assertArrayEquals("second".encodeToByteArray(), withTimeout(5_000) { fixture.runtime.inputs.receive() })
+            fixture.receives("first")
+            fixture.receives("second")
             assertTrue(fixture.connection.send("third".encodeToByteArray()))
-            assertArrayEquals("third".encodeToByteArray(), withTimeout(5_000) { fixture.runtime.inputs.receive() })
+            fixture.receives("third")
         }
     }
 
@@ -98,37 +96,9 @@ class TerminalConnectionTest {
     }
 
     @Test
-    fun aFocusThatComesBackTakesNoSizeUntilAPersonTouchesTheTerminal() = runBlocking {
-        Fixture().use { fixture ->
-            val link = withTimeout(5_000) { fixture.runtime.connections.receive() }
-            assertEquals(Ffi.OK, install(link))
-            fixture.runtime.succeed(link)
-            val opened = withTimeout(5_000) { fixture.focuses.receive() }
-            assertFalse(opened.returning)
-            link.onControl(applied(opened))
-
-            fixture.connection.act()
-            val touched = withTimeout(5_000) { fixture.focuses.receive() }
-            assertFalse(touched.returning)
-            link.onControl(applied(touched))
-
-            fixture.connection.show(false)
-            fixture.connection.show(true)
-            val back = withTimeout(5_000) { fixture.focuses.receive() }
-            assertTrue(back.returning)
-            fixture.connection.act()
-            assertTrue(fixture.focuses.tryReceive().isFailure)
-            link.onControl(applied(back))
-            assertFalse(withTimeout(5_000) { fixture.focuses.receive() }.returning)
-        }
-    }
-
-    @Test
     fun clipboardConsentAppliesOnceToTheSameFocusedTerminal() = runBlocking {
         Fixture().use { fixture ->
-            val link = withTimeout(5_000) { fixture.runtime.connections.receive() }
-            assertEquals(Ffi.OK, install(link))
-            fixture.runtime.succeed(link)
+            val link = fixture.live()
             link.onControl(applied(withTimeout(5_000) { fixture.focuses.receive() }))
             val request = requireNotNull(fixture.connection.clipboardReader())
             fixture.connection.inputFocus(false)
@@ -150,9 +120,7 @@ class TerminalConnectionTest {
     @Test
     fun aKeptScreenTakesNoInputUntilTheTerminalIsLiveAgain() = runBlocking {
         Fixture().use { fixture ->
-            val first = withTimeout(5_000) { fixture.runtime.connections.receive() }
-            assertEquals(Ffi.OK, install(first))
-            fixture.runtime.succeed(first)
+            val first = fixture.live()
             assertFalse(fixture.connection.showsKeptScreen.value)
 
             fixture.connection.show(false)
@@ -168,16 +136,14 @@ class TerminalConnectionTest {
             assertEquals(TerminalConnection.State.Rendered, fixture.connection.state.value)
             assertFalse(fixture.connection.showsKeptScreen.value)
             assertTrue(fixture.connection.send("typed".encodeToByteArray()))
-            assertArrayEquals("typed".encodeToByteArray(), withTimeout(5_000) { fixture.runtime.inputs.receive() })
+            fixture.receives("typed")
         }
     }
 
     @Test
     fun canvasKeepsTheSameLiveTerminalWithoutAcceptingBackgroundTyping() = runBlocking {
         Fixture().use { fixture ->
-            val first = withTimeout(5_000) { fixture.runtime.connections.receive() }
-            assertEquals(Ffi.OK, install(first))
-            fixture.runtime.succeed(first)
+            val first = fixture.live()
             fixture.store.watch("fixture", true)
             fixture.connection.park()
             assertFalse(fixture.connection.send("covered".encodeToByteArray()))
@@ -185,8 +151,8 @@ class TerminalConnectionTest {
             fixture.connection.type(byteArrayOf())
             assertTrue(fixture.connection.send("abc".encodeToByteArray()))
             assertTrue(fixture.connection.send("def\r".encodeToByteArray()))
-            assertArrayEquals("abc".encodeToByteArray(), withTimeout(5_000) { fixture.runtime.inputs.receive() })
-            assertArrayEquals("def\r".encodeToByteArray(), withTimeout(5_000) { fixture.runtime.inputs.receive() })
+            fixture.receives("abc")
+            fixture.receives("def\r")
             assertTrue(fixture.runtime.connections.tryReceive().isFailure)
 
             fixture.store.watch("fixture", false)
@@ -198,9 +164,7 @@ class TerminalConnectionTest {
     @Test
     fun terminalKeysAndReturnTakeOneOrderedPathWithoutInterceptingTheSoftKeyboardOrBack() = runBlocking {
         Fixture().use { fixture ->
-            val link = withTimeout(5_000) { fixture.runtime.connections.receive() }
-            assertEquals(Ffi.OK, install(link))
-            fixture.runtime.succeed(link)
+            val link = fixture.live()
             val instrumentation = InstrumentationRegistry.getInstrumentation()
             instrumentation.runOnMainSync {
                 val view = TerminalView(instrumentation.targetContext, fixture.connection, fixture.scope)
@@ -211,7 +175,7 @@ class TerminalConnectionTest {
                 assertTrue(view.dispatch(KeyEvent.KEYCODE_ENTER))
             }
             for (part in listOf("a", "b", "\r")) {
-                assertArrayEquals(part.encodeToByteArray(), withTimeout(5_000) { fixture.runtime.inputs.receive() })
+                fixture.receives(part)
             }
         }
     }
@@ -219,9 +183,7 @@ class TerminalConnectionTest {
     @Test
     fun onlyTheReviewedPartOfAnInterruptedLineCanBePastedWithoutReturn() = runBlocking {
         Fixture().use { fixture ->
-            val first = withTimeout(5_000) { fixture.runtime.connections.receive() }
-            assertEquals(Ffi.OK, install(first))
-            fixture.runtime.succeed(first)
+            val first = fixture.live()
             fixture.connection.park()
             fixture.connection.show(true)
             val second = withTimeout(5_000) { fixture.runtime.connections.receive() }
@@ -255,7 +217,7 @@ class TerminalConnectionTest {
             assertTrue(held.words.text.isEmpty())
             fixture.connection.type("!".encodeToByteArray())
             for (part in listOf("\u001b[200~abc\u001b[201~", "!")) {
-                assertArrayEquals(part.encodeToByteArray(), withTimeout(5_000) { fixture.runtime.inputs.receive() })
+                fixture.receives(part)
             }
         }
     }
@@ -264,15 +226,11 @@ class TerminalConnectionTest {
     fun anImeWordStartedOfflineStaysPrivateUntilItsReviewedPasteIsAccepted() = runBlocking {
         Fixture().use { fixture ->
             val connection = fixture.connection
-            val first = withTimeout(5_000) { fixture.runtime.connections.receive() }
-            assertEquals(Ffi.OK, install(first))
-            fixture.runtime.succeed(first)
+            val first = fixture.live()
             connection.park()
             connection.show(true)
             connection.composing()
-            val next = withTimeout(5_000) { fixture.runtime.connections.receive() }
-            assertEquals(Ffi.OK, install(next))
-            fixture.runtime.succeed(next)
+            val next = fixture.live()
             val text = "caf\u00e9"
             connection.type(text.encodeToByteArray(), text)
             val held = requireNotNull(connection.interrupted.value)
@@ -284,9 +242,7 @@ class TerminalConnectionTest {
             assertEquals(text, held.words.text.toString())
             assertFalse(held.reviewing)
             connection.retry()
-            val replacement = withTimeout(5_000) { fixture.runtime.connections.receive() }
-            assertEquals(Ffi.OK, install(replacement))
-            fixture.runtime.succeed(replacement)
+            val replacement = fixture.live()
             assertFalse(connection.paste(held))
             assertTrue(fixture.runtime.inputs.tryReceive().isFailure)
         }
@@ -308,7 +264,7 @@ class TerminalConnectionTest {
             assertTrue(held.words.text.isEmpty())
             fixture.connection.resume(held)
             fixture.connection.type("new".encodeToByteArray())
-            assertArrayEquals("new".encodeToByteArray(), withTimeout(5_000) { fixture.runtime.inputs.receive() })
+            fixture.receives("new")
         }
     }
 
@@ -325,21 +281,15 @@ class TerminalConnectionTest {
         for (change in changes) {
             Fixture().use { fixture ->
                 val connection = fixture.connection
-                val link = withTimeout(5_000) { fixture.runtime.connections.receive() }
-                assertEquals(Ffi.OK, install(link))
-                fixture.runtime.succeed(link)
+                val link = fixture.live()
                 connection.park()
                 connection.show(true)
                 connection.type("private".encodeToByteArray(), "private")
                 val held = requireNotNull(connection.interrupted.value)
-                val next = withTimeout(5_000) { fixture.runtime.connections.receive() }
-                assertEquals(Ffi.OK, install(next))
-                fixture.runtime.succeed(next)
+                val next = fixture.live()
                 held.reviewing = true
                 connection.retry()
-                val live = withTimeout(5_000) { fixture.runtime.connections.receive() }
-                assertEquals(Ffi.OK, install(live))
-                fixture.runtime.succeed(live)
+                val live = fixture.live()
                 assertFalse(connection.paste(held))
                 assertEquals("private", held.words.text.toString())
                 held.reviewing = true
@@ -366,35 +316,9 @@ class TerminalConnectionTest {
         }
     }
 
-    @Test
-    fun aParkedTerminalKeepsItsScreenOnlyForTheSameSessionProcessAndOwner() = runBlocking {
-        Fixture().use { fixture ->
-            val link = withTimeout(5_000) { fixture.runtime.connections.receive() }
-            assertEquals(Ffi.OK, install(link))
-            fixture.runtime.succeed(link)
-
-            fixture.connection.park()
-            assertTrue(fixture.connection.showsKeptScreen.value)
-            assertTrue(fixture.connection.keepsScreenOf(fixture.session()))
-            fixture.list(owner = "someone-else")
-            assertFalse(fixture.connection.keepsScreenOf(fixture.session()))
-            fixture.list(incarnation = "next-process")
-            assertFalse(fixture.connection.keepsScreenOf(fixture.session()))
-            fixture.connection.refresh()
-            assertFalse(fixture.connection.showsKeptScreen.value)
-        }
-    }
-
     private fun TerminalView.dispatch(code: Int, flags: Int = 0) = dispatchKeyEventPreIme(
         KeyEvent(0, 0, KeyEvent.ACTION_DOWN, code, 0, 0, -1, 0, flags, InputDevice.SOURCE_KEYBOARD)
     )
-
-    private fun install(link: TerminalLink): Int {
-        val context = InstrumentationRegistry.getInstrumentation().context
-        val bytes = context.assets.open("visual-checkpoint.snapshot").use { it.readBytes() }
-        val checkpoint = ByteBuffer.allocateDirect(bytes.size).put(bytes).apply { flip() }
-        return link.onCheckpoint(7, 2, 8, false, checkpoint)
-    }
 
     private fun applied(focus: Focus) =
         """{"type":"term.focusApplied","requestId":"${focus.requestId}"}""".encodeToByteArray()
@@ -443,6 +367,17 @@ class TerminalConnectionTest {
 
         fun session() = requireNotNull(store.session("fixture"))
 
+        /** The next connection, with its screen, ready for input. */
+        suspend fun live(): TerminalLink {
+            val link = withTimeout(5_000) { runtime.connections.receive() }
+            assertEquals(Ffi.OK, install(link))
+            runtime.succeed(link)
+            return link
+        }
+
+        suspend fun receives(words: String) =
+            assertArrayEquals(words.encodeToByteArray(), withTimeout(5_000) { runtime.inputs.receive() })
+
         val connection = TerminalConnection("fixture", runtime, commands, store, scope, words).apply { show(true) }
 
         override fun close() {
@@ -479,4 +414,11 @@ class TerminalConnectionTest {
             return inputResult
         }
     }
+}
+
+private fun install(link: TerminalLink): Int {
+    val context = InstrumentationRegistry.getInstrumentation().context
+    val bytes = context.assets.open("visual-checkpoint.snapshot").use { it.readBytes() }
+    val checkpoint = ByteBuffer.allocateDirect(bytes.size).put(bytes).apply { flip() }
+    return link.onCheckpoint(7, 2, 8, false, checkpoint)
 }

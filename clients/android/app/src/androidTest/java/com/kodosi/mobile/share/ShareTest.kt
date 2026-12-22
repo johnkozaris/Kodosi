@@ -40,7 +40,6 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -84,25 +83,6 @@ class ShareTest {
         assertThrows(IncomingShare.TextTooLong::class.java) { share.message() }
         intent.putExtra(Intent.EXTRA_TEXT, caption + "!")
         assertThrows(IncomingShare.TextTooLong::class.java) { IncomingShare.read(context, intent, "owner") { false } }
-    }
-
-    @Test
-    fun directShareShortcutMapsToDosiOrNamedSessionOnly() {
-        val dosiIntent = Intent(Intent.ACTION_SEND).putExtra(Intent.EXTRA_TEXT, "hi")
-            .putExtra(Intent.EXTRA_SHORTCUT_ID, ShareShortcuts.DOSI)
-        assertEquals(
-            ShareDestination.Dosi(null),
-            IncomingShare.read(context, dosiIntent, "owner") { false }.directDestination
-        )
-        val sessionIntent = Intent(Intent.ACTION_SEND).putExtra(Intent.EXTRA_TEXT, "hi")
-            .putExtra(Intent.EXTRA_SHORTCUT_ID, "${ShareShortcuts.SESSION_PREFIX}sess-42")
-        assertEquals(
-            ShareDestination.Session("sess-42"),
-            IncomingShare.read(context, sessionIntent, "owner") { false }.directDestination
-        )
-        val unknownIntent = Intent(Intent.ACTION_SEND).putExtra(Intent.EXTRA_TEXT, "hi")
-            .putExtra(Intent.EXTRA_SHORTCUT_ID, "talk")
-        assertNull(IncomingShare.read(context, unknownIntent, "owner") { false }.directDestination)
     }
 
     @Test

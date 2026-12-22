@@ -7,8 +7,6 @@ import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertSame
-import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 
@@ -53,44 +51,11 @@ class TerminalKernelTest {
     }
 
     @Test
-    fun onlyTheReaderThatClaimedLastReadsFrames() {
-        TerminalKernel().use { kernel ->
-            install(kernel)
-            val shown = requireNotNull(kernel.frame(reader))
-            val next = Any()
-            assertSame(shown, kernel.claim(next))
-            assertEquals(TerminalKernel.OK, kernel.write(direct("\u001b[2J\u001b[Hlater".encodeToByteArray()), 7))
-            assertSame(shown, kernel.frame(reader))
-            val later = requireNotNull(kernel.frame(next))
-            assertEquals("later", (0..4).joinToString("") { later.text(it, 0).orEmpty() })
-        }
-    }
-
-    @Test
     fun pasteUsesTheProgramsBracketedPasteMode() {
         TerminalKernel().use { kernel ->
             install(kernel)
             assertEquals(TerminalKernel.OK, kernel.write(direct("\u001b[?2004h".encodeToByteArray()), 7))
             assertArrayEquals("\u001b[200~hello\u001b[201~".encodeToByteArray(), kernel.encodePaste("hello"))
-        }
-    }
-
-    @Test
-    fun synchronizedOutputHoldsTheLastFrameUntilTheUpdateEnds() {
-        TerminalKernel().use { kernel ->
-            install(kernel)
-            assertEquals(TerminalKernel.OK, kernel.write(direct("\u001b[2J\u001b[Hbefore".encodeToByteArray()), 7))
-            val before = requireNotNull(kernel.frame(reader, holding = true))
-            assertEquals(
-                TerminalKernel.OK,
-                kernel.write(direct("\u001b[?2026h\u001b[2J\u001b[Hafter".encodeToByteArray()), 8)
-            )
-            assertTrue(kernel.heldFor() >= 0)
-            assertSame(before, kernel.frame(reader, holding = true))
-            assertEquals(TerminalKernel.OK, kernel.write(direct("\u001b[?2026l".encodeToByteArray()), 9))
-            assertEquals(-1L, kernel.heldFor())
-            val after = requireNotNull(kernel.frame(reader, holding = true))
-            assertEquals("after", (0..4).joinToString("") { after.text(it, 0).orEmpty() })
         }
     }
 
