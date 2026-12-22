@@ -23,7 +23,6 @@ import com.kodosi.mobile.ui.KodosiButton
 import com.kodosi.mobile.ui.KodosiTheme
 import com.kodosi.mobile.ui.KodosiType
 import com.kodosi.mobile.ui.ProgressCaption
-import com.kodosi.mobile.ui.colors
 import com.kodosi.mobile.ui.fade
 
 internal sealed interface Cover {

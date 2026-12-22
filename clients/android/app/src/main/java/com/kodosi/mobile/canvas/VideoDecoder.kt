@@ -16,7 +16,6 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.withLock
 import kotlin.time.Duration.Companion.seconds
-import kotlinx.coroutines.delay
 
 // A slow display needs only the newest decoded picture. Its deadline is relative to
 // the last presentation, so replacing it cannot postpone a refresh indefinitely.

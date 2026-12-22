@@ -30,7 +30,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -57,7 +56,6 @@ import com.kodosi.mobile.ui.MarkActivity
 import com.kodosi.mobile.ui.SegmentOption
 import com.kodosi.mobile.ui.SegmentedPill
 import com.kodosi.mobile.ui.StatusSign
-import com.kodosi.mobile.ui.colors
 import com.kodosi.mobile.ui.fade
 import com.kodosi.mobile.ui.snappy
 import kotlinx.coroutines.launch

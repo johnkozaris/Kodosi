@@ -38,7 +38,6 @@ import com.kodosi.mobile.ui.KodosiType
 import com.kodosi.mobile.ui.Radius
 import com.kodosi.mobile.ui.bezel
 import com.kodosi.mobile.ui.colors
-import com.kodosi.mobile.ui.raised
 
 @Composable
 internal fun KeyRow(view: TerminalView?, control: Boolean, look: TerminalLook, actions: @Composable () -> Unit) {

@@ -49,7 +49,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kodosi.mobile.R
-import com.kodosi.mobile.runtime.string
 import com.kodosi.mobile.ui.AppIcon
 import com.kodosi.mobile.ui.AppSymbol
 import com.kodosi.mobile.ui.KodosiColors
@@ -60,7 +59,6 @@ import com.kodosi.mobile.ui.KodosiType
 import com.kodosi.mobile.ui.Radius
 import com.kodosi.mobile.ui.raised
 import com.kodosi.mobile.ui.snappy
-import com.kodosi.mobile.ui.well
 
 @Composable
 internal fun BrowserAdblockKey(
