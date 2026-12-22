@@ -38,5 +38,6 @@ against the committed copy.
    and `cargo test --manifest-path runtime/Cargo.toml --locked --workspace --tests`, and test terminals interactively in the apps.
 7. Commit the patches, prebuilt artifacts, notices, bindings, and caller changes together.
 
-Preserve all required licenses, corresponding source, and relinking materials for shipped
-artifacts.
+Preserve all required licenses and corresponding source for shipped artifacts. Keep
+`GHOSTTY_BUILD_I18N=false`: Ghostty's translations would link the LGPL libintl, whose source and
+relinking materials would then have to ship with every app.

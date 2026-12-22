@@ -22,9 +22,6 @@ NOTICE_ROOT = ROOT / "ThirdPartyNotices/licenses"
 SUMMARY_PATH = ROOT / "THIRD_PARTY_NOTICES.md"
 NATIVE_BUILD = "NativeBuild.env"
 MAC_SLICE = "macos-arm64"
-LIBINTL_SOURCE = PurePosixPath("ThirdPartyNotices/corresponding-source/libintl-0.24")
-LIBINTL_ARCHIVE = f"{LIBINTL_SOURCE}.tar"
-LIBINTL_MANIFEST = f"{LIBINTL_SOURCE}/MANIFEST.json"
 Z2D_RECORD_KEYS = {
     "version",
     "commit",
@@ -72,17 +69,13 @@ def load_json(relative: str) -> dict:
     return value
 
 
-def apple_slices() -> dict[str, bool]:
+def apple_slices() -> list[str]:
     options = load_metadata(NATIVE_BUILD)
-    names = options.get("GHOSTTY_BUILD_APPLE_SLICES", "").split(",")
-    if MAC_SLICE not in names:
+    if options.get("GHOSTTY_BUILD_I18N") != "false":
+        fail(f"{NATIVE_BUILD} turns on translations, which link the LGPL libintl that these notices leave out")
+    slices = options.get("GHOSTTY_BUILD_APPLE_SLICES", "").split(",")
+    if MAC_SLICE not in slices:
         fail(f"{NATIVE_BUILD} has no {MAC_SLICE} slice")
-    slices: dict[str, bool] = {}
-    for name in names:
-        i18n = options.get(f"GHOSTTY_BUILD_{name.partition('-')[0].upper()}_I18N")
-        if i18n not in {"true", "false"}:
-            fail(f"{NATIVE_BUILD} has no i18n value for the Apple slice {name}")
-        slices[name] = i18n == "true"
     return slices
 
 
@@ -116,13 +109,7 @@ def verify_principal_licenses() -> None:
 
 def verify_compliance_artifacts(manifest: dict, working_tree: bool) -> None:
     artifacts = manifest.get("complianceArtifacts")
-    required = {
-        LIBINTL_ARCHIVE,
-        LIBINTL_MANIFEST,
-        z2d_acquisition(manifest)["archivePath"],
-        "scripts/relink-libintl.sh",
-    }
-    if not isinstance(artifacts, dict) or set(artifacts) != required:
+    if not isinstance(artifacts, dict) or set(artifacts) != {z2d_acquisition(manifest)["archivePath"]}:
         fail("compliance artifact set differs from the exact contract")
     for relative, record in artifacts.items():
         if set(record) != {"sha256"}:
@@ -132,38 +119,6 @@ def verify_compliance_artifacts(manifest: dict, working_tree: bool) -> None:
             require_git_owned(relative)
         if digest.file_sha256(path) != record["sha256"]:
             fail(f"compliance artifact changed without inventory update: {relative}")
-    if not os.access(safe_file("scripts/relink-libintl.sh"), os.X_OK):
-        fail("libintl relink helper must be executable")
-
-    source_manifest = load_json(LIBINTL_MANIFEST)
-    sources = source_manifest.get("compiledSources")
-    if not isinstance(sources, list) or not sources or len(sources) != len(set(sources)):
-        fail("libintl corresponding-source manifest must name unique compiled sources")
-    if any(not isinstance(source, str) or not source.endswith(".c") for source in sources):
-        fail("libintl compiled-source manifest contains a non-C entry")
-    source_root = ROOT.joinpath(*LIBINTL_SOURCE.parts)
-    file_records = source_manifest.get("files")
-    if not isinstance(file_records, list) or not file_records:
-        fail("libintl corresponding-source file manifest is empty")
-    expected_tar_members: set[str] = set()
-    for record in file_records:
-        if set(record) != {"path", "sha256"}:
-            fail("invalid libintl corresponding-source file record")
-        relative = PurePosixPath(record["path"])
-        if relative.is_absolute() or ".." in relative.parts:
-            fail(f"unsafe libintl source path: {relative}")
-        path = source_root.joinpath(*relative.parts)
-        if not path.is_file() or path.is_symlink():
-            fail(f"missing libintl corresponding source: {relative}")
-        if digest.file_sha256(path) != record["sha256"]:
-            fail(f"libintl corresponding source changed: {relative}")
-        expected_tar_members.add(f"{LIBINTL_SOURCE.name}/{relative.as_posix()}")
-    expected_tar_members.add(f"{LIBINTL_SOURCE.name}/MANIFEST.json")
-    with tarfile.open(safe_file(LIBINTL_ARCHIVE)) as archive:
-        actual_tar_members = {member.name for member in archive.getmembers() if member.isfile()}
-    if actual_tar_members != expected_tar_members:
-        fail("libintl corresponding-source tar does not match its tracked manifest tree")
-
     verify_z2d_source_acquisition(manifest)
 
 
@@ -353,14 +308,7 @@ def slice_archive(slice_name: str) -> str:
     return f"Vendor/GhosttyKit.xcframework/{slice_name}/libghostty.a"
 
 
-def libintl_object_members() -> list[str]:
-    return [
-        PurePosixPath(source).with_suffix(".o").name
-        for source in load_json(LIBINTL_MANIFEST)["compiledSources"]
-    ]
-
-
-def verify_archive(manifest: dict, component_ids: set[str], slices: dict[str, bool]) -> Path:
+def verify_archive(manifest: dict, component_ids: set[str], slices: list[str]) -> Path:
     archive_paths = manifest.get("archives")
     if archive_paths != [
         slice_archive(MAC_SLICE),
@@ -456,30 +404,15 @@ def verify_evidence(
     if covered != component_ids:
         fail(f"{label} components lack deterministic archive evidence: {sorted(component_ids - covered)}")
 
-    libintl_members = [
-        record["name"]
-        for record in manifest["archiveMembers"]
-        if "gettext-libintl" in record.get("owners", [])
-    ]
-    if (
-        sorted(libintl_members) != sorted(libintl_object_members())
-        or len(libintl_members) != len(set(libintl_members))
-    ):
-        fail(f"libintl archive members in {label} differ from the compiled sources in {LIBINTL_MANIFEST}")
-    if "gettext-libintl" in absent:
-        if members & set(libintl_members) or "_libintl_version" in symbols:
-            fail(f"{label} archive contains libintl, which its notices declare absent")
-    elif "_libintl_version" not in symbols:
-        fail(f"libintl version symbol is missing from the {label} archive")
+    if "_libintl_version" in symbols:
+        fail(f"{label} archive contains libintl, which its notices leave out")
 
 
-def verify_apple_slices(manifest: dict, slices: dict[str, bool]) -> None:
+def verify_apple_slices(manifest: dict, slices: list[str]) -> None:
     ios_slices = [slice_name for slice_name in slices if slice_name != MAC_SLICE]
     records = manifest.get("appleSlices")
     if not isinstance(records, dict) or set(records) != set(ios_slices):
         fail(f"Apple slice inventory differs from the slices in {NATIVE_BUILD}")
-    if not slices[MAC_SLICE]:
-        fail(f"{MAC_SLICE} builds without i18n, but its notices include libintl")
     archive_component_ids = {
         component["id"] for component in manifest["components"] if component["scope"] == "archive"
     }
@@ -497,8 +430,6 @@ def verify_apple_slices(manifest: dict, slices: dict[str, bool]) -> None:
             or "ghostty" in absent
         ):
             fail(f"{slice_name} absent component list is invalid")
-        if slices[slice_name] == ("gettext-libintl" in absent):
-            fail(f"{slice_name} i18n build option differs from its libintl notice")
         expected_members = [
             member["name"]
             for member in manifest["archiveMembers"]

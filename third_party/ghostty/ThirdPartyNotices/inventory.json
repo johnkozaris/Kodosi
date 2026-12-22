@@ -2,7 +2,6 @@
   "appleSlices": {
     "ios-arm64": {
       "absentComponents": [
-        "gettext-libintl",
         "vaxis",
         "zf"
       ],
@@ -10,7 +9,6 @@
     },
     "ios-arm64-simulator": {
       "absentComponents": [
-        "gettext-libintl",
         "vaxis",
         "zf"
       ],
@@ -899,186 +897,6 @@
       ]
     },
     {
-      "name": "bindtextdom.o",
-      "owners": [
-        "gettext-libintl"
-      ]
-    },
-    {
-      "name": "compat.o",
-      "owners": [
-        "gettext-libintl"
-      ]
-    },
-    {
-      "name": "dcgettext.o",
-      "owners": [
-        "gettext-libintl"
-      ]
-    },
-    {
-      "name": "dcigettext.o",
-      "owners": [
-        "gettext-libintl"
-      ]
-    },
-    {
-      "name": "dcngettext.o",
-      "owners": [
-        "gettext-libintl"
-      ]
-    },
-    {
-      "name": "dgettext.o",
-      "owners": [
-        "gettext-libintl"
-      ]
-    },
-    {
-      "name": "dngettext.o",
-      "owners": [
-        "gettext-libintl"
-      ]
-    },
-    {
-      "name": "explodename.o",
-      "owners": [
-        "gettext-libintl"
-      ]
-    },
-    {
-      "name": "finddomain.o",
-      "owners": [
-        "gettext-libintl"
-      ]
-    },
-    {
-      "name": "getlocalename_l-unsafe.o",
-      "owners": [
-        "gettext-libintl"
-      ]
-    },
-    {
-      "name": "gettext.o",
-      "owners": [
-        "gettext-libintl"
-      ]
-    },
-    {
-      "name": "hash-string.o",
-      "owners": [
-        "gettext-libintl"
-      ]
-    },
-    {
-      "name": "intl-compat.o",
-      "owners": [
-        "gettext-libintl"
-      ]
-    },
-    {
-      "name": "l10nflist.o",
-      "owners": [
-        "gettext-libintl"
-      ]
-    },
-    {
-      "name": "langprefs.o",
-      "owners": [
-        "gettext-libintl"
-      ]
-    },
-    {
-      "name": "loadmsgcat.o",
-      "owners": [
-        "gettext-libintl"
-      ]
-    },
-    {
-      "name": "localealias.o",
-      "owners": [
-        "gettext-libintl"
-      ]
-    },
-    {
-      "name": "localename-environ.o",
-      "owners": [
-        "gettext-libintl"
-      ]
-    },
-    {
-      "name": "localename-unsafe.o",
-      "owners": [
-        "gettext-libintl"
-      ]
-    },
-    {
-      "name": "localename.o",
-      "owners": [
-        "gettext-libintl"
-      ]
-    },
-    {
-      "name": "log.o",
-      "owners": [
-        "gettext-libintl"
-      ]
-    },
-    {
-      "name": "ngettext.o",
-      "owners": [
-        "gettext-libintl"
-      ]
-    },
-    {
-      "name": "plural-exp.o",
-      "owners": [
-        "gettext-libintl"
-      ]
-    },
-    {
-      "name": "plural.o",
-      "owners": [
-        "gettext-libintl"
-      ]
-    },
-    {
-      "name": "setlocale-lock.o",
-      "owners": [
-        "gettext-libintl"
-      ]
-    },
-    {
-      "name": "setlocale.o",
-      "owners": [
-        "gettext-libintl"
-      ]
-    },
-    {
-      "name": "setlocale_null-unlocked.o",
-      "owners": [
-        "gettext-libintl"
-      ]
-    },
-    {
-      "name": "setlocale_null.o",
-      "owners": [
-        "gettext-libintl"
-      ]
-    },
-    {
-      "name": "textdomain.o",
-      "owners": [
-        "gettext-libintl"
-      ]
-    },
-    {
-      "name": "version.o",
-      "owners": [
-        "gettext-libintl"
-      ]
-    },
-    {
       "name": "base64.o",
       "owners": [
         "ghostty",
@@ -1166,17 +984,8 @@
     "Vendor/GhosttyVt/macos-arm64/lib/libghostty-vt.a"
   ],
   "complianceArtifacts": {
-    "ThirdPartyNotices/corresponding-source/libintl-0.24.tar": {
-      "sha256": "2d72c0441c2fe43287dae95935df4e194d2f8b7abd421d7ef6bb923e51276c8d"
-    },
-    "ThirdPartyNotices/corresponding-source/libintl-0.24/MANIFEST.json": {
-      "sha256": "e897417237700d353327bedbe9dce12a5a8d2141a1c3f4a6022ecb3f823a4958"
-    },
     "ThirdPartyNotices/corresponding-source/z2d-8787d71bac42d9aab00428ccb37a4fd453418761.tar.gz": {
       "sha256": "9e094da050d264dabe8df55123328362f232908030e76c3e8323248553b26d25"
-    },
-    "scripts/relink-libintl.sh": {
-      "sha256": "b581144466d07a310d4c5c5321575ddaff98a602ac2ed2bbf44d91042b1ded13"
     }
   },
   "components": [
@@ -1302,22 +1111,6 @@
       ],
       "spdx": "Apache-2.0 AND BSD-3-Clause",
       "version": "1.2.0 / 66486a10623fa0d72fe91260f96c892e41aceb06"
-    },
-    {
-      "id": "gettext-libintl",
-      "identity": "N-V-__8AADcZkgn4cMhTUpIz6mShCKyqqB-NBtf_S2bHaTC-",
-      "name": "GNU gettext libintl",
-      "notices": [
-        "gettext-libintl-LGPL-2.1-or-later.txt"
-      ],
-      "scope": "archive",
-      "sourcePaths": [
-        "ThirdPartyNotices/corresponding-source/libintl-0.24.tar",
-        "ThirdPartyNotices/corresponding-source/libintl-0.24/MANIFEST.json",
-        "scripts/relink-libintl.sh"
-      ],
-      "spdx": "LGPL-2.1-or-later",
-      "version": "0.24"
     },
     {
       "id": "stb-image",
@@ -1711,10 +1504,6 @@
     "freetype-pcf-MIT.txt": {
       "path": "ThirdPartyNotices/licenses/freetype-pcf-MIT.txt",
       "sha256": "18d9782898d9eac04476e2f744678137b2a889689ed3e923e052fc396a86f86b"
-    },
-    "gettext-libintl-LGPL-2.1-or-later.txt": {
-      "path": "ThirdPartyNotices/licenses/gettext-libintl-LGPL-2.1-or-later.txt",
-      "sha256": "20e50fe7aae3e56378ebf0417d9de904f55a0e61e4df315333e632a4d3555d95"
     },
     "highway-Apache-2.0.txt": {
       "path": "ThirdPartyNotices/licenses/highway-Apache-2.0.txt",

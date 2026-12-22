@@ -5,12 +5,12 @@ and `Vendor/GhosttyVt/macos-arm64/lib/libghostty-vt.a` includes the components b
 The two paths contain the same native image. The iOS and iOS Simulator archives at
 `Vendor/GhosttyKit.xcframework/ios-arm64/libghostty.a` and
 `Vendor/GhosttyKit.xcframework/ios-arm64-simulator/libghostty.a` are built from the same
-patched source and include the same components, except vaxis, zf and GNU libintl. Ghostty
-compiles its terminal-UI CLI commands, the only users of vaxis and zf, out of iOS builds.
-iOS builds also turn off Ghostty's gettext translations (`i18n=false`), the only user of
-libintl. Versions and source identities are pinned in `ThirdPartyNotices/inventory.json`;
-the full license texts copied from those exact source trees are under
-`ThirdPartyNotices/licenses/`.
+patched source and include the same components, except vaxis and zf. Ghostty compiles its
+terminal-UI CLI commands, the only users of vaxis and zf, out of iOS builds. Every slice turns
+off Ghostty's own translations (`i18n=false`), because Kodosi draws no text of Ghostty's, so no
+archive contains GNU libintl. Versions and source identities are pinned in
+`ThirdPartyNotices/inventory.json`; the full license texts copied from those exact source trees
+are under `ThirdPartyNotices/licenses/`.
 
 This notice set must accompany redistribution of binaries that incorporate these archives.
 It supplements, and does not replace, the package license in `LICENSE` and Ghostty's license
@@ -19,8 +19,8 @@ in `LICENSE-GHOSTTY`.
 The Linux VT artifacts under `Vendor/GhosttyVt/linux-x86_64` contain a smaller
 dependency closure recorded independently in
 `ThirdPartyNotices/linux-vt-inventory.json`. They reuse the applicable notice
-texts below but do not contain the macOS combined image's libintl, z2d, fonts,
-or application/runtime dependencies. The Android VT archive under
+texts below but do not contain the macOS combined image's z2d, fonts, or
+application/runtime dependencies. The Android VT archive under
 `Vendor/GhosttyVt/android-arm64` has the same closure, recorded in
 `ThirdPartyNotices/android-vt-inventory.json`.
 
@@ -35,7 +35,6 @@ or application/runtime dependencies. The Android VT archive under
   and a separately traced Fuchsia-derived validation routine under BSD-3-Clause.
 - Highway 1.2.0 / commit `66486a10623fa0d72fe91260f96c892e41aceb06` —
   Apache-2.0 and BSD-3-Clause portions.
-- GNU gettext/libintl 0.24 — LGPL-2.1-or-later (macOS archive only).
 - stb_image 2.28 and stb_image_resize 0.97 — MIT.
 - Wuffs `0.4.0-alpha.10+3966.20260623` — MIT (also offered under Apache-2.0).
 - libxev commit `819ffa180ca20e31c7eded74e2e1aceb1eab557f` — MIT.
@@ -60,25 +59,6 @@ or application/runtime dependencies. The Android VT archive under
 - Kitty row/column diacritics selected from Unicode 6.0.0 data and transformed by Ghostty; source-era Unicode terms and the transformation statement are preserved. Kitty's generator/repository license is recorded as provenance-only because generator code is not shipped.
 - X.Org `app/rgb` color-name data imported by Ghostty at commit `cf8763561d69c58a1d1b49ab3e7c1a1d731443bb` — MIT/X11; exact data SHA-256 `f8e3a7bea17acc0b91e6285c5d32001db27d84c4461c655afdbce9dbeb4fb6f0`.
 Ghostty itself and the local Wuffs Zig adapter are covered by `LICENSE-GHOSTTY`.
-
-## GNU libintl static-linking notice
-
-The macOS archive contains a statically linked copy of GNU libintl from gettext 0.24 under
-the GNU Lesser General Public License, version 2.1 or (at your option) any later version. The
-iOS and iOS Simulator archives do not contain libintl. The
-full license is in
-`ThirdPartyNotices/licenses/gettext-libintl-LGPL-2.1-or-later.txt`.
-
-This repository supplies the exact compiled libintl corresponding-source subset,
-build configuration, headers, and LGPL text in
-`ThirdPartyNotices/corresponding-source/libintl-0.24.tar`. The file manifest and
-hashes are in
-`ThirdPartyNotices/corresponding-source/libintl-0.24/MANIFEST.json`. The
-combined archive retains its individual object members;
-`scripts/relink-libintl.sh` removes the exact 30 libintl members and recombines
-the remaining objects with a caller-supplied compatible replacement
-`libintl.a`. Distributors of final executables remain responsible for supplying
-these materials and the required relinking means with their distribution.
 
 ## MPL source availability
 

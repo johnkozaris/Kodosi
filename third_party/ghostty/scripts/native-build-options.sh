@@ -20,12 +20,10 @@ case "$SLICE" in
     macos-arm64*)
         SLICE_OS=macos
         SLICE_TARGET=$GHOSTTY_BUILD_MACOS_TARGET
-        SLICE_I18N=$GHOSTTY_BUILD_MACOS_I18N
         ;;
     ios-arm64*)
         SLICE_OS=ios
         SLICE_TARGET=$GHOSTTY_BUILD_IOS_TARGET
-        SLICE_I18N=$GHOSTTY_BUILD_IOS_I18N
         ;;
     *)
         echo "[!] Apple slice has no platform build values: $SLICE" >&2
@@ -57,7 +55,7 @@ GHOSTTY_BUILD_OPTIONS=(
     emit-xcframework="$GHOSTTY_BUILD_EMIT_XCFRAMEWORK"
     custom-shaders="$GHOSTTY_BUILD_CUSTOM_SHADERS"
     inspector="$GHOSTTY_BUILD_INSPECTOR"
-    i18n="$SLICE_I18N"
+    i18n="$GHOSTTY_BUILD_I18N"
 )
 
 case "${1:-}" in

@@ -183,7 +183,7 @@ def apple_slices(native: Record) -> dict[str, str]:
         match = re.fullmatch(r"([a-z]+)-arm64(-simulator)?", name)
         platform = match.group(1).upper() if match else ""
         target = native.values.get(f"GHOSTTY_BUILD_{platform}_TARGET", "")
-        i18n = native.values.get(f"GHOSTTY_BUILD_{platform}_I18N")
+        i18n = native.values.get("GHOSTTY_BUILD_I18N")
         if not match or not target or i18n not in {"true", "false"}:
             fail(f"{native.label} has no complete build values for the Apple slice {name}")
         targets[name] = target + (match.group(2) or "")
