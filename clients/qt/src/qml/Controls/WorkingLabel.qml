@@ -25,11 +25,10 @@ RowLayout {
             size: KodosiTheme.scaled(14)
         }
     }
-    Text {
+    PlainLabel {
         Layout.fillWidth: true
         text: root.text
         color: root.color
-        font.family: KodosiTheme.fontFamily
         font.pixelSize: KodosiTheme.fontFootnote
         font.weight: root.busy ? Font.DemiBold : Font.Normal
         elide: Text.ElideMiddle

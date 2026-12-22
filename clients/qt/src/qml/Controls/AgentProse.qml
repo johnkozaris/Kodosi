@@ -236,6 +236,7 @@ Column {
                             anchors.verticalCenter: parent.verticalCenter
                             width: Math.max(0, key.x - x - 6)
                             text: block.modelData.language || ""
+                            textFormat: Text.PlainText
                             elide: Text.ElideRight
                             color: root.look.inkFaint
                             font.family: "monospace"
