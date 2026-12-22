@@ -1,5 +1,8 @@
 use super::super::tests::fixture;
-use super::*;
+use super::{
+    members::{Parting, parting},
+    *,
+};
 #[cfg(feature = "host")]
 use crate::dosi::{DosiFile, WorkspaceEdit, WorkspaceResult, WorkspaceWrite};
 use crate::{network::BackendConfig, projects::crypto_tests::person};
