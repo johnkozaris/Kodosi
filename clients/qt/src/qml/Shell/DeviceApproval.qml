@@ -114,9 +114,7 @@ ColumnLayout {
                 Accessible.name: qsTr("Recovery key")
                 Layout.fillWidth: true
                 Layout.preferredHeight: 30
-                echoMode: TextInput.Password
-                passwordMaskDelay: 0
-                inputMethodHints: Qt.ImhHiddenText | Qt.ImhSensitiveData | Qt.ImhNoPredictiveText
+                inputMethodHints: Qt.ImhSensitiveData | Qt.ImhNoPredictiveText
                 font.family: "monospace"
                 objectName: "panel.settings.recovery-key"
                 placeholderText: qsTr("Recovery key")
@@ -132,10 +130,7 @@ ColumnLayout {
                 objectName: "panel.settings.recover"
                 text: qsTr("Approve")
 
-                onClicked: {
-                    Models.Devices.useRecoveryKey(recoveryKeyField.text.trim());
-                    root.recovering = false;
-                }
+                onClicked: Models.Devices.useRecoveryKey(recoveryKeyField.text.trim())
             }
         }
     }

@@ -422,7 +422,7 @@ private fun RecoveryKeyField(recover: (String) -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         BasicSecureTextField(
             state = key,
-            textObfuscationMode = TextObfuscationMode.Hidden,
+            textObfuscationMode = TextObfuscationMode.Visible,
             textStyle = KodosiType.callout.copy(fontFamily = FontFamily.Monospace, color = colors.ink),
             cursorBrush = SolidColor(colors.accent),
             keyboardOptions = KeyboardOptions(
