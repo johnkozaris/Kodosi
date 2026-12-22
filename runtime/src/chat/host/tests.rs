@@ -5,7 +5,7 @@ use serde_json::{Value, json};
 
 use super::{
     agent::{Agent, Stop},
-    room::{ChatHandle, Job},
+    room::ChatHandle,
     state::Chat,
     *,
 };
