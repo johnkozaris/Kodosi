@@ -1,6 +1,5 @@
 package com.kodosi.mobile.dosi
 
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -8,8 +7,6 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -17,11 +14,9 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -34,9 +29,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -51,6 +43,11 @@ import com.kodosi.mobile.R
 import com.kodosi.mobile.chat.ChatType
 import com.kodosi.mobile.chat.ChatWords
 import com.kodosi.mobile.chat.TrailChip
+import com.kodosi.mobile.chat.TrailChips
+import com.kodosi.mobile.chat.TrailRail
+import com.kodosi.mobile.chat.TrailThoughts
+import com.kodosi.mobile.chat.TrailToggle
+import com.kodosi.mobile.chat.WorkChevron
 import com.kodosi.mobile.chat.stepMatch
 import com.kodosi.mobile.projects.Project
 import com.kodosi.mobile.runtime.string
@@ -70,7 +67,6 @@ import com.kodosi.mobile.ui.SelectableWords
 import com.kodosi.mobile.ui.StatusSign
 import com.kodosi.mobile.ui.Unfolding
 import com.kodosi.mobile.ui.raised
-import com.kodosi.mobile.ui.snappy
 
 @Composable
 private fun DosiItem.toolReceipt(): String {
@@ -236,7 +232,7 @@ private fun targetSymbol(kind: String?): AppSymbol? = when (kind) {
     else -> null
 }
 
-private fun DosiItem.toolSymbol(): AppSymbol = targetSymbol(targetRef()?.kind) ?: when (body.string("action")) {
+private fun DosiItem.toolSymbol(kind: String?): AppSymbol = targetSymbol(kind) ?: when (body.string("action")) {
     "read" -> AppSymbol.FILE
     "type" -> AppSymbol.KEYBOARD
     "start" -> AppSymbol.TERMINAL
@@ -266,7 +262,6 @@ private fun List<Project>.matchProject(ref: String): Project? = firstOrNull { it
         (ref.length >= 4 && it.id.endsWith(ref)) || it.name.equals(ref, ignoreCase = true)
     }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun DosiWork(
     model: AppModel,
@@ -328,7 +323,6 @@ internal fun DosiWork(
         }
     }
 
-    val chevronTurn by animateFloatAsState(if (openStage) 90f else 0f, snappy(), label = "dosi trail chevron")
     val expandedDesc = stringResource(if (openStage) R.string.chat_hide_steps else R.string.chat_show_steps)
 
     Column(Modifier.fillMaxWidth()) {
@@ -347,15 +341,11 @@ internal fun DosiWork(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            AppIcon(
-                AppSymbol.DISCLOSURE,
-                Modifier.size(9.dp).graphicsLayer { rotationZ = chevronTurn },
-                tint = colors.inkFaint
-            )
+            WorkChevron(openStage, 9.dp)
             if (marks.isNotEmpty()) {
                 Row(horizontalArrangement = Arrangement.spacedBy((-4).dp)) {
                     marks.forEach { ref ->
-                        DosiMiniMark(ref, sessions, projects, size = 15)
+                        DosiMiniMark(ref, sessions, projects)
                     }
                 }
             }
@@ -420,49 +410,28 @@ internal fun DosiWork(
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 if (hasChips) {
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    TrailChips(
+                        failed = failedCount,
+                        hasThoughts = reasoning.isNotEmpty(),
+                        thoughtOpen = thoughtOpen,
+                        showFailure = {
+                            hold()
+                            attention = tools.firstOrNull { it.body.string("status") == "failed" }?.id
+                            railOpen = true
+                        },
+                        toggleThought = {
+                            hold()
+                            thoughtOpen = !thoughtOpen
+                        }
                     ) {
-                        if (failedCount > 0) {
-                            TrailChip(
-                                label = pluralStringResource(R.plurals.chat_count_failed, failedCount, failedCount),
-                                caution = true,
-                                dot = true
-                            ) {
-                                hold()
-                                attention = tools.firstOrNull { it.body.string("status") == "failed" }?.id
-                                railOpen = true
-                            }
-                        }
-                        if (reasoning.isNotEmpty()) {
-                            TrailChip(
-                                label = stringResource(R.string.chat_thought),
-                                active = thoughtOpen
-                            ) {
-                                hold()
-                                thoughtOpen = !thoughtOpen
-                            }
-                        }
                         touched.forEach { ref ->
-                            val label = when (ref.kind) {
-                                "terminal" -> sessions.matchSession(ref.value)?.name ?: ref.value
-                                "project" -> projects.matchProject(ref.value)?.name ?: ref.value
-                                else -> ref.value
-                            }
-                            DosiTargetChip(
-                                ref = ref,
-                                label = label,
-                                sessions = sessions,
-                                projects = projects
-                            ) { openTarget(ref.kind, ref.value) }
+                            DosiTargetChip(ref, sessions, projects) { openTarget(ref.kind, ref.value) }
                         }
                         if (decisions.isNotEmpty()) {
                             TrailChip(
                                 label = pluralStringResource(R.plurals.chat_decisions, decisions.size, decisions.size),
                                 active = decisionsOpen,
-                                leading = AppSymbol.CHECK,
-                                readyIcon = true
+                                readyIcon = AppSymbol.CHECK
                             ) {
                                 hold()
                                 decisionsOpen = !decisionsOpen
@@ -483,12 +452,9 @@ internal fun DosiWork(
                             }
                         }
                         if (railItems.isNotEmpty()) {
-                            val railChevron by animateFloatAsState(
-                                if (railOpen) 90f else 0f,
-                                snappy(),
-                                label = "dosi rail"
-                            )
-                            Row(
+                            TrailToggle(
+                                railOpen,
+                                if (tools.isEmpty()) railItems.size else tools.size,
                                 Modifier.heightIn(min = 36.dp)
                                     .clickable(
                                         remember { MutableInteractionSource() },
@@ -498,43 +464,14 @@ internal fun DosiWork(
                                         hold()
                                         railOpen = !railOpen
                                     }
-                                    .padding(horizontal = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                val count = if (tools.isEmpty()) railItems.size else tools.size
-                                Text(
-                                    if (railOpen) {
-                                        stringResource(R.string.chat_hide_steps_short)
-                                    } else {
-                                        pluralStringResource(R.plurals.chat_all_steps, count, count)
-                                    },
-                                    style = KodosiType.caption,
-                                    color = colors.inkFaint
-                                )
-                                AppIcon(
-                                    AppSymbol.DISCLOSURE,
-                                    Modifier.size(8.dp).graphicsLayer { rotationZ = railChevron },
-                                    tint = colors.inkFaint
-                                )
-                            }
+                                    .padding(horizontal = 8.dp)
+                            )
                         }
                     }
                 }
 
                 if (thoughtOpen && reasoning.isNotEmpty()) {
-                    Box(
-                        Modifier.fillMaxWidth().stepMatch(found("reasoning"))
-                            .heightIn(max = 160.dp)
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(colors.well)
-                            .verticalScroll(rememberScrollState())
-                            .padding(10.dp)
-                    ) {
-                        SelectionContainer {
-                            Text(reasoning.joinToString("\n\n"), style = KodosiType.footnote, color = colors.inkMuted)
-                        }
-                    }
+                    TrailThoughts(reasoning, found("reasoning"))
                 }
 
                 if (decisionsOpen && decisions.isNotEmpty()) {
@@ -602,23 +539,7 @@ internal fun DosiWork(
                 }
 
                 if (showRail && railItems.isNotEmpty()) {
-                    val hairline = colors.hairline
-                    Column(
-                        Modifier.fillMaxWidth()
-                            .drawBehind {
-                                val top = 24.dp.toPx().coerceAtMost(size.height / 2f)
-                                val bottom = (size.height - 24.dp.toPx()).coerceAtLeast(top)
-                                if (bottom > top) {
-                                    drawLine(
-                                        hairline,
-                                        Offset(11.dp.toPx(), top),
-                                        Offset(11.dp.toPx(), bottom),
-                                        1.dp.toPx()
-                                    )
-                                }
-                            }
-                            .padding(bottom = 4.dp)
-                    ) {
+                    TrailRail(11.dp) {
                         railItems.forEach { item ->
                             key(item.id) {
                                 DosiStepLine(
@@ -641,40 +562,24 @@ internal fun DosiWork(
 }
 
 @Composable
-private fun DosiMiniMark(ref: DosiTargetRef, sessions: List<RuntimeSession>, projects: List<Project>, size: Int) {
+private fun DosiMiniMark(ref: DosiTargetRef, sessions: List<RuntimeSession>, projects: List<Project>) {
     val colors = KodosiTheme.colors
-    val shape = RoundedCornerShape((size * 0.3f).dp)
+    val size = 15.dp
+    val shape = RoundedCornerShape(size * 0.3f)
+    val session = if (ref.kind == "terminal") sessions.matchSession(ref.value) else null
     Box(
-        Modifier.size(size.dp)
+        Modifier.size(size)
             .border(1.5.dp, colors.ground, shape)
             .clip(shape),
         contentAlignment = Alignment.Center
     ) {
-        when (ref.kind) {
-            "terminal" -> {
-                val s = sessions.matchSession(ref.value)
-                if (s != null) {
-                    AgentMark(s.agent, size.dp, account = s.programAccount)
-                } else {
-                    Box(Modifier.size(size.dp).background(colors.lifted), contentAlignment = Alignment.Center) {
-                        AppIcon(AppSymbol.TERMINAL, Modifier.size((size - 5).dp), tint = colors.inkMuted)
-                    }
-                }
-            }
+        when {
+            session != null -> AgentMark(session.agent, size, account = session.programAccount)
 
-            "project" -> {
-                val p = projects.matchProject(ref.value)
-                ProjectMark(p?.id ?: ref.value, size.dp)
-            }
+            ref.kind == "project" -> ProjectMark(projects.matchProject(ref.value)?.id ?: ref.value, size)
 
-            else -> {
-                Box(Modifier.size(size.dp).background(colors.lifted), contentAlignment = Alignment.Center) {
-                    AppIcon(
-                        targetSymbol(ref.kind) ?: AppSymbol.TOOLS,
-                        Modifier.size((size - 5).dp),
-                        tint = colors.inkMuted
-                    )
-                }
+            else -> Box(Modifier.size(size).background(colors.lifted), contentAlignment = Alignment.Center) {
+                AppIcon(targetSymbol(ref.kind) ?: AppSymbol.TOOLS, Modifier.size(10.dp), tint = colors.inkMuted)
             }
         }
     }
@@ -683,7 +588,6 @@ private fun DosiMiniMark(ref: DosiTargetRef, sessions: List<RuntimeSession>, pro
 @Composable
 private fun DosiTargetChip(
     ref: DosiTargetRef,
-    label: String,
     sessions: List<RuntimeSession>,
     projects: List<Project>,
     onClick: () -> Unit
@@ -699,21 +603,14 @@ private fun DosiTargetChip(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        when (ref.kind) {
-            "terminal" -> {
-                val s = sessions.matchSession(ref.value)
-                if (s != null) {
-                    AgentMark(s.agent, 14.dp, account = s.programAccount)
-                } else {
-                    AppIcon(AppSymbol.TERMINAL, Modifier.size(12.dp), tint = colors.inkMuted)
-                }
-            }
-
-            "project" -> {
-                val p = projects.matchProject(ref.value)
-                ProjectMark(p?.id ?: ref.value, 14.dp)
-            }
+        val session = if (ref.kind == "terminal") sessions.matchSession(ref.value) else null
+        val project = if (ref.kind == "project") projects.matchProject(ref.value) else null
+        when {
+            session != null -> AgentMark(session.agent, 14.dp, account = session.programAccount)
+            ref.kind == "terminal" -> AppIcon(AppSymbol.TERMINAL, Modifier.size(12.dp), tint = colors.inkMuted)
+            ref.kind == "project" -> ProjectMark(project?.id ?: ref.value, 14.dp)
         }
+        val label = session?.name ?: project?.name ?: ref.value
         Text(label, style = KodosiType.caption, color = colors.inkMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
         AppIcon(AppSymbol.OPEN, Modifier.size(10.dp), tint = colors.inkFaint)
     }
@@ -744,7 +641,6 @@ private fun DosiStepLine(
             val reveal = (showAttention || found) && output != null
             var expanded by rememberSaveable(item.id) { mutableStateOf(reveal) }
             LaunchedEffect(reveal) { if (reveal) expanded = true }
-            val turn by animateFloatAsState(if (expanded) 90f else 0f, snappy(), label = "dosi step chevron")
             Column {
                 Row(
                     Modifier.fillMaxWidth().heightIn(min = 48.dp).stepMatch(item.id.takeIf { found })
@@ -790,11 +686,7 @@ private fun DosiStepLine(
                     }
                     if (output != null) {
                         Spacer(Modifier.width(4.dp))
-                        AppIcon(
-                            AppSymbol.DISCLOSURE,
-                            Modifier.size(8.dp).graphicsLayer { rotationZ = turn },
-                            tint = colors.inkFaint
-                        )
+                        WorkChevron(expanded)
                     }
                 }
                 Unfolding(expanded && output != null) {
@@ -854,7 +746,7 @@ private fun DosiRailBadge(
 ) {
     val colors = KodosiTheme.colors
     if (failed) {
-        DosiRailIconBadge(item.toolSymbol(), failed = true)
+        DosiRailIconBadge(item.toolSymbol(ref?.kind), failed = true)
         return
     }
     val session = if (ref?.kind == "terminal") sessions.matchSession(ref.value) else null
@@ -873,7 +765,7 @@ private fun DosiRailBadge(
             }
         }
     } else {
-        DosiRailIconBadge(item.toolSymbol(), failed = false)
+        DosiRailIconBadge(item.toolSymbol(ref?.kind), failed = false)
     }
 }
 

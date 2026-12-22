@@ -2,7 +2,6 @@ package com.kodosi.mobile.chat
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.MutableTransitionState
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.foundation.background
@@ -12,8 +11,6 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -45,7 +42,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -68,7 +64,6 @@ import com.kodosi.mobile.ui.StatusSign
 import com.kodosi.mobile.ui.Unfolding
 import com.kodosi.mobile.ui.fade
 import com.kodosi.mobile.ui.raised
-import com.kodosi.mobile.ui.snappy
 
 private const val SHOWN_CHANGE_LINES = 40
 
@@ -162,7 +157,6 @@ private val ChatTool.mark: WorkMark
     get() = (detail as? ChatToolDetail.Agent)?.children
         ?.fold(state.mark) { mark, child -> maxOf(mark, child.state.mark) } ?: state.mark
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun ChatWork(items: List<ChatItem>, trail: ChatTrail, findTarget: String? = null, hold: () -> Unit) {
     val colors = KodosiTheme.colors
@@ -203,7 +197,6 @@ internal fun ChatWork(items: List<ChatItem>, trail: ChatTrail, findTarget: Strin
 
         else -> pluralStringResource(R.plurals.chat_steps, stepCount, stepCount)
     }
-    val turn by animateFloatAsState(if (open) 90f else 0f, snappy(), label = "steps chevron")
     val action = stringResource(if (open) R.string.chat_hide_steps else R.string.chat_show_steps)
 
     Column {
@@ -219,11 +212,7 @@ internal fun ChatWork(items: List<ChatItem>, trail: ChatTrail, findTarget: Strin
             },
             verticalAlignment = Alignment.CenterVertically
         ) {
-            AppIcon(
-                AppSymbol.DISCLOSURE,
-                Modifier.size(9.dp).graphicsLayer { rotationZ = turn },
-                tint = colors.inkFaint
-            )
+            WorkChevron(open, 9.dp)
             Spacer(Modifier.width(7.dp))
             if (asking) {
                 StatusSign(StatusForm.QUESTION, 11.dp, Modifier.clearAndSetSemantics {})
@@ -272,32 +261,23 @@ internal fun ChatWork(items: List<ChatItem>, trail: ChatTrail, findTarget: Strin
             val railEntries = remember(items, trail.batches) { rail(items, trail.batches) }
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (hasChips && !thoughtOnly) {
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    TrailChips(
+                        failed = failedCount,
+                        hasThoughts = reasoning.isNotEmpty(),
+                        thoughtOpen = thoughtOpen,
+                        showFailure = {
+                            hold()
+                            attention = items.firstOrNull {
+                                val tool = (it.body as? ChatBody.Tool)?.tool
+                                tool != null && tool.mark == WorkMark.FAILED && shows(tool)
+                            }?.id
+                            railOpen = true
+                        },
+                        toggleThought = {
+                            hold()
+                            thoughtOpen = !thoughtOpen
+                        }
                     ) {
-                        if (failedCount > 0) {
-                            TrailChip(
-                                label = pluralStringResource(R.plurals.chat_count_failed, failedCount, failedCount),
-                                caution = true,
-                                dot = true
-                            ) {
-                                hold()
-                                attention = items.firstOrNull {
-                                    (it.body as? ChatBody.Tool)?.tool?.let { t ->
-                                        t.mark == WorkMark.FAILED && shows(t)
-                                    } ==
-                                        true
-                                }?.id
-                                railOpen = true
-                            }
-                        }
-                        if (reasoning.isNotEmpty()) {
-                            TrailChip(label = stringResource(R.string.chat_thought), active = thoughtOpen) {
-                                hold()
-                                thoughtOpen = !thoughtOpen
-                            }
-                        }
                         if (changedFiles.isNotEmpty()) {
                             val added = changedFiles.sumOf { it.added }
                             val removed = changedFiles.sumOf { it.removed }
@@ -330,55 +310,23 @@ internal fun ChatWork(items: List<ChatItem>, trail: ChatTrail, findTarget: Strin
                             }
                         }
                         if (railEntries.isNotEmpty()) {
-                            val railTurn by animateFloatAsState(
-                                if (railOpen) 90f else 0f,
-                                snappy(),
-                                label = "rail chevron"
-                            )
-                            Row(
+                            TrailToggle(
+                                railOpen,
+                                stepCount,
                                 Modifier.heightIn(min = 36.dp)
                                     .clip(RoundedCornerShape(50))
                                     .clickable(role = Role.Button) {
                                         hold()
                                         railOpen = !railOpen
                                     }
-                                    .padding(horizontal = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                Text(
-                                    if (railOpen) {
-                                        stringResource(R.string.chat_hide_steps_short)
-                                    } else {
-                                        pluralStringResource(R.plurals.chat_all_steps, stepCount, stepCount)
-                                    },
-                                    style = KodosiType.caption,
-                                    color = colors.inkFaint
-                                )
-                                AppIcon(
-                                    AppSymbol.DISCLOSURE,
-                                    Modifier.size(8.dp).graphicsLayer { rotationZ = railTurn },
-                                    tint = colors.inkFaint
-                                )
-                            }
+                                    .padding(horizontal = 10.dp)
+                            )
                         }
                     }
                 }
 
                 if ((thoughtOnly || thoughtOpen) && reasoning.isNotEmpty()) {
-                    Box(
-                        Modifier.fillMaxWidth()
-                            .stepMatch(match?.takeIf { it.body is ChatBody.Reasoning }?.id)
-                            .heightIn(max = 160.dp)
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(colors.well)
-                            .verticalScroll(rememberScrollState())
-                            .padding(10.dp)
-                    ) {
-                        SelectionContainer {
-                            Text(reasoning.joinToString("\n\n"), style = KodosiType.footnote, color = colors.inkMuted)
-                        }
-                    }
+                    TrailThoughts(reasoning, match?.takeIf { it.body is ChatBody.Reasoning }?.id)
                 }
 
                 if (filesOpen && changedFiles.isNotEmpty()) {
@@ -386,26 +334,10 @@ internal fun ChatWork(items: List<ChatItem>, trail: ChatTrail, findTarget: Strin
                 }
 
                 if (showRail && railEntries.isNotEmpty()) {
-                    val hairline = colors.hairline
                     val shown = remember { railEntries.map { it.key }.toSet() }
                     val fading = fade<Float>()
                     val sizing = fade<IntSize>()
-                    Column(
-                        Modifier.fillMaxWidth()
-                            .drawBehind {
-                                val top = 24.dp.toPx().coerceAtMost(size.height / 2f)
-                                val bottom = (size.height - 24.dp.toPx()).coerceAtLeast(top)
-                                if (bottom > top) {
-                                    drawLine(
-                                        hairline,
-                                        Offset(12.dp.toPx(), top),
-                                        Offset(12.dp.toPx(), bottom),
-                                        1.dp.toPx()
-                                    )
-                                }
-                            }
-                            .padding(bottom = 4.dp)
-                    ) {
+                    TrailRail(12.dp) {
                         railEntries.forEach { entry ->
                             key(entry.key) {
                                 AnimatedVisibility(
@@ -439,52 +371,6 @@ internal fun ChatWork(items: List<ChatItem>, trail: ChatTrail, findTarget: Strin
 }
 
 @Composable
-internal fun TrailChip(
-    label: String,
-    active: Boolean = false,
-    caution: Boolean = false,
-    dot: Boolean = false,
-    leading: AppSymbol? = null,
-    readyIcon: Boolean = false,
-    added: String = "",
-    removed: String = "",
-    onClick: () -> Unit
-) {
-    val colors = KodosiTheme.colors
-    val shape = RoundedCornerShape(50)
-    Row(
-        Modifier.heightIn(min = 36.dp)
-            .raised(colors, shape, fill = if (active) colors.lifted else colors.raised)
-            .clip(shape)
-            .clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = 11.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(5.dp)
-    ) {
-        if (dot) Box(Modifier.size(6.dp).clip(CircleShape).background(colors.caution))
-        if (leading != null) {
-            AppIcon(
-                leading,
-                Modifier.size(11.dp),
-                tint = if (readyIcon) colors.ready else colors.inkMuted
-            )
-        }
-        Text(
-            label,
-            style = KodosiType.caption,
-            color = when {
-                caution -> colors.caution
-                active -> colors.ink
-                else -> colors.inkMuted
-            },
-            maxLines = 1
-        )
-        if (added.isNotEmpty()) Text(added, style = ChatType.monoCaption, color = colors.ready)
-        if (removed.isNotEmpty()) Text(removed, style = ChatType.monoCaption, color = colors.danger)
-    }
-}
-
-@Composable
 private fun ScopeTab(label: String, active: Boolean, onClick: () -> Unit) {
     val colors = KodosiTheme.colors
     val shape = RoundedCornerShape(50)
@@ -512,7 +398,6 @@ private fun ChatFileBatchLine(batch: TrailRailEntry.FileBatch, matchedItem: Chat
     val matchedPath = ((matchedItem?.body as? ChatBody.Tool)?.tool?.detail as? ChatToolDetail.Change)
         ?.files?.firstOrNull()?.path
     LaunchedEffect(matchedItem?.id) { if (matchedItem != null) open = true }
-    val turn by animateFloatAsState(if (open) 90f else 0f, snappy(), label = "batch chevron")
     Column {
         Row(
             Modifier.fillMaxWidth().heightIn(min = 48.dp).stepMatch(matchedItem?.id).clickable(
@@ -538,13 +423,7 @@ private fun ChatFileBatchLine(batch: TrailRailEntry.FileBatch, matchedItem: Chat
             Spacer(Modifier.width(4.dp))
             Text("−${batch.removed}", style = ChatType.monoCaption, color = colors.danger)
             Spacer(Modifier.width(8.dp))
-            AppIcon(
-                AppSymbol.DISCLOSURE,
-                Modifier.size(8.dp).graphicsLayer {
-                    rotationZ = turn
-                },
-                tint = colors.inkFaint
-            )
+            WorkChevron(open)
         }
         Unfolding(open) {
             Box(Modifier.padding(start = 32.dp)) { ChangedFilesExplorer(batch.files, matchedPath, hold) }
@@ -700,7 +579,6 @@ private fun ChatStepLine(item: ChatItem, hold: () -> Unit, showAttention: Boolea
             val reveal = (showAttention || selected) && details
             var open by rememberSaveable(item.id) { mutableStateOf(reveal) }
             LaunchedEffect(reveal) { if (reveal) open = true }
-            val turn by animateFloatAsState(if (open) 90f else 0f, snappy(), label = "step chevron")
             Column {
                 Row(
                     Modifier.fillMaxWidth().heightIn(min = 48.dp).stepMatch(if (selected) item.id else null).then(
@@ -739,11 +617,7 @@ private fun ChatStepLine(item: ChatItem, hold: () -> Unit, showAttention: Boolea
                     }
                     if (details) {
                         Spacer(Modifier.width(8.dp))
-                        AppIcon(
-                            AppSymbol.DISCLOSURE,
-                            Modifier.size(8.dp).graphicsLayer { rotationZ = turn },
-                            tint = colors.inkFaint
-                        )
+                        WorkChevron(open)
                     }
                 }
                 Unfolding(open) { StepDetail(item.id, tool, Modifier.padding(bottom = 8.dp)) }

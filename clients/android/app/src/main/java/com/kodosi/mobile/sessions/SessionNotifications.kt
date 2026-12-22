@@ -159,15 +159,7 @@ class SessionNotifications(private val application: Context, private val prefere
 
             else -> R.string.sign_failed
         }
-        val provider = when (entry.agent) {
-            AgentKind.CLAUDE -> R.string.agent_claude
-            AgentKind.CODEX -> R.string.agent_codex
-            AgentKind.COPILOT -> R.string.agent_copilot
-            AgentKind.CURSOR -> R.string.agent_cursor
-            AgentKind.OPENCODE -> R.string.agent_opencode
-            AgentKind.ANTIGRAVITY -> R.string.agent_antigravity
-            AgentKind.SHELL -> null
-        }?.let(context::getString)
+        val provider = entry.agent.takeUnless { it == AgentKind.SHELL }?.let { context.getString(it.labelResource) }
         val computer = session?.computerName
         val group = session?.computer?.takeIf { computer != null }?.let { COMPUTER + it }
         val message = listOfNotNull(provider, context.getString(label), computer).joinToString(" \u00B7 ")

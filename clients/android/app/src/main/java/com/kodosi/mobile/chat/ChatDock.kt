@@ -56,7 +56,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
@@ -595,7 +594,6 @@ private fun ChatTasks(tasks: List<ChatTask>, modifier: Modifier = Modifier) {
     val done = tasks.count { it.state == TaskState.DONE }
     val current = tasks.firstOrNull { it.state == TaskState.WORKING }
         ?: tasks.firstOrNull { it.state == TaskState.PENDING }
-    val turn by animateFloatAsState(if (open) 90f else 0f, snappy(), label = "tasks chevron")
     val spoken = pluralStringResource(R.plurals.chat_tasks_done, done, done, tasks.size)
     val action = stringResource(if (open) R.string.chat_hide_tasks else R.string.chat_show_tasks)
     Column(
@@ -618,13 +616,7 @@ private fun ChatTasks(tasks: List<ChatTask>, modifier: Modifier = Modifier) {
                 if (!open && current != null) RollingText(current.text, KodosiType.footnote, colors.ink)
             }
             Spacer(Modifier.width(6.dp))
-            AppIcon(
-                AppSymbol.DISCLOSURE,
-                Modifier.size(8.dp).graphicsLayer {
-                    rotationZ = turn
-                },
-                tint = colors.inkFaint
-            )
+            WorkChevron(open)
         }
         Unfolding(open) {
             Column(Modifier.padding(bottom = 10.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
@@ -663,7 +655,6 @@ private fun ChatHelpers(helpers: List<ChatHelper>, agent: AgentKind, modifier: M
     val colors = KodosiTheme.colors
     var open by rememberSaveable { mutableStateOf(false) }
     var saying by rememberSaveable { mutableStateOf(emptySet<String>()) }
-    val turn by animateFloatAsState(if (open) 90f else 0f, snappy(), label = "helpers chevron")
     val action = stringResource(if (open) R.string.chat_hide_helpers else R.string.chat_show_helpers)
     Column(
         modifier.fillMaxWidth().raised(colors, RoundedCornerShape(Radius.control)).padding(horizontal = 12.dp)
@@ -688,13 +679,7 @@ private fun ChatHelpers(helpers: List<ChatHelper>, agent: AgentKind, modifier: M
                 modifier = Modifier.weight(1f)
             )
             Spacer(Modifier.width(6.dp))
-            AppIcon(
-                AppSymbol.DISCLOSURE,
-                Modifier.size(8.dp).graphicsLayer {
-                    rotationZ = turn
-                },
-                tint = colors.inkFaint
-            )
+            WorkChevron(open)
         }
         Unfolding(open) {
             Column(Modifier.padding(bottom = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
