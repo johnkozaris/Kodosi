@@ -99,6 +99,10 @@ public final class DosiStore {
         seenTurn = nil
         primed = false
         draft = ""
+        retireAttachments()
+    }
+
+    private func retireAttachments() {
         attachments.discard()
         attachments = DraftAttachments()
         sending = false
@@ -152,6 +156,7 @@ public final class DosiStore {
 
     private func apply(_ next: DosiSnapshot) {
         let replaced = next.conversation?.id != snapshot?.conversation?.id
+        if replaced, snapshot?.conversation != nil { retireAttachments() }
         let wasBusy = busy
         snapshot = next
         if wasBusy != busy { invalidateRows() }

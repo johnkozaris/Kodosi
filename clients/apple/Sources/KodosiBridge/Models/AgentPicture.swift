@@ -7,7 +7,7 @@ import UniformTypeIdentifiers
 public enum AgentPicture {
     @concurrent
     public static func ready(_ data: Data) async -> Data? {
-        guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+        guard data.count <= Int(KODOSI_FILE_MAX_BYTES), let source = CGImageSourceCreateWithData(data as CFData, nil),
               let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
               let width = properties[kCGImagePropertyPixelWidth] as? Int,
               let height = properties[kCGImagePropertyPixelHeight] as? Int
@@ -21,17 +21,11 @@ public enum AgentPicture {
     @concurrent
     public static func withFiles(_ pictures: [Data], _ send: @Sendable ([URL]) async throws -> Void) async throws {
         var files: [URL] = []
-        defer {
-            for file in files {
-                try? FileManager.default.removeItem(at: file)
-            }
-        }
+        defer { FileCopy.remove(files) }
         for picture in pictures {
             try Task.checkCancellation()
-            let file = FileManager.default.temporaryDirectory.appending(path: "kodosi-picture-\(UUID().uuidString)")
-            files.append(file)
             do {
-                try picture.write(to: file, options: [.atomic, .completeFileProtection])
+                try files.append(FileCopy.stage(named: "picture") { try $0.write(contentsOf: picture) })
             } catch {
                 throw RuntimeError.refused(error.localizedDescription)
             }

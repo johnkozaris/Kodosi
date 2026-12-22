@@ -1,6 +1,7 @@
 import Foundation
 import KodosiKit
 import Observation
+import UniformTypeIdentifiers
 
 @MainActor
 @Observable
@@ -41,48 +42,35 @@ public final class DraftAttachments {
     }
 
     public func attach(_ load: @escaping () async throws -> Data?) {
-        prepare {
-            let data = try? await load()
-            return { await ChatDraftPicture.ready(data).map(Attached.picture) ?? .refused(.unreadable) }
-        }
+        prepare(load) { await ChatDraftPicture.ready($0).map(Attached.picture) ?? .refused(.unreadable) }
     }
 
     public func attach(file load: @escaping () async throws -> URL, copied: Bool) {
-        prepare {
-            let file: URL
-            do {
-                file = try await load()
-            } catch {
-                let words = error.localizedDescription
-                return { .refused(.said(words)) }
-            }
-            return {
-                if let picture = await ChatDraftPicture.ready(file: file) {
-                    if copied {
-                        FileCopy.remove([file])
-                    }
-                    return .picture(picture)
-                }
-                if let ready = await ChatDraftFile.read(file, copied: copied) {
-                    return .file(ready)
-                }
-                if copied {
-                    FileCopy.remove([file])
-                }
-                return .refused(.said(String(localized: "Kodosi cannot read this file.", bundle: .module)))
-            }
+        prepare(load) { try await Self.file($0, copied: copied) }
+    }
+
+    @concurrent
+    private static func file(_ url: URL, copied: Bool) async throws -> Attached {
+        var kept = false
+        defer { if copied, !kept { FileCopy.remove([url]) } }
+        let source = try FileCopy.Source(url)
+        let type = try? url.resolvingSymlinksInPath().resourceValues(forKeys: [.contentTypeKey]).contentType
+        if type?.conforms(to: .image) == true, let picture = try await ChatDraftPicture.ready(source.data()) {
+            return .picture(picture)
         }
+        kept = true
+        return .file(ChatDraftFile(url: url, bytes: source.bytes, copied: copied))
     }
 
     public func prepared() async {
         await readying?.value
     }
 
-    private enum Attached {
+    private enum Attached: Sendable {
         case picture(ChatDraftPicture), file(ChatDraftFile), refused(Refusal)
     }
 
-    private func prepare(_ load: @escaping () async -> () async -> Attached) {
+    private func prepare<T: Sendable>(_ load: @escaping () async throws -> T, attach: @escaping (T) async throws -> Attached) {
         guard !discarded else { return }
         guard room > 0 else {
             refusal = .full
@@ -91,10 +79,12 @@ public final class DraftAttachments {
         preparing += 1
         refusal = nil
         let earlier = readying
+        let loading = Task { try await load() }
         readying = Task {
-            let ready = await load()
             await earlier?.value
-            let attached = await ready()
+            let attached: Attached
+            do { attached = try await attach(loading.value) }
+            catch { attached = .refused(.said(error.localizedDescription)) }
             guard !discarded else {
                 if case let .file(file) = attached {
                     ChatDraftFile.discard([file])

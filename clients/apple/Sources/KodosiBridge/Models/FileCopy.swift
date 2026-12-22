@@ -1,3 +1,5 @@
+import CoreTransferable
+import Darwin
 import Foundation
 import KodosiKit
 import UniformTypeIdentifiers
@@ -15,24 +17,28 @@ public enum FileCopy {
     }
 
     public static func make(of provider: NSItemProvider) async throws -> URL {
-        guard let type = provider.fileType else { throw unreadable }
+        try await load(provider, as: provider.fileType, read: copy)
+    }
+
+    public static func picture(of provider: NSItemProvider) async throws -> Data {
+        try await load(provider, as: provider.pictureType) { try Source($0).data() }
+    }
+
+    public struct Photo: Transferable {
+        public let data: Data
+
+        public static var transferRepresentation: some TransferRepresentation {
+            FileRepresentation(importedContentType: .image) { try Photo(data: Source($0.file).data()) }
+        }
+    }
+
+    private static func load<T: Sendable>(_ provider: NSItemProvider, as type: UTType?, read: @escaping @Sendable (URL) throws -> T) async throws -> T {
+        guard let type else { throw unreadable }
         return try await withCheckedThrowingContinuation { answer in
             _ = provider.loadFileRepresentation(for: type) { file, _, _ in
                 answer.resume(with: Result {
                     guard let file else { throw unreadable }
-                    return try copy(file)
-                })
-            }
-        }
-    }
-
-    public static func picture(of provider: NSItemProvider) async throws -> Data {
-        guard let type = provider.pictureType else { throw unreadable }
-        return try await withCheckedThrowingContinuation { answer in
-            _ = provider.loadDataRepresentation(for: type) { data, _ in
-                answer.resume(with: Result {
-                    guard let data else { throw unreadable }
-                    return data
+                    return try read(file)
                 })
             }
         }
@@ -48,6 +54,11 @@ public enum FileCopy {
         return await withCheckedContinuation { answer in
             _ = provider.loadObject(ofClass: String.self) { words, _ in answer.resume(returning: words) }
         }
+    }
+
+    @concurrent
+    package static func data(of url: URL) async throws -> Data {
+        try Source(url).data()
     }
 
     public static func removeLeft() {
@@ -67,21 +78,64 @@ public enum FileCopy {
         }
     }
 
-    private static func copy(_ file: URL) throws -> URL {
-        let source = file.resolvingSymlinksInPath()
-        let values = try? source.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey])
-        guard values?.isRegularFile == true, let bytes = values?.fileSize else { throw unreadable }
-        guard bytes <= Int(KODOSI_FILE_MAX_BYTES) else {
-            throw RuntimeError.operation(String(localized: "Kodosi sends files up to \(Int(KODOSI_FILE_MAX_BYTES) >> 20) MB.", bundle: .module))
+    /// Inspect the same descriptor that supplies the bytes. A dropped path can change during staging.
+    struct Source {
+        private let input: FileHandle
+        let bytes: Int
+
+        init(_ file: URL) throws {
+            guard file.isFileURL, !file.path.utf8.contains(0) else { throw unreadable }
+            let descriptor = open(file.path, O_RDONLY | O_NONBLOCK | O_CLOEXEC)
+            guard descriptor >= 0 else { throw unreadable }
+            input = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
+            var info = stat()
+            guard fstat(descriptor, &info) == 0, info.st_mode & S_IFMT == S_IFREG, info.st_size >= 0 else { throw unreadable }
+            guard info.st_size <= KODOSI_FILE_MAX_BYTES else {
+                throw RuntimeError.operation(String(localized: "Kodosi sends files up to \(Int(KODOSI_FILE_MAX_BYTES) >> 20) MB.", bundle: .module))
+            }
+            bytes = Int(info.st_size)
         }
-        let folder = FileManager.default.temporaryDirectory.appending(path: folderName + UUID().uuidString, directoryHint: .isDirectory)
-        let copy = folder.appending(path: file.lastPathComponent)
+
+        func read(_ consume: (Data) throws -> Void) throws {
+            var left = bytes
+            while let chunk = try input.read(upToCount: min(256 * 1024, left + 1)), !chunk.isEmpty {
+                try Task.checkCancellation()
+                left -= chunk.count
+                guard left >= 0 else { throw unreadable }
+                try consume(chunk)
+            }
+            guard left == 0 else { throw unreadable }
+        }
+
+        func data() throws -> Data {
+            var data = Data(capacity: bytes)
+            try read { data.append($0) }
+            return data
+        }
+    }
+
+    private static func copy(_ file: URL) throws -> URL {
+        let source = try Source(file)
+        return try stage(named: file.lastPathComponent) { output in
+            try source.read { try output.write(contentsOf: $0) }
+        }
+    }
+
+    package static func stage(named name: String, write: (FileHandle) throws -> Void) throws -> URL {
+        guard !["", ".", ".."].contains(name), !name.contains("/"), !name.utf8.contains(0) else { throw unreadable }
+        let manager = FileManager.default
+        let folder = manager.temporaryDirectory.appending(path: folderName + UUID().uuidString, directoryHint: .isDirectory)
+        let copy = folder.appending(path: name)
+        try manager.createDirectory(at: folder, withIntermediateDirectories: false)
         do {
-            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-            try FileManager.default.copyItem(at: source, to: copy)
+            try Data().write(to: copy, options: [.withoutOverwriting, .completeFileProtection])
+            try manager.setAttributes([.posixPermissions: 0o600], ofItemAtPath: copy.path)
+            let output = try FileHandle(forWritingTo: copy)
+            try write(output)
+            try output.close()
             return copy
         } catch {
-            try? FileManager.default.removeItem(at: folder)
+            try? manager.removeItem(at: folder)
             throw unreadable
         }
     }

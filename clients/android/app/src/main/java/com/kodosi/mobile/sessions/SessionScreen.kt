@@ -144,8 +144,9 @@ import com.kodosi.mobile.ui.snappy
 import com.kodosi.mobile.ui.terminalTile
 import com.kodosi.mobile.ui.well
 import java.io.File
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -671,27 +672,29 @@ private fun ReviewTyping(held: InterruptedTyping, paste: () -> Unit) {
 }
 
 private suspend fun pasteFiles(model: AppModel, context: Context, session: RuntimeSession, items: List<Uri>) {
-    val picture = items.singleOrNull()?.takeIf { AgentPictures.decodes(context, it) }
-    if (picture != null) {
-        val file = AgentPictures.file(context)
-        try {
-            AgentPictures.ready(context, picture, file)
-            model.sessions.act("session.paste", session, fields("pictures" to listOf(file.absolutePath)))
-        } finally {
-            withContext(NonCancellable + Dispatchers.IO) { file.delete() }
-        }
-        return
-    }
     if (items.size > SentFiles.MOST_PASTED) {
         val most = SentFiles.MOST_PASTED
         throw RuntimeFailure(context.resources.getQuantityString(R.plurals.paste_too_many_files, most, most))
     }
     val files = mutableListOf<File>()
     try {
-        for (item in items) files += SentFiles.copy(context, item)
-        model.sessions.act("session.paste", session, fields("files" to files.map(File::getAbsolutePath)))
+        var kind = "files"
+        for (item in items) {
+            files += SentFiles.copy(context, item) { file ->
+                if (items.size == 1) {
+                    val type = runCatching { context.contentResolver.getType(item) }.getOrNull()
+                    if (type?.startsWith("image/") == true && AgentPictures.prepare(context, file)) kind = "pictures"
+                }
+                file
+            }
+        }
+        // Leaving the screen may cancel preparation. Once submitted, the runtime still needs the files.
+        currentCoroutineContext().ensureActive()
+        withContext(NonCancellable) {
+            model.sessions.act("session.paste", session, fields(kind to files.map(File::getAbsolutePath)))
+        }
     } finally {
-        files.forEach { SentFiles.discard(it) }
+        SentFiles.discard(files)
     }
 }
 

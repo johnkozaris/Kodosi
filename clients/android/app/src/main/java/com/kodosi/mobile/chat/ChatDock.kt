@@ -225,7 +225,7 @@ internal fun ChatDock(
             if (view.canCompose && !sending) talk.start()
         }
     }
-    val attachments = key(chat.attachments) { rememberDockAttachments(chat.attachments, chat.scope) }
+    val attachments = rememberDockAttachments(chat.attachments, chat.scope)
     val ask = view.question
     val message = ask == null
     val refused = stringResource(R.string.did_not_work)

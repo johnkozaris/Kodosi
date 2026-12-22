@@ -2,7 +2,6 @@ import KodosiBridge
 import SwiftUI
 #if os(macOS)
     import AppKit
-    import ImageIO
     import UniformTypeIdentifiers
 #endif
 
@@ -53,6 +52,7 @@ struct ChatPictureViewer: View {
         @FocusState private var focused: Bool
     #else
         @State private var copied = false
+        @State private var copyTask: Task<Void, Never>?
         @State private var input: Any?
     #endif
 
@@ -423,6 +423,9 @@ struct ChatPictureViewer: View {
         held = pictures[index + step]
         #if os(iOS)
             file = nil
+        #else
+            copyTask?.cancel()
+            copied = false
         #endif
         withAnimation(theme.motion.spring) {
             current = pictures[index + step].id
@@ -434,6 +437,9 @@ struct ChatPictureViewer: View {
     private func dismiss() {
         guard !leaving else { return }
         leaving = true
+        #if os(macOS)
+            stopListening()
+        #endif
         guard let fade = theme.motion.fade else {
             close()
             return
@@ -610,6 +616,7 @@ struct ChatPictureViewer: View {
         }
 
         private func stopListening() {
+            copyTask?.cancel()
             if let input {
                 NSEvent.removeMonitor(input)
             }
@@ -664,15 +671,12 @@ struct ChatPictureViewer: View {
 
         private func copy() {
             guard let whole, whole.name == current, let entry = pictures.first(where: { $0.id == current }) else { return }
-            Task {
-                guard let file = try? await chat.pictureFile(entry.picture) else { return }
-                let item = NSPasteboardItem()
-                for (type, data) in await ChatPictureFile.copies(of: file, image: whole.image) {
-                    item.setData(data, forType: NSPasteboard.PasteboardType(type))
+            copyTask?.cancel()
+            copyTask = Task {
+                let success = await CanvasPicture.copy(whole.image) {
+                    try await FileCopy.data(of: chat.pictureFile(entry.picture))
                 }
-                NSPasteboard.general.clearContents()
-                NSPasteboard.general.writeObjects([item])
-                copied = true
+                if !Task.isCancelled { copied = success }
             }
         }
 
@@ -696,27 +700,8 @@ struct ChatPictureViewer: View {
 
     private enum ChatPictureFile {
         @concurrent
-        static func copies(of file: URL, image: CGImage) async -> [(type: String, data: Data)] {
-            var copies: [(type: String, data: Data)] = []
-            if let type = UTType(filenameExtension: file.pathExtension), let data = try? Data(contentsOf: file) {
-                copies.append((type.identifier, data))
-                if type == .png {
-                    return copies
-                }
-            }
-            let png = NSMutableData()
-            if let destination = CGImageDestinationCreateWithData(png, UTType.png.identifier as CFString, 1, nil) {
-                CGImageDestinationAddImage(destination, image, nil)
-                if CGImageDestinationFinalize(destination) {
-                    copies.append((UTType.png.identifier, png as Data))
-                }
-            }
-            return copies
-        }
-
-        @concurrent
         static func copy(_ file: URL, to target: URL) async throws {
-            try Data(contentsOf: file).write(to: target, options: .atomic)
+            try await FileCopy.data(of: file).write(to: target, options: .atomic)
         }
     }
 #endif

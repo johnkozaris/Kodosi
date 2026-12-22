@@ -260,13 +260,14 @@ final class NotesPage {
             panel.nameFieldStringValue = file.name
             panel.begin { response in
                 guard response == .OK, let url = panel.url else { return }
-                try? bytes.write(to: url, options: .atomic)
+                do { try bytes.write(to: url, options: .atomic) }
+                catch { NSAlert(error: error).runModal() }
             }
         #else
             let safeName = URL(fileURLWithPath: file.name).lastPathComponent
-            let target = FileManager.default.temporaryDirectory.appendingPathComponent(safeName.isEmpty ? "note.md" : safeName)
-            guard (try? bytes.write(to: target, options: .atomic)) != nil else { return }
-            NotesView.share(target)
+            if let target = try? FileCopy.stage(named: safeName.isEmpty ? "note.md" : safeName, write: { try $0.write(contentsOf: bytes) }) {
+                NotesView.share(target)
+            }
         #endif
     }
 

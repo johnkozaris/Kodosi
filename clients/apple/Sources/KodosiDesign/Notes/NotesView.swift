@@ -130,15 +130,25 @@ public struct NotesGround: View {
 
 #if os(iOS)
     public extension NotesView {
-        static func share(_ item: Any) {
+        static func share(_ text: String) {
+            present(text, cleanup: {})
+        }
+
+        internal static func share(_ file: URL) {
+            present(file) { FileCopy.remove([file]) }
+        }
+
+        private static func present(_ item: Any, cleanup: @escaping @Sendable () -> Void) {
             guard let scene = UIApplication.shared.connectedScenes.first(where: { $0.activationState == .foregroundActive }) as? UIWindowScene,
                   let root = scene.windows.first(where: \.isKeyWindow)?.rootViewController
-            else { return }
+            else { return cleanup() }
             var presenter = root
             while let presented = presenter.presentedViewController {
                 presenter = presented
             }
+            guard presenter.viewIfLoaded?.window != nil, !presenter.isBeingDismissed else { return cleanup() }
             let controller = UIActivityViewController(activityItems: [item], applicationActivities: nil)
+            controller.completionWithItemsHandler = { _, _, _, _ in cleanup() }
             if let popover = controller.popoverPresentationController {
                 popover.sourceView = presenter.view
                 popover.sourceRect = CGRect(x: presenter.view.bounds.midX, y: 80, width: 1, height: 1)

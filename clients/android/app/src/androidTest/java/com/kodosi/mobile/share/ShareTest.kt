@@ -310,7 +310,7 @@ class ShareTest {
             assertTrue(draft.attachments.items.isEmpty())
             assertFalse(file.exists() || picture.exists())
         } finally {
-            draft.close()
+            store.reset()
         }
     }
 }

@@ -31,6 +31,21 @@
             ] as CFDictionary)
         }
 
+        @MainActor
+        static func copy(_ image: CGImage, data: () async throws -> Data) async -> Bool {
+            let board = NSPasteboard.general
+            let change = board.changeCount
+            guard let data = try? await data(), !Task.isCancelled else { return false }
+            let items = await pasteboardItems(data: data, image: image)
+            guard !Task.isCancelled, !items.isEmpty, board.changeCount == change else { return false }
+            let item = NSPasteboardItem()
+            for (type, payload) in items {
+                guard item.setData(payload, forType: NSPasteboard.PasteboardType(type)) else { return false }
+            }
+            board.clearContents()
+            return board.writeObjects([item])
+        }
+
         @concurrent
         static func pasteboardItems(data: Data, image: CGImage) async -> [(type: String, data: Data)] {
             var items: [(type: String, data: Data)] = []
@@ -343,16 +358,7 @@
             guard let image = currentImage else { return }
             let data = rawData
             copyTask?.cancel()
-            copyTask = Task {
-                let items = await CanvasPicture.pasteboardItems(data: data, image: image)
-                guard !Task.isCancelled, !items.isEmpty else { return }
-                let pasteboardItem = NSPasteboardItem()
-                for (type, payload) in items {
-                    pasteboardItem.setData(payload, forType: NSPasteboard.PasteboardType(type))
-                }
-                NSPasteboard.general.clearContents()
-                NSPasteboard.general.writeObjects([pasteboardItem])
-            }
+            copyTask = Task { _ = await CanvasPicture.copy(image) { data } }
         }
 
         override func menu(for _: NSEvent) -> NSMenu? {

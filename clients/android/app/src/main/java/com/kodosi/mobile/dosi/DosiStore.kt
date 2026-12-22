@@ -1,5 +1,6 @@
 package com.kodosi.mobile.dosi
 
+import androidx.compose.foundation.text.input.clearText
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -253,7 +254,8 @@ class DosiStore(private val commands: CommandSink, private val scope: CoroutineS
     }
 
     internal fun clearDraft() {
-        draft.close()
+        draft.retireAttachments()
+        draft.words.clearText()
         draft = DosiDraft(scope)
     }
 
@@ -272,8 +274,12 @@ class DosiStore(private val commands: CommandSink, private val scope: CoroutineS
 
             "dosi.snapshot" -> {
                 val next = event.value<DosiSnapshot>("dosi")
-                val replaced = next.conversation?.string("id") != state.value.snapshot?.conversation?.string("id")
-                if (replaced) growing.clear()
+                val previousId = state.value.snapshot?.conversation?.string("id")
+                val replaced = next.conversation?.string("id") != previousId
+                if (replaced) {
+                    growing.clear()
+                    if (previousId != null) draft.retireAttachments()
+                }
                 state.update { previous ->
                     val first = next.items.firstOrNull()?.id
                     val start = if (!replaced && next.earlier) previous.items.indexOfFirst { it.id == first } else -1
