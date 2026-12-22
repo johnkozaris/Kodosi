@@ -92,9 +92,13 @@ public sealed class UdpRelayTests : IAsyncDisposable
     {
         var limit = new SourceLimit(burst: 10, eachSecond: 2, clock);
         var flood = new IPEndPoint(IPAddress.Loopback, 40001).Serialize();
-        var other = new IPEndPoint(IPAddress.IPv6Loopback, 40002).Serialize();
+        // The process chooses its hash seed. Different addresses can share a bucket.
+        var other = Enumerable.Range(1, 254)
+            .Select(i => new IPEndPoint(IPAddress.Parse($"2001:db8::{i:x}"), 40002).Serialize())
+            .First(address => SourceLimit.Shard(address) != SourceLimit.Shard(flood));
         for (var i = 0; i < 10; i++) Assert.True(limit.TryTake(flood));
         Assert.False(limit.TryTake(flood));
+        Assert.False(limit.TryTake(new IPEndPoint(IPAddress.Loopback, 40003).Serialize()));
         Assert.True(limit.TryTake(other));
         clock.Advance(TimeSpan.FromSeconds(1));
         Assert.True(limit.TryTake(flood));

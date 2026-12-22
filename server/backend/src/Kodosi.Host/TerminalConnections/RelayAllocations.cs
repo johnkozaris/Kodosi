@@ -83,11 +83,16 @@ internal sealed class SourceLimit
     public SourceLimit(double burst, double eachSecond, TimeProvider clock) =>
         buckets = [.. Enumerable.Range(0, Shards).Select(_ => new TokenBucket(burst, eachSecond, clock))];
 
-    public bool TryTake(SocketAddress from)
+    internal static int Shard(SocketAddress from)
     {
         var hash = new HashCode();
         hash.AddBytes(from.Buffer.Span[4..from.Size]);
-        var shard = (int)((uint)hash.ToHashCode() % Shards);
+        return (int)((uint)hash.ToHashCode() % Shards);
+    }
+
+    public bool TryTake(SocketAddress from)
+    {
+        var shard = Shard(from);
         lock (locks[shard]) return buckets[shard].TryTake(1);
     }
 }
