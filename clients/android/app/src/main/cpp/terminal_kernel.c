@@ -1064,6 +1064,33 @@ JNIEXPORT jbyteArray JNICALL Java_com_kodosi_mobile_sessions_TerminalKernel_nati
     return result;
 }
 
+static bool precedes(Kernel *kernel, GhosttyGridRef cell, GhosttyGridRef other) {
+    const GhosttySelection span = {.start = other, .end = cell};
+    GhosttySelectionOrder order = GHOSTTY_SELECTION_ORDER_FORWARD;
+    return ghostty_terminal_selection_order(kernel->terminal, &span, &order) == GHOSTTY_SUCCESS &&
+           order == GHOSTTY_SELECTION_ORDER_REVERSE;
+}
+
+// The word that began the selection stays whole. The selection starts at its first cell, or at its last one
+// when the finger is before the word, so the same word is found again.
+static void extend_selection(Kernel *kernel, GhosttyGridRef to, GhosttySelection *selection) {
+    if (ghostty_terminal_get(kernel->terminal, GHOSTTY_TERMINAL_DATA_SELECTION, selection) != GHOSTTY_SUCCESS) {
+        selection->start = to;
+    }
+    GhosttySelection word = {0};
+    GhosttyTerminalSelectWordOptions options = {.size = sizeof(options), .ref = selection->start};
+    if (ghostty_terminal_select_word(kernel->terminal, &options, &word) != GHOSTTY_SUCCESS) {
+        word = (GhosttySelection){.start = selection->start, .end = selection->start};
+    }
+    if (precedes(kernel, to, word.start)) {
+        *selection = (GhosttySelection){.start = word.end, .end = to};
+    } else if (precedes(kernel, word.end, to)) {
+        *selection = (GhosttySelection){.start = word.start, .end = to};
+    } else {
+        *selection = word;
+    }
+}
+
 JNIEXPORT void JNICALL Java_com_kodosi_mobile_sessions_TerminalKernel_nativeSelect(
     JNIEnv *env, jclass type, jlong handle, jint column, jint row, jboolean word) {
     (void)env;
@@ -1084,11 +1111,7 @@ JNIEXPORT void JNICALL Java_com_kodosi_mobile_sessions_TerminalKernel_nativeSele
                     GhosttyTerminalSelectWordOptions options = {.size = sizeof(options), .ref = ref};
                     result = ghostty_terminal_select_word(kernel->terminal, &options, &selection);
                 } else {
-                    result = ghostty_terminal_get(kernel->terminal, GHOSTTY_TERMINAL_DATA_SELECTION, &selection);
-                    if (result != GHOSTTY_SUCCESS) {
-                        selection.start = ref;
-                    }
-                    selection.end = ref;
+                    extend_selection(kernel, ref, &selection);
                     result = GHOSTTY_SUCCESS;
                 }
             }
