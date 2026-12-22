@@ -326,6 +326,7 @@
 "The sign-in service gave no user name that Kodosi can use.": "登录服务未提供 Kodosi 可以使用的用户名。",
 "The sign-in took too long. Try again.": "登录耗时过长。请重试。",
 "The sign-in was cancelled.": "登录已取消。",
+"The meeting transcript changed during recording. Unsaved words are in {file}.": "会议记录在录音过程中发生了变化。未保存的内容位于 {file}。",
 "The sign-in was declined.": "登录被拒绝。",
 "The browser did not confirm the copy. Copy those sign-ins again before removing them, or clear all browsing data.": "浏览器未确认复制成功。请先重新复制这些登录信息再将其移除，或清除所有浏览数据。",
 "The sign-ins could not be read: {error}": "无法读取登录信息：{error}",

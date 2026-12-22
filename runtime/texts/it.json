@@ -326,6 +326,7 @@
 "The sign-in service gave no user name that Kodosi can use.": "Il servizio di accesso non ha fornito un nome utente che Kodosi possa usare.",
 "The sign-in took too long. Try again.": "L'accesso ha richiesto troppo tempo. Riprova.",
 "The sign-in was cancelled.": "L'accesso è stato annullato.",
+"The meeting transcript changed during recording. Unsaved words are in {file}.": "La trascrizione della riunione è cambiata durante la registrazione. Il testo non salvato si trova in {file}.",
 "The sign-in was declined.": "L'accesso è stato rifiutato.",
 "The browser did not confirm the copy. Copy those sign-ins again before removing them, or clear all browsing data.": "Il browser non ha confermato la copia. Copia di nuovo questi accessi prima di rimuoverli oppure cancella tutti i dati di navigazione.",
 "The sign-ins could not be read: {error}": "Non è stato possibile leggere gli accessi: {error}",

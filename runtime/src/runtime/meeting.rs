@@ -303,8 +303,23 @@ impl Runtime {
     }
 
     fn stop_meeting(&mut self, ask: bool) -> Result<()> {
-        if let Some(active) = &mut self.meeting {
-            active.listening.finish().map_err(save_error)?;
+        let Some(active) = &mut self.meeting else {
+            return Ok(());
+        };
+        if let Err(error) = active.listening.finish() {
+            if !active.listening.displaced() {
+                return Err(save_error(error));
+            }
+            let app = active.app;
+            if let Some(path) = active.listening.recover_tail().map_err(save_error)? {
+                let message = text!(
+                    "The meeting transcript changed during recording. Unsaved words are in {file}.",
+                    file = path.to_string_lossy().into_owned()
+                );
+                self.tell(app, json!({"type":"meeting.notice","message":message}));
+            }
+            self.close_meeting(false);
+        } else {
             self.close_meeting(ask);
         }
         Ok(())

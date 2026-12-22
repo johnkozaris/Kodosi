@@ -3878,6 +3878,15 @@ async fn a_failed_meeting_stop_keeps_the_last_line_and_waits_to_ask_for_notes() 
     let saved = file.with_extension("saved");
     std::fs::rename(file, &saved).unwrap();
     std::fs::create_dir(file).unwrap();
+    // Displacement alone can be recovered. A failed Stop must preserve both older
+    // recovery files as well as the unsaved line until the original returns.
+    let backups = [
+        file.with_extension("md.part"),
+        file.with_extension(format!("{call}.md.part")),
+    ];
+    for backup in &backups {
+        std::fs::write(backup, "Previous recovery").unwrap();
+    }
     for _ in 0..2 {
         assert_eq!(command(&mut runtime, stop())["type"], "meeting.error");
         assert_eq!(runtime.meeting_state()["call"], call);
@@ -3887,6 +3896,12 @@ async fn a_failed_meeting_stop_keeps_the_last_line_and_waits_to_ask_for_notes() 
     std::fs::rename(saved, file).unwrap();
     assert_eq!(command(&mut runtime, stop())["type"], "meeting.result");
     assert!(runtime.meeting.is_none());
+    for backup in backups {
+        assert_eq!(
+            std::fs::read_to_string(backup).unwrap(),
+            "Previous recovery"
+        );
+    }
     let transcript = std::fs::read_to_string(file).unwrap();
     assert_eq!(transcript.matches("Two people voted yes.").count(), 1);
     assert_eq!(

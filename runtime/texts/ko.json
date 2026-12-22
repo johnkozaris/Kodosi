@@ -326,6 +326,7 @@
 "The sign-in service gave no user name that Kodosi can use.": "로그인 서비스가 Kodosi에서 쓸 수 있는 사용자 이름을 주지 않았어요.",
 "The sign-in took too long. Try again.": "로그인이 너무 오래 걸렸어요. 다시 시도하세요.",
 "The sign-in was cancelled.": "로그인이 취소됐어요.",
+"The meeting transcript changed during recording. Unsaved words are in {file}.": "녹음 중 회의 기록이 변경되었습니다. 저장하지 않은 내용은 {file}에 있습니다.",
 "The sign-in was declined.": "로그인이 거부됐어요.",
 "The browser did not confirm the copy. Copy those sign-ins again before removing them, or clear all browsing data.": "브라우저에서 복사를 확인하지 못했습니다. 해당 로그인 정보를 다시 복사한 후 삭제하거나 모든 인터넷 사용 기록을 삭제하세요.",
 "The sign-ins could not be read: {error}": "로그인 정보를 읽을 수 없어요: {error}",

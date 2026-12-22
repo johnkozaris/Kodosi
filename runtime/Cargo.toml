@@ -71,7 +71,7 @@ version.workspace = true
 [features]
 default = ["host"]
 talk = ["dep:ptts", "dep:rustfft", "dep:tract-onnx", "dep:xn"]
-host = ["desktop/client", "dep:clap", "dep:documents", "dep:documents-cli", "dep:fast_image_resize", "dep:httparse", "dep:image", "dep:kodosi-pty", "dep:libdeflater", "dep:rusqlite", "dep:screen", "dep:semver", "dep:serde_yaml", "dep:shared-browser", "dep:tar", "dep:tempfile", "pulldown-cmark/html", "shared-browser/host", "tokio/process", "tokio/signal"]
+host = ["desktop/client", "dep:clap", "dep:documents", "dep:documents-cli", "dep:fast_image_resize", "dep:httparse", "dep:image", "dep:kodosi-pty", "dep:libdeflater", "dep:rusqlite", "dep:same-file", "dep:screen", "dep:semver", "dep:serde_yaml", "dep:shared-browser", "dep:tar", "dep:tempfile", "pulldown-cmark/html", "shared-browser/host", "tokio/process", "tokio/signal"]
 
 [dependencies]
 desktop = { path = "../libs/desktop", features = ["schema"] }
@@ -103,6 +103,7 @@ rusqlite = { version = "0.44.0", default-features = false, features = ["bundled"
 # noq 1.7 panics with our separate Initial suite. Keep application traffic AES-256 only.
 rustls = { version = "=0.23.46", default-features = false, features = ["aws-lc-rs", "prefer-post-quantum", "std"] }
 rustls-platform-verifier = { workspace = true }
+same-file = { version = "1.0.6", optional = true }
 semver = { version = "1.0.28", optional = true }
 serde = { workspace = true, features = ["derive"] }
 socket2 = { workspace = true }

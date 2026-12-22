@@ -1,10 +1,11 @@
 use std::{
     collections::VecDeque,
     fs,
-    io::{self, Write},
+    io::{self, Read, Seek, Write},
     path::{Path, PathBuf},
 };
 
+use same_file::Handle;
 use time::{OffsetDateTime, UtcOffset};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
@@ -373,6 +374,8 @@ pub(crate) struct Listening {
     since: i64,
     offset: UtcOffset,
     path: PathBuf,
+    file: Handle,
+    header: String,
     name: String,
     transcript: Transcript,
     lines: usize,
@@ -426,23 +429,26 @@ impl Listening {
             } else {
                 format!("{stem} {copy}.md")
             };
-            match kodosi_os::fs::write_private_new(&calls.join(&name), head.as_bytes()) {
-                Ok(()) => {
-                    free = Some(name);
+            match kodosi_os::fs::create_private_log(&calls.join(&name), head.as_bytes()) {
+                Ok(file) => {
+                    free = Some((name, Handle::from_file(file)?));
                     break;
                 }
                 Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
                 Err(error) => return Err(error),
             }
         }
-        let name = free.ok_or_else(|| io::Error::other("the folder of calls has no free name"))?;
-        let path = calls.join(&name);
+        let (name, file) =
+            free.ok_or_else(|| io::Error::other("the folder of calls has no free name"))?;
         Ok(Self {
             call: Uuid::now_v7(),
             source: source.to_owned(),
             since: now,
             offset,
-            path: kodosi_os::fs::canonicalize(&path).unwrap_or(path),
+            path: kodosi_os::fs::canonicalize(&calls)
+                .unwrap_or(calls)
+                .join(&name),
+            file,
             name: format!("{FOLDER}/{name}"),
             transcript: if room {
                 Transcript::of_a_room()
@@ -451,6 +457,7 @@ impl Listening {
             },
             lines: 0,
             bytes: head.len() as u64,
+            header: head,
             pending: Vec::new(),
             full: false,
             notes,
@@ -506,24 +513,59 @@ impl Listening {
         self.write(&lines, true)
     }
 
-    pub(crate) fn recover_tail(&self) -> io::Result<()> {
+    pub(super) fn recover_tail(&self) -> io::Result<Option<PathBuf>> {
         if self.pending.is_empty() {
-            return Ok(());
+            return Ok(None);
         }
-        kodosi_os::fs::write_private_new(&self.path.with_extension("md.part"), &self.pending)
+        let mut path = self.path.with_extension("md.part");
+        match kodosi_os::fs::write_private_new(&path, &self.pending) {
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
+                path = self.path.with_extension(format!("{}.md.part", self.call));
+                kodosi_os::fs::write_private_new(&path, &self.pending)?;
+            }
+            result => result?,
+        }
+        Ok(Some(path))
     }
 
-    pub(crate) fn close(self) -> Ended {
-        if self.lines > 0 {
-            return Ended::Transcript {
-                name: self.name,
-                notes: self.notes && !self.full && self.pending.is_empty(),
-            };
+    pub(super) fn displaced(&self) -> bool {
+        match self.still_here() {
+            Ok(here) => !here,
+            Err(error) => error.kind() == io::ErrorKind::NotFound,
         }
-        if let Err(error) = fs::remove_file(&self.path) {
-            tracing::warn!(%error, "the empty transcript of a call stays");
+    }
+
+    fn still_here(&self) -> io::Result<bool> {
+        let metadata = fs::symlink_metadata(&self.path)?;
+        Ok(metadata.is_file()
+            && metadata.len() == self.bytes - self.pending.len() as u64
+            && Handle::from_path(&self.path)? == self.file)
+    }
+
+    fn header_only(&mut self) -> io::Result<bool> {
+        let file = self.file.as_file_mut();
+        file.rewind()?;
+        let mut bytes = vec![0; self.header.len()];
+        file.read_exact(&mut bytes)?;
+        Ok(bytes == self.header.as_bytes() && self.still_here()?)
+    }
+
+    pub(crate) fn close(mut self) -> Ended {
+        if self.lines == 0 && self.header_only().unwrap_or(false) {
+            match fs::remove_file(&self.path) {
+                Ok(()) => return Ended::Empty(self.path),
+                Err(error) => tracing::warn!(%error, "the empty transcript of a call stays"),
+            }
         }
-        Ended::Empty(self.path)
+        let notes = self.notes
+            && self.lines > 0
+            && !self.full
+            && self.pending.is_empty()
+            && self.still_here().unwrap_or(false);
+        Ended::Transcript {
+            name: self.name,
+            notes,
+        }
     }
 
     fn write(&mut self, lines: &[Line], finishing: bool) -> io::Result<()> {
@@ -556,10 +598,10 @@ impl Listening {
         if self.pending.is_empty() && (!finishing || self.lines == 0) {
             return Ok(());
         }
-        let mut file = kodosi_os::fs::append_private(&self.path)?;
-        if file.metadata()?.len() < self.bytes - self.pending.len() as u64 {
-            return Err(io::ErrorKind::UnexpectedEof.into());
+        if !self.still_here()? {
+            return Err(io::Error::other("The transcript changed during recording."));
         }
+        let file = self.file.as_file_mut();
         while !self.pending.is_empty() {
             match file.write(&self.pending) {
                 Ok(0) => return Err(io::ErrorKind::WriteZero.into()),
@@ -643,8 +685,9 @@ mod tests {
                 .is_err()
         );
         assert!(call.finish().is_err());
-        call.recover_tail().unwrap();
-        let part = fs::read_to_string(call.path().with_extension("md.part")).unwrap();
+        let recovered = call.recover_tail().unwrap().unwrap();
+        assert_eq!(recovered, call.path().with_extension("md.part"));
+        let part = fs::read_to_string(recovered).unwrap();
         assert_eq!(part.matches("Second.").count(), 1);
         assert!(matches!(
             call.close(),

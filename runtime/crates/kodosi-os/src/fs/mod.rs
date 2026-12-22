@@ -42,15 +42,20 @@ pub(crate) fn create_user_only_dir(path: &Path) -> io::Result<()> {
 }
 
 pub fn write_private(path: &Path, bytes: &[u8]) -> io::Result<()> {
-    write_private_file(path, bytes, Publish::Replace)
+    write_private_file(path, bytes, Publish::Replace).map(drop)
 }
 
 pub fn write_private_new(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    create_private_log(path, bytes).map(drop)
+}
+
+/// Publish the initial content without replacing an existing file, keeping the same file open for appends.
+pub fn create_private_log(path: &Path, bytes: &[u8]) -> io::Result<File> {
     write_private_file(path, bytes, Publish::Create)
 }
 
 pub fn write_private_queue(path: &Path, bytes: &[u8]) -> io::Result<()> {
-    write_private_file(path, bytes, Publish::Queue)
+    write_private_file(path, bytes, Publish::Queue).map(drop)
 }
 
 enum Publish {
@@ -59,12 +64,14 @@ enum Publish {
     Queue,
 }
 
-fn write_private_file(path: &Path, bytes: &[u8], mode: Publish) -> io::Result<()> {
+fn write_private_file(path: &Path, bytes: &[u8], mode: Publish) -> io::Result<File> {
     let parent = path
         .parent()
         .ok_or_else(|| invalid("private storage path has no parent"))?;
     imp::prepare_private_parent(parent)?;
-    let mut temporary = tempfile::NamedTempFile::new_in(parent)?;
+    let mut temporary = tempfile::Builder::new()
+        .append(matches!(mode, Publish::Create))
+        .tempfile_in(parent)?;
     imp::restrict_file(temporary.as_file())?;
     temporary.write_all(bytes)?;
     publish(temporary, path, parent, mode)
@@ -75,18 +82,19 @@ fn publish(
     path: &Path,
     parent: &Path,
     mode: Publish,
-) -> io::Result<()> {
+) -> io::Result<File> {
     match mode {
         #[cfg(any(target_os = "macos", target_os = "ios"))]
         Publish::Queue => imp::order_before_rename(temporary.as_file())?,
         _ => temporary.as_file().sync_all()?,
     }
-    match mode {
+    let file = match mode {
         Publish::Create => temporary.persist_noclobber(path),
         Publish::Replace | Publish::Queue => temporary.persist(path),
     }
     .map_err(|error| error.error)?;
-    imp::sync_dir(parent)
+    imp::sync_dir(parent)?;
+    Ok(file)
 }
 
 pub fn replace_keeping_permissions(path: &Path, bytes: &[u8]) -> io::Result<()> {
@@ -100,7 +108,7 @@ pub fn replace_keeping_permissions(path: &Path, bytes: &[u8]) -> io::Result<()> 
             .as_file()
             .set_permissions(metadata.permissions())?;
     }
-    publish(temporary, path, parent, Publish::Replace)
+    publish(temporary, path, parent, Publish::Replace).map(drop)
 }
 
 pub fn open_private(path: &Path) -> io::Result<File> {
