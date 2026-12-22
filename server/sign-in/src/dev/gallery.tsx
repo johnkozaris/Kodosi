@@ -1,7 +1,6 @@
 import { createGetKcContextMock } from "keycloakify/login/KcContext";
 
 import { startAccount } from "../account/start";
-import { dropDrawn } from "../frame/carry";
 import { themeNames } from "../kc.gen";
 import { dropCode, keepCode } from "../login/device";
 import { say, speak } from "../login/i18n";
@@ -299,8 +298,7 @@ function scene() {
 
 function sheet(range: string) {
   const [from = 0, count = names.length] = range.split(",").map(Number);
-  document.getElementById("logo")?.remove();
-  dropDrawn();
+  for (const id of ["logo", "carry", "cursor"]) document.getElementById(id)?.remove();
   return (
     <div className="flex flex-wrap gap-4 p-4">
       {names.slice(from, from + count).map((name) => (

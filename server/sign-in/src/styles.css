@@ -314,10 +314,17 @@
   --logo-size: var(--banner-size);
 }
 
+#carry,
 #cursor {
   position: absolute;
   top: 0;
   left: 0;
+}
+#carry {
+  @apply sheet-lift;
+  z-index: 1;
+}
+#cursor {
   z-index: 5;
   pointer-events: none;
   background-color: var(--accent);

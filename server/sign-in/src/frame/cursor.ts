@@ -1,4 +1,4 @@
-import { type Box, carried } from "./carry";
+import { type Box, carry } from "./carry";
 import { MOVES, spring, still } from "./motion";
 
 export interface Cursor {
@@ -79,19 +79,7 @@ export function liveCursor(): Cursor | null {
   const reduced = still();
   const { stiffness, damping, mass = 1 } = spring;
 
-  const from = carried();
-  let start: Box | null =
-    node && from?.cw ? { x: from.cx, y: from.cy, w: from.cw, h: from.ch } : null;
-  if (node?.dataset.x) {
-    start = node.hasAttribute("data-hidden")
-      ? null
-      : {
-          x: Number(node.dataset.x),
-          y: Number(node.dataset.y),
-          w: Number(node.dataset.w),
-          h: Number(node.dataset.h),
-        };
-  }
+  const start = node && carry?.cursor;
   if (!node) {
     const arrived = Number.parseFloat(root.style.getPropertyValue("--arrived")) || 0;
     node = document.createElement("div");
@@ -104,7 +92,7 @@ export function liveCursor(): Cursor | null {
   const cursor = node;
 
   let at: Box = start ?? { x: 0, y: 0, w: 0, h: 0 };
-  let shown = start !== null;
+  let shown = !!start;
   const speed: Box = { x: 0, y: 0, w: 0, h: 0 };
   let field: HTMLInputElement | null = null;
   let metrics: Metrics | null = null;
@@ -312,7 +300,6 @@ export function liveCursor(): Cursor | null {
       fieldSize.disconnect();
       clearTimeout(quietTimer);
       cancelAnimationFrame(frame);
-      for (const side of SIDES) cursor.dataset[side] = String(at[side]);
       field?.removeAttribute("data-block");
     },
   };

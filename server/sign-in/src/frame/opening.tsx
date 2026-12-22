@@ -1,7 +1,7 @@
 import { Component, type ReactNode, Suspense, useLayoutEffect } from "react";
 
 import { Way } from "../parts/text";
-import { carriedShell, dropDrawn } from "./carry";
+import { carry } from "./carry";
 import { Page } from "./page";
 
 interface Recovery {
@@ -12,10 +12,7 @@ interface Recovery {
 }
 
 function Unavailable({ problem, action, href }: Recovery) {
-  useLayoutEffect(() => {
-    dropDrawn();
-    document.getElementById("cursor")?.remove();
-  }, []);
+  useLayoutEffect(() => document.getElementById("cursor")?.remove(), []);
   return (
     <Page foot={null}>
       <h1 role="alert" className="mt-8 text-center font-mono text-title font-medium text-ink">
@@ -29,7 +26,7 @@ function Unavailable({ problem, action, href }: Recovery) {
 }
 
 function Waiting() {
-  if (carriedShell()) return null;
+  if (carry?.shell) return null;
   return (
     <Page foot={null}>
       <div aria-busy="true" className="skeleton mt-8 h-4 w-36 rounded-full" />

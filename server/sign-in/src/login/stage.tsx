@@ -11,8 +11,7 @@ import {
   useState,
 } from "react";
 
-import { useBanner } from "../frame/banner";
-import { carried } from "../frame/carry";
+import { carry } from "../frame/carry";
 import { useLeaving } from "../frame/leave";
 import { Page } from "../frame/page";
 import { Shell } from "../frame/shell";
@@ -133,11 +132,9 @@ export function Stage({
   const name = tab ?? (typeof title === "string" ? title : say("kdsSignIn"));
   const waits = !!check?.waits;
   const [leaving, setLeaving] = useLeaving({ shell, title: name, waits });
-  useBanner(banner);
   useScripts(kcContext);
 
-  const before = carried()?.title;
-  const continues = carried() !== null;
+  const before = carry?.title;
   const [roll, setRoll] = useState({
     name,
     out: before && before !== name ? before : undefined,
@@ -210,7 +207,7 @@ export function Stage({
             key={`lead-${roll.turn}`}
             className={cn(
               "mx-auto mt-2.5 max-w-[40ch] text-callout text-balance text-ink-muted",
-              (continues || roll.turn > 0) && "resolve",
+              (carry || roll.turn > 0) && "resolve",
             )}
           >
             {lead}
@@ -235,9 +232,7 @@ export function Stage({
         )}
       </div>
       {(below || auth?.showTryAnotherWayLink) && (
-        <div
-          className={cn("mt-5 flex w-full flex-col items-center gap-2.5", continues && "resolve")}
-        >
+        <div className={cn("mt-5 flex w-full flex-col items-center gap-2.5", carry && "resolve")}>
           {below}
           {auth?.showTryAnotherWayLink && (
             <form action={url.loginAction} method="post">
