@@ -127,22 +127,19 @@ impl BackendClient {
         let http = Http::new(config.api_url.clone())?;
         let pins = Pins::load(config.data_root.join("network/device-pins.json"))?;
         let friend_lists = FriendLists::load(config.data_root.join("network/friend-lists.json"))?;
-        let blocked_devices = match std::fs::read(
-            config
-                .data_root
-                .join("network/pending-device-removals.json"),
-        ) {
-            Ok(bytes) => {
-                if bytes.len() > 1024 * 1024 {
-                    return Err(invalid(
-                        "Pending device removals exceed their storage limit.",
-                    ));
+        let blocked_devices =
+            match std::fs::read(config.data_root.join(device_identity::BLOCKED_DEVICES)) {
+                Ok(bytes) => {
+                    if bytes.len() > 1024 * 1024 {
+                        return Err(invalid(
+                            "Pending device removals exceed their storage limit.",
+                        ));
+                    }
+                    serde_json::from_slice(&bytes)?
                 }
-                serde_json::from_slice(&bytes)?
-            }
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => BTreeSet::new(),
-            Err(error) => return Err(error.into()),
-        };
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => BTreeSet::new(),
+                Err(error) => return Err(error.into()),
+            };
         let secrets = Secrets::new(
             config.data_root.join("secrets"),
             &config.secret_service,

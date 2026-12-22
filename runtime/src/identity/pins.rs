@@ -176,16 +176,15 @@ impl Pins {
         if !self.pins.contains_key(user_id) {
             return Ok(());
         }
-        let mut next = self.pins.clone();
-        next.remove(user_id);
-        write_private(
-            &self.path,
-            &serde_json::to_vec(&StoredPins {
-                version: 1,
-                pins: next.clone(),
-            })?,
-        )?;
-        self.pins = next;
+        let mut pins = self.pins.clone();
+        pins.remove(user_id);
+        self.save(pins)
+    }
+
+    fn save(&mut self, pins: BTreeMap<String, Pin>) -> Result<()> {
+        let stored = StoredPins { version: 1, pins };
+        write_private(&self.path, &serde_json::to_vec(&stored)?)?;
+        self.pins = stored.pins;
         Ok(())
     }
 
@@ -470,18 +469,13 @@ impl Pins {
             root,
         };
         if self.pins.get(&bundle.user_id) != Some(&pin) {
-            let mut next = self.pins.clone();
-            next.insert(bundle.user_id.clone(), pin);
+            let mut pins = self.pins.clone();
+            pins.insert(bundle.user_id.clone(), pin);
             if persist {
-                write_private(
-                    &self.path,
-                    &serde_json::to_vec(&StoredPins {
-                        version: 1,
-                        pins: next.clone(),
-                    })?,
-                )?;
+                self.save(pins)?;
+            } else {
+                self.pins = pins;
             }
-            self.pins = next;
         }
         Ok(VerifiedIdentity {
             generation: list.generation,

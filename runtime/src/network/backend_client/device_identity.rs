@@ -491,15 +491,7 @@ impl BackendClient {
                     .any(|entry| &entry.device_id == device)
         });
         if pending != state.blocked_devices {
-            kodosi_os::fs::write_private(
-                &self
-                    .inner
-                    .config
-                    .data_root
-                    .join("network/pending-device-removals.json"),
-                &serde_json::to_vec(&pending)?,
-            )?;
-            state.blocked_devices = pending;
+            self.keep_blocked(&mut state, pending)?;
         }
         verified.devices.retain(|device, _| {
             !state
@@ -517,19 +509,18 @@ impl BackendClient {
             return Err(Error::Busy);
         }
         pending.insert((user_id.to_owned(), device_id.to_owned()));
-        kodosi_os::fs::write_private(
-            &self
-                .inner
-                .config
-                .data_root
-                .join("network/pending-device-removals.json"),
-            &serde_json::to_vec(&pending)?,
-        )?;
+        self.keep_blocked(&mut state, pending)
+    }
+
+    fn keep_blocked(&self, state: &mut State, pending: BTreeSet<(String, String)>) -> Result<()> {
+        let file = self.inner.config.data_root.join(BLOCKED_DEVICES);
+        kodosi_os::fs::write_private(&file, &serde_json::to_vec(&pending)?)?;
         state.blocked_devices = pending;
-        drop(state);
         Ok(())
     }
 }
+
+pub(super) const BLOCKED_DEVICES: &str = "network/pending-device-removals.json";
 
 async fn own_identity(
     pins: Arc<std::sync::Mutex<Pins>>,
