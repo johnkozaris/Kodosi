@@ -242,6 +242,10 @@ On macOS a local view composites the browser layer directly. On Linux and Window
 two BGRA buffers from an anonymous mapping. Only local views receive process and mapping
 identifiers. Remote views and local views without a usable layer share one video stream.
 
+The host and the browser talk over two private connections that a one-time token opens. One of
+them carries Chromium's DevTools, which run over a pipe inside the browser's process. There is no
+debugging port, because every program on the computer could use it.
+
 The agent uses `agent-browser` to control its session's tabs. Private sessions share one
 profile and the computer's ad-blocker settings. Each shared session gets a disposable
 profile with isolated ad-blocker state.

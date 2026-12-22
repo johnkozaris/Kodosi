@@ -48,12 +48,11 @@ desactivado en cada dispositivo. Activarlo en el navegador no enciende el micró
 anfitrión ni captura el sonido de otras aplicaciones.
 
 Las páginas HTML y las vistas de documentos en directo se ejecutan dentro de un marco aislado sin
-acceso a la red, sin acceso a archivos y sin almacenamiento persistente. Mientras un navegador
-compartido está activo, su puerto de depuración y el puerto del controlador de cada ventana
-escuchan en `127.0.0.1` o `::1`, lo que significa que otras cuentas locales del sistema operativo
-en esa misma máquina pueden acceder a ellos. Los sitios en el navegador compartido pueden guardar
-como máximo una descarga en la carpeta de la sesión por cada acción de un usuario o agente, y solo
-acceden a tu portapapeles cuando copias de forma explícita.
+acceso a la red, sin acceso a archivos y sin almacenamiento persistente. Un navegador compartido no
+abre ningún puerto de depuración. Los agentes llegan a cada una de sus ventanas por un puerto local
+que rechaza a quien no tenga el token secreto de esa ventana. Los sitios en el navegador compartido
+pueden guardar como máximo una descarga en la carpeta de la sesión por cada acción de un usuario o
+agente, y solo acceden a tu portapapeles cuando copias de forma explícita.
 
 En Linux, Kodosi solo renderiza páginas donde puede ejecutarse el sandbox de Chromium. En Ubuntu,
 Kodosi incluye un perfil de AppArmor que permite a la app, a su proceso de renderizado y a Kodosi

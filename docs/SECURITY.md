@@ -44,11 +44,10 @@ Anyone in the session can listen to the active tab. Each device starts muted. Tu
 in the browser does not start the host’s microphone or capture sound from other apps.
 
 HTML pages and live document views run inside an isolated frame with no network access, no file
-access, and no persistent storage. While a shared browser is awake, its debug port and each
-window's driver port bind to `127.0.0.1` or `::1`, which means other local OS user accounts on
-that same machine can reach them. Sites in the shared browser can save at most one download into
-the session's folder per user or agent action, and can only access your clipboard when you
-explicitly copy.
+access, and no persistent storage. A shared browser opens no debugging port. Agents reach each of
+its windows through a local port that refuses everyone without the secret token of that window.
+Sites in the shared browser can save at most one download into the session's folder per user or
+agent action, and can only access your clipboard when you explicitly copy.
 
 On Linux, Kodosi only renders pages where Chromium's sandbox can run. On Ubuntu, Kodosi ships an
 AppArmor profile permitting the app, its renderer process, and Kodosi Browser to create the user

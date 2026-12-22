@@ -48,11 +48,11 @@ disattivato su ogni dispositivo. Attivare l’audio del browser non accende il m
 computer host e non acquisisce l’audio di altre app.
 
 Le pagine HTML e le viste dei documenti dal vivo girano dentro un frame isolato senza accesso alla
-rete, senza accesso ai file e senza archiviazione persistente. Finché un browser condiviso è attivo,
-la sua porta di debug e la porta del driver di ogni finestra restano in ascolto su `127.0.0.1` o
-`::1`, quindi altri account utente locali sullo stesso computer possono raggiungerle. I siti nel
-browser condiviso possono salvare nella cartella della sessione al massimo un download per ogni
-azione dell'utente o dell'agente, e accedono agli appunti solo quando copi esplicitamente.
+rete, senza accesso ai file e senza archiviazione persistente. Un browser condiviso non apre nessuna
+porta di debug. Gli agenti raggiungono ogni sua finestra tramite una porta locale che rifiuta
+chiunque non abbia il token segreto di quella finestra. I siti nel browser condiviso possono salvare
+nella cartella della sessione al massimo un download per ogni azione dell'utente o dell'agente, e
+accedono agli appunti solo quando copi esplicitamente.
 
 Su Linux, Kodosi esegue il rendering delle pagine solo dove la sandbox di Chromium può funzionare.
 Su Ubuntu, Kodosi include un profilo AppArmor che autorizza l'app, il suo processo di rendering e

@@ -78,6 +78,8 @@ Choosing Files with no files shows an empty page until someone adds a file or th
 If the browser stops unexpectedly, the viewer waits for a retry before opening it again.
 Each person chooses whether to hear the active browser tab on their device. Everyone shares
 playback controls. Switching tabs mutes the browser on each device.
+A page's question shows while its tab is in front. Closing a tab asks the page first, so unsaved
+words can stay.
 Documents on the canvas are live, so people and agents can edit the same file simultaneously.
 If the edit history cannot be recovered, Kodosi keeps it intact and opens the saved file read-only.
 

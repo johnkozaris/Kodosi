@@ -49,11 +49,11 @@ du ihn einschaltest, aktiviert Kodosi weder das Mikrofon des Hostcomputers noch 
 anderer Apps.
 
 HTML-Seiten und Live-Dokumentansichten laufen in einem isolierten Frame ohne Netzwerkzugriff, ohne
-Dateizugriff und ohne dauerhaften Speicher. Solange ein geteilter Browser aktiv ist, binden sein
-Debug-Port und der Treiber-Port jedes Fensters an `127.0.0.1` oder `::1`, sodass andere lokale
-Betriebssystemkonten auf demselben Computer sie erreichen können. Websites im geteilten Browser
-können pro Aktion einer Person oder eines Agents höchstens einen Download im Ordner der Session
-speichern und erhalten nur dann Zugriff auf deine Zwischenablage, wenn du ausdrücklich kopierst.
+Dateizugriff und ohne dauerhaften Speicher. Ein geteilter Browser öffnet keinen Debug-Port. Agents
+erreichen jedes seiner Fenster über einen lokalen Port, der alle ohne das geheime Token dieses
+Fensters abweist. Websites im geteilten Browser können pro Aktion einer Person oder eines Agents
+höchstens einen Download im Ordner der Session speichern und erhalten nur dann Zugriff auf deine
+Zwischenablage, wenn du ausdrücklich kopierst.
 
 Unter Linux rendert Kodosi Seiten nur dort, wo die Chromium-Sandbox laufen kann. Für Ubuntu liefert
 Kodosi ein AppArmor-Profil mit, das der App, ihrem Renderer-Prozess und dem Kodosi Browser erlaubt,
