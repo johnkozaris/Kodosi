@@ -6,10 +6,10 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use super::{
-    DosiFile, Failure, MAX_INSTRUCTIONS_BYTES, SharedText,
+    DosiFile, MAX_INSTRUCTIONS_BYTES, SharedText,
     store::{Book, SHARED, Store},
 };
-use crate::text::Text;
+use crate::{network, text::Text};
 
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct WorkspaceEdit {
@@ -117,7 +117,7 @@ impl PendingSave {
         Some(write.clone())
     }
 
-    pub(super) fn saved(&mut self, edit: &WorkspaceEdit, result: Result<WorkspaceResult, Failure>) {
+    pub(super) fn saved(&mut self, edit: &WorkspaceEdit, result: network::Result<WorkspaceResult>) {
         self.sending = None;
         match result {
             Ok(WorkspaceResult::Confirmed(sequence)) => {
@@ -149,11 +149,12 @@ impl PendingSave {
                 self.base = current;
                 self.problem = Some(SaveProblem::Conflict);
             }
-            Err(failure)
-                if !failure.retry
+            Err(error)
+                if !error.retry_dosi_save()
                     && self.latest.as_ref().is_none_or(|write| write.edit == *edit) =>
             {
-                self.problem = Some(SaveProblem::Rejected(failure.message));
+                let message = text!("Dosi couldn't update your other devices.");
+                self.problem = Some(SaveProblem::Rejected(error.dosi_text(message)));
             }
             Err(_) => {}
         }

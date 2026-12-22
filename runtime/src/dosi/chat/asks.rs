@@ -3,8 +3,9 @@
 use super::*;
 
 impl Chat {
-    pub(super) fn restore_requests(&mut self, out: &mut Output) {
-        let Log::Shared(shared) = &self.log else {
+    /// Shows again what an earlier run queued and what came back to the person.
+    pub(super) fn restore_requests(&mut self) {
+        let Some(shared) = &self.shared else {
             return;
         };
         for failed in shared.outbox.failures() {
@@ -36,49 +37,41 @@ impl Chat {
                     item,
                 } => (conversation, computer, context, voice, item),
                 DosiRecord::Item { conversation, item } => {
-                    self.confirm_answer(&conversation, &item, out);
+                    self.confirm_answer(&conversation, &item);
                     continue;
                 }
                 _ => continue,
             };
+            let current = self
+                .conversation
+                .as_ref()
+                .map(|current| current.id.as_str());
             if self.marks.below(&conversation)
                 || self.marks.settled(&item.turn)
                 || self.marks.withdrawn(&item.turn)
-                || self
-                    .conversation
-                    .as_ref()
-                    .is_some_and(|current| current.id > conversation)
+                || current.is_some_and(|current| current > conversation.as_str())
             {
                 self.retract(&item.turn);
                 continue;
             }
-            if self
-                .conversation
-                .as_ref()
-                .is_none_or(|current| current.id != conversation)
-            {
+            if current != Some(conversation.as_str()) {
                 self.leave();
                 self.conversation = Some(Conversation::new(conversation, item.at));
             }
-            self.record_ask(
-                (computer, self.device.clone()),
-                (context, voice),
-                item,
-                None,
-                out,
-            );
+            let from = self.device.clone();
+            self.record_ask((computer, from), (context, voice), item, None);
         }
     }
 
     pub(super) fn retract(&mut self, turn: &str) {
-        if let Log::Shared(shared) = &mut self.log {
+        if let Some(shared) = &mut self.shared {
             shared.outbox.retract(turn);
         }
     }
 
     /// `current` is the chat from now on, and nothing goes to an earlier one. What nobody took there comes back to
     /// the person, who decides what to send again. A new chat that they start here clears what came back before.
-    pub(super) fn arrive(&mut self, current: &mut Conversation, cleared: bool, out: &mut Output) {
+    pub(super) fn arrive(&mut self, current: &mut Conversation, cleared: bool) {
         let mut unread = std::mem::take(&mut self.unread);
         unread.retain(|item| {
             !self.marks.settled(&item.turn)
@@ -88,16 +81,16 @@ impl Chat {
         let raised = self.marks.raise(&current.id);
         let mut failures = Vec::new();
         let mut attempted = None;
-        if raised && let Log::Shared(shared) = &mut self.log {
+        if raised && let Some(shared) = &mut self.shared {
             let retired = shared.outbox.retire(&current.id);
             let earlier = retired.earlier.into_iter().filter(|_| !cleared);
-            for failed in earlier.chain(retired.answers.into_values()) {
+            for failed in earlier.chain(retired.answers) {
                 let notice = DosiItem {
                     id: Uuid::now_v7().to_string(),
                     at: conversation::now(),
                     ..failed.notice
                 };
-                failures.push(Self::give_back(current, failed.item, notice, out));
+                failures.push(self.out.give_back(current, failed.item, notice));
             }
             for (item, sent) in retired.typed {
                 if sent {
@@ -116,13 +109,10 @@ impl Chat {
                 text!("This message was not sent to the new conversation.")
             };
             let notice = DosiItem::failure(&item.turn, &reason);
-            failures.push(Self::give_back(current, item, notice, out));
+            failures.push(self.out.give_back(current, item, notice));
         }
-        if let Log::Shared(shared) = &mut self.log {
+        if let Some(shared) = &mut self.shared {
             shared.outbox.fail(&[], failures);
-        }
-        if raised {
-            self.marked();
         }
     }
 
@@ -136,14 +126,13 @@ impl Chat {
     pub(in crate::dosi) fn asked_here(&self) -> Option<&Ask> {
         self.asks.iter().find(|ask| {
             ask.state == Asked::Waiting
-                && !self.device.is_empty()
                 && ask.computer.device == self.device
                 && self.current_device(&ask.from)
         })
     }
 
     pub(in crate::dosi) fn opened(&mut self, turn: &str, sequence: Option<u64>) {
-        self.settle_turn(turn);
+        self.marks.settle(turn);
         if let Some(conversation) = &mut self.conversation {
             conversation.opened(turn, sequence);
         }
@@ -158,25 +147,23 @@ impl Chat {
         ask.state = Asked::Taken;
     }
 
-    pub(in crate::dosi) fn ask(
+    /// Asks another computer of the person. Returns the turn that answers.
+    pub(crate) fn send(
         &mut self,
         text: &str,
         attachments: Vec<crate::dosi::DosiAttachment>,
         context: Option<String>,
-        computer: DosiComputer,
+        computer: Option<DosiComputer>,
         voice: Option<DosiVoice>,
-        out: &mut Output,
-    ) -> Result<()> {
-        if self.book_user().is_none() {
+    ) -> Result<String> {
+        if self.shared.is_none() {
             return Err(Error::Refused(text!(
                 "Sign in on this device to talk with Dosi on your computers."
             )));
         }
-        if computer.device.is_empty() || computer.device == self.device {
-            return Err(Error::Refused(text!(
-                "Choose one of your computers for Dosi."
-            )));
-        }
+        let computer = computer
+            .filter(|computer| !computer.device.is_empty() && computer.device != self.device)
+            .ok_or_else(|| Error::Refused(text!("Choose one of your computers for Dosi.")))?;
         if !self.ready() || self.waiting().count() >= MAX_WAITING {
             return Err(Error::Busy);
         }
@@ -184,12 +171,13 @@ impl Chat {
             .conversation
             .as_ref()
             .map_or_else(|| self.fresh_id(), |current| current.id.clone());
+        let turn = Uuid::now_v7().to_string();
         let item = DosiItem {
             id: Uuid::now_v7().to_string(),
-            turn: Uuid::now_v7().to_string(),
+            turn: turn.clone(),
             at: conversation::now(),
             body: DosiBody::Person {
-                text: text.to_owned(),
+                text: text.trim().to_owned(),
                 attachments,
             },
             computer: None,
@@ -201,111 +189,77 @@ impl Chat {
             voice,
             item: item.clone(),
         };
-        let Log::Shared(shared) = &mut self.log else {
-            return Err(Error::Stale);
-        };
-        let write = if self.conversation.is_none() {
-            let write = shared.begin_with(id.clone(), request)?;
+        self.retry_now();
+        let shared = self.shared.as_mut().ok_or(Error::Stale)?;
+        if self.conversation.is_none() {
+            shared.begin_with(id.clone(), request)?;
             let mut current = Conversation::begun(id);
-            self.arrive(&mut current, false, out);
+            self.arrive(&mut current, false);
             self.conversation = Some(current);
-            write
         } else {
-            shared.push(request)?
-        };
-        if write.is_some() {
-            out.write = write;
+            shared.push(request)?;
         }
-        self.record_ask(
-            (computer, self.device.clone()),
-            (context, voice),
-            item,
-            None,
-            out,
-        );
-        Ok(())
+        let from = self.device.clone();
+        self.record_ask((computer, from), (context, voice), item, None);
+        Ok(turn)
     }
 
-    pub(in crate::dosi) fn take_back(&mut self, item: &str, out: &mut Output) -> Result<()> {
-        let Some(turn) = self
+    pub(crate) fn unqueue(&mut self, item: &str) -> Result<()> {
+        let turn = self
             .asks
             .iter()
-            .find(|ask| ask.item == item && ask.state == Asked::Waiting)
-            .map(|ask| ask.turn.clone())
-        else {
-            return Ok(());
-        };
-        self.take_back_turn(&turn, out)?;
-        Ok(())
+            .find(|ask| ask.item == item)
+            .map(|ask| ask.turn.clone());
+        turn.map_or(Ok(()), |turn| self.take_back(&turn).map(drop))
     }
 
-    pub(crate) fn take_back_turn(
-        &mut self,
-        turn: &str,
-        out: &mut Output,
-    ) -> Result<Option<String>> {
-        let Some(ask) = self
-            .asks
-            .iter_mut()
-            .find(|ask| ask.turn == turn && ask.state == Asked::Waiting)
-        else {
+    /// Takes a request back that no computer took yet, and returns its words.
+    pub(crate) fn take_back(&mut self, turn: &str) -> Result<Option<String>> {
+        let waits = |ask: &&mut Ask| ask.turn == turn && ask.state == Asked::Waiting;
+        let Some(ask) = self.asks.iter_mut().find(waits) else {
             return Ok(None);
         };
         let text = ask.text.clone();
-        if let Log::Shared(shared) = &mut self.log
+        if let Some(shared) = &mut self.shared
             && shared.outbox.cancel(turn)?
         {
+            shared.resume();
             ask.state = Asked::Withdrawing;
-            out.snapshot = true;
-            let write = shared.outbox.next();
-            self.send_or_retry(write, out);
+            self.out.snapshot = true;
         } else {
-            self.hold(|chat| {
-                chat.withdrawn(turn, out);
-                chat.settle_turn(turn);
-            });
+            self.withdrawn(turn);
+            self.marks.settle(turn);
         }
         Ok(Some(text))
     }
 
-    pub(in crate::dosi) fn submit_answer(
-        &mut self,
-        item: &str,
-        choices: Vec<String>,
-        out: &mut Output,
-    ) -> Result<Option<DosiItem>> {
+    /// Answers a question of Dosi. Returns it answered if this computer asked it.
+    pub(crate) fn answer(&mut self, item: &str, choices: Vec<String>) -> Result<Option<DosiItem>> {
         if !self.ready() {
             return Err(Error::Busy);
         }
+        self.retry_now();
         let conversation = self
             .conversation
             .as_mut()
             .ok_or_else(|| Error::Refused(text!("Dosi has no conversation.")))?;
-        if conversation.mine(item) {
-            let answer = conversation
+        let answer = DosiItem {
+            computer: None,
+            ..conversation
                 .propose(item, choices.clone())
-                .map_err(Error::Text)?;
-            let record = DosiRecord::Item {
-                conversation: conversation.id.clone(),
-                item: DosiItem {
-                    computer: None,
-                    ..answer
-                },
-            };
-            self.try_append(record, out)?;
-            let Some(conversation) = self.conversation.as_mut() else {
-                return Err(Error::Stale);
-            };
+                .map_err(Error::Text)?
+        };
+        if conversation.mine(item) {
+            let conversation = conversation.id.clone();
+            self.try_append(DosiRecord::Item {
+                conversation,
+                item: answer,
+            })?;
+            let conversation = self.conversation.as_mut().ok_or(Error::Stale)?;
             let answered = conversation.answer(item, choices).map_err(Error::Text)?;
-            out.item(&answered);
+            self.out.item(&answered);
             return Ok(Some(answered));
         }
-        let Log::Shared(shared) = &mut self.log else {
-            return Err(Error::Stale);
-        };
-        let text = choices.join("\n");
-        let mut answer = conversation.propose(item, choices).map_err(Error::Text)?;
-        answer.computer = None;
         let review = Failed {
             conversation: conversation.id.clone(),
             item: DosiItem {
@@ -313,7 +267,7 @@ impl Chat {
                 turn: item.to_owned(),
                 at: conversation::now(),
                 body: DosiBody::Person {
-                    text,
+                    text: choices.join("\n"),
                     attachments: Vec::new(),
                 },
                 computer: None,
@@ -323,15 +277,15 @@ impl Chat {
                 &text!("Dosi could not confirm delivery. Check before sending again."),
             ),
         };
-        let write = shared.outbox.answer(answer, review)?;
+        let shared = self.shared.as_mut().ok_or(Error::Stale)?;
+        shared.outbox.answer(answer, review)?;
         conversation.clear_failure(item);
-        out.snapshot = true;
-        self.send_or_retry(write, out);
+        self.out.snapshot = true;
         Ok(None)
     }
 
     #[cfg(feature = "host")]
-    pub(in crate::dosi) fn close_own_questions(&mut self, out: &mut Output) {
+    pub(in crate::dosi) fn close_own_questions(&mut self) {
         if !self.ready() {
             return;
         }
@@ -339,61 +293,22 @@ impl Chat {
             return;
         };
         for item in conversation.close_questions(true) {
-            out.item(&item);
-            self.write(item, out);
+            self.out.item(&item);
+            self.write(item);
         }
     }
 
-    pub(in crate::dosi) fn stop_remote(&mut self, out: &mut Output) -> bool {
-        let Some(remote) = self
-            .remote
-            .as_mut()
-            .filter(|remote| remote.live() && remote.stopping.is_none())
-        else {
-            return false;
+    /// Stops a turn that runs on another computer.
+    pub(crate) fn stop(&mut self) {
+        let running = self.remote().is_some_and(|remote| !remote.stopping());
+        let Some(remote) = self.remote.as_mut().filter(|_| running) else {
+            return;
         };
         remote.stopping = Some(Instant::now());
         let turn = remote.turn.clone();
-        self.append(DosiRecord::Stop { turn: turn.clone() }, out);
-        self.later(
-            REMOTE_STOP,
-            Message::Gone {
-                generation: self.generation,
-                turn,
-            },
-        );
-        out.snapshot = true;
-        true
-    }
-
-    pub(in crate::dosi) fn gone(&mut self, generation: u64, turn: &str, out: &mut Output) -> bool {
-        if generation != self.generation
-            || !self
-                .remote
-                .as_ref()
-                .is_some_and(|remote| remote.turn == turn && !remote.live())
-        {
-            return false;
-        }
-        self.remote = None;
-        out.snapshot = true;
-        true
-    }
-
-    fn give_back(
-        conversation: &mut Conversation,
-        item: DosiItem,
-        notice: DosiItem,
-        out: &mut Output,
-    ) -> Failed {
-        conversation.show_failure(item.clone(), notice.clone());
-        out.item(&notice);
-        out.snapshot = true;
-        Failed {
-            conversation: conversation.id.clone(),
-            item,
-            notice,
-        }
+        self.retry_now();
+        self.append(DosiRecord::Stop { turn });
+        self.out.snapshot = true;
     }
 
     #[cfg(feature = "host")]
@@ -401,37 +316,33 @@ impl Chat {
         &mut self,
         queued: impl Iterator<Item = crate::dosi::DosiQueued>,
         reason: &crate::text::Text,
-        out: &mut Output,
     ) {
-        let failures = queued
-            .filter_map(|message| {
-                let voice = message.voice;
-                let item = DosiItem {
-                    at: conversation::time_of(&message.id).unwrap_or_else(conversation::now),
-                    id: message.id.clone(),
-                    turn: message.id,
-                    body: DosiBody::Person {
-                        text: message.text,
-                        attachments: message.attachments,
-                    },
-                    computer: None,
-                };
-                let notice = DosiItem::failure(&item.turn, reason);
-                let failed = Self::give_back(self.current(out), item, notice, out);
-                voice.is_none().then_some(failed)
-            })
-            .collect();
-        if let Log::Shared(shared) = &mut self.log {
+        let mut failures = Vec::new();
+        for message in queued {
+            let item = DosiItem {
+                at: conversation::time_of(&message.id).unwrap_or_else(conversation::now),
+                id: message.id.clone(),
+                turn: message.id,
+                body: DosiBody::Person {
+                    text: message.text,
+                    attachments: message.attachments,
+                },
+                computer: None,
+            };
+            let notice = DosiItem::failure(&item.turn, reason);
+            self.current();
+            let Some(current) = &mut self.conversation else {
+                continue;
+            };
+            let failed = self.out.give_back(current, item, notice);
+            failures.extend(message.voice.is_none().then_some(failed));
+        }
+        if let Some(shared) = &mut self.shared {
             shared.outbox.fail(&[], failures);
         }
     }
 
-    pub(super) fn fail_requests(
-        &mut self,
-        turns: &[String],
-        reason: crate::text::Text,
-        out: &mut Output,
-    ) {
+    pub(super) fn fail_requests(&mut self, turns: &[String], reason: &crate::text::Text) {
         let mut failures = Vec::new();
         for turn in turns {
             let Some(ask) = self
@@ -445,54 +356,68 @@ impl Chat {
             let Some(conversation) = self.conversation.as_mut() else {
                 continue;
             };
-            let notice = DosiItem::failure(turn, &reason);
+            let notice = DosiItem::failure(turn, reason);
             if let Some(item) = conversation.item(&ask.item).cloned() {
-                let failed = Self::give_back(conversation, item, notice, out);
+                let failed = self.out.give_back(conversation, item, notice);
                 failures.extend(ask.voice.is_none().then_some(failed));
             } else {
-                conversation.place(notice.clone());
-                out.item(&notice);
-                out.snapshot = true;
+                self.out.item(&notice);
+                self.out.snapshot = true;
+                conversation.place(notice);
             }
         }
-        if let Log::Shared(shared) = &mut self.log {
+        if let Some(shared) = &mut self.shared {
             shared.outbox.fail(turns, failures);
         }
     }
 
-    pub(super) fn drop_strangers(&mut self, out: &mut Output) {
+    /// Nothing goes to a computer that the person removed, and nothing of a removed device runs here.
+    pub(super) fn drop_strangers(&mut self) {
         let Some(devices) = &self.devices else {
             return;
         };
+        let turns_where = |stranger: &dyn Fn(&Ask) -> bool| {
+            self.asks
+                .iter()
+                .filter(|ask| ask.state == Asked::Waiting && stranger(ask))
+                .map(|ask| ask.turn.clone())
+                .collect::<Vec<_>>()
+        };
         // A server receipt retires the outbox entry before the chosen
         // computer opens the turn. The ask still owns that waiting period.
-        let removed = self
-            .asks
-            .iter()
-            .filter(|ask| ask.state == Asked::Waiting && !devices.contains(&ask.computer.device))
-            .map(|ask| ask.turn.clone())
-            .collect::<Vec<_>>();
-        let strangers = self
-            .asks
-            .iter()
-            .filter(|ask| {
-                ask.state == Asked::Waiting
-                    && ask.computer.device == self.device
-                    && !devices.contains(&ask.from)
-            })
-            .map(|ask| ask.turn.clone())
-            .collect::<Vec<_>>();
+        let removed = turns_where(&|ask| !devices.contains(&ask.computer.device));
+        let strangers =
+            turns_where(&|ask| ask.computer.device == self.device && !devices.contains(&ask.from));
         if !removed.is_empty() {
-            self.fail_requests(
-                &removed,
-                text!("Choose one of your computers for Dosi."),
-                out,
-            );
+            self.fail_requests(&removed, &text!("Choose one of your computers for Dosi."));
         }
         for turn in strangers {
-            self.withdrawn(&turn, out);
-            self.settle_turn(&turn);
-            self.append(DosiRecord::Stop { turn }, out);
+            self.withdrawn(&turn);
+            self.marks.settle(&turn);
+            self.append(DosiRecord::Stop { turn });
+        }
+    }
+}
+
+impl Output {
+    pub(in crate::dosi) fn item(&mut self, item: &DosiItem) {
+        self.items.push(item.clone());
+    }
+
+    /// Shows words that did not get where they should, and why.
+    fn give_back(
+        &mut self,
+        conversation: &mut Conversation,
+        item: DosiItem,
+        notice: DosiItem,
+    ) -> Failed {
+        conversation.show_failure(item.clone(), notice.clone());
+        self.item(&notice);
+        self.snapshot = true;
+        Failed {
+            conversation: conversation.id.clone(),
+            item,
+            notice,
         }
     }
 }

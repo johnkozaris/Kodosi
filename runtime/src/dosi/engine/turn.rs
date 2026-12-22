@@ -51,11 +51,11 @@ fn tone(message: &str) -> DosiTone {
 impl Engine {
     fn check_files(&mut self, id: String, files: Vec<crate::dosi::DosiAttachment>) {
         let root = self.input_folder();
-        let messages = self.chat.sender();
+        let runs = self.runs.clone();
         self.doing.checking = Some(id.clone());
         tokio::task::spawn_blocking(move || {
             let result = crate::dosi::attachments::for_provider(&root, &files);
-            drop(messages.blocking_send(Message::Run(Run::Attachments { id, result })));
+            drop(runs.blocking_send(Run::Attachments { id, result }));
         });
     }
 
@@ -78,15 +78,12 @@ impl Engine {
         parts.join("\n\n")
     }
 
-    pub(super) fn advance(&mut self, out: &mut Output) {
-        self.dispatch(None, out);
+    /// Begins the message that waits longest, as soon as nothing else runs.
+    pub(crate) fn tick(&mut self) {
+        self.dispatch(None);
     }
 
-    pub(super) fn dispatch(
-        &mut self,
-        mut checked: Option<(String, Result<String>)>,
-        out: &mut Output,
-    ) {
+    pub(super) fn dispatch(&mut self, mut checked: Option<(String, Result<String>)>) {
         while self.free() {
             // Leave attachments in their queue during verification. Removal, account
             // changes and a new conversation can all invalidate a completed read.
@@ -103,9 +100,9 @@ impl Engine {
             let Some((id, attachments)) = next else {
                 if self.saved.on && self.doing.wake {
                     self.doing.wake = false;
-                    self.sync_local_files(out);
+                    self.sync_local_files();
                     let message = std::mem::take(&mut self.doing.notes).join("\n\n");
-                    self.begin(None, None, message, None, out);
+                    self.begin(None, None, message, None);
                 }
                 return;
             };
@@ -123,7 +120,7 @@ impl Engine {
                 };
                 if let Err(error) = &files {
                     self.chat
-                        .fail_queued(std::iter::once(queued), &error.text(), out);
+                        .fail_queued(std::iter::once(queued), &error.text());
                     continue;
                 }
                 (None, queued.text, queued.attachments, context, queued.voice)
@@ -142,12 +139,12 @@ impl Engine {
                     .refusal()
                     .or_else(|| files.as_ref().err().map(Error::text))
                 {
-                    self.refuse(&turn, &reason, out);
+                    self.refuse(&turn, &reason);
                     continue;
                 }
                 (Some(turn), text, Vec::new(), context, voice)
             };
-            self.sync_local_files(out);
+            self.sync_local_files();
             let mut message = self.compose(&text, context, voice);
             if let Ok(Some(files)) = files {
                 if !message.is_empty() {
@@ -156,7 +153,7 @@ impl Engine {
                 message.push_str(&files);
             }
             let person = turn.is_none().then_some((text.as_str(), attachments));
-            self.begin(turn, person, message, voice, out);
+            self.begin(turn, person, message, voice);
             return;
         }
     }
@@ -180,29 +177,26 @@ impl Engine {
         })
     }
 
-    fn refuse(&mut self, turn: &str, reason: &crate::text::Text, out: &mut Output) {
+    fn refuse(&mut self, turn: &str, reason: &crate::text::Text) {
         let computer = self.chat.computer();
-        let conversation = self.chat.current(out);
+        let conversation = self.chat.current();
         let id = conversation.id.clone();
         let notice = DosiItem::failure(turn, reason);
         conversation.place(notice.clone());
         for open in [true, false] {
             if !open {
-                out.item(&notice);
-                self.chat.write(notice.clone(), out);
+                self.chat.out.item(&notice);
+                self.chat.write(notice.clone());
             }
-            self.chat.append(
-                DosiRecord::Turn {
-                    conversation: id.clone(),
-                    turn: turn.to_owned(),
-                    open,
-                    computer: computer.clone(),
-                    at: conversation::now(),
-                },
-                out,
-            );
+            self.chat.append(DosiRecord::Turn {
+                conversation: id.clone(),
+                turn: turn.to_owned(),
+                open,
+                computer: computer.clone(),
+                at: conversation::now(),
+            });
         }
-        out.snapshot = true;
+        self.chat.out.snapshot = true;
     }
 
     fn begin(
@@ -211,7 +205,6 @@ impl Engine {
         person: Option<(&str, Vec<crate::dosi::DosiAttachment>)>,
         text: String,
         voice: Option<DosiVoice>,
-        out: &mut Output,
     ) {
         let Some(agent) = self.agent().filter(|_| self.saved.on) else {
             return;
@@ -219,7 +212,7 @@ impl Engine {
         let at = conversation::now();
         let retire = self.retire_at(at);
         let computer = self.chat.computer();
-        let conversation = self.chat.current(out);
+        let conversation = self.chat.current();
         let turn = turn.unwrap_or_else(|| Uuid::now_v7().to_string());
         let closed = conversation.close_questions(false);
         let earlier = conversation
@@ -262,24 +255,23 @@ impl Engine {
             self.end_process();
         }
         self.turns += 1;
-        self.chat.append(
-            DosiRecord::Turn {
-                conversation: id.clone(),
-                turn,
-                open: true,
-                computer,
-                at,
-            },
-            out,
-        );
+        // It is settled before the agent can act on it.
+        self.chat.keep_marks();
+        self.chat.append(DosiRecord::Turn {
+            conversation: id.clone(),
+            turn,
+            open: true,
+            computer,
+            at,
+        });
         for item in closed.into_iter().chain(fresh).chain(person) {
-            out.item(&item);
-            self.chat.write(item, out);
+            self.chat.out.item(&item);
+            self.chat.write(item);
         }
         self.doing.phase = Phase::Working;
         self.doing.ran_tool = false;
         self.beat_later();
-        out.snapshot = true;
+        self.chat.out.snapshot = true;
         let effort = effective_effort(
             self.saved.setup.pick(agent).effort.as_deref(),
             voice.is_some(),
@@ -306,7 +298,7 @@ impl Engine {
             }
         } else {
             self.end_process();
-            self.launch(key, Some(message), text, out);
+            self.launch(key, Some(message), text);
         }
     }
 
@@ -322,18 +314,17 @@ impl Engine {
         }
     }
 
-    pub(super) fn flush(&mut self, out: &mut Output) {
+    pub(super) fn flush(&mut self) {
         let Some(conversation) = self.chat.conversation() else {
             return;
         };
-        for id in self.doing.dirty.drain(..) {
-            if let Some(item) = conversation.item(&id) {
-                out.item(item);
-            }
-        }
+        let dirty = self.doing.dirty.drain(..);
+        let items = dirty.filter_map(|id| conversation.item(&id).cloned());
+        let items = items.collect::<Vec<_>>();
+        self.chat.out.items.extend(items);
     }
 
-    pub(super) fn beat(&mut self, generation: u64, turns: u64, out: &mut Output) {
+    pub(super) fn beat(&mut self, generation: u64, turns: u64) {
         if generation != self.chat.generation()
             || turns != self.turns
             || self.doing.phase == Phase::Idle
@@ -354,13 +345,13 @@ impl Engine {
             computer,
             at: conversation::now(),
         };
-        self.chat.append(record, out);
+        self.chat.append(record);
         self.beat_later();
     }
 
-    pub(super) fn finish(&mut self, failed: bool, message: Option<String>, out: &mut Output) {
+    pub(super) fn finish(&mut self, failed: bool, message: Option<String>) {
         let provider = self.process.as_ref().map(|running| running.key.agent);
-        self.finish_for(provider, failed, message, out);
+        self.finish_for(provider, failed, message);
     }
 
     pub(super) fn finish_for(
@@ -368,7 +359,6 @@ impl Engine {
         provider: Option<Agent>,
         failed: bool,
         message: Option<String>,
-        out: &mut Output,
     ) {
         if failed {
             self.end_process();
@@ -432,20 +422,21 @@ impl Engine {
         });
         conversation.end();
         for item in settled {
-            out.item(&item);
-            self.chat.write(item, out);
+            self.chat.out.item(&item);
+            self.chat.write(item);
         }
         if let Some(closing) = closing {
-            self.chat.append(closing, out);
+            self.chat.append(closing);
         }
-        out.snapshot = true;
-        self.sync_files(true, out);
+        self.chat.out.snapshot = true;
+        self.sync_files(true);
         if std::mem::take(&mut self.doing.restart) {
             self.end_process();
         }
         if self.has_work() {
-            self.advance(out);
-        } else if let Some(running) = self
+            return;
+        }
+        if let Some(running) = self
             .process
             .as_ref()
             .filter(|running| !running.adapter.per_turn())
@@ -460,7 +451,7 @@ impl Engine {
         }
     }
 
-    pub(super) fn go_on(&mut self, answered: DosiItem, out: &mut Output) {
+    pub(super) fn go_on(&mut self, answered: DosiItem) {
         if !self.saved.on {
             return;
         }
@@ -497,7 +488,7 @@ impl Engine {
                 })
                 .collect::<Vec<_>>();
             for text in &typed {
-                out.typing.push(Typing {
+                self.typing.push(Typing {
                     session: session.clone(),
                     text: format!("{text}\r"),
                 });

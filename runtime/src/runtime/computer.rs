@@ -14,7 +14,7 @@ use uuid::Uuid;
 use super::{MAX_JOBS, MAX_SESSIONS, Origin, Runtime, RuntimeHandle, entry, events, saver, target};
 use crate::{
     Command, Config, Error, Result,
-    dosi::{Chat, Output},
+    dosi::Chat,
     local_host::{HostDescription, HostLock, LocalServer},
     network::{BackendClient, RemoteSession},
     protocol::{SessionEntry, SessionStatus},
@@ -63,6 +63,7 @@ pub(super) struct Here {
     pub(super) meeting: Option<meeting::Active>,
     pub(super) dosi_canvas: Option<Box<dosi_canvas::DosiCanvas>>,
     pub(super) dosi_shown: dosi_canvas::Kept,
+    dosi_runs: mpsc::Receiver<crate::dosi::Run>,
     pub(super) terminals_owner: Option<String>,
     pub(super) sign_in_origin: Option<Origin>,
     pub(super) cleanup: tokio_util::task::TaskTracker,
@@ -78,6 +79,7 @@ impl Here {
         services: crate::canvas::CanvasServices,
         links: crate::chat::Links,
         restore: restore::Restore,
+        dosi_runs: mpsc::Receiver<crate::dosi::Run>,
     ) -> Self {
         let root = &config.data_root;
         Self {
@@ -97,6 +99,7 @@ impl Here {
             meeting: None,
             dosi_canvas: None,
             dosi_shown: dosi_canvas::Kept::load(root),
+            dosi_runs,
             sign_in_origin: None,
             cleanup: tokio_util::task::TaskTracker::new(),
             details: watch::channel(0).0,
@@ -112,18 +115,21 @@ impl Here {
     pub(super) fn unopened(config: Config) -> (Self, Dosi) {
         let root = config.data_root.clone();
         let launcher = launcher(&config);
-        let dosi = dosi_engine(&config, &launcher).0;
+        let (dosi, runs) = dosi_engine(&config, &launcher);
         let services = crate::canvas::CanvasServices::new(&root, true, watch::channel(None).1);
         let restore = restore::Restore::load(&root);
         let links = crate::chat::Links::unserved();
-        let mut here = Self::new(config, launcher, services, links, restore);
+        let mut here = Self::new(config, launcher, services, links, restore, runs);
         here.power = power::Power::unheld(&root);
         (here, dosi)
     }
 
-    /// Everything that happens here reaches the runtime in other ways.
-    pub(super) async fn hear(&mut self) -> std::convert::Infallible {
-        std::future::pending().await
+    /// What Dosi's agent does.
+    pub(super) async fn hear(&mut self) -> crate::dosi::Run {
+        match self.dosi_runs.recv().await {
+            Some(run) => run,
+            None => std::future::pending().await,
+        }
     }
 
     pub(super) const fn due(&self) -> Option<tokio::time::Instant> {
@@ -160,7 +166,7 @@ fn launcher(config: &Config) -> Arc<crate::agents::Launcher> {
 fn dosi_engine(
     config: &Config,
     launcher: &Arc<crate::agents::Launcher>,
-) -> (Dosi, mpsc::Receiver<crate::dosi::Message>) {
+) -> (Dosi, mpsc::Receiver<crate::dosi::Run>) {
     crate::dosi::Engine::load(
         &config.data_root,
         &config.home,
@@ -178,7 +184,7 @@ pub(super) async fn open(
     network: &BackendClient,
     handle: &RuntimeHandle,
     clients: watch::Sender<usize>,
-) -> Result<(Here, Dosi, mpsc::Receiver<crate::dosi::Message>, Door)> {
+) -> Result<(Here, Dosi, Door)> {
     let root = config.data_root.clone();
     let lock = crate::local_host::lock_data_root(&root).await?;
     let launcher = launcher(&config);
@@ -195,7 +201,7 @@ pub(super) async fn open(
     crate::canvas::close_left(&root).await;
     restore.keep_returning(&root).await;
     remove_files(crate::terminal::pictures_root(&root)).await;
-    let (dosi, dosi_messages) = dosi_engine(&config, &launcher);
+    let (dosi, runs) = dosi_engine(&config, &launcher);
     let services = crate::canvas::CanvasServices::new(&root, config.isolated, network.owner());
     services.desktop.connect(network);
     let links = crate::chat::Links::serve(&root).await;
@@ -203,7 +209,7 @@ pub(super) async fn open(
         launcher.serve_codex(servers);
     }
     let kind = config.host;
-    let here = Here::new(config, launcher, services, links, restore);
+    let here = Here::new(config, launcher, services, links, restore, runs);
     network.answer_calls(calls::answering(handle, &here));
     let description = HostDescription {
         pid: std::process::id(),
@@ -214,7 +220,7 @@ pub(super) async fn open(
         server: Some(server),
         _lock: lock,
     };
-    Ok((here, dosi, dosi_messages, door))
+    Ok((here, dosi, door))
 }
 
 impl Runtime {
@@ -239,8 +245,8 @@ impl Runtime {
         self.start_waiting_restores();
     }
 
-    pub(super) const fn heard_here(&mut self, heard: std::convert::Infallible) {
-        match heard {}
+    pub(super) fn heard_here(&mut self, run: crate::dosi::Run) {
+        self.dosi.run(run);
     }
 
     pub(super) fn waits_here(&mut self, _session: &str, _wait: crate::terminal::Waiting) {}

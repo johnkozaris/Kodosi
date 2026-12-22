@@ -60,46 +60,28 @@ impl Engine {
         )
     }
 
-    pub(super) fn launch(
-        &mut self,
-        key: Key,
-        message: Option<String>,
-        text: String,
-        out: &mut Output,
-    ) {
+    pub(super) fn launch(&mut self, key: Key, message: Option<String>, text: String) {
         if message.is_none() {
-            self.sync_local_files(out);
+            self.sync_local_files();
         }
         if let Err(error) = self.prepare_folder(&[]) {
-            self.finish(
-                true,
-                Some(format!("Dosi's folder is not ready: {error}")),
-                out,
-            );
+            self.finish(true, Some(format!("Dosi's folder is not ready: {error}")));
             return;
         }
         self.processes += 1;
         let process = self.processes;
         let runner = self.runners.runner(key.agent, key.account.clone());
         self.doing.preparing = Some((process, key, message, text));
-        self.chat.deliver(async move {
-            Message::Run(Run::Prepared {
-                process,
-                result: runner.await,
-            })
+        let runs = self.runs.clone();
+        tokio::spawn(async move {
+            let result = runner.await;
+            drop(runs.send(Run::Prepared { process, result }).await);
         });
     }
 
-    fn start(
-        &mut self,
-        runner: agents::Runner,
-        key: Key,
-        message: Option<&str>,
-        text: String,
-        out: &mut Output,
-    ) {
+    fn start(&mut self, runner: agents::Runner, key: Key, message: Option<&str>, text: String) {
         let Some(mut adapter) = Adapter::new(key.agent) else {
-            self.finish(true, None, out);
+            self.finish(true, None);
             return;
         };
         let saved = key.record(&mut self.saved);
@@ -165,13 +147,13 @@ impl Engine {
                 framing: launch.framing,
                 input: launch.input,
             },
-            self.chat.sender(),
+            self.runs.clone(),
         );
         let agent = key.agent;
         match spawned {
             Ok(child) => {
                 if !launch.initial.into_iter().all(|line| child.write(line)) {
-                    return self.finish_for(Some(agent), true, None, out);
+                    return self.finish_for(Some(agent), true, None);
                 }
                 if adapter.setting_up() {
                     self.later(SETUP_WAIT, Run::SetupExpired { process: child.id });
@@ -193,7 +175,7 @@ impl Engine {
                     resuming,
                 });
             }
-            Err(error) => self.finish_for(Some(agent), true, Some(error.to_string()), out),
+            Err(error) => self.finish_for(Some(agent), true, Some(error.to_string())),
         }
     }
 
@@ -201,7 +183,6 @@ impl Engine {
         &mut self,
         process: u64,
         result: std::result::Result<agents::Runner, String>,
-        out: &mut Output,
     ) {
         if self.doing.preparing.as_ref().map(|(id, ..)| *id) != Some(process) {
             return;
@@ -219,8 +200,8 @@ impl Engine {
         }
         let agent = key.agent;
         match result {
-            Ok(runner) => self.start(runner, key, message.as_deref(), text, out),
-            Err(error) => self.finish_for(Some(agent), true, Some(error), out),
+            Ok(runner) => self.start(runner, key, message.as_deref(), text),
+            Err(error) => self.finish_for(Some(agent), true, Some(error)),
         }
     }
 
@@ -230,7 +211,7 @@ impl Engine {
             .is_some_and(|running| running.child.id == process)
     }
 
-    pub(super) fn line(&mut self, process: u64, line: &str, out: &mut Output) {
+    pub(super) fn line(&mut self, process: u64, line: &str) {
         let Some(running) = self
             .process
             .as_mut()
@@ -241,11 +222,11 @@ impl Engine {
         running.resuming = false;
         let events = running.adapter.parse(line);
         for event in events {
-            self.event(event, out);
+            self.event(event);
         }
     }
 
-    fn event(&mut self, event: Event, out: &mut Output) {
+    fn event(&mut self, event: Event) {
         let item = match event {
             Event::Conversation(id) => {
                 let Some(key) = self.process.as_ref().map(|running| running.key.clone()) else {
@@ -262,7 +243,7 @@ impl Engine {
             }
             Event::SessionMissing => {
                 if let Some(running) = self.process.take() {
-                    self.session_missing(running, out);
+                    self.session_missing(running);
                 }
                 return;
             }
@@ -270,11 +251,11 @@ impl Engine {
                 if let Some(running) = &self.process
                     && !running.child.write(line)
                 {
-                    self.finish(true, None, out);
+                    self.finish(true, None);
                 }
                 return;
             }
-            Event::TurnEnd { failed, message } => return self.finish(failed, message, out),
+            Event::TurnEnd { failed, message } => return self.finish(failed, message),
             _ if self.doing.phase == Phase::Idle => return,
             Event::TextDelta { block, text } => return self.stream(&block, text, false),
             Event::ReasoningDelta { block, text } => return self.stream(&block, text, true),
@@ -292,7 +273,7 @@ impl Engine {
                     && let Some(item) =
                         chat.tool_start(id, receipt::of(&self.folder, &name, &input))
                 {
-                    out.item(&item);
+                    self.chat.out.item(&item);
                 }
                 return;
             }
@@ -303,8 +284,8 @@ impl Engine {
         };
         if let Some(item) = item {
             self.doing.dirty.retain(|id| *id != item.id);
-            out.item(&item);
-            self.chat.write(item, out);
+            self.chat.out.item(&item);
+            self.chat.write(item);
         }
     }
 
@@ -325,7 +306,7 @@ impl Engine {
         }
     }
 
-    fn session_missing(&mut self, mut running: Running, out: &mut Output) {
+    fn session_missing(&mut self, mut running: Running) {
         running.child.end();
         if let Some(saved) = running.key.record(&mut self.saved) {
             saved.native_conversation_id = None;
@@ -334,14 +315,14 @@ impl Engine {
         match self.doing.phase {
             Phase::Working => {
                 let message = self.message(&running.key, &running.text, None);
-                self.launch(running.key, Some(message), running.text, out);
+                self.launch(running.key, Some(message), running.text);
             }
-            Phase::Stopping => self.finish(false, None, out),
+            Phase::Stopping => self.finish(false, None),
             Phase::Idle => {}
         }
     }
 
-    pub(super) fn exited(&mut self, process: u64, error: Option<String>, out: &mut Output) {
+    pub(super) fn exited(&mut self, process: u64, error: Option<String>) {
         if !self.current(process) {
             return;
         }
@@ -356,19 +337,19 @@ impl Engine {
             lower.contains("no conversation found") || lower.contains("session not found")
         });
         if running.resuming && missing {
-            return self.session_missing(running, out);
+            return self.session_missing(running);
         }
         let agent = running.key.agent;
         match running.adapter.ended() {
             Some(Event::TurnEnd { failed, message }) => {
-                self.finish_for(Some(agent), failed, message.or(error), out);
+                self.finish_for(Some(agent), failed, message.or(error));
             }
             _ => {
                 let reason = error.unwrap_or_else(|| {
                     text!("Dosi lost contact with the agent. Check what ran before sending again.")
                         .to_string()
                 });
-                self.finish_for(Some(agent), true, Some(reason), out);
+                self.finish_for(Some(agent), true, Some(reason));
             }
         }
     }

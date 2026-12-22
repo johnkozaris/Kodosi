@@ -3,49 +3,44 @@
 use super::*;
 
 impl Chat {
-    pub(in crate::dosi) fn write(&mut self, item: DosiItem, out: &mut Output) {
+    pub(in crate::dosi) fn write(&mut self, item: DosiItem) {
         let Some(conversation) = &self.conversation else {
             return;
         };
-        let record = DosiRecord::Item {
+        self.append(DosiRecord::Item {
             conversation: conversation.id.clone(),
             item: DosiItem {
                 computer: None,
                 ..item
             },
-        };
-        self.append(record, out);
+        });
     }
 
-    pub(in crate::dosi) fn append(&mut self, record: DosiRecord, out: &mut Output) {
-        if let Err(error) = self.try_append(record, out) {
+    pub(in crate::dosi) fn append(&mut self, record: DosiRecord) {
+        if let Err(error) = self.try_append(record) {
             tracing::warn!(%error, "Dosi could not queue a conversation update");
         }
     }
 
-    pub(super) fn try_append(&mut self, record: DosiRecord, out: &mut Output) -> Result<()> {
-        match &mut self.log {
-            Log::Local { next } => {
-                let entry = DosiEntry {
-                    sequence: *next,
-                    mine: true,
-                    device: String::new(),
-                    record,
-                };
-                *next += 1;
-                self.store.append(Book::Local, std::slice::from_ref(&entry));
-                self.settle(entry);
-            }
-            Log::Shared(shared) => {
-                if let Some(record) = shared.push(record)? {
-                    out.write = Some(record);
-                }
-            }
+    pub(super) fn try_append(&mut self, record: DosiRecord) -> Result<()> {
+        if let Some(shared) = &mut self.shared {
+            return shared.push(record);
         }
+        let sequence = self.next;
+        self.next += 1;
+        self.own(sequence, record);
         Ok(())
     }
 
-    pub(super) fn settle(&mut self, entry: DosiEntry) {
+    /// A record from here is the next one of the log.
+    fn own(&mut self, sequence: u64, record: DosiRecord) {
+        let entry = DosiEntry {
+            sequence,
+            mine: true,
+            device: self.device.clone(),
+            record,
+        };
+        self.store.append(self.book(), std::slice::from_ref(&entry));
         let delivery = match entry.record {
             DosiRecord::Ask { .. } => Delivery::Waiting,
             _ => Delivery::Sent,
@@ -60,201 +55,168 @@ impl Chat {
                     .as_mut()
                     .filter(|current| current.id == conversation)
                 {
-                    current.upsert(item, entry.sequence, true, false, delivery);
+                    current.upsert(item, sequence, true, false, delivery);
                 }
             }
             DosiRecord::Turn {
                 open: true,
                 computer,
                 ..
-            } => {
-                if !self.device.is_empty() {
-                    self.last = Some(DosiComputer {
-                        device: self.device.clone(),
-                        name: computer,
-                    });
-                }
+            } if self.shared.is_some() => {
+                self.last = Some(DosiComputer {
+                    device: self.device.clone(),
+                    name: computer,
+                });
             }
             DosiRecord::Begin { .. } | DosiRecord::Turn { .. } | DosiRecord::Stop { .. } => {}
         }
     }
 
-    pub(in crate::dosi) fn request_sync(&mut self, out: &mut Output) {
-        if let Log::Shared(shared) = &mut self.log {
-            let after = shared.sync();
-            self.read(after, out);
+    /// The log on the server changed, up to `sequence` if the server says so.
+    pub(crate) fn nudge(&mut self, sequence: Option<u64>) {
+        if let Some(shared) = &mut self.shared {
+            shared.hear(sequence);
         }
     }
 
-    pub(crate) fn nudge(&mut self, sequence: Option<u64>, out: &mut Output) {
-        if let Log::Shared(shared) = &mut self.log {
-            let after = shared.hear(sequence);
-            self.read(after, out);
+    /// Tries again now what did not work, for instance because the person does something.
+    pub(crate) fn retry_now(&mut self) {
+        if let Some(shared) = &mut self.shared {
+            shared.resume();
         }
     }
 
-    fn read(&mut self, after: Option<u64>, out: &mut Output) {
-        let Some(after) = after else {
-            return;
-        };
-        if let Log::Shared(shared) = &self.log
-            && shared.replacing
-            && let Err(error) = self.store.archive(shared.user)
+    /// The server gets a rest after something failed.
+    #[cfg(feature = "host")]
+    pub(in crate::dosi) fn server_rests(&mut self) -> bool {
+        self.shared.as_mut().is_some_and(Shared::rests)
+    }
+
+    #[cfg(feature = "host")]
+    pub(in crate::dosi) fn pause(&mut self) {
+        if let Some(shared) = &mut self.shared {
+            shared.pause();
+        }
+    }
+
+    pub(super) fn next_write(&mut self) -> Option<DosiRecord> {
+        let shared = self.shared.as_mut()?;
+        if shared.rests() {
+            return None;
+        }
+        shared.outbox.next().unwrap_or_else(|error| {
+            tracing::warn!(%error, "Dosi could not mark an outgoing message for delivery");
+            shared.pause();
+            None
+        })
+    }
+
+    pub(super) fn next_read(&mut self) -> Option<u64> {
+        let shared = self.shared.as_mut()?;
+        if shared.rests() || !shared.wants_read() {
+            return None;
+        }
+        if shared.replacing
+            && let Err(error) = self.store.archive(shared.account.user)
         {
-            self.storage_failed(&error, out);
-            return;
+            self.storage_failed(&error);
+            return None;
         }
-        out.sync = Some(after);
+        Some(shared.read())
     }
 
-    fn storage_failed(&mut self, error: &std::io::Error, out: &mut Output) {
+    fn storage_failed(&mut self, error: &std::io::Error) {
         tracing::warn!(%error, "Dosi could not replace its saved conversation");
-        if let Log::Shared(shared) = &mut self.log {
-            out.snapshot |=
-                shared.sync_failed(text!("Can't save this chat on this device. Trying again…"));
-            self.retry_later();
+        if let Some(shared) = &mut self.shared {
+            self.out.snapshot |=
+                shared.read_failed(text!("Can't save this chat on this device. Trying again…"));
         }
     }
 
-    pub(in crate::dosi) fn retry_later(&mut self) {
-        let Log::Shared(shared) = &mut self.log else {
+    /// The server answered the write of `take`, which `generation` belongs to.
+    pub(crate) fn written(&mut self, generation: u64, result: network::Result<u64>) {
+        let current = generation == self.generation;
+        let Some(shared) = self.shared.as_mut().filter(|_| current) else {
             return;
         };
-        let delay = shared.backoff();
-        self.later(
-            delay,
-            Message::Retry {
-                generation: self.generation,
-            },
-        );
-    }
-
-    pub(super) fn send_or_retry(&mut self, record: Option<DosiRecord>, out: &mut Output) {
-        if let Some(record) = record {
-            out.write = Some(record);
-        } else if matches!(&self.log, Log::Shared(shared) if shared.outbox.retrying()) {
-            self.retry_later();
-        }
-    }
-
-    pub(crate) fn retry_now(&mut self, out: &mut Output) {
-        if let Log::Shared(shared) = &mut self.log {
-            shared.hurry();
-        }
-        self.retry(self.generation, out);
-    }
-
-    pub(in crate::dosi) fn retry(&mut self, generation: u64, out: &mut Output) {
-        if generation != self.generation {
-            return;
-        }
-        let Log::Shared(shared) = &mut self.log else {
+        let sequence = match result {
+            Ok(sequence) => sequence,
+            Err(error) => return self.refused(&error),
+        };
+        let record = shared.outbox.written();
+        let next = shared.written(sequence);
+        let Some(record) = record else {
             return;
         };
-        let again = shared.retry();
-        self.send_or_retry(again.write, out);
-        self.read(again.sync, out);
+        match &record {
+            DosiRecord::Stop { turn } => {
+                self.marks.settle(turn);
+                self.withdrawn(turn);
+            }
+            DosiRecord::Item { conversation, item } => self.confirm_answer(conversation, item),
+            _ => {}
+        }
+        if next {
+            self.own(sequence, record);
+        }
     }
 
-    pub(in crate::dosi) fn written(
-        &mut self,
-        generation: u64,
-        result: std::result::Result<u64, Failure>,
-        out: &mut Output,
-    ) {
-        if generation != self.generation {
-            return;
-        }
-        let Log::Shared(shared) = &mut self.log else {
+    fn refused(&mut self, error: &network::Error) {
+        let Some(shared) = &mut self.shared else {
             return;
         };
-        match result {
-            Ok(sequence) => {
-                let written = shared.written(sequence);
-                let book = Book::Shared(shared.user);
-                self.send_or_retry(written.write, out);
-                self.read(written.sync, out);
-                if let Some(DosiRecord::Stop { turn }) = &written.record {
-                    self.settle_turn(turn);
-                    self.withdrawn(turn, out);
-                }
-                if let Some(DosiRecord::Item { conversation, item }) = &written.record {
-                    self.confirm_answer(conversation, item, out);
-                }
-                if let Some(record) = written.record.filter(|_| written.follows) {
-                    let entry = DosiEntry {
-                        sequence,
-                        mine: true,
-                        device: self.device.clone(),
-                        record,
-                    };
-                    self.store.append(book, std::slice::from_ref(&entry));
-                    self.settle(entry);
+        let retry = !error.never_taken();
+        if retry {
+            shared.pause();
+        }
+        let Some(record) = shared.outbox.refused(retry) else {
+            return;
+        };
+        let reason = error.dosi_text(text!("Dosi couldn't save this message."));
+        let question = record.answer_id().map(str::to_owned);
+        match record {
+            DosiRecord::Ask { item, .. } => self.fail_requests(&[item.turn], &reason),
+            DosiRecord::Item { conversation, item } => {
+                self.out.snapshot |= question.is_some();
+                let current = self.conversation.as_mut();
+                let Some(current) = current.filter(|current| current.id == conversation) else {
+                    return;
+                };
+                if let Some(question) = question {
+                    let mut failures = shared.outbox.failures();
+                    if let Some(failed) = failures.find(|failed| failed.item.turn == question) {
+                        current.show_failure(failed.item.clone(), failed.notice.clone());
+                        self.out.item(&failed.notice);
+                    }
+                } else if matches!(item.body, DosiBody::Text { .. }) {
+                    let notice = DosiItem::failure(&item.turn, &reason);
+                    current.place(notice.clone());
+                    self.out.item(&notice);
+                    self.write(notice);
                 }
             }
-            Err(failure) => {
-                match shared.outbox.rejected(failure.retry) {
-                    Some(DosiRecord::Ask { item, .. }) => {
-                        self.fail_requests(&[item.turn], failure.message, out);
-                    }
-                    Some(ref record) if let Some(id) = record.answer_id() => {
-                        if let Some(failed) = shared.outbox.failures().find(|f| f.item.turn == id)
-                            && let Some(current) = self
-                                .conversation
-                                .as_mut()
-                                .filter(|chat| chat.id == failed.conversation)
-                        {
-                            current.show_failure(failed.item.clone(), failed.notice.clone());
-                            out.item(&failed.notice);
-                        }
-                        out.snapshot = true;
-                    }
-                    Some(DosiRecord::Item { conversation, item })
-                        if matches!(item.body, DosiBody::Text { .. })
-                            && let Some(current) = self
-                                .conversation
-                                .as_mut()
-                                .filter(|current| current.id == conversation) =>
-                    {
-                        let notice = DosiItem::failure(&item.turn, &failure.message);
-                        current.place(notice.clone());
-                        out.item(&notice);
-                        self.write(notice, out);
-                    }
-                    Some(DosiRecord::Stop { turn }) => {
-                        if let Some(ask) = self
-                            .asks
-                            .iter_mut()
-                            .find(|ask| ask.turn == turn && ask.state == Asked::Withdrawing)
-                        {
-                            ask.state = Asked::Waiting;
-                            out.snapshot = true;
-                        }
-                    }
-                    _ => {}
-                }
-                if let Log::Shared(shared) = &mut self.log {
-                    let write = (!shared.outbox.retrying())
-                        .then(|| shared.outbox.next())
-                        .flatten();
-                    self.send_or_retry(write, out);
+            DosiRecord::Stop { turn } => {
+                let mut asks = self.asks.iter_mut();
+                if let Some(ask) =
+                    asks.find(|ask| ask.turn == turn && ask.state == Asked::Withdrawing)
+                {
+                    ask.state = Asked::Waiting;
+                    self.out.snapshot = true;
                 }
             }
+            DosiRecord::Begin { .. } | DosiRecord::Turn { .. } => {}
         }
     }
 
-    pub(in crate::dosi) fn synced(
+    /// The server answered the read of `take`, which `generation` belongs to. Says what concerns
+    /// the turns of this computer, unless nothing was read.
+    pub(crate) fn synced(
         &mut self,
         generation: u64,
         result: network::Result<DosiLog>,
-        out: &mut Output,
     ) -> Option<Vec<Heard>> {
-        if generation != self.generation {
-            return None;
-        }
-        let Log::Shared(shared) = &mut self.log else {
-            return None;
-        };
+        let current = generation == self.generation;
+        let shared = self.shared.as_mut().filter(|_| current)?;
         let mut log = match result {
             Ok(log) => log,
             Err(error) => {
@@ -268,26 +230,23 @@ impl Chat {
                 } else {
                     text!("Can't load this chat. Trying again…")
                 };
-                out.snapshot |= shared.sync_failed(error.dosi_text(problem));
-                self.retry_later();
+                self.out.snapshot |= shared.read_failed(error.dosi_text(problem));
                 return None;
             }
         };
+        self.out.snapshot = true;
         if log.reset {
             self.generation += 1;
             shared.reset();
             self.devices = None;
             self.remote = None;
-            out.snapshot = true;
-            self.request_sync(out);
-            return Some(vec![Heard::RecordsLost]);
+            return None;
         }
         let restoring = shared.synced().is_none();
-        let previous = self.conversation.as_ref().map(|current| current.id.clone());
         let known = shared.synced().unwrap_or_default();
         let replacing = shared.replacing;
-        let devices = std::mem::take(&mut log.devices);
-        let devices = Some(devices).filter(|devices| devices.contains(&self.device));
+        let devices =
+            Some(std::mem::take(&mut log.devices)).filter(|devices| devices.contains(&self.device));
         log.entries.retain(|entry| {
             entry.sequence > known
                 && (entry.mine
@@ -299,20 +258,20 @@ impl Chat {
                         DosiRecord::Ask { .. } | DosiRecord::Item { .. }
                     ))
         });
+        let user = shared.account.user;
         if replacing {
-            if let Err(error) = self.store.replace(shared.user, &log.entries) {
-                self.storage_failed(&error, out);
+            if let Err(error) = self.store.replace(user, &log.entries) {
+                self.storage_failed(&error);
                 return None;
             }
             self.leave();
             self.last = None;
         } else {
-            self.store.append(Book::Shared(shared.user), &log.entries);
+            self.store.append(Book::Shared(user), &log.entries);
         }
-        let Log::Shared(shared) = &mut self.log else {
-            return None;
-        };
-        let again = shared.synced_to(log.sequence);
+        if let Some(shared) = &mut self.shared {
+            shared.read_to(log.sequence);
+        }
         self.devices = devices;
         if self
             .last
@@ -321,49 +280,30 @@ impl Chat {
         {
             self.last = None;
         }
-        let heard = self.hold(|chat| {
-            let mut heard = Vec::new();
-            if replacing {
-                chat.restore_requests(out);
-            }
-            chat.replay(log.entries, restoring, out, &mut heard);
-            // A first sync can replay several earlier conversations. Only a
-            // switch away from one already on screen retires local work.
-            if previous.is_some_and(|id| {
-                chat.conversation
-                    .as_ref()
-                    .is_none_or(|current| current.id != id)
-            }) {
-                heard.retain(|event| !matches!(event, Heard::Answered(_) | Heard::Stopped(_)));
-                heard.push(Heard::ConversationReplaced);
-            }
-            heard
-        });
-        self.drop_strangers(out);
-        if let Log::Shared(shared) = &mut self.log
-            && shared.outbox.recovering()
-        {
-            let begin = self
-                .conversation
-                .as_ref()
-                .filter(|current| !current.confirmed)
-                .map(|current| current.id.clone());
-            if let Some(turn) = shared.outbox.recovered(begin) {
-                self.fail_requests(
-                    &[turn],
-                    text!("Dosi could not confirm delivery. Check before sending again."),
-                    out,
-                );
-            }
-            if let Log::Shared(shared) = &mut self.log {
-                let write = shared.outbox.next();
-                self.send_or_retry(write, out);
-            }
+        if replacing {
+            self.restore_requests();
         }
-        if again {
-            self.request_sync(out);
-        }
-        out.snapshot = true;
+        let heard = self.replay(log.entries, restoring);
+        self.drop_strangers();
+        self.recover();
         Some(heard)
+    }
+
+    /// The log tells what of an earlier run arrived, so the rest can go.
+    fn recover(&mut self) {
+        let begin = self
+            .conversation
+            .as_ref()
+            .filter(|current| !current.confirmed)
+            .map(|current| current.id.clone());
+        let outbox = self.shared.as_mut().map(|shared| &mut shared.outbox);
+        if let Some(outbox) = outbox.filter(|outbox| outbox.recovering())
+            && let Some(turn) = outbox.recovered(begin)
+        {
+            self.fail_requests(
+                &[turn],
+                &text!("Dosi could not confirm delivery. Check before sending again."),
+            );
+        }
     }
 }

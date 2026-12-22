@@ -26,14 +26,14 @@ mod shared;
 mod store;
 #[cfg(all(test, feature = "host"))]
 mod tests;
-#[cfg(any(all(test, unix), feature = "phone"))]
-mod viewer;
 
-pub(crate) use chat::{Chat, Failure, Message, Output};
+#[cfg(feature = "phone")]
+pub(crate) use chat::Account;
+pub(crate) use chat::{Chat, Output};
 #[cfg(feature = "host")]
 pub(crate) use conversation::SEARCH_LIMIT;
 #[cfg(feature = "host")]
-pub(crate) use engine::{Engine, Installed};
+pub(crate) use engine::{Engine, Installed, Run};
 pub(crate) use files::check_memory;
 pub use files::{
     DosiFile, DosiFileText, MAX_INSTRUCTIONS_BYTES, MAX_MEMORY_BYTES, MAX_MEMORY_LINES,

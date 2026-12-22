@@ -15,7 +15,7 @@ use tokio::{
 use kodosi_os::process::Group;
 use tokio_util::sync::CancellationToken;
 
-use super::{chat::Message, engine::Run};
+use super::engine::Run;
 use crate::agents::server::{Lines, encode_frame, read_frame};
 
 const MAX_LINE_BYTES: usize = 16 * 1024 * 1024;
@@ -75,7 +75,7 @@ impl Drop for Child {
 pub(super) fn spawn(
     id: u64,
     spawn: Spawn<'_>,
-    messages: mpsc::Sender<Message>,
+    messages: mpsc::Sender<Run>,
 ) -> std::io::Result<Child> {
     let mut command = tokio::process::Command::new(spawn.program);
     command
@@ -144,12 +144,7 @@ pub(super) fn spawn(
             if let Some(stdout) = stdout {
                 let deliver = |line| {
                     let messages = messages.clone();
-                    async move {
-                        messages
-                            .send(Message::Run(Run::Line { process: id, line }))
-                            .await
-                            .is_ok()
-                    }
+                    async move { messages.send(Run::Line { process: id, line }).await.is_ok() }
                 };
                 match framing {
                     Framing::Lines => {
@@ -191,12 +186,12 @@ pub(super) fn spawn(
         let failed = status.is_none_or(|status| !status.success());
         drop(
             messages
-                .send(Message::Run(Run::Exited {
+                .send(Run::Exited {
                     process: id,
                     error: failed
                         .then_some(tail)
                         .filter(|tail| !tail.trim().is_empty()),
-                }))
+                })
                 .await,
         );
     });

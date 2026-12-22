@@ -409,13 +409,13 @@ fn marks_keep_old_turns_settled_after_they_let_their_ids_go() {
         .as_secs()
         + 3600;
     let ahead = Uuid::new_v7(Timestamp::from_unix(NoContext, hour_ahead, 0)).to_string();
-    assert!(marks.settle(&ahead));
+    marks.settle(&ahead);
     let waiting = Uuid::now_v7().to_string();
     let turns = (0..1100)
         .map(|_| Uuid::now_v7().to_string())
         .collect::<Vec<_>>();
     for turn in &turns {
-        assert!(marks.settle(turn));
+        marks.settle(turn);
         marks.trim(Some(&waiting));
     }
     assert!(!marks.settled(&waiting));

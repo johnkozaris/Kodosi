@@ -1,5 +1,5 @@
 use crate::dosi::{
-    DosiBody, DosiEntry, DosiItem, DosiLog, DosiRecord, Output,
+    DosiBody, DosiEntry, DosiItem, DosiLog, DosiRecord,
     chat::{Account, Chat},
     conversation::MAX_TEXT_BYTES,
     store::{Book, Store},
@@ -48,13 +48,13 @@ fn a_large_history_keeps_the_newest_complete_replies_after_reopening() {
     let next = Store::open(dir.path()).log(Book::Local);
     assert_eq!(next.sequence, 35);
     assert!(next.entries.starts_with(&log.entries));
-    let (chat, _messages) = Chat::load(dir.path());
+    let chat = Chat::load(dir.path());
     assert_eq!(chat.conversation_snapshot().1, [reply(35)]);
     assert_eq!(chat.page("35").items, [reply(34)]);
 }
 
-#[tokio::test]
-async fn replacing_a_shared_log_keeps_the_last_readable_copy_through_failure_and_restart() {
+#[test]
+fn replacing_a_shared_log_keeps_the_last_readable_copy_through_failure_and_restart() {
     let parent = kodosi_os::fs::canonicalize(&std::env::temp_dir()).unwrap();
     let dir = tempfile::tempdir_in(parent).unwrap();
     let account = Account {
@@ -65,43 +65,37 @@ async fn replacing_a_shared_log_keeps_the_last_readable_copy_through_failure_and
     let book = Book::Shared(account.user);
     let store = Store::open(dir.path());
     store.append(book, &[entry(8)]);
-    let (mut chat, _messages) = Chat::load(dir.path());
-    let mut out = Output::default();
-    chat.switch_account(Some(account.clone()), &mut out);
-    assert_eq!(out.sync, Some(8));
-    let previous = chat.generation();
+    let mut chat = Chat::load(dir.path());
+    chat.switch_account(Some(account.clone()));
+    assert_eq!(chat.take().read, Some(8));
     let reset = DosiLog {
         reset: true,
         ..DosiLog::default()
     };
-    chat.synced(previous, Ok(reset), &mut out).unwrap();
-    assert_eq!(out.sync, Some(0));
+    chat.synced(chat.generation(), Ok(reset));
+    assert_eq!(chat.take().read, Some(0));
     assert!(!chat.ready());
     assert_eq!(chat.conversation_snapshot().1, [reply(8)]);
     chat.synced(
         chat.generation(),
         Err(crate::network::Error::ProjectKeysPending),
-        &mut out,
     );
     let waiting = chat.sync_problem().unwrap();
     let reason = crate::text::Text::plain("Unverified project identity");
     chat.synced(
         chat.generation(),
         Err(crate::network::Error::Trust(reason.clone())),
-        &mut out,
     );
     let blocked = chat.sync_problem().unwrap();
     assert_ne!(blocked, reason);
     assert_ne!(blocked, waiting);
     assert_eq!(store.log(book).entries, [entry(8)]);
-    let (mut chat, _messages) = Chat::load(dir.path());
-    let mut opening = Output::default();
-    chat.switch_account(Some(account.clone()), &mut opening);
-    assert_eq!(opening.sync, Some(0));
+    let mut chat = Chat::load(dir.path());
+    chat.switch_account(Some(account.clone()));
+    assert_eq!(chat.take().read, Some(0));
     assert!(!chat.ready());
     assert_eq!(chat.conversation_snapshot().1, [reply(8)]);
-    chat.synced(chat.generation(), Ok(DosiLog::default()), &mut opening)
-        .unwrap();
+    chat.synced(chat.generation(), Ok(DosiLog::default()));
     assert!(chat.ready());
     assert!(chat.conversation().is_none());
     assert!(store.log(book).entries.is_empty());

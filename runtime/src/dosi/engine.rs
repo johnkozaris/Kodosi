@@ -5,7 +5,6 @@ use std::{
     time::Duration,
 };
 
-use serde_json::{Value, json};
 use tokio::sync::mpsc;
 use uuid::Uuid;
 
@@ -13,7 +12,7 @@ use super::{
     AGENTS, DosiAgent, DosiBody, DosiComputer, DosiFile, DosiFound, DosiItem, DosiLive,
     DosiLiveItem, DosiQueued, DosiRecord, DosiSnapshot, DosiState, DosiTone, DosiVoice, PerFile,
     adapters::Adapter,
-    chat::{Account, Chat, Failure, Heard, Message, Output},
+    chat::{Account, Chat, Heard},
     conversation, expression, folder, live,
     process::Child,
 };
@@ -38,6 +37,7 @@ const FLUSH_DELAY: Duration = Duration::from_millis(80);
 const BEAT: Duration = Duration::from_mins(3);
 const MAX_QUEUED: usize = super::chat::MAX_WAITING;
 const MAX_CONVERSATIONS: usize = 8;
+const RUNS: usize = 256;
 
 pub(crate) enum Run {
     Attachments {
@@ -198,6 +198,9 @@ pub(crate) struct Engine {
     files: PerFile<workspace::File>,
     skills_text: Option<String>,
     told: live::Book,
+    runs: mpsc::Sender<Run>,
+    /// What the person's answers type in terminals.
+    pub(crate) typing: Vec<Typing>,
     pub(crate) transcript: Option<String>,
 }
 
@@ -220,8 +223,9 @@ impl Engine {
         data_root: &Path,
         home: &Path,
         runners: Arc<dyn Runners>,
-    ) -> (Self, mpsc::Receiver<Message>) {
-        let (chat, receiver) = Chat::load(data_root);
+    ) -> (Self, mpsc::Receiver<Run>) {
+        let chat = Chat::load(data_root);
+        let (runs, receiver) = mpsc::channel(RUNS);
         let mut engine = Self {
             runners,
             folder: folder::path(home),
@@ -236,6 +240,8 @@ impl Engine {
             files: PerFile::default(),
             skills_text: None,
             told: live::Book::default(),
+            runs,
+            typing: Vec::new(),
             transcript: None,
             chat,
         };
@@ -247,7 +253,6 @@ impl Engine {
         &mut self,
         account: Option<(Uuid, String)>,
         computer: impl FnOnce() -> String,
-        out: &mut Output,
     ) {
         let account = account.map(|(user, device)| Account {
             user,
@@ -266,20 +271,20 @@ impl Engine {
         let joining =
             self.chat.book_user().is_none() && user.is_some() && self.saved.mirrored_user.is_none();
         if joining && self.folder.exists() {
-            self.sync_local_files(out);
+            self.sync_local_files();
         }
         let account = account.map(|account| Account {
             computer: computer(),
             ..account
         });
-        self.chat.switch_account(account, out);
+        self.chat.switch_account(account);
         if self.agents.is_empty() {
             self.refresh_agents();
         }
         self.open_files(joining);
         if self.folder.exists() {
             if !switching {
-                self.sync_local_files(out);
+                self.sync_local_files();
             }
             let replace: &[DosiFile] = if switching { &DosiFile::ALL } else { &[] };
             if let Err(error) = self.prepare_folder(replace) {
@@ -292,7 +297,6 @@ impl Engine {
             self.saved.mirrored_user = user;
             self.save();
         }
-        self.send_saves(out);
     }
 
     fn quiet(&mut self) {
@@ -304,22 +308,26 @@ impl Engine {
         }
     }
 
-    pub(crate) fn learn(&mut self, catalog: &agents::AgentCatalog, out: &mut Output) {
-        self.run(Run::Agents(installed(catalog)), out);
+    pub(crate) fn learn(&mut self, catalog: &agents::AgentCatalog) {
+        self.run(Run::Agents(installed(catalog)));
     }
 
     fn refresh_agents(&self) {
         let installed = self.runners.installed();
-        let messages = self.chat.sender();
+        let runs = self.runs.clone();
         tokio::spawn(async move {
             if let Some(agents) = installed.await {
-                drop(messages.send(Message::Run(Run::Agents(agents))).await);
+                drop(runs.send(Run::Agents(agents)).await);
             }
         });
     }
 
     fn later(&self, delay: Duration, run: Run) {
-        self.chat.later(delay, Message::Run(run));
+        let runs = self.runs.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(delay).await;
+            drop(runs.send(run).await);
+        });
     }
 
     fn agent(&self) -> Option<Agent> {
@@ -352,8 +360,8 @@ impl Engine {
             && self.chat.ready()
     }
 
-    pub(crate) fn snapshot(&self) -> Value {
-        let chat = self.chat.details();
+    pub(crate) fn snapshot(&self) -> DosiSnapshot {
+        let chat = self.chat.snapshot();
         let state = match self.doing.phase {
             _ if !self.saved.on => DosiState::Off,
             Phase::Stopping => DosiState::Stopping,
@@ -364,7 +372,7 @@ impl Engine {
             }
             Phase::Idle => chat.state,
         };
-        let snapshot = DosiSnapshot {
+        DosiSnapshot {
             state,
             working_here: self.works(),
             setup: AgentChoice {
@@ -383,8 +391,7 @@ impl Engine {
                 .map(|(message, _)| message.clone())
                 .collect(),
             ..chat
-        };
-        json!({"type":"dosi.snapshot","dosi":snapshot})
+        }
     }
 
     fn unfinished(&self) -> Option<(&str, Vec<&DosiItem>)> {
@@ -447,13 +454,14 @@ impl Engine {
         context: Option<String>,
         computer: Option<DosiComputer>,
         voice: Option<DosiVoice>,
-        out: &mut Output,
     ) -> Result<()> {
         let text = text.trim();
-        if let Some(computer) = computer.filter(|computer| computer.device != self.chat.device()) {
-            return self
-                .chat
-                .ask(text, attachments, context, computer, voice, out);
+        if computer
+            .as_ref()
+            .is_some_and(|computer| computer.device != self.chat.device())
+        {
+            let sent = self.chat.send(text, attachments, context, computer, voice);
+            return sent.map(drop);
         }
         if !self.saved.on {
             return Err(Error::Refused(text!(
@@ -477,8 +485,7 @@ impl Engine {
             },
             context,
         ));
-        out.snapshot = true;
-        self.advance(out);
+        self.chat.out.snapshot = true;
         Ok(())
     }
 
@@ -486,7 +493,7 @@ impl Engine {
         super::attachments::folder(&self.folder, self.chat.book_user())
     }
 
-    pub(crate) fn warm(&mut self, conversation: &str, out: &mut Output) {
+    pub(crate) fn warm(&mut self, conversation: &str) {
         if !self.free() || self.check_fresh() || self.doing.preparing.is_some() {
             return;
         }
@@ -513,43 +520,13 @@ impl Engine {
             .is_some_and(|running| running.key == key);
         if keeps && known && !waits {
             self.end_process();
-            self.launch(key, None, String::new(), out);
+            self.launch(key, None, String::new());
         }
     }
 
-    pub(crate) fn handle(&mut self, message: Message, out: &mut Output) {
-        match message {
-            Message::Written { generation, result } => self.chat.written(generation, result, out),
-            Message::Synced { generation, result } => {
-                self.synced(generation, result, out);
-                self.advance(out);
-            }
-            Message::Saved {
-                generation,
-                edit,
-                result,
-            } => self.saved(generation, &edit, result, out),
-            Message::Retry { generation } => {
-                self.chat.retry(generation, out);
-                self.send_saves(out);
-            }
-            Message::Gone { generation, turn } => {
-                if self.chat.gone(generation, &turn, out) {
-                    self.advance(out);
-                }
-            }
-            Message::Run(run) => self.run(run, out),
-        }
-    }
-
-    fn heard(&mut self, heard: Vec<Heard>, out: &mut Output) {
+    fn heard(&mut self, heard: Vec<Heard>) {
         for heard in heard {
             match heard {
-                Heard::RecordsLost => {
-                    self.quiet();
-                    self.forget_sent_files();
-                }
-                Heard::ConversationReplaced => self.replaced(out),
                 Heard::Stopped(turn) => {
                     let running = self
                         .chat
@@ -557,36 +534,36 @@ impl Engine {
                         .and_then(conversation::Conversation::turn)
                         == Some(turn.as_str());
                     if running && self.doing.phase == Phase::Working {
-                        self.stop(out);
+                        self.stop();
                     }
                 }
-                Heard::Answered(item) => self.go_on(item, out),
+                Heard::Answered(item) => self.go_on(item),
             }
         }
     }
 
-    fn run(&mut self, run: Run, out: &mut Output) {
+    pub(crate) fn run(&mut self, run: Run) {
         match run {
             Run::Attachments { id, result } => {
                 if self.doing.checking.as_ref() == Some(&id) {
                     self.doing.checking = None;
-                    self.dispatch(Some((id, result)), out);
+                    self.dispatch(Some((id, result)));
                 }
             }
             Run::Agents(agents) => {
                 if agents != self.agents {
                     self.agents = agents;
-                    out.snapshot = true;
+                    self.chat.out.snapshot = true;
                 }
             }
-            Run::Prepared { process, result } => self.prepared(process, result, out),
-            Run::Line { process, line } => self.line(process, &line, out),
-            Run::Exited { process, error } => self.exited(process, error, out),
+            Run::Prepared { process, result } => self.prepared(process, result),
+            Run::Line { process, line } => self.line(process, &line),
+            Run::Exited { process, error } => self.exited(process, error),
             Run::SetupExpired { process } => {
                 if self.process.as_ref().is_some_and(|running| {
                     running.child.id == process && running.adapter.setting_up()
                 }) {
-                    self.finish(true, None, out);
+                    self.finish(true, None);
                 }
             }
             Run::Idle { process, turns } => {
@@ -603,35 +580,35 @@ impl Engine {
                     running.child.end();
                 }
             }
-            Run::Flush => self.flush(out),
-            Run::Beat { generation, turns } => self.beat(generation, turns, out),
+            Run::Flush => self.flush(),
+            Run::Beat { generation, turns } => self.beat(generation, turns),
         }
     }
 
-    pub(crate) fn stop(&mut self, out: &mut Output) {
+    pub(crate) fn stop(&mut self) {
         if let Some(id) = self.doing.checking.take() {
             let stopped =
                 Error::Refused(text!("You stopped this message before Dosi received it."));
-            self.dispatch(Some((id, Err(stopped))), out);
-            out.snapshot = true;
+            self.dispatch(Some((id, Err(stopped))));
+            self.chat.out.snapshot = true;
             return;
         }
         if self.doing.phase == Phase::Idle {
-            self.chat.stop_remote(out);
+            self.chat.stop();
             return;
         }
         if self.doing.phase != Phase::Working {
             return;
         }
         self.doing.phase = Phase::Stopping;
-        out.snapshot = true;
+        self.chat.out.snapshot = true;
         if self.doing.preparing.take().is_some() {
-            self.finish(false, None, out);
+            self.finish(false, None);
             return;
         }
         let turns = self.turns;
         let Some(running) = self.process.as_mut() else {
-            self.finish(false, None, out);
+            self.finish(false, None);
             return;
         };
         let asked = running
@@ -646,25 +623,19 @@ impl Engine {
         }
     }
 
-    pub(crate) fn unqueue(&mut self, id: &str, out: &mut Output) -> Result<()> {
+    pub(crate) fn unqueue(&mut self, id: &str) -> Result<()> {
         let before = self.queue.len();
         self.queue.retain(|(queued, _)| queued.id != id);
         if self.queue.len() < before {
-            out.snapshot = true;
+            self.chat.out.snapshot = true;
             return Ok(());
         }
-        self.chat.take_back(id, out)
+        self.chat.unqueue(id)
     }
 
-    pub(crate) fn answer(
-        &mut self,
-        item: &str,
-        choices: Vec<String>,
-        out: &mut Output,
-    ) -> Result<()> {
-        if let Some(answered) = self.chat.submit_answer(item, choices, out)? {
-            self.go_on(answered, out);
-            self.advance(out);
+    pub(crate) fn answer(&mut self, item: &str, choices: Vec<String>) -> Result<()> {
+        if let Some(answered) = self.chat.answer(item, choices)? {
+            self.go_on(answered);
         }
         Ok(())
     }
@@ -677,7 +648,6 @@ impl Engine {
         keys: Vec<String>,
         multiple: bool,
         session: Option<String>,
-        out: &mut Output,
     ) -> Result<()> {
         if token != self.token || self.doing.phase != Phase::Working {
             return Err(Error::Invalid(
@@ -696,29 +666,29 @@ impl Engine {
             terminal: session,
             answer: None,
         });
-        out.item(&item);
-        self.chat.write(item, out);
+        self.chat.out.item(&item);
+        self.chat.write(item);
         Ok(())
     }
 
-    pub(crate) fn renew(&mut self, out: &mut Output) -> Result<()> {
-        self.chat.renew(out)?;
-        self.replaced(out);
+    pub(crate) fn renew(&mut self) -> Result<()> {
+        self.chat.renew()?;
+        self.replaced();
         Ok(())
     }
 
-    fn replaced(&mut self, out: &mut Output) {
+    fn replaced(&mut self) {
         self.quiet();
         let reason = text!("This message was not sent to the new conversation.");
-        self.fail_queued(&reason, out);
+        self.fail_queued(&reason);
     }
 
-    fn fail_queued(&mut self, reason: &crate::text::Text, out: &mut Output) {
+    fn fail_queued(&mut self, reason: &crate::text::Text) {
         let queued = self.queue.drain(..).map(|(message, _)| message);
-        self.chat.fail_queued(queued, reason, out);
+        self.chat.fail_queued(queued, reason);
     }
 
-    pub(crate) fn turn(&mut self, on: bool, out: &mut Output) {
+    pub(crate) fn turn(&mut self, on: bool) {
         if self.saved.on == on {
             return;
         }
@@ -727,19 +697,18 @@ impl Engine {
         if !on {
             self.transcript = None;
             let reason = text!("Dosi is off on this computer. Turn it on in Settings.");
-            self.fail_queued(&reason, out);
+            self.fail_queued(&reason);
             self.doing.notes.clear();
             self.doing.wake = false;
             if self.doing.phase == Phase::Working {
-                self.stop(out);
+                self.stop();
             }
-            self.chat.close_own_questions(out);
+            self.chat.close_own_questions();
         }
-        out.snapshot = true;
-        self.advance(out);
+        self.chat.out.snapshot = true;
     }
 
-    pub(crate) fn configure(&mut self, change: &AgentChoiceChange, out: &mut Output) -> Result<()> {
+    pub(crate) fn configure(&mut self, change: &AgentChoiceChange) -> Result<()> {
         let agent = match change {
             AgentChoiceChange::Tab { agent } => *agent,
             AgentChoiceChange::Pick(pick) => Some(pick.agent),
@@ -758,7 +727,7 @@ impl Engine {
         }
         self.save();
         self.refresh_agents();
-        out.snapshot = true;
+        self.chat.out.snapshot = true;
         Ok(())
     }
 
@@ -799,10 +768,9 @@ impl Engine {
             })
     }
 
-    pub(crate) fn retry_now(&mut self, out: &mut Output) {
+    pub(crate) fn retry_now(&mut self) {
         self.check_fresh();
-        self.chat.retry_now(out);
-        self.send_saves(out);
+        self.chat.retry_now();
     }
 
     pub(crate) fn check_fresh(&mut self) -> bool {
