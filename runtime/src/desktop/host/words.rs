@@ -1,15 +1,12 @@
 //! What the owner said, and the control that it means.
 
-use super::{
-    super::{LiveControl, LiveKind},
-    *,
-};
+use super::{super::LiveKind, *};
 use ::desktop::Direction;
 
 pub(super) const FRESH: Duration = Duration::from_secs(8);
 
 impl LiveControl {
-    pub(super) fn supports(&self, change: &Action) -> bool {
+    fn supports(&self, change: &Action) -> bool {
         match change {
             Action::Point { .. } => true,
             Action::Click { expect_ref: None } => {
@@ -62,7 +59,7 @@ fn live_controls(controls: &[::desktop::Control]) -> Vec<LiveControl> {
 pub(super) fn rebind(
     controls: &[::desktop::Control],
     chosen: &LiveControl,
-) -> Result<LiveControl, &'static str> {
+) -> Result<LiveControl, Code> {
     live_controls(controls)
         .into_iter()
         .find(|item| {
@@ -72,7 +69,7 @@ pub(super) fn rebind(
                     .iter()
                     .any(|c| c.reference == item.reference && c.follows(&chosen.reference))
         })
-        .ok_or("stale_view")
+        .ok_or(Code::StaleView)
 }
 
 fn normalized(words: &str) -> String {
@@ -176,6 +173,12 @@ pub(super) struct Proposal {
 impl Proposal {
     pub(super) fn expired(&self) -> bool {
         self.at.elapsed() > FRESH
+    }
+
+    pub(super) fn control(&self, reference: &str) -> Option<&LiveControl> {
+        self.controls
+            .iter()
+            .find(|control| control.reference == reference && control.supports(&self.change))
     }
 
     pub(super) fn new(

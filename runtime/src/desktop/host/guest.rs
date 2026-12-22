@@ -5,7 +5,7 @@ use std::{
     sync::Weak,
 };
 
-use futures_util::{StreamExt as _, stream::FuturesUnordered};
+use futures_util::{FutureExt as _, StreamExt as _, future::BoxFuture, stream::FuturesUnordered};
 use serde::{Deserialize, Serialize};
 use tokio::sync::mpsc;
 
@@ -40,14 +40,16 @@ pub(super) enum Update {
         seat: Option<Uuid>,
     },
     Ended {
-        reason: String,
+        reason: Code,
     },
 }
 
+/// The session on another computer that asks for the window.
 pub(super) struct Origin {
     pub(super) run: Uuid,
-    pub(super) ended: CancellationToken,
     pub(super) device: String,
+    pub(super) ended: CancellationToken,
+    /// The people there who look at the window or work in it, by their seats.
     viewers: Mutex<HashMap<Uuid, CancellationToken>>,
 }
 
@@ -63,27 +65,29 @@ impl Origin {
 
     pub(super) fn viewer(&self, seat: Uuid) -> Option<Viewer> {
         let mut viewers = lock(&self.viewers);
-        if seat.is_nil()
-            || (!viewers.contains_key(&seat)
-                && viewers.len() >= crate::protocol::TERMINAL_VIEWERS_MOST + 1)
-        {
+        let full = viewers.len() > crate::protocol::TERMINAL_VIEWERS_MOST;
+        if seat.is_nil() || full && !viewers.contains_key(&seat) {
             return None;
         }
+        let lifetime = viewers.entry(seat);
         Some(Viewer::Remote {
             connection: seat,
             device: self.device.clone(),
-            lifetime: viewers
-                .entry(seat)
-                .or_insert_with(|| self.ended.child_token())
-                .clone(),
+            lifetime: lifetime.or_insert_with(|| self.ended.child_token()).clone(),
         })
+    }
+
+    fn leave(&self, seat: Uuid) {
+        if let Some(lifetime) = lock(&self.viewers).remove(&seat) {
+            lifetime.cancel();
+        }
     }
 
     pub(super) fn name(&self, host: &Desktop) -> String {
         lock(&host.0.computers)
             .iter()
-            .find(|c| c.device == self.device)
-            .map_or_else(|| "Kodosi".into(), |c| c.name.clone())
+            .find(|computer| computer.device == self.device)
+            .map_or_else(|| "Kodosi".into(), |computer| computer.name.clone())
     }
 }
 
@@ -113,22 +117,14 @@ impl Desktop {
                 name: name.clone(),
             })
             .collect();
-        let removed = lock(&self.0.run).as_ref().and_then(|run| {
-            let device = run
-                .channel
-                .origin
-                .as_ref()
-                .map(|o| &o.device)
-                .or_else(|| run.route.as_ref().map(|route| &route.computer.device))?;
-            (!devices.contains_key(device)).then(|| (run.channel.clone(), run.id.clone()))
-        });
-        if let Some((channel, id)) = removed {
-            Session {
-                host: self.clone(),
-                channel,
-            }
-            .stop(Some(&id), "refused");
-        }
+        let removed = |run: &WindowRun| {
+            let origin = run.channel.origin.as_ref().map(|origin| &origin.device);
+            let route = || run.route.as_ref().map(|route| &route.computer.device);
+            origin
+                .or_else(route)
+                .is_some_and(|device| !devices.contains_key(device))
+        };
+        self.held(removed, |run| run.end(Code::Refused));
     }
 }
 
@@ -160,15 +156,12 @@ impl Listener {
                 if seat.is_nil() || !short(&name) {
                     return None;
                 }
-                let channel = {
-                    let held = lock(&host.0.run);
-                    let channel = held.as_ref()?.channel.clone();
-                    let origin = channel.origin.as_ref()?;
-                    if origin.run != run || origin.device != device || origin.ended.is_cancelled() {
-                        return None;
-                    }
-                    channel
+                let asks = |held: &WindowRun| {
+                    held.channel.origin.as_ref().is_some_and(|origin| {
+                        origin.run == run && origin.device == device && !origin.ended.is_cancelled()
+                    })
                 };
+                let channel = host.held(asks, |held| Arc::clone(&held.channel))?;
                 let viewer = Viewer::Remote {
                     connection: seat,
                     device: device.clone(),
@@ -183,41 +176,33 @@ impl Listener {
     }
 }
 
-async fn respond(session: &Session, origin: &Origin, id: Uuid, request: Request) -> Option<Update> {
-    let value = match request {
-        Request::Owner { seat, intent } => {
-            if !intent.is_valid()
-                || matches!(
-                    intent,
-                    Intent::LiveReady { .. }
-                        | Intent::LiveChoose { .. }
-                        | Intent::LiveWindow { .. }
-                )
-            {
-                return None;
-            }
-            session.native_owner(origin.viewer(seat)?, intent).await
+/// What the other computer asks for one of its people or for its agent. Some things only a device of
+/// this computer may ask.
+fn respond<'a>(
+    session: &'a Session,
+    origin: &Origin,
+    request: Request,
+) -> Option<BoxFuture<'a, CanvasAnswer>> {
+    Some(match request {
+        Request::Owner {
+            intent: Intent::LiveReady {} | Intent::LiveChoose { .. } | Intent::LiveWindow { .. },
+            ..
+        } => return None,
+        Request::Owner { seat, intent } if intent.is_valid() => {
+            session.owner(origin.viewer(seat)?, intent).boxed()
         }
-        Request::Agent { request, tool } => {
-            if !short(&request) {
-                return None;
-            }
+        Request::Agent { request, tool } if short(&request) => async move {
             let result = if session.watchable() {
                 session.use_tool(Caller::Peer, &request, tool).await
             } else {
-                Err("sharing_off")
+                Err(Code::SharingOff)
+            };
+            CanvasAnswer::DesktopTool {
+                result: result.unwrap_or_else(Reply::failed),
             }
-            .unwrap_or_else(|code| Reply::Failed {
-                code: code.into(),
-                message: None,
-            });
-            CanvasAnswer::DesktopTool { result }
         }
-        Request::Leave { .. } => return None,
-    };
-    Some(Update::Answer {
-        id,
-        value: Box::new(value),
+        .boxed(),
+        _ => return None,
     })
 }
 
@@ -243,9 +228,7 @@ pub(super) async fn serve(session: Session, mut link: PipeEnds) {
     };
     loop {
         if finished && calls.is_empty() {
-            let reason = lock(&session.channel.ended)
-                .unwrap_or("target_gone")
-                .to_owned();
+            let reason = lock(&session.channel.ended).unwrap_or(Code::TargetGone);
             if send(Update::Ended { reason }).await {
                 tokio::select! {
                     () = origin.ended.cancelled() => (),
@@ -262,7 +245,7 @@ pub(super) async fn serve(session: Session, mut link: PipeEnds) {
                 if changed.is_err() { break; }
                 let held = lock(&session.host.0.run);
                 changes.borrow_and_update();
-                let Some(run) = held.as_ref().filter(|r| session.same(r)) else {
+                let Some(run) = held.as_ref().filter(|run| session.uses(run)) else {
                     finished = true;
                     continue;
                 };
@@ -280,21 +263,17 @@ pub(super) async fn serve(session: Session, mut link: PipeEnds) {
                 Update::Changed { state, seat }
             }
             () = tokio::time::sleep_until(expiry), if !started && !finished => break,
-            Some(answer) = calls.next() => {
-                let Some(answer) = answer else { break };
-                answer
-            }
+            Some((id, value)) = calls.next() => Update::Answer { id, value: Box::new(value) },
             incoming = link.receiver.recv(), if !finished && calls.len() < MAX_PENDING => {
                 let Some(bytes) = incoming else { break };
                 if bytes.len() > ::desktop::MAX_REQUEST { break; }
                 let Ok((id, request)) = serde_json::from_slice(&bytes) else { break };
                 if let Request::Leave { seat } = request {
-                    if let Some(lifetime) = lock(&origin.viewers).remove(&seat) {
-                        lifetime.cancel();
-                    }
+                    origin.leave(seat);
                     continue;
                 }
-                calls.push(respond(&session, origin, id, request));
+                let Some(answer) = respond(&session, origin, request) else { break };
+                calls.push(answer.map(move |value| (id, value)));
                 continue;
             }
         };

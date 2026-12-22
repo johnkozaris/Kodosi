@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 use super::{canvas, devices, link::Cli, print_json, print_text};
 use crate::{
     Error, Result,
-    desktop::{DesktopReply, DesktopTool},
+    desktop::{DesktopCode as Code, DesktopReply, DesktopTool},
     protocol::check::Checked as _,
 };
 
@@ -384,6 +384,46 @@ async fn batch(cli: &mut Cli, target: &Value) -> Value {
     result
 }
 
+const fn advice(code: Option<Code>) -> &'static str {
+    match code {
+        Some(Code::AmbiguousWindow) => {
+            "More than one window matches. Run desktop windows --find NAME, then desktop use @REF."
+        }
+        Some(Code::WindowNotFound | Code::TargetGone) => {
+            "No matching window. Check desktop windows, then use the current title or @ref."
+        }
+        Some(Code::NoWindow) => "Run desktop use APP to start.",
+        Some(Code::SharingOff) => "The selected computer isn't sharing its desktop.",
+        Some(Code::PermissionRequired) => {
+            "Check Kodosi’s window-control permissions on the selected computer."
+        }
+        Some(Code::RecordingRequired | Code::AccessibilityRequired) => {
+            "Check the host's Screen Recording and Accessibility settings."
+        }
+        Some(Code::Busy) => "Another action or session is using this computer.",
+        Some(Code::UserBusy) => "No input sent. Let the user finish, then inspect again.",
+        Some(Code::Paused) => {
+            "Input paused. Run desktop wait-resume once, then use the new controls."
+        }
+        Some(Code::Stopped) => "The user ended control. Do not reopen the window.",
+        Some(Code::Locked) => "The computer is locked. Wait for the owner to unlock it.",
+        Some(Code::Asleep) => "The selected computer is asleep. Wake it before trying again.",
+        Some(Code::AnotherAccount) => {
+            "Another account is active. Wait for the owner to switch back."
+        }
+        Some(Code::WindowIdentityUnavailable) => {
+            "Kodosi could not identify windows in this desktop session."
+        }
+        Some(Code::StaleView) => "Inspect again. This reference or image is out of date.",
+        Some(Code::Offline) => "The selected computer is unavailable. No other computer was used.",
+        Some(Code::Unsupported) => "Open Kodosi on the host and check native window access.",
+        Some(Code::OutcomeUnknown) => {
+            "An event may have landed. Inspect before deciding what to do."
+        }
+        _ => "Desktop controls are only available to the running program in a private session.",
+    }
+}
+
 fn output(result: &Value, json: bool) -> Result<u8> {
     let code = result["code"].as_str();
     let failed = code.is_some() || result["effect"] == "not_observed" || !result.is_object();
@@ -402,39 +442,9 @@ fn output(result: &Value, json: bool) -> Result<u8> {
             ))?;
         }
     }
-    if let Some(code) = code {
-        let recovery = match code {
-            "ambiguous_window" => {
-                "More than one window matches. Run desktop windows --find NAME, then desktop use @REF."
-            }
-            "window_not_found" | "target_gone" => {
-                "No matching window. Check desktop windows, then use the current title or @ref."
-            }
-            "no_window" => "Run desktop use APP to start.",
-            "sharing_off" => "The selected computer isn't sharing its desktop.",
-            "permission_required" => {
-                "Check Kodosi’s window-control permissions on the selected computer."
-            }
-            "recording_required" | "accessibility_required" => {
-                "Check the host's Screen Recording and Accessibility settings."
-            }
-            "busy" => "Another action or session is using this computer.",
-            "user_busy" => "No input sent. Let the user finish, then inspect again.",
-            "paused" => "Input paused. Run desktop wait-resume once, then use the new controls.",
-            "stopped" => "The user ended control. Do not reopen the window.",
-            "locked" => "The computer is locked. Wait for the owner to unlock it.",
-            "asleep" => "The selected computer is asleep. Wake it before trying again.",
-            "another_account" => "Another account is active. Wait for the owner to switch back.",
-            "window_identity_unavailable" => {
-                "Kodosi could not identify windows in this desktop session."
-            }
-            "stale_view" => "Inspect again. This reference or image is out of date.",
-            "offline" => "The selected computer is unavailable. No other computer was used.",
-            "unsupported" => "Open Kodosi on the host and check native window access.",
-            "outcome_unknown" => "An event may have landed. Inspect before deciding what to do.",
-            _ => "Desktop controls are only available to the running program in a private session.",
-        };
-        print_text(result["message"].as_str().unwrap_or(recovery))?;
+    if code.is_some() {
+        let advice = advice(serde_json::from_value(result["code"].clone()).ok());
+        print_text(result["message"].as_str().unwrap_or(advice))?;
     } else {
         if let Some(computers) = result["computers"].as_array() {
             print_text(&format!(

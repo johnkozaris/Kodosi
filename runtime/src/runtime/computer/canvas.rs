@@ -11,7 +11,7 @@ use crate::{
     Command, Error, Result,
     agents::Agent,
     canvas::{CanvasAnswer, CanvasHandle, Show},
-    desktop::{DesktopReply, DesktopTool},
+    desktop::{DesktopCode, DesktopReply, DesktopTool},
     protocol::parse_id,
     text::Text,
 };
@@ -136,7 +136,7 @@ impl Runtime {
                 }
                 _ => Ok(CanvasAnswer::DesktopTool {
                     result: DesktopReply::Failed {
-                        code: "refused".into(),
+                        code: DesktopCode::Refused,
                         message: Some("Run this command in the current Kodosi session, not from another terminal.".into()),
                     },
                 }),
