@@ -10,8 +10,8 @@ use super::{
     MOST_QUESTIONS, MOST_QUEUED, MOST_TARGET, MOST_TEXT, PlanChoice, ToolDetail, ToolKind,
     ToolState, TurnEnd,
     agent::{
-        Agent, Places, Stop, answer, is_command, list, mcp, mcp_text, person, pictured, question,
-        reasoning, show_state, sources, stop_open, text, words,
+        Agent, Places, Stop, answer, answers_all, is_command, list, mcp, mcp_text, person,
+        pictured, question, reasoning, refusal_words, show_state, sources, stop_open, text, words,
     },
     asked::Asked,
     diff,
@@ -1403,21 +1403,16 @@ impl Agent for Claude {
                 "behavior": "allow",
                 "updatedPermissions": [asked.offer.as_ref()?],
             }),
-            (_, ChatAnswer::Deny { text: Some(words) }) if !words.trim().is_empty() => {
-                self.said = Some((words.trim().to_owned(), by.cloned()));
-                json!({
-                    "behavior": "deny",
-                    "message": format!("{REFUSED_WITH_WORDS}{}", words.trim()),
-                })
+            (_, ChatAnswer::Deny { .. }) => {
+                let Some(words) = refusal_words(answer) else {
+                    return Some(refusal("The person did not allow this."));
+                };
+                self.said = Some((words.to_owned(), by.cloned()));
+                json!({"behavior": "deny", "message": format!("{REFUSED_WITH_WORDS}{words}")})
             }
-            (_, ChatAnswer::Deny { .. }) => refusal("The person did not allow this."),
             (AskKind::Question, ChatAnswer::Answers { answers }) => {
                 let questions = list(&asked.input, "questions").collect::<Vec<_>>();
-                if questions.len() != answers.len()
-                    || answers
-                        .iter()
-                        .any(|answer| answer.iter().all(|part| part.trim().is_empty()))
-                {
+                if !answers_all(answers, questions.len()) {
                     return None;
                 }
                 let given = questions

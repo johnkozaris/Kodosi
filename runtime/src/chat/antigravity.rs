@@ -12,7 +12,7 @@ use super::{
     MOST_TARGET, MOST_TEXT, TaskState, ToolDetail, ToolKind, ToolState, TurnEnd,
     agent::{
         Agent, Places, Route, Stop, answer, ask_name, list, native_command, pictured, reasoning,
-        remember, show_state, slash, stop_open, text, visible_content, words,
+        refusal_words, remember, show_state, slash, stop_open, text, visible_content, words,
     },
     asked::Asked,
     diff,
@@ -1019,12 +1019,8 @@ impl Agent for Antigravity {
         let option = match answer {
             ChatAnswer::Allow => chosen("allow_once")?,
             ChatAnswer::Always => chosen("allow_always")?,
-            ChatAnswer::Deny { text } => {
-                if let Some(words) = text
-                    .as_deref()
-                    .map(str::trim)
-                    .filter(|words| !words.is_empty())
-                {
+            ChatAnswer::Deny { .. } => {
+                if let Some(words) = refusal_words(answer) {
                     chat.queue_prompt(words, by.cloned())?;
                 }
                 let Some(option) = chosen("reject_once") else {

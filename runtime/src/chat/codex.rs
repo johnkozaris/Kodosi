@@ -11,9 +11,9 @@ use super::{
     MOST_OUTPUT, MOST_QUESTIONS, MOST_TARGET, MOST_TEXT, PlanChoice, TaskState, ToolDetail,
     ToolKind, ToolState, TurnEnd,
     agent::{
-        Agent, Places, Route, Stop, answer, ask_name, list, mcp, mcp_text, native_command,
-        pictured, question, reasoning, remember, retract, show_state, slash, sources, stop_open,
-        text, visible_content, words, writing,
+        Agent, Places, Route, Stop, answer, answers_all, ask_name, list, mcp, mcp_text,
+        native_command, pictured, question, reasoning, refusal_words, remember, retract,
+        show_state, slash, sources, stop_open, text, visible_content, words, writing,
     },
     asked::Asked,
     diff, pictures,
@@ -2047,22 +2047,14 @@ impl Agent for Codex {
                 self.implement = true;
                 json!({"implement": true})
             }
-            (Ask::Plan, ChatAnswer::Deny { text }) => {
-                self.said = text
-                    .as_deref()
-                    .map(str::trim)
-                    .filter(|words| !words.is_empty())
-                    .map(|words| (words.to_owned(), by.cloned()));
+            (Ask::Plan, ChatAnswer::Deny { .. }) => {
+                self.said = refusal_words(answer).map(|words| (words.to_owned(), by.cloned()));
                 json!({"implement": false})
             }
             (Ask::Approval { .. }, ChatAnswer::Allow) => json!({"decision": "accept"}),
             (Ask::Approval { offer }, ChatAnswer::Always) => json!({"decision": offer.as_ref()?}),
-            (Ask::Approval { .. }, ChatAnswer::Deny { text }) => {
-                self.said = text
-                    .as_deref()
-                    .map(str::trim)
-                    .filter(|words| !words.is_empty())
-                    .map(|words| (words.to_owned(), by.cloned()));
+            (Ask::Approval { .. }, ChatAnswer::Deny { .. }) => {
+                self.said = refusal_words(answer).map(|words| (words.to_owned(), by.cloned()));
                 json!({"decision": "cancel"})
             }
             _ => return None,
@@ -2700,25 +2692,13 @@ pub(super) fn has_pictures(event: &Value) -> bool {
 
 fn answers_for(questions: &[String], answer: &ChatAnswer) -> Option<Value> {
     let given = match answer {
-        ChatAnswer::Answers { answers } if answers.len() == questions.len() => answers.clone(),
-        ChatAnswer::Deny { text: Some(words) } if !words.trim().is_empty() => {
+        ChatAnswer::Answers { answers } if answers_all(answers, questions.len()) => answers.clone(),
+        _ => {
             let mut given = vec![Vec::new(); questions.len()];
-            given[0] = vec![words.trim().to_owned()];
+            given[0] = vec![refusal_words(answer)?.to_owned()];
             given
         }
-        _ => return None,
     };
-    if given
-        .iter()
-        .take(if matches!(answer, ChatAnswer::Deny { .. }) {
-            1
-        } else {
-            given.len()
-        })
-        .any(|labels| labels.iter().all(|label| label.trim().is_empty()))
-    {
-        return None;
-    }
     let answers = questions
         .iter()
         .zip(given)

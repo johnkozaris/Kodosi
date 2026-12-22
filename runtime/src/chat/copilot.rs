@@ -9,8 +9,8 @@ use super::{
     ToolState, TurnEnd,
     agent::{
         Agent, Places, Route, Stop, answer, is_command, list, mcp, mcp_text, native_command,
-        person, pictured, plan_command, reasoning, remember, retract, show_state, sources,
-        stop_open, text, words, writing,
+        person, pictured, plan_command, reasoning, refusal_words, remember, retract, show_state,
+        sources, stop_open, text, words, writing,
     },
     asked::Asked,
     diff,
@@ -1293,12 +1293,7 @@ impl Agent for Copilot {
         by: Option<&ChatPerson>,
     ) -> Option<Value> {
         let asked = self.asked.get(ask)?;
-        let refusal = match answer {
-            ChatAnswer::Deny { text: Some(words) } if !words.trim().is_empty() => {
-                Some(words.trim())
-            }
-            _ => None,
-        };
+        let refusal = refusal_words(answer);
         if let (Some(words), AskKind::Permission { .. } | AskKind::Plan { .. }) =
             (refusal, &asked.kind)
         {

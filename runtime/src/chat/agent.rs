@@ -110,6 +110,24 @@ pub(super) fn named(name: &str) -> Option<Box<dyn Agent>> {
     }
 }
 
+/// The words that a person gave with a refusal.
+pub(super) fn refusal_words(answer: &ChatAnswer) -> Option<&str> {
+    match answer {
+        ChatAnswer::Deny { text } => text
+            .as_deref()
+            .map(str::trim)
+            .filter(|words| !words.is_empty()),
+        _ => None,
+    }
+}
+
+pub(super) fn answers_all(answers: &[Vec<String>], questions: usize) -> bool {
+    answers.len() == questions
+        && answers
+            .iter()
+            .all(|answer| answer.iter().any(|part| !part.trim().is_empty()))
+}
+
 pub(super) fn ask_name(request: &Value) -> Option<String> {
     match request {
         Value::Number(number) => Some(format!("r{number}")),
