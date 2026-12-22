@@ -100,7 +100,6 @@ internal class Takeover(
                 delay(60)
                 val now = SystemClock.uptimeMillis()
                 if (now - lastWord >= if (listening) 120_000L else 15_000L) break
-                hearing.tick(now)
                 tick(now)
             }
         } catch (cancelled: CancellationException) {

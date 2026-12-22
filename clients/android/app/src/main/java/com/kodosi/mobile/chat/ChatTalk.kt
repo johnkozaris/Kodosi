@@ -3,6 +3,8 @@ package com.kodosi.mobile.chat
 import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
 import android.speech.SpeechRecognizer
 import androidx.compose.runtime.Composable
@@ -21,9 +23,7 @@ import com.kodosi.mobile.sessions.agentLabel
 import com.kodosi.mobile.ui.RuntimePermission
 import com.kodosi.mobile.ui.appPreferences
 import com.kodosi.mobile.ui.rememberRuntimePermission
-import kotlinx.coroutines.delay
 
-private const val TICK_MILLIS = 100L
 private const val PAUSE_MILLIS = 6_000L
 private const val IDLE_MILLIS = 30_000L
 
@@ -66,6 +66,8 @@ internal class ChatTalk(private val context: Context, private val keep: (String)
     private var lastWord = 0L
     private var patience = START_MILLIS
     private var finishBy: Long? = null
+    private val clock = Handler(Looper.getMainLooper())
+    private val silent = Runnable { finish(if (listening) null else TalkNote.FAILED) }
     private val hearing = SpeechHearing(context, Heard())
     private var cloud: SonioxHearing? = null
     val usingSoniox: Boolean get() = cloud != null
@@ -81,6 +83,7 @@ internal class ChatTalk(private val context: Context, private val keep: (String)
         lastWord = SystemClock.uptimeMillis()
         lastSound = lastWord
         patience = START_MILLIS
+        awaitMore()
         val speech = context.speechAccount
         val revision = speech.active
         if (revision == null) {
@@ -95,6 +98,7 @@ internal class ChatTalk(private val context: Context, private val keep: (String)
     fun done() {
         if (!listening || finishBy != null) return finish()
         finishBy = SystemClock.uptimeMillis() + LAST_WORDS_MILLIS
+        awaitMore()
         cloud?.flush() ?: hearing.flush()
     }
 
@@ -102,16 +106,11 @@ internal class ChatTalk(private val context: Context, private val keep: (String)
 
     fun cancel() = finish(keepWords = false)
 
-    fun tick() {
-        if (!on) return
-        val now = SystemClock.uptimeMillis()
-        if (cloud == null) hearing.tick(now)
-        if (!on) return
-        if (finishBy?.let { now >= it } == true) return finish()
-        val paused = !words.isEmpty && now - lastSound >= PAUSE_MILLIS
-        if (paused || now - lastWord >= patience) {
-            finish(if (listening) null else TalkNote.FAILED)
-        }
+    /** Ends the talk when nothing more comes. */
+    private fun awaitMore() {
+        clock.removeCallbacks(silent)
+        val pause = if (words.isEmpty) Long.MAX_VALUE else lastSound + PAUSE_MILLIS
+        clock.postAtTime(silent, minOf(finishBy ?: Long.MAX_VALUE, pause, lastWord + patience))
     }
 
     private fun heard(next: HeardWords) {
@@ -121,10 +120,12 @@ internal class ChatTalk(private val context: Context, private val keep: (String)
             lastSound = lastWord
         }
         words = next
+        awaitMore()
     }
 
     private fun finish(why: TalkNote? = null, keepWords: Boolean = true) {
         if (!on) return
+        clock.removeCallbacks(silent)
         on = false
         listening = false
         finishBy = null
@@ -144,13 +145,16 @@ internal class ChatTalk(private val context: Context, private val keep: (String)
             if (!listens) return
             lastWord = SystemClock.uptimeMillis()
             patience = IDLE_MILLIS
+            awaitMore()
         }
 
         override fun level(rmsdB: Float) {
             if (!on) return
             level = ((rmsdB + 2f) / 12f).coerceIn(0f, 1f)
             val now = SystemClock.uptimeMillis()
-            if (voice.hears(rmsdB.fullScaleDecibels(), now)) lastSound = now
+            if (!voice.hears(rmsdB.fullScaleDecibels(), now)) return
+            lastSound = now
+            awaitMore()
         }
 
         override fun quiet() {
@@ -193,12 +197,6 @@ internal fun rememberChatTalk(chat: SessionChat, session: RuntimeSession, view: 
     LaunchedEffect(talk, talk.on) { if (talk.on) chat.watch() }
     val writable = view.canCompose
     SideEffect(talk, writable) { if (!writable) talk.end() }
-    LaunchedEffect(talk, talk.on) {
-        while (talk.on) {
-            delay(TICK_MILLIS)
-            talk.tick()
-        }
-    }
     return talk
 }
 

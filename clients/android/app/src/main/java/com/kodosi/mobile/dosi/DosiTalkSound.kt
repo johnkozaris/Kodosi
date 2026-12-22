@@ -17,6 +17,9 @@ import android.media.audiofx.NoiseSuppressor
 import android.os.PowerManager
 import android.os.Process
 import android.util.Log
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.setValue
 import com.kodosi.mobile.runtime.Ffi
 import com.kodosi.mobile.runtime.TalkRuntime
 import com.kodosi.mobile.runtime.TalkSpeaker
@@ -54,8 +57,7 @@ internal class DosiTalkSound(
     private val heard: (sound: ShortArray, count: Int) -> Unit,
     private val lost: () -> Unit
 ) : TalkSpeaker {
-    @Volatile
-    var level = 0f
+    var level by mutableFloatStateOf(0f)
         private set
 
     private val audio = context.getSystemService(AudioManager::class.java)

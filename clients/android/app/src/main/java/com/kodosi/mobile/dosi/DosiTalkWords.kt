@@ -1,15 +1,16 @@
 package com.kodosi.mobile.dosi
 
-import android.app.LocaleManager
 import android.content.Context
+import android.os.Handler
+import android.os.Looper
 import android.os.ParcelFileDescriptor
-import android.os.SystemClock
 import android.system.ErrnoException
 import android.system.Os
 import android.system.OsConstants
 import android.util.Log
 import com.kodosi.mobile.chat.SpeechHearing
 import com.kodosi.mobile.chat.TalkNote
+import com.kodosi.mobile.chat.spokenLanguages
 import com.kodosi.mobile.runtime.Ffi
 import java.io.IOException
 import java.nio.ByteBuffer
@@ -89,7 +90,16 @@ internal class DosiTalkWords(
 
     private var heard: Feed? = null
 
-    private var settleBy: Long? = null
+    private val clock = Handler(Looper.getMainLooper())
+    private val settled = Runnable {
+        ended(null)
+        hearing.restart()
+    }
+    private val stuck = Runnable {
+        Log.w(TAG, "The recognizer of a talk with Dosi does not take the microphone's sound.")
+        stop()
+        stopped(TalkNote.UNAVAILABLE.takeUnless { told })
+    }
 
     private var told = false
 
@@ -101,7 +111,7 @@ internal class DosiTalkWords(
 
     fun stop() {
         hearing.stop()
-        settleBy = null
+        clock.removeCallbacksAndMessages(null)
         synchronized(feeds) {
             feeds.forEach(Feed::close)
             feeds.clear()
@@ -115,32 +125,20 @@ internal class DosiTalkWords(
         ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer().put(sound, 0, count)
         synchronized(feeds) {
             val feed = feeds.lastOrNull() ?: return
+            val taken = feed.unread < UNREAD_BYTES
             feed.write(bytes, count * Short.SIZE_BYTES)
             samples += count
+            if (taken && feed.unread >= UNREAD_BYTES) clock.post(stuck)
         }
     }
 
-    fun settle(now: Long) {
+    fun settle() {
         synchronized(feeds) {
             val feed = feeds.lastOrNull() ?: return
             feed.end(position())
             feeds.addLast(Feed(position()))
         }
-        if (settleBy == null) settleBy = now + SETTLE_MILLIS
-    }
-
-    fun tick(now: Long) {
-        if (synchronized(feeds) { feeds.lastOrNull()?.unread ?: 0 } >= UNREAD_BYTES) {
-            Log.w(TAG, "The recognizer of a talk with Dosi does not take the microphone's sound.")
-            stop()
-            stopped(TalkNote.UNAVAILABLE.takeUnless { told })
-            return
-        }
-        hearing.tick(now)
-        val due = settleBy ?: return
-        if (now < due) return
-        ended(null)
-        hearing.restart()
+        if (!clock.hasCallbacks(settled)) clock.postDelayed(settled, SETTLE_MILLIS)
     }
 
     private fun position(): Double = samples.toDouble() / Ffi.TALK_MICROPHONE_RATE
@@ -164,7 +162,8 @@ internal class DosiTalkWords(
         }
         tell(feed, settledWords ?: feed.open, "", settled = true)
         feed.close()
-        settleBy = synchronized(feeds) { feeds.first().to }?.let { SystemClock.uptimeMillis() + SETTLE_MILLIS }
+        clock.removeCallbacks(settled)
+        if (synchronized(feeds) { feeds.first().to } != null) clock.postDelayed(settled, SETTLE_MILLIS)
     }
 
     private inner class Heard : SpeechHearing.Hears {
@@ -195,8 +194,5 @@ internal class DosiTalkWords(
     }
 }
 
-private fun english(context: Context): List<Locale> {
-    val locales = context.getSystemService(LocaleManager::class.java).systemLocales
-    return ((0 until locales.size()).map { locales[it].stripExtensions() }.filter { it.language == "en" } + Locale.US)
-        .distinct()
-}
+private fun english(context: Context): List<Locale> =
+    (spokenLanguages(context).filter { it.language == "en" } + Locale.US).distinct()
