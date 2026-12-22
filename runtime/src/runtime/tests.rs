@@ -3238,6 +3238,7 @@ async fn notes_can_only_pick_a_current_picture_from_the_owners_canvas() {
     runtime.notes.shutdown().await;
 }
 
+#[cfg(feature = "host")]
 #[tokio::test]
 async fn the_notebook_of_a_computer_is_open_whatever_the_sign_in_does_and_each_account_has_its_own()
 {
