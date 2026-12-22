@@ -7,17 +7,21 @@ use base64::{
 use serde::{Deserialize, Serialize};
 
 #[cfg(feature = "host")]
-mod actor;
-#[cfg(feature = "host")]
 mod attach;
 #[cfg(feature = "host")]
 mod browser;
 #[cfg(feature = "host")]
 mod browser_agent;
 #[cfg(feature = "host")]
+mod driving;
+#[cfg(feature = "host")]
 mod engine;
 #[cfg(feature = "host")]
 mod files;
+#[cfg(feature = "host")]
+mod handle;
+#[cfg(feature = "host")]
+mod measure;
 #[cfg(feature = "host")]
 mod page;
 #[cfg(feature = "host")]
@@ -28,6 +32,10 @@ mod place;
 mod render;
 #[cfg(feature = "host")]
 pub(crate) mod screen;
+#[cfg(feature = "host")]
+mod show;
+#[cfg(feature = "host")]
+mod task;
 #[cfg(all(test, feature = "host"))]
 mod tests;
 pub mod view;
@@ -35,15 +43,17 @@ pub mod view;
 mod viewers;
 
 #[cfg(feature = "host")]
-pub(crate) use actor::{
-    CanvasHandle, CanvasServices, SavedCanvas, Show, close_left, keep_profiles,
-};
-#[cfg(feature = "host")]
 pub(crate) use browser_agent::BrowserCommand;
 #[cfg(feature = "host")]
 pub(crate) use files::MOST_PAGE_SOURCE;
 #[cfg(feature = "host")]
+pub(crate) use handle::{CanvasHandle, CanvasServices, SavedCanvas};
+#[cfg(feature = "host")]
 pub(crate) use place::Place;
+#[cfg(feature = "host")]
+pub(crate) use show::Show;
+#[cfg(feature = "host")]
+pub(crate) use task::{close_left, keep_profiles};
 #[cfg(feature = "host")]
 pub(crate) use viewers::Viewers;
 
@@ -182,7 +192,7 @@ pub struct PipeEnds {
     pub receiver: tokio::sync::mpsc::Receiver<Vec<u8>>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct CanvasBrowser {
     pub state: BrowserState,
@@ -203,11 +213,12 @@ pub struct CanvasBrowser {
     pub own_sign_ins: bool,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "lowercase")]
 pub enum BrowserState {
     Starting,
     Awake,
+    #[default]
     Asleep,
 }
 

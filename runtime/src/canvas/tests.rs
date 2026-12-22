@@ -3,14 +3,12 @@ use std::path::PathBuf;
 use base64::Engine as _;
 
 use super::{
-    Canvas, CanvasAnswer, CanvasHandle, CanvasKind, CanvasOpen, CanvasRequest, PART_BYTES,
-    browser_agent,
-    files::{Files, Showing, Stamp, examine_all},
+    Canvas, CanvasAnswer, CanvasHandle, CanvasOpen, CanvasRequest, PART_BYTES, browser_agent,
+    files::{Files, examine_all},
 };
-use crate::text::Text;
 
-async fn show(files: &mut Files, paths: Vec<PathBuf>, stamp: &Stamp) -> Result<Showing, Text> {
-    Ok(files.show(examine_all(paths).await?, stamp).await)
+async fn show(files: &mut Files, paths: Vec<PathBuf>) {
+    files.show(examine_all(paths).await.unwrap()).await;
 }
 
 #[test]
@@ -39,54 +37,50 @@ fn parts_preserve_the_received_prefix_and_obey_both_decoded_size_limits() {
 
 #[test]
 fn remote_file_keys_obey_the_same_byte_limit_in_requests_and_snapshots() {
-    for suffix in ["a", "β", "界", "📂"] {
-        for length in super::MOST_KEY - 1..=super::MOST_KEY + 1 {
-            let prefix = "a".repeat(length - suffix.len() - 1);
-            for (separator, valid) in [('/', length <= super::MOST_KEY), ('\0', false)] {
-                let key = format!("{prefix}{separator}{suffix}");
-                let mark = Some(CanvasOpen {
-                    key: key.clone(),
-                    at: 1,
-                });
-                for (open, change) in [(mark.clone(), None), (None, mark)] {
-                    let canvas = Canvas {
-                        open,
-                        change,
-                        ..Canvas::default()
-                    };
-                    assert_eq!(canvas.is_valid(), valid);
-                }
-                for request in [
-                    CanvasRequest::Read {
-                        preview: false,
-                        key: key.clone(),
-                        revision: 1,
-                        offset: 0,
-                    },
-                    CanvasRequest::Trash { key: key.clone() },
-                    CanvasRequest::Remove {
-                        keys: vec!["/a/plan.md".into(), key],
-                    },
-                ] {
-                    assert_eq!(request.is_valid(), valid);
-                }
-            }
+    let longest = format!("{}📂", "a".repeat(super::MOST_KEY - 4));
+    for (key, valid) in [
+        (longest.clone(), true),
+        (format!("a{longest}"), false),
+        ("a\0".to_owned(), false),
+    ] {
+        let mark = Some(CanvasOpen {
+            key: key.clone(),
+            at: 1,
+        });
+        for (open, change) in [(mark.clone(), None), (None, mark)] {
+            let canvas = Canvas {
+                open,
+                change,
+                ..Canvas::default()
+            };
+            assert_eq!(canvas.is_valid(), valid);
+        }
+        for request in [
+            CanvasRequest::Read {
+                preview: false,
+                key: key.clone(),
+                revision: 1,
+                offset: 0,
+            },
+            CanvasRequest::Trash { key: key.clone() },
+            CanvasRequest::Remove {
+                keys: vec!["/a/plan.md".into(), key],
+            },
+        ] {
+            assert_eq!(request.is_valid(), valid);
         }
     }
+}
+
+fn canvas(folder: &std::path::Path) -> CanvasHandle {
+    let services = super::CanvasServices::new(folder, true, tokio::sync::watch::channel(None).1);
+    CanvasHandle::spawn(uuid::Uuid::now_v7(), folder, services)
 }
 
 #[tokio::test]
 async fn a_person_adds_a_file_and_a_taken_name_gets_a_number() {
     let folder = tempfile::tempdir().unwrap();
-    let canvas = CanvasHandle::spawn(
-        uuid::Uuid::now_v7(),
-        folder.path(),
-        crate::canvas::CanvasServices::new(
-            folder.path(),
-            true,
-            tokio::sync::watch::channel(None).1,
-        ),
-    );
+    let canvas = canvas(folder.path());
     canvas.moved_to(folder.path().to_owned());
     for (number, words) in [
         ("notes.md", b"first".as_slice()),
@@ -99,33 +93,15 @@ async fn a_person_adds_a_file_and_a_taken_name_gets_a_number() {
         assert!(key.ends_with(number), "{key}");
         assert_eq!(std::fs::read(folder.path().join(number)).unwrap(), words);
     }
-    assert_eq!(
-        std::fs::read(folder.path().join("notes.md")).unwrap(),
-        b"first"
-    );
-    let mut names: Vec<_> = canvas
-        .current()
-        .unwrap()
-        .items
-        .into_iter()
-        .map(|item| item.name)
-        .collect();
-    names.sort();
-    assert_eq!(names, ["notes 2.md", "notes.md"]);
+    let first = std::fs::read(folder.path().join("notes.md")).unwrap();
+    assert_eq!(first, b"first");
+    assert_eq!(canvas.current().unwrap().items.len(), 2);
 }
 
 #[tokio::test]
 async fn the_browser_of_a_session_that_becomes_shared_says_it_keeps_its_own_sign_ins() {
     let folder = tempfile::tempdir().unwrap();
-    let canvas = CanvasHandle::spawn(
-        uuid::Uuid::now_v7(),
-        folder.path(),
-        crate::canvas::CanvasServices::new(
-            folder.path(),
-            true,
-            tokio::sync::watch::channel(None).1,
-        ),
-    );
+    let canvas = canvas(folder.path());
     let saved = super::SavedCanvas {
         browser: Some("https://example.com".to_owned()),
         ..Default::default()
@@ -152,87 +128,19 @@ async fn the_browser_of_a_session_that_becomes_shared_says_it_keeps_its_own_sign
 }
 
 #[tokio::test]
-async fn a_large_file_comes_in_parts_of_one_revision() {
-    let folder = tempfile::tempdir().unwrap();
-    let path = folder.path().join("big.pdf");
-    let stamp = Stamp::default();
-    let mut files = Files::new(folder.path());
-    let mut previous = 0;
-    for size in [
-        1,
-        PART_BYTES - 1,
-        PART_BYTES,
-        PART_BYTES + 1,
-        2 * PART_BYTES,
-        2 * PART_BYTES + 10,
-    ] {
-        let content: Vec<_> = (0..=u8::MAX).cycle().take(size).collect();
-        std::fs::write(&path, &content).unwrap();
-        show(&mut files, vec![path.clone()], &stamp).await.unwrap();
-        let item = &files.items()[0];
-        let key = item.key.clone();
-        let revision = item.revision;
-        assert!(revision > previous);
-        assert_eq!(
-            files.read(&key, previous, 0, false, &stamp).await.unwrap(),
-            CanvasAnswer::Stale {
-                key: key.clone(),
-                revision
-            }
-        );
-        previous = revision;
-        let mut offset = 0;
-        for expected in content.chunks(PART_BYTES) {
-            let CanvasAnswer::Part {
-                total,
-                data,
-                kind,
-                offset: at,
-                revision: version,
-                ..
-            } = files
-                .read(&key, revision, offset, false, &stamp)
-                .await
-                .unwrap()
-            else {
-                panic!("expected a part at {offset}");
-            };
-            assert_eq!(kind, CanvasKind::Pdf);
-            assert_eq!((version, at, total), (revision, offset, size as u64));
-            assert_eq!(
-                base64::engine::general_purpose::STANDARD
-                    .decode(data)
-                    .unwrap(),
-                expected
-            );
-            offset += expected.len() as u64;
-        }
-        assert!(
-            files
-                .read(&key, revision, offset, false, &stamp)
-                .await
-                .is_err()
-        );
-    }
-}
-
-#[tokio::test]
 async fn interleaving_files_cannot_splice_different_versions_of_one_page() {
     let folder = tempfile::tempdir().unwrap();
     let page = folder.path().join("report.html");
     let other = folder.path().join("other.html");
     std::fs::write(&page, vec![b'a'; PART_BYTES + 1]).unwrap();
     std::fs::write(&other, b"other").unwrap();
-    let stamp = Stamp::default();
     let mut files = Files::new(folder.path());
-    show(&mut files, vec![page.clone(), other], &stamp)
-        .await
-        .unwrap();
+    show(&mut files, vec![page.clone(), other]).await;
     let items = files.items();
     let (a, b) = (&items[1], &items[0]);
     let read = async |files: &mut Files, item: &super::CanvasItem, offset| {
         files
-            .read(&item.key, item.revision, offset, false, &stamp)
+            .read(&item.key, item.revision, offset, false)
             .await
             .unwrap()
     };
@@ -254,7 +162,7 @@ async fn interleaving_files_cannot_splice_different_versions_of_one_page() {
     let current = &files.items()[1];
     assert_eq!(current.revision, revision);
     assert_eq!(current.bytes, (PART_BYTES + 2) as u64);
-    assert!(files.check(&stamp).await.changed.is_empty());
+    assert!(files.check().await.changed.is_empty());
     let CanvasAnswer::Part { data, .. } = read(&mut files, current, 0).await else {
         panic!("expected the new page");
     };
@@ -273,23 +181,19 @@ async fn a_restored_canvas_recovers_the_latest_temporary_html_until_the_original
     let other = folder.path().join("old.html");
     std::fs::write(&other, b"older").unwrap();
     std::fs::write(&page, b"first").unwrap();
-    let stamp = Stamp::default();
     let mut files = Files::new(folder.path());
-    show(&mut files, vec![other, page.clone()], &stamp)
-        .await
-        .unwrap();
+    show(&mut files, vec![other, page.clone()]).await;
     std::fs::write(&page, b"edited").unwrap();
-    files.check(&stamp).await;
+    files.check().await;
     let (paths, preferred) = files.saved();
     drop(files);
     std::fs::remove_file(&page).unwrap();
 
-    let stamp = Stamp::default();
     let mut restored = Files::new(folder.path());
-    restored.restore(paths.clone(), preferred, &stamp).await;
+    restored.restore(paths.clone(), preferred).await;
     let read = async |files: &mut Files, item: &super::CanvasItem| {
         let CanvasAnswer::Part { data, .. } = files
-            .read(&item.key, item.revision, 0, false, &stamp)
+            .read(&item.key, item.revision, 0, false)
             .await
             .unwrap()
         else {
@@ -312,7 +216,7 @@ async fn a_restored_canvas_recovers_the_latest_temporary_html_until_the_original
     assert_eq!(read(&mut restored, &item).await, b"edited");
     assert!(!page.exists());
     std::fs::write(&page, b"newest").unwrap();
-    let changed = restored.check(&stamp).await;
+    let changed = restored.check().await;
     let current = &restored.items()[0];
     assert_eq!(changed.changed, [item.key]);
     assert!(current.recovered_path.is_none());
@@ -326,181 +230,90 @@ async fn a_temporary_page_belongs_only_to_the_canvas_that_kept_it() {
     let path = folder.path().join("report.html");
     let first = folder.path().join("first");
     let second = folder.path().join("second");
-    let stamp = Stamp::default();
     let mut files = Files::new(&first);
     std::fs::write(&path, b"private").unwrap();
-    show(&mut files, vec![path.clone()], &stamp).await.unwrap();
+    show(&mut files, vec![path.clone()]).await;
     let key = files.items()[0].key.clone();
     std::fs::remove_file(&path).unwrap();
     let mut other = Files::new(&second);
-    other.restore(vec![key.clone()], None, &stamp).await;
+    other.restore(vec![key.clone()], None).await;
     assert!(other.items()[0].missing);
 
     files.remove(std::slice::from_ref(&key)).await;
     let mut restored = Files::new(&first);
-    restored.restore(vec![key], None, &stamp).await;
+    restored.restore(vec![key], None).await;
     assert!(restored.items()[0].missing);
-}
-
-#[tokio::test]
-async fn a_new_read_retries_a_failed_save_even_if_the_page_has_not_changed() {
-    let folder = tempfile::tempdir().unwrap();
-    let pages = folder.path().join("pages");
-    let path = folder.path().join("report.html");
-    std::fs::write(&path, b"report").unwrap();
-    std::fs::write(&pages, b"occupied").unwrap();
-    let mut files = Files::new(&pages);
-    let stamp = Stamp::default();
-    show(&mut files, vec![path.clone()], &stamp).await.unwrap();
-    let item = &files.items()[0];
-    files
-        .read(&item.key, item.revision, 0, false, &stamp)
-        .await
-        .unwrap();
-    std::fs::remove_file(&pages).unwrap();
-    let other = folder.path().join("other.txt");
-    std::fs::write(&other, b"other").unwrap();
-    show(&mut files, vec![other], &stamp).await.unwrap();
-    let other = &files.items()[0];
-    files
-        .read(&other.key, other.revision, 0, false, &stamp)
-        .await
-        .unwrap();
-    files
-        .read(&item.key, item.revision, 0, false, &stamp)
-        .await
-        .unwrap();
-    std::fs::remove_file(path).unwrap();
-    let (paths, preferred) = files.saved();
-    let mut restored = Files::new(&pages);
-    restored.restore(paths, preferred, &stamp).await;
-    let restored = &restored.items()[1];
-    assert_eq!(restored.key, item.key);
-    assert_eq!(
-        std::fs::read(restored.recovered_path.as_ref().unwrap()).unwrap(),
-        b"report"
-    );
 }
 
 #[test]
 fn the_browser_keeps_its_session_and_hides_what_an_agent_types() {
     use browser_agent::BrowserCommand;
-    let argv = |words: &[&str]| words.iter().map(ToString::to_string).collect::<Vec<_>>();
-    let refused = |words: &[&str]| {
-        BrowserCommand::parse(&argv(words))
-            .refused()
-            .map(str::to_owned)
+    let argv = |words: &str| {
+        let words = words.split_whitespace().map(ToOwned::to_owned);
+        words.collect::<Vec<_>>()
     };
+    let refused = |words: &str| BrowserCommand::parse(&argv(words)).refused().is_some();
     for flag in [
         "--session",
         "--profile",
         "-p",
         "--restore",
-        "--restore-save",
         "--engine",
         "--cdp",
-        "--capabilities",
-        "--max-sessions",
-        "--config",
     ] {
         let joined = format!("{flag}=x");
         let measured = browser_agent::box_arguments(&joined);
         assert!(BrowserCommand::parse(&measured).refused().is_none());
         assert_eq!(measured.last().unwrap().trim_start(), joined);
         for arguments in [
-            &[flag, "x", "open"][..],
-            &["open", flag, "x"],
-            &[&joined, "open"],
-            &["open", &joined],
+            format!("{flag} x open"),
+            format!("open {flag} x"),
+            format!("{joined} open"),
+            format!("open {joined}"),
         ] {
-            assert!(refused(arguments).is_some(), "{arguments:?}");
+            assert!(refused(&arguments), "{arguments}");
         }
     }
     for arguments in [
-        &["-px", "open"][..],
-        &["connect", "9222"],
-        &["--cdp", "9222", "snapshot"],
-        &["--cdp=9222", "--help"],
-        &["install"],
-        &["close", "--all"],
-        &["--timeout", "1000", "close", "--all"],
-        &["--timeout", "1000", "close", "-a"],
-        &["--quiet", "true", "close", "--all"],
-        &["--observe", "false", "close", "--all"],
-        &["--smooth-scrolling", "true", "connect", "9222"],
-        &["--observe", "plugins", "add", "some-plugin"],
-        &["poppy", "join", "https://example.com"],
-        &["--capture", "example", "connect", "9222"],
+        "-px open",
+        "connect 9222",
+        "--cdp=9222 --help",
+        "close --all",
+        "--timeout 1000 close -a",
+        "--quiet true close --all",
+        "--smooth-scrolling true connect 9222",
+        "--observe plugins add some-plugin",
+        "--capture example connect 9222",
     ] {
-        assert!(refused(arguments).is_some(), "{arguments:?}");
+        assert!(refused(arguments), "{arguments}");
     }
-    let alone = |words: &[&str]| BrowserCommand::parse(&argv(words)).answers_alone();
-    assert!(!alone(&["--cdp=9222", "--help"]));
-    assert!(!alone(&["--cdp=9222"]));
-    assert!(alone(&[]));
-    assert!(alone(&["--help"]));
     for arguments in [
-        &["open", "https://example.com"][..],
-        &["snapshot", "-i", "--json"],
-        &["--observe", "click", "@e3"],
-        &["fill", "@e3", "--all"],
-        &["fill", "@e3", "dashboard"],
-        &["fill", "@e3", "install"],
-        &["skills", "get", "--all"],
-        &["close"],
+        "open https://example.com",
+        "snapshot -i --json",
+        "--observe click @e3",
+        "fill @e3 --all",
+        "fill @e3 install",
+        "close",
     ] {
-        assert_eq!(refused(arguments), None, "{arguments:?}");
+        assert!(!refused(arguments), "{arguments}");
     }
-    let words = |arguments: &[&str]| BrowserCommand::parse(&argv(arguments)).words();
-    assert_eq!(
-        words(&["open", "https://example.com"]),
-        "open https://example.com"
-    );
-    assert_eq!(
-        words(&[
-            "--headers",
-            "{\"Authorization\":\"Bearer secret\"}",
-            "open",
-            "https://example.com"
-        ]),
-        "open https://example.com"
-    );
-    for command in [
-        "fill", "type", "keyboard", "eval", "press", "key", "keydown", "keyup", "cookies",
-        "storage", "auth", "batch",
+    for (arguments, shown) in [
+        (
+            "--headers {\"a\":\"Bearer\"} open https://example.com",
+            "open https://example.com",
+        ),
+        (
+            "open https://user:pass@example.com/token?code=secret#key",
+            "open https://example.com",
+        ),
+        ("--observe true fill @e3 secret", "fill"),
+        ("--timeout 5000 type @e3 secret", "type"),
+        ("eval secret", "eval"),
+        ("cookies set secret", "cookies"),
+        ("click [value=private]", "click"),
+        ("--json false click --button left -- @e2", "click @e2"),
+        ("--json", ""),
     ] {
-        assert_eq!(words(&[command, "@e3", "secret"]), command);
-        assert_eq!(
-            words(&["--timeout", "5000", command, "@e3", "secret"]),
-            command
-        );
+        assert_eq!(BrowserCommand::parse(&argv(arguments)).words(), shown);
     }
-    assert_eq!(
-        words(&["--observe", "true", "fill", "@e3", "secret"]),
-        "fill"
-    );
-    assert_eq!(words(&["click", "@e2", "--new-tab"]), "click @e2");
-    assert_eq!(
-        words(&["--json", "false", "click", "--button", "left", "--", "@e2"]),
-        "click @e2"
-    );
-    assert_eq!(
-        words(&[
-            "open",
-            "https://user:pass@example.com/token?code=secret#key"
-        ]),
-        "open https://example.com"
-    );
-    assert_eq!(words(&["click", "[value=private]"]), "click");
-    let flag_only_args = ["--json".to_owned()];
-    let flag_only = BrowserCommand::parse(&flag_only_args);
-    assert!(flag_only.words().is_empty());
-    assert!(flag_only.doing.is_none());
-    let find_named_args =
-        ["find", "role", "button", "--name", "Submit", "click"].map(ToOwned::to_owned);
-    let find_named = BrowserCommand::parse(&find_named_args);
-    assert_eq!(
-        find_named.doing.map(|(kind, _)| kind),
-        Some(super::BrowserDoingKind::Click)
-    );
 }

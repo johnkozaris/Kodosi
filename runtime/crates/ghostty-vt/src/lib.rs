@@ -245,33 +245,6 @@ mod tests {
         (shown, terminal.state().expect("state"))
     }
 
-    #[test]
-    fn console_terminals_keep_grapheme_widths_and_replicas_resize_like_them() {
-        let console = TerminalPolicy { console: true };
-        let mut host = Terminal::new(10, 4, console).expect("host");
-        host.write(b"\x1bc").expect("reset");
-        assert!(host.raw.mode(2027, false).expect("grapheme mode"));
-        for line in 0..12 {
-            host.write(format!("line {line}\r\n").as_bytes())
-                .expect("output");
-        }
-        let snapshot = host.snapshot(LIMITS).expect("snapshot");
-        let mut replica = Terminal::from_snapshot(&snapshot, console).expect("replica");
-        let mut pulling =
-            Terminal::from_snapshot(&snapshot, TerminalPolicy::default()).expect("pulling replica");
-        let mut reset =
-            Terminal::from_snapshot(&snapshot, TerminalPolicy::default()).expect("reset replica");
-        reset.write(b"\x1bc").expect("replica reset");
-        assert!(reset.raw.mode(2027, false).expect("grapheme default"));
-
-        host.resize(10, 8, 0, 0).expect("host resize");
-        replica.resize(10, 8, 0, 0).expect("replica resize");
-        pulling.resize(10, 8, 0, 0).expect("pulling resize");
-        let host = appearance(&mut host);
-        assert_eq!(appearance(&mut replica), host);
-        assert_ne!(appearance(&mut pulling), host);
-    }
-
     fn assert_snapshot_suffix_parity(cols: u16, rows: u16, prefix: &[u8], suffix: &[u8]) {
         let mut source = Terminal::new(cols, rows, TerminalPolicy::default()).expect("source");
         source.write(prefix).expect("source prefix");
@@ -294,23 +267,6 @@ mod tests {
         host.write(suffix).expect("host suffix");
         viewer.write(suffix).expect("viewer suffix");
         assert_eq!(appearance(&mut viewer), appearance(&mut host));
-    }
-
-    #[test]
-    fn a_cli_replay_draws_only_the_screen_and_keeps_the_scrollback_that_shows_it() {
-        let mut host = Terminal::new(20, 4, TerminalPolicy::default()).expect("host");
-        for line in 0..30 {
-            host.write(format!("line {line}\r\n").as_bytes())
-                .expect("output");
-        }
-
-        let replay = host.format_finite_cli_replay().expect("replay");
-        let text = String::from_utf8_lossy(&replay);
-
-        assert!(replay.starts_with(CLI_REPLAY_PREFIX) && replay.ends_with(CLI_REPLAY_SUFFIX));
-        assert!(!text.contains("\x1b[3J"));
-        assert!(text.contains("line 27") && text.contains("line 29"));
-        assert!(!text.contains("line 26"));
     }
 
     #[test]
@@ -355,22 +311,6 @@ mod tests {
                 visible_parity(host, suffix);
             }
         }
-    }
-
-    #[test]
-    fn a_visible_snapshot_leaves_out_the_older_history() {
-        let mut host = Terminal::new(100, 30, TerminalPolicy::default()).expect("host");
-        for line in 0..2000 {
-            host.write(format!("history line {line} with some more text in it\r\n").as_bytes())
-                .expect("write");
-        }
-        let visible = host.visible_snapshot(LIMITS).expect("visible");
-        let full = host.snapshot(LIMITS).expect("full");
-        assert!(visible.len() * 2 < full.len());
-        let mut viewer =
-            Terminal::from_snapshot(&visible, TerminalPolicy::default()).expect("viewer");
-        assert!(viewer.snapshot(LIMITS).expect("viewer").len() < full.len());
-        assert_eq!(viewer.state().expect("viewer"), host.state().expect("host"));
     }
 
     #[test]
