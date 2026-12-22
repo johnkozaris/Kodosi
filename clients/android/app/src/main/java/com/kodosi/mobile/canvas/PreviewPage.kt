@@ -21,6 +21,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -45,19 +46,44 @@ import com.kodosi.mobile.ui.launchExternal
 import java.io.ByteArrayInputStream
 import java.io.File
 import java.io.IOException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
+
+@Composable
+fun PreviewPage(content: ByteArray, modifier: Modifier, selection: (suspend () -> String?) -> Unit) {
+    var failed by remember(content) { mutableStateOf(false) }
+    var generation by remember { mutableIntStateOf(0) }
+    if (failed) {
+        EmptyState(stringResource(R.string.file_unavailable)) {
+            KodosiTextButton(onClick = { failed = false }) { Text(stringResource(R.string.try_again)) }
+        }
+    } else {
+        key(generation) {
+            Page(content, modifier, selection) {
+                failed = true
+                generation++
+            }
+        }
+    }
+}
 
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
-fun PreviewPage(content: ByteArray, modifier: Modifier, selection: (suspend () -> String?) -> Unit) {
+private fun Page(
+    content: ByteArray,
+    modifier: Modifier,
+    selection: (suspend () -> String?) -> Unit,
+    crashed: () -> Unit
+) {
     val context = LocalContext.current
     val links = LocalLinkOpener.current
-    var retry by remember { mutableIntStateOf(0) }
-    var failed by remember { mutableStateOf<WebView?>(null) }
-    val web = remember(retry) {
+    val lifetime = remember { Job() }
+    val web = remember {
         WebView(context).apply {
             settings.javaScriptEnabled = true
             settings.allowFileAccess = false
@@ -66,40 +92,37 @@ fun PreviewPage(content: ByteArray, modifier: Modifier, selection: (suspend () -
             settings.mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_NEVER_ALLOW
         }
     }
+    fun close() {
+        if (lifetime.isActive) {
+            lifetime.cancel()
+            (web.parent as? ViewGroup)?.removeView(web)
+            web.destroy()
+        }
+    }
     DisposableEffect(web) {
         selection {
-            if (failed === web) {
-                null
-            } else {
-                kotlinx.coroutines.suspendCancellableCoroutine { continuation ->
-                    web.evaluateJavascript("getSelection().toString().slice(0,2000)") {
-                        if (continuation.isActive) {
-                            continuation.resumeWith(
-                                Result.success(
-                                    runCatching {
-                                        RuntimeJson.decodeFromString<String>(it)
-                                    }.getOrNull()
-                                )
-                            )
-                        }
-                    }
+            lifetime.ensureActive()
+            val words = CompletableDeferred<String?>(lifetime)
+            try {
+                web.evaluateJavascript("getSelection().toString().slice(0,2000)") {
+                    words.complete(runCatching { RuntimeJson.decodeFromString<String>(it) }.getOrNull())
                 }
+                words.await()
+            } finally {
+                words.cancel()
             }
         }
         onDispose {
             selection { null }
-            if (failed !== web) {
-                (web.parent as? ViewGroup)?.removeView(web)
-                web.destroy()
-            }
+            close()
         }
     }
     LifecycleResumeEffect(web) {
-        if (failed !== web) web.onResume()
-        onPauseOrDispose { if (failed !== web) web.onPause() }
+        if (lifetime.isActive) web.onResume()
+        onPauseOrDispose { if (lifetime.isActive) web.onPause() }
     }
     LaunchedEffect(content, web) {
-        failed = null
+        lifetime.ensureActive()
         web.webViewClient = object : WebViewClient() {
             override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse {
                 if (request.url.toString() != PREVIEW) return denied()
@@ -123,21 +146,16 @@ fun PreviewPage(content: ByteArray, modifier: Modifier, selection: (suspend () -
             }
 
             override fun onRenderProcessGone(view: WebView, detail: android.webkit.RenderProcessGoneDetail): Boolean {
-                failed = view
-                (view.parent as? ViewGroup)?.removeView(view)
-                view.destroy()
+                if (lifetime.isActive) {
+                    close()
+                    crashed()
+                }
                 return true
             }
         }
         if (web.url?.substringBefore('#') == PREVIEW) web.reload() else web.loadUrl(PREVIEW)
     }
-    if (failed === web) {
-        EmptyState(stringResource(R.string.file_unavailable)) {
-            KodosiTextButton(onClick = { retry++ }) { Text(stringResource(R.string.try_again)) }
-        }
-    } else {
-        AndroidView(factory = { web }, modifier = modifier)
-    }
+    AndroidView(factory = { web }, modifier = modifier)
 }
 
 @Composable

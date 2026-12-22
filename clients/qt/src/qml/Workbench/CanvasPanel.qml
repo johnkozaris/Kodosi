@@ -157,8 +157,10 @@ Item {
             }
         }
         function onFailed(id: string, key: string, message: string) {
-            if (id === root.sessionId && root.current && key === root.current.key)
+            if (id === root.sessionId && root.current && key === root.current.key) {
+                root.readyKey = "";
                 root.failure = message;
+            }
         }
         function onLinkQuestionRequested(id: string, link: url, target: string) {
             if (id === root.sessionId)
