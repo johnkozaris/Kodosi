@@ -22,13 +22,14 @@ Item {
     readonly property bool inTerminal: chat.ask.kind === "terminal"
     readonly property bool sendable: !inTerminal && (typed || ((chat.pictures.length > 0 || chat.files.length > 0 || chat.preparing > 0)
         && !chat.asking))
-    readonly property bool waits: chat.sending || (!chat.asking && chat.preparing > 0)
+    readonly property bool recovering: chat.returnedDraft.length > 0 && !chat.asking && !chat.sending
+    readonly property bool waits: chat.sending || recovering || (!chat.asking && chat.preparing > 0)
     readonly property bool stops: chat.working && !sendable
     readonly property bool away: chat.loaded && chat.state === "away"
     readonly property real column: Math.min(760, width - 20)
     readonly property var suggestions: {
         const draft = chat.draft
-        if (chat.asking || chat.literalDraft || draft.length === 0 || draft[0] !== "/" || draft.length > 64 || /\s/.test(draft))
+        if (root.recovering || chat.asking || chat.literalDraft || draft.length === 0 || draft[0] !== "/" || draft.length > 64 || /\s/.test(draft))
             return []
         const letters = draft.slice(1).toLowerCase()
         const starting = chat.commands.filter(command => command.name.toLowerCase().startsWith(letters))
@@ -43,7 +44,7 @@ Item {
     }
     readonly property string fragment: Mentions.queryAt(field)
     readonly property string mentionQuery: (field.activeFocus || peerMenu.visible) && root.dismissed !== fragment ? fragment : ""
-    readonly property var mentions: root.suggestions.length > 0 ? []
+    readonly property var mentions: root.recovering || root.suggestions.length > 0 ? []
         : Mentions.suggestions(root.mentionQuery, Mentions.peerTargets(root.chat.peers), "")
     readonly property bool offersCommands: suggestions.length > 0 && !away && chat.canWrite
     readonly property bool offersMentions: mentions.length > 0 && !away && chat.canWrite
@@ -190,7 +191,7 @@ Item {
             Layout.fillHeight: true
             Layout.minimumHeight: Math.min(implicitHeight, 56)
             visible: activity.hasContent || questions.count > 0 || root.chat.waitingForAgent || notices.count > 0 || root.away
-                || root.offersCommands || root.offersMentions
+                || root.offersCommands || root.offersMentions || root.recovering
             implicitHeight: stack.implicitHeight
             contentHeight: stack.height
             contentWidth: width
@@ -253,6 +254,19 @@ Item {
                     color: root.look.inkMuted
                     font.pixelSize: KodosiTheme.fontFootnote
                     elide: Text.ElideRight
+                }
+                NoticePill {
+                    Layout.fillWidth: true
+                    identifier: "chat.returned"
+                    text: root.chat.returnedDraft
+                    visible: root.recovering
+                    actionText: qsTranslate("ProjectConversation", "Add to draft")
+                    onDismissed: root.chat.resolveDraft(false)
+                    onActionClicked: {
+                        root.chat.resolveDraft(true)
+                        field.forceActiveFocus()
+                        field.cursorPosition = field.length
+                    }
                 }
                 Repeater {
                     id: notices

@@ -371,10 +371,19 @@ private slots:
         restore({});
         QCOMPARE(open.chat->draft(), QStringLiteral("Keep these words"));
         show(false, u'c');
+        const auto writing = open.commands.of(QStringLiteral("chat.saveDraft")).size();
         open.chat->setDraft(QStringLiteral("Newer"));
-        restore(QStringLiteral("Older"));
+        QCOMPARE(open.commands.of(QStringLiteral("chat.saveDraft")).size(), writing);
+        restore(QStringLiteral("/review"));
         QCOMPARE(open.chat->draft(), QStringLiteral("Newer"));
-        QVERIFY(!open.chat->literalDraft());
+        QCOMPARE(open.chat->returnedDraft(), QStringLiteral("/review"));
+        QVERIFY(!open.chat->submit());
+        const auto backup = open.commands.of(QStringLiteral("chat.saveDraft")).last().value(QStringLiteral("draft")).toObject();
+        QCOMPARE(backup.value(QStringLiteral("text")).toString(), QStringLiteral("/review\nNewer"));
+        QVERIFY(backup.value(QStringLiteral("literal")).toBool());
+        open.chat->resolveDraft(true);
+        QCOMPARE(open.chat->draft(), QStringLiteral("/review\nNewer"));
+        QVERIFY(open.chat->literalDraft());
         show(true, u'd');
         open.chat->setDraft(QStringLiteral("/check first"));
         show(false, u'd');
@@ -402,6 +411,8 @@ private slots:
         QCOMPARE(open.chat->draft(), QStringLiteral("Typed first Unfinished answer"));
         restore(QStringLiteral("Older"));
         QCOMPARE(open.chat->draft(), QStringLiteral("Typed first Unfinished answer"));
+        open.chat->resolveDraft(false);
+        QCOMPARE(open.chat->draft(), QStringLiteral("Typed first Unfinished answer"));
 
         const auto reset = QJsonDocument::fromJson(R"({"update":{"revision":2,"changes":[{"change":"reset","destination":"again"}]}})").object();
         show(true, u'f');
@@ -414,9 +425,11 @@ private slots:
         open.frame(reset);
         show(false, u'b');
         const auto appended = open.commands.of(QStringLiteral("chat.appendDraft"));
-        QCOMPARE(appended.size(), 1);
-        QCOMPARE(appended.first().value(QStringLiteral("key")).toString(), QString(64, u'a'));
-        QCOMPARE(appended.first().value(QStringLiteral("text")).toString(), QStringLiteral("Only in the previous conversation"));
+        QCOMPARE(appended.size(), 2);
+        QCOMPARE(appended.first().value(QStringLiteral("key")).toString(), QString(64, u'd'));
+        QCOMPARE(appended.first().value(QStringLiteral("text")).toString(), QStringLiteral("/check first"));
+        QCOMPARE(appended.last().value(QStringLiteral("key")).toString(), QString(64, u'a'));
+        QCOMPARE(appended.last().value(QStringLiteral("text")).toString(), QStringLiteral("Only in the previous conversation"));
         QVERIFY(open.chat->draft().isEmpty() && open.commands.of(QStringLiteral("document.send")).isEmpty());
     }
 

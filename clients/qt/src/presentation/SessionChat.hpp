@@ -52,6 +52,7 @@ class SessionChat final : public QObject {
     Q_PROPERTY(QVariantList settings READ settings NOTIFY settingsChanged FINAL)
     Q_PROPERTY(QVariantList peers READ peers NOTIFY peersChanged FINAL)
     Q_PROPERTY(QString draft READ draft WRITE setDraft NOTIFY draftChanged FINAL)
+    Q_PROPERTY(QString returnedDraft READ returnedDraft NOTIFY draftChanged FINAL)
     Q_PROPERTY(quint64 draftVersion READ draftVersion NOTIFY attachedChanged FINAL)
     Q_PROPERTY(bool literalDraft READ literalDraft NOTIFY draftChanged FINAL)
     Q_PROPERTY(QVariantList pictures READ pictures NOTIFY attachedChanged FINAL)
@@ -93,7 +94,9 @@ public:
     [[nodiscard]] QVariantList peers() const { return m_peers; }
     [[nodiscard]] QString draft() const;
     [[nodiscard]] quint64 draftVersion() const { return m_draftVersion; }
-    [[nodiscard]] bool literalDraft() const { return m_literalDraft; }
+    [[nodiscard]] bool literalDraft() const { return m_draft.literal; }
+    [[nodiscard]] QString returnedDraft() const { return m_returned.text; }
+    Q_INVOKABLE void resolveDraft(bool restore);
     void setDraft(const QString& draft);
     Q_INVOKABLE void write(const QString& words, bool replace = false);
     [[nodiscard]] QVariantList pictures() const;
@@ -216,17 +219,28 @@ private:
 
         [[nodiscard]] bool unsent() const { return words != submitted && !words.trimmed().isEmpty(); }
     };
+    struct Draft {
+        QString text;
+        bool literal = false;
+
+        bool operator==(const Draft&) const = default;
+        [[nodiscard]] static Draft inserted(const QString& words);
+        [[nodiscard]] Draft after(const Draft& sent) const;
+        [[nodiscard]] QJsonObject json() const;
+    };
     struct DraftRead {
         QString request;
         QString fallback;
         bool failed = false;
+
+        bool pending() const { return failed || !request.isEmpty(); }
     };
     struct Sent {
         quint64 draftVersion = 0;
         QString request;
-        QString draft;
+        Draft draft;
         QString draftKey;
-        bool literal = false;
+        bool recoverIfRefused = false;
         QStringList pictures;
         QStringList files;
     };
@@ -242,14 +256,19 @@ private:
     [[nodiscard]] static bool apply(Snapshot& chat, const QJsonObject& change);
     [[nodiscard]] bool grows(const QJsonArray& changes) const;
     void flushText();
-    void changeDraft(const QString& draft, bool literal, bool save = true);
+    void changeDraft(Draft draft);
     void followDraft(bool snapshot = false);
-    void readDraft();
     void finishDraft(const QJsonObject& event);
     void recoverReply(const QString& words);
+    [[nodiscard]] Draft combinedDraft() const;
     void saveDraft();
     bool sendingCurrentDraft() const { return sending() && m_sent.draftVersion == m_draftVersion; }
-    void storeDraft(const QString& key, const QString& operation, QJsonObject fields);
+    bool draftWaiting() const { return m_readingDraft.pending() || (sendingCurrentDraft() && !m_returned.text.isEmpty()); }
+    bool submissionOwns(const Draft& draft) const;
+    void retireDraft();
+    void draftCommand(const QString& key, const QString& operation, QJsonObject fields = {});
+    void finishSend(bool accepted, const QString& reason, bool refused);
+    void finishRetired(const Sent& sent, bool accepted);
     [[nodiscard]] bool addFilesOf(const QMimeData& mime);
     void clearAttachments();
     void prepare(Waiting waiting);
@@ -297,8 +316,8 @@ private:
     quint64 m_draftVersion = 0;
     QString m_draftKey;
     DraftRead m_readingDraft;
-    QString m_draft;
-    bool m_literalDraft = false;
+    Draft m_draft;
+    Draft m_returned;
     QString m_message;
     QList<Picture> m_pictures;
     QList<Waiting> m_waiting;
