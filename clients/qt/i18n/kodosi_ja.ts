@@ -1441,6 +1441,50 @@
         <translation>ルール</translation>
     </message>
     <message>
+        <source>writing</source>
+        <translation>書き込み中</translation>
+    </message>
+    <message>
+        <source>retrying</source>
+        <translation>再試行中</translation>
+    </message>
+    <message>
+        <source>compacting</source>
+        <translation>会話を圧縮中</translation>
+    </message>
+    <message>
+        <source>thinking</source>
+        <translation>思考中</translation>
+    </message>
+    <message>
+        <source>Approve</source>
+        <translation>承認</translation>
+    </message>
+    <message>
+        <source>Approve, and ask before each change</source>
+        <translation>承認して、変更ごとに確認</translation>
+    </message>
+    <message>
+        <source>Approve, and allow its edits</source>
+        <translation>承認して、変更を許可</translation>
+    </message>
+    <message>
+        <source>Approve, and use the safety check</source>
+        <translation>承認して、安全チェックを使う</translation>
+    </message>
+    <message>
+        <source>Approve, and ask nothing</source>
+        <translation>承認して、確認なしで進める</translation>
+    </message>
+    <message>
+        <source>Approve, and let helpers work alone</source>
+        <translation>承認して、サブエージェントに任せる</translation>
+    </message>
+    <message>
+        <source>Leave plan mode</source>
+        <translation>計画モードを終了</translation>
+    </message>
+    <message>
         <source>Thought</source>
         <translation>思考</translation>
     </message>
@@ -1472,6 +1516,10 @@
         <translation>%1%2</translation>
     </message>
     <message>
+        <source>%1 of %2 tokens</source>
+        <translation>%2 トークン中 %1</translation>
+    </message>
+    <message>
         <source>$</source>
         <comment>the sign of US dollars</comment>
         <translation>$</translation>
@@ -1481,6 +1529,14 @@
         <translation>
             <numerusform>%n件の決定</numerusform>
         </translation>
+    </message>
+    <message>
+        <source>waiting</source>
+        <translation>待機中</translation>
+    </message>
+    <message>
+        <source>worked for %1</source>
+        <translation>%1 作業</translation>
     </message>
 </context>
 <context>
@@ -1657,29 +1713,6 @@
     <message>
         <source>d MMMM</source>
         <translation>M月d日</translation>
-    </message>
-</context>
-<context>
-    <name>DeepLinkRouter</name>
-    <message>
-        <source>The link is too long to open safely.</source>
-        <translation>リンクが長すぎて安全に開けません。</translation>
-    </message>
-    <message>
-        <source>The link contains unsafe text.</source>
-        <translation>リンクに安全でない文字列が含まれています。</translation>
-    </message>
-    <message>
-        <source>The link contains unsupported parameters.</source>
-        <translation>リンクにサポートされていないパラメータが含まれています。</translation>
-    </message>
-    <message>
-        <source>This Kodosi link is invalid or unsupported.</source>
-        <translation>この Kodosi リンクは無効か、サポートされていません。</translation>
-    </message>
-    <message>
-        <source>Kodosi could not open this link.</source>
-        <translation>Kodosi はこのリンクを開けませんでした。</translation>
     </message>
 </context>
 <context>
@@ -2778,10 +2811,6 @@
     <message>
         <source>Machines</source>
         <translation>マシン</translation>
-    </message>
-    <message>
-        <source>Close</source>
-        <translation>閉じる</translation>
     </message>
     <message>
         <source>Waking…</source>
@@ -5134,10 +5163,6 @@
         <translation>%1：%2% 使用</translation>
     </message>
     <message>
-        <source>Could not open the folder.</source>
-        <translation>フォルダを開けませんでした。</translation>
-    </message>
-    <message>
         <source>Default</source>
         <translation>デフォルト</translation>
     </message>
@@ -5185,14 +5210,6 @@
         <source>%1, resets in %2</source>
         <translation>%1、%2後にリセット</translation>
     </message>
-    <message>
-        <source>Kodosi could not ask for a new account.</source>
-        <translation>Kodosi は新しいアカウントを要求できませんでした。</translation>
-    </message>
-    <message>
-        <source>Kodosi could not reach this computer.</source>
-        <translation>Kodosi はこのコンピューターに接続できませんでした。</translation>
-    </message>
 </context>
 <context>
     <name>kodosi::AgentPictures</name>
@@ -5206,30 +5223,54 @@
     </message>
 </context>
 <context>
-    <name>kodosi::AppearanceModel</name>
+    <name>kodosi::Agents</name>
     <message>
-        <source>Appearance was not saved because the selected preference is invalid.</source>
-        <translation>選んだ設定が無効なため、外観は保存されませんでした。</translation>
+        <source>Shell</source>
+        <translation>シェル</translation>
     </message>
     <message>
-        <source>Motion settings could not be written. The previous choice remains active.</source>
-        <translation>動きの設定を保存できませんでした。以前の設定のままです。</translation>
+        <source>None</source>
+        <translation>なし</translation>
     </message>
     <message>
-        <source>Text size settings could not be written. The previous choice remains active.</source>
-        <translation>テキストサイズの設定を保存できませんでした。以前の設定のままです。</translation>
+        <source>Minimal</source>
+        <translation>最小</translation>
     </message>
     <message>
-        <source>App font settings could not be written. The previous choice remains active.</source>
-        <translation>アプリのフォントの設定を保存できませんでした。以前の設定のままです。</translation>
+        <source>Low</source>
+        <translation>低</translation>
     </message>
     <message>
-        <source>Title settings could not be written. The previous choice remains active.</source>
-        <translation>タイトルの設定を保存できませんでした。以前の設定のままです。</translation>
+        <source>Medium</source>
+        <translation>中</translation>
     </message>
     <message>
-        <source>Appearance settings could not be written. The previous preference remains active.</source>
-        <translation>外観の設定を保存できませんでした。以前の設定のままです。</translation>
+        <source>High</source>
+        <translation>高</translation>
+    </message>
+    <message>
+        <source>Extra high</source>
+        <translation>超高</translation>
+    </message>
+    <message>
+        <source>Max</source>
+        <translation>最大</translation>
+    </message>
+    <message>
+        <source>Works in the chat, in a separate conversation.</source>
+        <translation>チャットで、別の会話として動きます。</translation>
+    </message>
+    <message>
+        <source>Its own app runs in the terminal.</source>
+        <translation>専用のアプリがターミナルで動きます。</translation>
+    </message>
+    <message>
+        <source>You can switch to the terminal at any time.</source>
+        <translation>いつでもターミナルに切り替えられます。</translation>
+    </message>
+    <message>
+        <source>You can switch to the chat at any time.</source>
+        <translation>いつでもチャットに切り替えられます。</translation>
     </message>
 </context>
 <context>
@@ -5256,10 +5297,6 @@
             <numerusform>以前の Kodosi がバックグラウンドで %n 件のセッションを実行中です。アップデートを使うには再起動してください。それらのセッションは終了します。</numerusform>
         </translation>
     </message>
-    <message>
-        <source>Kodosi could not start.</source>
-        <translation>Kodosi を起動できませんでした。</translation>
-    </message>
 </context>
 <context>
     <name>kodosi::BrowserSettingsModel</name>
@@ -5279,7 +5316,7 @@
     </message>
 </context>
 <context>
-    <name>kodosi::CanvasModel</name>
+    <name>kodosi::CanvasFiles</name>
     <message>
         <source>This item kept changing while Kodosi read it.</source>
         <translation>Kodosi が読み込んでいる間に、この項目が変わり続けました。</translation>
@@ -5290,22 +5327,33 @@
     </message>
 </context>
 <context>
+    <name>kodosi::CommandSink</name>
+    <message>
+        <source>Command</source>
+        <translation>コマンド</translation>
+    </message>
+    <message>
+        <source>Kodosi is not ready.</source>
+        <translation>Kodosi の準備ができていません。</translation>
+    </message>
+    <message>
+        <source>The command is too large.</source>
+        <translation>コマンドが大きすぎます。</translation>
+    </message>
+    <message>
+        <source>Wait for the current operations to finish.</source>
+        <translation>実行中の処理が終わるまでお待ちください。</translation>
+    </message>
+    <message>
+        <source>%1 failed (%2).</source>
+        <translation>%1 に失敗しました（%2）。</translation>
+    </message>
+</context>
+<context>
     <name>kodosi::ConversationHistoryModel</name>
-    <message>
-        <source>Choose a conversation from this folder.</source>
-        <translation>このフォルダの会話を選んでください。</translation>
-    </message>
-    <message>
-        <source>The provider returned an unexpected response.</source>
-        <translation>プロバイダーから予期しない応答が返されました。</translation>
-    </message>
     <message>
         <source>The conversation list reached its display limit.</source>
         <translation>会話リストが表示上限に達しました。</translation>
-    </message>
-    <message>
-        <source>A conversation did not match this folder.</source>
-        <translation>この会話はこのフォルダのものではありません。</translation>
     </message>
 </context>
 <context>
@@ -5365,58 +5413,6 @@
 </context>
 <context>
     <name>kodosi::DesktopSettings</name>
-    <message>
-        <source>Shell</source>
-        <translation>シェル</translation>
-    </message>
-    <message>
-        <source>None</source>
-        <translation>なし</translation>
-    </message>
-    <message>
-        <source>Minimal</source>
-        <translation>最小</translation>
-    </message>
-    <message>
-        <source>Low</source>
-        <translation>低</translation>
-    </message>
-    <message>
-        <source>Medium</source>
-        <translation>中</translation>
-    </message>
-    <message>
-        <source>High</source>
-        <translation>高</translation>
-    </message>
-    <message>
-        <source>Extra high</source>
-        <translation>超高</translation>
-    </message>
-    <message>
-        <source>Max</source>
-        <translation>最大</translation>
-    </message>
-    <message>
-        <source>Works in the chat, in a separate conversation.</source>
-        <translation>チャットで、別の会話として動きます。</translation>
-    </message>
-    <message>
-        <source>Its own app runs in the terminal.</source>
-        <translation>専用のアプリがターミナルで動きます。</translation>
-    </message>
-    <message>
-        <source>You can switch to the terminal at any time.</source>
-        <translation>いつでもターミナルに切り替えられます。</translation>
-    </message>
-    <message>
-        <source>You can switch to the chat at any time.</source>
-        <translation>いつでもチャットに切り替えられます。</translation>
-    </message>
-    <message>
-        <source>Choose valid terminal settings.</source>
-        <translation>有効なターミナル設定を選んでください。</translation>
-    </message>
     <message>
         <source>Kodosi could not save its settings.</source>
         <translation>Kodosi は設定を保存できませんでした。</translation>
@@ -5541,17 +5537,6 @@
         <source>Use a name of 1 to 128 UTF-8 bytes.</source>
         <translation>名前は 1〜128 バイト（UTF-8）にしてください。</translation>
     </message>
-    <message>
-        <source>Kodosi could not ask for the repositories.</source>
-        <translation>Kodosi はリポジトリを取得できませんでした。</translation>
-    </message>
-</context>
-<context>
-    <name>kodosi::ProviderFilesModel</name>
-    <message>
-        <source>The provider returned an unexpected response.</source>
-        <translation>プロバイダーから予期しない応答が返されました。</translation>
-    </message>
 </context>
 <context>
     <name>kodosi::RuntimeBridge</name>
@@ -5562,14 +5547,6 @@
     <message>
         <source>Kodosi is still starting.</source>
         <translation>Kodosi はまだ起動中です。</translation>
-    </message>
-    <message>
-        <source>The command is too large.</source>
-        <translation>コマンドが大きすぎます。</translation>
-    </message>
-    <message>
-        <source>Command</source>
-        <translation>コマンド</translation>
     </message>
     <message>
         <source>Terminal connection</source>
@@ -5584,28 +5561,12 @@
         <translation>ターミナルの切断</translation>
     </message>
     <message>
-        <source>The session subscription is invalid.</source>
-        <translation>セッションのサブスクリプションが無効です。</translation>
-    </message>
-    <message>
-        <source>The terminal input target is invalid.</source>
-        <translation>ターミナルの入力先が無効です。</translation>
-    </message>
-    <message>
         <source>Terminal input</source>
         <translation>ターミナルへの入力</translation>
     </message>
     <message>
-        <source>Kodosi is not ready.</source>
-        <translation>Kodosi の準備ができていません。</translation>
-    </message>
-    <message>
         <source>Kodosi could not start.</source>
         <translation>Kodosi を起動できませんでした。</translation>
-    </message>
-    <message>
-        <source>%1 failed (%2).</source>
-        <translation>%1 に失敗しました（%2）。</translation>
     </message>
     <message>
         <source>Kodosi cannot tell if that worked. Check before you try again.</source>
@@ -5615,10 +5576,6 @@
 <context>
     <name>kodosi::SessionActionsModel</name>
     <message>
-        <source>The session link is invalid.</source>
-        <translation>セッションのリンクが無効です。</translation>
-    </message>
-    <message>
         <source>This session is no longer available.</source>
         <translation>このセッションはもう利用できません。</translation>
     </message>
@@ -5627,24 +5584,12 @@
         <translation>名前は 1〜128 バイト（UTF-8）にしてください。</translation>
     </message>
     <message>
-        <source>Choose a supported provider.</source>
-        <translation>対応しているプロバイダーを選んでください。</translation>
-    </message>
-    <message>
         <source>You cannot do this in the selected session.</source>
         <translation>選択したセッションではこの操作はできません。</translation>
     </message>
     <message>
         <source>Sign in before you share a session.</source>
         <translation>セッションを共有する前にサインインしてください。</translation>
-    </message>
-    <message>
-        <source>Too many session links wait to open.</source>
-        <translation>開くのを待っているセッションのリンクが多すぎます。</translation>
-    </message>
-    <message>
-        <source>Sign in to open the linked session.</source>
-        <translation>リンク先のセッションを開くにはサインインしてください。</translation>
     </message>
 </context>
 <context>
@@ -5704,65 +5649,6 @@
     <message>
         <source>%1 is offline</source>
         <translation>%1 はオフラインです</translation>
-    </message>
-</context>
-<context>
-    <name>kodosi::SessionChat</name>
-    <message>
-        <source>Approve</source>
-        <translation>承認</translation>
-    </message>
-    <message>
-        <source>Approve, and ask before each change</source>
-        <translation>承認して、変更ごとに確認</translation>
-    </message>
-    <message>
-        <source>Approve, and allow its edits</source>
-        <translation>承認して、変更を許可</translation>
-    </message>
-    <message>
-        <source>Approve, and use the safety check</source>
-        <translation>承認して、安全チェックを使う</translation>
-    </message>
-    <message>
-        <source>Approve, and ask nothing</source>
-        <translation>承認して、確認なしで進める</translation>
-    </message>
-    <message>
-        <source>Approve, and let helpers work alone</source>
-        <translation>承認して、サブエージェントに任せる</translation>
-    </message>
-    <message>
-        <source>Leave plan mode</source>
-        <translation>計画モードを終了</translation>
-    </message>
-    <message>
-        <source>writing</source>
-        <translation>書き込み中</translation>
-    </message>
-    <message>
-        <source>waiting</source>
-        <translation>待機中</translation>
-    </message>
-    <message>
-        <source>retrying</source>
-        <translation>再試行中</translation>
-    </message>
-    <message>
-        <source>compacting</source>
-        <translation>会話を圧縮中</translation>
-    </message>
-    <message>
-        <source>thinking</source>
-        <translation>思考中</translation>
-    </message>
-    <message>
-        <source>%1 of %2 tokens</source>
-        <translation>%2 トークン中 %1</translation>
-    </message>
-    <message>
-        <source>worked for %1</source>
-        <translation>%1 作業</translation>
     </message>
 </context>
 <context>
@@ -5926,10 +5812,6 @@
 <context>
     <name>kodosi::TerminalView</name>
     <message>
-        <source>Terminal</source>
-        <translation>ターミナル</translation>
-    </message>
-    <message>
         <source>Terminal updates exceeded their limit. Reconnect this view.</source>
         <translation>ターミナルの更新が上限を超えました。この表示を再接続してください。</translation>
     </message>
@@ -5948,10 +5830,6 @@
 </context>
 <context>
     <name>kodosi::Workspace</name>
-    <message>
-        <source>Wait for the current operations to finish.</source>
-        <translation>実行中の処理が終わるまでお待ちください。</translation>
-    </message>
     <message>
         <source>This version of Kodosi is too old for the server. Update Kodosi.</source>
         <translation>この Kodosi のバージョンは古いため、サーバーに接続できません。Kodosi をアップデートしてください。</translation>

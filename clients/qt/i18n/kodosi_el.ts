@@ -1448,6 +1448,50 @@
         <translation>Κανόνες</translation>
     </message>
     <message>
+        <source>writing</source>
+        <translation>γράφει</translation>
+    </message>
+    <message>
+        <source>retrying</source>
+        <translation>προσπαθεί ξανά</translation>
+    </message>
+    <message>
+        <source>compacting</source>
+        <translation>συμπτύσσει τη συνομιλία</translation>
+    </message>
+    <message>
+        <source>thinking</source>
+        <translation>σκέφτεται</translation>
+    </message>
+    <message>
+        <source>Approve</source>
+        <translation>Έγκριση</translation>
+    </message>
+    <message>
+        <source>Approve, and ask before each change</source>
+        <translation>Έγκριση, με ερώτηση πριν από κάθε αλλαγή</translation>
+    </message>
+    <message>
+        <source>Approve, and allow its edits</source>
+        <translation>Έγκριση, με άδεια για τις αλλαγές του</translation>
+    </message>
+    <message>
+        <source>Approve, and use the safety check</source>
+        <translation>Έγκριση, με τον έλεγχο ασφαλείας</translation>
+    </message>
+    <message>
+        <source>Approve, and ask nothing</source>
+        <translation>Έγκριση, χωρίς ερωτήσεις</translation>
+    </message>
+    <message>
+        <source>Approve, and let helpers work alone</source>
+        <translation>Έγκριση, με βοηθούς που δουλεύουν μόνοι</translation>
+    </message>
+    <message>
+        <source>Leave plan mode</source>
+        <translation>Έξοδος από τη λειτουργία σχεδίου</translation>
+    </message>
+    <message>
         <source>Thought</source>
         <translation>Σκέψη</translation>
     </message>
@@ -1480,6 +1524,10 @@
         <translation>%1 %2</translation>
     </message>
     <message>
+        <source>%1 of %2 tokens</source>
+        <translation>%1 από %2 tokens</translation>
+    </message>
+    <message>
         <source>$</source>
         <comment>the sign of US dollars</comment>
         <translation>$</translation>
@@ -1490,6 +1538,14 @@
             <numerusform>%n απόφαση</numerusform>
             <numerusform>%n αποφάσεις</numerusform>
         </translation>
+    </message>
+    <message>
+        <source>waiting</source>
+        <translation>περιμένει</translation>
+    </message>
+    <message>
+        <source>worked for %1</source>
+        <translation>δούλεψε για %1</translation>
     </message>
 </context>
 <context>
@@ -1671,29 +1727,6 @@
     <message>
         <source>d MMMM</source>
         <translation>d MMMM</translation>
-    </message>
-</context>
-<context>
-    <name>DeepLinkRouter</name>
-    <message>
-        <source>The link is too long to open safely.</source>
-        <translation>Ο σύνδεσμος είναι πολύ μεγάλος για να ανοίξει με ασφάλεια.</translation>
-    </message>
-    <message>
-        <source>The link contains unsafe text.</source>
-        <translation>Ο σύνδεσμος περιέχει μη ασφαλές κείμενο.</translation>
-    </message>
-    <message>
-        <source>The link contains unsupported parameters.</source>
-        <translation>Ο σύνδεσμος περιέχει μη υποστηριζόμενες παραμέτρους.</translation>
-    </message>
-    <message>
-        <source>This Kodosi link is invalid or unsupported.</source>
-        <translation>Αυτός ο σύνδεσμος του Kodosi δεν είναι έγκυρος ή δεν υποστηρίζεται.</translation>
-    </message>
-    <message>
-        <source>Kodosi could not open this link.</source>
-        <translation>Το Kodosi δεν μπόρεσε να ανοίξει αυτόν τον σύνδεσμο.</translation>
     </message>
 </context>
 <context>
@@ -2794,10 +2827,6 @@
     <message>
         <source>Machines</source>
         <translation>Υπολογιστές</translation>
-    </message>
-    <message>
-        <source>Close</source>
-        <translation>Κλείσιμο</translation>
     </message>
     <message>
         <source>Waking…</source>
@@ -5162,10 +5191,6 @@
         <translation>%1: %2% σε χρήση</translation>
     </message>
     <message>
-        <source>Could not open the folder.</source>
-        <translation>Δεν ήταν δυνατό το άνοιγμα του φακέλου.</translation>
-    </message>
-    <message>
         <source>Default</source>
         <translation>Προεπιλογή</translation>
     </message>
@@ -5216,14 +5241,6 @@
         <source>%1, resets in %2</source>
         <translation>%1, ανανεώνεται σε %2</translation>
     </message>
-    <message>
-        <source>Kodosi could not ask for a new account.</source>
-        <translation>Το Kodosi δεν μπόρεσε να ζητήσει νέο λογαριασμό.</translation>
-    </message>
-    <message>
-        <source>Kodosi could not reach this computer.</source>
-        <translation>Το Kodosi δεν μπόρεσε να επικοινωνήσει με αυτόν τον υπολογιστή.</translation>
-    </message>
 </context>
 <context>
     <name>kodosi::AgentPictures</name>
@@ -5237,30 +5254,54 @@
     </message>
 </context>
 <context>
-    <name>kodosi::AppearanceModel</name>
+    <name>kodosi::Agents</name>
     <message>
-        <source>Appearance was not saved because the selected preference is invalid.</source>
-        <translation>Η εμφάνιση δεν αποθηκεύτηκε επειδή η επιλεγμένη προτίμηση δεν είναι έγκυρη.</translation>
+        <source>Shell</source>
+        <translation>Shell</translation>
     </message>
     <message>
-        <source>Motion settings could not be written. The previous choice remains active.</source>
-        <translation>Οι ρυθμίσεις κίνησης δεν αποθηκεύτηκαν. Η προηγούμενη επιλογή παραμένει ενεργή.</translation>
+        <source>None</source>
+        <translation>Καμία</translation>
     </message>
     <message>
-        <source>Text size settings could not be written. The previous choice remains active.</source>
-        <translation>Η ρύθμιση μεγέθους κειμένου δεν αποθηκεύτηκε. Η προηγούμενη επιλογή παραμένει ενεργή.</translation>
+        <source>Minimal</source>
+        <translation>Ελάχιστη</translation>
     </message>
     <message>
-        <source>App font settings could not be written. The previous choice remains active.</source>
-        <translation>Η ρύθμιση γραμματοσειράς της εφαρμογής δεν αποθηκεύτηκε. Η προηγούμενη επιλογή παραμένει ενεργή.</translation>
+        <source>Low</source>
+        <translation>Χαμηλή</translation>
     </message>
     <message>
-        <source>Title settings could not be written. The previous choice remains active.</source>
-        <translation>Η ρύθμιση τίτλου δεν αποθηκεύτηκε. Η προηγούμενη επιλογή παραμένει ενεργή.</translation>
+        <source>Medium</source>
+        <translation>Μέτρια</translation>
     </message>
     <message>
-        <source>Appearance settings could not be written. The previous preference remains active.</source>
-        <translation>Οι ρυθμίσεις εμφάνισης δεν αποθηκεύτηκαν. Η προηγούμενη προτίμηση παραμένει ενεργή.</translation>
+        <source>High</source>
+        <translation>Υψηλή</translation>
+    </message>
+    <message>
+        <source>Extra high</source>
+        <translation>Πολύ υψηλή</translation>
+    </message>
+    <message>
+        <source>Max</source>
+        <translation>Μέγιστη</translation>
+    </message>
+    <message>
+        <source>Works in the chat, in a separate conversation.</source>
+        <translation>Δουλεύει στη συνομιλία, σε ξεχωριστή συζήτηση.</translation>
+    </message>
+    <message>
+        <source>Its own app runs in the terminal.</source>
+        <translation>Η δική του εφαρμογή τρέχει στο τερματικό.</translation>
+    </message>
+    <message>
+        <source>You can switch to the terminal at any time.</source>
+        <translation>Μπορείτε να περάσετε στο τερματικό οποιαδήποτε στιγμή.</translation>
+    </message>
+    <message>
+        <source>You can switch to the chat at any time.</source>
+        <translation>Μπορείτε να περάσετε στη συνομιλία οποιαδήποτε στιγμή.</translation>
     </message>
 </context>
 <context>
@@ -5288,10 +5329,6 @@
             <numerusform>Η προηγούμενη έκδοση του Kodosi τρέχει ακόμη %n συνεδρίες στο παρασκήνιο. Κάντε επανεκκίνηση για να χρησιμοποιήσετε την ενημέρωση. Οι συνεδρίες της θα κλείσουν.</numerusform>
         </translation>
     </message>
-    <message>
-        <source>Kodosi could not start.</source>
-        <translation>Το Kodosi δεν μπόρεσε να ξεκινήσει.</translation>
-    </message>
 </context>
 <context>
     <name>kodosi::BrowserSettingsModel</name>
@@ -5312,7 +5349,7 @@
     </message>
 </context>
 <context>
-    <name>kodosi::CanvasModel</name>
+    <name>kodosi::CanvasFiles</name>
     <message>
         <source>This item kept changing while Kodosi read it.</source>
         <translation>Αυτό το στοιχείο άλλαζε συνεχώς όσο το διάβαζε το Kodosi.</translation>
@@ -5323,22 +5360,33 @@
     </message>
 </context>
 <context>
+    <name>kodosi::CommandSink</name>
+    <message>
+        <source>Command</source>
+        <translation>Εντολή</translation>
+    </message>
+    <message>
+        <source>Kodosi is not ready.</source>
+        <translation>Το Kodosi δεν είναι έτοιμο.</translation>
+    </message>
+    <message>
+        <source>The command is too large.</source>
+        <translation>Η εντολή είναι πολύ μεγάλη.</translation>
+    </message>
+    <message>
+        <source>Wait for the current operations to finish.</source>
+        <translation>Περιμένετε να ολοκληρωθούν οι τρέχουσες ενέργειες.</translation>
+    </message>
+    <message>
+        <source>%1 failed (%2).</source>
+        <translation>%1: απέτυχε (%2).</translation>
+    </message>
+</context>
+<context>
     <name>kodosi::ConversationHistoryModel</name>
-    <message>
-        <source>Choose a conversation from this folder.</source>
-        <translation>Επιλέξτε μια συζήτηση από αυτόν τον φάκελο.</translation>
-    </message>
-    <message>
-        <source>The provider returned an unexpected response.</source>
-        <translation>Ο πάροχος επέστρεψε μια απρόσμενη απάντηση.</translation>
-    </message>
     <message>
         <source>The conversation list reached its display limit.</source>
         <translation>Η λίστα συζητήσεων έφτασε το όριο εμφάνισης.</translation>
-    </message>
-    <message>
-        <source>A conversation did not match this folder.</source>
-        <translation>Μια συζήτηση δεν αντιστοιχούσε σε αυτόν τον φάκελο.</translation>
     </message>
 </context>
 <context>
@@ -5398,58 +5446,6 @@
 </context>
 <context>
     <name>kodosi::DesktopSettings</name>
-    <message>
-        <source>Shell</source>
-        <translation>Shell</translation>
-    </message>
-    <message>
-        <source>None</source>
-        <translation>Καμία</translation>
-    </message>
-    <message>
-        <source>Minimal</source>
-        <translation>Ελάχιστη</translation>
-    </message>
-    <message>
-        <source>Low</source>
-        <translation>Χαμηλή</translation>
-    </message>
-    <message>
-        <source>Medium</source>
-        <translation>Μέτρια</translation>
-    </message>
-    <message>
-        <source>High</source>
-        <translation>Υψηλή</translation>
-    </message>
-    <message>
-        <source>Extra high</source>
-        <translation>Πολύ υψηλή</translation>
-    </message>
-    <message>
-        <source>Max</source>
-        <translation>Μέγιστη</translation>
-    </message>
-    <message>
-        <source>Works in the chat, in a separate conversation.</source>
-        <translation>Δουλεύει στη συνομιλία, σε ξεχωριστή συζήτηση.</translation>
-    </message>
-    <message>
-        <source>Its own app runs in the terminal.</source>
-        <translation>Η δική του εφαρμογή τρέχει στο τερματικό.</translation>
-    </message>
-    <message>
-        <source>You can switch to the terminal at any time.</source>
-        <translation>Μπορείτε να περάσετε στο τερματικό οποιαδήποτε στιγμή.</translation>
-    </message>
-    <message>
-        <source>You can switch to the chat at any time.</source>
-        <translation>Μπορείτε να περάσετε στη συνομιλία οποιαδήποτε στιγμή.</translation>
-    </message>
-    <message>
-        <source>Choose valid terminal settings.</source>
-        <translation>Επιλέξτε έγκυρες ρυθμίσεις τερματικού.</translation>
-    </message>
     <message>
         <source>Kodosi could not save its settings.</source>
         <translation>Το Kodosi δεν μπόρεσε να αποθηκεύσει τις ρυθμίσεις του.</translation>
@@ -5574,17 +5570,6 @@
         <source>Use a name of 1 to 128 UTF-8 bytes.</source>
         <translation>Χρησιμοποιήστε όνομα από 1 έως 128 byte UTF-8.</translation>
     </message>
-    <message>
-        <source>Kodosi could not ask for the repositories.</source>
-        <translation>Το Kodosi δεν μπόρεσε να ζητήσει τα αποθετήρια.</translation>
-    </message>
-</context>
-<context>
-    <name>kodosi::ProviderFilesModel</name>
-    <message>
-        <source>The provider returned an unexpected response.</source>
-        <translation>Ο πάροχος επέστρεψε μια απρόσμενη απάντηση.</translation>
-    </message>
 </context>
 <context>
     <name>kodosi::RuntimeBridge</name>
@@ -5595,14 +5580,6 @@
     <message>
         <source>Kodosi is still starting.</source>
         <translation>Το Kodosi ξεκινά ακόμη.</translation>
-    </message>
-    <message>
-        <source>The command is too large.</source>
-        <translation>Η εντολή είναι πολύ μεγάλη.</translation>
-    </message>
-    <message>
-        <source>Command</source>
-        <translation>Εντολή</translation>
     </message>
     <message>
         <source>Terminal connection</source>
@@ -5617,28 +5594,12 @@
         <translation>Αποσύνδεση τερματικού</translation>
     </message>
     <message>
-        <source>The session subscription is invalid.</source>
-        <translation>Η συνδρομή συνεδρίας δεν είναι έγκυρη.</translation>
-    </message>
-    <message>
-        <source>The terminal input target is invalid.</source>
-        <translation>Ο στόχος εισόδου του τερματικού δεν είναι έγκυρος.</translation>
-    </message>
-    <message>
         <source>Terminal input</source>
         <translation>Είσοδος τερματικού</translation>
     </message>
     <message>
-        <source>Kodosi is not ready.</source>
-        <translation>Το Kodosi δεν είναι έτοιμο.</translation>
-    </message>
-    <message>
         <source>Kodosi could not start.</source>
         <translation>Το Kodosi δεν μπόρεσε να ξεκινήσει.</translation>
-    </message>
-    <message>
-        <source>%1 failed (%2).</source>
-        <translation>%1: απέτυχε (%2).</translation>
     </message>
     <message>
         <source>Kodosi cannot tell if that worked. Check before you try again.</source>
@@ -5648,10 +5609,6 @@
 <context>
     <name>kodosi::SessionActionsModel</name>
     <message>
-        <source>The session link is invalid.</source>
-        <translation>Ο σύνδεσμος συνεδρίας δεν είναι έγκυρος.</translation>
-    </message>
-    <message>
         <source>This session is no longer available.</source>
         <translation>Αυτή η συνεδρία δεν είναι πλέον διαθέσιμη.</translation>
     </message>
@@ -5660,24 +5617,12 @@
         <translation>Χρησιμοποιήστε όνομα από 1 έως 128 byte UTF-8.</translation>
     </message>
     <message>
-        <source>Choose a supported provider.</source>
-        <translation>Επιλέξτε έναν υποστηριζόμενο πάροχο.</translation>
-    </message>
-    <message>
         <source>You cannot do this in the selected session.</source>
         <translation>Δεν μπορείτε να το κάνετε αυτό στην επιλεγμένη συνεδρία.</translation>
     </message>
     <message>
         <source>Sign in before you share a session.</source>
         <translation>Συνδεθείτε πριν μοιραστείτε μια συνεδρία.</translation>
-    </message>
-    <message>
-        <source>Too many session links wait to open.</source>
-        <translation>Πάρα πολλοί σύνδεσμοι συνεδριών περιμένουν να ανοίξουν.</translation>
-    </message>
-    <message>
-        <source>Sign in to open the linked session.</source>
-        <translation>Συνδεθείτε για να ανοίξετε τη συνεδρία του συνδέσμου.</translation>
     </message>
 </context>
 <context>
@@ -5737,65 +5682,6 @@
     <message>
         <source>%1 is offline</source>
         <translation>%1: εκτός σύνδεσης</translation>
-    </message>
-</context>
-<context>
-    <name>kodosi::SessionChat</name>
-    <message>
-        <source>Approve</source>
-        <translation>Έγκριση</translation>
-    </message>
-    <message>
-        <source>Approve, and ask before each change</source>
-        <translation>Έγκριση, με ερώτηση πριν από κάθε αλλαγή</translation>
-    </message>
-    <message>
-        <source>Approve, and allow its edits</source>
-        <translation>Έγκριση, με άδεια για τις αλλαγές του</translation>
-    </message>
-    <message>
-        <source>Approve, and use the safety check</source>
-        <translation>Έγκριση, με τον έλεγχο ασφαλείας</translation>
-    </message>
-    <message>
-        <source>Approve, and ask nothing</source>
-        <translation>Έγκριση, χωρίς ερωτήσεις</translation>
-    </message>
-    <message>
-        <source>Approve, and let helpers work alone</source>
-        <translation>Έγκριση, με βοηθούς που δουλεύουν μόνοι</translation>
-    </message>
-    <message>
-        <source>Leave plan mode</source>
-        <translation>Έξοδος από τη λειτουργία σχεδίου</translation>
-    </message>
-    <message>
-        <source>writing</source>
-        <translation>γράφει</translation>
-    </message>
-    <message>
-        <source>waiting</source>
-        <translation>περιμένει</translation>
-    </message>
-    <message>
-        <source>retrying</source>
-        <translation>προσπαθεί ξανά</translation>
-    </message>
-    <message>
-        <source>compacting</source>
-        <translation>συμπτύσσει τη συνομιλία</translation>
-    </message>
-    <message>
-        <source>thinking</source>
-        <translation>σκέφτεται</translation>
-    </message>
-    <message>
-        <source>%1 of %2 tokens</source>
-        <translation>%1 από %2 tokens</translation>
-    </message>
-    <message>
-        <source>worked for %1</source>
-        <translation>δούλεψε για %1</translation>
     </message>
 </context>
 <context>
@@ -5959,10 +5845,6 @@
 <context>
     <name>kodosi::TerminalView</name>
     <message>
-        <source>Terminal</source>
-        <translation>Τερματικό</translation>
-    </message>
-    <message>
         <source>Terminal updates exceeded their limit. Reconnect this view.</source>
         <translation>Οι ενημερώσεις τερματικού ξεπέρασαν το όριό τους. Συνδέστε ξανά αυτή την προβολή.</translation>
     </message>
@@ -5981,10 +5863,6 @@
 </context>
 <context>
     <name>kodosi::Workspace</name>
-    <message>
-        <source>Wait for the current operations to finish.</source>
-        <translation>Περιμένετε να ολοκληρωθούν οι τρέχουσες ενέργειες.</translation>
-    </message>
     <message>
         <source>This version of Kodosi is too old for the server. Update Kodosi.</source>
         <translation>Αυτή η έκδοση του Kodosi είναι πολύ παλιά για τον διακομιστή. Ενημερώστε το Kodosi.</translation>
