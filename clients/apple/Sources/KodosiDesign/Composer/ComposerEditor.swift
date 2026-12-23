@@ -166,6 +166,7 @@
         private var block: CommandCaret?
         var onFocusChange: ((Bool) -> Void)?
         weak var attachments: DraftAttachments?
+        weak var chat: SessionChat?
         private(set) var keyModifiers: NSEvent.ModifierFlags = []
 
         override public func keyDown(with event: NSEvent) {
@@ -176,8 +177,9 @@
             super.keyDown(with: event)
         }
 
-        public func acceptsInput(for draft: DraftAttachments) -> Bool {
-            ownsKeyboard && attachments === draft
+        /// What a person types now goes into the box of this chat.
+        public func types(in chat: SessionChat) -> Bool {
+            ownsKeyboard && self.chat === chat
         }
 
         var ownsKeyboard: Bool {

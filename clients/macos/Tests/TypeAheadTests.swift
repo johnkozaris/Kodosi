@@ -52,6 +52,14 @@ struct TypeAheadTests {
         #expect(String(ahead.arrive(at: "a")) == "ls\r")
     }
 
+    @Test func `an answer that was typed blindly never goes in, nor does its end`() {
+        ahead.hold(for: "a")
+        #expect(type("ye", at: 0).isEmpty)
+        #expect(ahead.arrive(at: "a", takes: false).isEmpty)
+        #expect(type("s\r", at: 0.2).isEmpty)
+        #expect(type("no\r", at: 0.5) == "no\r")
+    }
+
     @Test func `a person who starts again after a while is heard`() {
         ahead.hold(for: "a")
         #expect(type("ec", at: 0).isEmpty)

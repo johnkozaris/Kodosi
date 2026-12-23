@@ -191,16 +191,25 @@ final class SessionController {
         presses += 1
     }
 
-    /// Types what waited for the session.
+    /// Types what waited for the session. Words that were typed blindly never answer a question.
     func takeHeldKeys() {
-        type(typeAhead.arrive(at: sessionId))
+        let takes = session?.shownFace != .chat || store.chats.chat(sessionId).canWriteMessage
+        type(typeAhead.arrive(at: sessionId, takes: takes))
     }
 
     func type(_ keys: [HeldKey]) {
         guard let session, !keys.isEmpty else { return }
         if session.shownFace == .chat {
             let chat = store.chats.chat(sessionId)
-            if chat.canWriteMessage { chat.draft += keys.words }
+            for key in keys where chat.canCompose {
+                switch key {
+                case let .text(text): chat.draft += text
+                case .press(.keyboardDeleteOrBackspace, _): _ = chat.draft.popLast()
+                // The box opens the menu that a command stands for. The agent never gets it.
+                case .press(.keyboardReturnOrEnter, _): if chat.control(of: chat.draft) == nil { chat.submit() }
+                case .press: break
+                }
+            }
         } else if canType, let renderer = terminal?.renderer {
             focusTerminal()
             for key in keys {

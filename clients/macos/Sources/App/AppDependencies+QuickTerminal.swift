@@ -27,7 +27,7 @@ extension AppDependencies {
             show(stageFullMessage)
             return
         }
-        typeAhead.hold(for: started)
+        holdKeys(for: started, .moved)
         startsQuickTerminal = true
         let directory = quickFolder
         Task { [weak self] in

@@ -132,6 +132,7 @@
             view.isEditable = editable
             view.isSelectable = usable
             view.attachments = style == .message && usable && context.environment.onScreen ? context.environment.composerAttachments : nil
+            view.chat = style == .message ? chat : nil
             view.setAccessibilityIdentifier(identifier)
             view.setAccessibilityLabel(accessibilityLabelText ?? placeholder)
             view.setAccessibilityPlaceholderValue(placeholder)

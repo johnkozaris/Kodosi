@@ -296,8 +296,9 @@
         private let onFocus: () -> Void
         private let onFocusChange: (Bool) -> Void
 
-        /// A new `focusRequest` asks for the keyboard again, though the terminal was to have it already. `takesFocus` is
-        /// false while the person writes somewhere else. A click still gives the terminal the keyboard.
+        /// A new `focusRequest` asks for the keyboard again, though the terminal was to have it already, and `onFocusChange`
+        /// answers each one that it got. `takesFocus` is false while the person writes somewhere else. A click still gives the
+        /// terminal the keyboard.
         public init(
             session: TerminalRendererSession, sessionName: String, accessibilityIdentifier: String,
             shouldFocus: Bool, focusRequest: Int, takesFocus: Bool, allowsFocus: Bool, allowsInput: Bool,
@@ -433,6 +434,8 @@
                 if shouldFocus, view.takesFocus, view.canSynchronizeRequestedFocus {
                     if window.firstResponder !== view {
                         window.makeFirstResponder(view)
+                    } else {
+                        onFocusChange(true)
                     }
                 } else if window.firstResponder === view {
                     window.makeFirstResponder(nil)

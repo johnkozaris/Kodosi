@@ -58,9 +58,10 @@ public final class TypeAhead<Key> {
         return lost
     }
 
-    /// The session can take keys now. Answers with those that it gets first.
-    public func arrive(at session: String) -> [Key] {
+    /// The session has the keyboard now. Answers with the keys that it gets first, unless it must not get them.
+    public func arrive(at session: String, takes: Bool = true) -> [Key] {
         guard self.session == session else { return [] }
+        if !takes { giveUp() }
         if line?.lost == true {
             arrived = true
             keys = nil

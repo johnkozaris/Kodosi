@@ -2,6 +2,7 @@ import AppKit
 import Foundation
 import KodosiBridge
 @testable import KodosiDesktopCore
+@testable import KodosiTerminalSessions
 import Testing
 
 private func testApp(prefix: String) throws -> AppDependencies {
@@ -223,6 +224,21 @@ private func `a late remote open cannot take the stage back from a newer choice`
     let pending = account.deviceRequests.map(labels.request)
     #expect(enrolled[0] == String(localized: "This Mac"))
     #expect(Set(enrolled + pending).count == 5)
+}
+
+@Test func `keys wait after a pick until the session has the keyboard, but not after a click in a tile that is there`() throws {
+    let app = try testApp(prefix: "PickedKeys")
+    defer { app.shutdown() }
+    app.commands.transport = { _ in 0 }
+    try app.receive(runtimeEvent("auth.ready", fields: ["userId": "owner"]))
+    let id = "01992e43-53db-7040-8e02-f6ebf4149f01"
+    try app.receive(sessionsSnapshot(id))
+    app.sessions.live.terminal(of: id).state = .rendered
+    app.workbench.showSession(id)
+    #expect(app.typeAhead.session == id)
+    app.typeAhead.drop()
+    app.workbench.selectSession(id, inTile: true)
+    #expect(app.typeAhead.session == nil)
 }
 
 @Test func `keys in the notes window close it or go to the workbench, and never act on a session behind it`() throws {

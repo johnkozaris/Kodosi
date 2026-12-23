@@ -27,8 +27,7 @@ navigation:
 - In landscape on iPhone, actions and suggestions sit beside the draft so the keyboard leaves
   room for two lines. Longer drafts scroll inside the field. A first prompt keeps its line
   breaks; only Start launches the agent.
-- With a hardware keyboard, what a person types while a session opens waits for it, as on the Mac. In a
-  chat it goes into the message box, and Return sends it only once the person has seen the chat.
+- With a hardware keyboard, what a person types while a session opens waits for it, as on the Mac.
 - Haptics fire when one of your sessions starts waiting or finishes, and when you send a message.
 - The chat mic shows a live level, Cancel and Done. While listening, show the draft above
   these controls and dim provisional words. Send returns when the mic stops.

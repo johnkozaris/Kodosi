@@ -129,6 +129,15 @@ enum AppShortcut: String, CaseIterable, Identifiable {
         }
     }
 
+    /// The keyboard goes to another session with it, so the very next key is for that one.
+    var picksSession: Bool {
+        switch self {
+        case .previousTerminal, .nextTerminal, .numberedTerminal, .leftTerminal, .rightTerminal, .upTerminal, .downTerminal,
+             .sameAgent, .quickTerminal: true
+        default: false
+        }
+    }
+
     /// A command that opens a sheet or a new session over what is there.
     var opensOver: Bool {
         switch self {

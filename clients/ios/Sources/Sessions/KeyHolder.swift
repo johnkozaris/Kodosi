@@ -10,20 +10,8 @@ enum HeldKey {
     fileprivate var endsLine: Bool {
         switch self {
         case .press(.keyboardReturnOrEnter, _), .press(.keyboardEscape, _): true
+        case let .press(.keyboardC, modifiers): modifiers.contains(.control)
         default: false
-        }
-    }
-}
-
-extension [HeldKey] {
-    /// The keys as words for a message. A Return does not send it, because the person has not seen the chat yet.
-    var words: String {
-        reduce(into: "") { words, key in
-            switch key {
-            case let .text(text): words += text
-            case .press(.keyboardDeleteOrBackspace, _): _ = words.popLast()
-            case .press: break
-            }
         }
     }
 }

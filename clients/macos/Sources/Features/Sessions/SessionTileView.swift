@@ -162,13 +162,7 @@ struct SessionTileView: View, Equatable {
         guard chatInteractive else { return }
         deps.workbench.keyboard.stopWriting()
         if !projectEmbedded, !isSelected { select() }
-        let chat = deps.chats.chat(session.id)
-        let message = chat.replyTarget
-        let draft = chat.attachments
-        deps.giveHeldKeys(to: session.id) { target in
-            chat.canWriteMessage && chat.replyTarget == message && chat.attachments === draft
-                && (target as? ComposerTextView)?.acceptsInput(for: draft) == true
-        }
+        deps.giveHeldKeys(to: session.id)
     }
 
     private func openSession(_ id: String) {
@@ -224,7 +218,7 @@ struct SessionTileView: View, Equatable {
             } onFocusChange: { focused in
                 if focused, session.canControl {
                     live.focus(by: surfaceId)
-                    deps.giveHeldKeys(to: session.id, accepts: live.renderer.acceptsInput(from:))
+                    deps.giveHeldKeys(to: session.id)
                 } else {
                     live.unfocus(by: surfaceId)
                 }
@@ -273,7 +267,7 @@ struct SessionTileView: View, Equatable {
     }
 
     private func select() {
-        deps.workbench.selectSession(session.id)
+        deps.workbench.selectSession(session.id, inTile: true)
     }
 
     private func closeSession() {
