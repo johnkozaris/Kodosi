@@ -72,10 +72,7 @@ impl Runtime {
 
     pub(super) fn on_screen(&self) -> bool {
         !self.network.inner.link.in_background()
-            && self
-                .visible
-                .values()
-                .any(|shown| shown.on_screen && !shown.lifetime.is_cancelled())
+            && self.views.shown().any(|(_, shown)| shown.on_screen)
     }
 
     fn detailed_computers(&self) -> Option<BTreeSet<String>> {
@@ -87,7 +84,7 @@ impl Runtime {
             self.remotes
                 .iter()
                 .filter(|(id, remote)| {
-                    self.owns(&remote.listed) && remote.listed.online && !self.streams(**id)
+                    self.owns(&remote.listed) && remote.listed.online && !self.views.streams(**id)
                 })
                 .map(|(_, remote)| remote.listed.host_device_id.clone())
                 .filter(|host| *host != identity.device_id)
@@ -142,12 +139,12 @@ impl Runtime {
             .filter(|(id, remote)| {
                 self.owns(&remote.listed)
                     && remote.listed.host_device_id == device
-                    && !self.streams(**id)
+                    && !self.views.streams(**id)
             })
             .map(|(id, _)| *id)
             .collect::<Vec<_>>();
         for id in ids {
-            let viewed = self.remote(id).is_some();
+            let viewed = self.views.session(id).is_some();
             let detail = told.remove(&id);
             let Some(remote) = self.remotes.get_mut(&id) else {
                 continue;

@@ -71,9 +71,8 @@ impl Runtime {
 
     pub(super) fn unsent_message(&mut self, pipe: Uuid, conversation: &str) -> ChatDraft {
         self.pipes
-            .get(&pipe)
-            .map(|kept| kept.session.to_string())
-            .and_then(|session| self.unsent_in(&session, conversation))
+            .session(pipe)
+            .and_then(|session| self.unsent_in(&session.to_string(), conversation))
             .unwrap_or_default()
     }
 

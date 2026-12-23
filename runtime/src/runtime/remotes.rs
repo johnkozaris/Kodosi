@@ -7,7 +7,7 @@ use std::{
 
 use uuid::Uuid;
 
-use super::{Runtime, remote_views::View, session_change::apply};
+use super::{Runtime, session_change::apply, views::View};
 use crate::{
     Command, Error, EventBody, Result,
     network::{RemoteSession, TerminalNotice, TerminalStatus},
@@ -58,7 +58,7 @@ impl Runtime {
             .filter(|remote| remote.online && !self.host_online(remote.id))
             .map(|remote| remote.id)
             .collect::<Vec<_>>();
-        self.reconcile_views(&desired);
+        self.forget_outdated_views(&desired);
         let known = &self.remotes;
         self.inputs.retain(|id| {
             known
@@ -97,7 +97,7 @@ impl Runtime {
             .map(|(id, before, listed)| (id, Remote::new(listed, before)))
             .collect();
         for id in returned {
-            self.reconnect_now(id);
+            self.views.retry_now(id);
         }
         self.publish_catalog();
         self.started_remotes();
@@ -151,7 +151,7 @@ impl Runtime {
         }
         self.started_remotes();
         if returned {
-            self.reconnect_now(id);
+            self.views.retry_now(id);
         }
         self.publish_catalog();
     }
@@ -168,7 +168,7 @@ impl Runtime {
     pub(super) fn remote_status(&self, id: Uuid, online: bool) -> SessionStatus {
         if !online {
             SessionStatus::Offline
-        } else if self.recovering(id) {
+        } else if self.views.recovers(id) {
             SessionStatus::Reconnecting
         } else {
             SessionStatus::Running
@@ -216,7 +216,7 @@ impl Runtime {
 
     pub(super) fn remote_entry(&self, remote: &Remote) -> SessionEntry {
         let listed = &remote.listed;
-        let view = self.views.get(&listed.id);
+        let view = self.views.get(listed.id);
         let streaming = view.filter(|view| view.streaming().is_some());
         let mut entry = SessionEntry {
             id: listed.id.to_string(),
@@ -229,7 +229,7 @@ impl Runtime {
             host_name: Some(listed.host_name.clone()),
             is_owner: self.owns(listed),
             status: self.remote_status(listed.id, listed.online),
-            connection_state: self.remote_state(listed.id),
+            connection_state: self.views.state(listed.id),
             stalled: streaming.is_some_and(|view| view.stalled),
             direct: streaming.is_some_and(|view| view.direct),
             hidden: listed.hidden && !listed.online,
@@ -250,8 +250,8 @@ impl Runtime {
     /// what runs there, and the last title stays only with its program.
     fn present_record(&self, remote: &Remote) -> TerminalMetadata {
         let Remote { listed, record, .. } = remote;
-        let view = self.views.get(&listed.id);
-        let viewed = self.remote(listed.id).is_some();
+        let view = self.views.get(listed.id);
+        let viewed = self.views.session(listed.id).is_some();
         let mut record = record.clone();
         if view.is_none_or(View::rests) {
             let shared = listed.status.as_ref().filter(|_| listed.online);

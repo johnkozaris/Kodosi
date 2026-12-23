@@ -237,7 +237,7 @@ impl Runtime {
             runtime.here.power.sleeping = false;
             runtime.here.power.slept = slept;
             runtime.network.resume();
-            runtime.retry_views_now();
+            runtime.views.retry_all_now();
         });
         Ok(())
     }

@@ -323,10 +323,8 @@ impl Runtime {
     }
 
     pub(super) fn sender(&self, from: Option<Uuid>, agent: Option<&str>) -> relay::Sender {
-        let person = self
-            .person
-            .clone()
-            .unwrap_or_else(|| relay::LOCAL_PERSON.to_owned());
+        let person = self.sign_in.person().unwrap_or(relay::LOCAL_PERSON);
+        let person = person.to_owned();
         let agent = agent.map(str::to_owned).or_else(|| {
             let program = self.here.local.get(&from?)?.entry.program.as_deref()?;
             crate::agents::Agent::named(program).map(|agent| agent.label().to_owned())

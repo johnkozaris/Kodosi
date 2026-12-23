@@ -1,6 +1,6 @@
 //! The documents, chats and videos of a session that an app has open.
 
-use std::time::Duration;
+use std::{collections::HashMap, path::Path, time::Duration};
 
 use tokio::sync::{mpsc, oneshot};
 use tokio::time::Instant;
@@ -18,17 +18,142 @@ use crate::{
 
 mod delivery;
 mod messages;
+mod pictures;
 mod video;
 
 use delivery::{ChatReader, Delivery, News};
-pub(super) use messages::Unanswered;
+use messages::Unanswered;
+use pictures::Coming;
+pub(super) use pictures::forget_all as forget_pictures;
 use video::{Outlet, Video};
 
 const MOST_PIPES: usize = 32;
 const LONGEST_WAIT: Duration = Duration::from_secs(30);
 
-pub(super) struct Kept {
-    pub(super) session: Uuid,
+/// What the apps have open of sessions, and what is on its way over that.
+pub(super) struct Pipes {
+    open: HashMap<Uuid, Kept>,
+    messages: HashMap<String, Unanswered>,
+    pictures: Coming,
+}
+
+impl Pipes {
+    pub(super) fn new(data_root: &Path) -> Self {
+        Self {
+            open: HashMap::new(),
+            messages: HashMap::new(),
+            pictures: Coming::new(data_root),
+        }
+    }
+
+    /// The session that a pipe belongs to.
+    pub(super) fn session(&self, pipe: Uuid) -> Option<Uuid> {
+        self.open.get(&pipe).map(|kept| kept.session)
+    }
+
+    pub(super) fn close(&mut self, pipe: Uuid) {
+        self.open.remove(&pipe);
+    }
+
+    fn forget_left(&mut self) {
+        self.open.retain(|_, kept| !kept.lifetime.is_cancelled());
+    }
+
+    fn carries(&self, pipe: Uuid, attempt: Uuid) -> bool {
+        self.open
+            .get(&pipe)
+            .is_some_and(|kept| kept.carries(attempt))
+    }
+
+    /// Takes a part of a frame. The last part sends the frame.
+    pub(super) fn send(&mut self, pipe: Uuid, more: bool, data: &str, scope: &Scope) -> Result<()> {
+        let kept = self.open.get_mut(&pipe).ok_or(Error::NotFound)?;
+        kept.within_frame = more;
+        let State::Open {
+            sender,
+            filling,
+            skipping,
+            ..
+        } = &mut kept.state
+        else {
+            return Ok(());
+        };
+        if *skipping {
+            *skipping = more;
+            return Ok(());
+        }
+        let failure =
+            match crate::canvas::append_part(data, filling, crate::canvas::MOST_PIPE_FRAME) {
+                Err(base64::DecodeSliceError::DecodeError(_)) => {
+                    Error::Invalid("The document part is not valid.".to_owned())
+                }
+                Err(base64::DecodeSliceError::OutputSliceTooSmall) => {
+                    Error::Invalid("The document frame is too long.".to_owned())
+                }
+                Ok(()) if more || sender.try_send(std::mem::take(filling)).is_ok() => {
+                    return Ok(());
+                }
+                Ok(()) => Error::Busy,
+            };
+        kept.wait(true);
+        kept.fall(None, scope);
+        Err(failure)
+    }
+
+    fn watch(&mut self, pipe: Uuid) -> Result<VideoWatch> {
+        self.forget_left();
+        let kept = self.open.get(&pipe).ok_or(Error::NotFound)?;
+        if !shows_video(&kept.key) {
+            return Err(Error::Invalid("The pipe shows no video.".to_owned()));
+        }
+        let (shown, shown_here) = mpsc::channel(SHOWN_QUEUE);
+        let (took_here, took) = mpsc::channel(TOOK_QUEUE);
+        kept.tell(News::Watch(Outlet { shown, took }));
+        Ok(VideoWatch {
+            shown: shown_here,
+            took: took_here,
+        })
+    }
+
+    pub(super) fn reopen(&mut self, scope: &Scope) {
+        for kept in self.open.values_mut() {
+            kept.wait(false);
+            kept.told = Told::Nothing;
+            kept.fall(None, scope);
+        }
+    }
+
+    pub(super) fn ended(&mut self, pipe: Uuid, attempt: Uuid, carried: bool) {
+        if let Some(kept) = self.open.get_mut(&pipe)
+            && kept.carries(attempt)
+        {
+            kept.wait(!carried);
+        }
+    }
+
+    pub(super) fn due(&self) -> Option<Instant> {
+        self.open
+            .values()
+            .filter_map(|kept| match kept.state {
+                State::Waiting {
+                    at,
+                    for_terminal: false,
+                } => Some(at),
+                _ => None,
+            })
+            .chain(self.messages.values().map(|message| message.until))
+            .min()
+    }
+
+    #[cfg(test)]
+    pub(super) fn opens(&self) -> bool {
+        let opening = |kept: &Kept| matches!(kept.state, State::Opening(_));
+        self.open.values().any(opening)
+    }
+}
+
+struct Kept {
+    session: Uuid,
     key: String,
     consumer: Uuid,
     lifetime: CancellationToken,
@@ -62,11 +187,6 @@ enum State {
 }
 
 impl Kept {
-    #[cfg(test)]
-    pub(super) fn opens(&self) -> bool {
-        matches!(self.state, State::Opening(_))
-    }
-
     fn tell(&self, news: News) {
         drop(self.news.send(news));
     }
@@ -134,11 +254,11 @@ impl Runtime {
         if !self.listed(&session) {
             return Err(Error::NotFound);
         }
-        self.prune_pipes();
-        if self.pipes.contains_key(&pipe) {
+        self.pipes.forget_left();
+        if self.pipes.open.contains_key(&pipe) {
             return Err(Error::Invalid("The pipe is already open.".to_owned()));
         }
-        if self.pipes.len() >= MOST_PIPES {
+        if self.pipes.open.len() >= MOST_PIPES {
             tracing::warn!(
                 pipes = MOST_PIPES,
                 "the host keeps the most documents open, so a view waits"
@@ -171,7 +291,7 @@ impl Runtime {
             }
             .run(closed),
         );
-        self.pipes.insert(
+        self.pipes.open.insert(
             pipe,
             Kept {
                 session,
@@ -193,91 +313,21 @@ impl Runtime {
         Ok(())
     }
 
-    pub(super) fn send_to_document(&mut self, pipe: Uuid, more: bool, data: &str) -> Result<()> {
-        let scope = self.scope.clone();
-        let kept = self.pipes.get_mut(&pipe).ok_or(Error::NotFound)?;
-        kept.within_frame = more;
-        let State::Open {
-            sender,
-            filling,
-            skipping,
-            ..
-        } = &mut kept.state
-        else {
-            return Ok(());
-        };
-        if *skipping {
-            *skipping = more;
-            return Ok(());
-        }
-        let failure =
-            match crate::canvas::append_part(data, filling, crate::canvas::MOST_PIPE_FRAME) {
-                Err(base64::DecodeSliceError::DecodeError(_)) => {
-                    Error::Invalid("The document part is not valid.".to_owned())
-                }
-                Err(base64::DecodeSliceError::OutputSliceTooSmall) => {
-                    Error::Invalid("The document frame is too long.".to_owned())
-                }
-                Ok(()) if more || sender.try_send(std::mem::take(filling)).is_ok() => {
-                    return Ok(());
-                }
-                Ok(()) => Error::Busy,
-            };
-        kept.wait(true);
-        kept.fall(None, &scope);
-        Err(failure)
-    }
-
-    pub(super) fn carries(&self, pipe: Uuid, attempt: Uuid) -> bool {
-        self.pipes
-            .get(&pipe)
-            .is_some_and(|kept| kept.carries(attempt))
-    }
-
     pub(super) fn watch_video(&mut self, pipe: Uuid, reply: oneshot::Sender<Result<VideoWatch>>) {
-        self.prune_pipes();
-        let watch = match self.pipes.get(&pipe) {
-            None => Err(Error::NotFound),
-            Some(kept) if !shows_video(&kept.key) => {
-                Err(Error::Invalid("The pipe shows no video.".to_owned()))
-            }
-            Some(kept) => {
-                let (shown, shown_here) = mpsc::channel(SHOWN_QUEUE);
-                let (took_here, took) = mpsc::channel(TOOK_QUEUE);
-                kept.tell(News::Watch(Outlet { shown, took }));
-                Ok(VideoWatch {
-                    shown: shown_here,
-                    took: took_here,
-                })
-            }
-        };
-        drop(reply.send(watch));
-    }
-
-    pub(super) fn prune_pipes(&mut self) {
-        self.pipes.retain(|_, kept| !kept.lifetime.is_cancelled());
-    }
-
-    pub(super) fn reopen_pipes(&mut self) {
-        let scope = self.scope.clone();
-        for kept in self.pipes.values_mut() {
-            kept.wait(false);
-            kept.told = Told::Nothing;
-            kept.fall(None, &scope);
-        }
+        drop(reply.send(self.pipes.watch(pipe)));
     }
 
     pub(super) fn keep_pipes(&mut self) {
-        self.prune_pipes();
+        self.pipes.forget_left();
         let scope = self.scope.clone();
         let now = Instant::now();
-        let pipes = self.pipes.keys().copied().collect::<Vec<_>>();
+        let pipes = self.pipes.open.keys().copied().collect::<Vec<_>>();
         for pipe in pipes {
-            let Some(session) = self.pipes.get(&pipe).map(|kept| kept.session) else {
+            let Some(session) = self.pipes.open.get(&pipe).map(|kept| kept.session) else {
                 continue;
             };
             if !self.listed(&session) {
-                if let Some(kept) = self.pipes.remove(&pipe) {
+                if let Some(kept) = self.pipes.open.remove(&pipe) {
                     drop(kept.close.send(scope.clone()));
                 }
                 continue;
@@ -285,7 +335,7 @@ impl Runtime {
             let runs = self.runs(session);
             let reason =
                 (!runs && !self.host_online(session)).then(|| self.offline(session).text());
-            let Some(kept) = self.pipes.get_mut(&pipe) else {
+            let Some(kept) = self.pipes.open.get_mut(&pipe) else {
                 continue;
             };
             let State::Waiting { at, for_terminal } = kept.state else {
@@ -313,7 +363,7 @@ impl Runtime {
     }
 
     fn open_kept(&mut self, pipe: Uuid) {
-        let Some(kept) = self.pipes.get(&pipe) else {
+        let Some(kept) = self.pipes.open.get(&pipe) else {
             return;
         };
         let opening = self
@@ -327,12 +377,12 @@ impl Runtime {
                 ) {
                     crate::network::host_label()
                 } else {
-                    self.shown_name()
+                    self.sign_in.shown_name()
                 };
                 let opening = target.open(attempt, kept.consumer, kept.key.clone(), name);
                 (attempt, opening)
             });
-        let Some(kept) = self.pipes.get_mut(&pipe) else {
+        let Some(kept) = self.pipes.open.get_mut(&pipe) else {
             return;
         };
         match opening {
@@ -361,6 +411,7 @@ impl Runtime {
         let scope = self.scope.clone();
         let Some(kept) = self
             .pipes
+            .open
             .get_mut(&pipe)
             .filter(|kept| kept.waits_for(attempt))
         else {
@@ -390,29 +441,5 @@ impl Runtime {
                 kept.fall(Some(error.text()), &scope);
             }
         }
-    }
-
-    pub(super) fn document_ended(&mut self, pipe: Uuid, attempt: Uuid, carried: bool) {
-        if let Some(kept) = self
-            .pipes
-            .get_mut(&pipe)
-            .filter(|kept| kept.carries(attempt))
-        {
-            kept.wait(!carried);
-        }
-    }
-
-    pub(super) fn pipes_due(&self) -> Option<Instant> {
-        self.pipes
-            .values()
-            .filter_map(|kept| match kept.state {
-                State::Waiting {
-                    at,
-                    for_terminal: false,
-                } => Some(at),
-                _ => None,
-            })
-            .chain(self.messages.values().map(|message| message.until))
-            .min()
     }
 }

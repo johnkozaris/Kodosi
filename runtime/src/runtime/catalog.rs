@@ -169,7 +169,7 @@ impl Runtime {
 
     pub(super) fn publish_asked_catalog(&mut self) {
         self.catalog.ask();
-        self.dosi_canvases_told = None;
+        self.dosi_watch.canvases_told = None;
         self.publish_catalog();
     }
 

@@ -6,7 +6,7 @@ use std::{
 use uuid::Uuid;
 
 use super::{Runtime, saver::Saver, unread::UnreadMarks};
-use crate::{Error, EventBody, Result, projects::Snapshot, protocol::ProjectEntry};
+use crate::{Error, Result, projects::Snapshot, protocol::ProjectEntry};
 
 pub(super) struct ProjectSeen {
     accounts: BTreeMap<String, BTreeMap<String, u64>>,
@@ -79,16 +79,22 @@ impl Projects {
     pub(super) fn due(&self) -> Option<tokio::time::Instant> {
         self.unread.due(&self.looked)
     }
+
+    fn mark_unread(&self, user: Option<&str>, projects: &mut [ProjectEntry]) {
+        let seen = self.seen.of(user);
+        for project in projects {
+            let position = seen.and_then(|seen| seen.get(&project.id)).copied();
+            let latest = self.latest.get(&project.id).copied();
+            project.unread = self.unread.contains(&project.id)
+                || latest.is_some_and(|latest| latest > position.unwrap_or_default());
+        }
+    }
 }
 
 impl Runtime {
     pub(super) fn project_name(&self, id: &str) -> Option<String> {
-        let Some(EventBody::ProjectsSnapshot { projects, .. }) =
-            self.lists.get("projects.snapshot")
-        else {
-            return None;
-        };
-        let project = projects.iter().find(|project| project.id == id)?;
+        let mut projects = self.lists.projects().iter();
+        let project = projects.find(|project| project.id == id)?;
         Some(project.name.clone())
     }
 
@@ -97,17 +103,6 @@ impl Runtime {
             if let Ok(id) = Uuid::parse_str(&id) {
                 self.take_back_mark(crate::network::Marked::Project(id));
             }
-        }
-    }
-
-    pub(super) fn mark_unread(&self, projects: &mut [ProjectEntry]) {
-        let state = &self.projects;
-        let seen = state.seen.of(self.scope.user.as_deref());
-        for project in projects {
-            let position = seen.and_then(|seen| seen.get(&project.id)).copied();
-            let latest = state.latest.get(&project.id).copied();
-            project.unread = state.unread.contains(&project.id)
-                || latest.is_some_and(|latest| latest > position.unwrap_or_default());
         }
     }
 
@@ -130,14 +125,13 @@ impl Runtime {
     }
 
     pub(super) fn publish_projects(&mut self) {
-        let Some(mut list) = self.lists.remove("projects.snapshot") else {
-            return;
-        };
-        if let EventBody::ProjectsSnapshot { projects, .. } = &mut list {
-            self.mark_unread(projects);
+        let (user, marks) = (self.scope.user.as_deref(), &self.projects);
+        let list = self
+            .lists
+            .change_projects(|projects| marks.mark_unread(user, projects));
+        if let Some(list) = list {
+            self.emit(list);
         }
-        self.keep_list(list.clone());
-        self.emit(list);
     }
 
     pub(super) fn content_changed(&mut self, content: &Snapshot) {

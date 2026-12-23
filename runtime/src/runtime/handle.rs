@@ -324,7 +324,7 @@ impl Runtime {
     }
 
     pub(super) fn consumer_left(&mut self) {
-        self.prune_views();
+        self.views_lost_clients();
         self.clients.forget_left();
         self.meeting_app_left();
     }

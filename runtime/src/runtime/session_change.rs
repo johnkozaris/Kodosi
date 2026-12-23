@@ -1,6 +1,6 @@
 //! What a session reports about itself.
 
-use super::{Runtime, remote_views::View};
+use super::{Runtime, views::View};
 use crate::{
     EventBody,
     protocol::{Joined, SessionEntry, SessionKind},
@@ -54,7 +54,7 @@ impl Runtime {
             #[cfg(feature = "host")]
             SessionChange::Here { id, said } => self.terminal_said(id, said),
             SessionChange::There { id, instance, told } => {
-                let view = self.views.get(&id).and_then(View::instance);
+                let view = self.views.get(id).and_then(View::instance);
                 if view == Some(instance) {
                     self.remote_told(id, told);
                 }
@@ -63,7 +63,7 @@ impl Runtime {
                 pipe,
                 attempt,
                 carried,
-            } => self.document_ended(pipe, attempt, carried),
+            } => self.pipes.ended(pipe, attempt, carried),
             SessionChange::ChatSent {
                 pipe,
                 id,
@@ -86,7 +86,7 @@ impl Runtime {
     fn remote_told(&mut self, id: Uuid, told: Told) {
         match told {
             Told::Metadata(record) => {
-                let looked_on = self.views.get_mut(&id).is_some_and(View::hears_again);
+                let looked_on = self.view_heard(id);
                 if let Some(remote) = self.remotes.get_mut(&id)
                     && remote.record != record
                 {

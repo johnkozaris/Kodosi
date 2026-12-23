@@ -41,6 +41,8 @@ pub(super) struct Watch {
     turn: Option<String>,
     version: Option<u64>,
     question: Question,
+    /// What the apps last heard of the canvases of Dosi.
+    pub(super) canvases_told: Option<Vec<SessionEntry>>,
 }
 
 impl Runtime {
@@ -62,8 +64,8 @@ impl Runtime {
 
     pub(super) fn tell_dosi_canvases(&mut self) {
         let canvases = self.dosi_canvases();
-        if self.dosi_canvases_told.as_ref() != Some(&canvases) {
-            self.dosi_canvases_told = Some(canvases.clone());
+        if self.dosi_watch.canvases_told.as_ref() != Some(&canvases) {
+            self.dosi_watch.canvases_told = Some(canvases.clone());
             self.emit(EventBody::DosiCanvases { canvases });
         }
     }
@@ -90,7 +92,7 @@ impl Runtime {
             .map(|listed| listed.id)
             .ok_or_else(unreachable)?;
         self.reachable(id).map_err(|_| unreachable())?;
-        let remote = self.remote(id).ok_or_else(unreachable)?;
+        let remote = self.views.session(id).ok_or_else(unreachable)?;
         Ok((id, keep_there(remote.clone())))
     }
 
@@ -222,6 +224,7 @@ impl Runtime {
 
     pub(super) fn dosi_computer(&self, device: &str) -> DosiComputer {
         let known = self
+            .lists
             .devices()
             .iter()
             .find(|known| known.device_id == device);

@@ -1,6 +1,10 @@
 //! Who may do what: a request that changes access goes to the owner first.
 
-use std::{borrow::Cow, collections::VecDeque, time::Duration};
+use std::{
+    borrow::Cow,
+    collections::{BTreeMap, VecDeque},
+    time::Duration,
+};
 
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
@@ -15,17 +19,17 @@ use crate::{
 mod approvals;
 mod facts;
 mod gates;
+mod lane;
 
-pub(super) use approvals::Approval;
-use approvals::{MOST_APPROVALS, others_first};
+use approvals::{Approval, MOST_APPROVALS, others_first};
 pub(super) use facts::Facts;
 pub(super) use facts::read_facts;
 #[cfg(test)]
 pub(super) use facts::{Friends, Members, Membership, Named, account_of};
 pub(super) use gates::Gate;
+use lane::Lane;
 
 const MOST_NAME: usize = 64;
-const READING: Duration = Duration::from_mins(5);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Origin {
@@ -67,42 +71,17 @@ impl Held {
     }
 }
 
+/// The requests that change who has access. One goes on at a time, and the owner may have to allow it.
 #[derive(Default)]
-pub(super) struct Lane {
-    running: Option<Running>,
-    queued: VecDeque<Queued>,
+pub(super) struct Sharing {
+    pub(super) lane: Lane,
+    approvals: BTreeMap<Uuid, Approval>,
 }
 
-struct Running {
-    request: String,
-    until: Instant,
-    ended: bool,
-}
-
-struct Queued {
-    held: Held,
-    until: Instant,
-}
-
-impl Lane {
-    pub(super) fn ended(&mut self, request: &str) {
-        if let Some(running) = &mut self.running {
-            running.ended |= running.request == request;
-        }
-    }
-
-    fn due(&self) -> Option<Instant> {
-        let running = self.running.as_ref().map(|running| {
-            if running.ended {
-                Instant::now()
-            } else {
-                running.until
-            }
-        });
-        running
-            .into_iter()
-            .chain(self.queued.iter().map(|queued| queued.until))
-            .min()
+#[cfg(test)]
+impl Sharing {
+    pub(super) fn asks(&self) -> bool {
+        !self.approvals.is_empty()
     }
 }
 
@@ -128,10 +107,10 @@ impl Runtime {
             return self.decide(held);
         }
         self.advance_lane();
-        if self.lane.running.is_none() {
+        if self.sharing.lane.is_free() {
             return self.run_in_lane(held);
         }
-        if self.lane.queued.len() >= MOST_APPROVALS {
+        if self.sharing.lane.is_full() {
             return Err(Error::Refused(others_first()));
         }
         self.tell_waiting(
@@ -139,72 +118,25 @@ impl Runtime {
             command.operation(),
             text!("Waiting for an earlier request to end."),
         );
-        self.lane.queued.push_back(Queued {
-            held,
-            until: Instant::now() + APPROVAL_WAIT,
-        });
+        self.sharing.lane.queue(held);
         Ok(())
     }
 
     fn run_in_lane(&mut self, held: Held) -> Result<()> {
-        self.lane.running = Some(Running {
-            request: held.command.request_id().to_owned(),
-            until: Instant::now() + READING,
-            ended: false,
-        });
+        self.sharing.lane.start(held.command.request_id());
         self.decide(held)
     }
 
     pub(super) fn advance_lane(&mut self) {
-        let now = Instant::now();
-        let mut overdue = Vec::new();
-        self.lane.queued.retain(|queued| {
-            let waits = queued.until > now;
-            if !waits && !queued.held.requester.lifetime.is_cancelled() {
-                overdue.push(queued.held.command.clone());
-            }
-            waits
-        });
-        for command in overdue {
+        for command in self.sharing.lane.overdue() {
             self.error(&command, &Error::Refused(others_first()));
         }
-        if let Some(running) = &self.lane.running {
-            if !running.ended && running.until > now {
-                return;
-            }
-            if !running.ended {
-                tracing::warn!(
-                    "a request that changes who has access took too long, so the next one goes on"
-                );
-            }
-            self.lane.running = None;
-        }
-        while self.lane.running.is_none()
-            && let Some(Queued { held, .. }) = self.lane.queued.pop_front()
-        {
-            if held.requester.lifetime.is_cancelled() {
-                continue;
-            }
+        while let Some(held) = self.sharing.lane.next() {
             let command = held.command.clone();
             if let Err(error) = self.run_in_lane(held) {
                 self.error(&command, &error);
             }
         }
-    }
-
-    fn hold_lane(&mut self, request: &str, until: Instant) {
-        if let Some(running) = self
-            .lane
-            .running
-            .as_mut()
-            .filter(|running| running.request == request)
-        {
-            running.until = until;
-        }
-    }
-
-    pub(super) fn lane_due(&self) -> Option<Instant> {
-        self.lane.due()
     }
 
     fn decide(&mut self, held: Held) -> Result<()> {
@@ -243,27 +175,17 @@ impl Runtime {
     }
 
     fn computer_online(&self, computer: &str) -> Result<()> {
-        match self.lists.get("devices.hosts") {
-            Some(EventBody::DevicesHosts { device_ids })
-                if !device_ids.iter().any(|online| online == computer) =>
-            {
-                Err(Error::Text(text!("That computer is not online.")))
-            }
-            _ => Ok(()),
+        if self.wakes.hosts.borrow().asleep(computer) {
+            return Err(Error::Text(text!("That computer is not online.")));
         }
+        Ok(())
     }
 
     pub(super) fn checked(&mut self, held: Held, facts: &Facts, current: bool) {
         let command = held.command.clone();
         let outcome = if !current || held.requester.lifetime.is_cancelled() {
             Err(Error::Stale)
-        } else if changes_access(&command)
-            && self
-                .lane
-                .running
-                .as_ref()
-                .is_none_or(|running| running.request != command.request_id())
-        {
+        } else if changes_access(&command) && !self.sharing.lane.runs(command.request_id()) {
             Err(Error::Busy)
         } else {
             self.precheck(&held)
@@ -289,10 +211,8 @@ impl Runtime {
             requester,
             account,
         } = held;
-        self.hold_lane(
-            command.request_id(),
-            Instant::now() + answer_time(command.operation()),
-        );
+        let until = Instant::now() + answer_time(command.operation());
+        self.sharing.lane.hold(command.request_id(), until);
         self.carry_out(&command, computer.as_deref(), requester, account)
     }
 

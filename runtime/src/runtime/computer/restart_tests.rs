@@ -45,8 +45,8 @@ async fn returning_even_between_ticks_revokes_the_cached_restart_and_needs_a_ful
     let lifetime = CancellationToken::new();
     let quiet = |runtime: &Runtime| {
         matches!(
-            runtime.lists["system.restart"],
-            EventBody::SystemRestart { quiet: true, .. }
+            runtime.lists.restart(),
+            Some(EventBody::SystemRestart { quiet: true, .. })
         )
     };
     let elsewhere = |runtime: &mut Runtime, here| {

@@ -5,7 +5,7 @@ use std::time::Duration;
 use base64::Engine as _;
 use bytes::Bytes;
 use tokio::{
-    sync::{broadcast, mpsc, oneshot},
+    sync::{mpsc, oneshot},
     time::Instant,
 };
 use uuid::Uuid;
@@ -15,7 +15,7 @@ use super::{
     video::{Outlet, Video, next_took},
 };
 use crate::{
-    Event, EventBody,
+    EventBody,
     chat::{ChatFrame, Frame},
     terminal::SessionChange,
     text::Text,

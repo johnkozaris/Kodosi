@@ -151,9 +151,9 @@ impl Runtime {
             }
             Command::DocumentSend {
                 pipe, more, data, ..
-            } => self.send_to_document(parse_id(pipe)?, *more, data)?,
+            } => self.pipes.send(parse_id(pipe)?, *more, data, &self.scope)?,
             Command::DocumentClose { pipe, .. } => {
-                self.pipes.remove(&parse_id(pipe)?);
+                self.pipes.close(parse_id(pipe)?);
             }
             Command::ChatSend { .. } => self.send_to_chat(command)?,
             Command::ChatPicture {
@@ -198,7 +198,7 @@ impl Runtime {
             }
             Command::RetryConnection { .. } => {
                 self.network.retry_now();
-                self.retry_views_now();
+                self.views.retry_all_now();
                 self.dosi.retry_now();
                 self.emit(self.dosi_snapshot());
                 self.result(command);
@@ -215,7 +215,7 @@ impl Runtime {
                     pausing.cancel();
                 }
                 self.network.resume();
-                self.retry_views_now();
+                self.views.retry_all_now();
                 self.dosi.retry_now();
                 self.result(command);
             }
@@ -223,7 +223,7 @@ impl Runtime {
                 self.network.network_changed();
                 self.wakes.network_changed();
                 self.ask_wakes();
-                self.retry_views_now();
+                self.views.retry_all_now();
                 self.dosi.retry_now();
                 self.result(command);
             }
@@ -308,10 +308,7 @@ impl Runtime {
             }
             Command::Login { .. } | Command::Logout { .. } | Command::DeleteAccount { .. } => {
                 self.job_capacity()?;
-                if self.auth_pending {
-                    return Err(Error::Busy);
-                }
-                self.auth_pending = true;
+                self.sign_in.begins_change()?;
                 self.network_command(command.clone());
             }
             _ => {
@@ -372,10 +369,6 @@ impl Runtime {
             .collect()
     }
 
-    pub(super) fn shown_name(&self) -> String {
-        self.person.clone().unwrap_or_else(|| "Someone".to_owned())
-    }
-
     fn read(&mut self, command: &Command, history: bool, conversation: bool) -> Result<()> {
         let id = self.command_session(command)?;
         self.reachable(id)?;
@@ -387,7 +380,7 @@ impl Runtime {
                 Uuid::now_v7(),
                 Uuid::now_v7(),
                 crate::chat::CHAT_PIPE.to_owned(),
-                self.shown_name(),
+                self.sign_in.shown_name(),
             );
             Box::pin(read_conversation(chat, folders))
         } else {
@@ -409,7 +402,7 @@ impl Runtime {
         self.reachable(id)?;
         self.job_capacity()?;
         let change = Box::new(change.clone());
-        let terminal = self.remote(id).ok_or(Error::NotFound)?;
+        let terminal = self.views.session(id).ok_or(Error::NotFound)?;
         let changed = terminal.tell(TerminalControl::Agent { change });
         self.terminal_job(command, changed);
         Ok(())
@@ -448,12 +441,12 @@ impl Runtime {
             return self.administer(id, command.clone());
         }
         self.reachable(id)?;
-        if !self.hosts(&id) && self.remote(id).is_none() {
+        if !self.hosts(&id) && self.views.session(id).is_none() {
             return self.open_for_action(id, command);
         }
         self.job_capacity()?;
         let response = self.target(id)?.end(closing);
-        self.hold_action(id, command);
+        self.views.hold(id, command);
         if closing {
             let key = id.to_string();
             let chat = self.session_entries().any(|entry| {
@@ -474,12 +467,12 @@ impl Runtime {
     fn continue_session(&mut self, command: &Command) -> Result<()> {
         let id = self.command_session(command)?;
         self.reachable(id)?;
-        if !self.hosts(&id) && self.remote(id).is_none() {
+        if !self.hosts(&id) && self.views.session(id).is_none() {
             return self.open_for_action(id, command);
         }
         self.job_capacity()?;
         let typed = type_line(&self.target(id)?, GO_ON.to_owned(), true);
-        self.hold_action(id, command);
+        self.views.hold(id, command);
         self.terminal_job(command, typed);
         Ok(())
     }
@@ -491,11 +484,11 @@ impl Runtime {
             self.unread.marking(key, looked);
         } else {
             if self.attention.reported_marked(key) && self.host_online(id) {
-                let Some(terminal) = self.remote(id) else {
+                let Some(terminal) = self.views.session(id) else {
                     return self.open_for_action(id, command);
                 };
                 let seen = terminal.tell(TerminalControl::Seen);
-                self.hold_action(id, command);
+                self.views.hold(id, command);
                 let request = command.request_id().to_owned();
                 self.attention.told(key, tokio::time::Instant::now());
                 self.spawn_for_person(seen, move |runtime, result| {
@@ -522,11 +515,11 @@ impl Runtime {
         let id = self.command_session(command)?;
         self.reachable(id)?;
         self.job_capacity()?;
-        let Some(terminal) = self.remote(id) else {
+        let Some(terminal) = self.views.session(id) else {
             return self.open_for_action(id, command);
         };
         let asked = terminal.tell(TerminalControl::Changes);
-        self.hold_action(id, command);
+        self.views.hold(id, command);
         self.terminal_job(command, asked);
         Ok(())
     }

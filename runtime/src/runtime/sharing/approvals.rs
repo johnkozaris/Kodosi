@@ -5,7 +5,7 @@ use uuid::Uuid;
 
 use super::{
     super::Runtime,
-    Held, Origin, Queued,
+    Held, Origin,
     gates::{Question, trusting},
     shown,
 };
@@ -46,7 +46,7 @@ impl Asked {
     }
 }
 
-pub(in crate::runtime) struct Approval {
+pub(super) struct Approval {
     asked: Asked,
     question: EventBody,
     until: Instant,
@@ -65,7 +65,9 @@ impl Runtime {
             operation,
             &request,
         );
-        self.hold_lane(&request, until + answer_time(operation));
+        self.sharing
+            .lane
+            .hold(&request, until + answer_time(operation));
         Ok(())
     }
 
@@ -75,7 +77,7 @@ impl Runtime {
                 "Open Kodosi on this computer to approve, or start the action in Kodosi on another of your devices."
             )));
         }
-        if self.approvals.len() >= MOST_APPROVALS {
+        if self.sharing.approvals.len() >= MOST_APPROVALS {
             return Err(Error::Refused(others_first()));
         }
         Ok(())
@@ -107,7 +109,7 @@ impl Runtime {
             self.tell_waiting(request, operation, message);
         }
         let until = Instant::now() + APPROVAL_WAIT;
-        self.approvals.insert(
+        self.sharing.approvals.insert(
             id,
             Approval {
                 asked,
@@ -169,7 +171,7 @@ impl Runtime {
     }
 
     fn end_approval(&mut self, id: Uuid, outcome: ApprovalOutcome) -> Option<Approval> {
-        let approval = self.approvals.remove(&id)?;
+        let approval = self.sharing.approvals.remove(&id)?;
         self.tell_apps(&EventBody::SharingApprovalEnded {
             approval_id: id.to_string(),
             outcome,
@@ -180,6 +182,7 @@ impl Runtime {
     pub(in crate::runtime) fn expire_approvals(&mut self) {
         let now = Instant::now();
         let ended = self
+            .sharing
             .approvals
             .iter()
             .filter(|(_, approval)| approval.until <= now || approval.asked.gone())
@@ -196,23 +199,23 @@ impl Runtime {
     }
 
     pub(in crate::runtime) fn forget_approvals(&mut self) {
-        let ids = self.approvals.keys().copied().collect::<Vec<_>>();
+        let ids = self.sharing.approvals.keys().copied().collect::<Vec<_>>();
         for id in ids {
             if let Some(approval) = self.end_approval(id, ApprovalOutcome::Expired) {
                 approval.asked.end(self, &Error::Stale);
             }
         }
-        for Queued { held, .. } in std::mem::take(&mut self.lane.queued) {
-            self.error(&held.command, &Error::Stale);
+        for command in self.sharing.lane.clear() {
+            self.error(&command, &Error::Stale);
         }
-        self.lane.running = None;
     }
 
     pub(in crate::runtime) fn approvals_due(&self) -> Option<Instant> {
-        self.approvals
+        self.sharing
+            .approvals
             .values()
             .map(|approval| approval.until)
-            .chain(self.lane_due())
+            .chain(self.sharing.lane.due())
             .min()
     }
 
@@ -220,7 +223,7 @@ impl Runtime {
         if !self.clients.is_app(consumer) {
             return Vec::new();
         }
-        let questions = self.approvals.values().map(|approval| {
+        let questions = self.sharing.approvals.values().map(|approval| {
             let mut event = self.event(approval.question.clone());
             event.recipient = Some(consumer);
             event
@@ -244,7 +247,7 @@ impl Runtime {
             Some(text!(
                 "Close the sessions on this computer, or sign in from the Kodosi app."
             ))
-        } else if self.approvals.len() >= MOST_APPROVALS {
+        } else if self.sharing.approvals.len() >= MOST_APPROVALS {
             Some(others_first())
         } else {
             None

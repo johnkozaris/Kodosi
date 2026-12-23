@@ -136,8 +136,7 @@ pub(in crate::runtime) fn registry_fixture() -> (Runtime, tempfile::TempDir) {
     };
     let mut runtime = Runtime::new(&data_root, host, parts);
     runtime.scope.epoch = 0;
-    runtime.person = Some("Ana".to_owned());
-    runtime.initializing = false;
+    runtime.sign_in = account::SignIn::of("Ana");
     runtime.host = Some(crate::HostKind::Background);
     (runtime, root)
 }
@@ -250,7 +249,7 @@ pub(in crate::runtime) fn open_pipe_as(
 }
 
 pub(in crate::runtime) async fn attempt_finished(runtime: &mut Runtime) {
-    while runtime.pipes.values().any(pipes::Kept::opens) {
+    while runtime.pipes.opens() {
         complete_next_job(runtime).await;
     }
 }
@@ -329,7 +328,7 @@ pub(in crate::runtime) fn connected(
     id: Uuid,
     result: Result<RemoteConnection>,
 ) {
-    let (attempt, _) = runtime.views[&id].attempt().unwrap();
+    let (attempt, _) = runtime.views.get(id).unwrap().attempt().unwrap();
     runtime.connected(id, attempt, result);
 }
 
@@ -360,7 +359,7 @@ pub(in crate::runtime) async fn open_view(
         remote_state(runtime, id),
         (ConnectionState::Connected, SessionStatus::Running, None)
     );
-    let view = runtime.remote(id).unwrap().subscribe();
+    let view = runtime.views.session(id).unwrap().subscribe();
     requests.recv().await.unwrap();
     updates.send(first_snapshot()).await.unwrap();
     (view.await.unwrap(), requests, updates)
@@ -429,7 +428,7 @@ pub(in crate::runtime) fn show(
 ) {
     runtime.see(
         consumer,
-        Shown {
+        attention::Shown {
             lifetime: lifetime.clone(),
             ids: ids.iter().map(ToString::to_string).collect(),
             watching: true,

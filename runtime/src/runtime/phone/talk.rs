@@ -326,7 +326,7 @@ impl Runtime {
                 Do::Finish { last } => self.emit(EventBody::TalkFinish { last }),
                 Do::Reach => {
                     self.network.retry_now();
-                    self.retry_views_now();
+                    self.views.retry_all_now();
                     self.dosi.retry_now();
                 }
                 Do::Show => shows = true,

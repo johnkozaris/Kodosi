@@ -59,12 +59,12 @@ fn waits_for_a_person(error: &Error) -> bool {
 
 impl Runtime {
     pub(super) fn target(&self, id: Uuid) -> Result<Target> {
-        let remote = || Some(Arc::new(self.remote(id)?.clone()) as Target);
+        let remote = || Some(Arc::new(self.views.session(id)?.clone()) as Target);
         self.target_here(id).or_else(remote).ok_or(Error::NotFound)
     }
 
     pub(super) fn canvas_target(&self, id: Uuid) -> Result<Arc<dyn Board>> {
-        let remote = || Some(Arc::new(self.remote(id)?.clone()) as Arc<dyn Board>);
+        let remote = || Some(Arc::new(self.views.session(id)?.clone()) as Arc<dyn Board>);
         self.board_here(id).or_else(remote).ok_or(Error::NotFound)
     }
 

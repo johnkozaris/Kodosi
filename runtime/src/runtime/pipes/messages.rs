@@ -3,10 +3,10 @@
 use tokio::time::Instant;
 use uuid::Uuid;
 
-use super::{super::Runtime, Kept, State};
-use crate::{Command, Error, Result, protocol::parse_id, text::Text};
+use super::{super::Runtime, Kept, Pipes, State};
+use crate::{Command, Error, Result, chat::CHAT_PIPE, protocol::parse_id, text::Text};
 
-pub(in crate::runtime) struct Unanswered {
+pub(super) struct Unanswered {
     command: Command,
     pipe: Uuid,
     attempt: Uuid,
@@ -17,6 +17,49 @@ impl Unanswered {
     fn matches(&self, pipe: Uuid, destination: &str) -> bool {
         self.pipe == pipe
             && matches!(&self.command, Command::ChatSend { destination: sent, .. } if sent == destination)
+    }
+}
+
+impl Pipes {
+    pub(super) fn is_chat(&self, pipe: Uuid) -> bool {
+        self.open
+            .get(&pipe)
+            .is_some_and(|kept| kept.key == CHAT_PIPE)
+    }
+
+    /// Hands a chat a frame, and says over which connection it goes.
+    pub(super) fn tell_chat(&self, pipe: Uuid, frame: Vec<u8>) -> Option<Uuid> {
+        let kept = self.open.get(&pipe)?;
+        let State::Open {
+            sender, attempt, ..
+        } = &kept.state
+        else {
+            return None;
+        };
+        (kept.key == CHAT_PIPE && sender.try_send(frame).is_ok()).then_some(*attempt)
+    }
+
+    /// The chat says that it has a message, or why not.
+    fn answered(&mut self, pipe: Uuid, id: &str, destination: &str) -> Option<Command> {
+        self.messages
+            .get(id)
+            .filter(|message| message.matches(pipe, destination))?;
+        Some(self.messages.remove(id)?.command)
+    }
+
+    /// The messages that no answer can come for any more.
+    fn lost_messages(&mut self) -> Vec<Command> {
+        let now = Instant::now();
+        let open = &self.open;
+        self.messages
+            .extract_if(|_, message| {
+                message.until <= now
+                    || !open
+                        .get(&message.pipe)
+                        .is_some_and(|kept| kept.carries(message.attempt))
+            })
+            .map(|(_, message)| message.command)
+            .collect()
     }
 }
 
@@ -39,13 +82,14 @@ impl Runtime {
         let pipe = parse_id(pipe)?;
         let kept = self
             .pipes
+            .open
             .get(&pipe)
-            .filter(|kept| kept.key == crate::chat::CHAT_PIPE)
+            .filter(|kept| kept.key == CHAT_PIPE)
             .ok_or(Error::NotFound)?;
         if let Some(target) = prompt_for {
             self.check_incarnation(kept.session, parse_id(&target.incarnation_id)?)?;
         }
-        if let Some(waiting) = self.messages.get_mut(message_id) {
+        if let Some(waiting) = self.pipes.messages.get_mut(message_id) {
             if !waiting.matches(pipe, destination) {
                 return Err(Error::Busy);
             }
@@ -109,7 +153,7 @@ impl Runtime {
                 sender, attempt, ..
             },
             ..
-        }) = self.pipes.get(&pipe)
+        }) = self.pipes.open.get(&pipe)
         else {
             self.error(
                 &command,
@@ -123,7 +167,7 @@ impl Runtime {
             return;
         }
         let attempt = *attempt;
-        self.messages.insert(
+        self.pipes.messages.insert(
             id,
             Unanswered {
                 command,
@@ -134,26 +178,6 @@ impl Runtime {
         );
     }
 
-    pub(in crate::runtime) fn tell_chat(&self, pipe: Uuid, frame: Vec<u8>) -> Option<Uuid> {
-        let Some(Kept {
-            key,
-            state: State::Open {
-                sender, attempt, ..
-            },
-            ..
-        }) = self.pipes.get(&pipe)
-        else {
-            return None;
-        };
-        (key == crate::chat::CHAT_PIPE && sender.try_send(frame).is_ok()).then_some(*attempt)
-    }
-
-    pub(in crate::runtime) fn is_chat(&self, pipe: Uuid) -> bool {
-        self.pipes
-            .get(&pipe)
-            .is_some_and(|kept| kept.key == crate::chat::CHAT_PIPE)
-    }
-
     pub(in crate::runtime) fn message_answered(
         &mut self,
         pipe: Uuid,
@@ -161,42 +185,19 @@ impl Runtime {
         destination: &str,
         refusal: Option<Text>,
     ) {
-        if self
-            .messages
-            .get(id)
-            .is_none_or(|message| !message.matches(pipe, destination))
-        {
-            return;
-        }
-        let Some(unanswered) = self.messages.remove(id) else {
+        let Some(command) = self.pipes.answered(pipe, id, destination) else {
             return;
         };
         match refusal {
-            None => self.result(&unanswered.command),
-            Some(refusal) => self.error(&unanswered.command, &Error::Refused(refusal)),
+            None => self.result(&command),
+            Some(refusal) => self.error(&command, &Error::Refused(refusal)),
         }
     }
 
     pub(in crate::runtime) fn expire_messages(&mut self) {
-        let now = Instant::now();
-        let lost = self
-            .messages
-            .iter()
-            .filter(|(_, message)| {
-                message.until <= now
-                    || !self
-                        .pipes
-                        .get(&message.pipe)
-                        .is_some_and(|kept| kept.carries(message.attempt))
-            })
-            .map(|(id, _)| id.clone())
-            .collect::<Vec<_>>();
-        for id in lost {
-            let Some(unanswered) = self.messages.remove(&id) else {
-                continue;
-            };
+        for command in self.pipes.lost_messages() {
             self.error(
-                &unanswered.command,
+                &command,
                 &Error::Text(text!(
                     "Kodosi does not know whether the message arrived. Look at the chat before you send it again."
                 )),

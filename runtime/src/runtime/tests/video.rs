@@ -105,12 +105,11 @@ async fn a_watched_video_acknowledges_each_frame_in_order_and_one_that_the_app_h
     // The sound follows the frame. A marker on the same outbound pipe must
     // reach the host before any acknowledgement for the still-held frame.
     let marker = json!({"type":"marker"});
+    let marker_frame =
+        base64::engine::general_purpose::STANDARD.encode(stream::viewer::json(&marker));
     runtime
-        .send_to_document(
-            video.pipe,
-            false,
-            &base64::engine::general_purpose::STANDARD.encode(stream::viewer::json(&marker)),
-        )
+        .pipes
+        .send(video.pipe, false, &marker_frame, &runtime.scope)
         .unwrap();
     assert_eq!(said(&mut requests).await, marker);
     watch.took.send(Took::Taken).await.unwrap();

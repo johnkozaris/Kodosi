@@ -49,7 +49,7 @@ impl Runtime {
         if let Some(request) = event.event.request_id() {
             let last = event.event.is_answer();
             if last {
-                self.lane.ended(request);
+                self.sharing.lane.ended(request);
             }
             let Some(asker) = self.clients.asker(request, last) else {
                 return tracing::debug!(
@@ -127,7 +127,7 @@ impl Runtime {
     }
 
     pub(super) fn finish(&mut self, command: &Command, reply: Option<Reply>) {
-        self.lane.ended(command.request_id());
+        self.sharing.lane.ended(command.request_id());
         if self.clients.awaits_answer(command.request_id()) {
             match reply {
                 Some(reply) => self.reply(command, reply),
@@ -160,7 +160,8 @@ impl Runtime {
             canvases: self.dosi_canvases(),
         }));
         events.extend(state.map(|event| self.event(event)));
-        events.extend(self.lists.values().map(|list| self.event(list.clone())));
+        events.push(self.event(self.wakes.hosts_event()));
+        events.extend(self.lists.all().map(|list| self.event(list.clone())));
         events
     }
 }

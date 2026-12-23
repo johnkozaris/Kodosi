@@ -91,6 +91,13 @@ impl Wakes {
         }
     }
 
+    /// The computers of this account that are online, for the apps.
+    pub(super) fn hosts_event(&self) -> EventBody {
+        EventBody::DevicesHosts {
+            device_ids: self.hosts.borrow().online.iter().cloned().collect(),
+        }
+    }
+
     fn save(&self) {
         self.saver.save_json(&self.accounts);
     }
@@ -219,7 +226,11 @@ impl Runtime {
 
     /// The names of the person's devices, without their recovery keys.
     pub(super) fn device_labels(&self) -> BTreeMap<String, String> {
-        let devices = self.devices().iter().filter(|device| !device.recovery_key);
+        let devices = self
+            .lists
+            .devices()
+            .iter()
+            .filter(|device| !device.recovery_key);
         devices
             .map(|device| (device.device_id.clone(), device.label.clone()))
             .collect()
@@ -314,10 +325,6 @@ impl Runtime {
             heard: online.is_some(),
             online: online.unwrap_or_default().into_iter().collect(),
         };
-        let event = EventBody::DevicesHosts {
-            device_ids: hosts.online.iter().cloned().collect(),
-        };
-        self.keep_list(event.clone());
         let before = self.wakes.hosts.send_replace(hosts);
         self.desktop_computers();
         for device in before
@@ -329,16 +336,12 @@ impl Runtime {
         }
         self.ask_wakes();
         self.publish_power();
-        self.emit(event);
+        self.emit(self.wakes.hosts_event());
     }
 
     pub(super) fn devices_listed(&mut self) {
         self.desktop_computers();
-        if let Some(EventBody::DevicesList {
-            local_device_enrolled: true,
-            ..
-        }) = self.lists.get("devices.list")
-        {
+        if self.lists.has_every_device() {
             let labels = self.device_labels();
             let wakes = &mut self.wakes;
             wakes.asks.retain(|device, _| labels.contains_key(device));
@@ -728,7 +731,7 @@ mod tests {
                     },
                 );
         }
-        runtime.keep_list(devices_list(devices));
+        runtime.lists.keep(devices_list(devices));
         runtime.hosts_heard(ids(&["helper"]));
         (runtime, root)
     }
@@ -746,7 +749,7 @@ mod tests {
                 .start_wake(&command, "desk", PowerBusy::Waking)
                 .unwrap();
             if removed {
-                runtime.keep_list(devices_list(Vec::new()));
+                runtime.lists.keep(devices_list(Vec::new()));
                 runtime.devices_listed();
                 assert!(runtime.known("desk").is_none());
             } else {

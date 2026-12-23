@@ -229,7 +229,7 @@ impl Runtime {
             incoming,
             outgoing,
             ..
-        }) = self.lists.get("friends.snapshot")
+        }) = self.lists.people()
         else {
             return Directory::default();
         };

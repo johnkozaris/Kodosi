@@ -8,7 +8,7 @@ use super::{Runtime, Scope};
 use crate::{
     Command, Error, EventBody, Result,
     network::{Answered, BackendEvent, BackendReply, NetworkEvent},
-    protocol::{AuthRequiredReason, DeviceEntry},
+    protocol::AuthRequiredReason,
 };
 
 /// Changes of the server's list of sessions that are on their way.
@@ -21,18 +21,6 @@ pub(super) struct Publications {
 }
 
 impl Runtime {
-    /// Keeps the newest list of its kind for an app that starts later.
-    pub(super) fn keep_list(&mut self, list: EventBody) {
-        self.lists.insert(list.kind(), list);
-    }
-
-    pub(super) fn devices(&self) -> &[DeviceEntry] {
-        match self.lists.get("devices.list") {
-            Some(EventBody::DevicesList { devices, .. }) => devices.as_slice(),
-            _ => &[],
-        }
-    }
-
     pub(super) fn network_event(&mut self, reported: BackendEvent) {
         if let NetworkEvent::App(answer) = &reported.event
             && answer.request_id().is_some()
@@ -42,7 +30,7 @@ impl Runtime {
                 EventBody::CommandDone { operation, .. }
                     | EventBody::CommandError { operation, .. }
                     if operation.starts_with("auth.")
-            ) && self.latest_auth.take().is_some();
+            ) && self.sign_in.waits_no_more();
             self.emit(answer.clone());
             if ends_sign_in {
                 self.emit(self.auth_event());
@@ -93,31 +81,12 @@ impl Runtime {
         {
             self.take_project_marks(projects, *projects_truncated, marked);
         }
-        self.keep_list(list);
+        self.lists.keep(list);
         self.publish_projects();
     }
 
     fn app_event(&mut self, event: EventBody) {
-        match &event {
-            EventBody::AuthFinalizing {} | EventBody::AuthRestoring { .. } => {
-                self.latest_auth = Some(event.clone());
-            }
-            EventBody::AuthRequired {
-                reason: AuthRequiredReason::AccountBanned,
-            } => {
-                self.latest_auth = Some(event.clone());
-                self.person = None;
-            }
-            EventBody::AuthRequired { .. } => {
-                self.latest_auth = None;
-                self.person = None;
-            }
-            EventBody::AuthReady { display_name, .. } => {
-                self.latest_auth = None;
-                self.person.clone_from(display_name);
-            }
-            _ => {}
-        }
+        self.sign_in.hear(&event);
         if matches!(
             event,
             EventBody::FriendsSnapshot { .. }
@@ -125,7 +94,7 @@ impl Runtime {
                 | EventBody::DeviceLinksSnapshot { .. }
                 | EventBody::SystemUpdateRequired {}
         ) {
-            self.keep_list(event.clone());
+            self.lists.keep(event.clone());
         }
         match event {
             EventBody::DevicesList { .. } => {
@@ -214,7 +183,7 @@ impl Runtime {
             Command::Login { .. } | Command::Logout { .. } | Command::DeleteAccount { .. }
         );
         if changes_account {
-            self.auth_pending = false;
+            self.sign_in.change_ended();
         }
         let current = self.in_scope(scope);
         let own_retirement = (changes_account || matches!(command, Command::CancelLogin { .. }))
@@ -235,10 +204,8 @@ impl Runtime {
             {
                 self.apply_metadata(command);
                 let answer = self.network_reply(reply);
-                if matches!(command, Command::RefreshDevices { .. })
-                    && let Some(hosts) = self.lists.get("devices.hosts").cloned()
-                {
-                    self.emit(hosts);
+                if matches!(command, Command::RefreshDevices { .. }) {
+                    self.emit(self.wakes.hosts_event());
                 }
                 match answer {
                     Answered::Later => {}

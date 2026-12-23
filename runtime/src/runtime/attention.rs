@@ -413,11 +413,9 @@ impl Runtime {
     }
 
     pub(super) fn watched(&self) -> BTreeSet<String> {
-        self.visible
-            .iter()
-            .filter(|(client, shown)| {
-                shown.watching && !shown.lifetime.is_cancelled() && self.attention.looks(client)
-            })
+        self.views
+            .shown()
+            .filter(|(client, shown)| shown.watching && self.attention.looks(client))
             .flat_map(|(_, shown)| shown.ids.iter().cloned())
             .collect()
     }
@@ -482,6 +480,6 @@ impl Runtime {
     }
 
     pub(super) fn streaming(&self, id: &str) -> Option<&RemoteTerminal> {
-        self.views.get(&Uuid::parse_str(id).ok()?)?.streaming()
+        self.views.get(Uuid::parse_str(id).ok()?)?.streaming()
     }
 }

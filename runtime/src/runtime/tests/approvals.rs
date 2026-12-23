@@ -10,7 +10,7 @@ pub(in crate::runtime) fn know_friends(runtime: &mut Runtime, friends: &[(&str, 
             "verified":true,"identityState":"fixed","inviteNeeded":false})
         })
         .collect::<Vec<_>>();
-    runtime.keep_list(event(json!({"type":"friends.snapshot","friends":friends,"incoming":[],"outgoing":[],"blocked":[]})));
+    runtime.lists.keep(event(json!({"type":"friends.snapshot","friends":friends,"incoming":[],"outgoing":[],"blocked":[]})));
 }
 
 fn event(event: Value) -> crate::EventBody {
@@ -459,7 +459,7 @@ async fn a_question_that_the_app_refuses_that_waits_too_long_or_that_another_acc
         ),
         "a question that another account ends was never the owner's to refuse"
     );
-    assert!(runtime.approvals.is_empty() && runtime.jobs.len() == 0);
+    assert!(!runtime.sharing.asks() && runtime.jobs.len() == 0);
 }
 
 #[tokio::test]
@@ -498,7 +498,7 @@ async fn with_no_app_a_widening_is_refused_and_narrowing_or_another_device_asks_
             )
         )]
     );
-    assert!(runtime.approvals.is_empty() && runtime.jobs.len() == 0);
+    assert!(!runtime.sharing.asks() && runtime.jobs.len() == 0);
     assert_eq!(
         sent(&mut runtime, &[&ana, &ben], Origin::Device).await,
         [(
@@ -560,7 +560,7 @@ async fn the_owner_is_asked_only_when_someone_new_would_get_in() {
     let project = || Uuid::now_v7();
     let (release, solo, team) = (project(), project(), project());
     let (quiet, crowded, unchecked) = (project(), project(), project());
-    runtime.keep_list(event(
+    runtime.lists.keep(event(
         json!({"type":"projects.snapshot","invitations":[],"projects":[
             {"id":release,"name":"Release","ownerUserId":"owner"},
             {"id":solo,"name":"Solo","ownerUserId":"owner"},
@@ -918,7 +918,7 @@ async fn incomplete_membership_or_placement_never_skips_consent() {
         ..
     } = sharing_fixture();
     let (team, solo) = (Uuid::now_v7(), Uuid::now_v7());
-    runtime.keep_list(event(
+    runtime.lists.keep(event(
         json!({"type":"projects.snapshot","invitations":[],"projects":[
             {"id":team,"name":"Team","ownerUserId":"owner"},
             {"id":solo,"name":"Solo","ownerUserId":"owner"}]}),
@@ -1094,7 +1094,7 @@ async fn a_request_of_an_account_that_left_while_this_device_read_for_its_questi
             .collect::<Vec<_>>(),
         [(Some(agent), Some("command.error"))]
     );
-    assert!(runtime.approvals.is_empty());
+    assert!(!runtime.sharing.asks());
 }
 
 #[tokio::test]
@@ -1110,7 +1110,7 @@ async fn a_project_choice_asks_when_its_people_cannot_be_verified_and_counts_onl
     let (app, app_life) = joined(&mut runtime, Origin::App);
     let (command, command_life) = joined(&mut runtime, Origin::Command);
     let team = Uuid::now_v7();
-    runtime.keep_list(event(
+    runtime.lists.keep(event(
         json!({"type":"projects.snapshot","invitations":[],"projects":[
             {"id":team,"name":"Team","ownerUserId":"owner"}]}),
     ));
@@ -1379,7 +1379,7 @@ pub(in crate::runtime) async fn befriend_carl(
     } else {
         Vec::new()
     };
-    runtime.keep_list(event(
+    runtime.lists.keep(event(
         json!({"type":"friends.snapshot","friends":[],"incoming":incoming,"outgoing":[],
             "blocked":[]}),
     ));
@@ -1504,7 +1504,7 @@ async fn a_request_reads_what_its_question_counts_before_it_asks() {
             terminal,
             ..
         } = sharing_fixture();
-        runtime.keep_list(event(
+        runtime.lists.keep(event(
             json!({"type":"projects.snapshot","invitations":[],"projects":[
                 {"id":team,"name":"Team","ownerUserId":"owner"}]}),
         ));

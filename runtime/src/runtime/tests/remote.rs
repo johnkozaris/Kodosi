@@ -90,7 +90,7 @@ async fn a_late_explicit_open_cannot_restore_an_old_terminal() {
         CancellationToken::new(),
         Origin::App,
     );
-    let (attempt, _) = runtime.views[&id].attempt().unwrap();
+    let (attempt, _) = runtime.views.get(id).unwrap().attempt().unwrap();
     runtime.replace_remotes(vec![replacement.clone()]);
     let (late, _requests, _updates) = crate::network::test_remote_connection(old);
     runtime.connected(id, attempt, Ok(late));
@@ -98,7 +98,7 @@ async fn a_late_explicit_open_cannot_restore_an_old_terminal() {
         runtime.remotes[&id].listed.incarnation_id,
         replacement.incarnation_id
     );
-    assert!(runtime.remote(id).is_none());
+    assert!(runtime.views.session(id).is_none());
     assert!(!runtime.clients.awaits_answer(command.request_id()));
 }
 
@@ -116,7 +116,7 @@ async fn only_the_owners_devices_offer_the_screen_and_only_of_a_computer_that_ca
             let (connection, requests, updates) =
                 crate::network::test_remote_connection(terminal.clone());
             install_remote(&mut runtime, connection);
-            let instance = runtime.remote(terminal.id).unwrap().instance_id;
+            let instance = runtime.views.session(terminal.id).unwrap().instance_id;
             let metadata = crate::terminal::TerminalMetadata {
                 screen_available,
                 ..Default::default()

@@ -227,7 +227,7 @@ impl Runtime {
             quiet,
             stops: stopping,
         };
-        self.keep_list(event.clone());
+        self.lists.keep(event.clone());
         self.emit(event);
     }
 }

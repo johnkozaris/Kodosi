@@ -6,7 +6,7 @@ use std::{
 use tokio::time::Instant;
 use uuid::Uuid;
 
-use super::Runtime;
+use super::{super::Runtime, Pipes};
 use crate::{
     Command, Error, Result,
     chat::{ChatRequest, PicturePart},
@@ -30,31 +30,31 @@ struct Wanted {
 pub(super) struct Coming {
     folder: PathBuf,
     // Keep insertion order, including requests whose pipe is still opening.
-    pictures: Vec<Fetch>,
+    fetches: Vec<Fetch>,
 }
 
 impl Coming {
     pub(super) fn new(data_root: &Path) -> Self {
         Self {
             folder: folder(data_root),
-            pictures: Vec::new(),
+            fetches: Vec::new(),
         }
     }
 
     fn enqueue(&mut self, wanted: Wanted, command: &Command) -> Result<()> {
         if self
-            .pictures
+            .fetches
             .iter()
             .map(|fetch| fetch.waiting.len())
             .sum::<usize>()
-            >= super::clients::MAX_ANSWERS
+            >= super::super::clients::MAX_ANSWERS
         {
             return Err(Error::Busy);
         }
-        if let Some(fetch) = self.pictures.iter_mut().find(|f| f.wanted == wanted) {
+        if let Some(fetch) = self.fetches.iter_mut().find(|f| f.wanted == wanted) {
             fetch.waiting.push(command.clone());
         } else {
-            self.pictures.push(Fetch {
+            self.fetches.push(Fetch {
                 wanted,
                 waiting: vec![command.clone()],
                 stage: Stage::Queued,
@@ -78,49 +78,24 @@ enum Stage {
     Saving(Uuid),
 }
 
-impl Runtime {
-    pub(super) fn fetch_picture(
-        &mut self,
-        command: &Command,
-        pipe: Uuid,
-        name: &str,
-        small: bool,
-    ) -> Result<()> {
-        if !self.is_chat(pipe) {
-            return Err(Error::NotFound);
-        }
-        if let Some(file) = kept(&self.coming.folder, name, small) {
-            self.picture_answered(command, &Ok(file));
-            return Ok(());
-        }
-        self.coming.enqueue(
-            Wanted {
-                pipe,
-                name: name.to_owned(),
-                small,
-            },
-            command,
-        )?;
-        self.ask_for_pictures();
-        Ok(())
-    }
-
+impl Pipes {
+    /// Asks for the pictures that wait, a few at a time.
     fn ask_for_pictures(&mut self) {
         let mut active = self
-            .coming
             .pictures
+            .fetches
             .iter()
             .filter(|f| !matches!(f.stage, Stage::Queued))
             .count();
-        for index in 0..self.coming.pictures.len() {
+        for index in 0..self.pictures.fetches.len() {
             if active >= MOST_COMING {
                 break;
             }
-            let fetch = &self.coming.pictures[index];
+            let fetch = &self.pictures.fetches[index];
             if matches!(fetch.stage, Stage::Queued)
                 && let Some(attempt) = self.ask_for_part(&fetch.wanted, 0)
             {
-                let fetch = &mut self.coming.pictures[index];
+                let fetch = &mut self.pictures.fetches[index];
                 fetch.stage = Stage::Reading {
                     attempt,
                     bytes: Vec::new(),
@@ -139,17 +114,56 @@ impl Runtime {
         };
         self.tell_chat(wanted.pipe, serde_json::to_vec(&request).ok()?)
     }
+}
 
-    pub(super) fn picture_arrived(&mut self, pipe: Uuid, attempt: Option<Uuid>, part: PicturePart) {
+impl Runtime {
+    pub(in crate::runtime) fn fetch_picture(
+        &mut self,
+        command: &Command,
+        pipe: Uuid,
+        name: &str,
+        small: bool,
+    ) -> Result<()> {
+        if !self.pipes.is_chat(pipe) {
+            return Err(Error::NotFound);
+        }
+        if let Some(file) = kept(&self.pipes.pictures.folder, name, small) {
+            self.picture_answered(command, &Ok(file));
+            return Ok(());
+        }
+        self.pipes.pictures.enqueue(
+            Wanted {
+                pipe,
+                name: name.to_owned(),
+                small,
+            },
+            command,
+        )?;
+        self.pipes.ask_for_pictures();
+        Ok(())
+    }
+
+    pub(in crate::runtime) fn picture_arrived(
+        &mut self,
+        pipe: Uuid,
+        attempt: Option<Uuid>,
+        part: PicturePart,
+    ) {
         let wanted = Wanted {
             pipe,
             name: part.name,
             small: part.small,
         };
-        let Some(index) = self.coming.pictures.iter().position(|f| f.wanted == wanted) else {
+        let Some(index) = self
+            .pipes
+            .pictures
+            .fetches
+            .iter()
+            .position(|f| f.wanted == wanted)
+        else {
             return;
         };
-        let fetch = &mut self.coming.pictures[index];
+        let fetch = &mut self.pipes.pictures.fetches[index];
         let Stage::Reading {
             attempt: current,
             bytes,
@@ -171,7 +185,7 @@ impl Runtime {
         fetch.until = Instant::now() + PATIENCE;
         let have = bytes.len() as u64;
         if have < part.total {
-            if self.ask_for_part(&wanted, have) != attempt {
+            if self.pipes.ask_for_part(&wanted, have) != attempt {
                 self.finish_picture(index, Err(gone()));
             }
             return;
@@ -180,7 +194,7 @@ impl Runtime {
         let ticket = Uuid::now_v7();
         let bytes = std::mem::take(bytes);
         fetch.stage = Stage::Saving(ticket);
-        let folder = self.coming.folder.clone();
+        let folder = self.pipes.pictures.folder.clone();
         let saving = async move {
             tokio::task::spawn_blocking(move || keep(&folder, &wanted.name, wanted.small, &bytes))
                 .await
@@ -195,8 +209,9 @@ impl Runtime {
 
     fn picture_saved(&mut self, ticket: Uuid, file: Result<PathBuf>) {
         if let Some(index) = self
-            .coming
+            .pipes
             .pictures
+            .fetches
             .iter()
             .position(|f| matches!(f.stage, Stage::Saving(id) if id == ticket))
         {
@@ -205,10 +220,10 @@ impl Runtime {
     }
 
     fn finish_picture(&mut self, index: usize, file: Result<PathBuf>) {
-        for command in self.coming.pictures.remove(index).waiting {
+        for command in self.pipes.pictures.fetches.remove(index).waiting {
             self.picture_answered(&command, &file);
         }
-        self.ask_for_pictures();
+        self.pipes.ask_for_pictures();
     }
 
     fn picture_answered(&mut self, command: &Command, file: &Result<PathBuf>) {
@@ -223,21 +238,21 @@ impl Runtime {
         }
     }
 
-    pub(super) fn expire_pictures(&mut self) {
+    pub(in crate::runtime) fn expire_pictures(&mut self) {
         let now = Instant::now();
-        for index in (0..self.coming.pictures.len()).rev() {
-            let fetch = &self.coming.pictures[index];
+        for index in (0..self.pipes.pictures.fetches.len()).rev() {
+            let fetch = &self.pipes.pictures.fetches[index];
             let pipe = fetch.wanted.pipe;
             if fetch.until <= now
-                || !self.is_chat(pipe)
-                || matches!(fetch.stage, Stage::Reading { attempt, .. } if !self.carries(pipe, attempt))
+                || !self.pipes.is_chat(pipe)
+                || matches!(fetch.stage, Stage::Reading { attempt, .. } if !self.pipes.carries(pipe, attempt))
             {
-                for command in self.coming.pictures.remove(index).waiting {
+                for command in self.pipes.pictures.fetches.remove(index).waiting {
                     self.picture_answered(&command, &Err(gone()));
                 }
             }
         }
-        self.ask_for_pictures();
+        self.pipes.ask_for_pictures();
     }
 }
 
@@ -249,7 +264,7 @@ fn folder(data_root: &Path) -> PathBuf {
     data_root.join(FOLDER)
 }
 
-pub(super) async fn forget_all(data_root: &Path) {
+pub(in crate::runtime) async fn forget_all(data_root: &Path) {
     let folder = folder(data_root);
     drop(tokio::task::spawn_blocking(move || std::fs::remove_dir_all(folder)).await);
 }

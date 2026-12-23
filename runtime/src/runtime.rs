@@ -2,12 +2,7 @@
 //! server and finished work reach it in turn, and only it changes that state. The modules below
 //! each hold one part of it.
 
-use std::{
-    collections::{BTreeMap, HashMap},
-    path::Path,
-    sync::Arc,
-    time::Duration,
-};
+use std::{collections::HashMap, path::Path, sync::Arc, time::Duration};
 
 #[cfg(feature = "host")]
 use tokio::sync::oneshot;
@@ -16,13 +11,11 @@ use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 use crate::{
-    Command, Config, Error, Event, EventBody, Result,
+    Command, Config, Error, Event, Result,
     network::{BackendClient, BackendConfig, BackendEvent},
-    protocol::SessionEntry,
     steps::{Jobs, Step},
     terminal::SessionChange,
 };
-use attention::Shown;
 use backend::Publications;
 use clients::Clients;
 use handle::{COMMAND_CAPACITY, Consumer};
@@ -52,14 +45,13 @@ mod events;
 mod faces;
 mod handle;
 mod input;
+mod lists;
 mod notes;
 mod order;
 #[cfg(feature = "phone")]
 mod phone;
-mod pictures;
 mod pipes;
 mod project_seen;
-mod remote_views;
 mod remotes;
 pub(crate) mod saver;
 mod session_change;
@@ -68,6 +60,7 @@ mod sharing;
 mod speech;
 mod target;
 mod unread;
+mod views;
 mod wake;
 
 #[cfg(test)]
@@ -96,20 +89,16 @@ struct Runtime {
     host: Option<crate::HostKind>,
     here: here::Here,
     dosi: here::Dosi,
-    dosi_canvases_told: Option<Vec<SessionEntry>>,
     notes: crate::notes::Notebook,
     speech: speech::Speech,
-    person: Option<String>,
     network: BackendClient,
     clients: Clients,
     scope: Scope,
-    pipes: HashMap<Uuid, pipes::Kept>,
-    messages: HashMap<String, pipes::Unanswered>,
-    coming: pictures::Coming,
+    sign_in: account::SignIn,
+    pipes: pipes::Pipes,
     remotes: HashMap<Uuid, Remote>,
     starting: HashMap<Uuid, Starting>,
-    views: HashMap<Uuid, remote_views::View>,
-    visible: HashMap<Uuid, Shown>,
+    views: views::Views,
     attention: attention::Attention,
     unread: unread::UnreadMarks,
     projects: project_seen::Projects,
@@ -120,21 +109,14 @@ struct Runtime {
     inputs: Inputs,
     details: session_details::Details,
     dosi_watch: dosi::Watch,
-    link_connects: u64,
-    next_reconnects: tokio::time::Instant,
     pausing: Option<CancellationToken>,
     online: bool,
-    approvals: BTreeMap<Uuid, sharing::Approval>,
-    lane: sharing::Lane,
+    sharing: sharing::Sharing,
     publications: Publications,
     jobs: Jobs<Self>,
     ending: Option<Ending>,
     changes: mpsc::Sender<SessionChange>,
-    initializing: bool,
-    auth_pending: bool,
-    latest_auth: Option<EventBody>,
-    /// The newest list of each kind, for an app that starts later.
-    lists: BTreeMap<&'static str, EventBody>,
+    lists: lists::Lists,
     catalog: catalog::Catalog,
 }
 
@@ -191,7 +173,7 @@ pub async fn start(config: Config) -> Result<RuntimeHandle> {
     };
     let (root, host) = (config.data_root.clone(), config.host);
     let (here, dosi, door) = here::open(config, &network, &handle, client_count).await?;
-    pictures::forget_all(&root).await;
+    pipes::forget_pictures(&root).await;
     let parts = Parts {
         network,
         events,
@@ -213,10 +195,8 @@ impl Runtime {
             host: cfg!(feature = "host").then_some(host),
             here: parts.here,
             dosi: parts.dosi,
-            pipes: HashMap::new(),
-            messages: HashMap::new(),
-            coming: pictures::Coming::new(root),
-            person: None,
+            sign_in: account::SignIn::starting(),
+            pipes: pipes::Pipes::new(root),
             notes: crate::notes::Notebook::load(root, cfg!(feature = "host")),
             speech: speech::Speech::default(),
             scope: Scope {
@@ -228,8 +208,7 @@ impl Runtime {
             clients: Clients::new(parts.events),
             remotes: HashMap::new(),
             starting: HashMap::new(),
-            views: HashMap::new(),
-            visible: HashMap::new(),
+            views: views::Views::new(),
             attention: attention::Attention::default(),
             unread: unread::UnreadMarks::default(),
             projects: project_seen::Projects::load(root),
@@ -239,22 +218,15 @@ impl Runtime {
             wakes: wake::Wakes::load(root),
             inputs: Inputs::default(),
             details: session_details::Details::default(),
-            dosi_canvases_told: None,
             dosi_watch: dosi::Watch::default(),
-            link_connects: 0,
-            next_reconnects: tokio::time::Instant::now(),
             pausing: None,
             online: true,
-            approvals: BTreeMap::new(),
-            lane: sharing::Lane::default(),
+            sharing: sharing::Sharing::default(),
             publications: Publications::default(),
             jobs: Jobs::default(),
             ending: None,
             changes: parts.changes,
-            initializing: true,
-            auth_pending: false,
-            latest_auth: None,
-            lists: BTreeMap::new(),
+            lists: lists::Lists::default(),
             catalog: catalog::Catalog::default(),
         }
     }
@@ -334,8 +306,7 @@ impl Runtime {
             self.publish_catalog();
         }
         self.clients.forget_askers();
-        self.visible
-            .retain(|_, shown| !shown.lifetime.is_cancelled());
+        self.views.forget_shown();
         self.expire_approvals();
         self.advance_lane();
         self.keep_pipes();
@@ -367,7 +338,7 @@ impl Runtime {
             attention,
             self.unread.due(&watched),
             self.projects.due(),
-            self.pipes_due(),
+            self.pipes.due(),
             self.catalog.due(),
             self.faces.due(),
             self.drafts.due,
@@ -477,7 +448,7 @@ impl Runtime {
     }
 
     fn initialized(&mut self, result: Result<()>, generation: u64) {
-        self.initializing = false;
+        self.sign_in.started();
         self.emit(self.auth_event());
         if generation == self.network.generation()
             && let Err(error) = result
@@ -491,7 +462,7 @@ impl Runtime {
     async fn stop(&mut self, for_update: bool) {
         let notes = self.notes.shutdown();
         self.jobs.shutdown().await;
-        self.views.clear();
+        self.views.close();
         self.close_here(for_update).await;
         self.projects.seen.saved().await;
         self.faces.saved().await;
