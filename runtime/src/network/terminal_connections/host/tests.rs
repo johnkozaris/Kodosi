@@ -2,6 +2,10 @@ use std::sync::atomic::AtomicU64;
 
 use super::{
     super::channel::tests::{Pipe, pair, stand_in_snapshot},
+    admission::{
+        Admitted, Seat, VIEWERS, Viewers, access, admit, close_when_asked, current_publication,
+        review, run,
+    },
     *,
 };
 use crate::{
@@ -10,7 +14,7 @@ use crate::{
         CheckpointCut,
         fake_backend::{admits, client, listed, publication, serve},
     },
-    terminal::Checkpoint,
+    terminal::{Checkpoint, SentFile},
 };
 
 struct Terminal {

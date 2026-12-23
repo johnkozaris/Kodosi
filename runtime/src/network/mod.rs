@@ -1,19 +1,25 @@
-use std::{path::PathBuf, time::Duration};
+use std::path::PathBuf;
 
+#[cfg(feature = "host")]
 use bytes::Bytes;
 use reqwest::Url;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use tokio::sync::{mpsc, oneshot};
+#[cfg(feature = "host")]
+use tokio::sync::oneshot;
 use uuid::Uuid;
 
+#[cfg(feature = "host")]
 use crate::text::Text;
 
 mod backend_client;
 pub(crate) mod crypto;
+mod error;
 #[cfg(test)]
 pub(crate) mod fake_backend;
 mod http;
+mod pace;
+mod remote;
 mod terminal_connections;
 mod wire;
 
@@ -27,300 +33,14 @@ pub(crate) use backend_client::host_label;
 pub(crate) use backend_client::{
     DELETION_LIFE, Marked, NoteWrite, NotesPage, ProjectMember, SIGN_IN_LIFE, SignIn, shareable,
 };
+pub use error::Error;
+pub(crate) use error::{Result, invalid, untrusted};
+pub(crate) use pace::{Backoff, Moment, stagger};
+#[cfg(test)]
+pub(crate) use remote::test_remote_connection;
+pub(crate) use remote::{RemoteConnection, RemoteControl, RemoteLoss, RemoteUpdate};
 #[cfg(feature = "host")]
 pub(crate) use terminal_connections::Answering;
-
-#[derive(Debug)]
-pub enum Error {
-    Invalid {
-        reason: String,
-    },
-    Text(Text),
-    ProjectKeysPending,
-    Trust(Text),
-    NotAllowed(Text),
-    SignedOut,
-    AccountDeleted,
-    AccountBanned,
-    EnrollmentRequired,
-    Stale,
-    Busy,
-    Closed,
-    Io(std::io::Error),
-    Http(reqwest::Error),
-    Dns,
-    Unreachable,
-    Timeout,
-    Dropped,
-    Json(serde_json::Error),
-    Backend {
-        status: u16,
-        message: Text,
-        limit: Option<String>,
-    },
-    UpdateRequired,
-    ServerOutdated,
-    ChannelVersion {
-        peer_newer: bool,
-    },
-}
-
-impl Error {
-    pub fn text(&self) -> Text {
-        match self {
-            Self::Invalid { reason } => Text::plain(reason.clone()),
-            Self::Text(text)
-            | Self::Trust(text)
-            | Self::NotAllowed(text)
-            | Self::Backend { message: text, .. } => text.clone(),
-            Self::ProjectKeysPending => {
-                text!("Access isn't ready on this device. Try again in a moment.")
-            }
-            Self::SignedOut => text!("Sign in to continue."),
-            Self::AccountDeleted => text!("This Kodosi account was deleted."),
-            Self::AccountBanned => text!(
-                "This account is banned because it tried too many user names. Ask the operator of this Kodosi server to remove the ban."
-            ),
-            Self::EnrollmentRequired => {
-                text!("This device is not approved for your account. Approve it first.")
-            }
-            Self::Stale => Text::plain("This request belongs to an earlier account connection."),
-            Self::Busy => text!("The connection is busy. Try again."),
-            Self::Closed => Text::plain("The connection has closed."),
-            Self::Io(error) => Text::plain(error.to_string()),
-            Self::Http(error) => Text::plain(error.to_string()),
-            Self::Json(error) => Text::plain(error.to_string()),
-            Self::Dns => text!(
-                "Kodosi could not find the server address. Check your connection and try again."
-            ),
-            Self::Unreachable => {
-                text!("Kodosi cannot reach the server. Check your connection and try again.")
-            }
-            Self::Timeout => text!(
-                "The server did not respond in time, so Kodosi cannot tell if the operation worked."
-            ),
-            Self::Dropped => text!(
-                "The connection to the server dropped, so Kodosi cannot tell if the operation worked."
-            ),
-            Self::UpdateRequired => {
-                text!("This version of Kodosi is too old for the server. Update Kodosi.")
-            }
-            Self::ServerOutdated => {
-                text!("The server uses an older version of Kodosi. Its operator must update it.")
-            }
-            Self::ChannelVersion { peer_newer: true } => text!(
-                "The other computer has a newer version of Kodosi. Update Kodosi to open this session."
-            ),
-            Self::ChannelVersion { peer_newer: false } => {
-                text!("The other computer has an older version of Kodosi. Update Kodosi there.")
-            }
-        }
-    }
-}
-
-impl std::fmt::Display for Error {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        self.text().fmt(formatter)
-    }
-}
-
-impl std::error::Error for Error {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            Self::Io(error) => Some(error),
-            Self::Http(error) => Some(error),
-            Self::Json(error) => Some(error),
-            _ => None,
-        }
-    }
-}
-
-impl From<std::io::Error> for Error {
-    fn from(error: std::io::Error) -> Self {
-        Self::Io(error)
-    }
-}
-
-impl From<serde_json::Error> for Error {
-    fn from(error: serde_json::Error) -> Self {
-        Self::Json(error)
-    }
-}
-
-impl From<Text> for Error {
-    fn from(text: Text) -> Self {
-        Self::Text(text)
-    }
-}
-
-impl From<reqwest::Error> for Error {
-    fn from(error: reqwest::Error) -> Self {
-        if error.is_dns() {
-            Self::Dns
-        } else if error.is_connect() {
-            Self::Unreachable
-        } else if error.is_timeout() {
-            Self::Timeout
-        } else if error.is_request() || error.is_body() {
-            Self::Dropped
-        } else {
-            Self::Http(error)
-        }
-    }
-}
-
-pub(crate) type Result<T> = std::result::Result<T, Error>;
-
-impl Error {
-    pub fn user_facing(&self) -> bool {
-        !matches!(self, Self::Stale | Self::Closed)
-    }
-
-    pub(crate) fn unanswered(&self) -> bool {
-        matches!(
-            self,
-            Self::Io(_)
-                | Self::Http(_)
-                | Self::Dns
-                | Self::Unreachable
-                | Self::Timeout
-                | Self::Dropped
-                | Self::Busy
-        ) || matches!(self, Self::Backend { status, .. } if *status == 429 || *status >= 500)
-    }
-
-    pub(crate) fn dosi_quota(&self) -> bool {
-        matches!(self, Self::Backend { status: 403, limit: Some(limit), .. }
-            if matches!(limit.as_str(), "dosi-message" | "project-data"))
-    }
-
-    pub(crate) fn dosi_text(&self, fallback: Text) -> Text {
-        match self {
-            Self::SignedOut
-            | Self::AccountDeleted
-            | Self::AccountBanned
-            | Self::EnrollmentRequired
-            | Self::NotAllowed(_)
-            | Self::Backend { status: 401, .. }
-            | Self::UpdateRequired
-            | Self::ServerOutdated => self.text(),
-            Self::Trust(_) => text!("Kodosi could not verify your conversation with Dosi."),
-            Self::Backend {
-                status: 403,
-                limit: Some(limit),
-                ..
-            } if limit == "project-data" => {
-                text!("Dosi is out of storage space.")
-            }
-            Self::Backend { status, .. } if *status == 413 || self.dosi_quota() => {
-                text!("This message is too large to send.")
-            }
-            _ => fallback,
-        }
-    }
-
-    #[cfg(feature = "host")]
-    pub(crate) fn retry_dosi_save(&self) -> bool {
-        self.unanswered() || matches!(self, Self::ProjectKeysPending)
-    }
-
-    pub(crate) fn never_taken(&self) -> bool {
-        matches!(
-            self,
-            Self::Backend {
-                status: 400 | 413,
-                ..
-            }
-        ) || self.dosi_quota()
-    }
-}
-
-pub(crate) fn invalid(reason: impl Into<String>) -> Error {
-    Error::Invalid {
-        reason: reason.into(),
-    }
-}
-
-fn unconfirmed() -> Error {
-    Error::Text(text!(
-        "The connection closed before the session's computer confirmed the operation, and Kodosi did not send it again."
-    ))
-}
-
-pub(crate) fn untrusted(reason: impl Into<std::borrow::Cow<'static, str>>) -> Error {
-    Error::Trust(Text::plain(reason))
-}
-
-pub(crate) fn stagger(delay: Duration) -> Duration {
-    let mut random = [0; 4];
-    if aws_lc_rs::rand::fill(&mut random).is_err() {
-        return delay;
-    }
-    delay.mul_f64(0.5 + f64::from(u32::from_le_bytes(random)) / f64::from(u32::MAX) / 2.0)
-}
-
-/// Waits longer after each failure, up to a limit.
-pub(crate) struct Backoff {
-    first: Duration,
-    longest: Duration,
-    delay: Duration,
-}
-
-impl Backoff {
-    pub(crate) const fn between(first: Duration, longest: Duration) -> Self {
-        Self {
-            first,
-            longest,
-            delay: first,
-        }
-    }
-
-    pub(crate) const fn new() -> Self {
-        if cfg!(test) {
-            Self::between(Duration::from_millis(20), Duration::from_millis(200))
-        } else {
-            Self::between(Duration::from_secs(2), Duration::from_mins(1))
-        }
-    }
-
-    pub(crate) fn wait(&mut self) -> Duration {
-        let delay = self.delay;
-        self.delay = (self.delay * 2).min(self.longest);
-        stagger(delay)
-    }
-
-    pub(crate) const fn worked(&mut self) {
-        self.delay = self.first;
-    }
-}
-
-const SHORTEST_SLEEP: Duration = Duration::from_secs(5);
-
-#[derive(Clone, Copy)]
-pub(crate) struct Moment {
-    pub(crate) monotonic: tokio::time::Instant,
-    pub(crate) wall: std::time::SystemTime,
-}
-
-impl Moment {
-    pub(crate) fn now() -> Self {
-        Self {
-            monotonic: tokio::time::Instant::now(),
-            wall: std::time::SystemTime::now(),
-        }
-    }
-
-    pub(crate) fn slept_until(self, later: Self) -> bool {
-        let awake = later.monotonic.saturating_duration_since(self.monotonic);
-        let passed = later.wall.duration_since(self.wall).unwrap_or_default();
-        passed > awake + SHORTEST_SLEEP
-    }
-
-    #[cfg(feature = "host")]
-    pub(crate) fn slept_through(self, later: Self) -> bool {
-        later.wall.duration_since(self.wall).unwrap_or_default() > SHORTEST_SLEEP
-    }
-}
 
 #[derive(Clone)]
 pub(crate) struct BackendConfig {
@@ -614,170 +334,6 @@ pub(crate) enum PublishedFrame {
     },
 }
 
-pub(crate) struct RemoteLoss {
-    pub reason: Text,
-    pub input_unconfirmed: bool,
-}
-
-impl From<Text> for RemoteLoss {
-    fn from(reason: Text) -> Self {
-        Self {
-            reason,
-            input_unconfirmed: false,
-        }
-    }
-}
-
-pub(crate) enum RemoteUpdate {
-    Ended(TerminalEnd),
-    Checkpoint {
-        checkpoint: crate::terminal::Checkpoint,
-        next_sequence: u64,
-    },
-    Raw {
-        sequence: u64,
-        bytes: Bytes,
-    },
-    Metadata(crate::terminal::TerminalMetadata),
-    Resize {
-        rows: u16,
-        cols: u16,
-        cell: crate::terminal::CellPixels,
-        at_sequence: u64,
-    },
-    Resync,
-    Closed(RemoteLoss),
-    File {
-        sent: u64,
-        total: u64,
-    },
-    Stalled(bool),
-    Direct(bool),
-}
-
-pub(crate) struct RemoteConnection {
-    pub session: RemoteSession,
-    pub updates: mpsc::Receiver<RemoteUpdate>,
-    commands: mpsc::Sender<RemoteRequest>,
-    cancellation: tokio_util::sync::CancellationToken,
-}
-
-#[derive(Clone)]
-pub(crate) struct RemoteControl {
-    commands: mpsc::Sender<RemoteRequest>,
-    cancellation: tokio_util::sync::CancellationToken,
-}
-
-impl RemoteConnection {
-    pub(crate) fn control_handle(&self) -> RemoteControl {
-        RemoteControl {
-            commands: self.commands.clone(),
-            cancellation: self.cancellation.clone(),
-        }
-    }
-
-    pub(crate) fn disconnect(&self) {
-        self.cancellation.cancel();
-    }
-}
-
-impl RemoteControl {
-    fn tell(&self, request: RemoteRequest) -> Result<()> {
-        if self.cancellation.is_cancelled() {
-            return Err(Error::Closed);
-        }
-        self.commands
-            .try_send(request)
-            .map_err(|error| match error {
-                mpsc::error::TrySendError::Full(_) => Error::Busy,
-                mpsc::error::TrySendError::Closed(_) => Error::Closed,
-            })
-    }
-
-    /// Queues the request now, and waits for its answer later. `Closed` and `Busy` say that
-    /// nothing was sent.
-    fn ask<T: Send>(
-        &self,
-        request: RemoteRequest,
-        answer: oneshot::Receiver<T>,
-        within: Duration,
-    ) -> impl Future<Output = Result<T>> + Send + use<T> {
-        let asked = self.tell(request);
-        let ended = self.cancellation.clone();
-        async move {
-            asked?;
-            tokio::select! {
-                biased;
-                answer = tokio::time::timeout(within, answer) => answer
-                    .map_err(|_| Error::Text(text!("The session's computer did not confirm the operation, and Kodosi did not send it again.")))?
-                    .map_err(|_| unconfirmed()),
-                () = ended.cancelled() => Err(unconfirmed()),
-            }
-        }
-    }
-
-    pub(crate) async fn send_control(&self, control: TerminalControl) -> Result<Value> {
-        let (reply, answer) = oneshot::channel();
-        let request = RemoteRequest::Control { control, reply };
-        self.ask(request, answer, CONTROL_TIMEOUT).await?
-    }
-
-    pub(crate) fn open_pipe(
-        &self,
-        pipe: Uuid,
-        key: String,
-        name: String,
-    ) -> Result<(crate::canvas::PipeEnds, tokio::task::JoinHandle<()>)> {
-        if self.cancellation.is_cancelled() {
-            return Err(Error::Closed);
-        }
-        Ok(terminal_connections::open_pipe(
-            self.commands.clone(),
-            self.cancellation.clone(),
-            (pipe, key, name),
-        ))
-    }
-
-    pub(crate) fn delivered(&self) -> impl Future<Output = Result<()>> + Send + use<> {
-        let (reply, answer) = oneshot::channel();
-        let asked = self.ask(RemoteRequest::Delivered { reply }, answer, CONTROL_TIMEOUT);
-        async move {
-            asked.await.map_err(|error| match error {
-                Error::Closed => unconfirmed(),
-                error => error,
-            })
-        }
-    }
-
-    pub(crate) fn send_file(
-        &self,
-        file: crate::terminal::SentFile,
-        to: FileUse,
-    ) -> impl Future<Output = Result<Option<String>>> + Send + use<> {
-        let (reply, answer) = oneshot::channel();
-        let request = RemoteRequest::File { file, to, reply };
-        let asked = self.ask(request, answer, Duration::MAX);
-        async move {
-            asked.await.map_err(|error| match error {
-                Error::Busy => error,
-                _ => invalid(
-                    "The connection to the other computer was lost, so the file did not arrive. Send it again.",
-                ),
-            })?
-        }
-    }
-
-    pub(crate) async fn request_checkpoint(&self) -> Result<()> {
-        self.tell(RemoteRequest::Checkpoint)
-    }
-}
-
-impl Drop for RemoteConnection {
-    fn drop(&mut self) {
-        self.cancellation.cancel();
-    }
-}
-
 #[cfg(feature = "host")]
 pub(crate) type PublicationOutput = tokio::sync::broadcast::Receiver<PublishedFrame>;
 #[cfg(feature = "host")]
@@ -787,26 +343,6 @@ pub(crate) type PublishedStatus = tokio::sync::watch::Receiver<TerminalStatus>;
 pub(crate) use backend_client::NotesServer;
 #[cfg(test)]
 pub(crate) use terminal_connections::RemoteRequest as TestRemoteRequest;
-use terminal_connections::RemoteRequest;
 pub(crate) use terminal_connections::{CONTROL_TIMEOUT, RECONNECT_WAIT, STABLE_CONNECTION};
 pub(crate) use wire::FileUse;
 pub(crate) use wire::{Elsewhere, End as TerminalEnd, TerminalNotice};
-
-#[cfg(test)]
-pub(crate) fn test_remote_connection(
-    session: RemoteSession,
-) -> (
-    RemoteConnection,
-    mpsc::Receiver<TestRemoteRequest>,
-    mpsc::Sender<RemoteUpdate>,
-) {
-    let (commands, requests) = mpsc::channel(128);
-    let (updates_tx, updates) = mpsc::channel(128);
-    let connection = RemoteConnection {
-        session,
-        updates,
-        commands,
-        cancellation: tokio_util::sync::CancellationToken::new(),
-    };
-    (connection, requests, updates_tx)
-}

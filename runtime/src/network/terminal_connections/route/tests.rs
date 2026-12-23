@@ -2,7 +2,7 @@ use std::sync::atomic::AtomicBool;
 
 use super::*;
 #[cfg(feature = "host")]
-use crate::identity::keys::DeviceKeys;
+use crate::{identity::keys::DeviceKeys, network::wire::Frame};
 
 struct Relay {
     to_peer: mpsc::UnboundedSender<Result<Vec<u8>>>,
