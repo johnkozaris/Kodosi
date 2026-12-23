@@ -162,14 +162,12 @@ struct SessionTileView: View, Equatable {
         guard chatInteractive else { return }
         deps.workbench.keyboard.stopWriting()
         if !projectEmbedded, !isSelected { select() }
-        if deps.typeAhead.isHolding {
-            let chat = deps.chats.chat(session.id)
-            let message = chat.replyTarget
-            let draft = chat.attachments
-            deps.typeAhead.deliver(to: session.id) { target in
-                chat.canWriteMessage && chat.replyTarget == message && chat.attachments === draft
-                    && (target as? ComposerTextView)?.acceptsInput(for: draft) == true
-            }
+        let chat = deps.chats.chat(session.id)
+        let message = chat.replyTarget
+        let draft = chat.attachments
+        deps.giveHeldKeys(to: session.id) { target in
+            chat.canWriteMessage && chat.replyTarget == message && chat.attachments === draft
+                && (target as? ComposerTextView)?.acceptsInput(for: draft) == true
         }
     }
 
@@ -226,7 +224,7 @@ struct SessionTileView: View, Equatable {
             } onFocusChange: { focused in
                 if focused, session.canControl {
                     live.focus(by: surfaceId)
-                    deps.typeAhead.deliver(to: session.id, accepts: live.renderer.acceptsInput(from:))
+                    deps.giveHeldKeys(to: session.id, accepts: live.renderer.acceptsInput(from:))
                 } else {
                     live.unfocus(by: surfaceId)
                 }

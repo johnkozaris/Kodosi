@@ -81,6 +81,8 @@ final class WorkbenchState {
     /// Runs when other sessions show, and when the person goes to another part of the window.
     @ObservationIgnored var restaged: () -> Void = {}
     @ObservationIgnored var moved: () -> Void = {}
+    /// Runs when the person picked a session, which is to have the keyboard now.
+    @ObservationIgnored var onPick: (String) -> Void = { _ in }
 
     private(set) var picks = 0
     private var keysReturned = 0
@@ -201,9 +203,13 @@ final class WorkbenchState {
         }
     }
 
-    private func pick() {
+    @discardableResult
+    private func pick(_ asked: JSONValue) -> [Step.Effect] {
         keyboard.stopWriting()
         picks += 1
+        let effects = step(asked)
+        stage.selected.map(onPick)
+        return effects
     }
 
     private func returnKeys() {
@@ -213,8 +219,7 @@ final class WorkbenchState {
     }
 
     func selectSession(_ id: String) {
-        pick()
-        step(["type": "select", "id": .string(id)])
+        pick(["type": "select", "id": .string(id)])
     }
 
     func keepShown() {
@@ -281,12 +286,9 @@ final class WorkbenchState {
         if let projectId {
             selectedProjectId = projectId
         }
-        if picked {
-            pick()
-        } else {
-            picks += 1
-        }
-        return step(showing(id)).first { $0.type == .madeRoom }?.id
+        if !picked { picks += 1 }
+        let effects = picked ? pick(showing(id)) : step(showing(id))
+        return effects.first { $0.type == .madeRoom }?.id
     }
 
     private func showing(_ id: String) -> JSONValue {
@@ -304,8 +306,7 @@ final class WorkbenchState {
 
     func selectAdjacentSession(offset: Int) {
         guard !stagedSessionIds.isEmpty else { return }
-        pick()
-        step(["type": "step", "offset": .int(Int64(offset))])
+        pick(["type": "step", "offset": .int(Int64(offset))])
     }
 
     func setStageLayout(_ layout: StageLayout) {
@@ -313,8 +314,7 @@ final class WorkbenchState {
     }
 
     func toggleFocus(_ id: String) {
-        pick()
-        step(["type": "focus", "id": .string(id)])
+        pick(["type": "focus", "id": .string(id)])
     }
 
     func noteClosing(_ id: String) {
@@ -507,8 +507,7 @@ final class WorkbenchState {
 
 extension WorkbenchState {
     func moveStaged(_ id: String, to target: String) {
-        pick()
-        step(["type": "move", "id": .string(id), "target": .string(target)])
+        pick(["type": "move", "id": .string(id), "target": .string(target)])
     }
 
     func openCanvas(_ id: String, at section: CanvasSection? = nil) {

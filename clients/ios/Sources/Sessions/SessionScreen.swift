@@ -79,9 +79,18 @@ private struct SessionScreenContent: View {
         controller.session?.shownFace == .chat
     }
 
+    /// Nothing covers the session, and a hardware keyboard or the person's tap says that they type here.
+    private var wantsKeys: Bool {
+        keyboard.focusesTerminal(composing: composing) && controller.watching && !model.lock.locked && !canvasOpen
+            && !model.reviewingShares && !showsSharing && prompt == nil
+    }
+
+    private var takesKeys: Bool {
+        chatting ? model.sessions.chats.chat(controller.sessionId).canWrite : controller.canType
+    }
+
     private var chatKeys: Int? {
-        keyboard.focusesTerminal(composing: composing) && controller.watching && controller.session?.canControl == true &&
-            !model.lock.locked && !canvasOpen && !model.reviewingShares && !showsSharing && prompt == nil ? 0 : nil
+        wantsKeys && controller.session?.canControl == true && controller.typeAhead.session == nil ? 0 : nil
     }
 
     private var face: Binding<SessionFace> {
@@ -127,6 +136,11 @@ private struct SessionScreenContent: View {
             }
         }
         .background(theme.colors.surface)
+        .background {
+            if controller.typeAhead.session != nil {
+                KeyHolder(typeAhead: controller.typeAhead) { controller.type([$0]) }.frame(width: 0, height: 0).accessibilityHidden(true)
+            }
+        }
         .toolbar(header ? .visible : .hidden, for: .navigationBar)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -170,6 +184,7 @@ private struct SessionScreenContent: View {
         .modifier(CanvasFilePicker(isPresented: $addingFile, session: session) { canvasOpen = true })
         .onAppear {
             controller.appear(active: scenePhase == .active)
+            if wantsKeys, !takesKeys { controller.typeAhead.hold(for: controller.sessionId) }
             followCanvas()
             ScreenAwake.sessionShown()
         }
@@ -199,6 +214,12 @@ private struct SessionScreenContent: View {
             }
         }
         .onChange(of: liveKey) { _, _ in controller.refresh() }
+        .onChange(of: wantsKeys) { _, wants in
+            if !wants { controller.typeAhead.drop() }
+        }
+        .onChange(of: takesKeys) { _, takes in
+            if takes { controller.takeHeldKeys() }
+        }
         .onChange(of: controller.sessionId) { _, _ in prompt = nil }
         .onChange(of: composing) { _, focused in
             if !focused {
@@ -366,7 +387,8 @@ private struct SessionScreenContent: View {
                             viewportHeight: viewportHeight,
                             sessionName: session.name,
                             accessibilityIdentifier: "terminal.surface",
-                            shouldFocus: keyboard.focusesTerminal(composing: composing) && controller.canType && keyboardAllowed,
+                            shouldFocus: keyboard.focusesTerminal(composing: composing) && controller.canType && keyboardAllowed
+                                && controller.typeAhead.session == nil,
                             allowsFocus: keyboardAllowed,
                             allowsInput: controller.canType,
                             asksBeforeClipboardRead: !session.isOwner,

@@ -34,6 +34,8 @@ final class SessionController {
     private(set) var sent = 0
     private(set) var presses = 0
 
+    /// What a hardware keyboard types before the session can take it.
+    let typeAhead = TypeAhead<HeldKey>()
     @ObservationIgnored let visits: SessionVisits
     @ObservationIgnored let store: SessionStore
     @ObservationIgnored let lock: AppLock
@@ -99,6 +101,7 @@ final class SessionController {
     func disappear() {
         guard visible else { return }
         visible = false
+        typeAhead.drop()
         leave()
         visits.leave(sessionId, from: surfaceId)
     }
@@ -188,6 +191,27 @@ final class SessionController {
         presses += 1
     }
 
+    /// Types what waited for the session.
+    func takeHeldKeys() {
+        type(typeAhead.arrive(at: sessionId))
+    }
+
+    func type(_ keys: [HeldKey]) {
+        guard let session, !keys.isEmpty else { return }
+        if session.shownFace == .chat {
+            let chat = store.chats.chat(sessionId)
+            if chat.canWriteMessage { chat.draft += keys.words }
+        } else if canType, let renderer = terminal?.renderer {
+            focusTerminal()
+            for key in keys {
+                switch key {
+                case let .text(text): renderer.typeText(text)
+                case let .press(usage, modifiers): renderer.sendKeyPress(usage, modifiers: modifiers)
+                }
+            }
+        }
+    }
+
     func dismissInputNotes() {
         inputNote = nil
         live?.inputError = nil
@@ -212,6 +236,7 @@ final class SessionController {
     private func follow(_ next: RuntimeSession) {
         leave()
         visits.forget(sessionId, from: surfaceId)
+        typeAhead.follow(sessionId, to: next.id)
         sessionId = next.id
         if visible {
             visits.show(sessionId, on: surfaceId)
