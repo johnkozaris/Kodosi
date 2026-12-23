@@ -1,0 +1,90 @@
+import AppKit
+import KodosiApp
+import KodosiBridge
+import KodosiDesign
+import KodosiTerminal
+import KodosiTerminalSessions
+
+/// A key that waits. A paste also knows which copy it is about.
+struct HeldKey {
+    let event: NSEvent
+    var clipboard: Int?
+}
+
+/// What the person types from the moment they pick a session until a view of it has the keyboard, because the last one keeps it for
+/// a moment.
+final class HeldKeys {
+    let typeAhead = TypeAhead<HeldKey>()
+    private let sessions: SessionStore
+    /// What had the keyboard when the person picked the session that the keys wait for.
+    private weak var before: NSResponder?
+
+    init(sessions: SessionStore) {
+        self.sessions = sessions
+    }
+
+    func hold(for id: String, _ pick: StageState.Pick) {
+        let ready = switch pick {
+        case .tile: takesKeys(id)
+        case .same: view(of: id) != nil
+        case .moved: false
+        }
+        if !ready {
+            before = AppWindow.main.window?.firstResponder
+            typeAhead.hold(for: id)
+        } else if typeAhead.session != id {
+            typeAhead.drop()
+        }
+    }
+
+    /// True when the key waits for the session that the person picked.
+    func takes(_ event: NSEvent, covered: Bool) -> Bool {
+        guard let id = typeAhead.session else { return false }
+        let pastes = event.charactersIgnoringModifiers?.lowercased() == "v"
+            && event.modifierFlags.intersection([.command, .control, .option, .shift]) == .command
+        // A field that took the keyboard since the pick, like the one for a name, keeps what is typed there.
+        let elsewhere = event.window?.firstResponder is NSText && event.window?.firstResponder !== before && view(of: id) == nil
+        guard AppWindow(event.window) == .main, !covered, !elsewhere, pastes || !event.modifierFlags.contains(.command) else {
+            typeAhead.interrupt()
+            return false
+        }
+        let key = HeldKey(event: event, clipboard: pastes ? NSPasteboard.general.changeCount : nil)
+        return typeAhead.takes(key, at: event.timestamp, endsLine: ["\r", "\u{3}", "\u{1b}"].contains(event.characters))
+    }
+
+    /// A view of this session says that it has the keyboard.
+    func give(to id: String) {
+        guard typeAhead.session == id else { return }
+        // AppKit first finishes changing the first responder.
+        DispatchQueue.main.async { [self] in
+            guard let session = sessions.session(id), let view = view(of: id) else { return }
+            // Words that were typed blindly never answer a question.
+            let takes = !session.showsChat || sessions.chats.chat(id).canWriteMessage
+            for key in typeAhead.arrive(at: id, takes: takes) {
+                guard self.view(of: id) === view else { return }
+                guard let clipboard = key.clipboard else {
+                    view.keyDown(with: key.event)
+                    continue
+                }
+                guard NSPasteboard.general.changeCount == clipboard, view.tryToPerform(#selector(NSText.paste(_:)), with: nil) else { return }
+            }
+        }
+    }
+
+    private func takesKeys(_ id: String) -> Bool {
+        guard let session = sessions.session(id) else { return false }
+        return session.showsChat ? sessions.chats.chat(id).canWrite : sessions.live[id]?.state == .rendered
+    }
+
+    /// The view that has the keyboard, if what a person types there goes to this session.
+    private func view(of id: String) -> NSView? {
+        guard let session = sessions.session(id), let window = AppWindow.main.window, window.isKeyWindow,
+              let view = window.firstResponder as? NSView, !view.isHiddenOrHasHiddenAncestor else { return nil }
+        let takes = if session.showsChat {
+            (view as? ComposerTextView)?.types(in: sessions.chats.chat(id))
+        } else {
+            sessions.live[id]?.renderer.acceptsInput(from: view)
+        }
+        return takes == true ? view : nil
+    }
+}

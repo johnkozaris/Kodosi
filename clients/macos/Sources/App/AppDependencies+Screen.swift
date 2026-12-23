@@ -1,0 +1,44 @@
+import KodosiBridge
+
+/// Which sessions the window shows now.
+extension AppDependencies {
+    var shownSessionIds: [String] {
+        guard windows.mainShown else { return [] }
+        return (stage.staged.filter { session($0) != nil && isShown($0) } + [viewedDosiCanvas].compactMap(\.self)).sorted()
+    }
+
+    /// The session that the person works in.
+    var frontSessionId: String? {
+        guard windows.mainShown else { return nil }
+        let staged = stage.staged
+        switch workbench.section {
+        case .sessions:
+            if let focused = stage.focused {
+                return staged.contains(focused) ? focused : nil
+            }
+            if let selected = stage.selected, staged.contains(selected) {
+                return selected
+            }
+            return staged.count == 1 ? staged.first : nil
+        case .projects:
+            return staged.first(where: isShown)
+        case .people, .settings:
+            return nil
+        }
+    }
+
+    private func isShown(_ id: String) -> Bool {
+        guard stage.staged.contains(id) else { return false }
+        switch workbench.section {
+        case .sessions:
+            return stage.focused == nil || stage.focused == id
+        case .projects:
+            guard let project = workbench.selectedProjectId, session(id)?.projectId == project, let workspace = workbench.workspace else {
+                return false
+            }
+            return workspace.shownSection == 0 && workspace.selectedTerminal == id
+        case .people, .settings:
+            return false
+        }
+    }
+}

@@ -82,10 +82,11 @@ final class WorkbenchState {
     var shownMachine: String?
     /// Runs when the person went to another part of the window, or to another session.
     @ObservationIgnored var moved: () -> Void = {}
-    /// Runs when other sessions show.
-    @ObservationIgnored var restaged: () -> Void = {}
+    /// Runs when other sessions show. It names the ones that left the stage.
+    @ObservationIgnored var restaged: (_ left: [String]) -> Void = { _ in }
 
     // What belongs to the account.
+    @ObservationIgnored private var workspaces: [String: ProjectWorkspace] = [:]
     var dismissed = Dismissed()
     var friendDraft = ""
     var shownFriend: String?
@@ -104,7 +105,7 @@ final class WorkbenchState {
         stage.reselected = { [weak self] in self?.moved() }
         stage.restaged = { [weak self] left in
             self?.closeOverlay(where: left.contains)
-            self?.restaged()
+            self?.restaged(left)
         }
     }
 
@@ -112,6 +113,7 @@ final class WorkbenchState {
         stage.switchAccount(userId)
         closeOverlays()
         selectedProjectId = nil
+        workspaces.removeAll()
         dismissed = Dismissed()
         friendDraft = ""
         shownFriend = nil
@@ -129,22 +131,39 @@ final class WorkbenchState {
         if !dismissed.outside.allSatisfy(known) { dismissed.outside = dismissed.outside.filter(known) }
         if !dismissed.notes.keys.allSatisfy(known) { dismissed.notes = dismissed.notes.filter { known($0.key) } }
         closeOverlay { !known($0) }
+        for id in arrived {
+            guard let before = sessions.session(id)?.restoredFrom else { continue }
+            for workspace in workspaces.values where workspace.selectedTerminal == before { workspace.selectedTerminal = id }
+        }
         return arrived
     }
 
     // MARK: Going somewhere
 
-    /// Shows a session among the sessions, or on the page of its project. Answers with the one that made room for it.
-    @discardableResult
-    func showSession(_ id: String, inProject projectId: String? = nil, picked: Bool = true) -> String? {
-        guard stage.hasRoom(for: id) else { return nil }
+    /// The page of a project, as the person left it.
+    func workspace(of project: String) -> ProjectWorkspace {
+        if let known = workspaces[project] { return known }
+        let made = ProjectWorkspace()
+        workspaces[project] = made
+        return made
+    }
+
+    /// The page of the project that the person chose.
+    var workspace: ProjectWorkspace? {
+        selectedProjectId.map(workspace(of:))
+    }
+
+    /// Shows a session among the sessions, or on the page of its project.
+    func showSession(_ id: String, inProject projectId: String? = nil, picked: Bool = true) {
+        guard stage.hasRoom(for: id) else { return }
         let place = projectId == nil ? Section.sessions : .projects
         let moves = section != place || projectId != nil && projectId != selectedProjectId
         section = place
         if let projectId {
             selectedProjectId = projectId
         }
-        return stage.show(id, picked: picked, moves: moves)
+        stage.show(id, picked: picked, moves: moves)
+        if let projectId, stage.staged.contains(id) { workspace(of: projectId).selectedTerminal = id }
     }
 
     func showFriend(_ userId: String) {

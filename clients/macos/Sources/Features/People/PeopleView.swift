@@ -167,7 +167,7 @@ private struct FriendItem: View {
     var body: some View {
         let name = friend.personName
         FriendCard(friend: friend, shared: deps.sessions.sharedBy(friend.userId),
-                   openSession: { deps.activateSession($0.id) }, trust: { deps.people.trust(friend) }, verify: { verifying.toggle() })
+                   openSession: { deps.opener.open($0.id) }, trust: { deps.people.trust(friend) }, verify: { verifying.toggle() })
         {
             Menu {
                 if !friend.isVerified {

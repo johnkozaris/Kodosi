@@ -27,7 +27,7 @@ struct TerminalSettingsView: View {
         VStack(alignment: .leading, spacing: 22) {
             TerminalPreview(family: draft.fontFamily, size: CGFloat(draft.fontSize), lineHeight: draft.lineHeight,
                             cursor: draft.cursorStyle.preview, blinks: draft.cursorBlink)
-                .terminalScope(deps.terminalLook)
+                .terminalScope(deps.look.terminals)
             ListGroup(title: "Text") {
                 ListRow(String(localized: "Font")) {
                     MenuPicker(title: "Font", selection: $draft.fontFamily, values: families, label: { $0 }, identifier: "settings.terminal.font")

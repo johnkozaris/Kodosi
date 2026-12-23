@@ -3,25 +3,18 @@ import KodosiBridge
 import KodosiDesign
 
 extension AppDependencies {
-    func startShortcuts() {
-        guard shortcutMonitor == nil else { return }
-        shortcutMonitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .leftMouseDown, .rightMouseDown]) { [weak self] event in
-            self?.takes(event) == true ? nil : event
-        }
-    }
-
     /// True when the event goes no further: it is a shortcut, or it waits for the session that the person picked.
     func takes(_ event: NSEvent) -> Bool {
         guard event.type == .keyDown else {
-            typeAhead.interrupt()
+            keys.typeAhead.interrupt()
             return false
         }
         stage.keepShown()
-        return handleKey(event) || waits(event)
+        return handleKey(event) || keys.takes(event, covered: sheet != nil)
     }
 
     private func handleKey(_ event: NSEvent) -> Bool {
-        if let recorder = shortcutRecorder {
+        if let recorder = keyMonitor.recorder {
             return recorder(event)
         }
         if event.keyCode == 53, event.modifierFlags.intersection(.deviceIndependentFlagsMask).isEmpty, leavesPage(in: event.window) {
@@ -33,7 +26,7 @@ extension AppDependencies {
         else { return false }
         let inNotes = place == .notes
         guard chord.key != "↩" || !(inNotes || window.firstResponder is NSText) else { return false }
-        typeAhead.interrupt()
+        keys.typeAhead.interrupt()
         guard canPerform(action) else {
             return action.actsOnStage && (inNotes || workbench.keyboard.stageTakesKeys && (workbench.section != .sessions || showsDosiCanvas))
         }
@@ -136,7 +129,7 @@ extension AppDependencies {
     private func performOnSelected(_ action: AppShortcut) {
         guard let selected = stage.selected else { return }
         switch action {
-        case .minimize: dismissSession(selected)
+        case .minimize: stage.dismiss(selected)
         case .zoom: stage.toggleFocus(selected)
         default: workbench.overlay = .details(selected)
         }
@@ -165,7 +158,7 @@ extension AppDependencies {
     private var canvasInFront: (session: RuntimeSession, place: CanvasPlace)? {
         guard let session = sessionInFront else { return nil }
         if workbench.section == .projects, let project = workbench.selectedProjectId {
-            return (session, canvasPlace(in: projectWorkspace(project), showing: session))
+            return (session, canvasPlace(in: workbench.workspace(of: project), showing: session))
         }
         return (session, stageCanvasPlace)
     }

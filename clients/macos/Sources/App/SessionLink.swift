@@ -1,11 +1,8 @@
 import Foundation
 
-struct DeepLinkDestination: Equatable {
-    let sessionId: String
-}
-
-enum DeepLinkRouter {
-    static func destination(for url: URL) -> DeepLinkDestination? {
+enum SessionLink {
+    /// The session that a `kodosi://session/<id>` link names.
+    static func session(in url: URL) -> String? {
         guard url.scheme?.lowercased() == "kodosi", url.host == "session",
               url.user == nil, url.password == nil, url.port == nil,
               url.query == nil, url.fragment == nil
@@ -14,6 +11,6 @@ enum DeepLinkRouter {
         guard parts.count == 1, let id = UUID(uuidString: parts[0]),
               id.uuidString.lowercased() == parts[0].lowercased()
         else { return nil }
-        return DeepLinkDestination(sessionId: id.uuidString.lowercased())
+        return id.uuidString.lowercased()
     }
 }

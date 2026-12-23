@@ -2,7 +2,9 @@ import Foundation
 
 enum CommandLineTool {
     private static let elsewhere = ["/opt/homebrew/bin/kodosi", "/usr/local/bin/kodosi", "~/bin/kodosi"]
-    static let link = "~/.local/bin/kodosi"
+    private static let link = "~/.local/bin/kodosi"
+    /// Where the person finds the command of this app in their own terminals.
+    static var linked: String?
 
     static var installed: Bool {
         let path = Bundle.main.bundlePath

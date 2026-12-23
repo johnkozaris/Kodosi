@@ -102,7 +102,7 @@ private func `a late remote open cannot take the stage back from a newer choice`
     let last = UUIDv7.generate()
     let catalog = try sessionsSnapshot(first, last, connection: "connected")
     if choice == .listed { try app.receive(catalog) }
-    app.pendingDeepLink = DeepLinkDestination(sessionId: first)
+    app.asked = .link(first)
     let firstRequest = try #require(await sent.next())
     var results = [(first, firstRequest)]
     let selected: String?
@@ -115,21 +115,23 @@ private func `a late remote open cannot take the stage back from a newer choice`
         app.workbench.section = .settings
         selected = nil
     case .firstArrivesFirst, .lastArrivesFirst, .reselectFirst:
-        app.pendingDeepLink = DeepLinkDestination(sessionId: last)
+        app.asked = .link(last)
         let lastRequest = try #require(await sent.next())
         results.append((last, lastRequest))
         if choice != .firstArrivesFirst { results.reverse() }
-        if choice == .reselectFirst { app.pendingDeepLink = DeepLinkDestination(sessionId: first) }
+        if choice == .reselectFirst { app.asked = .link(first) }
         selected = choice == .reselectFirst ? first : last
     }
     if choice != .listed { try app.receive(catalog) }
     for (id, command) in results {
-        let opening = try #require(app.activationTasks[id])
+        // A session that left the stage opens no further.
+        let opening = app.opener.opening[id]
+        #expect((opening == nil) == (choice == .listed))
         try #require(command["type"] == "session.openRemote")
         try app.receive(runtimeEvent("command.done", fields: [
             "requestId": #require(command["requestId"]), "operation": "session.openRemote",
         ]))
-        await opening.value
+        await opening?.value
         if id != selected { #expect(app.workbench.stage.selected != id) }
     }
     commands.finish()
@@ -216,10 +218,10 @@ private func `a late remote open cannot take the stage back from a newer choice`
     try app.receive(sessionsSnapshot(id))
     app.sessions.live.terminal(of: id).state = .rendered
     app.workbench.showSession(id)
-    #expect(app.typeAhead.session == id)
-    app.typeAhead.drop()
+    #expect(app.keys.typeAhead.session == id)
+    app.keys.typeAhead.drop()
     app.workbench.stage.select(id, inTile: true)
-    #expect(app.typeAhead.session == nil)
+    #expect(app.keys.typeAhead.session == nil)
 }
 
 @Test func `keys in the notes window close it or go to the workbench, and never act on a session behind it`() throws {

@@ -68,7 +68,7 @@ struct ProjectConversationView: View {
             if deps.session(id) != nil {
                 workspace.shownSection = 0
                 workspace.selectedTerminal = id
-                deps.activateSession(id, inProject: projectId)
+                deps.opener.open(id, inProject: projectId)
             }
             return .handled
         })

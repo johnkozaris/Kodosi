@@ -101,7 +101,7 @@ KMenu {
         text: qsTr("Minimize")
         iconName: "minimize"
         visible: !root.agentOnly
-        onTriggered: Models.SessionActions.minimize(root.sessionId)
+        onTriggered: Models.DesktopState.minimize(root.sessionId)
     }
     KMenuItem {
         text: root.zoomed ? qsTr("Show all") : qsTr("Zoom")

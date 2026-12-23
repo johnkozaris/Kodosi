@@ -18,7 +18,7 @@ struct ThisMacSettings: View {
     @State private var screen = ScreenSharingChoice()
 
     private var commandNote: String {
-        guard let link = deps.commandLink else {
+        guard let link = CommandLineTool.linked else {
             return String(localized: "Agents in Kodosi terminals can always use the kodosi command.")
         }
         if !deps.launcher.findsKodosi {
@@ -33,8 +33,8 @@ struct ThisMacSettings: View {
                 ListGroup(title: "This Mac") {
                     ScreenSharingRow(choice: screen, recording: screenRecording, control: accessibility)
                     ListRow(String(localized: "Command line"), subtitle: commandNote) {
-                        Text(deps.commandLink ?? String(localized: "Only in Kodosi terminals"))
-                            .appTextStyle(deps.commandLink == nil ? .footnote : .monoCaption).foregroundStyle(theme.colors.inkMuted)
+                        Text(CommandLineTool.linked ?? String(localized: "Only in Kodosi terminals"))
+                            .appTextStyle(CommandLineTool.linked == nil ? .footnote : .monoCaption).foregroundStyle(theme.colors.inkMuted)
                             .lineLimit(1).truncationMode(.middle).textSelection(.enabled)
                     }
                     .wholeSubtitle()

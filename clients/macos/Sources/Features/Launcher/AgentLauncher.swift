@@ -52,7 +52,7 @@ struct AgentLauncher: View {
     }
 
     private var terminalTheme: AppTheme {
-        let base = AppTheme(look: deps.terminalLook)
+        let base = AppTheme(look: deps.look.terminals)
         return AppTheme(colors: base.colors, motion: theme.motion, isDark: base.isDark, textScale: theme.textScale, appFont: theme.appFont)
     }
 
@@ -178,7 +178,7 @@ struct AgentLauncher: View {
                 reconnect: !available || (!deps.account.online && deps.account.hasOtherDevices) ? { deps.account.retryConnection() } : nil,
             )
         }
-        .terminalScope(deps.terminalLook)
+        .terminalScope(deps.look.terminals)
     }
 
     private var band: some View {
@@ -498,7 +498,7 @@ struct AgentLauncher: View {
         Task {
             guard let id = await new.start(), active else { return }
             close?()
-            deps.activateSession(id, inProject: project)
+            deps.opener.open(id, inProject: project)
         }
     }
 }

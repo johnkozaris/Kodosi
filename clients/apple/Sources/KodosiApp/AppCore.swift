@@ -66,25 +66,31 @@ open class AppCore {
     /// What the app does by itself when something that it reads becomes another one. Each app adds its own.
     open func followed() -> [Follower] {
         [
-            Follower { [weak self] in self?.told { $0.screen } } act: { [weak self] in self?.report($0) },
-            Follower { [weak self] in self?.told { $0.viewedDosiCanvas } } act: { [weak self] in self?.connect($0) },
+            telling { [weak self] in self?.screen } by: { [weak self] in self?.report($0) },
+            telling { [weak self] in self?.viewedDosiCanvas } by: { [weak self] in self?.connect($0) },
         ]
     }
 
-    /// A value for the runtime, which has to hear it again on each connection and for each account.
     private struct Told<Value: Equatable & Sendable>: Equatable, Sendable {
         let value: Value
         let connection: Int
         let epoch: UInt64
     }
 
-    private func told<Value>(_ value: (AppCore) -> Value) -> Told<Value>? {
-        accountKnown ? Told(value: value(self), connection: connection, epoch: accountEpoch) : nil
+    /// Follows a value for the runtime, which has to hear it again on each connection and for each account.
+    public final func telling<Value: Equatable & Sendable>(
+        _ value: @escaping @MainActor @Sendable () -> Value, by tell: @escaping @MainActor (Value) -> Void,
+    ) -> Follower {
+        Follower { [weak self] in
+            self.flatMap { $0.accountKnown ? Told(value: value(), connection: $0.connection, epoch: $0.accountEpoch) : nil }
+        } act: { told in
+            if let told { tell(told.value) }
+        }
     }
 
     /// From what is on the screen the runtime knows what the person sees.
-    private func report(_ told: Told<ScreenReport>?) {
-        guard let screen = told?.value, commands.transport != nil else { return }
+    private func report(_ screen: ScreenReport?) {
+        guard let screen, commands.transport != nil else { return }
         commands.perform("app.shows", [
             "sessionIds": .strings(screen.sessionIds), "dosi": .bool(screen.dosi), "projectId": screen.project.map(JSONValue.string),
             "watching": .bool(screen.watching), "onScreen": .bool(screen.onScreen),
@@ -92,8 +98,7 @@ open class AppCore {
     }
 
     /// The app is connected to a canvas of Dosi for as long as it shows it.
-    private func connect(_ told: Told<String?>?) {
-        let next = told?.value
+    private func connect(_ next: String?) {
         if let old = connectedCanvas, old != next { sessions.disconnect(old) }
         connectedCanvas = next
         guard let next else { return }

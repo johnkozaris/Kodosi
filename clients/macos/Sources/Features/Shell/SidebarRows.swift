@@ -316,7 +316,7 @@ struct SidebarSessionRow: View {
             if renaming {
                 label
             } else {
-                Button { deps.activateSession(session.id) } label: { label }
+                Button { deps.opener.open(session.id) } label: { label }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier(AccessibilityIdentifier.sidebarSession(session.id))
                     .accessibilityAddTraits(selected ? .isSelected : [])
@@ -413,7 +413,7 @@ struct SidebarSessionRow: View {
                 IconButton(title: "Minimize", symbol: .minimize,
                            identifier: "\(AccessibilityIdentifier.sidebarSession(session.id)).minimize", size: 22)
                 {
-                    deps.dismissSession(session.id)
+                    deps.stage.dismiss(session.id)
                 }
             }
             IconButton(title: "Close session", symbol: .close,
@@ -447,9 +447,9 @@ struct SidebarSessionRow: View {
 
     @ContentBuilder
     private var menu: some View {
-        Button("Open") { deps.activateSession(session.id) }
+        Button("Open") { deps.opener.open(session.id) }
         if staged {
-            Button("Minimize") { deps.dismissSession(session.id) }
+            Button("Minimize") { deps.stage.dismiss(session.id) }
         }
         Divider()
         Button(deps.stage.isPinned(session.id) ? "Unpin" : "Pin") {
@@ -462,19 +462,19 @@ struct SidebarSessionRow: View {
         Divider()
         if session.canControl, session.canOpen {
             Button("Open Browser") {
-                guard deps.activateSession(session.id) else { return }
+                guard deps.opener.open(session.id) else { return }
                 deps.stage.openCanvas(session.id, at: .browser)
                 deps.openBrowser(of: session)
             }
             Button("Add a File…") {
-                if deps.activateSession(session.id), deps.addFile(to: session) {
+                if deps.opener.open(session.id), deps.addFile(to: session) {
                     deps.stage.openCanvas(session.id, at: .files)
                 }
             }
         }
         if session.isOwner {
             Button("Share…") {
-                if deps.activateSession(session.id) {
+                if deps.opener.open(session.id) {
                     deps.workbench.overlay = .share(session.id)
                 }
             }

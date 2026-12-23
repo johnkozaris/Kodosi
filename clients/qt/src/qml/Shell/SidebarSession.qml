@@ -169,7 +169,7 @@ KKey {
                 glyph: "minimize"
                 visible: root.staged
                 Accessible.name: qsTr("Minimize")
-                onClicked: Models.SessionActions.minimize(root.sessionId)
+                onClicked: Models.DesktopState.minimize(root.sessionId)
             }
             KIconButton {
                 size: 24

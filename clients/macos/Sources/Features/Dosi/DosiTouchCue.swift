@@ -12,6 +12,34 @@ struct DosiTouch: Equatable {
     }
 }
 
+/// What Dosi did last in each session.
+@Observable
+final class DosiTouches {
+    private var last: [String: DosiTouch] = [:]
+    @ObservationIgnored private var seen: Set<String> = []
+
+    subscript(session: String) -> DosiTouch {
+        last[session] ?? DosiTouch()
+    }
+
+    /// `session` finds the one that a tool names.
+    func follow(_ item: DosiItem, session: (String) -> RuntimeSession?) {
+        guard case let .tool(tool) = item.body, let target = tool.target, target.kind == .terminal, let id = session(target.value)?.id
+        else { return }
+        if seen.insert(item.id).inserted {
+            if seen.count > 512 { seen = [item.id] }
+            last[id] = DosiTouch(count: self[id].count + 1, item: item.id, tool: tool)
+        } else if last[id]?.item == item.id {
+            last[id]?.tool = tool
+        }
+    }
+
+    func reset() {
+        last.removeAll()
+        seen.removeAll()
+    }
+}
+
 private struct DosiTouchCue: ViewModifier {
     @Environment(\.theme) private var theme
     let touch: DosiTouch

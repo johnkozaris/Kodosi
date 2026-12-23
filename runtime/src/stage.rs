@@ -44,6 +44,8 @@ pub struct Stage {
     closing: BTreeSet<String>,
     origins: BTreeMap<String, Origin>,
     showing: BTreeSet<String>,
+    /// The hidden sessions of the last list. A person can show one of them all the same.
+    hidden: BTreeSet<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -161,7 +163,6 @@ pub enum Action {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum Effect {
-    MadeRoom { id: String },
     Arrived { ids: Vec<String> },
     CanvasClosed { id: String },
     Full,
@@ -385,7 +386,6 @@ impl Stage {
                 return;
             };
             self.dismiss(&leaving);
-            effects.push(Effect::MadeRoom { id: leaving });
         }
         self.note_canvas(id, shows_canvas);
         self.origins.insert(id.to_owned(), origin);
@@ -560,6 +560,10 @@ impl Stage {
         for place in (0..self.staged.len()).rev() {
             let id = self.staged[place].clone();
             if let Some(session) = listed(&id) {
+                if session.hidden && !self.hidden.contains(&id) {
+                    self.dismiss(&id);
+                    continue;
+                }
                 self.origins.insert(id.clone(), session.origin());
                 if restart(&id, self.origins.get(&id)).is_none() {
                     continue;
@@ -590,6 +594,11 @@ impl Stage {
         self.showing = sessions
             .iter()
             .filter(|session| session.shows_canvas)
+            .map(|session| session.id.clone())
+            .collect();
+        self.hidden = sessions
+            .iter()
+            .filter(|session| session.hidden)
             .map(|session| session.id.clone())
             .collect();
         self.canvases_left_open.retain(|id| listed(id).is_some());

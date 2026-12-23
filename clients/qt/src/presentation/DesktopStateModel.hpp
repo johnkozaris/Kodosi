@@ -97,7 +97,7 @@ public:
     Q_INVOKABLE void toggleFocusForSelectedSession();
     Q_INVOKABLE bool moveStaged(const QString& id, const QString& target);
     bool stageSession(const QString& id, bool revealStage = true);
-    bool unstageSession(const QString& id);
+    Q_INVOKABLE void minimize(const QString& id);
     [[nodiscard]] bool hasRoom(const QString& id) const;
     bool roomFor(const QString& id);
     void keepShown();
@@ -156,7 +156,7 @@ signals:
     void notedOutsideChanged();
     void dismissedNotesChanged();
     void restored(const QStringList& sessionIds);
-    void madeRoom(const QString& sessionId);
+    void leftStage(const QString& sessionId);
     /// Find in chat was asked for a session. The tile that shows it opens its find field.
     void findRequested(const QString& sessionId);
     void dosiFindRequested();

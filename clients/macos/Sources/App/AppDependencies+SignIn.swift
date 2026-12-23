@@ -1,5 +1,6 @@
 import Foundation
 import KodosiBridge
+import KodosiLinks
 
 enum DeviceNotice: Equatable {
     case reset(DeviceReset)
@@ -51,7 +52,7 @@ extension AppDependencies {
     }
 
     func openSignInPage() {
-        if let page = account.signInPage { openExternalURL(page) }
+        if let page = account.signInPage { ExternalOpen.open(page) }
     }
 
     func cancelSignIn() {

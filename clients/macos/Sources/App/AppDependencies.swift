@@ -9,73 +9,39 @@ import KodosiLinks
 import KodosiTerminalSessions
 import Observation
 
+/// The parts of the Mac app, and how they follow each other.
 @Observable
 final class AppDependencies: AppCore {
     let storageBootstrap: RuntimeStorageBootstrap
     let settings: DesktopSettings
-    let workbench: WorkbenchState
-    let dosiDictation: ChatTalk
-    let listener: CallListener
-    @ObservationIgnored var projectWorkspaces: [String: ProjectWorkspace] = [:]
-    var systemDark = false
-    var themePreference = ThemePreference.defaultValue
-    @ObservationIgnored var reportedLook: TerminalLook?
-    @ObservationIgnored var appearanceWatch: NSKeyValueObservation?
-    @ObservationIgnored var defaultsWatch: any NSObjectProtocol?
-    var restoreAsked = false
-    var hostForeground = false
+    let look: AppLook
     let windows = AppWindows()
-    var dosiTouches: [String: DosiTouch] = [:]
-    var dosiTouched: Set<String> = []
-    var signInPresented = false
-    var openExternalURL: (URL) -> Void = { ExternalOpen.open($0) }
+    let workbench: WorkbenchState
+    let opener: SessionOpener
+    let keys: HeldKeys
+    let keyMonitor = KeyMonitor()
+    let dosiDictation: ChatTalk
+    let dosiTouches = DosiTouches()
+    let listener: CallListener
     let updater: AppUpdater
-    var restartStops = 0
-    var commandLink: String?
-    var pendingDeepLink: DeepLinkDestination? {
-        didSet { consumeDeepLink() }
-    }
-
-    @ObservationIgnored var notified: (session: String, until: ContinuousClock.Instant)?
-
-    @ObservationIgnored private(set) lazy var dosiPlace = DosiPlace(
-        dosi: dosi,
-        terminal: { [weak self] in self?.terminal(named: $0) },
-        project: { [weak self] in self?.project(named: $0) },
-        sessions: { [weak self] in self?.sessions.shown ?? [] },
-        projects: { [weak self] in self?.projects.entries ?? [] },
-        open: { [weak self] in self?.open($0) },
-        show: { [weak self] session, item in
-            self?.canvas.open(item, in: session)
-            self?.workbench.showDosiCanvas(on: session.hostDeviceId)
-        },
-        send: { [weak self] in self?.sendToDosi($0) },
-        canSend: { [weak self] in self?.dosi.status.takesMessages == true },
-        openSettings: { [weak self] in self?.workbench.showDosiSettings() },
-    )
-    @ObservationIgnored private var outdatedHostRestarted = false
-    /// The earlier host refused to stop although it runs no session. It records a meeting, for example.
-    @ObservationIgnored private var outdatedHostBusy = false
-    private struct DeferredSelection {
-        let id: String
-        let project: String?
-        let picks: Int
-        let section: WorkbenchState.Section
-        let selectedProject: String?
-    }
-
-    @ObservationIgnored private var deferredSelection: DeferredSelection?
-    @ObservationIgnored private(set) var activationTasks: [String: Task<Void, Never>] = [:]
     let sessionNotifications: SessionNotifications
     let presence: PresenceReporter
-    let typeAhead = TypeAhead<HeldKey>()
-    /// What had the keyboard when the person picked the session that the keys wait for.
-    @ObservationIgnored weak var keysFrom: NSResponder?
+
+    var signInPresented = false
+    var asked: Asked? {
+        didSet { openAsked() }
+    }
+
+    /// The host runs in a terminal of the person, so it goes on without the app.
+    var hostForeground = false
+    /// How many running programs stop when the update restarts the host.
+    var restartStops = 0
+    @ObservationIgnored var earlierHost = EarlierHost()
+    @ObservationIgnored var restoreAsked = false
     @ObservationIgnored var startsQuickTerminal = false
     /// What the person is about to start, on the start page and over the window.
     @ObservationIgnored private(set) lazy var newSession = NewSession(self)
-    var shortcutMonitor: Any?
-    var shortcutRecorder: ((NSEvent) -> Bool)?
+    @ObservationIgnored private(set) lazy var dosiPlace = makeDosiPlace()
 
     init(defaults: UserDefaults, storageBootstrap: RuntimeStorageBootstrap,
          notificationDriver: any DesktopNotificationDriving = SystemNotificationDriver(),
@@ -87,6 +53,7 @@ final class AppDependencies: AppCore {
         self.storageBootstrap = storageBootstrap
         let settings = DesktopSettings(defaults: defaults)
         self.settings = settings
+        look = AppLook(settings: settings, defaults: defaults)
         let commands = CommandSink()
         let runtime = RuntimeHandle()
         let sessions = SessionStore(
@@ -99,6 +66,8 @@ final class AppDependencies: AppCore {
         }
         self.presence = presence
         workbench = WorkbenchState(defaults: defaults, sessions: sessions)
+        keys = HeldKeys(sessions: sessions)
+        opener = SessionOpener(workbench: workbench, sessions: sessions, keys: keys, commands: commands)
         self.dosiDictation = dosiDictation
         let listener = CallListener(commands: commands, folder: storageBootstrap.root.appending(path: "listen-models"), defaults: defaults)
         self.listener = listener
@@ -107,11 +76,18 @@ final class AppDependencies: AppCore {
                 && NSApp?.modalWindow == nil && NSApp?.windows.contains(where: { $0.attachedSheet != nil }) != true
         }
         super.init(commands: commands, runtime: runtime, sessions: sessions, dosi: dosi, browser: "system")
+        connectParts()
+    }
+
+    private func connectParts() {
         sessions.changed = { [weak self] before in self?.groupUnreads(from: before) }
-        sessions.settled = { [weak self] before in self?.sessionsSettled(from: before) }
-        workbench.restaged = { [weak self] in self?.sessions.live.reconcile(with: self?.sessions.entries ?? []) }
+        sessions.settled = { [weak self] _ in self?.sessionsSettled() }
+        stage.onPick = { [keys] in keys.hold(for: $0, $1) }
+        workbench.restaged = { [opener, sessions] left in
+            left.forEach(opener.release)
+            sessions.live.reconcile(with: sessions.entries)
+        }
         workbench.moved = { [weak self] in self?.dismissProblem() }
-        stage.onPick = { [weak self] in self?.holdKeys(for: $0, $1) }
         projects.onDeparture = { [weak workbench] projects in
             if let selected = workbench?.selectedProjectId, projects.contains(selected) { workbench?.selectedProjectId = nil }
         }
@@ -124,6 +100,14 @@ final class AppDependencies: AppCore {
             }
         }
     }
+
+    var stage: StageState { workbench.stage }
+
+    func session(_ id: String) -> RuntimeSession? {
+        sessions.session(id)
+    }
+
+    // MARK: What is on the screen
 
     override var inFront: Bool { windows.inFront }
 
@@ -140,6 +124,9 @@ final class AppDependencies: AppCore {
 
     override func followed() -> [Follower] {
         super.followed() + [
+            telling { [weak self] in self?.look.terminals } by: { [commands] in
+                commands.perform("app.look", ["look": $0.map { .string($0.rawValue) }])
+            },
             Follower { [weak self] in self?.windows.active } act: { [weak self] active in
                 self?.presence.update()
                 if active == true { self?.lookAgain() }
@@ -149,9 +136,11 @@ final class AppDependencies: AppCore {
         ]
     }
 
+    // MARK: Start and end
+
     override func start() {
         guard !runtime.active else { return }
-        startShortcuts()
+        keyMonitor.start { [weak self] in self?.takes($0) == true }
         super.start()
     }
 
@@ -168,68 +157,25 @@ final class AppDependencies: AppCore {
         }
     }
 
-    private func resolveStartFailure(_ failure: RuntimeStartFailure?) {
-        guard let failure, failure.code == .hostOutdated else { return fail(failure) }
-        stop(in: .hostOutdated(failure))
-        outdatedHostBusy = outdatedHostBusy && failure.hostTerminals == 0
-        if outdatedHostBusy {
-            show(String(localized: "The earlier Kodosi did not stop."))
-        }
-        if failure.restartsWithoutAsking, !outdatedHostRestarted {
-            outdatedHostRestarted = true
-            restartOutdatedHost()
-        }
-    }
-
-    func restartOutdatedHost() {
-        guard case let .hostOutdated(failure) = phase else { return }
-        dismissProblem()
-        phase = .launching
-        // Only the explicit “end its sessions” action, or a request after a refusal, may force a stop.
-        let force = failure.hostTerminals > 0 || outdatedHostBusy
-        outdatedHostBusy = false
-        Task { [weak self] in
-            let result = await HostStopResult.stopHost(force: force)
-            guard let self else { return }
-            switch result {
-            case .accepted, .unreachable:
-                retry()
-            case .refused where !force:
-                // Refresh the warning if a session opened since the handshake.
-                outdatedHostBusy = true
-                retry()
-            case .refused:
-                show(String(localized: "The earlier Kodosi did not stop."))
-                stop(in: .hostOutdated(failure))
-            case .failed:
-                show(String(localized: "Kodosi could not reach the earlier Kodosi."))
-                stop(in: .hostOutdated(failure))
-            }
-        }
-    }
-
-    override func resetStores(userId: String?) {
-        deferredSelection = nil
-        activationTasks.values.forEach { $0.cancel() }
-        activationTasks.removeAll()
-        typeAhead.drop()
-        projectWorkspaces.removeAll()
-        dosiDictation.end(keepingWords: false)
-        listener.follow(nil)
-        listener.drop()
-        dosiTouches.removeAll()
-        dosiTouched.removeAll()
-        super.resetStores(userId: userId)
-    }
-
     override func shutdown(completion: @escaping @MainActor () -> Void = {}) {
         updater.quiet = false
         signInPresented = false
         sessionNotifications.clear()
         presence.disconnected()
-        reportedLook = nil
         restoreAsked = false
         super.shutdown(completion: completion)
+    }
+
+    // MARK: The account
+
+    override func resetStores(userId: String?) {
+        opener.reset()
+        keys.typeAhead.drop()
+        dosiDictation.end(keepingWords: false)
+        listener.follow(nil)
+        listener.drop()
+        dosiTouches.reset()
+        super.resetStores(userId: userId)
     }
 
     override func accountChanged(from _: (userId: String?, epoch: UInt64)?, by event: RuntimeEvent) {
@@ -246,20 +192,18 @@ final class AppDependencies: AppCore {
         updater.quiet = false
         hostForeground = event.string("host") == "foreground"
         presence.connected(awaySeconds: TimeInterval(awaySeconds))
-        reportedLook = nil
-        reportLook()
     }
 
     override func signInChanged(from before: AccountState) {
         let state = account.state
         askRestore()
         if state.isUntrusted, before.isUnderWay, !before.isUntrusted { signInPresented = true }
-        if signInPresented, state.page != before.page, let page = account.signInPage { openExternalURL(page) }
-        if state.deletion?.page != before.deletion?.page, let page = account.deletionPage { openExternalURL(page) }
+        if signInPresented, state.page != before.page, let page = account.signInPage { ExternalOpen.open(page) }
+        if state.deletion?.page != before.deletion?.page, let page = account.deletionPage { ExternalOpen.open(page) }
         if before.step == .browser, state.step == .finishing { windows.bringToFront() }
         if state.deviceId != nil {
             leaveWhatNeedsAccount()
-            consumeDeepLink()
+            openAsked()
         }
     }
 
@@ -272,81 +216,7 @@ final class AppDependencies: AppCore {
         try follow(event, conversation: conversation)
     }
 
-    var stage: StageState {
-        workbench.stage
-    }
-
-    func session(_ id: String) -> RuntimeSession? {
-        sessions.session(id)
-    }
-
-    @discardableResult
-    func activateSession(_ id: String, inProject projectId: String? = nil, picked: Bool = true) -> Bool {
-        deferredSelection = nil
-        guard stage.hasRoom(for: id) else {
-            show(stageFullMessage)
-            return false
-        }
-        if let current = session(id) {
-            guard current.canOpen else {
-                show(String(localized: "This session is not available. Check that its computer is on."))
-                return false
-            }
-            showSession(id, inProject: projectId, picked: picked)
-            if current.kind == .remote { openRemote(id) }
-        } else if account.userId != nil {
-            workbench.keyboard.stopWriting()
-            holdKeys(for: id, .moved)
-            // Multiple connections can finish in any order. Only the last choice owns selection.
-            deferredSelection = DeferredSelection(id: id, project: projectId, picks: stage.picks,
-                                                  section: workbench.section, selectedProject: workbench.selectedProjectId)
-            openRemote(id)
-        }
-        return stage.staged.contains(id)
-    }
-
-    private func showSession(_ id: String, inProject projectId: String?, picked: Bool) {
-        if let leaving = workbench.showSession(id, inProject: projectId, picked: picked) {
-            release(leaving)
-        }
-        if let projectId, stage.staged.contains(id) {
-            projectWorkspace(projectId).selectedTerminal = id
-        }
-    }
-
-    var stageFullMessage: String {
-        String(localized: "\(stage.staged.count) sessions are open. Minimize one to open another.")
-    }
-
-    func dismissSession(_ id: String) {
-        stage.dismiss(id)
-        release(id)
-    }
-
-    func release(_ id: String) {
-        if deferredSelection?.id == id { deferredSelection = nil }
-        activationTasks.removeValue(forKey: id)?.cancel()
-        sessions.live.release(id)
-        if session(id)?.kind == .remote {
-            sessions.disconnect(id)
-        }
-    }
-
-    var selectedLocalDirectory: String? {
-        stage.selected.flatMap(session)?.localDirectory
-    }
-
-    func openLauncher(projectId: String? = nil) {
-        newSession.project = projectId
-        let onHome = workbench.section == .sessions && !stage.staged.contains { session($0) != nil }
-        if onHome, projectId == nil {
-            workbench.launcherFocus += 1
-        } else {
-            workbench.overlay = .launcher
-        }
-    }
-
-    var launcher: LauncherState { launcher(for: nil) }
+    // MARK: New sessions
 
     override var lastComputer: String? {
         get { settings.lastComputer }
@@ -363,22 +233,10 @@ final class AppDependencies: AppCore {
 
     override var installsAgents: Bool { true }
 
-    override var dosiContext: DosiContext {
-        switch workbench.section {
-        case .sessions:
-            return DosiContext(terminal: stage.focused ?? stage.selected)
-        case .projects:
-            guard let project = workbench.selectedProjectId else { return DosiContext() }
-            return DosiContext(terminal: projectWorkspace(project).selectedTerminal, project: project)
-        case .people, .settings:
-            return DosiContext()
-        }
-    }
-
     override func start(_ session: SessionStart) async throws -> String? {
         var session = session
         if let project = session.projectId {
-            projectWorkspace(project).shownSection = 0
+            workbench.workspace(of: project).shownSection = 0
         }
         if session.branch != nil {
             session.worktrees = settings.branchFolder
@@ -391,83 +249,15 @@ final class AppDependencies: AppCore {
         return id
     }
 
-    /// Starts a session and shows it.
-    func open(_ session: SessionStart) async throws {
-        if let id = try await start(session) {
-            activateSession(id, inProject: session.projectId)
-        }
-    }
-
-    func openSession(_ session: SessionStart) {
-        commands.attempt { [weak self] in try await self?.open(session) }
-    }
-
-    func openProject(_ project: ProjectEntry) {
-        openProject(id: project.id)
-    }
-
-    func openProject(id: String) {
-        workbench.selectedProjectId = id
-        workbench.section = .projects
-    }
-
-    isolated deinit {
-        if let shortcutMonitor {
-            NSEvent.removeMonitor(shortcutMonitor)
-        }
-        appearanceWatch?.invalidate()
-        if let defaultsWatch {
-            NotificationCenter.default.removeObserver(defaultsWatch)
-        }
-    }
-}
-
-extension AppDependencies {
-    func hostSystem(_ deviceId: String?) -> ComputerPower.System? {
-        guard let deviceId, deviceId != account.selfDeviceId else { return .mac }
-        return power.system(of: deviceId)
-    }
-
-    func openStaged(_ id: String) {
-        guard let current = session(id) else { return }
-        if let replaced = current.restoredFrom {
-            for workspace in projectWorkspaces.values where workspace.selectedTerminal == replaced {
-                workspace.selectedTerminal = id
-            }
-        }
-        guard current.kind == .remote, current.canOpen else { return }
-        openRemote(id)
-    }
-
-    private func openRemote(_ id: String) {
-        guard activationTasks[id] == nil else { return }
-        let epoch = accountEpoch
-        activationTasks[id] = Task { [weak self] in
-            guard let self, !Task.isCancelled, accountEpoch == epoch else { return }
-            let failure: String?
-            do {
-                try await sessions.open(id)
-                failure = nil
-            } catch {
-                failure = error.localizedDescription
-            }
-            guard !Task.isCancelled, accountEpoch == epoch else { return }
-            activationTasks.removeValue(forKey: id)
-            if let choice = deferredSelection, choice.id == id {
-                deferredSelection = nil
-                if stage.picks == choice.picks, workbench.section == choice.section,
-                   workbench.selectedProjectId == choice.selectedProject
-                {
-                    if let failure {
-                        show(failure)
-                    } else if session(id)?.canOpen == true {
-                        showSession(id, inProject: choice.project, picked: false)
-                    }
-                }
-            }
-            if !stage.staged.contains(id) {
-                sessions.disconnect(id)
-            }
+    override var dosiContext: DosiContext {
+        switch workbench.section {
+        case .sessions:
+            return DosiContext(terminal: stage.focused ?? stage.selected)
+        case .projects:
+            guard let project = workbench.selectedProjectId else { return DosiContext() }
+            return DosiContext(terminal: workbench.workspace?.selectedTerminal, project: project)
+        case .people, .settings:
+            return DosiContext()
         }
     }
 }

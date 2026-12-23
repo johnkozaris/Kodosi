@@ -407,7 +407,7 @@ private struct SessionActions: View {
                 PanelMenuDivider()
             }
             PanelMenuRow(Text("Minimize"), icon: .minimize, identifier: "\(stageId).minimize") {
-                deps.dismissSession(session.id)
+                deps.stage.dismiss(session.id)
             }
             if !projectEmbedded {
                 PanelMenuRow(Text(isFocused ? "Show all" : "Zoom"),

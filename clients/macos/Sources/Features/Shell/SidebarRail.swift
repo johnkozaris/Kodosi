@@ -51,7 +51,7 @@ struct SidebarRail: View {
                             railItem(selected: selection == .session(id), help: session.name,
                                      identifier: AccessibilityIdentifier.sidebarSession(id))
                             {
-                                deps.activateSession(id)
+                                deps.opener.open(id)
                             } content: {
                                 AgentMark(session: session, size: 26, activity: deps.activity(of: session))
                                     .fold(.session(id), at: .rail)

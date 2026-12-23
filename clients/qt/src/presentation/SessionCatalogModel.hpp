@@ -119,7 +119,6 @@ signals:
     void visibleChanged();
     void sendingChanged();
     void sendFailed(const QString& sessionId, const QString& message);
-    void sessionsHidden(const QStringList& sessionIds);
 
 private:
     CommandSink& m_commands;

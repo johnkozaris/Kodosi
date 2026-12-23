@@ -42,11 +42,7 @@ SessionActionsModel::SessionActionsModel(CommandSink& commands, SessionCatalogMo
     });
     connect(&sessions, &SessionCatalogModel::received, this, &SessionActionsModel::showAwaited);
     connect(&sessions, &SessionCatalogModel::received, this, &SessionActionsModel::showNotified);
-    connect(&sessions, &SessionCatalogModel::sessionsHidden, this, [this](const QStringList& ids) {
-        for (const auto& id : ids)
-            minimize(id);
-    });
-    connect(&desktop, &DesktopStateModel::madeRoom, this, &SessionActionsModel::release);
+    connect(&desktop, &DesktopStateModel::leftStage, this, &SessionActionsModel::release);
     connect(&desktop, &DesktopStateModel::restored, this, [this](const QStringList& ids) {
         for (const auto& id : ids) {
             const auto* session = m_sessions.session(id);
@@ -181,14 +177,6 @@ bool SessionActionsModel::activateInProject(const QString& id, const QString& pr
     m_projects.setPresentation(u"section"_s, 0);
     m_desktop.setActiveView(DesktopStateModel::Projects);
     giveKeyboard(id);
-    return true;
-}
-
-bool SessionActionsModel::minimize(const QString& id)
-{
-    if (!m_desktop.unstageSession(id))
-        return false;
-    release(id);
     return true;
 }
 

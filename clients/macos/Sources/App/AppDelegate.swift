@@ -51,7 +51,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         SystemPresenceSignals.observe(dependencies.presence)
         sharingQuestions.start()
         desktopPointer.follow(dependencies)
-        dependencies.watchAppearance()
+        dependencies.look.watch()
         dependencies.windows.watch()
         dependencies.start()
         if !storageBootstrap.isIsolated {
@@ -60,13 +60,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
                 warnWhenUpdatesCannotInstall()
             }
             if CommandLineTool.installed {
-                dependencies.commandLink = CommandLineTool.keepLinked()
+                CommandLineTool.linked = CommandLineTool.keepLinked()
             }
         }
         let isRunning = dependencies.runtime.isRunning
         Logger.app.info("App launched. Runtime running: \(isRunning)")
 
-        configureMainWindow()
         let stopped = storageBootstrap.defaults.double(forKey: Self.reopensQuietly)
         let quietly = stopped > 0 && abs(Date().timeIntervalSince1970 - stopped) < Self.quietReopenWithin
         storageBootstrap.defaults.removeObject(forKey: Self.reopensQuietly)
@@ -101,11 +100,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         if path.hasPrefix("/Volumes/") || path.contains("/AppTranslocation/") {
             dependencies.show(String(localized: "Move Kodosi to Applications and open it again. Kodosi cannot update itself here."))
         }
-    }
-
-    private func configureMainWindow() {
-        dependencies.paintMainWindow()
-        AppWindow.main.window?.isOpaque = true
     }
 
     private func ensureWindowOnAvailableScreen() {
@@ -319,11 +313,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
 
     func application(_: NSApplication, open urls: [URL]) {
         for url in urls {
-            guard let destination = DeepLinkRouter.destination(for: url) else {
+            guard let session = SessionLink.session(in: url) else {
                 Logger.app.warning("Ignored unsupported deep link: \(url)")
                 continue
             }
-            dependencies.pendingDeepLink = destination
+            dependencies.asked = .link(session)
             dependencies.windows.showMain()
         }
     }
@@ -346,7 +340,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         guard response.actionIdentifier == UNNotificationDefaultActionIdentifier else { return }
         dependencies.windows.showMain()
         if let session = response.notification.request.content.userInfo[SessionNotifications.terminalKey] as? String {
-            dependencies.openNotification(of: session)
+            dependencies.workbench.closeOverlays()
+            dependencies.workbench.section = .sessions
+            dependencies.asked = .notification(session, until: .now + .seconds(30))
         }
     }
 

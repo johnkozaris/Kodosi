@@ -29,6 +29,43 @@ extension AppDependencies {
         }
     }
 
+    // MARK: Beside the session in front
+
+    var frontCanvas: CanvasSight? {
+        guard let id = frontSessionId, let session = session(id) else { return nil }
+        return CanvasSight(session: id, canvas: session.canvas, open: canvasOpen(id), opens: settings.opensCanvas)
+    }
+
+    func follow(_ sight: CanvasSight?) {
+        if let sight, news(in: sight).revealed {
+            showCanvas(sight.session)
+        }
+    }
+
+    func canvasOpen(_ id: String) -> Bool {
+        guard session(id) != nil else { return false }
+        switch workbench.section {
+        case .sessions: return stage.canvas == id
+        case .projects: return workbench.workspace?.showsCanvas == true
+        case .people, .settings: return false
+        }
+    }
+
+    func showCanvas(_ id: String) {
+        switch workbench.section {
+        case .sessions: stage.showCanvas(id)
+        case .projects: workbench.workspace?.showsCanvas = true
+        case .people, .settings: break
+        }
+    }
+
+    func openCanvas(_ shown: CanvasShown, of session: RuntimeSession) {
+        canvas.open(shown, in: session)
+        showCanvas(session.id)
+    }
+
+    // MARK: Files
+
     func addFile(to session: RuntimeSession) -> Bool {
         let panel = NSOpenPanel()
         panel.allowsMultipleSelection = true

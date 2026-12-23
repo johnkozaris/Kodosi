@@ -7,6 +7,11 @@ extension AppDependencies {
         session.mark(rested: session.isConnected && stage.staged.contains(session.id) ? .awake : .asleep)
     }
 
+    func hostSystem(_ deviceId: String?) -> ComputerPower.System? {
+        guard let deviceId, deviceId != account.selfDeviceId else { return .mac }
+        return power.system(of: deviceId)
+    }
+
     func close(_ session: RuntimeSession) async {
         stage.noteClosing(session.id)
         do {
@@ -22,15 +27,11 @@ extension AppDependencies {
             Task { await close(session) }
         }
     }
-}
 
-extension AppDependencies {
-    func respond(to invitation: ProjectInvitationEntry, accept: Bool) {
-        commands.attempt { [self] in
-            try await projects.respond(to: invitation, accept: accept)
-            if accept {
-                openProject(id: invitation.projectId)
-            }
-        }
+    /// Puts a session where another one is on the stage.
+    func place(_ id: String, at target: String) -> Bool {
+        guard id != target, stage.staged.contains(target), stage.staged.contains(id) || opener.open(id) else { return false }
+        stage.move(id, to: target)
+        return true
     }
 }

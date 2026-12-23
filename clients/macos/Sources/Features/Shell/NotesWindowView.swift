@@ -1,6 +1,7 @@
 import AppKit
 import KodosiBridge
 import KodosiDesign
+import KodosiLinks
 import SwiftUI
 
 struct NotesWindowView: View {
@@ -47,7 +48,7 @@ struct NotesWindowView: View {
                             deps.perform(.newTerminal)
                         },
                         onShare: shareNative,
-                        onOpenUrl: { url in deps.openExternalURL(url) },
+                        onOpenUrl: ExternalOpen.open,
                     )
                     .onAppear { deps.notes.raise() }
                     .onDisappear { deps.notes.lower() }
@@ -96,7 +97,7 @@ struct NotesWindowView: View {
             return await sends { try await deps.chats.prompt(text, for: session.agent.rawValue, in: session) }
         }
         let chat = deps.chats.chat(session.id)
-        guard deps.activateSession(session.id, inProject: session.projectId) else { return false }
+        guard deps.opener.open(session.id, inProject: session.projectId) else { return false }
         if let picture, !chat.attachments.add(picture) { return false }
         chat.write(text)
         deps.windows.showMain()

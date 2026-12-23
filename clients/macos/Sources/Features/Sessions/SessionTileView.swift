@@ -83,7 +83,7 @@ struct SessionTileView: View, Equatable {
         }
         .sessionTile(radius: radius, selected: lit && !projectEmbedded && !alone, shown: !joinsCanvas,
                      fill: showsChat ? theme.colors.chat : nil)
-        .dosiTouch(deps.dosiTouches[session.id] ?? DosiTouch(), radius: radius)
+        .dosiTouch(deps.dosiTouches[session.id], radius: radius)
         .overlay(alignment: .topTrailing) {
             JoinCard(joined: session.joined, viewers: viewers).padding(.top, 44).padding(.trailing, 12)
         }
@@ -162,11 +162,11 @@ struct SessionTileView: View, Equatable {
         guard chatInteractive else { return }
         deps.workbench.keyboard.stopWriting()
         if !projectEmbedded, !isSelected { select() }
-        deps.giveHeldKeys(to: session.id)
+        deps.keys.give(to: session.id)
     }
 
     private func openSession(_ id: String) {
-        deps.activateSession(id)
+        deps.opener.open(id)
     }
 
     private func screen(_ live: LiveTerminal) -> some View {
@@ -218,7 +218,7 @@ struct SessionTileView: View, Equatable {
             } onFocusChange: { focused in
                 if focused, session.canControl {
                     live.focus(by: surfaceId)
-                    deps.giveHeldKeys(to: session.id)
+                    deps.keys.give(to: session.id)
                 } else {
                     live.unfocus(by: surfaceId)
                 }
@@ -262,7 +262,7 @@ struct SessionTileView: View, Equatable {
 
     private func card(_ cover: SessionCover) -> some View {
         SessionCoverCard(cover, of: session, identifier: AccessibilityIdentifier.stageSession(session.id),
-                         connect: { deps.activateSession(session.id) }, retry: { deps.sessions.live.restart(session.id) },
+                         connect: { deps.opener.open(session.id) }, retry: { deps.sessions.live.restart(session.id) },
                          openSettings: { Privacy.open(.localNetwork) }, openDevices: { deps.workbench.showAccount() })
     }
 

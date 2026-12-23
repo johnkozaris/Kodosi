@@ -152,7 +152,7 @@ ApplicationWindow {
             quickTerminal: () => Models.SessionActions.createQuick(),
             resume: () => window.showHistory(),
             close: () => window.closeInFront(),
-            minimize: () => Models.SessionActions.minimize(desktop.selectedSessionId),
+            minimize: () => Models.DesktopState.minimize(desktop.selectedSessionId),
             zoom: () => desktop.toggleFocusForSelectedSession(),
             details: () => window.showDetails(desktop.selectedSessionId),
             share: () => session.isOwner === true ? window.showSharing(front) : window.showDetails(front),

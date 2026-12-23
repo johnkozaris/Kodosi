@@ -348,7 +348,7 @@ private struct MeetingBar: View {
     private func sessionKey(compact: Bool) -> some View {
         if let target = deps.listener.target, let session = deps.session(target.sessionId) {
             Button {
-                if deps.activateSession(session.id) {
+                if deps.opener.open(session.id) {
                     deps.stage.openCanvas(session.id, at: .files)
                 }
             } label: {

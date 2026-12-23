@@ -148,7 +148,7 @@ struct RootView: View {
                             if failure.hostKind != .foreground {
                                 Button(failure.hostTerminals == 0
                                     ? String(localized: "Restart Kodosi")
-                                    : String(localized: "Restart it and end its sessions")) { deps.restartOutdatedHost() }
+                                    : String(localized: "Restart it and end its sessions")) { deps.restartEarlierHost() }
                                     .buttonStyle(.kodosi(.primary, size: .large))
                                     .accessibilityIdentifier("root.hostOutdated.restart")
                             }
@@ -159,6 +159,7 @@ struct RootView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background { GroundBackdrop() }
+        .containerBackground(theme.colors.ground, for: .window)
         .titleBarDrag()
         .onAppear {
             deps.windows.openMain = { [openWindow] in openWindow(id: AppWindow.main.rawValue) }

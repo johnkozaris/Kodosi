@@ -220,8 +220,6 @@ bool DesktopStateModel::stageSession(const QString& id, bool revealStage)
             emit failed(tr("Six sessions are open. Minimize one to open another."));
         return false;
     }
-    for (const auto& leaving : named(effects, "madeRoom"_L1))
-        emit madeRoom(leaving);
     if (revealStage)
         setActiveView(Sessions);
     return true;
@@ -272,12 +270,10 @@ bool DesktopStateModel::moveStaged(const QString& id, const QString& target)
     return true;
 }
 
-bool DesktopStateModel::unstageSession(const QString& id)
+void DesktopStateModel::minimize(const QString& id)
 {
-    if (!m_staged.contains(id))
-        return false;
-    step(act(u"dismiss"_s, id));
-    return true;
+    if (m_staged.contains(id))
+        step(act(u"dismiss"_s, id));
 }
 
 void DesktopStateModel::keepShown()
@@ -367,7 +363,8 @@ void DesktopStateModel::show(const QJsonObject& next)
     const auto pins = strings(next["pins"_L1]);
     const auto unreads = strings(next["unreads"_L1]);
     const auto mode = layout == "grid"_L1 && next["focused"_L1].isNull() ? Grid : Focus;
-    const bool stagedChanged = std::exchange(m_staged, staged) != staged;
+    const auto before = std::exchange(m_staged, staged);
+    const bool stagedChanged = before != staged;
     const bool selectedChanged = std::exchange(m_selected, selected) != selected;
     const bool canvasMoved = std::exchange(m_canvas, canvas) != canvas;
     const bool wideEnded = canvas.isEmpty() && std::exchange(m_canvasWide, false);
@@ -386,6 +383,13 @@ void DesktopStateModel::show(const QJsonObject& next)
         emit pinnedSessionIdsChanged();
     if (unreadsChanged)
         emit unreadSectionChanged();
+    // An account takes its sessions with it.
+    if (m_account.isEmpty())
+        return;
+    for (const auto& id : before) {
+        if (!staged.contains(id))
+            emit leftStage(id);
+    }
 }
 
 void DesktopStateModel::save(const QJsonObject& saved)

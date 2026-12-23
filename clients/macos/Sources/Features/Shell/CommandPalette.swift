@@ -148,7 +148,7 @@ struct CommandPalette: View {
                 id: "terminal.\(session.id)", group: String(localized: "Sessions"), title: session.name,
                 detail: [session.folderName, session.kind == .remote ? session.hostLabel : nil].compactMap(\.self).joined(separator: " · "),
                 icon: .agent(session.agent, deps.activity(of: session)),
-            ) { deps.activateSession(session.id) }
+            ) { deps.opener.open(session.id) }
         }
     }
 

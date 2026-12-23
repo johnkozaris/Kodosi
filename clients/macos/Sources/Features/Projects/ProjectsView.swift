@@ -9,7 +9,7 @@ struct ProjectsView: View {
         if let projectId = deps.workbench.selectedProjectId {
             Group {
                 if let detail = deps.projects.details[projectId] {
-                    ProjectView(detail: detail, state: deps.projects.view(projectId), workspace: deps.projectWorkspace(projectId))
+                    ProjectView(detail: detail, state: deps.projects.view(projectId), workspace: deps.workbench.workspace(of: projectId))
                         .id(projectId)
                         .transition(.opacity)
                 } else if let failure = deps.projects.detailFailures[projectId] {

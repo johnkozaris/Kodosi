@@ -72,7 +72,7 @@ struct ShortcutSettingsView: View {
     private func startRecording(_ next: Recording) {
         note = nil
         recording = next
-        deps.shortcutRecorder = { event in
+        deps.keyMonitor.recorder = { event in
             record(event, for: next)
             return true
         }
@@ -80,7 +80,7 @@ struct ShortcutSettingsView: View {
 
     private func stopRecording() {
         recording = nil
-        deps.shortcutRecorder = nil
+        deps.keyMonitor.recorder = nil
     }
 
     private func record(_ event: NSEvent, for recording: Recording) {

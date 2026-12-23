@@ -46,7 +46,6 @@ public:
     Q_INVOKABLE bool activateInProject(const QString& sessionId, const QString& projectId = {});
     /// Opens the next session on the stage, or the one before.
     Q_INVOKABLE void activateNext(int offset);
-    Q_INVOKABLE bool minimize(const QString& sessionId);
     /// Opens the session of a notification, also when the list that names it is still on its way.
     void openNotified(const QString& sessionId, const QString& activationToken);
     /// Connects a session of another computer. It needs no tile, as Dosi's canvas has none.

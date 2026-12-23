@@ -412,14 +412,11 @@ void SessionCatalogModel::receive(const QJsonObject& event)
         computers = arranged(computers, m_arrangement);
     QStringList attention;
     QStringList unseen;
-    QStringList hidden;
     for (const auto& entry : std::as_const(next)) {
         if (entry.attention)
             attention.append(entry.id);
         if (entry.attention || entry.unread)
             unseen.append(entry.id);
-        if (const auto* before = session(entry.id); entry.hidden && before && !before->hidden)
-            hidden.append(entry.id);
     }
     const bool attentionMoved = attention != m_attention || unseen != m_unseen;
     const bool same = computers == m_computers && std::ranges::equal(m_sessions, next, {}, &Session::fields, &Session::fields);
@@ -439,8 +436,6 @@ void SessionCatalogModel::receive(const QJsonObject& event)
     if (m_complete)
         setListed(true);
     emit received();
-    if (!hidden.isEmpty())
-        emit sessionsHidden(hidden);
 }
 
 void SessionCatalogModel::arrange(const QString& folder, const QStringList& ids)

@@ -1,19 +1,25 @@
-import Foundation
 import KodosiBridge
 import KodosiDesign
+import KodosiLinks
 
 extension AppDependencies {
-    func touch(by item: DosiItem) {
-        guard case let .tool(tool) = item.body, let target = tool.target, target.kind == .terminal,
-              let session = terminal(named: target.value) else { return }
-        if dosiTouched.insert(item.id).inserted {
-            if dosiTouched.count > 512 {
-                dosiTouched = [item.id]
-            }
-            dosiTouches[session.id] = DosiTouch(count: (dosiTouches[session.id]?.count ?? 0) + 1, item: item.id, tool: tool)
-        } else if dosiTouches[session.id]?.item == item.id {
-            dosiTouches[session.id]?.tool = tool
-        }
+    /// What the conversation with Dosi opens and asks in this app.
+    func makeDosiPlace() -> DosiPlace {
+        DosiPlace(
+            dosi: dosi,
+            terminal: { [weak self] in self?.terminal(named: $0) },
+            project: { [weak self] in self?.project(named: $0) },
+            sessions: { [weak self] in self?.sessions.shown ?? [] },
+            projects: { [weak self] in self?.projects.entries ?? [] },
+            open: { [weak self] in self?.open($0) },
+            show: { [weak self] session, item in
+                self?.canvas.open(item, in: session)
+                self?.workbench.showDosiCanvas(on: session.hostDeviceId)
+            },
+            send: { [weak self] in self?.sendToDosi($0) },
+            canSend: { [weak self] in self?.dosi.status.takesMessages == true },
+            openSettings: { [weak self] in self?.workbench.showDosiSettings() },
+        )
     }
 
     func openDosi() {
@@ -46,10 +52,10 @@ extension AppDependencies {
 
     func open(_ target: DosiTarget) {
         switch link(to: target) {
-        case let .session(session): activateSession(session.id)
+        case let .session(session): opener.open(session.id)
         case let .project(project): openProject(project)
         case .sessions: workbench.section = .sessions
-        case let .page(url): openExternalURL(url)
+        case let .page(url): ExternalOpen.open(url)
         case .projects, nil: break
         }
     }

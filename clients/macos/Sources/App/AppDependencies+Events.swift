@@ -1,38 +1,9 @@
-import AppKit
 import Foundation
 import KodosiBridge
 import KodosiDesign
 import KodosiTerminalSessions
 
 extension AppDependencies {
-    func consumeDeepLink() {
-        guard let link = pendingDeepLink, session(link.sessionId) != nil || (account.userId != nil && !account.state.isUnderWay) else { return }
-        pendingDeepLink = nil
-        activateSession(link.sessionId)
-    }
-
-    /// Takes the events that only this app follows.
-    func receiveAsked(_ event: RuntimeEvent) -> Bool {
-        switch event.type {
-        case "session.show":
-            guard let id = event.string("sessionId") else { return true }
-            showAsked()
-            workbench.section = .sessions
-            activateSession(id, picked: false)
-        case "project.show":
-            guard let id = event.string("projectId") else { return true }
-            showAsked()
-            openProject(id: id)
-        case "session.notice":
-            event.string("message").map(show)
-        case "term.attention", "term.notification":
-            receiveCue(event)
-        default:
-            return false
-        }
-        return true
-    }
-
     /// What the Mac does once the shared stores took an event.
     func follow(_ event: RuntimeEvent, conversation: String?) throws {
         switch event.type {
@@ -44,7 +15,7 @@ extension AppDependencies {
             restartStops = stops
             updater.quiet = quiet && stops == 0 && !hostForeground
         case "dosi.item":
-            try touch(by: event.value("item"))
+            try dosiTouches.follow(event.value("item"), session: terminal(named:))
         case "dosi.snapshot" where conversation != dosi.snapshot?.conversation?.id:
             dosiDictation.end(keepingWords: false)
         case "dosi.status":
@@ -74,45 +45,6 @@ extension AppDependencies {
         }
     }
 
-    private func receiveCue(_ event: RuntimeEvent) {
-        guard let cue = event.string("cue").flatMap(SessionNotifications.Cue.init),
-              let current = event.string("sessionId").flatMap(session) else { return }
-        if event.type == "term.attention" {
-            sessionNotifications.alert(current.alert, session: current, cue: cue)
-        } else if current.kind == .local, current.incarnationId == event.string("runtimeIncarnationId") {
-            sessionNotifications.post(heading: event.string("title"), body: event.string("body"), session: current, cue: cue)
-        }
-    }
-
-    private func showAsked() {
-        if inFront {
-            windows.showMain()
-        } else {
-            windows.askAttention()
-        }
-    }
-
-    func openNotification(of session: String) {
-        workbench.closeOverlays()
-        workbench.section = .sessions
-        notified = (session, .now + .seconds(30))
-        showNotifiedSession()
-    }
-
-    private func showNotifiedSession() {
-        guard let notified else { return }
-        guard ContinuousClock.now < notified.until else {
-            self.notified = nil
-            return
-        }
-        guard let target = sessions.entries.notificationTarget(notified.session) else { return }
-        self.notified = nil
-        activateSession(target.id)
-        if canvasOpen(target.id) {
-            canvas.use(target)
-        }
-    }
-
     func askRestore() {
         guard !restoreAsked else { return }
         restoreAsked = true
@@ -131,93 +63,14 @@ extension AppDependencies {
         }
     }
 
-    func sessionsSettled(from before: [RuntimeSession]) {
+    func sessionsSettled() {
         let received = sessions.entries
         if listener.busy, let target = listener.target, session(target.sessionId).flatMap(MeetingTarget.init) != target {
             listener.drop()
         }
         sessionNotifications.reconcile(sessions: received, accountEpoch: accountEpoch)
         received.forEach(sessionNotifications.withdrawEnded)
-        let shown = Set(before.lazy.filter { !$0.hidden }.map(\.id))
-        for value in received where value.hidden && shown.contains(value.id) {
-            dismissSession(value.id)
-        }
-        workbench.followSessions().forEach(openStaged)
-        consumeDeepLink()
-        showNotifiedSession()
-    }
-
-    var shownSessionIds: [String] {
-        guard windows.mainShown else { return [] }
-        return (stage.staged.filter { session($0) != nil && isShown($0) } + [viewedDosiCanvas].compactMap(\.self)).sorted()
-    }
-
-    var frontSessionId: String? {
-        guard windows.mainShown else { return nil }
-        let staged = stage.staged
-        switch workbench.section {
-        case .sessions:
-            if let focused = stage.focused {
-                return staged.contains(focused) ? focused : nil
-            }
-            if let selected = stage.selected, staged.contains(selected) {
-                return selected
-            }
-            return staged.count == 1 ? staged.first : nil
-        case .projects:
-            return staged.first(where: isShown)
-        case .people, .settings:
-            return nil
-        }
-    }
-
-    /// The canvas beside the session in front.
-    var frontCanvas: CanvasSight? {
-        guard let id = frontSessionId, let session = session(id) else { return nil }
-        return CanvasSight(session: id, canvas: session.canvas, open: canvasOpen(id), opens: settings.opensCanvas)
-    }
-
-    func follow(_ sight: CanvasSight?) {
-        if let sight, news(in: sight).revealed {
-            showCanvas(sight.session)
-        }
-    }
-
-    func openCanvas(_ shown: CanvasShown, of session: RuntimeSession) {
-        canvas.open(shown, in: session)
-        showCanvas(session.id)
-    }
-
-    private func canvasOpen(_ id: String) -> Bool {
-        guard session(id) != nil else { return false }
-        switch workbench.section {
-        case .sessions: return stage.canvas == id
-        case .projects: return workbench.selectedProjectId.flatMap { projectWorkspaces[$0] }?.showsCanvas == true
-        case .people, .settings: return false
-        }
-    }
-
-    func showCanvas(_ id: String) {
-        switch workbench.section {
-        case .sessions:
-            stage.showCanvas(id)
-        case .projects:
-            workbench.selectedProjectId.flatMap { projectWorkspaces[$0] }?.showsCanvas = true
-        case .people, .settings:
-            break
-        }
-    }
-
-    func isShown(_ id: String) -> Bool {
-        guard stage.staged.contains(id) else { return false }
-        switch workbench.section {
-        case .sessions: return stage.focused == nil || stage.focused == id
-        case .projects:
-            guard let project = workbench.selectedProjectId, session(id)?.projectId == project, let workspace = projectWorkspaces[project] else {
-                return false
-            }
-            return workspace.shownSection == 0 && workspace.selectedTerminal == id
-        case .people, .settings: return false
-        }
+        opener.followSessions()
+        openAsked()
     }
 }

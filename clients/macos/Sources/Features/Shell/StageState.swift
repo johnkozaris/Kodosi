@@ -98,13 +98,15 @@ final class StageState {
         !step(showing(id), dry: true).contains { $0.type == .full }
     }
 
-    /// Answers with the session that made room for this one. Only a session that the person picked takes the keyboard from the box
-    /// that they write in.
-    func show(_ id: String, picked: Bool, moves: Bool) -> String? {
+    /// Only a session that the person picked takes the keyboard from the box that they write in.
+    func show(_ id: String, picked: Bool, moves: Bool) {
         listed = nil
-        if !picked { picks += 1 }
-        let effects = picked ? pick(showing(id), moves: moves) : step(showing(id))
-        return effects.first { $0.type == .madeRoom }?.id
+        if picked {
+            pick(showing(id), moves: moves)
+        } else {
+            picks += 1
+            step(showing(id))
+        }
     }
 
     func select(_ id: String, inTile: Bool = false) {
@@ -152,15 +154,13 @@ final class StageState {
         keysReturned += 1
     }
 
-    @discardableResult
-    private func pick(_ asked: JSONValue, inTile: Bool = false, moves: Bool = false) -> [Step.Effect] {
+    private func pick(_ asked: JSONValue, inTile: Bool = false, moves: Bool = false) {
         keyboard.stopWriting()
         picks += 1
         let before = (staged, selected, focused, layout, canvas)
-        let effects = step(asked)
+        step(asked)
         let moved = moves || before != (staged, selected, focused, layout, canvas)
         if let selected { onPick(selected, inTile ? .tile : moved ? .moved : .same) }
-        return effects
     }
 
     // MARK: The canvas beside a session
@@ -224,7 +224,7 @@ final class StageState {
         }
 
         struct Effect: Decodable {
-            enum Kind: String, Decodable { case madeRoom, arrived, canvasClosed, full }
+            enum Kind: String, Decodable { case arrived, canvasClosed, full }
 
             let type: Kind
             let id: String?

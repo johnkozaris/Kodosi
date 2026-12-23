@@ -1,5 +1,6 @@
 import KodosiBridge
 import KodosiDesign
+import KodosiLinks
 import SwiftUI
 
 struct AccountSettingsView: View {
@@ -45,7 +46,7 @@ struct AccountSettingsView: View {
                     addDevice
                     RecoveryKeyCard()
                 }
-                AccountDeletion(open: deps.openExternalURL)
+                AccountDeletion(open: ExternalOpen.open)
             }
         }
         .animation(theme.motion.spring, value: account.devices)

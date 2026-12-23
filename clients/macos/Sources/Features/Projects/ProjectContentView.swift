@@ -197,7 +197,7 @@ private struct ProjectSessions: View {
                 }
             }
             if deps.stage.staged.contains(session.id) {
-                Button("Minimize") { deps.dismissSession(session.id) }
+                Button("Minimize") { deps.stage.dismiss(session.id) }
             }
             removeButton(session)
         }
@@ -245,7 +245,7 @@ private struct ProjectSessions: View {
 
     private func open(_ session: RuntimeSession) {
         workspace.selectedTerminal = session.id
-        deps.activateSession(session.id, inProject: projectId)
+        deps.opener.open(session.id, inProject: projectId)
     }
 
     private func befriend(_ member: ProjectMemberEntry) {
@@ -256,7 +256,7 @@ private struct ProjectSessions: View {
         deps.commands.attempt {
             try await deps.projects.attach(session.audience, to: projectId, current: deps.session(session.id))
             workspace.shownSection = 0
-            deps.activateSession(session.id, inProject: projectId)
+            deps.opener.open(session.id, inProject: projectId)
         }
     }
 }
