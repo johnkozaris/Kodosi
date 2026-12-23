@@ -10,7 +10,6 @@ import android.graphics.Canvas
 import android.graphics.Rect
 import android.net.Uri
 import android.os.SystemClock
-import android.text.Html
 import android.text.InputType
 import android.view.ActionMode
 import android.view.DragEvent
@@ -25,22 +24,16 @@ import android.view.inputmethod.BaseInputConnection
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
 import android.view.inputmethod.InputMethodManager
-import androidx.core.content.FileProvider
 import com.kodosi.mobile.R
-import com.kodosi.mobile.SentFiles
 import com.kodosi.mobile.ui.TypedKeys
 import com.kodosi.mobile.ui.copyText
-import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.max
 import kotlin.math.min
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 @SuppressLint("ViewConstructor")
 class TerminalView(
@@ -89,70 +82,12 @@ class TerminalView(
     private val animate = Runnable { changed() }
 
     @Volatile
-    private var reading: Reading? = null
+    private var reading: TerminalReading? = null
     private val shown: TerminalFrame?
         get() = reading?.frame
 
     private fun changed() {
         reading?.ask()
-    }
-
-    private inner class Reading : Runnable {
-        private var asked = false
-        private var busy = false
-        private var undrawn = false
-        private var ended = false
-
-        @Volatile
-        var frame = connection.kernel.claim(this)
-            private set
-
-        fun ask() {
-            synchronized(this) {
-                asked = true
-                if (busy || undrawn || ended) return
-                busy = true
-            }
-            FRAMES.execute(this)
-        }
-
-        fun drawing(): TerminalFrame? {
-            val next: Boolean
-            val drawn = synchronized(this) {
-                undrawn = false
-                next = asked && !busy
-                if (next) busy = true
-                frame
-            }
-            if (next) FRAMES.execute(this)
-            return drawn
-        }
-
-        fun end() {
-            synchronized(this) { ended = true }
-            connection.kernel.release(this)
-        }
-
-        override fun run() {
-            var again = true
-            while (again) {
-                synchronized(this) { asked = false }
-                val read = connection.kernel.frame(this, holding = epaper)
-                val fresh = synchronized(this) {
-                    if (ended) return
-                    val fresh = read !== frame
-                    if (fresh) {
-                        frame = read
-                        undrawn = read != null
-                    }
-                    again = !fresh && asked
-                    busy = again
-                    fresh
-                }
-                connection.kernel.clipboard(this)?.let { post { clipboard(it) } }
-                if (fresh) postInvalidateOnAnimation()
-            }
-        }
     }
 
     private var typedAt = 0L
@@ -313,40 +248,6 @@ class TerminalView(
         if (content[0].toInt() and 8 != 0) connection.clipboardReader()?.let(onClipboardRead)
     }
 
-    private suspend fun writeClipboard(content: ByteArray) {
-        val kind = content[0].toInt() and 7
-        val clipboard = context.getSystemService(ClipboardManager::class.java)
-        try {
-            when (kind) {
-                1 -> clipboard.setPrimaryClip(ClipData.newPlainText("", content.decodeToString(1)))
-
-                2 -> {
-                    val file = withContext(Dispatchers.IO) {
-                        SentFiles.clipboardPicture(context).also { file ->
-                            file.parentFile?.mkdirs()
-                            file.outputStream().use { it.write(content, 1, content.size - 1) }
-                        }
-                    }
-                    val uri = FileProvider.getUriForFile(context, "${context.packageName}.files", file)
-                    clipboard.setPrimaryClip(ClipData.newUri(context.contentResolver, "", uri))
-                }
-
-                3 -> {
-                    val html = content.decodeToString(1)
-                    clipboard.setPrimaryClip(
-                        ClipData.newHtmlText("", Html.fromHtml(html, Html.FROM_HTML_MODE_COMPACT), html)
-                    )
-                }
-
-                4 -> clipboard.clearPrimaryClip()
-            }
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (_: Exception) {
-            onFailure()
-        }
-    }
-
     fun selectAll() {
         connection.kernel.select(-1, -1, word = true)
         showSelection()
@@ -362,9 +263,14 @@ class TerminalView(
         connection.onChange = changeListener
         clipboardJob?.cancel()
         clipboardJob = viewScope.launch {
-            for (content in clipboardWrites) writeClipboard(content)
+            for (content in clipboardWrites) if (!context.putOnClipboard(content)) onFailure()
         }
-        reading = Reading().also(Reading::ask)
+        reading = TerminalReading(
+            connection.kernel,
+            holding = epaper,
+            clipboard = { content -> post { clipboard(content) } },
+            fresh = ::postInvalidateOnAnimation
+        ).also(TerminalReading::ask)
     }
 
     override fun onDetachedFromWindow() {
@@ -676,8 +582,6 @@ class TerminalView(
 
     companion object {
         const val MINIMUM_ROWS = 10
-        private val FRAMES = Executors.newSingleThreadExecutor { Thread(it, "Kodosi terminal frames") }
-
         private const val ECHO_MILLIS = 300L
         private const val OUTPUT_MILLIS = 333L
         private const val MAX_DELETE = 64

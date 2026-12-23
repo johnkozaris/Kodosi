@@ -127,6 +127,19 @@ data class DosiWorkPlan(
 @Serializable
 private data class Row(val kind: String, val items: List<Int>, val start: Int? = null, val work: DosiWorkPlan? = null)
 
+/** Dosi works, and nothing of what it says or does shows yet. */
+internal val DosiState.thinks: Boolean
+    get() = snapshot?.state == DosiSnapshot.State.WORKING && questions.isEmpty() &&
+        items.asReversed().takeWhile { it.turn == items.last().turn }.none { it.body.live }
+
+/** The row that has the keys of the last answer. */
+internal fun DosiState.keysAt(rows: List<DosiRow>): String? {
+    val reply = items.lastOrNull { it.body is DosiBody.Text && !it.body.live }?.id
+    return rows.lastOrNull { row ->
+        (row is DosiRow.One && row.item.id == reply) || (row is DosiRow.Foot && row.item.id == reply)
+    }?.key
+}
+
 fun DosiState.rows(): List<DosiRow> {
     if (items.isEmpty()) return emptyList()
     val targets = items.map { canvasShowing(it) }
