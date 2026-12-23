@@ -1,6 +1,6 @@
 #pragma once
 
-#include "presentation/chat/ChatItem.hpp"
+#include "presentation/chat/ChatSnapshot.hpp"
 
 namespace kodosi::dosi {
 using chat::body;

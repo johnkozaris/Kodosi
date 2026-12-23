@@ -1,5 +1,5 @@
 #include "presentation/chat/SessionChat.hpp"
-#include "presentation/chat/ChatItem.hpp"
+#include "presentation/chat/ChatDock.hpp"
 #include "presentation/CanvasDocuments.hpp"
 #include "runtime/CommandSink.hpp"
 
@@ -289,7 +289,9 @@ void SessionChat::refreshQuestion()
     while (m_current < m_replies.size() && m_replies.at(m_current).state == Reply::State::Sent)
         ++m_current;
     ++m_askVersion;
-    m_ask = asking() ? shapedAsk(m_replies.at(m_current).question) : QVariantMap {};
+    m_ask = asking() ? dock::ask(m_replies.at(m_current).question, m_thread) : QVariantMap {};
+    if (asking())
+        m_ask.insert(u"version"_s, m_askVersion);
     emit asksChanged();
     emit draftChanged();
 }

@@ -26,7 +26,7 @@
 #include "presentation/ScreenSharingModel.hpp"
 #include "presentation/SessionActionsModel.hpp"
 #include "presentation/SessionCatalogModel.hpp"
-#include "presentation/chat/SessionChat.hpp"
+#include "presentation/chat/SessionChats.hpp"
 #include "presentation/SessionTilingLayoutModel.hpp"
 #include "presentation/SharingModel.hpp"
 #include "presentation/ShortcutsModel.hpp"

@@ -44,6 +44,38 @@ QString ChatWords::modeIcon(const QString& mode)
     return icons.value(mode);
 }
 
+QString ChatWords::doing(const QString& kind)
+{
+    if (kind == "writing"_L1)
+        return tr("writing");
+    if (kind == "waiting"_L1)
+        return tr("waiting");
+    if (kind == "retrying"_L1)
+        return tr("retrying");
+    if (kind == "compacting"_L1)
+        return tr("compacting");
+    return tr("thinking");
+}
+
+QString ChatWords::approval(const QString& choice)
+{
+    if (choice == "go"_L1)
+        return tr("Approve");
+    if (choice == "ask"_L1)
+        return tr("Approve, and ask before each change");
+    if (choice == "edits"_L1)
+        return tr("Approve, and allow its edits");
+    if (choice == "auto"_L1)
+        return tr("Approve, and use the safety check");
+    if (choice == "alone"_L1)
+        return tr("Approve, and ask nothing");
+    if (choice == "helpers"_L1)
+        return tr("Approve, and let helpers work alone");
+    if (choice == "leave"_L1)
+        return tr("Leave plan mode");
+    return {};
+}
+
 QString ChatWords::trail(int steps, int decisions)
 {
     if (steps == 0 && decisions == 0)
@@ -69,6 +101,12 @@ QString ChatWords::duration(qint64 ms)
     for (const auto& part : parts)
         words = tr("%1 %2", "the parts of a duration").arg(words, part);
     return words;
+}
+
+QString ChatWords::tokens(qint64 used, qint64 window)
+{
+    const QLocale locale;
+    return tr("%1 of %2 tokens").arg(locale.toString(used), locale.toString(window));
 }
 
 QString ChatWords::cost(double dollars)

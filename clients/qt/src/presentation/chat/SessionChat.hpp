@@ -1,8 +1,9 @@
 #pragma once
 
-#include "presentation/chat/ChatProse.hpp"
 #include "presentation/DraftAttachments.hpp"
-#include "presentation/KeyedListModel.hpp"
+#include "presentation/chat/ChatPage.hpp"
+#include "presentation/chat/ChatProse.hpp"
+#include "presentation/chat/ChatSnapshot.hpp"
 #include "runtime/CommandSink.hpp"
 
 #include <QByteArray>
@@ -11,10 +12,8 @@
 #include <QJsonObject>
 #include <QObject>
 #include <QPointer>
-#include <QSet>
 #include <QStringList>
 #include <QTimer>
-#include <QUrl>
 #include <QVariantList>
 #include <QVariantMap>
 
@@ -22,37 +21,33 @@
 #include <memory>
 #include <optional>
 
-class QFileInfo;
-class QIODevice;
-class QMimeData;
-
 namespace kodosi {
 class CanvasDocuments;
-class SessionCatalogModel;
 
+/// The conversation of one session: what its host says, and what the person writes and answers.
 class SessionChat final : public QObject {
     Q_OBJECT
     Q_PROPERTY(QString sessionId READ sessionId CONSTANT FINAL)
     Q_PROPERTY(bool loaded READ loaded NOTIFY threadChanged FINAL)
     Q_PROPERTY(kodosi::ChatTranscript* thread READ thread CONSTANT FINAL)
-    Q_PROPERTY(bool empty READ empty NOTIFY threadChanged FINAL)
+    Q_PROPERTY(bool empty MEMBER m_empty NOTIFY threadChanged FINAL)
     Q_PROPERTY(QString state READ state NOTIFY stateChanged FINAL)
     Q_PROPERTY(bool working READ working NOTIFY stateChanged FINAL)
     Q_PROPERTY(bool canWrite READ canWrite NOTIFY stateChanged FINAL)
-    Q_PROPERTY(QString failure READ failure NOTIFY stateChanged FINAL)
+    Q_PROPERTY(QString failure MEMBER m_failure NOTIFY stateChanged FINAL)
     Q_PROPERTY(QVariantMap ask READ ask NOTIFY asksChanged FINAL)
     Q_PROPERTY(bool asking READ asking NOTIFY asksChanged FINAL)
     Q_PROPERTY(bool waitingForAgent READ waitingForAgent NOTIFY asksChanged FINAL)
     Q_PROPERTY(bool unconfirmed READ unconfirmed NOTIFY asksChanged FINAL)
     Q_PROPERTY(QVariantMap picks READ picks NOTIFY picksChanged FINAL)
-    Q_PROPERTY(QVariantList queued READ queued NOTIFY queuedChanged FINAL)
-    Q_PROPERTY(QVariantList album READ album NOTIFY albumChanged FINAL)
-    Q_PROPERTY(QVariantList tasks READ tasks NOTIFY tasksChanged FINAL)
-    Q_PROPERTY(QVariantList helpers READ helpers NOTIFY helpersChanged FINAL)
-    Q_PROPERTY(QVariantMap facts READ facts NOTIFY factsChanged FINAL)
-    Q_PROPERTY(QVariantList commands READ commands NOTIFY commandsChanged FINAL)
-    Q_PROPERTY(QVariantList settings READ settings NOTIFY settingsChanged FINAL)
-    Q_PROPERTY(QVariantList peers READ peers NOTIFY peersChanged FINAL)
+    Q_PROPERTY(QVariantList queued MEMBER m_queued NOTIFY queuedChanged FINAL)
+    Q_PROPERTY(QVariantList album MEMBER m_album NOTIFY albumChanged FINAL)
+    Q_PROPERTY(QVariantList tasks MEMBER m_tasks NOTIFY tasksChanged FINAL)
+    Q_PROPERTY(QVariantList helpers MEMBER m_helpers NOTIFY helpersChanged FINAL)
+    Q_PROPERTY(QVariantMap facts MEMBER m_facts NOTIFY factsChanged FINAL)
+    Q_PROPERTY(QVariantList commands MEMBER m_commands NOTIFY commandsChanged FINAL)
+    Q_PROPERTY(QVariantList settings MEMBER m_settings NOTIFY settingsChanged FINAL)
+    Q_PROPERTY(QVariantList peers MEMBER m_peers NOTIFY peersChanged FINAL)
     Q_PROPERTY(QString draft READ draft WRITE setDraft NOTIFY draftChanged FINAL)
     Q_PROPERTY(bool literalDraft READ literalDraft NOTIFY draftChanged FINAL)
     Q_PROPERTY(kodosi::DraftAttachments* attachments READ attachments CONSTANT FINAL)
@@ -71,24 +66,14 @@ public:
     [[nodiscard]] ChatTranscript* thread() { return &m_thread; }
     [[nodiscard]] QVariantList lines() const { return m_thread.values(); }
     Q_INVOKABLE [[nodiscard]] kodosi::KeyedListModel* prose(const QString& id) const { return m_thread.prose(id); }
-    [[nodiscard]] bool empty() const { return m_empty; }
     [[nodiscard]] QString state() const;
     [[nodiscard]] bool working() const;
     [[nodiscard]] bool canWrite() const;
-    [[nodiscard]] QString failure() const { return m_failure; }
     [[nodiscard]] QVariantMap ask() const { return m_ask; }
     [[nodiscard]] bool asking() const;
     [[nodiscard]] bool waitingForAgent() const;
     [[nodiscard]] bool unconfirmed() const;
     [[nodiscard]] QVariantMap picks() const;
-    [[nodiscard]] QVariantList queued() const { return m_queued; }
-    [[nodiscard]] QVariantList album() const { return m_album; }
-    [[nodiscard]] QVariantList tasks() const { return m_tasks; }
-    [[nodiscard]] QVariantList helpers() const { return m_helpers; }
-    [[nodiscard]] QVariantMap facts() const { return m_facts; }
-    [[nodiscard]] QVariantList commands() const { return m_commands; }
-    [[nodiscard]] QVariantList settings() const { return m_settings; }
-    [[nodiscard]] QVariantList peers() const { return m_peers; }
     [[nodiscard]] QString draft() const;
     [[nodiscard]] bool literalDraft() const { return m_draft.literal; }
     void setDraft(const QString& draft);
@@ -100,6 +85,7 @@ public:
     Q_INVOKABLE void watch(bool shown = true);
     Q_INVOKABLE void unwatch(bool shown = true);
     void openIfNeeded();
+    /// The account is gone, and with it the conversation. A view can still hold on to this for a moment.
     void retire();
     void releaseIdleHistory();
     Q_INVOKABLE bool submit();
@@ -139,36 +125,6 @@ signals:
     void conversationChanged();
 
 private:
-    struct Snapshot {
-        QString destination;
-        quint64 revision = 0;
-        QString state;
-        QJsonObject now;
-        QJsonObject facts;
-        QList<QJsonObject> items;
-        QJsonArray rows;
-        QJsonArray asks;
-        QJsonArray queued;
-        QJsonArray tasks;
-        QJsonArray helpers;
-        QJsonArray commands;
-        QJsonArray settings;
-        QJsonArray peers;
-
-        QJsonObject* lastItem(const QString& id);
-    };
-    struct Summary {
-        QString said;
-        QString folder;
-        QStringList shown;
-        ChatProse::Lines lines;
-    };
-    struct Written {
-        qsizetype line = 0;
-        bool prose = false;
-        qsizetype entry = -1;
-        bool pending = false;
-    };
     struct Reply {
         enum class State { Editing, Sent, Unconfirmed };
 
@@ -205,9 +161,9 @@ private:
         bool sent = false;
     };
 
-    [[nodiscard]] static std::optional<Snapshot> snapshotFrom(const QJsonObject& value);
-    [[nodiscard]] static bool apply(Snapshot& chat, const QJsonObject& change);
-    [[nodiscard]] bool grows(const QJsonArray& changes) const;
+    /// Whether an update only brings more words of what the thread shows already. Then these lines are drawn again.
+    [[nodiscard]] bool grows(const QJsonObject& update);
+    void unreadable();
     void flushText();
     void changeDraft(Draft draft, bool save = true);
     void followDraft();
@@ -223,18 +179,14 @@ private:
     void refreshQuestion();
     void closeIfIdle();
     void renew();
-    struct Layout;
+    void place();
     void shape();
-    void showControls();
+    /// Keeps what a view shows, and says so when it is something else.
+    template <typename Value>
+    void show(Value& shown, Value next, void (SessionChat::*changed)());
     void setLinked(bool linked);
     void deliverAlone();
     void finishAlone(bool sent);
-    KeyedListModel* showProse(const QString& id, const QString& text);
-    [[nodiscard]] ChatProse::Lines said(const QString& id, const QString& text);
-    [[nodiscard]] QVariantMap shapedAsk(const QJsonObject& ask);
-    [[nodiscard]] QVariantMap shapedFacts() const;
-    [[nodiscard]] QVariantMap step(const QJsonObject& item);
-    [[nodiscard]] QString nowWords() const;
 
     CommandSink& m_runtime;
     QPointer<CanvasDocuments> m_documents;
@@ -245,7 +197,7 @@ private:
     bool m_needsShape = false;
     QString m_destination;
     QVariantMap m_reading;
-    std::optional<Snapshot> m_chat;
+    std::optional<ChatSnapshot> m_chat;
     bool m_awaitsSnapshot = true;
     bool m_linked = false;
     QString m_failure;
@@ -260,8 +212,7 @@ private:
     std::shared_ptr<Alone> m_alone;
     QTimer m_aloneWait;
     QString m_refusal;
-    QHash<QString, Summary> m_summaries;
-    QHash<QString, Written> m_written;
+    QHash<QString, ChatPage::Written> m_written;
     QStringList m_shownFiles;
     ChatTranscript m_thread;
     bool m_empty = false;
@@ -275,39 +226,6 @@ private:
     QVariantList m_commands;
     QVariantList m_settings;
     QVariantList m_peers;
-};
-
-class SessionChats final : public QObject {
-    Q_OBJECT
-
-public:
-    SessionChats(CommandSink& commands, CanvasDocuments& documents, SessionCatalogModel& sessions, QObject* parent = nullptr);
-
-    Q_INVOKABLE kodosi::SessionChat* chat(const QString& sessionId);
-    Q_INVOKABLE [[nodiscard]] static QString modelName(const QString& model, const QVariantMap& models);
-    void reopenWatched();
-    void reset();
-    void forgetClosed();
-    void pictureFile(const QString& sessionId, const QString& name, bool smallCopy, std::function<void(const QString&)> done);
-    Q_INVOKABLE quint32 copyPicture(const QString& sessionId, const QString& name);
-    Q_INVOKABLE void cancelPictureCopy(quint32 request);
-    Q_INVOKABLE void savePicture(const QString& sessionId, const QString& name);
-    Q_INVOKABLE void sendAlone(const QString& request, const QString& sessionId, const QString& incarnation, const QString& agent,
-        const QString& words);
-
-signals:
-    void pictureCopied(quint32 request);
-    void copyReady(const QString& name, const QByteArray& content);
-    void aloneSent(const QString& request, bool sent);
-
-private:
-    [[nodiscard]] SessionChat* byPipe(const QString& pipe) const;
-
-    CommandSink& m_commands;
-    CanvasDocuments& m_documents;
-    SessionCatalogModel& m_sessions;
-    QHash<QString, SessionChat*> m_chats;
-    quint32 m_copyRequest = 0;
 };
 
 }

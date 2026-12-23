@@ -12,7 +12,7 @@
 #include "presentation/CanvasDocuments.hpp"
 #include "presentation/chat/ChatImages.hpp"
 #include "presentation/chat/ChatProse.hpp"
-#include "presentation/chat/SessionChat.hpp"
+#include "presentation/chat/SessionChats.hpp"
 #include "presentation/CanvasFiles.hpp"
 #include "presentation/CanvasModel.hpp"
 #include "presentation/ConversationHistoryModel.hpp"

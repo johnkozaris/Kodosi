@@ -1,5 +1,5 @@
 #include "presentation/chat/ChatImages.hpp"
-#include "presentation/chat/SessionChat.hpp"
+#include "presentation/chat/SessionChats.hpp"
 
 #include <QCache>
 #include <QImage>

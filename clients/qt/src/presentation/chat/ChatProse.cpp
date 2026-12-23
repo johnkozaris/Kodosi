@@ -190,84 +190,8 @@ QVariantMap placed(const QJsonObject& block, qsizetype index, const QVariantMap&
         { u"quoteBefore"_s, quoteBefore } });
     return placed;
 }
-}
 
-ProseReading::ProseReading(QObject* parent)
-    : KeyedListModel(parent)
-{
-    setKey(u"key"_s);
-}
-
-void ProseReading::read(const QString& text, const QString& folder, const QStringList& shown)
-{
-    const bool append = folder == m_folder && shown == m_shown && text.startsWith(m_text);
-    if (append && text.size() == m_text.size())
-        return;
-    if (!append) {
-        m_unread.clear();
-        m_settled = m_drawn = 0;
-    }
-    m_unread += QStringView(text).sliced(append ? m_text.size() : 0).toUtf8();
-    m_text = text;
-    m_folder = folder;
-    m_shown = shown;
-    const auto written = runtimeWritten(m_unread, folder, shown, m_drawn);
-    if (!written)
-        return;
-    const auto first = m_settled;
-    auto previous = value(first - 1).toMap();
-    QVariantList tail;
-    for (const auto& block : written->blocks) {
-        previous = placed(block.toObject(), first + tail.size(), previous);
-        tail.append(previous);
-    }
-    m_settled += written->settled;
-    m_unread.remove(0, written->from);
-    m_drawn = written->drawn;
-    replaceTail(first, tail);
-}
-
-KeyedListModel* ChatTranscript::show(const QString& id, const QString& text, const QString& folder, const QStringList& files)
-{
-    auto* model = m_prose.value(id);
-    if (!model) {
-        model = new ProseReading(this);
-        m_prose.insert(id, model);
-    }
-    model->read(text, folder, files);
-    return model;
-}
-
-void ChatTranscript::retain(const QSet<QString>& ids)
-{
-    m_prose.removeIf([&ids](const auto& entry) {
-        if (ids.contains(entry.key()))
-            return false;
-        entry.value()->deleteLater();
-        return true;
-    });
-}
-
-void ChatTranscript::toggle(const QString& id)
-{
-    if (!m_opened.removeOne(id))
-        m_opened.append(id);
-    emit openedChanged();
-}
-
-void ChatTranscript::open(const QString& id)
-{
-    if (!id.isEmpty() && !m_opened.contains(id))
-        toggle(id);
-}
-
-void ChatTranscript::closeAllBut(const QSet<QString>& ids)
-{
-    if (m_opened.removeIf([&ids](const QString& id) { return !ids.contains(id); }) > 0)
-        emit openedChanged();
-}
-
-ChatProse::Lines ChatProse::lines(const QString& text, const QString& folder, const QStringList& shown)
+ProseLines proseLines(const QString& text, const QString& folder, const QStringList& shown)
 {
     const auto plain = [](const QJsonArray& runs) {
         QString words;
@@ -320,6 +244,101 @@ ChatProse::Lines ChatProse::lines(const QString& text, const QString& folder, co
     if (rich.isEmpty())
         return {};
     return { .rich = preWrapped(rich.join(u'\n')), .plain = plainLines.join(u'\n') };
+}
+}
+
+ProseReading::ProseReading(QObject* parent)
+    : KeyedListModel(parent)
+{
+    setKey(u"key"_s);
+}
+
+void ProseReading::read(const QString& text, const QString& folder, const QStringList& shown)
+{
+    const bool append = folder == m_folder && shown == m_shown && text.startsWith(m_text);
+    if (append && text.size() == m_text.size())
+        return;
+    if (!append) {
+        m_unread.clear();
+        m_settled = m_drawn = 0;
+    }
+    m_unread += QStringView(text).sliced(append ? m_text.size() : 0).toUtf8();
+    m_text = text;
+    m_folder = folder;
+    m_shown = shown;
+    const auto written = runtimeWritten(m_unread, folder, shown, m_drawn);
+    if (!written)
+        return;
+    const auto first = m_settled;
+    auto previous = value(first - 1).toMap();
+    QVariantList tail;
+    for (const auto& block : written->blocks) {
+        previous = placed(block.toObject(), first + tail.size(), previous);
+        tail.append(previous);
+    }
+    m_settled += written->settled;
+    m_unread.remove(0, written->from);
+    m_drawn = written->drawn;
+    replaceTail(first, tail);
+}
+
+void ChatTranscript::setPlace(const QString& folder, const QStringList& files)
+{
+    if (m_folder != folder || m_files != files)
+        m_said.clear();
+    m_folder = folder;
+    m_files = files;
+}
+
+ProseLines ChatTranscript::said(const QString& id, const QString& text)
+{
+    if (text.isEmpty())
+        return {};
+    auto& said = m_said[id];
+    if (said.text != text)
+        said = { .text = text, .lines = proseLines(text, m_folder, m_files) };
+    return said.lines;
+}
+
+KeyedListModel* ChatTranscript::show(const QString& id, const QString& text)
+{
+    auto* model = m_prose.value(id);
+    if (!model) {
+        model = new ProseReading(this);
+        m_prose.insert(id, model);
+    }
+    model->read(text, m_folder, m_files);
+    return model;
+}
+
+void ChatTranscript::retain(const QSet<QString>& ids)
+{
+    m_prose.removeIf([&ids](const auto& entry) {
+        if (ids.contains(entry.key()))
+            return false;
+        entry.value()->deleteLater();
+        return true;
+    });
+    m_said.removeIf([&ids](const auto& entry) { return !ids.contains(entry.key()); });
+}
+
+void ChatTranscript::toggle(const QString& id)
+{
+    if (!m_opened.removeOne(id))
+        m_opened.append(id);
+    emit openedChanged();
+}
+
+void ChatTranscript::open(const QString& id)
+{
+    if (!id.isEmpty() && !m_opened.contains(id))
+        toggle(id);
+}
+
+void ChatTranscript::closeAllBut(const QSet<QString>& ids)
+{
+    if (m_opened.removeIf([&ids](const QString& id) { return !ids.contains(id); }) > 0)
+        emit openedChanged();
 }
 
 QVariantList ChatProse::said(const QString& text, const QJsonArray& names)

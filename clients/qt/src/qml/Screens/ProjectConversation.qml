@@ -277,7 +277,7 @@ Item {
                                     name: "clock"
                                     color: KodosiTheme.inkFaint
                                     Accessible.role: Accessible.StaticText
-                                    Accessible.name: qsTranslate("kodosi::SessionChat", "waiting")
+                                    Accessible.name: qsTranslate("ChatWords", "waiting")
                                 }
                             }
                             ColumnLayout {

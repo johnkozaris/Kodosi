@@ -1,18 +1,9 @@
 #include "presentation/chat/SessionChat.hpp"
-#include "presentation/chat/ChatItem.hpp"
 #include "presentation/CanvasDocuments.hpp"
-#include "presentation/chat/ChatWords.hpp"
-#include "presentation/SessionCatalogModel.hpp"
+#include "presentation/chat/ChatDock.hpp"
 
-#include <QClipboard>
-#include <QCoreApplication>
 #include <QDebug>
-#include <QFile>
-#include <QGuiApplication>
-#include <QImageReader>
 #include <QJsonDocument>
-#include <QMimeData>
-#include <QThreadPool>
 
 #include <algorithm>
 #include <utility>
@@ -21,24 +12,6 @@ using namespace Qt::StringLiterals;
 
 namespace kodosi {
 using namespace chat;
-namespace {
-bool knownItem(const QJsonValue& value)
-{
-    static const QSet<QString> kinds { u"person"_s, u"text"_s, u"tool"_s,
-        u"pictures"_s, u"turn"_s, u"note"_s, u"reasoning"_s,
-        u"canvasFile"_s, u"sources"_s };
-    const auto item = value.toObject();
-    return item.value(u"id"_s).isString() && item.value(u"at"_s).isDouble()
-        && kinds.contains(kindOf(item));
-}
-
-bool knownState(const QJsonValue& value)
-{
-    static const QSet<QString> states { u"away"_s, u"idle"_s, u"working"_s,
-        u"asking"_s };
-    return states.contains(value.toString());
-}
-}
 
 SessionChat::SessionChat(CommandSink& runtime, CanvasDocuments& documents, QString sessionId, QObject* parent)
     : QObject(parent)
@@ -124,18 +97,12 @@ void SessionChat::releaseIdleHistory()
     m_chat.reset();
     m_needsShape = false;
     m_thread.setValues({});
-    m_written.clear();
     m_thread.retain({});
-    m_summaries.clear();
+    m_written.clear();
     m_ask.clear();
-    m_tasks.clear();
-    m_queued.clear();
-    m_album.clear();
-    m_helpers.clear();
     m_facts.clear();
-    m_commands.clear();
-    m_settings.clear();
-    m_peers.clear();
+    for (auto* list : { &m_queued, &m_album, &m_tasks, &m_helpers, &m_commands, &m_settings, &m_peers })
+        list->clear();
     m_empty = false;
     emit threadChanged();
 }
@@ -159,7 +126,7 @@ void SessionChat::stop()
 {
     if (canWrite() && working())
         request({ { u"do"_s, u"stop"_s }, { u"destination"_s, m_chat->destination },
-            { u"revision"_s, static_cast<qint64>(m_chat->revision) } });
+            { u"revision"_s, m_chat->revision } });
 }
 
 void SessionChat::askSettings()
@@ -236,142 +203,24 @@ void SessionChat::renew()
     m_documents->renew(m_pipe);
 }
 
-std::optional<SessionChat::Snapshot> SessionChat::snapshotFrom(const QJsonObject& value)
+void SessionChat::retire()
 {
-    const auto items = value.value(u"items"_s);
-    if (!value.value(u"revision"_s).isDouble() || !knownState(value.value(u"state"_s))
-        || !value.value(u"facts"_s).isObject() || !items.isArray())
-        return std::nullopt;
-    Snapshot chat;
-    chat.destination = text(value, "destination");
-    if (chat.destination.isEmpty())
-        return std::nullopt;
-    chat.revision = static_cast<quint64>(value.value(u"revision"_s).toDouble());
-    chat.state = value.value(u"state"_s).toString();
-    chat.now = value.value(u"now"_s).toObject();
-    chat.facts = value.value(u"facts"_s).toObject();
-    chat.rows = value.value(u"rows"_s).toArray();
-    for (const auto& item : items.toArray()) {
-        if (!knownItem(item))
-            return std::nullopt;
-        chat.items.append(item.toObject());
-    }
-    chat.asks = value.value(u"asks"_s).toArray();
-    chat.queued = value.value(u"queued"_s).toArray();
-    chat.tasks = value.value(u"tasks"_s).toArray();
-    chat.helpers = value.value(u"helpers"_s).toArray();
-    chat.commands = value.value(u"commands"_s).toArray();
-    chat.settings = value.value(u"settings"_s).toArray();
-    chat.peers = value.value(u"peers"_s).toArray();
-    return chat;
+    m_documents.clear();
+    pipeClosed();
+    deleteLater();
 }
 
-QJsonObject* SessionChat::Snapshot::lastItem(const QString& id)
+/// The host and this app do not understand each other. Only the whole conversation helps.
+void SessionChat::unreadable()
 {
-    const auto item = std::find_if(items.rbegin(), items.rend(),
-        [&id](const QJsonObject& known) { return text(known, "id") == id; });
-    return item == items.rend() ? nullptr : &*item;
-}
-
-bool SessionChat::apply(Snapshot& chat, const QJsonObject& change)
-{
-    const auto kind = change.value(u"change"_s).toString();
-    if (kind == "insert"_L1) {
-        const auto index = change.value(u"index"_s).toInt(-1);
-        const auto items = change.value(u"items"_s);
-        if (index < 0 || index > chat.items.size() || !items.isArray())
-            return false;
-        const auto rows = items.toArray();
-        if (!std::ranges::all_of(rows, knownItem))
-            return false;
-        auto out = chat.items.insert(index, rows.size(), QJsonObject {});
-        for (const auto& row : rows)
-            *out++ = row.toObject();
-    } else if (kind == "item"_L1) {
-        const auto item = change.value(u"item"_s);
-        if (!knownItem(item))
-            return false;
-        if (auto* found = chat.lastItem(text(item.toObject(), "id")))
-            *found = item.toObject();
-        else
-            chat.items.append(item.toObject());
-    } else if (kind == "text"_L1) {
-        auto* item = chat.lastItem(text(change, "id"));
-        if (!item || (kindOf(*item) != "text"_L1 && kindOf(*item) != "reasoning"_L1))
-            return false;
-        auto values = body(*item);
-        values.insert(u"text"_s, text(values, "text") + text(change, "text"));
-        item->insert(u"body"_s, values);
-    } else if (kind == "toolText"_L1) {
-        auto* item = chat.lastItem(text(change, "id"));
-        if (!item || kindOf(*item) != "tool"_L1)
-            return false;
-        auto values = body(*item);
-        auto tool = toolOf(*item);
-        auto detail = tool.value(u"detail"_s).toObject();
-        const auto shape = detailKind(tool);
-        if (shape != "command"_L1 && shape != "plan"_L1)
-            return false;
-        const auto key = shape == "command"_L1 ? u"output"_s : u"text"_s;
-        auto words = detail.value(key).toString() + text(change, "text");
-        if (const auto clip = change.value(u"clip"_s).toObject(); !clip.isEmpty()) {
-            const auto head = clip.value(u"head"_s).toInt(-1);
-            const auto tail = clip.value(u"tail"_s).toInt(-1);
-            if (head < 0 || tail < 0 || head > words.size() - tail)
-                return false;
-            words = words.left(head) + text(clip, "separator") + words.right(tail);
-        }
-        detail.insert(key, words);
-        tool.insert(u"detail"_s, detail);
-        values.insert(u"tool"_s, tool);
-        item->insert(u"body"_s, values);
-    } else if (kind == "remove"_L1) {
-        const auto id = text(change, "id");
-        chat.items.removeIf([&id](const QJsonObject& item) { return text(item, "id") == id; });
-    } else if (kind == "asks"_L1) {
-        chat.asks = change.value(u"asks"_s).toArray();
-    } else if (kind == "queued"_L1) {
-        chat.queued = change.value(u"queued"_s).toArray();
-    } else if (kind == "tasks"_L1) {
-        chat.tasks = change.value(u"tasks"_s).toArray();
-    } else if (kind == "helpers"_L1) {
-        chat.helpers = change.value(u"helpers"_s).toArray();
-    } else if (kind == "commands"_L1) {
-        chat.commands = change.value(u"commands"_s).toArray();
-    } else if (kind == "settings"_L1) {
-        chat.settings = change.value(u"settings"_s).toArray();
-    } else if (kind == "peers"_L1) {
-        chat.peers = change.value(u"peers"_s).toArray();
-    } else if (kind == "facts"_L1) {
-        chat.facts = change.value(u"facts"_s).toObject();
-    } else if (kind == "state"_L1) {
-        if (!knownState(change.value(u"state"_s)))
-            return false;
-        chat.state = change.value(u"state"_s).toString();
-        chat.now = change.value(u"now"_s).toObject();
-    } else if (kind == "reset"_L1) {
-        chat.destination = text(change, "destination");
-        if (chat.destination.isEmpty())
-            return false;
-        chat.items.clear();
-        chat.rows = {};
-        chat.asks = {};
-        chat.tasks = {};
-        chat.helpers = {};
-    } else {
-        return false;
-    }
-    return true;
+    qWarning().noquote() << "A chat frame could not be read";
+    if (!m_awaitsSnapshot)
+        renew();
 }
 
 void SessionChat::receive(const QByteArray& frame)
 {
     const auto value = QJsonDocument::fromJson(frame).object();
-    const auto unreadable = [this] {
-        qWarning().noquote() << "A chat frame could not be read";
-        if (!m_awaitsSnapshot)
-            renew();
-    };
     if (value.contains(u"answerRejected"_s)) {
         const auto id = text(value, "answerRejected");
         const auto reply = std::ranges::find_if(m_replies, [&id](const Reply& entry) { return text(entry.question, "id") == id; });
@@ -386,13 +235,12 @@ void SessionChat::receive(const QByteArray& frame)
         return;
     }
     if (value.contains(u"snapshot"_s)) {
-        auto chat = snapshotFrom(value.value(u"snapshot"_s).toObject());
-        if (!chat) {
-            unreadable();
-            return;
-        }
+        auto chat = ChatSnapshot::read(value.value(u"snapshot"_s).toObject());
+        if (!chat)
+            return unreadable();
         m_awaitsSnapshot = false;
         m_chat = std::move(chat);
+        place();
         followDraft();
         reconcileReplies(true);
         m_failure.clear();
@@ -404,237 +252,130 @@ void SessionChat::receive(const QByteArray& frame)
         return;
     }
     const auto update = value.value(u"update"_s).toObject();
-    const auto changes = update.value(u"changes"_s);
-    if (!update.value(u"revision"_s).isDouble() || !changes.isArray()) {
-        unreadable();
-        return;
-    }
-    const auto revision = static_cast<quint64>(update.value(u"revision"_s).toDouble());
+    const auto revision = update.value(u"revision"_s).toInteger(-1);
+    if (revision < 0 || !update.value(u"changes"_s).isArray())
+        return unreadable();
     if (m_awaitsSnapshot || !m_chat || revision <= m_chat->revision)
         return;
-    if (revision != m_chat->revision + 1) {
-        renew();
-        return;
-    }
-    const auto listed = changes.toArray();
-    const auto outline = update.value(u"outline"_s).toObject();
-    if (outline.isEmpty() && grows(listed)) {
-        for (const auto& value : listed) {
-            const auto change = value.toObject();
-            if (!apply(*m_chat, change)) {
-                unreadable();
-                return;
-            }
-            if (!m_needsShape)
-                m_written[text(change, "id")].pending = true;
-        }
-        m_chat->revision = revision;
+    if (revision != m_chat->revision + 1)
+        return renew();
+    const bool onlyWords = grows(update);
+    const auto state = m_chat->state;
+    const auto asks = m_chat->asks;
+    const auto destination = m_chat->destination;
+    const auto folder = text(m_chat->facts, "folder");
+    if (!m_chat->take(update))
+        return unreadable();
+    if (onlyWords) {
         if (m_visible)
             flushText();
         return;
     }
-    auto chat = *m_chat;
-    for (const auto& change : listed) {
-        if (!apply(chat, change.toObject())) {
-            unreadable();
-            return;
-        }
-    }
-    if (!outline.isEmpty()) {
-        const auto from = outline.value(u"from"_s).toInt(-1);
-        if (from < 0 || from > chat.rows.size() || !outline.value(u"rows"_s).isArray()) {
-            unreadable();
-            return;
-        }
-        while (chat.rows.size() > from)
-            chat.rows.removeLast();
-        for (const auto& row : outline.value(u"rows"_s).toArray())
-            chat.rows.append(row);
-    }
-    chat.revision = revision;
-    const bool stateMoved = chat.state != m_chat->state;
-    const bool questionsChanged = chat.asks != m_chat->asks || chat.destination != m_chat->destination;
-    const bool folderChanged = chat.facts.value(u"folder"_s) != m_chat->facts.value(u"folder"_s);
-    m_chat = std::move(chat);
+    place();
     followDraft();
-    if (questionsChanged)
+    if (asks != m_chat->asks || destination != m_chat->destination)
         reconcileReplies(false);
-    else if (folderChanged && asking())
+    else if (folder != text(m_chat->facts, "folder") && asking())
         refreshQuestion();
     shape();
-    if (stateMoved)
+    if (state != m_chat->state)
         emit stateChanged();
 }
 
-bool SessionChat::grows(const QJsonArray& changes) const
+bool SessionChat::grows(const QJsonObject& update)
 {
-    for (const auto& value : changes) {
+    const auto changes = update.value(u"changes"_s).toArray();
+    const bool words = !update.contains(u"outline"_s) && std::ranges::all_of(changes, [this](const QJsonValue& value) {
         const auto change = value.toObject();
         const auto kind = text(change, "change");
-        if (kind != "text"_L1 && kind != "toolText"_L1)
-            return false;
-        if (!m_needsShape && !m_written.contains(text(change, "id")))
-            return false;
+        return (kind == "text"_L1 || kind == "toolText"_L1) && (m_needsShape || m_written.contains(text(change, "id")));
+    });
+    for (const auto& change : changes) {
+        if (words && !m_needsShape)
+            m_written[text(change.toObject(), "id")].pending = true;
     }
-    return true;
+    return words;
 }
 
-SessionChats::SessionChats(CommandSink& commands, CanvasDocuments& documents, SessionCatalogModel& sessions, QObject* parent)
-    : QObject(parent)
-    , m_commands(commands)
-    , m_documents(documents)
-    , m_sessions(sessions)
+void SessionChat::flushText()
 {
-    connect(&documents, &CanvasDocuments::opened, this, [this](const QString& pipe) {
-        if (auto* chat = byPipe(pipe))
-            chat->pipeOpened();
-    });
-    connect(&documents, &CanvasDocuments::chatReceived, this, [this](const QString& pipe, const QByteArray& frame) {
-        if (auto* chat = byPipe(pipe))
-            chat->receive(frame);
-    });
-    connect(&documents, &CanvasDocuments::lost, this, [this](const QString& pipe, const QString& reason) {
-        if (auto* chat = byPipe(pipe))
-            chat->lose(reason);
-    });
-    connect(&documents, &CanvasDocuments::closed, this, [this](const QString& pipe) {
-        if (auto* chat = byPipe(pipe))
-            chat->pipeClosed();
-    });
-    connect(&sessions, &SessionCatalogModel::authoritativeSnapshotApplied, this, &SessionChats::forgetClosed);
-    // A copy in another view or application supersedes an unfinished download.
-    if (qobject_cast<QGuiApplication*>(QCoreApplication::instance()))
-        connect(QGuiApplication::clipboard(), &QClipboard::dataChanged, this, [this] { ++m_copyRequest; });
-}
-
-SessionChat* SessionChats::chat(const QString& sessionId)
-{
-    auto* chat = m_chats.value(sessionId);
-    if (chat == nullptr) {
-        chat = new SessionChat(m_commands, m_documents, sessionId, this);
-        m_chats.insert(sessionId, chat);
-    }
-    return chat;
-}
-
-QString SessionChats::modelName(const QString& model, const QVariantMap& models)
-{
-    return ChatWords::modelName(model, models);
-}
-
-void SessionChats::reopenWatched()
-{
-    for (auto* chat : std::as_const(m_chats))
-        chat->openIfNeeded();
-}
-
-void SessionChats::reset()
-{
-    ++m_copyRequest;
-    // The catalog has changed account. A tile can still be waiting for QML to detach.
-    for (auto* chat : std::exchange(m_chats, {}))
-        chat->retire();
-}
-
-void SessionChat::retire()
-{
-    m_documents.clear();
-    pipeClosed();
-    deleteLater();
-}
-
-void SessionChats::pictureFile(const QString& sessionId, const QString& name, bool smallCopy, std::function<void(const QString&)> done)
-{
-    const auto* chat = m_chats.value(sessionId);
-    const auto pipe = chat ? m_documents.connection(chat->pipe()) : QString {};
-    if (pipe.isEmpty()) {
-        done({});
-        return;
-    }
-    m_commands.ask("chat.picture"_L1, { { u"pipe"_s, pipe }, { u"name"_s, name }, { u"small"_s, smallCopy } }, this,
-        [done = std::move(done)](const CommandSink::Answer& answer) {
-            if (!answer)
-                qInfo().noquote() << "A picture of a chat did not come:" << answer.error().message;
-            done(answer ? answer->value("file"_L1).toString() : QString {});
-        });
-}
-
-quint32 SessionChats::copyPicture(const QString& sessionId, const QString& name)
-{
-    const auto request = ++m_copyRequest;
-    pictureFile(sessionId, name, false, [this, request, chat = QPointer(m_chats.value(sessionId))](const QString& file) {
-        if (file.isEmpty() || request != m_copyRequest || !chat)
-            return;
-        QThreadPool::globalInstance()->start([owner = QPointer(this), request, chat, file] {
-            QImageReader reader(file);
-            reader.setAutoTransform(true);
-            auto picture = reader.read();
-            if (picture.isNull())
-                return;
-            QMetaObject::invokeMethod(QCoreApplication::instance(), [owner, request, chat, picture = std::move(picture)] {
-                if (!owner || request != owner->m_copyRequest || !chat || owner->m_chats.value(chat->sessionId()) != chat)
-                    return;
-                auto* clipboard = QGuiApplication::clipboard();
-                clipboard->setImage(picture);
-                const auto* data = clipboard->mimeData();
-                if (owner && data && data->hasImage())
-                    emit owner->pictureCopied(request);
-            });
-        });
-    });
-    return request;
-}
-
-void SessionChats::cancelPictureCopy(quint32 request)
-{
-    if (request == m_copyRequest)
-        ++m_copyRequest;
-}
-
-void SessionChats::savePicture(const QString& sessionId, const QString& name)
-{
-    pictureFile(sessionId, name, false, [owner = QPointer(this), name](const QString& file) {
-        if (file.isEmpty())
-            return;
-        QThreadPool::globalInstance()->start([owner, name, file] {
-            QFile picture(file);
-            if (!picture.open(QIODevice::ReadOnly))
-                return;
-            QMetaObject::invokeMethod(QCoreApplication::instance(), [owner, name, content = picture.readAll()] {
-                if (owner)
-                    emit owner->copyReady(name, content);
-            });
-        });
-    });
-}
-
-void SessionChats::sendAlone(const QString& request, const QString& sessionId, const QString& incarnation, const QString& agent,
-    const QString& words)
-{
-    chat(sessionId)->sendAlone(words, agent, incarnation, [this, request](const bool sent) { emit aloneSent(request, sent); });
-}
-
-SessionChat* SessionChats::byPipe(const QString& pipe) const
-{
-    if (pipe.isEmpty())
-        return nullptr;
-    for (auto* chat : m_chats) {
-        if (chat->pipe() == pipe)
-            return chat;
-    }
-    return nullptr;
-}
-
-void SessionChats::forgetClosed()
-{
-    for (auto entry = m_chats.begin(); entry != m_chats.end();) {
-        if (!m_sessions.session(entry.key()) && !entry.value()->watched() && !entry.value()->sending()) {
-            entry.value()->deleteLater();
-            entry = m_chats.erase(entry);
+    for (auto [id, written] : m_written.asKeyValueRange()) {
+        const auto* item = std::exchange(written.pending, false) ? m_chat->lastItem(id) : nullptr;
+        if (!item)
+            continue;
+        auto line = m_thread.value(written.line).toMap();
+        if (written.entry >= 0) {
+            auto entries = line.value(u"railEntries"_s).toList();
+            entries[written.entry] = chatStep(*item, m_thread);
+            line.insert(u"railEntries"_s, entries);
         } else {
-            ++entry;
+            line.insert(u"text"_s, wordsOf(*item));
+            if (written.prose)
+                m_thread.show(id, wordsOf(*item));
         }
+        m_thread.setValue(written.line, line);
     }
+}
+
+void SessionChat::showFiles(const QStringList& paths)
+{
+    if (std::exchange(m_shownFiles, paths) == paths || !m_chat)
+        return;
+    place();
+    if (asking())
+        refreshQuestion();
+    shape();
+}
+
+void SessionChat::place()
+{
+    m_thread.setPlace(text(m_chat->facts, "folder"), m_shownFiles);
+}
+
+template <typename Value>
+void SessionChat::show(Value& shown, Value next, void (SessionChat::*changed)())
+{
+    if (shown == next)
+        return;
+    shown = std::move(next);
+    emit(this->*changed)();
+}
+
+void SessionChat::shape()
+{
+    if (m_destination != m_chat->destination) {
+        m_destination = m_chat->destination;
+        m_reading.clear();
+        m_thread.closeAllBut({});
+        emit conversationChanged();
+    }
+    m_needsShape = m_visible == 0;
+    if (m_needsShape)
+        return;
+    ChatPage page(*m_chat, m_thread);
+    if (!m_ask.isEmpty())
+        page.kept.insert(m_ask.value(u"id"_s).toString() + u".ask"_s);
+    m_written = std::move(page.written);
+    m_thread.closeAllBut(page.expandable);
+    m_thread.setValues(page.lines);
+    m_thread.retain(page.kept);
+    const bool unfinished
+        = std::ranges::any_of(m_chat->tasks, [](const QJsonValue& task) { return text(task.toObject(), "state") != "done"_L1; });
+    show(m_peers, dock::entries(m_chat->peers, { { u"place"_s, QString {} } }), &SessionChat::peersChanged);
+    show(m_empty, page.lines.isEmpty() && !working(), &SessionChat::threadChanged);
+    show(m_queued, page.queued, &SessionChat::queuedChanged);
+    show(m_album, page.album.pictures, &SessionChat::albumChanged);
+    show(m_helpers, page.helpers, &SessionChat::helpersChanged);
+    show(m_tasks, unfinished ? m_chat->tasks.toVariantList() : QVariantList {}, &SessionChat::tasksChanged);
+    show(m_facts, dock::facts(m_chat->facts), &SessionChat::factsChanged);
+    show(m_commands,
+        dock::entries(m_chat->commands,
+            { { u"description"_s, QString {} }, { u"origin"_s, QString {} }, { u"hint"_s, QString {} }, { u"opens"_s, QString {} },
+                { u"terminal"_s, false } }),
+        &SessionChat::commandsChanged);
+    show(m_settings,
+        dock::entries(m_chat->settings, { { u"description"_s, QString {} }, { u"refusal"_s, QString {} }, { u"options"_s, QVariantList {} } }),
+        &SessionChat::settingsChanged);
 }
 
 }
