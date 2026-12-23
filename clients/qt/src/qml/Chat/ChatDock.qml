@@ -185,7 +185,7 @@ Item {
                         required property var modelData
                         Layout.fillWidth: true
                         Layout.fillHeight: true
-                        Layout.minimumHeight: 76
+                        Layout.minimumHeight: Math.min(76, implicitHeight)
                         enabled: root.chat.canWrite
                         ask: modelData
                         chat: root.chat

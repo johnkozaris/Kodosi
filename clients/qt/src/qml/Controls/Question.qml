@@ -9,6 +9,7 @@ KDialog {
     property string message: ""
 
     standardButtons: Dialog.Ok | Dialog.Cancel
+    width: 340 + leftPadding + rightPadding
 
     PlainLabel {
         width: 340
