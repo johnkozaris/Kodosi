@@ -68,6 +68,12 @@ Item {
         else
             root.forceActiveFocus(Qt.ShortcutFocusReason);
     }
+    /// For a session that comes by itself. Someone who writes elsewhere keeps the keyboard.
+    function offerKeys(): void {
+        const holder = Window.activeFocusItem;
+        if (!(holder instanceof TextEdit) && !(holder instanceof TextInput))
+            forceTerminalFocus();
+    }
     function focusIfFree(): void {
         if (keysAreFree())
             forceTerminalFocus();

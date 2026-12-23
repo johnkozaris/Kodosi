@@ -3,8 +3,6 @@ import QtQuick
 
 /// Renames a thing in its own place. It takes the keyboard when it shows, and ends when that goes elsewhere.
 KTextField {
-    id: root
-
     required property string name
 
     signal named(string name)

@@ -82,18 +82,6 @@ Flickable {
         next[key] = next[key] !== true
         return next
     }
-    function syncPill(): void {
-        if (!pillTarget || collapsed) {
-            pill.visible = false
-            return
-        }
-        const origin = pillTarget.mapToItem(content, 0, 0)
-        pill.x = content.x + origin.x
-        pill.y = content.y + origin.y
-        pill.width = pillTarget.width
-        pill.height = pillTarget.height
-        pill.visible = true
-    }
     function claimPill(item: Item, selected: bool): void {
         if (selected)
             pillTarget = item
@@ -101,21 +89,17 @@ Flickable {
             pillTarget = null
     }
 
-    onPillTargetChanged: Qt.callLater(syncPill)
-    onGroupsChanged: Qt.callLater(syncPill)
-    onProjectsChanged: Qt.callLater(syncPill)
-    onProjectsFoldedChanged: Qt.callLater(syncPill)
-    onInvitationsChanged: Qt.callLater(syncPill)
-    onCollapsedChanged: Qt.callLater(syncPill)
-
     contentHeight: content.implicitHeight + 16
     clip: true
     boundsBehavior: Flickable.StopAtBounds
     ScrollBar.vertical: KScrollBar {}
 
     SelectionPill {
-        id: pill
-        visible: false
+        x: content.x
+        y: content.y + Place.within(root.pillTarget, content).y
+        width: content.width
+        height: root.pillTarget?.height ?? 0
+        visible: !!root.pillTarget && !root.collapsed
         radius: KodosiTheme.radiusMd
         fill: KodosiTheme.raised
 
@@ -128,9 +112,6 @@ Flickable {
         y: 8
         width: root.width - 16
         spacing: 2
-
-        onImplicitHeightChanged: Qt.callLater(root.syncPill)
-        onWidthChanged: Qt.callLater(root.syncPill)
 
         SidebarSection {
             title: qsTr("Projects")
@@ -221,7 +202,6 @@ Flickable {
 
                 width: content.width
                 height: folderColumn.implicitHeight
-                onYChanged: Qt.callLater(root.syncPill)
 
                 Column {
                     id: folderColumn
@@ -378,7 +358,6 @@ Flickable {
                         height: rowColumn.height
                         visible: rowRepeater.count > 0
                         keys: ["application/x-kodosi-sidebar-session"]
-                        onYChanged: Qt.callLater(root.syncPill)
                         onEntered: drag => {
                             const sessionId = rows.dragged(drag)
                             drag.accepted = sessionId.length > 0
@@ -439,8 +418,6 @@ Flickable {
                                     onHoldsPillChanged: root.claimPill(row, holdsPill)
                                     Component.onCompleted: root.claimPill(row, holdsPill)
                                     Component.onDestruction: root.claimPill(row, false)
-                                    onYChanged: Qt.callLater(root.syncPill)
-                                    onHeightChanged: Qt.callLater(root.syncPill)
 
                                     onClicked: Models.SessionActions.activate(sessionId)
                                     onDoubleClicked: {
