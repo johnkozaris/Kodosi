@@ -12,6 +12,7 @@ import {
   popover,
 } from "./dom";
 import type { LineKind } from "./lines";
+import type { RailMode } from "./sidebar";
 
 export type InlineFormat = "bold" | "italic" | "strike" | "code";
 export type InsertAction =
@@ -269,8 +270,8 @@ export class EditorChrome {
     if (on) this.wake();
   }
 
-  setBackTitle(title: string): void {
-    this.backLabel.textContent = title;
+  setBackTitle(mode: RailMode): void {
+    this.backLabel.textContent = mode === "calendar" ? say("Calendar") : say("Notes");
   }
 
   setActiveKind(kind: LineKind | undefined): void {

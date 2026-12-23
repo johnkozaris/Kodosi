@@ -22,141 +22,123 @@ export interface Sink {
 const LOWERS_AFTER = 320;
 const COPIED_FOR = 1200;
 
-function download(name: string, blob: Blob): void {
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = name;
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+/** A name that every system takes for a file. */
+function fileName(title: string): string {
+  return title
+    .replace(/[\\/:*?"<>|\p{Cc}]+/gu, "-")
+    .trim()
+    .slice(0, 60);
 }
 
 /** What goes out of the notes: copies, files, and messages to agents. */
 export class Outgoing {
-  private readonly copied = new WeakMap<HTMLElement, ReturnType<typeof setTimeout>>();
   private savingInk = false;
   private lowering: ReturnType<typeof setTimeout> | undefined;
+  private readonly copied = new WeakMap<HTMLElement, ReturnType<typeof setTimeout>>();
   private readonly book: Book;
   private readonly editor: Editor;
   private readonly paper: HTMLElement;
-  private readonly host: Sink;
+  private readonly sink: Sink;
   private readonly tell: (words: string) => void;
 
   constructor(
     book: Book,
     editor: Editor,
     paper: HTMLElement,
-    host: Sink,
+    sink: Sink,
     tell: (words: string) => void,
   ) {
     this.book = book;
     this.editor = editor;
     this.paper = paper;
-    this.host = host;
+    this.sink = sink;
     this.tell = tell;
   }
 
-  /** The notes show again, so they stay. */
-  stay(): void {
-    clearTimeout(this.lowering);
-  }
-
-  async showAttachment(path: string): Promise<void> {
-    if ((await this.host.showFile?.(path)) === false) {
-      this.tell(say("This file is not on this computer."));
-    }
-  }
-
-  saveAttachment(id: string, meta: FileMeta): void {
-    const loaded = this.book.files.get(id);
-    if (!loaded?.data) return;
-    if (this.host.saveFile) {
-      this.host.saveFile({ name: meta.name, mime: meta.mime, data: loaded.data });
-      return;
-    }
-    download(meta.name, new Blob([base64ToBytes(loaded.data)], { type: meta.mime }));
-  }
-
-  currentSelectedText(): string {
-    const editorSel = this.editor.caret.selectedText();
-    if (editorSel.trim()) return editorSel;
+  /** The words that the person selected on the page or in its name. */
+  get selection(): string {
+    const words = this.editor.caret.selectedText().trim();
     const native = getSelection();
-    if (
-      native &&
-      !native.isCollapsed &&
-      native.anchorNode &&
-      this.editor.scroller?.contains(native.anchorNode)
-    ) {
-      return native.toString();
-    }
-    return "";
+    if (words || !native?.anchorNode) return words;
+    return this.editor.scroller?.contains(native.anchorNode) ? native.toString().trim() : "";
   }
 
-  async buildLeafPayload(leaf: string): Promise<SharePayload | undefined> {
-    if (await this.book.read(leaf)) {
-      const payload = this.buildPayload("note", leaf);
-      if (payload.text) return payload;
-    }
+  selected(text = this.selection): SharePayload {
+    return { title: this.title(this.editor.leaf), text, plainText: plainTextOf(text) };
+  }
+
+  private title(leaf: string): string {
+    const page = this.book.page(leaf);
+    if (!page) return `${say("Daily note")} (${leaf.slice(4)})`;
+    return page.name.trim() || say("Note");
+  }
+
+  note(leaf = this.editor.leaf): SharePayload {
+    const title = this.title(leaf);
+    const words = this.book.body(leaf).text.trim();
+    const text = (this.book.page(leaf)?.name.trim() ? `# ${title}\n\n${words}` : words).trim();
+    return { title, text, plainText: plainTextOf(text) };
+  }
+
+  /** A note that may have to be read first. */
+  async read(leaf: string): Promise<SharePayload | undefined> {
+    const payload = (await this.book.read(leaf)) ? this.note(leaf) : undefined;
+    if (payload?.text) return payload;
     this.tell(say("Nothing to send"));
     return undefined;
   }
 
-  buildPayload(scope: "note" | "selection", leaf = this.editor.leaf): SharePayload {
-    const page = leaf.startsWith("page:")
-      ? this.book.pages.find((p) => p.id === leaf.slice(5))
-      : undefined;
-    const title = page
-      ? page.name.trim() || say("Note")
-      : `${say("Daily note")} (${leaf.slice(4)})`;
-    const bodyText =
-      scope === "selection" ? this.currentSelectedText().trim() : this.book.body(leaf).text.trim();
-    const fullMarkdown =
-      scope === "selection" ? bodyText : page?.name.trim() ? `# ${title}\n\n${bodyText}` : bodyText;
-    return {
-      title,
-      text: fullMarkdown.trim(),
-      plainText: plainTextOf(fullMarkdown),
-    };
-  }
-
-  async sendToTarget(target: ShareTarget, payload: SharePayload): Promise<void> {
+  async send(target: ShareTarget, payload: SharePayload): Promise<void> {
     if (!payload.text.trim()) {
       this.tell(say("Nothing to send"));
       return;
     }
-    if (!this.host.send) {
+    if (!this.sink.send) {
       await this.copy(payload.text);
       return;
     }
+    let sent: boolean | void;
     try {
-      const ok = await this.host.send(target.id, payload);
-      if (ok === false) {
-        this.tell(say("Could not send to {name}", { name: target.name }));
-      } else if (payload.immediate) {
-        this.tell(say("Sent to {name}", { name: target.name }));
-      }
+      sent = await this.sink.send(target.id, payload);
     } catch {
-      this.tell(say("Could not send to {name}", { name: target.name }));
+      sent = false;
     }
+    if (sent === false) this.tell(say("Could not send to {name}", { name: target.name }));
+    else if (payload.immediate) this.tell(say("Sent to {name}", { name: target.name }));
   }
 
-  exportPayload(payload: SharePayload): void {
-    const safeName =
-      payload.title
-        .replace(/[^a-zA-Z0-9._ -]+/g, "")
-        .trim()
-        .slice(0, 60) || "note";
-    const filename = safeName.endsWith(".md") ? safeName : `${safeName}.md`;
-    if (this.host.saveFile) {
-      const data = bytesToBase64(new TextEncoder().encode(payload.text));
-      this.host.saveFile({ name: filename, mime: "text/markdown", data });
+  /** Gives a file to the app, or to the browser when there is none. */
+  private save(name: string, mime: string, data: string): void {
+    if (this.sink.saveFile) {
+      this.sink.saveFile({ name, mime, data });
       return;
     }
-    download(filename, new Blob([payload.text], { type: "text/markdown;charset=utf-8" }));
-    this.tell(say("Exported {name}", { name: filename }));
+    const url = URL.createObjectURL(new Blob([base64ToBytes(data)], { type: mime }));
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = name;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    this.tell(say("Exported {name}", { name }));
   }
 
-  async inkData(strokes: readonly Stroke[]): Promise<string> {
+  export({ title, text }: SharePayload): void {
+    const name = fileName(title).replace(/(\.md)?$/, ".md");
+    this.save(name, "text/markdown", bytesToBase64(new TextEncoder().encode(text)));
+  }
+
+  saveAttachment(id: string, { name, mime }: FileMeta): void {
+    const file = this.book.files.get(id);
+    if (file) this.save(name, mime, file.data);
+  }
+
+  async showAttachment(path: string): Promise<void> {
+    if ((await this.sink.showFile?.(path)) === false)
+      this.tell(say("This file is not on this computer."));
+  }
+
+  /** Strokes as a PNG in base64. */
+  async image(strokes: readonly Stroke[]): Promise<string> {
     const blob = await inkImage(strokes, this.paper);
     if (!blob) throw new Error();
     return bytesToBase64(new Uint8Array(await blob.arrayBuffer()));
@@ -167,15 +149,9 @@ export class Outgoing {
     this.savingInk = true;
     const { leaf } = this.editor;
     const day = leaf.startsWith("day:") ? leaf.slice(4) : dayOf(new Date());
-    const name = `${(this.book.page(leaf)?.name || day).replace(/[/\\:]/g, "-")}.png`;
+    const name = `${fileName(this.book.page(leaf)?.name || day)}.png`;
     try {
-      if (this.host.saveFile) {
-        this.host.saveFile({ name, mime: "image/png", data: await this.inkData(strokes) });
-      } else {
-        const blob = await inkImage(strokes, this.paper);
-        if (!blob) throw new Error();
-        download(name, blob);
-      }
+      this.save(name, "image/png", await this.image(strokes));
     } catch {
       this.tell(say("Could not save the drawing."));
     } finally {
@@ -183,19 +159,22 @@ export class Outgoing {
     }
   }
 
+  /** Copies, and then lets the app put the notes away. */
   async copy(text: string, key?: HTMLElement): Promise<void> {
-    if (!(await this.toClipboard(text, key))) return;
-    const { close } = this.host;
-    if (close) {
-      clearTimeout(this.lowering);
-      this.lowering = setTimeout(close, LOWERS_AFTER);
-    }
+    if (!(await this.toClipboard(text, key)) || !this.sink.close) return;
+    clearTimeout(this.lowering);
+    this.lowering = setTimeout(this.sink.close, LOWERS_AFTER);
+  }
+
+  /** The notes show again, so they stay. */
+  stay(): void {
+    clearTimeout(this.lowering);
   }
 
   async toClipboard(text: string, key?: HTMLElement): Promise<boolean> {
     if (!text.trim()) return false;
     try {
-      await this.host.copy(text);
+      await this.sink.copy(text);
     } catch {
       this.tell(say("Could not copy"));
       return false;

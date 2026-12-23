@@ -110,7 +110,13 @@ export class Drafts {
     this.known.delete(leaf);
   }
 
-  drop(leaf: string, saved = false): void {
+  /** Goes back to what the notebook has. */
+  discard(leaf: string): void {
+    this.drop(leaf);
+    this.hooks.changed(leaf);
+  }
+
+  private drop(leaf: string, saved = false): void {
     const draft = this.drafts.get(leaf);
     draft?.soon.cancel();
     clearTimeout(draft?.patience);

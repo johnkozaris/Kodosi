@@ -12,7 +12,7 @@ import { mondayOf } from "./dates";
 import { BLANK, Drafts } from "./drafts";
 import { Files } from "./files";
 import { Answer } from "./frames";
-import { carried, type List, sameList } from "./list";
+import { carried, type List, sameList, touched, whole } from "./list";
 import { Soon, Waits } from "./time";
 
 const QUIET = 250;
@@ -21,9 +21,11 @@ const PATIENCE = 4000;
 const TIMES_WITHIN = 30_000;
 
 interface Hooks {
-  listed(replaced: boolean): void;
+  /** The notebook opened, and may be another one than before. */
+  opened(replaced: boolean): void;
+  /** The notes, their categories or the days with something on them are others now. */
+  listed(): void;
   changed(leaf: string): void;
-  arrived(monday: string): void;
   /** An attachment came back without what is in it. */
   lost(leaf: string): void;
   /** Whether everything is saved and synced may be another answer now. */
@@ -42,16 +44,15 @@ export class Book {
   readonly view = crypto.randomUUID();
   readonly files: Files;
   readonly drafts: Drafts;
-  pages: PageEntry[] = [];
-  categories: string[] = [];
   days: readonly DayEntry[] = [];
   ready = false;
   full = false;
   oversized: string | undefined;
   held: Reach | undefined;
   private epoch = "";
-  /** The list that the notebook said last, and the one of this view that is on its way to it. */
-  private listed: Listed = { rev: 1, pages: [], categories: [] };
+  /** The list as this view has it, the one that the notebook said last, and one on its way there. */
+  private list: List = { pages: [], categories: [] };
+  private listed: Listed = { rev: 1, ...this.list };
   private posted: (List & { again: boolean }) | undefined;
   private patience: ReturnType<typeof setTimeout> | undefined;
   private readonly listing = new Soon(() => this.sendList());
@@ -140,12 +141,13 @@ export class Book {
     return this.drafts.has(leaf) || (blank && !this.deferred.has(leaf));
   }
 
-  /** Whether a page can be written on. One that is not here is asked for. */
+  /** Whether a page can be written on. One that is not here is asked for, a day with its week. */
   has(leaf: string): boolean {
-    if (this.isLoaded(leaf)) return true;
     const monday = leaf.startsWith("day:") ? mondayOf(leaf.slice(4)) : undefined;
-    if (monday && !this.weeks.has(monday)) this.week(monday);
-    else if (this.ready && (monday || this.page(leaf))) this.ask(leaf, { type: "getLeaf", leaf });
+    if (monday) this.week(monday);
+    if (this.isLoaded(leaf)) return true;
+    if (this.ready && (monday ? this.weeks.has(monday) : this.page(leaf)))
+      this.ask(leaf, { type: "getLeaf", leaf });
     return false;
   }
 
@@ -154,11 +156,19 @@ export class Book {
     return this.has(leaf) || (await this.reads.for(leaf, PATIENCE)) === true;
   }
 
+  get pages(): readonly PageEntry[] {
+    return this.list.pages;
+  }
+
   page(leaf: string): PageEntry | undefined {
     return this.pages.find((page) => `page:${page.id}` === leaf);
   }
 
-  week(monday: string): void {
+  get categories(): readonly string[] {
+    return this.list.categories;
+  }
+
+  private week(monday: string): void {
     if (this.ready && !this.weeks.has(monday))
       this.ask(`week:${monday}`, { type: "week", view: this.view, monday });
   }
@@ -171,42 +181,69 @@ export class Book {
     if (this.ready) this.post({ type: "artwork", view: this.view, request, ...(id && { id }) });
   }
 
+  /** Takes what the person wrote on the page that shows. */
   edited(leaf: string, body: Body): void {
     const page = this.page(leaf);
     if (!page && !leaf.startsWith("day:")) return;
     this.drafts.edited(leaf, body);
     if (!page) return;
-    const now = Date.now();
-    this.pages = this.pages.map((other) =>
-      other === page ? { ...page, createdAt: page.createdAt || now, updatedAt: now } : other,
-    );
+    this.list = { ...this.list, pages: this.pagesWith(leaf, touched(page)) };
     if (!this.listing.waits) this.listing.in(TIMES_WITHIN);
   }
 
+  /** Writes on a page in another way than by hand, also on one that does not show. */
+  write(leaf: string, body: Body): void {
+    this.edited(leaf, body);
+    this.hooks.changed(leaf);
+  }
+
   /** Changes the list, for the notebook at once or when the person stops typing. */
-  list(
-    pages: PageEntry[],
-    {
-      categories = this.categories,
-      typing = false,
-    }: { categories?: string[]; typing?: boolean } = {},
-  ): boolean {
-    if (!this.ready) return false;
-    this.turn({ pages, categories });
+  private relist(change: Partial<List>, typing = false): void {
+    if (!this.ready) return;
+    this.turn(whole({ ...this.list, ...change }));
     if (typing) this.listing.in(QUIET, SAVE_WITHIN);
     else this.sendList();
-    return true;
+    this.hooks.listed();
   }
 
-  /** Adds pages that nobody wrote on yet, so they need no reading. */
-  add(pages: PageEntry[], at = 0): boolean {
-    if (!this.list(this.pages.toSpliced(at, 0, ...pages))) return false;
+  /** Adds notes that nobody wrote on yet, so they need no reading. */
+  add(pages: readonly PageEntry[], at = 0): boolean {
+    if (!this.ready) return false;
     for (const { id } of pages) this.drafts.keep({ leaf: `page:${id}`, rev: 1, body: BLANK });
+    this.relist({ pages: this.pages.toSpliced(at, 0, ...pages) });
     return true;
   }
 
-  private turn({ pages, categories }: List): void {
-    const kept = new Set(pages.map((page) => page.id));
+  remove(...leaves: readonly string[]): void {
+    this.relist({ pages: this.pages.filter(({ id }) => !leaves.includes(`page:${id}`)) });
+  }
+
+  private pagesWith(leaf: string, what: Partial<PageEntry>): PageEntry[] {
+    return this.pages.map((page) => (`page:${page.id}` === leaf ? { ...page, ...what } : page));
+  }
+
+  change(leaf: string, what: Partial<PageEntry>, typing = false): void {
+    this.relist({ pages: this.pagesWith(leaf, what) }, typing);
+  }
+
+  rename(leaf: string, name: string): void {
+    const page = this.page(leaf);
+    if (page && page.name !== name) this.change(leaf, { name, ...touched(page) }, true);
+  }
+
+  addCategory(name: string): void {
+    this.relist({ categories: [...new Set([...this.categories, name])] });
+  }
+
+  removeCategory(name: string): void {
+    this.relist({
+      pages: this.pages.map((page) => (page.category === name ? { ...page, category: "" } : page)),
+      categories: this.categories.filter((other) => other !== name),
+    });
+  }
+
+  private turn(list: List): void {
+    const kept = new Set(list.pages.map((page) => page.id));
     for (const { id } of this.pages) {
       if (kept.has(id)) continue;
       const leaf = `page:${id}`;
@@ -214,23 +251,20 @@ export class Book {
       this.reads.tell(leaf, false);
       this.drafts.forget(leaf);
     }
-    this.pages = pages;
-    this.categories = categories;
+    this.list = list;
   }
 
   /** One list at a time is on its way, unless it has to go now. */
   private sendList(now = false): void {
     this.listing.cancel();
-    const { pages, categories } = this;
-    if (sameList(this, this.posted ?? this.listed)) return;
+    if (sameList(this.list, this.posted ?? this.listed)) return;
     if (this.posted && !now) {
       this.posted.again = true;
       return;
     }
-    this.posted = { pages, categories, again: false };
+    this.posted = { ...this.list, again: false };
     const { view, epoch } = this;
-    const { rev: base } = this.listed;
-    this.post({ type: "pages", view, epoch, base, pages, categories });
+    this.post({ type: "pages", view, epoch, base: this.listed.rev, ...this.list });
     clearTimeout(this.patience);
     this.patience = setTimeout(() => {
       this.posted = undefined;
@@ -239,11 +273,11 @@ export class Book {
   }
 
   /** Takes the list of the notebook, with what was done here on top that it does not have. */
-  private takeList(list: Listed, answers: List | undefined): boolean {
-    const mine = carried(answers ?? this.listed, this, list);
-    const same = sameList(mine, this);
-    const { rev, pages, categories } = list;
-    this.listed = { rev, pages, categories };
+  private takeList({ rev, ...list }: Listed, answers: List | undefined): boolean {
+    const now = whole(list);
+    const mine = whole(carried(answers ?? this.listed, this.list, now));
+    const same = sameList(mine, this.list);
+    this.listed = { rev, ...now };
     this.turn(mine);
     return !same;
   }
@@ -279,7 +313,7 @@ export class Book {
         this.week(this.thisWeek);
         this.full = message.full;
         this.sync(message);
-        this.hooks.listed(replaced);
+        this.hooks.opened(replaced);
         break;
       }
       case "week":
@@ -287,7 +321,7 @@ export class Book {
         this.weeks.add(message.monday);
         for (const leaf of message.deferred) this.deferred.add(leaf);
         for (const state of message.leaves) this.drafts.keep(state);
-        this.hooks.arrived(message.monday);
+        this.hooks.listed();
         break;
       case "leaf": {
         const { leaf } = message;
@@ -309,12 +343,12 @@ export class Book {
           clearTimeout(this.patience);
           if (answered.again) this.sendList();
         }
-        if (turned) this.hooks.listed(false);
+        if (turned) this.hooks.listed();
         break;
       }
       case "days":
         this.days = message.days;
-        this.hooks.listed(false);
+        this.hooks.listed();
         break;
       case "file":
         this.asked.delete(`file:${message.id}`);

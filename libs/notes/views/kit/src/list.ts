@@ -6,6 +6,33 @@ export interface List {
   readonly categories: string[];
 }
 
+/** A note that nobody wrote on yet. */
+export function blankPage(what: Partial<PageEntry>): PageEntry {
+  const now = Date.now();
+  return {
+    id: crypto.randomUUID(),
+    name: "",
+    kind: "notes",
+    createdAt: now,
+    updatedAt: now,
+    pinned: false,
+    category: "",
+    ...what,
+  };
+}
+
+/** A list with every category that a note in it has. */
+export function whole({ pages, categories }: List): List {
+  const named = pages.flatMap(({ category }) => category || []);
+  return { pages, categories: [...new Set([...categories, ...named])] };
+}
+
+/** The times of a note that somebody writes on now. */
+export function touched({ createdAt }: PageEntry): Pick<PageEntry, "createdAt" | "updatedAt"> {
+  const updatedAt = Date.now();
+  return { createdAt: createdAt || updatedAt, updatedAt };
+}
+
 export function samePage(page: PageEntry, other: PageEntry | undefined): boolean {
   return page === other || (!!other && !Object.keys(changed(other, page)).length);
 }

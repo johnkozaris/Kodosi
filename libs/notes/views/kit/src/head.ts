@@ -1,4 +1,4 @@
-import { MOST_NAME_CHARS } from "@notes/contract";
+import { MOST_NAME_CHARS, type PageEntry } from "@notes/contract";
 import { say } from "@notes/words";
 import { categoryForm } from "./category";
 import { formatDayHeading } from "./dates";
@@ -101,7 +101,7 @@ export class Head {
     this.root.replaceChildren(leaf, words);
   }
 
-  page(id: string, name: string, category: string, categories: readonly string[]): void {
+  page({ id, name, category }: PageEntry, categories: readonly string[]): void {
     this.currentCategory = category;
     this.categories = categories;
     this.root.classList.remove("is-day");

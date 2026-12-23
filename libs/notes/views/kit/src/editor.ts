@@ -1,4 +1,4 @@
-import type { FileMeta, Paper } from "@notes/contract";
+import type { Body, FileMeta, Kind, Paper } from "@notes/contract";
 import { type BlockHooks, Blocks } from "./blocks";
 import { Caret, type Selected } from "./caret";
 import { arrange, make } from "./dom";
@@ -14,6 +14,7 @@ import {
   type LineKind,
   nearest,
   type Place,
+  parse,
   print,
   setLineKind,
   split,
@@ -38,6 +39,17 @@ interface Hooks extends BlockHooks, HandHooks, TypingHooks {
   slashChanged(query: string | undefined, anchor: DOMRect | undefined): void;
 }
 
+/** What a page is, beside what stands on it. */
+interface Look {
+  readonly name: string;
+  readonly kind: Kind | "days";
+  /** What stands there while the page is empty. */
+  readonly hint: string;
+  readonly writable: boolean;
+  /** The day that a printed paper on it is for. */
+  readonly day: string;
+}
+
 interface Turn extends Partial<Page> {
   readonly lines: readonly Line[];
   readonly caret?: Place | undefined;
@@ -60,8 +72,7 @@ export class Editor {
   readonly blocks: Blocks;
   readonly hand: Hand;
   readonly typing: Typing;
-  tasks = true;
-  paperDay = "";
+  private look: Look = { name: "", kind: "notes", hint: "", writable: false, day: "" };
   private searchQuery = "";
   private readonly hooks: Hooks;
   /** The name of the page that shows. */
@@ -74,9 +85,7 @@ export class Editor {
   private future: Moment[] = [];
   activeLine = -1;
   scroller: HTMLElement | undefined;
-  private editable = true;
   private accepting: Input = "mixed";
-  private name = "";
 
   constructor(hooks: Hooks) {
     this.hooks = hooks;
@@ -120,14 +129,12 @@ export class Editor {
   }
 
   get writable(): boolean {
-    return this.editable;
+    return this.look.writable;
   }
 
-  set writable(writable: boolean) {
-    if (writable === this.editable) return;
-    this.editable = writable;
-    if (!writable) this.hand.drop();
-    this.render();
+  /** On a page of prompts, brackets are only brackets. */
+  get tasks(): boolean {
+    return this.look.kind !== "copy";
   }
 
   get input(): Input {
@@ -149,22 +156,15 @@ export class Editor {
   }
 
   get canType(): boolean {
-    return this.editable && this.input !== "handwriting";
-  }
-
-  set label(name: string) {
-    this.name = name;
-    this.root.setAttribute("aria-label", name);
-    for (const run of this.root.querySelectorAll(":scope > .text"))
-      run.setAttribute("aria-label", name);
+    return this.writable && this.input !== "handwriting";
   }
 
   get canUndo(): boolean {
-    return this.editable && this.past.length > 0;
+    return this.writable && this.past.length > 0;
   }
 
   get canRedo(): boolean {
-    return this.editable && this.future.length > 0;
+    return this.writable && this.future.length > 0;
   }
 
   undo(focus = false): void {
@@ -199,7 +199,7 @@ export class Editor {
   }
 
   applyInline(fmt: InlineFormat): void {
-    if (!this.editable) return;
+    if (!this.writable) return;
     const sel = this.caret.selected();
     if (!sel) return;
     const markers: Record<InlineFormat, string> = {
@@ -236,7 +236,7 @@ export class Editor {
   }
 
   applyBlock(action: InsertAction, stripSlash = false): void {
-    if (!this.editable) return;
+    if (!this.writable) return;
     const sel = this.caret.selected();
     const index = sel?.to.line ?? this.caret.lineInHand() ?? Math.max(0, this.lines.length - 1);
     const target = this.lines[index];
@@ -289,7 +289,7 @@ export class Editor {
   }
 
   insertSketch(sketch?: Sketch): void {
-    if (this.editable) this.insertDrawing(this.lines, this.caret.lineInHand(), sketch);
+    if (this.writable) this.insertDrawing(this.lines, this.caret.lineInHand(), sketch);
   }
 
   artworkTarget(): string | undefined {
@@ -301,7 +301,7 @@ export class Editor {
 
   illustrate(id: string, sketch: Sketch | undefined): void {
     const ink = this.inks[id];
-    if (!this.editable || !ink || this.hand.busy) return;
+    if (!this.writable || !ink || this.hand.busy) return;
     const height = Math.max(ink.height, sketch?.height ?? 0);
     if (height === ink.height && sameSketch(ink.sketch, sketch?.paths)) return;
     const { sketch: _old, ...paper } = ink;
@@ -310,7 +310,7 @@ export class Editor {
   }
 
   setPaper(paper: Paper | undefined): void {
-    if (!this.editable || this.activePaper() === paper) return;
+    if (!this.writable || this.activePaper() === paper) return;
     this.remember();
     const strokes = this.inks[PAGE]?.strokes ?? [];
     const inks = { ...this.inks };
@@ -326,7 +326,7 @@ export class Editor {
   }
 
   layoutWriting(): void {
-    this.writing.template(this.activePaper(), this.paperDay);
+    this.writing.template(this.activePaper(), this.look.day);
     this.writing.show(this.inks[PAGE], this.lines, this.elements);
   }
 
@@ -352,7 +352,7 @@ export class Editor {
   }
 
   insertAttachment(id: string, meta: FileMeta, surface?: string): void {
-    if (!this.editable) return;
+    if (!this.writable) return;
     const at = surface
       ? this.lines.findIndex((line) => line.kind === "ink" && line.text === surface)
       : (this.caret.lineInHand() ?? this.lines.length - 1);
@@ -369,11 +369,19 @@ export class Editor {
   }
 
   /** Shows a page. The one that shows already keeps the caret, and what is under way. */
-  show(leaf: string, page: Page): void {
+  show(leaf: string, body: Body, look: Look): void {
     const again = leaf === this.leaf;
-    const clean = canonicalPage(page.lines, page.inks, page.files);
-    if (again && (this.hand.busy || this.typing.composes || alike(clean, this.page))) return;
     if (!again) this.finish();
+    const locks = look.writable !== this.writable;
+    this.look = look;
+    this.root.dataset.kind = look.kind;
+    this.root.style.setProperty("--hint", JSON.stringify(look.hint));
+    for (const part of [this.root, ...this.root.querySelectorAll(":scope > .text")])
+      part.setAttribute("aria-label", look.name);
+    const clean = canonicalPage(parse(body.text, this.tasks), body.ink, body.files);
+    const kept = this.hand.busy || this.typing.composes || alike(clean, this.page);
+    if (again && !locks && kept) return;
+    if (locks) this.hand.drop();
     const caret = again ? this.caret.selected()?.to : undefined;
     const line = caret ? this.lines[caret.line] : undefined;
     this.leaf = leaf;
@@ -424,7 +432,7 @@ export class Editor {
   }
 
   toggle(line: number): void {
-    if (!this.editable || !this.tasks || !this.lines[line]) return;
+    if (!this.writable || !this.tasks || !this.lines[line]) return;
     const focused = this.root.contains(document.activeElement);
     const caret = focused ? (this.caret.selected()?.to ?? { line, at: 0 }) : undefined;
     const top = this.scroller?.scrollTop;
@@ -549,7 +557,7 @@ export class Editor {
     run.className = "text";
     run.setAttribute("role", "textbox");
     run.setAttribute("aria-multiline", "true");
-    run.setAttribute("aria-label", this.name);
+    run.setAttribute("aria-label", this.look.name);
     return run;
   }
 
@@ -577,7 +585,7 @@ export class Editor {
 
   remove(block: HTMLElement): void {
     const from = this.lineOf(block);
-    if (from < 0 || !this.editable) return;
+    if (from < 0 || !this.writable) return;
     const lines = this.lines.toSpliced(from, this.elements.lastIndexOf(block) + 1 - from);
     const line = lines.findLastIndex((other, at) => at < from && isTextLine(other));
     this.apply({
@@ -621,7 +629,7 @@ export class Editor {
   }
 
   private step(from: Moment[], to: Moment[], focus: boolean): void {
-    if (!this.editable) return;
+    if (!this.writable) return;
     const moment = from.pop();
     if (!moment) return;
     const here = this.now();

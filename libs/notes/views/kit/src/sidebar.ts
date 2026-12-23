@@ -37,7 +37,6 @@ type SortMode = "updated" | "created" | "title";
 export interface NoteItem {
   readonly leaf: string;
   readonly kind: "note" | "prompt";
-  readonly id: string;
   readonly title: string;
   readonly summary: string;
   readonly category: string;
@@ -75,9 +74,9 @@ interface Hooks {
   close(): void;
   modeChanged(mode: RailMode): void;
   picked(leaf: string): void;
-  created(category: string): void;
-  pinned(pageId: string): void;
-  removed(pageId: string): void;
+  created(): void;
+  pinned(leaf: string): void;
+  removed(leaf: string): void;
   addCategory(name: string): void;
   removeCategory(name: string): void;
   importMarkdown(): void;
@@ -311,7 +310,7 @@ export class Sidebar {
     const footLeft = make("div", "rail-foot-left");
     footLeft.append(this.countEl, this.footFilterBtn);
     this.mobileNewBtn.append(icon("plus"), make("span", "", say("New note")));
-    this.mobileNewBtn.addEventListener("click", () => this.hooks.created(this.activeCategory));
+    this.mobileNewBtn.addEventListener("click", hooks.created);
 
     const footRight = make("div", "rail-foot-right");
     footRight.append(this.importKey(), this.mobileNewBtn);
@@ -371,7 +370,7 @@ export class Sidebar {
       this.searchInput.focus();
     });
 
-    this.newBtn.addEventListener("click", () => this.hooks.created(this.activeCategory));
+    this.newBtn.addEventListener("click", hooks.created);
 
     this.todayBanner.addEventListener("click", () => {
       if (!this.lastData) return;
@@ -621,7 +620,6 @@ export class Sidebar {
       const item: NoteItem = {
         leaf,
         kind: page.kind === "copy" ? "prompt" : "note",
-        id: page.id,
         title: info.title || say("New note"),
         summary: info.summary,
         category: page.category ?? "",
@@ -758,7 +756,7 @@ export class Sidebar {
         empty.append(reset);
       } else {
         const create = button("list-empty-btn", say("New note"));
-        create.addEventListener("click", () => this.hooks.created(this.activeCategory));
+        create.addEventListener("click", this.hooks.created);
         empty.append(create);
       }
       this.list.replaceChildren(empty);
@@ -804,7 +802,7 @@ export class Sidebar {
     }
   }
 
-  private createNoteRow(leaf: string, id: string): NoteRow {
+  private createNoteRow(leaf: string): NoteRow {
     const root = make("div", "note-row");
     const main = button("note-row-main");
     main.addEventListener("click", () => this.hooks.picked(leaf));
@@ -814,9 +812,9 @@ export class Sidebar {
     });
     const actions = make("div", "note-row-actions");
     const pin = iconButton("row-act", "pin", say("Pin"));
-    pin.addEventListener("click", () => this.hooks.pinned(id));
+    pin.addEventListener("click", () => this.hooks.pinned(leaf));
     const remove = iconButton("row-act danger", "trash", say("Remove note"));
-    remove.addEventListener("click", () => this.hooks.removed(id));
+    remove.addEventListener("click", () => this.hooks.removed(leaf));
     actions.append(pin, remove);
     const more = iconButton("row-more", "more", say("More"));
     more.setAttribute("aria-haspopup", "menu");
@@ -831,7 +829,7 @@ export class Sidebar {
   }
 
   private renderNoteRow(item: NoteItem, data: SidebarData, query: string): HTMLElement {
-    const row = this.rows.get(item.leaf) ?? this.createNoteRow(item.leaf, item.id);
+    const row = this.rows.get(item.leaf) ?? this.createNoteRow(item.leaf);
     const selected = item.leaf === data.activeLeaf;
     if (selected !== row.root.classList.contains("selected")) {
       row.root.classList.toggle("selected", selected);

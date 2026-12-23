@@ -34,9 +34,9 @@ class Desk {
   readonly changed: string[] = [];
   readonly lost: string[] = [];
   readonly book = new Book((message) => this.sent.push(message), {
+    opened: () => {},
     listed: () => {},
     changed: (leaf) => this.changed.push(leaf),
-    arrived: () => {},
     lost: (leaf) => this.lost.push(leaf),
     standing: () => {},
     fileLoaded: () => {},
@@ -243,7 +243,7 @@ test("the list keeps what was done here, whatever comes from elsewhere", () => {
   const names = () => book.pages.map(({ id, name }) => `${id}:${name}`);
   const told = (epoch: string, rev: number, pages: PageEntry[], by = "other") =>
     desk.say({ type: "pages", epoch, rev, by, pages, categories: [] });
-  book.list([entry("new"), ...book.pages]);
+  book.add([entry("new")]);
   book.edited("page:new", words("first words"));
   told("one", 2, [entry("ideas", "Ideas"), entry("far")]); // Another view was faster.
   expect(names()).toEqual(["new:", "ideas:Ideas", "far:"]);
@@ -255,7 +255,7 @@ test("the list keeps what was done here, whatever comes from elsewhere", () => {
   const last = () => desk.all("pages").at(-1)!;
   expect(last()).toMatchObject({ epoch: "two", base: 1, pages: [{ id: "new" }, { id: "ideas" }] });
   // What the person does before the answer goes after it.
-  book.list(book.pages.map((page) => (page === book.pages[0] ? { ...page, name: "New" } : page)));
+  book.change("page:new", { name: "New" });
   expect(desk.all("pages")).toHaveLength(2);
   told("two", 2, [entry("new"), theirs], book.view);
   expect(names()).toEqual(["new:New", "ideas:Ideas"]);
