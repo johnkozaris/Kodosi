@@ -40,7 +40,7 @@ mod conpty;
 mod processes;
 mod program;
 
-use conpty::{Console, PSEUDOCONSOLE_GLYPH_WIDTH_GRAPHEMES, conpty, hresult, size};
+use conpty::Console;
 use processes::image_identity;
 pub use processes::process_start;
 use program::{command_line, environment_block, is_system_bash, resolve_program};
@@ -91,7 +91,6 @@ impl KodosiPty {
     }
 
     pub fn spawn(start: Start<'_>) -> Result<(Self, PtyReader)> {
-        let api = conpty()?;
         start.check_directory()?;
         let program = resolve_program(start.program, start.directory)?;
         let (application, mut line) = command_line(&program, start.arguments)?;
@@ -99,17 +98,7 @@ impl KodosiPty {
         let job = kodosi_os::process::closing_job()?;
         let (input_read, input_write) = io::pipe()?;
         let (output_read, output_write) = io::pipe()?;
-        let mut handle: HPCON = 0;
-        hresult(unsafe {
-            (api.create)(
-                size(start.rows, start.cols),
-                input_read.as_raw_handle(),
-                output_write.as_raw_handle(),
-                PSEUDOCONSOLE_GLYPH_WIDTH_GRAPHEMES,
-                &raw mut handle,
-            )
-        })?;
-        let console = Console { api, handle };
+        let console = Console::open(start.rows, start.cols, &input_read, &output_write)?;
         drop((input_read, output_write));
         let (process, child_pid) = create_process(
             &console,
@@ -119,7 +108,7 @@ impl KodosiPty {
             &environment,
             start.directory,
         )?;
-        drop(hresult(unsafe { (api.release)(console.handle) }));
+        console.release();
         let (input, requests) = std_mpsc::channel();
         spawn_writer(input_write, requests)?;
         let output = spawn_reader(output_read)?;
@@ -200,11 +189,10 @@ impl KodosiPty {
         _width_pixels: Option<u16>,
         _height_pixels: Option<u16>,
     ) -> Result<()> {
-        self.console.as_ref().map_or(Ok(()), |console| {
-            Ok(hresult(unsafe {
-                (console.api.resize)(console.handle, size(rows, cols))
-            })?)
-        })
+        match &self.console {
+            Some(console) => Ok(console.resize(rows, cols)?),
+            None => Ok(()),
+        }
     }
 
     pub fn request_shutdown(&mut self, stage: ShutdownStage) -> Result<()> {
@@ -436,7 +424,7 @@ fn create_process(
             list.0,
             0,
             PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE as usize,
-            console.handle as *const c_void,
+            console.handle() as *const c_void,
             size_of::<HPCON>(),
             ptr::null_mut(),
             ptr::null(),
