@@ -1,15 +1,7 @@
 package com.kodosi.mobile.sessions
 
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.Crossfade
-import androidx.compose.animation.SizeTransform
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -24,9 +16,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -47,18 +36,16 @@ import com.kodosi.mobile.ui.AppSymbol
 import com.kodosi.mobile.ui.ButtonKind
 import com.kodosi.mobile.ui.HelperMarks
 import com.kodosi.mobile.ui.KodosiButton
-import com.kodosi.mobile.ui.KodosiMenu
-import com.kodosi.mobile.ui.KodosiMenuItem
 import com.kodosi.mobile.ui.KodosiTheme
 import com.kodosi.mobile.ui.KodosiType
 import com.kodosi.mobile.ui.LocalScreenRefresh
 import com.kodosi.mobile.ui.MarkActivity
+import com.kodosi.mobile.ui.MenuKey
+import com.kodosi.mobile.ui.Popping
 import com.kodosi.mobile.ui.SegmentOption
 import com.kodosi.mobile.ui.SegmentedPill
 import com.kodosi.mobile.ui.StatusSign
 import com.kodosi.mobile.ui.fade
-import com.kodosi.mobile.ui.snappy
-import kotlinx.coroutines.launch
 
 @Composable
 internal fun SessionActions(
@@ -72,109 +59,49 @@ internal fun SessionActions(
     close: () -> Unit,
     find: (() -> Unit)? = null
 ) {
-    val scope = rememberCoroutineScope()
-    var menu by remember { mutableStateOf(false) }
-    Box {
-        ActionIcon(AppSymbol.MENU, R.string.session_actions, { menu = true }, open = menu)
-        KodosiMenu(menu, { menu = false }) {
-            if (find != null) {
-                KodosiMenuItem(text = { Text(stringResource(R.string.chat_find)) }, onClick = {
-                    menu = false
-                    find()
-                })
+    MenuKey(AppSymbol.MENU, R.string.session_actions) {
+        find?.let { Item(stringResource(R.string.chat_find), choose = it) }
+        if (session.canControl || session.canvas?.browser != null) {
+            Item(stringResource(R.string.wake_browser)) { canvas("browser") }
+        }
+        Item(stringResource(if (session.isOwner) R.string.share_menu else R.string.sharing), choose = share)
+        if (session.isOwner) {
+            Item(stringResource(R.string.rename), choose = rename)
+            Item(stringResource(R.string.interrupt), enabled = session.canControl) {
+                model.act { model.sessions.act("session.interrupt", session) }
             }
-            if (session.canControl || session.canvas?.browser != null) {
-                KodosiMenuItem(text = { Text(stringResource(R.string.wake_browser)) }, onClick = {
-                    menu = false
-                    canvas("browser")
-                })
-            }
-            KodosiMenuItem(
-                text = { Text(stringResource(if (session.isOwner) R.string.share_menu else R.string.sharing)) },
-                onClick = {
-                    menu = false
-                    share()
-                }
-            )
-            if (session.isOwner) {
-                KodosiMenuItem(text = { Text(stringResource(R.string.rename)) }, onClick = {
-                    menu = false
-                    rename()
-                })
-                KodosiMenuItem(text = {
-                    Text(stringResource(R.string.interrupt))
-                }, enabled = session.canControl, onClick = {
-                    menu = false
-                    scope.launch { model.runAction { model.sessions.act("session.interrupt", session) } }
-                })
-                KodosiMenuItem(text = { Text(stringResource(R.string.close_session)) }, onClick = {
-                    menu = false
-                    close()
-                })
-                if (session.hostOffline) {
-                    KodosiMenuItem(text = { Text(stringResource(R.string.hide_session)) }, onClick = {
-                        menu = false
-                        scope.launch {
-                            model.runAction {
-                                model.sessions.act("session.hide", session)
-                                back()
-                            }
-                        }
-                    })
-                }
-            } else {
-                KodosiMenuItem(text = { Text(stringResource(R.string.leave_session)) }, onClick = {
-                    menu = false
-                    scope.launch {
-                        model.runAction {
-                            model.sessions.act("session.leave", session)
-                            back()
-                        }
+            Item(stringResource(R.string.close_session), choose = close)
+            if (session.hostOffline) {
+                Item(stringResource(R.string.hide_session)) {
+                    model.act {
+                        model.sessions.act("session.hide", session)
+                        back()
                     }
-                })
+                }
             }
-            LocalScreenRefresh.current?.let { refresh ->
-                KodosiMenuItem(text = { Text(stringResource(R.string.refresh_screen)) }, onClick = {
-                    menu = false
-                    refresh()
-                })
+        } else {
+            Item(stringResource(R.string.leave_session)) {
+                model.act {
+                    model.sessions.act("session.leave", session)
+                    back()
+                }
             }
-            if (view != null) {
-                KodosiMenuItem(text = {
-                    Text(stringResource(R.string.paste))
-                }, enabled = session.canControl && view.canPaste, onClick = {
-                    menu = false
-                    view.pasteClipboard()
-                })
-                KodosiMenuItem(text = { Text(stringResource(R.string.select_text)) }, onClick = {
-                    menu = false
-                    view.selectAll()
-                })
-            }
+        }
+        LocalScreenRefresh.current?.let { Item(stringResource(R.string.refresh_screen), choose = it) }
+        if (view != null) {
+            Item(
+                stringResource(R.string.paste),
+                enabled = session.canControl && view.canPaste,
+                choose = view::pasteClipboard
+            )
+            Item(stringResource(R.string.select_text), choose = view::selectAll)
         }
     }
 }
 
 @Composable
-private fun <T : Any> NameSign(value: T?, label: String, content: @Composable (T) -> Unit) {
-    val fading = fade<Float>()
-    val pop = snappy<Float>()
-    AnimatedContent(
-        value,
-        transitionSpec = {
-            (fadeIn(fading) + scaleIn(pop, initialScale = 0.6f)) togetherWith
-                (fadeOut(fading) + scaleOut(pop, targetScale = 0.6f)) using SizeTransform(clip = false)
-        },
-        contentKey = { it != null },
-        label = label
-    ) { shown ->
-        if (shown != null) {
-            Row {
-                Spacer(Modifier.width(6.dp))
-                content(shown)
-            }
-        }
-    }
+private fun <T : Any> NameSign(value: T?, content: @Composable (T) -> Unit) = Popping(value, key = { it != null }) {
+    if (it != null) Row(Modifier.padding(start = 6.dp)) { content(it) }
 }
 
 private sealed interface HeaderLine {
@@ -208,8 +135,8 @@ internal fun SessionHeader(
         Spacer(Modifier.width(8.dp))
         Column(
             Modifier.weight(1f).heightIn(min = 48.dp).clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
+                null,
+                null,
                 enabled = session.isOwner,
                 role = Role.Button,
                 onClickLabel = stringResource(R.string.rename),
@@ -227,10 +154,10 @@ internal fun SessionHeader(
                         overflow = TextOverflow.Ellipsis
                     )
                 }
-                NameSign(session.helpers.takeIf { it > 0 }, "helpers") { count ->
+                NameSign(session.helpers.takeIf { it > 0 }) { count ->
                     HelperMarks(session.agent, count, account = session.programAccount)
                 }
-                NameSign(session.sign(), "sign") { sign -> StatusSign(sign, 13.dp) }
+                NameSign(session.sign()) { sign -> StatusSign(sign, 13.dp) }
             }
             val line = if (session.unreachable(online)) {
                 captionOf(session, online).let { (words, color) -> HeaderLine.Caption(words, color) }

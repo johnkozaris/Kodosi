@@ -4,8 +4,6 @@ import android.content.ClipData
 import android.content.ClipDescription
 import android.content.ClipboardManager
 import android.os.PersistableBundle
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Text
@@ -47,7 +45,6 @@ import com.kodosi.mobile.ui.RowArrow
 import com.kodosi.mobile.ui.TextEntryDialog
 import com.kodosi.mobile.ui.TileTint
 import com.kodosi.mobile.ui.canScanCodes
-import kotlinx.coroutines.launch
 
 /** What someone is asked about their devices. The page holds it, because the list drops what scrolls away. */
 @Stable
@@ -57,7 +54,6 @@ internal class DeviceAsks {
     var checked by mutableStateOf<Pair<String, String>?>(null)
     var removing by mutableStateOf<Device?>(null)
     var creatingRecovery by mutableStateOf(false)
-    var recovery by mutableStateOf<String?>(null)
 }
 
 @Composable
@@ -128,9 +124,7 @@ internal fun DeviceList(model: AppModel, account: AccountState, asks: DeviceAsks
                     }
                 ) {
                     if (device.deviceId != account.selfDeviceId) {
-                        KodosiTextButton(onClick = {
-                            asks.removing = device
-                        }) { Text(stringResource(R.string.remove)) }
+                        KodosiTextButton(stringResource(R.string.remove)) { asks.removing = device }
                     }
                 }
             }
@@ -185,22 +179,17 @@ internal fun DeviceQuestions(model: AppModel, account: AccountState, asks: Devic
             stringResource(R.string.add_device),
             stringResource(R.string.device_code),
             action = stringResource(R.string.check_device),
-            extra = if (camera) {
-                {
+            extra = {
+                if (camera) {
                     KodosiTextButton(onClick = { asks.scanning = true }) {
                         AppIcon(AppSymbol.SCAN, tint = colors.accent)
                         Spacer(Modifier.width(8.dp))
                         Text(stringResource(R.string.scan_code))
                     }
                 }
-            } else {
-                null
             },
-            dismiss = { asks.approving = false }
-        ) { code ->
-            val label = model.account.checkDevice(code) ?: return@TextEntryDialog
-            asks.checked = code to label
-        }
+            close = { asks.approving = false }
+        ) { code -> model.account.checkDevice(code)?.let { asks.checked = code to it } }
     }
     if (asks.scanning) {
         CodeScanDialog(
@@ -214,107 +203,53 @@ internal fun DeviceQuestions(model: AppModel, account: AccountState, asks: Devic
             found = { code ->
                 asks.scanning = false
                 asks.approving = false
-                scope.launch {
-                    model.runAction { model.account.checkDevice(code)?.let { label -> asks.checked = code to label } }
-                }
+                model.act { model.account.checkDevice(code)?.let { asks.checked = code to it } }
             },
             dismiss = { asks.scanning = false }
         )
     }
     asks.checked?.let { (code, label) ->
-        ConfirmDialog(stringResource(R.string.approve_device_title), label, stringResource(R.string.approve), {
-            asks.checked =
-                null
-        }, {
-            scope.launch {
-                model.runAction {
-                    model.account.approveDevice(code)
-                    asks.checked = null
-                }
-            }
-        })
+        ConfirmDialog(
+            stringResource(R.string.approve_device_title),
+            label,
+            stringResource(R.string.approve),
+            { asks.checked = null }
+        ) { model.act { model.account.approveDevice(code) } }
     }
     asks.removing?.let { device ->
         ConfirmDialog(
-            stringResource(
-                R.string.remove
-            ),
-            if (device.recoveryKey) {
-                stringResource(
-                    R.string.replace_recovery_key_message
-                )
-            } else {
-                stringResource(R.string.remove_device_message)
-            },
             stringResource(R.string.remove),
-            {
-                asks.removing =
-                    null
-            },
-            {
-                scope.launch {
-                    model.runAction {
-                        model.account.revokeDevice(device)
-                        asks.removing = null
-                    }
-                }
-            },
+            stringResource(
+                if (device.recoveryKey) R.string.replace_recovery_key_message else R.string.remove_device_message
+            ),
+            stringResource(R.string.remove),
+            { asks.removing = null },
             destructive = true
-        )
+        ) { model.act { model.account.revokeDevice(device) } }
     }
     if (asks.creatingRecovery) {
+        val replaces = account.devices.any { it.recoveryKey }
         ConfirmDialog(
             stringResource(R.string.create_recovery_key),
-            stringResource(
-                if (account.devices.any {
-                        it.recoveryKey
-                    }
-                ) {
-                    R.string.replace_recovery_key_message
-                } else {
-                    R.string.recovery_message
-                }
-            ),
+            stringResource(if (replaces) R.string.replace_recovery_key_message else R.string.recovery_message),
             stringResource(R.string.create),
-            { asks.creatingRecovery = false },
-            {
-                scope.launch {
-                    model.runAction {
-                        asks.recovery = model.account.createRecoveryKey()
-                        asks.creatingRecovery = false
-                    }
-                }
-            }
-        )
+            { asks.creatingRecovery = false }
+        ) { model.act { model.account.createRecoveryKey() } }
     }
-    asks.recovery?.let { key ->
-        val keyLabel = stringResource(R.string.recovery_key)
-        KodosiDialog(
-            onDismissRequest = {
-                asks.recovery = null
-            },
-            title = { Text(stringResource(R.string.recovery_key)) },
-            properties = androidx.compose.ui.window.DialogProperties(
-                securePolicy = androidx.compose.ui.window.SecureFlagPolicy.SecureOn
-            ),
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                    Text(stringResource(R.string.keep_recovery_key))
-                    // Copy only through the action that marks the clipboard content sensitive.
-                    Text(key, style = KodosiType.body, color = colors.ink)
-                }
-            },
-            dismissButton = {
-                KodosiTextButton(onClick = {
-                    val clip = ClipData.newPlainText(keyLabel, key)
-                    clip.description.extras =
-                        PersistableBundle().apply { putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true) }
-                    context.getSystemService(ClipboardManager::class.java).setPrimaryClip(clip)
-                }) { Text(stringResource(R.string.copy)) }
-            },
-            confirmButton = {
-                KodosiTextButton(onClick = { asks.recovery = null }) { Text(stringResource(R.string.close)) }
+    account.newRecoveryKey?.let { key ->
+        val label = stringResource(R.string.recovery_key)
+        KodosiDialog(label, model.account::dismissRecoveryKey, keys = {
+            KodosiTextButton(stringResource(R.string.copy)) {
+                val clip = ClipData.newPlainText(label, key)
+                clip.description.extras =
+                    PersistableBundle().apply { putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true) }
+                context.getSystemService(ClipboardManager::class.java).setPrimaryClip(clip)
             }
-        )
+            KodosiTextButton(stringResource(R.string.close), onClick = model.account::dismissRecoveryKey)
+        }, secure = true) {
+            Text(stringResource(R.string.keep_recovery_key))
+            // Copy only through the action that marks the clipboard content sensitive.
+            Text(key, style = KodosiType.body, color = colors.ink)
+        }
     }
 }

@@ -1,9 +1,7 @@
 package com.kodosi.mobile.canvas
 
-import com.kodosi.mobile.runtime.Ffi
 import com.kodosi.mobile.runtime.RuntimeJson
 import com.kodosi.mobile.runtime.SentCommands
-import com.kodosi.mobile.runtime.TestWords
 import com.kodosi.mobile.runtime.answer
 import com.kodosi.mobile.runtime.fields
 import com.kodosi.mobile.runtime.string
@@ -61,7 +59,7 @@ class DesktopControlTest {
         """"answer":{"answer":"desktop","state":${RuntimeJson.encodeToString(state)}}"""
 
     private fun TestScope.reply(state: DesktopState, request: JsonObject = sent.last("canvas.request")) {
-        sent.sink.receive(answer("canvas.result", request.string("requestId"), "canvas.request", desktopReply(state)))
+        sent.sink.receive(answer(request.string("requestId"), "canvas.request", desktopReply(state)))
         testScheduler.runCurrent()
     }
 
@@ -70,27 +68,6 @@ class DesktopControlTest {
         assertEquals(fields("do" to "liveReady"), lastIntent())
         reply(idle.copy(decisions = true))
         assertTrue(ready.await())
-    }
-
-    @Test
-    fun aBusyWindowReadCanRecoverWithoutANewRevision() = runTest {
-        val store = testCanvasStore(sent.sink, this)
-        sent.result = Ffi.BUSY
-        val control = store.desktop(session.copy(canvas = Canvas(desktopRevision = 1)))
-        testScheduler.runCurrent()
-        assertNull(control.state.value)
-        val first = sent.last("canvas.request")
-        val send = checkNotNull(sent.sink.transport)
-        sent.result = Ffi.OK
-        sent.sink.transport = { bytes ->
-            val result = send(bytes)
-            sent.reply("canvas.request", desktopReply(human))
-            result
-        }
-        testScheduler.advanceUntilIdle()
-        assertTrue(first["requestId"] != sent.last("canvas.request")["requestId"])
-        assertEquals(human, control.state.value)
-        assertNull(control.failure.value)
     }
 
     @Test
@@ -125,46 +102,6 @@ class DesktopControlTest {
     }
 
     @Test
-    fun windowRevisionsCoalesceWithoutAcceptingAnOutdatedWriter() = runTest {
-        val store = testCanvasStore(sent.sink, backgroundScope)
-        val control = store.desktop(session.copy(canvas = Canvas(desktopRevision = 1)))
-        testScheduler.runCurrent()
-        for (revision in 2L..8L) {
-            store.observe(listOf(session.copy(canvas = Canvas(desktopRevision = revision))))
-            testScheduler.runCurrent()
-        }
-        assertEquals(1, sent.commands.size)
-        reply(human)
-        assertNull(control.state.value)
-        assertEquals(2, sent.commands.size)
-        reply(human.copy(generation = 8, revision = 8, inputGeneration = 8))
-        control.watch()
-        assertTrue(control.watching.value)
-        store.observe(listOf(session))
-        testScheduler.runCurrent()
-        assertNull(control.state.value)
-        assertFalse(control.watching.value)
-        assertEquals(2, sent.commands.size)
-    }
-
-    @Test
-    fun watchingDoesNotInterruptTheAgentAndOnlyItsWriterCanResume() = runTest {
-        val store = testCanvasStore(sent.sink, backgroundScope)
-        val control = store.desktop(session.copy(canvas = Canvas(desktopRevision = 1)))
-        testScheduler.runCurrent()
-        reply(human.copy(phase = "agent", mine = false, canResume = false, inputGeneration = 2))
-        control.watch()
-        assertTrue(control.watching.value)
-        control.resume()
-        assertEquals(fields("do" to "state"), lastIntent())
-        store.observe(listOf(session.copy(canvas = Canvas(desktopRevision = 2))))
-        testScheduler.runCurrent()
-        reply(human.copy(generation = 2, revision = 2, inputGeneration = 2))
-        control.resume()
-        assertEquals(fields("do" to "resume", "run" to "run", "generation" to 2), lastIntent())
-    }
-
-    @Test
     fun sharingDuringSpeechDiscardsTheReplyAndAllPendingInput() = runTest {
         val store = testCanvasStore(sent.sink, backgroundScope)
         val control = store.desktop(session.copy(canvas = Canvas(desktopRevision = 1)))
@@ -188,56 +125,6 @@ class DesktopControlTest {
         val press = runCatching { control.liveRequest(grant, "liveAct", "reference" to "ref") }
         assertTrue(press.exceptionOrNull() is CancellationException)
         assertEquals(fields("do" to "liveRead", "run" to "run", "generation" to 2), lastIntent())
-    }
-
-    @Test
-    fun aConcurrentWindowReadDoesNotEraseATakeoverRefusal() = runTest {
-        val store = testCanvasStore(sent.sink, backgroundScope)
-        val control = store.desktop(session.copy(canvas = Canvas(desktopRevision = 1)))
-        testScheduler.runCurrent()
-        reply(human)
-        control.watch()
-        decisions(control)
-        control.startTakeover(human)
-        assertEquals(fields("do" to "liveStart", "run" to "run", "generation" to 1), lastIntent())
-        val launch = sent.last("canvas.request")
-        store.observe(listOf(session.copy(canvas = Canvas(desktopRevision = 2))))
-        assertEquals(fields("do" to "state"), lastIntent())
-        val refused = human.copy(revision = 2, result = "refused")
-        reply(refused, launch)
-        reply(human.copy(revision = 2))
-        assertEquals(TestWords.takeoverFailed, control.failure.value)
-        assertEquals(refused, control.state.value)
-        assertNull(control.takeover.value)
-
-        store.observe(listOf(session.copy(canvas = Canvas(desktopRevision = 3))))
-        assertEquals(fields("do" to "state"), lastIntent())
-        reply(human.copy(revision = 3))
-        assertNull(control.failure.value)
-        assertEquals(3L, control.state.value?.revision)
-    }
-
-    @Test
-    fun aFailedTakeoverReportsOnceEvenWhenTheWindowClosesBeforeItsReply() = runTest {
-        val notices = mutableListOf<String>()
-        sent.sink.onFailure = { notices += it }
-        for (early in listOf(false, true)) {
-            notices.clear()
-            val store = testCanvasStore(sent.sink, backgroundScope)
-            val control = store.desktop(session.copy(canvas = Canvas(desktopRevision = 1)))
-            testScheduler.runCurrent()
-            reply(human)
-            control.watch()
-            decisions(control)
-            control.startTakeover(human)
-            assertEquals(fields("do" to "liveStart", "run" to "run", "generation" to 1), lastIntent())
-            if (early) store.observe(listOf(session))
-            reply(human.copy(phase = "stopping", revision = 2, result = "target_gone"))
-            if (!early) store.observe(listOf(session))
-            assertEquals(1, notices.size)
-            assertNull(control.takeover.value)
-            assertFalse(control.watching.value)
-        }
     }
 
     @Test

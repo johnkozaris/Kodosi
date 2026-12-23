@@ -1,9 +1,6 @@
 package com.kodosi.mobile.settings
 
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import com.kodosi.mobile.AppLanguage
@@ -22,7 +19,7 @@ import com.kodosi.mobile.ui.SegmentOption
 import com.kodosi.mobile.ui.SegmentedPill
 import com.kodosi.mobile.ui.SwitchRow
 import com.kodosi.mobile.ui.TileTint
-import java.text.NumberFormat
+import com.kodosi.mobile.ui.percentWords
 
 @Composable
 internal fun AppearanceSettings(model: AppModel, preferences: Preferences) {
@@ -63,8 +60,6 @@ internal fun AppearanceSettings(model: AppModel, preferences: Preferences) {
         ListLine(stringResource(R.string.app_text_size), leading = {
             IconTile(AppSymbol.TEXT_SIZE, TileTint.teal)
         }) {
-            val locale = LocalConfiguration.current.locales[0]
-            val percent = remember(locale) { NumberFormat.getPercentInstance(locale) }
             val increases = listOf(0, 20, 40)
             SegmentedPill(
                 increases.map { increase ->
@@ -72,7 +67,7 @@ internal fun AppearanceSettings(model: AppModel, preferences: Preferences) {
                         if (increase == 0) {
                             stringResource(R.string.system_font)
                         } else {
-                            "+${percent.format(increase / 100.0)}"
+                            "+${percentWords(increase)}"
                         }
                     )
                 },
@@ -237,15 +232,9 @@ internal fun LocalNetworkSettings(model: AppModel, permission: RuntimePermission
             leading = { IconTile(AppSymbol.COMPUTER, TileTint.teal) }
         ) {
             if (!granted) {
-                KodosiTextButton(onClick = {
+                KodosiTextButton(stringResource(if (canAsk) R.string.permission_allow else R.string.open_settings)) {
                     model.preferences.localNetworkAsked()
-                    permission.request(openSettingsOnSilentReject = true)
-                }) {
-                    Text(
-                        stringResource(
-                            if (canAsk) R.string.permission_allow else R.string.open_settings
-                        )
-                    )
+                    permission.request(opensSettings = true)
                 }
             }
         }

@@ -7,14 +7,11 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.FlowRow
@@ -41,7 +38,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.painter.BitmapPainter
 import androidx.compose.ui.graphics.painter.Painter
@@ -58,7 +54,7 @@ import androidx.compose.ui.unit.dp
 import com.kodosi.mobile.AgentPictures
 import com.kodosi.mobile.R
 import com.kodosi.mobile.SentFiles
-import com.kodosi.mobile.runtime.NativeRuntime
+import com.kodosi.mobile.runtime.Limits
 import com.kodosi.mobile.runtime.RuntimeFailure
 import com.kodosi.mobile.scale
 import com.kodosi.mobile.ui.AppIcon
@@ -66,7 +62,6 @@ import com.kodosi.mobile.ui.AppSymbol
 import com.kodosi.mobile.ui.ComposerAttachments
 import com.kodosi.mobile.ui.FileIcon
 import com.kodosi.mobile.ui.KodosiMenu
-import com.kodosi.mobile.ui.KodosiMenuItem
 import com.kodosi.mobile.ui.KodosiQuietKey
 import com.kodosi.mobile.ui.KodosiSpinner
 import com.kodosi.mobile.ui.KodosiTheme
@@ -74,7 +69,8 @@ import com.kodosi.mobile.ui.KodosiType
 import com.kodosi.mobile.ui.Radius
 import com.kodosi.mobile.ui.Unfolding
 import com.kodosi.mobile.ui.bezel
-import com.kodosi.mobile.ui.snappy
+import com.kodosi.mobile.ui.rememberTouch
+import com.kodosi.mobile.ui.sinking
 import java.io.File
 import java.io.IOException
 import kotlinx.coroutines.CoroutineScope
@@ -92,16 +88,13 @@ class DraftPicture internal constructor(file: File, val thumbnail: Painter) : Dr
 class DraftFile internal constructor(file: File) : DraftAttachment(file)
 
 internal object ChatAttachments {
-    val MOST: Int by lazy { NativeRuntime.messageFiles() }
-    val MOST_BYTES: Long by lazy { NativeRuntime.messageBytes() }
-
     suspend fun ready(context: Context, uri: Uri, side: Int, tooMany: String): DraftAttachment {
         if (!SentFiles.hasReadGrant(context, uri)) throw RuntimeFailure(context.getString(R.string.file_unreadable))
         return SentFiles.copy(context, uri, tooMany) { file -> picture(context, file, side) ?: DraftFile(file) }
     }
 
     fun fits(attached: List<DraftAttachment>, added: DraftAttachment): Boolean =
-        attached.size < MOST && attached.sumOf { it.bytes } + added.bytes <= MOST_BYTES
+        attached.size < Limits.messageFiles && attached.sumOf { it.bytes } + added.bytes <= Limits.messageBytes
 
     fun picture(context: Context, file: File, side: Int): DraftPicture? {
         if (!AgentPictures.prepare(context, file)) return null
@@ -143,7 +136,7 @@ internal class DockAttachments(
             sendable,
             ready,
             take,
-            key = { AttachKey(enabled && attached.size + preparing < ChatAttachments.MOST, pickPhotos, pickFiles) },
+            key = { AttachKey(enabled && attached.size + preparing < Limits.messageFiles, pickPhotos, pickFiles) },
             attached = { if (showPreview) Preview() }
         )
 }
@@ -156,7 +149,7 @@ internal fun rememberDockAttachments(draft: DraftAttachments, scope: CoroutineSc
         scope.launch(start = CoroutineStart.UNDISPATCHED) { draft.add(context, given, side) }
     }
     val photos = rememberLauncherForActivityResult(
-        remember { ActivityResultContracts.PickMultipleVisualMedia(ChatAttachments.MOST) },
+        remember { ActivityResultContracts.PickMultipleVisualMedia(Limits.messageFiles) },
         take
     )
     val files = rememberLauncherForActivityResult(remember { ActivityResultContracts.OpenMultipleDocuments() }, take)
@@ -181,15 +174,9 @@ private fun AttachKey(enabled: Boolean, pickPhotos: () -> Unit, pickFiles: () ->
             Modifier.testTag("chat.attach"),
             enabled
         )
-        KodosiMenu(open, onDismissRequest = { open = false }) {
-            KodosiMenuItem(text = { Text(stringResource(R.string.photos)) }, onClick = {
-                open = false
-                pickPhotos()
-            })
-            KodosiMenuItem(text = { Text(stringResource(R.string.files)) }, onClick = {
-                open = false
-                pickFiles()
-            })
+        KodosiMenu(open, { open = false }) {
+            Item(stringResource(R.string.photos), choose = pickPhotos)
+            Item(stringResource(R.string.files), choose = pickFiles)
         }
     }
 }
@@ -272,23 +259,19 @@ private fun DraftFileChip(file: DraftFile) {
 private fun Removable(index: Int, remove: () -> Unit, content: @Composable () -> Unit) {
     val colors = KodosiTheme.colors
     val removeWords = stringResource(R.string.remove)
-    val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
-    val scale by animateFloatAsState(if (pressed && !colors.paper) 0.9f else 1f, snappy(), label = "remove press")
+    val touch = rememberTouch()
     Box(Modifier.testTag("chat.draft.$index")) {
         content()
         Box(
             Modifier.align(Alignment.TopEnd).offset(x = RemoveReach, y = -RemoveReach).size(48.dp)
                 .testTag("chat.draft.remove.$index")
-                .clickable(interaction, indication = null, role = Role.Button, onClick = remove)
+                .clickable(touch.source, null, role = Role.Button, onClick = remove)
                 .semantics { contentDescription = removeWords },
             contentAlignment = Alignment.Center
         ) {
             Box(
-                Modifier.size(22.dp).graphicsLayer {
-                    scaleX = scale
-                    scaleY = scale
-                }.bezel(colors, CircleShape, if (pressed && colors.paper) colors.well else colors.raised),
+                Modifier.size(22.dp).sinking(touch.pressed, to = 0.9f)
+                    .bezel(colors, CircleShape, if (touch.pressed && colors.paper) colors.well else colors.raised),
                 contentAlignment = Alignment.Center
             ) {
                 AppIcon(AppSymbol.CLOSE, Modifier.size(10.dp), tint = colors.ink)

@@ -17,7 +17,6 @@ import com.kodosi.mobile.ui.ListLine
 import com.kodosi.mobile.ui.SegmentOption
 import com.kodosi.mobile.ui.SegmentedPill
 import com.kodosi.mobile.ui.TileTint
-import kotlinx.coroutines.launch
 
 @Composable
 internal fun AgentViews(model: AppModel, launchers: List<Launcher>, states: List<LauncherState>) {
@@ -46,7 +45,7 @@ internal fun AgentViews(model: AppModel, launchers: List<Launcher>, states: List
             ) { index ->
                 if (index != picked) {
                     launchers.forEach { launcher ->
-                        scope.launch { model.runAction { launcher.chooseView(index == 1) } }
+                        model.act { launcher.chooseView(index == 1) }
                     }
                 }
             }

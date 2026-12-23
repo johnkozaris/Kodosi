@@ -4,17 +4,14 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsFocusedAsState
-import androidx.compose.foundation.interaction.collectIsHoveredAsState
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyItemScope
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -34,6 +31,7 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.shadow.Shadow
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -42,6 +40,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.dp
+import com.kodosi.mobile.R
 
 object TileTint {
     val orange = Color(0xFFD98A5F)
@@ -99,14 +98,11 @@ fun ListButton(
     content: @Composable () -> Unit
 ) {
     val colors = KodosiTheme.colors
-    val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
-    val hovered by interaction.collectIsHoveredAsState()
-    val focused by interaction.collectIsFocusedAsState()
+    val touch = rememberTouch()
     Box(
         modifier.fillMaxWidth()
-            .background(if (enabled && (pressed || hovered || focused)) colors.lifted else Color.Transparent)
-            .clickable(interaction, indication = null, enabled = enabled, role = Role.Button, onClick = onClick)
+            .background(if (enabled && touch.lit) colors.lifted else Color.Transparent)
+            .clickable(touch.source, null, enabled = enabled, role = Role.Button, onClick = onClick)
     ) { content() }
 }
 
@@ -173,19 +169,7 @@ fun MenuPicker(
         }
         Box(Modifier.align(Alignment.BottomEnd)) {
             KodosiMenu(expanded && enabled, { expanded = false }) {
-                options.forEach { (id, name) ->
-                    KodosiMenuItem(text = {
-                        Column(Modifier.widthIn(max = 320.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text(name)
-                            details[id]?.let {
-                                Text(it, style = KodosiType.footnote, color = colors.inkMuted)
-                            }
-                        }
-                    }, onClick = {
-                        expanded = false
-                        choose(id)
-                    })
-                }
+                options.forEach { (id, name) -> Item(name, detail = details[id]) { choose(id) } }
             }
         }
     }
@@ -251,4 +235,17 @@ fun ListGroup(
             )
         }
     }
+}
+
+/** The motion of a row that comes, goes or gets another place. */
+@Composable
+fun LazyItemScope.moving(): Modifier = Modifier.animateItem(fade(), snappy(), fade())
+
+fun LazyListScope.loadingRow(shown: Boolean) {
+    if (shown) item("loading") { ProgressCaption(stringResource(R.string.loading), moving().padding(24.dp)) }
+}
+
+/** What stands in a list that has nothing. */
+fun LazyListScope.emptyRow(shown: Boolean, content: @Composable () -> Unit) {
+    if (shown) item("empty") { Box(moving()) { content() } }
 }

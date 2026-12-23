@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.MutableState
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.unit.IntSize
+import com.kodosi.mobile.chat.shows
 
 @SuppressLint("ViewConstructor")
 internal class BrowserSurface(context: Context, private val feed: BrowserFeed) :
@@ -58,6 +59,8 @@ internal class BrowserSurface(context: Context, private val feed: BrowserFeed) :
             scaledHeight
         )
     }
+
+    override val forgetsPress: Boolean get() = true
 
     override fun move(from: Offset, to: Offset, factor: Float) {
         val zoom = zoom ?: return

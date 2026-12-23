@@ -25,9 +25,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.text.selection.SelectionState
 import androidx.compose.material3.Text
@@ -62,10 +62,10 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -81,7 +81,6 @@ import com.kodosi.mobile.ui.AgentMark
 import com.kodosi.mobile.ui.AppIcon
 import com.kodosi.mobile.ui.AppSymbol
 import com.kodosi.mobile.ui.KodosiMenu
-import com.kodosi.mobile.ui.KodosiMenuItem
 import com.kodosi.mobile.ui.KodosiTheme
 import com.kodosi.mobile.ui.KodosiType
 import com.kodosi.mobile.ui.LatestKey
@@ -91,95 +90,13 @@ import com.kodosi.mobile.ui.SelectableWords
 import com.kodosi.mobile.ui.StatusSign
 import com.kodosi.mobile.ui.compactIme
 import com.kodosi.mobile.ui.copyText
-import com.kodosi.mobile.ui.fade
+import com.kodosi.mobile.ui.moving
 import com.kodosi.mobile.ui.raised
 import com.kodosi.mobile.ui.rememberEndFollowing
-import com.kodosi.mobile.ui.snappy
+import com.kodosi.mobile.ui.spokenAction
 import com.kodosi.mobile.ui.tint
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-
-private sealed interface ThreadEntry {
-    val key: String
-
-    data class Day(override val key: String, val at: Long) : ThreadEntry
-
-    data class Person(
-        val row: ChatRow,
-        val words: ChatRow.Kind.Person,
-        val mine: Boolean,
-        val opens: Boolean,
-        val closes: Boolean
-    ) : ThreadEntry {
-        override val key: String get() = row.id
-    }
-
-    data class Head(override val key: String, val at: Long) : ThreadEntry
-
-    data class Agent(val row: ChatRow) : ThreadEntry {
-        override val key: String get() = row.id
-    }
-
-    data class Compacted(override val key: String) : ThreadEntry
-
-    data class Reverted(override val key: String) : ThreadEntry
-
-    data object Live : ThreadEntry {
-        override val key = "live"
-    }
-}
-
-private fun entries(rows: List<ChatRow>, me: String?, now: Boolean): List<ThreadEntry> = buildList {
-    var anchor = "start"
-    var grouped = false
-    var day: LongRange? = null
-    for (row in rows) {
-        if (row.at > 0 && (day == null || row.at !in day)) {
-            if (day != null) {
-                // A new day starts the agent's block again, under its header, as on the other apps.
-                add(ThreadEntry.Day("day.${row.id}", row.at))
-                grouped = false
-                anchor = "day.${row.id}"
-            }
-            day = ChatWords.dayOf(row.at)
-        }
-        when (val kind = row.kind) {
-            is ChatRow.Kind.Person -> {
-                grouped = false
-                anchor = row.id
-                val mine = kind.relay == null && (me == null || kind.by == null || kind.by.id == me)
-                val previous = (lastOrNull() as? ThreadEntry.Person)
-                    ?.takeIf {
-                        it.words.relay == null && kind.relay == null && it.mine == mine &&
-                            it.words.by?.id == kind.by?.id
-                    }
-                if (previous != null) this[lastIndex] = previous.copy(closes = false)
-                add(ThreadEntry.Person(row, kind, mine, opens = previous == null, closes = true))
-            }
-
-            is ChatRow.Kind.Note if kind.note == ChatNote.Compacted || kind.note == ChatNote.Reverted -> {
-                grouped = false
-                anchor = row.id
-                add(
-                    if (kind.note == ChatNote.Compacted) ThreadEntry.Compacted(row.id) else ThreadEntry.Reverted(row.id)
-                )
-            }
-
-            else -> {
-                if (!grouped) add(ThreadEntry.Head("head.$anchor", row.at))
-                grouped = true
-                add(ThreadEntry.Agent(row))
-            }
-        }
-    }
-    if (now) {
-        if (!grouped) {
-            val started = rows.lastOrNull()?.at?.takeIf { it > 0 } ?: System.currentTimeMillis()
-            add(ThreadEntry.Head("head.$anchor", started))
-        }
-        add(ThreadEntry.Live)
-    }
-}
 
 @Composable
 internal fun ChatThread(
@@ -194,47 +111,21 @@ internal fun ChatThread(
     closeFind: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    if (view.chat == null) {
-        Spacer(modifier)
-        return
+    val chat = view.chat ?: return Spacer(modifier)
+    val starting = remember(chat.queued) { chat.queued.firstOrNull { it.starting } }
+    val now = chat.now != null
+    val rows = remember(chat.items, chat.rows, starting, me, now) { chatRows(chat, me) }
+    val list = rememberLazyListState(initialFirstVisibleItemIndex = rows.size)
+    val following = rememberEndFollowing(list, rows.size)
+    val find = rememberThreadFind(rows, finding, list, following, LocalChatWritings.current) { index, row, needle ->
+        row.findCandidates(index, needle)
     }
-    val starting = remember(view.queued) { view.queued.firstOrNull { it.starting } }
-    val rows = remember(view.items, view.chat.rows, starting) { ChatRow.rows(view.items, view.chat.rows, starting) }
-    val now = view.now != null
-    val entries = remember(rows, me, now) { entries(rows, me, now) }
-    val list = rememberLazyListState(initialFirstVisibleItemIndex = entries.size)
-    val following = rememberEndFollowing(list, entries.size)
-    val query = rememberTextFieldState()
-    val needle = if (finding) query.text.trim().toString() else ""
-    val matches = rememberFindHits(entries, needle, LocalChatWritings.current) { index, entry ->
-        when (entry) {
-            is ThreadEntry.Agent -> entry.row.findCandidates(index, needle)
-            is ThreadEntry.Person -> entry.row.findCandidates(index, needle)
-            else -> emptyList()
-        }
-    }
-    val search = if (finding) rememberChatFind(needle, matches) else null
-    val matchHit = search?.hit
-    val matchRow = matchHit?.entryIndex
-    val passage = remember(matchHit, needle) { matchHit?.let { FindPassage(needle) } }
     val latestAnswerId = remember(rows) {
-        rows.lastOrNull { row ->
-            when (val k = row.kind) {
-                is ChatRow.Kind.Ended -> k.words != null
-                is ChatRow.Kind.Answer -> k.end != null
-                is ChatRow.Kind.Plan -> k.end != null
-                else -> false
-            }
+        rows.lastOrNull {
+            (it is ChatRow.Foot && it.words != null) || (it is ChatRow.Item && it.words != null && it.end != null)
         }?.id
     }
-    // The step or passage inside the row handles changes within that row.
-    LaunchedEffect(matchRow) {
-        if (matchRow != null) {
-            following.on = false
-            list.scrollToItem(matchRow)
-        }
-    }
-    val end by rememberUpdatedState(entries.size)
+    val end by rememberUpdatedState(rows.size)
     LaunchedEffect(sent) {
         if (sent == 0) return@LaunchedEffect
         following.on = true
@@ -247,9 +138,7 @@ internal fun ChatThread(
     var top by remember { mutableFloatStateOf(0f) }
     val doing = if (now) ChatWords.now(view) else ""
     Column(modifier) {
-        if (search != null) {
-            ChatFind(query, search, close = closeFind)
-        }
+        ChatFind(find, closeFind)
         Box(
             Modifier.weight(1f).fillMaxWidth().onGloballyPositioned { top = it.positionInRoot().y }.pointerInput(Unit) {
                 awaitEachGesture {
@@ -269,20 +158,16 @@ internal fun ChatThread(
             }
         ) {
             LazyColumn(Modifier.fillMaxSize().nestedScroll(following), state = list) {
-                items(
-                    entries,
-                    key = { it.key },
-                    contentType = { if (it is ThreadEntry.Agent) it.row.kind::class else it::class }
-                ) { entry ->
-                    val selected = matchHit != null && entries[matchHit.entryIndex].key == entry.key
-                    val hit = if (selected) matchHit else null
-                    val target = hit?.targetId
-                    Box(
-                        Modifier.fillMaxWidth().padding(horizontal = 14.dp).matchMark(selected && target == entry.key)
-                            .animateItem(fade(), snappy(), fade())
-                    ) {
-                        CompositionLocalProvider(LocalFindPassage provides passage.takeIf { target == entry.key }) {
-                            Entry(entry, doing, agent, terminals, latestAnswerId, hit, openFile) {
+                itemsIndexed(
+                    rows,
+                    key = { _, row -> row.id },
+                    contentType = { _, row -> if (row is ChatRow.Item) row.body::class else row::class }
+                ) { index, row ->
+                    val hit = find.hit(index)
+                    val found = hit?.targetId == row.id
+                    Box(Modifier.fillMaxWidth().padding(horizontal = 14.dp).matchMark(found).then(moving())) {
+                        CompositionLocalProvider(LocalFindPassage provides find.passage(found)) {
+                            ThreadRow(row, doing, agent, terminals, row.id == latestAnswerId, hit, openFile) {
                                 following.on = false
                             }
                         }
@@ -303,45 +188,97 @@ internal fun ChatThread(
 }
 
 @Composable
-private fun Entry(
-    entry: ThreadEntry,
+private fun ThreadRow(
+    row: ChatRow,
     doing: String,
     agent: AgentKind,
     terminals: MentionSessions,
-    latestAnswerId: String?,
+    latest: Boolean,
     findHit: ChatFindHit?,
     openFile: (String) -> Unit,
     hold: () -> Unit
 ) {
     val colors = KodosiTheme.colors
-    when (entry) {
-        is ThreadEntry.Day ->
-            DayCapsule(ChatWords.day(entry.at), Modifier.fillMaxWidth().padding(top = 16.dp, bottom = 4.dp))
+    when (row) {
+        is ChatRow.Day -> DayCapsule(ChatWords.day(row.at), Modifier.fillMaxWidth().padding(top = 16.dp, bottom = 4.dp))
 
-        is ThreadEntry.Person -> when {
-            entry.words.relay != null -> Relayed(entry, entry.words.relay, terminals, hold)
-            entry.mine -> Mine(entry, terminals, hold)
-            else -> Theirs(entry, terminals, hold)
-        }
+        is ChatRow.Person ->
+            if (row.said.relay != null) Relayed(row, row.said.relay, terminals, hold) else Said(row, terminals, hold)
 
-        is ThreadEntry.Head -> Row(Modifier.padding(top = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+        is ChatRow.Head -> Row(Modifier.padding(top = 16.dp), verticalAlignment = Alignment.CenterVertically) {
             AgentMark(agent, 18.dp)
             Spacer(Modifier.width(6.dp))
             Text(agentLabel(agent), style = KodosiType.subhead, color = colors.ink, maxLines = 1)
             Spacer(Modifier.width(6.dp))
-            if (entry.at > 0) {
-                Text(ChatWords.time(entry.at), style = KodosiType.caption, color = colors.inkFaint, maxLines = 1)
+            if (row.at > 0) {
+                Text(ChatWords.time(row.at), style = KodosiType.caption, color = colors.inkFaint, maxLines = 1)
             }
         }
 
-        is ThreadEntry.Agent -> Box(Modifier.fillMaxWidth().padding(top = 6.dp)) {
-            AgentRow(entry.row, entry.row.id == latestAnswerId, findHit, openFile, hold)
+        is ChatRow.Work -> Box(Modifier.fillMaxWidth().padding(top = 6.dp)) {
+            ChatWork(row.items, row.trail, findHit, hold)
         }
 
-        is ThreadEntry.Compacted ->
+        is ChatRow.Item -> Box(Modifier.fillMaxWidth().padding(top = if (row.apart) 0.dp else 6.dp)) {
+            AgentItem(row, latest, reveal = findHit?.targetId == row.id, openFile, hold)
+        }
+
+        is ChatRow.Foot -> Box(Modifier.fillMaxWidth().padding(top = 6.dp)) {
+            TurnFoot(row.end, row.words.takeIf { latest })
+        }
+
+        ChatRow.Now -> WorkingLabel(doing, Modifier.padding(top = 8.dp, bottom = 4.dp))
+    }
+}
+
+@Composable
+private fun AgentItem(
+    row: ChatRow.Item,
+    latest: Boolean,
+    reveal: Boolean,
+    openFile: (String) -> Unit,
+    hold: () -> Unit
+) {
+    val colors = KodosiTheme.colors
+    when (val body = row.body) {
+        is ChatBody.Reasoning ->
+            Reasoning(row.id, body.text, true, hold, reveal = reveal, writing = LocalChatWritings.current(row.id))
+
+        is ChatBody.CanvasFile -> CanvasResult(body.name, body.key in LocalProseShown.current) { openFile(body.key) }
+
+        is ChatBody.Sources -> Sources(row.id, body.sources, hold, reveal)
+
+        is ChatBody.Text, is ChatBody.Tool -> Column {
+            val words = row.words.orEmpty()
+            if (body is ChatBody.Tool) {
+                Row(Modifier.padding(bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    AppIcon(AppSymbol.TASKS, Modifier.size(11.dp), tint = colors.inkFaint)
+                    Spacer(Modifier.width(5.dp))
+                    Text(stringResource(R.string.chat_mode_plan), style = KodosiType.caption, color = colors.inkFaint)
+                }
+            }
+            MessageActions(words, hold, Modifier.fillMaxWidth(), row.live) {
+                ChatProse(words, row.live, writing = if (row.live) LocalChatWritings.current(row.id) else null)
+            }
+            row.end?.let { TurnFoot(it, words.takeIf { latest }) }
+        }
+
+        is ChatBody.Pictures -> ShownPictures(body.pictures, body.text)
+
+        is ChatBody.Note -> Note(body.note)
+
+        is ChatBody.Person, is ChatBody.Turn -> Unit
+    }
+}
+
+@Composable
+private fun Note(note: ChatNote) {
+    val colors = KodosiTheme.colors
+    when (note) {
+        ChatNote.Compacted ->
             DayCapsule(stringResource(R.string.chat_compacted), Modifier.fillMaxWidth().padding(vertical = 12.dp))
 
-        is ThreadEntry.Reverted -> Text(
+        ChatNote.Reverted -> Text(
             stringResource(R.string.chat_reverted),
             modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
             style = KodosiType.caption,
@@ -349,100 +286,39 @@ private fun Entry(
             textAlign = TextAlign.Center
         )
 
-        ThreadEntry.Live -> WorkingLabel(doing, Modifier.padding(top = 8.dp, bottom = 4.dp))
+        is ChatNote.Failed -> Trouble(StatusForm.FAILED, note.error, ChatType.monoCaption) {
+            if (note.text.isNotEmpty()) SelectableWords(note.text)
+        }
+
+        ChatNote.SignedOut -> Trouble(StatusForm.KEY, stringResource(R.string.sign_key), KodosiType.caption) {
+            Text(stringResource(R.string.chat_signed_out_detail), style = KodosiType.caption, color = colors.inkMuted)
+        }
+
+        is ChatNote.Recap -> Row(Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}) {
+            AppIcon(AppSymbol.TEXT_APPEND, Modifier.padding(top = 3.dp).size(12.dp), tint = colors.inkFaint)
+            Spacer(Modifier.width(8.dp))
+            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(
+                    stringResource(R.string.chat_recap),
+                    style = KodosiType.footnote,
+                    fontWeight = FontWeight.SemiBold,
+                    color = colors.inkMuted
+                )
+                SelectionContainer { Text(note.text, style = KodosiType.footnote, color = colors.inkMuted) }
+            }
+        }
     }
 }
 
 @Composable
-private fun AgentRow(
-    row: ChatRow,
-    latest: Boolean,
-    findHit: ChatFindHit?,
-    openFile: (String) -> Unit,
-    hold: () -> Unit
-) {
-    val colors = KodosiTheme.colors
-    when (val kind = row.kind) {
-        is ChatRow.Kind.Work -> ChatWork(kind.items, kind.trail, findHit, hold)
-
-        is ChatRow.Kind.Reasoning -> Reasoning(
-            row.id,
-            kind.text,
-            live = true,
-            hold,
-            reveal = findHit?.targetId == row.id,
-            writing = writing(row.id, live = true)
-        )
-
-        is ChatRow.Kind.CanvasFile -> CanvasResult(kind.name, kind.key in LocalProseShown.current) {
-            openFile(kind.key)
+private fun Trouble(sign: StatusForm, title: String, style: TextStyle, detail: @Composable () -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            StatusSign(sign, 12.dp)
+            Spacer(Modifier.width(6.dp))
+            Text(title, style = style, color = KodosiTheme.colors.ink)
         }
-
-        is ChatRow.Kind.Sources -> Sources(row.id, kind.sources, hold, reveal = findHit?.targetId == row.id)
-
-        is ChatRow.Kind.Answer -> Column {
-            Answer(kind.text, kind.live, hold, writing(row.id, kind.live))
-            kind.end?.let { TurnFoot(it, if (latest) kind.text else null) }
-        }
-
-        is ChatRow.Kind.Plan -> Column {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                AppIcon(AppSymbol.TASKS, Modifier.size(11.dp), tint = colors.inkFaint)
-                Spacer(Modifier.width(5.dp))
-                Text(stringResource(R.string.chat_mode_plan), style = KodosiType.caption, color = colors.inkFaint)
-            }
-            Spacer(Modifier.height(6.dp))
-            Answer(kind.text, kind.live, hold, writing(row.id, kind.live))
-            kind.end?.let { TurnFoot(it, if (latest) kind.text else null) }
-        }
-
-        is ChatRow.Kind.Ended -> TurnFoot(kind.end, if (latest) kind.words else null)
-
-        is ChatRow.Kind.Pictures -> ShownPictures(kind.pictures, kind.text)
-
-        is ChatRow.Kind.Note -> when (val note = kind.note) {
-            is ChatNote.Failed -> Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    StatusSign(StatusForm.FAILED, 12.dp)
-                    Spacer(Modifier.width(6.dp))
-                    Text(note.error, style = ChatType.monoCaption, color = colors.ink)
-                }
-                if (note.text.isNotEmpty()) SelectableWords(note.text)
-            }
-
-            ChatNote.SignedOut -> Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    StatusSign(StatusForm.KEY, 12.dp)
-                    Spacer(Modifier.width(6.dp))
-                    Text(stringResource(R.string.sign_key), style = KodosiType.caption, color = colors.ink)
-                }
-                Text(
-                    stringResource(R.string.chat_signed_out_detail),
-                    style = KodosiType.caption,
-                    color = colors.inkMuted
-                )
-            }
-
-            is ChatNote.Recap -> Row(Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}) {
-                AppIcon(AppSymbol.TEXT_APPEND, Modifier.padding(top = 3.dp).size(12.dp), tint = colors.inkFaint)
-                Spacer(Modifier.width(8.dp))
-                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    Text(
-                        stringResource(R.string.chat_recap),
-                        style = KodosiType.footnote,
-                        fontWeight = FontWeight.SemiBold,
-                        color = colors.inkMuted
-                    )
-                    SelectionContainer {
-                        Text(note.text, style = KodosiType.footnote, color = colors.inkMuted)
-                    }
-                }
-            }
-
-            ChatNote.Compacted, ChatNote.Reverted -> Unit
-        }
-
-        is ChatRow.Kind.Person -> Unit
+        detail()
     }
 }
 
@@ -497,40 +373,46 @@ internal fun MessageKeys(text: String) {
     }
 }
 
+/** What a person wrote here, this one or someone else in the same conversation. */
 @Composable
-private fun writing(id: String, live: Boolean): ChatWriting? = if (live) LocalChatWritings.current(id) else null
-
-@Composable
-private fun Answer(text: String, live: Boolean, hold: () -> Unit, writing: ChatWriting? = null) {
-    MessageActions(text, hold, Modifier.fillMaxWidth(), live = live) { ChatProse(text, live, writing = writing) }
-}
-
-@Composable
-private fun Mine(entry: ThreadEntry.Person, terminals: MentionSessions, hold: () -> Unit) {
+private fun Said(row: ChatRow.Person, terminals: MentionSessions, hold: () -> Unit) {
     val colors = KodosiTheme.colors
+    val fill = if (row.mine) colors.lifted else colors.raised
+    val writer = row.said.by.takeIf { !row.mine && row.opens }
     Column(
-        Modifier.fillMaxWidth().padding(start = 48.dp, top = if (entry.opens) 16.dp else 4.dp),
+        Modifier.fillMaxWidth().padding(start = 48.dp, top = if (row.opens) 16.dp else 4.dp),
         horizontalAlignment = Alignment.End,
         verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
-        MessageActions(
-            entry.words.text,
-            hold,
-            Modifier.widthIn(max = 640.dp).raised(colors, MineShape, fill = colors.lifted)
-        ) {
-            Box(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
-                PersonSaid(entry.words, colors.lifted, terminals)
+        if (writer != null) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                Text(stringResource(R.string.chat_sent_by), style = KodosiType.caption, color = colors.inkFaint)
+                PersonAvatar(writer.name, writer.id, 15.dp)
+                Text(
+                    writer.name,
+                    style = KodosiType.caption,
+                    fontWeight = FontWeight.SemiBold,
+                    color = colors.inkMuted,
+                    maxLines = 1
+                )
             }
         }
-        if (entry.closes && entry.row.at > 0) {
-            Text(ChatWords.time(entry.row.at), style = KodosiType.caption, color = colors.inkFaint)
+        MessageActions(
+            row.said.text,
+            hold,
+            Modifier.widthIn(max = 640.dp).raised(colors, MineShape, fill = fill)
+        ) {
+            Box(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) { PersonSaid(row.said, fill, terminals) }
+        }
+        if (row.closes && row.at > 0) {
+            Text(ChatWords.time(row.at), style = KodosiType.caption, color = colors.inkFaint)
         }
     }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun Relayed(entry: ThreadEntry.Person, relay: ChatRelay, terminals: MentionSessions, hold: () -> Unit) {
+private fun Relayed(row: ChatRow.Person, relay: ChatRelay, terminals: MentionSessions, hold: () -> Unit) {
     val colors = KodosiTheme.colors
     val isAgent = relay.agentLabel.isNotEmpty() || relay.agent.isNotEmpty()
     val kind = remember(relay.agent, relay.agentLabel) {
@@ -588,10 +470,10 @@ private fun Relayed(entry: ThreadEntry.Person, relay: ChatRelay, terminals: Ment
             if (relay.project.isNotEmpty()) {
                 RelayChip(relay.project, faint = true) { ProjectMark(relay.project, 13.dp) }
             }
-            if (entry.row.at > 0) RelayNote(ChatWords.time(entry.row.at))
+            if (row.at > 0) RelayNote(ChatWords.time(row.at))
         }
         MessageActions(
-            entry.words.text,
+            row.said.text,
             hold,
             Modifier.widthIn(max = 640.dp)
                 .raised(colors, MineShape, fill = colors.raised)
@@ -622,7 +504,7 @@ private fun Relayed(entry: ThreadEntry.Person, relay: ChatRelay, terminals: Ment
                         Text(relay.person, style = KodosiType.footnote, color = colors.inkMuted)
                     }
                 } else {
-                    PersonSaid(entry.words, colors.raised, terminals)
+                    PersonSaid(row.said, colors.raised, terminals)
                 }
             }
         }
@@ -663,46 +545,6 @@ private fun RelayChip(label: String, faint: Boolean = false, open: (() -> Unit)?
 }
 
 @Composable
-private fun Theirs(entry: ThreadEntry.Person, terminals: MentionSessions, hold: () -> Unit) {
-    val colors = KodosiTheme.colors
-    val person = entry.words.by
-    Column(
-        Modifier.fillMaxWidth().padding(start = 48.dp, top = if (entry.opens) 16.dp else 4.dp),
-        horizontalAlignment = Alignment.End,
-        verticalArrangement = Arrangement.spacedBy(4.dp)
-    ) {
-        if (entry.opens && person != null) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(5.dp)
-            ) {
-                Text(stringResource(R.string.chat_sent_by), style = KodosiType.caption, color = colors.inkFaint)
-                PersonAvatar(person.name, person.id, 15.dp)
-                Text(
-                    person.name,
-                    style = KodosiType.caption,
-                    fontWeight = FontWeight.SemiBold,
-                    color = colors.inkMuted,
-                    maxLines = 1
-                )
-            }
-        }
-        MessageActions(
-            entry.words.text,
-            hold,
-            Modifier.widthIn(max = 640.dp).raised(colors, MineShape, fill = colors.raised)
-        ) {
-            Box(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
-                PersonSaid(entry.words, colors.raised, terminals)
-            }
-        }
-        if (entry.closes && entry.row.at > 0) {
-            Text(ChatWords.time(entry.row.at), style = KodosiType.caption, color = colors.inkFaint)
-        }
-    }
-}
-
-@Composable
 internal fun MessageActions(
     text: String,
     hold: () -> Unit,
@@ -714,17 +556,26 @@ internal fun MessageActions(
     val haptics = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
     val holding by rememberUpdatedState(hold)
-    val copyLabel = stringResource(R.string.copy)
     val drafts = LocalDraftActions.current
-    val quoteLabel = stringResource(R.string.chat_quote)
-    val draftLabel = stringResource(R.string.chat_use_draft)
     val reads = MessageReader.reading == text
     val copies = !live && text.isNotEmpty()
     var menu by remember { mutableStateOf(false) }
     var pressed by remember { mutableStateOf(IntOffset.Zero) }
     var selecting by remember { mutableStateOf(false) }
     val selection = remember { SelectionState() }
-    val copy = { context.copyText(text) }
+    val actions = buildList {
+        add(MessageAction(stringResource(R.string.copy)) { context.copyText(text) })
+        add(MessageAction(stringResource(R.string.select_text)) { selecting = true })
+        if (drafts != null) {
+            add(MessageAction(stringResource(R.string.chat_quote)) { drafts.quote(text) })
+            add(MessageAction(stringResource(R.string.chat_use_draft), drafts.empty) { drafts.reuse(text) })
+        }
+        add(
+            MessageAction(stringResource(if (reads) R.string.stop_reading else R.string.read_aloud)) {
+                if (reads) MessageReader.stop() else scope.launch { MessageReader.read(context, text) }
+            }
+        )
+    }
     LaunchedEffect(selecting) {
         if (!selecting) return@LaunchedEffect
         withFrameNanos {}
@@ -732,80 +583,28 @@ internal fun MessageActions(
         snapshotFlow { selection.selectedTexts.isEmpty() }.first { it }
         selecting = false
     }
+    val hears = Modifier.pointerInput(text) {
+        detectTapGestures(onLongPress = {
+            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+            holding()
+            pressed = it.round()
+            menu = true
+        })
+    }
     Box(
         modifier.semantics(mergeDescendants = true) {
-            if (copies) {
-                customActions = buildList {
-                    add(
-                        CustomAccessibilityAction(copyLabel) {
-                            copy()
-                            true
-                        }
-                    )
-                    if (drafts != null) {
-                        add(
-                            CustomAccessibilityAction(quoteLabel) {
-                                drafts.quote(text)
-                                true
-                            }
-                        )
-                        if (drafts.empty) {
-                            add(
-                                CustomAccessibilityAction(draftLabel) {
-                                    drafts.reuse(text)
-                                    true
-                                }
-                            )
-                        }
-                    }
-                }
-            }
-        }
-            .then(
-                if (!copies || selecting) {
-                    Modifier
-                } else {
-                    Modifier.pointerInput(text) {
-                        detectTapGestures(onLongPress = {
-                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                            holding()
-                            pressed = it.round()
-                            menu = true
-                        })
-                    }
-                }
-            )
+            if (copies) customActions = actions.filter { it.enabled }.map { spokenAction(it.title, it.run) }
+        }.then(if (copies && !selecting) hears else Modifier)
     ) {
         if (selecting) SelectionContainer(selection) { content() } else content()
         Box(Modifier.absoluteOffset { pressed }) {
             KodosiMenu(menu, { menu = false }) {
-                KodosiMenuItem(text = { Text(copyLabel) }, onClick = {
-                    menu = false
-                    copy()
-                })
-                KodosiMenuItem(text = { Text(stringResource(R.string.select_text)) }, onClick = {
-                    menu = false
-                    selecting = true
-                })
-                if (drafts != null) {
-                    KodosiMenuItem(text = { Text(quoteLabel) }, onClick = {
-                        menu = false
-                        drafts.quote(text)
-                    })
-                    KodosiMenuItem(text = { Text(draftLabel) }, enabled = drafts.empty, onClick = {
-                        menu = false
-                        drafts.reuse(text)
-                    })
-                }
-                KodosiMenuItem(text = {
-                    Text(stringResource(if (reads) R.string.stop_reading else R.string.read_aloud))
-                }, onClick = {
-                    menu = false
-                    if (reads) MessageReader.stop() else scope.launch { MessageReader.read(context, text) }
-                })
+                actions.forEach { Item(it.title, enabled = it.enabled, choose = it.run) }
             }
         }
     }
 }
+
+private class MessageAction(val title: String, val enabled: Boolean = true, val run: () -> Unit)
 
 internal val MineShape = RoundedCornerShape(topStart = 14.dp, topEnd = 14.dp, bottomStart = 14.dp, bottomEnd = 4.dp)

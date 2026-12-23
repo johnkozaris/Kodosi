@@ -1,6 +1,5 @@
 package com.kodosi.mobile.chat
 
-import com.kodosi.mobile.runtime.RuntimeJson
 import com.kodosi.mobile.runtime.fields
 import kotlinx.serialization.json.JsonObject
 
@@ -40,16 +39,9 @@ sealed interface ChatAnswer {
 
     fun json(): JsonObject = when (this) {
         Allow -> fields("kind" to "allow")
-
         Always -> fields("kind" to "always")
-
         is Deny -> if (text == null) fields("kind" to "deny") else fields("kind" to "deny", "text" to text)
-
         is Answers -> fields("kind" to "answers", "answers" to answers)
-
-        is Plan -> fields(
-            "kind" to "plan",
-            "choice" to RuntimeJson.encodeToJsonElement(PlanChoice.serializer(), choice)
-        )
+        is Plan -> fields("kind" to "plan", "choice" to choice)
     }
 }

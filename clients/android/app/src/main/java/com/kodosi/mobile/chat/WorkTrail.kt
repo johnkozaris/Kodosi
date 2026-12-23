@@ -3,7 +3,6 @@ package com.kodosi.mobile.chat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -116,8 +115,8 @@ internal fun TrailHeader(trail: TrailState, failed: Int, ms: Long, label: @Compo
     val open = TrailPart.STEPS in trail
     Row(
         Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(
-            remember { MutableInteractionSource() },
-            indication = null,
+            null,
+            null,
             role = Role.Button,
             onClickLabel = stringResource(if (open) R.string.chat_hide_steps else R.string.chat_show_steps)
         ) { trail.toggle(TrailPart.STEPS) },
@@ -354,18 +353,8 @@ internal fun TrailStep(
     }
     Column {
         Row(
-            Modifier.fillMaxWidth().heightIn(min = 48.dp).stepMatch(match).then(
-                if (tap == null) {
-                    Modifier
-                } else {
-                    Modifier.clickable(
-                        remember { MutableInteractionSource() },
-                        indication = null,
-                        role = Role.Button,
-                        onClick = tap
-                    )
-                }
-            ),
+            Modifier.fillMaxWidth().heightIn(min = 48.dp).stepMatch(match)
+                .then(if (tap == null) Modifier else Modifier.clickable(null, null, role = Role.Button, onClick = tap)),
             verticalAlignment = Alignment.CenterVertically
         ) {
             badge()

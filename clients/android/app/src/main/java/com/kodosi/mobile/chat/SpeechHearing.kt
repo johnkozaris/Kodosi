@@ -5,8 +5,9 @@ import android.content.Context
 import android.content.Intent
 import android.media.AudioFormat
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.os.ParcelFileDescriptor
-import android.os.SystemClock
 import android.speech.ModelDownloadListener
 import android.speech.RecognitionListener
 import android.speech.RecognitionSupport
@@ -69,16 +70,12 @@ internal class SpeechHearing(
 
     private var segmented = false
 
-    private var retryAt: Long? = null
+    private var downloading = false
     private var retries = 0
 
-    private var modelCheckedAt: Long? = null
-
-    private fun languages(): List<Locale> {
-        val locales = context.getSystemService(LocaleManager::class.java).systemLocales
-        return (0 until locales.size()).map { locales[it].stripExtensions() }
-            .ifEmpty { listOf(Locale.getDefault().stripExtensions()) }
-    }
+    private val clock = Handler(Looper.getMainLooper())
+    private val retry: Runnable = Runnable { restart() }
+    private val look: Runnable = Runnable { checkModel() }
 
     // Recognition services can disappear after the mic button was shown. Android can
     // throw at the call site as well as report a failure through RecognitionListener.
@@ -99,7 +96,7 @@ internal class SpeechHearing(
         }
     }
 
-    fun start(wanted: List<Locale> = languages()) = request {
+    fun start(wanted: List<Locale> = spokenLanguages(context)) = request {
         listens = false
         heard = false
         fetched = false
@@ -121,18 +118,11 @@ internal class SpeechHearing(
     }
 
     fun stop() {
+        clock.removeCallbacksAndMessages(null)
         releaseRecognizer()
-        modelCheckedAt = null
-        retryAt = null
+        downloading = false
         retries = 0
         listens = false
-    }
-
-    fun tick(now: Long) {
-        val checked = modelCheckedAt
-        if (checked != null && now - checked >= MODEL_CHECK_MILLIS) checkModel(now)
-        val retry = retryAt
-        if (retry != null && now >= retry) restart()
     }
 
     fun flush() {
@@ -141,7 +131,7 @@ internal class SpeechHearing(
 
     fun restart() = request {
         if (recognizer == null) return@request
-        retryAt = null
+        clock.removeCallbacks(retry)
         newRecognizer()
         listen()
     }
@@ -165,9 +155,10 @@ internal class SpeechHearing(
     }
 
     private fun download() = request {
-        val downloading = recognizer ?: return@request
-        modelCheckedAt = SystemClock.uptimeMillis()
-        downloading.triggerModelDownload(
+        val fetching = recognizer ?: return@request
+        downloading = true
+        clock.postDelayed(look, MODEL_CHECK_MILLIS)
+        fetching.triggerModelDownload(
             intent(null),
             context.mainExecutor,
             object : ModelDownloadListener {
@@ -176,13 +167,13 @@ internal class SpeechHearing(
                 override fun onScheduled() = Unit
 
                 override fun onSuccess() {
-                    if (recognizer === downloading && modelCheckedAt != null) listen()
+                    if (recognizer === fetching && downloading) listen()
                 }
 
                 override fun onError(error: Int) {
-                    if (recognizer !== downloading || modelCheckedAt == null) return
+                    if (recognizer !== fetching || !downloading) return
                     if (error == SpeechRecognizer.ERROR_CANNOT_LISTEN_TO_DOWNLOAD_EVENTS) {
-                        request { downloading.triggerModelDownload(intent(null)) }
+                        request { fetching.triggerModelDownload(intent(null)) }
                     } else {
                         halt(error)
                     }
@@ -191,16 +182,17 @@ internal class SpeechHearing(
         )
     }
 
-    private fun checkModel(now: Long) = request {
+    // Not every device tells when a download has ended.
+    private fun checkModel() = request {
         val checking = recognizer ?: return@request
-        modelCheckedAt = now
+        clock.postDelayed(look, MODEL_CHECK_MILLIS)
         checking.checkRecognitionSupport(
             intent(null),
             context.mainExecutor,
             object : RecognitionSupportCallback {
                 override fun onSupportResult(support: RecognitionSupport) {
                     val installed = support.installedOnDeviceLanguages.any { it.equals(language, ignoreCase = true) }
-                    if (recognizer === checking && modelCheckedAt != null && installed) listen()
+                    if (recognizer === checking && downloading && installed) listen()
                 }
 
                 override fun onError(error: Int) = Unit
@@ -210,7 +202,8 @@ internal class SpeechHearing(
 
     private fun listen() {
         val listener = recognizer ?: return
-        modelCheckedAt = null
+        clock.removeCallbacks(look)
+        downloading = false
         ready = false
         segmented = false
         request { listener.startListening(intent(source?.invoke())) }
@@ -261,7 +254,7 @@ internal class SpeechHearing(
 
             refused && listens && retries < RETRIES -> {
                 retries++
-                retryAt = SystemClock.uptimeMillis() + RETRY_MILLIS
+                clock.postDelayed(retry, RETRY_MILLIS)
                 hears.sessionEnded(null)
             }
 
@@ -359,6 +352,13 @@ internal class SpeechHearing(
 
         override fun onEvent(eventType: Int, params: Bundle?) = Unit
     }
+}
+
+/** The languages of the phone, the first one first. */
+internal fun spokenLanguages(context: Context): List<Locale> {
+    val locales = context.getSystemService(LocaleManager::class.java).systemLocales
+    return (0 until locales.size()).map { locales[it].stripExtensions() }
+        .ifEmpty { listOf(Locale.getDefault().stripExtensions()) }
 }
 
 private fun Bundle?.partialWords(): String = joinedWords(

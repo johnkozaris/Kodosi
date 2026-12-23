@@ -1,9 +1,5 @@
 package com.kodosi.mobile.canvas
 
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -58,11 +54,8 @@ import com.kodosi.mobile.ui.AppIcon
 import com.kodosi.mobile.ui.AppSymbol
 import com.kodosi.mobile.ui.DarkColors
 import com.kodosi.mobile.ui.KodosiMenu
-import com.kodosi.mobile.ui.KodosiMenuItem
 import com.kodosi.mobile.ui.KodosiTheme
 import com.kodosi.mobile.ui.KodosiType
-import com.kodosi.mobile.ui.ReconnectingNotice
-import com.kodosi.mobile.ui.fade
 import com.kodosi.mobile.ui.well
 import kotlin.math.roundToInt
 
@@ -117,15 +110,29 @@ fun ScreenView(
             onDispose { feed.authorization = null }
         }
     }
-    val shows = screenShows(
-        shared,
-        offline,
-        away,
-        recording = access?.screen != false,
-        failed = failure != null || undecodable,
-        live = live && picture,
-        kept = picture
-    )
+    val instead = when {
+        offline -> VideoShows.Note(AppSymbol.OFFLINE, stringResource(R.string.computer_offline, computer))
+
+        !shared -> VideoShows.Note(AppSymbol.EYE_OFF, stringResource(R.string.screen_sharing_off, computer))
+
+        away == ScreenFeed.Away.LOCKED ->
+            VideoShows.Note(AppSymbol.LOCK, stringResource(R.string.screen_locked, computer))
+
+        away == ScreenFeed.Away.ANOTHER_ACCOUNT ->
+            VideoShows.Note(AppSymbol.PERSON, stringResource(R.string.screen_another_account, computer))
+
+        away == ScreenFeed.Away.ASLEEP ->
+            VideoShows.Note(AppSymbol.ASLEEP, stringResource(R.string.screen_asleep, computer))
+
+        access?.screen == false ->
+            VideoShows.Note(AppSymbol.RECORDING, stringResource(R.string.screen_allow_recording, computer))
+
+        failure != null || undecodable ->
+            VideoShows.Note(AppSymbol.WARNING, stringResource(R.string.screen_cant_show), retries = true)
+
+        else -> null
+    }
+    val shows = VideoShows.of(instead, live = live && picture, kept = picture)
     val controls =
         access?.input != false && (desktop == null || (writer != null && (generation == null || writer == generation)))
     val placement = remember(feed, zoom, placing, area, region, control) {
@@ -162,9 +169,9 @@ fun ScreenView(
                     maxLines = 1
                 )
             }
-            KeyboardButton(view, enabled = shows == ScreenShows.LIVE && controls)
+            KeyboardButton(view, enabled = shows == VideoShows.Live && controls)
         }
-        if (desktop == null && !controls && (shows == ScreenShows.LIVE || shows == ScreenShows.RESTING)) {
+        if (desktop == null && !controls && shows.pictured) {
             Text(
                 stringResource(R.string.screen_uncontrolled, computer),
                 Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 6.dp),
@@ -183,10 +190,10 @@ fun ScreenView(
                         }
                     },
                     update = {
-                        it.interactive = shows == ScreenShows.LIVE && (desktop == null || controls)
+                        it.interactive = shows == VideoShows.Live && (desktop == null || controls)
                         it.typing = it.interactive
                         it.place(placement, region, pictureSize)
-                        it.rest(shows == ScreenShows.RESTING)
+                        it.rest(shows == VideoShows.Resting)
                         it.trackpad = trackpad && controls
                     },
                     modifier = Modifier.fillMaxSize()
@@ -203,10 +210,10 @@ fun ScreenView(
             }
             val directed = desktop?.phase == "live"
             val point = marker?.takeIf { desktop?.phase == "agent" || directed }
-            if (placement != null && point != null && shows == ScreenShows.LIVE) {
+            if (placement != null && point != null && shows == VideoShows.Live) {
                 model.canvasSession(session)?.let { WindowPointer(it, point, placement, area, directed) }
             } else if (((desktop == null && controls) || desktop?.phase == "human") && placement != null &&
-                (shows == ScreenShows.LIVE || shows == ScreenShows.RESTING)
+                shows.pictured
             ) {
                 ScreenPointer(feed, placement, area)
             }
@@ -214,54 +221,9 @@ fun ScreenView(
                 ScreenPointer(feed, placement, area, aimOnly = true)
             }
             KodosiTheme(dark = true) {
-                val fading = fade<Float>()
-                AnimatedContent(
-                    shows,
-                    Modifier.fillMaxSize(),
-                    transitionSpec = { (fadeIn(fading) togetherWith fadeOut(fading)).using(null) },
-                    contentKey = {
-                        it.takeUnless { shown -> shown == ScreenShows.LIVE || shown == ScreenShows.RESTING }
-                    },
-                    label = "screen state"
-                ) { shown ->
-                    ScreenState(shown, computer, feed::retry)
-                }
-                ReconnectingNotice(
-                    shows == ScreenShows.RESTING,
-                    Modifier.align(Alignment.TopCenter).padding(top = 10.dp),
-                    patience = RECONNECTING_PATIENCE
-                )
+                VideoCover(shows, feed::retry)
             }
         }
-    }
-}
-
-@Composable
-private fun ScreenState(shows: ScreenShows, computer: String, retry: () -> Unit) {
-    when (shows) {
-        ScreenShows.SHARING_OFF -> VideoNote(AppSymbol.EYE_OFF, stringResource(R.string.screen_sharing_off, computer))
-
-        ScreenShows.OFFLINE -> VideoNote(AppSymbol.OFFLINE, stringResource(R.string.computer_offline, computer))
-
-        ScreenShows.LOCKED -> VideoNote(AppSymbol.LOCK, stringResource(R.string.screen_locked, computer))
-
-        ScreenShows.ANOTHER_ACCOUNT -> VideoNote(
-            AppSymbol.PERSON,
-            stringResource(R.string.screen_another_account, computer)
-        )
-
-        ScreenShows.ASLEEP -> VideoNote(AppSymbol.ASLEEP, stringResource(R.string.screen_asleep, computer))
-
-        ScreenShows.UNRECORDED -> VideoNote(
-            AppSymbol.RECORDING,
-            stringResource(R.string.screen_allow_recording, computer)
-        )
-
-        ScreenShows.CANT -> VideoNote(AppSymbol.WARNING, stringResource(R.string.screen_cant_show), retry)
-
-        ScreenShows.OPENING -> FirstWait()
-
-        ScreenShows.LIVE, ScreenShows.RESTING -> Unit
     }
 }
 
@@ -310,24 +272,14 @@ private fun ScreenSources(feed: ScreenFeed, modifier: Modifier) {
             )
             AppIcon(AppSymbol.CHEVRON_DOWN, Modifier.size(10.dp), tint = colors.inkFaint)
         }
-        KodosiMenu(choosing, onDismissRequest = { choosing = false }) {
+        KodosiMenu(choosing, { choosing = false }) {
             displays.forEachIndexed { index, display ->
-                KodosiMenuItem(text = { Text(numbered[index]) }, onClick = {
-                    choosing = false
-                    feed.show(ScreenFeed.Source("display", display.id))
-                })
+                Item(numbered[index]) { feed.show(ScreenFeed.Source("display", display.id)) }
             }
             windows.forEach { window ->
-                KodosiMenuItem(text = {
-                    Text(
-                        if (window.title.isBlank()) window.app else "${window.title} – ${window.app}",
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }, onClick = {
-                    choosing = false
+                Item(if (window.title.isBlank()) window.app else "${window.title} – ${window.app}") {
                     feed.show(ScreenFeed.Source("window", window.id))
-                })
+                }
             }
         }
     }

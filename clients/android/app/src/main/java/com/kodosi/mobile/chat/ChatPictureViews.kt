@@ -5,9 +5,6 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsFocusedAsState
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -54,7 +51,9 @@ import com.kodosi.mobile.ui.KodosiTheme
 import com.kodosi.mobile.ui.KodosiType
 import com.kodosi.mobile.ui.Radius
 import com.kodosi.mobile.ui.fade
-import com.kodosi.mobile.ui.snappy
+import com.kodosi.mobile.ui.rememberTouch
+import com.kodosi.mobile.ui.ring
+import com.kodosi.mobile.ui.sinking
 import com.kodosi.mobile.ui.well
 import kotlin.math.ceil
 
@@ -222,27 +221,21 @@ private fun PictureThumbnail(picture: ChatPicture, frame: DpSize, shape: Shape, 
     }
     val image = shown.image
     val appearing by animateFloatAsState(if (image != null) 1f else 0f, fade(), label = "picture")
-    val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
-    val focused by interaction.collectIsFocusedAsState()
-    val scale by animateFloatAsState(if (pressed) 0.96f else 1f, snappy(), label = "picture press")
+    val touch = rememberTouch()
     Box(
         Modifier.width(frame.width).aspectRatio(frame.width / frame.height)
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-            }
+            .sinking(touch.pressed)
             .clip(shape)
             .background(lerp(fill, colors.ink, 0.08f))
             .then(
                 if (source != null && picture.name.isNotEmpty()) {
-                    Modifier.clickable(interaction, indication = null, role = Role.Image) { source.open(picture) }
+                    Modifier.clickable(touch.source, null, role = Role.Image) { source.open(picture) }
                         .semantics { contentDescription = label }
                 } else {
                     Modifier.clearAndSetSemantics { contentDescription = label }
                 }
             )
-            .border(1.5.dp, if (focused) colors.accentStrong else Color.Transparent, shape),
+            .ring(touch.focused, shape, colors.accentStrong),
         contentAlignment = Alignment.Center
     ) {
         when {

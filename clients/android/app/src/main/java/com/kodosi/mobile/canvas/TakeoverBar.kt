@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.material3.Text
@@ -40,12 +39,11 @@ import com.kodosi.mobile.sessions.RuntimeSession
 import com.kodosi.mobile.ui.ActionIcon
 import com.kodosi.mobile.ui.AppSymbol
 import com.kodosi.mobile.ui.KodosiField
-import com.kodosi.mobile.ui.KodosiMenu
-import com.kodosi.mobile.ui.KodosiMenuItem
 import com.kodosi.mobile.ui.KodosiSendKey
 import com.kodosi.mobile.ui.KodosiTheme
 import com.kodosi.mobile.ui.KodosiType
 import com.kodosi.mobile.ui.LocalPowerSaving
+import com.kodosi.mobile.ui.MenuKey
 import com.kodosi.mobile.ui.WorkingLight
 import com.kodosi.mobile.ui.reducedMotion
 import com.kodosi.mobile.ui.rememberRuntimePermission
@@ -87,23 +85,9 @@ internal fun TakeoverKey(session: RuntimeSession, control: DesktopControl, state
     val ready by control.decisions.collectAsStateWithLifecycle()
     LaunchedEffect(control, session.program, session.programAccount) { control.liveReady() }
     if (!ready) return
-    var menu by remember { mutableStateOf(false) }
-    Box {
-        ActionIcon(AppSymbol.WINDOW, R.string.takeover, { menu = true }, enabled = enabled)
-        KodosiMenu(menu, { menu = false }) {
-            KodosiMenuItem(text = {
-                Column(Modifier.widthIn(max = 260.dp)) {
-                    Text(stringResource(R.string.takeover_opt_in))
-                    Text(
-                        stringResource(R.string.takeover_disclosure),
-                        style = KodosiType.footnote,
-                        color = KodosiTheme.colors.inkMuted
-                    )
-                }
-            }, onClick = {
-                menu = false
-                control.startTakeover(state)
-            })
+    MenuKey(AppSymbol.WINDOW, R.string.takeover, enabled) {
+        Item(stringResource(R.string.takeover_opt_in), detail = stringResource(R.string.takeover_disclosure)) {
+            control.startTakeover(state)
         }
     }
 }
@@ -120,16 +104,10 @@ internal fun TakeoverBar(
     val scope = rememberCoroutineScope()
     val live = remember(control, active, feed) { Takeover(context, model, control, active, feed, scope) }
     LaunchedEffect(live, live.draft.text) { live.editing() }
-    var requested by remember(active) { mutableStateOf(false) }
+    var asking by remember(active) { mutableStateOf(false) }
     var microphone by remember(active) { mutableStateOf(false) }
     val denied = stringResource(R.string.talk_allow_microphone)
-    val permission = rememberRuntimePermission(Manifest.permission.RECORD_AUDIO, model.preferences) { granted ->
-        if (requested) {
-            requested = false
-            microphone = granted && !model.lock.locked.value
-            if (!granted) model.notify(denied)
-        }
-    }
+    val permission = rememberRuntimePermission(Manifest.permission.RECORD_AUDIO, model.preferences)
     DisposableEffect(live) { onDispose { live.end() } }
     LifecycleResumeEffect(live, microphone, microphoneBusy) {
         val job = if (microphone && !microphoneBusy) {
@@ -184,10 +162,14 @@ internal fun TakeoverBar(
                 if (microphone) {
                     microphone = false
                 } else {
-                    requested = true
-                    permission.request()
+                    asking = true
+                    permission.request { granted ->
+                        asking = false
+                        microphone = granted && !model.lock.locked.value
+                        if (!granted) model.notify(denied)
+                    }
                 }
-            }, enabled = !requested, solid = microphone)
+            }, enabled = !asking, solid = microphone)
         }
         ActionIcon(AppSymbol.CLOSE, R.string.close, control::closeTakeover)
     }

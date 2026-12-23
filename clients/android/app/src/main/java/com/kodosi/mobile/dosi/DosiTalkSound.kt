@@ -17,9 +17,11 @@ import android.media.audiofx.NoiseSuppressor
 import android.os.PowerManager
 import android.os.Process
 import android.util.Log
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.setValue
 import com.kodosi.mobile.runtime.Ffi
-import com.kodosi.mobile.runtime.TalkRuntime
-import com.kodosi.mobile.runtime.TalkSpeaker
+import com.kodosi.mobile.runtime.RuntimeHandle
 import kotlin.concurrent.thread
 import kotlin.coroutines.resume
 import kotlin.math.log10
@@ -50,12 +52,11 @@ private const val JOIN_MILLIS = 500L
 
 internal class DosiTalkSound(
     private val context: Context,
-    private val runtime: TalkRuntime,
+    private val runtime: RuntimeHandle,
     private val heard: (sound: ShortArray, count: Int) -> Unit,
     private val lost: () -> Unit
-) : TalkSpeaker {
-    @Volatile
-    var level = 0f
+) {
+    var level by mutableFloatStateOf(0f)
         private set
 
     private val audio = context.getSystemService(AudioManager::class.java)
@@ -265,11 +266,11 @@ internal class DosiTalkSound(
         loudspeaker?.setVolume(if (low) LOW_VOLUME else 1f)
     }
 
-    override fun sound(wave: Long, sentence: Long, samples: FloatArray) = playback.sound(wave, sentence, samples)
+    fun sound(wave: Long, sentence: Long, samples: FloatArray) = playback.sound(wave, sentence, samples)
 
-    override fun ended(wave: Long, sentence: Long) = playback.ended(wave, sentence)
+    fun ended(wave: Long, sentence: Long) = playback.ended(wave, sentence)
 
-    override fun hush(wave: Long) = playback.hush(wave)
+    fun hush(wave: Long) = playback.hush(wave)
 
     private fun route(requireHeadset: Boolean = false): Boolean {
         val devices = audio.availableCommunicationDevices

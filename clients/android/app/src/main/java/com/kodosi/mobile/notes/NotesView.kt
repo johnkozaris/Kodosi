@@ -233,7 +233,7 @@ private fun NotesPageView(model: AppModel, page: NotesPage, openDraft: ((String?
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
                 ErrorNote(stringResource(R.string.did_not_work))
-                KodosiTextButton(onClick = page::retry) { Text(stringResource(R.string.try_again)) }
+                KodosiTextButton(stringResource(R.string.try_again), onClick = page::retry)
             }
         }
     } else {

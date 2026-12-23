@@ -15,6 +15,8 @@ import kotlinx.serialization.json.longOrNull
 @OptIn(ExperimentalSerializationApi::class)
 val RuntimeJson = Json {
     ignoreUnknownKeys = true
+    // The contract writes the values of an enum in lower case.
+    decodeEnumsCaseInsensitive = true
     // Decoding errors go to the logs, and debug info would add chat and terminal text to them.
     exceptionsWithDebugInfo = false
 }
@@ -28,7 +30,7 @@ class RuntimeEvent(val type: String, val accountUserId: String?, val accountEpoc
 
     operator fun get(key: String): JsonElement? = payload[key]
 
-    /** What a failure means beyond its words: the person said No, nothing was sent, or only a refresh failed. */
+    /** What a failure means beyond its words: a person's No, nothing sent, only a refresh, or no answer in time. */
     val cause: String?
         get() = string("cause")
 
@@ -66,17 +68,4 @@ object UuidV7 {
         bytes[8] = ((bytes[8].toInt() and 0x3F) or 0x80).toByte()
         return Uuid.fromByteArray(bytes).toHexDashString()
     }
-}
-
-interface Words {
-    val unavailable: String
-    val takeoverFailed: String
-    val didNotWork: String
-    val accountChanged: String
-    val otherAccount: String
-    val signInEnded: String
-    val accountDeleted: String
-    val outcomeUnknown: String
-
-    fun rejected(code: Int): String
 }

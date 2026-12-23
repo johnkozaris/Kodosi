@@ -10,8 +10,6 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -48,7 +46,6 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathMeasure
 import androidx.compose.ui.graphics.StrokeCap
@@ -91,6 +88,8 @@ import com.kodosi.mobile.ui.UndimmedOnPaper
 import com.kodosi.mobile.ui.fade
 import com.kodosi.mobile.ui.raised
 import com.kodosi.mobile.ui.reducedMotion
+import com.kodosi.mobile.ui.rememberTouch
+import com.kodosi.mobile.ui.ring
 import com.kodosi.mobile.ui.snappy
 import com.kodosi.mobile.ui.well
 import kotlin.math.ceil
@@ -299,14 +298,13 @@ private fun Asker(asker: String) {
 @Composable
 private fun Consent(consent: String, ticked: Boolean, tick: (Boolean) -> Unit) {
     val colors = KodosiTheme.colors
-    val interaction = remember { MutableInteractionSource() }
-    val focused by interaction.collectIsFocusedAsState()
+    val touch = rememberTouch()
     val shape = RoundedCornerShape(Radius.md)
     Row(
         Modifier.fillMaxWidth().testTag("sharing.question.consent")
             .well(colors, shape)
-            .border(1.5.dp, if (focused) colors.accent.copy(alpha = 0.55f) else Color.Transparent, shape)
-            .toggleable(ticked, interaction, indication = null, role = Role.Checkbox, onValueChange = tick)
+            .ring(touch.focused, shape)
+            .toggleable(ticked, touch.source, null, role = Role.Checkbox, onValueChange = tick)
             .defaultMinSize(minHeight = 48.dp)
             .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,

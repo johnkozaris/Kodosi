@@ -8,8 +8,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.kodosi.mobile.SentFiles
-import com.kodosi.mobile.chat.ChatAttachments
 import com.kodosi.mobile.chat.DraftAttachments
+import com.kodosi.mobile.runtime.Limits
 
 sealed interface ShareDestination {
     data class Dosi(val device: String?) : ShareDestination
@@ -54,7 +54,7 @@ internal class IncomingShare(
         private const val MAX_TEXT_BYTES = 24 * 1024
 
         fun read(context: Context, intent: Intent, account: String, grantedByCaller: (Uri) -> Boolean): IncomingShare {
-            val mostFiles = ChatAttachments.MOST
+            val mostFiles = Limits.messageFiles
             val streams = linkedSetOf<Uri>()
             val words = linkedSetOf<String>()
             var bytes = 0

@@ -2,15 +2,18 @@ package com.kodosi.mobile.runtime
 
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.job
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 
+/** A command failed, or nobody knows whether it worked. */
 open class RuntimeFailure(message: String) : Exception(message)
 
-class LostAnswer(message: String) : RuntimeFailure(message)
-
+/** Nothing left this phone, so the same can be sent again. */
 class NotSent(message: String) : RuntimeFailure(message)
 
 /** A person's own No, which needs no words. */
@@ -34,11 +37,9 @@ inline fun quietly(work: () -> Unit) {
 }
 
 class CommandSink(private val words: Words) {
-    enum class Delivery { CALLER, APP }
-
-    private class Pending(val operation: String, val answer: CompletableDeferred<RuntimeEvent>)
-
-    private data class Abandoned(val requestId: String, val operation: String)
+    private class Pending(val caller: Job, val answered: (RuntimeEvent) -> Unit) {
+        val answer = CompletableDeferred<RuntimeEvent>()
+    }
 
     @Volatile
     var transport: ((ByteArray) -> Int?)? = null
@@ -53,7 +54,8 @@ class CommandSink(private val words: Words) {
         private set
     private val pending = HashMap<String, Pending>()
 
-    private val abandoned = ArrayDeque<Abandoned>()
+    /** The requests whose callers no longer wait. */
+    private val abandoned = ArrayDeque<String>()
 
     fun setAccount(userId: String?, epoch: Long) {
         if (epoch == accountEpoch && userId == accountUserId) return
@@ -79,54 +81,52 @@ class CommandSink(private val words: Words) {
         if (result == Ffi.OK) accepted() else onFailure(failure(result).message.orEmpty())
     }
 
-    suspend fun request(type: String, fields: Map<String, JsonElement> = emptyMap()): RuntimeEvent {
+    /** Sends a command and waits for its end. [answered] runs before the app reads the event after the answer. */
+    suspend fun request(
+        type: String,
+        fields: Map<String, JsonElement> = emptyMap(),
+        answered: (RuntimeEvent) -> Unit = {}
+    ): RuntimeEvent {
         val requestId = (fields["requestId"] as? JsonPrimitive)?.content ?: UuidV7.generate()
-        val answer = CompletableDeferred<RuntimeEvent>()
+        val waiting = Pending(currentCoroutineContext().job, answered)
         synchronized(pending) {
             if (pending.size >= MAX_PENDING) throw NotSent(words.rejected(Ffi.BUSY))
-            pending[requestId] = Pending(type, answer)
+            pending[requestId] = waiting
         }
         try {
             val result = send(type, fields + ("requestId" to JsonPrimitive(requestId)))
             if (result != Ffi.OK) throw failure(result)
             // The library answers whatever it took. When its time for a command is over, it says so itself.
-            return answer.await()
+            return waiting.answer.await()
         } catch (cancelled: CancellationException) {
-            synchronized(pending) {
-                if (pending.remove(requestId) != null) {
-                    abandoned.addLast(Abandoned(requestId, type))
-                    if (abandoned.size > MAX_PENDING) abandoned.removeFirst()
-                }
-            }
+            synchronized(pending) { if (pending.remove(requestId) != null) abandon(requestId) }
             throw cancelled
         } finally {
             synchronized(pending) { pending.remove(requestId) }
         }
     }
 
-    fun receive(event: RuntimeEvent): Delivery {
-        val requestId = event.string("requestId") ?: return Delivery.APP
-        val operation = event.string("operation") ?: return Delivery.APP
-        val area = operation.substringBefore('.')
-        val failed = event.type == "$area.error"
-        if (!failed && event.type != "$area.result") return Delivery.APP
+    /** Gives the end of a command to whoever waits for it. False when nobody ever did. */
+    fun receive(event: RuntimeEvent): Boolean {
+        val requestId = event.string("requestId") ?: return false
         val waiting = synchronized(pending) {
-            pending[requestId]?.takeIf { it.operation == operation }?.also { pending.remove(requestId) }
-                ?: return if (abandoned.remove(Abandoned(requestId, operation))) Delivery.CALLER else Delivery.APP
+            pending.remove(requestId) ?: return abandoned.remove(requestId)
         }
-        if (failed) {
-            val message = event.string("message") ?: words.didNotWork
-            waiting.answer.completeExceptionally(
-                when (event.cause) {
-                    "declined" -> Refused(message)
-                    "notSent" -> NotSent(message)
-                    else -> RuntimeFailure(message)
-                }
-            )
-        } else {
+        if (event.type != "command.error") {
+            // A caller that gave up runs its own end only after this event.
+            if (waiting.caller.isActive) waiting.answered(event)
             waiting.answer.complete(event)
+            return true
         }
-        return Delivery.CALLER
+        val message = event.string("message") ?: words.didNotWork
+        waiting.answer.completeExceptionally(
+            when (event.cause) {
+                "declined" -> Refused(message)
+                "notSent" -> NotSent(message)
+                else -> RuntimeFailure(message)
+            }
+        )
+        return true
     }
 
     fun cancelPending(error: Throwable = RuntimeFailure(words.unavailable)) {
@@ -134,19 +134,15 @@ class CommandSink(private val words: Words) {
         for (request in waiting) request.answer.completeExceptionally(error)
     }
 
+    /** The app missed events, and answers may be among them. */
     fun abandonPending() {
-        val waiting = synchronized(pending) {
-            pending.toList().also { items ->
-                pending.clear()
-                for ((requestId, request) in items) {
-                    abandoned.addLast(Abandoned(requestId, request.operation))
-                    if (abandoned.size > MAX_PENDING) abandoned.removeFirst()
-                }
-            }
-        }
-        for ((_, request) in waiting) {
-            request.answer.completeExceptionally(LostAnswer(words.outcomeUnknown))
-        }
+        synchronized(pending) { pending.keys.forEach(::abandon) }
+        cancelPending(RuntimeFailure(words.outcomeUnknown))
+    }
+
+    private fun abandon(requestId: String) {
+        abandoned.addLast(requestId)
+        if (abandoned.size > MAX_PENDING) abandoned.removeFirst()
     }
 
     private fun failure(result: Int?) = NotSent(result?.let(words::rejected) ?: words.unavailable)

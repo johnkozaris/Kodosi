@@ -3,12 +3,6 @@ package com.kodosi.mobile.ui
 import android.content.ContentResolver
 import android.content.res.Configuration
 import android.net.Uri
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.content.consume
 import androidx.compose.foundation.content.contentReceiver
@@ -120,8 +114,6 @@ fun MessageComposer(
         )
     }
     val keys: @Composable () -> Unit = {
-        val fading = fade<Float>()
-        val popping = snappy<Float>()
         val empty by remember(draft, attachments) {
             derivedStateOf { draft.text.isBlank() && attachments?.sendable != true }
         }
@@ -137,14 +129,7 @@ fun MessageComposer(
                 }, enabled = enabled)
             }
             if (mode != TrailingKey.NONE) {
-                AnimatedContent(
-                    mode,
-                    transitionSpec = {
-                        (fadeIn(fading) + scaleIn(popping, initialScale = 0.9f)) togetherWith
-                            (fadeOut(fading) + scaleOut(popping, targetScale = 0.9f))
-                    },
-                    label = "composer key"
-                ) { key ->
+                Popping(mode, from = 0.9f) { key ->
                     when (key) {
                         TrailingKey.STOP -> if (stop != null) KodosiStopKey(stop)
 

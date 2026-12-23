@@ -12,15 +12,11 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ModalBottomSheetProperties
-import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -39,7 +35,6 @@ import com.kodosi.mobile.AppModel
 import com.kodosi.mobile.R
 import com.kodosi.mobile.people.Person
 import com.kodosi.mobile.projects.Project
-import com.kodosi.mobile.runtime.failureOf
 import com.kodosi.mobile.runtime.fields
 import com.kodosi.mobile.ui.ActionIcon
 import com.kodosi.mobile.ui.AgentMark
@@ -64,28 +59,15 @@ import com.kodosi.mobile.ui.ProgressCaption
 import com.kodosi.mobile.ui.ProjectMark
 import com.kodosi.mobile.ui.TileTint
 import com.kodosi.mobile.ui.Unfolding
-import kotlinx.coroutines.launch
+import com.kodosi.mobile.ui.Work
+import com.kodosi.mobile.ui.rememberWork
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SharingSheet(model: AppModel, session: RuntimeSession, dismiss: () -> Unit, addFriend: () -> Unit) {
     val colors = KodosiTheme.colors
-    val scope = rememberCoroutineScope()
-    val sheet = rememberBottomSheetState(
-        initialValue = SheetValue.Hidden,
-        enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded)
-    )
-    var saving by remember { mutableStateOf(false) }
-    val close: () -> Unit = { scope.launch { sheet.hide() }.invokeOnCompletion { dismiss() } }
-    KodosiSheet(
-        onDismissRequest = { if (!saving) dismiss() },
-        sheetState = sheet,
-        sheetGesturesEnabled = !saving,
-        properties = ModalBottomSheetProperties(
-            shouldDismissOnBackPress = !saving,
-            shouldDismissOnClickOutside = !saving
-        )
-    ) {
+    val work = rememberWork()
+    KodosiSheet(dismiss, work.busy) { close ->
         Column(
             Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
                 .padding(start = 20.dp, end = 20.dp, bottom = 20.dp),
@@ -119,10 +101,10 @@ fun SharingSheet(model: AppModel, session: RuntimeSession, dismiss: () -> Unit, 
                         )
                     }
                 }
-                ActionIcon(AppSymbol.CLOSE, R.string.close, close, enabled = !saving)
+                ActionIcon(AppSymbol.CLOSE, R.string.close, close, enabled = !work.busy)
             }
             if (session.isOwner) {
-                OwnerChoices(model, session, saving, { saving = it }, close, addFriend)
+                OwnerChoices(model, session, work, close, addFriend)
             } else {
                 SharedBy(session)
             }
@@ -131,22 +113,15 @@ fun SharingSheet(model: AppModel, session: RuntimeSession, dismiss: () -> Unit, 
 }
 
 @Composable
-private fun OwnerChoices(
-    model: AppModel,
-    live: RuntimeSession,
-    saving: Boolean,
-    setSaving: (Boolean) -> Unit,
-    close: () -> Unit,
-    addFriend: () -> Unit
-) {
+private fun OwnerChoices(model: AppModel, live: RuntimeSession, work: Work, close: () -> Unit, addFriend: () -> Unit) {
     val colors = KodosiTheme.colors
-    val scope = rememberCoroutineScope()
     val projects by model.projects.state.collectAsStateWithLifecycle()
     val people by model.people.state.collectAsStateWithLifecycle()
     val account by model.account.state.collectAsStateWithLifecycle()
-    var failure by remember { mutableStateOf<String?>(null) }
+    // What was sent stays on the screen until the sheet is gone, whatever the session becomes meanwhile.
     var sent by remember { mutableStateOf<RuntimeSession?>(null) }
     val session = sent ?: live
+    val saving = sent != null
     val had = session.sharedWith.toSet()
     var projectId by remember(session.id, session.incarnationId, session.projectId, had) {
         mutableStateOf(session.projectId)
@@ -174,7 +149,7 @@ private fun OwnerChoices(
                     ChoicePill(project.name, selected, enabled = !saving, choose = {
                         projectId = if (selected) null else project.id
                         chosen = had
-                        failure = null
+                        work.forgetFailure()
                     }) { ProjectMark(project.id, 22.dp) }
                 }
             }
@@ -205,7 +180,7 @@ private fun OwnerChoices(
                             selected,
                             { on ->
                                 chosen = if (on) chosen + friend.userId else chosen - friend.userId
-                                failure = null
+                                work.forgetFailure()
                             },
                             modifier = Modifier.alpha(if (blocked) 0.5f else 1f),
                             enabled = !saving && !blocked,
@@ -221,7 +196,7 @@ private fun OwnerChoices(
             }
         }
     }
-    Unfolding(failure) { ErrorNote(it, Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite }) }
+    Unfolding(work.failure) { ErrorNote(it, Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite }) }
     Unfolding(!account.online) { OfflineNote(model.account::retryConnection, Modifier.fillMaxWidth()) }
     KodosiButton(
         if (saving) {
@@ -230,27 +205,23 @@ private fun OwnerChoices(
             saveTitle(projectId, projectChanged, changed, had, chosen, projects.projects, people.friends)
         },
         onClick = {
-            val target = projectId
-            val users = chosen.sorted()
             sent = session
-            setSaving(true)
-            failure = null
-            scope.launch {
-                failure = failureOf(model.words.didNotWork) {
+            work.start {
+                try {
                     if (projectChanged) {
-                        model.sessions.attach(session, target)
+                        model.sessions.attach(session, projectId)
                     } else {
                         model.sessions.act(
                             "session.share",
                             session,
-                            fields("userIds" to users, "expectedUserIds" to had.sorted())
+                            fields("userIds" to chosen.sorted(), "expectedUserIds" to had.sorted())
                         )
                     }
-                    close()
-                    return@launch
+                } catch (failure: Exception) {
+                    sent = null
+                    throw failure
                 }
-                sent = null
-                setSaving(false)
+                close()
             }
         },
         enabled = changed && eligible && account.online && !saving,

@@ -14,10 +14,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ModalBottomSheetProperties
-import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -72,22 +69,10 @@ internal fun ShareSheet(model: AppModel, share: IncomingShare, visible: String?,
         catalog.sessions.filter { it.shareable }.sortedByDescending { it.id == preferred }
     }
     val computers = dosi.computers(account)
-    val close = { if (!share.sending) model.dismissShare(share) }
     val scope = rememberCoroutineScope()
     val files = share.attachments.items
 
-    KodosiSheet(
-        onDismissRequest = close,
-        sheetState = rememberBottomSheetState(
-            initialValue = SheetValue.Hidden,
-            enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded)
-        ),
-        sheetGesturesEnabled = !share.sending,
-        properties = ModalBottomSheetProperties(
-            shouldDismissOnBackPress = !share.sending,
-            shouldDismissOnClickOutside = !share.sending
-        )
-    ) {
+    KodosiSheet({ model.shares.dismiss(share) }, busy = share.sending) { close ->
         val focus = LocalFocusManager.current
         fun choose(target: ShareDestination?) {
             focus.clearFocus()
@@ -190,7 +175,7 @@ internal fun ShareSheet(model: AppModel, share: IncomingShare, visible: String?,
                         else -> Submit(
                             model,
                             share,
-                            ShareAction.Dosi(computer, dosi.snapshot?.conversation?.string("id"))
+                            ShareAction.Dosi(computer, dosi.snapshot?.conversation?.id)
                         )
                     }
                 }
@@ -214,7 +199,7 @@ internal fun ShareSheet(model: AppModel, share: IncomingShare, visible: String?,
 @Composable
 private fun SessionAction(model: AppModel, share: IncomingShare, session: RuntimeSession) {
     if (session.shownFace == SessionFace.TERMINAL) {
-        val terminal = model.visibleTerminal
+        val terminal = model.visits.visible
         if (terminal?.sessionId != session.id ||
             terminal.state.collectAsStateWithLifecycle().value != TerminalConnection.State.Rendered ||
             terminal.showsKeptScreen.collectAsStateWithLifecycle().value ||
@@ -252,21 +237,17 @@ private fun Submit(model: AppModel, share: IncomingShare, action: ShareAction) {
     var confirming by remember { mutableStateOf<ShareAction?>(null) }
     KodosiButton(
         label,
-        { if (share.unconfirmed) confirming = action else model.sendShare(share, action) },
+        { if (share.unconfirmed) confirming = action else model.shares.send(share, action) },
         Modifier.fillMaxWidth(),
         enabled = share.words.text.isNotBlank() || share.attachments.items.isNotEmpty()
     )
     confirming?.let { requested ->
         ConfirmDialog(
-            title = stringResource(R.string.control_uncertain),
-            message = model.words.outcomeUnknown,
-            action = label,
-            dismiss = { confirming = null },
-            confirm = {
-                confirming = null
-                model.sendShare(share, requested)
-            }
-        )
+            stringResource(R.string.control_uncertain),
+            model.words.outcomeUnknown,
+            label,
+            { confirming = null }
+        ) { model.shares.send(share, requested) }
     }
 }
 

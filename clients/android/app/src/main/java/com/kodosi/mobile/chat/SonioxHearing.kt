@@ -14,7 +14,6 @@ import kotlin.math.log10
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -94,12 +93,8 @@ internal class SonioxHearing(
             val samples = ByteBuffer.wrap(data).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer()
             var frames = 0
             while (isActive) {
-                val count = mic.read(data, 0, data.size, AudioRecord.READ_NON_BLOCKING)
-                check(count >= 0)
-                if (count == 0) {
-                    delay(10)
-                    continue
-                }
+                val count = mic.read(data, 0, data.size, AudioRecord.READ_BLOCKING)
+                check(count > 0)
                 check(
                     stream.send(
                         fields(

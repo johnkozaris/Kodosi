@@ -1,5 +1,6 @@
 package com.kodosi.mobile.chat
 
+import androidx.annotation.StringRes
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
@@ -15,10 +16,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -113,9 +111,7 @@ internal fun VoiceLevel(live: Boolean, level: () -> Float, modifier: Modifier = 
 internal fun TalkBubble(talk: ChatTalk, typed: String, type: () -> Unit) {
     val before = typed.trim()
     val shown = (before to talk.words).takeIf { talk.on && (before.isNotEmpty() || !talk.words.isEmpty) }
-    val leaving = remember { mutableStateOf("" to HeardWords()) }
-    SideEffect { if (shown != null) leaving.value = shown }
-    Unfolding(shown != null) { (shown ?: leaving.value).let { (before, words) -> HeardBubble(before, words, type) } }
+    Unfolding(shown) { (before, words) -> HeardBubble(before, words, type) }
 }
 
 @Composable
@@ -158,23 +154,30 @@ private fun HeardBubble(typed: String, words: HeardWords, type: () -> Unit) {
 
 @Composable
 internal fun TalkNoteLine(note: TalkNote?, startTalk: TalkStart, dismiss: () -> Unit) {
-    val leaving = remember { mutableStateOf(note) }
-    SideEffect { if (note != null) leaving.value = note }
     LaunchedEffect(note, startTalk.microphone.granted) {
         if (note == TalkNote.MICROPHONE && startTalk.microphone.granted) dismiss()
     }
-    Unfolding(note != null) { (note ?: leaving.value)?.let { NoteLine(it, startTalk, dismiss) } }
+    Unfolding(note) { NoteLine(it, startTalk, dismiss) }
 }
 
 @Composable
 private fun NoteLine(note: TalkNote, startTalk: TalkStart, dismiss: () -> Unit) {
-    val colors = KodosiTheme.colors
     val explain = note == TalkNote.MICROPHONE && startTalk.microphone.shouldExplain
     val words = when (note) {
         TalkNote.MICROPHONE -> if (explain) R.string.talk_microphone_rationale else R.string.talk_allow_microphone
         TalkNote.UNAVAILABLE -> R.string.talk_unavailable
         TalkNote.FAILED -> R.string.talk_failed
     }
+    if (note != TalkNote.MICROPHONE) return PermissionNote(words, null, dismiss) {}
+    PermissionNote(words, asks = explain, dismiss) {
+        dismiss()
+        if (explain) startTalk() else startTalk.microphone.openSettings()
+    }
+}
+
+/** Says what the system does not allow. [asks] tells whether it can still ask, or only its settings help. */
+@Composable
+internal fun PermissionNote(@StringRes words: Int, asks: Boolean?, dismiss: () -> Unit, allow: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 4.dp)
             .semantics { liveRegion = LiveRegionMode.Polite },
@@ -182,19 +185,13 @@ private fun NoteLine(note: TalkNote, startTalk: TalkStart, dismiss: () -> Unit) 
     ) {
         Text(
             stringResource(words),
+            Modifier.weight(1f),
             style = KodosiType.footnote,
-            color = colors.inkMuted,
-            modifier = Modifier.weight(1f)
+            color = KodosiTheme.colors.inkMuted
         )
-        if (note == TalkNote.MICROPHONE) {
-            KodosiTextButton(onClick = {
-                dismiss()
-                if (explain) {
-                    startTalk()
-                } else {
-                    startTalk.microphone.openSettings()
-                }
-            }) { Text(stringResource(if (explain) R.string.permission_allow else R.string.open_settings)) }
+        if (asks != null) {
+            val label = if (asks) R.string.permission_allow else R.string.open_settings
+            KodosiTextButton(stringResource(label), onClick = allow)
         }
         ActionIcon(AppSymbol.CLOSE, R.string.close, dismiss, face = 24.dp)
     }

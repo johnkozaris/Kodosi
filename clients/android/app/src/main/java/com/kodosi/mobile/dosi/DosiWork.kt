@@ -5,6 +5,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -22,8 +23,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -45,7 +48,6 @@ import com.kodosi.mobile.chat.stepMatch
 import com.kodosi.mobile.chat.trailSummary
 import com.kodosi.mobile.projects.Project
 import com.kodosi.mobile.runtime.string
-import com.kodosi.mobile.runtime.strings
 import com.kodosi.mobile.sessions.RuntimeSession
 import com.kodosi.mobile.sessions.StatusForm
 import com.kodosi.mobile.ui.AgentMark
@@ -60,89 +62,96 @@ import com.kodosi.mobile.ui.Radius
 import com.kodosi.mobile.ui.SelectableWords
 import com.kodosi.mobile.ui.Unfolding
 import com.kodosi.mobile.ui.raised
-import kotlinx.serialization.json.JsonObject
 
-private val DosiItem.words: String
-    get() = (body["words"] as? JsonObject)?.string("step").orEmpty()
+private val DosiBody.Tool.step: String get() = words?.step.orEmpty()
 
-private fun targetSymbol(kind: String?): AppSymbol? = when (kind) {
-    "url" -> AppSymbol.WEB
-    "file" -> AppSymbol.FILE
-    "query" -> AppSymbol.SEARCH
-    "command" -> AppSymbol.PROMPT
-    "terminal", "terminals" -> AppSymbol.TERMINAL
-    "project", "projects" -> AppSymbol.PROJECTS
-    "agent" -> AppSymbol.AGENTS
-    else -> null
-}
+private val DosiTarget.Kind.symbol: AppSymbol?
+    get() = when (this) {
+        DosiTarget.Kind.URL -> AppSymbol.WEB
+        DosiTarget.Kind.FILE -> AppSymbol.FILE
+        DosiTarget.Kind.QUERY -> AppSymbol.SEARCH
+        DosiTarget.Kind.COMMAND -> AppSymbol.PROMPT
+        DosiTarget.Kind.TERMINAL, DosiTarget.Kind.TERMINALS -> AppSymbol.TERMINAL
+        DosiTarget.Kind.PROJECT, DosiTarget.Kind.PROJECTS -> AppSymbol.PROJECTS
+        DosiTarget.Kind.AGENT -> AppSymbol.AGENTS
+        DosiTarget.Kind.TOOL -> null
+    }
 
-private fun DosiItem.toolSymbol(kind: String?): AppSymbol = targetSymbol(kind) ?: when (body.string("action")) {
-    "read" -> AppSymbol.FILE
-    "type" -> AppSymbol.KEYBOARD
-    "start" -> AppSymbol.TERMINAL
-    "interrupt" -> AppSymbol.STOP
-    "close" -> AppSymbol.CLOSE
-    "show" -> AppSymbol.CANVAS
-    "wait" -> AppSymbol.CLOCK
-    "post" -> AppSymbol.CHATS
-    "run" -> AppSymbol.PROMPT
-    "write" -> AppSymbol.COMPOSE
-    "edit" -> AppSymbol.PENCIL
-    "search" -> AppSymbol.SEARCH
-    "fetch" -> AppSymbol.WEB
-    "plan" -> AppSymbol.TASKS
-    "delegate" -> AppSymbol.AGENTS
-    else -> AppSymbol.TOOLS
-}
+private val DosiBody.Tool.symbol: AppSymbol
+    get() = target?.kind?.symbol ?: when (action) {
+        DosiBody.Action.READ -> AppSymbol.FILE
+        DosiBody.Action.TYPE -> AppSymbol.KEYBOARD
+        DosiBody.Action.START -> AppSymbol.TERMINAL
+        DosiBody.Action.INTERRUPT -> AppSymbol.STOP
+        DosiBody.Action.CLOSE -> AppSymbol.CLOSE
+        DosiBody.Action.SHOW -> AppSymbol.CANVAS
+        DosiBody.Action.WAIT -> AppSymbol.CLOCK
+        DosiBody.Action.POST -> AppSymbol.CHATS
+        DosiBody.Action.RUN -> AppSymbol.PROMPT
+        DosiBody.Action.WRITE -> AppSymbol.COMPOSE
+        DosiBody.Action.EDIT -> AppSymbol.PENCIL
+        DosiBody.Action.SEARCH -> AppSymbol.SEARCH
+        DosiBody.Action.FETCH -> AppSymbol.WEB
+        DosiBody.Action.PLAN -> AppSymbol.TASKS
+        DosiBody.Action.DELEGATE -> AppSymbol.AGENTS
+        DosiBody.Action.LOOK, DosiBody.Action.PRESS, DosiBody.Action.OTHER -> AppSymbol.TOOLS
+    }
+
+/** The session or the project that a step names, as long as it is there. */
+private class Named(val session: RuntimeSession?, val project: Project?)
+
+private fun DosiTarget.named(sessions: List<RuntimeSession>, projects: List<Project>) = Named(
+    if (kind == DosiTarget.Kind.TERMINAL) sessions.matchSession(value) else null,
+    if (kind == DosiTarget.Kind.PROJECT) projects.matchProject(value) else null
+)
+
+private val Openable = setOf(
+    DosiTarget.Kind.TERMINAL,
+    DosiTarget.Kind.PROJECT,
+    DosiTarget.Kind.TERMINALS,
+    DosiTarget.Kind.PROJECTS,
+    DosiTarget.Kind.URL
+)
 
 @Composable
 internal fun DosiWork(
     model: AppModel,
-    work: DosiWorkPlan,
-    rowKey: String,
-    items: List<DosiItem>,
+    row: DosiRow.Work,
     findTarget: String?,
     hold: () -> Unit,
     open: (DosiItem) -> Unit,
     onCanvas: (DosiItem) -> Boolean,
-    openTarget: (String, String) -> Unit
+    openTarget: (DosiTarget) -> Unit
 ) {
     val colors = KodosiTheme.colors
-    val parts = rememberTrail(rowKey, hold)
+    val parts = rememberTrail(row.key, hold)
+    val items = row.items
+    val work = row.plan
 
-    val tools = remember(items) { items.filter { it.body.string("kind") == "tool" } }
+    val tools = remember(items) { items.filter { it.body is DosiBody.Tool } }
     val reasoning = remember(items) {
-        items.mapNotNull {
-            if (it.body.string("kind") == "reasoning") {
-                it.body.string("text")?.takeIf(String::isNotBlank)
-            } else {
-                null
-            }
-        }
+        items.mapNotNull { (it.body as? DosiBody.Reasoning)?.text?.takeIf(String::isNotBlank) }
     }
     val decisions = remember(items) {
-        items.filter {
-            it.body.string("kind") == "question" && it.body["answer"]?.toString()?.takeIf { a -> a != "null" } != null
-        }
+        items.mapNotNull { it.body as? DosiBody.Question }.filter { it.answer != null }
     }
-    val fileEdits = remember(items, work) { work.edits.map(items::get) }
+    val fileEdits = remember(items, work) { work.edits.mapNotNull { items[it].body as? DosiBody.Tool } }
     val railItems = remember(items) {
-        items.filter { it.body.string("kind") in setOf("tool", "text", "question") }
+        items.filter { it.body is DosiBody.Tool || it.body is DosiBody.Text || it.body is DosiBody.Question }
     }
-    val touched = remember(items, work) { work.touched.mapNotNull { items[it].targetRef() } }
-    val marks = remember(items, work) { work.marks.mapNotNull { items[it].targetRef() } }
+    val touched = remember(items, work) { work.touched.mapNotNull { (items[it].body as? DosiBody.Tool)?.target } }
+    val marks = remember(items, work) { work.marks.mapNotNull { (items[it].body as? DosiBody.Tool)?.target } }
     val needsCatalog = touched.isNotEmpty() || TrailPart.STEPS in parts
     val sessions = if (needsCatalog) model.sessions.state.collectAsStateWithLifecycle().value.sessions else emptyList()
     val projects = if (needsCatalog) model.projects.state.collectAsStateWithLifecycle().value.projects else emptyList()
 
     val matched = findTarget?.let { target -> items.firstOrNull { it.id == target } }
-    fun found(kind: String) = matched?.takeIf { it.body.string("kind") == kind }?.id
     LaunchedEffect(matched?.id) {
         if (matched == null) return@LaunchedEffect
         parts.find(
-            when (matched.body.string("kind")) {
-                "reasoning" -> TrailPart.THOUGHTS
-                "question" -> TrailPart.DECISIONS
+            when (matched.body) {
+                is DosiBody.Reasoning -> TrailPart.THOUGHTS
+                is DosiBody.Question -> TrailPart.DECISIONS
                 else -> TrailPart.RAIL
             }
         )
@@ -152,9 +161,7 @@ internal fun DosiWork(
         TrailHeader(parts, work.failed, if (work.running) 0L else work.seconds * 1000L) {
             if (marks.isNotEmpty()) {
                 Row(horizontalArrangement = Arrangement.spacedBy((-4).dp)) {
-                    marks.forEach { ref ->
-                        DosiMiniMark(ref, sessions, projects)
-                    }
+                    marks.forEach { DosiMiniMark(it, it.named(sessions, projects)) }
                 }
                 Spacer(Modifier.width(6.dp))
             }
@@ -176,12 +183,12 @@ internal fun DosiWork(
                     TrailChips(
                         parts,
                         work.failed,
-                        failure = { tools.firstOrNull { it.body.string("status") == "failed" }?.id },
+                        failure = { tools.firstOrNull { it.failed }?.id },
                         hasThoughts = reasoning.isNotEmpty(),
                         steps = if (tools.isEmpty()) railItems.size else tools.size
                     ) {
                         touched.forEach { ref ->
-                            DosiTargetChip(ref, sessions, projects) { openTarget(ref.kind, ref.value) }
+                            DosiTargetChip(ref, ref.named(sessions, projects)) { openTarget(ref) }
                         }
                         if (decisions.isNotEmpty()) {
                             TrailChip(
@@ -205,69 +212,36 @@ internal fun DosiWork(
                 }
 
                 if (TrailPart.THOUGHTS in parts && reasoning.isNotEmpty()) {
-                    TrailThoughts(reasoning, found("reasoning"))
+                    TrailThoughts(reasoning, matched?.takeIf { it.body is DosiBody.Reasoning }?.id)
                 }
 
                 if (TrailPart.DECISIONS in parts && decisions.isNotEmpty()) {
-                    Column(
-                        Modifier.fillMaxWidth().stepMatch(found("question"))
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(colors.well)
-                            .padding(10.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        val notAnswered = stringResource(R.string.dosi_not_answered)
-                        decisions.forEach { item ->
-                            val q = item.body.string("question").orEmpty()
-                            val ans = item.body.strings("answer")
+                    TrailWell(Modifier.stepMatch(matched?.takeIf { it.body is DosiBody.Question }?.id)) {
+                        decisions.forEach { asked ->
+                            val answered = !asked.answer.isNullOrEmpty()
                             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Text(q, style = KodosiType.caption, color = colors.inkFaint)
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
-                                ) {
-                                    AppIcon(
-                                        if (ans.isNotEmpty()) AppSymbol.CHECK else AppSymbol.EMPTY,
-                                        Modifier.size(10.dp),
-                                        tint = if (ans.isNotEmpty()) colors.ready else colors.inkFaint
-                                    )
-                                    Text(
-                                        if (ans.isNotEmpty()) ans.joinToString(", ") else notAnswered,
-                                        style = KodosiType.footnote,
-                                        color = colors.ink
-                                    )
-                                }
+                                Text(asked.question, style = KodosiType.caption, color = colors.inkFaint)
+                                WellLine(
+                                    if (answered) AppSymbol.CHECK else AppSymbol.EMPTY,
+                                    if (answered) colors.ready else colors.inkFaint,
+                                    asked.answered(),
+                                    KodosiType.footnote
+                                )
                             }
                         }
                     }
                 }
 
                 if (TrailPart.FILES in parts && fileEdits.isNotEmpty()) {
-                    Column(
-                        Modifier.fillMaxWidth()
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(colors.well)
-                            .padding(10.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        fileEdits.forEach { item ->
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                AppIcon(
-                                    if (item.body.string("action") == "write") AppSymbol.COMPOSE else AppSymbol.PENCIL,
-                                    Modifier.size(11.dp),
-                                    tint = colors.inkFaint
-                                )
-                                Text(
-                                    item.targetRef()?.value ?: item.words,
-                                    style = ChatType.monoCaption,
-                                    color = colors.ink,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.StartEllipsis
-                                )
-                            }
+                    TrailWell {
+                        fileEdits.forEach { edit ->
+                            WellLine(
+                                if (edit.action == DosiBody.Action.WRITE) AppSymbol.COMPOSE else AppSymbol.PENCIL,
+                                colors.inkFaint,
+                                edit.target?.value ?: edit.step,
+                                ChatType.monoCaption,
+                                TextOverflow.StartEllipsis
+                            )
                         }
                     }
                 }
@@ -295,47 +269,71 @@ internal fun DosiWork(
     }
 }
 
+private val DosiItem.failed: Boolean get() = (body as? DosiBody.Tool)?.status == DosiBody.Status.FAILED
+
 @Composable
-private fun DosiMiniMark(ref: DosiTargetRef, sessions: List<RuntimeSession>, projects: List<Project>) {
+private fun DosiBody.Question.answered(): String =
+    answer?.takeIf { it.isNotEmpty() }?.joinToString(", ") ?: stringResource(R.string.dosi_not_answered)
+
+@Composable
+private fun TrailWell(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) = Column(
+    modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(KodosiTheme.colors.well).padding(10.dp),
+    verticalArrangement = Arrangement.spacedBy(5.dp),
+    content = content
+)
+
+@Composable
+private fun WellLine(
+    symbol: AppSymbol,
+    tint: Color,
+    words: String,
+    style: TextStyle,
+    overflow: TextOverflow = TextOverflow.Clip
+) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        AppIcon(symbol, Modifier.size(11.dp), tint = tint)
+        Text(
+            words,
+            style = style,
+            color = KodosiTheme.colors.ink,
+            maxLines = if (overflow == TextOverflow.Clip) Int.MAX_VALUE else 1,
+            overflow = overflow
+        )
+    }
+}
+
+@Composable
+private fun DosiMiniMark(target: DosiTarget, named: Named) {
     val colors = KodosiTheme.colors
     val size = 15.dp
     val shape = RoundedCornerShape(size * 0.3f)
-    val session = if (ref.kind == "terminal") sessions.matchSession(ref.value) else null
-    Box(
-        Modifier.size(size)
-            .border(1.5.dp, colors.surface, shape)
-            .clip(shape),
-        contentAlignment = Alignment.Center
-    ) {
+    Box(Modifier.size(size).border(1.5.dp, colors.surface, shape).clip(shape), contentAlignment = Alignment.Center) {
         when {
-            session != null -> AgentMark(session.agent, size, account = session.programAccount)
+            named.session != null -> AgentMark(named.session.agent, size, account = named.session.programAccount)
 
-            ref.kind == "project" -> ProjectMark(projects.matchProject(ref.value)?.id ?: ref.value, size)
+            target.kind == DosiTarget.Kind.PROJECT -> ProjectMark(named.project?.id ?: target.value, size)
 
             else -> Box(Modifier.size(size).background(colors.lifted), contentAlignment = Alignment.Center) {
-                AppIcon(targetSymbol(ref.kind) ?: AppSymbol.TOOLS, Modifier.size(10.dp), tint = colors.inkMuted)
+                AppIcon(target.kind.symbol ?: AppSymbol.TOOLS, Modifier.size(10.dp), tint = colors.inkMuted)
             }
         }
     }
 }
 
 @Composable
-private fun DosiTargetChip(
-    ref: DosiTargetRef,
-    sessions: List<RuntimeSession>,
-    projects: List<Project>,
-    onClick: () -> Unit
-) {
+private fun DosiTargetChip(target: DosiTarget, named: Named, onClick: () -> Unit) {
     val colors = KodosiTheme.colors
-    val session = if (ref.kind == "terminal") sessions.matchSession(ref.value) else null
-    val project = if (ref.kind == "project") projects.matchProject(ref.value) else null
     TrailChip(
-        session?.name ?: project?.name ?: ref.value,
+        named.session?.name ?: named.project?.name ?: target.value,
         lead = {
             when {
-                session != null -> AgentMark(session.agent, 14.dp, account = session.programAccount)
-                ref.kind == "terminal" -> AppIcon(AppSymbol.TERMINAL, Modifier.size(12.dp), tint = colors.inkMuted)
-                ref.kind == "project" -> ProjectMark(project?.id ?: ref.value, 14.dp)
+                named.session != null ->
+                    AgentMark(named.session.agent, 14.dp, account = named.session.programAccount)
+
+                target.kind == DosiTarget.Kind.TERMINAL ->
+                    AppIcon(AppSymbol.TERMINAL, Modifier.size(12.dp), tint = colors.inkMuted)
+
+                target.kind == DosiTarget.Kind.PROJECT -> ProjectMark(named.project?.id ?: target.value, 14.dp)
             }
         },
         extra = { AppIcon(AppSymbol.OPEN, Modifier.size(10.dp), tint = colors.inkFaint) },
@@ -355,110 +353,83 @@ private fun DosiStepLine(
     onCanvas: (DosiItem) -> Boolean
 ) {
     val colors = KodosiTheme.colors
-    val kind = item.body.string("kind")
-    when (kind) {
-        "tool" -> {
-            val status = item.body.string("status")
-            val output = item.body.string("output")?.takeIf(String::isNotBlank)
-            val ref = item.targetRef()
-            val canOpen =
-                onCanvas(item) || ref?.kind in setOf("terminal", "project", "terminals", "projects", "url")
-            TrailStep(
-                item.id,
-                item.words,
-                ChatType.monoCaption,
-                lit = status == "running",
-                hold = hold,
-                badge = { DosiRailBadge(item, ref, status == "failed", sessions, projects) },
-                failed = status == "failed",
-                match = item.id.takeIf { found },
-                reveal = item.id.takeIf { showAttention || found },
-                state = { if (status == "running") KodosiSpinner(Modifier.size(12.dp)) },
-                place = ref?.value.orEmpty().ifBlank { item.words },
-                open = if (canOpen) {
-                    { open(item) }
-                } else {
-                    null
-                },
-                details = output?.let { words ->
-                    {
-                        Box(
-                            Modifier.fillMaxWidth()
-                                .padding(start = 32.dp, bottom = 6.dp)
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(colors.well)
-                                .padding(10.dp)
-                        ) {
-                            SelectableWords(words)
-                        }
-                    }
-                }
-            )
-        }
+    val match = item.id.takeIf { found }
+    when (val body = item.body) {
+        is DosiBody.Tool -> TrailStep(
+            item.id,
+            body.step,
+            ChatType.monoCaption,
+            lit = body.live,
+            hold = hold,
+            badge = { DosiRailBadge(body, body.target?.named(sessions, projects)) },
+            failed = item.failed,
+            match = match,
+            reveal = item.id.takeIf { showAttention || found },
+            state = { if (body.live) KodosiSpinner(Modifier.size(12.dp)) },
+            place = body.target?.value.orEmpty().ifBlank { body.step },
+            open = { open(item) }.takeIf { onCanvas(item) || body.target?.kind in Openable },
+            details = body.output?.takeIf(String::isNotBlank)?.let { words ->
+                { TrailWell(Modifier.padding(start = 32.dp, bottom = 6.dp)) { SelectableWords(words) } }
+            }
+        )
 
-        "text" -> {
-            val words = item.body.string("text").orEmpty()
-            if (words.isNotBlank()) {
-                SelectionContainer {
-                    Text(
-                        words,
-                        style = KodosiType.footnote,
-                        color = colors.inkMuted,
-                        modifier = Modifier.padding(start = 32.dp, top = 4.dp, bottom = 4.dp)
-                            .stepMatch(item.id.takeIf { found })
-                    )
-                }
+        is DosiBody.Text -> if (body.text.isNotBlank()) {
+            SelectionContainer {
+                Text(
+                    body.text,
+                    style = KodosiType.footnote,
+                    color = colors.inkMuted,
+                    modifier = Modifier.padding(start = 32.dp, top = 4.dp, bottom = 4.dp).stepMatch(match)
+                )
             }
         }
 
-        "question" -> {
-            val q = item.body.string("question").orEmpty()
-            val ans = item.body.strings("answer")
-            val notAnswered = stringResource(R.string.dosi_not_answered)
+        is DosiBody.Question ->
             Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
-                RailBadge(if (ans.isNotEmpty()) AppSymbol.CHECK else AppSymbol.EMPTY)
+                RailBadge(if (body.answer.isNullOrEmpty()) AppSymbol.EMPTY else AppSymbol.CHECK)
                 Spacer(Modifier.width(8.dp))
                 Text(
-                    "$q → ${if (ans.isNotEmpty()) ans.joinToString(", ") else notAnswered}",
+                    "${body.question} → ${body.answered()}",
                     style = KodosiType.footnote,
                     color = colors.inkMuted,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
             }
-        }
+
+        is DosiBody.Person, is DosiBody.Reasoning, is DosiBody.Notice -> Unit
     }
 }
 
 @Composable
-private fun DosiRailBadge(
-    item: DosiItem,
-    ref: DosiTargetRef?,
-    failed: Boolean,
-    sessions: List<RuntimeSession>,
-    projects: List<Project>
-) {
-    val session = if (!failed && ref?.kind == "terminal") sessions.matchSession(ref.value) else null
-    val project = if (!failed && ref?.kind == "project") projects.matchProject(ref.value) else null
+private fun DosiRailBadge(tool: DosiBody.Tool, named: Named?) {
+    val failed = tool.status == DosiBody.Status.FAILED
+    val session = named?.session
+    val project = named?.project
     when {
+        failed -> RailBadge(tool.symbol, StatusForm.FAILED)
         session != null -> RailBadge { AgentMark(session.agent, 20.dp, account = session.programAccount) }
         project != null -> RailBadge { ProjectMark(project.id, 20.dp) }
-        else -> RailBadge(item.toolSymbol(ref?.kind), StatusForm.FAILED.takeIf { failed })
+        else -> RailBadge(tool.symbol)
     }
 }
 
 @Composable
-internal fun DosiNoticeView(tone: String, text: String?) {
+internal fun DosiNoticeView(notice: DosiBody.Notice) {
     val colors = KodosiTheme.colors
+    val tone = notice.tone
+    val text = notice.text
     when (tone) {
-        "stopped", "fresh" -> {
+        DosiBody.Tone.STOPPED, DosiBody.Tone.FRESH -> {
             val shape = RoundedCornerShape(50)
             Box(
                 Modifier.raised(colors, shape, fill = colors.raised)
                     .padding(horizontal = 10.dp, vertical = 4.dp)
             ) {
                 Text(
-                    stringResource(if (tone == "fresh") R.string.dosi_fresh_start else R.string.chat_stopped),
+                    stringResource(
+                        if (tone == DosiBody.Tone.FRESH) R.string.dosi_fresh_start else R.string.chat_stopped
+                    ),
                     style = ChatType.monoCaption,
                     color = colors.inkFaint
                 )
@@ -477,7 +448,7 @@ internal fun DosiNoticeView(tone: String, text: String?) {
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     AppIcon(
-                        if (tone == "signIn") AppSymbol.KEY else AppSymbol.WARNING,
+                        if (tone == DosiBody.Tone.SIGNIN) AppSymbol.KEY else AppSymbol.WARNING,
                         Modifier.size(14.dp),
                         tint = colors.caution,
                         solid = true
@@ -485,8 +456,8 @@ internal fun DosiNoticeView(tone: String, text: String?) {
                     // An unsent message has no other title than its reason.
                     Text(
                         when (tone) {
-                            "unsent" -> text.orEmpty()
-                            "signIn" -> stringResource(R.string.dosi_sign_in)
+                            DosiBody.Tone.UNSENT -> text.orEmpty()
+                            DosiBody.Tone.SIGNIN -> stringResource(R.string.dosi_sign_in)
                             else -> stringResource(R.string.dosi_stopped)
                         },
                         style = KodosiType.subhead,
@@ -494,7 +465,7 @@ internal fun DosiNoticeView(tone: String, text: String?) {
                         color = colors.ink
                     )
                 }
-                if (tone != "unsent" && !text.isNullOrBlank()) {
+                if (tone != DosiBody.Tone.UNSENT && !text.isNullOrBlank()) {
                     SelectableWords(text)
                 }
             }

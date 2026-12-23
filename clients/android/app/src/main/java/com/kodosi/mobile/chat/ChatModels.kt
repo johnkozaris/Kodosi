@@ -144,19 +144,7 @@ sealed interface ChatChange {
 }
 
 @Serializable
-enum class ChatState {
-    @SerialName("away")
-    AWAY,
-
-    @SerialName("idle")
-    IDLE,
-
-    @SerialName("working")
-    WORKING,
-
-    @SerialName("asking")
-    ASKING
-}
+enum class ChatState { AWAY, IDLE, WORKING, ASKING }
 
 @Serializable
 data class ChatClip(val head: Int, val tail: Int, val separator: String)
@@ -252,19 +240,7 @@ sealed interface ChatBody {
 }
 
 @Serializable
-enum class TurnEnd {
-    @SerialName("done")
-    DONE,
-
-    @SerialName("stopped")
-    STOPPED,
-
-    @SerialName("failed")
-    FAILED,
-
-    @SerialName("refused")
-    REFUSED
-}
+enum class TurnEnd { DONE, STOPPED, FAILED, REFUSED }
 
 @Serializable
 @JsonClassDiscriminator("kind")
@@ -312,62 +288,16 @@ internal val ChatTool.liveText: String?
     }
 
 @Serializable
-enum class ChatToolKind {
-    @SerialName("command")
-    COMMAND,
-
-    @SerialName("read")
-    READ,
-
-    @SerialName("edit")
-    EDIT,
-
-    @SerialName("write")
-    WRITE,
-
-    @SerialName("search")
-    SEARCH,
-
-    @SerialName("web")
-    WEB,
-
-    @SerialName("agent")
-    AGENT,
-
-    @SerialName("skill")
-    SKILL,
-
-    @SerialName("question")
-    QUESTION,
-
-    @SerialName("plan")
-    PLAN,
-
-    @SerialName("other")
-    OTHER
-}
+enum class ChatToolKind { COMMAND, READ, EDIT, WRITE, SEARCH, WEB, AGENT, SKILL, QUESTION, PLAN, OTHER }
 
 @Serializable
 enum class ChatToolState {
-    @SerialName("preparing")
     PREPARING,
-
-    @SerialName("asking")
     ASKING,
-
-    @SerialName("running")
     RUNNING,
-
-    @SerialName("done")
     DONE,
-
-    @SerialName("failed")
     FAILED,
-
-    @SerialName("denied")
     DENIED,
-
-    @SerialName("stopped")
     STOPPED;
 
     val isOpen: Boolean get() = this == PREPARING || this == ASKING || this == RUNNING
@@ -452,16 +382,7 @@ data class ChatStep(val kind: ChatToolKind, val target: String = "")
 data class ChangeLine(val sign: ChangeSign, val text: String)
 
 @Serializable
-enum class ChangeSign {
-    @SerialName("same")
-    SAME,
-
-    @SerialName("added")
-    ADDED,
-
-    @SerialName("removed")
-    REMOVED
-}
+enum class ChangeSign { SAME, ADDED, REMOVED }
 
 @Serializable
 data class ChatQueued(
@@ -479,13 +400,7 @@ data class ChatQueued(
 )
 
 @Serializable
-enum class ChatGiven {
-    @SerialName("step")
-    STEP,
-
-    @SerialName("turn")
-    TURN
-}
+enum class ChatGiven { STEP, TURN }
 
 @Serializable
 data class ChatPicture(val name: String = "", val width: Int = 0, val height: Int = 0)
@@ -504,16 +419,7 @@ data class ChatCommand(
 )
 
 @Serializable
-enum class ChatControl {
-    @SerialName("model")
-    MODEL,
-
-    @SerialName("usage")
-    USAGE,
-
-    @SerialName("settings")
-    SETTINGS
-}
+enum class ChatControl { MODEL, USAGE, SETTINGS }
 
 @Serializable
 data class ChatSetting(
@@ -528,19 +434,7 @@ data class ChatSetting(
 )
 
 @Serializable
-enum class ChatSettingKind {
-    @SerialName("toggle")
-    TOGGLE,
-
-    @SerialName("choice")
-    CHOICE,
-
-    @SerialName("text")
-    TEXT,
-
-    @SerialName("number")
-    NUMBER
-}
+enum class ChatSettingKind { TOGGLE, CHOICE, TEXT, NUMBER }
 
 @Serializable
 data class ChatPerson(val id: String, val name: String)
@@ -555,16 +449,7 @@ data class ChatMention(val name: String, val agent: String = "")
 data class ChatTask(val text: String, val state: TaskState)
 
 @Serializable
-enum class TaskState {
-    @SerialName("pending")
-    PENDING,
-
-    @SerialName("working")
-    WORKING,
-
-    @SerialName("done")
-    DONE
-}
+enum class TaskState { PENDING, WORKING, DONE }
 
 @Serializable
 data class ChatFacts(
@@ -610,16 +495,7 @@ data class UsageLimit(
 }
 
 @Serializable
-enum class UsageLevel {
-    @SerialName("normal")
-    NORMAL,
-
-    @SerialName("near")
-    NEAR,
-
-    @SerialName("reached")
-    REACHED
-}
+enum class UsageLevel { NORMAL, NEAR, REACHED }
 
 @Serializable
 data class ChatQuestion(
@@ -657,28 +533,7 @@ sealed interface AskBody {
 }
 
 @Serializable
-enum class PlanChoice {
-    @SerialName("go")
-    GO,
-
-    @SerialName("ask")
-    ASK,
-
-    @SerialName("edits")
-    EDITS,
-
-    @SerialName("auto")
-    AUTO,
-
-    @SerialName("alone")
-    ALONE,
-
-    @SerialName("helpers")
-    HELPERS,
-
-    @SerialName("leave")
-    LEAVE
-}
+enum class PlanChoice { GO, ASK, EDITS, AUTO, ALONE, HELPERS, LEAVE }
 
 @Serializable
 @JsonClassDiscriminator("kind")
@@ -695,22 +550,4 @@ sealed interface AskAlways {
 }
 
 @Serializable
-enum class ChatMode {
-    @SerialName("ask")
-    ASK,
-
-    @SerialName("edits")
-    EDITS,
-
-    @SerialName("plan")
-    PLAN,
-
-    @SerialName("auto")
-    AUTO,
-
-    @SerialName("rules")
-    RULES,
-
-    @SerialName("unrestricted")
-    UNRESTRICTED
-}
+enum class ChatMode { ASK, EDITS, PLAN, AUTO, RULES, UNRESTRICTED }

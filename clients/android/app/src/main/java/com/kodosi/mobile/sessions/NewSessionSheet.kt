@@ -1,11 +1,6 @@
 package com.kodosi.mobile.sessions
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -24,28 +19,18 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
-import androidx.compose.foundation.text.input.rememberTextFieldState
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ModalBottomSheetProperties
-import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -56,12 +41,13 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kodosi.mobile.AppModel
 import com.kodosi.mobile.R
+import com.kodosi.mobile.account.AccountState
+import com.kodosi.mobile.account.Device
+import com.kodosi.mobile.chat.UsageRing
+import com.kodosi.mobile.chat.tint
 import com.kodosi.mobile.chat.usageWindow
 import com.kodosi.mobile.machines.computerSymbol
 import com.kodosi.mobile.projects.ProjectStore
-import com.kodosi.mobile.runtime.failureOf
-import com.kodosi.mobile.runtime.number
-import com.kodosi.mobile.runtime.objects
 import com.kodosi.mobile.runtime.string
 import com.kodosi.mobile.ui.ActionIcon
 import com.kodosi.mobile.ui.AgentMark
@@ -71,6 +57,7 @@ import com.kodosi.mobile.ui.ButtonSize
 import com.kodosi.mobile.ui.ChoicePill
 import com.kodosi.mobile.ui.EmptyState
 import com.kodosi.mobile.ui.ErrorNote
+import com.kodosi.mobile.ui.Fading
 import com.kodosi.mobile.ui.IconTile
 import com.kodosi.mobile.ui.KodosiButton
 import com.kodosi.mobile.ui.KodosiSheet
@@ -80,20 +67,20 @@ import com.kodosi.mobile.ui.KodosiType
 import com.kodosi.mobile.ui.ListButton
 import com.kodosi.mobile.ui.ListGroup
 import com.kodosi.mobile.ui.ListLine
+import com.kodosi.mobile.ui.Loading
 import com.kodosi.mobile.ui.MenuPicker
 import com.kodosi.mobile.ui.ProgressCaption
 import com.kodosi.mobile.ui.Radius
 import com.kodosi.mobile.ui.RowArrow
-import com.kodosi.mobile.ui.SwitchRow
 import com.kodosi.mobile.ui.TileTint
+import com.kodosi.mobile.ui.Work
 import com.kodosi.mobile.ui.compactIme
-import com.kodosi.mobile.ui.fade
-import com.kodosi.mobile.ui.rememberLocalNetworkGate
+import com.kodosi.mobile.ui.percentWords
+import com.kodosi.mobile.ui.rememberLoading
+import com.kodosi.mobile.ui.rememberWakeGate
+import com.kodosi.mobile.ui.rememberWork
 import com.kodosi.mobile.ui.terminalTile
 import com.kodosi.mobile.ui.tint
-import java.text.NumberFormat
-import kotlinx.coroutines.launch
-import kotlinx.serialization.json.JsonObject
 
 data class NewSessionRequest(
     val computer: String? = null,
@@ -102,111 +89,73 @@ data class NewSessionRequest(
     val chatOnly: Boolean = false
 )
 
+/** What a person has chosen for a new session so far. */
+@Stable
+private class NewSession(request: NewSessionRequest) {
+    val chatOnly = request.chatOnly
+    var computer by mutableStateOf(request.computer)
+    var project by mutableStateOf(request.project)
+    var folders by mutableStateOf(
+        if (request.computer != null &&
+            request.folder != null
+        ) {
+            mapOf(request.computer to request.folder)
+        } else {
+            emptyMap()
+        }
+    )
+    val prompt = TextFieldState()
+}
+
 private enum class FolderPage { RECENTS, BROWSE }
 
-private enum class LaunchStep { OFFLINE, NO_COMPUTER, FOLDERS, PROGRAMS }
+private sealed interface LaunchStep {
+    data object Offline : LaunchStep
 
-@OptIn(ExperimentalMaterial3Api::class)
+    data object NoComputer : LaunchStep
+
+    data class Away(val computer: String) : LaunchStep
+
+    data class Folders(val launcher: Launcher) : LaunchStep
+
+    data class Programs(val launcher: Launcher) : LaunchStep
+}
+
 @Composable
 fun NewSessionSheet(model: AppModel, request: NewSessionRequest, dismiss: () -> Unit, started: (String) -> Unit) {
-    val colors = KodosiTheme.colors
-    val wakeGate = rememberLocalNetworkGate(
-        model.preferences,
-        R.string.local_network_wake_title,
-        R.string.local_network_wake_reason,
-        rememberDecline = false
-    )
     val account by model.account.state.collectAsStateWithLifecycle()
-    val catalog by model.sessions.state.collectAsStateWithLifecycle()
-    var projectId by rememberSaveable(request.project) { mutableStateOf(request.project) }
-    val computers = account.computers
-    fun defaultComputer(): String? {
-        val last = model.preferences.launchComputer
-        return computers.firstOrNull { it.deviceId == last }?.deviceId ?: computers.firstOrNull()?.deviceId
+    val draft = remember(request) { NewSession(request) }
+    val last = model.preferences.launchComputer
+    SideEffect(account.computers) {
+        val online = account.computers.map { it.deviceId }
+        if (draft.computer == null) draft.computer = last.takeIf { it in online } ?: online.firstOrNull()
     }
-    var computer by rememberSaveable(request.computer) { mutableStateOf(request.computer ?: defaultComputer()) }
-    LaunchedEffect(computers) {
-        if (computer == null) computer = defaultComputer()
-    }
-    val chosen = computers.firstOrNull { it.deviceId == computer }
+    val chosen = account.computers.firstOrNull { it.deviceId == draft.computer }
     val launcher = chosen?.let { model.launcher(it.deviceId) }
-    val state = launcher?.state?.collectAsStateWithLifecycle()?.value
-    val selected = state?.agent?.takeIf { account.online }
-    val picker = rememberAgentModels(launcher, selected, model.words.didNotWork, launching = true)
-    val prompt = rememberTextFieldState()
-    var folders by rememberSaveable(request.computer, request.folder) {
-        mutableStateOf(
-            if (request.computer != null && request.folder != null) {
-                mapOf(request.computer to request.folder)
-            } else {
-                emptyMap()
-            }
-        )
-    }
-    val folder = chosen?.deviceId?.let { id ->
-        folders[id] ?: model.preferences.launchFolder(id) ?: state?.folders?.recent?.firstOrNull()
-    }
-    var folderPage by remember(chosen?.deviceId) { mutableStateOf<FolderPage?>(null) }
-    val browsing = folderPage != null
-    val hasRecents = !state?.folders?.recent.isNullOrEmpty()
-    val showRecents = folderPage == FolderPage.RECENTS && hasRecents
-    fun back() {
-        folderPage = if (!showRecents && hasRecents) FolderPage.RECENTS else null
-    }
-    var busy by remember { mutableStateOf(false) }
-    var failure by remember { mutableStateOf<String?>(null) }
-    var attempt by remember { mutableIntStateOf(0) }
-    val scope = rememberCoroutineScope()
-    val fading = fade<Float>()
-    val computerPicker: @Composable () -> Unit = {
-        val id = computer.orEmpty()
-        val label = chosen?.label
-            ?: account.otherDevice(id)?.let { stringResource(R.string.computer_offline, it.label) }
-            ?: stringResource(R.string.offline)
-        val options = buildList {
-            if (chosen == null) add(id to label)
-            computers.forEach { add(it.deviceId to it.label) }
-            account.asleep.forEach { device ->
-                val waking = account.power[device.deviceId]?.waking == true
-                val name = if (waking) R.string.waking_named else R.string.wake_named
-                add(WAKE + device.deviceId to stringResource(name, device.label))
-            }
-        }
-        MenuPicker(
-            stringResource(R.string.computer),
-            label,
-            options,
-            leading = { IconTile(computerSymbol(account.power[id]?.system), TileTint.graphite) },
-            enabled = !busy
-        ) { picked ->
-            val sleeper = picked.removePrefix(WAKE)
-            if (sleeper == picked) {
-                computer = picked
-            } else if (account.power[sleeper]?.waking != true) {
-                wakeGate.run { model.account.wakeComputer(sleeper) }
-            }
-        }
-    }
-    LaunchedEffect(launcher, attempt, account.online) {
-        if (launcher == null || !account.online) return@LaunchedEffect
-        failure = null
-        failureOf(model.words.didNotWork) {
+    val loading = rememberLoading(launcher, account.online) {
+        if (launcher != null && account.online) {
             launcher.agents(force = true)
             launcher.folders()
             launcher.usage()
-        }?.let { failure = it }
+        }
     }
-    KodosiSheet(
-        onDismissRequest = { if (!busy) dismiss() },
-        sheetState = rememberBottomSheetState(
-            initialValue = SheetValue.Hidden,
-            enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded)
-        ),
-        sheetGesturesEnabled = !busy,
-        properties = ModalBottomSheetProperties(shouldDismissOnBackPress = !busy, shouldDismissOnClickOutside = !busy)
-    ) {
-        BackHandler(enabled = browsing, onBack = ::back)
-        val short = compactIme()
+    val work = rememberWork()
+    val wakeGate = rememberWakeGate(model.preferences)
+    val wake: (String) -> Unit = { wakeGate { model.account.wakeComputer(it) } }
+    val recent = launcher?.state?.collectAsStateWithLifecycle()?.value?.folders?.recent
+    var opened by remember(launcher) { mutableStateOf<FolderPage?>(null) }
+    val page = if (opened == FolderPage.RECENTS && recent?.isEmpty() == true) FolderPage.BROWSE else opened
+    fun back() {
+        opened = FolderPage.RECENTS.takeIf { page == FolderPage.BROWSE && !recent.isNullOrEmpty() }
+    }
+    val short = compactIme()
+    val step = when {
+        !account.online -> LaunchStep.Offline
+        launcher != null -> if (page == null) LaunchStep.Programs(launcher) else LaunchStep.Folders(launcher)
+        else -> draft.computer?.let(LaunchStep::Away) ?: LaunchStep.NoComputer
+    }
+    KodosiSheet(dismiss, work.busy) { close ->
+        BackHandler(page != null, ::back)
         Column(Modifier.fillMaxWidth().imePadding().fillMaxHeight(0.94f)) {
             if (!short) {
                 Row(
@@ -214,48 +163,22 @@ fun NewSessionSheet(model: AppModel, request: NewSessionRequest, dismiss: () -> 
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    AnimatedContent(
-                        browsing,
-                        Modifier.weight(1f),
-                        transitionSpec = { (fadeIn(fading) togetherWith fadeOut(fading)).using(null) },
-                        contentAlignment = Alignment.CenterStart,
-                        label = "title"
-                    ) { folders ->
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            if (folders) ActionIcon(AppSymbol.BACK, R.string.back, ::back)
-                            Text(
-                                when {
-                                    !folders -> stringResource(R.string.new_session)
-                                    showRecents -> stringResource(R.string.recent_folders)
-                                    else -> chosen?.label ?: stringResource(R.string.folder)
-                                },
-                                style = KodosiType.title,
-                                color = colors.ink,
-                                maxLines = 1,
-                                overflow = TextOverflow.MiddleEllipsis
-                            )
-                        }
+                    Fading(page, Modifier.weight(1f), Alignment.CenterStart, key = { it != null }) { shown ->
+                        SheetTitle(
+                            when (shown) {
+                                null -> stringResource(R.string.new_session)
+                                FolderPage.RECENTS -> stringResource(R.string.recent_folders)
+                                FolderPage.BROWSE -> chosen?.label ?: stringResource(R.string.folder)
+                            },
+                            ::back.takeIf { shown != null }
+                        )
                     }
-                    KodosiTextButton(onClick = dismiss, enabled = !busy) { Text(stringResource(R.string.cancel)) }
+                    KodosiTextButton(stringResource(R.string.cancel), enabled = !work.busy, onClick = close)
                 }
             }
-            val step = when {
-                !account.online -> LaunchStep.OFFLINE
-                chosen == null || launcher == null || state == null -> LaunchStep.NO_COMPUTER
-                browsing -> LaunchStep.FOLDERS
-                else -> LaunchStep.PROGRAMS
-            }
-            AnimatedContent(
-                step,
-                Modifier.weight(1f),
-                transitionSpec = { (fadeIn(fading) togetherWith fadeOut(fading)).using(null) },
-                label = "step"
-            ) { shown ->
-                when {
-                    shown == LaunchStep.OFFLINE -> EmptyState(
+            Fading(step, Modifier.weight(1f), key = { it::class }) { shown ->
+                when (shown) {
+                    LaunchStep.Offline -> EmptyState(
                         stringResource(R.string.offline),
                         stringResource(R.string.session_opens_when_connection_back),
                         AppSymbol.COMPUTER
@@ -263,198 +186,262 @@ fun NewSessionSheet(model: AppModel, request: NewSessionRequest, dismiss: () -> 
                         KodosiButton(stringResource(R.string.try_again), onClick = model.account::retryConnection)
                     }
 
-                    shown == LaunchStep.NO_COMPUTER && computer != null ->
-                        Box(Modifier.fillMaxSize().padding(20.dp)) { ListGroup { computerPicker() } }
-
-                    shown == LaunchStep.NO_COMPUTER || chosen == null || launcher == null || state == null ->
-                        EmptyState(
-                            stringResource(R.string.no_computer),
-                            stringResource(R.string.no_computer_message),
-                            AppSymbol.COMPUTER
-                        ) {
-                            account.asleep.forEach { device ->
-                                val waking = account.power[device.deviceId]?.waking == true
-                                KodosiButton(
-                                    stringResource(
-                                        if (waking) R.string.waking_named else R.string.wake_named,
-                                        device.label
-                                    ),
-                                    onClick = { wakeGate.run { model.account.wakeComputer(device.deviceId) } },
-                                    kind = ButtonKind.SECONDARY,
-                                    enabled = !waking
-                                )
-                            }
-                        }
-
-                    shown == LaunchStep.FOLDERS -> {
-                        val places = state.folders
-                        if (places != null) {
-                            FolderChoices(
-                                places = places,
-                                recent = showRecents,
-                                selected = folder,
-                                browse = { folderPage = FolderPage.BROWSE },
-                                open = launcher::folders
-                            ) {
-                                folders = folders + (launcher.computer to it)
-                                folderPage = null
-                            }
-                        } else if (failure != null) {
-                            ErrorNote(failure.orEmpty(), Modifier.padding(20.dp)) {
-                                KodosiTextButton({ attempt++ }) { Text(stringResource(R.string.try_again)) }
-                            }
-                        } else {
-                            ProgressCaption(stringResource(R.string.loading), Modifier.padding(20.dp))
+                    LaunchStep.NoComputer -> EmptyState(
+                        stringResource(R.string.no_computer),
+                        stringResource(R.string.no_computer_message),
+                        AppSymbol.COMPUTER
+                    ) {
+                        account.asleep.forEach { device ->
+                            KodosiButton(
+                                wakeName(account, device),
+                                onClick = { wake(device.deviceId) },
+                                kind = ButtonKind.SECONDARY,
+                                enabled = account.power[device.deviceId]?.waking != true
+                            )
                         }
                     }
 
-                    else -> Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Bottom) {
-                        val programs = if (request.chatOnly) state.agents.filter { it.chat } else state.agents
-                        val agent = programs.firstOrNull { it.agent == state.agent }
-                        val focus = LocalFocusManager.current
-                        val choices = if (short) Modifier.height(0.dp) else Modifier.weight(1f)
-                        LazyColumn(
-                            choices.fillMaxWidth().padding(horizontal = 20.dp),
-                            verticalArrangement = Arrangement.spacedBy(18.dp)
-                        ) {
-                            item {
-                                FlowRow(
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                                ) {
-                                    if (!request.chatOnly) {
-                                        ProgramChoice(
-                                            AgentKind.SHELL,
-                                            state.agent == null,
-                                            enabled = state.loaded && !busy
-                                        ) {
-                                            scope.launch { model.runAction { launcher.chooseAgent(null) } }
-                                        }
-                                    }
-                                    programs.forEach { entry ->
-                                        ProgramChoice(
-                                            AgentKind.of(entry.agent),
-                                            entry.agent == state.agent,
-                                            enabled = !busy
-                                        ) {
-                                            scope.launch { model.runAction { launcher.chooseAgent(entry.agent) } }
-                                        }
-                                    }
-                                }
-                            }
-                            if ((!state.loaded || (agent != null && picker.loading)) && failure == null) {
-                                item { ProgressCaption(stringResource(R.string.loading)) }
-                            } else if (request.chatOnly && programs.isEmpty() && failure == null) {
-                                item { ErrorNote(stringResource(R.string.no_chat_agents)) }
-                            }
-                            item {
-                                ListGroup {
-                                    computerPicker()
-                                    ListButton(onClick = {
-                                        focus.clearFocus()
-                                        folderPage = if (state.folders?.recent?.isEmpty() == true) {
-                                            FolderPage.BROWSE
-                                        } else {
-                                            FolderPage.RECENTS
-                                        }
-                                    }, enabled = !busy) {
-                                        ListLine(
-                                            stringResource(R.string.folder),
-                                            subtitle = folder?.let { state.folders?.shown(it) ?: it } ?: "~",
-                                            leading = { IconTile(AppSymbol.FOLDER, TileTint.teal) }
-                                        ) {
-                                            RowArrow()
-                                        }
-                                    }
-                                    ProjectRow(model.projects, projectId, !busy) { projectId = it }
-                                    if (agent != null) {
-                                        LauncherOptions(launcher, state, picker, model, !busy, request.chatOnly)
-                                    }
-                                }
-                            }
-                            (failure ?: picker.failure)?.let { error ->
-                                item {
-                                    Column {
-                                        ErrorNote(error)
-                                        KodosiTextButton(onClick = {
-                                            if (failure == null) picker.retry() else attempt++
-                                        }) {
-                                            Text(stringResource(R.string.try_again))
-                                        }
-                                    }
-                                }
-                            }
+                    is LaunchStep.Away -> Box(Modifier.fillMaxSize().padding(20.dp)) {
+                        ListGroup {
+                            ComputerPicker(account, shown.computer, !work.busy, wake) { draft.computer = it }
                         }
-                        val startTitle = when {
-                            agent != null -> stringResource(R.string.start_agent, agentLabel(AgentKind.of(agent.agent)))
-                            request.chatOnly -> stringResource(R.string.new_session)
-                            else -> stringResource(R.string.open_terminal)
+                    }
+
+                    is LaunchStep.Folders -> FolderStep(
+                        shown.launcher,
+                        page == FolderPage.RECENTS,
+                        launchFolder(model, draft, shown.launcher),
+                        loading,
+                        browse = { opened = FolderPage.BROWSE }
+                    ) {
+                        draft.folders += shown.launcher.computer to it
+                        opened = null
+                    }
+
+                    is LaunchStep.Programs -> ProgramStep(
+                        model,
+                        draft,
+                        shown.launcher,
+                        loading,
+                        work,
+                        short,
+                        openFolders = { opened = FolderPage.RECENTS },
+                        computer = {
+                            ComputerPicker(account, shown.launcher.computer, !work.busy, wake) { draft.computer = it }
                         }
-                        fun begin() {
-                            if (busy) return
-                            val epoch = model.commands.accountEpoch
-                            focus.clearFocus()
-                            busy = true
-                            failure = null
-                            scope.launch {
-                                failureOf(model.words.didNotWork) {
-                                    val current = model.account.state.value
-                                    if (!current.isReady || !current.online || model.commands.accountEpoch != epoch ||
-                                        computer != launcher.computer || launcher.computer !in current.onlineHosts ||
-                                        current.otherDevice(launcher.computer) == null ||
-                                        launcher.state.value.agent != state.agent
-                                    ) {
-                                        return@failureOf
-                                    }
-                                    launcher.start(
-                                        folder,
-                                        prompt.text.toString(),
-                                        projectId,
-                                        request.chatOnly
-                                    )?.let { id ->
-                                        model.preferences.launched(launcher.computer, folder)
-                                        dismiss()
-                                        started(id)
-                                    }
-                                }?.let { failure = it }
-                                busy = false
-                            }
+                    ) { id ->
+                        dismiss()
+                        started(id)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SheetTitle(title: String, back: (() -> Unit)?) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        if (back != null) ActionIcon(AppSymbol.BACK, R.string.back, back)
+        Text(
+            title,
+            style = KodosiType.title,
+            color = KodosiTheme.colors.ink,
+            maxLines = 1,
+            overflow = TextOverflow.MiddleEllipsis
+        )
+    }
+}
+
+@Composable
+private fun launchFolder(model: AppModel, draft: NewSession, launcher: Launcher): String? {
+    val state by launcher.state.collectAsStateWithLifecycle()
+    return draft.folders[launcher.computer] ?: model.preferences.launchFolder(launcher.computer)
+        ?: state.folders?.recent?.firstOrNull()
+}
+
+@Composable
+private fun wakeName(account: AccountState, device: Device): String {
+    val waking = account.power[device.deviceId]?.waking == true
+    return stringResource(if (waking) R.string.waking_named else R.string.wake_named, device.label)
+}
+
+/** The computers that can start a session, and the ones that can be woken for it. */
+@Composable
+private fun ComputerPicker(
+    account: AccountState,
+    chosen: String,
+    enabled: Boolean,
+    wake: (String) -> Unit,
+    choose: (String) -> Unit
+) {
+    val online = account.computers.firstOrNull { it.deviceId == chosen }
+    val label = online?.label
+        ?: account.otherDevice(chosen)?.let { stringResource(R.string.computer_offline, it.label) }
+        ?: stringResource(R.string.offline)
+    val options = buildList {
+        if (online == null) add(chosen to label)
+        account.computers.forEach { add(it.deviceId to it.label) }
+        account.asleep.forEach { add(WAKE + it.deviceId to wakeName(account, it)) }
+    }
+    MenuPicker(
+        stringResource(R.string.computer),
+        label,
+        options,
+        leading = { IconTile(computerSymbol(account.power[chosen]?.system), TileTint.graphite) },
+        enabled = enabled
+    ) { picked ->
+        val sleeper = picked.removePrefix(WAKE)
+        when {
+            sleeper == picked -> choose(picked)
+            account.power[sleeper]?.waking != true -> wake(sleeper)
+        }
+    }
+}
+
+@Composable
+private fun FolderStep(
+    launcher: Launcher,
+    recent: Boolean,
+    selected: String?,
+    loading: Loading<Unit>,
+    browse: () -> Unit,
+    choose: (String) -> Unit
+) {
+    val state by launcher.state.collectAsStateWithLifecycle()
+    val places = state.folders
+    val failure = loading.failure
+    when {
+        places != null -> FolderChoices(places, recent, selected, browse, launcher::folders, choose)
+
+        failure != null -> ErrorNote(failure, Modifier.padding(20.dp)) {
+            KodosiTextButton(stringResource(R.string.try_again), onClick = loading::again)
+        }
+
+        else -> ProgressCaption(stringResource(R.string.loading), Modifier.padding(20.dp))
+    }
+}
+
+@Composable
+private fun ProgramStep(
+    model: AppModel,
+    draft: NewSession,
+    launcher: Launcher,
+    loading: Loading<Unit>,
+    work: Work,
+    short: Boolean,
+    openFolders: () -> Unit,
+    computer: @Composable () -> Unit,
+    started: (String) -> Unit
+) {
+    val state by launcher.state.collectAsStateWithLifecycle()
+    val sessions by model.sessions.state.collectAsStateWithLifecycle()
+    val programs = state.agents.filter { it.chat || !draft.chatOnly }
+    val agent = state.agent?.takeIf { it in programs }
+    val picker = rememberAgentModels(launcher, state.agent?.agent)
+    val folder = launchFolder(model, draft, launcher)
+    val focus = LocalFocusManager.current
+    val failure = work.failure ?: loading.failure
+    val start: @Composable (Modifier) -> Unit = { modifier ->
+        KodosiButton(
+            when {
+                work.busy -> stringResource(R.string.working)
+                agent != null -> stringResource(R.string.start_agent, agentLabel(agent.kind))
+                draft.chatOnly -> stringResource(R.string.new_session)
+                else -> stringResource(R.string.open_terminal)
+            },
+            onClick = {
+                focus.clearFocus()
+                work.start {
+                    launcher.start(agent, folder, draft.prompt.text.toString(), draft.project, draft.chatOnly)?.let {
+                        model.preferences.launched(launcher.computer, folder)
+                        started(it)
+                    }
+                }
+            },
+            enabled = !work.busy && state.loaded &&
+                (if (agent == null) !draft.chatOnly else picker.catalog != null),
+            size = ButtonSize.LARGE,
+            modifier = modifier
+        )
+    }
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Bottom) {
+        LazyColumn(
+            (if (short) Modifier.height(0.dp) else Modifier.weight(1f)).fillMaxWidth().padding(horizontal = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(18.dp)
+        ) {
+            item {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    if (!draft.chatOnly) {
+                        ProgramChoice(AgentKind.SHELL, state.agent == null, enabled = state.loaded && !work.busy) {
+                            model.act { launcher.chooseAgent(null) }
                         }
-                        val start: @Composable (Modifier) -> Unit = { modifier ->
-                            KodosiButton(
-                                if (busy) stringResource(R.string.working) else startTitle,
-                                onClick = ::begin,
-                                enabled = !busy && state.loaded &&
-                                    (if (agent == null) !request.chatOnly else picker.catalog != null),
-                                size = ButtonSize.LARGE,
-                                modifier = modifier
-                            )
-                        }
-                        Column(
-                            Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = if (short) 4.dp else 12.dp),
-                            verticalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            val hasPrompt = agent != null && !request.chatOnly
-                            if (hasPrompt) {
-                                val known = catalog.sessions.firstOrNull { it.hostDeviceId == chosen.deviceId }
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                                ) {
-                                    FirstPrompt(
-                                        prompt,
-                                        !busy,
-                                        shownLook(known?.look ?: TerminalLook.DARK),
-                                        Modifier.weight(2f)
-                                    )
-                                    if (short) start(Modifier.weight(1f))
-                                }
-                            }
-                            if (!hasPrompt || !short) start(Modifier.fillMaxWidth())
+                    }
+                    programs.forEach { entry ->
+                        ProgramChoice(entry.kind, entry == state.agent, enabled = !work.busy) {
+                            model.act { launcher.chooseAgent(entry.agent) }
                         }
                     }
                 }
             }
+            if (failure == null) {
+                if (!state.loaded || (agent != null && picker.loading)) {
+                    item { ProgressCaption(stringResource(R.string.loading)) }
+                } else if (draft.chatOnly && programs.isEmpty()) {
+                    item { ErrorNote(stringResource(R.string.no_chat_agents)) }
+                }
+            }
+            item {
+                ListGroup {
+                    computer()
+                    ListButton(onClick = {
+                        focus.clearFocus()
+                        openFolders()
+                    }, enabled = !work.busy) {
+                        ListLine(
+                            stringResource(R.string.folder),
+                            subtitle = folder?.let { state.folders?.shown(it) ?: it } ?: "~",
+                            leading = { IconTile(AppSymbol.FOLDER, TileTint.teal) }
+                        ) { RowArrow() }
+                    }
+                    ProjectRow(model.projects, draft.project, !work.busy) { draft.project = it }
+                    if (agent != null) {
+                        AgentOptions(model, launcher, state, agent, picker, !work.busy, draft.chatOnly)
+                    }
+                }
+            }
+            (failure ?: picker.failure)?.let { error ->
+                item {
+                    Column {
+                        ErrorNote(error)
+                        KodosiTextButton(stringResource(R.string.try_again)) {
+                            work.forgetFailure()
+                            if (failure == null) picker.retry() else loading.again()
+                        }
+                    }
+                }
+            }
+        }
+        Column(
+            Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = if (short) 4.dp else 12.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            val hasPrompt = agent != null && !draft.chatOnly
+            if (hasPrompt) {
+                val known = sessions.sessions.firstOrNull { it.hostDeviceId == launcher.computer }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    val look = shownLook(known?.look ?: TerminalLook.DARK)
+                    FirstPrompt(draft.prompt, !work.busy, look, Modifier.weight(2f))
+                    if (short) start(Modifier.weight(1f))
+                }
+            }
+            if (!hasPrompt || !short) start(Modifier.fillMaxWidth())
         }
     }
 }
@@ -526,168 +513,72 @@ private fun FirstPrompt(prompt: TextFieldState, enabled: Boolean, look: Terminal
 }
 
 @Composable
-private fun LauncherOptions(
+private fun AgentOptions(
+    model: AppModel,
     launcher: Launcher,
     state: LauncherState,
+    agent: AgentInfo,
     picker: ModelPicker,
-    model: AppModel,
     enabled: Boolean,
     chatOnly: Boolean
 ) {
-    val agent = state.agents.firstOrNull { it.agent == state.agent } ?: return
-    val pick = state.pick ?: return
-    val scope = rememberCoroutineScope()
+    val pick = state.choice.pick(agent.agent)
+    val permissions = pick.permissions?.takeIf(agent.permissions::contains) ?: agent.defaultPermissions
+    fun choose(next: AgentPick) = model.act { launcher.choose(next) }
     if (agent.accounts.size > 1) {
+        val account = agent.accounts.indexOfFirst { it.name == pick.account }.coerceAtLeast(0)
         MenuPicker(
             stringResource(R.string.account),
-            agent.accounts.firstOrNull { it.name == pick.account }?.let { it.identity ?: it.name }
-                ?: agent.accounts.firstOrNull()?.let { it.identity ?: it.name }.orEmpty(),
-            agent.accounts.map { it.name to (it.identity ?: it.name) },
-            leading = {
-                AgentMark(
-                    AgentKind.of(agent.agent),
-                    28.dp,
-                    account = agent.accounts.indexOfFirst { it.name == pick.account }.coerceAtLeast(0)
-                )
-            },
+            agent.accounts[account].label,
+            agent.accounts.map { it.name to it.label },
+            leading = { AgentMark(agent.kind, 28.dp, account = account) },
             enabled = enabled
-        ) {
-            scope.launch { model.runAction { launcher.choose(pick.copy(account = it)) } }
-        }
+        ) { choose(pick.copy(account = it)) }
     }
-    val catalog = picker.catalog
-    if (catalog != null && (catalog.models.isNotEmpty() || !catalog.listed)) {
-        MenuPicker(
-            stringResource(R.string.model),
-            catalog.label(pick.model) ?: stringResource(R.string.default_value),
-            listOf("" to stringResource(R.string.default_value)) + catalog.models.map { it.id to it.label },
-            leading = { IconTile(AppSymbol.SPARKLE, AgentKind.of(agent.agent).tint()) },
-            enabled = enabled,
-            onOpen = picker.onOpen
-        ) {
-            val chosen = it.ifBlank { null }
-            val change = pick.copy(
-                model = chosen,
-                effort = pick.effort?.takeIf { effort -> effort in catalog.levels(chosen) },
-                context = pick.context?.takeIf { context ->
-                    catalog.contexts(chosen).any { offered ->
-                        offered.id ==
-                            context
-                    }
-                }
-            )
-            scope.launch { model.runAction { launcher.choose(change) } }
-        }
+    val settings = pick.settings.copy(permissions = permissions)
+    val rows = AgentRows(agent.kind, picker.catalog, settings, waiting = null, enabled) {
+        choose(pick.with(it, picker.catalog))
     }
-    val efforts = catalog?.levels(pick.model).orEmpty()
-    if (efforts.isNotEmpty()) {
-        MenuPicker(
-            stringResource(R.string.effort),
-            pick.effort?.let { effortLabel(it) } ?: stringResource(R.string.default_value),
-            listOf("" to stringResource(R.string.default_value)) + efforts.map { it to effortLabel(it) },
-            leading = { IconTile(AppSymbol.GAUGE, TileTint.amber) },
-            enabled = enabled
-        ) {
-            scope.launch { model.runAction { launcher.choose(pick.copy(effort = it.ifBlank { null })) } }
-        }
-    }
-    val contexts = catalog?.contexts(pick.model).orEmpty()
-    if (contexts.isNotEmpty()) {
-        val context = contexts.firstOrNull { it.id == pick.context }
-        val ownWindow = stringResource(R.string.context_window_own)
-        val costsMore = stringResource(R.string.context_window_costs_more)
-        MenuPicker(
-            stringResource(R.string.context_window),
-            context?.label ?: ownWindow,
-            listOf("" to stringResource(R.string.automatic)) + contexts.map { it.id to it.label },
-            leading = { IconTile(AppSymbol.CHIP, TileTint.purple) },
-            enabled = enabled,
-            subtitle = costsMore.takeIf { context?.costsMore == true },
-            details = mapOf("" to ownWindow) + contexts.filter { it.costsMore }.associate { it.id to costsMore }
-        ) {
-            scope.launch { model.runAction { launcher.choose(pick.copy(context = it.ifBlank { null })) } }
-        }
-    }
-    if (agent.fast) {
-        SwitchRow(
-            stringResource(R.string.agent_fast),
-            pick.fast,
-            { on -> scope.launch { model.runAction { launcher.choose(pick.copy(fast = on)) } } },
-            leading = { IconTile(AppSymbol.BOLT, AgentKind.of(agent.agent).tint()) },
-            subtitle = stringResource(R.string.agent_fast_detail),
-            enabled = enabled
-        )
-    }
+    rows.Model(picker.onOpen)
+    rows.Effort()
+    rows.ContextWindow()
+    if (agent.fast) rows.Fast()
     val chat = agent.chat && (chatOnly || pick.chat)
     if (agent.chat) {
         MenuPicker(
             stringResource(R.string.opens_in),
             stringResource(if (chat) R.string.chat else R.string.terminal),
             listOf("terminal" to stringResource(R.string.terminal), "chat" to stringResource(R.string.chat)),
-            leading = { IconTile(if (chat) AppSymbol.CHAT else AppSymbol.TERMINAL, AgentKind.of(agent.agent).tint()) },
+            leading = { IconTile(if (chat) AppSymbol.CHAT else AppSymbol.TERMINAL, agent.kind.tint()) },
             enabled = enabled && !chatOnly,
             details = mapOf(
                 "terminal" to openingDetail(agent.ownChat, chat = false),
                 "chat" to openingDetail(agent.ownChat, chat = true)
             )
-        ) {
-            scope.launch { model.runAction { launcher.choose(pick.copy(chat = it == "chat")) } }
-        }
+        ) { choose(pick.copy(chat = it == "chat")) }
     }
-    val permissions = pick.permissions?.takeIf(agent.permissions::contains) ?: agent.defaultPermissions
-    if (agent.permissions.size > 1) {
-        MenuPicker(
-            stringResource(R.string.agent_permissions),
-            permissions.label(),
-            agent.permissions.map { it.name to it.label() },
-            leading = { IconTile(permissions.symbol, TileTint.orange) },
-            enabled = enabled,
-            details = agent.permissions.associate { it.name to it.detail(AgentKind.of(agent.agent)) }
-        ) {
-            scope.launch { model.runAction { launcher.choose(pick.copy(permissions = AgentPermissions.valueOf(it))) } }
-        }
-    }
-    val output = pick.output?.takeIf(agent.outputs::contains) ?: agent.defaultOutput
-    val outputs = if (chat && agent.ownChat) emptyList() else agent.outputs
-    if (outputs.isNotEmpty()) {
+    if (agent.permissions.size > 1) rows.Permissions(agent.permissions)
+    if (agent.outputs.isNotEmpty() && !(chat && agent.ownChat)) {
+        val output = pick.output?.takeIf(agent.outputs::contains) ?: agent.defaultOutput
         MenuPicker(
             stringResource(R.string.agent_output),
             output.label(),
-            outputs.map { it.name to it.label() },
+            agent.outputs.map { it.name to it.label() },
             leading = { IconTile(AppSymbol.LIST, TileTint.blue) },
             enabled = enabled,
-            details = outputs.associate { it.name to it.detail() }
-        ) {
-            scope.launch { model.runAction { launcher.choose(pick.copy(output = AgentOutput.valueOf(it))) } }
-        }
+            details = agent.outputs.associate { it.name to it.detail() }
+        ) { choose(pick.copy(output = AgentOutput.valueOf(it))) }
     }
-    if (state.loadingUsage && agent.reportsUsage && agent.accounts.any { it.identity != null }) {
+    if (state.readingUsage && state.usage == null && agent.reportsUsage && agent.accounts.any { it.identity != null }) {
         ProgressCaption(stringResource(R.string.reading_usage), Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
     }
-    state.usage.filter { it.string("agent") == agent.agent }.forEach { usage ->
-        usage.objects("limits").forEach { limit -> UsageReading(usage, limit) }
-    }
-}
-
-@Composable
-private fun UsageReading(usage: JsonObject, limit: JsonObject) {
-    val colors = KodosiTheme.colors
-    val used = (limit.number("used") ?: 0).coerceIn(0, 100)
-    val tint = when (limit.string("level")) {
-        "reached" -> colors.danger
-        "near" -> colors.caution
-        else -> colors.inkMuted
-    }
-    val locale = LocalConfiguration.current.locales[0]
-    val percent = remember(used, locale) { NumberFormat.getPercentInstance(locale).format(used / 100.0) }
-    val window = usageWindow(limit.number("minutes")?.toInt(), limit.string("scope"))
-    ListLine(usage.string("account").orEmpty(), subtitle = window, leading = {
-        Canvas(Modifier.size(26.dp)) {
-            val stroke = Stroke(2.dp.toPx(), cap = StrokeCap.Round)
-            drawArc(colors.ink.copy(alpha = 0.12f), -90f, 360f, false, style = stroke)
-            if (used > 0) drawArc(tint, -90f, used * 3.6f, false, style = stroke)
+    state.usage.orEmpty().filter { it.agent == agent.agent }.forEach { usage ->
+        usage.limits.forEach { limit ->
+            ListLine(usage.account, subtitle = usageWindow(limit.minutes, limit.scope), leading = {
+                UsageRing(limit.used / 100f, limit.level, Modifier.size(26.dp), stroke = 2.dp)
+            }) { Text(percentWords(limit.used), style = KodosiType.mono, color = limit.level.tint()) }
         }
-    }) { Text(percent, style = KodosiType.mono, color = tint) }
+    }
 }
 
 private const val WAKE = "wake:"

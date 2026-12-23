@@ -21,6 +21,7 @@ private fun element(value: Any?): JsonElement = when (value) {
     null -> JsonNull
     is JsonElement -> value
     is String -> JsonPrimitive(value)
+    is Enum<*> -> JsonPrimitive(value.name.lowercase())
     is Boolean -> JsonPrimitive(value)
     is Number -> JsonPrimitive(value)
     is Iterable<*> -> JsonArray(value.map(::element))
@@ -40,10 +41,6 @@ fun JsonObject.number(key: String): Long? = (get(key) as? JsonPrimitive)?.takeIf
 fun JsonObject.decimal(key: String): Double? = (get(key) as? JsonPrimitive)?.takeIf { !it.isString }?.doubleOrNull
 
 fun JsonObject.flag(key: String): Boolean = (get(key) as? JsonPrimitive)?.booleanOrNull == true
-
-fun JsonObject.objects(key: String): List<JsonObject> = (get(key) as? JsonArray)?.mapNotNull {
-    it as? JsonObject
-}.orEmpty()
 
 fun JsonObject.strings(key: String): List<String> =
     (get(key) as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }.orEmpty()

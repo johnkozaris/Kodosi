@@ -76,11 +76,7 @@ internal fun Reasoning(
             horizontalArrangement = Arrangement.spacedBy(7.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            AppIcon(
-                AppSymbol.DISCLOSURE,
-                Modifier.size(10.dp).graphicsLayer { rotationZ = if (open) 90f else 0f },
-                tint = colors.inkFaint
-            )
+            WorkChevron(open, 10.dp)
             if (live) {
                 WorkingLabel(stringResource(R.string.thinking))
             } else {
@@ -238,11 +234,7 @@ internal fun Sources(id: String, sources: List<ChatSource>, hold: () -> Unit = {
                 style = KodosiType.footnote,
                 color = colors.inkFaint
             )
-            AppIcon(
-                AppSymbol.DISCLOSURE,
-                Modifier.size(9.dp).graphicsLayer { rotationZ = if (open) 90f else 0f },
-                tint = colors.inkFaint
-            )
+            WorkChevron(open, 9.dp)
         }
         if (open) {
             val hairline = colors.hairline

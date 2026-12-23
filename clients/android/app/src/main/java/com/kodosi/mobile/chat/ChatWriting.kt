@@ -2,6 +2,7 @@ package com.kodosi.mobile.chat
 
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 
@@ -24,63 +25,48 @@ class ChatWriting internal constructor(text: String) {
     }
 }
 
-/** The texts of a chat that still grow. Each addition goes to its text without a new copy of the chat. */
-internal class ChatWritings {
-    private val open = HashMap<String, ChatWriting>()
+/** The texts of a conversation that still grow. An addition goes to its text without a new copy of the conversation. */
+internal class Writings {
+    // A reconnect can replace a text that grows while the rows stay the same.
+    private val open = mutableStateMapOf<String, ChatWriting>()
 
     operator fun get(id: String): ChatWriting? = open[id]
 
     fun clear() = open.clear()
 
-    /** Takes an update that only adds to these texts. False means that it does more, and nothing was taken. */
-    fun grow(update: ChatUpdate): Boolean {
-        if (update.outline != null) return false
-        for (change in update.changes) {
-            if (change !is ChatChange.Writing || open[change.id]?.text.isNullOrEmpty()) return false
-        }
-        for (change in update.changes) {
-            if (change is ChatChange.Writing) {
-                val writing = open.getValue(change.id)
-                if (change.clip == null) writing.append(change.text) else writing.set(change.appendTo(writing.text))
-            }
-        }
-        return true
-    }
-
-    /** The chat with the words that came since. */
-    fun into(chat: ChatSnapshot): ChatSnapshot {
-        var items: MutableList<ChatItem>? = null
-        for ((id, writing) in open) {
-            val index = chat.items.indexOfLast { it.id == id }
-            val item = chat.items.getOrNull(index) ?: continue
-            val body = when (val body = item.body) {
-                is ChatBody.Text -> body.takeIf { it.text.length != writing.text.length }?.copy(text = writing.text)
-
-                is ChatBody.Reasoning ->
-                    body.takeIf { it.text.length != writing.text.length }?.copy(text = writing.text)
-
-                is ChatBody.Tool -> body.takeIf { it.tool.liveText != writing.text }?.editText { writing.text }
-
-                else -> null
-            } ?: continue
-            val changed = items ?: chat.items.toMutableList().also { items = it }
-            changed[index] = item.copy(body = body)
-        }
-        return items?.let { chat.copy(items = it) } ?: chat
-    }
-
-    fun follow(items: List<ChatItem>) {
-        val live = HashMap<String, String>()
-        for (item in items) {
-            val words = when (val body = item.body) {
-                is ChatBody.Text -> body.text.takeIf { body.live }
-                is ChatBody.Reasoning -> body.text.takeIf { body.live }
-                is ChatBody.Tool -> body.tool.liveText
-                else -> null
-            }
-            if (words == null) live.remove(item.id) else live[item.id] = words
-        }
+    /** Keeps the texts of [live], which is the words by the ID of their item. */
+    fun follow(live: Map<String, String>) {
         open.keys.retainAll(live.keys)
         for ((id, words) in live) open.getOrPut(id) { ChatWriting(words) }.set(words)
     }
+}
+
+/** The words of a body that still grow. */
+internal val ChatBody.growing: String?
+    get() = when (this) {
+        is ChatBody.Text -> text.takeIf { live }
+        is ChatBody.Reasoning -> text.takeIf { live }
+        is ChatBody.Tool -> tool.liveText
+        else -> null
+    }
+
+/** Takes an update that only adds to these texts. False means that it does more, and nothing was taken. */
+internal fun Writings.grow(update: ChatUpdate): Boolean {
+    if (update.outline != null) return false
+    val changes = update.changes.map { it as? ChatChange.Writing ?: return false }
+    if (changes.any { this[it.id]?.text.isNullOrEmpty() }) return false
+    for (change in changes) {
+        val writing = this[change.id] ?: continue
+        if (change.clip == null) writing.append(change.text) else writing.set(change.appendTo(writing.text))
+    }
+    return true
+}
+
+/** The chat with the words that came since. */
+internal fun Writings.into(chat: ChatSnapshot): ChatSnapshot {
+    val items = chat.items.map { item ->
+        val words = this[item.id]?.text
+        if (words == null || words == item.body.growing) item else item.copy(body = item.body.editText { words })
+    }
+    return if (items == chat.items) chat else chat.copy(items = items)
 }

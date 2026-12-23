@@ -1,14 +1,13 @@
 package com.kodosi.mobile.sessions
 
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import com.kodosi.mobile.AppModel
-import com.kodosi.mobile.runtime.failureOf
+import com.kodosi.mobile.ui.rememberLoading
 import kotlinx.serialization.Serializable
 
 @Serializable
@@ -42,6 +41,7 @@ internal class AgentModels(
     fun contexts(id: String?): List<ModelContext> = models.firstOrNull { it.id == id }?.contexts.orEmpty()
 }
 
+/** The models that a person can pick, and how asking for them goes. */
 internal class ModelPicker(
     val catalog: AgentModels?,
     val failure: String?,
@@ -53,27 +53,20 @@ internal class ModelPicker(
 @Composable
 internal fun rememberAgentModels(model: AppModel, session: RuntimeSession, load: Boolean): ModelPicker {
     val host = session.hostDeviceId?.takeIf { load && session.isOwner }
-    return rememberAgentModels(host?.let(model::launcher), session.agent.name.lowercase(), model.words.didNotWork)
+    return rememberAgentModels(host?.let(model::launcher), session.agent.name.lowercase())
 }
 
 @Composable
-internal fun rememberAgentModels(
-    launcher: Launcher?,
-    agent: String?,
-    didNotWork: String,
-    launching: Boolean = false
-): ModelPicker = key(launcher, agent) {
-    var catalog by remember { mutableStateOf<AgentModels?>(null) }
-    var failure by remember { mutableStateOf<String?>(null) }
-    // Passive discovery must never open a provider sign-in. Only opening the picker may ask.
-    var request by remember { mutableStateOf<Boolean?>(false) }
-    LaunchedEffect(request) {
-        val ask = request ?: return@LaunchedEffect
-        if (launcher == null || agent == null) return@LaunchedEffect
-        failure = null
-        failure = failureOf(didNotWork) { catalog = launcher.models(agent, ask, launching) }
-        request = null
-    }
-    val ask = { request = true }
-    ModelPicker(catalog, failure, request != null, { request = false }, ask.takeIf { catalog?.listed == false })
+internal fun rememberAgentModels(launcher: Launcher?, agent: String?): ModelPicker = key(launcher, agent) {
+    if (launcher == null || agent == null) return@key ModelPicker(null, null, false, {}, null)
+    // Asking may open the agent's own sign-in, so only the open picker does. What loads by itself never asks.
+    var ask by remember { mutableStateOf(false) }
+    val models = rememberLoading(ask) { launcher.models(agent, ask) }
+    ModelPicker(
+        models.value,
+        models.failure,
+        models.busy,
+        retry = { if (ask) ask = false else models.again() },
+        onOpen = { if (ask) models.again() else ask = true }.takeIf { models.value?.listed == false }
+    )
 }

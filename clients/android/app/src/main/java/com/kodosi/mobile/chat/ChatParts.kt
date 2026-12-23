@@ -7,8 +7,6 @@ import androidx.compose.animation.core.keyframes
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
@@ -57,6 +55,7 @@ import com.kodosi.mobile.ui.KodosiSpinner
 import com.kodosi.mobile.ui.KodosiTheme
 import com.kodosi.mobile.ui.KodosiType
 import com.kodosi.mobile.ui.LocalPowerSaving
+import com.kodosi.mobile.ui.Popping
 import com.kodosi.mobile.ui.Radius
 import com.kodosi.mobile.ui.StatusSign
 import com.kodosi.mobile.ui.copyText
@@ -161,21 +160,8 @@ internal fun RollingText(
 }
 
 @Composable
-internal fun PoppingSign(form: StatusForm?, size: Dp, modifier: Modifier = Modifier) {
-    val fading = fade<Float>()
-    val popping = snappy<Float>()
-    val sizing = snappy<IntSize>()
-    AnimatedContent(
-        form,
-        modifier,
-        transitionSpec = {
-            (fadeIn(fading) + scaleIn(popping, initialScale = 0.6f)) togetherWith
-                (fadeOut(fading) + scaleOut(popping, targetScale = 0.6f)) using
-                SizeTransform(clip = false) { _, _ -> sizing }
-        },
-        label = "sign"
-    ) { shown -> if (shown != null) StatusSign(shown, size) }
-}
+internal fun PoppingSign(form: StatusForm?, size: Dp, modifier: Modifier = Modifier) =
+    Popping(form, modifier) { shown -> if (shown != null) StatusSign(shown, size) }
 
 @Composable
 internal fun TypingCursor(modifier: Modifier = Modifier) {

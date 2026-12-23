@@ -1,6 +1,9 @@
 package com.kodosi.mobile.runtime
 
 import android.content.Context
+import com.kodosi.mobile.canvas.VideoPipes
+import com.kodosi.mobile.dosi.DosiTalkSound
+import com.kodosi.mobile.sessions.detail
 import java.nio.ByteBuffer
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
@@ -32,49 +35,11 @@ interface TerminalRuntime {
     fun input(sessionId: String, incarnationId: String, link: TerminalLink, bytes: ByteArray): Int
 }
 
-interface VideoSink {
-    fun frame(pipe: String, codec: Int, key: Boolean, region: FloatArray?, bytes: ByteBuffer): Boolean
-
-    fun message(pipe: String, json: ByteArray)
-
-    fun detail(pipe: String, update: ByteArray)
-
-    fun sound(pipe: String, stream: Int, pcm: ShortArray)
-
-    fun stale(pipe: String, stale: Boolean)
-}
-
-interface VideoRuntime {
-    fun watchVideo(pipe: String)
-
-    fun restartVideo(pipe: String)
-
-    fun unwatchVideo(pipe: String)
-}
-
-interface TalkSpeaker {
-    fun sound(wave: Long, sentence: Long, samples: FloatArray)
-
-    fun ended(wave: Long, sentence: Long)
-
-    fun hush(wave: Long)
-}
-
-interface TalkRuntime {
-    var talkSpeaker: TalkSpeaker?
-
-    fun talkHear(samples: FloatArray, count: Int)
-
-    fun talkWords(done: String, pending: String, from: Double, to: Double, settled: Boolean)
-
-    fun talkSounded(sentence: Long, ended: Boolean)
-}
-
-class RuntimeHandle(private val video: VideoSink) :
-    RuntimeCallbacks,
-    TerminalRuntime,
-    VideoRuntime,
-    TalkRuntime {
+/**
+ * The bridge calls the functions that start with `on` by their name, on threads of the runtime. Only
+ * [onVideoFrame] may block, and a buffer is valid only during the call.
+ */
+class RuntimeHandle(private val video: VideoPipes) : TerminalRuntime {
     sealed interface Start {
         data object Started : Start
 
@@ -89,9 +54,8 @@ class RuntimeHandle(private val video: VideoSink) :
     private var handle = 0L
 
     @Volatile
-    override var talkSpeaker: TalkSpeaker? = null
+    internal var talkSpeaker: DosiTalkSound? = null
     private val links = ConcurrentHashMap<String, TerminalLink>()
-    private val faults = RuntimeEventFaults()
 
     fun start(context: Context, language: String): Start {
         if (NativeRuntime.abiVersion() != Ffi.ABI_VERSION || NativeRuntime.protocolVersion() != Ffi.PROTOCOL_VERSION) {
@@ -141,42 +105,36 @@ class RuntimeHandle(private val video: VideoSink) :
         )
     }
 
-    override fun watchVideo(pipe: String) = video(pipe, "watch", NativeRuntime::videoWatch)
+    fun watchVideo(pipe: String) = video(pipe, "watch", NativeRuntime::videoWatch)
 
-    override fun restartVideo(pipe: String) = video(pipe, "restart", NativeRuntime::videoRestart)
+    fun restartVideo(pipe: String) = video(pipe, "restart", NativeRuntime::videoRestart)
 
-    override fun unwatchVideo(pipe: String) = video(pipe, "unwatch", NativeRuntime::videoUnwatch)
+    fun unwatchVideo(pipe: String) = video(pipe, "unwatch", NativeRuntime::videoUnwatch)
 
     private fun video(pipe: String, act: String, call: (Long, String) -> Int) {
         val current = handle.takeIf { it != 0L } ?: return
         val result = call(current, pipe)
-        if (result != Ffi.OK && result != Ffi.SESSION_NOT_FOUND) faults.video(act, result)
+        if (result != Ffi.OK && result != Ffi.SESSION_NOT_FOUND) RuntimeEventFaults.video(act, result)
     }
 
     private fun link(sessionId: String, subscriptionId: String, generation: Long): TerminalLink? =
         links[sessionId]?.takeIf { it.subscriptionId == subscriptionId && it.generation == generation }
 
-    override fun onEvent(json: ByteArray) = events.push(json)
+    fun onEvent(json: ByteArray) = events.push(json)
 
-    override fun onTerminalData(
-        sessionId: String,
-        subscriptionId: String,
-        generation: Long,
-        sequence: Long,
-        bytes: ByteBuffer
-    ) {
+    fun onTerminalData(sessionId: String, subscriptionId: String, generation: Long, sequence: Long, bytes: ByteBuffer) {
         link(sessionId, subscriptionId, generation)?.onData(sequence, bytes)
     }
 
-    override fun onTerminalControl(sessionId: String, subscriptionId: String, generation: Long, json: ByteArray) {
+    fun onTerminalControl(sessionId: String, subscriptionId: String, generation: Long, json: ByteArray) {
         link(sessionId, subscriptionId, generation)?.onControl(json)
     }
 
-    override fun onTerminalConnectResult(sessionId: String, subscriptionId: String, generation: Long, result: Int) {
+    fun onTerminalConnectResult(sessionId: String, subscriptionId: String, generation: Long, result: Int) {
         link(sessionId, subscriptionId, generation)?.onConnectResult(result)
     }
 
-    override fun onTerminalCheckpoint(
+    fun onTerminalCheckpoint(
         sessionId: String,
         subscriptionId: String,
         generation: Long,
@@ -188,32 +146,32 @@ class RuntimeHandle(private val video: VideoSink) :
     ): Int = link(sessionId, subscriptionId, generation)?.onCheckpoint(nextSequence, rows, cols, console, snapshot)
         ?: Ffi.STALE_SUBSCRIPTION
 
-    override fun onVideoFrame(pipe: String, codec: Int, kind: Int, region: FloatArray?, bytes: ByteBuffer): Int =
+    fun onVideoFrame(pipe: String, codec: Int, kind: Int, region: FloatArray?, bytes: ByteBuffer): Int =
         if (video.frame(pipe, codec, kind == Ffi.VIDEO_KEY, region, bytes)) Ffi.VIDEO_TAKEN else Ffi.VIDEO_FAILED
 
-    override fun onVideoMessage(pipe: String, json: ByteArray) = video.message(pipe, json)
+    fun onVideoMessage(pipe: String, json: ByteArray) = video.message(pipe, json)
 
-    override fun onVideoDetail(pipe: String, update: ByteArray) = video.detail(pipe, update)
+    fun onVideoDetail(pipe: String, update: ByteArray) = video.detail(pipe, update)
 
-    override fun onVideoSound(pipe: String, stream: Int, pcm: ShortArray) = video.sound(pipe, stream, pcm)
+    fun onVideoSound(pipe: String, stream: Int, pcm: ShortArray) = video.sound(pipe, stream, pcm)
 
-    override fun onVideoStale(pipe: String, stale: Boolean) = video.stale(pipe, stale)
+    fun onVideoStale(pipe: String, stale: Boolean) = video.stale(pipe, stale)
 
-    override fun talkHear(samples: FloatArray, count: Int) {
+    fun talkHear(samples: FloatArray, count: Int) {
         handle.takeIf { it != 0L }?.let { NativeRuntime.talkHear(it, samples, count) }
     }
 
-    override fun talkWords(done: String, pending: String, from: Double, to: Double, settled: Boolean) {
+    fun talkWords(done: String, pending: String, from: Double, to: Double, settled: Boolean) {
         handle.takeIf { it != 0L }?.let {
             NativeRuntime.talkWords(it, done.encodeToByteArray(), pending.encodeToByteArray(), from, to, settled)
         }
     }
 
-    override fun talkSounded(sentence: Long, ended: Boolean) {
+    fun talkSounded(sentence: Long, ended: Boolean) {
         handle.takeIf { it != 0L }?.let { NativeRuntime.talkSounded(it, sentence, ended) }
     }
 
-    override fun onTalkSound(wave: Long, kind: Int, sentence: Long, samples: FloatArray) {
+    fun onTalkSound(wave: Long, kind: Int, sentence: Long, samples: FloatArray) {
         val speaker = talkSpeaker ?: return
         when (kind) {
             Ffi.TALK_SOUND -> speaker.sound(wave, sentence, samples)
