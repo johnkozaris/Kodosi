@@ -145,32 +145,35 @@ impl State {
     }
 
     fn video_frame(&self, watch: &Watch, message: &bytes::Bytes) -> Option<Took> {
-        let Some(frame) = Frame::decode(message) else {
+        let Some(Frame { picture, .. }) = Frame::decode(message) else {
             return Some(Took::Failed);
         };
         let callback = self.callbacks.on_video_frame?;
-        let region = frame.region.map(|region| KodosiVideoRegion {
+        let region = picture.region.map(|region| KodosiVideoRegion {
             x: region.x as f32,
             y: region.y as f32,
             width: region.width as f32,
             height: region.height as f32,
         });
-        let picture = KodosiVideoFrame {
-            codec: frame.codec.wire(),
-            kind: match frame.kind {
+        let [width, height] = picture.size;
+        let frame = KodosiVideoFrame {
+            codec: picture.codec.wire(),
+            kind: match picture.kind {
                 FrameKind::Delta => KODOSI_VIDEO_DELTA,
                 FrameKind::Key => KODOSI_VIDEO_KEY,
                 FrameKind::Anchor => KODOSI_VIDEO_ANCHOR,
             },
+            width,
+            height,
             region: region.as_ref().map_or(ptr::null(), ptr::from_ref),
-            data: frame.data.as_ptr(),
-            length: frame.data.len(),
+            data: picture.data.as_ptr(),
+            length: picture.data.len(),
         };
         let result = self.video_call(watch, || unsafe {
-            if let Some(update) = &frame.detail {
+            if let Some(update) = &picture.detail {
                 self.video_detail(watch, update.bytes());
             }
-            callback(watch.pipe.as_ptr(), &raw const picture, self.userdata.get())
+            callback(watch.pipe.as_ptr(), &raw const frame, self.userdata.get())
         })?;
         Some(if result == KODOSI_VIDEO_FAILED {
             Took::Failed

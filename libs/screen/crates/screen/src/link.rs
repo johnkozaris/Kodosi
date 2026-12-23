@@ -353,6 +353,7 @@ mod tests {
             codec: Codec::Hevc,
             detail: None,
             kind: FrameKind::Anchor,
+            size: [640, 400],
             mark: Some(3),
             region: None,
             data: Bytes::from_static(&[0, 0, 0, 1, 0x26]),
@@ -361,6 +362,7 @@ mod tests {
             codec: Codec::H264,
             detail: Some(stream::detail::Update::reset(31, [320, 200])),
             kind: FrameKind::Delta,
+            size: [320, 200],
             mark: None,
             region: Some(Region {
                 x: 10.5,

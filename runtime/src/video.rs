@@ -2,7 +2,7 @@ use std::time::Duration;
 
 use bytes::Bytes;
 use stream::detail::{Coverage, Update};
-pub use stream::{Codec, FrameKind, viewer::Frame};
+pub use stream::{Codec, Encoded, FrameKind, viewer::Frame};
 use tokio::{sync::mpsc, time::Instant};
 
 const MOMENT: Duration = Duration::from_millis(500);
@@ -103,7 +103,7 @@ impl Viewing {
     }
 
     pub(crate) fn stamped(&mut self, frame: &Frame) {
-        self.detail.show(frame.detail.as_ref());
+        self.detail.show(frame.picture.detail.as_ref());
     }
 
     pub(crate) fn reached(&self, tile: &Update) -> bool {

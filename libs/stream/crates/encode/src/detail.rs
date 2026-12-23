@@ -427,6 +427,7 @@ fn work(shared: &Shared, output: &dyn Output) {
             let frame = Encoded {
                 codec: state.codec,
                 kind: FrameKind::Delta,
+                size,
                 mark: None,
                 region: None,
                 detail: Some(tile),
@@ -500,6 +501,7 @@ mod tests {
         let video = Encoded {
             codec: Codec::H264,
             kind: FrameKind::Delta,
+            size: [48, 16],
             mark: None,
             region: None,
             detail: Some(valid),

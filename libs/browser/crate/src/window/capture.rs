@@ -47,15 +47,13 @@ impl Live {
             return;
         }
         let now = Instant::now();
-        let message = Frame {
-            id: self.flow.latest(),
-            codec: picture.codec,
+        let picture = Encoded {
             kind: FrameKind::Key,
-            region: picture.region,
             detail: None,
-            data: picture.data,
-        }
-        .encode();
+            ..picture
+        };
+        let id = self.flow.latest();
+        let message = Frame { id, picture }.encode();
         for seat in self
             .seats
             .values_mut()

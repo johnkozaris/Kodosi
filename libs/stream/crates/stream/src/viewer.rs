@@ -1,7 +1,7 @@
 use bytes::{BufMut, Bytes, BytesMut};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
-use crate::{Codec, Encoded, FrameKind, Region, detail};
+use crate::Encoded;
 
 pub const JSON: u8 = 0;
 pub const FRAME: u8 = 1;
@@ -24,25 +24,18 @@ pub struct Size {
     pub scale: f32,
 }
 
+/// A picture on its way to a viewer. The mark stays with the encoder.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Frame {
     pub id: u32,
-    pub codec: Codec,
-    pub kind: FrameKind,
-    pub region: Option<Region>,
-    pub detail: Option<detail::Update>,
-    pub data: Bytes,
+    pub picture: Encoded,
 }
 
 impl Frame {
-    pub fn encode(&self) -> Bytes {
+    pub fn encode(self) -> Bytes {
         let picture = Encoded {
-            codec: self.codec,
-            kind: self.kind,
             mark: None,
-            region: self.region,
-            detail: self.detail.clone(),
-            data: self.data.clone(),
+            ..self.picture
         };
         let mut message = BytesMut::with_capacity(NUMBERED + picture.most_len());
         message.put_u8(FRAME);
@@ -56,14 +49,8 @@ impl Frame {
             return None;
         };
         let (_, picture) = Encoded::read(message.slice(NUMBERED..))?;
-        (!picture.is_tile()).then_some(Self {
-            id: u32::from_be_bytes(id),
-            codec: picture.codec,
-            kind: picture.kind,
-            region: picture.region,
-            detail: picture.detail,
-            data: picture.data,
-        })
+        let id = u32::from_be_bytes(id);
+        (!picture.is_tile()).then_some(Self { id, picture })
     }
 }
 
@@ -318,36 +305,31 @@ impl Pressed {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::{Codec, FrameKind, Region, detail};
 
     #[test]
     fn a_frame_has_the_header_that_viewers_read_and_a_broken_one_is_no_frame() {
         let whole = |frame: Frame, header: &[u8]| {
-            let message = frame.encode();
-            assert_eq!(message, [header, &frame.data].concat());
+            let message = frame.clone().encode();
+            assert_eq!(message, [header, &frame.picture.data].concat());
             assert_eq!(Frame::decode(&message), Some(frame));
             message
         };
-        let plain = |kind, codec| Frame {
-            id: 7,
+        let plain = |kind, codec| Encoded {
             codec,
             kind,
+            size: [1920, 1080],
+            mark: None,
             region: None,
             detail: None,
             data: Bytes::from_static(&[0, 0, 0, 1, 0x65]),
         };
-        whole(
-            plain(FrameKind::Key, Codec::H264),
-            &[FRAME, 0, 0, 0, 7, 1, 0],
-        );
-        whole(
-            plain(FrameKind::Anchor, Codec::H264),
-            &[FRAME, 0, 0, 0, 7, 2, 0],
-        );
-        whole(
-            plain(FrameKind::Delta, Codec::Hevc),
-            &[FRAME, 0, 0, 0, 7, 0, 1],
-        );
-        let zoomed = Frame {
+        let sent = |picture| Frame { id: 7, picture };
+        let head = |kind, codec| [FRAME, 0, 0, 0, 7, kind, codec, 0x07, 0x80, 0x04, 0x38];
+        whole(sent(plain(FrameKind::Key, Codec::H264)), &head(1, 0));
+        whole(sent(plain(FrameKind::Anchor, Codec::H264)), &head(2, 0));
+        whole(sent(plain(FrameKind::Delta, Codec::Hevc)), &head(0, 1));
+        let zoomed = Encoded {
             region: Some(Region {
                 x: 1.0,
                 y: 2.0,
@@ -361,17 +343,17 @@ mod tests {
         ];
         let update = detail::Update::clear(8, [1920, 1080], &[[10, 20, 32, 48]]);
         let length = u32::try_from(update.bytes().len()).unwrap().to_be_bytes();
-        let detailed = Frame {
+        let detailed = Encoded {
             detail: Some(update.clone()),
             region: zoomed.region,
             ..plain(FrameKind::Anchor, Codec::Hevc)
         };
-        let head = [&[FRAME, 0, 0, 0, 7, 14, 1][..], &region, &length];
-        whole(detailed, &[&head.concat()[..], update.bytes()].concat());
-        let regional = whole(zoomed, &[&[FRAME, 0, 0, 0, 7, 4, 0][..], &region].concat());
+        let described = [&head(14, 1)[..], &region, &length, update.bytes()];
+        whole(sent(detailed), &described.concat());
+        let regional = whole(sent(zoomed), &[&head(4, 0)[..], &region].concat());
         for broken in [
-            regional.slice(..NUMBERED + 2 + 16),
-            regional.slice(..NUMBERED + 2 + 3),
+            regional.slice(..NUMBERED + 6 + 16),
+            regional.slice(..NUMBERED + 6 + 3),
             regional.slice(..NUMBERED),
             Bytes::from_static(&[FRAME, 0, 0, 0, 7, 1, 9, 0, 0, 0, 1, 0x65]),
             Bytes::from_static(&[JSON, b'{', b'}', 0, 0, 0, 0, 0]),

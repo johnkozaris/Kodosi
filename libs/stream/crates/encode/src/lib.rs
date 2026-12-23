@@ -32,6 +32,11 @@ pub(crate) fn bgra_row(width: usize, height: usize, stride: usize, bytes: usize)
     (row > 0 && row <= stride && needed <= bytes).then_some(row)
 }
 
+/// The size of a picture as its frame says it.
+fn sides(width: usize, height: usize) -> [u16; 2] {
+    [width, height].map(|side| u16::try_from(side).unwrap_or(u16::MAX))
+}
+
 const RETRY: Duration = Duration::from_millis(100);
 
 fn retry_after(refusals: u32) -> Duration {

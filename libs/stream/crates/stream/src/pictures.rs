@@ -121,8 +121,8 @@ impl Queue {
     fn follow(&mut self, frame: Option<Frame>) {
         let delta = frame
             .as_ref()
-            .is_none_or(|frame| frame.kind == FrameKind::Delta);
-        let changes = frame.and_then(|frame| frame.detail);
+            .is_none_or(|frame| frame.picture.kind == FrameKind::Delta);
+        let changes = frame.and_then(|frame| frame.picture.detail);
         if !delta {
             if self.detail == Detail::Missed {
                 self.detail = Detail::Repaired;

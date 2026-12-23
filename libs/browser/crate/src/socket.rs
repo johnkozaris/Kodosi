@@ -225,6 +225,7 @@ mod tests {
             picture: Encoded {
                 codec: Codec::Hevc,
                 kind: FrameKind::Key,
+                size: [800, 600],
                 mark: Some(9),
                 region: None,
                 detail: Some(stream::detail::Update::reset(42, [800, 600])),

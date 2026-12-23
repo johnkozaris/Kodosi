@@ -138,6 +138,7 @@ impl Gate {
                     codec,
                     detail: None,
                     kind,
+                    size: coded.size,
                     mark: coded.mark,
                     region: asked.region,
                     data: coded.data,
@@ -586,6 +587,7 @@ mod tests {
             let frames = encode(format, 3);
             let first = units(&frames[0].data, codec);
             assert_eq!(frames[0].kind, FrameKind::Key, "{codec:?}");
+            assert_eq!(frames[0].size, crate::sides(WIDTH, HEIGHT), "{codec:?}");
             assert!(
                 sets.iter().all(|set| first.contains(set)),
                 "{codec:?}: {first:?}"

@@ -133,7 +133,7 @@ unsafe extern "C" fn held_frame(
 }
 #[test]
 fn no_video_call_runs_once_the_app_ended_its_watch() {
-    use kodosi_runtime::video::{Codec, Frame, FrameKind, Shown, Took};
+    use kodosi_runtime::video::{Codec, Encoded, Frame, FrameKind, Shown, Took};
     let executor = tokio::runtime::Builder::new_multi_thread()
         .worker_threads(1)
         .enable_all()
@@ -163,15 +163,16 @@ fn no_video_call_runs_once_the_app_ended_its_watch() {
         watched,
         took,
     ));
-    let frame = Frame {
-        id: 1,
+    let picture = Encoded {
         codec: Codec::H264,
-        detail: None,
         kind: FrameKind::Key,
+        size: [320, 200],
+        mark: None,
         region: None,
+        detail: None,
         data: Bytes::from_static(&[0, 0, 0, 1, 0x65]),
-    }
-    .encode();
+    };
+    let frame = Frame { id: 1, picture }.encode();
     shown.blocking_send(Shown::Frame(frame.clone())).unwrap();
     calls_entered.recv().unwrap();
     // A second frame is already queued while the first callback borrows the decoder.

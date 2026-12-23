@@ -39,7 +39,7 @@ static const struct {
     [ON_TERMINAL_CONNECT_RESULT] = {"onTerminalConnectResult", "(Ljava/lang/String;Ljava/lang/String;JI)V"},
     [ON_TERMINAL_CHECKPOINT] = {"onTerminalCheckpoint",
                                 "(Ljava/lang/String;Ljava/lang/String;JJIIZLjava/nio/ByteBuffer;)I"},
-    [ON_VIDEO_FRAME] = {"onVideoFrame", "(Ljava/lang/String;II[FLjava/nio/ByteBuffer;)I"},
+    [ON_VIDEO_FRAME] = {"onVideoFrame", "(Ljava/lang/String;IIII[FLjava/nio/ByteBuffer;)I"},
     [ON_VIDEO_MESSAGE] = {"onVideoMessage", "(Ljava/lang/String;[B)V"},
     [ON_VIDEO_DETAIL] = {"onVideoDetail", "(Ljava/lang/String;[B)V"},
     [ON_VIDEO_STALE] = {"onVideoStale", "(Ljava/lang/String;Z)V"},
@@ -185,7 +185,7 @@ static int32_t video_frame_callback(const char *pipe, const kodosi_video_frame_t
     }
     if (READY(env)) {
         answer = (*env)->CallIntMethod(env, (jobject)userdata, methods[ON_VIDEO_FRAME], pipe_id, (jint)frame->codec,
-                                       (jint)frame->kind, region, buffer);
+                                       (jint)frame->kind, (jint)frame->width, (jint)frame->height, region, buffer);
     }
     return leave(env) && answer == KODOSI_VIDEO_TAKEN ? KODOSI_VIDEO_TAKEN : KODOSI_VIDEO_FAILED;
 }

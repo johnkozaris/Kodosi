@@ -149,8 +149,8 @@ private slots:
         const std::int16_t stereo[] { -12, 91 };
         const kodosi_video_region_t part { .x = 1, .y = 2, .width = 3, .height = 4 };
         const auto frame = [&picture](std::uint8_t kind, const kodosi_video_region_t* region) {
-            return kodosi_video_frame_t { .codec = KODOSI_VIDEO_HEVC, .kind = kind, .region = region,
-                .data = reinterpret_cast<const std::uint8_t*>(picture.constData()),
+            return kodosi_video_frame_t { .codec = KODOSI_VIDEO_HEVC, .kind = kind, .width = 800, .height = 600,
+                .region = region, .data = reinterpret_cast<const std::uint8_t*>(picture.constData()),
                 .length = static_cast<std::uintptr_t>(picture.size()) };
         };
         const auto key = frame(KODOSI_VIDEO_KEY, &part);

@@ -7,16 +7,16 @@ async fn watched(runtime: &mut Runtime, document: &OpenDocument) -> crate::video
 }
 
 fn picture(id: u32, kind: stream::FrameKind) -> Vec<u8> {
-    stream::viewer::Frame {
-        id,
+    let picture = stream::Encoded {
         codec: stream::Codec::H264,
-        detail: None,
         kind,
+        size: [320, 200],
+        mark: None,
         region: None,
+        detail: None,
         data: Bytes::from_static(&[0, 0, 0, 1, 0x65]),
-    }
-    .encode()
-    .to_vec()
+    };
+    stream::viewer::Frame { id, picture }.encode().to_vec()
 }
 
 async fn said(requests: &mut mpsc::Receiver<crate::network::TestRemoteRequest>) -> Value {

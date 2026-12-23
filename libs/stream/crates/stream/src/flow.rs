@@ -298,16 +298,9 @@ impl Flow {
             return;
         }
         self.latest = self.latest.wrapping_add(1);
-        let (id, kind, bytes) = (self.latest, picture.kind, picture.payload_len());
-        let message = Frame {
-            id,
-            codec,
-            kind,
-            region: picture.region,
-            detail: picture.detail,
-            data: picture.data,
-        }
-        .encode();
+        let (id, bytes) = (self.latest, picture.payload_len());
+        let (kind, mark) = (picture.kind, picture.mark);
+        let message = Frame { id, picture }.encode();
         let mut taken = HashSet::new();
         for (viewer, seat) in &mut self.seats {
             if seat.takes(kind, now) && seat.deliver(codec, message.clone()) {
@@ -336,7 +329,7 @@ impl Flow {
         } else if matches!(run.key, Key::Newest { .. }) {
             run.key = Key::Sent;
         }
-        if let Some(mark) = picture.mark {
+        if let Some(mark) = mark {
             run.anchors = true;
             let gap = self.seats.values().any(|seat| seat.holds == Holds::Gap);
             if !gap && !taken.is_empty() {
@@ -525,6 +518,7 @@ mod tests {
             let picture = Encoded {
                 codec: Codec::H264,
                 kind,
+                size: [320, 200],
                 mark,
                 region: None,
                 detail: None,
