@@ -2,6 +2,8 @@ use bytes::Bytes;
 use serde_json::{Value, json};
 use tokio::{sync::oneshot, time::timeout};
 
+use uuid::Uuid;
+
 use super::*;
 use crate::{
     CommandEnvelope,

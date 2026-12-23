@@ -127,9 +127,17 @@ impl Runtime {
         else {
             return;
         };
+        let project = sharing.project.map(|project| project.to_string());
+        let decides = !self.publications.administering.contains(&id);
+        // It comes with every list of the server, mostly as it was.
+        if local.access.people == sharing.shared_with
+            && local.access.project_sequence == sharing.project_sequence
+            && (local.access.project == project || !decides)
+        {
+            return;
+        }
         local.access.people = sharing.shared_with;
-        if !self.publications.administering.contains(&id) {
-            let project = sharing.project.map(|project| project.to_string());
+        if decides {
             local.set_project(id, project, &mut self.here.mentions);
         }
         local.access.project_sequence = sharing.project_sequence;

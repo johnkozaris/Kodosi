@@ -1,7 +1,7 @@
 use std::{
     collections::{BTreeMap, BTreeSet},
     sync::{
-        Arc, RwLock,
+        Arc, MutexGuard, PoisonError, RwLock,
         atomic::{AtomicBool, Ordering},
     },
     time::Duration,
@@ -10,7 +10,7 @@ use std::{
 use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64};
 use reqwest::Method;
 use serde_json::{Value, json};
-use tokio::sync::{Mutex, RwLock as AsyncRwLock, RwLockReadGuard, broadcast, mpsc, oneshot};
+use tokio::sync::{Mutex, RwLock as AsyncRwLock, RwLockReadGuard, mpsc, oneshot};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 use zeroize::Zeroizing;
@@ -54,7 +54,7 @@ pub(crate) struct Inner {
     kept: Mutex<Kept>,
     friends_sync: Mutex<()>,
     oidc: Arc<Oidc>,
-    pub(crate) events: broadcast::Sender<BackendEvent>,
+    events: std::sync::Mutex<Option<mpsc::UnboundedSender<BackendEvent>>>,
     pub(crate) shutdown: CancellationToken,
     initialized: AtomicBool,
     pub(crate) link: Arc<terminal_connections::Link>,
@@ -115,7 +115,6 @@ impl BackendClient {
             &config.secret_service,
             config.isolated,
         );
-        let (events, _) = broadcast::channel(128);
         let shutdown = CancellationToken::new();
         let office = Office {
             oidc: Arc::new(oidc),
@@ -134,7 +133,7 @@ impl BackendClient {
                 }),
                 friends_sync: Mutex::new(()),
                 oidc: office.oidc,
-                events,
+                events: std::sync::Mutex::new(None),
                 initialized: AtomicBool::new(false),
                 link: Arc::default(),
                 calls: terminal_connections::Lines::default(),
@@ -209,8 +208,18 @@ impl BackendClient {
         self.inner.owner.subscribe()
     }
 
-    pub(crate) fn events(&self) -> broadcast::Receiver<BackendEvent> {
-        self.inner.events.subscribe()
+    /// What the server tells, for the engine. It hears each message once and in its order, also after it was busy.
+    pub(crate) fn events(&self) -> mpsc::UnboundedReceiver<BackendEvent> {
+        let (sender, receiver) = mpsc::unbounded_channel();
+        *self.teller() = Some(sender);
+        receiver
+    }
+
+    fn teller(&self) -> MutexGuard<'_, Option<mpsc::UnboundedSender<BackendEvent>>> {
+        self.inner
+            .events
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
     }
 
     pub(crate) async fn initialize(&self) -> Result<()> {
@@ -318,11 +327,14 @@ impl BackendClient {
     }
 
     fn emit(&self, generation: u64, user_id: Option<String>, event: NetworkEvent) {
-        let _outcome = self.inner.events.send(BackendEvent {
+        let told = BackendEvent {
             generation,
             user_id,
             event,
-        });
+        };
+        if let Some(engine) = self.teller().as_ref() {
+            drop(engine.send(told));
+        }
     }
 
     /// The keys of this device for channels, and its direct connections to others. A device that

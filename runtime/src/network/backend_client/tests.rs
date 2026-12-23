@@ -296,7 +296,7 @@ async fn approved_at(
     (root, network, credentials, bundle)
 }
 
-fn received(events: &mut broadcast::Receiver<BackendEvent>) -> Vec<Value> {
+fn received(events: &mut mpsc::UnboundedReceiver<BackendEvent>) -> Vec<Value> {
     std::iter::from_fn(|| events.try_recv().ok())
         .map(|event| event.event.told())
         .collect()

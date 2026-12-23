@@ -8,7 +8,6 @@ use std::{path::Path, sync::Arc, time::Duration};
 use tokio::sync::oneshot;
 use tokio::sync::{Semaphore, broadcast, mpsc, watch};
 use tokio_util::sync::CancellationToken;
-use uuid::Uuid;
 
 use crate::{
     Command, Config, Error, Event, Result,
@@ -380,7 +379,7 @@ impl Runtime {
         mut self,
         mut steps: mpsc::Receiver<Step<Self>>,
         mut changes: mpsc::Receiver<SessionChange>,
-        mut network_events: broadcast::Receiver<BackendEvent>,
+        mut network_events: mpsc::UnboundedReceiver<BackendEvent>,
         mut door: Option<here::Door>,
     ) {
         let mut sign_ins = self.network.hear_sign_ins();
@@ -438,16 +437,8 @@ impl Runtime {
                 (stream, frame) = self.speech.next() => self.speech_frame(stream, frame),
                 heard = self.here.hear(&mut self.dosi) => self.heard_here(heard),
                 event = network_events.recv() => {
-                    match event {
-                        Ok(event) => self.network_event(event),
-                        Err(broadcast::error::RecvError::Lagged(_)) => {
-                            let internal = || Uuid::now_v7().to_string();
-                            for command in [Command::RefreshAuth { request_id: internal() }, Command::RefreshDevices { request_id: internal() }, Command::RefreshFriends { request_id: internal() }, Command::ListProjects { request_id: internal() }, Command::ListSessions { request_id: internal() }] {
-                                self.refresh(command);
-                            }
-                        },
-                        Err(broadcast::error::RecvError::Closed) => break false,
-                    }
+                    let Some(event) = event else { break false };
+                    self.network_event(event);
                 }
                 step = self.jobs.next() => step(&mut self),
                 () = self.clients.left() => self.client_left(),
