@@ -37,6 +37,15 @@ pub(crate) fn is_day(day: &str) -> bool {
     number(day).is_some_and(|number| named(number) == day)
 }
 
+/// The seven days from this one.
+pub(crate) fn week(from: &str) -> impl Iterator<Item = String> {
+    let first = number(from);
+    first
+        .into_iter()
+        .flat_map(|first| first..first + 7)
+        .map(named)
+}
+
 pub(crate) fn monday(day: &str) -> Option<String> {
     let number = number(day)?;
     Some(named(number - (number + 3).rem_euclid(7)))

@@ -78,11 +78,11 @@ export class Handover {
   }
 
   down(x: number, y: number): void {
-    this.parts.editor.penDown(x, y);
+    this.parts.editor.hand.penDown(x, y);
   }
 
   up(flat: readonly number[], straight: boolean, erasing: boolean): true | Rect | undefined {
-    const result = this.parts.editor.penUp(flat, straight, erasing);
+    const result = this.parts.editor.hand.penUp(flat, straight, erasing);
     return result === true || !result ? result : rectOf(result);
   }
 
@@ -109,7 +109,7 @@ export class Handover {
       const seen = within(control.getBoundingClientRect(), area);
       if (seen) holes.push(rectOf(seen));
     }
-    const { nib } = editor;
+    const { nib, mode, shapeKind, eraserRadius } = editor.hand;
     this.probe.dataset.tool = nib.tool ?? "pen";
     if (nib.color) this.probe.dataset.color = nib.color;
     else delete this.probe.dataset.color;
@@ -119,9 +119,9 @@ export class Handover {
       scale: devicePixelRatio,
       unit: page.width / WIDE,
       width: nib.width,
-      eraserWidth: 2 * editor.eraserRadius,
-      tool: editor.mode === "shape" ? editor.shapeKind : editor.mode,
-      color: editor.mode === "eraser" ? 0xff000000 : argb(getComputedStyle(this.probe)),
+      eraserWidth: 2 * eraserRadius,
+      tool: mode === "shape" ? shapeKind : mode,
+      color: mode === "eraser" ? 0xff000000 : argb(getComputedStyle(this.probe)),
     };
   }
 }

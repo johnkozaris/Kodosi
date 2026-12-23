@@ -1,7 +1,4 @@
-use std::{
-    sync::{Arc, Mutex},
-    time::Duration,
-};
+use std::{sync::Mutex, time::Duration};
 
 use aws_lc_rs::digest::{SHA256, digest};
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
@@ -14,21 +11,19 @@ use crate::network::{Error, Result, invalid};
 const MAX_REPLY: usize = 256 * 1024;
 const DISCOVERY_LIFE: Duration = Duration::from_hours(1);
 
-pub(crate) type DiscoveryCache = Arc<Mutex<Option<(tokio::time::Instant, Discovery)>>>;
-
-#[derive(Clone)]
+/// The sign-in service.
 pub(crate) struct Oidc {
     client: Client,
     issuer: Url,
     client_id: String,
     scope: String,
-    discovery: DiscoveryCache,
+    discovery: Mutex<Option<(tokio::time::Instant, Discovery)>>,
 }
 
 pub(crate) const APP_REDIRECT: &str = "com.kodosi:/auth";
 
 #[derive(Clone, Deserialize)]
-pub(crate) struct Discovery {
+struct Discovery {
     issuer: String,
     authorization_endpoint: String,
     token_endpoint: String,
@@ -172,13 +167,8 @@ impl Oidc {
             issuer,
             client_id,
             scope: scopes.join(" "),
-            discovery: Arc::default(),
+            discovery: Mutex::new(None),
         })
-    }
-
-    pub(crate) fn with_cache(mut self, discovery: DiscoveryCache) -> Self {
-        self.discovery = discovery;
-        self
     }
 
     fn clear_discovery(&self) {
@@ -224,6 +214,19 @@ impl Oidc {
         Ok(discovery)
     }
 
+    /// The answer to a form, and the failure that its status names.
+    async fn post(
+        &self,
+        endpoint: &str,
+        form: &[(&str, &str)],
+    ) -> Result<(Option<reqwest::Error>, Zeroizing<Vec<u8>>)> {
+        let sent = self.client.post(endpoint).form(form).send().await;
+        let response = sent.inspect_err(|_| self.clear_discovery())?;
+        let failure = response.error_for_status_ref().err();
+        let answer = read_bounded(response, MAX_REPLY).await?;
+        Ok((failure, Zeroizing::new(answer)))
+    }
+
     pub(crate) async fn start(&self) -> Result<DeviceLogin> {
         let discovery = self.discover().await?;
         let verifier = random_text()?;
@@ -234,16 +237,14 @@ impl Oidc {
             ("code_challenge", challenge.as_str()),
             ("code_challenge_method", "S256"),
         ];
-        let response = self
-            .client
-            .post(&discovery.device_authorization_endpoint)
-            .form(&form)
-            .send()
-            .await
-            .and_then(reqwest::Response::error_for_status)
-            .inspect_err(|_| self.clear_discovery())?;
-        let mut login: DeviceLogin =
-            serde_json::from_slice(&read_bounded(response, MAX_REPLY).await?)?;
+        let (failure, answer) = self
+            .post(&discovery.device_authorization_endpoint, &form)
+            .await?;
+        if let Some(failure) = failure {
+            self.clear_discovery();
+            return Err(failure.into());
+        }
+        let mut login: DeviceLogin = serde_json::from_slice(&answer)?;
         let page = Url::parse(&login.verification_uri)
             .map_err(|_| invalid("Invalid verification URL."))?;
         validate_url(&page)?;
@@ -276,26 +277,20 @@ impl Oidc {
     }
 
     async fn poll_device(&self, login: DeviceLogin) -> Result<Tokens> {
+        let form = [
+            ("grant_type", "urn:ietf:params:oauth:grant-type:device_code"),
+            ("device_code", login.device_code.as_str()),
+            ("client_id", self.client_id.as_str()),
+            ("code_verifier", login.verifier.as_str()),
+        ];
         let mut interval = login.interval.unwrap_or(5).clamp(1, 60);
         loop {
             tokio::time::sleep(Duration::from_secs(interval)).await;
-            let response = self
-                .client
-                .post(&login.token_endpoint)
-                .form(&[
-                    ("grant_type", "urn:ietf:params:oauth:grant-type:device_code"),
-                    ("device_code", login.device_code.as_str()),
-                    ("client_id", self.client_id.as_str()),
-                    ("code_verifier", login.verifier.as_str()),
-                ])
-                .send()
-                .await?;
-            let status = response.status();
-            let bytes = Zeroizing::new(read_bounded(response, MAX_REPLY).await?);
-            if status.is_success() {
-                return tokens(&bytes, None);
+            let (failure, answer) = self.post(&login.token_endpoint, &form).await?;
+            if failure.is_none() {
+                return tokens(&answer, None);
             }
-            let error = serde_json::from_slice::<serde_json::Value>(&bytes)?;
+            let error = serde_json::from_slice::<serde_json::Value>(&answer)?;
             match error.get("error").and_then(serde_json::Value::as_str) {
                 Some("authorization_pending") => {}
                 Some("slow_down") => interval = (interval + 5).min(60),
@@ -347,25 +342,18 @@ impl Oidc {
 
     pub(crate) async fn redeem(&self, login: &BrowserLogin, answer: &Url) -> Result<Tokens> {
         let code = login.code(answer)?;
-        let response = self
-            .client
-            .post(&login.token_endpoint)
-            .form(&[
-                ("grant_type", "authorization_code"),
-                ("code", code.as_str()),
-                ("redirect_uri", login.redirect_uri.as_str()),
-                ("client_id", self.client_id.as_str()),
-                ("code_verifier", login.verifier.as_str()),
-            ])
-            .send()
-            .await
-            .inspect_err(|_| self.clear_discovery())?;
-        let status = response.status();
-        let bytes = Zeroizing::new(read_bounded(response, MAX_REPLY).await?);
-        if status.is_success() {
-            return tokens(&bytes, None);
+        let form = [
+            ("grant_type", "authorization_code"),
+            ("code", code.as_str()),
+            ("redirect_uri", login.redirect_uri.as_str()),
+            ("client_id", self.client_id.as_str()),
+            ("code_verifier", login.verifier.as_str()),
+        ];
+        let (failure, answer) = self.post(&login.token_endpoint, &form).await?;
+        if failure.is_none() {
+            return tokens(&answer, None);
         }
-        if grant_ended(&bytes) {
+        if grant_ended(&answer) {
             return Err(Error::Text(text!(
                 "The sign-in has expired. Sign in again."
             )));
@@ -378,24 +366,17 @@ impl Oidc {
 
     pub(crate) async fn refresh(&self, previous: &Tokens) -> Result<Tokens> {
         let refresh = previous.refresh_token.as_deref().ok_or(Error::SignedOut)?;
-        let discovery = self.discover().await?;
-        let response = self
-            .client
-            .post(&discovery.token_endpoint)
-            .form(&[
-                ("grant_type", "refresh_token"),
-                ("refresh_token", refresh),
-                ("client_id", self.client_id.as_str()),
-            ])
-            .send()
-            .await
-            .inspect_err(|_| self.clear_discovery())?;
-        let failure = response.error_for_status_ref().err();
-        let bytes = Zeroizing::new(read_bounded(response, MAX_REPLY).await?);
+        let form = [
+            ("grant_type", "refresh_token"),
+            ("refresh_token", refresh),
+            ("client_id", self.client_id.as_str()),
+        ];
+        let endpoint = self.discover().await?.token_endpoint;
+        let (failure, answer) = self.post(&endpoint, &form).await?;
         let Some(failure) = failure else {
-            return tokens(&bytes, Some(refresh));
+            return tokens(&answer, Some(refresh));
         };
-        if grant_ended(&bytes) {
+        if grant_ended(&answer) {
             return Err(Error::SignedOut);
         }
         self.clear_discovery();
@@ -481,7 +462,10 @@ pub(crate) async fn read_bounded(mut response: reqwest::Response, max: usize) ->
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::identity::loopback::{self, Loopback};
+    use crate::{
+        identity::loopback::{self, Loopback},
+        network::fake_backend::Script,
+    };
     use serde_json::json;
     use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 
@@ -504,30 +488,31 @@ mod tests {
         json!({"access_token":"access","refresh_token":"refresh","expires_in":60,"token_type":"Bearer"})
     }
 
-    async fn issuer(
-        replies: Vec<serde_json::Value>,
-    ) -> (String, tokio::task::JoinHandle<Vec<Url>>) {
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let address = format!("http://{}", listener.local_addr().unwrap());
+    async fn issuer(replies: impl IntoIterator<Item = serde_json::Value>) -> (Script, Oidc) {
+        let server = Script::start().await;
+        let address = &server.address;
         let discovery = json!({
             "issuer": address,
             "authorization_endpoint": format!("{address}/auth"),
             "token_endpoint": format!("{address}/token"),
             "device_authorization_endpoint": format!("{address}/device"),
         });
-        let server = tokio::spawn(async move {
-            let mut forms = Vec::new();
-            for reply in std::iter::once(discovery).chain(replies) {
-                let asked =
-                    crate::network::fake_backend::answer_next(&listener, |_| (200, reply)).await;
-                if asked.line.starts_with("POST") {
-                    let body = String::from_utf8_lossy(&asked.body);
-                    forms.push(answer(&format!("http://form/?{body}")));
-                }
-            }
-            forms
-        });
-        (address, server)
+        server.answers(
+            std::iter::once(discovery)
+                .chain(replies)
+                .map(|reply| (200, reply)),
+        );
+        let scopes = ["openid".to_owned()];
+        let oidc = Oidc::new(Client::new(), address, "kodosi-app".into(), &scopes).unwrap();
+        (server, oidc)
+    }
+
+    fn forms(server: &Script) -> Vec<Url> {
+        let asked = server.asked();
+        let posted = asked.iter().filter_map(|line| line.strip_prefix("POST "));
+        posted
+            .map(|line| answer(&format!("http://form/?{}", line.split_once(' ').unwrap().1)))
+            .collect()
     }
 
     fn query(url: &Url, name: &str) -> String {
@@ -540,14 +525,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_browser_sign_in_proves_its_challenge_when_it_trades_the_code() {
-        let (address, server) = issuer(vec![token()]).await;
-        let oidc = Oidc::new(
-            Client::new(),
-            &address,
-            "kodosi-app".into(),
-            &["openid".to_owned()],
-        )
-        .unwrap();
+        let (server, oidc) = issuer([token()]).await;
         let login = oidc
             .browser(
                 "http://127.0.0.1:9/callback",
@@ -568,13 +546,13 @@ mod tests {
             "a sign-in after a sign-out asks for the account, though the browser is still signed in"
         );
         let reply = answer(&format!(
-            "http://127.0.0.1:9/callback?state={}&code=the-code&iss={address}",
-            query(&page, "state")
+            "http://127.0.0.1:9/callback?state={}&code=the-code&iss={}",
+            query(&page, "state"),
+            server.address
         ));
         let tokens = oidc.redeem(&login, &reply).await.unwrap();
         assert_eq!(tokens.access_token, "access");
-        let forms = server.await.unwrap();
-        let form = &forms[0];
+        let form = &forms(&server)[0];
         assert_eq!(query(form, "grant_type"), "authorization_code");
         assert_eq!(query(form, "code"), "the-code");
         assert_eq!(query(form, "redirect_uri"), "http://127.0.0.1:9/callback");
@@ -590,18 +568,11 @@ mod tests {
             "device_code": "device", "user_code": "ABCD-EFGH", "expires_in": 60, "interval": 1,
             "verification_uri": "http://127.0.0.1:9/device",
         });
-        let (address, server) = issuer(vec![device, token()]).await;
-        let oidc = Oidc::new(
-            Client::new(),
-            &address,
-            "kodosi-app".into(),
-            &["openid".to_owned()],
-        )
-        .unwrap();
+        let (server, oidc) = issuer([device, token()]).await;
         let login = oidc.start().await.unwrap();
         let tokens = oidc.poll(login).await.unwrap();
         assert_eq!(tokens.access_token, "access");
-        let forms = server.await.unwrap();
+        let forms = forms(&server);
         assert_eq!(query(&forms[0], "code_challenge_method"), "S256");
         assert_eq!(
             challenge(&query(&forms[1], "code_verifier")),

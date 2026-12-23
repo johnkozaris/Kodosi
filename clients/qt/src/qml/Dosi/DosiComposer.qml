@@ -19,7 +19,7 @@ Item {
         editor: field
         targets: Models.Sessions.listedSessions.filter(session => !session.dosi && !session.stopped
             && session.status === "running" && !session.noAccess
-            && Models.DesktopSettings.agentOf(session.program || "") !== "shell").map(session => ({ id: session.id,
+            && Models.Agents.knows(session.program || "")).map(session => ({ id: session.id,
                 name: session.name, detail: session.hostLabel, program: session.program, kind: "terminal" }))
         offers: root.focused && !Models.Dosi.asking
     }
@@ -29,7 +29,6 @@ Item {
     }
 
     implicitHeight: column.implicitHeight + 16
-    objectName: "dosi.composer"
     DropArea {
         anchors.fill: parent
         keys: ["text/uri-list"]
@@ -94,7 +93,6 @@ Item {
                 rightPadding: 10
                 checkable: true
                 underlined: true
-                objectName: "dosi.queue"
                 text: qsTr("%n messages queued", "", queue.count)
                 Accessible.name: text
                 Accessible.description: checked ? qsTranslate("Sidebar", "Expanded") : qsTranslate("Sidebar", "Collapsed")
@@ -102,12 +100,10 @@ Item {
 
                 contentItem: RowLayout {
                     spacing: 7
-                    PlainLabel {
+                    Footnote {
                         Layout.fillWidth: true
                         text: queueKey.text
                         color: queueKey.hovered ? KodosiTheme.ink : KodosiTheme.inkMuted
-                        font.pixelSize: KodosiTheme.fontFootnote
-                        elide: Text.ElideRight
                     }
                     FoldTriangle {
                         size: 10
@@ -148,7 +144,6 @@ Item {
                         anchors.verticalCenter: parent.verticalCenter
                         text: [waiting.modelData.text || ""].concat((waiting.modelData.attachments || []).map(file => file.name)).filter(word => word.length > 0).join(" · ")
                         font.pixelSize: KodosiTheme.fontFootnote
-                        elide: Text.ElideRight
                         ToolTip.visible: hover.hovered && truncated
                         ToolTip.text: text
                         ToolTip.delay: Tip.delay
@@ -161,7 +156,6 @@ Item {
                         anchors.verticalCenter: parent.verticalCenter
                         glyph: "close"
                         size: 22
-                        objectName: "dosi.queued.remove"
                         Accessible.name: qsTr("Do not send")
                         Accessible.description: preview.text
                         onVisualFocusChanged: if (visualFocus) queue.positionViewAtIndex(waiting.index, ListView.Contain)
@@ -192,20 +186,16 @@ Item {
                 radius: 3
                 color: KodosiTheme.caution
             }
-            PlainLabel {
-                Layout.fillWidth: true
+            Footnote {
                 text: connection.offline ? qsTranslate("SessionTile", "Offline")
                     : connection.problem || qsTranslate("SessionTile", "Connecting")
-                color: KodosiTheme.inkMuted
-                font.pixelSize: KodosiTheme.fontFootnote
-                wrapMode: Text.Wrap
+                wraps: true
             }
             KButton {
                 visible: connection.offline
                 text: qsTranslate("SessionTile", "Try again")
                 variant: KButton.Ghost
                 compact: true
-                objectName: "dosi.retry"
                 onClicked: Models.Account.retryConnection()
             }
         }
@@ -214,7 +204,6 @@ Item {
             height: implicitHeight
             visible: !Models.Dosi.attachments.empty
             attachments: Models.Dosi.attachments
-            identifier: "dosi.draft"
             ground: KodosiTheme.ground
         }
         MentionList {
@@ -222,12 +211,9 @@ Item {
             visible: names.list.length > 0
             suggestions: names.list
             highlighted: names.highlighted
-            identifier: "dosi.mention"
             onPicked: target => names.pick(target)
         }
         Item {
-            id: well
-
             width: column.width
             height: Math.min(150, Math.max(40, field.implicitHeight + 10))
 
@@ -281,8 +267,6 @@ Item {
                     }
                 }
                 KScrollView {
-                    id: input
-
                     Layout.fillWidth: true
                     Layout.fillHeight: true
                     contentWidth: availableWidth
@@ -298,18 +282,11 @@ Item {
                         id: field
 
                         placeholderText: qsTr("Ask Dosi")
-                        placeholderTextColor: KodosiTheme.inkFaint
-                        color: KodosiTheme.ink
-                        selectionColor: KodosiTheme.accent
-                        selectedTextColor: KodosiTheme.accentInk
-                        font.family: KodosiTheme.fontFamily
                         font.pixelSize: KodosiTheme.fontCallout
                         topPadding: 6
                         bottomPadding: 6
                         leftPadding: 2
                         enabled: Models.Dosi.state !== "unavailable"
-                        objectName: "dosi.input"
-                        Accessible.name: qsTr("Ask Dosi")
                         draft: Models.Dosi.draft
                         onEdited: words => Models.Dosi.draft = words
                         Keys.onPressed: event => {
@@ -333,14 +310,12 @@ Item {
                     Layout.alignment: Qt.AlignBottom
                     glyph: "add"
                     size: 30
-                    objectName: "dosi.attach"
                     Accessible.name: qsTr("Attach files")
                     enabled: !Models.Dosi.sending && Models.Dosi.state !== "off" && Models.Dosi.state !== "unavailable"
                     onClicked: Models.DesktopFiles.requestDosiFiles(Models.Dosi.attachments.version)
                 }
                 ComposerActions {
                     Layout.alignment: Qt.AlignBottom
-                    identifier: "dosi"
                     stops: root.stops
                     ready: root.typed && !Models.Dosi.sending && Models.Dosi.attachments.preparing === 0
                     busy: Models.Dosi.sending

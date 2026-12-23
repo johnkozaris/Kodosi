@@ -1,7 +1,8 @@
-use std::{collections::HashMap, marker::PhantomData, path::Path, sync::Arc};
+use std::{collections::HashMap, path::Path, sync::Arc};
 
 use document::{Document, Format, Live, Restored, Seq, Unreadable};
 
+/// Opens the documents of one format.
 pub trait Opener: Send + Sync {
     fn opens(&self, file: &[u8]) -> bool;
 
@@ -20,11 +21,9 @@ pub trait Opener: Send + Sync {
     ) -> Result<Box<dyn Live>, Unreadable>;
 }
 
-struct FormatOpener<F>(PhantomData<fn() -> F>);
-
-impl<F: Format> Opener for FormatOpener<F> {
+impl<F: Format + Send + Sync> Opener for F {
     fn opens(&self, file: &[u8]) -> bool {
-        F::opens(file).is_ok()
+        <F as Format>::opens(file).is_ok()
     }
 
     fn open(
@@ -33,8 +32,7 @@ impl<F: Format> Opener for FormatOpener<F> {
         epoch: u64,
         taken: HashMap<String, Seq>,
     ) -> Result<Box<dyn Live>, Unreadable> {
-        let document = Document::<F>::open(file, epoch, taken)?;
-        Ok(Box::new(document))
+        Ok(Box::new(Document::<F>::open(file, epoch, taken)?))
     }
 
     fn restore(
@@ -48,26 +46,20 @@ impl<F: Format> Opener for FormatOpener<F> {
     }
 }
 
-pub fn format<F: Format>() -> Box<dyn Opener> {
-    Box::new(FormatOpener::<F>(PhantomData))
-}
-
+/// The formats by the extension of a file, in small letters.
 #[derive(Clone, Default)]
-pub struct Formats {
-    by_extension: HashMap<String, Arc<dyn Opener>>,
-}
+pub struct Formats(HashMap<String, Arc<dyn Opener>>);
 
 impl Formats {
     #[must_use]
-    pub fn with(mut self, extension: &str, opener: Box<dyn Opener>) -> Self {
-        self.by_extension
-            .insert(extension.to_ascii_lowercase(), Arc::from(opener));
+    pub fn with(mut self, extension: &str, opener: impl Opener + 'static) -> Self {
+        self.0.insert(extension.to_owned(), Arc::new(opener));
         self
     }
 
     pub(crate) fn of(&self, path: &Path) -> Option<Arc<dyn Opener>> {
         let extension = path.extension()?.to_str()?.to_ascii_lowercase();
-        self.by_extension.get(&extension).cloned()
+        self.0.get(&extension).cloned()
     }
 
     #[must_use]

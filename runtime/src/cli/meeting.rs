@@ -1,8 +1,13 @@
+//! The commands that record a meeting.
+
 use clap::Subcommand;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-use super::link::Context;
+use super::{
+    link::{Cli, Context},
+    render::{rows, text},
+};
 use crate::{
     Error, Result,
     agents::Agent,
@@ -30,17 +35,17 @@ pub(super) enum Action {
     Stop,
 }
 
-pub(super) fn command(action: Action, context: &Context) -> Result<Value> {
+pub(super) async fn run(action: Action, cli: &mut Cli) -> Result<()> {
     let target = if let Some(id) = super::this_session() {
+        let context = &cli.context;
         let id = Uuid::parse_str(&id).map_err(|_| Error::Stale)?;
-        let session = context.session(id)?;
-        let agent = session["program"]
-            .as_str()
+        let program = context.session(id)?["program"].as_str();
+        let agent = program
             .and_then(Agent::named)
             .ok_or_else(|| Error::Invalid(crate::agents::NO_RUNNING_AGENT.into()))?;
         Some(MeetingTarget {
             session_id: id.to_string(),
-            incarnation_id: context.incarnation(id)?,
+            incarnation_id: context.incarnation(id)?.to_owned(),
             agent,
         })
     } else if std::env::var_os(crate::dosi::TOKEN_VARIABLE).is_some() {
@@ -64,27 +69,23 @@ pub(super) fn command(action: Action, context: &Context) -> Result<Value> {
         Action::Status => MeetingAction::Status,
         Action::Stop => MeetingAction::Stop,
     };
-    Ok(json!({"type":"meeting.control","target":target,"action":action}))
+    let command = json!({"type":"meeting.control","target":target,"action":action});
+    let words = |event: &Value, _: &Context| report(&event["report"]);
+    cli.run(command, words).await
 }
 
-pub(super) fn report(report: &Value) -> String {
+fn report(report: &Value) -> String {
     match report["state"].as_str() {
-        Some("sources") => ["room", "all"]
-            .into_iter()
-            .chain(
-                report["apps"]
-                    .as_array()
-                    .into_iter()
-                    .flatten()
-                    .filter_map(Value::as_str),
-            )
-            .collect::<Vec<_>>()
-            .join("\n"),
+        Some("sources") => {
+            let apps = rows(report, "apps").filter_map(Value::as_str);
+            let sources = ["room", "all"].into_iter().chain(apps);
+            sources.collect::<Vec<_>>().join("\n")
+        }
         Some("preparing") => "Preparing to record. Check with `kodosi meeting status`.".to_owned(),
         Some("recording") => format!(
             "Recording {}.\nTranscript: {}",
-            report["source"].as_str().unwrap_or_default(),
-            report["file"].as_str().unwrap_or_default(),
+            text(report, "source"),
+            text(report, "file"),
         ),
         Some("stopping") => "Stopping and finishing the transcript.".to_owned(),
         Some("off") => "Not recording.".to_owned(),

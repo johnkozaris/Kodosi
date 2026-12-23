@@ -1,51 +1,21 @@
 #include "platform/Presence.hpp"
 
-#include "runtime/RuntimeBridge.hpp"
+#include "runtime/CommandSink.hpp"
 
 #include <QCoreApplication>
 #include <QEvent>
-#include <QUuid>
+#include <QMetaEnum>
 
 #include <utility>
 
 Q_LOGGING_CATEGORY(kodosiPresence, "kodosi.presence")
 
+using namespace Qt::StringLiterals;
+
 namespace kodosi {
-namespace {
 
-QString name(const Presence presence)
-{
-    switch (presence) {
-    case Presence::Kodosi:
-        return QStringLiteral("kodosi");
-    case Presence::Here:
-        return QStringLiteral("here");
-    case Presence::Idle:
-        return QStringLiteral("idle");
-    case Presence::Away:
-        return QStringLiteral("away");
-    }
-    return QStringLiteral("away");
-}
-
-}
-
-PresenceDecision decidePresence(const PresenceFacts& facts, const std::chrono::milliseconds awayTime)
-{
-    if (facts.away)
-        return { .state = Presence::Away, .next = std::nullopt };
-    if (facts.active && facts.kodosiInputAge < awayTime)
-        return { .state = Presence::Kodosi, .next = awayTime - facts.kodosiInputAge };
-    if (facts.system) {
-        const auto state = facts.system->quiet ? Presence::Idle : facts.active ? Presence::Kodosi : Presence::Here;
-        return { .state = state, .next = facts.system->readAgainIn };
-    }
-    return { .state = Presence::Idle, .next = std::nullopt };
-}
-
-PresenceReporter::PresenceReporter(CommandDispatcher& commands, PresenceSource& source, QObject* parent)
-    : QObject(parent)
-    , m_commands(commands)
+PresenceReporter::PresenceReporter(CommandSink& commands, PresenceSource& source)
+    : m_commands(commands)
     , m_source(source)
 {
     m_next.setSingleShot(true);
@@ -55,20 +25,24 @@ PresenceReporter::PresenceReporter(CommandDispatcher& commands, PresenceSource& 
     QCoreApplication::instance()->installEventFilter(this);
 }
 
-void PresenceReporter::apply(const QJsonObject& event)
+void PresenceReporter::connected(int awaySeconds)
 {
-    if (event.value(QStringLiteral("type")).toString() != QStringLiteral("system.ready"))
-        return;
-    const auto seconds = event.value(QStringLiteral("awaySeconds")).toInteger();
     disconnected();
-    if (seconds > 0) {
-        m_awayTime = std::chrono::seconds(seconds);
+    if (awaySeconds > 0) {
+        m_awayTime = std::chrono::seconds(awaySeconds);
         m_source.setAwayTime(*m_awayTime);
     }
     decide();
 }
 
-void PresenceReporter::setActive(const bool active)
+void PresenceReporter::disconnected()
+{
+    m_next.stop();
+    m_reported.reset();
+    m_awayTime.reset();
+}
+
+void PresenceReporter::setActive(bool active)
 {
     if (std::exchange(m_active, active) != active)
         decide();
@@ -93,31 +67,22 @@ bool PresenceReporter::eventFilter(QObject* watched, QEvent* event)
     return QObject::eventFilter(watched, event);
 }
 
-void PresenceReporter::disconnected()
-{
-    m_next.stop();
-    m_reported.reset();
-    m_awayTime.reset();
-}
-
 bool PresenceReporter::quietForRestart() const
 {
-    if (!m_awayTime || (m_reported != Presence::Idle && m_reported != Presence::Away))
-        return false;
-    const auto state = decision().state;
+    const auto state = m_awayTime ? decision().state : Presence::Here;
     return state == Presence::Idle || state == Presence::Away;
 }
 
-PresenceDecision PresenceReporter::decision() const
+PresenceReporter::Decision PresenceReporter::decision() const
 {
-    return decidePresence(
-        {
-            .active = m_active,
-            .away = m_source.away(),
-            .system = m_source.reportsInput() ? std::optional(m_source.input()) : std::nullopt,
-            .kodosiInputAge = std::chrono::milliseconds(m_kodosiInput.elapsed()),
-        },
-        *m_awayTime);
+    if (m_source.away())
+        return { .state = Presence::Away, .next = std::nullopt };
+    if (const auto age = m_kodosiInput.durationElapsed(); m_active && age < *m_awayTime)
+        return { .state = Presence::Kodosi, .next = std::chrono::ceil<std::chrono::milliseconds>(*m_awayTime - age) };
+    const auto input = m_source.input();
+    if (!input || input->quiet)
+        return { .state = Presence::Idle, .next = input ? input->readAgainIn : std::nullopt };
+    return { .state = m_active ? Presence::Kodosi : Presence::Here, .next = input->readAgainIn };
 }
 
 void PresenceReporter::decide()
@@ -130,17 +95,13 @@ void PresenceReporter::decide()
         m_next.start(*current.next);
     if (m_reported == current.state)
         return;
-    const QJsonObject command {
-        { QStringLiteral("type"), QStringLiteral("app.presence") },
-        { QStringLiteral("requestId"), QUuid::createUuidV7().toString(QUuid::WithoutBraces) },
-        { QStringLiteral("state"), name(current.state) },
-    };
-    if (!m_commands.send(command)) {
+    const auto word = QString::fromLatin1(QMetaEnum::fromType<Presence>().valueToKey(int(current.state))).toLower();
+    if (!m_commands.send("app.presence"_L1, { { u"state"_s, word } })) {
         m_next.start(std::chrono::seconds(1));
         return;
     }
     m_reported = current.state;
-    qCInfo(kodosiPresence).noquote() << "The person is" << name(current.state);
+    qCInfo(kodosiPresence).noquote() << "The person is" << word;
 }
 
 }

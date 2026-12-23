@@ -10,7 +10,10 @@ version.workspace = true
 [lib]
 doctest = false
 [dependencies]
+document = { workspace = true }
 roxmltree = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
 thiserror = { workspace = true }
 zip = { workspace = true }
 

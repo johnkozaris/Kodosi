@@ -2,72 +2,39 @@
 
 use super::*;
 
-#[derive(Debug, Default, PartialEq, Eq)]
-pub(super) struct Parting {
-    pub(super) own: Vec<Uuid>,
-    pub(super) leave: Vec<Uuid>,
-    pub(super) reject: Vec<Uuid>,
-}
-
-pub(super) fn parting(list: &Value, own: &str, other: &str) -> Result<Parting> {
-    let mut parting = Parting::default();
-    for project in list["projects"].as_array().into_iter().flatten() {
-        let owner = wire::text(project, "ownerUserId")?;
-        if owner == own {
-            parting.own.push(wire::id(project, "id")?);
-        } else if owner == other {
-            parting.leave.push(wire::id(project, "id")?);
-        }
-    }
-    for invitation in list["invitations"].as_array().into_iter().flatten() {
-        if wire::text(invitation, "inviterUserId")? == other {
-            parting.reject.push(wire::id(invitation, "id")?);
-        }
-    }
-    Ok(parting)
-}
-
 impl BackendClient {
+    /// Ends each project and invitation between this person and another one.
     pub(in super::super) async fn end_projects_with(
         &self,
         credentials: &Credentials,
         other: &str,
     ) -> Result<()> {
-        let parting = parting(&self.project_list().await?, &credentials.user_id, other)?;
-        for project in parting.own {
-            let member = match self.project_keys(credentials, project).await {
-                Ok(cached) => cached
-                    .states
-                    .last_key_value()
-                    .is_some_and(|(_, current)| current.state.members.contains_key(other)),
-                Err(error) if self.listed_member(credentials, project, other).await? => {
-                    return Err(error);
-                }
-                Err(_) => false,
-            };
-            if member {
-                self.project_mutation(
-                    "project.removeMember",
-                    &json!({"requestId": Uuid::now_v7(), "projectId": project, "userId": other}),
-                )
-                .await?;
+        let list = self.project_list().await?;
+        for project in list.projects {
+            let (id, owner) = (project.id, project.owner_user_id);
+            if owner == other {
+                self.leave_project(credentials, id).await?;
+            } else if owner == credentials.user_id && self.shares(credentials, id, other).await? {
+                self.remove_member(credentials, id, other).await?;
             }
         }
-        for project in parting.leave {
-            self.project_mutation(
-                "project.leave",
-                &json!({"requestId": Uuid::now_v7(), "projectId": project}),
-            )
-            .await?;
-        }
-        for invitation in parting.reject {
-            self.project_mutation(
-                "project.invitation.reject",
-                &json!({"requestId": Uuid::now_v7(), "invitationId": invitation}),
-            )
-            .await?;
+        for invitation in list.invitations {
+            if invitation.inviter_user_id == other {
+                self.reject_invitation(credentials, named(&invitation.id)?)
+                    .await?;
+            }
         }
         Ok(())
+    }
+
+    /// Whether another person is in a project of this one. A project that this device cannot read
+    /// counts only when the server lists them in it.
+    async fn shares(&self, credentials: &Credentials, project: Uuid, other: &str) -> Result<bool> {
+        match self.project_keys(credentials, project).await {
+            Ok(cached) => Ok(cached.newest()?.state.members.contains_key(other)),
+            Err(error) if self.listed_member(credentials, project, other).await? => Err(error),
+            Err(_) => Ok(false),
+        }
     }
 
     async fn listed_member(
@@ -92,34 +59,11 @@ impl BackendClient {
         credentials: &Credentials,
         project: Uuid,
     ) -> Result<Vec<ProjectMember>> {
-        let detail: Value = self
-            .inner
-            .http
-            .device(
-                Method::GET,
-                &format!("api/projects/{project}"),
-                credentials,
-                None,
-            )
+        let detail: Value = credentials
+            .device()
+            .get(&format!("api/projects/{project}"))
             .await?;
         Ok(serde_json::from_value(detail["members"].clone())?)
-    }
-
-    async fn member_bundle(&self, credentials: &Credentials, user: &str) -> Result<IdentityBundle> {
-        let bundle: IdentityBundle = self
-            .inner
-            .http
-            .device(
-                Method::GET,
-                &format!("api/users/{user}/identity"),
-                credentials,
-                None,
-            )
-            .await?;
-        if bundle.user_id != user {
-            return Err(invalid("The project identity belongs to another user."));
-        }
-        Ok(bundle)
     }
 
     pub(super) async fn trusted_member(
@@ -127,8 +71,8 @@ impl BackendClient {
         credentials: &Credentials,
         user: &str,
     ) -> Result<(IdentityBundle, VerifiedIdentity)> {
-        let trusted = self.fetch_identity_with(credentials, user).await?.root;
-        let bundle = self.member_bundle(credentials, user).await?;
+        let trusted = self.fetch_identity(credentials, user).await?.root;
+        let bundle = credentials.bundle(user).await?;
         let identity = self.verify_bundle(&bundle, Some(trusted)).await?;
         Ok((bundle, identity))
     }
@@ -148,7 +92,7 @@ impl BackendClient {
         for (user, known) in &previous.state.members {
             let current = match lookups.bundles.get(user) {
                 Some(current) => Ok(current.clone()),
-                None => self.member_bundle(credentials, user).await,
+                None => credentials.bundle(user).await,
             };
             let current = match current {
                 Ok(current) => {
@@ -194,7 +138,7 @@ impl BackendClient {
         previous: Option<&VerifiedState>,
     ) -> Result<bool> {
         if previous.is_some_and(|p| p.state.no_recovery)
-            || self.inner.projects.lock().await.hides(project) == Some(Hidden::Speech)
+            || credentials.projects().await?.hides(project) == Some(Hidden::Speech)
         {
             return Ok(true);
         }
@@ -223,15 +167,9 @@ impl BackendClient {
             let keys = if let Some(keys) = lookups.keys.get(user) {
                 keys.clone()
             } else {
-                let keys: Vec<RecipientKey> = self
-                    .inner
-                    .http
-                    .device(
-                        Method::GET,
-                        &format!("api/users/{user}/project-keys"),
-                        credentials,
-                        None,
-                    )
+                let keys: Vec<RecipientKey> = credentials
+                    .device()
+                    .get(&format!("api/users/{user}/project-keys"))
                     .await?;
                 lookups.keys.insert(user.clone(), keys.clone());
                 keys
@@ -251,9 +189,7 @@ impl BackendClient {
                     continue;
                 }
                 let preimage = project_key_proof(user, &key.device_id, &public)?;
-                let signature =
-                    identity::pins::decode(&key.signature, identity::ML_DSA_65_SIGNATURE_LEN)?;
-                if !crypto::verify(&device.sig_public_key, &preimage, &signature) {
+                if !crypto::signed_by(&device.sig_public_key, &preimage, &key.signature) {
                     return Err(invalid("The project recipient key is not authentic."));
                 }
                 recipients.push(key);
@@ -264,14 +200,11 @@ impl BackendClient {
 
     pub(crate) async fn verified_members(&self, project: Uuid) -> Result<Option<BTreeSet<String>>> {
         let credentials = self.credentials()?;
-        Ok(self
-            .project_keys(&credentials, project)
-            .await?
-            .states
-            .last_key_value()
-            .map(|(_, newest)| &newest.state.members)
-            .filter(|members| members.contains_key(&credentials.user_id))
-            .map(|members| members.keys().cloned().collect()))
+        let cached = self.project_keys(&credentials, project).await?;
+        let members = &cached.newest()?.state.members;
+        Ok(members
+            .contains_key(&credentials.user_id)
+            .then(|| members.keys().cloned().collect()))
     }
 
     pub(crate) async fn project_identity(
@@ -281,12 +214,7 @@ impl BackendClient {
         user: &str,
     ) -> Result<VerifiedIdentity> {
         let cached = self.project_keys(credentials, project).await?;
-        let state = &cached
-            .states
-            .last_key_value()
-            .ok_or_else(|| Error::Text(text!("Project keys are missing.")))?
-            .1
-            .state;
+        let state = &cached.newest()?.state;
         if !state.members.contains_key(&credentials.user_id) {
             return Err(invalid("This device's person is no longer in the project."));
         }
@@ -296,7 +224,7 @@ impl BackendClient {
             .ok_or_else(|| Error::Text(text!("This person is no longer in the project.")))?
             .root()?;
         if user != credentials.user_id {
-            let friend = self.fetch_identity_with(credentials, user).await?;
+            let friend = self.fetch_identity(credentials, user).await?;
             if friend.root != anchor {
                 return Err(Error::Trust(text!(
                     "This friend has a new identity. Trust it in Friends before you share or connect."
@@ -304,7 +232,7 @@ impl BackendClient {
             }
             return Ok(friend);
         }
-        let bundle = self.member_bundle(credentials, user).await?;
+        let bundle = credentials.bundle(user).await?;
         self.verify_bundle(&bundle, Some(anchor)).await
     }
 }

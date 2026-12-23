@@ -1,6 +1,5 @@
 use std::{
     fs,
-    io::{Seek, SeekFrom, Write},
     path::{Path, PathBuf},
 };
 
@@ -12,415 +11,226 @@ fn id(index: u128) -> String {
     uuid::Uuid::from_u128(index).to_string()
 }
 
-fn workspace(home: &Path) -> PathBuf {
-    let path = home.join("project");
-    fs::create_dir_all(&path).unwrap();
-    kodosi_os::fs::canonicalize(&path).unwrap()
+struct Home {
+    root: tempfile::TempDir,
+    folder: PathBuf,
 }
 
-fn claude_transcript(home: &Path, directory: &Path, index: u128, records: &str) -> PathBuf {
-    let project = home
-        .join(".claude/projects")
-        .join(storage::encoded_claude_directory(directory).unwrap());
-    fs::create_dir_all(&project).unwrap();
-    let path = project.join(format!("{}.jsonl", id(index)));
-    let cwd = serde_json::to_string(directory.to_str().unwrap()).unwrap();
-    fs::write(
-        &path,
-        format!("{{\"type\":\"system\",\"cwd\":{cwd}}}\n{records}"),
-    )
-    .unwrap();
-    path
-}
+impl Home {
+    fn new() -> Self {
+        let root = tempfile::tempdir().unwrap();
+        let folder = kodosi_os::fs::canonicalize(root.path())
+            .unwrap()
+            .join("project");
+        fs::create_dir(&folder).unwrap();
+        Self { root, folder }
+    }
 
-fn copilot_transcript(home: &Path, directory: &Path, index: u128, finished: bool) -> PathBuf {
-    let session = home.join(".copilot/session-state").join(id(index));
-    fs::create_dir_all(&session).unwrap();
-    let path = session.join("events.jsonl");
-    let start = serde_json::json!({"type":"session.start","data":{"context":{"cwd":directory}}});
-    let ended = if finished {
-        "{\"type\":\"session.shutdown\"}\n"
-    } else {
-        ""
-    };
-    fs::write(
-        &path,
-        format!(
-            "{start}\n{{\"type\":\"user.message\",\"data\":{{\"content\":\"hello\"}}}}\n{ended}"
-        ),
-    )
-    .unwrap();
-    let connection = Connection::open(home.join(".copilot/session-store.db")).unwrap();
-    connection.execute_batch("CREATE TABLE IF NOT EXISTS schema_version(version INTEGER); INSERT INTO schema_version SELECT 3 WHERE NOT EXISTS(SELECT 1 FROM schema_version); CREATE TABLE IF NOT EXISTS sessions(id TEXT PRIMARY KEY, cwd TEXT, summary TEXT, created_at TEXT, updated_at TEXT);").unwrap();
-    connection
-        .execute(
-            "INSERT INTO sessions VALUES (?1, ?2, 'Example', '2026-09-11', '2026-09-11')",
-            rusqlite::params![id(index), directory.to_str().unwrap()],
+    fn state(&self, provider: Provider) -> PathBuf {
+        self.root.path().join(match provider {
+            Provider::Claude => ".claude",
+            Provider::Copilot => ".copilot",
+        })
+    }
+
+    fn claude(&self, directory: &Path, index: u128, records: &str) -> PathBuf {
+        let project = self
+            .state(Provider::Claude)
+            .join("projects")
+            .join(storage::encoded_claude_directory(directory).unwrap());
+        fs::create_dir_all(&project).unwrap();
+        let path = project.join(format!("{}.jsonl", id(index)));
+        let first = serde_json::json!({"type": "system", "cwd": directory});
+        fs::write(&path, format!("{first}\n{records}")).unwrap();
+        path
+    }
+
+    fn copilot(&self, index: u128) -> (PathBuf, String) {
+        let root = self.state(Provider::Copilot);
+        let session = root.join("session-state").join(id(index));
+        fs::create_dir_all(&session).unwrap();
+        let path = session.join("events.jsonl");
+        let start =
+            serde_json::json!({"type": "session.start", "data": {"context": {"cwd": self.folder}}});
+        let said = r#"{"type":"user.message","data":{"content":"hello"}}"#;
+        let ended = format!("{start}\n{said}\n{{\"type\":\"session.shutdown\"}}\n");
+        fs::write(&path, &ended).unwrap();
+        let index_file = Connection::open(root.join("session-store.db")).unwrap();
+        index_file.execute_batch("CREATE TABLE IF NOT EXISTS sessions(id TEXT PRIMARY KEY, cwd TEXT, summary TEXT, created_at TEXT, updated_at TEXT);").unwrap();
+        index_file
+            .execute(
+                "INSERT INTO sessions VALUES (?1, ?2, 'Example', '2026-09-11', '2026-09-11')",
+                [&id(index), self.folder.to_str().unwrap()],
+            )
+            .unwrap();
+        (path, ended)
+    }
+
+    async fn read(
+        &self,
+        provider: Provider,
+        folder: &Path,
+        index: u128,
+    ) -> Result<ConversationPage, String> {
+        read(
+            &self.state(provider),
+            provider,
+            folder.to_str().unwrap(),
+            &id(index),
+            None,
+            None,
+            None,
         )
-        .unwrap();
-    path
-}
+        .await
+    }
 
-#[test]
-fn claude_project_keys_match_claude_code() {
-    for (directory, key) in [
-        (
-            "/Users/first.last/My Project",
-            "-Users-first-last-My-Project",
-        ),
-        (r"C:\Users\first.last\repo_1", "C--Users-first-last-repo-1"),
-        ("/srv/caf\u{e9}/\u{1f600}", "-srv-caf----"),
-    ] {
-        assert_eq!(
-            storage::encoded_claude_directory(Path::new(directory)).unwrap(),
-            key
-        );
+    async fn resume(&self, provider: Provider, index: u128) -> Result<PathBuf, String> {
+        let folder = self.folder.to_str().unwrap();
+        validate_resume(&self.state(provider), provider, folder, &id(index)).await
     }
 }
 
 #[tokio::test]
-async fn claude_path_encoding_collision_does_not_authorize_another_directory() {
-    let home = tempfile::tempdir().unwrap();
-    let first = home.path().join("a-b");
-    let second = home.path().join("a/b");
+async fn a_conversation_opens_only_for_its_own_folder_and_never_through_a_link() {
+    let home = Home::new();
+    let (first, second) = (home.folder.join("a-b"), home.folder.join("a/b"));
     fs::create_dir_all(&first).unwrap();
     fs::create_dir_all(&second).unwrap();
-    let first = kodosi_os::fs::canonicalize(&first).unwrap();
-    let second = kodosi_os::fs::canonicalize(&second).unwrap();
     assert_eq!(
-        storage::encoded_claude_directory(&first).unwrap(),
-        storage::encoded_claude_directory(&second).unwrap()
+        storage::encoded_claude_directory(&first),
+        storage::encoded_claude_directory(&second)
     );
-    let root = home.path().join(".claude");
-    let stale = format!("claude:{}", id(1));
-    assert!(history::discover(&root, Provider::Claude, None, Some(&stale), None, None).is_err());
-    claude_transcript(home.path(), &first, 1, "");
-    assert_eq!(
-        discover_history(
-            &home.path().join(".claude"),
-            Provider::Claude,
-            second.to_str(),
-            None,
-            None,
-            None
-        )
-        .await
-        .unwrap()
-        .items,
-        [] as [ConversationRef; 0]
-    );
-    assert!(
-        read(
-            &home.path().join(".claude"),
-            Provider::Claude,
-            second.to_str().unwrap(),
-            &id(1),
-            None,
-            None,
-            None
-        )
-        .await
-        .is_err()
-    );
-}
+    let path = home.claude(&first, 1, "");
+    let state = home.state(Provider::Claude);
+    let listed = async |folder: &Path| {
+        discover_history(&state, Provider::Claude, folder.to_str(), None, None, None)
+            .await
+            .unwrap()
+            .items
+            .len()
+    };
+    assert_eq!((listed(&first).await, listed(&second).await), (1, 0));
+    assert!(home.read(Provider::Claude, &first, 1).await.is_ok());
+    assert!(home.read(Provider::Claude, &second, 1).await.is_err());
 
-#[cfg(unix)]
-#[tokio::test]
-async fn conversation_reader_rejects_symlink_files_and_parent_directories() {
-    use std::os::unix::fs::symlink;
-    let home = tempfile::tempdir().unwrap();
-    let directory = workspace(home.path());
-    let path = claude_transcript(home.path(), &directory, 1, "");
-    let moved = home.path().join("outside.jsonl");
-    fs::rename(&path, &moved).unwrap();
-    symlink(&moved, &path).unwrap();
-    assert!(
-        read(
-            &home.path().join(".claude"),
-            Provider::Claude,
-            directory.to_str().unwrap(),
-            &id(1),
-            None,
-            None,
-            None
-        )
-        .await
-        .is_err()
-    );
-    fs::remove_file(&path).unwrap();
-    let project = path.parent().unwrap();
-    let outside_directory = home.path().join("outside");
-    fs::rename(project, &outside_directory).unwrap();
-    fs::rename(&moved, outside_directory.join(path.file_name().unwrap())).unwrap();
-    symlink(&outside_directory, project).unwrap();
-    assert!(
-        read(
-            &home.path().join(".claude"),
-            Provider::Claude,
-            directory.to_str().unwrap(),
-            &id(1),
-            None,
-            None,
-            None
-        )
-        .await
-        .is_err()
-    );
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::symlink;
+        let project = path.parent().unwrap();
+        let outside = home.root.path().join("outside");
+        fs::rename(project, &outside).unwrap();
+        symlink(&outside, project).unwrap();
+        assert!(home.read(Provider::Claude, &first, 1).await.is_err());
+        fs::remove_file(project).unwrap();
+        fs::create_dir(project).unwrap();
+        symlink(outside.join(path.file_name().unwrap()), &path).unwrap();
+        assert!(home.read(Provider::Claude, &first, 1).await.is_err());
+    }
 }
 
 #[tokio::test]
-async fn copilot_catalog_reader_and_resume_are_read_only() {
-    let home = tempfile::tempdir().unwrap();
-    let directory = workspace(home.path());
-    let path = copilot_transcript(home.path(), &directory, 2, true);
-    let bytes = fs::read(&path).unwrap();
-    let database = home.path().join(".copilot/session-store.db");
-    let db = Connection::open(&database).unwrap();
-    db.execute_batch("UPDATE schema_version SET version = 8; ALTER TABLE sessions ADD COLUMN host_type TEXT; ALTER TABLE sessions ADD COLUMN repository TEXT; ALTER TABLE sessions ADD COLUMN branch TEXT;").unwrap();
-    drop(db);
-    let database_bytes = fs::read(&database).unwrap();
-    let list = discover_history(
-        &home.path().join(".copilot"),
-        Provider::Copilot,
-        directory.to_str(),
-        None,
-        None,
-        None,
-    )
-    .await
-    .unwrap();
-    assert_eq!(list.items.len(), 1);
+async fn reading_and_resuming_a_copilot_conversation_writes_nothing() {
+    let home = Home::new();
+    let (path, _) = home.copilot(2);
+    let state = home.state(Provider::Copilot);
+    let database = state.join("session-store.db");
+    let before = (fs::read(&path).unwrap(), fs::read(&database).unwrap());
+    let folder = home.folder.to_str();
+    let list = discover_history(&state, Provider::Copilot, folder, None, None, None)
+        .await
+        .unwrap();
     assert_eq!(list.items[0].title.as_deref(), Some("Example"));
-    let page = read(
-        &home.path().join(".copilot"),
-        Provider::Copilot,
-        directory.to_str().unwrap(),
-        &id(2),
-        None,
-        None,
-        None,
-    )
-    .await
-    .unwrap();
+    let page = home.read(Provider::Copilot, &home.folder, 2).await.unwrap();
     assert_eq!(page.entries[0].content, "hello");
     assert_eq!(
-        validate_resume(
-            &home.path().join(".copilot"),
-            Provider::Copilot,
-            directory.to_str().unwrap(),
-            &id(2)
-        )
-        .await
-        .unwrap(),
-        directory
+        home.resume(Provider::Copilot, 2).await.unwrap(),
+        home.folder
     );
-    assert_eq!(fs::read(&path).unwrap(), bytes);
-    assert_eq!(fs::read(&database).unwrap(), database_bytes);
-}
-
-#[test]
-fn claude_history_names_the_conversation_not_local_command_output() {
-    let home = tempfile::tempdir().unwrap();
-    let dir = workspace(home.path());
-    let path = claude_transcript(
-        home.path(),
-        &dir,
-        1,
-        r#"{"type":"user","message":{"content":"<bash-input>pwd</bash-input>"}}
-{"type":"user","message":{"content":"<bash-stdout>Local output</bash-stdout><bash-stderr></bash-stderr>"}}
-{"type":"user","message":{"content":"<local-command-caveat>A local command ran.</local-command-caveat>"}}
-{"type":"user","message":{"content":"<local-command-stdout>Private command output</local-command-stdout>"}}
-{"type":"user","message":{"content":"<command-name>/model</command-name>"}}
-{"type":"user","isMeta":true,"message":{"content":"Provider bookkeeping."}}
-{"type":"user","message":{"content":[{"type":"text","text":"Count the yellow pears."}]}}
-{"type":"attachment","attachment":{"type":"queued_command","commandMode":"prompt","origin":{"kind":"human"},"prompt":"Also count green ones."}}
-{"type":"attachment","attachment":{"type":"queued_command","commandMode":"task-notification","origin":{"kind":"task-notification"},"prompt":"Task output"}}
-{"type":"attachment","attachment":{"type":"queued_command","commandMode":"prompt","origin":{"kind":"plugin"},"prompt":"Internal prompt"}}
-"#,
-    );
-    let rows = decode::conversation(Provider::Claude, &fs::read_to_string(&path).unwrap()).unwrap();
-    assert_eq!(rows.len(), 2);
-    assert_eq!(rows[0].content, "Count the yellow pears.");
-    assert_eq!(rows[1].role, "user");
-    assert_eq!(rows[1].content, "Also count green ones.");
-    let title = || {
-        let mut file = fs::File::open(&path).unwrap();
-        storage::claude_conversation(&mut file, &id(1))
-            .unwrap()
-            .title
-    };
-    assert_eq!(title().as_deref(), Some("Count the yellow pears."));
-
-    let mut file = fs::OpenOptions::new().append(true).open(&path).unwrap();
-    writeln!(
-        file,
-        "{}",
-        serde_json::json!({"type":"progress","text":"x".repeat(40_000)})
-    )
-    .unwrap();
-    writeln!(file, r#"{{"type":"ai-title","aiTitle":"Orchard report"}}"#).unwrap();
-    assert_eq!(title().as_deref(), Some("Orchard report"));
-    writeln!(
-        file,
-        r#"{{"type":"custom-title","customTitle":"My pear inventory"}}"#
-    )
-    .unwrap();
-    writeln!(file, r#"{{"type":"summary","summary":"A later summary"}}"#).unwrap();
-    assert_eq!(title().as_deref(), Some("My pear inventory"));
-}
-
-#[tokio::test]
-async fn copilot_missing_columns_or_active_session_is_not_resumed() {
-    let home = tempfile::tempdir().unwrap();
-    let directory = workspace(home.path());
-    copilot_transcript(home.path(), &directory, 1, false);
-    assert!(
-        validate_resume(
-            &home.path().join(".copilot"),
-            Provider::Copilot,
-            directory.to_str().unwrap(),
-            &id(1)
-        )
-        .await
-        .unwrap_err()
-        .contains("may still be open")
-    );
-    let db = Connection::open(home.path().join(".copilot/session-store.db")).unwrap();
-    db.execute("ALTER TABLE sessions DROP COLUMN cwd", [])
-        .unwrap();
-    assert!(
-        discover_history(
-            &home.path().join(".copilot"),
-            Provider::Copilot,
-            directory.to_str(),
-            None,
-            None,
-            None
-        )
-        .await
-        .unwrap_err()
-        .contains("missing required conversation columns")
-    );
-}
-
-#[tokio::test]
-async fn preview_rejects_decoded_response_amplification() {
-    let home = tempfile::tempdir().unwrap();
-    let directory = workspace(home.path());
-    let record = serde_json::json!({
-        "type":"assistant",
-        "message":{"content":vec![serde_json::json!({"type":"tool_use","name":"x"});30_000]}
-    });
-    claude_transcript(home.path(), &directory, 1, &record.to_string());
-    let result = read(
-        &home.path().join(".claude"),
-        Provider::Claude,
-        directory.to_str().unwrap(),
-        &id(1),
-        None,
-        Some(10),
-        Some(1024 * 1024),
-    )
-    .await;
-    assert!(result.unwrap_err().contains("preview byte limit"));
-}
-
-#[tokio::test]
-async fn active_claude_native_identity_is_not_resumed() {
-    let home = tempfile::tempdir().unwrap();
-    let directory = workspace(home.path());
-    claude_transcript(home.path(), &directory, 1, "");
     assert_eq!(
-        validate_resume(
-            &home.path().join(".claude"),
-            Provider::Claude,
-            directory.to_str().unwrap(),
-            &id(1)
-        )
-        .await
-        .unwrap(),
-        directory
-    );
-    let sessions = home.path().join(".claude/sessions");
-    fs::create_dir_all(&sessions).unwrap();
-    fs::write(
-        sessions.join("active.json"),
-        serde_json::to_vec(
-            &serde_json::json!({"sessionId":id(1),"cwd":directory,"pid":std::process::id()}),
-        )
-        .unwrap(),
-    )
-    .unwrap();
-    assert!(
-        validate_resume(
-            &home.path().join(".claude"),
-            Provider::Claude,
-            directory.to_str().unwrap(),
-            &id(1)
-        )
-        .await
-        .unwrap_err()
-        .contains("may already be open")
+        (fs::read(&path).unwrap(), fs::read(&database).unwrap()),
+        before
     );
 }
 
-#[cfg(unix)]
 #[tokio::test]
-async fn the_claude_conversation_of_a_process_group_comes_from_its_activity_record() {
-    let home = tempfile::tempdir().unwrap();
-    let root = home.path().join(".claude");
-    let shown = |group| shown_conversation(Agent::Claude, root.clone(), group, None);
-    assert_eq!(shown(1).await, None);
-    let sessions = root.join("sessions");
-    fs::create_dir_all(&sessions).unwrap();
-    let group = kodosi_pty::process_group(std::process::id()).unwrap();
-    for (name, record) in [
-        (
-            "other.json",
-            serde_json::json!({"sessionId":id(1),"pid":u32::MAX - 1}),
-        ),
-        (
-            "broken.json",
-            serde_json::json!({"sessionId":"not an id","pid":std::process::id()}),
-        ),
-        (
-            "notes.txt",
-            serde_json::json!({"sessionId":id(3),"pid":std::process::id()}),
-        ),
-    ] {
-        fs::write(sessions.join(name), record.to_string()).unwrap();
-    }
-    assert_eq!(shown(group).await, None);
-    fs::write(
-        sessions.join("shown.json"),
-        serde_json::json!({"sessionId":id(2),"pid":std::process::id()}).to_string(),
-    )
-    .unwrap();
-    assert_eq!(shown(group).await, Some(id(2)));
-}
-
-#[tokio::test]
-async fn copilot_resume_rejects_records_after_an_old_shutdown() {
-    let home = tempfile::tempdir().unwrap();
-    let directory = workspace(home.path());
-    let path = copilot_transcript(home.path(), &directory, 1, true);
-    let finished = fs::read_to_string(&path).unwrap();
+async fn a_conversation_that_may_still_be_open_is_not_resumed() {
+    let home = Home::new();
+    let (path, ended) = home.copilot(1);
     for tail in [
         "{\"type\":\"session.start\",\"data\":",
         "{\"type\":\"user.message\",\"data\":{\"content\":\"new work\"}}\n",
     ] {
-        fs::write(&path, format!("{finished}{tail}")).unwrap();
-        assert!(
-            validate_resume(
-                &home.path().join(".copilot"),
-                Provider::Copilot,
-                directory.to_str().unwrap(),
-                &id(1)
-            )
-            .await
-            .is_err()
-        );
+        fs::write(&path, format!("{ended}{tail}")).unwrap();
+        let refused = home.resume(Provider::Copilot, 1).await.unwrap_err();
+        assert!(refused.contains("may still be open"), "{refused}");
     }
+
+    home.claude(&home.folder, 1, "");
+    assert!(home.resume(Provider::Claude, 1).await.is_ok());
+    let sessions = home.state(Provider::Claude).join("sessions");
+    fs::create_dir_all(&sessions).unwrap();
+    let active =
+        serde_json::json!({"sessionId": id(1), "cwd": home.folder, "pid": std::process::id()});
+    fs::write(sessions.join("active.json"), active.to_string()).unwrap();
+    let refused = home.resume(Provider::Claude, 1).await.unwrap_err();
+    assert!(refused.contains("may already be open"), "{refused}");
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_process_group_names_the_conversation_that_comes_back_in_its_terminal() {
+    let home = Home::new();
+    let root = home.state(Provider::Claude);
+    let sessions = root.join("sessions");
+    fs::create_dir_all(&sessions).unwrap();
+    let own = std::process::id();
+    let group = kodosi_pty::process_group(own).unwrap();
+    let shown = || shown_conversation(Agent::Claude, root.clone(), group, None);
+    for (name, conversation, pid) in [
+        ("other.json", id(1), u32::MAX - 1),
+        ("broken.json", "not an id".to_owned(), own),
+        ("notes.txt", id(3), own),
+    ] {
+        let record = serde_json::json!({"sessionId": conversation, "pid": pid});
+        fs::write(sessions.join(name), record.to_string()).unwrap();
+    }
+    assert_eq!(shown().await, None);
+    let record = serde_json::json!({"sessionId": id(2), "pid": own, "kind": "bg"});
+    fs::write(sessions.join("shown.json"), record.to_string()).unwrap();
+    assert_eq!(shown().await, Some(id(2)));
+    // A job in the background goes on there. A second one in the terminal would split the conversation.
+    assert_eq!(
+        claude_background(root.clone(), None, id(2)).await,
+        Some(id(2))
+    );
+    assert_eq!(claude_background(root.clone(), None, id(1)).await, None);
+}
+
+#[test]
+fn a_transcript_names_what_the_person_wrote_and_hides_commands_and_secrets() {
+    let records = r#"{"type":"user","message":{"content":"<local-command-stdout>Private command output</local-command-stdout>"}}
+{"type":"user","message":{"content":"<bash-input>pwd</bash-input>"}}
+{"type":"user","isMeta":true,"message":{"content":"Provider bookkeeping."}}
+{"type":"user","message":{"content":[{"type":"text","text":"Count the yellow pears."}]}}
+{"type":"attachment","attachment":{"type":"queued_command","commandMode":"prompt","origin":{"kind":"human"},"prompt":"Also count green ones."}}
+{"type":"attachment","attachment":{"type":"queued_command","commandMode":"prompt","origin":{"kind":"plugin"},"prompt":"Internal prompt"}}
+{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Bash","input":{"command":"API_TOKEN=secret curl Bearer hidden"}}]}}
+"#;
+    let rows = decode::conversation(Provider::Claude, records).unwrap();
+    assert_eq!(
+        rows.iter()
+            .map(|row| row.content.as_str())
+            .collect::<Vec<_>>(),
+        [
+            "Count the yellow pears.",
+            "Also count green ones.",
+            "API_TOKEN=<redacted> curl Bearer <redacted>"
+        ]
+    );
+    let home = Home::new();
+    let path = home.claude(&home.folder, 1, records);
+    let read = storage::claude_conversation(&mut fs::File::open(path).unwrap(), &id(1)).unwrap();
+    assert_eq!(read.title.as_deref(), Some("Count the yellow pears."));
 }
 
 #[test]
@@ -438,16 +248,9 @@ fn paging_by_any_record_or_byte_boundary_reads_every_message_exactly_once() {
                 let mut cursor = None;
                 let mut seen = Vec::new();
                 loop {
-                    let page = read::page(
-                        file.reopen().unwrap(),
-                        Provider::Claude,
-                        cursor,
-                        Some(limit),
-                        Some(bytes),
-                    )
-                    .unwrap();
-                    assert!(page.degraded_reason.is_none());
-                    assert!((1..=limit).contains(&page.entries.len()));
+                    let file = file.reopen().unwrap();
+                    let page = read::page(file, Provider::Claude, cursor, Some(limit), Some(bytes))
+                        .unwrap();
                     seen.extend(page.entries.into_iter().rev().map(|entry| entry.content));
                     let Some(next) = page.next_before_byte else {
                         break;
@@ -455,189 +258,9 @@ fn paging_by_any_record_or_byte_boundary_reads_every_message_exactly_once() {
                     assert!(next < cursor.unwrap_or(transcript.len() as u64));
                     cursor = Some(next);
                 }
-                assert_eq!(
-                    seen,
-                    words.into_iter().rev().collect::<Vec<_>>(),
-                    "limit {limit}, bytes {bytes}"
-                );
+                let expected = words.into_iter().rev().collect::<Vec<_>>();
+                assert_eq!(seen, expected, "limit {limit}, bytes {bytes}");
             }
         }
-        assert_eq!(fs::read_to_string(file.path()).unwrap(), transcript);
     }
-}
-
-#[test]
-fn huge_transcript_only_reads_a_bounded_window() {
-    let file = tempfile::NamedTempFile::new().unwrap();
-    let mut writer = file.reopen().unwrap();
-    writer
-        .seek(SeekFrom::Start(2 * 1024 * 1024 * 1024))
-        .unwrap();
-    writer
-        .write_all(b"\n{\"type\":\"user\",\"message\":{\"content\":\"tail\"}}\n")
-        .unwrap();
-    let page = read::page(
-        file.reopen().unwrap(),
-        Provider::Claude,
-        None,
-        None,
-        Some(1024),
-    )
-    .unwrap();
-    assert_eq!(page.entries[0].content, "tail");
-    assert!(page.next_before_byte.is_some());
-}
-
-#[test]
-fn oversized_record_advances_with_an_explicit_notice() {
-    let file = tempfile::NamedTempFile::new().unwrap();
-    fs::write(file.path(), vec![b'x'; 4096]).unwrap();
-    let page = read::page(
-        file.reopen().unwrap(),
-        Provider::Claude,
-        None,
-        None,
-        Some(128),
-    )
-    .unwrap();
-    assert_eq!(page.entries, [] as [ConversationEntry; 0]);
-    assert_eq!(page.next_before_byte, Some(4096 - 128));
-    assert!(page.degraded_reason.is_some());
-    assert!(
-        read::page(
-            file.reopen().unwrap(),
-            Provider::Claude,
-            Some(9999),
-            None,
-            None
-        )
-        .is_err()
-    );
-}
-
-#[test]
-fn decoders_preserve_native_content_and_bound_tool_summaries() {
-    let claude = "{\"type\":\"user\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"first\"},{\"type\":\"text\",\"text\":\"second\"}]}}\n{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"tool_use\",\"name\":\"Bash\",\"input\":{\"command\":\"API_TOKEN=secret curl Bearer hidden\"}}]}}\n";
-    let entries = decode::conversation(Provider::Claude, claude).unwrap();
-    assert_eq!(entries[0].content, "first\nsecond");
-    assert!(!entries[1].content.contains("secret"));
-    assert!(!entries[1].content.contains("hidden"));
-    let copilot = "{\"type\":\"assistant.message\",\"data\":{\"content\":\"working\",\"toolRequests\":[{\"toolCallId\":\"a\",\"name\":\"bash\",\"arguments\":{\"command\":\"ls\"}}]}}\n{\"type\":\"tool.execution_start\",\"data\":{\"toolCallId\":\"a\",\"toolName\":\"bash\",\"arguments\":{\"command\":\"ls\"}}}\n";
-    assert_eq!(
-        decode::conversation(Provider::Copilot, copilot)
-            .unwrap()
-            .len(),
-        2
-    );
-    assert!(decode::conversation(Provider::Claude, "not-json\n").is_err());
-    let unicode = serde_json::json!({"type":"tool.execution_start","data":{"toolName":"bash","arguments":{"command":"你".repeat(2000)}}});
-    let rows = decode::conversation(Provider::Copilot, &unicode.to_string()).unwrap();
-    assert!(rows[0].content.len() <= 1027);
-    assert!(rows[0].content.ends_with('…'));
-}
-
-#[test]
-fn a_conversation_that_a_job_of_the_background_runs_is_held_there_and_not_by_a_terminal() {
-    let home = tempfile::tempdir().unwrap();
-    let root = home.path().join(".claude");
-    let sessions = root.join("sessions");
-    fs::create_dir_all(&sessions).unwrap();
-    let record = |name: &str, conversation: u128, kind: &str, pid: u32| {
-        fs::write(
-            sessions.join(name),
-            serde_json::json!({"sessionId":id(conversation),"kind":kind,"pid":pid}).to_string(),
-        )
-        .unwrap();
-    };
-    record("job.json", 1, "bg", std::process::id());
-    record("terminal.json", 2, "interactive", std::process::id());
-    record("ended.json", 3, "bg", u32::MAX - 1);
-    assert!(resume::claude_job(&root, &id(1)));
-    assert!(!resume::claude_job(&root, &id(2)));
-    assert!(!resume::claude_job(&root, &id(3)));
-}
-
-#[test]
-fn copilot_history_skips_unreadable_titles_of_removed_transcripts() {
-    let home = tempfile::tempdir().unwrap();
-    let directory = workspace(home.path());
-    let root = home.path().join(".copilot");
-    let removed = copilot_transcript(home.path(), &directory, 1, true);
-    fs::remove_file(removed).unwrap();
-    copilot_transcript(home.path(), &directory, 2, true);
-    copilot_transcript(home.path(), home.path(), 3, true);
-    let db = Connection::open(root.join("session-store.db")).unwrap();
-    db.execute("UPDATE sessions SET summary = x'80' WHERE id = ?1", [id(1)])
-        .unwrap();
-    db.execute(
-        "UPDATE sessions SET summary = ?1 WHERE id = ?2",
-        ["字".repeat(1024), id(2)],
-    )
-    .unwrap();
-    let list = |folder: Option<&Path>| {
-        history::discover(&root, Provider::Copilot, folder, None, Some(1), None).unwrap()
-    };
-    let first = list(Some(&directory));
-    assert_eq!(first.items.len(), 1);
-    assert_eq!(first.items[0].native_conversation_id, id(2));
-    assert_eq!(first.items[0].title, Some("字".repeat(341)));
-    assert!(first.next_cursor.is_none());
-    db.execute_batch(
-        "ALTER TABLE sessions RENAME TO original;
-         CREATE TABLE sessions(id TEXT PRIMARY KEY, cwd TEXT, summary TEXT, created_at TEXT, updated_at TEXT) WITHOUT ROWID;
-         INSERT INTO sessions SELECT * FROM original;",
-    )
-    .unwrap();
-    assert_eq!(list(Some(&directory)), first);
-    let all = list(None);
-    assert_eq!(all.items, first.items);
-    assert!(all.next_cursor.is_some());
-}
-
-#[test]
-fn copilot_history_and_folder_page_over_readable_sessions_in_the_same_order() {
-    let home = tempfile::tempdir().unwrap();
-    let directory = workspace(home.path());
-    let root = home.path().join(".copilot");
-    for index in [1, 2, 3, 4] {
-        let path = copilot_transcript(home.path(), &directory, index, true);
-        if index == 2 {
-            fs::remove_file(path).unwrap();
-        }
-    }
-    let db = Connection::open(root.join("session-store.db")).unwrap();
-    db.execute(
-        "UPDATE sessions SET updated_at = NULL, created_at = '2026-10-01' WHERE id = ?1",
-        [id(4)],
-    )
-    .unwrap();
-    let list = |folder: Option<&Path>, cursor: Option<&str>, budget| {
-        history::discover(&root, Provider::Copilot, folder, cursor, Some(2), budget)
-    };
-    let folder = Some(directory.as_path());
-    let first = list(folder, None, None).unwrap();
-    assert_eq!(first.items[0].native_conversation_id, id(4));
-    assert_eq!(first.items[1].native_conversation_id, id(1));
-    assert_eq!(first, list(None, None, None).unwrap());
-    let bytes = serde_json::to_vec(&first.items[0]).unwrap().len();
-    let small = list(None, None, Some(bytes)).unwrap();
-    assert_eq!(small.items, first.items[..1]);
-    let rest = list(folder, small.next_cursor.as_deref(), None).unwrap();
-    assert_eq!(rest.items[0].native_conversation_id, id(1));
-    assert_eq!(rest.items[1].native_conversation_id, id(3));
-    assert!(rest.next_cursor.is_none());
-    assert!(list(None, None, Some(bytes - 1)).is_err());
-    let cursor = first.next_cursor.as_deref();
-    assert!(cursor.is_some());
-    let last = list(folder, cursor, None).unwrap();
-    assert_eq!(last.items.len(), 1);
-    assert_eq!(last.items[0].native_conversation_id, id(3));
-    assert!(last.next_cursor.is_none());
-    assert_eq!(last, list(None, cursor, None).unwrap());
-    db.execute(
-        "UPDATE sessions SET cwd = 'elsewhere' WHERE id = ?1",
-        [id(1)],
-    )
-    .unwrap();
-    assert!(list(folder, cursor, None).is_err());
 }

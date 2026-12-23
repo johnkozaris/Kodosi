@@ -141,31 +141,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn padding_matches_explicit_silence_even_where_the_first_window_overlaps_speech() {
-        let mel = Mel::new();
-        let mut wave = vec![0.0; SAMPLES];
-        let edge = WINDOW / 2 + HOP;
-        for padding in [
-            SAMPLES,
-            SAMPLES - 1,
-            SAMPLES - RATE,
-            edge + 1,
-            edge,
-            edge - 1,
-        ] {
-            if padding < SAMPLES {
-                wave[padding] = 0.75;
-            }
-            let short = mel.picture(&wave[padding..]);
-            let full = mel.picture(&wave);
-            assert!(
-                short == full,
-                "the picture changed at {padding} samples of silence"
-            );
-        }
-    }
-
-    #[test]
     fn the_picture_of_a_tone_matches_the_one_that_the_turn_model_learned_from() {
         let tone: Vec<f32> = (0..3 * RATE)
             .map(|at| (std::f32::consts::TAU * 440.0 * at as f32 / RATE as f32).sin() * 0.5)

@@ -1,3 +1,5 @@
+use kodosi_os::ipc::{ReadHalf, Stream, WriteHalf};
+
 use super::*;
 
 pub struct Client {
@@ -5,8 +7,8 @@ pub struct Client {
     commands: Commands,
     pub initial_events: Vec<Value>,
 }
-pub struct Events(FrameReader<kodosi_os::ipc::ReadHalf>);
-pub struct Commands(kodosi_os::ipc::WriteHalf);
+pub struct Events(FrameReader<ReadHalf>);
+pub struct Commands(WriteHalf);
 
 impl Client {
     pub async fn connect(root: &Path, client: ClientKind) -> Result<Self> {
@@ -15,7 +17,7 @@ impl Client {
         for event in &mut welcome.events {
             crate::text::render(event, language);
         }
-        let (reader, writer) = stream.into_split();
+        let (reader, writer) = tokio::io::split(stream);
         Ok(Self {
             events: Events(FrameReader::new(reader)),
             commands: Commands(writer),
@@ -27,17 +29,19 @@ impl Client {
             .command(serde_json::from_value(command)?)
             .await
     }
-    pub async fn next(&mut self) -> Result<Value> {
-        let mut frame = self.events.next().await?;
-        crate::text::render(&mut frame, crate::text::language());
-        Ok(frame)
+    pub async fn next(&mut self) -> Result<FromHost> {
+        let mut said = self.events.next().await?;
+        if let FromHost::Event { event } = &mut said {
+            crate::text::render(event, crate::text::language());
+        }
+        Ok(said)
     }
     pub fn split(self) -> (Events, Commands) {
         (self.events, self.commands)
     }
 }
 impl Events {
-    pub async fn next(&mut self) -> Result<Value> {
+    pub async fn next(&mut self) -> Result<FromHost> {
         read_json(&mut self.0).await
     }
 }
@@ -45,7 +49,7 @@ impl Commands {
     pub async fn stop_if_quiet(
         &mut self,
         events: &mut Events,
-        forward: impl FnMut(Value),
+        forward: impl FnMut(FromHost),
     ) -> Result<()> {
         write_json(
             &mut self.0,
@@ -82,25 +86,13 @@ pub async fn stop_other_host(root: &Path, force: bool, update: bool) -> Result<(
 
 async fn stop_reply<R: AsyncRead + Unpin>(
     replies: &mut FrameReader<R>,
-    mut forward: impl FnMut(Value),
+    mut forward: impl FnMut(FromHost),
 ) -> Result<()> {
     loop {
-        let reply: Value = read_json(replies).await?;
-        match reply.get("kind").and_then(Value::as_str) {
-            Some("stopping") => return Ok(()),
-            Some("rejected")
-                if reply.get("operation").and_then(Value::as_str) == Some("host.stop") =>
-            {
-                return Err(Error::HostBusy(
-                    reply
-                        .get("message")
-                        .and_then(|message| serde_json::from_value(message.clone()).ok())
-                        .unwrap_or_else(|| {
-                            crate::text::Text::plain("The running host refused to stop.")
-                        }),
-                ));
-            }
-            _ => forward(reply),
+        match read_json(replies).await? {
+            FromHost::Stopping => return Ok(()),
+            FromHost::Rejected { message } => return Err(Error::HostBusy(message)),
+            said => forward(said),
         }
     }
 }
@@ -120,19 +112,19 @@ pub async fn wait_until_stopped(root: &Path) -> Result<()> {
 }
 
 pub struct TerminalClient {
-    pub reader: FrameReader<kodosi_os::ipc::ReadHalf>,
-    pub writer: kodosi_os::ipc::WriteHalf,
+    pub reader: FrameReader<ReadHalf>,
+    pub writer: WriteHalf,
     pub incarnation_id: Uuid,
 }
+
 impl TerminalClient {
     pub async fn connect(root: &Path, session: Uuid, client: ClientKind) -> Result<Self> {
         let (stream, welcome) = connect(root, Some(session), None, client).await?;
         let terminal = welcome
             .terminal
             .ok_or_else(|| Error::Invalid("the host did not name the terminal".into()))?;
-        let (reader, writer) = stream.into_split();
-        let mut reader = FrameReader::new(reader);
-        reader.maximum = TERMINAL_FRAME_MAX;
+        let (reader, writer) = tokio::io::split(stream);
+        let reader = FrameReader::up_to(TERMINAL_FRAME_MAX, reader);
         Ok(Self {
             reader,
             writer,
@@ -142,15 +134,14 @@ impl TerminalClient {
 }
 
 pub struct VideoClient {
-    pub reader: FrameReader<kodosi_os::ipc::ReadHalf>,
-    pub writer: kodosi_os::ipc::WriteHalf,
+    pub reader: FrameReader<ReadHalf>,
+    pub writer: WriteHalf,
 }
 impl VideoClient {
     pub async fn connect(root: &Path, pipe: Uuid) -> Result<Self> {
         let (stream, _) = connect(root, None, Some(pipe), ClientKind::App).await?;
-        let (reader, writer) = stream.into_split();
-        let mut reader = FrameReader::new(reader);
-        reader.maximum = VIDEO_FRAME_MAX;
+        let (reader, writer) = tokio::io::split(stream);
+        let reader = FrameReader::up_to(VIDEO_FRAME_MAX, reader);
         Ok(Self { reader, writer })
     }
 }
@@ -160,7 +151,7 @@ async fn connect(
     session_id: Option<Uuid>,
     pipe: Option<Uuid>,
     client: ClientKind,
-) -> Result<(kodosi_os::ipc::Stream, Welcome)> {
+) -> Result<(Stream, Welcome)> {
     let (stream, welcome) = handshake(root, session_id, pipe, client).await?;
     if welcome.version < VERSION {
         let host = welcome
@@ -191,7 +182,7 @@ async fn handshake(
     session_id: Option<Uuid>,
     pipe: Option<Uuid>,
     client: ClientKind,
-) -> Result<(kodosi_os::ipc::Stream, Welcome)> {
+) -> Result<(Stream, Welcome)> {
     let root = kodosi_os::fs::canonicalize(root)?;
     let mut stream =
         tokio::time::timeout(HELLO_TIMEOUT, kodosi_os::ipc::connect(&endpoint(&root)?))
@@ -233,8 +224,8 @@ pub async fn connect_or_start(root: &Path, kind: ClientKind) -> Result<Client> {
         let Ok(frame) = tokio::time::timeout_at(deadline, client.next()).await else {
             break;
         };
-        if let Some(event) = frame?.get("event") {
-            client.initial_events.push(event.clone());
+        if let FromHost::Event { event } = frame? {
+            client.initial_events.push(event);
         }
         if account_changed(&client.initial_events) {
             client = Client::connect(root, kind).await?;
@@ -272,6 +263,14 @@ async fn connect_past_stopping_host(root: &Path, kind: ClientKind) -> Result<Cli
     }
 }
 
+/// No host listens there.
+fn absent(error: &io::Error) -> bool {
+    matches!(
+        error.kind(),
+        io::ErrorKind::NotFound | io::ErrorKind::ConnectionRefused
+    )
+}
+
 fn closed(error: &io::Error) -> bool {
     matches!(
         error.kind(),
@@ -286,11 +285,7 @@ fn closed(error: &io::Error) -> bool {
 async fn connect_or_spawn(root: &Path, kind: ClientKind) -> Result<Client> {
     match connect_past_stopping_host(root, kind).await {
         Ok(client) => return Ok(client),
-        Err(Error::Io(error))
-            if matches!(
-                error.kind(),
-                io::ErrorKind::NotFound | io::ErrorKind::ConnectionRefused
-            ) => {}
+        Err(Error::Io(error)) if absent(&error) => {}
         Err(error) => return Err(error),
     }
     let mut command = std::process::Command::new(host_program()?);
@@ -316,11 +311,7 @@ async fn connect_or_spawn(root: &Path, kind: ClientKind) -> Result<Client> {
                 collect_exit(child);
                 return Ok(client);
             }
-            Err(Error::Io(error))
-                if matches!(
-                    error.kind(),
-                    io::ErrorKind::NotFound | io::ErrorKind::ConnectionRefused
-                ) || closed(&error) => {}
+            Err(Error::Io(error)) if absent(&error) || closed(&error) => {}
             Err(error) => return Err(error),
         }
         if exited.is_none() {

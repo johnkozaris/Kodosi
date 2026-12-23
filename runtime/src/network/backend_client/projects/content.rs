@@ -2,21 +2,14 @@
 
 use super::*;
 
-impl BackendClient {
-    pub(super) fn project_payload(
-        cached: &CachedProject,
-        project: Uuid,
-        item: &Item,
-    ) -> Result<Payload> {
-        Self::read_project_payload(cached, project, item, crate::protocol::PROJECT_ITEM_BYTES)
-    }
-
-    pub(super) fn verify_project_content<'a>(
-        cached: &'a CachedProject,
+impl CachedProject {
+    /// The item, still encrypted, when a device of the person that it names signed it.
+    pub(super) fn verify(
+        &self,
         project: Uuid,
         item: &Item,
         limit: usize,
-    ) -> Result<(&'a VerifiedState, project_crypto::Content, usize)> {
+    ) -> Result<(&VerifiedState, project_crypto::Content, usize)> {
         let bytes = identity::pins::decode(&item.body, limit)?;
         let content: project_crypto::Content = serde_json::from_slice(&bytes)?;
         if content.project_id != project
@@ -29,7 +22,7 @@ impl BackendClient {
         {
             return Err(invalid("Project content has inconsistent identity."));
         }
-        let state = cached
+        let state = self
             .states
             .get(&content.key_version)
             .ok_or_else(|| invalid("Project content keys are missing."))?;
@@ -50,35 +43,26 @@ impl BackendClient {
         Ok((state, content, bytes.len()))
     }
 
-    pub(super) fn read_project_payload(
-        cached: &CachedProject,
-        project: Uuid,
-        item: &Item,
-        limit: usize,
-    ) -> Result<Payload> {
-        let (_, content, len) = Self::verify_project_content(cached, project, item, limit)?;
-        let key = cached
+    pub(super) fn payload(&self, project: Uuid, item: &Item, limit: usize) -> Result<Payload> {
+        let (_, content, len) = self.verify(project, item, limit)?;
+        let key = self
             .keys
             .get(&content.epoch)
             .ok_or(Error::ProjectKeysPending)?;
         Ok(serde_json::from_slice(&content.decrypt(key, len)?)?)
     }
+}
 
+impl BackendClient {
     pub(super) async fn read_page(
         &self,
         credentials: &Credentials,
         project: Uuid,
         query: &str,
     ) -> Result<ContentPage> {
-        let page: ContentPage = self
-            .inner
-            .http
-            .device(
-                Method::GET,
-                &format!("api/projects/{project}/content?{query}"),
-                credentials,
-                None,
-            )
+        let page: ContentPage = credentials
+            .device()
+            .get(&format!("api/projects/{project}/content?{query}"))
             .await?;
         self.ensure_project_keys(credentials, project, Some(page.key_version))
             .await?;
@@ -125,12 +109,9 @@ impl BackendClient {
             self.load_kind(credentials, project, "task"),
             self.load_kind(credentials, project, "repository"),
         )?;
-        self.inner.projects.lock().await.install_pages(
-            credentials,
-            project,
-            replacing,
-            [(true, messages), (false, tasks), (false, repositories)],
-        )
+        let pages = [(true, messages), (false, tasks), (false, repositories)];
+        let mut cache = credentials.projects().await?;
+        cache.install_pages(project, replacing, pages)
     }
 
     pub(super) async fn sync_project(
@@ -142,12 +123,7 @@ impl BackendClient {
         self.ensure_project_keys(credentials, project, None).await?;
         let mut changed = false;
         loop {
-            let known = self
-                .inner
-                .projects
-                .lock()
-                .await
-                .sequence(credentials, project)?;
+            let known = credentials.projects().await?.sequence(project);
             let Some(after) = known else {
                 if self.load_project(credentials, project, None).await? {
                     return Ok(true);
@@ -171,32 +147,16 @@ impl BackendClient {
                 continue;
             }
             let next = page.read_through(after)?;
-            let mut cache = self.inner.projects.lock().await;
-            if cache.sequence(credentials, project)? != known {
+            let mut cache = credentials.projects().await?;
+            if cache.sequence(project) != known {
                 continue;
             }
-            let cleared = cache.merge(credentials, project, &page, next)?;
+            let cleared = cache.merge(project, &page, next)?;
             changed |= cleared || !page.items.is_empty();
             if !page.has_more {
                 return Ok(changed);
             }
         }
-    }
-
-    pub(super) async fn show_project(
-        &self,
-        credentials: &Credentials,
-        project: Uuid,
-    ) -> Result<Snapshot> {
-        self.inner.projects.lock().await.show(credentials, project)
-    }
-
-    pub(super) async fn project_view(
-        &self,
-        credentials: &Credentials,
-        project: Uuid,
-    ) -> Result<Snapshot> {
-        self.inner.projects.lock().await.view(credentials, project)
     }
 
     pub(super) async fn older_messages(
@@ -208,8 +168,7 @@ impl BackendClient {
         let query = format!("kind=message&limit={SHOWN_MESSAGES}&before={before}");
         for _ in 0..2 {
             let page = self.read_page(credentials, project, &query).await?;
-            let mut cache = self.inner.projects.lock().await;
-            cache.current(credentials)?;
+            let mut cache = credentials.projects().await?;
             let current = cache.contents.get(&project).ok_or(Error::Stale)?;
             // A deletion can arrive before we know which messages this reader
             // will see. Re-read once if the page predates that deletion.
@@ -218,10 +177,10 @@ impl BackendClient {
             }
             let cleared = current.cleared_position.max(page.cleared_position);
             let mut older = Content::default();
-            cache.decrypt(credentials, project, &mut older, &page.items)?;
+            cache.decrypt(project, &mut older, &page.items)?;
             older.clear(cleared);
             cache.remember_older(project, &older);
-            let mut view = cache.view(credentials, project)?;
+            let mut view = cache.view(project)?;
             view.cleared_position = cleared;
             view.has_older = page.has_more && !older.messages.is_empty();
             view.history_trimmed |= page.history_trimmed;
@@ -231,48 +190,14 @@ impl BackendClient {
         Err(Error::Busy)
     }
 
-    pub(in super::super) fn listed_projects(catalog: &Value) -> Result<(BTreeSet<Uuid>, bool)> {
-        let mut listed = BTreeSet::new();
-        for project in catalog["projects"].as_array().into_iter().flatten() {
-            listed.insert(wire::id(project, "id")?);
-        }
-        Ok((listed, catalog["projectsTruncated"] != true))
-    }
-
-    pub(in super::super) async fn forget_project(&self, credentials: &Credentials, project: Uuid) {
-        let mut cache = self.inner.projects.lock().await;
-        if cache.current(credentials).is_err() {
-            return;
-        }
-        cache.projects.remove(&project);
-        cache.contents.remove(&project);
-        cache
-            .hidden
-            .retain(|kind, kept| *kind == Hidden::Speech || *kept != project);
-    }
-
-    pub(super) async fn forget_hidden_project(
-        &self,
-        credentials: &Credentials,
-        project: Uuid,
-    ) -> Result<()> {
-        let mut cache = self.inner.projects.lock().await;
-        cache.current(credentials)?;
-        cache.projects.remove(&project);
-        cache.contents.remove(&project);
-        cache.hidden.retain(|_, kept| *kept != project);
-        Ok(())
-    }
-
     pub(in super::super) async fn refresh_project(
         &self,
         credentials: &Credentials,
         project: Uuid,
         wanted: Option<u64>,
-        force: bool,
-        lookups: &mut Lookups,
+        again: Option<&mut Lookups>,
     ) -> Result<Option<NetworkEvent>> {
-        let hidden = self.inner.projects.lock().await.hides(project).or_else(|| {
+        let hidden = credentials.projects().await?.hides(project).or_else(|| {
             (self
                 .pinned_hidden(credentials, Hidden::Speech)
                 .ok()
@@ -282,24 +207,25 @@ impl BackendClient {
         });
         if let Some(hidden) = hidden {
             return self
-                .refresh_hidden(credentials, project, hidden, wanted, force, lookups)
+                .refresh_hidden(credentials, project, hidden, wanted, again)
                 .await;
         }
+        let whole = again.is_some();
         let refreshed = async {
-            self.refresh_project_keys(credentials, project, force, lookups)
+            self.refresh_project_keys(credentials, project, again)
                 .await?;
             self.sync_project(credentials, project, wanted).await
         }
         .await;
         match refreshed {
-            Ok(changed) if changed || force => Ok(Some(
-                json!({"type":"project.snapshot","content":self.show_project(credentials, project).await?}).into(),
-            )),
+            Ok(changed) if changed || whole => {
+                Ok(Some(project_shown(credentials, project).await?.into()))
+            }
             Ok(_) => Ok(None),
             Err(Error::Backend {
                 status: 403 | 404, ..
             }) => {
-                self.forget_project(credentials, project).await;
+                credentials.projects().await?.forget(project);
                 Ok(None)
             }
             Err(error) => Err(error),
@@ -311,14 +237,13 @@ impl BackendClient {
         credentials: &Credentials,
         project: Uuid,
         id: Uuid,
-        kind: &str,
         expected: u64,
         payload: &Payload,
     ) -> Result<u64> {
         self.ensure_project_keys(credentials, project, None).await?;
         let mut key = self.writing_key(credentials, project).await?;
         let mut written = self
-            .put_project_item(credentials, project, id, kind, expected, payload, &key)
+            .put_project_item(credentials, project, id, expected, payload, &key)
             .await;
         if matches!(written, Err(Error::Backend { status: 409, .. })) {
             self.project_keys(credentials, project).await?;
@@ -326,16 +251,14 @@ impl BackendClient {
             if newer.0 > key.0 {
                 key = newer;
                 written = self
-                    .put_project_item(credentials, project, id, kind, expected, payload, &key)
+                    .put_project_item(credentials, project, id, expected, payload, &key)
                     .await;
             }
         }
         let item = written?;
-        self.inner
-            .projects
-            .lock()
-            .await
-            .absorb(credentials, project, &item);
+        if let Ok(mut cache) = credentials.projects().await {
+            cache.absorb(project, &item);
+        }
         Ok(item.sequence)
     }
 
@@ -344,15 +267,11 @@ impl BackendClient {
         credentials: &Credentials,
         project: Uuid,
     ) -> Result<(u64, u64, Secret)> {
-        if self.inner.projects.lock().await.key_maker_left(project) {
-            self.refresh_project_keys(credentials, project, true, &mut Lookups::default())
+        if credentials.projects().await?.key_maker_left(project) {
+            self.refresh_project_keys(credentials, project, Some(&mut Lookups::default()))
                 .await?;
         }
-        self.inner
-            .projects
-            .lock()
-            .await
-            .writing_key(credentials, project)
+        credentials.projects().await?.writing_key(project)
     }
 
     async fn put_project_item(
@@ -360,7 +279,6 @@ impl BackendClient {
         credentials: &Credentials,
         project: Uuid,
         id: Uuid,
-        kind: &str,
         expected: u64,
         payload: &Payload,
         (version, epoch, key): &(u64, u64, Secret),
@@ -368,7 +286,7 @@ impl BackendClient {
         let mut content = project_crypto::Content {
             project_id: project,
             id,
-            kind: kind.into(),
+            kind: payload.kind().into(),
             version: expected + 1,
             key_version: *version,
             epoch: *epoch,
@@ -378,11 +296,7 @@ impl BackendClient {
             ciphertext: String::new(),
         };
         if matches!(payload, Payload::Speech { .. }) {
-            self.inner
-                .projects
-                .lock()
-                .await
-                .check_speech(credentials, project)?;
+            credentials.projects().await?.check_speech(project)?;
         }
         content.encrypt(key, &Zeroizing::new(serde_json::to_vec(payload)?))?;
         let (body, signature) =
@@ -391,31 +305,35 @@ impl BackendClient {
             json!({"expectedVersion": expected, "deviceId": credentials.keys.device_id});
         request["body"] = Value::String(body);
         request["signature"] = Value::String(signature);
-        self.inner
-            .http
-            .device(
+        credentials
+            .device()
+            .ask(
                 Method::PUT,
                 &format!("api/projects/{project}/content/{id}"),
-                credentials,
-                Some(request),
+                request,
             )
             .await
     }
 
     pub(in super::super) async fn projects_to_refresh(
-        &self,
+        credentials: &Credentials,
         listed: BTreeSet<Uuid>,
         scope: Option<&BTreeSet<Uuid>>,
     ) -> BTreeSet<Uuid> {
         let mut projects = listed;
-        {
-            let cache = self.inner.projects.lock().await;
-            projects.extend(cache.projects.keys().copied());
-            projects.extend(cache.hidden.values().copied());
+        if let Ok(cache) = credentials.projects().await {
+            projects.extend(cache.projects.keys());
+            projects.extend(cache.hidden.values());
         }
         if let Some(scope) = scope {
             projects.retain(|project| scope.contains(project));
         }
         projects
     }
+}
+
+/// The news that shows a project as it is now.
+pub(super) async fn project_shown(credentials: &Credentials, project: Uuid) -> Result<EventBody> {
+    let content = credentials.projects().await?.show(project)?;
+    Ok(EventBody::ProjectSnapshot { content })
 }

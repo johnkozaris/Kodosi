@@ -1,3 +1,5 @@
+//! The commands with which a person or an agent talks to Dosi, and with which Dosi asks the person.
+
 use std::{
     collections::BTreeSet,
     io::{self, Write as _},
@@ -9,8 +11,9 @@ use serde_json::{Value, json};
 
 use super::{
     arguments::DosiAction,
-    link::{Cli, Context},
+    link::{Cli, Context, said},
     print_json, print_text,
+    render::{countdown, rows, text},
 };
 use crate::{
     Error, Result,
@@ -18,23 +21,30 @@ use crate::{
 };
 
 pub(super) async fn run(action: DosiAction, cli: &mut Cli) -> Result<()> {
-    let command = match action {
-        DosiAction::Skill => return Err(Error::Invalid("unexpected command".to_owned())),
-        DosiAction::Search { words } => json!({"type":"dosi.search","words":words}),
-        DosiAction::Read { id } => json!({"type":"dosi.read","itemId":id}),
+    match action {
+        DosiAction::Skill => Err(Error::Invalid("unexpected command".to_owned())),
+        DosiAction::Search { words } => {
+            let command = json!({"type":"dosi.search","words":words});
+            cli.run(command, |event, _| found(event, true)).await
+        }
+        DosiAction::Read { id } => {
+            let command = json!({"type":"dosi.read","itemId":id});
+            cli.run(command, |event, _| found(event, false)).await
+        }
         DosiAction::Say {
             text,
             files,
             timeout,
         } => {
-            let files = files
-                .into_iter()
-                .map(std::path::absolute)
-                .collect::<io::Result<Vec<_>>>()?;
-            return say(cli, &text, &files, timeout).await;
+            let files = files.into_iter().map(std::path::absolute);
+            let files = files.collect::<io::Result<Vec<_>>>()?;
+            say(cli, text.trim(), &files, timeout).await
         }
-        DosiAction::Show => return show(cli).await,
-        DosiAction::Stop => json!({"type":"dosi.stop"}),
+        DosiAction::Show => show(cli).await,
+        DosiAction::Stop => {
+            let command = json!({"type":"dosi.stop"});
+            cli.run(command, said("Dosi stops.")).await
+        }
         DosiAction::Ask {
             question,
             options,
@@ -50,10 +60,41 @@ pub(super) async fn run(action: DosiAction, cli: &mut Cli) -> Result<()> {
                 .map(|reference| cli.context.session_id(&reference).map(|id| id.to_string()))
                 .transpose()?;
             let (options, keys) = choices(options, session.is_some());
-            json!({"type":"dosi.ask","token":token,"question":question,"options":options,"keys":keys,"multiple":multiple,"terminal":session})
+            let command = json!({"type":"dosi.ask","token":token,"question":question,"options":options,"keys":keys,"multiple":multiple,"terminal":session});
+            let words = "The person sees the question. End your turn; the answer comes as the next message.";
+            cli.run(command, said(words)).await
         }
-    };
-    cli.run(command).await
+    }
+}
+
+/// Words of the conversation: the newest matches of a search, or what stands around a message.
+fn found(event: &Value, search: bool) -> String {
+    const MOST: usize = crate::dosi::SEARCH_LIMIT;
+    let now = i64::try_from(crate::identity::now_ms()).unwrap_or(i64::MAX);
+    let hits = rows(event, "found").map(|hit| {
+        let ago = now - hit["at"].as_i64().unwrap_or(now);
+        let ago = countdown(u64::try_from(ago).unwrap_or_default());
+        let who = if hit["person"] == true {
+            "The person"
+        } else {
+            "Dosi"
+        };
+        format!(
+            "{}  {ago} ago, {who}: {}",
+            text(hit, "id"),
+            text(hit, "text")
+        )
+    });
+    let mut lines: Vec<_> = hits.collect();
+    if lines.is_empty() {
+        return "This conversation has no such words. Use fewer words, or other ones.".to_owned();
+    }
+    if search && lines.len() >= MOST {
+        lines.push(format!(
+            "(Showing the {MOST} newest matches in retained history; narrow your words to search further.)"
+        ));
+    }
+    lines.join("\n")
 }
 
 fn choices(options: Vec<String>, typed: bool) -> (Vec<String>, Vec<String>) {
@@ -71,7 +112,6 @@ fn choices(options: Vec<String>, typed: bool) -> (Vec<String>, Vec<String>) {
 }
 
 async fn say(cli: &mut Cli, text: &str, files: &[PathBuf], seconds: u64) -> Result<()> {
-    let text = text.trim();
     cli.request(json!({"type":"dosi.send","text":text,"files":files}))
         .await?;
     let mut shown = BTreeSet::new();
@@ -109,36 +149,25 @@ async fn say(cli: &mut Cli, text: &str, files: &[PathBuf], seconds: u64) -> Resu
 
 async fn show(cli: &mut Cli) -> Result<()> {
     let connecting = |context: &Context| {
-        context
-            .latest
-            .get("dosi.snapshot")
-            .is_none_or(|event| event["dosi"]["state"] == "connecting")
+        let dosi = &context.latest("dosi.snapshot")["dosi"];
+        dosi.is_null() || dosi["state"] == "connecting"
     };
-    if connecting(&cli.context) {
-        drop(
-            tokio::time::timeout(Duration::from_secs(10), async {
-                while connecting(&cli.context) {
-                    cli.next().await?;
-                }
-                Ok::<_, Error>(())
-            })
-            .await,
-        );
+    let connected = async {
+        while connecting(&cli.context) {
+            cli.next().await?;
+        }
+        Ok::<_, Error>(())
+    };
+    drop(tokio::time::timeout(Duration::from_secs(10), connected).await);
+    let dosi = &cli.context.latest("dosi.snapshot")["dosi"];
+    if dosi.is_null() {
+        return Err(Error::Other("Dosi is off on this computer.".into()));
     }
-    let snapshot = cli
-        .context
-        .latest
-        .get("dosi.snapshot")
-        .map(|event| event["dosi"].clone())
-        .ok_or_else(|| Error::Other("Dosi is off on this computer.".into()))?;
     if cli.json {
-        return print_json(&snapshot);
+        return print_json(dosi);
     }
-    let items: Vec<DosiItem> = serde_json::from_value(snapshot["items"].clone())?;
-    let lines = items
-        .iter()
-        .filter_map(|item| line(&item.body))
-        .collect::<Vec<_>>();
+    let items: Vec<DosiItem> = serde_json::from_value(dosi["items"].clone())?;
+    let lines: Vec<_> = items.iter().filter_map(|item| line(&item.body)).collect();
     if lines.is_empty() {
         return print_text("Dosi's conversation is empty.");
     }
@@ -147,9 +176,7 @@ async fn show(cli: &mut Cli) -> Result<()> {
 
 fn answered(snapshot: &Value, text: &str) -> bool {
     matches!(snapshot["state"].as_str(), Some("idle" | "unavailable"))
-        && !snapshot["queued"]
-            .as_array()
-            .is_some_and(|queued| queued.iter().any(|waiting| waiting["text"] == text))
+        && !rows(snapshot, "queued").any(|waiting| waiting["text"] == text)
 }
 
 const fn settled(body: &DosiBody) -> bool {

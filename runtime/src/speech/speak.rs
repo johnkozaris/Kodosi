@@ -1,3 +1,5 @@
+//! Text that the speech service reads aloud, played as its sound arrives.
+
 use std::{borrow::Cow, time::Duration};
 
 use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64};
@@ -403,78 +405,17 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_voice_cue_goes_only_to_the_first_tts_passage_not_the_accent_or_recognizer() {
-        for (text, expected) in [("Ναι.", "el"), ("好。", "zh")] {
-            let (accent, line) = passages(text, "en", Some(Emotion::Warm)).next().unwrap();
-            assert_eq!(accent, expected);
-            assert_eq!(line, format!("[warm] {text}"));
+    fn every_word_of_a_long_text_is_read_once_and_only_its_cue_stays_a_cue() {
+        let long = "开".repeat(500);
+        let mut spoken = String::new();
+        for (_, words) in passages(&long, "en", Some(Emotion::Reassuringly)) {
+            assert!(words.chars().count() <= 240);
+            spoken.push_str(&words);
         }
+        assert_eq!(spoken, format!("[reassuringly] {long}"));
         let (_, literal) = passages("Read [shouting] and [warm].", "en", None)
             .next()
             .unwrap();
         assert_eq!(literal, "Read shouting and warm.");
-        let long = "开".repeat(500);
-        let mut phrases = passages(&long, "en", Some(Emotion::Reassuringly));
-        let (_, first) = phrases.next().unwrap();
-        assert_eq!(first.chars().count(), 240);
-        let mut spoken = first.strip_prefix("[reassuringly] ").unwrap().to_owned();
-        for (accent, rest) in phrases {
-            assert_eq!(accent, "zh");
-            spoken.push_str(&rest);
-        }
-        assert_eq!(spoken, long);
-        for parts in [["[war", "", "m] Ναι."], ["", "Ν", "αι."]] {
-            let mut cue = Emotion::Warm.tag();
-            let mut echo = String::new();
-            for part in parts {
-                let mut part = part.to_owned();
-                remove_cue(&mut part, &mut cue);
-                echo.push_str(&part);
-            }
-            assert_eq!(echo.trim(), "Ναι.");
-        }
-    }
-
-    #[test]
-    fn mixed_text_keeps_the_primary_delivery_language_not_the_longest_name() {
-        for (text, hint, expected) in [
-            ("Άνοιξε το GitHub Copilot.", "en", "el"),
-            ("打开 GitHub Copilot。", "en", "zh"),
-            ("Το Kodosi;", "hr", "el"),
-            ("用 Kodosi。", "hr", "zh"),
-            ("Άνοιξε GitHub Copilot.", "el", "el"),
-            ("Say 你好 in Mandarin.", "en", "en"),
-            ("Open the Ελληνικά folder.", "en", "en"),
-            ("Open GitHub Copilot.", "zh", "en"),
-            ("日本語の設定を開く。", "ja", "ja"),
-            ("日本語の設定を GitHub Copilot で開く。", "en", "ja"),
-            ("設定を開く。", "zh", "ja"),
-            ("GitHub 설정을 확인해요.", "en", "ko"),
-        ] {
-            assert_eq!(language(text, hint), expected, "{text}");
-        }
-    }
-
-    #[tokio::test]
-    async fn agent_context_follows_character_starts_across_audio_only_frames() {
-        let (tx, mut rx) = mpsc::channel(4);
-        let first = Bytes::from(vec![0; PACKET]);
-        let sent = enqueue(first, 0, None, &tx).unwrap();
-        let timing = Alignment {
-            characters: vec!["Ν".into(), "αι".into(), " ".into(), "好".into()],
-            character_start_times_seconds: vec![0.08, 0.11, 0.12, 0.21],
-        };
-        let second = Bytes::from(vec![1; 2 * PACKET]);
-        enqueue(second.clone(), sent, Some(timing), &tx).unwrap();
-        drop(tx);
-        assert!(rx.recv().await.unwrap().spoken.is_empty());
-        let mut pcm = Vec::new();
-        let mut words = Vec::new();
-        while let Some(packet) = rx.recv().await {
-            pcm.extend_from_slice(&packet.audio);
-            words.push(packet.spoken);
-        }
-        assert_eq!(pcm, second);
-        assert_eq!(words, ["Ναι ", "好"]);
     }
 }

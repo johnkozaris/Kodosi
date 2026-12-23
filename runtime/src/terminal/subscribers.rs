@@ -1,16 +1,19 @@
 use std::{
     collections::{HashMap, VecDeque},
-    time::Duration,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
 };
 
 use bytes::Bytes;
 use futures_util::{StreamExt as _, stream::FuturesUnordered};
-use tokio::sync::mpsc;
+use tokio::sync::{Notify, mpsc};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
-use super::{CellPixels, Checkpoint};
-use crate::{Error, Result, network::CheckpointCut};
+use super::{Checkpoint, Resize};
+use crate::{Error, Result};
 
 pub(super) const DATA_CAPACITY: usize = 512;
 pub(super) const DATA_BYTES: usize = 2 * 1024 * 1024;
@@ -18,8 +21,6 @@ const CONTROL_CAPACITY: usize = 16;
 const MAX_SUBSCRIBERS: usize = 32;
 const MAX_PENDING_RESIZES: usize = 32;
 pub(super) const MAX_RAW_BYTES: usize = 64 * 1024;
-const REFRESH_RETRY: Duration = Duration::from_secs(1);
-const LONGEST_REFRESH_RETRY: Duration = Duration::from_secs(30);
 
 #[derive(Debug, Clone)]
 pub struct DataFrame {
@@ -29,12 +30,7 @@ pub struct DataFrame {
 
 #[derive(Debug, Clone)]
 pub enum ControlFrame {
-    Resize {
-        rows: u16,
-        cols: u16,
-        cell: CellPixels,
-        at_sequence: u64,
-    },
+    Resize(Resize),
     Snapshot {
         checkpoint: Checkpoint,
         next_sequence: u64,
@@ -51,6 +47,16 @@ pub enum Frame {
     Control(ControlFrame),
 }
 
+/// What a view and its session both hold.
+#[derive(Debug, Clone)]
+struct Seat {
+    lifetime: CancellationToken,
+    /// The view gets no output before it has the whole screen again.
+    behind: Arc<AtomicBool>,
+    stirred: Arc<Notify>,
+}
+
+/// One view of a session. The session lets it go when it is dropped.
 #[derive(Debug)]
 pub struct Subscription {
     pub connection_id: Uuid,
@@ -59,10 +65,9 @@ pub struct Subscription {
     pub next_sequence: u64,
     pub data: mpsc::Receiver<DataFrame>,
     pub control: mpsc::Receiver<ControlFrame>,
-    lifetime: CancellationToken,
-    resizes: VecDeque<(u16, u16, CellPixels, u64)>,
+    seat: Seat,
+    resizes: VecDeque<Resize>,
     closing: Option<(crate::text::Text, u64)>,
-    refreshed: Option<Box<CheckpointCut>>,
 }
 
 impl Subscription {
@@ -74,13 +79,12 @@ impl Subscription {
             tokio::select! {
                 biased;
                 control = self.control.recv(), if self.closing.is_none() => match control {
-                    Some(ControlFrame::Resize { rows, cols, cell, at_sequence }) => {
-                        if self.resizes.len() >= MAX_PENDING_RESIZES
-                            || self.resizes.back().is_some_and(|&(_, _, _, last)| last > at_sequence)
-                        {
+                    Some(ControlFrame::Resize(resize)) => {
+                        let last = self.resizes.back().map_or(0, |last| last.at_sequence);
+                        if self.resizes.len() >= MAX_PENDING_RESIZES || last > resize.at_sequence {
                             return Err(invalid("terminal resize queue exceeded its ordering bound"));
                         }
-                        self.resizes.push_back((rows, cols, cell, at_sequence));
+                        self.resizes.push_back(resize);
                     }
                     Some(ControlFrame::Snapshot { checkpoint, next_sequence }) => {
                         if next_sequence < self.next_sequence {
@@ -88,7 +92,6 @@ impl Subscription {
                         }
                         self.next_sequence = next_sequence;
                         self.resizes.clear();
-                        self.refreshed = None;
                         return Ok(Some(Frame::Control(ControlFrame::Snapshot {
                             checkpoint,
                             next_sequence,
@@ -124,27 +127,14 @@ impl Subscription {
 
     fn ready(&mut self) -> Result<Option<Frame>> {
         let next = self.next_sequence;
-        if let Some(cut) = self.refreshed.take_if(|cut| cut.next_sequence <= next) {
-            if cut.next_sequence < next {
-                return Err(invalid("terminal refresh snapshot regressed"));
-            }
-            return Ok(Some(Frame::Control(ControlFrame::Snapshot {
-                checkpoint: cut.checkpoint,
-                next_sequence: cut.next_sequence,
-            })));
-        }
-        if let Some((rows, cols, cell, at_sequence)) =
-            self.resizes.pop_front_if(|(_, _, _, at)| *at <= next)
+        if let Some(resize) = self
+            .resizes
+            .pop_front_if(|resize| resize.at_sequence <= next)
         {
-            if at_sequence != next {
+            if resize.at_sequence != next {
                 return Err(invalid("terminal resize arrived out of order"));
             }
-            return Ok(Some(Frame::Control(ControlFrame::Resize {
-                rows,
-                cols,
-                cell,
-                at_sequence,
-            })));
+            return Ok(Some(Frame::Control(ControlFrame::Resize(resize))));
         }
         match self.closing.take_if(|(_, last)| *last <= next) {
             Some((_, last)) if last < next => Err(invalid("terminal close boundary regressed")),
@@ -156,12 +146,10 @@ impl Subscription {
         }
     }
 
-    fn refresh(&mut self, cut: CheckpointCut) {
-        self.refreshed = Some(Box::new(cut));
-    }
-
-    pub fn can_refresh(&self) -> bool {
-        self.refreshed.is_none() && self.closing.is_none()
+    /// Something new shows the view, so it needs the whole screen after the output it already has.
+    pub fn start_over(&self) {
+        self.seat.behind.store(true, Ordering::Release);
+        self.seat.stirred.notify_one();
     }
 }
 
@@ -171,59 +159,8 @@ fn invalid(reason: &str) -> Error {
 
 impl Drop for Subscription {
     fn drop(&mut self) {
-        self.lifetime.cancel();
-    }
-}
-
-/// When a view that did not get its fresh snapshot asks for it again.
-#[derive(Default)]
-pub struct RefreshRetry {
-    failures: u32,
-    failure: crate::diagnostics::Repeats,
-    again: Option<tokio::time::Instant>,
-}
-
-impl RefreshRetry {
-    pub fn answered(
-        &mut self,
-        session: Uuid,
-        view: &mut Subscription,
-        fresh: Result<CheckpointCut>,
-    ) {
-        let error = match fresh {
-            Ok(cut) => {
-                view.refresh(cut);
-                return self.worked();
-            }
-            Err(error) => error,
-        };
-        let gone = matches!(error, Error::NotFound | Error::Stale | Error::Stopped);
-        if self.failure.new_failure(&error) {
-            tracing::warn!(%session, %error, again = !gone, "terminal view refresh failed");
-        }
-        let wait = REFRESH_RETRY
-            .saturating_mul(2_u32.saturating_pow(self.failures))
-            .min(LONGEST_REFRESH_RETRY);
-        self.again = (!gone).then(|| tokio::time::Instant::now() + wait);
-        self.failures = self.failures.saturating_add(1);
-    }
-
-    pub const fn waits(&self) -> bool {
-        self.again.is_some()
-    }
-
-    pub async fn due(&mut self) {
-        let Some(again) = self.again else {
-            return std::future::pending().await;
-        };
-        tokio::time::sleep_until(again).await;
-        self.again = None;
-    }
-
-    pub fn worked(&mut self) {
-        self.failures = 0;
-        self.failure.worked();
-        self.again = None;
+        self.seat.lifetime.cancel();
+        self.seat.stirred.notify_one();
     }
 }
 
@@ -232,8 +169,7 @@ struct Subscriber {
     unread: VecDeque<usize>,
     unread_bytes: usize,
     control: mpsc::Sender<ControlFrame>,
-    lifetime: CancellationToken,
-    behind: bool,
+    seat: Seat,
 }
 
 impl Subscriber {
@@ -260,48 +196,54 @@ impl Subscriber {
         true
     }
 
+    fn behind(&self) -> bool {
+        self.seat.behind.load(Ordering::Acquire)
+    }
+
+    fn fall_behind(&self) {
+        self.seat.behind.store(true, Ordering::Release);
+    }
+
     fn is_active(&self) -> bool {
-        !self.lifetime.is_cancelled() && !self.data.is_closed() && !self.control.is_closed()
+        !self.seat.lifetime.is_cancelled() && !self.data.is_closed() && !self.control.is_closed()
     }
 
     fn caught_up(&self) -> bool {
-        self.behind
+        self.behind()
             && self.is_active()
             && self.data.capacity() == self.data.max_capacity()
             && self.control.capacity() > 1
     }
 
     fn reading_behind(&self) -> bool {
-        self.behind
+        self.behind()
             && self.is_active()
             && (self.data.capacity() < self.data.max_capacity() || self.control.capacity() <= 1)
     }
 
     fn deliver(&mut self, frame: ControlFrame) -> bool {
         if self.control.capacity() <= 1 {
-            self.behind = true;
+            self.fall_behind();
             return !self.control.is_closed();
         }
-        let snapshot = matches!(frame, ControlFrame::Snapshot { .. });
-        if self.control.try_send(frame).is_err() {
-            return false;
+        // Taken back first, so that a view that starts over just now gets one more, never none.
+        if matches!(frame, ControlFrame::Snapshot { .. }) {
+            self.seat.behind.store(false, Ordering::Release);
         }
-        if snapshot {
-            self.behind = false;
-        }
-        true
+        self.control.try_send(frame).is_ok()
     }
 }
 
 impl Drop for Subscriber {
     fn drop(&mut self) {
-        self.lifetime.cancel();
+        self.seat.lifetime.cancel();
     }
 }
 
 #[derive(Default)]
 pub(crate) struct Subscribers {
     entries: HashMap<Uuid, Subscriber>,
+    stirred: Arc<Notify>,
 }
 
 impl Subscribers {
@@ -318,7 +260,11 @@ impl Subscribers {
         let connection_id = Uuid::now_v7();
         let (data_tx, data) = mpsc::channel(DATA_CAPACITY);
         let (control_tx, control) = mpsc::channel(CONTROL_CAPACITY + 1);
-        let lifetime = CancellationToken::new();
+        let seat = Seat {
+            lifetime: CancellationToken::new(),
+            behind: Arc::default(),
+            stirred: Arc::clone(&self.stirred),
+        };
         self.entries.insert(
             connection_id,
             Subscriber {
@@ -326,8 +272,7 @@ impl Subscribers {
                 unread: VecDeque::new(),
                 unread_bytes: 0,
                 control: control_tx,
-                lifetime: lifetime.clone(),
-                behind: false,
+                seat: seat.clone(),
             },
         );
         Ok(Subscription {
@@ -337,10 +282,9 @@ impl Subscribers {
             next_sequence,
             data,
             control,
-            lifetime,
+            seat,
             resizes: VecDeque::new(),
             closing: None,
-            refreshed: None,
         })
     }
 
@@ -348,7 +292,7 @@ impl Subscribers {
         self.entries
             .get(&connection_id)
             .filter(|entry| entry.is_active())
-            .map(|entry| entry.lifetime.clone())
+            .map(|entry| entry.seat.lifetime.clone())
             .ok_or(Error::Stale)
     }
 
@@ -358,8 +302,9 @@ impl Subscribers {
             .is_some_and(Subscriber::is_active)
     }
 
-    pub(crate) fn remove(&mut self, connection_id: Uuid) {
-        self.entries.remove(&connection_id);
+    /// A view left or starts over.
+    pub(crate) async fn stirred(&self) {
+        self.stirred.notified().await;
     }
 
     pub(crate) fn is_empty(&self) -> bool {
@@ -394,8 +339,8 @@ impl Subscribers {
 
     pub(crate) fn data(&mut self, frame: &DataFrame) {
         self.entries.retain(|_, entry| {
-            if !entry.behind && !entry.send(frame) {
-                entry.behind = true;
+            if !entry.behind() && !entry.send(frame) {
+                entry.fall_behind();
             }
             entry.is_active()
         });
@@ -403,7 +348,7 @@ impl Subscribers {
 
     pub(crate) fn control(&mut self, frame: &ControlFrame) {
         self.entries.retain(|_, entry| {
-            if entry.behind && matches!(frame, ControlFrame::Resize { .. }) {
+            if entry.behind() && matches!(frame, ControlFrame::Resize(_)) {
                 return entry.is_active();
             }
             entry.is_active() && entry.deliver(frame.clone())
@@ -414,11 +359,10 @@ impl Subscribers {
         self.entries.values().any(Subscriber::caught_up)
     }
 
-    #[cfg(feature = "host")]
     pub(crate) fn behind(&self) -> bool {
         self.entries
             .values()
-            .any(|entry| entry.behind && entry.is_active())
+            .any(|entry| entry.behind() && entry.is_active())
     }
 
     pub(crate) fn reading_behind(&self) -> bool {

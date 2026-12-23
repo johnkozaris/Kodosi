@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.ImageDecoder
 import android.util.Size
+import com.kodosi.mobile.runtime.Limits
 import com.kodosi.mobile.runtime.NativeRuntime
 import com.kodosi.mobile.runtime.RuntimeFailure
 import java.io.File
@@ -12,16 +13,13 @@ import java.io.IOException
 import kotlin.math.roundToInt
 
 internal object AgentPictures {
-    private val HEAD: Int by lazy { NativeRuntime.pictureHeadBytes() }
-    private val MOST_PICTURE_BYTES: Long by lazy { NativeRuntime.pictureMaxBytes() }
-
     // Work only on our private copy. If the original is already suitable it stays in place.
     fun prepare(context: Context, file: File): Boolean {
         try {
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             BitmapFactory.decodeFile(file.path, bounds)
             if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return false
-            val head = file.inputStream().use { it.readNBytes(HEAD) }
+            val head = file.inputStream().use { it.readNBytes(Limits.pictureHeadBytes) }
             val side = NativeRuntime.pictureSide(head, bounds.outWidth, bounds.outHeight, file.length())
             if (side > 0) encode(file, side)
             return true
@@ -39,9 +37,9 @@ internal object AgentPictures {
         try {
             while (true) {
                 val format = if (png) Bitmap.CompressFormat.PNG else Bitmap.CompressFormat.JPEG
-                val quality = if (png) 100 else NativeRuntime.pictureQuality()
+                val quality = if (png) 100 else Limits.pictureQuality
                 if (!file.outputStream().use { bitmap.compress(format, quality, it) }) throw IOException()
-                if (file.length() in 1..MOST_PICTURE_BYTES) return
+                if (file.length() in 1..Limits.pictureBytes) return
                 if (minOf(bitmap.width, bitmap.height) < 4) throw IOException()
                 if (png && bitmap.covers()) {
                     png = false

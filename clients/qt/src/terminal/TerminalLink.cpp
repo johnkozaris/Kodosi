@@ -7,6 +7,8 @@
 #include <QStringView>
 #include <QUrl>
 
+using namespace Qt::StringLiterals;
+
 namespace kodosi {
 
 std::optional<QString> terminalTextLinkAt(
@@ -38,12 +40,12 @@ std::optional<QString> terminalTextLinkAt(
                 target = spacer ? text.size() - 1 : text.size();
             }
             if (!spacer) {
-                text += cell->grapheme.isEmpty() ? QStringLiteral(" ") : cell->grapheme;
+                text += cell->grapheme.isEmpty() ? u" "_s : cell->grapheme;
             }
         }
     }
     static const QRegularExpression address(
-        QStringLiteral(R"(https?://[^\s<>"'`{}|\\^\x{2500}-\x{259F}]+)"),
+        uR"(https?://[^\s<>"'`{}|\\^\x{2500}-\x{259F}]+)"_s,
         QRegularExpression::CaseInsensitiveOption);
     for (auto matches = address.globalMatch(text); matches.hasNext();) {
         const auto match = matches.next();

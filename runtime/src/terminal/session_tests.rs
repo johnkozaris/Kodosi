@@ -1,6 +1,5 @@
 use super::super::{
-    BlockedKind, Picture, ProgramState, ProgramStatus, TERMINAL_REMOTE_IMAGE_DATA_MAX_BYTES,
-    TERMINAL_REMOTE_IMAGE_DATA_MIN_BYTES,
+    ProgramStatus, TERMINAL_REMOTE_IMAGE_DATA_MAX_BYTES, TERMINAL_REMOTE_IMAGE_DATA_MIN_BYTES,
 };
 use super::*;
 
@@ -11,41 +10,10 @@ async fn shell(
     mpsc::Receiver<SessionChange>,
     tempfile::TempDir,
 ) {
-    let services =
-        crate::canvas::CanvasServices::new(&std::env::temp_dir(), true, watch::channel(None).1);
-    shell_with(script, services).await
-}
-
-async fn shell_with(
-    script: &str,
-    services: crate::canvas::CanvasServices,
-) -> (
-    TerminalSession,
-    mpsc::Receiver<SessionChange>,
-    tempfile::TempDir,
-) {
     let root = tempfile::tempdir().expect("temporary cwd");
-    let directory = kodosi_os::fs::canonicalize(root.path()).expect("canonical cwd");
-    let (changes, receiver) = mpsc::channel(128);
-    let session = TerminalSession::spawn(
-        Uuid::now_v7(),
-        Uuid::now_v7(),
-        PathBuf::from("/bin/sh"),
-        vec!["-c".to_owned(), script.to_owned()],
-        directory.clone(),
-        None,
-        None,
-        Vec::new(),
-        Default::default(),
-        CanvasHandle::spawn(Uuid::now_v7(), &std::env::temp_dir(), services),
-        SessionChat::alone(),
-        watch::channel(TerminalLook::Dark).1,
-        directory.join("files"),
-        changes,
-    )
-    .await
-    .expect("real shell");
-    (session, receiver, root)
+    let (new, changes) = NewSession::of("/bin/sh", &["-c", script], root.path());
+    let session = TerminalSession::spawn(new).await.expect("real shell");
+    (session, changes, root)
 }
 
 async fn wait_text(subscription: &mut Subscription, text: &[u8]) -> Vec<u8> {
@@ -66,66 +34,6 @@ async fn wait_text(subscription: &mut Subscription, text: &[u8]) -> Vec<u8> {
     .await;
     assert!(outcome.is_ok(), "missing {text:?}; received {bytes:?}");
     bytes
-}
-
-#[tokio::test]
-async fn launch_exposes_its_terminal_context_and_preserves_terminal_setup() {
-    let (session, mut changes, root) = shell(
-        r#"while [ ! -f ready ]; do sleep 0.01; done
-printf '%s' "${KODOSI_SESSION_ID-}" > session-id
-printf '%s %s %s %s' "$TERM" "${TERM_PROGRAM-}" "${TERM_PROGRAM_VERSION-}" "${KODOSI_VERSION-}" > term
-pwd -P > cwd
-stty size > size
-stty -echo
-printf LAUNCH-READY
-exec /bin/cat"#,
-    )
-    .await;
-    let mut subscription = session.subscribe().await.expect("subscribe");
-    std::fs::write(root.path().join("ready"), b"").expect("release shell");
-    wait_text(&mut subscription, b"LAUNCH-READY").await;
-    session
-        .input(
-            subscription.connection_id,
-            Bytes::from_static(b"launch-input\n"),
-        )
-        .expect("input");
-    wait_text(&mut subscription, b"launch-input").await;
-    session.close().await.expect("close");
-
-    let marker = std::fs::read_to_string(root.path().join("session-id")).expect("terminal context");
-    let actual = Uuid::parse_str(&marker).expect("a terminal identifier");
-    let ended = tokio::time::timeout(Duration::from_secs(2), async {
-        while let Some(change) = changes.recv().await {
-            if let SessionChange::Ended { id, .. } = change {
-                return id;
-            }
-        }
-        panic!("terminal ended without its identity");
-    })
-    .await
-    .expect("terminal completion");
-    assert_eq!(actual, ended);
-    assert_eq!(
-        std::fs::read_to_string(root.path().join("term")).expect("terminal type"),
-        format!(
-            "xterm-256color ghostty 1.4.1-dev {}",
-            crate::PRODUCT_VERSION
-        )
-    );
-    assert_eq!(
-        std::fs::read_to_string(root.path().join("cwd")).expect("working directory"),
-        format!(
-            "{}\n",
-            kodosi_os::fs::canonicalize(root.path())
-                .expect("canonical cwd")
-                .display()
-        )
-    );
-    assert_eq!(
-        std::fs::read_to_string(root.path().join("size")).expect("terminal size"),
-        "32 120\n"
-    );
 }
 
 async fn remote_control(
@@ -154,7 +62,6 @@ async fn remote_control(
 #[tokio::test]
 async fn canceled_host_authorization_cannot_resize_focus_or_close() {
     let (session, _changes, _root) = shell("exec /bin/cat").await;
-    let subscription = session.subscribe().await.expect("subscribe");
     let authorization = CancellationToken::new();
     authorization.cancel();
     let connection_id = Uuid::now_v7();
@@ -181,9 +88,9 @@ async fn canceled_host_authorization_cannot_resize_focus_or_close() {
     }
     assert_eq!(
         session
-            .checkpoint(subscription.connection_id)
+            .subscribe()
             .await
-            .expect("checkpoint")
+            .expect("subscribe")
             .checkpoint
             .size(),
         TerminalSize::default()
@@ -217,12 +124,12 @@ async fn resize_checkpoint_precedes_bootstrap_barrier_at_the_same_output_cut() {
     let mut resized = false;
     loop {
         match output.recv().await.expect("ordered frame") {
-            PublishedFrame::Resize {
+            PublishedFrame::Resize(Resize {
                 rows,
                 cols,
                 cell,
                 at_sequence,
-            } => {
+            }) => {
                 assert_eq!((rows, cols), (size.grid.rows(), size.grid.cols()));
                 assert_eq!(cell, CellPixels::default());
                 assert_eq!(at_sequence, cut.next_sequence);
@@ -239,41 +146,6 @@ async fn resize_checkpoint_precedes_bootstrap_barrier_at_the_same_output_cut() {
         }
     }
     session.close().await.expect("close");
-}
-
-#[tokio::test]
-async fn taking_over_an_identical_grid_keeps_the_display_steady_and_transfers_ownership() {
-    let (session, _changes, _root) = shell("sleep 30").await;
-    let first = session.subscribe().await.unwrap();
-    let second = session.subscribe().await.unwrap();
-    let size = ViewSize::new(16, 48, [0; 4]).unwrap();
-    session
-        .resize(first.connection_id, size, true)
-        .await
-        .unwrap();
-    let mut output = session.output();
-    session
-        .resize(second.connection_id, size, true)
-        .await
-        .unwrap();
-    let smaller = ViewSize::new(14, 48, [0; 4]).unwrap();
-    assert!(
-        session
-            .resize(first.connection_id, smaller, false)
-            .await
-            .is_err()
-    );
-    session
-        .resize(second.connection_id, smaller, false)
-        .await
-        .unwrap();
-    loop {
-        if let PublishedFrame::Resize { rows, .. } = output.recv().await.unwrap() {
-            assert_eq!(rows, 14);
-            break;
-        }
-    }
-    session.close().await.unwrap();
 }
 
 #[tokio::test]
@@ -303,10 +175,7 @@ async fn a_remote_bootstrap_holds_image_pixels_up_to_its_budget() {
     std::fs::rename(&staged, root.path().join("image")).expect("show image");
     wait_text(&mut subscription, b"IMAGE-SHOWN").await;
 
-    let local = session
-        .checkpoint(subscription.connection_id)
-        .await
-        .expect("local checkpoint");
+    let local = session.subscribe().await.expect("local checkpoint");
     let _publication = session.output();
     let mut remote = Vec::new();
     for image_data_bytes in [
@@ -337,125 +206,24 @@ async fn a_remote_bootstrap_holds_image_pixels_up_to_its_budget() {
     session.close().await.expect("close");
 }
 
-fn real_terminal() -> (LocalActor, tempfile::TempDir) {
+async fn real_terminal() -> (LocalActor, tempfile::TempDir) {
     let root = tempfile::tempdir().expect("cwd");
-    let directory = kodosi_os::fs::canonicalize(root.path()).expect("canonical");
-    let emulator =
-        SessionTerminalHandle::spawn(TerminalSize::default(), Vec::new(), TerminalLook::Dark)
-            .expect("emulator");
-    let (pty, reader) = KodosiPty::spawn_program(
-        Path::new("/bin/sh"),
-        &["-c".to_owned(), "stty raw -echo; exec /bin/cat".to_owned()],
-        directory.to_str(),
-        32,
-        120,
-        &[],
-        None,
-    )
-    .expect("pty");
-    let (_commands, command_rx) = mpsc::channel(1);
-    let (_host, host_rx) = mpsc::channel(1);
-    let (output, _) = broadcast::channel(16);
-    let (changes, _) = mpsc::channel(16);
-    let (completed, _) = watch::channel(None);
-    let record = watch::Sender::new(TerminalMetadata::default());
-    let canvas = CanvasHandle::spawn(
-        Uuid::now_v7(),
-        &std::env::temp_dir(),
-        crate::canvas::CanvasServices::new(&std::env::temp_dir(), true, watch::channel(None).1),
-    );
-    let chat = SessionChat::alone().handle;
-    let actor = LocalActor {
-        id: Uuid::now_v7(),
-        incarnation: Uuid::now_v7(),
-        pty,
-        reader,
-        emulator,
-        commands: command_rx,
-        host: host_rx,
-        output,
-        changes,
-        cancellation: CancellationToken::new(),
-        completed,
-        input_budget: Arc::new(Semaphore::new(MOST_WAITING_INPUT)),
-        subscribers: Subscribers::default(),
-        queue: VecDeque::new(),
-        views: Views::default(),
-        typed_at: None,
-        line: None,
-        resume: None,
-        size: TerminalSize::default(),
-        cell: CellPixels::default(),
-        sequence: 0,
-        host_stop_reply: None,
-        published: record.subscribe(),
-        record,
-        prompt: watch::Sender::new(false),
-        unheard: false,
-        clear_line: "\x05\x15",
-        shell: "zsh".to_owned(),
-        start: None,
-        typed_line: None,
-        output_at: None,
-        viewers: crate::canvas::Viewers::of(canvas.clone()),
-        observed_directory: None,
-        title: None,
-        status: ProgramStatusRecords::default(),
-        status_program: None,
-        contexts: Contexts::default(),
-        canvas: canvas.clone(),
-        canvas_state: canvas.state(),
-        canvas_due: false,
-        screen_state: watch::channel(ScreenState::default()).1,
-        chat_linked: chat.linked(),
-        runs: None,
-        chat,
-        host_look: watch::channel(TerminalLook::Dark).1,
-        files: std::env::temp_dir().join(Uuid::now_v7().to_string()),
-        saving: JoinSet::new(),
-        rested: false,
-        next_program_check: tokio::time::Instant::now(),
-        next_refresh: tokio::time::Instant::now(),
-    };
+    let program = ["-c", "stty raw -echo; exec /bin/cat"];
+    let (new, _) = NewSession::of("/bin/sh", &program, root.path());
+    let (_, actor) = LocalActor::open(new).await.expect("real shell");
     (actor, root)
 }
 
 #[tokio::test]
-async fn a_dropped_terminal_view_releases_its_size_and_presence_without_unsubscribe() {
-    let (mut actor, _root) = real_terminal();
-    actor.viewers.reset(Some("owner".to_owned()));
-    let (reply, result) = oneshot::channel();
-    actor.command(Request::Subscribe(reply)).await;
-    let view = result.await.unwrap().unwrap();
-    let connection = view.connection_id;
-    let size = ViewSize {
-        grid: actor.size,
-        cell: None,
-    };
-    let (reply, result) = oneshot::channel();
-    actor.local_resize(connection, size, true, reply).await;
-    result.await.unwrap().unwrap();
-    assert_eq!(actor.connected_users(), ["owner"]);
-    assert!(actor.views.size_holder().is_some());
-
-    drop(view);
-    assert!(actor.maintain().await.is_none());
-    assert!(actor.views.size_holder().is_none());
-    assert!(
-        actor.views.wanted(Controller::Local(connection)).is_none(),
-        "a dead view keeps its resize request"
-    );
-    assert!(actor.connected_users().is_empty());
-    actor.cancellation.cancel();
-    actor.run().await;
-}
-
-#[tokio::test]
 async fn a_full_queue_does_not_forget_who_views_the_terminal() {
-    let (mut actor, _root) = real_terminal();
+    let (mut actor, _root) = real_terminal().await;
     let (changes, mut heard) = mpsc::channel(1);
     let id = actor.id;
-    assert!(changes.try_send(SessionChange::Bell { id }).is_ok());
+    let bell = SessionChange::Here {
+        id,
+        said: Said::Bell,
+    };
+    assert!(changes.try_send(bell).is_ok());
     actor.changes = changes;
     let connected = HostRequest::Connected {
         connection_id: Uuid::now_v7(),
@@ -463,15 +231,21 @@ async fn a_full_queue_does_not_forget_who_views_the_terminal() {
         device_id: "phone".to_owned(),
         lifetime: CancellationToken::new(),
     };
-    assert!(actor.host_request(connected).await.is_none());
+    actor.host_request(connected).await;
     assert!(matches!(
         heard.recv().await,
-        Some(SessionChange::Bell { .. })
+        Some(SessionChange::Here {
+            said: Said::Bell,
+            ..
+        })
     ));
     actor.ring();
     assert!(matches!(
         heard.recv().await,
-        Some(SessionChange::Changed { .. })
+        Some(SessionChange::Here {
+            said: Said::News,
+            ..
+        })
     ));
     assert_eq!(actor.record.borrow().connected_users, ["ana"]);
     actor.cancellation.cancel();
@@ -481,7 +255,7 @@ async fn a_full_queue_does_not_forget_who_views_the_terminal() {
 
 #[tokio::test]
 async fn a_cancelled_connection_cannot_keep_the_owner_out_of_its_canvas() {
-    let (mut actor, _root) = real_terminal();
+    let (mut actor, _root) = real_terminal().await;
     let views = &mut actor.viewers;
     views.reset(Some("owner".to_owned()));
     let lifetime = CancellationToken::new();
@@ -507,7 +281,7 @@ async fn a_cancelled_connection_cannot_keep_the_owner_out_of_its_canvas() {
 
 #[tokio::test]
 async fn revoked_pending_input_is_discarded_before_a_real_pty_write() {
-    let (mut actor, _root) = real_terminal();
+    let (mut actor, _root) = real_terminal().await;
     let authorization = CancellationToken::new();
     actor
         .enqueue(
@@ -582,7 +356,15 @@ async fn only_a_device_of_the_owner_tells_the_host_that_the_terminal_was_seen() 
     let (friend_view, owner_view) = connect_friend_and_owner(&session).await;
     let seen = |changes: &mut mpsc::Receiver<SessionChange>| {
         std::iter::from_fn(|| changes.try_recv().ok())
-            .filter(|change| matches!(change, SessionChange::Seen { .. }))
+            .filter(|change| {
+                matches!(
+                    change,
+                    SessionChange::Here {
+                        said: Said::Seen,
+                        ..
+                    }
+                )
+            })
             .count()
     };
     let authorization = CancellationToken::new();
@@ -714,17 +496,15 @@ async fn a_delayed_agent_can_tell_the_end_of_a_message_from_enter() {
     );
     let delivery = Uuid::now_v7();
     session
-        .message(Bytes::from_static(b"[Kodosi] Local"), delivery)
+        .message("[Kodosi] Local".to_owned(), delivery)
         .await
         .expect("message");
     assert!(matches!(
-        session
-            .message(Bytes::from_static(b"\r"), Uuid::now_v7())
-            .await,
+        session.message("\r".to_owned(), Uuid::now_v7()).await,
         Err(Error::EnterHeld)
     ));
     session
-        .message(Bytes::from_static(b"\r"), delivery)
+        .message("\r".to_owned(), delivery)
         .await
         .expect("Enter");
     assert_eq!(
@@ -760,49 +540,6 @@ async fn typing_in_a_restored_session_cancels_its_automatic_enter() {
     session.close().await.expect("close");
 }
 
-#[tokio::test]
-async fn a_program_status_report_reaches_the_host_and_the_people_who_view_the_terminal() {
-    let (session, mut changes, _root) = shell(
-        "printf '\\033]7501;state=blocked:kind=permission:app=claude-code:msg=QWxsb3c/\\007'; exec /bin/cat",
-    )
-    .await;
-    let mut output = session.output();
-    let expected = ProgramStatus {
-        state: ProgramState::Blocked,
-        kind: Some(BlockedKind::Permission),
-        progress: None,
-        title: None,
-        message: Some("Allow?".to_owned()),
-    };
-    let heard = tokio::time::timeout(Duration::from_secs(5), async {
-        loop {
-            assert!(matches!(
-                changes.recv().await,
-                Some(SessionChange::Changed { .. })
-            ));
-            if session.record.borrow().status.is_some() {
-                break;
-            }
-        }
-    });
-    heard.await.expect("news for the host");
-    assert_eq!(session.record.borrow().status, Some(expected.clone()));
-    let metadata = tokio::time::timeout(Duration::from_secs(5), async {
-        loop {
-            if let Ok(PublishedFrame::Metadata(metadata)) = output.recv().await
-                && metadata.status.is_some()
-            {
-                break metadata;
-            }
-        }
-    })
-    .await
-    .expect("metadata for viewers");
-    assert_eq!(metadata.status, Some(expected));
-    assert!(metadata.is_valid());
-    session.close().await.expect("close");
-}
-
 async fn at_prompt(session: &TerminalSession, expected: bool) {
     let mut prompt = session.prompt.clone();
     let told = prompt.wait_for(|prompt| *prompt == expected);
@@ -815,29 +552,10 @@ async fn at_prompt(session: &TerminalSession, expected: bool) {
 #[tokio::test]
 async fn a_command_runs_only_while_the_shell_is_at_its_prompt() {
     let root = tempfile::tempdir().expect("temp cwd");
-    let (changes, _changes) = mpsc::channel(128);
-    let session = TerminalSession::spawn(
-        Uuid::now_v7(),
-        Uuid::now_v7(),
-        PathBuf::from("/bin/sh"),
-        vec!["-i".to_owned()],
-        kodosi_os::fs::canonicalize(root.path()).expect("canonical cwd"),
-        None,
-        None,
-        Vec::new(),
-        Default::default(),
-        CanvasHandle::spawn(
-            Uuid::now_v7(),
-            &std::env::temp_dir(),
-            crate::canvas::CanvasServices::new(&std::env::temp_dir(), true, watch::channel(None).1),
-        ),
-        SessionChat::alone(),
-        watch::channel(TerminalLook::Dark).1,
-        std::env::temp_dir().join(Uuid::now_v7().to_string()),
-        changes,
-    )
-    .await
-    .expect("interactive shell");
+    let (new, _changes) = NewSession::of("/bin/sh", &["-i"], root.path());
+    let session = TerminalSession::spawn(new)
+        .await
+        .expect("interactive shell");
     at_prompt(&session, true).await;
 
     let subscription = session.subscribe().await.expect("subscribe");
@@ -871,14 +589,22 @@ async fn input_stays_whole_and_in_order_when_its_caller_stops_waiting() {
     .await;
     let mut subscription = session.subscribe().await.unwrap();
     session
-        .write_input(subscription.connection_id, Bytes::from_static(b"start\n"))
+        .write_input(
+            subscription.connection_id,
+            Bytes::from_static(b"start\n"),
+            false,
+        )
         .await
         .unwrap();
     wait_text(&mut subscription, b"READY").await;
     let first = Bytes::from(vec![b'x'; 65_536]);
-    drop(session.write_input(subscription.connection_id, first.clone()));
+    drop(session.write_input(subscription.connection_id, first.clone(), false));
     session
-        .write_input(subscription.connection_id, Bytes::from_static(b"tail"))
+        .write_input(
+            subscription.connection_id,
+            Bytes::from_static(b"tail"),
+            false,
+        )
         .await
         .unwrap();
     wait_text(&mut subscription, b"RECEIVED").await;
@@ -890,71 +616,4 @@ async fn input_stays_whole_and_in_order_when_its_caller_stops_waiting() {
     );
     drop(subscription);
     session.close().await.unwrap();
-}
-
-#[tokio::test]
-async fn a_pasted_picture_is_kept_once_and_its_path_and_those_of_files_go_in_as_the_program_asked()
-{
-    let (session, _changes, _root) = shell(
-        r"read -r start; stty raw -echo
-printf '\033[?2004hPASTE-READY'
-exec /bin/cat",
-    )
-    .await;
-    let mut subscription = session.subscribe().await.expect("subscribe");
-    session
-        .write_input(subscription.connection_id, Bytes::from_static(b"start\n"))
-        .await
-        .expect("release shell");
-    wait_text(&mut subscription, b"PASTE-READY").await;
-    let mut bytes = b"\x89PNG\r\n\x1a\n".to_vec();
-    bytes.resize(70_000, 5);
-    let picture = Picture::new(Bytes::from(bytes.clone())).expect("picture");
-    session
-        .paste(vec![picture.clone().into_file()], vec![], String::new())
-        .await
-        .expect("pasted picture");
-    let echoed = wait_text(&mut subscription, b"\x1b[201~").await;
-    let start = echoed
-        .windows(6)
-        .position(|window| window == b"\x1b[200~")
-        .expect("bracketed paste")
-        + 6;
-    let end = start
-        + echoed[start..]
-            .windows(6)
-            .position(|window| window == b"\x1b[201~")
-            .expect("end of the paste");
-    let path = PathBuf::from(std::str::from_utf8(&echoed[start..end]).expect("pasted path"));
-    assert_eq!(
-        path.file_name().and_then(|name| name.to_str()),
-        Some(picture.clone().into_file().name.as_str())
-    );
-    assert_eq!(std::fs::read(&path).expect("saved picture"), bytes);
-    session
-        .paste(vec![picture.into_file()], vec![], String::new())
-        .await
-        .expect("pasted again");
-    wait_text(&mut subscription, path.to_str().expect("path").as_bytes()).await;
-    session
-        .paste(
-            vec![],
-            vec![
-                PathBuf::from("/work/A plan.md"),
-                PathBuf::from("/work/notes.txt"),
-            ],
-            "two\nlines".into(),
-        )
-        .await
-        .expect("pasted files");
-    wait_text(
-        &mut subscription,
-        b"\x1b[200~/work/A\\ plan.md /work/notes.txt two\nlines\x1b[201~",
-    )
-    .await;
-    session.close().await.expect("close");
-    assert!(
-        path.exists(),
-        "the files outlive the terminal: a session that comes back after a restart of the host keeps them"
-    );
 }

@@ -113,21 +113,16 @@ fn targets(
     targets
 }
 
+/// The addresses in the words of a person.
 pub(super) fn addresses(text: &str) -> Vec<Range<usize>> {
-    let mut found = Vec::new();
-    let mut before: Option<char> = None;
-    let mut domain = None;
-    let mut at = 0;
-    while let Some(sign) = text[at..].chars().next() {
-        let web = address(text, at, before, &mut domain).map(|(length, _)| length);
-        if let Some(length) = web {
-            found.push(at..at + length);
-        }
-        let length = web.unwrap_or_else(|| sign.len_utf8());
-        before = text[at..at + length].chars().next_back();
-        at += length;
-    }
-    found
+    let person = Writer::Person {
+        line_start: None,
+        ampersand: None,
+        mentions: Vec::new(),
+    };
+    let mut room = usize::MAX;
+    let addresses = targets(text, false, &person, &mut room).into_iter();
+    addresses.map(|(range, _)| range).collect()
 }
 
 fn address(
@@ -185,7 +180,7 @@ struct Domain {
 }
 
 impl Domain {
-    pub(super) fn read(text: &str, start: usize) -> Self {
+    fn read(text: &str, start: usize) -> Self {
         let rest = &text[start..];
         let end = start
             + rest

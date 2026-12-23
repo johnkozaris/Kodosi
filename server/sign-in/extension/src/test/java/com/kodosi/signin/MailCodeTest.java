@@ -69,17 +69,12 @@ class MailCodeTest {
     }
 
     @Test
-    void aCodeWorksOnlyInTheSignInThatAskedForIt() {
-        String code = code(signIn());
+    void aCodeWorksOnlyInItsSignInAndForItsAddress() {
+        MailCode.Notes signIn = signIn();
         MailCode.Notes another = signIn();
+        String code = code(signIn);
         code(another);
         assertEquals(Check.WRONG, in(another).check(code, MAYA));
-    }
-
-    @Test
-    void aCodePassesOnlyForTheAddressThatItWentTo() {
-        MailCode.Notes signIn = signIn();
-        String code = code(signIn);
         assertEquals(Check.WRONG, in(signIn).check(code, "leo@kodosi.example"));
         assertEquals(Check.PASSED, in(signIn).check(code, MAYA));
     }
@@ -128,27 +123,19 @@ class MailCodeTest {
     }
 
     @Test
-    void aSignInAsksForAtMostFiveMailsAnHour() {
+    void aSignInAndAnAddressEachGetAtMostFiveMailsAnHour() {
         MailCode.Notes signIn = signIn();
         long start = now;
         for (int i = 0; i < 5; i++) {
             code(signIn);
             now += MailCode.RESEND_SECONDS;
         }
-        assertEquals(Shown.LATER, in(signIn).send(MAYA, true).shown());
         assertEquals(Shown.LATER, in(signIn).send("leo@kodosi.example", true).shown());
+        MailCode.Send another = in(signIn()).send(MAYA, true);
+        assertEquals(Shown.SENT, another.shown());
+        assertEquals(Mail.NONE, another.mail());
         now = start + 3600;
         code(signIn);
-    }
-
-    @Test
-    void anAddressGetsAtMostFiveMailsAnHourFromAllSignIns() {
-        for (int i = 0; i < 5; i++) code(signIn());
-        MailCode.Send sixth = in(signIn()).send(MAYA, true);
-        assertEquals(Shown.SENT, sixth.shown());
-        assertEquals(Mail.NONE, sixth.mail());
-        now += 3600;
-        code(signIn());
     }
 
     @Test

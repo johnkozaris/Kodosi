@@ -1,5 +1,8 @@
+//! Speech through Soniox: what a person says as words, and Dosi's words as sound.
+
 mod listen;
 mod speak;
+mod words;
 
 use std::{fmt, sync::Arc, time::Duration};
 
@@ -26,7 +29,7 @@ pub(crate) use listen::{Input, Recognition, hints, listen};
 pub(crate) use speak::{Synthesis, speak};
 
 const CONNECT: Duration = Duration::from_secs(8);
-#[cfg(feature = "talk")]
+#[cfg(feature = "phone")]
 pub(crate) const ENDPOINT_DELAY: Duration = Duration::from_millis(1500);
 const STT: &str = "stt-rt-v6";
 const TTS: &str = "tts-rt-v2";
@@ -185,17 +188,12 @@ impl Client {
                 .get(format!("https://api.{}/v1/{resource}", self.domain))
                 .header("Authorization", self.bearer.clone());
             async move {
-                let mut response = request.send().await.map_err(|_| unavailable())?;
+                let response = request.send().await.map_err(|_| unavailable())?;
                 if !response.status().is_success() {
                     return Err(failure(response.status().as_u16(), ""));
                 }
-                let mut bytes = Vec::new();
-                while let Some(chunk) = response.chunk().await.map_err(|_| unavailable())? {
-                    if bytes.len() + chunk.len() > MAX_RESPONSE {
-                        return Err(unavailable());
-                    }
-                    bytes.extend_from_slice(&chunk);
-                }
+                let bytes = crate::identity::oidc::read_bounded(response, MAX_RESPONSE).await;
+                let bytes = bytes.map_err(|_| unavailable())?;
                 serde_json::from_slice::<Models>(&bytes).map_err(|_| unavailable())
             }
         };

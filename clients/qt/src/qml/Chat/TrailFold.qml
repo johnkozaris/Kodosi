@@ -18,18 +18,14 @@ KKey {
     text: open ? qsTr("Hide steps") : qsTr("All %n steps", "", count)
     Accessible.checkable: true
     Accessible.checked: open
-    background: Rectangle {
-        radius: height / 2
-        color: root.hovered || root.open ? root.look.raised : "transparent"
-    }
+    fill: root.hovered || root.open ? root.look.raised : "transparent"
     contentItem: Row {
         spacing: 4
 
-        PlainLabel {
+        Caption {
             anchors.verticalCenter: parent.verticalCenter
             text: root.text
             color: root.look.inkFaint
-            font.pixelSize: KodosiTheme.fontCaption
         }
         FoldTriangle {
             anchors.verticalCenter: parent.verticalCenter

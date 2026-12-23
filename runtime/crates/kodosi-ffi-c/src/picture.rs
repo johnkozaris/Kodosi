@@ -1,8 +1,4 @@
-use std::panic::AssertUnwindSafe;
-
-use kodosi_runtime::terminal;
-
-use crate::instance::payload;
+use super::*;
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kodosi_picture_side(
@@ -12,9 +8,8 @@ pub unsafe extern "C" fn kodosi_picture_side(
     height: u32,
     length: u64,
 ) -> u32 {
-    std::panic::catch_unwind(AssertUnwindSafe(|| {
+    caught(terminal::MOST_PICTURE_SIDE, || {
         let head = unsafe { payload(head, head_length) }.unwrap_or_default();
         terminal::picture_side(head, width, height, length).unwrap_or(0)
-    }))
-    .unwrap_or(terminal::MOST_PICTURE_SIDE)
+    })
 }

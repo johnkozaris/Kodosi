@@ -232,18 +232,9 @@ impl SessionTerminal {
     }
 
     pub(super) fn process_output(&mut self, bytes: &[u8]) -> Result<Vec<TerminalEffect>> {
-        let outcome = self.terminal.write_outcome(bytes).map_err(terminal_error)?;
+        let effects = self.terminal.write(bytes).map_err(terminal_error)?;
         self.changed()?;
-        if outcome.processing_failed {
-            return Err(Error::Other(
-                "terminal parser failed to apply output".to_owned(),
-            ));
-        }
-        Ok(outcome
-            .effects
-            .into_iter()
-            .filter_map(convert_effect)
-            .collect())
+        Ok(effects.into_iter().filter_map(convert_effect).collect())
     }
 
     /// Returns what the terminal reports to its program about the new size.

@@ -64,14 +64,12 @@ fun CodeScanDialog(words: CodeScanWords, accepts: (String) -> String?, found: (S
     val colors = KodosiTheme.colors
     val preferences = remember(context) { appPreferences(context) }
     var asked by remember { mutableStateOf(false) }
-    val camera = rememberRuntimePermission(Manifest.permission.CAMERA, preferences) { asked = true }
+    val camera = rememberRuntimePermission(Manifest.permission.CAMERA, preferences)
     var failed by remember { mutableStateOf(false) }
     var otherCode by remember { mutableStateOf(false) }
     var done by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
-        if (!camera.granted && !camera.permanentlyDenied && !asked) {
-            camera.request()
-        }
+        if (!camera.permanentlyDenied) camera.request { asked = true }
     }
     Dialog(dismiss, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         Column(
@@ -102,7 +100,7 @@ fun CodeScanDialog(words: CodeScanWords, accepts: (String) -> String?, found: (S
                     )
                     KodosiButton(
                         stringResource(if (explain) R.string.allow_camera else R.string.open_settings),
-                        { camera.request(openSettingsOnSilentReject = true) }
+                        { camera.request(opensSettings = true) }
                     )
                 }
 

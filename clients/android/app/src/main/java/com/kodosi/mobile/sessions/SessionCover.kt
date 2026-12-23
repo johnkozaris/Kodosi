@@ -1,9 +1,5 @@
 package com.kodosi.mobile.sessions
 
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -19,11 +15,11 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.kodosi.mobile.R
 import com.kodosi.mobile.account.ComputerPower
+import com.kodosi.mobile.ui.Fading
 import com.kodosi.mobile.ui.KodosiButton
 import com.kodosi.mobile.ui.KodosiTheme
 import com.kodosi.mobile.ui.KodosiType
 import com.kodosi.mobile.ui.ProgressCaption
-import com.kodosi.mobile.ui.fade
 
 internal sealed interface Cover {
     data object KeptScreen : Cover
@@ -104,13 +100,7 @@ internal fun coverOf(
 
 @Composable
 internal fun CoverLayer(cover: Cover.Card?, connect: () -> Unit, reconnect: () -> Unit, wake: () -> Unit) {
-    val fading = fade<Float>()
-    AnimatedContent(
-        cover,
-        Modifier.fillMaxSize(),
-        transitionSpec = { (fadeIn(fading) togetherWith fadeOut(fading)).using(null) },
-        label = "cover"
-    ) { shown ->
+    Fading(cover, Modifier.fillMaxSize()) { shown ->
         if (shown != null) {
             StateCard(shown.title, shown.message, shown.working) {
                 when (shown.action) {

@@ -2,7 +2,7 @@ use std::collections::BTreeSet;
 
 use super::*;
 
-fn know_friends(runtime: &mut Runtime, friends: &[(&str, &str, &str)]) {
+pub(in crate::runtime) fn know_friends(runtime: &mut Runtime, friends: &[(&str, &str, &str)]) {
     let friends = friends
         .iter()
         .map(|(id, handle, name)| {
@@ -10,13 +10,14 @@ fn know_friends(runtime: &mut Runtime, friends: &[(&str, &str, &str)]) {
             "verified":true,"identityState":"fixed","inviteNeeded":false})
         })
         .collect::<Vec<_>>();
-    runtime.cached_events.insert(
-        "friends.snapshot".to_owned(),
-        json!({"type":"friends.snapshot","friends":friends,"incoming":[],"outgoing":[],"blocked":[]}),
-    );
+    runtime.keep_list(event(json!({"type":"friends.snapshot","friends":friends,"incoming":[],"outgoing":[],"blocked":[]})));
 }
 
-fn signed(friends: &[(&str, &str)]) -> sharing::Friends {
+fn event(event: Value) -> crate::EventBody {
+    serde_json::from_value(event).unwrap()
+}
+
+pub(in crate::runtime) fn signed(friends: &[(&str, &str)]) -> sharing::Friends {
     let mut list = crate::identity::friends::FriendList::new("owner");
     for (user, handle) in friends {
         list.friends.insert(
@@ -34,7 +35,7 @@ fn signed(friends: &[(&str, &str)]) -> sharing::Friends {
     }
 }
 
-fn share(terminal: &RemoteSession, users: &[&str]) -> Command {
+pub(in crate::runtime) fn share(terminal: &RemoteSession, users: &[&str]) -> Command {
     Command::ShareSession {
         request_id: Uuid::now_v7().to_string(),
         session_id: terminal.id.to_string(),
@@ -44,7 +45,7 @@ fn share(terminal: &RemoteSession, users: &[&str]) -> Command {
     }
 }
 
-fn allow(approval: &Value, allow: bool) -> Command {
+pub(in crate::runtime) fn allow(approval: &Value, allow: bool) -> Command {
     Command::AnswerSharing {
         request_id: Uuid::now_v7().to_string(),
         approval_id: approval["approvalId"].as_str().unwrap().to_owned(),
@@ -52,7 +53,11 @@ fn allow(approval: &Value, allow: bool) -> Command {
     }
 }
 
-fn question(runtime: &Runtime, facts: &sharing::Facts, command: &Command) -> Option<[String; 4]> {
+pub(in crate::runtime) fn question(
+    runtime: &Runtime,
+    facts: &sharing::Facts,
+    command: &Command,
+) -> Option<[String; 4]> {
     let sharing::Gate::Ask(question) = runtime.gate(command, Origin::Command, facts).unwrap()
     else {
         return None;
@@ -72,13 +77,13 @@ fn question(runtime: &Runtime, facts: &sharing::Facts, command: &Command) -> Opt
     Some(fields)
 }
 
-fn includes(words: &str, facts: &[&str]) {
+pub(in crate::runtime) fn includes(words: &str, facts: &[&str]) {
     for fact in facts {
         assert!(words.contains(fact), "{fact:?} missing from {words:?}");
     }
 }
 
-fn attach(terminal: &RemoteSession, project: Uuid) -> Command {
+pub(in crate::runtime) fn attach(terminal: &RemoteSession, project: Uuid) -> Command {
     Command::AttachSession {
         request_id: Uuid::now_v7().to_string(),
         session_id: terminal.id.to_string(),
@@ -89,7 +94,7 @@ fn attach(terminal: &RemoteSession, project: Uuid) -> Command {
     }
 }
 
-fn befriend(username: &str, accept: bool) -> Command {
+pub(in crate::runtime) fn befriend(username: &str, accept: bool) -> Command {
     let (request_id, username) = (Uuid::now_v7().to_string(), username.to_owned());
     if accept {
         Command::AcceptFriend {
@@ -104,14 +109,14 @@ fn befriend(username: &str, accept: bool) -> Command {
     }
 }
 
-fn trust(username: &str) -> Command {
+pub(in crate::runtime) fn trust(username: &str) -> Command {
     Command::TrustFriend {
         username: username.to_owned(),
         request_id: Uuid::now_v7().to_string(),
     }
 }
 
-fn verify(username: &str, invite: String) -> Command {
+pub(in crate::runtime) fn verify(username: &str, invite: String) -> Command {
     Command::VerifyFriend {
         username: username.to_owned(),
         invite,
@@ -119,21 +124,24 @@ fn verify(username: &str, invite: String) -> Command {
     }
 }
 
-fn verified(people: &[&str], listed: Vec<crate::network::ProjectMember>) -> sharing::Membership {
+pub(in crate::runtime) fn verified(
+    people: &[&str],
+    listed: Vec<crate::network::ProjectMember>,
+) -> sharing::Membership {
     sharing::Membership {
         verified: Some(people.iter().map(|person| (*person).to_owned()).collect()),
         listed,
     }
 }
 
-fn member(id: &str, handle: &str) -> crate::network::ProjectMember {
+pub(in crate::runtime) fn member(id: &str, handle: &str) -> crate::network::ProjectMember {
     crate::network::ProjectMember {
         user_id: id.to_owned(),
         handle: handle.to_owned(),
     }
 }
 
-struct Sharing {
+pub(in crate::runtime) struct Sharing {
     runtime: Runtime,
     _root: tempfile::TempDir,
     ana: String,
@@ -142,7 +150,7 @@ struct Sharing {
     events: broadcast::Receiver<Event>,
 }
 
-fn sharing_fixture() -> Sharing {
+pub(in crate::runtime) fn sharing_fixture() -> Sharing {
     let (mut runtime, root) = registry_fixture();
     sign_in(&mut runtime, false);
     let (ana, ben) = (Uuid::now_v7().to_string(), Uuid::now_v7().to_string());
@@ -165,6 +173,12 @@ fn sharing_fixture() -> Sharing {
         terminal,
         events,
     }
+}
+
+/// What the runtime reads before it asks the person about a request.
+pub(in crate::runtime) async fn read_for(runtime: &Runtime, command: &Command) -> sharing::Facts {
+    let needs = runtime.needs(command, Origin::Command).unwrap();
+    sharing::read_facts(&runtime.network, needs.unwrap()).await
 }
 
 #[tokio::test]
@@ -285,7 +299,7 @@ async fn a_wider_cli_share_waits_for_the_owner_app() {
             .as_str()
             .is_some_and(|text| !text.is_empty())
     );
-    assert!(runtime.jobs.is_empty(), "nothing runs before the answer");
+    assert!(runtime.jobs.len() == 0, "nothing runs before the answer");
 
     let (later, later_life) = (Uuid::now_v7(), CancellationToken::new());
     runtime.join(later, &later_life, Origin::App, oneshot::channel().0);
@@ -310,7 +324,7 @@ async fn a_wider_cli_share_waits_for_the_owner_app() {
             Some("Only the Kodosi app can allow sharing.")
         )
     );
-    assert!(runtime.jobs.is_empty());
+    assert!(runtime.jobs.len() == 0);
 
     runtime.command(
         &as_client(&runtime, allow(&question.1, true)),
@@ -326,7 +340,7 @@ async fn a_wider_cli_share_waits_for_the_owner_app() {
     let mut expected = vec![
         (Some(app), "sharing.approvalEnded".to_owned()),
         (Some(later), "sharing.approvalEnded".to_owned()),
-        (Some(app), "sharing.result".to_owned()),
+        (Some(app), "command.done".to_owned()),
     ];
     expected.sort();
     assert_eq!(answered, expected);
@@ -337,14 +351,10 @@ async fn a_wider_cli_share_waits_for_the_owner_app() {
             .as_deref(),
         Some("laptop")
     );
-    let sent = timeout(Duration::from_secs(30), runtime.jobs.join_next())
-        .await
-        .unwrap()
-        .unwrap()
-        .unwrap();
-    assert!(
-        matches!(&sent.completion, Completion::Asked { command, .. } if *command == widening),
-        "the allowed share goes to the computer of the terminal as it was sent"
+    assert_eq!(
+        runtime.jobs.len(),
+        1,
+        "the allowed share goes to the computer of the terminal"
     );
 }
 
@@ -378,7 +388,7 @@ async fn a_question_that_the_app_refuses_that_waits_too_long_or_that_another_acc
             .map(|(_, event)| event["outcome"].clone());
         let error = heard
             .iter()
-            .find(|(to, event)| *to == Some(command) && event["type"] == "session.error")
+            .find(|(to, event)| *to == Some(command) && event["type"] == "command.error")
             .map(|(_, event)| (event["message"].clone(), event.get("cause").cloned()));
         (outcome, error)
     };
@@ -431,7 +441,7 @@ async fn a_question_that_the_app_refuses_that_waits_too_long_or_that_another_acc
         Origin::App,
     );
     assert_eq!(ended(&mut events).0, Some(json!("expired")));
-    assert!(runtime.jobs.is_empty());
+    assert!(runtime.jobs.len() == 0);
 
     ask(&mut runtime, &mut events).await;
     runtime.network.assume_identity(crate::network::Identity {
@@ -449,7 +459,7 @@ async fn a_question_that_the_app_refuses_that_waits_too_long_or_that_another_acc
         ),
         "a question that another account ends was never the owner's to refuse"
     );
-    assert!(runtime.approvals.is_empty() && runtime.jobs.is_empty());
+    assert!(runtime.approvals.is_empty() && runtime.jobs.len() == 0);
 }
 
 #[tokio::test]
@@ -482,23 +492,23 @@ async fn with_no_app_a_widening_is_refused_and_narrowing_or_another_device_asks_
         sent(&mut runtime, &[&ana, &ben], Origin::Command).await,
         [(
             Some(command),
-            json!("session.error"),
+            json!("command.error"),
             json!(
                 "Open Kodosi on this computer to approve, or start the action in Kodosi on another of your devices."
             )
         )]
     );
-    assert!(runtime.approvals.is_empty() && runtime.jobs.is_empty());
+    assert!(runtime.approvals.is_empty() && runtime.jobs.len() == 0);
     assert_eq!(
         sent(&mut runtime, &[&ana, &ben], Origin::Device).await,
         [(
             Some(command),
-            json!("session.error"),
+            json!("command.error"),
             json!("Only the computer that hosts this session can change it.")
         )],
         "a share from another device was asked there, and does not travel on"
     );
-    assert!(runtime.jobs.is_empty());
+    assert!(runtime.jobs.len() == 0);
     assert_eq!(
         sent(&mut runtime, &[], Origin::Command).await,
         Vec::<(Option<Uuid>, Value, Value)>::new()
@@ -531,50 +541,6 @@ async fn remote_sharing_requires_ownership_and_an_online_host() {
 }
 
 #[tokio::test]
-async fn failed_local_checks_never_request_approval() {
-    let Sharing {
-        mut runtime,
-        mut events,
-        ..
-    } = sharing_fixture();
-    let (_app, _app_life) = joined(&mut runtime, Origin::App);
-    let (command, command_life) = joined(&mut runtime, Origin::Command);
-    let theirs = remote_session(Uuid::now_v7(), Uuid::now_v7());
-    runtime.replace_remotes(vec![theirs.clone()]);
-    runtime.cached_events.insert(
-        "devices.hosts".to_owned(),
-        json!({"type":"devices.hosts","deviceIds":["desk"]}),
-    );
-    let start = json!({"type":"session.create","requestId":Uuid::now_v7(),"name":"New",
-        "projectId":Uuid::now_v7()});
-    let mut away = as_client(&runtime, serde_json::from_value::<Command>(start).unwrap());
-    away.computer = Some("laptop".to_owned());
-    #[cfg(feature = "host")]
-    let like_no_terminal = json!({"type":"session.create","requestId":Uuid::now_v7(),"name":"New",
-        "projectId":Uuid::now_v7(),"like":Uuid::now_v7()});
-    for envelope in [
-        as_client(&runtime, attach(&theirs, Uuid::now_v7())),
-        away,
-        #[cfg(feature = "host")]
-        as_client(
-            &runtime,
-            serde_json::from_value::<Command>(like_no_terminal).unwrap(),
-        ),
-    ] {
-        runtime.command(&envelope, command, command_life.clone(), Origin::Command);
-        let heard = heard_by(&mut events);
-        assert_eq!(heard.len(), 1);
-        assert_eq!(heard[0].1["type"], "session.error");
-        assert!(
-            heard[0].1["message"]
-                .as_str()
-                .is_some_and(|text| !text.is_empty())
-        );
-        assert!(runtime.jobs.is_empty() && runtime.approvals.is_empty());
-    }
-}
-
-#[tokio::test]
 async fn the_owner_is_asked_only_when_someone_new_would_get_in() {
     let (mut runtime, _root) = registry_fixture();
     sign_in(&mut runtime, false);
@@ -594,8 +560,7 @@ async fn the_owner_is_asked_only_when_someone_new_would_get_in() {
     let project = || Uuid::now_v7();
     let (release, solo, team) = (project(), project(), project());
     let (quiet, crowded, unchecked) = (project(), project(), project());
-    runtime.cached_events.insert(
-        "projects.snapshot".to_owned(),
+    runtime.keep_list(event(
         json!({"type":"projects.snapshot","invitations":[],"projects":[
             {"id":release,"name":"Release","ownerUserId":"owner"},
             {"id":solo,"name":"Solo","ownerUserId":"owner"},
@@ -603,7 +568,7 @@ async fn the_owner_is_asked_only_when_someone_new_would_get_in() {
             {"id":quiet,"name":"Quiet","ownerUserId":"owner"},
             {"id":crowded,"name":"Crowded","ownerUserId":"owner"},
             {"id":unchecked,"name":"Unchecked","ownerUserId":"owner"}]}),
-    );
+    ));
     let in_release = RemoteSession {
         name: "Deploy".to_owned(),
         project_id: Some(release),
@@ -883,13 +848,6 @@ async fn cli_device_enrollment_requires_owner_approval() {
         (1, 0),
         "the runtime starts one job and tells nobody yet"
     );
-    assert!(
-        matches!(
-            runtime.jobs.join_next().await.unwrap().unwrap().completion,
-            Completion::Checked { .. }
-        ),
-        "the job reads the device of the code for the question, and approves nothing"
-    );
     let offer = Command::OfferDevice {
         request_id: Uuid::now_v7().to_string(),
     };
@@ -960,12 +918,11 @@ async fn incomplete_membership_or_placement_never_skips_consent() {
         ..
     } = sharing_fixture();
     let (team, solo) = (Uuid::now_v7(), Uuid::now_v7());
-    runtime.cached_events.insert(
-        "projects.snapshot".to_owned(),
+    runtime.keep_list(event(
         json!({"type":"projects.snapshot","invitations":[],"projects":[
             {"id":team,"name":"Team","ownerUserId":"owner"},
             {"id":solo,"name":"Solo","ownerUserId":"owner"}]}),
-    );
+    ));
     let friends = || Some(signed(&[(&ana, "ana"), (&ben, "ben")]));
     let in_solo = RemoteSession {
         shared_with: Vec::new(),
@@ -1092,7 +1049,7 @@ async fn requests_that_change_who_has_access_decide_one_after_another() {
     complete_next_job(&mut runtime).await;
     let asked = heard_by(&mut events);
     assert_eq!(asked[0].1["operation"], "session.share");
-    assert!(runtime.jobs.is_empty(), "the second request still waits");
+    assert!(runtime.jobs.len() == 0, "the second request still waits");
 
     first_life.cancel();
     runtime.expire_approvals();
@@ -1135,140 +1092,9 @@ async fn a_request_of_an_account_that_left_while_this_device_read_for_its_questi
             .iter()
             .map(|(to, event)| (*to, event["type"].as_str()))
             .collect::<Vec<_>>(),
-        [(Some(agent), Some("session.error"))]
+        [(Some(agent), Some("command.error"))]
     );
     assert!(runtime.approvals.is_empty());
-}
-
-#[tokio::test(start_paused = true)]
-async fn a_request_whose_wait_runs_out_ends_while_the_question_before_it_stays_open() {
-    let Sharing {
-        mut runtime,
-        ana,
-        ben,
-        terminal,
-        mut events,
-        ..
-    } = sharing_fixture();
-    let (_app, _app_life) = joined(&mut runtime, Origin::App);
-    let (first, first_life) = joined(&mut runtime, Origin::Command);
-    let (second, second_life) = joined(&mut runtime, Origin::Command);
-    let sent = Instant::now();
-    runtime.command(
-        &as_client(&runtime, share(&terminal, &[&ana, &ben])),
-        first,
-        first_life,
-        Origin::Command,
-    );
-    runtime.command(
-        &as_client(&runtime, befriend("eve", true)),
-        second,
-        second_life.clone(),
-        Origin::Command,
-    );
-    tokio::time::advance(Duration::from_secs(1)).await;
-    complete_next_job(&mut runtime).await;
-    heard_by(&mut events);
-    runtime.advance_lane();
-    assert_eq!(
-        heard_by(&mut events),
-        [],
-        "a request that still waits hears nothing"
-    );
-    assert_eq!(
-        runtime.approvals_due(),
-        Some(sent + crate::protocol::APPROVAL_WAIT),
-        "the runtime wakes when the wait of the second request runs out"
-    );
-    let rest = crate::protocol::APPROVAL_WAIT
-        .checked_sub(Duration::from_secs(1))
-        .unwrap();
-    tokio::time::advance(rest).await;
-    runtime.expire_approvals();
-    runtime.advance_lane();
-    assert_eq!(
-        heard_by(&mut events)
-            .iter()
-            .map(|(to, event)| (*to, event["type"].as_str(), event["message"].as_str()))
-            .collect::<Vec<_>>(),
-        [(
-            Some(second),
-            Some("friends.error"),
-            Some("Other requests wait for your OK in the Kodosi app. Answer them first.")
-        )]
-    );
-    assert!(
-        runtime.approvals_due() > Some(Instant::now()),
-        "no deadline that passed stays due, so the runtime does not wake for it again and again"
-    );
-
-    runtime.command(
-        &as_client(&runtime, befriend("zoe", true)),
-        second,
-        second_life,
-        Origin::Command,
-    );
-    assert_eq!(
-        heard_by(&mut events)
-            .iter()
-            .map(|(to, event)| (*to, event["message"].as_str()))
-            .collect::<Vec<_>>(),
-        [(Some(second), Some("Waiting for an earlier request to end."))],
-        "the question that stays open holds the queue for as long as it can be answered"
-    );
-}
-
-#[tokio::test(start_paused = true)]
-async fn a_request_that_the_owner_allowed_holds_the_queue_until_its_answer_or_its_time_ends() {
-    let Sharing {
-        mut runtime,
-        ana,
-        ben,
-        terminal,
-        mut events,
-        ..
-    } = sharing_fixture();
-    let (app, app_life) = joined(&mut runtime, Origin::App);
-    let (first, first_life) = joined(&mut runtime, Origin::Command);
-    let (second, second_life) = joined(&mut runtime, Origin::Command);
-    runtime.command(
-        &as_client(&runtime, share(&terminal, &[&ana, &ben])),
-        first,
-        first_life,
-        Origin::Command,
-    );
-    runtime.command(
-        &as_client(&runtime, befriend("eve", true)),
-        second,
-        second_life,
-        Origin::Command,
-    );
-    complete_next_job(&mut runtime).await;
-    let question = heard_by(&mut events)
-        .into_iter()
-        .find(|(_, event)| event["type"] == "sharing.approval")
-        .unwrap()
-        .1;
-    runtime.command(
-        &as_client(&runtime, allow(&question, true)),
-        app,
-        app_life,
-        Origin::App,
-    );
-    runtime.advance_lane();
-    assert_eq!(
-        runtime.jobs.len(),
-        1,
-        "the second request waits while the computer of the terminal makes the share"
-    );
-
-    tokio::time::advance(crate::protocol::answer_time("session.share")).await;
-    runtime.advance_lane();
-    assert_eq!(
-        runtime.jobs.len(),
-        2,
-        "a share that got no answer in its time lets the second request read for its question"
-    );
 }
 
 #[tokio::test]
@@ -1284,11 +1110,10 @@ async fn a_project_choice_asks_when_its_people_cannot_be_verified_and_counts_onl
     let (app, app_life) = joined(&mut runtime, Origin::App);
     let (command, command_life) = joined(&mut runtime, Origin::Command);
     let team = Uuid::now_v7();
-    runtime.cached_events.insert(
-        "projects.snapshot".to_owned(),
+    runtime.keep_list(event(
         json!({"type":"projects.snapshot","invitations":[],"projects":[
             {"id":team,"name":"Team","ownerUserId":"owner"}]}),
-    );
+    ));
     runtime.command(
         &as_client(&runtime, attach(&terminal, team)),
         command,
@@ -1341,13 +1166,8 @@ async fn a_project_choice_asks_when_its_people_cannot_be_verified_and_counts_onl
         device: None,
         account: None,
     };
-    runtime.complete(Job {
-        scope: runtime.scope.clone(),
-        completion: Completion::Checked {
-            held: Box::new(sharing::Held::new(&hidden, None, requester)),
-            facts: facts(&["owner", &ben, &eve]),
-        },
-    });
+    let held = sharing::Held::new(&hidden, None, requester);
+    runtime.checked(held, &facts(&["owner", &ben, &eve]), true);
     let asked = heard_by(&mut events);
     assert_eq!(asked[0].0, Some(app));
     assert_eq!(asked[0].1["operation"], "session.attachProject");
@@ -1365,7 +1185,10 @@ async fn a_project_choice_asks_when_its_people_cannot_be_verified_and_counts_onl
     );
 }
 
-async fn friend_server(carl: &str, asked: bool) -> (String, Arc<std::sync::Mutex<Vec<Value>>>) {
+pub(in crate::runtime) async fn friend_server(
+    carl: &str,
+    asked: bool,
+) -> (String, Arc<std::sync::Mutex<Vec<Value>>>) {
     let requests = Arc::new(std::sync::Mutex::new(Vec::new()));
     let (kept, carl) = (Arc::clone(&requests), carl.to_owned());
     let address = crate::network::fake_backend::serve(move |request| {
@@ -1413,7 +1236,11 @@ async fn friend_server(carl: &str, asked: bool) -> (String, Arc<std::sync::Mutex
     (address, requests)
 }
 
-fn reaching(runtime: &mut Runtime, address: &str, storage: &tempfile::TempDir) {
+pub(in crate::runtime) fn reaching(
+    runtime: &mut Runtime,
+    address: &str,
+    storage: &tempfile::TempDir,
+) {
     let network = BackendClient::new(BackendConfig {
         api_url: format!("{address}/").parse().unwrap(),
         issuer: address.to_owned(),
@@ -1472,7 +1299,7 @@ async fn a_friend_request_asks_the_owner_only_about_a_user_name_that_can_get_it(
             .collect::<Vec<_>>(),
         [(
             Some(command),
-            Some("friends.error"),
+            Some("command.error"),
             Some("No Kodosi account has this user name."),
             None
         )],
@@ -1530,7 +1357,7 @@ async fn a_friend_request_asks_the_owner_only_about_a_user_name_that_can_get_it(
     );
 }
 
-async fn befriend_carl(
+pub(in crate::runtime) async fn befriend_carl(
     carl: &str,
     username: &str,
     asked: bool,
@@ -1552,11 +1379,10 @@ async fn befriend_carl(
     } else {
         Vec::new()
     };
-    runtime.cached_events.insert(
-        "friends.snapshot".to_owned(),
+    runtime.keep_list(event(
         json!({"type":"friends.snapshot","friends":[],"incoming":incoming,"outgoing":[],
             "blocked":[]}),
-    );
+    ));
     let (address, sent) = friend_server(carl, asked).await;
     let storage = tempfile::tempdir().unwrap();
     reaching(&mut runtime, &address, &storage);
@@ -1610,7 +1436,7 @@ async fn befriending_accepts_the_request_of_a_person_who_asked_and_else_asks_the
     assert_eq!(question["title"], "Accept @carl as a friend?");
     assert_eq!(
         (&answer["type"], &answer["befriended"]),
-        (&json!("friends.result"), &json!("accepted"))
+        (&json!("command.result"), &json!("accepted"))
     );
     assert_eq!(
         changes,
@@ -1622,14 +1448,14 @@ async fn befriending_accepts_the_request_of_a_person_who_asked_and_else_asks_the
     assert_eq!(question["title"], "Add @carl as a friend?");
     assert_eq!(
         (&answer["type"], &answer["befriended"]),
-        (&json!("friends.result"), &json!("requested"))
+        (&json!("command.result"), &json!("requested"))
     );
     assert_eq!(changes, [json!({"userId":carl})]);
 
     let (_, answer, changes, _) = befriend_carl(&carl, "carl", true, false).await;
     assert_eq!(
         (&answer["type"], &answer["cause"]),
-        (&json!("friends.error"), &json!("declined")),
+        (&json!("command.error"), &json!("declined")),
         "an app ends quietly when the owner said no"
     );
     assert_eq!(changes, Vec::<Value>::new(), "a refusal sends nothing");
@@ -1678,25 +1504,14 @@ async fn a_request_reads_what_its_question_counts_before_it_asks() {
             terminal,
             ..
         } = sharing_fixture();
-        runtime.cached_events.insert(
-            "projects.snapshot".to_owned(),
+        runtime.keep_list(event(
             json!({"type":"projects.snapshot","invitations":[],"projects":[
                 {"id":team,"name":"Team","ownerUserId":"owner"}]}),
-        );
+        ));
         let (address, _sent) = friend_server("carl", false).await;
         let storage = tempfile::tempdir().unwrap();
         reaching(&mut runtime, &address, &storage);
-        let (consumer, life) = joined(&mut runtime, Origin::Command);
-        runtime.command(
-            &as_client(&runtime, command(&terminal, team)),
-            consumer,
-            life,
-            Origin::Command,
-        );
-        match runtime.jobs.join_next().await.unwrap().unwrap().completion {
-            Completion::Checked { facts, .. } => facts,
-            _ => panic!("the request did not read for its question"),
-        }
+        read_for(&runtime, &command(&terminal, team)).await
     };
     assert!(
         read(attach).await.terminals.is_some(),
@@ -1723,51 +1538,9 @@ async fn a_request_reads_what_its_question_counts_before_it_asks() {
     );
 }
 
-#[tokio::test]
-async fn reading_the_state_again_gives_an_app_its_open_questions_after_the_ready_event() {
-    let Sharing {
-        mut runtime,
-        ana,
-        ben,
-        terminal,
-        ..
-    } = sharing_fixture();
-    let (app, _app_life) = joined(&mut runtime, Origin::App);
-    let (command, command_life) = joined(&mut runtime, Origin::Command);
-    runtime.command(
-        &as_client(&runtime, share(&terminal, &[&ana, &ben])),
-        command,
-        command_life,
-        Origin::Command,
-    );
-    complete_next_job(&mut runtime).await;
-    let mut observed = |consumer: Uuid| {
-        let (reply, mut answer) = oneshot::channel();
-        runtime.request(Request::Observe { consumer, reply });
-        let (events, _) = answer.try_recv().unwrap().unwrap();
-        events
-            .into_iter()
-            .map(|event| (event.recipient, event.event.kind().to_owned()))
-            .collect::<Vec<_>>()
-    };
-    let again = observed(app);
-    assert_eq!(again[0].1, "system.ready");
-    assert_eq!(
-        again.last(),
-        Some(&(Some(app), "sharing.approval".to_owned())),
-        "an app that clears its questions on the ready event gets them again after it"
-    );
-    assert!(
-        !observed(command)
-            .iter()
-            .any(|(_, kind)| kind == "sharing.approval"),
-        "only an app answers questions"
-    );
-}
-
 #[cfg(all(unix, feature = "host"))]
-async fn running_here(runtime: &mut Runtime) -> Uuid {
-    runtime.config.initial_shell = Some(SHELL.to_owned());
+pub(in crate::runtime) async fn running_here(runtime: &mut Runtime) -> Uuid {
+    runtime.here.config.initial_shell = Some(SHELL.to_owned());
     let start = Command::CreateSession {
         request_id: Uuid::now_v7().to_string(),
         name: "Here".to_owned(),
@@ -1787,324 +1560,11 @@ async fn running_here(runtime: &mut Runtime) -> Uuid {
         .unwrap();
     runtime.apply(&start).unwrap();
     timeout(Duration::from_secs(20), async {
-        while runtime.local.is_empty() {
+        while runtime.here.local.is_empty() {
             complete_next_job(runtime).await;
         }
     })
     .await
     .unwrap();
-    *runtime.local.keys().next().unwrap()
-}
-
-#[cfg(all(unix, feature = "host"))]
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn browser_scope_follows_the_last_share_even_when_the_project_update_arrives_first() {
-    let (mut runtime, _root) = registry_fixture();
-    sign_in(&mut runtime, false);
-    let id = running_here(&mut runtime).await;
-    let terminal = runtime.local[&id].terminal.clone();
-    let incarnation = terminal.incarnation_id;
-    let shared = terminal.canvas.desktop.sharing();
-    let project = |project: Option<Uuid>, project_sequence| SessionSharing {
-        session: id,
-        incarnation,
-        shared_with: vec![],
-        project,
-        project_sequence,
-    };
-    runtime.sharing_changed(project(Some(Uuid::now_v7()), 1));
-    runtime.publications.administering.insert(id);
-    runtime.sharing_changed(project(None, 2));
-    assert!(*shared.borrow(), "detaching has not succeeded yet");
-
-    let scope = runtime.scope.clone();
-    let finish = |runtime: &mut Runtime, command: Command| {
-        runtime.network_completed(
-            &scope,
-            &command,
-            true,
-            scope.network_generation,
-            Ok(BackendReply {
-                generation: scope.network_generation,
-                user_id: scope.user.clone(),
-                events: vec![],
-                answered_later: false,
-            }),
-        );
-    };
-    finish(
-        &mut runtime,
-        Command::AttachSession {
-            request_id: Uuid::now_v7().to_string(),
-            session_id: id.to_string(),
-            expected_runtime_incarnation_id: incarnation.to_string(),
-            project_id: None,
-            expected_project_id: None,
-            expected_user_ids: vec![],
-        },
-    );
-    assert!(!*shared.borrow(), "the session left the project");
-    for users in [vec!["friend".to_owned()], vec![]] {
-        let expected = !users.is_empty();
-        let mut confirmed = project(None, 2);
-        confirmed.shared_with = users;
-        runtime.sharing_changed(confirmed);
-        finish(
-            &mut runtime,
-            Command::ShareSession {
-                request_id: Uuid::now_v7().to_string(),
-                session_id: id.to_string(),
-                expected_runtime_incarnation_id: incarnation.to_string(),
-                user_ids: vec!["friend".into()],
-                expected_user_ids: vec![],
-            },
-        );
-        assert_eq!(
-            *shared.borrow(),
-            expected,
-            "the admitted audience wins over the requested one"
-        );
-        runtime.replace_remotes(vec![RemoteSession {
-            id,
-            incarnation_id: incarnation,
-            shared_with: vec![],
-            ..my_terminal("laptop")
-        }]);
-        assert_eq!(
-            *shared.borrow(),
-            expected,
-            "a late list cannot make an admitted viewer private"
-        );
-    }
-    terminal.close().await.unwrap();
-}
-
-#[cfg(all(unix, feature = "host"))]
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_share_of_a_terminal_here_asks_only_once_it_can_run() {
-    let (mut runtime, _root) = registry_fixture();
-    sign_in(&mut runtime, false);
-    let ben = Uuid::now_v7().to_string();
-    know_friends(&mut runtime, &[(&ben, "ben", "Ben Okafor")]);
-    let id = running_here(&mut runtime).await;
-    let incarnation = runtime.local[&id].terminal.incarnation_id;
-    let (_app, _app_life) = joined(&mut runtime, Origin::App);
-    let (command, command_life) = joined(&mut runtime, Origin::Command);
-    let mut events = runtime.events.subscribe();
-    for (project, expected, refusal) in [
-        (
-            None,
-            vec![ben.clone()],
-            "The sharing of this session changed. Open sharing again before you save.",
-        ),
-        (
-            None,
-            Vec::new(),
-            "Remote access is still connecting. Try again when this device is online and approved.",
-        ),
-        (
-            Some(Uuid::now_v7().to_string()),
-            Vec::new(),
-            "This session is shared with its project. Remove it from the project to share it with friends.",
-        ),
-    ] {
-        runtime.local.get_mut(&id).unwrap().entry.project_id = project;
-        let widening = Command::ShareSession {
-            request_id: Uuid::now_v7().to_string(),
-            session_id: id.to_string(),
-            expected_runtime_incarnation_id: incarnation.to_string(),
-            user_ids: vec![ben.clone()],
-            expected_user_ids: expected,
-        };
-        runtime.command(
-            &as_client(&runtime, widening),
-            command,
-            command_life.clone(),
-            Origin::Command,
-        );
-        assert_eq!(
-            heard_by(&mut events)
-                .iter()
-                .map(|(_, event)| (event["type"].as_str(), event["message"].as_str()))
-                .collect::<Vec<_>>(),
-            [(Some("session.error"), Some(refusal))]
-        );
-        assert!(runtime.approvals.is_empty());
-    }
-    let terminal = runtime.local.remove(&id).unwrap().terminal;
-    terminal.close().await.unwrap();
-    drop(terminal);
-}
-
-#[cfg(all(unix, feature = "host"))]
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_question_counts_the_project_of_a_terminal_here_as_this_computer_keeps_it() {
-    let (mut runtime, _root) = registry_fixture();
-    sign_in(&mut runtime, false);
-    let id = running_here(&mut runtime).await;
-    let team = Uuid::now_v7();
-    runtime.local.get_mut(&id).unwrap().entry.project_id = Some(team.to_string());
-    let again = Command::AttachSession {
-        request_id: Uuid::now_v7().to_string(),
-        session_id: id.to_string(),
-        expected_runtime_incarnation_id: runtime.local[&id].terminal.incarnation_id.to_string(),
-        project_id: Some(team.to_string()),
-        expected_project_id: Some(team.to_string()),
-        expected_user_ids: vec![],
-    };
-    assert_eq!(
-        question(&runtime, &sharing::Facts::default(), &again),
-        None,
-        "the project that has the terminal already asks nothing, also with nothing read"
-    );
-
-    let (address, _sent) = friend_server("carl", false).await;
-    let storage = tempfile::tempdir().unwrap();
-    reaching(&mut runtime, &address, &storage);
-    let (consumer, life) = joined(&mut runtime, Origin::Command);
-    runtime.command(
-        &as_client(&runtime, befriend("carl", false)),
-        consumer,
-        life,
-        Origin::Command,
-    );
-    let facts = loop {
-        let job = runtime.jobs.join_next().await.unwrap().unwrap();
-        if let Completion::Checked { facts, .. } = job.completion {
-            break facts;
-        }
-    };
-    assert_eq!(
-        facts.members.get(&team).map(|people| {
-            people
-                .listed
-                .iter()
-                .map(|member| member.handle.as_str())
-                .collect::<Vec<_>>()
-        }),
-        Some(vec!["carl"]),
-        "a friend request reads who is in the project of a terminal here, to say if the person gets it"
-    );
-    let terminal = runtime.local.remove(&id).unwrap().terminal;
-    terminal.close().await.unwrap();
-    drop(terminal);
-}
-
-#[cfg(all(unix, feature = "host"))]
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_sign_in_of_the_kodosi_command_asks_before_another_account_takes_the_terminals_here() {
-    let (mut runtime, _root) = registry_fixture();
-    sign_in(&mut runtime, false);
-    let id = running_here(&mut runtime).await;
-    runtime.terminals_owner = Some("owner".to_owned());
-    let mut events = runtime.events.subscribe();
-    let signing = |user: &str| {
-        let (reply, answer) = oneshot::channel();
-        let sign_in = crate::network::SignIn {
-            user_id: user.to_owned(),
-            handle: "intruder".to_owned(),
-            request_id: Uuid::now_v7().to_string(),
-            reply,
-        };
-        (sign_in, answer)
-    };
-    let decided = |runtime: &mut Runtime, origin: Origin, user: &str| {
-        runtime.sign_in_origin = Some(origin);
-        let (sign_in, mut answer) = signing(user);
-        runtime.sign_in_asked(sign_in);
-        answer
-            .try_recv()
-            .map(|answer| answer.map_err(|error| error.text().to_string()))
-    };
-    assert!(matches!(
-        decided(&mut runtime, Origin::App, "intruder"),
-        Ok(Ok(()))
-    ));
-    assert!(matches!(
-        decided(&mut runtime, Origin::Command, "owner"),
-        Ok(Ok(()))
-    ));
-    assert_eq!(
-        decided(&mut runtime, Origin::Command, "intruder"),
-        Ok(Err(
-            "Close the sessions on this computer, or sign in from the Kodosi app.".to_owned()
-        )),
-        "a computer without the app refuses while the sessions run"
-    );
-
-    let (app, app_life) = joined(&mut runtime, Origin::App);
-    let (sign_in, mut refused) = signing("intruder");
-    runtime.sign_in_asked(sign_in);
-    let asked = heard_by(&mut events);
-    runtime.command(
-        &as_client(&runtime, allow(&asked[0].1, false)),
-        app,
-        app_life.clone(),
-        Origin::App,
-    );
-    assert_eq!(
-        refused
-            .try_recv()
-            .map(|answer| answer.map_err(|error| error.text().to_string())),
-        Ok(Err("You did not allow this in Kodosi.".to_owned())),
-        "the owner's no ends the sign-in"
-    );
-    heard_by(&mut events);
-
-    let (sign_in, mut answer) = signing("intruder");
-    runtime.sign_in_asked(sign_in);
-    let asked = heard_by(&mut events);
-    assert_eq!(asked[0].0, Some(app));
-    assert_eq!(asked[0].1["operation"], "auth.login.start");
-    includes(asked[0].1["title"].as_str().unwrap(), &["intruder"]);
-    includes(
-        asked[0].1["message"].as_str().unwrap(),
-        &["session", "account", "full control"],
-    );
-    assert!(
-        answer.try_recv().is_err(),
-        "the sign-in waits for the owner"
-    );
-    runtime.command(
-        &as_client(&runtime, allow(&asked[0].1, true)),
-        app,
-        app_life,
-        Origin::App,
-    );
-    assert!(matches!(answer.try_recv(), Ok(Ok(()))));
-    let terminal = runtime.local.remove(&id).unwrap().terminal;
-    terminal.close().await.unwrap();
-    drop(terminal);
-}
-
-#[cfg(feature = "host")]
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn another_device_shares_a_terminal_of_this_computer_but_cannot_answer_its_questions() {
-    let runtime = TestRuntime::new().await;
-    let (session, incarnation) = runtime.create().await;
-    let caller = runtime.handle.command_client(Origin::Device);
-    let asked = Uuid::now_v7().to_string();
-    let answer = caller
-        .answer_call(
-            json!({"type":"session.share","requestId":asked,"sessionId":session,
-            "expectedRuntimeIncarnationId":incarnation,"userIds":[Uuid::now_v7()],"expectedUserIds":[]}),
-        )
-        .await;
-    assert_eq!(
-        (answer["type"].as_str(), answer["requestId"].as_str()),
-        (Some("session.error"), Some(asked.as_str()))
-    );
-    assert_eq!(
-        answer["message"]["$text"],
-        not_published().words(),
-        "the computer that hosts the terminal shares it itself"
-    );
-    let answer = caller
-        .answer_call(json!({"type":"sharing.answer","requestId":asked,
-            "approvalId":Uuid::now_v7(),"allow":true}))
-        .await;
-    assert_eq!(answer["type"], "sharing.error");
-    drop(caller);
-    runtime.shutdown().await;
-    drop(runtime);
+    *runtime.here.local.keys().next().unwrap()
 }

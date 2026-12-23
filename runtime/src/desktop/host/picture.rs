@@ -4,7 +4,10 @@ use super::*;
 
 struct WindowStream {
     screen: screen::Pipe,
-    markers: watch::Receiver<Option<Marker>>,
+    session: Session,
+    run: String,
+    changes: watch::Receiver<Option<u64>>,
+    shown: Option<Option<Marker>>,
 }
 
 impl pipe::Viewed for WindowStream {
@@ -13,15 +16,27 @@ impl pipe::Viewed for WindowStream {
     }
 
     async fn receive(&mut self) -> Option<Vec<u8>> {
-        tokio::select! {
-            changed = self.markers.changed() => {
-                changed.ok()?;
-                let marker = self.markers.borrow_and_update();
-                Some(stream::viewer::json(&serde_json::json!({"windowMark": *marker})).to_vec())
+        loop {
+            tokio::select! {
+                changed = self.changes.changed() => {
+                    changed.ok()?;
+                    let marker = self
+                        .session
+                        .held(|run| run.id == self.run, |run| run.state.marker.clone())?;
+                    if self.shown.as_ref() != Some(&marker) {
+                        let message = serde_json::json!({"windowMark": marker});
+                        self.shown = Some(marker);
+                        return Some(stream::viewer::json(&message).to_vec());
+                    }
+                }
+                message = self.screen.receive() => return message.map(Into::into),
             }
-            message = self.screen.receive() => message.map(Into::into),
         }
     }
+}
+
+fn unavailable() -> Text {
+    Text::plain("This window is not available.")
 }
 
 impl Session {
@@ -31,13 +46,13 @@ impl Session {
         person: String,
         name: String,
     ) -> Result<PipeEnds, Text> {
-        if let Some(route) = self.route() {
-            let Some(network) = self.host.0.network.get() else {
-                return Err(Text::plain("This window is not available."));
-            };
-            return route.watch(network, &owner, name).await;
+        match self.route() {
+            Some(route) => {
+                let network = self.host.0.network.get().ok_or_else(unavailable)?;
+                route.watch(network, &owner, name).await
+            }
+            None => self.native_watch(owner, person, name).await,
         }
-        self.native_watch(owner, person, name).await
     }
 
     pub(super) async fn native_watch(
@@ -46,71 +61,64 @@ impl Session {
         person: String,
         name: String,
     ) -> Result<PipeEnds, Text> {
-        let unavailable = || Text::plain("This window is not available.");
-        let viewer = owner.seat().ok_or_else(unavailable)?;
-        let (id, binding, mut markers) = {
-            let held = lock(&self.host.0.run);
-            let run = held
-                .as_ref()
-                .filter(|r| {
-                    self.same(r)
-                        && !r.expired()
-                        && !matches!(r.state.phase, Phase::Stopping | Phase::Starting)
-                })
-                .ok_or_else(unavailable)?;
-            (
-                run.id.clone(),
-                run.target.as_ref().ok_or_else(unavailable)?.binding.clone(),
-                run.markers.subscribe(),
-            )
+        let id = owner.seat().ok_or_else(unavailable)?;
+        let shown = |run: &WindowRun| {
+            !run.expired() && !matches!(run.state.phase, Phase::Stopping | Phase::Starting)
         };
-        if !self.watchable() || !owner.live() || self.closed() || self.shared() {
+        let window = self.held(shown, |run| {
+            let target = run.target.as_ref()?;
+            Some((run.id.clone(), target.binding.clone()))
+        });
+        let (run, binding) = window.flatten().ok_or_else(unavailable)?;
+        let allowed = || owner.live() && self.open();
+        if !self.watchable() || !allowed() {
             return Err(unavailable());
         }
-        let session = self.clone();
-        let writer = owner.clone();
-        let stream = binding
-            .watch(
-                screen::Viewer {
-                    id: viewer,
-                    person,
-                    name,
-                    local: false,
-                },
-                move |generation| session.intervene(&id, &writer, generation),
-            )
+        let viewer = screen::Viewer {
+            id,
+            person,
+            name,
+            local: false,
+        };
+        let intervene = {
+            let (session, run, owner) = (self.clone(), run.clone(), owner.clone());
+            move |generation| session.intervene(&run, &owner, generation)
+        };
+        let screen = binding
+            .watch(viewer, intervene)
             .await
             .map_err(|_| unavailable())?;
-        if !owner.live() || self.closed() || self.shared() {
+        if !allowed() {
             return Err(unavailable());
         }
-        markers.mark_changed();
+        let mut changes = self.subscribe();
+        changes.mark_changed();
         Ok(pipe::carry(WindowStream {
-            screen: stream,
-            markers,
+            screen,
+            session: self.clone(),
+            run,
+            changes,
+            shown: None,
         }))
     }
 
-    fn intervene(&self, id: &str, viewer: &Viewer, generation: u64) -> bool {
-        if !viewer.live() || self.shared() || self.closed() || !self.watchable() {
+    /// The owner touched the picture, so the control goes to that person.
+    fn intervene(&self, run: &str, viewer: &Viewer, generation: u64) -> bool {
+        if !viewer.live() || !self.open() || !self.watchable() {
             return false;
         }
-        let held = lock(&self.host.0.run);
-        let Some(run) = held.as_ref().filter(|run| {
-            self.same(run)
-                && run.id == id
-                && run.input_generation(viewer) == Some(generation)
-                && matches!(run.state.phase, Phase::Agent | Phase::Paused | Phase::Live)
-        }) else {
+        let may = |held: &WindowRun| {
+            held.id == run
+                && held.input_generation(viewer) == Some(generation)
+                && matches!(held.state.phase, Phase::Agent | Phase::Paused | Phase::Live)
+        };
+        let Some(grant) = self.held(may, |run| run.grant()) else {
             return false;
         };
-        let session = self.clone();
-        let id = run.id.clone();
-        let current = run.state.generation;
-        let viewer = viewer.clone();
+        let (session, viewer) = (self.clone(), viewer.clone());
         tokio::spawn(async move {
             let _ = session
-                .change(&id, current, Phase::Human, Some(viewer))
+                .change(&grant.run, grant.generation, Phase::Human, Some(viewer))
                 .await;
         });
         true

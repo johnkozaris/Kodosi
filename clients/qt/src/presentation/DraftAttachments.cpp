@@ -21,6 +21,8 @@
 #include <numeric>
 #include <utility>
 
+using namespace Qt::StringLiterals;
+
 namespace kodosi {
 namespace {
 
@@ -42,7 +44,7 @@ QString thumbnail(const QImage& picture)
     auto square = picture.copy((picture.width() - side) / 2, (picture.height() - side) / 2, side, side);
     if (side > thumbnailPixels)
         square = square.scaled(thumbnailPixels, thumbnailPixels, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
-    return QStringLiteral("data:image/png;base64,") + QString::fromLatin1(pngBytes(square).toBase64());
+    return u"data:image/png;base64,"_s + QString::fromLatin1(pngBytes(square).toBase64());
 }
 
 }
@@ -56,7 +58,7 @@ QVariantList DraftAttachments::pictures() const
 {
     QVariantList shown;
     for (const auto& picture : m_pictures)
-        shown.append(QVariantMap { { QStringLiteral("thumbnail"), picture.thumbnail } });
+        shown.append(QVariantMap { { u"thumbnail"_s, picture.thumbnail } });
     return shown;
 }
 
@@ -64,7 +66,7 @@ QVariantList DraftAttachments::files() const
 {
     QVariantList shown;
     for (const auto& file : m_files)
-        shown.append(QVariantMap { { QStringLiteral("name"), file.name } });
+        shown.append(QVariantMap { { u"name"_s, file.name } });
     return shown;
 }
 
@@ -118,7 +120,7 @@ bool DraftAttachments::addInk(const QString& encoded)
     if (png.isEmpty())
         return false;
     QMimeData image;
-    image.setData(QStringLiteral("image/png"), png);
+    image.setData(u"image/png"_s, png);
     return add(image);
 }
 
@@ -150,7 +152,7 @@ void DraftAttachments::addFiles(const QList<QUrl>& files)
         const QFileInfo file(url.toLocalFile());
         if (!url.isLocalFile() || !file.isFile() || !file.isReadable()) {
             emit refused(unreadableFile());
-        } else if (types.mimeTypeForFile(file).name().startsWith(QStringLiteral("image/"))) {
+        } else if (types.mimeTypeForFile(file).name().startsWith("image/"_L1)) {
             prepare({ .open = [path = file.filePath()]() -> std::unique_ptr<QIODevice> {
                          auto source = std::make_unique<QFile>(path);
                          if (!source->open(QIODevice::ReadOnly))

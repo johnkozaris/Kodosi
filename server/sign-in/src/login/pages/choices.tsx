@@ -11,31 +11,28 @@ import type { ReactNode } from "react";
 
 import { ActionRow } from "../../parts/rows";
 import { IconTile, type Tint } from "../../parts/tile";
-import { type I18n, valueIn } from "../i18n";
+import { say, sayKey, valueIn } from "../i18n";
+import type { Page } from "../KcContext";
 import { Stage } from "../stage";
-import type { Page } from "./props";
 
-function wayOf(i18n: I18n, name: string): { title: string; icon: ReactNode; tint: Tint } {
-  const { msgStr, advancedMsgStr } = i18n;
+function wayOf(name: string): { title: string; icon: ReactNode; tint: Tint } {
   if (/webauthn|passkey/.test(name))
-    return { title: msgStr("kdsWayPasskey"), icon: <FingerprintPattern />, tint: "copper" };
+    return { title: say("kdsWayPasskey"), icon: <FingerprintPattern />, tint: "copper" };
   if (/recovery/.test(name))
-    return { title: msgStr("kdsWayRecovery"), icon: <LifeBuoy />, tint: "teal" };
+    return { title: say("kdsRecoveryCode"), icon: <LifeBuoy />, tint: "teal" };
   if (/otp/.test(name))
-    return { title: msgStr("kdsWayAuthenticator"), icon: <Smartphone />, tint: "violet" };
+    return { title: say("kdsWayAuthenticator"), icon: <Smartphone />, tint: "violet" };
   if (/password/.test(name))
-    return { title: msgStr("kdsWayPassword"), icon: <KeyRound />, tint: "shell" };
-  return { title: advancedMsgStr(name), icon: <KeyRound />, tint: "graphite" };
+    return { title: say("kdsPassword"), icon: <KeyRound />, tint: "shell" };
+  return { title: sayKey(name), icon: <KeyRound />, tint: "graphite" };
 }
 
-export function Ways({ kcContext, i18n }: Page<"select-authenticator.ftl">) {
-  const { url, auth } = kcContext;
-  const { msgStr } = i18n;
+export function Ways({ url, auth }: Page<"select-authenticator.ftl">) {
   return (
-    <Stage kcContext={kcContext} i18n={i18n} title={msgStr("kdsWaysTitle")}>
+    <Stage title={say("kdsWaysTitle")}>
       <form id="kc-select-credential-form" action={url.loginAction} method="post">
         {auth.authenticationSelections.map((selection) => {
-          const way = wayOf(i18n, selection.displayName);
+          const way = wayOf(selection.displayName);
           return (
             <ActionRow
               key={selection.authExecId}
@@ -51,19 +48,22 @@ export function Ways({ kcContext, i18n }: Page<"select-authenticator.ftl">) {
   );
 }
 
-function duplicateOf(i18n: I18n, said: string | undefined): { detail: string; value: string } {
+function duplicateOf(said: string | undefined): { detail: string; value: string } {
   for (const detail of ["username", "email"]) {
-    const value = valueIn(i18n, said, "federatedIdentityConfirmLinkMessage", detail);
+    const value = valueIn(said, "federatedIdentityConfirmLinkMessage", detail);
     if (value !== undefined) return { detail, value };
   }
   return { detail: "email", value: "" };
 }
 
-export function LinkAccount({ kcContext, i18n }: Page<"login-idp-link-confirm.ftl">) {
-  const { url, idpAlias, message } = kcContext;
-  const { msgStr } = i18n;
-  const service = (kcContext as { idpDisplayName?: string }).idpDisplayName || idpAlias;
-  const { detail, value } = duplicateOf(i18n, message?.summary);
+export function LinkAccount({
+  url,
+  idpAlias,
+  idpDisplayName,
+  message,
+}: Page<"login-idp-link-confirm.ftl">) {
+  const service = idpDisplayName || idpAlias;
+  const { detail, value } = duplicateOf(message?.summary);
   const taken = detail === "username" && !!value;
   const link = (
     <ActionRow
@@ -72,7 +72,7 @@ export function LinkAccount({ kcContext, i18n }: Page<"login-idp-link-confirm.ft
       id="linkAccount"
       value="linkAccount"
       tile={<IconTile tint={taken ? "shell" : "copper"} icon={<LinkHorizontal />} />}
-      title={taken ? msgStr("kdsLinkAddTo", service, value) : msgStr("kdsLinkAdd")}
+      title={taken ? say("kdsLinkAddTo", service, value) : say("kdsLinkAdd")}
     />
   );
   const review = (
@@ -82,30 +82,22 @@ export function LinkAccount({ kcContext, i18n }: Page<"login-idp-link-confirm.ft
       id="updateProfile"
       value="updateProfile"
       tile={<IconTile tint={taken ? "copper" : "shell"} icon={<UserRound />} />}
-      title={msgStr(taken ? "kdsLinkOtherName" : "kdsLinkReview")}
+      title={say(taken ? "kdsLinkOtherName" : "kdsLinkReview")}
     />
   );
   return (
     <Stage
-      kcContext={kcContext}
-      i18n={i18n}
-      {...(taken ? { tab: msgStr("kdsHandleTakenTab") } : {})}
+      tab={taken ? `@${value} ${say("kdsHandleTaken")}` : undefined}
       title={
         taken ? (
           <>
-            <span className="text-accent-strong">@{value}</span> {msgStr("kdsHandleTaken")}
+            <span className="text-accent-strong">@{value}</span> {say("kdsHandleTaken")}
           </>
         ) : (
-          msgStr("kdsLinkTitle", service)
+          say("kdsLinkTitle", service)
         )
       }
-      lead={
-        taken
-          ? msgStr("kdsHandleTakenLead", service)
-          : value
-            ? msgStr("kdsLinkLeadOf", value)
-            : msgStr("kdsLinkLead")
-      }
+      lead={taken ? say("kdsHandleTakenLead", service) : value && say("kdsLinkLeadOf", value)}
       quiet
     >
       <form id="kc-register-form" action={url.loginAction} method="post">
@@ -115,42 +107,29 @@ export function LinkAccount({ kcContext, i18n }: Page<"login-idp-link-confirm.ft
   );
 }
 
-export function ReplaceLink({ kcContext, i18n }: Page<"login-idp-link-confirm-override.ftl">) {
-  const { url, idpDisplayName, brokerContext, message } = kcContext;
-  const { msgStr } = i18n;
-  const linked = valueIn(
-    i18n,
-    message?.summary,
-    "federatedIdentityConfirmOverrideMessage",
-    "",
-    "",
-    "",
-    "",
-  );
+export function ReplaceLink({
+  url,
+  idpDisplayName,
+  brokerContext,
+  message,
+}: Page<"login-idp-link-confirm-override.ftl">) {
+  const linked = valueIn(message?.summary, "federatedIdentityConfirmOverrideMessage");
   const next = brokerContext?.username;
   return (
-    <Stage
-      kcContext={kcContext}
-      i18n={i18n}
-      title={msgStr("kdsReplaceTitle", idpDisplayName)}
-      lead={
-        linked ? msgStr("kdsReplaceLead", linked) : msgStr("kdsReplaceLeadPlain", idpDisplayName)
-      }
-      quiet
-    >
+    <Stage title={say("kdsReplaceTitle", idpDisplayName)} lead={message?.summary} quiet>
       <form id="kc-register-form" action={url.loginAction} method="post">
         <ActionRow
           name="submitAction"
           id="confirmOverride"
           value="confirmOverride"
           tile={<IconTile tint="copper" icon={<LinkHorizontal />} />}
-          title={next ? msgStr("kdsReplaceUse", next) : msgStr("kdsLinkAdd")}
+          title={next ? say("kdsReplaceUse", next) : say("kdsLinkAdd")}
         />
         <ActionRow
           href={url.loginRestartFlowUrl}
           id="loginRestartLink"
           tile={<IconTile tint="shell" icon={<Undo2 />} />}
-          title={linked ? msgStr("kdsReplaceKeep", linked) : msgStr("kdsReplaceKeepPlain")}
+          title={say("kdsReplaceKeep", linked ?? idpDisplayName)}
         />
       </form>
     </Stage>

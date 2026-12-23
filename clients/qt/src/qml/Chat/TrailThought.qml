@@ -26,7 +26,7 @@ Well {
             text: root.thoughts.join("\n\n")
             color: root.look.inkMuted
             font.pixelSize: KodosiTheme.fontFootnote
-            selectionColor: root.look.accent
+            look: root.look
         }
     }
 }

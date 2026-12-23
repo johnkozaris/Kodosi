@@ -25,7 +25,7 @@ fn relations(items: &[(&str, &str, &str)]) -> String {
     xml
 }
 
-pub(crate) fn layout_link(target: &str) -> String {
+fn layout_link(target: &str) -> String {
     relations(&[("rId1", LAYOUT_KIND, target)])
 }
 

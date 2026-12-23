@@ -1,0 +1,152 @@
+//! What a computer says of its power, and what wakes it.
+
+use kodosi_protocol_derive::Checked;
+use serde::{Deserialize, Serialize};
+
+use crate::text::Text;
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub enum KeepAwake {
+    #[default]
+    Agents,
+    Always,
+    Never,
+}
+
+pub(crate) const WAKE_LINKS_MOST: usize = 8;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub enum ComputerSystem {
+    Mac,
+    Windows,
+    Linux,
+}
+
+#[cfg(feature = "host")]
+impl ComputerSystem {
+    pub(crate) const fn this() -> Self {
+        if cfg!(target_os = "macos") {
+            Self::Mac
+        } else if cfg!(windows) {
+            Self::Windows
+        } else {
+            Self::Linux
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub enum WakeMedium {
+    Cable,
+    Radio,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub enum WakeSetting {
+    On,
+    Off,
+    Unknown,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type, Checked)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct WakeLink {
+    #[check(hardware)]
+    pub hardware: String,
+    pub medium: WakeMedium,
+    #[check(ipv4)]
+    pub address: String,
+    #[check(that(|prefix| (1..=30).contains(prefix), "a network address is not valid"))]
+    pub prefix: u8,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[check(hardware)]
+    pub router: Option<String>,
+    pub wakes: WakeSetting,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type, Checked)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct WakeTest {
+    #[check(hardware)]
+    pub hardware: String,
+    pub woke: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type, Checked)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct WakeDetails {
+    pub system: ComputerSystem,
+    #[check(at_most(WAKE_LINKS_MOST), each_one)]
+    pub links: Vec<WakeLink>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[check(ipv4)]
+    pub public: Option<String>,
+    #[serde(default)]
+    pub fast_startup: bool,
+    #[serde(default)]
+    pub standby: bool,
+    #[serde(default)]
+    pub keep_awake: KeepAwake,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[check]
+    pub tested: Option<WakeTest>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub enum WakeSignal {
+    Sent,
+    Elsewhere,
+    CheckLocalNetwork,
+    Failed,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub enum PowerBusy {
+    Waking,
+    Testing,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub enum WakeProof {
+    Tested,
+    Untested,
+    Blocked,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub enum Away {
+    Asleep,
+    Offline,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ComputerPower {
+    pub device_id: String,
+    pub system: ComputerSystem,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub away: Option<Away>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wakes: Option<WakeProof>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<Text>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub problem: Option<Text>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub check_local_network: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sleep_warning: Option<Text>,
+    pub can_wake: bool,
+    pub can_test: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub busy: Option<PowerBusy>,
+    pub keep_awake: KeepAwake,
+}

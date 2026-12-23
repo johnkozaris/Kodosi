@@ -1,6 +1,6 @@
 use std::{collections::HashMap, fs, net::Ipv4Addr, path::Path};
 
-use zbus::{Connection, OwnedObjectPath, OwnedVariant};
+use zbus::{Connection, OwnedObjectPath, OwnedVariant, Proxy};
 
 use super::{Hardware, Link, Medium, Wakes, hardware, unix};
 use crate::bus;
@@ -10,7 +10,6 @@ const ETHERNET: &str = "1";
 const GATEWAY: u32 = 0x2;
 const MANAGER: &str = "org.freedesktop.NetworkManager";
 const MANAGER_PATH: &str = "/org/freedesktop/NetworkManager";
-const PROPERTIES: &str = "org.freedesktop.DBus.Properties";
 const WAKE_BROADCAST: u32 = 0x10;
 const WAKE_MAGIC: u32 = 0x40;
 const WAKE_DEFAULT: u32 = 0x1;
@@ -78,77 +77,22 @@ fn network_manager(cards: Vec<String>) -> HashMap<String, u32> {
 }
 
 async fn wake_flags(bus: &Connection, card: &str) -> Option<u32> {
-    let device: OwnedObjectPath = bus
-        .call_method(
-            Some(MANAGER),
-            MANAGER_PATH,
-            Some(MANAGER),
-            "GetDeviceByIpIface",
-            &card,
-        )
-        .await
-        .ok()?
-        .body()
-        .deserialize()
-        .ok()?;
-    let active = path_property(
-        bus,
-        &device,
-        "org.freedesktop.NetworkManager.Device",
-        "ActiveConnection",
-    )
-    .await?;
-    let settings = path_property(
-        bus,
-        &active,
-        "org.freedesktop.NetworkManager.Connection.Active",
-        "Connection",
-    )
-    .await?;
-    let mut all: HashMap<String, HashMap<String, OwnedVariant>> = bus
-        .call_method(
-            Some(MANAGER),
-            &settings,
-            Some("org.freedesktop.NetworkManager.Settings.Connection"),
-            "GetSettings",
-            &(),
-        )
-        .await
-        .ok()?
-        .body()
-        .deserialize()
-        .ok()?;
-    Some(
-        all.remove("802-3-ethernet")
-            .and_then(|wired| {
-                wired
-                    .get("wake-on-lan")
-                    .and_then(|flags| u32::try_from(flags).ok())
-            })
-            .unwrap_or(WAKE_DEFAULT),
-    )
-}
-
-async fn path_property(
-    bus: &Connection,
-    path: &OwnedObjectPath,
-    interface: &str,
-    name: &str,
-) -> Option<OwnedObjectPath> {
-    let value: OwnedVariant = bus
-        .call_method(
-            Some(MANAGER),
-            path,
-            Some(PROPERTIES),
-            "Get",
-            &(interface, name),
-        )
-        .await
-        .ok()?
-        .body()
-        .deserialize()
-        .ok()?;
-    OwnedObjectPath::try_from(value).ok()
+    const DEVICE: &str = "org.freedesktop.NetworkManager.Device";
+    const ACTIVE: &str = "org.freedesktop.NetworkManager.Connection.Active";
+    const SETTINGS: &str = "org.freedesktop.NetworkManager.Settings.Connection";
+    let manager = Proxy::new(bus, MANAGER, MANAGER_PATH, MANAGER).await.ok()?;
+    let device: OwnedObjectPath = manager.call("GetDeviceByIpIface", &card).await.ok()?;
+    let device = (MANAGER, device.as_str(), DEVICE);
+    let active: OwnedObjectPath = bus::property(bus, device, "ActiveConnection").await?;
+    let active = (MANAGER, active.as_str(), ACTIVE);
+    let settings: OwnedObjectPath = bus::property(bus, active, "Connection").await?;
+    let settings = Proxy::new(bus, MANAGER, &settings, SETTINGS).await.ok()?;
+    let mut all: HashMap<String, HashMap<String, OwnedVariant>> =
+        settings.call("GetSettings", &()).await.ok()?;
+    let wired = all.remove("802-3-ethernet").unwrap_or_default();
+    let flags = wired.get("wake-on-lan");
+    let flags = flags.and_then(|flags| u32::try_from(flags).ok());
+    Some(flags.unwrap_or(WAKE_DEFAULT))
 }
 
 const fn decided(flags: u32) -> Option<Wakes> {

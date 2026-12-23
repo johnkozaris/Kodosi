@@ -1,8 +1,8 @@
 use std::{collections::BTreeMap, path::PathBuf};
 
 use super::{
-    BackendClient, CachedProject, Credentials, Error, Item, Lookups, Method, NetworkEvent, Payload,
-    ProjectCache, Result, Uuid, Value, invalid, json,
+    BackendClient, CachedProject, Catalog, Credentials, Error, Item, Lookups, Method, NetworkEvent,
+    Payload, ProjectCache, Result, Uuid, invalid, json, kept,
 };
 
 const PINS_LIMIT: usize = 64 * 1024;
@@ -66,6 +66,16 @@ impl Hidden {
     }
 }
 
+impl Catalog {
+    const fn hidden(&self, hidden: Hidden) -> Option<Uuid> {
+        match hidden {
+            Hidden::Dosi => self.dosi,
+            Hidden::Notes => self.notes,
+            Hidden::Speech => self.speech,
+        }
+    }
+}
+
 impl ProjectCache {
     pub(super) fn hides(&self, project: Uuid) -> Option<Hidden> {
         self.hidden
@@ -74,29 +84,18 @@ impl ProjectCache {
             .map(|(hidden, _)| *hidden)
     }
 
-    pub(super) fn alone(
-        &self,
-        credentials: &Credentials,
-        project: Uuid,
-        hidden: Hidden,
-    ) -> Result<&CachedProject> {
-        self.current(credentials)?;
+    /// A project that nobody else is in.
+    pub(super) fn alone(&self, project: Uuid, hidden: Hidden) -> Result<&CachedProject> {
         let cached = self.projects.get(&project).ok_or(Error::Stale)?;
-        let state = &cached
-            .states
-            .last_key_value()
-            .ok_or_else(|| Error::Text(text!("Project keys are missing.")))?
-            .1
-            .state;
-        (state.owner_user_id == credentials.user_id
-            && state.members.keys().eq([&credentials.user_id]))
-        .then_some(cached)
-        .ok_or_else(|| {
-            invalid(format!(
-                "The server offered {} a project that is not yours alone.",
-                hidden.whose()
-            ))
-        })
+        let state = &cached.newest()?.state;
+        (state.owner_user_id == self.user && state.members.keys().eq([&self.user]))
+            .then_some(cached)
+            .ok_or_else(|| {
+                invalid(format!(
+                    "The server offered {} a project that is not yours alone.",
+                    hidden.whose()
+                ))
+            })
     }
 }
 
@@ -104,9 +103,8 @@ impl CachedProject {
     // Only a verified fresh start after account recovery makes old history
     // permanently unavailable. A missing current key must not advance the cursor.
     pub(super) fn history_lost(&self, epoch: u64) -> bool {
-        self.states
-            .last_key_value()
-            .is_some_and(|(_, latest)| self.keys.contains_key(&latest.state.epoch))
+        self.newest()
+            .is_ok_and(|latest| self.keys.contains_key(&latest.state.epoch))
             && self
                 .states
                 .values()
@@ -121,7 +119,7 @@ impl CachedProject {
         item: &Item,
         limit: usize,
     ) -> Result<Option<Payload>> {
-        match BackendClient::read_project_payload(self, project, item, limit) {
+        match self.payload(project, item, limit) {
             Ok(payload) => Ok(Some(payload)),
             Err(Error::ProjectKeysPending) => {
                 let state = self.states.get(&item.key_version).ok_or(Error::Stale)?;
@@ -156,29 +154,17 @@ impl BackendClient {
         credentials: &Credentials,
         hidden: Hidden,
     ) -> Result<Option<Uuid>> {
-        let list: Value = self
-            .inner
-            .http
-            .device(Method::GET, "api/projects", credentials, None)
-            .await?;
-        list.get(hidden.field())
-            .and_then(Value::as_str)
-            .map(|project| {
-                Uuid::parse_str(project).map_err(|_| invalid("Invalid project identity."))
-            })
-            .transpose()
+        let catalog: Catalog = credentials.device().get("api/projects").await?;
+        Ok(catalog.hidden(hidden))
     }
 
     async fn hidden_project(&self, credentials: &Credentials, hidden: Hidden) -> Result<Uuid> {
+        // A listing alone must not keep a device retrying an unverified project.
+        if let Ok(cache) = credentials.projects().await
+            && let Some(project) = cache.hidden.get(&hidden)
+            && cache.projects.contains_key(project)
         {
-            let cache = self.inner.projects.lock().await;
-            // A listing alone must not keep a device retrying an unverified project.
-            if cache.current(credentials).is_ok()
-                && let Some(project) = cache.hidden.get(&hidden)
-                && cache.projects.contains_key(project)
-            {
-                return Ok(*project);
-            }
+            return Ok(*project);
         }
         self.register_project_key(credentials).await?;
         let project = if let Some(project) = self.pinned_hidden(credentials, hidden)? {
@@ -188,8 +174,7 @@ impl BackendClient {
         } else {
             self.make_hidden(credentials, hidden).await?
         };
-        let mut cache = self.inner.projects.lock().await;
-        cache.current(credentials)?;
+        let mut cache = credentials.projects().await?;
         cache.hidden.insert(hidden, project);
         drop(cache);
         Ok(project)
@@ -202,13 +187,9 @@ impl BackendClient {
     ) -> Result<Uuid> {
         let project = self.hidden_project(credentials, hidden).await?;
         let owned = async {
-            self.refresh_project_keys(credentials, project, false, &mut Lookups::default())
+            self.refresh_project_keys(credentials, project, None)
                 .await?;
-            self.inner
-                .projects
-                .lock()
-                .await
-                .alone(credentials, project, hidden)?;
+            credentials.projects().await?.alone(project, hidden)?;
             self.pin_hidden(credentials, hidden, Some(project))
         }
         .await;
@@ -219,12 +200,7 @@ impl BackendClient {
 
     fn projects_kept(&self, file: &str) -> Result<(PathBuf, BTreeMap<String, Uuid>)> {
         let path = self.inner.config.data_root.join(file);
-        let kept = match std::fs::read(&path) {
-            Ok(bytes) if bytes.len() <= PINS_LIMIT => serde_json::from_slice(&bytes)?,
-            Ok(_) => return Err(invalid(format!("{file} exceeds its limit."))),
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => BTreeMap::new(),
-            Err(error) => return Err(error.into()),
-        };
+        let kept = kept(&path, PINS_LIMIT)?;
         Ok((path, kept))
     }
 
@@ -279,13 +255,12 @@ impl BackendClient {
         let id = Uuid::now_v7();
         let mut project = json!({"id":id,"name":hidden.name()});
         project[hidden.field()] = json!(true);
-        let created = self
-            .inner
-            .http
-            .device::<Value>(Method::POST, "api/projects", credentials, Some(project))
+        let created = credentials
+            .device()
+            .tell(Method::POST, "api/projects", project)
             .await;
         match created {
-            Ok(_) => Ok(id),
+            Ok(()) => Ok(id),
             Err(Error::Backend { status: 409, .. }) => self
                 .listed_hidden(credentials, hidden)
                 .await?
@@ -309,7 +284,7 @@ impl BackendClient {
                 ..
             } | Error::Backend { status: 404, .. })
         ) {
-            self.forget_hidden_project(credentials, project).await?;
+            credentials.projects().await?.forget_hidden(project);
             if self.pinned_hidden(credentials, hidden).ok().flatten() == Some(project)
                 && let Err(error) = self.pin_hidden(credentials, hidden, None)
             {
@@ -322,44 +297,24 @@ impl BackendClient {
     pub(in super::super) async fn learn_hidden(
         &self,
         credentials: &Credentials,
-        catalog: &mut Value,
+        catalog: &mut Catalog,
     ) {
-        let mut found = Vec::new();
+        let mut found = BTreeMap::new();
         for hidden in Hidden::ALL {
-            let listed = catalog
-                .as_object_mut()
-                .and_then(|fields| fields.remove(hidden.field()))
-                .and_then(|project| {
-                    project
-                        .as_str()
-                        .and_then(|project| Uuid::parse_str(project).ok())
-                });
             match self.pinned_hidden(credentials, hidden) {
-                Ok(pinned) => found.extend(pinned.or(listed).map(|project| (hidden, project))),
+                Ok(pinned) => {
+                    let project = pinned.or_else(|| catalog.hidden(hidden));
+                    found.extend(project.map(|project| (hidden, project)));
+                }
                 Err(error) => {
                     tracing::warn!(%error, of = hidden.whose(), "the hidden project that this device keeps was not read");
                 }
             }
         }
-        let pinned_speech = found
-            .iter()
-            .find_map(|(kind, id)| (*kind == Hidden::Speech).then_some(*id));
-        if let Some(speech_id) = pinned_speech
-            && let Some(projects) = catalog
-                .as_object_mut()
-                .and_then(|fields| fields.get_mut("projects"))
-                .and_then(Value::as_array_mut)
-        {
-            projects.retain(|entry| {
-                entry
-                    .get("id")
-                    .and_then(Value::as_str)
-                    .and_then(|id| Uuid::parse_str(id).ok())
-                    != Some(speech_id)
-            });
+        if let Some(speech) = found.get(&Hidden::Speech) {
+            catalog.projects.retain(|project| project.id != *speech);
         }
-        let mut cache = self.inner.projects.lock().await;
-        if cache.current(credentials).is_ok() {
+        if let Ok(mut cache) = credentials.projects().await {
             cache.hidden.extend(found);
         }
     }
@@ -370,18 +325,14 @@ impl BackendClient {
         project: Uuid,
         hidden: Hidden,
         wanted: Option<u64>,
-        force: bool,
-        lookups: &mut Lookups,
+        again: Option<&mut Lookups>,
     ) -> Result<Option<NetworkEvent>> {
-        match self
-            .refresh_project_keys(credentials, project, force, lookups)
-            .await
-        {
+        match self.refresh_project_keys(credentials, project, again).await {
             Ok(()) => Ok(Some(hidden.changed(wanted))),
             Err(Error::Backend {
                 status: 403 | 404, ..
             }) => {
-                self.forget_hidden_project(credentials, project).await?;
+                credentials.projects().await?.forget_hidden(project);
                 Ok(None)
             }
             Err(error) => Err(error),

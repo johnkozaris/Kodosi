@@ -1,11 +1,11 @@
-use std::{collections::HashMap, ops::RangeInclusive};
+use std::ops::RangeInclusive;
 
+use package::Pieces;
 use roxmltree::Document;
-use serde_json::Value;
 use text::Node;
 
 use crate::{
-    model::{Model, Shape, ShapeFields, Slide, schema},
+    model::{Frame, Model, Shape, ShapeFields, Slide, schema},
     read::names_of,
 };
 
@@ -44,18 +44,14 @@ pub(crate) fn writable_change(before: &Model, after: &Model) -> Result<(), Strin
             let kept = old.and_then(|old| old.shapes.iter().find(|known| known.id == shape.id));
             if kept != Some(shape) {
                 writable_frame(kept, shape)?;
-                writable_shape(slide, shape, &after.raws)?;
+                writable_shape(slide, shape, &after.pieces)?;
             }
         }
     }
     Ok(())
 }
 
-fn writable_shape(
-    slide: &Slide,
-    shape: &Shape,
-    raws: &HashMap<String, String>,
-) -> Result<(), String> {
+fn writable_shape(slide: &Slide, shape: &Shape, pieces: &Pieces) -> Result<(), String> {
     if shape.kind == "graphic" && shape.fill.is_some() {
         return Err(format!(
             "The shape {} is a table, a chart or another graphic, and the file holds no fill for it.",
@@ -63,14 +59,14 @@ fn writable_shape(
         ));
     }
     if let Some(source) = &shape.source {
-        piece(raws, "shape", Some(source))?;
+        let piece = pieces.xml(source)?;
         if !slide.sources.contains_key(source) {
             return Err(format!(
                 "The piece {source} of the file is a shape of another slide than {}.",
                 slide.id
             ));
         }
-        if raws.get(source).and_then(|piece| own_id(piece)).as_ref() != Some(&shape.id) {
+        if own_id(piece).as_ref() != Some(&shape.id) {
             return Err(format!(
                 "The piece {source} of the file is another shape than {}.",
                 shape.id
@@ -85,7 +81,7 @@ fn writable_shape(
     shape
         .text
         .as_ref()
-        .map_or(Ok(()), |tree| writable_text(tree, raws))
+        .map_or(Ok(()), |tree| writable_text(tree, pieces))
 }
 
 pub(crate) fn is_box(shape: &Shape) -> bool {
@@ -101,14 +97,15 @@ pub(crate) fn is_box(shape: &Shape) -> bool {
 }
 
 fn writable_frame(old: Option<&Shape>, shape: &Shape) -> Result<(), String> {
-    let fits = |value: fn(&Shape) -> i64, range: RangeInclusive<i64>| {
-        old.is_some_and(|old| value(old) == value(shape)) || range.contains(&value(shape))
+    let fits = |value: fn(&Frame) -> i64, range: RangeInclusive<i64>| {
+        let now = value(&shape.frame);
+        old.is_some_and(|old| value(&old.frame) == now) || range.contains(&now)
     };
-    if fits(|shape| shape.x, PLACES)
-        && fits(|shape| shape.y, PLACES)
-        && fits(|shape| shape.width, SIZES)
-        && fits(|shape| shape.height, SIZES)
-        && fits(|shape| shape.rotation, TURNS)
+    if fits(|frame| frame.x, PLACES)
+        && fits(|frame| frame.y, PLACES)
+        && fits(|frame| frame.width, SIZES)
+        && fits(|frame| frame.height, SIZES)
+        && fits(|frame| frame.rotation, TURNS)
     {
         return Ok(());
     }
@@ -124,47 +121,24 @@ fn own_id(piece: &str) -> Option<String> {
     Some(id.to_owned())
 }
 
-fn writable_text(node: &Node, raws: &HashMap<String, String>) -> Result<(), String> {
+fn writable_text(node: &Node, pieces: &Pieces) -> Result<(), String> {
     let attrs = node.attrs();
     let name = schema().node_name(node.kind());
     match name {
         "paragraph" => {
-            properties(raws, name, attrs.get("props"))?;
-            properties(raws, name, attrs.get("end"))?;
+            pieces.check_if_named(name, attrs.get("props"))?;
+            pieces.check_if_named(name, attrs.get("end"))?;
         }
-        "inlineOpaque" => piece(raws, name, attrs.get("raw").and_then(Value::as_str))?,
+        "inlineOpaque" => pieces.check(name, attrs.get("raw"))?,
         _ => {}
     }
     for mark in node.marks() {
         if schema().mark_name(mark.kind()) == "run" {
-            properties(raws, "run", mark.attrs().get("props"))?;
+            pieces.check_if_named("run", mark.attrs().get("props"))?;
         }
     }
     for child in node.content().children() {
-        writable_text(child, raws)?;
+        writable_text(child, pieces)?;
     }
     Ok(())
-}
-
-fn piece(raws: &HashMap<String, String>, owner: &str, key: Option<&str>) -> Result<(), String> {
-    match key {
-        Some(key) if raws.contains_key(key) => Ok(()),
-        Some(key) => Err(format!(
-            "The {owner} names the piece {key} of the file, which the presentation does not hold."
-        )),
-        None => Err(format!(
-            "The {owner} needs the piece of the file that it stands for."
-        )),
-    }
-}
-
-fn properties(
-    raws: &HashMap<String, String>,
-    owner: &str,
-    key: Option<&Value>,
-) -> Result<(), String> {
-    match key {
-        None | Some(Value::Null) => Ok(()),
-        Some(key) => piece(raws, owner, key.as_str()),
-    }
 }

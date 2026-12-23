@@ -1,18 +1,16 @@
 mod app;
 mod capture;
-mod clipboard;
+pub(crate) mod clipboard;
+mod desktop;
 mod hand;
 mod input;
-mod keys;
 mod layout;
 mod pointer;
 mod power;
 mod raise;
-mod session;
 mod sources;
 
 use std::{
-    ffi::OsString,
     ptr,
     sync::{Mutex, PoisonError},
 };
@@ -27,33 +25,12 @@ use objc2_foundation::NSError;
 use tokio::sync::oneshot;
 
 pub(crate) fn run() {
-    match argument(std::env::args_os().skip(1)) {
-        Some(Mode::Access) => session::print_access(),
-        Some(Mode::Serve(token)) => {
-            if let Some(main) = MainThreadMarker::new() {
-                app::run(main, token);
-            }
-        }
-        None => {}
+    // The app shows with this what macOS allows the helper.
+    if std::env::args_os().any(|argument| argument == "--access") {
+        desktop::print_access();
+    } else if let Some(main) = MainThreadMarker::new() {
+        app::run(main);
     }
-}
-
-enum Mode {
-    Access,
-    Serve(String),
-}
-
-fn argument(mut arguments: impl Iterator<Item = OsString>) -> Option<Mode> {
-    let mut token = None;
-    while let Some(argument) = arguments.next() {
-        if argument == "--access" {
-            return Some(Mode::Access);
-        }
-        if argument == "--token" {
-            token = arguments.next().and_then(|token| token.into_string().ok());
-        }
-    }
-    token.map(Mode::Serve)
 }
 
 async fn completed(call: impl FnOnce(&DynBlock<dyn Fn(*mut NSError)>)) -> Result<(), String> {

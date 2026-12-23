@@ -64,13 +64,6 @@ class ProjectStore(private val commands: CommandSink, private val scope: Corouti
             }
 
             "project.snapshot" -> apply(event.value("content"))
-
-            "project.result" -> when (event.string("operation")) {
-                "project.leave", "project.delete" -> {
-                    val id = event.string("projectId") ?: return
-                    if (memberships.remove(id) != null) state.update { it.keepMemberships() }
-                }
-            }
         }
     }
 
@@ -222,6 +215,7 @@ class ProjectStore(private val commands: CommandSink, private val scope: Corouti
 
     suspend fun leave(id: String, delete: Boolean) {
         commands.request(if (delete) "project.delete" else "project.leave", fields("projectId" to id))
+        if (memberships.remove(id) != null) state.update { it.keepMemberships() }
     }
 
     suspend fun createTask(id: String, message: ProjectMessage) {

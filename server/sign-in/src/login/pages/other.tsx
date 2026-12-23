@@ -2,16 +2,14 @@ import { i18nBuilder } from "keycloakify/login";
 import DefaultPage from "keycloakify/login/DefaultPage";
 import type { TemplateProps } from "keycloakify/login/TemplateProps";
 import UserProfileFormFields from "keycloakify/login/UserProfileFormFields";
-import { createContext, use } from "react";
 
-import type { I18n } from "../i18n";
 import type { KcContext } from "../KcContext";
 import { Stage } from "../stage";
 
-const { useI18n: useOwnWords, ofTypeI18n } = i18nBuilder.build();
-type OwnWords = typeof ofTypeI18n;
-
-const Words = createContext<I18n | null>(null);
+// These pages say Keycloak's words, which Keycloakify has in every language but Korean.
+const { useI18n, ofTypeI18n } = i18nBuilder
+  .withExtraLanguages({ ko: { label: "한국어", getMessages: () => import("../ko") } })
+  .build();
 
 function Frame({
   kcContext,
@@ -22,16 +20,13 @@ function Frame({
   displayMessage = true,
   displayInfo,
   children,
-}: TemplateProps<KcContext, OwnWords>) {
-  const words = use(Words);
-  if (!words) return null;
+}: TemplateProps<KcContext, typeof ofTypeI18n>) {
   return (
     <Stage
-      kcContext={kcContext}
-      i18n={words}
-      {...(documentTitle ? { tab: documentTitle } : {})}
+      tab={documentTitle}
       title={headerNode}
       quiet={!displayMessage}
+      warns={!kcContext.isAppInitiatedAction}
       wide
       below={
         (socialProvidersNode || (displayInfo && infoNode)) && (
@@ -47,34 +42,17 @@ function Frame({
   );
 }
 
-export default function Other({
-  kcContext,
-  i18n,
-}: {
-  kcContext: Exclude<
-    KcContext,
-    {
-      pageId:
-        | "turnstile-form.ftl"
-        | "turnstile-registration-form.ftl"
-        | "kodosi-email.ftl"
-        | "kodosi-code.ftl";
-    }
-  >;
-  i18n: I18n;
-}) {
-  const { i18n: own } = useOwnWords({ kcContext });
+export default function Other(kcContext: Parameters<typeof DefaultPage>[0]["kcContext"]) {
+  const { i18n } = useI18n({ kcContext });
   return (
-    <Words value={i18n}>
-      <DefaultPage
-        kcContext={kcContext}
-        i18n={own}
-        classes={{}}
-        Template={Frame}
-        doUseDefaultCss={false}
-        UserProfileFormFields={UserProfileFormFields}
-        doMakeUserConfirmPassword
-      />
-    </Words>
+    <DefaultPage
+      kcContext={kcContext}
+      i18n={i18n}
+      classes={{}}
+      Template={Frame}
+      doUseDefaultCss={false}
+      UserProfileFormFields={UserProfileFormFields}
+      doMakeUserConfirmPassword
+    />
   );
 }

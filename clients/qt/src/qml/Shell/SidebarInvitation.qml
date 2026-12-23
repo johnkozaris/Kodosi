@@ -41,15 +41,12 @@ Item {
                     Layout.fillWidth: true
                     text: root.entry.projectName || ""
                     font.weight: Font.DemiBold
-                    elide: Text.ElideRight
                 }
-                PlainLabel {
+                Caption {
                     Layout.fillWidth: true
                     visible: !!root.entry.inviterName
                     text: qsTr("%1 invited you").arg(root.entry.inviterName || "")
                     color: KodosiTheme.inkMuted
-                    font.pixelSize: KodosiTheme.fontCaption
-                    elide: Text.ElideRight
                 }
             }
         }
@@ -59,14 +56,12 @@ Item {
                 compact: true
                 variant: KButton.Primary
                 text: qsTr("Join")
-                objectName: "sidebar.invitation.accept." + root.entry.id
                 onClicked: Models.Projects.acceptInvitation(root.entry.id)
             }
             KButton {
                 compact: true
                 variant: KButton.Ghost
                 text: qsTr("Not now")
-                objectName: "sidebar.invitation.decline." + root.entry.id
                 onClicked: Models.Projects.declineInvitation(root.entry.id)
             }
         }

@@ -42,11 +42,11 @@ use crate::win::{self, Descriptor};
 
 const SHARE_ALL: u32 = FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE;
 
-pub(super) fn canonicalize(path: &Path) -> io::Result<PathBuf> {
+pub fn canonicalize(path: &Path) -> io::Result<PathBuf> {
     dunce::canonicalize(path)
 }
 
-pub(super) fn default_data_root() -> io::Result<PathBuf> {
+pub fn default_data_root() -> io::Result<PathBuf> {
     Ok(super::home_dir()?.join(".kodosi"))
 }
 
@@ -62,7 +62,7 @@ pub(super) fn create_private_dir(path: &Path) -> io::Result<()> {
     create_dir_for(path, &private_folder()?)
 }
 
-pub(super) fn create_user_only_dir(path: &Path) -> io::Result<()> {
+pub(crate) fn create_user_only_dir(path: &Path) -> io::Result<()> {
     create_dir_for(path, &Descriptor::user_only_folder()?)
 }
 
@@ -162,7 +162,7 @@ fn checked_file(file: File) -> io::Result<File> {
     Ok(file)
 }
 
-pub(super) fn open_private(path: &Path) -> io::Result<File> {
+pub fn open_private(path: &Path) -> io::Result<File> {
     let file = checked_file(
         OpenOptions::new()
             .create(true)
@@ -182,7 +182,7 @@ pub(super) fn open_private(path: &Path) -> io::Result<File> {
     Ok(file)
 }
 
-pub(super) fn read_private(path: &Path) -> io::Result<Option<zeroize::Zeroizing<Vec<u8>>>> {
+pub fn read_private(path: &Path) -> io::Result<Option<zeroize::Zeroizing<Vec<u8>>>> {
     match fs::read(path) {
         Ok(bytes) => Ok(Some(zeroize::Zeroizing::new(bytes))),
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
@@ -190,7 +190,7 @@ pub(super) fn read_private(path: &Path) -> io::Result<Option<zeroize::Zeroizing<
     }
 }
 
-pub(super) fn append_private(path: &Path) -> io::Result<File> {
+pub fn append_private(path: &Path) -> io::Result<File> {
     checked_file(
         OpenOptions::new()
             .create(true)
@@ -201,7 +201,7 @@ pub(super) fn append_private(path: &Path) -> io::Result<File> {
     )
 }
 
-pub(super) fn open_dir(path: &Path) -> io::Result<File> {
+pub fn open_dir(path: &Path) -> io::Result<File> {
     OpenOptions::new()
         .read(true)
         .share_mode(SHARE_ALL)
@@ -260,7 +260,7 @@ pub(super) fn open_beneath(parent: &File, name: &str, directory: bool) -> io::Re
     Ok(File::from(unsafe { OwnedHandle::from_raw_handle(handle) }))
 }
 
-pub(super) fn path_from_file_url(host: &str, path: &str) -> Option<PathBuf> {
+pub fn path_from_file_url(host: &str, path: &str) -> Option<PathBuf> {
     let bytes = path.as_bytes();
     let path = path.replace('/', "\\");
     if bytes.len() >= 3 && bytes[0] == b'/' && bytes[1].is_ascii_alphabetic() && bytes[2] == b':' {
@@ -272,10 +272,10 @@ pub(super) fn path_from_file_url(host: &str, path: &str) -> Option<PathBuf> {
     Some(PathBuf::from(path))
 }
 
-pub(super) fn can_read(path: &Path) -> bool {
+pub fn can_read(path: &Path) -> bool {
     File::open(path).is_ok()
 }
 
-pub(super) fn can_write(path: &Path) -> bool {
+pub fn can_write(path: &Path) -> bool {
     OpenOptions::new().write(true).open(path).is_ok()
 }

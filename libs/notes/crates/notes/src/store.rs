@@ -43,6 +43,11 @@ impl Replica {
         }
     }
 
+    /// Whether no other device can have it, not even through a write that was never answered.
+    pub(crate) fn never_sent(&self) -> bool {
+        self.version == 0 && self.unanswered.is_empty()
+    }
+
     pub(crate) fn record(&mut self, receipt: Receipt) {
         self.receipts
             .retain(|r| r.leaf != receipt.leaf || r.view != receipt.view);

@@ -1,70 +1,50 @@
 #include "presentation/ProviderQueries.hpp"
-#include "runtime/RuntimeBridge.hpp"
+#include "runtime/CommandSink.hpp"
 
-#include <QUuid>
-
-#include <algorithm>
 #include <utility>
 
+using namespace Qt::StringLiterals;
+
 namespace kodosi {
-ProviderQueries::ProviderQueries(CommandDispatcher& commands, QObject* parent)
+namespace {
+bool every(const QString&, const QJsonObject&)
+{
+    return true;
+}
+}
+
+ProviderQueries::ProviderQueries(CommandSink& commands, QObject* parent)
     : QObject(parent)
     , m_commands(commands)
 {
 }
 
-void ProviderQueries::request(const QString& operation, const QString& provider, const QString& directory,
-    QJsonObject fields, Receiver receive)
+bool ProviderQueries::busy() const
 {
-    const auto id = QUuid::createUuidV7().toString(QUuid::WithoutBraces);
-    fields.insert(QStringLiteral("type"), operation);
-    fields.insert(QStringLiteral("requestId"), id);
-    fields.insert(QStringLiteral("provider"), provider);
+    return m_commands.asks(this, every);
+}
+
+void ProviderQueries::request(QLatin1StringView type, const QString& provider, const QString& directory, QJsonObject fields,
+    std::function<void(const QJsonObject&)> receive)
+{
+    fields.insert("provider"_L1, provider);
     if (!directory.isEmpty())
-        fields.insert(QStringLiteral("workingDirectory"), directory);
-
-    // Replacing a preview must leave an in-flight conversation listing alone.
-    m_pending.removeIf([&](const Pending& query) { return query.operation == operation; });
-    m_pending.append({ operation, id, std::move(receive) });
+        fields.insert("workingDirectory"_L1, directory);
+    m_commands.forget(this, type);
     m_error.clear();
-    const auto sent = m_commands.send(fields);
-    if (!sent && m_pending.removeIf([&](const Pending& query) { return query.id == id; }))
-        m_error = sent.error().message;
-    emit statusChanged();
-}
-
-void ProviderQueries::apply(const QJsonObject& event)
-{
-    const auto type = event.value(QStringLiteral("type")).toString();
-    if (type != QStringLiteral("provider.result") && type != QStringLiteral("provider.error"))
-        return;
-    const auto id = event.value(QStringLiteral("requestId")).toString();
-    const auto it = std::ranges::find(m_pending, id, &Pending::id);
-    if (it == m_pending.end())
-        return;
-
-    const auto query = m_pending.takeAt(it - m_pending.begin());
-    if (type == QStringLiteral("provider.error"))
-        m_error = event.value(QStringLiteral("message")).toString();
-    else if (event.value(QStringLiteral("operation")).toString() == query.operation)
-        query.receive(event.value(QStringLiteral("result")).toObject());
-    else
-        query.receive({});
-    emit statusChanged();
-}
-
-void ProviderQueries::abandonPending(const QString& message)
-{
-    if (!busy())
-        return;
-    m_pending.clear();
-    m_error = message;
+    m_commands.ask(type, std::move(fields), this, [this, receive = std::move(receive)](const CommandSink::Answer& answer) {
+        if (answer)
+            receive(answer->value("result"_L1).toObject());
+        else
+            m_error = answer.error().message;
+        emit statusChanged();
+    });
     emit statusChanged();
 }
 
 void ProviderQueries::clearQueries()
 {
-    m_pending.clear();
+    m_commands.forget(this, every);
     m_error.clear();
 }
 }

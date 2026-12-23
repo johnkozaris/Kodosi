@@ -116,7 +116,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
-        if (isFinishing) model.closeDosiDraft()
+        if (isFinishing) model.forgetDrafts()
         super.onDestroy()
     }
 

@@ -28,8 +28,7 @@ LRESULT CALLBACK windowProcedure(HWND window, UINT message, WPARAM parameter, LP
 
 }
 
-WindowsPresenceSource::WindowsPresenceSource(QObject* parent)
-    : PresenceSource(parent)
+WindowsPresenceSource::WindowsPresenceSource()
 {
     WTSINFOEXW* session = nullptr;
     DWORD bytes = 0;
@@ -71,16 +70,15 @@ WindowsPresenceSource::~WindowsPresenceSource()
     DestroyWindow(window);
 }
 
-PresenceSource::Input WindowsPresenceSource::input()
+std::optional<PresenceSource::Input> WindowsPresenceSource::input()
 {
     LASTINPUTINFO last {};
     last.cbSize = sizeof(last);
     if (!GetLastInputInfo(&last))
-        return { .quiet = false, .readAgainIn = readWhileQuiet };
+        return Input { .quiet = false, .readAgainIn = readWhileQuiet };
     const std::chrono::milliseconds age(static_cast<DWORD>(GetTickCount() - last.dwTime));
-    if (age >= m_awayTime)
-        return { .quiet = true, .readAgainIn = readWhileQuiet };
-    return { .quiet = false, .readAgainIn = m_awayTime - age };
+    const bool quiet = age >= m_awayTime;
+    return Input { .quiet = quiet, .readAgainIn = quiet ? readWhileQuiet : m_awayTime - age };
 }
 
 void WindowsPresenceSource::setAwayTime(const std::chrono::milliseconds time)

@@ -3,18 +3,15 @@ use std::{
     sync::LazyLock,
 };
 
+use package::Pieces;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use text::{Node, Schema, SchemaSpec};
+use text::{Node, Schema};
 
 use crate::{Op, merge::Written};
 
-static SCHEMA: LazyLock<Schema> = LazyLock::new(|| {
-    let spec: SchemaSpec = serde_json::from_str(include_str!("../schema.json"))
-        .unwrap_or_else(|error| unreachable!("the schema is part of this crate: {error}"));
-    Schema::new(&spec)
-        .unwrap_or_else(|error| unreachable!("the schema is part of this crate: {error}"))
-});
+static SCHEMA: LazyLock<Schema> =
+    LazyLock::new(|| Schema::built_in(include_str!("../schema.json")));
 
 pub(crate) fn schema() -> &'static Schema {
     &SCHEMA
@@ -32,7 +29,7 @@ pub(crate) struct Source {
 pub struct Model {
     pub(crate) doc: Node,
     pub(crate) sources: HashMap<String, Source>,
-    pub(crate) raws: HashMap<String, String>,
+    pub(crate) pieces: Pieces,
     pub(crate) view: Value,
 }
 
@@ -47,8 +44,8 @@ pub enum Change {
         steps: Vec<Value>,
         #[serde(default)]
         touched: Vec<String>,
-        #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-        keep: BTreeMap<String, String>,
+        #[serde(default, skip_serializing_if = "Pieces::is_empty")]
+        keep: Pieces,
         #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
         sources: BTreeMap<String, String>,
     },

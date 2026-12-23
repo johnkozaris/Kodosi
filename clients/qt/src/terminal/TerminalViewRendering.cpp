@@ -1,5 +1,4 @@
 #include "terminal/TerminalView.hpp"
-#include "logging/PerformanceSpan.hpp"
 
 #include <QQuickWindow>
 #include <QSGSimpleTextureNode>
@@ -9,89 +8,51 @@
 
 namespace kodosi {
 
-QSGNode* TerminalView::updatePaintNode(
-    QSGNode* oldNode,
-    UpdatePaintNodeData* updateData)
+QSGNode* TerminalView::updatePaintNode(QSGNode* old, UpdatePaintNodeData*)
 {
-    Q_UNUSED(updateData);
-    auto* node = static_cast<QSGSimpleTextureNode*>(oldNode);
-    if (!m_frame || window() == nullptr || width() <= 0.0 || height() <= 0.0) {
+    auto* node = static_cast<QSGSimpleTextureNode*>(old);
+    const auto nothing = [&] {
         forgetRaster();
         delete node;
         return nullptr;
-    }
-    const auto nodeNeedsTexture = node == nullptr || node->texture() == nullptr;
-    if (node == nullptr) {
-        node = new QSGSimpleTextureNode();
-        node->setOwnsTexture(true);
-    }
-
-    const auto devicePixelRatio = window()->effectiveDevicePixelRatio();
+    };
+    if (!m_frame || !window() || size().isEmpty())
+        return nothing();
+    const auto ratio = window()->effectiveDevicePixelRatio();
     const auto scale = viewportScale();
-    TerminalRasterizer::Options options;
-    options.palette = m_palette;
-    options.overlay.preedit = m_preedit;
-    options.overlay.column = m_frame->cursor.column;
-    options.overlay.row = m_frame->cursor.row;
-    options.lineHeight = m_lineHeight;
-    options.cursorPhaseVisible = m_cursorPhaseVisible;
-    const auto sameRaster = m_renderedFrame && !m_renderedImage.isNull()
-        && qFuzzyCompare(m_renderedDevicePixelRatio, devicePixelRatio)
+    const TerminalRasterizer::Options options { .palette = m_palette,
+        .overlay = { .preedit = m_preedit, .column = m_frame->cursor.column, .row = m_frame->cursor.row },
+        .lineHeight = m_settings.lineHeight, .cursorPhaseVisible = m_cursorPhaseVisible };
+    const bool sameRaster = m_renderedFrame && !m_renderedImage.isNull() && qFuzzyCompare(m_renderedDevicePixelRatio, ratio)
         && m_renderedFont == m_font;
-    if (nodeNeedsTexture || !sameRaster || m_renderedFrame != m_frame
-        || m_renderedOptions != options
+    if (!node || !sameRaster || m_renderedFrame != m_frame || m_renderedOptions != options
         || !qFuzzyCompare(m_renderedViewportScale, scale)) {
-        ScopedPerformanceSpan span(QStringLiteral("frame.raster"), 16);
-        const auto painted = sameRaster
-            ? TerminalRasterizer::repaintChangedRows(
-                  m_renderedImage,
-                  *m_renderedFrame,
-                  m_renderedOptions,
-                  *m_frame,
-                  m_font,
-                  options)
-            : std::nullopt;
-        if (!painted) {
-            m_renderedImage = TerminalRasterizer::render(
-                *m_frame,
-                m_font,
-                devicePixelRatio,
-                options);
-        }
+        if (!sameRaster
+            || !TerminalRasterizer::repaintChangedRows(m_renderedImage, *m_renderedFrame, m_renderedOptions, *m_frame, m_font, options))
+            m_renderedImage = TerminalRasterizer::render(*m_frame, m_font, ratio, options);
         auto image = m_renderedImage;
-        if (!image.isNull() && scale < 1.0) {
-            image = image.scaled(
-                QSize(std::max(1, qRound(image.width() * scale)),
-                    std::max(1, qRound(image.height() * scale))),
-                Qt::IgnoreAspectRatio,
-                Qt::SmoothTransformation);
-        }
-        if (image.isNull()) {
-            span.setOutcome(QStringLiteral("invalid"));
-            forgetRaster();
-            delete node;
-            return nullptr;
-        }
-        auto* texture = window()->createTextureFromImage(
-            image,
-            m_frame->background.alpha() == 255 ? QQuickWindow::TextureIsOpaque
-                                               : QQuickWindow::TextureHasAlphaChannel);
-        if (texture == nullptr) {
-            span.setOutcome(QStringLiteral("texture-failed"));
-            forgetRaster();
-            delete node;
-            return nullptr;
+        if (scale < 1 && !image.isNull())
+            image = image.scaled(QSize(std::max(1, qRound(image.width() * scale)), std::max(1, qRound(image.height() * scale))),
+                Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
+        auto* texture = image.isNull() ? nullptr
+                                       : window()->createTextureFromImage(image, m_frame->background.alpha() == 255
+                                                 ? QQuickWindow::TextureIsOpaque
+                                                 : QQuickWindow::TextureHasAlphaChannel);
+        if (!texture)
+            return nothing();
+        if (!node) {
+            node = new QSGSimpleTextureNode;
+            node->setOwnsTexture(true);
         }
         node->setTexture(texture);
         m_renderedFrame = m_frame;
         m_renderedOptions = options;
-        m_renderedDevicePixelRatio = devicePixelRatio;
+        m_renderedDevicePixelRatio = ratio;
         m_renderedViewportScale = scale;
         m_renderedFont = m_font;
     }
-    const auto logicalSize = gridSize() * scale;
-    node->setRect(QRectF(QPointF {}, logicalSize));
-    node->setFiltering(scale == 1.0 ? QSGTexture::Nearest : QSGTexture::Linear);
+    node->setRect(QRectF(QPointF {}, gridSize() * scale));
+    node->setFiltering(scale == 1 ? QSGTexture::Nearest : QSGTexture::Linear);
     return node;
 }
 

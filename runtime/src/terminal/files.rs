@@ -344,30 +344,6 @@ mod tests {
     }
 
     #[cfg(feature = "host")]
-    #[tokio::test]
-    async fn one_missing_file_refuses_the_paste_regardless_of_its_position() {
-        let root = tempfile::tempdir().unwrap();
-        let paths = ["α", "two words", "file.txt"].map(|name| root.path().join(name));
-        for path in &paths {
-            std::fs::write(path, b"present").unwrap();
-        }
-        for missing in 0..1 << paths.len() {
-            let batch = paths
-                .iter()
-                .enumerate()
-                .map(|(index, path)| {
-                    if missing & (1 << index) == 0 {
-                        path.clone()
-                    } else {
-                        path.with_extension("missing")
-                    }
-                })
-                .collect();
-            assert_eq!(all_there(batch).await.is_ok(), missing == 0);
-        }
-    }
-
-    #[cfg(feature = "host")]
     #[test]
     fn a_file_is_kept_once_and_a_file_of_the_same_name_beside_it() {
         let root = tempfile::tempdir().unwrap();

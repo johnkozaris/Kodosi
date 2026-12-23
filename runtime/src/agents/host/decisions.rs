@@ -57,38 +57,27 @@ impl Decisions {
     }
 
     async fn open(&self) -> Option<Process> {
-        let catalog = self.launcher.known_catalog(false).await.ok()?;
-        let info = catalog
-            .agents
-            .iter()
-            .find(|item| item.agent == Agent::Copilot && item.installed)?;
-        let (shell, home) = self.launcher.provider_paths();
+        let catalog = self.launcher.known_catalog(false).await;
+        let info = catalog.info(Agent::Copilot).filter(|info| info.installed)?;
+        let (shell, home) = (&self.launcher.shell, &self.launcher.home);
         let account = match &self.account {
             Account::Folder(path) => info
                 .accounts
                 .iter()
-                .find(|a| a.folder_in(home).as_ref() == Some(path))?,
+                .find(|own| own.folder_in(home).as_ref() == Some(path))?,
             Account::Dosi(Some(name)) => info.account_named(name).ok()?,
             Account::Dosi(None) => info.accounts.first()?,
         };
-        let mut program = runner(shell, home, Agent::Copilot, account).await?;
-        let (_, variable) = Agent::Copilot.home()?;
-        program.variables = vec![(
-            variable.to_owned(),
-            account.folder_in(home)?.to_str()?.to_owned(),
-        )];
-        let mut server = Process::start(Agent::Copilot, &program, home, COPILOT_SERVER).ok()?;
-        let models = server
-            .request(Agent::Copilot, 1, "models.list")
-            .await
-            .ok()?;
+        let folder = account.folder_in(home)?;
+        let runner = runner(shell, home, Agent::Copilot, account).await?;
+        let runner = runner.with_account(Agent::Copilot, folder.to_str()?);
+        let mut server =
+            Process::start(Agent::Copilot, &runner, home, COPILOT_SERVER, true).ok()?;
+        let models = server.request("models.list", json!({})).await.ok()?;
         if !authorized(&models) {
             return None;
         }
-        let quota = server
-            .request(Agent::Copilot, 2, "account.getQuota")
-            .await
-            .ok()?;
+        let quota = server.request("account.getQuota", json!({})).await.ok()?;
         included(&quota).then_some(server)
     }
 
@@ -159,16 +148,12 @@ fn answer(value: &Value, count: usize) -> Option<usize> {
 }
 
 async fn serve(mut server: Process, mut requests: mpsc::Receiver<Question>) {
-    for id in (3..).step_by(2) {
-        let Ok(Some(q)) = timeout(IDLE, requests.recv()).await else {
-            break;
-        };
+    while let Ok(Some(q)) = timeout(IDLE, requests.recv()).await {
         if q.reply.is_closed() || !(1..=9).contains(&q.labels.len()) {
             continue;
         }
-        let Ok(Ok(quota)) =
-            timeout(WAIT, server.request(Agent::Copilot, id, "account.getQuota")).await
-        else {
+        let quota = server.request("account.getQuota", json!({}));
+        let Ok(Ok(quota)) = timeout(WAIT, quota).await else {
             break;
         };
         if !included(&quota) {
@@ -177,13 +162,8 @@ async fn serve(mut server: Process, mut requests: mpsc::Receiver<Question>) {
         if q.reply.is_closed() {
             continue;
         }
-        let request = question(&q.words, &q.labels);
-        let Ok(Ok(value)) = timeout(
-            WAIT,
-            server.request_with(Agent::Copilot, id + 1, "decisions.ask", request),
-        )
-        .await
-        else {
+        let choice = server.request("decisions.ask", question(&q.words, &q.labels));
+        let Ok(Ok(value)) = timeout(WAIT, choice).await else {
             break;
         };
         let _delivered = q.reply.send(answer(&value, q.labels.len()));

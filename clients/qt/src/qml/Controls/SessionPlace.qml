@@ -36,6 +36,5 @@ Item {
         text: root.session.placeName || ""
         color: root.color
         font.pixelSize: root.pixelSize
-        elide: Text.ElideRight
     }
 }

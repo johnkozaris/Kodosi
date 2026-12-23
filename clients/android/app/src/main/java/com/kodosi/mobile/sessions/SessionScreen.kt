@@ -38,7 +38,6 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.keepScreenOn
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -55,6 +54,7 @@ import com.kodosi.mobile.canvas.CanvasArrival
 import com.kodosi.mobile.canvas.CanvasKey
 import com.kodosi.mobile.canvas.WindowControls
 import com.kodosi.mobile.chat.SessionChatView
+import com.kodosi.mobile.runtime.Limits
 import com.kodosi.mobile.runtime.RuntimeFailure
 import com.kodosi.mobile.runtime.fields
 import com.kodosi.mobile.ui.ActionIcon
@@ -74,7 +74,8 @@ import com.kodosi.mobile.ui.TextEntryDialog
 import com.kodosi.mobile.ui.colors
 import com.kodosi.mobile.ui.compactIme
 import com.kodosi.mobile.ui.dropSent
-import com.kodosi.mobile.ui.rememberLocalNetworkGate
+import com.kodosi.mobile.ui.rememberHideKeyboard
+import com.kodosi.mobile.ui.rememberWakeGate
 import com.kodosi.mobile.ui.terminalTile
 import java.io.File
 import kotlinx.coroutines.NonCancellable
@@ -131,13 +132,8 @@ fun SessionScreen(
         }
         return
     }
-    val wakeGate = rememberLocalNetworkGate(
-        model.preferences,
-        R.string.local_network_wake_title,
-        R.string.local_network_wake_reason,
-        rememberDecline = false
-    )
-    val connection = remember(sessionId, model.commands.accountEpoch) { model.connection(sessionId) } ?: return
+    val wakeGate = rememberWakeGate(model.preferences)
+    val connection = remember(sessionId, model.commands.accountEpoch) { model.visits.visit(sessionId) } ?: return
     val state by connection.state.collectAsStateWithLifecycle()
     val keptScreen by connection.showsKeptScreen.collectAsStateWithLifecycle()
     val held = connection.interrupted.collectAsStateWithLifecycle().value
@@ -165,17 +161,17 @@ fun SessionScreen(
     val context = LocalContext.current
     val links = com.kodosi.mobile.ui.LocalLinkOpener.current
     val keyboard = LocalSoftwareKeyboardController.current
-    val focus = LocalFocusManager.current
+    val hideKeyboard = rememberHideKeyboard()
     val composerFocus = remember { FocusRequester() }
-    DisposableEffect(connection) { onDispose { model.keep(connection) } }
+    DisposableEffect(connection) { onDispose { model.visits.leave(connection) } }
     SideEffect(session) { connection.refresh() }
     // Only the committed destination takes keys, without waiting for the navigation animation.
     if (foreground != null) {
         LifecycleResumeEffect(connection, lifecycleOwner = foreground) {
-            model.showing(connection, true)
+            model.visits.show(connection, true)
             onPauseOrDispose {
                 clipboardAnswer = null
-                model.showing(connection, false)
+                model.visits.show(connection, false)
             }
         }
         // Keying this to the view would clear and reclaim focus when the factory publishes it.
@@ -243,8 +239,7 @@ fun SessionScreen(
                 if (session.face != null || chatting) {
                     FaceSwitch(chatting) { shown ->
                         composerOpen = false
-                        focus.clearFocus()
-                        keyboard?.hide()
+                        hideKeyboard()
                         model.sessions.pick(if (shown) SessionFace.CHAT else SessionFace.TERMINAL, sessionId)
                     }
                 }
@@ -307,7 +302,7 @@ fun SessionScreen(
                             it.onLink = { address -> links.open(address, session.hostName) }
                             it.onPasteFiles = { items ->
                                 if (session.canControl) {
-                                    scope.launch { model.runAction { pasteFiles(model, context, session, items) } }
+                                    model.act { pasteFiles(model, context, session, items) }
                                 }
                             }
                         },
@@ -326,7 +321,7 @@ fun SessionScreen(
                         connect = connection::retry,
                         reconnect = model.account::retryConnection,
                         wake = {
-                            session.hostDeviceId?.let { id -> wakeGate.run { model.account.wakeComputer(id) } }
+                            session.hostDeviceId?.let { id -> wakeGate { model.account.wakeComputer(id) } }
                         }
                     )
                     val waiting = shown == Cover.KeptScreen ||
@@ -359,8 +354,7 @@ fun SessionScreen(
                                     val sent = view?.submit(text) == true && draft.dropSent(text)
                                     if (sent && composing && draft.text.isEmpty()) {
                                         composerOpen = false
-                                        focus.clearFocus()
-                                        keyboard?.hide()
+                                        hideKeyboard()
                                     }
                                 } finally {
                                     submitting = false
@@ -401,7 +395,7 @@ fun SessionScreen(
                         KodosiButton(
                             stringResource(R.string.continue_task),
                             onClick = {
-                                scope.launch { model.runAction { model.sessions.act("session.continue", session) } }
+                                model.act { model.sessions.act("session.continue", session) }
                             },
                             kind = ButtonKind.SECONDARY,
                             size = ButtonSize.SMALL
@@ -426,26 +420,25 @@ fun SessionScreen(
     }
     clipboardAnswer?.let { answer ->
         fun reply(text: String) {
-            clipboardAnswer = null
             if (!answer(text) && text.isNotEmpty()) model.notify(model.words.didNotWork)
         }
         ConfirmDialog(
             session.name,
             stringResource(R.string.clipboard_request),
             stringResource(R.string.approve),
-            { reply("") },
-            {
-                val clipboard = context.getSystemService(android.content.ClipboardManager::class.java)
-                reply(clipboard.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.text?.toString().orEmpty())
-            }
-        )
+            { clipboardAnswer = null },
+            decline = { reply("") }
+        ) {
+            val clipboard = context.getSystemService(android.content.ClipboardManager::class.java)
+            reply(clipboard.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.text?.toString().orEmpty())
+        }
     }
     if (renaming && session.isOwner) {
         TextEntryDialog(
             stringResource(R.string.rename),
             stringResource(R.string.name),
             session.name,
-            dismiss = { renaming = false }
+            close = { renaming = false }
         ) { model.sessions.act("session.rename", session, fields("name" to it.trim())) }
     }
     if (closing) {
@@ -454,23 +447,19 @@ fun SessionScreen(
             stringResource(R.string.close_session_message),
             stringResource(R.string.close_session),
             { closing = false },
-            {
-                closing = false
-                closingChat = chatting
-                scope.launch {
-                    model.runAction {
-                        try {
-                            model.sessions.act("session.close", session)
-                        } catch (error: Exception) {
-                            closingChat = false
-                            throw error
-                        }
-                        back()
-                    }
-                }
-            },
             destructive = true
-        )
+        ) {
+            closingChat = chatting
+            model.act {
+                try {
+                    model.sessions.act("session.close", session)
+                } catch (error: Exception) {
+                    closingChat = false
+                    throw error
+                }
+                back()
+            }
+        }
     }
     if (sharing) {
         SharingSheet(model, session, dismiss = { sharing = false }, addFriend = {
@@ -481,8 +470,8 @@ fun SessionScreen(
 }
 
 private suspend fun pasteFiles(model: AppModel, context: Context, session: RuntimeSession, items: List<Uri>) {
-    if (items.size > SentFiles.MOST_PASTED) {
-        val most = SentFiles.MOST_PASTED
+    if (items.size > Limits.pastedFiles) {
+        val most = Limits.pastedFiles
         throw RuntimeFailure(context.resources.getQuantityString(R.plurals.paste_too_many_files, most, most))
     }
     val files = mutableListOf<File>()

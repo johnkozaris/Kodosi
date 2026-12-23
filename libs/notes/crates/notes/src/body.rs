@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
@@ -53,32 +53,54 @@ impl Body {
         lines(&self.text)
     }
 
-    pub(crate) fn task_lines(&self) -> impl Iterator<Item = (&str, Option<Task<'_>>)> {
+    /// The lines, each with whether it stands inside a block of code.
+    fn rows(&self) -> impl Iterator<Item = (&str, bool)> {
         let lines = self.text.split('\n').enumerate();
         let mut ahead = lines.clone();
         let mut after_block = 0;
         lines.map(move |(index, line)| {
-            if index < after_block {
-                return (line, None);
-            }
-            if line.starts_with("```")
+            let inside = index < after_block;
+            if !inside
+                && line.starts_with("```")
                 && let Some((end, _)) = ahead.find(|(i, text)| *i > index && text.trim() == "```")
             {
                 after_block = end + 1;
             }
-            (line, task(line))
+            (line, inside)
         })
+    }
+
+    pub(crate) fn task_lines(&self) -> impl Iterator<Item = (&str, Option<Task<'_>>)> {
+        self.rows()
+            .map(|(line, inside)| (line, if inside { None } else { task(line) }))
+    }
+
+    /// Takes attachments off the page, with their lines and the marks on them.
+    pub(crate) fn lose(&mut self, ids: &[String]) {
+        if ids.is_empty() {
+            return;
+        }
+        let lost = |line| attachment(line).is_some_and(|id| ids.iter().any(|lost| lost == id));
+        let left = self
+            .rows()
+            .filter(|(line, inside)| *inside || !lost(line))
+            .map(|(line, _)| line)
+            .collect::<Vec<_>>()
+            .join("\n");
+        self.replace_text(left);
+        for id in ids {
+            self.files.remove(id);
+            self.ink.remove(&format!("file:{id}"));
+        }
     }
 
     pub(crate) fn tidy(&mut self) {
         if !self.files.is_empty() {
-            let shown: std::collections::BTreeSet<_> =
-                self.text.lines().filter_map(attachment).collect();
+            let shown: BTreeSet<_> = self.text.lines().filter_map(attachment).collect();
             self.files.retain(|id, _| shown.contains(id.as_str()));
         }
         if !self.ink.is_empty() {
-            let shown: std::collections::BTreeSet<_> =
-                self.text.lines().filter_map(drawing).collect();
+            let shown: BTreeSet<_> = self.text.lines().filter_map(drawing).collect();
             self.ink.retain(|id, ink| {
                 if id == PAGE {
                     ink.paper.is_some() || !ink.strokes.is_empty()

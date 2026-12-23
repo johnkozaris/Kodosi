@@ -1,8 +1,6 @@
 import QtQuick
 
 Flow {
-    id: root
-
     property real minimum: 250
     property real maximum: 340
     property real gap: 12

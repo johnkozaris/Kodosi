@@ -1,0 +1,156 @@
+//! The steps of an agent, and the words that say what each one does.
+
+use super::{
+    ChatQuestion, ChatStep, ChatTool, MOST_OUTPUT, MOST_TARGET, MOST_TEXT, ToolDetail, ToolKind,
+    ToolState,
+    state::{ends_of, start_of},
+};
+use crate::{deeds::step, dosi::DosiAction, text::Text};
+
+impl ToolDetail {
+    pub(super) fn command(command: &str) -> Self {
+        Self::Command {
+            command: start_of(command, MOST_OUTPUT).to_owned(),
+            output: String::new(),
+            background: false,
+        }
+    }
+
+    pub(super) fn output(output: &str) -> Self {
+        let text = ends_of(output, MOST_OUTPUT);
+        Self::Output { text }
+    }
+
+    pub(super) fn plan(plan: &str) -> Self {
+        let text = start_of(plan, MOST_TEXT).to_owned();
+        Self::Plan { text }
+    }
+
+    pub(super) const fn questions(questions: Vec<ChatQuestion>) -> Self {
+        let answers = Vec::new();
+        Self::Question { questions, answers }
+    }
+
+    pub(super) fn helper(name: &str) -> Self {
+        Self::Agent {
+            name: start_of(name, MOST_TARGET).to_owned(),
+            steps: 0,
+            doing: None,
+            said: String::new(),
+            children: Vec::new(),
+        }
+    }
+}
+
+impl ToolKind {
+    const fn action(self) -> DosiAction {
+        match self {
+            Self::Command => DosiAction::Run,
+            Self::Read => DosiAction::Read,
+            Self::Edit => DosiAction::Edit,
+            Self::Write => DosiAction::Write,
+            Self::Search => DosiAction::Search,
+            Self::Web => DosiAction::Fetch,
+            Self::Agent => DosiAction::Delegate,
+            Self::Plan => DosiAction::Plan,
+            Self::Skill | Self::Question | Self::Other => DosiAction::Other,
+        }
+    }
+}
+
+impl ChatTool {
+    pub(super) fn new(name: &str, kind: ToolKind, state: ToolState) -> Self {
+        Self {
+            name: start_of(name, MOST_TARGET).to_owned(),
+            kind,
+            state,
+            target: String::new(),
+            detail: None,
+            pictures: Vec::new(),
+            picture_target: String::new(),
+            words: None,
+            caption: None,
+        }
+    }
+
+    pub(super) fn in_background(&self) -> bool {
+        matches!(
+            self.detail,
+            Some(ToolDetail::Command {
+                background: true,
+                ..
+            })
+        )
+    }
+
+    pub(super) fn end_turn(&mut self, commands_continue: bool) {
+        if let Some(ToolDetail::Command { background, .. }) = &mut self.detail {
+            *background = commands_continue && self.state == ToolState::Running;
+            if *background {
+                return;
+            }
+        }
+        self.state = ToolState::Stopped;
+    }
+
+    /// The step, as the row of its helper shows it.
+    pub(super) fn doing(&self) -> ChatStep {
+        ChatStep {
+            kind: self.kind,
+            target: self.target.clone(),
+        }
+    }
+
+    /// Gives the step its words, and the pictures it only named theirs.
+    pub(crate) fn say(&mut self) {
+        self.words = Some(self.says());
+        self.caption = (!self.picture_target.is_empty()).then(|| {
+            step(
+                self.kind.action(),
+                false,
+                Some((&self.picture_target).into()),
+            )
+        });
+    }
+
+    fn says(&self) -> Text {
+        match &self.detail {
+            Some(ToolDetail::Mcp { server, tool, .. }) => {
+                let named = [server.as_str(), tool.as_str()];
+                let named = named.into_iter().filter(|name| !name.is_empty());
+                let words = named.collect::<Vec<_>>().join(" / ");
+                if !words.is_empty() {
+                    return Text::verbatim(words);
+                }
+            }
+            Some(ToolDetail::Question { questions, answers })
+                if self.kind == ToolKind::Question =>
+            {
+                match (questions.first(), answers.first()) {
+                    (Some(first), Some(answer)) => {
+                        return text!(
+                            "{question}: {answer}",
+                            question = &first.question,
+                            answer = answer
+                        );
+                    }
+                    (Some(first), None) => return Text::verbatim(&first.question),
+                    (None, _) => {}
+                }
+            }
+            _ => {}
+        }
+        let target = self.target.lines().next().unwrap_or_default();
+        let named = matches!(self.kind, ToolKind::Skill | ToolKind::Other);
+        let what = if target.is_empty() && named {
+            &self.name
+        } else {
+            target
+        };
+        step(
+            self.kind.action(),
+            self.state.is_open(),
+            (!what.is_empty()).then(|| what.into()),
+        )
+    }
+}

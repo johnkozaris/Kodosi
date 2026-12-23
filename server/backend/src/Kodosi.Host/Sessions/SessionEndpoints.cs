@@ -20,44 +20,23 @@ internal static class SessionEndpoints
             Results.Ok(await sessions.AttachAsync(id, caller.User.Id, caller.Device, body, ct)));
         group.MapPut("/{id:guid}/members", async (Guid id, SessionService.ShareSession body, DeviceCaller caller, SessionService sessions, CancellationToken ct) =>
             Results.Ok(await sessions.ShareAsync(id, caller.User.Id, caller.Device.Id, body, ct)));
-        group.MapDelete("/{id:guid}/members/me", async (Guid id, [FromBody] SessionService.LeaveSession body, DeviceCaller caller, SessionService sessions,
+        group.MapDelete("/{id:guid}/members/me", (Guid id, [FromBody] SessionService.LeaveSession body, DeviceCaller caller, SessionService sessions,
             CancellationToken ct) =>
-        {
-            await sessions.LeaveAsync(id, caller.User.Id, body, ct);
-            return Results.NoContent();
-        });
-        group.MapPut("/{id:guid}/hidden", async (Guid id, SessionService.HideSession body, DeviceCaller caller, SessionService sessions,
+            sessions.LeaveAsync(id, caller.User.Id, body, ct));
+        group.MapPut("/{id:guid}/hidden", (Guid id, SessionService.HideSession body, DeviceCaller caller, SessionService sessions,
             CancellationToken ct) =>
-        {
-            await sessions.HideAsync(id, caller.User.Id, body, ct);
-            return Results.NoContent();
-        });
-        group.MapPut("/{id:guid}/unread", async (Guid id, DeviceCaller caller, SessionService sessions, CancellationToken ct) =>
-        {
-            await sessions.MarkUnreadAsync(id, caller.User.Id, true, ct);
-            return Results.NoContent();
-        });
-        group.MapDelete("/{id:guid}/unread", async (Guid id, DeviceCaller caller, SessionService sessions, CancellationToken ct) =>
-        {
-            await sessions.MarkUnreadAsync(id, caller.User.Id, false, ct);
-            return Results.NoContent();
-        });
-        group.MapPut("/{id:guid}/close-request", async (Guid id, SessionService.RequestClose body, DeviceCaller caller, SessionService sessions,
+            sessions.HideAsync(id, caller.User.Id, body, ct));
+        group.MapPut("/{id:guid}/unread", (Guid id, DeviceCaller caller, SessionService sessions, CancellationToken ct) =>
+            sessions.MarkUnreadAsync(id, caller.User.Id, true, ct));
+        group.MapDelete("/{id:guid}/unread", (Guid id, DeviceCaller caller, SessionService sessions, CancellationToken ct) =>
+            sessions.MarkUnreadAsync(id, caller.User.Id, false, ct));
+        group.MapPut("/{id:guid}/close-request", (Guid id, SessionService.RequestClose body, DeviceCaller caller, SessionService sessions,
             CancellationToken ct) =>
-        {
-            await sessions.RequestCloseAsync(id, caller.User.Id, caller.Device, body, ct);
-            return Results.NoContent();
-        });
-        group.MapDelete("/{id:guid}/close-request", async (Guid id, Guid incarnationId, DeviceCaller caller, SessionService sessions,
+            sessions.RequestCloseAsync(id, caller.User.Id, caller.Device, body, ct));
+        group.MapDelete("/{id:guid}/close-request", (Guid id, Guid incarnationId, DeviceCaller caller, SessionService sessions,
             CancellationToken ct) =>
-        {
-            await sessions.RefuseCloseAsync(id, caller.User.Id, caller.Device.Id, incarnationId, ct);
-            return Results.NoContent();
-        });
-        group.MapDelete("/{id:guid}", async (Guid id, Guid incarnationId, DeviceCaller caller, SessionService sessions, CancellationToken ct) =>
-        {
-            await sessions.EndAsync(id, caller.User.Id, caller.Device.Id, incarnationId, ct);
-            return Results.NoContent();
-        });
+            sessions.RefuseCloseAsync(id, caller.User.Id, caller.Device.Id, incarnationId, ct));
+        group.MapDelete("/{id:guid}", (Guid id, Guid incarnationId, DeviceCaller caller, SessionService sessions, CancellationToken ct) =>
+            sessions.EndAsync(id, caller.User.Id, caller.Device.Id, incarnationId, ct));
     }
 }

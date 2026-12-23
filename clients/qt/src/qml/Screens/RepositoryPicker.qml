@@ -40,7 +40,6 @@ ColumnLayout {
     KSearchField {
         id: search
         Layout.fillWidth: true
-        objectName: "project.repository.find"
         placeholderText: qsTr("Find or paste a repository")
         onAccepted: root.submit()
         Keys.onEscapePressed: root.done()
@@ -59,24 +58,20 @@ ColumnLayout {
             spacing: 10
 
             KIcon { size: KodosiTheme.scaled(14); name: "key"; color: KodosiTheme.accentStrong }
-            PlainLabel {
+            Footnote {
                 Layout.fillWidth: true
                 text: root.choices.github === "missing" ? qsTr("Install GitHub CLI to see your repositories") : qsTr("Connect GitHub to see your repositories")
-                color: KodosiTheme.inkMuted
-                font.pixelSize: KodosiTheme.fontFootnote
-                elide: Text.ElideRight
             }
             KButton {
                 compact: true
                 variant: KButton.Tinted
                 text: root.choices.github === "missing" ? qsTr("Get it") : qsTr("Connect")
-                objectName: "project.github.connect"
                 onClicked: {
                     if (root.choices.github === "missing") {
                         Qt.openUrlExternally("https://cli.github.com")
                         return
                     }
-                    Models.SessionActions.create(qsTr("GitHub sign-in"), Models.DesktopSettings.effectiveWorkingDirectory, "gh auth login")
+                    Models.SessionActions.create(qsTr("GitHub sign-in"), Models.DesktopSettings.workingDirectory, "gh auth login")
                     root.done()
                 }
             }
@@ -100,7 +95,6 @@ ColumnLayout {
             height: modelData.folder ? 44 : 36
             radius: KodosiTheme.radiusMd
             enabled: !done
-            objectName: "project.repository.choice." + (modelData.url || "")
             Accessible.name: modelData.name || ""
             contentItem: RowLayout {
                 spacing: 10
@@ -113,23 +107,18 @@ ColumnLayout {
                 ColumnLayout {
                     Layout.fillWidth: true
                     spacing: 1
-                    PlainLabel { Layout.fillWidth: true; text: row.modelData.name || ""; font.weight: Font.Medium; elide: Text.ElideRight }
-                    PlainLabel {
+                    PlainLabel { Layout.fillWidth: true; text: row.modelData.name || ""; font.weight: Font.Medium }
+                    Caption {
                         Layout.fillWidth: true
                         visible: !!row.modelData.folder
                         text: row.modelData.folder || ""
-                        color: KodosiTheme.inkFaint
-                        font.pixelSize: KodosiTheme.fontCaption
                         elide: Text.ElideMiddle
                     }
                 }
                 KIcon { visible: row.modelData.private === true; size: KodosiTheme.scaled(11); name: "lock"; solid: true; color: KodosiTheme.inkFaint }
                 KIcon { visible: row.done; Layout.rightMargin: 8; size: KodosiTheme.scaled(12); name: "check"; color: KodosiTheme.ready }
             }
-            background: Rectangle {
-                radius: KodosiTheme.radiusMd
-                color: KodosiTheme.alpha(KodosiTheme.ink, row.hovered ? 0.06 : 0)
-            }
+            fill: KodosiTheme.alpha(KodosiTheme.ink, row.hovered ? 0.06 : 0)
             onClicked: root.add(modelData.url)
         }
     }
@@ -137,13 +126,11 @@ ColumnLayout {
         Layout.alignment: Qt.AlignHCenter
         visible: root.choices.loading === true
     }
-    PlainLabel {
-        Layout.fillWidth: true
+    Footnote {
         visible: root.choices.loading !== true && list.count === 0
         text: root.choices.failure || (root.words.length > 0 ? qsTr("No match") : qsTr("No repositories found"))
         color: root.choices.failure ? KodosiTheme.danger : KodosiTheme.inkFaint
-        font.pixelSize: KodosiTheme.fontFootnote
-        wrapMode: Text.WordWrap
+        wraps: true
         leftPadding: 10
     }
 }

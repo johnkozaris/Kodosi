@@ -18,7 +18,6 @@ KPopover {
     padding: 14
     focus: true
     transformOrigin: Popup.TopRight
-    objectName: "dosi.new.confirm"
     onOpened: cancel.forceActiveFocus(Qt.PopupFocusReason)
     onAvailableChanged: if (!available) close()
 
@@ -32,12 +31,9 @@ KPopover {
             font.pixelSize: KodosiTheme.fontHeadline
             font.weight: Font.DemiBold
         }
-        PlainLabel {
-            Layout.fillWidth: true
+        Footnote {
             text: qsTr("Dosi forgets this chat, here and on your other computers.")
-            color: KodosiTheme.inkMuted
-            font.pixelSize: KodosiTheme.fontFootnote
-            wrapMode: Text.WordWrap
+            wraps: true
         }
         RowLayout {
             spacing: 6
@@ -47,7 +43,6 @@ KPopover {
                 id: cancel
                 compact: true
                 text: qsTr("Cancel")
-                objectName: "dosi.new.cancel"
                 onClicked: confirm.close()
             }
             KButton {
@@ -55,7 +50,6 @@ KPopover {
                 variant: KButton.Danger
                 text: qsTr("Start new chat")
                 enabled: confirm.available
-                objectName: "dosi.new.start"
                 onClicked: {
                     confirm.close()
                     Models.Dosi.renew()

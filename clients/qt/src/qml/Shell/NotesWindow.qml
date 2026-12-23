@@ -87,7 +87,6 @@ Window {
                 active: Models.DesktopState.notesOnTop
                 activeFocusOnTab: false
                 focusPolicy: Qt.NoFocus
-                objectName: "notes.pin"
                 Accessible.name: qsTr("Keep on top")
                 onClicked: Models.DesktopState.notesOnTop = !Models.DesktopState.notesOnTop
             }

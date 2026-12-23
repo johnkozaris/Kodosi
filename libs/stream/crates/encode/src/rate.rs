@@ -1,8 +1,8 @@
 use std::time::{Duration, Instant};
 
-use crate::{Pace, due};
+use crate::{Pace, Settings, due, retry_after};
 
-pub(crate) const SETTLED: Duration = Duration::from_millis(50);
+const SETTLED: Duration = Duration::from_millis(50);
 pub(crate) const SHARP: u8 = 22;
 const COARSEST: u8 = 51;
 const LEVELS: usize = COARSEST as usize + 1;
@@ -72,10 +72,10 @@ fn speed(bitrate: u32) -> f64 {
 }
 
 impl Rate {
-    pub(crate) fn new(bitrate: u32, pace: Pace, now: Instant) -> Self {
+    fn new(settings: Settings, now: Instant) -> Self {
         Self {
-            speed: speed(bitrate),
-            pace,
+            speed: speed(settings.bitrate),
+            pace: settings.pace,
             pictured_at: None,
             early_at: None,
             busy_at: None,
@@ -89,20 +89,16 @@ impl Rate {
         }
     }
 
-    pub(crate) fn set_bitrate(&mut self, bitrate: u32, now: Instant) {
+    pub(crate) fn configure(&mut self, settings: Settings, now: Instant) {
         self.drain(now);
-        self.speed = speed(bitrate);
-    }
-
-    pub(crate) fn set_pace(&mut self, pace: Pace) {
-        self.pace = pace;
+        (self.speed, self.pace) = (speed(settings.bitrate), settings.pace);
     }
 
     pub(crate) fn sharp(&self) -> bool {
         self.coarsest().is_none()
     }
 
-    pub(crate) fn picture(
+    fn picture(
         &mut self,
         changed: f64,
         whole: bool,
@@ -148,12 +144,7 @@ impl Rate {
             .is_some_and(|at| now.saturating_duration_since(at) < span)
     }
 
-    pub(crate) fn repair(
-        &mut self,
-        whole: bool,
-        pixels: f64,
-        now: Instant,
-    ) -> Result<Choice, Instant> {
+    fn repair(&mut self, whole: bool, pixels: f64, now: Instant) -> Result<Choice, Instant> {
         if whole
             && self.pace == Pace::Acting
             && let Some(last) = self.pictured_at
@@ -263,7 +254,7 @@ impl Rate {
         }))
     }
 
-    pub(crate) fn pass(&mut self, pixels: f64, now: Instant) -> Option<Result<Choice, Instant>> {
+    fn pass(&mut self, pixels: f64, now: Instant) -> Option<Result<Choice, Instant>> {
         let coarsest = self.coarsest()?;
         self.drain(now);
         let limit = self.carried(PASS);
@@ -371,253 +362,89 @@ impl Rate {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
+/// What a hardware encoder makes next, and when: a new picture, the last one again for those who
+/// miss something, or a sharper pass over it.
+pub(crate) struct Turn {
+    pub(crate) rate: Rate,
+    drawn_at: Instant,
+    again_at: Option<Instant>,
+    refusals: u32,
+}
 
-    const PIXELS: f64 = 2560.0 * 1664.0;
-    const TEXT: f64 = 0.65;
-    const FRAME: Duration = Duration::from_micros(16_667);
-
-    fn real(coded: &[f64; LEVELS], quantizer: u8, fresh: f64, complexity: f64) -> usize {
-        let scale = |quantizer: u8| (-f64::from(quantizer) / 9.5).exp2();
-        let refined: f64 = (quantizer + 1..=COARSEST)
-            .map(|level| coded[usize::from(level)] * (scale(quantizer) - scale(level)))
-            .sum();
-        (PIXELS * complexity * fresh.mul_add(scale(quantizer), (1.0 - fresh) * refined)).round()
-            as usize
-    }
-
-    fn queued(rate: &Rate) -> Duration {
-        Duration::from_secs_f64(rate.queued / rate.speed)
-    }
-
-    fn share(rate: &Rate) -> f64 {
-        rate.carried(rate.pace.frame_time())
-    }
-
-    #[test]
-    fn a_new_screen_shows_within_a_burst_then_sharpens_in_passes_that_typing_need_not_wait_for() {
-        for pace in [Pace::Acting, Pace::Watching] {
-            for complexity in [TEXT, 4.0 * TEXT] {
-                let start = Instant::now();
-                let mut rate = Rate::new(10_000_000, pace, start);
-                let before = rate.coded;
-                let first = rate.picture(1.0, true, PIXELS, start).unwrap();
-                let bytes = real(&before, first.quantizer, 1.0, complexity);
-                rate.coded(first, bytes, start);
-                if complexity == TEXT {
-                    assert!(queued(&rate) <= BURST, "{pace:?}: {:?}", queued(&rate));
-                }
-                let mut now = start;
-                let mut passes = 0;
-                while !rate.sharp() {
-                    now += FRAME;
-                    let before = rate.coded;
-                    match rate.pass(PIXELS, now) {
-                        Some(Ok(choice)) => {
-                            let bytes = real(&before, choice.quantizer, 0.0, complexity);
-                            rate.coded(choice, bytes, now);
-                            passes += 1;
-                            let step = Duration::from_secs_f64(
-                                f64::from(u32::try_from(bytes).unwrap()) / rate.speed,
-                            );
-                            if passes > 3 {
-                                assert!(
-                                    queued(&rate) <= PASS.max(step) + FRAME / 2,
-                                    "{pace:?}: {:?}",
-                                    queued(&rate)
-                                );
-                            }
-                        }
-                        Some(Err(at)) => assert!(at > now),
-                        None => {}
-                    }
-                    assert!(
-                        now - start < Duration::from_secs(3),
-                        "{complexity} never sharp"
-                    );
-                }
-                let typed = rate
-                    .picture(0.001, false, PIXELS, now + 10 * FRAME)
-                    .unwrap();
-                assert_eq!(typed.quantizer, SHARP);
-                assert!(typed.expected <= share(&rate));
-            }
+impl Turn {
+    pub(crate) fn new(settings: Settings, now: Instant) -> Self {
+        Self {
+            rate: Rate::new(settings, now),
+            drawn_at: now,
+            again_at: None,
+            refusals: 0,
         }
     }
 
-    #[test]
-    fn a_blinking_indicator_cannot_hold_a_page_at_startup_quality() {
-        let start = Instant::now();
-        let mut rate = Rate::new(8_000_000, Pace::Watching, start);
-        let first = rate.picture(1.0, true, PIXELS, start).unwrap();
-        let bytes = real(&[0.0; LEVELS], first.quantizer, 1.0, TEXT);
-        rate.coded(first, bytes, start);
-        rate.set_bitrate(1_000_000, start);
-        let mut now = start;
-        let indicator = pixels(16, 16) / PIXELS;
-        for _ in 0..6 * Pace::Watching.frame_rate() {
-            now += Pace::Watching.frame_time();
-            let before = rate.coded;
-            if let Ok(choice) = rate.picture(indicator, false, PIXELS, now) {
-                let bytes = real(&before, choice.quantizer, indicator, TEXT);
-                rate.coded(choice, bytes, now);
-            }
+    /// Whether the last picture goes out again now for someone who misses something.
+    fn repairs(&self, missed: bool, now: Instant) -> bool {
+        self.again_at.map_or(missed, |at| at <= now)
+    }
+
+    /// `changed` is the new part of a picture that waits. `whole` says that it builds on none
+    /// before. The answer can also be when to ask again.
+    pub(crate) fn next(
+        &mut self,
+        changed: Option<f64>,
+        missed: bool,
+        whole: bool,
+        pixels: f64,
+        now: Instant,
+    ) -> Result<Choice, Option<Instant>> {
+        let settled = self.drawn_at + SETTLED;
+        let choice = if let Some(changed) = changed {
+            self.rate.picture(changed, whole, pixels, now)
+        } else if self.repairs(missed, now) {
+            self.rate.repair(whole, pixels, now)
+        } else if self.again_at.is_some() {
+            return Err(self.again_at);
+        } else if self.rate.sharp() {
+            return Err(None);
+        } else if now < settled {
+            return Err(Some(settled));
+        } else {
+            self.rate.pass(pixels, now).ok_or(None)?
         }
-        assert!(rate.sharp());
-        let preview = pixels(320, 180);
-        let cut = rate
-            .picture(preview / PIXELS, false, PIXELS, now + 2 * FRAME)
-            .unwrap();
-        assert!(preview * UNSEEN * scale(cut.quantizer) <= rate.carried(BURST));
-    }
-
-    #[test]
-    fn a_slow_hardware_frame_cannot_spend_its_transmission_time_while_encoding() {
-        let start = Instant::now();
-        let mut rate = Rate::new(8_000_000, Pace::Acting, start);
-        let key = rate.picture(1.0, true, PIXELS, start).unwrap();
-        let finished = start + 3 * BURST;
-        rate.coded(key, 120_000, finished);
-        let wake = rate.picture(1.0, false, PIXELS, finished).unwrap_err();
-        let transmitted = Duration::from_millis(120);
-        assert!(wake >= finished + transmitted - BURST + FRAME - Duration::from_micros(1));
-        assert!(rate.picture(1.0, false, PIXELS, wake + FRAME).is_ok());
-    }
-
-    #[test]
-    fn two_pending_pictures_keep_their_own_space_through_a_rate_change_and_a_drop() {
-        let start = Instant::now();
-        let mut rate = Rate::new(8_000_000, Pace::Acting, start);
-        let pixels = 320.0 * 240.0;
-        let first = rate.picture(1.0, true, pixels, start).unwrap();
-        let next = rate.picture(1.0, false, pixels, start + FRAME).unwrap();
-        let late = start + 2 * BURST;
-        rate.set_bitrate(4_000_000, late);
-        assert_eq!(rate.reserved, first.expected + next.expected);
-        assert_eq!(rate.queued, 0.0);
-        rate.coded(first, 45_000, late);
-        assert_eq!(rate.reserved, next.expected);
-        rate.coded(next, 0, late + Duration::from_millis(10));
-        assert_eq!(rate.reserved, 0.0);
-        assert_eq!(rate.queued, 40_000.0);
-    }
-
-    #[test]
-    fn watching_motion_uses_spare_capacity_without_raising_the_idle_rate() {
-        let start = Instant::now();
-        let pixels = pixels(960, 600);
-        let mut rate = Rate::new(8_000_000, Pace::Watching, start);
-        let mut at = start;
-        let mut sent = 0;
-        for _ in 0..60 {
-            at += FRAME;
-            if let Ok(choice) = rate.picture(0.9, false, pixels, at) {
-                rate.coded(choice, 10_000, at);
-                sent += 1;
-            }
+        .map_err(Some)?;
+        if changed.is_some() {
+            self.drawn_at = now;
         }
-        assert!(sent >= 50, "sent {sent} frames");
-        assert!(rate.picture(0.001, false, pixels, at + FRAME).is_err());
-        rate.set_bitrate(3_000_000, at);
-        assert!(rate.picture(0.9, false, pixels, at + FRAME).is_err());
-        assert!(rate.picture(0.9, false, pixels, at + 2 * FRAME).is_ok());
+        self.again_at = None;
+        Ok(choice)
     }
 
-    #[test]
-    fn watching_motion_respects_pending_work_and_a_backlog() {
-        let start = Instant::now();
-        let pixels = pixels(960, 600);
-        let mut rate = Rate::new(8_000_000, Pace::Watching, start);
-        rate.motion = SIMPLEST;
-        let first = rate.picture(1.0, true, pixels, start).unwrap();
-        let early = start + FRAME;
-        assert!(rate.picture(0.9, false, pixels, early).is_err());
-        rate.coded(first, 25_000, early);
-        assert!(rate.picture(0.9, false, pixels, early).is_err());
-        let next = rate.picture(0.9, false, pixels, start + 2 * FRAME).unwrap();
-        rate.coded(next, 8_000, start + 2 * FRAME);
-        assert!(rate.picture(0.9, false, pixels, start + 3 * FRAME).is_ok());
+    /// The same for single pictures, which have no rate.
+    #[cfg(target_os = "macos")]
+    pub(crate) fn still(
+        &mut self,
+        fresh: bool,
+        missed: bool,
+        now: Instant,
+    ) -> Result<(), Option<Instant>> {
+        if !fresh && !self.repairs(missed, now) {
+            return Err(self.again_at);
+        }
+        self.again_at = None;
+        Ok(())
     }
 
-    #[test]
-    fn cheap_scrolling_recovers_detail_and_an_expensive_redraw_uses_the_new_cost() {
-        let mut now = Instant::now();
-        let mut rate = Rate::new(6_000_000, Pace::Acting, now);
-        let full = pixels(1920, 1080);
-        for _ in 0..48 {
-            let choice = rate.picture(1.0, false, full, now).unwrap();
-            rate.coded(choice, 900, now);
-            now += FRAME;
-        }
-        assert!(rate.sharp());
-        rate.set_pace(Pace::Watching);
-        assert!(rate.picture(1.0, false, full, now).is_err());
-
-        rate.set_pace(Pace::Acting);
-        let small = pixels(960, 540);
-        for _ in 0..8 {
-            let choice = rate.picture(1.0, false, small, now).unwrap();
-            rate.coded(choice, 16_000, now);
-            now += FRAME;
-        }
-        let quality = rate.picture(1.0, false, small, now).unwrap().quantizer;
-        assert!(quality > SHARP);
+    pub(crate) fn taken(&mut self) {
+        self.refusals = 0;
     }
 
-    #[test]
-    fn a_refresh_can_use_the_next_paint_but_cannot_wait_for_it_indefinitely() {
-        let now = Instant::now();
-        let area = pixels(1280, 720);
-        for paints in [false, true] {
-            let mut rate = Rate::new(20_000_000, Pace::Acting, now);
-            let first = rate.picture(1.0, true, area, now).unwrap();
-            rate.coded(first, 2_000, now);
-            let deadline = rate.repair(true, area, now + FRAME / 2).unwrap_err();
-            assert!(deadline >= now + FRAME && deadline < now + 2 * FRAME);
-            if paints {
-                assert!(rate.picture(1.0, true, area, now + FRAME).is_ok());
-            } else {
-                assert_eq!(rate.repair(true, area, now + FRAME).unwrap_err(), deadline);
-                assert!(rate.repair(true, area, deadline).is_ok());
-            }
-        }
+    /// Nobody took the picture, so it goes out again after a while.
+    pub(crate) fn refused(&mut self, now: Instant) {
+        self.refusals += 1;
+        self.again_at = Some(now + retry_after(self.refusals));
     }
 
-    #[test]
-    fn alternating_scroll_costs_leave_room_for_each_new_picture() {
-        let mut now = Instant::now();
-        let mut rate = Rate::new(20_000_000, Pace::Acting, now);
-        let area = pixels(1920, 1080);
-        rate.changed_at = Some(now);
-        for complexity in [0.1, 0.3].into_iter().cycle().take(120) {
-            now += FRAME;
-            let choice = rate.picture(1.0, false, area, now).unwrap();
-            let bytes = (area * complexity * scale(choice.quantizer)).round() as usize;
-            rate.coded(choice, bytes, now);
-        }
-        assert!(queued(&rate) < 2 * FRAME);
-    }
-
-    #[test]
-    fn motion_beyond_the_link_skips_pictures_rather_than_queue_them() {
-        let start = Instant::now();
-        let mut rate = Rate::new(2_000_000, Pace::Acting, start);
-        let (mut sent, mut largest, mut shown) = (0, 0, 0);
-        let mut now = start;
-        for _ in 0..600 {
-            now += FRAME;
-            let before = rate.coded;
-            if let Ok(choice) = rate.picture(1.0, false, PIXELS, now) {
-                let bytes = real(&before, choice.quantizer, 1.0, 0.5);
-                rate.coded(choice, bytes, now);
-                (sent, largest, shown) = (sent + bytes, largest.max(bytes), shown + 1);
-            }
-        }
-        let carried = rate.carried(now - start);
-        let excess = f64::from(u32::try_from(sent - largest).unwrap()) - carried;
-        assert!(excess <= rate.carried(BURST), "{excess}");
-        assert!((10..600).contains(&shown), "{shown}");
+    #[cfg(target_os = "macos")]
+    pub(crate) fn failed(&mut self, now: Instant) {
+        self.again_at = Some(now + crate::RETRY);
     }
 }

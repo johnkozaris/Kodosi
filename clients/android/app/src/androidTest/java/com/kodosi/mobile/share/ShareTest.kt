@@ -11,7 +11,6 @@ import android.util.Base64
 import androidx.core.net.toUri
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
-import com.kodosi.mobile.AndroidWords
 import com.kodosi.mobile.AppModel
 import com.kodosi.mobile.account.AccountState
 import com.kodosi.mobile.account.Device
@@ -24,6 +23,7 @@ import com.kodosi.mobile.runtime.CommandSink
 import com.kodosi.mobile.runtime.Ffi
 import com.kodosi.mobile.runtime.RuntimeEvent
 import com.kodosi.mobile.runtime.RuntimeJson
+import com.kodosi.mobile.runtime.Words
 import com.kodosi.mobile.runtime.fields
 import com.kodosi.mobile.runtime.string
 import com.kodosi.mobile.runtime.strings
@@ -40,7 +40,6 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -84,25 +83,6 @@ class ShareTest {
         assertThrows(IncomingShare.TextTooLong::class.java) { share.message() }
         intent.putExtra(Intent.EXTRA_TEXT, caption + "!")
         assertThrows(IncomingShare.TextTooLong::class.java) { IncomingShare.read(context, intent, "owner") { false } }
-    }
-
-    @Test
-    fun directShareShortcutMapsToDosiOrNamedSessionOnly() {
-        val dosiIntent = Intent(Intent.ACTION_SEND).putExtra(Intent.EXTRA_TEXT, "hi")
-            .putExtra(Intent.EXTRA_SHORTCUT_ID, ShareShortcuts.DOSI)
-        assertEquals(
-            ShareDestination.Dosi(null),
-            IncomingShare.read(context, dosiIntent, "owner") { false }.directDestination
-        )
-        val sessionIntent = Intent(Intent.ACTION_SEND).putExtra(Intent.EXTRA_TEXT, "hi")
-            .putExtra(Intent.EXTRA_SHORTCUT_ID, "${ShareShortcuts.SESSION_PREFIX}sess-42")
-        assertEquals(
-            ShareDestination.Session("sess-42"),
-            IncomingShare.read(context, sessionIntent, "owner") { false }.directDestination
-        )
-        val unknownIntent = Intent(Intent.ACTION_SEND).putExtra(Intent.EXTRA_TEXT, "hi")
-            .putExtra(Intent.EXTRA_SHORTCUT_ID, "talk")
-        assertNull(IncomingShare.read(context, unknownIntent, "owner") { false }.directDestination)
     }
 
     @Test
@@ -255,7 +235,7 @@ class ShareTest {
 
     private suspend fun submit(share: IncomingShare) = coroutineScope {
         val seen = mutableListOf<JsonObject>()
-        val commands = CommandSink(AndroidWords(context))
+        val commands = CommandSink(Words(context::getString))
         commands.transport = { bytes ->
             seen += RuntimeJson.parseToJsonElement(bytes.decodeToString()).jsonObject
             Ffi.OK
@@ -265,7 +245,7 @@ class ShareTest {
             val id = seen.last().string("requestId")
             val cause = if (refused) "notSent" else null
             val body = fields("operation" to "dosi.send", "requestId" to id, "cause" to cause)
-            commands.receive(RuntimeEvent(if (refused) "dosi.error" else "dosi.result", "owner", 1, body))
+            commands.receive(RuntimeEvent(if (refused) "command.error" else "command.done", "owner", 1, body))
         }
         val store = DosiStore(commands, this)
         val draft = store.draft

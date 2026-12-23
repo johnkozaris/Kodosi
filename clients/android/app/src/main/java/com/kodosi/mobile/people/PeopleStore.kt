@@ -52,9 +52,9 @@ class PeopleStore(private val commands: CommandSink) {
 
     fun refresh() = commands.perform("friends.refresh")
 
-    suspend fun invite(): Invite? {
+    suspend fun invite(): Invite {
         val answer = commands.request("friends.invite")
-        return answer.string("text")?.let { Invite(it, answer.payload.strings("qr")) }
+        return Invite(answer.value("text"), answer.payload.strings("qr"))
     }
 
     suspend fun act(operation: String, username: String, invite: String? = null) {

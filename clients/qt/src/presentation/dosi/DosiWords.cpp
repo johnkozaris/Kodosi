@@ -3,21 +3,23 @@
 #include <QHash>
 #include <QLocale>
 
+using namespace Qt::StringLiterals;
+
 namespace kodosi {
 
 QString DosiWords::icon(const QString& action)
 {
-    static const QHash<QString, QString> icons { { QStringLiteral("look"), QStringLiteral("eye") },
-        { QStringLiteral("read"), QStringLiteral("doc") },
-        { QStringLiteral("type"), QStringLiteral("keyboard") }, { QStringLiteral("press"), QStringLiteral("command") },
-        { QStringLiteral("start"), QStringLiteral("play") }, { QStringLiteral("interrupt"), QStringLiteral("stop.fill") },
-        { QStringLiteral("close"), QStringLiteral("close") }, { QStringLiteral("show"), QStringLiteral("windows") },
-        { QStringLiteral("wait"), QStringLiteral("clock") }, { QStringLiteral("post"), QStringLiteral("chats") },
-        { QStringLiteral("run"), QStringLiteral("prompt") }, { QStringLiteral("write"), QStringLiteral("compose") },
-        { QStringLiteral("edit"), QStringLiteral("edit") }, { QStringLiteral("search"), QStringLiteral("search") },
-        { QStringLiteral("fetch"), QStringLiteral("web") }, { QStringLiteral("plan"), QStringLiteral("tasks") },
-        { QStringLiteral("delegate"), QStringLiteral("agents") } };
-    return icons.value(action, QStringLiteral("tools"));
+    static const QHash<QString, QString> icons { { u"look"_s, u"eye"_s },
+        { u"read"_s, u"doc"_s },
+        { u"type"_s, u"keyboard"_s }, { u"press"_s, u"command"_s },
+        { u"start"_s, u"play"_s }, { u"interrupt"_s, u"stop.fill"_s },
+        { u"close"_s, u"close"_s }, { u"show"_s, u"windows"_s },
+        { u"wait"_s, u"clock"_s }, { u"post"_s, u"chats"_s },
+        { u"run"_s, u"prompt"_s }, { u"write"_s, u"compose"_s },
+        { u"edit"_s, u"edit"_s }, { u"search"_s, u"search"_s },
+        { u"fetch"_s, u"web"_s }, { u"plan"_s, u"tasks"_s },
+        { u"delegate"_s, u"agents"_s } };
+    return icons.value(action, u"tools"_s);
 }
 
 QString DosiWords::day(const QDateTime& date, const QDateTime& now)
@@ -38,23 +40,23 @@ QString DosiWords::day(const QDateTime& date, const QDateTime& now)
 
 QString DosiWords::mood(const QString& name)
 {
-    if (name == QStringLiteral("listening"))
+    if (name == "listening"_L1)
         return tr("Listening");
-    if (name == QStringLiteral("thinking"))
+    if (name == "thinking"_L1)
         return tr("Thinking");
-    if (name == QStringLiteral("reading"))
+    if (name == "reading"_L1)
         return tr("Reading");
-    if (name == QStringLiteral("working"))
+    if (name == "working"_L1)
         return tr("Working");
-    if (name == QStringLiteral("talking"))
+    if (name == "talking"_L1)
         return tr("Writing");
-    if (name == QStringLiteral("asking"))
+    if (name == "asking"_L1)
         return tr("Asking you");
-    if (name == QStringLiteral("stuck"))
+    if (name == "stuck"_L1)
         return tr("Stuck");
-    if (name == QStringLiteral("stopping"))
+    if (name == "stopping"_L1)
         return tr("Stopping");
-    if (name == QStringLiteral("off"))
+    if (name == "off"_L1)
         return tr("Off");
     return tr("Ready");
 }

@@ -4,7 +4,6 @@ import QtQuick.Controls.Basic
 import Kodosi.Models 1.0 as Models
 
 KDialog {
-    objectName: "panel.settings.account.confirmation"
     standardButtons: Dialog.Ok | Dialog.Cancel
     title: qsTr("Sign out?")
 
@@ -15,6 +14,6 @@ KDialog {
         color: KodosiTheme.inkMuted
         text: qsTr("Sharing stops. The sessions on this computer keep running.")
         width: 340
-        wrapMode: Text.WordWrap
+        wraps: true
     }
 }

@@ -68,7 +68,6 @@ Row {
                 anchors.verticalCenter: parent.verticalCenter
                 compact: true
                 text: modelData
-                objectName: "dosi.keys." + modelData
                 onClicked: Models.Dosi.answer(root.question.item, [modelData])
             }
         }

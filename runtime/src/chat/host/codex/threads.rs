@@ -30,6 +30,39 @@ impl Startup {
 }
 
 impl Codex {
+    /// Asks about the threads that are open already. One of them is the conversation.
+    pub(super) fn find_conversation(&mut self, loaded: &Value) {
+        let open = loaded["data"].as_array();
+        let Some(open) = open.filter(|_| self.thread.is_none()) else {
+            return;
+        };
+        let pending = match &self.previous_thread {
+            Some(previous) if open.iter().any(|id| id == previous.as_str()) => {
+                vec![previous.clone()]
+            }
+            _ if open.len() > 8 || !text(loaded, "nextCursor").is_empty() => return,
+            _ => open
+                .iter()
+                .filter_map(Value::as_str)
+                .map(str::to_owned)
+                .collect(),
+        };
+        for id in pending.clone() {
+            let params = json!({"threadId": id, "includeTurns": false});
+            self.calls
+                .ask("thread/read", params, move |codex, chat, _, read| {
+                    let thread = read.ok().map(|read| &read["thread"]);
+                    if let Some(root) = codex.startup.read(&id, thread) {
+                        codex.consider(chat, &root, 0);
+                    }
+                });
+        }
+        self.startup = Startup {
+            pending,
+            root: None,
+        };
+    }
+
     pub(super) fn consider(&mut self, chat: &mut Chat, thread: &Value, order: u64) {
         let id = text(thread, "id");
         if id.is_empty() {
@@ -69,7 +102,7 @@ impl Codex {
             .take()
             .is_some_and(|previous| previous != id)
         {
-            chat.return_pending();
+            chat.return_messages();
         }
         if self.thread.as_deref() != Some(id) {
             if let Some(before) = self.thread.replace(id.to_owned()) {
@@ -84,9 +117,12 @@ impl Codex {
                         ..ChatFacts::default()
                     };
                 });
-                self.call("left", "thread/unsubscribe", &json!({"threadId": before}));
+                let params = json!({"threadId": before});
+                self.calls
+                    .ask("thread/unsubscribe", params, |_, _, _, _| {});
             }
-            chat.change_facts(|facts| facts.draft_key = super::super::draft_key(Self::NAME, id));
+            let key = super::super::draft_key(Self::NAME, Some(id));
+            chat.change_facts(|facts| facts.draft_key = key);
             self.follows = Follows::No;
         }
         describe(chat, thread);
@@ -109,11 +145,14 @@ impl Codex {
         }
         self.pass(thread);
         self.observed += 1;
-        self.call(
-            &format!("read:{}", self.observed),
-            "thread/read",
-            &json!({"threadId": thread, "includeTurns": false}),
-        );
+        let order = self.observed;
+        let params = json!({"threadId": thread, "includeTurns": false});
+        self.calls
+            .ask("thread/read", params, move |codex, chat, _, read| {
+                if let Ok(read) = read {
+                    codex.consider(chat, &read["thread"], order);
+                }
+            });
     }
 
     pub(super) fn keep_senders(&mut self, chat: &Chat) {
@@ -125,7 +164,7 @@ impl Codex {
                 _ => None,
             })
             .collect::<HashMap<_, _>>();
-        for (provider, shown) in &self.items {
+        for (provider, shown) in self.items.iter() {
             if self.reverted_by.len() >= super::super::MOST_DIALOGUE {
                 break;
             }
@@ -136,25 +175,18 @@ impl Codex {
     }
 
     pub(super) fn reset_transcript(&mut self, chat: &mut Chat, before: &str) {
-        self.calls
-            .retain(|call| text(&call["p"], "threadId") != before);
-        chat.return_pending();
+        self.calls.drop(|params| text(params, "threadId") == before);
+        chat.return_messages();
         chat.reset();
         self.turn = None;
-        self.items.clear();
+        self.items = Items::default();
         self.last_ended = None;
         self.children.clear();
         self.summary_part = None;
-        self.asked = Asked::default();
-        self.handed.clear();
-        self.pending = None;
+        self.handed = None;
         self.command_tail = None;
-        self.stopped.clear();
-        self.said = None;
-        self.implement = false;
         self.plan = None;
         self.now = None;
-        self.held = false;
     }
 
     pub(super) fn activity_changed(&mut self) {
@@ -170,27 +202,55 @@ impl Codex {
             return;
         };
         self.follows = Follows::Asked;
-        self.call(
-            &format!("follow:{thread}"),
-            "thread/resume",
-            &json!({"threadId": thread, "excludeTurns": true}),
-        );
+        let params = json!({"threadId": thread, "excludeTurns": true});
+        self.calls
+            .ask("thread/resume", params, move |codex, chat, _, resumed| {
+                if codex.thread.as_ref() == Some(&thread) {
+                    codex.followed(chat, &thread, resumed.ok());
+                }
+            });
+    }
+
+    fn followed(&mut self, chat: &mut Chat, thread: &str, resumed: Option<&Value>) {
+        let Some(resumed) = resumed else {
+            let again = self.follows == Follows::RetryAfterReply;
+            self.follows = Follows::No;
+            if again {
+                self.follow();
+            }
+            return;
+        };
+        self.follows = Follows::Yes;
+        if let Some(thread) = resumed.get("thread") {
+            describe(chat, thread);
+            if text(&thread["status"], "type") == "active" && self.last_ended.is_none() {
+                self.turn.get_or_insert_default();
+            }
+        }
+        settings(chat, resumed);
+        self.saw_settings(resumed);
+        self.load_history(chat, thread, 0, None);
     }
 
     pub(super) fn plan_settings(&self, chat: &Chat) -> Option<Value> {
         let facts = chat.facts();
         let mask = self.plan_mode.as_ref();
-        let model = mask
-            .and_then(|mask| words(mask, "model"))
-            .or_else(|| facts.model.clone())?;
-        let effort = mask
-            .and_then(|mask| mask.get("reasoning_effort"))
-            .cloned()
-            .unwrap_or_else(|| json!(facts.effort));
-        Some(json!({
-            "mode": "plan",
-            "settings": {"model": model, "reasoning_effort": effort, "developer_instructions": null},
-        }))
+        let model = mask.and_then(|mask| words(mask, "model"));
+        let effort = mask.and_then(|mask| mask.get("reasoning_effort")).cloned();
+        Some(mode_settings(
+            "plan",
+            &model.or_else(|| facts.model.clone())?,
+            &effort.unwrap_or_else(|| json!(facts.effort)),
+        ))
+    }
+
+    /// How Codex works when it does not plan.
+    pub(super) fn default_settings(&self, chat: &Chat) -> Option<Value> {
+        let facts = chat.facts();
+        let known = self.default_mode.clone();
+        let (model, effort) =
+            known.or_else(|| Some((facts.model.clone()?, facts.effort.clone())))?;
+        Some(mode_settings("default", &model, &json!(effort)))
     }
 
     pub(super) fn saw_settings(&mut self, settings: &Value) {
@@ -222,7 +282,7 @@ impl Codex {
     }
 
     pub(super) fn enter_review(&mut self, root: &str) {
-        if root.is_empty() || root.len() > MOST_TARGET || self.retired(root) {
+        if !is_name(root) || self.retired(root) {
             return;
         }
         // The root delivers results, but only its worker accepts turn/interrupt.
@@ -249,13 +309,42 @@ impl Codex {
         if let Some(root) = words(turn, "rootTurnId") {
             active.root = Some(root).filter(|root| Some(root) != active.id.as_ref());
         }
-        if waiting
-            && let Some(thread) = &self.thread
-            && let Some(stop) = active.interrupt(thread)
-        {
-            self.calls.push_back(stop);
+        if waiting {
+            self.interrupt();
         }
     }
+
+    /// Stops the turn that runs, as soon as Codex can be told which one that is.
+    pub(super) fn interrupt(&mut self) {
+        let (Some(thread), Some(turn)) = (&self.thread, &mut self.turn) else {
+            return;
+        };
+        turn.stopped = true;
+        let Some(id) = turn.id.clone() else {
+            return;
+        };
+        let params = json!({"threadId": thread, "turnId": id});
+        self.calls
+            .ask("turn/interrupt", params, move |codex, chat, at, reply| {
+                if let Err(error) = reply
+                    && let Some(turn) = &mut codex.turn
+                    && turn.stopped
+                    && turn.id.as_ref() == Some(&id)
+                {
+                    turn.stopped = false;
+                    let error = words(error, "message")
+                        .unwrap_or_else(|| text!("That did not work.").to_string());
+                    chat.push(at, failed_note(&error, ""));
+                }
+            });
+    }
+}
+
+fn mode_settings(mode: &str, model: &str, effort: &Value) -> Value {
+    json!({
+        "mode": mode,
+        "settings": {"model": model, "reasoning_effort": effort, "developer_instructions": null},
+    })
 }
 
 fn is_root(thread: &Value) -> bool {

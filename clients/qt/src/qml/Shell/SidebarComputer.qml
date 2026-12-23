@@ -29,7 +29,6 @@ KKey {
     height: first ? 26 : 42
     padding: 0
     underlined: true
-    objectName: "sidebar.computer." + (root.group.computer || "")
     Accessible.name: root.group.computerOffline === true
         ? qsTr("%1 is offline").arg(root.group.computerTitle || "") : root.group.computerTitle || ""
     Accessible.description: root.folded ? qsTr("Collapsed") : qsTr("Expanded")
@@ -57,14 +56,12 @@ KKey {
             name: Models.Devices.computerIcons[root.group.computerId || ""] || "machines"
             color: KodosiTheme.inkFaint
         }
-        PlainLabel {
+        Footnote {
             Layout.fillWidth: true
             Layout.maximumWidth: Math.ceil(implicitWidth)
             text: root.group.computerTitle || ""
             color: root.hovered ? KodosiTheme.ink : KodosiTheme.inkMuted
-            font.pixelSize: KodosiTheme.fontFootnote
             font.weight: Font.DemiBold
-            elide: Text.ElideRight
         }
         KIcon {
             visible: root.group.computerOffline === true
@@ -89,7 +86,6 @@ KKey {
                 size: 22
                 glyph: "alarm"
                 visible: power.away === "asleep" && power.canWake === true && Models.Devices.localDeviceEnrolled
-                objectName: root.objectName + ".wake"
                 Accessible.name: qsTranslate("MachinesSheet", "Wake")
                 onClicked: Models.Devices.wake(root.machine.deviceId)
             }
@@ -98,7 +94,6 @@ KKey {
 
                 size: 22
                 glyph: "settings"
-                objectName: root.objectName + ".settings"
                 Accessible.name: qsTr("Machine settings")
                 onClicked: root.settingsRequested()
             }

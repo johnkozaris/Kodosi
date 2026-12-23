@@ -28,21 +28,17 @@ Item {
         font.pixelSize: KodosiTheme.fontCaption
         font.weight: Font.DemiBold
     }
-    PlainLabel {
+    Caption {
         x: 14
         y: 10
         text: root.title
-        color: KodosiTheme.inkFaint
-        font.pixelSize: KodosiTheme.fontCaption
         font.weight: Font.Medium
     }
-    PlainLabel {
+    Footnote {
         anchors.right: parent.right
         anchors.rightMargin: 14
         y: 9
         text: track.shown?.id ? track.shown.label : root.autoWords
-        color: KodosiTheme.inkMuted
-        font.pixelSize: KodosiTheme.fontFootnote
         font.weight: Font.Medium
     }
     ChoiceStrip {
@@ -51,7 +47,6 @@ Item {
         x: 14
         y: 34
         width: root.width - 28
-        identifier: root.objectName
         current: root.current
         autoWidth: Math.ceil(autoMetrics.advanceWidth) + 20
         bars: root.bars
@@ -60,7 +55,7 @@ Item {
         })))
         onPicked: id => root.picked(id)
     }
-    PlainLabel {
+    Footnote {
         id: note
 
         x: 14
@@ -69,9 +64,7 @@ Item {
         visible: root.anyCostsMore
         opacity: root.shownCostsMore ? 1 : 0
         text: qsTr("Costs more with this model.")
-        color: KodosiTheme.inkMuted
-        font.pixelSize: KodosiTheme.fontFootnote
-        wrapMode: Text.WordWrap
+        wraps: true
         Accessible.ignored: !root.shownCostsMore
 
         Behavior on opacity { NumberAnimation { duration: KodosiTheme.motionHover } }

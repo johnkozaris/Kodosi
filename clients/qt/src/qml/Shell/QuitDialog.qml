@@ -43,6 +43,6 @@ KDialog {
             return sessions.length > 0 && dosi.length > 0 ? sessions + " " + dosi : sessions + dosi;
         }
         width: 340
-        wrapMode: Text.WordWrap
+        wraps: true
     }
 }

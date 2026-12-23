@@ -6,10 +6,6 @@ import QtQuick.Layouts
 import Kodosi.Models 1.0 as Models
 
 FocusScope {
-    id: root
-
-
-    objectName: "dosi.panel"
     Accessible.role: Accessible.Pane
     Accessible.name: "Dosi"
     onActiveFocusChanged: Models.DesktopState.dosiTakesKeys = activeFocus

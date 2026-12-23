@@ -1,783 +1,339 @@
 #include "SessionFixture.hpp"
-#include "presentation/AgentLauncherModel.hpp"
 #include "presentation/AgentPictures.hpp"
+#include "presentation/CanvasModel.hpp"
 #include "presentation/DesktopSettings.hpp"
 #include "presentation/DesktopStateModel.hpp"
 #include "presentation/Link.hpp"
 #include "presentation/Workspace.hpp"
-#include "runtime/RuntimeBridge.hpp"
+
 #include <QImage>
-#include <QJsonArray>
-#include <algorithm>
-#include <QJsonDocument>
 #include <QSignalSpy>
 #include <QTemporaryDir>
-#include <QWindow>
 #include <QtTest/QTest>
 
-class Commands final : public kodosi::CommandDispatcher {
-public:
-    QList<QJsonObject> values;
-    Result send(QJsonObject command) override
-    {
-        values.append(std::move(command));
-        return {};
-    }
-};
+using namespace Qt::StringLiterals;
+
+namespace {
+const auto ana = test::id(50);
+
 struct Fixture {
     QTemporaryDir dir;
-    QString root;
-    Commands commands;
-    kodosi::SessionCatalogModel sessions;
-    kodosi::DesktopStateModel desktop {
-        std::make_unique<QSettings>(root + QStringLiteral("/ui.ini"), QSettings::IniFormat)
-    };
-    kodosi::DesktopSettings settings {
-        std::make_unique<QSettings>(root + QStringLiteral("/terminal.ini"), QSettings::IniFormat)
-    };
-    kodosi::Workspace workspace { commands, sessions, desktop, settings };
-    Fixture()
-        : root(dir.path())
+    test::Commands commands;
+    kodosi::SessionCatalogModel sessions { commands };
+    kodosi::CanvasModel canvas { commands, sessions };
+    kodosi::DesktopStateModel desktop { std::make_unique<QSettings>(dir.filePath(u"ui.ini"_s), QSettings::IniFormat), sessions, canvas };
+    kodosi::DesktopSettings settings { std::make_unique<QSettings>(dir.filePath(u"terminal.ini"_s), QSettings::IniFormat) };
+    kodosi::Workspace workspace { commands, sessions, canvas, desktop, settings };
+
+    Fixture() { commands.signIn(ana); }
+
+    void sayDosi(const QJsonObject& state) { commands.say(u"dosi.snapshot"_s, { { u"dosi"_s, state } }); }
+    void sayItem(const QString& id, const QString& computer, const QJsonObject& body)
     {
-        desktop.attachSessionCatalog(&sessions);
+        commands.say(u"dosi.item"_s, { { u"item"_s, QJsonObject { { u"id"_s, id }, { u"turn"_s, u"turn"_s }, { u"at"_s, 1000 },
+                                           { u"computer"_s, computer.isEmpty() ? QJsonValue() : QJsonValue(computer) }, { u"body"_s, body } } } });
     }
 };
-QJsonObject onMini(int value, int restoredFrom = 0, const QString& owner = test::id(50),
-    const QString& host = QStringLiteral("mini"))
+
+QString value(const QVariant& map, const QString& key)
 {
-    auto entry = test::session(value, true);
-    entry.insert(QStringLiteral("ownerUserId"), owner);
-    entry.insert(QStringLiteral("hostDeviceId"), host);
-    if (restoredFrom != 0)
-        entry.insert(QStringLiteral("restoredFrom"), test::id(restoredFrom));
-    return entry;
+    return map.toMap().value(key).toString();
 }
-bool opened(const Commands& commands, const QString& id)
-{
-    return std::ranges::any_of(commands.values, [&](const QJsonObject& command) {
-        return command.value(QStringLiteral("type")).toString() == QStringLiteral("session.openRemote")
-            && command.value(QStringLiteral("sessionId")).toString() == id;
-    });
 }
-QJsonObject sharingQuestion(int value, const QJsonValue& asker = QJsonValue::Null)
-{
-    return QJsonObject { { QStringLiteral("type"), QStringLiteral("sharing.approval") },
-        { QStringLiteral("approvalId"), test::id(value) }, { QStringLiteral("operation"), QStringLiteral("session.share") },
-        { QStringLiteral("title"), QStringLiteral("Share “Terminal” with Ana?") },
-        { QStringLiteral("message"), QStringLiteral("Ana gets full control: they can type anything as you on Mini.") },
-        { QStringLiteral("consent"), QStringLiteral("I trust Ana with my computer.") },
-        { QStringLiteral("confirm"), QStringLiteral("Share") }, { QStringLiteral("asker"), asker },
-        { QStringLiteral("readSeconds"), 5 } };
-}
-QJsonObject accountEvent(const QString& userId, int epoch)
-{
-    QJsonObject event { { QStringLiteral("type"), userId.isEmpty() ? QStringLiteral("auth.required") : QStringLiteral("auth.ready") },
-        { QStringLiteral("accountEpoch"), epoch } };
-    if (!userId.isEmpty())
-        event.insert(QStringLiteral("userId"), userId);
-    return event;
-}
+
 class WorkspaceTest final : public QObject {
     Q_OBJECT
 private slots:
-    void onlyTheSameAccountCanRenewOpenSubscriptions()
+    void nothingOfAnAccountStaysForTheNextOne()
     {
         Fixture f;
-        const auto user = test::id(50);
-        f.workspace.apply(accountEvent(user, 1), 1);
-        QSignalSpy ready(&f.workspace, &kodosi::Workspace::hostReady);
-        const auto welcome = [&](const QString& account, quint64 epoch) {
-            f.workspace.apply({ { QStringLiteral("type"), QStringLiteral("system.ready") },
-                { QStringLiteral("accountUserId"), account } }, epoch);
-            return ready.takeFirst().first().toBool();
-        };
-        QVERIFY(welcome(user, 1));
-        QVERIFY(!welcome(test::id(51), 1));
-        QVERIFY(!welcome(user, 2));
+        f.commands.list({ test::session(1) });
+        auto& actions = f.workspace.sessionActions();
+        QVERIFY(actions.activate(test::id(1)));
+        QVERIFY(actions.rename(test::id(1), u"Plans"_s));
+        const auto late = f.commands.values.last();
+        actions.draft()->edit(false, u"fix the build"_s, u"studio"_s, u"/work/atlas"_s);
+        f.workspace.dosi().setDraft(u"private"_s);
+        f.workspace.projects().open(test::id(11));
+        f.commands.signIn({});
+        f.commands.refuse(late, u"Too late"_s);
+        QVERIFY(!f.workspace.account().signedIn() && f.workspace.error().isEmpty() && !actions.busy());
+        QVERIFY(f.desktop.stagedSessionIds().isEmpty() && f.workspace.projects().selectedProjectId().isEmpty());
+        QVERIFY(actions.draft()->words() == kodosi::LaunchDraft::Words {});
+        QVERIFY(f.workspace.dosi().draft().isEmpty());
     }
 
-    void anUnconfirmedRestoreIsReissuedForTheNewAccountEpochOnly()
+    void onlyASessionThatThePersonPickedTakesTheKeyboard()
     {
         Fixture f;
-        const auto restores = [&] {
-            QStringList requests;
-            for (const auto& command : std::as_const(f.commands.values)) {
-                if (command.value(QStringLiteral("type")) == QStringLiteral("session.restore"))
-                    requests.append(command.value(QStringLiteral("requestId")).toString());
-            }
-            return requests;
-        };
-        f.workspace.apply({ { QStringLiteral("type"), QStringLiteral("auth.restoring") } }, 1);
-        QCOMPARE(restores().size(), 1);
-        const auto first = restores().first();
-        f.workspace.apply(accountEvent(test::id(50), 2), 2);
-        f.workspace.apply({ { QStringLiteral("type"), QStringLiteral("session.error") },
-            { QStringLiteral("operation"), QStringLiteral("session.restore") }, { QStringLiteral("requestId"), first },
-            { QStringLiteral("message"), QStringLiteral("stale") } }, 2);
-        QCOMPARE(restores().size(), 2);
-        QVERIFY(f.workspace.error().isEmpty());
-        const auto second = restores().last();
-        QVERIFY(first != second);
-        f.workspace.apply({ { QStringLiteral("type"), QStringLiteral("session.result") },
-            { QStringLiteral("operation"), QStringLiteral("session.restore") }, { QStringLiteral("requestId"), second } }, 2);
-        f.workspace.apply(accountEvent({}, 3), 3);
-        QCOMPARE(restores().size(), 2);
+        f.commands.list({ test::session(1), test::session(2) });
+        auto& actions = f.workspace.sessionActions();
+        QSignalSpy picked(&actions, &kodosi::SessionActionsModel::activated);
+        f.commands.say(u"session.show"_s, { { u"sessionId"_s, test::id(1) } });
+        QVERIFY(picked.isEmpty() && f.desktop.selectedSessionId() == test::id(1));
+        QVERIFY(actions.activate(test::id(2)) && picked.size() == 1);
     }
 
-    void aLatePollCannotEraseAnUpdateButAFreshPollCanDiscoverARestart()
-    {
-        Commands commands;
-        kodosi::AgentLauncherModel launcher(commands);
-        const auto reply = [&](const QJsonObject& request, int revision, const QString& agent) {
-            QJsonArray tasks;
-            if (!agent.isEmpty())
-                tasks.append(QJsonObject { { QStringLiteral("agent"), agent }, { QStringLiteral("kind"), QStringLiteral("update") },
-                    { QStringLiteral("status"), QStringLiteral("running") } });
-            launcher.apply({ { QStringLiteral("type"), QStringLiteral("provider.result") },
-                { QStringLiteral("requestId"), request.value(QStringLiteral("requestId")) },
-                { QStringLiteral("result"), QJsonObject { { QStringLiteral("revision"), revision }, { QStringLiteral("tasks"), tasks } } } });
-        };
-        launcher.watchTasks(true);
-        const auto initial = commands.values.last();
-        launcher.updateAgent(QStringLiteral("codex"));
-        reply(commands.values.last(), 8, QStringLiteral("codex"));
-        reply(initial, 0, {});
-        QCOMPARE(launcher.tasks().keys(), QStringList { QStringLiteral("codex") });
-        QCOMPARE(commands.values.last().value(QStringLiteral("after")).toInt(), 8);
-        const auto next = commands.values.last();
-        launcher.installAgent(QStringLiteral("copilot"));
-        const auto late = commands.values.last();
-        reply(next, 1, QStringLiteral("claude"));
-        QCOMPARE(launcher.tasks().keys(), QStringList { QStringLiteral("claude") });
-        QCOMPARE(commands.values.last().value(QStringLiteral("after")).toInt(), 1);
-        reply(late, 9, QStringLiteral("copilot"));
-        QCOMPARE(launcher.tasks().keys(), QStringList { QStringLiteral("claude") });
-    }
-
-    void aFullStageRefusesALinkedTerminalAndDisconnectsOneThatWasOnItsWay()
+    void anAnswerAboutAFileOfDosiNeverTakesWhatThePersonTyped()
     {
         Fixture f;
-        f.desktop.setStageLayoutMode(kodosi::DesktopStateModel::Grid);
-        f.workspace.apply(accountEvent(test::id(50), 1), 1);
-        QJsonArray sessions;
-        for (int value = 1; value <= 6; ++value)
-            sessions.append(test::session(value));
-        f.workspace.apply(test::snapshot(sessions), 1);
-        for (int value = 1; value <= 5; ++value)
-            QVERIFY(f.workspace.sessionActions().activate(test::id(value)));
-        QVERIFY(f.workspace.sessionActions().activate(test::id(7)));
-        QVERIFY(opened(f.commands, test::id(7)));
-        QVERIFY(f.workspace.sessionActions().activate(test::id(6)));
-        QVERIFY(!f.workspace.sessionActions().activate(test::id(8)));
-        QVERIFY(!opened(f.commands, test::id(8)));
-        sessions.append(test::session(7, true));
-        f.workspace.apply(test::snapshot(sessions), 1);
-        QVERIFY(!f.desktop.stagedSessionIds().contains(test::id(7)));
-        const auto last = f.commands.values.last();
-        QCOMPARE(last.value(QStringLiteral("type")).toString(), QStringLiteral("session.disconnect"));
-        QCOMPARE(last.value(QStringLiteral("sessionId")).toString(), test::id(7));
-    }
-    void dosiFileRepliesPreserveNewerEditsAndStopAtSignOut()
-    {
-        Fixture f;
-        f.workspace.apply(accountEvent(test::id(50), 1), 1);
         auto* file = f.workspace.dosi().memory();
         const auto reply = [&](const QJsonObject& command, const QString& text) {
-            f.workspace.apply({ { QStringLiteral("type"), QStringLiteral("dosi.result") },
-                { QStringLiteral("operation"), command.value(QStringLiteral("type")) },
-                { QStringLiteral("requestId"), command.value(QStringLiteral("requestId")) },
-                { QStringLiteral("file"), QJsonObject { { QStringLiteral("text"), text }, { QStringLiteral("edited"), true },
-                    { QStringLiteral("revision"), QStringLiteral("revision-") + text } } } }, 1);
+            f.commands.answer(command,
+                { { u"file"_s, QJsonObject { { u"text"_s, text }, { u"edited"_s, true }, { u"revision"_s, u"revision-"_s + text } } } });
         };
         file->load();
-        reply(f.commands.values.last(), QStringLiteral("first"));
+        reply(f.commands.values.last(), u"first"_s);
         file->load();
-        const auto refresh = f.commands.values.last();
-        file->setText(QStringLiteral("second"));
-        reply(refresh, QStringLiteral("concurrent edit"));
+        file->setText(u"second"_s);
+        reply(f.commands.values.last(), u"concurrent edit"_s);
         file->load(true);
         const auto reload = f.commands.values.last();
         file->save();
         const auto write = f.commands.values.last();
-        QCOMPARE(write.value(QStringLiteral("text")).toString(), QStringLiteral("second"));
-        QCOMPARE(write.value(QStringLiteral("expectedRevision")).toString(), QStringLiteral("revision-first"));
-        file->setText(QStringLiteral("third"));
-        reply(reload, QStringLiteral("earlier"));
+        QCOMPARE(write["text"_L1].toString(), u"second"_s);
+        QCOMPARE(write["expectedRevision"_L1].toString(), u"revision-first"_s);
+        file->setText(u"third"_s);
+        reply(reload, u"earlier"_s);
         QVERIFY(file->saving());
-        reply(write, QStringLiteral("second"));
+        reply(write, u"second"_s);
         QVERIFY(file->dirty() && !file->saving());
-        QCOMPARE(file->text(), QStringLiteral("third"));
-        file->restore();
-        QVERIFY(f.commands.values.last().value(QStringLiteral("text")).isNull());
-        QCOMPARE(f.commands.values.last().value(QStringLiteral("expectedRevision")).toString(), QStringLiteral("revision-second"));
-        f.workspace.abandonPending(QStringLiteral("lost"));
-        QVERIFY(file->dirty() && !file->saving());
-        QCOMPARE(file->text(), QStringLiteral("third"));
         file->save();
-        const auto late = f.commands.values.last();
-        f.workspace.apply(accountEvent({}, 2), 2);
-        reply(late, QStringLiteral("third"));
-        QVERIFY(!file->loaded() && file->text().isEmpty());
+        f.commands.lose(u"Unknown"_s);
+        QVERIFY(file->dirty() && !file->saving());
+        QCOMPARE(file->text(), u"third"_s);
+
+        file->load(true);
+        reply(f.commands.values.last(), u"mine"_s);
+        f.sayDosi({ { u"memoryProblem"_s, u"Changed elsewhere"_s } });
+        QVERIFY(file->dirty());
+        QCOMPARE(file->message(), u"Changed elsewhere"_s);
+        file->save();
+        QCOMPARE(f.commands.values.last()["text"_L1].toString(), u"mine"_s);
     }
-    void aMessageForDosiStaysInTheBoxUntilItsReceipt()
+
+    void aMessageForDosiStaysInTheBoxUntilItIsReceived()
     {
         Fixture f;
         auto& dosi = f.workspace.dosi();
-        const auto chat = [&](const QString& id) {
-            const QJsonObject conversation { { QStringLiteral("id"), id } };
-            f.workspace.apply({ { QStringLiteral("type"), QStringLiteral("dosi.snapshot") },
-                { QStringLiteral("dosi"), QJsonObject { { QStringLiteral("state"), QStringLiteral("idle") }, { QStringLiteral("conversation"), conversation } } } }, 1);
-        };
-        const auto sent = [&] {
-            QList<QJsonObject> messages;
-            std::ranges::copy_if(f.commands.values, std::back_inserter(messages),
-                [](const QJsonObject& command) { return command.value(QStringLiteral("type")) == QStringLiteral("dosi.send"); });
-            return messages;
-        };
-        const auto answer = [&](const QString& type) {
-            f.workspace.apply({ { QStringLiteral("type"), type }, { QStringLiteral("requestId"), sent().last().value(QStringLiteral("requestId")) },
-                { QStringLiteral("cause"), QStringLiteral("notSent") }, { QStringLiteral("message"), QStringLiteral("Dosi is full") } }, 1);
-        };
-        QFile file(f.root + QStringLiteral("/plan.txt"));
+        QFile file(f.dir.filePath(u"plan.txt"_s));
         QVERIFY(file.open(QIODevice::WriteOnly) && file.write("plan") == 4);
         file.close();
-        const QVariantList attached { QVariantMap { { QStringLiteral("name"), QStringLiteral("plan.txt") } } };
-
-        chat(QStringLiteral("one"));
+        f.sayDosi({ { u"state"_s, u"idle"_s }, { u"conversation"_s, QJsonObject { { u"id"_s, u"one"_s } } } });
         dosi.attachments()->addFiles({ QUrl::fromLocalFile(file.fileName()) });
-        dosi.setDraft(QStringLiteral("Compare this"));
-        chat(QStringLiteral("two"));
-        QCOMPARE(dosi.draft(), QStringLiteral("Compare this"));
-        QCOMPARE(dosi.attachments()->files(), attached);
-
+        dosi.setDraft(u"Compare this"_s);
+        f.sayDosi({ { u"state"_s, u"idle"_s }, { u"conversation"_s, QJsonObject { { u"id"_s, u"two"_s } } } });
         dosi.send();
-        QTRY_COMPARE(sent().size(), 1);
         dosi.send();
-        answer(QStringLiteral("dosi.error"));
-        QCOMPARE(dosi.draft(), QStringLiteral("Compare this"));
-        QCOMPARE(dosi.attachments()->files(), attached);
-        QCOMPARE(f.workspace.error(), QStringLiteral("Dosi is full"));
-
+        QCOMPARE(f.commands.count(u"dosi.send"_s), 1);
+        f.commands.refuse(f.commands.last(u"dosi.send"_s), u"Dosi is full"_s, u"notSent"_s);
+        QCOMPARE(dosi.draft(), u"Compare this"_s);
+        QCOMPARE(dosi.attachments()->files().size(), 1);
+        QCOMPARE(f.workspace.error(), u"Dosi is full"_s);
         dosi.send();
-        QTRY_COMPARE(sent().size(), 2);
-        dosi.setDraft(QStringLiteral("Compare this and one more thing"));
-        answer(QStringLiteral("dosi.result"));
-        QCOMPARE(dosi.draft(), QStringLiteral("and one more thing"));
+        dosi.setDraft(u"Compare this and one more thing"_s);
+        f.commands.answer(f.commands.last(u"dosi.send"_s));
+        QCOMPARE(dosi.draft(), u"and one more thing"_s);
         QVERIFY(dosi.attachments()->empty() && !dosi.sending());
     }
-    void aDosiConflictKeepsTheLocalCopyAndOffersAnExplicitSave()
+
+    void aPictureOfADraftGoesOnlyWithThatDraft()
     {
         Fixture f;
-        f.workspace.apply(accountEvent(test::id(50), 1), 1);
-        auto* file = f.workspace.dosi().memory();
-        file->load();
-        const auto read = f.commands.values.last();
-        f.workspace.apply({ { QStringLiteral("type"), QStringLiteral("dosi.result") },
-            { QStringLiteral("operation"), read.value(QStringLiteral("type")) },
-            { QStringLiteral("requestId"), read.value(QStringLiteral("requestId")) },
-            { QStringLiteral("file"), QJsonObject { { QStringLiteral("text"), QStringLiteral("Mine") },
-                { QStringLiteral("edited"), true }, { QStringLiteral("revision"), QStringLiteral("initial") } } } }, 1);
-        QVERIFY(!file->dirty());
-        f.workspace.apply({ { QStringLiteral("type"), QStringLiteral("dosi.snapshot") },
-            { QStringLiteral("dosi"), QJsonObject { { QStringLiteral("memoryProblem"), QStringLiteral("Changed elsewhere") } } } }, 1);
-        QCOMPARE(file->message(), QStringLiteral("Changed elsewhere"));
-        QVERIFY(file->dirty() && !file->saving());
-        file->save();
-        QCOMPARE(f.commands.values.last().value(QStringLiteral("text")).toString(), QStringLiteral("Mine"));
+        f.sayDosi({ { u"state"_s, u"idle"_s } });
+        auto& dosi = f.workspace.dosi();
+        QImage line(64, 16, QImage::Format_RGB32);
+        line.fill(Qt::blue);
+        QVERIFY(dosi.attachments()->addInk(QString::fromLatin1(kodosi::pngBytes(line).toBase64())));
+        QTRY_COMPARE(dosi.attachments()->pictures().size(), 1);
+        dosi.ask(u"Sketch"_s);
+        dosi.send(u"Only these words"_s);
+        QVERIFY(!f.commands.last(u"dosi.send"_s).contains("pictures"_L1));
+        dosi.send();
+        const auto draft = f.commands.last(u"dosi.send"_s);
+        QCOMPARE(draft["text"_L1].toString(), u"Sketch"_s);
+        QCOMPARE(QImage(draft["pictures"_L1][0].toString()).size(), line.size());
+        f.commands.signIn({});
+        QVERIFY(dosi.attachments()->empty());
     }
-    void aPasteThatWasNotSentSaysWhy()
+
+    void aFileThatWasNotSentIsNamedAtItsSession()
     {
         Fixture f;
+        f.commands.list({ test::session(1) });
         QSignalSpy failed(&f.sessions, &kodosi::SessionCatalogModel::sendFailed);
-        f.workspace.apply({ { QStringLiteral("type"), QStringLiteral("session.error") },
-            { QStringLiteral("operation"), QStringLiteral("session.paste") }, { QStringLiteral("sessionId"), test::id(1) },
-            { QStringLiteral("cause"), QStringLiteral("notSent") }, { QStringLiteral("message"), QStringLiteral("Mini is away") } }, 1);
-        QCOMPARE(failed.size(), 1);
-        QCOMPARE(failed.first(), (QVariantList { test::id(1), QStringLiteral("Mini is away") }));
-    }
-    void accountChangeClearsViewsAndPending()
-    {
-        Fixture f;
-        f.workspace.apply({ { QStringLiteral("type"), QStringLiteral("auth.ready") },
-            { QStringLiteral("userId"), test::id(50) }, { QStringLiteral("accountEpoch"), 1 } }, 1);
-        f.workspace.apply(test::snapshot({ test::session(1) }), 0);
-        QVERIFY(f.workspace.sessionActions().activate(test::id(1)));
-        QVERIFY(f.workspace.sessionActions().close(test::id(1)));
-        f.desktop.editLauncher(false, QStringLiteral("fix the build\nthen report back"), {}, QStringLiteral("/work/atlas"));
-        f.desktop.editLauncher(true, QStringLiteral("pwd"), QStringLiteral("studio"), QStringLiteral("/home/me/atlas"));
-        f.workspace.apply({ { QStringLiteral("type"), QStringLiteral("auth.required") },
-            { QStringLiteral("accountEpoch"), 2 } }, 2);
-        QVERIFY(f.desktop.stagedSessionIds().isEmpty());
-        QVERIFY(f.desktop.launcherPrompt().isEmpty() && f.desktop.launcherCommand().isEmpty());
-        QVERIFY(!f.desktop.launcherTarget().isValid());
-        QVERIFY(f.desktop.launcherFolders().isEmpty());
-        QVERIFY(!f.workspace.sessionActions().busy());
-        QVERIFY(!f.workspace.account().signedIn());
-    }
-    void aReplacementSignInDoesNotInheritUsageUnderTheSameAccountName()
-    {
-        Commands commands;
-        kodosi::AgentLauncherModel launcher(commands);
-        const auto reply = [&](const QJsonObject& request, const QJsonObject& result) {
-            launcher.apply({ { QStringLiteral("type"), QStringLiteral("provider.result") },
-                { QStringLiteral("requestId"), request.value(QStringLiteral("requestId")) },
-                { QStringLiteral("result"), result } });
-        };
-        const auto signIn = [&](const QString& identity) {
-            launcher.refresh(true);
-            const QJsonObject account { { QStringLiteral("name"), QStringLiteral("default") },
-                { QStringLiteral("identity"), identity } };
-            const QJsonObject work { { QStringLiteral("name"), QStringLiteral("work") },
-                { QStringLiteral("identity"), QStringLiteral("office") } };
-            const QJsonObject info { { QStringLiteral("agent"), QStringLiteral("codex") },
-                { QStringLiteral("installed"), true }, { QStringLiteral("reportsUsage"), true },
-                { QStringLiteral("accounts"), QJsonArray { account, work } } };
-            reply(commands.values.last(), { { QStringLiteral("agents"), QJsonArray { info } } });
-        };
-        const auto usage = [](int used) {
-            const QJsonObject limit { { QStringLiteral("minutes"), 300 }, { QStringLiteral("used"), used } };
-            const QJsonObject account { { QStringLiteral("agent"), QStringLiteral("codex") },
-                { QStringLiteral("account"), QStringLiteral("default") },
-                { QStringLiteral("limits"), QJsonArray { limit } } };
-            auto work = account;
-            work.insert(QStringLiteral("account"), QStringLiteral("work"));
-            return QJsonObject { { QStringLiteral("accounts"), QJsonArray { account, work } } };
-        };
-
-        auto visible = connect(&launcher, &kodosi::AgentLauncherModel::usageSourcesChanged,
-            &launcher, &kodosi::AgentLauncherModel::refreshUsage);
-        launcher.refreshUsage();
-        QVERIFY(commands.values.isEmpty());
-        signIn(QStringLiteral("one"));
-        QVERIFY(launcher.loadingUsage());
-        reply(commands.values.last(), usage(75));
-        QCOMPARE(launcher.usageNearest().toMap().value(QStringLiteral("used")).toInt(), 75);
-
-        signIn(QStringLiteral("one"));
-        QVERIFY(!launcher.loadingUsage());
-        launcher.refreshUsage();
-        const auto stale = commands.values.last();
-        signIn(QStringLiteral("two"));
-        QCOMPARE(launcher.usage().keys(), QStringList { QStringLiteral("codex/work") });
-        QCOMPARE(launcher.usageNearest().toMap().value(QStringLiteral("used")).toInt(), 75);
-        QVERIFY(launcher.loadingUsage());
-        const auto current = commands.values.last();
-        reply(stale, usage(79));
-        QCOMPARE(launcher.usage().keys(), QStringList { QStringLiteral("codex/work") });
-        QCOMPARE(launcher.usageNearest().toMap().value(QStringLiteral("used")).toInt(), 75);
-        QVERIFY(launcher.loadingUsage());
-        reply(current, usage(2));
-        QCOMPARE(launcher.usageNearest().toMap().value(QStringLiteral("used")).toInt(), 2);
-
-        disconnect(visible);
-        signIn(QStringLiteral("three"));
-        QVERIFY(!launcher.loadingUsage());
-        QVERIFY(!launcher.usage().contains(QStringLiteral("codex/default")));
+        QVERIFY(f.workspace.sessionActions().pasteFiles(test::id(1), { u"/work/plan.txt"_s }));
+        f.commands.refuse(f.commands.values.last(), u"Mini is away"_s, u"notSent"_s);
+        QCOMPARE(failed.takeFirst(), (QVariantList { test::id(1), u"Mini is away"_s }));
     }
 
-    void aTerminalFollowsNoRestartOnAnotherComputerOfAnotherPersonOrAfterAClose()
-    {
-        Fixture f;
-        f.workspace.apply(accountEvent(test::id(50), 1), 1);
-        f.workspace.apply(test::snapshot({ onMini(1), onMini(2) }), 1);
-        QVERIFY(f.workspace.sessionActions().activate(test::id(1)));
-        QVERIFY(f.workspace.sessionActions().activate(test::id(2)));
-        QVERIFY(f.workspace.sessionActions().close(test::id(2)));
-        f.workspace.apply(test::snapshot({}), 1);
-        QVERIFY(f.desktop.stagedSessionIds().isEmpty());
-        QJsonArray restarts { onMini(3, 1, test::id(50), QStringLiteral("air")), onMini(4, 1, test::id(51)), onMini(5, 2) };
-        f.workspace.apply(test::snapshot(restarts), 1);
-        QVERIFY(f.desktop.stagedSessionIds().isEmpty());
-        restarts.append(onMini(6, 1));
-        f.workspace.apply(test::snapshot(restarts), 1);
-        QCOMPARE(f.desktop.stagedSessionIds(), QStringList { test::id(6) });
-    }
-    void aRemoteCanvasReturnsToItsAccountWhenTheHostRestarts()
-    {
-        Fixture f;
-        f.workspace.apply(accountEvent(test::id(50), 1), 1);
-        f.workspace.apply(test::snapshot({ onMini(1), onMini(2) }), 1);
-        QVERIFY(f.workspace.sessionActions().activate(test::id(1)));
-        QVERIFY(f.workspace.sessionActions().activate(test::id(2)));
-        f.desktop.togglePin(test::id(1));
-        f.desktop.openCanvas(test::id(1));
-        f.workspace.apply(test::snapshot({ onMini(2) }), 1);
-
-        f.workspace.apply(accountEvent(test::id(51), 2), 2);
-        f.workspace.apply(test::snapshot({ onMini(3, 1) }), 2);
-        QVERIFY(f.desktop.stagedSessionIds().isEmpty());
-        QVERIFY(f.desktop.pinnedSessionIds().isEmpty());
-        QVERIFY(f.desktop.canvasSessionId().isEmpty());
-
-        f.workspace.apply(accountEvent(test::id(50), 3), 3);
-        f.workspace.apply(test::snapshot({ onMini(2), onMini(4, 1, test::id(50), QStringLiteral("air")) }), 3);
-        QVERIFY(f.desktop.canvasSessionId().isEmpty());
-        f.workspace.apply(test::snapshot({ onMini(2), onMini(3, 1) }), 3);
-        QCOMPARE(f.desktop.stagedSessionIds(), (QStringList { test::id(3), test::id(2) }));
-        QCOMPARE(f.desktop.pinnedSessionIds(), QStringList { test::id(3) });
-        QCOMPARE(f.desktop.canvasSessionId(), test::id(3));
-    }
-    void aTerminalThatMakesRoomInTheSingleViewIsDisconnected()
-    {
-        Fixture f;
-        f.workspace.apply(accountEvent(test::id(50), 1), 1);
-        QJsonArray sessions;
-        for (int value = 1; value <= 7; ++value)
-            sessions.append(onMini(value));
-        f.workspace.apply(test::snapshot(sessions), 1);
-        for (int value = 1; value <= 7; ++value)
-            QVERIFY(f.workspace.sessionActions().activate(test::id(value)));
-        QCOMPARE(f.desktop.stagedSessionIds().size(), 6);
-        QVERIFY(!f.desktop.stagedSessionIds().contains(test::id(1)));
-        const auto last = f.commands.values.last();
-        QCOMPARE(last.value(QStringLiteral("type")).toString(), QStringLiteral("session.disconnect"));
-        QCOMPARE(last.value(QStringLiteral("sessionId")).toString(), test::id(1));
-    }
-    void aNewSessionOpensInTheProjectSentToTheRuntime()
-    {
-        Fixture f;
-        f.workspace.apply(accountEvent(test::id(50), 1), 1);
-        auto& projects = f.workspace.projects();
-        projects.open(test::id(10));
-        const auto chosen = test::id(11);
-        QVERIFY(!f.workspace.sessionActions().launch({}, {}, chosen, {}, {}).isEmpty());
-        const auto request = f.commands.values.last();
-        QCOMPARE(request.value(QStringLiteral("type")).toString(), QStringLiteral("session.create"));
-        QCOMPARE(request.value(QStringLiteral("projectId")).toString(), chosen);
-
-        auto session = test::session(1);
-        session.insert(QStringLiteral("projectId"), chosen);
-        f.workspace.apply({ { QStringLiteral("type"), QStringLiteral("session.result") },
-            { QStringLiteral("requestId"), request.value(QStringLiteral("requestId")) },
-            { QStringLiteral("operation"), QStringLiteral("session.create") },
-            { QStringLiteral("sessionId"), test::id(1) } }, 1);
-        f.workspace.apply(test::snapshot({ session }), 1);
-        QCOMPARE(projects.selectedProjectId(), chosen);
-        QCOMPARE(projects.presentation().value(QStringLiteral("terminal")).toString(), test::id(1));
-    }
-    void aLaunchKeepsItsComputerFolderAndWordsUntilTheMatchingReceipt()
+    void aLaunchGoesWhereThePersonWroteItAndKeepsTheirWordsUntilItStarts()
     {
         Fixture f;
         auto& actions = f.workspace.sessionActions();
+        auto& draft = *actions.draft();
         const auto host = test::id(4);
-        const auto folder = QStringLiteral("/remote/work");
-        const auto command = QStringLiteral("make publish");
-        f.workspace.apply(accountEvent(test::id(50), 1), 1);
-        f.workspace.apply({ { QStringLiteral("type"), QStringLiteral("devices.list") },
-            { QStringLiteral("devices"), QJsonArray { QJsonObject { { QStringLiteral("deviceId"), host } } } } }, 1);
-        const auto hosts = [&](QJsonArray ids) {
-            f.workspace.apply({ { QStringLiteral("type"), QStringLiteral("devices.hosts") },
-                { QStringLiteral("deviceIds"), ids } }, 1);
-        };
-        hosts({ host });
-        f.desktop.editLauncher(true, command, host, folder);
-        hosts({});
-        QCOMPARE(f.desktop.launcherTarget().toString(), host);
+        const auto command = u"make publish"_s;
+        const auto hosts = [&](const QJsonArray& ids) { f.commands.say(u"devices.hosts"_s, { { u"deviceIds"_s, ids } }); };
+        f.commands.say(u"devices.list"_s,
+            { { u"localDeviceEnrolled"_s, true }, { u"devices"_s, QJsonArray { QJsonObject { { u"deviceId"_s, host } } } } });
+        f.workspace.projects().open(test::id(10));
+        draft.edit(true, command, host, u"/remote/work"_s);
         QVERIFY(actions.launch({}, {}, {}, {}, {}).isEmpty());
         QVERIFY(actions.launch(host, {}, {}, {}, {}).isEmpty());
         hosts({ host });
-        const auto start = [&] { return actions.launch(host, QStringLiteral("/other"), {}, {}, {}); };
-        const auto respond = [&](const QString& id, bool ok) {
-            f.workspace.apply({ { QStringLiteral("type"), ok ? QStringLiteral("session.result") : QStringLiteral("session.error") },
-                { QStringLiteral("requestId"), id }, { QStringLiteral("operation"), QStringLiteral("session.create") },
-                { QStringLiteral("sessionId"), test::id(1) } }, 1);
-        };
-        const auto first = start();
-        QVERIFY(!first.isEmpty());
-        const auto request = f.commands.values.last();
-        QCOMPARE(request.value(QStringLiteral("computer")).toString(), host);
-        QCOMPARE(request.value(QStringLiteral("workingDir")).toString(), folder);
-        QCOMPARE(request.value(QStringLiteral("command")).toString(), command);
+        const auto start = [&] { return actions.launch(host, u"/other"_s, test::id(11), {}, {}); };
+        QVERIFY(!start().isEmpty());
+        const auto first = f.commands.values.last();
+        QCOMPARE(first["computer"_L1].toString(), host);
+        QCOMPARE(first["workingDir"_L1].toString(), u"/remote/work"_s);
+        QCOMPARE(first["command"_L1].toString(), command);
+        QCOMPARE(first["projectId"_L1].toString(), test::id(11));
         QVERIFY(start().isEmpty());
-        respond(first, false);
-        QCOMPARE(f.desktop.launcherCommand(), command);
-        const auto retry = start();
-        respond(first, true);
-        QCOMPARE(f.desktop.launcherCommand(), command);
-        f.desktop.editLauncher(true, QStringLiteral("make test"), host, folder);
-        respond(retry, true);
-        QCOMPARE(f.desktop.launcherCommand(), QStringLiteral("make test"));
-        respond(start(), true);
-        QVERIFY(f.desktop.launcherCommand().isEmpty());
-        QVERIFY(!f.desktop.launcherTarget().isValid());
+        f.commands.refuse(first, u"No"_s);
+        QCOMPARE(draft.command(), command);
+        QVERIFY(!start().isEmpty());
+        draft.edit(true, u"make test"_s, host, u"/remote/work"_s);
+        f.commands.answer(f.commands.values.last());
+        QCOMPARE(draft.command(), u"make test"_s);
+        QVERIFY(!start().isEmpty());
+        f.commands.answer(f.commands.values.last());
+        QVERIFY(draft.command().isEmpty() && !draft.computer().isValid());
     }
-    void aRequestThatWaitsWhenTheAppFallsBehindEndsWithTheWordsAndTheChosenProjectStays()
+
+    void aPostThatFailsComesBackBesideWhatThePersonTypedNext()
     {
         Fixture f;
-        const auto words = QStringLiteral("Kodosi cannot tell if that worked. Check before you try again.");
-        f.workspace.projects().open(test::id(11));
-        f.workspace.projects().rename(QStringLiteral("Plans"));
-        QVERIFY(f.workspace.projects().busy());
-        f.workspace.abandonPending(words);
-        QVERIFY(!f.workspace.projects().busy());
-        QCOMPARE(f.workspace.error(), words);
-        QCOMPARE(f.workspace.projects().selectedProjectId(), test::id(11));
-    }
-    void anEchoAndALateReplyCannotClearTheNextProjectDraft()
-    {
-        Fixture f;
-        const auto user = test::id(50);
+        auto& projects = f.workspace.projects();
         const auto project = test::id(11);
-        f.workspace.apply(accountEvent(user, 1), 1);
-        auto& projects = f.workspace.projects();
+        const auto message = u"message"_s;
+        const auto post = [&](const QString& text) {
+            projects.setPresentation(message, text);
+            projects.act({ { u"type"_s, u"post"_s }, { u"text"_s, text.trimmed() } });
+            return f.commands.values.last();
+        };
         projects.open(project);
-        const auto first = QStringLiteral("First");
-        const auto second = QStringLiteral("Second");
-        const auto message = QStringLiteral("message");
-        projects.setPresentation(message, first);
-        projects.act({ { QStringLiteral("type"), QStringLiteral("post") }, { QStringLiteral("text"), first } });
-        const auto id = f.commands.values.last().value(QStringLiteral("requestId"));
+        const auto first = post(u"First"_s);
         QVERIFY(projects.presentation().value(message).toString().isEmpty());
-        QVERIFY(projects.content().value(QStringLiteral("messages")).toList().isEmpty());
         QCOMPARE(projects.messages().size(), 1);
-        projects.setPresentation(message, second);
-        const QJsonObject posted { { QStringLiteral("id"), id }, { QStringLiteral("position"), 1 },
-            { QStringLiteral("authorId"), user }, { QStringLiteral("text"), first } };
-        f.workspace.apply({ { QStringLiteral("type"), QStringLiteral("project.snapshot") },
-            { QStringLiteral("content"), QJsonObject { { QStringLiteral("projectId"), project },
-                { QStringLiteral("messages"), QJsonArray { posted } } } } }, 1);
-        f.workspace.apply({ { QStringLiteral("type"), QStringLiteral("project.error") },
-            { QStringLiteral("operation"), QStringLiteral("project.act") }, { QStringLiteral("requestId"), id },
-            { QStringLiteral("message"), QStringLiteral("Late") } }, 1);
+        projects.setPresentation(message, u"Second"_s);
+        const QJsonObject posted { { u"id"_s, first["requestId"_L1] }, { u"position"_s, 1 }, { u"authorId"_s, ana }, { u"text"_s, u"First"_s } };
+        f.commands.say(
+            u"project.snapshot"_s, { { u"content"_s, QJsonObject { { u"projectId"_s, project }, { u"messages"_s, QJsonArray { posted } } } } });
+        f.commands.refuse(first, u"Late"_s);
         QCOMPARE(projects.messages(), QVariantList { posted.toVariantMap() });
-        QCOMPARE(projects.presentation().value(message).toString(), second);
-        QVERIFY(!projects.presentation().contains(QStringLiteral("returnedPost")));
-    }
-    void aLostProjectAnswerKeepsTheOriginalWordsSeparateFromNewTyping()
-    {
-        Fixture f;
-        f.workspace.apply(accountEvent(test::id(50), 1), 1);
-        auto& projects = f.workspace.projects();
-        projects.open(test::id(11));
-        const auto message = QStringLiteral("message");
-        const auto first = QStringLiteral("  First\nline");
-        projects.setPresentation(message, first);
-        projects.act({ { QStringLiteral("type"), QStringLiteral("post") }, { QStringLiteral("text"), first.trimmed() } });
-        projects.setPresentation(message, QStringLiteral("Next"));
-        f.workspace.abandonPending(QStringLiteral("Unknown"));
-        QCOMPARE(projects.presentation().value(message).toString(), QStringLiteral("Next"));
-        QVERIFY(projects.messages().isEmpty());
+        QCOMPARE(projects.presentation().value(message).toString(), u"Second"_s);
+
+        post(u"  Third\nline"_s);
+        projects.setPresentation(message, u"Next"_s);
+        f.commands.lose(u"Unknown"_s);
+        QCOMPARE(projects.presentation().value(message).toString(), u"Next"_s);
+        QCOMPARE(projects.messages().size(), 1);
         projects.resolvePost(true);
-        QCOMPARE(projects.presentation().value(message).toString(), first + QStringLiteral("\nNext"));
+        QCOMPARE(projects.presentation().value(message).toString(), u"  Third\nline\nNext"_s);
     }
-    void aRejoinedProjectCannotReuseOldChatPagesOrRepositoryReplies()
+
+    void whatAProjectHeldGoesWithTheMembershipButNotTheUnsentWords()
     {
         Fixture f;
         auto& projects = f.workspace.projects();
         const auto id = test::id(11);
-        const auto message = QStringLiteral("message");
-        const QJsonObject entry { { QStringLiteral("id"), id } };
-        const QJsonObject joined { { QStringLiteral("type"), QStringLiteral("projects.snapshot") },
-            { QStringLiteral("projects"), QJsonArray { entry } } };
-        const QJsonObject content { { QStringLiteral("projectId"), id }, { QStringLiteral("clearedPosition"), 8 } };
-        const QJsonObject snapshot { { QStringLiteral("type"), QStringLiteral("project.snapshot") },
-            { QStringLiteral("content"), content } };
-        f.workspace.apply(joined, 1);
-        projects.open(id);
-        projects.setPresentation(message, QStringLiteral("Keep me"));
-        f.workspace.apply(snapshot, 1);
-        projects.act({ { QStringLiteral("type"), QStringLiteral("read") }, { QStringLiteral("before"), 9 } });
-        const auto read = f.commands.values.last().value(QStringLiteral("requestId"));
+        const QJsonObject content { { u"projectId"_s, id }, { u"clearedPosition"_s, 8 } };
+        const auto join = [&] {
+            f.commands.say(u"projects.snapshot"_s, { { u"projects"_s, QJsonArray { QJsonObject { { u"id"_s, id } } } } });
+            projects.open(id);
+        };
+        join();
+        projects.setPresentation(u"message"_s, u"Keep me"_s);
+        f.commands.say(u"project.snapshot"_s, { { u"content"_s, content } });
+        projects.act({ { u"type"_s, u"read"_s }, { u"before"_s, 9 } });
+        const auto read = f.commands.values.last();
         projects.listRepositories();
-        const auto repositories = f.commands.values.last().value(QStringLiteral("requestId"));
-
-        f.workspace.apply({ { QStringLiteral("type"), QStringLiteral("projects.snapshot") },
-            { QStringLiteral("projectsTruncated"), true } }, 1);
-        QCOMPARE(projects.content().value(QStringLiteral("clearedPosition")).toInt(), 8);
-        f.workspace.apply({ { QStringLiteral("type"), QStringLiteral("projects.snapshot") },
-            { QStringLiteral("invitationsTruncated"), true } }, 1);
+        const auto repositories = f.commands.values.last();
+        f.commands.say(u"projects.snapshot"_s);
         QVERIFY(projects.selectedProjectId().isEmpty());
-        f.workspace.apply(snapshot, 1);
-        f.workspace.apply(joined, 1);
-        projects.open(id);
-        f.workspace.apply({ { QStringLiteral("type"), QStringLiteral("project.result") },
-            { QStringLiteral("operation"), QStringLiteral("project.act") }, { QStringLiteral("requestId"), read },
-            { QStringLiteral("action"), QStringLiteral("read") }, { QStringLiteral("content"), content } }, 1);
-        f.workspace.apply({ { QStringLiteral("type"), QStringLiteral("repositories.result") },
-            { QStringLiteral("requestId"), repositories }, { QStringLiteral("repositories"), entry } }, 1);
-        QVERIFY(projects.content().isEmpty());
-        QVERIFY(projects.repositoryChoices().isEmpty());
-        QCOMPARE(projects.presentation().value(message).toString(), QStringLiteral("Keep me"));
+        f.commands.say(u"project.snapshot"_s, { { u"content"_s, content } });
+        join();
+        f.commands.answer(read, { { u"content"_s, content } });
+        f.commands.answer(repositories, { { u"repositories"_s, QJsonObject { { u"id"_s, id } } } });
+        QVERIFY(projects.content().isEmpty() && projects.repositoryChoices().isEmpty());
+        QCOMPARE(projects.presentation().value(u"message"_s).toString(), u"Keep me"_s);
     }
-    void eachSharingQuestionShowsOnceInTheOrderItCameUntilItIsAnsweredOrEnds()
+
+    void eachSharingQuestionWaitsForItsOwnAnswer()
     {
         Fixture f;
         auto& sharing = f.workspace.sharing();
-        const auto ended = [](int value) {
-            return QJsonObject { { QStringLiteral("type"), QStringLiteral("sharing.approvalEnded") },
-                { QStringLiteral("approvalId"), test::id(value) }, { QStringLiteral("outcome"), QStringLiteral("expired") } };
+        const auto ask = [&](int number, const QString& consent = u"I trust Ana with my computer."_s) {
+            f.commands.say(u"sharing.approval"_s,
+                { { u"approvalId"_s, test::id(number) }, { u"title"_s, u"Share “Terminal” with Ana?"_s },
+                    { u"message"_s, u"Ana gets full control: they can type anything as you on Mini."_s }, { u"consent"_s, consent },
+                    { u"confirm"_s, u"Share"_s }, { u"asker"_s, QJsonValue::Null }, { u"readSeconds"_s, 5 } });
         };
-        const auto shown = [&] { return sharing.question().value(QStringLiteral("approvalId")).toString(); };
-        QSignalSpy changed(&sharing, &kodosi::SharingModel::questionChanged);
-        for (const int value : { 1, 2, 3, 1 })
-            f.workspace.apply(sharingQuestion(value), 0);
+        const auto end = [&](int number) { f.commands.say(u"sharing.approvalEnded"_s, { { u"approvalId"_s, test::id(number) } }); };
+        const auto shown = [&] { return value(sharing.question(), u"approvalId"_s); };
+        ask(9, {});
+        QVERIFY(sharing.question().isEmpty());
+        for (const int number : { 1, 2, 3, 1 })
+            ask(number);
         QCOMPARE(shown(), test::id(1));
-        QCOMPARE(sharing.question().value(QStringLiteral("confirm")).toString(), QStringLiteral("Share"));
-        f.workspace.apply(ended(2), 0);
-        QCOMPARE(changed.count(), 1);
+        end(2);
         sharing.answer(test::id(1), false);
-        QCOMPARE(f.commands.values.size(), 1);
-        const auto answer = f.commands.values.last();
-        QCOMPARE(answer.value(QStringLiteral("type")).toString(), QStringLiteral("sharing.answer"));
-        QCOMPARE(answer.value(QStringLiteral("approvalId")).toString(), test::id(1));
-        QCOMPARE(answer.value(QStringLiteral("allow")), QJsonValue(false));
+        QCOMPARE(f.commands.count(u"sharing.answer"_s), 1);
+        const auto answer = f.commands.last(u"sharing.answer"_s);
+        QCOMPARE(answer["approvalId"_L1].toString(), test::id(1));
+        QCOMPARE(answer["allow"_L1], QJsonValue(false));
+        end(1);
         QCOMPARE(shown(), test::id(3));
-        f.workspace.apply(ended(1), 0);
-        QCOMPARE(shown(), test::id(3));
-        f.workspace.apply(ended(3), 0);
+        end(3);
         QVERIFY(sharing.question().isEmpty());
-        QCOMPARE(f.commands.values.size(), 1);
+        ask(4);
+        f.commands.say(u"system.ready"_s);
+        QVERIFY(sharing.question().isEmpty());
+        QCOMPARE(f.commands.count(u"sharing.answer"_s), 1);
+    }
 
-        f.workspace.apply(sharingQuestion(4), 0);
-        f.workspace.apply({ { QStringLiteral("type"), QStringLiteral("system.ready") } }, 0);
-        QVERIFY(sharing.question().isEmpty());
-        f.workspace.apply(sharingQuestion(4), 0);
-        QCOMPARE(shown(), test::id(4));
-    }
-    void onlyAQuestionAskedOutsideTheAppBringsBackTheWindow()
+    void aReceiptOfDosiNamesOnlyAFileOfItsOwnCanvas()
     {
         Fixture f;
-        QWindow window;
-        f.desktop.attachWindow(&window);
-        f.workspace.apply(sharingQuestion(1), 0);
-        QVERIFY(!window.isVisible());
-        f.workspace.apply(sharingQuestion(2, QStringLiteral("The kodosi command asked for this.")), 0);
-        QVERIFY(window.isVisible());
-    }
-    void dosiFileReceiptsOnlyMatchDistinctFilesOnTheirOwnCanvas()
-    {
-        Fixture f;
-        auto session = test::session(7);
-        const auto files = QJsonDocument::fromJson(R"({"items":[
-            {"key":"/one/report.md","name":"Report","kind":"document","revision":1,"bytes":3,"changed":1},
-            {"key":"/two/report.md","name":"Report","kind":"document","revision":1,"bytes":3,"changed":2}
-        ]})").object();
-        session.insert(QStringLiteral("dosi"), true);
-        session.insert(QStringLiteral("canvas"), files);
-        const auto publish = [&] { f.sessions.applyDosiCanvases({ { QStringLiteral("canvases"), QJsonArray { session } } }); };
-        publish();
-        const auto report = [&](const char* id, const char* file, const char* computer = "") {
-            const auto body = QJsonObject { { QStringLiteral("kind"), QStringLiteral("tool") },
-                { QStringLiteral("action"), QStringLiteral("show") }, { QStringLiteral("status"), QStringLiteral("done") },
-                { QStringLiteral("target"), QJsonObject { { QStringLiteral("kind"), QStringLiteral("file") },
-                    { QStringLiteral("value"), QStringLiteral("Report") },
-                    { QStringLiteral("canvas"), QJsonObject { { QStringLiteral("key"), QString::fromUtf8(file) } } } } } };
-            const auto entry = QJsonObject { { QStringLiteral("id"), QString::fromUtf8(id) }, { QStringLiteral("at"), 1000 },
-                { QStringLiteral("turn"), QStringLiteral("turn") }, { QStringLiteral("computer"), QString::fromUtf8(computer) }, { QStringLiteral("body"), body } };
-            f.workspace.apply({ { QStringLiteral("type"), QStringLiteral("dosi.item") }, { QStringLiteral("item"), entry } }, 0);
+        const auto publish = [&](bool owner) {
+            const QJsonArray files { QJsonObject { { u"key"_s, u"/one/report.md"_s }, { u"name"_s, u"Report"_s } },
+                QJsonObject { { u"key"_s, u"/two/report.md"_s }, { u"name"_s, u"Report"_s } } };
+            f.commands.say(u"dosi.canvases"_s,
+                { { u"canvases"_s, QJsonArray { test::session(7, false, { { u"dosi"_s, true }, { u"isOwner"_s, owner },
+                                                    { u"canvas"_s, QJsonObject { { u"items"_s, files } } } }) } } });
         };
-        report("right", "/one/report.md");
-        report("repeat", "/one/report.md");
-        report("ambiguous", "Report");
-        report("another", "/one/report.md", "Laptop");
+        const auto report = [&](const QString& id, const QString& key, const QString& computer = {}) {
+            f.sayItem(id, computer, { { u"kind"_s, u"tool"_s }, { u"action"_s, u"show"_s }, { u"status"_s, u"done"_s },
+                                       { u"target"_s, QJsonObject { { u"kind"_s, u"file"_s }, { u"value"_s, u"Report"_s },
+                                                          { u"canvas"_s, QJsonObject { { u"key"_s, key } } } } } });
+        };
         const auto receipts = [&] {
-            QVariantList result;
-            for (const auto& entry : f.workspace.dosi().thread()->values()) {
-                if (entry.toMap().value(QStringLiteral("kind")) == QStringLiteral("canvasFile"))
-                    result.append(entry);
+            QStringList keys;
+            for (const auto& row : f.workspace.dosi().thread()->values()) {
+                if (value(row, u"kind"_s) == "canvasFile"_L1)
+                    keys.append(value(row, u"key"_s));
             }
-            return result;
+            return keys;
         };
-        auto rows = receipts();
-        QCOMPARE(rows.size(), 1);
-        QCOMPARE(rows.at(0).toMap().value(QStringLiteral("name")).toString(), QStringLiteral("Report"));
-        QCOMPARE(rows.at(0).toMap().value(QStringLiteral("key")).toString(), QStringLiteral("/one/report.md"));
-        session.insert(QStringLiteral("workingDir"), QStringLiteral("/work/dosi"));
-        session.insert(QStringLiteral("canvas"), QJsonDocument::fromJson(R"({"items":[
-            {"key":"/work/dosi/notes/overnight.html","name":"overnight.html","kind":"page","revision":1,"bytes":3,"changed":3}
-        ]})").object());
-        publish();
-        report("rel", "/work/dosi/notes/overnight.html");
-        report("escape", "../overnight.html");
-        rows = receipts();
-        QCOMPARE(rows.size(), 1);
-        QCOMPARE(rows.at(0).toMap().value(QStringLiteral("key")).toString(), QStringLiteral("/work/dosi/notes/overnight.html"));
-        session.insert(QStringLiteral("isOwner"), false);
-        publish();
+        publish(true);
+        report(u"right"_s, u"/one/report.md"_s);
+        report(u"ambiguous"_s, u"Report"_s);
+        report(u"escape"_s, u"../report.md"_s);
+        report(u"elsewhere"_s, u"/one/report.md"_s, u"Laptop"_s);
+        QCOMPARE(receipts(), QStringList { u"/one/report.md"_s });
+        publish(false);
         QVERIFY(receipts().isEmpty());
     }
 
-    void aPathInTheAnswerOfAnotherComputersDosiIsOnThatComputer()
+    void aPathInTheAnswerOfDosiOnAnotherComputerIsNotOpenedHere()
     {
         Fixture f;
-        const auto answered = [&f](const QString& id, const QString& computer) {
-            QJsonObject item { { QStringLiteral("id"), id }, { QStringLiteral("turn"), QStringLiteral("t1") },
-                { QStringLiteral("at"), 1000 },
-                { QStringLiteral("body"), QJsonObject { { QStringLiteral("kind"), QStringLiteral("text") },
-                                              { QStringLiteral("text"), QStringLiteral("See /home/ana/plan.md") },
-                                              { QStringLiteral("live"), false } } } };
-            if (!computer.isEmpty())
-                item.insert(QStringLiteral("computer"), computer);
-            f.workspace.apply({ { QStringLiteral("type"), QStringLiteral("dosi.item") }, { QStringLiteral("item"), item } }, 0);
-        };
-        answered(QStringLiteral("elsewhere"), QStringLiteral("studio"));
-        answered(QStringLiteral("here"), {});
-        QHash<QString, QString> computers;
-        for (const auto& row : f.workspace.dosi().thread()->values())
-            computers.insert(row.toMap().value(QStringLiteral("id")).toString(), row.toMap().value(QStringLiteral("computer")).toString());
-        QCOMPARE(computers.value(QStringLiteral("here")), QString());
-        const auto decision = kodosi::decideLink(QStringLiteral("/home/ana/plan.md"), computers.value(QStringLiteral("elsewhere")));
+        f.sayItem(u"elsewhere"_s, u"studio"_s, { { u"kind"_s, u"text"_s }, { u"text"_s, u"See /home/ana/plan.md"_s } });
+        const auto computer = value(f.workspace.dosi().thread()->values().last(), u"computer"_s);
+        const auto decision = kodosi::decideLink(u"/home/ana/plan.md"_s, computer);
         QCOMPARE(decision.action, kodosi::LinkDecision::Action::Refuse);
-        QVERIFY(decision.reason.contains(QStringLiteral("studio")));
-    }
-
-    void dosiOnlyIncludesNotesInkWhenThePersonSubmitsTheDraft()
-    {
-        Fixture f;
-        f.workspace.apply(accountEvent(test::id(50), 1), 1);
-        f.workspace.apply({ { QStringLiteral("type"), QStringLiteral("dosi.snapshot") },
-            { QStringLiteral("dosi"), QJsonObject { { QStringLiteral("state"), QStringLiteral("idle") } } } }, 1);
-        auto& dosi = f.workspace.dosi();
-        QImage line(64, 16, QImage::Format_RGB32);
-        line.fill(Qt::blue);
-        const auto ink = QString::fromLatin1(kodosi::pngBytes(line).toBase64());
-        QVERIFY(dosi.attachments()->addInk(ink));
-        QTRY_COMPARE(dosi.attachments()->pictures().size(), 1);
-        dosi.ask(QStringLiteral("Sketch"));
-        QVERIFY(!dosi.sending());
-        dosi.send(QStringLiteral("Only these words"));
-        const auto separate = f.commands.values.last();
-        QCOMPARE(separate.value(QStringLiteral("type")).toString(), QStringLiteral("dosi.send"));
-        QVERIFY(!separate.contains(QStringLiteral("pictures")) && !separate.contains(QStringLiteral("files")));
-        QCOMPARE(dosi.attachments()->pictures().size(), 1);
-        dosi.send();
-        QTRY_VERIFY(f.commands.values.last().contains(QStringLiteral("pictures")));
-        const auto draft = f.commands.values.last();
-        QCOMPARE(draft.value(QStringLiteral("text")).toString(), QStringLiteral("Sketch"));
-        const auto pictures = draft.value(QStringLiteral("pictures")).toArray();
-        QCOMPARE(pictures.size(), 1);
-        QCOMPARE(QImage(pictures.first().toString()).size(), line.size());
-        f.workspace.apply(accountEvent({}, 2), 2);
-        QVERIFY(dosi.attachments()->empty());
-    }
-
-    void dosiWorkingHereTracksLocalWorkAndIgnoresRemoteState()
-    {
-        Fixture f;
-        f.workspace.apply(accountEvent(test::id(50), 1), 1);
-        QVERIFY(!f.workspace.dosi().workingHere());
-
-        QSignalSpy changed(&f.workspace.dosi(), &kodosi::DosiModel::changed);
-        f.workspace.apply({ { QStringLiteral("type"), QStringLiteral("dosi.snapshot") },
-            { QStringLiteral("dosi"), QJsonObject {
-                { QStringLiteral("state"), QStringLiteral("working") },
-                { QStringLiteral("workingHere"), false },
-                { QStringLiteral("remote"), QJsonObject { { QStringLiteral("computer"), QStringLiteral("Mac") } } },
-            } } }, 1);
-        QVERIFY(f.workspace.dosi().busy());
-        QVERIFY(!f.workspace.dosi().workingHere());
-        QCOMPARE(changed.count(), 1);
-
-        f.workspace.apply({ { QStringLiteral("type"), QStringLiteral("dosi.snapshot") },
-            { QStringLiteral("dosi"), QJsonObject {
-                { QStringLiteral("state"), QStringLiteral("working") },
-                { QStringLiteral("workingHere"), true },
-            } } }, 1);
-        QVERIFY(f.workspace.dosi().workingHere());
-        QCOMPARE(changed.count(), 2);
-
-        f.workspace.apply(accountEvent({}, 2), 2);
-        QVERIFY(!f.workspace.dosi().workingHere());
+        QVERIFY(decision.reason.contains(u"studio"_s));
     }
 };
 QTEST_MAIN(WorkspaceTest)

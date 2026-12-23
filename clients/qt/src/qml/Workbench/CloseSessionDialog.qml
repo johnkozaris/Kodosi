@@ -4,8 +4,6 @@ import QtQuick.Controls.Basic
 import Kodosi.Models 1.0 as Models
 
 KDialog {
-    id: root
-
     property string sessionId: ""
     property string sessionName: ""
 
@@ -33,7 +31,7 @@ KDialog {
         width: 340
         text: qsTr("Its programs stop.")
         color: KodosiTheme.inkMuted
-        wrapMode: Text.WordWrap
+        wraps: true
     }
     OfflineSessionDialog {
         id: offline

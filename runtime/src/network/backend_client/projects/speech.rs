@@ -1,8 +1,10 @@
 use super::{
-    BackendClient, CachedProject, Credentials, Error, Hidden, Lookups, Payload, ProjectCache,
-    Result, Uuid, invalid,
+    BackendClient, CachedProject, Error, Hidden, Lookups, Payload, ProjectCache, Result, Uuid,
+    invalid, kept,
 };
-use crate::{identity::recovery::is_recovery_device, speech::Settings};
+use crate::{
+    identity::recovery::is_recovery_device, protocol::PROJECT_ITEM_BYTES, speech::Settings,
+};
 
 #[derive(Default, serde::Deserialize, serde::Serialize)]
 struct SpeechPin {
@@ -11,16 +13,12 @@ struct SpeechPin {
 }
 
 impl ProjectCache {
-    pub(super) fn check_speech(
-        &self,
-        credentials: &Credentials,
-        project: Uuid,
-    ) -> Result<&CachedProject> {
-        let cached = self.alone(credentials, project, Hidden::Speech)?;
+    pub(super) fn check_speech(&self, project: Uuid) -> Result<&CachedProject> {
+        let cached = self.alone(project, Hidden::Speech)?;
         if self.hides(project) != Some(Hidden::Speech)
             || cached.states.values().any(|entry| {
                 !entry.state.no_recovery
-                    || entry.state.members.keys().ne([&credentials.user_id])
+                    || entry.state.members.keys().ne([&self.user])
                     || is_recovery_device(&entry.state.device_id)
                     || entry
                         .state
@@ -44,11 +42,7 @@ impl BackendClient {
             .data_root
             .join("network")
             .join(format!("{project}.speech-version"));
-        let prior: SpeechPin = match std::fs::read(&path) {
-            Ok(bytes) => serde_json::from_slice(&bytes)?,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => SpeechPin::default(),
-            Err(e) => return Err(e.into()),
-        };
+        let prior: SpeechPin = kept(&path, 1024)?;
         if version < prior.version {
             return Err(Error::Stale);
         }
@@ -62,22 +56,18 @@ impl BackendClient {
 
     pub(crate) async fn speech_read(&self, account: Uuid) -> Result<(u64, Settings)> {
         let credentials = self.enrolled_credentials(account)?;
-        let Some(project) = self
-            .inner
-            .projects
-            .lock()
-            .await
+        let hidden = credentials
+            .projects()
+            .await?
             .hidden
             .get(&Hidden::Speech)
-            .copied()
-        else {
-            return Err(Error::Stale);
-        };
+            .copied();
+        let project = hidden.ok_or(Error::Stale)?;
         let page = self
             .read_page(&credentials, project, "kind=task&limit=1&after=0")
             .await?;
-        let cache = self.inner.projects.lock().await;
-        let cached = cache.check_speech(&credentials, project)?;
+        let cache = credentials.projects().await?;
+        let cached = cache.check_speech(project)?;
         let (version, mut settings) = match page.items.as_slice() {
             [] if !page.has_more && page.sequence == 0 => (0, Settings::default()),
             [item]
@@ -93,12 +83,7 @@ impl BackendClient {
                 if !cached.states.contains_key(&item.key_version) {
                     return Err(Error::Stale);
                 }
-                let (entry, content, len) = Self::verify_project_content(
-                    cached,
-                    project,
-                    item,
-                    crate::protocol::PROJECT_ITEM_BYTES,
-                )?;
+                let (entry, content, len) = cached.verify(project, item, PROJECT_ITEM_BYTES)?;
                 let settings = if !cached.keys.contains_key(&entry.state.epoch)
                     && cached.history_lost(entry.state.epoch)
                 {
@@ -139,24 +124,23 @@ impl BackendClient {
     ) -> Result<()> {
         let credentials = self.enrolled_credentials(account)?;
         if !settings.enabled && revision > 0 {
-            let cache = self.inner.projects.lock().await;
-            cache.current(&credentials)?;
+            let _cache = credentials.projects().await?;
             let project = self
                 .pinned_hidden(&credentials, Hidden::Speech)?
                 .ok_or(Error::Stale)?;
             self.pin_speech_version(project, revision, true)?;
         }
         let project = self.own_hidden(&credentials, Hidden::Speech).await?;
-        self.refresh_project_keys(&credentials, project, true, &mut Lookups::default())
+        self.refresh_project_keys(&credentials, project, Some(&mut Lookups::default()))
             .await?;
-        self.check_credentials(&credentials)?;
+        credentials.check()?;
         let payload = Payload::Speech {
             settings: settings.clone(),
         };
-        self.project_write(&credentials, project, project, "task", revision, &payload)
+        self.project_write(&credentials, project, project, revision, &payload)
             .await?;
-        let cache = self.inner.projects.lock().await;
-        cache.check_speech(&credentials, project)?;
+        let cache = credentials.projects().await?;
+        cache.check_speech(project)?;
         let next = revision
             .checked_add(1)
             .ok_or_else(|| invalid("Invalid speech settings."))?;

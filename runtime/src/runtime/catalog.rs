@@ -1,6 +1,7 @@
-use std::time::Duration;
+use std::{borrow::Cow, time::Duration};
 
 use tokio::time::Instant;
+use uuid::Uuid;
 
 use super::{
     Runtime,
@@ -103,21 +104,23 @@ impl Listing {
 }
 
 impl Runtime {
-    pub(super) fn catalog(&self) -> std::sync::MutexGuard<'_, Catalog> {
-        self.catalog
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    pub(super) fn session_entries(&self) -> impl Iterator<Item = Cow<'_, SessionEntry>> {
+        let remotes = self.remotes.values().filter(|remote| !remote.listed.dosi);
+        remotes
+            .map(|remote| Cow::Owned(self.remote_entry(remote)))
+            .chain(self.local_entries().map(Cow::Borrowed))
     }
 
-    pub(super) fn session_entries(&self) -> impl Iterator<Item = &SessionEntry> {
-        let entries = self.remotes.values().filter(|entry| !entry.dosi);
-        #[cfg(feature = "host")]
-        let entries = entries.chain(self.local.values().map(|local| &local.entry));
-        entries
+    pub(super) fn entry(&self, id: Uuid) -> Option<Cow<'_, SessionEntry>> {
+        let remote = || {
+            let remote = self.remotes.get(&id)?;
+            Some(Cow::Owned(self.remote_entry(remote)))
+        };
+        self.local_entry(id).map(Cow::Borrowed).or_else(remote)
     }
 
     pub(super) fn entries(&self) -> Vec<SessionEntry> {
-        let mut entries: Vec<_> = self.session_entries().cloned().collect();
+        let mut entries: Vec<_> = self.session_entries().map(Cow::into_owned).collect();
         entries.sort_by(|left, right| left.id.cmp(&right.id));
         self.order.sort(self.scope.user.as_deref(), &mut entries);
         for entry in &mut entries {
@@ -130,11 +133,7 @@ impl Runtime {
     }
 
     pub(super) fn publish_catalog(&mut self) {
-        #[cfg(feature = "host")]
-        {
-            self.check_meeting_target();
-            self.prune_mentions();
-        }
+        self.before_listing();
         let mut entries = self.entries();
         let watched = self.watched();
         let now = tokio::time::Instant::now();
@@ -161,20 +160,7 @@ impl Runtime {
         if self.order.follow(self.scope.user.as_deref(), &entries) {
             self.order.sort(self.scope.user.as_deref(), &mut entries);
         }
-        #[cfg(feature = "host")]
-        for local in self.local.values() {
-            local.tell_canvas_who_shares();
-        }
-        #[cfg(feature = "host")]
-        self.share_statuses();
-        #[cfg(feature = "host")]
-        self.follow_agents(&entries);
-        #[cfg(feature = "host")]
-        self.sessions_changed_for_restart();
-        #[cfg(feature = "host")]
-        self.tell_peers(&entries);
-        #[cfg(feature = "host")]
-        self.note_details(&self.session_details());
+        self.listed_here(&entries);
         let listing = self.listing(entries);
         self.send_list(|catalog, now| catalog.changed(listing, now));
         self.tell_dosi_canvases();
@@ -182,7 +168,7 @@ impl Runtime {
     }
 
     pub(super) fn publish_asked_catalog(&mut self) {
-        self.catalog().ask();
+        self.catalog.ask();
         self.dosi_canvases_told = None;
         self.publish_catalog();
     }

@@ -14,8 +14,6 @@ RowLayout {
     required property bool working
 
     spacing: 0
-    objectName: "signIn.progress"
-    Accessible.id: objectName
     Accessible.role: Accessible.ProgressBar
     Accessible.name: qsTr("Sign-in progress")
     Accessible.description: qsTr("%1 of 3 steps complete").arg(completed)
@@ -65,13 +63,11 @@ RowLayout {
                 color: node.reached ? KodosiTheme.accentInk : node.active ? KodosiTheme.ink : KodosiTheme.inkFaint
             }
         }
-        PlainLabel {
-            Layout.fillWidth: true
+        Caption {
             text: node.label
             color: node.reached || node.active ? KodosiTheme.ink : KodosiTheme.inkFaint
-            font.pixelSize: KodosiTheme.fontCaption
             horizontalAlignment: Text.AlignHCenter
-            wrapMode: Text.WordWrap
+            wraps: true
         }
     }
     component Line: Item {

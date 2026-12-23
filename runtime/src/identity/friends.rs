@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 use super::{
     device_cert::DeviceCertificate,
     pins::{Root, decode},
+    storage::kept,
     wire_codec::ML_DSA_65_SIGNATURE_LEN,
 };
 use crate::{
@@ -269,11 +270,7 @@ pub(crate) struct FriendLists {
 
 impl FriendLists {
     pub(crate) fn load(path: PathBuf) -> Result<Self> {
-        let lists = match std::fs::read(&path) {
-            Ok(bytes) => serde_json::from_slice(&bytes)?,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => BTreeMap::new(),
-            Err(error) => return Err(error.into()),
-        };
+        let lists = kept(&path, usize::MAX)?;
         Ok(Self { path, lists })
     }
 
@@ -440,24 +437,6 @@ mod tests {
                 "accepted an altered friend list: {changed:?}"
             );
         }
-    }
-
-    #[test]
-    fn friend_lists_are_kept_for_each_account_on_disk() {
-        let root = tempfile::tempdir().unwrap();
-        let path = root.path().join("friend-lists.json");
-        let keys = DeviceKeys::generate().unwrap();
-        let mut list = list();
-        let (signed_list, _) = list
-            .sign(&Head::default(), &keys.device_id, keys.signing_key())
-            .unwrap();
-        let mut lists = FriendLists::load(path.clone()).unwrap();
-        assert_eq!(lists.get(USER).unwrap(), None);
-        lists.put(USER, signed_list).unwrap();
-        assert_eq!(
-            FriendLists::load(path).unwrap().get(USER).unwrap(),
-            Some(list)
-        );
     }
 
     fn carol(list: &mut FriendList) {

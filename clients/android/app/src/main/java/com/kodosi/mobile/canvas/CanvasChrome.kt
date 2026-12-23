@@ -2,8 +2,6 @@ package com.kodosi.mobile.canvas
 
 import android.graphics.Bitmap
 import android.graphics.ImageDecoder
-import android.graphics.pdf.PdfRenderer
-import android.os.ParcelFileDescriptor
 import android.text.Html
 import android.view.accessibility.AccessibilityManager
 import androidx.annotation.StringRes
@@ -16,14 +14,10 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.gestures.detectDragGestures
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsFocusedAsState
-import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -65,7 +59,6 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -79,7 +72,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
-import androidx.core.graphics.createBitmap
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kodosi.mobile.R
 import com.kodosi.mobile.scale
@@ -92,10 +84,14 @@ import com.kodosi.mobile.ui.Elevation
 import com.kodosi.mobile.ui.FileIcon
 import com.kodosi.mobile.ui.KodosiTheme
 import com.kodosi.mobile.ui.KodosiType
+import com.kodosi.mobile.ui.OneLine
 import com.kodosi.mobile.ui.Radius
+import com.kodosi.mobile.ui.SpacedRow
 import com.kodosi.mobile.ui.Unfolding
 import com.kodosi.mobile.ui.raised
 import com.kodosi.mobile.ui.reducedMotion
+import com.kodosi.mobile.ui.rememberTouch
+import com.kodosi.mobile.ui.spokenAction
 import java.io.File
 import java.nio.ByteBuffer
 import kotlin.time.Duration.Companion.seconds
@@ -116,47 +112,31 @@ internal fun CanvasTab(
     actions: (() -> Unit)? = null
 ) {
     val colors = KodosiTheme.colors
-    val interaction = remember { MutableInteractionSource() }
-    val hovered by interaction.collectIsHoveredAsState()
-    val focused by interaction.collectIsFocusedAsState()
+    val touch = rememberTouch()
     val shape = RoundedCornerShape(Radius.xs)
     Box(
         modifier.widthIn(min = 80.dp, max = 220.dp)
             .defaultMinSize(minHeight = 48.dp)
-            .combinedClickable(
-                interactionSource = interaction,
-                indication = null,
-                role = Role.Tab,
-                enabled = enabled,
-                onClick = choose,
-                onLongClick = actions
-            ).semantics { this.selected = selected }
+            .combinedClickable(touch.source, null, enabled, role = Role.Tab, onLongClick = actions, onClick = choose)
+            .semantics { this.selected = selected }
     ) {
         Box(
             Modifier.matchParentSize().padding(vertical = 5.dp).then(
                 if (selected) {
                     Modifier.raised(colors, shape)
                 } else {
-                    Modifier.background(
-                        if (hovered || focused) colors.ink.copy(alpha = 0.06f) else Color.Transparent,
-                        shape
-                    )
+                    Modifier.background(if (touch.lit) colors.ink.copy(alpha = 0.06f) else Color.Transparent, shape)
                 }
             )
         )
-        Row(
-            Modifier.defaultMinSize(minHeight = 48.dp).padding(start = 7.dp, end = 5.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
+        SpacedRow(6.dp, Modifier.defaultMinSize(minHeight = 48.dp).padding(start = 7.dp, end = 5.dp)) {
             icon()
-            Text(
+            OneLine(
                 title,
+                KodosiType.footnote.copy(fontWeight = FontWeight.Medium),
+                if (selected) colors.ink else colors.inkMuted,
                 Modifier.weight(1f, fill = false),
-                style = KodosiType.footnote.copy(fontWeight = FontWeight.Medium),
-                color = if (selected) colors.ink else colors.inkMuted,
-                maxLines = 1,
-                overflow = TextOverflow.MiddleEllipsis
+                cut = TextOverflow.MiddleEllipsis
             )
             close?.let { RemoveKey(closeLabel, enabled, it) }
         }
@@ -166,22 +146,15 @@ internal fun CanvasTab(
 @Composable
 private fun RemoveKey(@StringRes label: Int, enabled: Boolean, close: () -> Unit) {
     val colors = KodosiTheme.colors
-    val interaction = remember { MutableInteractionSource() }
-    val hovered by interaction.collectIsHoveredAsState()
-    val focused by interaction.collectIsFocusedAsState()
+    val touch = rememberTouch()
     Box(
-        Modifier.size(48.dp).clickable(
-            interaction,
-            indication = null,
-            enabled = enabled,
-            role = Role.Button,
-            onClick = close
-        ),
+        Modifier.size(48.dp)
+            .clickable(touch.source, null, enabled = enabled, role = Role.Button, onClick = close),
         contentAlignment = Alignment.Center
     ) {
         Box(
             Modifier.size(22.dp)
-                .background(colors.ink.copy(alpha = if (hovered || focused) 0.14f else 0.08f), CircleShape),
+                .background(colors.ink.copy(alpha = if (touch.lit) 0.14f else 0.08f), CircleShape),
             contentAlignment = Alignment.Center
         ) {
             AppIcon(AppSymbol.CLOSE, Modifier.size(11.dp), description = stringResource(label))
@@ -220,21 +193,11 @@ internal fun CanvasFilesBar(
         val index = files.indexOfFirst { it.key == selected }
         if (index >= 0) list.keepInView(index)
     }
-    Row(
-        Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 4.dp).selectableGroup(),
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
+    SpacedRow(4.dp, Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 4.dp).selectableGroup()) {
         val label = stringResource(if (shelf) R.string.tabs else R.string.cards)
         Box(
             Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                .selectable(
-                    shelf,
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                    role = Role.Tab,
-                    onClick = showShelf
-                )
+                .selectable(shelf, null, null, role = Role.Tab, onClick = showShelf)
                 .semantics { contentDescription = label },
             contentAlignment = Alignment.Center
         ) {
@@ -284,11 +247,10 @@ internal fun CanvasShelf(
 private fun CanvasCard(file: CanvasItem, content: ByteArray?, choose: () -> Unit, actions: () -> Unit) {
     val colors = KodosiTheme.colors
     val context = LocalContext.current
-    val interaction = remember { MutableInteractionSource() }
-    val hovered by interaction.collectIsHoveredAsState()
-    val focused by interaction.collectIsFocusedAsState()
+    val touch = rememberTouch()
+    val lifted = touch.hovered || touch.focused
     val lift by animateFloatAsState(
-        if (hovered || focused) 1f else 0f,
+        if (lifted) 1f else 0f,
         if (reducedMotion()) snap() else spring(dampingRatio = 0.8f, stiffness = 420f),
         label = "file lift"
     )
@@ -297,13 +259,8 @@ private fun CanvasCard(file: CanvasItem, content: ByteArray?, choose: () -> Unit
         preview = content?.let { withContext(Dispatchers.IO) { shelfPreview(it, file.kind, context.cacheDir) } }
     }
     Column(
-        Modifier.wrapContentWidth().widthIn(max = 120.dp).combinedClickable(
-            interaction,
-            indication = null,
-            role = Role.Button,
-            onClick = choose,
-            onLongClick = actions
-        ),
+        Modifier.wrapContentWidth().widthIn(max = 120.dp)
+            .combinedClickable(touch.source, null, role = Role.Button, onLongClick = actions, onClick = choose),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
@@ -332,7 +289,7 @@ private fun CanvasCard(file: CanvasItem, content: ByteArray?, choose: () -> Unit
                         colors,
                         shape,
                         fill = colors.lifted,
-                        elevation = if (hovered || focused) Elevation.LIFTED else Elevation.RESTING
+                        elevation = if (lifted) Elevation.LIFTED else Elevation.RESTING
                     )
                 }
             ).clip(shape),
@@ -381,7 +338,7 @@ private fun CanvasCard(file: CanvasItem, content: ByteArray?, choose: () -> Unit
             )
             val size = android.text.format.Formatter.formatShortFileSize(context, file.bytes)
             val ending = file.name.substringAfterLast('.', "").uppercase()
-            Text(
+            OneLine(
                 if (file.missing) {
                     stringResource(R.string.file_unavailable)
                 } else if (ending.isEmpty()) {
@@ -389,10 +346,8 @@ private fun CanvasCard(file: CanvasItem, content: ByteArray?, choose: () -> Unit
                 } else {
                     "$ending \u00b7 $size"
                 },
-                style = KodosiType.caption,
-                color = colors.inkFaint,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                KodosiType.caption,
+                colors.inkFaint
             )
         }
     }
@@ -417,24 +372,7 @@ private fun shelfPreview(content: ByteArray, kind: String, directory: File): She
             val file = File.createTempFile("canvas-preview-", ".pdf", directory)
             try {
                 file.writeBytes(content)
-                ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).use { descriptor ->
-                    PdfRenderer(descriptor).use { pdf ->
-                        if (pdf.pageCount == 0) {
-                            null
-                        } else {
-                            pdf.openPage(0).use { page ->
-                                val scale = 360f / maxOf(page.width, page.height).coerceAtLeast(1)
-                                val bitmap = createBitmap(
-                                    (page.width * scale).toInt().coerceAtLeast(1),
-                                    (page.height * scale).toInt().coerceAtLeast(1)
-                                )
-                                bitmap.eraseColor(android.graphics.Color.WHITE)
-                                page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-                                ShelfPreview.Picture(bitmap)
-                            }
-                        }
-                    }
-                }
+                pdfPage(file, 0, side = 360f)?.let { (picture) -> ShelfPreview.Picture(picture) }
             } finally {
                 file.delete()
             }
@@ -504,23 +442,17 @@ fun BoxScope.CanvasArrival(store: CanvasStore, session: RuntimeSession, open: (S
         Box(
             Modifier.padding(horizontal = 8.dp).defaultMinSize(minHeight = 48.dp)
                 .pointerInput(session.id) { detectDragGestures(onDragEnd = dismiss) { change, _ -> change.consume() } }
-                .clickable(remember { MutableInteractionSource() }, indication = null, role = Role.Button) { open(key) }
+                .clickable(null, null, role = Role.Button) { open(key) }
                 .semantics {
                     liveRegion = LiveRegionMode.Polite
-                    customActions = listOf(
-                        CustomAccessibilityAction(close) {
-                            dismiss()
-                            true
-                        }
-                    )
+                    customActions = listOf(spokenAction(close, dismiss))
                 },
             contentAlignment = Alignment.Center
         ) {
-            Row(
+            SpacedRow(
+                8.dp,
                 Modifier.height(34.dp).raised(colors, CircleShape, colors.lifted, Elevation.FLOATING)
-                    .padding(start = 11.dp, end = 14.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
+                    .padding(start = 11.dp, end = 14.dp)
             ) {
                 if (item != null) {
                     FileIcon(item.name, item.kind, 20.dp, item.missing)
@@ -528,13 +460,12 @@ fun BoxScope.CanvasArrival(store: CanvasStore, session: RuntimeSession, open: (S
                     val symbol = if (key == "screen") AppSymbol.DISPLAY else AppSymbol.BROWSER
                     AppIcon(symbol, Modifier.size(14.dp), tint = colors.inkMuted)
                 }
-                Text(
+                OneLine(
                     title,
+                    KodosiType.footnote.copy(fontWeight = FontWeight.Medium),
+                    colors.ink,
                     Modifier.widthIn(max = 220.dp),
-                    style = KodosiType.footnote.copy(fontWeight = FontWeight.Medium),
-                    color = colors.ink,
-                    maxLines = 1,
-                    overflow = TextOverflow.MiddleEllipsis
+                    cut = TextOverflow.MiddleEllipsis
                 )
             }
         }

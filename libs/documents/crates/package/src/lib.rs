@@ -1,8 +1,19 @@
+mod edits;
+mod markdown;
+mod pieces;
+mod xml;
+
 use std::{
     collections::{BTreeMap, HashMap, HashSet},
-    fmt::Write as _,
     io::{Cursor, Read as _, Write as _},
-    ops::Range,
+};
+
+pub use edits::Edits;
+pub use markdown::spans;
+pub use pieces::Pieces;
+pub use xml::{
+    Edit, Xml, appended, attributes_but, child, children, escape, namespaces_of, read_piece,
+    relation_id, spliced, standalone, tag_name, text_in, xml_of,
 };
 
 use zip::{CompressionMethod, ExtraField, ZipArchive, ZipWriter, write::SimpleFileOptions};
@@ -139,10 +150,6 @@ impl<'a> Package<'a> {
         self.names.contains(name)
     }
 
-    pub fn names(&self) -> impl Iterator<Item = &str> {
-        self.names.iter().map(String::as_str)
-    }
-
     pub fn bytes(&mut self, name: &str) -> Option<Vec<u8>> {
         let entry = self.archive.by_name(name).ok()?;
         let mut bytes = Vec::with_capacity(usize::try_from(entry.size()).unwrap_or(0));
@@ -155,9 +162,7 @@ impl<'a> Package<'a> {
     }
 
     pub fn relations(&mut self, part: &str) -> HashMap<String, Relation> {
-        let (folder, file) = part.rsplit_once('/').unwrap_or(("", part));
-        let name = format!("{folder}/_rels/{file}.rels");
-        let Some(text) = self.text(name.trim_start_matches('/')) else {
+        let Some(text) = self.text(&relations_of(part)) else {
             return HashMap::new();
         };
         let Ok(rels) = roxmltree::Document::parse(&text) else {
@@ -176,7 +181,7 @@ impl<'a> Package<'a> {
                         target: if external {
                             target.to_owned()
                         } else {
-                            join_part(folder, target)
+                            join_part(folder_of(part), target)
                         },
                         external,
                     },
@@ -190,25 +195,26 @@ pub const PACKAGE_RELATIONSHIPS: &str =
     "http://schemas.openxmlformats.org/package/2006/relationships";
 pub const RELATIONSHIPS: &str =
     "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
-const STRICT_RELATIONSHIPS: &str = "http://purl.oclc.org/ooxml/officeDocument/relationships";
-
-pub fn relation_id<'a>(node: roxmltree::Node<'a, '_>, name: &str) -> Option<&'a str> {
-    node.attributes()
-        .find(|attribute| {
-            attribute.name() == name
-                && matches!(
-                    attribute.namespace(),
-                    Some(RELATIONSHIPS | STRICT_RELATIONSHIPS)
-                )
-        })
-        .map(|attribute| attribute.value())
-}
+pub(crate) const STRICT_RELATIONSHIPS: &str =
+    "http://purl.oclc.org/ooxml/officeDocument/relationships";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Relation {
     pub kind: String,
     pub target: String,
     pub external: bool,
+}
+
+pub(crate) fn folder_of(part: &str) -> &str {
+    part.rsplit_once('/').map_or("", |(folder, _)| folder)
+}
+
+/// The part that lists what another part relates to.
+pub(crate) fn relations_of(part: &str) -> String {
+    match part.rsplit_once('/') {
+        Some((folder, file)) => format!("{folder}/_rels/{file}.rels"),
+        None => format!("_rels/{part}.rels"),
+    }
 }
 
 fn join_part(folder: &str, target: &str) -> String {
@@ -230,54 +236,6 @@ fn join_part(folder: &str, target: &str) -> String {
 }
 
 pub type Parts = BTreeMap<String, Option<Vec<u8>>>;
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Span {
-    pub text: String,
-    pub bold: bool,
-    pub italic: bool,
-}
-
-#[must_use]
-pub fn spans(line: &str) -> Vec<Span> {
-    let mut out = Vec::new();
-    let mut rest = line;
-    let mut text = String::new();
-    let (mut bold, mut italic) = (false, false);
-    while let Some(at) = rest.find('*') {
-        let mark = if rest[at..].starts_with("**") {
-            "**"
-        } else {
-            "*"
-        };
-        let after = &rest[at + mark.len()..];
-        let open = if mark == "**" { bold } else { italic };
-        if !open && !after.contains(mark) {
-            text.push_str(&rest[..at + mark.len()]);
-            rest = after;
-            continue;
-        }
-        text.push_str(&rest[..at]);
-        rest = after;
-        if !text.is_empty() {
-            out.push(Span {
-                text: std::mem::take(&mut text),
-                bold,
-                italic,
-            });
-        }
-        if mark == "**" {
-            bold.toggle();
-        } else {
-            italic.toggle();
-        }
-    }
-    text.push_str(rest);
-    if !text.is_empty() {
-        out.push(Span { text, bold, italic });
-    }
-    out
-}
 
 pub fn rewrite(file: &[u8], parts: &Parts) -> Result<Vec<u8>, PackageError> {
     let mut archive = ZipArchive::new(Cursor::new(file)).map_err(broken)?;
@@ -321,154 +279,72 @@ pub fn create<N: AsRef<str>, B: AsRef<[u8]>>(
     Ok(writer.finish().map_err(broken)?.into_inner())
 }
 
-pub fn escape(text: &str) -> String {
-    let mut escaped = String::with_capacity(text.len());
-    for letter in text.chars() {
-        match letter {
-            '&' => escaped.push_str("&amp;"),
-            '<' => escaped.push_str("&lt;"),
-            '>' => escaped.push_str("&gt;"),
-            '"' => escaped.push_str("&quot;"),
-            '\t'
-            | '\n'
-            | '\r'
-            | '\u{20}'..='\u{D7FF}'
-            | '\u{E000}'..='\u{FFFD}'
-            | '\u{10000}'..='\u{10FFFF}' => escaped.push(letter),
-            _ => {}
-        }
-    }
-    escaped
-}
-
-pub fn spliced(xml: &str, mut edits: Vec<(Range<usize>, String)>) -> String {
-    edits.sort_by_key(|(range, _)| (range.start, range.end));
-    let mut new_xml = String::with_capacity(xml.len());
-    let mut at = 0;
-    for (range, text) in edits {
-        new_xml.push_str(&xml[at..range.start]);
-        new_xml.push_str(&text);
-        at = range.end;
-    }
-    new_xml.push_str(&xml[at..]);
-    new_xml
-}
-
-/// The source spelling of a qualified name, including any prefix.
-pub fn tag_name<'a>(xml: &'a str, element: roxmltree::Node<'_, '_>) -> &'a str {
-    xml[element.range().start + 1..]
-        .split([' ', '\n', '\r', '\t', '/', '>'])
-        .next()
-        .unwrap_or_default()
-}
-
-pub fn namespaces_of(root: roxmltree::Node<'_, '_>) -> String {
-    let mut text = String::new();
-    for namespace in root.namespaces() {
-        text.push_str(" xmlns");
-        if let Some(name) = namespace.name() {
-            text.push(':');
-            text.push_str(name);
-        }
-        let _ = write!(text, r#"="{}""#, escape(namespace.uri()));
-    }
-    text
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn package_of(entries: &[(&str, &[u8])]) -> Vec<u8> {
-        package_after(b"", entries)
-    }
-
-    fn package_after(front: &[u8], entries: &[(&str, &[u8])]) -> Vec<u8> {
-        let mut file = Cursor::new(front.to_vec());
-        file.set_position(u64::try_from(front.len()).unwrap());
-        let mut writer = ZipWriter::new(file);
-        let options = SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
-        for (name, bytes) in entries {
-            writer.start_file(*name, options).unwrap();
-            writer.write_all(bytes).unwrap();
-        }
-        writer.finish().unwrap().into_inner()
-    }
-
-    fn crc32(bytes: &[u8]) -> u32 {
-        !bytes.iter().fold(!0, |crc, &byte| {
-            (0..8).fold(crc ^ u32::from(byte), |crc, _| {
-                (crc >> 1) ^ (0xedb8_8320 & (crc & 1).wrapping_neg())
-            })
-        })
-    }
-
-    fn package_with_second_names(entries: &[(&str, &str, &[u8])]) -> Vec<u8> {
-        let mut writer = ZipWriter::new(Cursor::new(Vec::new()));
-        for (name, second, bytes) in entries {
-            let field = [
-                &[1][..],
-                &crc32(name.as_bytes()).to_le_bytes(),
-                second.as_bytes(),
-            ]
-            .concat();
-            let mut options = zip::write::FullFileOptions::default();
-            options.add_extra_field(0x7075, field, false).unwrap();
-            writer.start_file(*name, options).unwrap();
-            writer.write_all(bytes).unwrap();
-        }
-        writer.finish().unwrap().into_inner()
-    }
-
-    #[test]
-    fn an_entry_that_leaves_the_package_is_refused() {
-        let file = package_of(&[("../evil", b"x")]);
-        assert!(matches!(Package::open(&file), Err(PackageError::Unsafe(_))));
-    }
-
-    #[test]
-    fn a_package_that_another_program_reads_otherwise_is_refused() {
-        let file = package_of(&[("a.xml", b"<a/>"), ("b.xml", b"<b/>")]);
-        let mut twice = file.clone();
-        for at in 0..twice.len() - 5 {
-            if &twice[at..at + 5] == b"b.xml" {
-                twice[at] = b'a';
+    fn replaced(file: &[u8], from: &[u8; 5], to: &[u8; 5], only_last: bool) -> Vec<u8> {
+        let mut file = file.to_vec();
+        for at in (0..file.len() - 5).rev() {
+            if file[at..at + 5] == *from {
+                file[at..at + 5].copy_from_slice(to);
+                if only_last {
+                    break;
+                }
             }
         }
-        let mut renamed = file.clone();
-        let central = renamed
-            .windows(4)
-            .rposition(|bytes| bytes == b"PK\x01\x02")
+        file
+    }
+
+    #[test]
+    fn a_package_that_is_unsafe_or_that_another_program_reads_otherwise_is_refused() {
+        let file = create([("a.xml", "<a/>"), ("b.xml", "<b/>")]).unwrap();
+        assert!(Package::open(&file).is_ok());
+        let mut counted = Cursor::new(b"MZ".to_vec());
+        counted.set_position(2);
+        let mut counted = ZipWriter::new(counted);
+        counted
+            .start_file("a.xml", SimpleFileOptions::default())
             .unwrap();
-        renamed[central + 46..central + 51].copy_from_slice(b"c.xml");
-        let mut swapped = package_with_second_names(&[
-            ("word/document.xml", "word/documentä.xml", b"<a/>"),
-            ("word/documentä.xml", "word/document.xml", b"<b/>"),
-        ]);
-        for (header, high_flags) in [(&b"PK\x03\x04"[..], 7), (b"PK\x01\x02", 9)] {
-            let at = swapped
-                .windows(4)
-                .rposition(|bytes| bytes == header)
-                .unwrap();
-            swapped[at + high_flags] &= !0x08;
-        }
-        let cased = package_of(&[
-            ("word/document.xml", b"<a/>"),
-            ("word/Document.xml", b"<b/>"),
-        ]);
-        let behind = [b"MZ".as_slice(), &file].concat();
-        let counted = package_after(b"MZ", &[("a.xml", b"<a/>")]);
-        let mut hidden = package_of(&[("a.xml", b"<a/>"), ("c.xml", b"<c/>"), ("b.xml", b"<b/>")]);
+        // Info-ZIP's second name of an entry, with the checksum of the first one.
+        let second = [
+            &[1][..],
+            &0xec28_709c_u32.to_le_bytes(),
+            "aä.xml".as_bytes(),
+        ]
+        .concat();
+        let mut options = zip::write::FullFileOptions::default();
+        options.add_extra_field(0x7075, second, false).unwrap();
+        let mut named_twice = ZipWriter::new(Cursor::new(Vec::new()));
+        named_twice.start_file("a.xml", options).unwrap();
+        let mut hidden = create([("a.xml", ""), ("c.xml", ""), ("b.xml", "")]).unwrap();
         let end = hidden.len() - 22;
         hidden[end + 8..end + 12].copy_from_slice(&[2, 0, 2, 0]);
         for (case, file) in [
-            ("two entries of one name", twice),
-            ("a local header with another name", renamed),
-            ("second names that swap two entries", swapped),
-            ("names that differ in case", cased),
-            ("data in front", behind),
-            ("data in front that the offsets count", counted),
-            ("an entry that the end record does not count", hidden),
+            ("a name outside", create([("../evil", "x")]).unwrap()),
+            (
+                "a bomb",
+                create([("big", vec![0; 2 * 1024 * 1024])]).unwrap(),
+            ),
+            (
+                "one name for two",
+                replaced(&file, b"b.xml", b"a.xml", false),
+            ),
+            (
+                "another local name",
+                replaced(&file, b"b.xml", b"c.xml", true),
+            ),
+            ("a second name", named_twice.finish().unwrap().into_inner()),
+            (
+                "names that differ in case",
+                create([("a.xml", ""), ("A.xml", "")]).unwrap(),
+            ),
+            ("data in front", [b"MZ".as_slice(), &file].concat()),
+            (
+                "data in front that the offsets count",
+                counted.finish().unwrap().into_inner(),
+            ),
+            ("an entry that the end does not count", hidden),
         ] {
             assert!(
                 matches!(Package::open(&file), Err(PackageError::Unsafe(_))),
@@ -478,8 +354,33 @@ mod tests {
     }
 
     #[test]
-    fn a_zip_bomb_is_refused() {
-        let file = package_of(&[("big", &vec![0; 2 * 1024 * 1024])]);
-        assert!(matches!(Package::open(&file), Err(PackageError::Unsafe(_))));
+    fn a_new_part_is_listed_under_the_prefix_that_the_file_uses() {
+        // Python's ElementTree writes the lists like this.
+        let list = |name: &str, namespace: &str| format!(r#"<n:{name} xmlns:n="{namespace}"/>"#);
+        let types = "http://schemas.openxmlformats.org/package/2006/content-types";
+        let file = create([
+            ("[Content_Types].xml", list("Types", types)),
+            (
+                "word/_rels/document.xml.rels",
+                list("Relationships", PACKAGE_RELATIONSHIPS),
+            ),
+        ])
+        .unwrap();
+        let mut edits = Edits::open(&file).unwrap();
+        edits.add("word/new.xml", "<new/>", "text/xml");
+        let relation = Relation {
+            kind: "part".to_owned(),
+            target: "word/new.xml".to_owned(),
+            external: false,
+        };
+        edits.relate("word/document.xml", "r1", relation.clone());
+        let saved = edits.finish().unwrap().unwrap();
+        let mut package = Package::open(&saved).unwrap();
+        assert_eq!(package.relations("word/document.xml")["r1"], relation);
+        let types = package.text("[Content_Types].xml").unwrap();
+        assert!(
+            types.contains(r#"<n:Override PartName="/word/new.xml""#),
+            "{types}"
+        );
     }
 }

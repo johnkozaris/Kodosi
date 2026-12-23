@@ -2,6 +2,7 @@ use crate::{
     Error, Result,
     local_host::{self, TerminalFrame},
     protocol::ClientKind,
+    terminal::Resize,
 };
 use ghostty_vt::{Terminal, TerminalPolicy};
 use std::{
@@ -75,9 +76,9 @@ pub(super) async fn attach(root: &Path, session: Uuid) -> Result<()> {
                 if !outgoing.is_empty(){local_host::write_input(&mut client.writer,&outgoing).await?;unacknowledged+=1;}
             }
             frame=local_host::read_terminal(&mut client.reader)=>match frame?{
-                TerminalFrame::InputAck { accepted, ended, message, .. } => {
+                TerminalFrame::InputAck(ack) => {
                     unacknowledged=unacknowledged.saturating_sub(1);
-                    if !accepted && !ended { return Err(Error::Text(message.unwrap_or_else(|| crate::text::Text::plain("The terminal refused the input")))); }
+                    if !ack.accepted && !ack.ended { return Err(Error::Text(ack.message.unwrap_or_else(|| crate::text::Text::plain("The terminal refused the input")))); }
                 },
                 TerminalFrame::Checkpoint{bytes,console,next_sequence}=>{mirror=restore(&bytes,console)?;next=next_sequence;dirty=true;}
                 TerminalFrame::Data{bytes,sequence}=>{
@@ -86,7 +87,7 @@ pub(super) async fn attach(root: &Path, session: Uuid) -> Result<()> {
                     drop(mirror.write(&bytes).map_err(|e|Error::Other(e.to_string()))?);
                     next=next.checked_add(1).ok_or_else(||Error::Invalid("terminal sequence exhausted".into()))?;dirty=true;
                 }
-                TerminalFrame::Resize{rows,cols,cell,at_sequence}=>{
+                TerminalFrame::Resize(Resize{rows,cols,cell,at_sequence})=>{
                     if at_sequence!=next{return Err(Error::Invalid("terminal resize crossed its output boundary".into()));}
                     drop(mirror.resize(cols,rows,cell.width,cell.height).map_err(|e|Error::Other(e.to_string()))?);dirty=true;
                 }

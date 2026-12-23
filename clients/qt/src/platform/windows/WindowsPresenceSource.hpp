@@ -10,11 +10,10 @@ class WindowsPresenceSource final : public PresenceSource {
     Q_OBJECT
 
 public:
-    explicit WindowsPresenceSource(QObject* parent = nullptr);
+    WindowsPresenceSource();
     ~WindowsPresenceSource() override;
 
-    [[nodiscard]] bool reportsInput() const override { return true; }
-    [[nodiscard]] Input input() override;
+    [[nodiscard]] std::optional<Input> input() override;
     [[nodiscard]] bool away() const override { return m_locked || m_disconnected || m_displayOff || m_sleeping; }
     void setAwayTime(std::chrono::milliseconds time) override;
 

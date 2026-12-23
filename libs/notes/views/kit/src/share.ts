@@ -1,5 +1,5 @@
 import { say } from "@notes/words";
-import { button, type IconName, icon, iconButton, make } from "./dom";
+import { button, icon, iconButton, isOpen, make, menuKey, popover } from "./dom";
 
 export interface ShareTarget {
   readonly id: string;
@@ -101,32 +101,21 @@ interface Hooks {
 }
 
 export class SharePopover {
-  readonly root = make("div", "popover share-popover");
+  readonly root = popover("notes-share", say("Share"), () => this.open(), "share-popover");
   private scope: "note" | "selection" = "note";
   private readonly hooks: Hooks;
 
   constructor(hooks: Hooks) {
     this.hooks = hooks;
-    this.root.id = "notes-share";
-    this.root.popover = "auto";
-    this.root.setAttribute("role", "dialog");
-    this.root.setAttribute("aria-label", say("Share"));
-    this.root.addEventListener("beforetoggle", (event) => {
-      if (event.newState === "open") {
-        this.scope = this.hooks.hasSelection() ? "selection" : "note";
-        this.render();
-      }
-    });
   }
 
   refresh(): void {
-    if (this.root.matches(":popover-open")) this.render();
+    if (isOpen(this.root)) this.render();
   }
 
-  openForSelection(): void {
-    this.scope = "selection";
-    if (this.root.matches(":popover-open")) this.render();
-    else this.root.showPopover();
+  private open(): void {
+    this.scope = this.hooks.hasSelection() ? "selection" : "note";
+    this.render();
   }
 
   private render(): void {
@@ -134,19 +123,18 @@ export class SharePopover {
 
     if (this.hooks.hasSelection()) {
       const seg = make("div", "scope-seg");
-      const selBtn = button("scope-btn", say("Selection"));
-      selBtn.setAttribute("aria-pressed", String(this.scope === "selection"));
-      selBtn.addEventListener("click", () => {
-        this.scope = "selection";
-        this.render();
-      });
-      const noteBtn = button("scope-btn", say("Whole note"));
-      noteBtn.setAttribute("aria-pressed", String(this.scope === "note"));
-      noteBtn.addEventListener("click", () => {
-        this.scope = "note";
-        this.render();
-      });
-      seg.append(selBtn, noteBtn);
+      for (const [scope, name] of [
+        ["selection", say("Selection")],
+        ["note", say("Whole note")],
+      ] as const) {
+        const key = button("scope-btn", name);
+        key.setAttribute("aria-pressed", String(this.scope === scope));
+        key.addEventListener("click", () => {
+          this.scope = scope;
+          this.render();
+        });
+        seg.append(key);
+      }
       parts.push(seg);
     }
 
@@ -168,42 +156,20 @@ export class SharePopover {
       );
     }
 
-    const actionSec = make("div", "pop-section");
-    const actionRow = (glyph: IconName, text: string, run: () => void) => {
-      const btn = button("share-action");
-      btn.append(icon(glyph), make("span", "", text));
-      btn.addEventListener("click", () => {
-        this.root.hidePopover();
-        run();
-      });
-      return btn;
-    };
-
-    if (this.scope === "note" && this.hooks.hasInk()) {
-      actionSec.append(actionRow("save", say("Save ink as PNG"), this.hooks.saveInk));
-    }
+    const actions = make("div", "pop-section");
+    const { hasInk, saveInk, copyMarkdown, copyPlain, exportMarkdown, systemShare } = this.hooks;
+    if (this.scope === "note" && hasInk())
+      actions.append(menuKey("save", say("Save ink as PNG"), saveInk));
     if (!inkOnly) {
-      actionSec.append(
-        actionRow("copy", say("Copy as Markdown"), () =>
-          this.hooks.copyMarkdown(this.hooks.getPayload(this.scope)),
-        ),
-        actionRow("file", say("Copy plain text"), () =>
-          this.hooks.copyPlain(this.hooks.getPayload(this.scope)),
-        ),
-        actionRow("save", say("Export Markdown (.md)"), () =>
-          this.hooks.exportMarkdown(this.hooks.getPayload(this.scope)),
-        ),
+      const give = (take: (payload: SharePayload) => void) => () =>
+        take(this.hooks.getPayload(this.scope));
+      actions.append(
+        menuKey("copy", say("Copy as Markdown"), give(copyMarkdown)),
+        menuKey("file", say("Copy plain text"), give(copyPlain)),
+        menuKey("save", say("Export Markdown (.md)"), give(exportMarkdown)),
       );
+      if (systemShare) actions.append(menuKey("share", say("Share…"), give(systemShare)));
     }
-
-    if (!inkOnly && this.hooks.systemShare) {
-      const sys = this.hooks.systemShare;
-      actionSec.append(
-        actionRow("share", say("Share…"), () => sys(this.hooks.getPayload(this.scope))),
-      );
-    }
-    parts.push(actionSec);
-
-    this.root.replaceChildren(...parts);
+    this.root.replaceChildren(...parts, actions);
   }
 }

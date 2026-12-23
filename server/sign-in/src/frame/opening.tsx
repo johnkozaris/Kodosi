@@ -1,20 +1,18 @@
 import { Component, type ReactNode, Suspense, useLayoutEffect } from "react";
 
 import { Way } from "../parts/text";
-import { carriedShell, dropDrawn } from "./carry";
+import { carry } from "./carry";
 import { Page } from "./page";
 
 interface Recovery {
   problem: string;
   action: string;
+  /** Without it, the page loads again. */
   href?: string;
 }
 
-export function Unavailable({ problem, action, href }: Recovery) {
-  useLayoutEffect(() => {
-    dropDrawn();
-    document.getElementById("cursor")?.remove();
-  }, []);
+function Unavailable({ problem, action, href }: Recovery) {
+  useLayoutEffect(() => document.getElementById("cursor")?.remove(), []);
   return (
     <Page foot={null}>
       <h1 role="alert" className="mt-8 text-center font-mono text-title font-medium text-ink">
@@ -27,8 +25,8 @@ export function Unavailable({ problem, action, href }: Recovery) {
   );
 }
 
-export function Waiting() {
-  if (carriedShell()) return null;
+function Waiting() {
+  if (carry?.shell) return null;
   return (
     <Page foot={null}>
       <div aria-busy="true" className="skeleton mt-8 h-4 w-36 rounded-full" />
@@ -36,7 +34,8 @@ export function Waiting() {
   );
 }
 
-export class Opening extends Component<Recovery & { children: ReactNode }> {
+/** Stands in for a page while it loads, and when it does not open. */
+export class Opening extends Component<{ recovery: () => Recovery; children: ReactNode }> {
   override state = { failed: false };
 
   static getDerivedStateFromError() {
@@ -44,7 +43,7 @@ export class Opening extends Component<Recovery & { children: ReactNode }> {
   }
 
   override render() {
-    if (this.state.failed) return <Unavailable {...this.props} />;
+    if (this.state.failed) return <Unavailable {...this.props.recovery()} />;
     return <Suspense fallback={<Waiting />}>{this.props.children}</Suspense>;
   }
 }

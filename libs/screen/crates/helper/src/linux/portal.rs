@@ -11,7 +11,7 @@ use futures_util::StreamExt as _;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use tokio::time::Instant;
 use zbus::{
-    Connection, DeserializeDict, DynamicType, MatchRule, MessageStream, ObjectPath,
+    Connection, DeserializeDict, DynamicType, MatchRule, Message, MessageStream, ObjectPath,
     OwnedObjectPath, OwnedVariant, Type, Variant, message::Type as MessageType, names::BusName,
 };
 
@@ -51,36 +51,37 @@ impl From<zbus::Error> for Problem {
     }
 }
 
+/// Asks the portal for something that it does at once.
+pub(super) async fn call<B>(
+    bus: &Connection,
+    interface: &str,
+    method: &str,
+    body: &B,
+) -> zbus::Result<Message>
+where
+    B: Serialize + DynamicType,
+{
+    bus.call_method(Some(DESKTOP), DESKTOP_PATH, Some(interface), method, body)
+        .await
+}
+
 #[derive(Clone)]
 pub(super) struct Portal {
     bus: Connection,
+    /// How the permissions of KDE name us, where there are any.
     app: Option<&'static str>,
-    kde: bool,
 }
 
 impl Portal {
     pub(super) async fn connect() -> Option<Self> {
         let bus = super::connect(zbus::connection::Builder::session()).await?;
-        let registered = bus
-            .call_method(
-                Some(DESKTOP),
-                DESKTOP_PATH,
-                Some(REGISTRY),
-                "Register",
-                &(APP_ID, options()),
-            )
-            .await
-            .is_ok();
-        let kde = on_kde(&bus).await;
-        Some(Self {
-            bus,
-            app: registered.then_some(APP_ID),
-            kde,
-        })
+        let registered = call(&bus, REGISTRY, "Register", &(APP_ID, options())).await;
+        let app = (registered.is_ok() && on_kde(&bus).await).then_some(APP_ID);
+        Some(Self { bus, app })
     }
 
     pub(super) async fn preauthorized(&self) -> bool {
-        let Some(app) = self.app.filter(|_| self.kde) else {
+        let Some(app) = self.app else {
             return false;
         };
         let Ok(reply) = self
@@ -106,7 +107,7 @@ impl Portal {
     }
 
     pub(super) async fn preauthorize(&self) -> bool {
-        let Some(app) = self.app.filter(|_| self.kde) else {
+        let Some(app) = self.app else {
             return false;
         };
         self.bus
@@ -149,7 +150,7 @@ impl Portal {
                 session,
             }),
             Err(problem) => {
-                close(&self.bus, &session).await;
+                close(&self.bus, &session, SESSION).await;
                 Err(problem)
             }
         }
@@ -161,17 +162,8 @@ impl Portal {
         restore: Option<String>,
         deadline: Instant,
     ) -> Result<Started, Problem> {
-        drop(
-            self.bus
-                .call_method(
-                    Some(DESKTOP),
-                    DESKTOP_PATH,
-                    Some(CLIPBOARD),
-                    "RequestClipboard",
-                    &(session, options()),
-                )
-                .await,
-        );
+        let clipboard = (session, options());
+        drop(call(&self.bus, CLIPBOARD, "RequestClipboard", &clipboard).await);
         let mut devices = vec![
             ("types", Variant::from(KEYBOARD | POINTER)),
             ("persist_mode", Variant::from(PERSIST)),
@@ -211,48 +203,21 @@ impl Portal {
     }
 
     async fn cursor_modes(&self) -> u32 {
-        let Ok(reply) = self
-            .bus
-            .call_method(
-                Some(DESKTOP),
-                DESKTOP_PATH,
-                Some(PROPERTIES),
-                "Get",
-                &(SCREEN_CAST, "AvailableCursorModes"),
-            )
-            .await
-        else {
-            return 0;
-        };
+        let asked = (SCREEN_CAST, "AvailableCursorModes");
+        let reply = call(&self.bus, PROPERTIES, "Get", &asked).await.ok();
         reply
-            .body()
-            .deserialize::<OwnedVariant>()
-            .ok()
+            .and_then(|reply| reply.body().deserialize::<OwnedVariant>().ok())
             .and_then(|modes| u32::try_from(modes).ok())
             .unwrap_or_default()
     }
 
-    pub(super) async fn inhibit(&self) -> Option<OwnedObjectPath> {
-        let reply = self
-            .bus
-            .call_method(
-                Some(DESKTOP),
-                DESKTOP_PATH,
-                Some(INHIBIT),
-                "Inhibit",
-                &("", IDLE, with_handle(&handle(), [])),
-            )
-            .await
-            .ok()?;
-        reply.body().deserialize::<OwnedObjectPath>().ok()
-    }
-
-    pub(super) async fn uninhibit(&self, request: &ObjectPath<'_>) {
-        drop(
-            self.bus
-                .call_method(Some(DESKTOP), request, Some(REQUEST), "Close", &())
-                .await,
-        );
+    pub(super) async fn stay_awake(&self) -> Option<Awake> {
+        let wish = ("", IDLE, with_handle(&handle(), []));
+        let reply = call(&self.bus, INHIBIT, "Inhibit", &wish).await.ok()?;
+        Some(Awake {
+            bus: self.bus.clone(),
+            request: reply.body().deserialize::<OwnedObjectPath>().ok()?,
+        })
     }
 
     async fn request<B, T>(
@@ -279,15 +244,7 @@ impl Portal {
             .build()?;
         let mut answers =
             MessageStream::for_match_rule(rule, &self.bus, Some(NonZeroUsize::MIN)).await?;
-        self.bus
-            .call_method(
-                Some(DESKTOP),
-                DESKTOP_PATH,
-                Some(interface),
-                method,
-                &body(&token),
-            )
-            .await?;
+        call(&self.bus, interface, method, &body(&token)).await?;
         let Ok(answer) = tokio::time::timeout_at(deadline, answers.next()).await else {
             drop(
                 self.bus
@@ -336,32 +293,17 @@ impl Desktop {
         &self.bus
     }
 
-    pub(super) async fn pipewire(&self) -> Result<OwnedFd, Problem> {
-        let reply = self
-            .bus
-            .call_method(
-                Some(DESKTOP),
-                DESKTOP_PATH,
-                Some(SCREEN_CAST),
-                "OpenPipeWireRemote",
-                &(&self.session, options()),
-            )
-            .await?;
+    async fn opened(&self, interface: &str, method: &str) -> Result<OwnedFd, Problem> {
+        let reply = call(&self.bus, interface, method, &(&self.session, options())).await?;
         Ok(reply.body().deserialize::<zbus::OwnedFd>()?.into())
     }
 
+    pub(super) async fn pipewire(&self) -> Result<OwnedFd, Problem> {
+        self.opened(SCREEN_CAST, "OpenPipeWireRemote").await
+    }
+
     pub(super) async fn eis(&self) -> Result<OwnedFd, Problem> {
-        let reply = self
-            .bus
-            .call_method(
-                Some(DESKTOP),
-                DESKTOP_PATH,
-                Some(REMOTE_DESKTOP),
-                "ConnectToEIS",
-                &(&self.session, options()),
-            )
-            .await?;
-        Ok(reply.body().deserialize::<zbus::OwnedFd>()?.into())
+        self.opened(REMOTE_DESKTOP, "ConnectToEIS").await
     }
 
     pub(super) async fn closing(&self) -> Result<MessageStream, Problem> {
@@ -377,10 +319,19 @@ impl Desktop {
 
 impl Drop for Desktop {
     fn drop(&mut self) {
-        let (bus, session) = (self.bus.clone(), self.session.clone());
-        if let Ok(runtime) = tokio::runtime::Handle::try_current() {
-            runtime.spawn(async move { close(&bus, &session).await });
-        }
+        close_later(&self.bus, &self.session, SESSION);
+    }
+}
+
+/// The display stays on until this is dropped.
+pub(super) struct Awake {
+    bus: Connection,
+    request: OwnedObjectPath,
+}
+
+impl Drop for Awake {
+    fn drop(&mut self) {
+        close_later(&self.bus, &self.request, REQUEST);
     }
 }
 
@@ -401,11 +352,18 @@ async fn on_kde(bus: &Connection) -> bool {
     bus.name_has_owner(backend).await.unwrap_or(false)
 }
 
-async fn close(bus: &Connection, session: &ObjectPath<'_>) {
+async fn close(bus: &Connection, path: &ObjectPath<'_>, interface: &str) {
     drop(
-        bus.call_method(Some(DESKTOP), session, Some(SESSION), "Close", &())
+        bus.call_method(Some(DESKTOP), path, Some(interface), "Close", &())
             .await,
     );
+}
+
+fn close_later(bus: &Connection, path: &OwnedObjectPath, interface: &'static str) {
+    let (bus, path) = (bus.clone(), path.clone());
+    if let Ok(runtime) = tokio::runtime::Handle::try_current() {
+        runtime.spawn(async move { close(&bus, &path, interface).await });
+    }
 }
 
 #[derive(Debug, Default, DeserializeDict, Type)]
@@ -474,6 +432,7 @@ fn with_handle<'v>(
     options
 }
 
+#[derive(Clone)]
 pub(super) struct Grant {
     path: PathBuf,
     kept: Option<Kept>,
@@ -501,15 +460,12 @@ impl Grant {
         self.kept.as_ref().is_some_and(|kept| kept.input)
     }
 
-    pub(super) async fn keep(&mut self, token: Option<String>, input: bool) {
+    pub(super) async fn keep(mut self, token: Option<String>, input: bool) -> Self {
         self.kept = token.map(|token| Kept { token, input });
-        let path = self.path.clone();
-        let kept = self.kept.clone();
-        drop(tokio::task::spawn_blocking(move || write(&path, kept.as_ref())).await);
-    }
-
-    pub(super) async fn forget(&mut self) {
-        self.keep(None, false).await;
+        let grant = self.clone();
+        let writing = move || write(&grant.path, grant.kept.as_ref());
+        drop(tokio::task::spawn_blocking(writing).await);
+        self
     }
 }
 

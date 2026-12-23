@@ -1,27 +1,38 @@
+//! The agents that a person installs on a computer. `known` says what each of them can do, the
+//! `Launcher` asks them and starts them, and `running` reads and changes those that run.
+
 mod accounts;
 pub(crate) mod decisions;
-mod flags;
+mod kept;
+mod known;
 mod launch;
 mod manage;
 mod models;
+mod mount;
 mod plugins;
 mod quiet;
 mod quote;
 mod runner;
+mod running;
 pub(crate) mod server;
-mod settings;
 mod shell;
+mod start;
 #[cfg(test)]
 mod tests;
 mod usage;
 
-pub use launch::Launcher;
-pub(crate) use launch::{Launch, RunningAgent};
-pub(crate) use shell::path_with_installed_agents;
-pub(crate) use usage::{
-    GroupedPlan, PlanReading, antigravity_plan, antigravity_status, claude_limits,
-    codex as codex_limits, copilot_limits,
+pub(crate) use accounts::account_command;
+pub(crate) use known::{
+    GroupedPlan, OwnTitle, antigravity_plan, antigravity_status, antigravity_title_command,
+    claude_limits, codex_instructions, codex_limits, copilot_limits,
 };
-pub(crate) use {flags::*, plugins::*, quote::*, runner::*, settings::*};
+pub use launch::Launcher;
+pub(crate) use mount::{mount_antigravity_plugin, unmount_antigravity_plugin};
+pub(crate) use runner::{Runner, runner};
+pub(crate) use running::{NO_RUNNING_AGENT, asks};
+pub(crate) use shell::{executable, path_with_installed_agents};
+pub(crate) use start::{Launch, RunningAgent};
+pub(crate) use usage::PlanReading;
+pub(crate) use {plugins::*, quote::*};
 
 use super::*;

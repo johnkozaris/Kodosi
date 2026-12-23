@@ -1,12 +1,18 @@
 use super::{
     AppLifecycle, BrowserCopyScope, ChatDraft, KeepAwake, ListenSide, ListenWord, MeetingAction,
     MeetingReport, MeetingTarget, Presence, PromptRecipient, PushEnvironment, PushPlatform,
-    ResizeIdentity, SignInBrowser, StartSize, WakeDetails, parse_id, validate,
+    ResizeIdentity, SignInBrowser, StartSize, WakeDetails, area, check, parse_id,
 };
 use crate::agents::{Agent, AgentChoiceChange, AgentStart};
-use crate::dosi::DosiContext;
+use crate::canvas::ENCODED_PART_BYTES;
+use crate::dosi::{DosiContext, MAX_ANSWER_BYTES, MAX_OPTION_BYTES, MAX_QUESTION_BYTES};
+use crate::identity::friends::parse_invite;
 use crate::provider::{ConversationIdentity, Provider};
+use crate::terminal::{TERMINAL_INPUT_MAX_BYTES, is_picture_name};
 use serde::{Deserialize, Deserializer, Serialize};
+
+const DEVICE_CODE_BYTES: usize = 256;
+const MOST_COMMAND: usize = 1024;
 
 #[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
@@ -33,6 +39,7 @@ pub struct CommandEnvelope {
     Eq,
     specta::Type,
     kodosi_protocol_derive::Command,
+    kodosi_protocol_derive::Checked,
 )]
 #[serde(tag = "type", rename_all_fields = "camelCase", deny_unknown_fields)]
 pub enum Command {
@@ -45,7 +52,11 @@ pub enum Command {
         request_id: String,
     },
     #[serde(rename = "auth.login.finish")]
-    FinishLogin { url: String, request_id: String },
+    FinishLogin {
+        #[check(text(8192))]
+        url: String,
+        request_id: String,
+    },
     #[serde(rename = "auth.login.cancel")]
     CancelLogin { request_id: String },
     #[serde(rename = "auth.logout")]
@@ -62,16 +73,26 @@ pub enum Command {
     RetryConnection { request_id: String },
     #[serde(rename = "devices.revoke")]
     RevokeDevice {
+        #[check(text(1024))]
         device_id: String,
         request_id: String,
     },
     #[serde(rename = "devices.link.check")]
-    CheckDevice { code: String, request_id: String },
+    CheckDevice {
+        #[check(text(DEVICE_CODE_BYTES))]
+        code: String,
+        request_id: String,
+    },
     #[serde(rename = "devices.link.approve")]
-    ApproveDevice { code: String, request_id: String },
+    ApproveDevice {
+        #[check(text(DEVICE_CODE_BYTES))]
+        code: String,
+        request_id: String,
+    },
     #[serde(rename = "devices.link.startSelf")]
     LinkDevice {
         #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[check(text(DEVICE_CODE_BYTES))]
         code: Option<String>,
         request_id: String,
     },
@@ -85,6 +106,7 @@ pub enum Command {
     ResetDevices { request_id: String },
     #[serde(rename = "devices.reset.cancel")]
     CancelReset {
+        #[check(id)]
         reset_id: String,
         request_id: String,
     },
@@ -111,36 +133,43 @@ pub enum Command {
     },
     #[serde(rename = "friends.request.accept")]
     AcceptFriend {
+        #[check(user)]
         username: String,
         request_id: String,
     },
     #[serde(rename = "friends.request.reject")]
     RejectFriend {
+        #[check(user)]
         username: String,
         request_id: String,
     },
     #[serde(rename = "friends.request.cancel")]
     CancelFriend {
+        #[check(user)]
         username: String,
         request_id: String,
     },
     #[serde(rename = "friends.remove")]
     RemoveFriend {
+        #[check(user)]
         username: String,
         request_id: String,
     },
     #[serde(rename = "friends.block")]
     BlockFriend {
+        #[check(user)]
         username: String,
         request_id: String,
     },
     #[serde(rename = "friends.unblock")]
     UnblockFriend {
+        #[check(user)]
         username: String,
         request_id: String,
     },
     #[serde(rename = "friends.report")]
     ReportFriend {
+        #[check(user)]
         username: String,
         #[serde(default)]
         note: String,
@@ -148,12 +177,15 @@ pub enum Command {
     },
     #[serde(rename = "friends.identity.trust")]
     TrustFriend {
+        #[check(user)]
         username: String,
         request_id: String,
     },
     #[serde(rename = "friends.verify")]
     VerifyFriend {
+        #[check(user)]
         username: String,
+        #[check(that(|invite| parse_invite(invite).is_some(), "invite must be the invite text of a friend"))]
         invite: String,
         request_id: String,
     },
@@ -177,24 +209,32 @@ pub enum Command {
         #[serde(default)]
         name: String,
         #[serde(default)]
+        #[check(directory)]
         working_dir: Option<String>,
         #[serde(default)]
         project_id: Option<String>,
         #[serde(default)]
+        #[check]
         resume: Option<ConversationIdentity>,
         #[serde(default)]
         branch: Option<String>,
         #[serde(default)]
+        #[check(directory)]
         worktrees: Option<String>,
         #[serde(default)]
+        #[check(words(MOST_COMMAND))]
         command: Option<String>,
         #[serde(default)]
+        #[check]
         agent: Option<AgentStart>,
         #[serde(default)]
+        #[check(writing(4096))]
         prompt: Option<String>,
         #[serde(default)]
+        #[check(id)]
         like: Option<String>,
         #[serde(default)]
+        #[check]
         size: Option<StartSize>,
     },
     #[serde(rename = "session.rename")]
@@ -202,6 +242,7 @@ pub enum Command {
         request_id: String,
         session_id: String,
         expected_runtime_incarnation_id: String,
+        #[check(name)]
         name: String,
     },
     #[serde(rename = "session.close")]
@@ -234,8 +275,10 @@ pub enum Command {
         session_id: String,
         expected_runtime_incarnation_id: String,
         #[serde(default)]
+        #[check(words(MOST_COMMAND))]
         command: Option<String>,
         #[serde(default)]
+        #[check]
         agent: Option<AgentStart>,
     },
     #[serde(rename = "session.input")]
@@ -243,6 +286,7 @@ pub enum Command {
         request_id: String,
         session_id: String,
         expected_runtime_incarnation_id: String,
+        #[check(that(|text| (1..=TERMINAL_INPUT_MAX_BYTES).contains(&text.len()), "Input must contain 1 byte to 1 MiB."))]
         text: String,
         #[serde(default)]
         enter: bool,
@@ -255,8 +299,10 @@ pub enum Command {
         #[serde(default)]
         text: String,
         #[serde(default)]
+        #[check(files)]
         pictures: Vec<String>,
         #[serde(default)]
+        #[check(files)]
         files: Vec<String>,
     },
     #[serde(rename = "session.message")]
@@ -266,8 +312,10 @@ pub enum Command {
         expected_runtime_incarnation_id: String,
         text: String,
         #[serde(default)]
+        #[check(id)]
         from_session_id: Option<String>,
         #[serde(default)]
+        #[check(text(64))]
         agent: Option<String>,
     },
     #[serde(rename = "session.agent")]
@@ -275,6 +323,7 @@ pub enum Command {
         request_id: String,
         session_id: String,
         expected_runtime_incarnation_id: String,
+        #[check(that(|change| !change.is_empty() && change.is_valid(), "Change the model, effort, context window, fast mode, permissions or output of the agent."))]
         change: crate::agents::AgentSettings,
     },
     #[serde(rename = "session.read")]
@@ -295,6 +344,7 @@ pub enum Command {
     #[serde(rename = "session.visible")]
     Visible {
         request_id: String,
+        #[check(at_most(256), id)]
         session_ids: Vec<String>,
         watching: bool,
         on_screen: bool,
@@ -330,7 +380,9 @@ pub enum Command {
         request_id: String,
         session_id: String,
         expected_runtime_incarnation_id: String,
+        #[check(people)]
         user_ids: Vec<String>,
+        #[check(people)]
         expected_user_ids: Vec<String>,
     },
     #[serde(rename = "session.leave")]
@@ -354,6 +406,7 @@ pub enum Command {
     #[serde(rename = "session.arrange")]
     ArrangeSessions {
         request_id: String,
+        #[check(at_most(128), id)]
         session_ids: Vec<String>,
     },
     #[serde(rename = "session.unread")]
@@ -368,12 +421,15 @@ pub enum Command {
         session_id: String,
         expected_runtime_incarnation_id: String,
         project_id: Option<String>,
+        #[check(id)]
         expected_project_id: Option<String>,
+        #[check(people)]
         expected_user_ids: Vec<String>,
     },
     #[serde(rename = "sharing.answer")]
     AnswerSharing {
         request_id: String,
+        #[check(id)]
         approval_id: String,
         allow: bool,
     },
@@ -381,6 +437,7 @@ pub enum Command {
     ActInProject {
         request_id: String,
         project_id: String,
+        #[check]
         action: crate::projects::Action,
     },
     #[serde(rename = "canvas.show")]
@@ -388,6 +445,7 @@ pub enum Command {
         request_id: String,
         session_id: String,
         #[serde(default)]
+        #[check(path("file"))]
         paths: Vec<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         address: Option<String>,
@@ -395,13 +453,16 @@ pub enum Command {
         browser: bool,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         screen: Option<crate::canvas::ScreenShown>,
+        #[check(directory)]
         folder: String,
     },
     #[serde(rename = "canvas.browser")]
     CanvasBrowse {
         request_id: String,
         session_id: String,
+        #[check(directory)]
         folder: String,
+        #[check(arguments("browser"))]
         arguments: Vec<String>,
     },
     #[serde(rename = "canvas.desktop")]
@@ -409,6 +470,7 @@ pub enum Command {
         request_id: String,
         session_id: String,
         expected_runtime_incarnation_id: String,
+        #[check]
         tool: crate::desktop::DesktopTool,
         #[serde(skip)]
         #[specta(skip)]
@@ -418,12 +480,14 @@ pub enum Command {
     CanvasAsk {
         request_id: String,
         session_id: String,
+        #[check]
         request: crate::canvas::CanvasRequest,
     },
     #[serde(rename = "canvas.attach")]
     CanvasAttach {
         request_id: String,
         session_id: String,
+        #[check(files)]
         path: String,
         #[serde(default)]
         page: bool,
@@ -432,7 +496,9 @@ pub enum Command {
     CanvasDocument {
         request_id: String,
         session_id: String,
+        #[check(directory)]
         folder: String,
+        #[check(arguments("document"))]
         arguments: Vec<String>,
     },
     #[serde(rename = "browser.status")]
@@ -465,38 +531,53 @@ pub enum Command {
     DocumentOpen {
         request_id: String,
         session_id: String,
+        #[check(id)]
         pipe: String,
+        #[check(text(4096))]
         key: String,
     },
     #[serde(rename = "document.send")]
     DocumentSend {
         request_id: String,
+        #[check(id)]
         pipe: String,
         more: bool,
+        #[check(that(|data| data.len() <= ENCODED_PART_BYTES, "The document part is too long."))]
         data: String,
     },
     #[serde(rename = "document.close")]
-    DocumentClose { request_id: String, pipe: String },
+    DocumentClose {
+        request_id: String,
+        #[check(id)]
+        pipe: String,
+    },
     #[serde(rename = "chat.send")]
     ChatSend {
         request_id: String,
+        #[check(id)]
         pipe: String,
         message_id: String,
+        #[check(id)]
         destination: String,
         text: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[check]
         prompt_for: Option<PromptRecipient>,
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         literal: bool,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        #[check(files)]
         pictures: Vec<String>,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        #[check(files)]
         files: Vec<String>,
     },
     #[serde(rename = "chat.picture")]
     ChatPicture {
         request_id: String,
+        #[check(id)]
         pipe: String,
+        #[check(that(|name| is_picture_name(name), "Name a picture of the chat as the chat names it."))]
         name: String,
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         small: bool,
@@ -505,6 +586,7 @@ pub enum Command {
     SaveDraft {
         request_id: String,
         session_id: String,
+        #[check(conversation_key)]
         key: String,
         draft: ChatDraft,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -514,6 +596,7 @@ pub enum Command {
     AppendDraft {
         request_id: String,
         session_id: String,
+        #[check(conversation_key)]
         key: String,
         text: String,
     },
@@ -521,6 +604,7 @@ pub enum Command {
     NotesSend {
         request_id: String,
         notebook: u64,
+        #[check(that(|frame| frame.len() <= notes::MOST_FRAME_BYTES, "The message for the notes is too long."))]
         frame: String,
     },
     #[serde(rename = "project.show")]
@@ -531,11 +615,16 @@ pub enum Command {
     #[serde(rename = "project.list")]
     ListProjects { request_id: String },
     #[serde(rename = "project.create")]
-    CreateProject { request_id: String, name: String },
+    CreateProject {
+        request_id: String,
+        #[check(name)]
+        name: String,
+    },
     #[serde(rename = "project.rename")]
     RenameProject {
         request_id: String,
         project_id: String,
+        #[check(name)]
         name: String,
     },
     #[serde(rename = "project.delete")]
@@ -565,22 +654,26 @@ pub enum Command {
     InviteProject {
         request_id: String,
         project_id: String,
+        #[check(id)]
         user_id: String,
     },
     #[serde(rename = "project.invitation.accept")]
     AcceptProject {
         request_id: String,
+        #[check(id)]
         invitation_id: String,
     },
     #[serde(rename = "project.invitation.reject")]
     RejectProject {
         request_id: String,
+        #[check(id)]
         invitation_id: String,
     },
     #[serde(rename = "project.removeMember")]
     RemoveProjectMember {
         request_id: String,
         project_id: String,
+        #[check(id)]
         user_id: String,
     },
     #[serde(rename = "project.leave")]
@@ -592,25 +685,33 @@ pub enum Command {
     DiscoverConversations {
         request_id: String,
         provider: Provider,
+        #[check(directory)]
         working_directory: Option<String>,
         #[serde(default)]
+        #[check(text(128))]
         cursor: Option<String>,
         #[serde(default)]
+        #[check(between(100))]
         limit: Option<usize>,
         #[serde(default)]
+        #[check(between(512 * 1024))]
         max_bytes: Option<usize>,
     },
     #[serde(rename = "provider.readConversation")]
     ReadConversation {
         request_id: String,
         provider: Provider,
+        #[check(directory)]
         working_directory: String,
+        #[check(id)]
         native_conversation_id: String,
         #[serde(default)]
         before_byte: Option<u64>,
         #[serde(default)]
+        #[check(between(500))]
         limit: Option<usize>,
         #[serde(default)]
+        #[check(between(1024 * 1024))]
         max_bytes: Option<usize>,
     },
     #[serde(rename = "provider.inspect")]
@@ -618,6 +719,7 @@ pub enum Command {
         request_id: String,
         provider: Provider,
         #[serde(default)]
+        #[check(directory)]
         working_directory: Option<String>,
     },
     #[serde(rename = "provider.agents")]
@@ -651,17 +753,20 @@ pub enum Command {
     AddAgentAccount {
         request_id: String,
         agent: Agent,
+        #[check(text(64))]
         name: String,
     },
     #[serde(rename = "provider.choose")]
     ChooseAgent {
         request_id: String,
+        #[check]
         change: AgentChoiceChange,
     },
     #[serde(rename = "folders.list")]
     ListFolders {
         request_id: String,
         #[serde(default)]
+        #[check(directory)]
         path: Option<String>,
     },
     #[serde(rename = "power.sleep")]
@@ -674,11 +779,13 @@ pub enum Command {
     #[serde(rename = "power.wake")]
     Wake {
         request_id: String,
+        #[check(text(1024))]
         device_id: String,
     },
     #[serde(rename = "power.test")]
     TestWake {
         request_id: String,
+        #[check(text(1024))]
         device_id: String,
     },
     #[serde(rename = "power.describe")]
@@ -686,11 +793,13 @@ pub enum Command {
     #[serde(rename = "power.signal")]
     SignalWake {
         request_id: String,
+        #[check]
         sleeper: WakeDetails,
     },
     #[serde(rename = "power.tested")]
     RecordWakeTest {
         request_id: String,
+        #[check(hardware)]
         hardware: String,
         woke: bool,
     },
@@ -705,12 +814,16 @@ pub enum Command {
         request_id: String,
         text: String,
         #[serde(default)]
+        #[check]
         context: Option<DosiContext>,
         #[serde(default)]
+        #[check(id)]
         device: Option<String>,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        #[check(files)]
         pictures: Vec<String>,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        #[check(files)]
         files: Vec<String>,
     },
     #[serde(rename = "dosi.stop")]
@@ -718,50 +831,72 @@ pub enum Command {
     #[serde(rename = "dosi.unqueue")]
     DosiUnqueue {
         request_id: String,
+        #[check(id)]
         queued_id: String,
     },
     #[serde(rename = "dosi.answer")]
     DosiAnswer {
         request_id: String,
+        #[check(id)]
         item_id: String,
+        #[check(text(MAX_ANSWER_BYTES))]
         choices: Vec<String>,
     },
     #[serde(rename = "dosi.ask")]
     DosiAsk {
         request_id: String,
+        #[check(id)]
         token: String,
+        #[check(text(MAX_QUESTION_BYTES))]
         question: String,
+        #[check(text(MAX_OPTION_BYTES))]
         options: Vec<String>,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         keys: Vec<String>,
         #[serde(default)]
         multiple: bool,
         #[serde(default)]
+        #[check(id)]
         terminal: Option<String>,
     },
     #[serde(rename = "dosi.search")]
-    DosiSearch { request_id: String, words: String },
+    DosiSearch {
+        request_id: String,
+        #[check(words(MAX_QUESTION_BYTES))]
+        words: String,
+    },
     #[serde(rename = "dosi.read")]
-    DosiRead { request_id: String, item_id: String },
+    DosiRead {
+        request_id: String,
+        #[check(id)]
+        item_id: String,
+    },
     #[serde(rename = "meeting.control")]
     MeetingControl {
         request_id: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[check]
         target: Option<MeetingTarget>,
+        #[check]
         action: MeetingAction,
     },
     #[serde(rename = "meeting.reply")]
     MeetingReply {
         request_id: String,
+        #[check(id)]
         ticket: String,
+        #[check]
         report: MeetingReport,
     },
     #[serde(rename = "meeting.start")]
     MeetingStart {
         request_id: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[check]
         target: Option<MeetingTarget>,
+        #[check(source)]
         source: String,
+        #[check(that(|offset| (-720..=840).contains(offset), "Give a valid time zone offset."))]
         utc_offset_minutes: i16,
         notes: bool,
         room: bool,
@@ -769,6 +904,7 @@ pub enum Command {
     #[serde(rename = "meeting.heard")]
     MeetingHeard {
         request_id: String,
+        #[check(id)]
         call: String,
         side: ListenSide,
         words: Vec<ListenWord>,
@@ -777,6 +913,7 @@ pub enum Command {
     #[serde(rename = "meeting.stop")]
     MeetingStop {
         request_id: String,
+        #[check(id)]
         call: String,
         #[serde(default)]
         incomplete: bool,
@@ -788,6 +925,7 @@ pub enum Command {
     #[serde(rename = "dosi.setup")]
     DosiConfigure {
         request_id: String,
+        #[check]
         change: AgentChoiceChange,
     },
     #[serde(rename = "dosi.file.read")]
@@ -804,7 +942,11 @@ pub enum Command {
         text: Option<String>,
     },
     #[serde(rename = "dosi.history")]
-    DosiHistory { request_id: String, before: String },
+    DosiHistory {
+        request_id: String,
+        #[check(id)]
+        before: String,
+    },
     #[serde(rename = "dosi.live")]
     DosiLive {
         request_id: String,
@@ -822,8 +964,10 @@ pub enum Command {
         revision: u64,
         enabled: bool,
         region: crate::speech::Region,
+        #[check(text(80))]
         voice: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[check]
         key: Option<crate::speech::ProjectKey>,
         #[serde(default)]
         remove: bool,
@@ -832,13 +976,17 @@ pub enum Command {
     SpeechOpen {
         request_id: String,
         revision: u64,
+        #[check(id)]
         stream: String,
+        #[check]
         source: crate::speech::Source,
     },
     #[serde(rename = "speech.feed")]
     SpeechFeed {
         request_id: String,
+        #[check(id)]
         stream: String,
+        #[check]
         feed: crate::speech::Feed,
     },
     #[serde(rename = "talk.start")]
@@ -863,6 +1011,7 @@ pub enum Command {
     Resize {
         session_id: String,
         #[serde(flatten)]
+        #[check]
         identity: ResizeIdentity,
     },
     #[serde(rename = "session.focus")]
@@ -870,7 +1019,9 @@ pub enum Command {
         request_id: String,
         session_id: String,
         expected_runtime_incarnation_id: String,
+        #[check(id)]
         client_id: String,
+        #[check(not_zero)]
         subscription_generation: u64,
         #[serde(default)]
         returning: bool,
@@ -879,7 +1030,9 @@ pub enum Command {
     Blur {
         session_id: String,
         expected_runtime_incarnation_id: String,
+        #[check(id)]
         client_id: String,
+        #[check(not_zero)]
         subscription_generation: u64,
         request_id: String,
     },
@@ -900,7 +1053,7 @@ fn computer<'de, D: Deserializer<'de>>(
 ) -> std::result::Result<Option<String>, D::Error> {
     let device = Option::<String>::deserialize(deserializer)?;
     if let Some(device) = &device {
-        validate::text(device, "computer", 1024).map_err(serde::de::Error::custom)?;
+        check::text(device.as_str(), "computer", 1024).map_err(serde::de::Error::custom)?;
     }
     Ok(device)
 }
@@ -914,60 +1067,53 @@ fn validated_command<'de, D: Deserializer<'de>>(
 }
 
 impl Command {
-    pub(crate) fn is_draft(&self) -> bool {
-        matches!(self, Self::SaveDraft { .. } | Self::AppendDraft { .. })
-    }
-
-    pub(crate) fn desktop_owner_only(&self) -> bool {
-        matches!(
-            self,
+    /// Why neither the `kodosi` command nor another device may send this, if so.
+    pub(crate) fn only_from_the_app(&self) -> Option<&'static str> {
+        Some(match self {
+            Self::SaveDraft { .. } | Self::AppendDraft { .. } => {
+                "Only the app can access chat drafts."
+            }
+            Self::SpeechSave { .. }
+            | Self::SpeechOpen { .. }
+            | Self::SpeechFeed { .. }
+            | Self::TalkStart {
+                speech: Some(_), ..
+            } => "Only the app can use speech settings.",
             Self::CanvasAsk {
                 request: crate::canvas::CanvasRequest::Desktop { .. },
                 ..
+            } => "Use the Kodosi app to control a window.",
+            Self::DocumentOpen { key, .. } if key == crate::desktop::WINDOW_PIPE => {
+                "Use the Kodosi app to control a window."
             }
-        ) || matches!(self, Self::DocumentOpen { key, .. } if key == crate::desktop::WINDOW_PIPE)
+            Self::MeetingStart { .. }
+            | Self::MeetingHeard { .. }
+            | Self::MeetingStop { .. }
+            | Self::MeetingReply { .. } => "Only the recording app can write a meeting transcript.",
+            _ => return None,
+        })
     }
 
-    pub const fn is_dosi(&self) -> bool {
+    /// What a client says about itself. It counts whichever account the client knows.
+    pub(crate) const fn is_about_the_client(&self) -> bool {
         matches!(
             self,
-            Self::DosiSend { .. }
-                | Self::DosiStop { .. }
-                | Self::DosiUnqueue { .. }
-                | Self::DosiAnswer { .. }
-                | Self::DosiAsk { .. }
-                | Self::DosiSearch { .. }
-                | Self::DosiRead { .. }
-                | Self::DosiNew { .. }
-                | Self::DosiUse { .. }
-                | Self::DosiConfigure { .. }
-                | Self::DosiReadFile { .. }
-                | Self::DosiWriteFile { .. }
-                | Self::DosiHistory { .. }
-                | Self::DosiLive { .. }
-                | Self::DosiWarm { .. }
+            Self::Visible { .. }
+                | Self::Presence { .. }
+                | Self::Lifecycle { .. }
+                | Self::NetworkChanged { .. }
+                | Self::Resync { .. }
+                | Self::Look { .. }
+                | Self::NotesSend { .. }
         )
     }
 
-    pub const fn from_recorder(&self) -> bool {
-        matches!(
-            self,
-            Self::MeetingReply { .. }
-                | Self::MeetingStart { .. }
-                | Self::MeetingHeard { .. }
-                | Self::MeetingStop { .. }
-        )
+    pub fn is_dosi(&self) -> bool {
+        area(self.operation()) == "dosi"
     }
 
-    pub const fn is_talk(&self) -> bool {
-        matches!(self, Self::TalkStart { .. } | Self::TalkStop { .. })
-    }
-
-    pub const fn is_speech(&self) -> bool {
-        matches!(
-            self,
-            Self::SpeechSave { .. } | Self::SpeechOpen { .. } | Self::SpeechFeed { .. }
-        )
+    pub fn is_talk(&self) -> bool {
+        area(self.operation()) == "talk"
     }
 
     pub const fn runs_on_other_computers(&self) -> bool {

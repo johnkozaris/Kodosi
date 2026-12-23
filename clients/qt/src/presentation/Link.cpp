@@ -1,5 +1,5 @@
 #include "presentation/Link.hpp"
-#include "runtime/RuntimeBridge.hpp"
+#include "runtime/RuntimeCall.hpp"
 
 #include <kodosi_runtime.h>
 
@@ -15,39 +15,41 @@
 
 #include <algorithm>
 
+using namespace Qt::StringLiterals;
+
 namespace kodosi {
 namespace {
 
 bool runsCode(const QFileInfo& target)
 {
     static const QSet<QString> suffixes {
-        QStringLiteral("appimage"), QStringLiteral("bash"), QStringLiteral("csh"),
-        QStringLiteral("deb"), QStringLiteral("desktop"), QStringLiteral("fish"),
-        QStringLiteral("flatpakref"), QStringLiteral("jar"), QStringLiteral("ksh"),
-        QStringLiteral("pl"), QStringLiteral("py"), QStringLiteral("rb"),
-        QStringLiteral("rpm"), QStringLiteral("run"), QStringLiteral("sh"),
-        QStringLiteral("snap"), QStringLiteral("zsh"),
-        QStringLiteral("application"), QStringLiteral("appref-ms"), QStringLiteral("bat"),
-        QStringLiteral("chm"), QStringLiteral("cmd"), QStringLiteral("com"),
-        QStringLiteral("cpl"), QStringLiteral("exe"), QStringLiteral("hta"),
-        QStringLiteral("inf"), QStringLiteral("js"), QStringLiteral("jse"),
-        QStringLiteral("lnk"), QStringLiteral("msc"), QStringLiteral("msi"),
-        QStringLiteral("msp"), QStringLiteral("pif"), QStringLiteral("ps1"),
-        QStringLiteral("psm1"), QStringLiteral("reg"), QStringLiteral("scf"),
-        QStringLiteral("scr"), QStringLiteral("url"), QStringLiteral("vbe"),
-        QStringLiteral("vbs"), QStringLiteral("wsf"), QStringLiteral("wsh"),
+        u"appimage"_s, u"bash"_s, u"csh"_s,
+        u"deb"_s, u"desktop"_s, u"fish"_s,
+        u"flatpakref"_s, u"jar"_s, u"ksh"_s,
+        u"pl"_s, u"py"_s, u"rb"_s,
+        u"rpm"_s, u"run"_s, u"sh"_s,
+        u"snap"_s, u"zsh"_s,
+        u"application"_s, u"appref-ms"_s, u"bat"_s,
+        u"chm"_s, u"cmd"_s, u"com"_s,
+        u"cpl"_s, u"exe"_s, u"hta"_s,
+        u"inf"_s, u"js"_s, u"jse"_s,
+        u"lnk"_s, u"msc"_s, u"msi"_s,
+        u"msp"_s, u"pif"_s, u"ps1"_s,
+        u"psm1"_s, u"reg"_s, u"scf"_s,
+        u"scr"_s, u"url"_s, u"vbe"_s,
+        u"vbs"_s, u"wsf"_s, u"wsh"_s,
     };
     static const QStringList types {
-        QStringLiteral("application/x-executable"),
-        QStringLiteral("application/x-pie-executable"),
-        QStringLiteral("application/x-sharedlib"),
-        QStringLiteral("application/x-shellscript"),
-        QStringLiteral("application/x-desktop"),
-        QStringLiteral("application/x-ms-dos-executable"),
-        QStringLiteral("application/x-msdownload"),
-        QStringLiteral("application/x-msi"),
-        QStringLiteral("application/vnd.appimage"),
-        QStringLiteral("application/x-java-archive"),
+        u"application/x-executable"_s,
+        u"application/x-pie-executable"_s,
+        u"application/x-sharedlib"_s,
+        u"application/x-shellscript"_s,
+        u"application/x-desktop"_s,
+        u"application/x-ms-dos-executable"_s,
+        u"application/x-msdownload"_s,
+        u"application/x-msi"_s,
+        u"application/vnd.appimage"_s,
+        u"application/x-java-archive"_s,
     };
     if (suffixes.contains(target.suffix().toLower())) {
         return true;
@@ -71,19 +73,19 @@ QString linkText(const char* text)
 
 QString reason(const QString& refusal, const QString& place)
 {
-    if (refusal == QStringLiteral("hiddenCharacters")) {
+    if (refusal == "hiddenCharacters"_L1) {
         return linkText(QT_TRANSLATE_NOOP("Link", "The link has hidden characters that can change how it looks."));
     }
-    if (refusal == QStringLiteral("missingFile")) {
+    if (refusal == "missingFile"_L1) {
         return linkText(QT_TRANSLATE_NOOP("Link", "The file or folder is not on this device."));
     }
-    if (refusal == QStringLiteral("program")) {
+    if (refusal == "program"_L1) {
         return linkText(QT_TRANSLATE_NOOP("Link", "Opening it could run a program."));
     }
-    if (refusal == QStringLiteral("fileElsewhere")) {
+    if (refusal == "fileElsewhere"_L1) {
         return linkText(QT_TRANSLATE_NOOP("Link", "The file is on %1.")).arg(place);
     }
-    if (refusal == QStringLiteral("addressElsewhere")) {
+    if (refusal == "addressElsewhere"_L1) {
         return linkText(QT_TRANSLATE_NOOP("Link", "The address is on %1.")).arg(place);
     }
     return linkText(QT_TRANSLATE_NOOP("Link", "The link is not a complete address."));
@@ -105,15 +107,15 @@ QJsonObject runtimeDecision(const QString& value, const QString& otherComputer)
 LinkDecision decideLink(const QString& value, const QString& otherComputer)
 {
     const auto decided = runtimeDecision(value, otherComputer);
-    const auto shown = decided.value(QStringLiteral("shown")).toString(value.left(maximumLinkCharacters));
-    const auto action = decided.value(QStringLiteral("action")).toString();
-    const QUrl target(decided.value(QStringLiteral("target")).toString(), QUrl::StrictMode);
-    if ((action == QStringLiteral("open") || action == QStringLiteral("ask")) && target.isValid()) {
-        if (action == QStringLiteral("ask")) {
+    const auto shown = decided.value(u"shown"_s).toString(value.left(maximumLinkCharacters));
+    const auto action = decided.value(u"action"_s).toString();
+    const QUrl target(decided.value(u"target"_s).toString(), QUrl::StrictMode);
+    if ((action == "open"_L1 || action == "ask"_L1) && target.isValid()) {
+        if (action == "ask"_L1) {
             return {LinkDecision::Action::Ask, target, shown, {}};
         }
         if (target.isLocalFile() && runsCode(QFileInfo(target.toLocalFile()))) {
-            return {LinkDecision::Action::Refuse, QUrl(), shown, reason(QStringLiteral("program"), {})};
+            return {LinkDecision::Action::Refuse, QUrl(), shown, reason(u"program"_s, {})};
         }
         return {LinkDecision::Action::Open, target, shown, {}};
     }
@@ -121,7 +123,7 @@ LinkDecision decideLink(const QString& value, const QString& otherComputer)
         LinkDecision::Action::Refuse,
         QUrl(),
         shown,
-        reason(decided.value(QStringLiteral("refusal")).toString(), decided.value(QStringLiteral("place")).toString()),
+        reason(decided.value(u"refusal"_s).toString(), decided.value(u"place"_s).toString()),
     };
 }
 

@@ -1,12 +1,10 @@
 #pragma once
 
-#include "runtime/RuntimeEventFaults.hpp"
+#include "runtime/CommandSink.hpp"
 
 #include <QByteArray>
 #include <QByteArrayView>
 #include <QHash>
-#include <QJsonObject>
-#include <QObject>
 #include <QRectF>
 #include <QString>
 
@@ -23,35 +21,6 @@ struct kodosi_video_frame_t;
 
 namespace kodosi {
 
-/// The bytes of a runtime call that writes its answer into a buffer and returns the answer's length.
-/// An answer longer than the first buffer is asked for again, into a buffer of that length.
-/// A failed call gives its code.
-template <typename Ask>
-[[nodiscard]] std::expected<QByteArray, std::int64_t> runtimeAnswer(Ask&& ask, qsizetype first = 4096)
-{
-    QByteArray out(first, Qt::Uninitialized);
-    const auto read = [&] { return ask(reinterpret_cast<std::uint8_t*>(out.data()), static_cast<std::uintptr_t>(out.size())); };
-    auto length = read();
-    if (length > out.size()) {
-        out.resize(static_cast<qsizetype>(length));
-        length = read();
-    }
-    if (length < 0 || length > out.size())
-        return std::unexpected(length);
-    out.truncate(static_cast<qsizetype>(length));
-    return out;
-}
-
-/// A byte array as a runtime call takes it: its bytes, then its length.
-[[nodiscard]] inline const std::uint8_t* runtimeBytes(const QByteArray& bytes)
-{
-    return reinterpret_cast<const std::uint8_t*>(bytes.constData());
-}
-[[nodiscard]] inline std::uintptr_t runtimeSize(const QByteArray& bytes)
-{
-    return static_cast<std::uintptr_t>(bytes.size());
-}
-
 struct OutdatedHost {
     bool foreground = false;
     std::uint32_t pid = 0;
@@ -61,17 +30,9 @@ struct OutdatedHost {
 enum class StopPolicy { IfEmpty, Force, QuietUpdate };
 enum class HostStop { Stopped, Refused, Failed };
 
-struct RuntimeFailure {
-    std::int32_t ffiResult;
+struct StartFailure {
     QString message;
     std::optional<OutdatedHost> outdatedHost;
-};
-
-class CommandDispatcher {
-public:
-    using Result = std::expected<void, RuntimeFailure>;
-    virtual ~CommandDispatcher() = default;
-    [[nodiscard]] virtual Result send(QJsonObject command) = 0;
 };
 
 class VideoSink {
@@ -96,13 +57,6 @@ public:
     virtual void watch(const QString& pipe, std::shared_ptr<VideoSink> sink) = 0;
     virtual void unwatch(const QString& pipe) = 0;
 };
-
-[[nodiscard]] inline QJsonObject lostAnswer(const QString& operation, const QString& requestId, const QString& message)
-{
-    return { { QStringLiteral("type"), operation.section(QLatin1Char('.'), 0, 0) + QStringLiteral(".error") },
-        { QStringLiteral("operation"), operation }, { QStringLiteral("requestId"), requestId },
-        { QStringLiteral("message"), message } };
-}
 
 struct TerminalSubscription {
     QString sessionId;
@@ -133,13 +87,16 @@ struct TerminalCheckpoint {
     bool console = false;
 };
 
-class TerminalCommandDispatcher : public CommandDispatcher {
+/// What a terminal view asks of the runtime.
+class TerminalChannel : public CommandSink {
 public:
+    using CommandSink::CommandSink;
+
     [[nodiscard]] virtual bool isRunning() const noexcept = 0;
-    [[nodiscard]] virtual Result connectTerminal(const TerminalSubscription& subscription) = 0;
-    [[nodiscard]] virtual Result refreshTerminal(const TerminalSubscription& subscription) = 0;
-    [[nodiscard]] virtual Result disconnectTerminal(const TerminalSubscription& subscription) = 0;
-    [[nodiscard]] virtual Result sendTerminalInput(const TerminalSubscription& subscription,
+    [[nodiscard]] virtual Sent connectTerminal(const TerminalSubscription& subscription) = 0;
+    [[nodiscard]] virtual Sent refreshTerminal(const TerminalSubscription& subscription) = 0;
+    [[nodiscard]] virtual Sent disconnectTerminal(const TerminalSubscription& subscription) = 0;
+    [[nodiscard]] virtual Sent sendTerminalInput(const TerminalSubscription& subscription,
         const QString& expectedRuntimeIncarnationId, QByteArrayView bytes)
         = 0;
 };
@@ -154,10 +111,10 @@ public:
     [[nodiscard]] virtual bool installCheckpoint(TerminalCheckpoint checkpoint) noexcept = 0;
 };
 
-class RuntimeBridge : public QObject, public TerminalCommandDispatcher, public VideoWatcher {
+class RuntimeBridge : public TerminalChannel, public VideoWatcher {
     Q_OBJECT
 public:
-    using Result = CommandDispatcher::Result;
+    using Started = std::expected<void, StartFailure>;
     static constexpr std::uint32_t protocolVersion = 161;
 
     explicit RuntimeBridge(QObject* parent = nullptr);
@@ -168,25 +125,25 @@ public:
 
     [[nodiscard]] bool isRunning() const noexcept override;
     [[nodiscard]] bool hostForeground() const noexcept { return m_hostForeground; }
-    void startAsync(std::function<void(Result)> completion);
-    void stop() noexcept;
-    void quit(bool update = false) noexcept;
-    void stopHostAsync(StopPolicy policy, std::function<void(HostStop)> completion);
-    // Callbacks can run synchronously under the runtime's lock, so holding a mutex they take across send() deadlocks.
-    [[nodiscard]] Result send(QJsonObject command) override;
+    virtual void startAsync(std::function<void(Started)> completion);
+    virtual void stop() noexcept;
+    virtual void quit(bool update) noexcept;
+    virtual void stopHostAsync(StopPolicy policy, std::function<void(HostStop)> completion);
     void watch(const QString& pipe, std::shared_ptr<VideoSink> sink) override;
     void unwatch(const QString& pipe) override;
-    [[nodiscard]] Result connectTerminal(const TerminalSubscription& subscription) override;
-    [[nodiscard]] Result refreshTerminal(const TerminalSubscription& subscription) override;
-    [[nodiscard]] Result disconnectTerminal(const TerminalSubscription& subscription) override;
-    [[nodiscard]] Result sendTerminalInput(const TerminalSubscription& subscription,
+    [[nodiscard]] Sent connectTerminal(const TerminalSubscription& subscription) override;
+    [[nodiscard]] Sent refreshTerminal(const TerminalSubscription& subscription) override;
+    [[nodiscard]] Sent disconnectTerminal(const TerminalSubscription& subscription) override;
+    [[nodiscard]] Sent sendTerminalInput(const TerminalSubscription& subscription,
         const QString& expectedRuntimeIncarnationId, QByteArrayView bytes) override;
 
 signals:
-    void eventReceived(QJsonObject event, quint64 accountEpoch);
     void runningChanged(bool running);
     void hostForegroundChanged();
-    void fellBehind(QString message);
+
+protected:
+    // Callbacks can run synchronously under the runtime's lock, so holding a mutex they take across this call deadlocks.
+    [[nodiscard]] std::int32_t post(const QByteArray& command) override;
 
 private:
     struct CallbackContext {
@@ -214,15 +171,9 @@ private:
     Backlog m_queued;
     Backlog m_dropped;
     std::uint64_t m_nextGeneration = 0;
-    std::mutex m_accountMutex;
-    QString m_accountUserId;
-    std::uint64_t m_accountEpoch = 0;
     std::mutex m_videosMutex;
     QHash<QByteArray, std::shared_ptr<VideoSink>> m_videos;
-    RuntimeEventFaults m_faults;
-    [[nodiscard]] Result requireRunning() const;
-    [[nodiscard]] Result terminalOperationResult(std::int32_t result, QString operation) const;
-    [[nodiscard]] Result subscriptionCommand(const TerminalSubscription& subscription,
+    [[nodiscard]] Sent subscriptionCommand(const TerminalSubscription& subscription,
         std::int32_t (*command)(void*, const char*, const char*, std::uint64_t), QString operation) const;
     void queueEvent(const std::uint8_t* json, std::uintptr_t length);
     [[nodiscard]] bool dequeue(std::uint64_t generation, const QueuedEvent& event);

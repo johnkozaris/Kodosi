@@ -4,42 +4,76 @@
 #include <QLocale>
 #include <cmath>
 
+using namespace Qt::StringLiterals;
+
 namespace kodosi {
 
 QString ChatWords::icon(const QString& kind)
 {
-    static const QHash<QString, QString> icons { { QStringLiteral("command"), QStringLiteral("prompt") },
-        { QStringLiteral("read"), QStringLiteral("doc") }, { QStringLiteral("edit"), QStringLiteral("edit") },
-        { QStringLiteral("write"), QStringLiteral("compose") }, { QStringLiteral("search"), QStringLiteral("search") },
-        { QStringLiteral("web"), QStringLiteral("web") }, { QStringLiteral("agent"), QStringLiteral("agents") },
-        { QStringLiteral("question"), QStringLiteral("ask") }, { QStringLiteral("plan"), QStringLiteral("tasks") } };
-    return icons.value(kind, QStringLiteral("tools"));
+    static const QHash<QString, QString> icons { { u"command"_s, u"prompt"_s },
+        { u"read"_s, u"doc"_s }, { u"edit"_s, u"edit"_s },
+        { u"write"_s, u"compose"_s }, { u"search"_s, u"search"_s },
+        { u"web"_s, u"web"_s }, { u"agent"_s, u"agents"_s },
+        { u"question"_s, u"ask"_s }, { u"plan"_s, u"tasks"_s } };
+    return icons.value(kind, u"tools"_s);
 }
 
 QString ChatWords::mode(const QString& mode)
 {
-    if (mode == QStringLiteral("ask"))
+    if (mode == "ask"_L1)
         return tr("Ask");
-    if (mode == QStringLiteral("auto"))
+    if (mode == "auto"_L1)
         return tr("Auto");
-    if (mode == QStringLiteral("unrestricted"))
+    if (mode == "unrestricted"_L1)
         return tr("Unrestricted");
-    if (mode == QStringLiteral("edits"))
+    if (mode == "edits"_L1)
         return tr("Edits");
-    if (mode == QStringLiteral("plan"))
+    if (mode == "plan"_L1)
         return tr("Plan");
-    if (mode == QStringLiteral("rules"))
+    if (mode == "rules"_L1)
         return tr("Rules");
     return {};
 }
 
 QString ChatWords::modeIcon(const QString& mode)
 {
-    static const QHash<QString, QString> icons { { QStringLiteral("ask"), QStringLiteral("ask") },
-        { QStringLiteral("auto"), QStringLiteral("wand") }, { QStringLiteral("unrestricted"), QStringLiteral("unrestricted") },
-        { QStringLiteral("edits"), QStringLiteral("edit") }, { QStringLiteral("plan"), icon(QStringLiteral("plan")) },
-        { QStringLiteral("rules"), QStringLiteral("lock") } };
+    static const QHash<QString, QString> icons { { u"ask"_s, u"ask"_s },
+        { u"auto"_s, u"wand"_s }, { u"unrestricted"_s, u"unrestricted"_s },
+        { u"edits"_s, u"edit"_s }, { u"plan"_s, icon(u"plan"_s) },
+        { u"rules"_s, u"lock"_s } };
     return icons.value(mode);
+}
+
+QString ChatWords::doing(const QString& kind)
+{
+    if (kind == "writing"_L1)
+        return tr("writing");
+    if (kind == "waiting"_L1)
+        return tr("waiting");
+    if (kind == "retrying"_L1)
+        return tr("retrying");
+    if (kind == "compacting"_L1)
+        return tr("compacting");
+    return tr("thinking");
+}
+
+QString ChatWords::approval(const QString& choice)
+{
+    if (choice == "go"_L1)
+        return tr("Approve");
+    if (choice == "ask"_L1)
+        return tr("Approve, and ask before each change");
+    if (choice == "edits"_L1)
+        return tr("Approve, and allow its edits");
+    if (choice == "auto"_L1)
+        return tr("Approve, and use the safety check");
+    if (choice == "alone"_L1)
+        return tr("Approve, and ask nothing");
+    if (choice == "helpers"_L1)
+        return tr("Approve, and let helpers work alone");
+    if (choice == "leave"_L1)
+        return tr("Leave plan mode");
+    return {};
 }
 
 QString ChatWords::trail(int steps, int decisions)
@@ -69,6 +103,12 @@ QString ChatWords::duration(qint64 ms)
     return words;
 }
 
+QString ChatWords::tokens(qint64 used, qint64 window)
+{
+    const QLocale locale;
+    return tr("%1 of %2 tokens").arg(locale.toString(used), locale.toString(window));
+}
+
 QString ChatWords::cost(double dollars)
 {
     return QLocale().toCurrencyString(dollars, tr("$", "the sign of US dollars"), 2);
@@ -81,16 +121,16 @@ QString ChatWords::credits(double count)
 
 QString ChatWords::modelName(const QString& model, const QVariantMap& models)
 {
-    const auto known = models.value(QStringLiteral("models")).toList();
+    const auto known = models.value(u"models"_s).toList();
     for (const auto& entry : known) {
         const auto option = entry.toMap();
-        if (option.value(QStringLiteral("id")).toString() == model)
-            return option.value(QStringLiteral("label")).toString();
+        if (option.value(u"id"_s).toString() == model)
+            return option.value(u"label"_s).toString();
     }
     const auto parts = model.section(u'[', 0, 0).split(u'-');
     for (const auto& entry : known) {
         const auto option = entry.toMap();
-        const auto at = parts.indexOf(option.value(QStringLiteral("id")).toString());
+        const auto at = parts.indexOf(option.value(u"id"_s).toString());
         if (at < 0)
             continue;
         QStringList version;
@@ -100,7 +140,7 @@ QString ChatWords::modelName(const QString& model, const QVariantMap& models)
                 break;
             version.append(piece);
         }
-        const auto label = option.value(QStringLiteral("label")).toString();
+        const auto label = option.value(u"label"_s).toString();
         return version.isEmpty() ? label : label + u' ' + version.join(u'.');
     }
     return model;

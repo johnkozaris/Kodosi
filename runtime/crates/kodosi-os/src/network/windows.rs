@@ -145,14 +145,7 @@ fn neighbor(address: Ipv4Addr) -> Option<Hardware> {
             &raw mut length,
         )
     };
-    let found = [
-        hardware[0],
-        hardware[1],
-        hardware[2],
-        hardware[3],
-        hardware[4],
-        hardware[5],
-    ];
+    let found: Hardware = hardware[..6].try_into().ok()?;
     (status == ERROR_SUCCESS && length == 6 && found != [0; 6]).then_some(found)
 }
 

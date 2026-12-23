@@ -11,13 +11,9 @@ test("the colour and font of a run cannot add CSS of their own", () => {
   expect(runStyle({ color: "C00000", size: "2400", font: "Segoe UI" })).toBe(
     'color:#C00000;font-size:32px;font-family:"Segoe UI", Carlito, sans-serif',
   );
-  expect(runStyle({ font: "+mj-lt" })).toBe("font-size:24px");
-  expect(
-    runStyle({
-      color: "red;display:none",
-      font: 'Arial\n;display:none;x:"',
-    }),
-  ).toBe('font-size:24px;font-family:"Arial ;display:none;x:\\"", Carlito, sans-serif');
+  expect(runStyle({ color: "red;display:none", font: 'Arial\n;display:none;x:"' })).toBe(
+    'font-family:"Arial ;display:none;x:\\"", Carlito, sans-serif',
+  );
 });
 
 test("the colour and font of a text level cannot add CSS rules", () => {

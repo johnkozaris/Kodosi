@@ -1,6 +1,9 @@
+import { button } from "@documents/client";
 import { say } from "@documents/words";
+import { Minus, Plus } from "lucide";
 import { commandKey, keys } from "./keyboard";
-import { type ZoomPart, zoomOf } from "./parts";
+import { fit, toggle, well } from "./keys";
+import { attachMenu, giveTip, type MenuEntry } from "./popover";
 
 export type Fitting = "width" | "page";
 
@@ -38,8 +41,11 @@ function stepFrom(scale: number, larger: boolean): number | undefined {
 }
 
 export class Zoom {
+  readonly element = well("bar-well bar-zoom", say("Zoom"));
   private readonly view: Zoomable;
-  private readonly part: ZoomPart;
+  private readonly smaller = fit(toggle(Minus, say("Zoom out"), keys("−")), "narrow");
+  private readonly larger = fit(toggle(Plus, say("Zoom in"), keys("+")), "narrow");
+  private readonly size = button("bar-zoom-size");
   private readonly start: Sizing;
   private sizing: Sizing;
   private current = 1;
@@ -49,27 +55,11 @@ export class Zoom {
     this.view = view;
     this.start = view.fits ? "width" : 1;
     this.sizing = this.start;
-    this.part = zoomOf({
-      step: (larger) => this.step(larger),
-      entries: () => {
-        const actual = {
-          label: say("Actual size"),
-          checked: this.sizing === 1,
-          run: () => this.set(1),
-        };
-        if (!view.fits) return [{ ...actual, hint: keys("0") }];
-        return [
-          {
-            label: say("Fit width"),
-            hint: keys("0"),
-            checked: this.sizing === "width",
-            run: () => this.set("width"),
-          },
-          { label: say("Fit page"), checked: this.sizing === "page", run: () => this.set("page") },
-          actual,
-        ];
-      },
-    });
+    this.smaller.addEventListener("click", () => this.step(false));
+    this.larger.addEventListener("click", () => this.step(true));
+    giveTip(this.size, say("Zoom"));
+    attachMenu(this.size, () => this.entries(), "end");
+    this.element.append(this.smaller, this.size, this.larger);
     const area = view.area;
     document.addEventListener("keydown", (event) => this.key(event));
     area.addEventListener("wheel", (event) => this.wheel(event), { passive: false });
@@ -88,8 +78,16 @@ export class Zoom {
     this.show();
   }
 
-  get element(): HTMLElement {
-    return this.part.element;
+  private entries(): MenuEntry[] {
+    const entry = (label: string, sizing: Sizing) => ({
+      label,
+      checked: this.sizing === sizing,
+      ...(sizing === this.start ? { hint: keys("0") } : {}),
+      run: () => this.set(sizing),
+    });
+    const actual = entry(say("Actual size"), 1);
+    if (!this.view.fits) return [actual];
+    return [entry(say("Fit width"), "width"), entry(say("Fit page"), "page"), actual];
   }
 
   refit(): void {
@@ -134,11 +132,11 @@ export class Zoom {
   }
 
   private show(): void {
-    this.part.show(
-      Math.round(this.current * 100),
-      stepFrom(this.current, false) !== undefined,
-      stepFrom(this.current, true) !== undefined,
-    );
+    const percent = Math.round(this.current * 100);
+    this.size.textContent = `${percent}%`;
+    this.size.ariaLabel = say("Zoom {percent}%", { percent });
+    this.smaller.disabled = stepFrom(this.current, false) === undefined;
+    this.larger.disabled = stepFrom(this.current, true) === undefined;
   }
 
   private key(event: KeyboardEvent): void {

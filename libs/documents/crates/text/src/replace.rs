@@ -80,15 +80,9 @@ fn joinable(
 fn add_node(child: Node, target: &mut Vec<Node>) {
     match target.last_mut() {
         Some(last) if child.is_text() && child.same_markup(last) => {
-            *last = child.copy_text_after(last);
+            *last = last.joined_text(&child);
         }
         _ => target.push(child),
-    }
-}
-
-impl Node {
-    fn copy_text_after(&self, before: &Self) -> Self {
-        before.joined_text(self)
     }
 }
 

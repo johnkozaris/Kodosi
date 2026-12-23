@@ -5,6 +5,8 @@
 
 #include <algorithm>
 
+using namespace Qt::StringLiterals;
+
 namespace kodosi {
 
 void KeyedListModel::setKey(const QString& key)
@@ -147,7 +149,7 @@ QVariant KeyedListModel::data(const QModelIndex& index, int role) const
 
 QHash<int, QByteArray> KeyedListModel::roleNames() const
 {
-    return { { Qt::UserRole, QByteArrayLiteral("modelData") } };
+    return { { Qt::UserRole, "modelData"_ba } };
 }
 
 }

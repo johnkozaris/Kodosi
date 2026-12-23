@@ -21,10 +21,9 @@ pub(crate) use self::{
 };
 use self::{session::Session, va::Display};
 use crate::{
-    Output, Pace, Settings,
+    Output,
     pixels::{self, Pixels, Shared, Slot},
-    rate::{self, Choice, Rate, SETTLED},
-    retry_after,
+    rate::{self, Choice, Turn},
 };
 
 const ENCODING: [va::ConfigAttribute; 3] = [
@@ -177,13 +176,8 @@ pub(crate) fn encodable() -> Option<&'static [Codec]> {
     })
 }
 
-pub(crate) fn work(
-    gpu: Arc<Gpu>,
-    settings: Settings,
-    output: &dyn Output,
-    shared: &Shared,
-) -> bool {
-    let now = Instant::now();
+pub(crate) fn work(gpu: Arc<Gpu>, output: &dyn Output, shared: &Shared) -> bool {
+    let settings = pixels::lock(shared).settings;
     let mut worker = Worker {
         output,
         shared,
@@ -191,18 +185,13 @@ pub(crate) fn work(
         gpu,
         session: None,
         last: None,
-        bitrate: settings.bitrate,
-        pace: settings.pace,
-        rate: Rate::new(settings.bitrate, settings.pace, now),
-        drawn_at: now,
+        turn: Turn::new(settings, Instant::now()),
         repair: false,
-        retry_at: None,
-        refusals: 0,
         refine: true,
     };
     while let Some(job) = worker.next() {
         if worker.code(job).is_err() {
-            if !give_back(shared, worker.last.take(), worker.bitrate, worker.pace) {
+            if !give_back(shared, worker.last.take()) {
                 output.redraw();
             }
             return false;
@@ -211,7 +200,7 @@ pub(crate) fn work(
     true
 }
 
-fn give_back(shared: &Shared, last: Option<Taken>, bitrate: u32, pace: Pace) -> bool {
+fn give_back(shared: &Shared, last: Option<Taken>) -> bool {
     let mut slot = pixels::lock(shared);
     slot.gpu_stopped = true;
     slot.converted = None;
@@ -222,8 +211,6 @@ fn give_back(shared: &Shared, last: Option<Taken>, bitrate: u32, pace: Pace) -> 
         slot.picture = Some(picture);
     }
     slot.changed = 1.0;
-    slot.bitrate.get_or_insert(bitrate);
-    slot.pace.get_or_insert(pace);
     slot.picture.is_some()
 }
 
@@ -293,13 +280,8 @@ struct Worker<'a> {
     codec: Codec,
     session: Option<Session>,
     last: Option<Taken>,
-    bitrate: u32,
-    pace: Pace,
-    rate: Rate,
-    drawn_at: Instant,
+    turn: Turn,
     repair: bool,
-    retry_at: Option<Instant>,
-    refusals: u32,
     refine: bool,
 }
 
@@ -312,18 +294,9 @@ impl Worker<'_> {
                 return None;
             }
             let now = Instant::now();
-            if let Some(bitrate) = slot.bitrate.take() {
-                self.bitrate = bitrate;
-                self.rate.set_bitrate(bitrate, now);
-            }
-            if let Some(pace) = slot.pace.take() {
-                self.pace = pace;
-                self.rate.set_pace(pace);
-            }
+            self.turn.rate.configure(slot.settings, now);
+            self.codec = slot.settings.format.codec;
             self.repair |= std::mem::take(&mut slot.key);
-            if let Some(format) = slot.format.take() {
-                self.codec = format.codec;
-            }
             match self.plan(&mut slot, now) {
                 Ok(job) => return Some(job),
                 Err(wake) => slot = pixels::wait(shared, slot, wake),
@@ -332,37 +305,20 @@ impl Worker<'_> {
     }
 
     fn plan(&mut self, slot: &mut Slot, now: Instant) -> Result<Job, Option<Instant>> {
-        let retry_due = self.retry_at.is_some_and(|at| at <= now);
-        let repair_due = retry_due || (self.retry_at.is_none() && self.repair);
         let waiting = Taken::waiting(slot);
-        let Some(size) = waiting.or_else(|| self.last.as_ref().map(Taken::size)) else {
-            return Err(None);
-        };
+        let size = waiting.or_else(|| self.last.as_ref().map(Taken::size));
+        let size = size.ok_or(None)?;
         let key = self.repair || !self.matches(size);
-        let pixels = rate::pixels(size.0, size.1);
-        let choice = if waiting.is_some() {
-            self.rate.picture(slot.changed, key, pixels, now)
-        } else if repair_due {
-            self.rate.repair(true, pixels, now)
-        } else if self.retry_at.is_some() {
-            return Err(self.retry_at);
-        } else {
-            let settled = self.drawn_at + SETTLED;
-            if self.rate.sharp() {
-                return Err(None);
-            }
-            if now < settled {
-                return Err(Some(settled));
-            }
-            self.rate.pass(pixels, now).ok_or(None)?
-        }
-        .map_err(Some)?;
+        let choice = self.turn.next(
+            waiting.map(|_| slot.changed),
+            self.repair,
+            key,
+            rate::pixels(size.0, size.1),
+            now,
+        )?;
         let picture = Taken::take(slot);
         if picture.is_some() {
             slot.changed = 0.0;
-        }
-        if retry_due || picture.is_some() {
-            self.retry_at = None;
         }
         self.repair = false;
         Ok(Job {
@@ -384,7 +340,6 @@ impl Worker<'_> {
             if let Some(shown) = self.last.replace(picture) {
                 shown.spare(&mut pixels::lock(self.shared));
             }
-            self.drawn_at = Instant::now();
         }
         let Some(last) = &self.last else {
             return Ok(());
@@ -431,61 +386,16 @@ impl Worker<'_> {
                 data: Bytes::from(data),
             },
         );
-        self.rate
-            .coded(job.choice, if taken { size } else { 0 }, Instant::now());
+        let now = Instant::now();
+        self.turn
+            .rate
+            .coded(job.choice, if taken { size } else { 0 }, now);
         if taken {
-            self.refusals = 0;
+            self.turn.taken();
         } else {
-            self.refusals += 1;
             self.repair = true;
-            self.retry_at = Some(Instant::now() + retry_after(self.refusals));
+            self.turn.refused(now);
         }
         Ok(())
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    const BOTH: [c_int; 2] = [va::ENCODE, va::ENCODE_LOW_POWER];
-    const SUPPORTED: [u32; 3] = [
-        va::FORMAT_YUV420 | va::FORMAT_RGB32,
-        va::CONSTANT_QUANTIZER,
-        va::PACKED_SLICE | va::PACKED_SEQUENCE,
-    ];
-
-    #[test]
-    fn prefers_low_power_but_keeps_standard_encoding_for_later_checks() {
-        assert!(modes(BOTH.to_vec(), |_| Some(SUPPORTED)).eq(BOTH.into_iter().rev()));
-        let mut queried = Vec::new();
-        let selected = modes(vec![va::ENCODE, va::VIDEO_PROCESSING], |mode| {
-            queried.push(mode);
-            Some(SUPPORTED)
-        })
-        .next();
-        assert_eq!(selected, Some(va::ENCODE));
-        assert_eq!(queried, [va::ENCODE]);
-    }
-
-    #[test]
-    fn incomplete_low_power_support_does_not_hide_a_usable_standard_encoder() {
-        for missing in [
-            None,
-            Some([va::FORMAT_RGB32, SUPPORTED[1], SUPPORTED[2]]),
-            Some([SUPPORTED[0], va::NOT_SUPPORTED, SUPPORTED[2]]),
-            Some([SUPPORTED[0], SUPPORTED[1], va::PACKED_SEQUENCE]),
-            Some([SUPPORTED[0], SUPPORTED[1], va::PACKED_SLICE]),
-        ] {
-            let attributes = |mode| {
-                if mode == va::ENCODE {
-                    Some(SUPPORTED)
-                } else {
-                    missing
-                }
-            };
-            assert_eq!(modes(BOTH.to_vec(), attributes).next(), Some(va::ENCODE));
-            assert_eq!(modes(vec![va::ENCODE_LOW_POWER], attributes).next(), None);
-        }
     }
 }

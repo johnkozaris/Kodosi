@@ -1,3 +1,4 @@
+import { button, element } from "@documents/client";
 import { Check, createElement, type IconNode } from "lucide";
 import { composingKey } from "./keyboard";
 
@@ -9,8 +10,8 @@ export function decorativeIcon(node: IconNode): SVGElement {
   return createElement(node, { "aria-hidden": "true" });
 }
 
-function viewOf(element: HTMLElement): HTMLElement {
-  return element.closest<HTMLElement>(".document-view") ?? document.body;
+function viewOf(part: HTMLElement): HTMLElement {
+  return part.closest<HTMLElement>(".document-view") ?? document.body;
 }
 
 function place(box: HTMLElement, anchor: HTMLElement, align: "start" | "end" | "middle"): void {
@@ -51,32 +52,30 @@ function hideTip(): void {
   stopIfIdle();
 }
 
-export function giveTip(element: HTMLElement, label: string, shortcut?: string): void {
-  element.ariaLabel = label;
-  element.addEventListener("pointerenter", (event) => {
-    if (event.pointerType === "touch" || element.ariaExpanded === "true") return;
+export function giveTip(over: HTMLElement, label: string, shortcut?: string): void {
+  over.ariaLabel = label;
+  over.addEventListener("pointerenter", (event) => {
+    if (event.pointerType === "touch" || over.ariaExpanded === "true") return;
     hideTip();
     listen();
     const warm = performance.now() - tipClosed < TIP_WARM;
     tipTimer = window.setTimeout(
       () => {
         tipTimer = 0;
-        if (!element.isConnected || !element.getClientRects().length) {
+        if (!over.checkVisibility()) {
           stopIfIdle();
           return;
         }
-        tip = document.createElement("div");
-        tip.className = "bar-tip";
+        tip = element("div", "bar-tip", label);
         tip.dataset.instant = String(warm);
-        tip.append(label);
-        if (shortcut) tip.appendChild(document.createElement("kbd")).textContent = shortcut;
-        viewOf(element).append(tip);
-        place(tip, element, "middle");
+        if (shortcut) tip.append(element("kbd", "", shortcut));
+        viewOf(over).append(tip);
+        place(tip, over, "middle");
       },
       warm ? 0 : TIP_DELAY,
     );
   });
-  element.addEventListener("pointerleave", hideTip);
+  over.addEventListener("pointerleave", hideTip);
 }
 
 interface Open {
@@ -153,9 +152,7 @@ export function openPopover(
 ): void {
   closeOver(anchor);
   hideTip();
-  const box = document.createElement("div");
-  box.className = `bar-popover bar-${options.kind}`;
-  box.append(content);
+  const box = element("div", `bar-popover bar-${options.kind}`, content);
   box.addEventListener("mousedown", (event) => {
     if (!(event.target as HTMLElement).closest("input")) event.preventDefault();
   });
@@ -185,82 +182,64 @@ export type MenuEntry =
       look?: Partial<CSSStyleDeclaration>;
       run(): void;
     }
-  | { heading: string }
   | "separator";
 
 export function attachMenu(
-  button: HTMLButtonElement,
+  key: HTMLButtonElement,
   entries: () => readonly MenuEntry[],
   align: "start" | "end" = "start",
 ): void {
-  button.ariaHasPopup = "menu";
-  button.ariaExpanded = "false";
+  key.ariaHasPopup = "menu";
+  key.ariaExpanded = "false";
   const open = (focus?: "current" | "first" | "last") => {
-    const { list, items } = menuOf(entries(), () => closeFrom(button));
-    list.ariaLabel = button.ariaLabel;
-    openPopover(button, list, { kind: "menu", align });
+    const { list, items } = menuOf(entries(), () => closeFrom(key));
+    list.ariaLabel = key.ariaLabel;
+    openPopover(key, list, { kind: "menu", align });
     if (!focus) return;
     const selected = focus === "current" && items.find((item) => item.ariaChecked === "true");
     const target = selected || (focus === "last" ? items.at(-1) : items[0]);
     (target ?? list).focus();
   };
-  button.addEventListener("click", (event) => {
-    if (button.ariaExpanded === "true") closeFrom(button);
+  key.addEventListener("click", (event) => {
+    if (key.ariaExpanded === "true") closeFrom(key);
     else open(event.detail === 0 ? "current" : undefined);
   });
-  button.addEventListener("keydown", (event) => {
+  key.addEventListener("keydown", (event) => {
     if (composingKey(event)) return;
     if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
     event.preventDefault();
     event.stopPropagation();
-    if (button.ariaExpanded === "true") closeFrom(button);
+    if (key.ariaExpanded === "true") closeFrom(key);
     open(event.key === "ArrowUp" ? "last" : "first");
   });
 }
 
 function menuOf(entries: readonly MenuEntry[], done: () => void) {
-  const list = document.createElement("div");
+  const list = element("div", "");
   list.role = "menu";
   list.tabIndex = -1;
   const items: HTMLButtonElement[] = [];
-  const icons = entries.some((entry) => typeof entry === "object" && "icon" in entry);
+  const icons = entries.some((entry) => entry !== "separator" && entry.icon);
   for (const entry of entries) {
     if (entry === "separator") {
-      list.appendChild(document.createElement("div")).className = "bar-menu-separator";
+      list.append(element("div", "bar-menu-separator"));
       continue;
     }
-    if ("heading" in entry) {
-      const heading = list.appendChild(document.createElement("div"));
-      heading.className = "bar-menu-heading";
-      heading.textContent = entry.heading;
-      continue;
-    }
-    const item = list.appendChild(document.createElement("button"));
-    item.type = "button";
-    item.className = "bar-menu-item";
+    const { checked } = entry;
+    const item = list.appendChild(button("bar-menu-item"));
     item.tabIndex = -1;
-    item.role = entry.checked === undefined ? "menuitem" : "menuitemradio";
-    if (entry.checked !== undefined) item.ariaChecked = String(entry.checked);
+    item.role = checked === undefined ? "menuitem" : "menuitemradio";
     item.disabled = entry.disabled ?? false;
     if (!item.disabled) items.push(item);
-    if (icons) {
-      const icon = item.appendChild(document.createElement("span"));
-      icon.className = "bar-menu-icon";
-      if (entry.icon) icon.append(decorativeIcon(entry.icon));
-    }
-    const label = item.appendChild(document.createElement("span"));
-    label.className = "bar-menu-label";
-    label.textContent = entry.label;
+    const part = (kind: string, icon: IconNode | undefined | false) =>
+      element("span", `bar-menu-${kind}`, ...(icon ? [decorativeIcon(icon)] : []));
+    if (icons) item.append(part("icon", entry.icon));
+    const label = item.appendChild(element("span", "bar-menu-label", entry.label));
     Object.assign(label.style, entry.look ?? {});
-    if (entry.hint) {
-      const hint = item.appendChild(document.createElement("span"));
-      hint.className = "bar-menu-hint";
-      hint.textContent = entry.hint;
-    }
-    if (entry.checked !== undefined) {
-      const check = item.appendChild(document.createElement("span"));
-      check.className = "bar-menu-check";
-      if (entry.checked) check.append(decorativeIcon(Check));
+    if (entry.hint) item.append(element("span", "bar-menu-hint", entry.hint));
+    if (checked !== undefined) {
+      item.ariaChecked = String(checked);
+      item.append(part("check", checked && Check));
     }
     item.addEventListener("click", () => {
       done();

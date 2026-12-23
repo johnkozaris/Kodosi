@@ -19,7 +19,7 @@ FocusScope {
     property bool presenting: false
     readonly property Models.SessionChat chat: Models.Chats.chat(sessionId)
     readonly property string writer: chat.facts.agent || session.program || ""
-    readonly property string agent: Models.DesktopSettings.agentLabel(writer)
+    readonly property string agent: Models.Agents.label(writer)
     readonly property var shownFiles: ((session.canvas || {}).items || []).filter(file => !file.missing
         && !!file.key && file.key !== "browser" && file.key !== "screen").map(file => file.key)
 
@@ -54,7 +54,6 @@ FocusScope {
         return Mentions.peerTargets(root.chat.peers).find(target => target.id === terminal) || null
     }
 
-    objectName: "chat." + sessionId
     Accessible.role: Accessible.Pane
     Accessible.name: qsTr("Chat")
 
@@ -101,8 +100,8 @@ FocusScope {
                     root.canvasItemRequested(key)
             }
             onPictureOpened: name => viewer.show(name)
-            onFinishedFinding: dock.focusComposer()
-            onDraftRequested: words => {
+            onFindEnded: dock.focusComposer()
+            onDraftWritten: words => {
                 if (!root.shown || !root.chat.canWrite || root.chat.asking)
                     return
                 root.chat.write(words, true)
@@ -120,7 +119,7 @@ FocusScope {
             look: root.look
             agent: root.agent
             room: root.height
-            onSent: thread.toEnd(true)
+            onSent: thread.toEnd()
             onTerminalRequested: root.terminalRequested()
             onLinkActivated: link => root.open(link)
             onPictureOpened: name => viewer.show(name)
@@ -133,7 +132,6 @@ FocusScope {
         anchors.margins: 6
         enabled: root.chat.canWrite && !root.chat.asking
         keys: ["text/uri-list"]
-        objectName: root.objectName + ".files"
 
         onDropped: drop => {
             drop.accept(Qt.CopyAction)
@@ -154,7 +152,6 @@ FocusScope {
         anchors.margins: 6
         radius: KodosiTheme.radiusLg
         enabled: root.chat.canWrite && root.chat.peers.length > 0
-        objectName: root.objectName + ".drop"
 
         onEntered: drag => drag.accepted = root.peer(drag.getDataAsString("application/x-kodosi-session")) !== null
         onSessionDropped: (id, at) => {
@@ -173,11 +170,10 @@ FocusScope {
         id: dropMenu
 
         titled: true
-        identifier: "chat.drop"
         onMentionChosen: target => dock.mention(target)
         onHandOffChosen: target => {
             if (root.chat.handOff(target.id))
-                thread.toEnd(true)
+                thread.toEnd()
         }
     }
 }

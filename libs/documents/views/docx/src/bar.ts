@@ -1,22 +1,23 @@
 import {
   Bar,
   type Choice,
+  choiceRow,
   closePopover,
   colourRow,
   fieldPanel,
   fontRow,
   footOf,
-  gap,
-  keyOf,
   keys,
+  LETTER_MARKS,
+  type MarkKeys,
   type MenuEntry,
+  marksOf,
   menuKey,
   openPanel,
   type PanelRow,
   panelKey,
   panelOf,
   pickerOf,
-  readOnly,
   rule,
   type Swatch,
   segmentsOf,
@@ -25,11 +26,8 @@ import {
   swatchesOf,
   wellOf,
 } from "@documents/bar";
+import { historyKeys } from "@documents/text";
 import { language, say } from "@documents/words";
-import type { Editor } from "@tiptap/core";
-import { redo, redoDepth, undo, undoDepth } from "@tiptap/pm/history";
-import type { Node as ProseNode } from "@tiptap/pm/model";
-import type { EditorState, Transaction } from "@tiptap/pm/state";
 import {
   ALargeSmall,
   ArrowDown,
@@ -39,11 +37,9 @@ import {
   ArrowUp,
   ArrowUpToLine,
   Ban,
-  Bold,
   Check,
   FileDiff,
   type IconNode,
-  Italic,
   Link,
   LinkBroken,
   List,
@@ -51,7 +47,6 @@ import {
   ListIndentIncrease,
   ListOrdered,
   Plus,
-  Redo2,
   RemoveFormatting,
   SeparatorHorizontal,
   Strikethrough,
@@ -63,14 +58,15 @@ import {
   TextAlignJustify,
   TextAlignStart,
   Trash,
-  Underline,
-  Undo2,
   X,
 } from "lucide";
-import type { Align, MarkName } from "./commands";
+import type { Node as ProseNode } from "prosemirror-model";
+import type { EditorView } from "prosemirror-view";
+import type { Align, Edit, MarkName } from "./commands";
 import * as commands from "./commands";
 import type { DocxView } from "./styles";
 import * as tables from "./tables";
+import * as tracked from "./tracked";
 
 const SIZES = [8, 9, 10, 10.5, 11, 12, 14, 16, 18, 20, 24, 28, 36, 48, 72];
 const HIGHLIGHTS: readonly Swatch[] = [
@@ -107,24 +103,12 @@ const ALIGNS: readonly Choice<Align>[] = [
     shortcut: keys("J", { shift: true }),
   },
 ];
-interface MarkKey {
-  name: MarkName;
-  label: string;
-  icon: IconNode;
-  key?: string;
-}
-
-const MARKS: readonly MarkKey[] = [
-  { name: "bold", label: say("Bold"), icon: Bold, key: keys("B") },
-  { name: "italic", label: say("Italic"), icon: Italic, key: keys("I") },
-  { name: "underline", label: say("Underline"), icon: Underline, key: keys("U") },
-];
-const EFFECTS: readonly MarkKey[] = [
+const EFFECTS: MarkKeys<MarkName> = [
   {
     name: "strike",
     label: say("Strikethrough"),
     icon: Strikethrough,
-    key: keys("X", { shift: true }),
+    shortcut: keys("X", { shift: true }),
   },
   { name: "superscript", label: say("Superscript"), icon: Superscript },
   { name: "subscript", label: say("Subscript"), icon: Subscript },
@@ -137,73 +121,52 @@ const SPACINGS: readonly Choice<string>[] = LINES.map((line) => ({
 const TABLE_COLUMNS = 8;
 const TABLE_ROWS = 6;
 
-function marksWell(editor: Editor, legend: string, marks: readonly MarkKey[]) {
-  const well = wellOf(
-    legend,
-    marks.map((mark) => ({
-      label: mark.label,
-      icon: mark.icon,
-      ...(mark.key ? { shortcut: mark.key } : {}),
-      press: () => {
-        commands.toggleMark(editor, mark.name);
-        refresh();
-      },
-    })),
-  );
-  const refresh = () => well.show(marks.map((mark) => ({ active: editor.isActive(mark.name) })));
-  refresh();
-  return { element: well.element, refresh };
-}
-
 function nameOf(name: string): string {
   return name.charAt(0).toUpperCase() + name.slice(1);
 }
 
-export class DocxBar {
-  private readonly bar = new Bar(say("Format"));
-  private editor: Editor | undefined;
-  private view: DocxView = { styles: null, numbering: null, page: null };
-  private refresh: (() => void) | undefined;
-  private pending = 0;
-  private checked: ProseNode | undefined;
-  private tracked = false;
-  private readonly end: readonly HTMLElement[];
-
-  constructor(end: readonly HTMLElement[]) {
-    this.end = end;
+/** The bar of a Word text. */
+export class DocxBar extends Bar {
+  constructor(...end: { element: HTMLElement }[]) {
+    super(say("Format"), ...end);
   }
 
-  get element(): HTMLElement {
-    return this.bar.element;
+  showFor(view: EditorView, design: DocxView): void {
+    new Keys(this, view, design).show();
   }
+}
 
-  show(editor: Editor, view: DocxView, canEdit: boolean): void {
-    this.editor = editor;
+class Keys {
+  private readonly bar: Bar;
+  private readonly view: EditorView;
+  private readonly design: DocxView;
+
+  constructor(bar: Bar, view: EditorView, design: DocxView) {
+    this.bar = bar;
     this.view = view;
-    if (!canEdit) {
-      this.refresh = undefined;
-      this.bar.show(readOnly(), gap(), ...this.end);
-      return;
-    }
-    const undoKey = keyOf({
-      label: say("Undo"),
-      icon: Undo2,
-      shortcut: keys("Z"),
-      press: () => this.history(undo),
-    });
-    const redoKey = keyOf({
-      label: say("Redo"),
-      icon: Redo2,
-      shortcut: keys("Z", { shift: true }),
-      fits: "narrow",
-      press: () => this.history(redo),
-    });
+    this.design = design;
+  }
+
+  /** Makes a change, and gives the text the focus that a key of the bar may have taken. */
+  private make(edit: Edit): void {
+    const transaction = edit(this.view.state);
+    if (transaction) this.view.dispatch(transaction);
+    if (!this.view.hasFocus()) this.view.focus();
+  }
+
+  /** Makes a change that puts the caret somewhere else, and shows that place. */
+  private place(edit: Edit): void {
+    this.make((state) => edit(state)?.scrollIntoView() ?? null);
+  }
+
+  show(): void {
+    const history = historyKeys(this.view, "narrow");
     const style = this.stylePicker("mid");
-    const marks = marksWell(editor, say("Font style"), MARKS);
+    const marks = this.marksWell(say("Font style"), LETTER_MARKS);
     const align = segmentsOf(
       say("Alignment"),
       ALIGNS,
-      (value) => commands.setAlign(editor, value),
+      (value) => this.make(commands.setAlign(value)),
       "wide",
     );
     const lists = this.listWell("wide");
@@ -222,94 +185,64 @@ export class DocxBar {
       label: say("Tracked changes"),
       icon: FileDiff,
       align: "end",
-      entries: () => {
-        const state = editor.state;
-        const here = !commands.canDecide(state);
-        return [
-          {
-            label: say("Previous change"),
-            icon: ArrowUp,
-            disabled: !commands.changeNear(state, false),
-            run: () => commands.goToChange(editor, false),
-          },
-          {
-            label: say("Next change"),
-            icon: ArrowDown,
-            disabled: !commands.changeNear(state, true),
-            run: () => commands.goToChange(editor, true),
-          },
-          "separator",
-          {
-            label: say("Accept"),
-            icon: Check,
-            disabled: here,
-            run: () => commands.decide(editor, true, false),
-          },
-          {
-            label: say("Reject"),
-            icon: X,
-            disabled: here,
-            run: () => commands.decide(editor, false, false),
-          },
-          "separator",
-          { label: say("Accept all"), run: () => commands.decide(editor, true, true) },
-          { label: say("Reject all"), run: () => commands.decide(editor, false, true) },
-        ];
-      },
+      entries: () => this.changeEntries(),
     });
-    this.refresh = () => {
-      const state = editor.state;
-      const paragraph = commands.paragraphAt(state);
-      undoKey.show({ enabled: undoDepth(state) > 0 });
-      redoKey.show({ enabled: redoDepth(state) > 0 });
-      style.refresh();
-      marks.refresh();
-      align.show(commands.alignOf(this.view, paragraph));
-      lists.refresh();
-      table.element.hidden = !tables.inTable(state);
-      if (state.doc !== this.checked) {
-        this.checked = state.doc;
-        this.tracked = commands.hasChanges(state.doc);
-      }
-      changes.element.hidden = !this.tracked;
-    };
+    let checked: ProseNode | undefined;
     this.bar.show(
-      undoKey.element,
-      redoKey.element,
-      rule(),
-      style.element,
-      marks.element,
-      align.element,
-      lists.element,
-      text.element,
-      insert.element,
-      table.element,
-      changes.element,
-      gap(),
-      ...this.end,
+      [...history.keys, rule(), style, marks, align, lists, text, insert, table, changes],
+      () => {
+        const { state } = this.view;
+        history.refresh();
+        style.refresh();
+        marks.refresh();
+        align.show(commands.alignOf(this.design, commands.paragraphAt(state)));
+        lists.refresh();
+        table.element.hidden = !tables.inTable(state);
+        if (state.doc !== checked) changes.element.hidden = !tracked.hasChanges(state.doc);
+        checked = state.doc;
+      },
     );
-    this.refresh();
   }
 
-  update(): void {
-    if (this.pending || !this.refresh) return;
-    this.pending = requestAnimationFrame(() => {
-      this.pending = 0;
-      this.refresh?.();
-    });
+  private marksWell(legend: string, marks: MarkKeys<MarkName>) {
+    return marksOf(
+      legend,
+      marks,
+      (mark) => commands.isMarked(this.view.state, mark),
+      (mark) => this.make(commands.toggleMark(mark)),
+    );
   }
 
-  private history(command: typeof undo): void {
-    const view = this.editor?.view;
-    if (view) command(view.state, view.dispatch);
+  private changeEntries(): MenuEntry[] {
+    const { state } = this.view;
+    const none = !tracked.canDecide(state);
+    const decide = (accept: boolean, all: boolean) => () => this.make(tracked.decide(accept, all));
+    return [
+      {
+        label: say("Previous change"),
+        icon: ArrowUp,
+        disabled: !tracked.changeNear(state, false),
+        run: () => this.make(tracked.selectChange(false)),
+      },
+      {
+        label: say("Next change"),
+        icon: ArrowDown,
+        disabled: !tracked.changeNear(state, true),
+        run: () => this.make(tracked.selectChange(true)),
+      },
+      "separator",
+      { label: say("Accept"), icon: Check, disabled: none, run: decide(true, false) },
+      { label: say("Reject"), icon: X, disabled: none, run: decide(false, false) },
+      "separator",
+      { label: say("Accept all"), run: decide(true, true) },
+      { label: say("Reject all"), run: decide(false, true) },
+    ];
   }
 
   private styleEntries(after: () => void): MenuEntry[] {
-    const editor = this.editor;
-    const styles = this.view.styles;
-    if (!editor || !styles) return [];
-    const current =
-      (commands.paragraphAt(editor.state)?.attrs.style as string | null) ?? styles.defaultParagraph;
+    const styles = this.design.styles;
+    if (!styles) return [];
+    const current = commands.paragraphAt(this.view.state)?.attrs.style ?? styles.defaultParagraph;
     const first = (id: string) => (id === styles.defaultParagraph ? 0 : 1);
     return Object.entries(styles.styles)
       .filter(
@@ -333,7 +266,7 @@ export class DocxBar {
           ...(look.color ? { color: `#${look.color}` } : {}),
         },
         run: () => {
-          commands.setStyle(editor, id);
+          this.make(commands.setStyle(id));
           after();
         },
       }));
@@ -343,32 +276,27 @@ export class DocxBar {
     const picker = pickerOf({
       label: say("Style"),
       width: 148,
-      ...(fits ? { fits } : {}),
+      fits,
       entries: () => this.styleEntries(refresh),
     });
     const refresh = () => {
-      const editor = this.editor;
-      const styles = this.view.styles;
-      if (!editor || !styles) {
+      const styles = this.design.styles;
+      if (!styles) {
         picker.show(say("Style"), false);
         return;
       }
-      const id =
-        (commands.paragraphAt(editor.state)?.attrs.style as string | null) ??
-        styles.defaultParagraph ??
-        "";
-      picker.show(nameOf(styles.styles[id]?.name ?? id ?? "Normal"));
+      const own = commands.paragraphAt(this.view.state)?.attrs.style;
+      const id = own ?? styles.defaultParagraph ?? "";
+      picker.show(nameOf(styles.styles[id]?.name ?? id));
     };
     refresh();
     return { element: picker.element, refresh };
   }
 
   private listWell(fits?: "wide") {
-    const editor = this.editor;
-    const { bullets, numbers } = commands.listsOf(this.view);
-    const toggle = (list: string | null) => {
-      if (!editor || !list) return;
-      commands.toggleList(editor, list);
+    const { bullets, numbers } = commands.listsOf(this.design);
+    const toggle = (list: string | null) => () => {
+      if (list) this.make(commands.toggleList(list));
       refresh();
     };
     const well = wellOf(
@@ -378,193 +306,160 @@ export class DocxBar {
           label: say("Bullets"),
           icon: List,
           shortcut: keys("8", { shift: true }),
-          press: () => toggle(bullets),
+          press: toggle(bullets),
         },
         {
           label: say("Numbers"),
           icon: ListOrdered,
           shortcut: keys("7", { shift: true }),
-          press: () => toggle(numbers),
+          press: toggle(numbers),
         },
       ],
       fits,
     );
     const refresh = () => {
-      const paragraph = editor ? commands.paragraphAt(editor.state) : null;
-      const list = paragraph?.attrs.numId as string | null | undefined;
-      well.show([
-        { active: list != null && list === bullets, enabled: bullets !== null },
-        { active: list != null && list === numbers, enabled: numbers !== null },
-      ]);
+      const list = commands.paragraphAt(this.view.state)?.attrs.numId;
+      well.show(
+        [bullets, numbers].map((known) => ({
+          active: known !== null && list === known,
+          enabled: known !== null,
+        })),
+      );
     };
     refresh();
     return { element: well.element, refresh };
   }
 
   private textPanel(): HTMLElement {
-    const editor = this.editor;
-    if (!editor) return panelOf([]);
-    const look = commands.textLook(editor.state);
+    const { view, design } = this;
+    const look = commands.textLook(view.state);
     const rows: PanelRow[] = [];
     if (!this.bar.shows("mid")) rows.push([say("Style"), this.stylePicker().element]);
-    rows.push(
-      fontRow(
-        () => commands.fontOf(this.view, editor.state),
-        (font) => commands.setTextLook(editor, { font }),
-      ),
-    );
     const size = sizeStepper(
       SIZES,
-      () => commands.sizeOf(this.view, editor.state),
-      (points) => commands.setTextLook(editor, { size: String(Math.round(points * 2)) }),
+      () => commands.sizeOf(design, view.state),
+      (points) => this.make(commands.setTextLook({ size: String(Math.round(points * 2)) })),
     );
-    rows.push([say("Size"), size.element]);
     rows.push(
+      fontRow(
+        () => commands.fontOf(design, view.state),
+        (font) => this.make(commands.setTextLook({ font })),
+      ),
+      [say("Size"), size.element],
       colourRow(look.color ? "#" + look.color : null, (color) =>
-        commands.setTextLook(editor, { color: color?.slice(1) ?? null }),
+        this.make(commands.setTextLook({ color: color?.slice(1) ?? null })),
+      ),
+      [
+        say("Highlight"),
+        swatchesOf(say("Highlight"), HIGHLIGHTS, look.highlight ?? null, (highlight) =>
+          this.make(commands.setTextLook({ highlight })),
+        ),
+      ],
+      [say("Effects"), this.marksWell(say("Effects"), EFFECTS).element],
+    );
+    if (!this.bar.shows("wide")) {
+      const align = commands.alignOf(design, commands.paragraphAt(view.state));
+      rows.push(
+        choiceRow(say("Alignment"), say("Alignment"), ALIGNS, align, (value) =>
+          this.make(commands.setAlign(value)),
+        ),
+        [say("Lists"), this.listWell().element],
+      );
+    }
+    rows.push(
+      [say("Indent"), this.indentWell()],
+      choiceRow(say("Spacing"), say("Spacing"), SPACINGS, commands.lineOf(view.state), (line) =>
+        this.make(commands.setLine(line)),
       ),
     );
-    rows.push([
-      say("Highlight"),
-      swatchesOf(say("Highlight"), HIGHLIGHTS, look.highlight ?? null, (highlight) =>
-        commands.setTextLook(editor, { highlight }),
-      ),
-    ]);
-    rows.push([say("Effects"), marksWell(editor, say("Effects"), EFFECTS).element]);
-    if (!this.bar.shows("wide")) {
-      const align = segmentsOf(say("Alignment"), ALIGNS, (value) => {
-        commands.setAlign(editor, value);
-        align.show(value);
-      });
-      align.show(commands.alignOf(this.view, commands.paragraphAt(editor.state)));
-      rows.push([say("Alignment"), align.element]);
-      const lists = this.listWell();
-      rows.push([say("Lists"), lists.element]);
-    }
-    const step = (by: 1 | -1) => () => {
-      commands.indent(editor, this.view, by);
-      showIndent();
-    };
-    const indent = wellOf(say("Indent"), [
-      { label: say("Decrease indent"), icon: ListIndentDecrease, press: step(-1) },
-      { label: say("Increase indent"), icon: ListIndentIncrease, press: step(1) },
-    ]);
-    const showIndent = () =>
-      indent.show([
-        { enabled: commands.canIndent(editor.state, this.view, -1) },
-        { enabled: commands.canIndent(editor.state, this.view, 1) },
-      ]);
-    showIndent();
-    rows.push([say("Indent"), indent.element]);
-    const spacing = segmentsOf(say("Spacing"), SPACINGS, (line) => {
-      commands.setLine(editor, line);
-      spacing.show(line);
-    });
-    spacing.show(commands.lineOf(editor.state));
-    rows.push([say("Spacing"), spacing.element]);
+    const clear = () => this.make(commands.clearLook);
     return panelOf(
       rows,
-      footOf([
-        {
-          label: say("Clear formatting"),
-          icon: RemoveFormatting,
-          press: () => commands.clearLook(editor),
-        },
-      ]),
+      footOf([{ label: say("Clear formatting"), icon: RemoveFormatting, press: clear }]),
     );
   }
 
+  private indentWell(): HTMLElement {
+    const step = (by: 1 | -1) => () => {
+      this.make(commands.indent(this.design, by));
+      refresh();
+    };
+    const well = wellOf(say("Indent"), [
+      { label: say("Decrease indent"), icon: ListIndentDecrease, press: step(-1) },
+      { label: say("Increase indent"), icon: ListIndentIncrease, press: step(1) },
+    ]);
+    const refresh = () =>
+      well.show(
+        ([-1, 1] as const).map((by) => ({
+          enabled: commands.canIndent(this.view.state, this.design, by),
+        })),
+      );
+    refresh();
+    return well.element;
+  }
+
   private insertEntries(anchor: HTMLElement): MenuEntry[] {
-    const editor = this.editor;
-    if (!editor) return [];
-    const link = commands.linkAt(editor.state);
-    const linking: MenuEntry[] = link
+    const link = commands.linkAt(this.view.state);
+    const linking = (href: string) => () => openPanel(anchor, this.linkPanel(href));
+    const links: MenuEntry[] = link
       ? [
-          {
-            label: say("Edit link…"),
-            icon: Link,
-            run: () => openPanel(anchor, this.linkPanel(editor, link.href)),
-          },
+          { label: say("Edit link…"), icon: Link, run: linking(link.href) },
           {
             label: say("Remove link"),
             icon: LinkBroken,
-            run: () => commands.dispatch(editor, commands.unlinked(editor.state)),
+            run: () => this.place(commands.unlinked),
           },
         ]
-      : [
-          {
-            label: say("Link…"),
-            icon: Link,
-            run: () => openPanel(anchor, this.linkPanel(editor, "")),
-          },
-        ];
+      : [{ label: say("Link…"), icon: Link, run: linking("") }];
     return [
-      {
-        label: say("Table"),
-        icon: Table2,
-        run: () => {
-          const grid = sizeGridOf({
-            label: say("Table size"),
-            columns: TABLE_COLUMNS,
-            rows: TABLE_ROWS,
-            pick: (columns, rows) =>
-              commands.dispatch(editor, tables.tableInserted(editor.state, columns, rows)),
-          });
-          openPanel(anchor, grid);
-          if (!editor.view.hasFocus()) grid.querySelector("button")?.focus();
-        },
-      },
-      ...linking,
+      { label: say("Table"), icon: Table2, run: () => this.openSizes(anchor) },
+      ...links,
       "separator",
       {
         label: say("Page break"),
         icon: SeparatorHorizontal,
-        disabled: tables.inTable(editor.state),
-        run: () => commands.dispatch(editor, commands.pageBroken(editor.state)),
+        disabled: tables.inTable(this.view.state),
+        run: () => this.place(commands.pageBroken),
       },
     ];
   }
 
-  private linkPanel(editor: Editor, href: string): HTMLElement {
+  private openSizes(anchor: HTMLElement): void {
+    const grid = sizeGridOf({
+      label: say("Table size"),
+      columns: TABLE_COLUMNS,
+      rows: TABLE_ROWS,
+      pick: (columns, rows) => this.place(tables.tableInserted(columns, rows)),
+    });
+    openPanel(anchor, grid);
+    if (!this.view.hasFocus()) grid.querySelector("button")?.focus();
+  }
+
+  private linkPanel(href: string): HTMLElement {
     return fieldPanel(say("Address"), href, (text) => {
       const address = commands.linkAddress(text);
       if (!address) return say("Type a web or e-mail address.");
       closePopover();
-      commands.dispatch(editor, commands.linked(editor.state, address, text));
+      this.place(commands.linked(address, text));
       return undefined;
     });
   }
 
   private tableEntries(): MenuEntry[] {
-    const editor = this.editor;
-    if (!editor) return [];
-    const change = (made: (state: EditorState) => Transaction | null) => () =>
-      commands.dispatch(editor, made(editor.state));
+    const entry = (label: string, icon: IconNode, edit: Edit) => ({
+      label,
+      icon,
+      run: () => this.place(edit),
+    });
     return [
-      {
-        label: say("Insert row above"),
-        icon: ArrowUpToLine,
-        run: change((state) => tables.rowAdded(state, false)),
-      },
-      {
-        label: say("Insert row below"),
-        icon: ArrowDownToLine,
-        run: change((state) => tables.rowAdded(state, true)),
-      },
-      {
-        label: say("Insert column left"),
-        icon: ArrowLeftToLine,
-        run: change((state) => tables.columnAdded(state, false)),
-      },
-      {
-        label: say("Insert column right"),
-        icon: ArrowRightToLine,
-        run: change((state) => tables.columnAdded(state, true)),
-      },
+      entry(say("Insert row above"), ArrowUpToLine, tables.rowAdded(false)),
+      entry(say("Insert row below"), ArrowDownToLine, tables.rowAdded(true)),
+      entry(say("Insert column left"), ArrowLeftToLine, tables.columnAdded(false)),
+      entry(say("Insert column right"), ArrowRightToLine, tables.columnAdded(true)),
       "separator",
-      { label: say("Delete row"), icon: Trash, run: change(tables.rowRemoved) },
-      { label: say("Delete column"), icon: Trash, run: change(tables.columnRemoved) },
-      { label: say("Delete table"), icon: Trash, run: change(tables.tableRemoved) },
+      entry(say("Delete row"), Trash, tables.rowRemoved),
+      entry(say("Delete column"), Trash, tables.columnRemoved),
+      entry(say("Delete table"), Trash, tables.tableRemoved),
     ];
   }
 }

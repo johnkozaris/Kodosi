@@ -28,7 +28,6 @@ KSheet {
         session = Models.Sessions.presentationForSession(sessionId);
     }
 
-    objectName: "panel.sessionDetails"
     padding: 20
 
     Connections {
@@ -51,23 +50,14 @@ KSheet {
                 Layout.fillWidth: true
                 spacing: 1
 
-                TextInput {
+                LineInput {
                     id: name
                     Layout.fillWidth: true
                     text: root.session.name || ""
-                    color: KodosiTheme.ink
-                    font.family: KodosiTheme.fontFamily
                     font.pixelSize: KodosiTheme.fontTitle
                     font.weight: Font.DemiBold
-                    selectionColor: KodosiTheme.accent
-                    selectedTextColor: KodosiTheme.accentInk
-                    selectByMouse: true
-                    clip: true
                     readOnly: root.session.isOwner !== true
-                    objectName: "panel.sessionDetails.name"
-                    Accessible.id: objectName
                     Accessible.name: qsTr("Session name")
-                    Accessible.role: readOnly ? Accessible.StaticText : Accessible.EditableText
                     onEditingFinished: {
                         if (!readOnly && text.trim().length > 0 && text.trim() !== root.session.name)
                             Models.SessionActions.rename(root.sessionId, text);
@@ -85,16 +75,13 @@ KSheet {
                         visible: name.activeFocus
                     }
                 }
-                PlainLabel {
-                    text: Models.DesktopSettings.agentLabel(root.session.program || "")
-                    color: KodosiTheme.inkMuted
-                    font.pixelSize: KodosiTheme.fontFootnote
+                Footnote {
+                    text: Models.Agents.label(root.session.program || "")
                 }
             }
             KIconButton {
                 Accessible.name: qsTr("Close")
                 glyph: "close"
-                objectName: "panel.sessionDetails.close"
 
                 onClicked: root.close()
             }
@@ -126,7 +113,6 @@ KSheet {
 
                 KButton {
                     compact: true
-                    objectName: "panel.sessionDetails.open-project-folder"
                     text: qsTr("Open")
                     visible: root.session.kind === "local" && !!root.session.workingDirectory
 
@@ -142,7 +128,6 @@ KSheet {
                 KButton {
                     compact: true
                     variant: KButton.Tinted
-                    objectName: "panel.sessionDetails.share"
                     text: qsTr("Share…")
                     visible: root.shareable
 
@@ -154,7 +139,6 @@ KSheet {
                 KButton {
                     compact: true
                     variant: KButton.Ghost
-                    objectName: "panel.sessionDetails.leave-shared-session"
                     text: qsTr("Leave…")
                     visible: root.session.isOwner === false && !root.session.projectId
 
@@ -162,20 +146,16 @@ KSheet {
                 }
             }
         }
-        PlainLabel {
-            Layout.fillWidth: true
-            color: KodosiTheme.inkMuted
-            font.pixelSize: KodosiTheme.fontFootnote
+        Footnote {
             text: root.session.message || ""
             visible: !!root.session.message
-            wrapMode: Text.WordWrap
+            wraps: true
         }
     }
     KDialog {
         id: leaveConfirmation
 
         destructive: true
-        objectName: "panel.sessionDetails.leave-shared-session.confirmation"
         standardButtons: Dialog.Ok | Dialog.Cancel
         title: qsTr("Leave %1?").arg(root.session.name || "")
 
@@ -189,7 +169,7 @@ KSheet {
             color: KodosiTheme.inkMuted
             text: qsTr("The session keeps running. The owner can share it with you again.")
             width: 340
-            wrapMode: Text.WordWrap
+            wraps: true
         }
     }
 }

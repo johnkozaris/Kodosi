@@ -140,7 +140,7 @@ FocusScope {
         highlightResizeDuration: 0
         highlight: SelectionPill {}
 
-        PlainLabel {
+        Footnote {
             visible: root.matches.length === 0
             width: list.width
             height: root.rowHeight
@@ -148,7 +148,6 @@ FocusScope {
             verticalAlignment: Text.AlignVCenter
             text: root.subfolders && root.rows.length === 0 ? qsTr("No subfolders") : qsTr("Nothing matches")
             color: KodosiTheme.inkFaint
-            font.pixelSize: KodosiTheme.fontFootnote
         }
 
         delegate: Item {
@@ -239,7 +238,7 @@ FocusScope {
                     }
                 }
             }
-            PlainLabel {
+            Caption {
                 id: percent
 
                 readonly property string level: row.modelData.usage ? row.modelData.usage.level : ""
@@ -251,9 +250,8 @@ FocusScope {
                 text: row.modelData.usage ? row.modelData.usage.used + "%" : ""
                 color: level === "reached" ? KodosiTheme.danger : level === "near" ? KodosiTheme.caution : KodosiTheme.inkFaint
                 font.family: "monospace"
-                font.pixelSize: KodosiTheme.fontCaption
             }
-            PlainLabel {
+            Caption {
                 id: detail
 
                 anchors.right: check.visible ? check.left : parent.right
@@ -262,9 +260,7 @@ FocusScope {
                 visible: !!row.modelData.detail
                 width: Math.min(implicitWidth, 130)
                 text: row.modelData.detail || ""
-                color: KodosiTheme.inkFaint
                 font.family: "monospace"
-                font.pixelSize: KodosiTheme.fontCaption
                 elide: Text.ElideMiddle
             }
             KIcon {

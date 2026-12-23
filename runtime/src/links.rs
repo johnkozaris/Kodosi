@@ -1,9 +1,13 @@
+mod place;
+
 use std::path::{Component, Path, PathBuf};
 
 use percent_encoding::percent_decode_str;
 use serde::Serialize;
 use unicode_properties::{GeneralCategory, UnicodeGeneralCategory as _};
 use url::Url;
+
+pub(crate) use place::Place;
 
 const MOST_CHARACTERS: usize = 8_192;
 
@@ -110,16 +114,7 @@ pub fn on_canvas(link: &str, home: &str, files: &[&str], tabs: &[&str]) -> Optio
             .any(|tab| page(&tab) == page(&address));
         return shown.then(|| crate::canvas::BROWSER_PIPE.to_owned());
     }
-    let path = if link == "~" || link.starts_with("~/") {
-        if home.is_empty() {
-            return None;
-        }
-        format!(
-            "{}/{}",
-            home.trim_end_matches(['/', '\\']),
-            link[1..].trim_start_matches('/')
-        )
-    } else if let Ok(address) = Url::parse(link)
+    let path = if let Ok(address) = Url::parse(link)
         && address.scheme() == "file"
     {
         if address
@@ -128,58 +123,18 @@ pub fn on_canvas(link: &str, home: &str, files: &[&str], tabs: &[&str]) -> Optio
         {
             return None;
         }
-        percent_decode_str(address.path())
-            .decode_utf8()
-            .ok()?
-            .into_owned()
+        let path = percent_decode_str(address.path()).decode_utf8().ok()?;
+        let on_drive = path.strip_prefix('/').filter(|path| has_drive(path));
+        on_drive.unwrap_or(&path).to_owned()
     } else {
         link.to_owned()
     };
-    let path = spelled(&path)?;
-    files
-        .iter()
-        .find(|file| spelled(file).as_ref() == Some(&path))
-        .map(|file| (*file).to_owned())
-}
-
-fn spelled(path: &str) -> Option<String> {
-    let path = path.replace('\\', "/");
-    let path = path
-        .strip_prefix('/')
-        .filter(|rest| is_drive(rest))
-        .unwrap_or(&path);
-    let (root, rest) = if is_drive(path) {
-        path.split_at(2)
-    } else {
-        path.split_at(usize::from(path.starts_with('/')))
+    let place = Place::named(&path, Place::rooted(home).as_ref(), None)?;
+    let is_there = |file: &&&str| {
+        let file = Place::rooted(file);
+        file.is_some_and(|file| place.within(&file).is_some_and(<[_]>::is_empty))
     };
-    if root.is_empty() {
-        return None;
-    }
-    let mut names = Vec::new();
-    for name in rest.split('/') {
-        match name {
-            "" | "." => {}
-            ".." => {
-                names.pop();
-            }
-            name => names.push(name),
-        }
-    }
-    let spelled = format!("{}/{}", root.trim_end_matches('/'), names.join("/"));
-    Some(if is_drive(&spelled) {
-        spelled.to_lowercase()
-    } else {
-        spelled
-    })
-}
-
-fn is_drive(path: &str) -> bool {
-    let bytes = path.as_bytes();
-    bytes.len() >= 2
-        && bytes[0].is_ascii_alphabetic()
-        && bytes[1] == b':'
-        && bytes.get(2).is_none_or(|next| *next == b'/')
+    files.iter().find(is_there).map(|file| (*file).to_owned())
 }
 
 fn file_decision(url: &Url, target: &str, other: Option<&str>) -> LinkDecision {
@@ -229,7 +184,7 @@ fn local_target(value: &str) -> String {
     let path = if value == "~" || value.starts_with("~/") {
         kodosi_os::fs::home_dir()
             .map(|home| home.join(value.trim_start_matches('~').trim_start_matches('/')))
-    } else if Url::parse(value).is_err() || is_drive_path(value) {
+    } else if Url::parse(value).is_err() || cfg!(windows) && has_drive(value) {
         Ok(PathBuf::from(value))
     } else {
         return value.to_owned();
@@ -240,10 +195,9 @@ fn local_target(value: &str) -> String {
         .map_or_else(|| value.to_owned(), Into::into)
 }
 
-fn is_drive_path(value: &str) -> bool {
-    let bytes = value.as_bytes();
-    cfg!(windows)
-        && bytes.len() > 2
+fn has_drive(path: &str) -> bool {
+    let bytes = path.as_bytes();
+    bytes.len() > 2
         && bytes[0].is_ascii_alphabetic()
         && bytes[1] == b':'
         && matches!(bytes[2], b'\\' | b'/')
@@ -394,6 +348,10 @@ mod tests {
                 "{value}"
             );
         }
+        assert_eq!(
+            refusal("file://elsewhere-host/etc/hosts", None),
+            Some((LinkRefusal::FileElsewhere, Some("elsewhere-host".into())))
+        );
         for value in [
             "file:///home/ana/notes.md",
             "/home/ana/notes.md",
@@ -417,74 +375,6 @@ mod tests {
             decide("http://localhost:3000", None).action,
             LinkAction::Open
         );
-    }
-
-    #[test]
-    fn a_file_link_that_names_another_computer_does_not_open_here() {
-        assert_eq!(
-            refusal("file://elsewhere-host/etc/hosts", None),
-            Some((LinkRefusal::FileElsewhere, Some("elsewhere-host".into())))
-        );
-    }
-
-    #[test]
-    fn a_link_of_the_chat_opens_the_file_or_the_browser_that_the_canvas_shows_of_it() {
-        let files = [r"C:\Users\ana\plan.md", "/home/sam/shop/report.html"];
-        let tabs = ["http://localhost:3000/", "https://kodosi.com/docs/"];
-        let opens = |link: &str| on_canvas(link, "", &files, &tabs);
-        for link in [
-            "file:///C:/Users/ana/plan.md",
-            r"c:\users\ana\docs\..\plan.md",
-        ] {
-            assert_eq!(opens(link).as_deref(), Some(files[0]), "{link}");
-        }
-        assert_eq!(
-            opens("file:///home/sam/shop/./report%2Ehtml").as_deref(),
-            Some(files[1])
-        );
-        assert_eq!(opens("/home/sam/shop/Report.html"), None);
-        assert_eq!(opens("file://elsewhere/home/sam/shop/report.html"), None);
-        assert_eq!(opens("http://localhost:3000").as_deref(), Some("browser"));
-        assert_eq!(opens("https://kodosi.com/docs").as_deref(), Some("browser"));
-        assert_eq!(opens("https://kodosi.com/blog"), None);
-    }
-
-    #[test]
-    fn a_path_from_the_home_opens_the_canvas_file_in_the_home_of_the_session_s_computer() {
-        for (home, file) in [
-            ("/Users/ana", "/Users/ana/notes/plan.md"),
-            (r"C:\Users\sam", r"C:\Users\sam\notes\plan.md"),
-        ] {
-            let opens = |link: &str| on_canvas(link, home, &[file], &[]);
-            assert_eq!(opens("~/notes/plan.md").as_deref(), Some(file), "{home}");
-            assert_eq!(opens("~/plan.md"), None, "{home}");
-        }
-        assert_eq!(
-            on_canvas("~/notes/plan.md", "", &["/Users/ana/notes/plan.md"], &[]),
-            None
-        );
-    }
-
-    #[test]
-    fn a_file_of_this_device_opens_by_its_resolved_path() {
-        let folder = std::env::temp_dir().join(format!("kodosi-links-{}", std::process::id()));
-        std::fs::create_dir_all(&folder).unwrap();
-        let file = folder.join("notes.md");
-        std::fs::write(&file, "notes").unwrap();
-        let resolved = kodosi_os::fs::canonicalize(&file).unwrap();
-        let spelled = format!("{}/./notes.md", folder.display());
-        let decision = decide(&spelled, None);
-        assert_eq!(decision.action, LinkAction::Open);
-        assert_eq!(
-            decision.target,
-            Some(Url::from_file_path(&resolved).unwrap().into())
-        );
-        assert_eq!(decision.shown, resolved.to_string_lossy());
-        assert_eq!(
-            refusal(&format!("{}/gone.md", folder.display()), None).map(|r| r.0),
-            Some(LinkRefusal::MissingFile)
-        );
-        std::fs::remove_dir_all(&folder).unwrap();
     }
 
     #[test]

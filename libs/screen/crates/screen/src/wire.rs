@@ -1,7 +1,10 @@
 use serde::{Deserialize, Serialize};
-use stream::{Decoder, Region, Size, viewer::Input};
+use stream::{
+    Region, Size, Viewing,
+    viewer::{Input, Receipt},
+};
 
-use crate::link::{Access, Away, Pointer, Shape, Source, Sources};
+use crate::link::{Access, Away, CursorCache, Pointer, Shape, Source, Sources};
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(
@@ -12,21 +15,13 @@ use crate::link::{Access, Away, Pointer, Shape, Source, Sources};
 pub(crate) enum ToScreen {
     Watch {
         size: Size,
-        decoders: Vec<Decoder>,
-        #[serde(default)]
-        anchors: bool,
+        #[serde(flatten)]
+        viewing: Viewing,
         #[serde(default)]
         opened: bool,
         #[serde(default)]
         command_key: bool,
     },
-    Ack {
-        frame: u32,
-    },
-    Detail {
-        tile: [u32; 2],
-    },
-    Keyframe,
     Size {
         size: Size,
     },
@@ -46,25 +41,17 @@ pub(crate) enum ToScreen {
         #[serde(default)]
         claim: bool,
     },
-    Rate {
-        bitrate: u64,
-    },
-    Lost {
-        frame: u32,
-    },
     Paste {
         text: String,
     },
+    #[serde(untagged)]
+    Receipt(Receipt),
 }
 
 #[derive(Debug, PartialEq, Serialize)]
-#[serde(untagged)]
-pub(crate) enum Update {
-    State(State),
-    Motion {
-        #[serde(rename = "move")]
-        pointer: Option<Pointer>,
-    },
+pub(crate) struct Motion {
+    #[serde(rename = "move")]
+    pub(crate) pointer: Option<Pointer>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
@@ -89,6 +76,13 @@ pub(crate) struct State {
 }
 
 impl State {
+    /// The viewer does not get the pictures of pointers in this state after all.
+    pub(crate) fn take_back_shapes(&mut self, given: &mut CursorCache<()>) {
+        for shape in self.shapes.drain(..) {
+            given.forget(shape.id);
+        }
+    }
+
     pub(crate) fn after(mut self, earlier: Self) -> Self {
         if self.sources.is_none() {
             self.sources = earlier.sources;

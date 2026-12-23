@@ -78,7 +78,7 @@ private fun drift(mood: DosiMood): Drift = when (mood) {
 }
 
 @Composable
-fun DosiFace(mood: DosiMood, size: Dp, modifier: Modifier = Modifier, still: Boolean = false) {
+fun DosiFace(mood: DosiMood, size: Dp, still: Boolean = false) {
     val dark = DarkColors
     val rest = pose(mood)
     val moving = !still && !reducedMotion() && !LocalPowerSaving.current
@@ -93,7 +93,7 @@ fun DosiFace(mood: DosiMood, size: Dp, modifier: Modifier = Modifier, still: Boo
     val drift = if (moving) drift(mood) else Drift()
     val label = stringResource(R.string.dosi)
     Canvas(
-        modifier.size(size).semantics {
+        Modifier.size(size).semantics {
             role = Role.Image
             contentDescription = label
         }

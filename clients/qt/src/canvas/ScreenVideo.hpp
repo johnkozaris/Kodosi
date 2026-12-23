@@ -20,31 +20,26 @@ struct CursorPicture {
 
 class ScreenVideo : public StreamVideo {
     Q_OBJECT
-    Q_PROPERTY(QVariantList displays READ displays NOTIFY sourcesChanged FINAL)
-    Q_PROPERTY(QVariantList windows READ windows NOTIFY sourcesChanged FINAL)
-    Q_PROPERTY(QVariantMap source READ source NOTIFY sourceChanged FINAL)
-    Q_PROPERTY(QVariantMap access READ access NOTIFY accessChanged FINAL)
+    Q_PROPERTY(QVariantList displays MEMBER m_displays NOTIFY sourcesChanged FINAL)
+    Q_PROPERTY(QVariantList windows MEMBER m_windows NOTIFY sourcesChanged FINAL)
+    Q_PROPERTY(QVariantMap source MEMBER m_source NOTIFY sourceChanged FINAL)
+    Q_PROPERTY(QVariantMap access MEMBER m_access NOTIFY accessChanged FINAL)
     Q_PROPERTY(bool shared READ shared WRITE setShared FINAL)
     Q_PROPERTY(bool zoomed READ zoomed NOTIFY placed FINAL)
     Q_PROPERTY(bool follows READ follows NOTIFY placed FINAL)
     Q_PROPERTY(QVariantMap computerPointer READ computerPointer NOTIFY computerPointerChanged FINAL)
-    Q_PROPERTY(QVariantMap windowMark READ windowMark NOTIFY windowMarkChanged FINAL)
+    Q_PROPERTY(QVariantMap windowMark MEMBER m_windowMark NOTIFY windowMarkChanged FINAL)
     Q_PROPERTY(QRectF windowFrame READ windowFrame NOTIFY placed FINAL)
 
 public:
     explicit ScreenVideo(QQuickItem* parent = nullptr);
     ~ScreenVideo() override;
 
-    [[nodiscard]] QVariantList displays() const { return m_displays; }
-    [[nodiscard]] QVariantList windows() const { return m_windows; }
-    [[nodiscard]] QVariantMap source() const { return m_source; }
-    [[nodiscard]] QVariantMap access() const { return m_access; }
     [[nodiscard]] bool shared() const { return m_shared; }
     void setShared(bool shared);
     [[nodiscard]] bool zoomed() const { return m_zoom > 1; }
     [[nodiscard]] bool follows() const { return !m_control; }
     [[nodiscard]] QVariantMap computerPointer() const;
-    [[nodiscard]] QVariantMap windowMark() const { return m_windowMark; }
     [[nodiscard]] QRectF windowFrame() const { return pictureRect(); }
 
     Q_INVOKABLE void zoom(qreal factor, qreal x, qreal y);
@@ -65,7 +60,8 @@ signals:
 
 protected:
     void take(const QJsonObject& message) override;
-    [[nodiscard]] std::optional<QPointF> streamPoint(QPointF point, bool clamped) const override;
+    [[nodiscard]] QSizeF contentSize() const override { return m_sourceSize; }
+    [[nodiscard]] QRectF look() const override;
     [[nodiscard]] QRectF pictureRect() const override;
     [[nodiscard]] bool takesInput() const override;
     [[nodiscard]] QString away() const override;
@@ -87,11 +83,12 @@ private:
 
     void takeShape(const QVariantMap& shape);
     void followShape();
-    [[nodiscard]] std::optional<QRectF> look() const;
-    [[nodiscard]] std::optional<QRectF> ownLook() const;
+    /// What this view looks at when it steers the stream. Another device can do that too.
+    [[nodiscard]] QRectF ownLook() const;
+    /// The scale at which the whole screen fits, or 0 while there is none.
     [[nodiscard]] qreal fit() const;
-    [[nodiscard]] std::optional<QRectF> shownRegion() const;
-    [[nodiscard]] QPointF viewPoint(QPointF point, const QRectF& look) const;
+    /// The part of the screen that the picture holds.
+    [[nodiscard]] QRectF shownRegion() const;
     void looked();
     void sendLook(bool claim = false);
 
@@ -109,7 +106,8 @@ private:
     std::optional<quint64> m_cursorShape;
     qreal m_zoom = 1;
     QPointF m_center;
-    std::optional<QRectF> m_sentLook;
+    /// Empty for the whole screen.
+    QRectF m_sentLook;
     QElapsedTimer m_lookSent;
     QTimer m_looking;
 };

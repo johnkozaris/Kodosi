@@ -14,7 +14,6 @@ ColumnLayout {
     component Choice: SwitchRow {
         required property string name
 
-        identifier: "settings.documents." + name
         on: root.viewers[name] === true
         onSwitched: wanted => Models.DesktopSettings.setViewer(name, wanted)
     }
@@ -88,13 +87,5 @@ ColumnLayout {
             title: qsTr("Dark pages")
             subtitle: qsTr("When Kodosi is dark")
         }
-    }
-    PlainLabel {
-        Layout.fillWidth: true
-        visible: text.length > 0
-        color: KodosiTheme.danger
-        font.pixelSize: KodosiTheme.fontFootnote
-        text: Models.DesktopSettings.settingsError
-        wrapMode: Text.WordWrap
     }
 }

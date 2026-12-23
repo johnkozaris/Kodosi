@@ -1,6 +1,4 @@
-use std::{io, path::Path};
-
-use zeroize::Zeroizing;
+//! Where each system keeps the secrets of a person.
 
 #[cfg(target_os = "linux")]
 mod linux;
@@ -20,30 +18,5 @@ mod android;
 use android as imp;
 
 #[cfg(target_os = "android")]
-pub fn initialize_android(env: &mut jni::Env<'_>) -> Result<(), jni::errors::Error> {
-    android::initialize(env)
-}
-
-pub fn system_store_available() -> bool {
-    imp::available()
-}
-
-pub struct SecretStore(imp::Store);
-
-impl SecretStore {
-    pub fn new(service: &str, directory: &Path) -> Self {
-        Self(imp::Store::new(service, directory))
-    }
-
-    pub fn load(&self, name: &str) -> io::Result<Option<Zeroizing<String>>> {
-        self.0.load(name)
-    }
-
-    pub fn store(&self, name: &str, value: &str) -> io::Result<()> {
-        self.0.store(name, value)
-    }
-
-    pub fn delete(&self, name: &str) -> io::Result<()> {
-        self.0.delete(name)
-    }
-}
+pub use android::initialize_android;
+pub use imp::{SecretStore, system_store_available};

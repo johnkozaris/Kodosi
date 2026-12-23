@@ -1,20 +1,18 @@
 import { Fragment } from "react";
 
+import type { KcEnvName } from "../kc.gen";
+import { say } from "../login/i18n";
 import { QuietLink } from "./text";
 
-function web(address: string | undefined): string | undefined {
-  return address && /^https?:\/\//i.test(address) ? address : undefined;
-}
-
-export function Legal({ links }: { links: { label: string; href: string | undefined }[] }) {
-  const shown = links.flatMap(({ label, href }) => {
-    const to = web(href);
-    return to ? [{ label, href: to }] : [];
-  });
-  if (shown.length === 0) return null;
+export function Legal({ properties }: { properties: Record<KcEnvName, string> }) {
+  const links = [
+    { label: say("kdsTerms"), href: properties.KODOSI_TERMS_URL },
+    { label: say("kdsPrivacy"), href: properties.KODOSI_PRIVACY_URL },
+  ].filter(({ href }) => /^https?:\/\//i.test(href ?? ""));
+  if (links.length === 0) return null;
   return (
     <p className="text-footnote text-ink-faint">
-      {shown.map(({ label, href }, i) => (
+      {links.map(({ label, href }, i) => (
         <Fragment key={href}>
           {i > 0 && (
             <span aria-hidden className="mx-1.5">

@@ -1,8 +1,8 @@
 package com.kodosi.mobile.dosi
 
+import com.kodosi.mobile.Place
 import com.kodosi.mobile.canvas.Canvas
 import com.kodosi.mobile.canvas.CanvasItem
-import com.kodosi.mobile.runtime.fields
 import com.kodosi.mobile.sessions.RuntimeSession
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -19,21 +19,10 @@ class DosiCanvasTest {
             connectionState = RuntimeSession.Connection.CONNECTED, isWorking = false, dosi = true,
             canvas = Canvas(listOf(first, second))
         )
-        fun receipt(id: String, path: String, status: String = "done") = DosiItem(
-            id,
-            "turn",
-            fields(
-                "kind" to "tool",
-                "status" to status,
-                "action" to "show",
-                "target" to fields(
-                    "kind" to "file",
-                    "value" to "report.md",
-                    "canvas" to fields("key" to path, "device" to "desktop")
-                )
-            ),
-            "Studio"
-        )
+        fun receipt(id: String, path: String, status: DosiBody.Status = DosiBody.Status.DONE): DosiItem {
+            val target = DosiTarget(DosiTarget.Kind.FILE, "report.md", DosiTarget.Place(path, "desktop"))
+            return DosiItem(id, "turn", DosiBody.Tool(DosiBody.Action.SHOW, status, target), "Studio")
+        }
         val shown = receipt("first", first.key)
         val state = DosiState(canvases = listOf(owner))
         val target = DosiCanvasTarget("private", first.key, "Report")
@@ -58,7 +47,7 @@ class DosiCanvasTest {
         )
         assertNull(state.copy(canvases = listOf(withFolder)).canvasShowing(receipt("traversal", "../overnight.html")))
         assertNull(state.canvasShowing(receipt("wrong-directory", "/three/report.md")))
-        assertNull(state.canvasShowing(receipt("failed", first.key, "failed")))
+        assertNull(state.canvasShowing(receipt("failed", first.key, DosiBody.Status.FAILED)))
         assertEquals(target, state.canvasShowing(shown.copy(computer = "Renamed")))
         assertNull(state.copy(canvases = listOf(owner.copy(hostDeviceId = "other"))).canvasShowing(shown))
         assertNull(state.copy(canvases = listOf(owner.copy(isOwner = false))).canvasShowing(shown))

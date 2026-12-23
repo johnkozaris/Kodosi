@@ -6,29 +6,20 @@ import { cn } from "../../parts/cn";
 import { CodeCells } from "../../parts/code";
 import { option, Pill } from "../../parts/pill";
 import { ActionRow, Go, rule, SignOutOthers, SwitchRow, TextRow } from "../../parts/rows";
-import { QuietLink, quietLink } from "../../parts/text";
+import { CancelAction, QuietLink } from "../../parts/text";
 import { IconTile } from "../../parts/tile";
+import { say } from "../i18n";
+import type { Page } from "../KcContext";
 import { Stage } from "../stage";
-import type { Page } from "./props";
 
 const DIGITS = 6;
 
-export function Otp({ kcContext, i18n }: Page<"login-otp.ftl">) {
-  const { otpLogin, url, messagesPerField } = kcContext;
-  const { msgStr } = i18n;
+export function Otp({ otpLogin, url, messagesPerField }: Page<"login-otp.ftl">) {
   const apps = otpLogin.userOtpCredentials;
   const [app, setApp] = useState(otpLogin.selectedCredentialId ?? apps[0]?.id);
-  const wrong = messagesPerField.existsError("totp");
+  const problem = messagesPerField.getFirstError("totp");
   return (
-    <Stage
-      kcContext={kcContext}
-      i18n={i18n}
-      title={msgStr("kdsCodeTitle")}
-      lead={msgStr("kdsCodeLead")}
-      wrong={wrong}
-      problem={wrong ? messagesPerField.get("totp") : undefined}
-      quiet={wrong}
-    >
+    <Stage title={say("kdsCodeTitle")} lead={say("kdsCodeLead")} problem={problem}>
       <form id="kc-otp-login-form" action={url.loginAction} method="post" noValidate>
         {apps.length > 1 && (
           <div className="flex justify-center px-4 pt-4">
@@ -57,8 +48,8 @@ export function Otp({ kcContext, i18n }: Page<"login-otp.ftl">) {
           id="otp"
           name="otp"
           length={DIGITS}
-          label={msgStr("kdsCode")}
-          invalid={wrong}
+          label={say("kdsCode")}
+          invalid={!!problem}
           autoFocus
         />
         <input type="hidden" name="login" value="true" />
@@ -67,106 +58,94 @@ export function Otp({ kcContext, i18n }: Page<"login-otp.ftl">) {
   );
 }
 
-export function RecoveryInput({ kcContext, i18n }: Page<"login-recovery-authn-code-input.ftl">) {
-  const { url, messagesPerField, recoveryAuthnCodesInputBean } = kcContext;
-  const { msgStr } = i18n;
-  const wrong = messagesPerField.existsError("recoveryCodeInput");
+export function RecoveryInput({
+  url,
+  messagesPerField,
+  recoveryAuthnCodesInputBean,
+}: Page<"login-recovery-authn-code-input.ftl">) {
+  const problem = messagesPerField.getFirstError("recoveryCodeInput");
   return (
     <Stage
-      kcContext={kcContext}
-      i18n={i18n}
-      title={msgStr("kdsRecoveryCodeTitle")}
-      lead={msgStr("kdsRecoveryCodeLead", `${recoveryAuthnCodesInputBean.codeNumber}`)}
-      wrong={wrong}
-      problem={wrong ? messagesPerField.get("recoveryCodeInput") : undefined}
-      quiet={wrong}
+      title={say("kdsRecoveryCodeTitle")}
+      lead={say("kdsRecoveryCodeLead", recoveryAuthnCodesInputBean.codeNumber)}
+      problem={problem}
     >
       <form id="kc-recovery-code-login-form" action={url.loginAction} method="post" noValidate>
         <TextRow
           id="recoveryCodeInput"
           name="recoveryCodeInput"
-          label={msgStr("kdsRecoveryCode")}
+          label={say("kdsRecoveryCode")}
           autoFocus
           autoComplete="off"
           autoCapitalize="none"
           spellCheck={false}
           required
-          aria-invalid={wrong}
-          end={<Go label={msgStr("kdsSignIn")} name="login" id="kc-login" />}
+          invalid={!!problem}
+          end={<Go label={say("kdsSignIn")} name="login" id="kc-login" />}
         />
       </form>
     </Stage>
   );
 }
 
-export function ConfigTotp({ kcContext, i18n }: Page<"login-config-totp.ftl">) {
-  const { url, totp, mode, messagesPerField, isAppInitiatedAction } = kcContext;
-  const { msgStr } = i18n;
-  const wrong = messagesPerField.existsError("totp", "userLabel");
-  const named = totp.otpCredentials.length >= 1;
+export function ConfigTotp({
+  url,
+  totp,
+  mode,
+  messagesPerField,
+  isAppInitiatedAction,
+}: Page<"login-config-totp.ftl">) {
   const form = "kc-totp-settings-form";
   return (
     <Stage
-      kcContext={kcContext}
-      i18n={i18n}
-      title={msgStr("kdsAuthenticatorTitle")}
-      lead={msgStr("kdsAuthenticatorLead")}
-      wrong={wrong}
-      problem={wrong ? messagesPerField.getFirstError("totp", "userLabel") : undefined}
-      quiet={wrong || kcContext.message?.type === "warning"}
-      below={
-        isAppInitiatedAction && (
-          <button type="submit" form={form} name="cancel-aia" value="true" className={quietLink}>
-            {msgStr("kdsCancel")}
-          </button>
-        )
-      }
+      title={say("requiredAction.CONFIGURE_TOTP")}
+      lead={say("kdsAuthenticatorLead")}
+      problem={messagesPerField.getFirstError("totp", "userLabel")}
+      below={isAppInitiatedAction && <CancelAction form={form} />}
     >
       <div className="flex flex-col items-center gap-3 px-5 pt-6 pb-5 text-center">
         {mode === "manual" ? (
           <>
-            <p className="text-footnote text-ink-muted">{msgStr("kdsTypeKey")}</p>
+            <p className="text-footnote text-ink-muted">{say("kdsTypeKey")}</p>
             <code className="well rounded-md px-3.5 py-2.5 font-mono text-callout tracking-[0.06em] text-balance text-ink select-all">
               {totp.totpSecretEncoded}
             </code>
-            <QuietLink href={totp.qrUrl}>{msgStr("kdsScanInstead")}</QuietLink>
+            <QuietLink href={totp.qrUrl}>{say("kdsScanInstead")}</QuietLink>
           </>
         ) : (
           <>
             <span className="rounded-lg bg-white p-2.5 shadow-well">
               <img
                 src={`data:image/png;base64, ${totp.totpSecretQrCode}`}
-                alt={msgStr("kdsScan")}
+                alt={say("kdsScan")}
                 className="block size-40"
               />
             </span>
-            <p className="text-footnote text-ink-muted">{msgStr("kdsScan")}</p>
-            <QuietLink href={totp.manualUrl}>{msgStr("kdsCannotScan")}</QuietLink>
+            <p className="text-footnote text-ink-muted">{say("kdsScan")}</p>
+            <QuietLink href={totp.manualUrl}>{say("kdsCannotScan")}</QuietLink>
           </>
         )}
       </div>
       <form id={form} action={url.loginAction} method="post" noValidate className={rule}>
-        <p className="px-5 pt-4 text-center text-footnote text-ink-muted">
-          {msgStr("kdsThenCode")}
-        </p>
+        <p className="px-5 pt-4 text-center text-footnote text-ink-muted">{say("kdsThenCode")}</p>
         <CodeCells
           id="totp"
           name="totp"
           length={totp.policy.digits}
-          label={msgStr("kdsCode")}
+          label={say("kdsCode")}
           invalid={messagesPerField.existsError("totp")}
           send={false}
         />
         <TextRow
           id="userLabel"
           name="userLabel"
-          label={msgStr("kdsPhoneName")}
+          label={say("kdsPhoneName")}
           autoComplete="off"
-          required={named}
-          aria-invalid={messagesPerField.existsError("userLabel")}
-          end={<Go label={msgStr("kdsFinish")} id="saveTOTPBtn" />}
+          required={totp.otpCredentials.length >= 1}
+          invalid={messagesPerField.existsError("userLabel")}
+          end={<Go label={say("kdsDone")} id="saveTOTPBtn" />}
         />
-        <SignOutOthers shown={!!isAppInitiatedAction} label={msgStr("kdsSignOutOthers")} />
+        <SignOutOthers shown={isAppInitiatedAction} />
         <input type="hidden" id="totpSecret" name="totpSecret" value={totp.totpSecret} />
         {mode && <input type="hidden" id="mode" name="mode" value={mode} />}
       </form>
@@ -174,28 +153,29 @@ export function ConfigTotp({ kcContext, i18n }: Page<"login-config-totp.ftl">) {
   );
 }
 
-export function RecoveryConfig({ kcContext, i18n }: Page<"login-recovery-authn-code-config.ftl">) {
-  const { url, recoveryAuthnCodesConfigBean: codes, isAppInitiatedAction } = kcContext;
-  const { msgStr } = i18n;
+export function RecoveryConfig({
+  url,
+  recoveryAuthnCodesConfigBean: codes,
+  isAppInitiatedAction,
+}: Page<"login-recovery-authn-code-config.ftl">) {
   const [kept, setKept] = useState(false);
-  const [copyState, setCopyState] = useState<"ready" | "copying" | "copied" | "failed">("ready");
+  const [copied, setCopied] = useState<boolean>();
   const list = codes.generatedRecoveryAuthnCodesList;
   const text = list.map((code, i) => `${i + 1}: ${code}`).join("\n");
   const form = "kc-recovery-codes-settings-form";
-  const action = buttonClass({ variant: "ghost", size: "sm" });
+  const action = buttonClass("ghost", "sm");
 
   useEffect(() => {
-    if (copyState !== "copied") return;
-    const timer = window.setTimeout(() => setCopyState("ready"), 1600);
+    if (!copied) return;
+    const timer = window.setTimeout(() => setCopied(undefined), 1600);
     return () => clearTimeout(timer);
-  }, [copyState]);
+  }, [copied]);
   const copy = async () => {
-    setCopyState("copying");
     try {
       await navigator.clipboard.writeText(text);
-      setCopyState("copied");
+      setCopied(true);
     } catch {
-      setCopyState("failed");
+      setCopied(false);
     }
   };
   const download = () => {
@@ -208,18 +188,9 @@ export function RecoveryConfig({ kcContext, i18n }: Page<"login-recovery-authn-c
 
   return (
     <Stage
-      kcContext={kcContext}
-      i18n={i18n}
-      title={msgStr("kdsRecoveryTitle")}
-      lead={msgStr("kdsRecoveryLead")}
-      quiet={kcContext.message?.type === "warning"}
-      below={
-        isAppInitiatedAction && (
-          <button type="submit" form={form} name="cancel-aia" value="true" className={quietLink}>
-            {msgStr("kdsCancel")}
-          </button>
-        )
-      }
+      title={say("kdsRecoveryTitle")}
+      lead={say("kdsRecoveryLead")}
+      below={isAppInitiatedAction && <CancelAction form={form} />}
     >
       <ol className="grid grid-cols-2 gap-x-2.5 gap-y-1.5 px-4 pt-5 pb-2">
         {list.map((code, i) => (
@@ -230,17 +201,17 @@ export function RecoveryConfig({ kcContext, i18n }: Page<"login-recovery-authn-c
         ))}
       </ol>
       <div className="flex justify-center gap-1 px-4 pb-3">
-        <button type="button" onClick={copy} disabled={copyState === "copying"} className={action}>
-          {copyState === "copied" ? <Check /> : <Copy />}
-          {msgStr(copyState === "copied" ? "kdsCopied" : "kdsCopy")}
+        <button type="button" onClick={copy} className={action}>
+          {copied ? <Check /> : <Copy />}
+          {say(copied ? "kdsCopied" : "kdsCopy")}
         </button>
         <button type="button" onClick={download} className={action}>
           <Download />
-          {msgStr("kdsDownload")}
+          {say("kdsDownload")}
         </button>
       </div>
       <output className="block px-5 pb-3 text-center text-footnote text-ink-muted empty:pb-0">
-        {copyState === "failed" && msgStr("kdsCannotCopy")}
+        {copied === false && say("kdsCannotCopy")}
       </output>
       <form id={form} action={url.loginAction} method="post">
         <input
@@ -253,21 +224,21 @@ export function RecoveryConfig({ kcContext, i18n }: Page<"login-recovery-authn-c
           type="hidden"
           id="userLabel"
           name="userLabel"
-          value={msgStr("recovery-codes-label-default")}
+          value={say("recovery-codes-label-default")}
         />
         <SwitchRow
           id="kcRecoveryCodesConfirmationCheck"
           name="kcRecoveryCodesConfirmationCheck"
-          label={msgStr("kdsSavedCodes")}
+          label={say("kdsSavedCodes")}
           checked={kept}
           onChange={(event) => setKept(event.target.checked)}
         />
-        <SignOutOthers shown={!!isAppInitiatedAction} label={msgStr("kdsSignOutOthers")} />
+        <SignOutOthers shown={isAppInitiatedAction} />
         <ActionRow
           id="saveRecoveryAuthnCodesBtn"
           disabled={!kept}
           tile={<IconTile tint="green" icon={<Check />} />}
-          title={msgStr("kdsDone")}
+          title={say("kdsDone")}
         />
       </form>
     </Stage>

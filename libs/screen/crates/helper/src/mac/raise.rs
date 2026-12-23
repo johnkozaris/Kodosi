@@ -11,7 +11,8 @@ use objc2_core_foundation::{
 
 use screen::link::WindowId;
 
-use super::{hand, item, power, sources};
+use super::{item, power, sources};
+use crate::touch;
 
 const NEAR: f64 = 1.0;
 const LIMIT: Duration = Duration::from_millis(500);
@@ -87,7 +88,7 @@ fn bring_forward(window: WindowId, deadline: Instant) -> bool {
     let Some(found) = matches.next() else {
         return false;
     };
-    let current = || Instant::now() < deadline && !hand::busy() && power::session_away().is_none();
+    let current = || Instant::now() < deadline && !touch::busy() && power::session_away().is_none();
     if matches.next().is_some() || !current() {
         return false;
     }

@@ -1,6 +1,6 @@
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
-use stream::{Ask, Encoded, EncoderCommand, Format, FrameKind, Region, Size};
+use stream::{Encoded, FrameKind, Region, Size};
 
 use super::{Live, Wanted, tokio_now};
 use crate::link::{self, Source, ToHelper, Window};
@@ -15,7 +15,6 @@ pub(super) struct Capture {
     region: Option<Region>,
     width: u32,
     height: u32,
-    format: Format,
 }
 
 impl Live {
@@ -31,50 +30,22 @@ impl Live {
         self.dirty = true;
     }
 
-    pub(super) fn raise_pace(&mut self, now: Instant) {
-        if let Some(pace) = self.pacer.acted(now) {
-            self.encode(EncoderCommand::Pace(pace));
-        }
-    }
-
     pub(super) fn stop_video(&mut self) {
         // End held gestures before Stop or a new source. A later disconnect must
         // not replay these releases against a different capture.
         self.release_inputs();
         self.pointer = None;
         self.dirty = true;
-        self.flow.stopped();
+        self.flow.stop();
         for seat in self.seats.values_mut() {
-            seat.initial = None;
-            seat.fresh_after = self.flow.latest();
-            seat.fresh = false;
-            seat.mailbox.pictures.retire();
+            seat.gesture = None;
+            (seat.fresh_after, seat.fresh) = (self.flow.latest(), false);
         }
     }
 
-    pub(super) fn start_video(&mut self, now: Instant) {
-        if self.capture.is_some()
-            && let Some(ask) = self.flow.start(now)
-        {
-            self.ask(ask);
-        }
-    }
-
-    pub(super) fn ask_if_needed(&mut self, now: Instant) {
-        if self.capture.is_some()
-            && let Some(ask) = self.flow.ask(now)
-        {
-            self.ask(ask);
-        }
-    }
-
-    pub(super) fn ask(&mut self, ask: Ask) {
-        let command = self.flow.repair(ask);
-        self.encode(command);
-    }
-
-    pub(super) fn encode(&mut self, command: EncoderCommand) {
-        self.say(ToHelper::Encoder { command });
+    /// Whether this capture is the one that runs. A picture of an earlier one can come late.
+    pub(super) fn shows(&self, generation: u64) -> bool {
+        self.capture.is_some() && generation == self.generation
     }
 
     pub(super) fn frame(&mut self, picture: Encoded) {
@@ -83,25 +54,19 @@ impl Live {
             self.resizing = None;
             self.publish();
         }
-        if let Some(ask) = self.flow.broadcast(picture, tokio_now()) {
-            self.ask(ask);
-        }
+        self.flow.frame(picture, tokio_now());
     }
 
     pub(super) fn pick(&self) -> Option<Source> {
-        if let Some((_, target)) = self.pinned {
-            return self
-                .sources
-                .windows
-                .iter()
-                .find(|w| w.identity() == target)
-                .map(|w| Source::Window { id: w.id });
+        if let Some(bound) = &self.bound {
+            let id = bound.target.id;
+            return self.lists(bound.target).then_some(Source::Window { id });
         }
         self.wanted_window().or_else(|| self.sources.main())
     }
 
     pub(super) fn visible_source(&self) -> Option<Source> {
-        match (self.pinned, self.source) {
+        match (&self.bound, self.source) {
             (Some(_), Some(Source::Window { .. })) => Some(Source::Window { id: 1 }),
             (Some(_), _) => None,
             (None, source) => source,
@@ -125,7 +90,7 @@ impl Live {
     }
 
     pub(super) fn next_source(&self) -> Option<Source> {
-        if self.pinned.is_some() {
+        if self.bound.is_some() {
             return self.pick();
         }
         if !self.access.screen
@@ -174,25 +139,24 @@ impl Live {
             return;
         }
         let previous = std::mem::replace(&mut self.capture, wanted);
+        let (control, now) = (self.control.clone(), tokio_now());
         match wanted {
             Some(capture) => {
                 // A late callback from another display or before lock can
                 // outlive Stop. Resizing the same source keeps its encoder.
                 let restart = previous.is_none_or(|old| {
-                    old.source != capture.source
-                        || self.pinned.is_some() && old.size != capture.size
+                    old.source != capture.source || self.bound.is_some() && old.size != capture.size
                 });
-                if restart {
+                let settings = if restart {
                     self.generation = self.generation.wrapping_add(1);
                     if previous.is_some() {
                         self.stop_video();
                     }
-                }
-                if restart || previous.is_some_and(|old| old.format != capture.format) {
-                    self.flow.keyframe_asked(tokio_now());
+                    self.flow.start(control.as_deref(), now)
                 } else {
-                    self.flow.invalidate_picture();
-                }
+                    self.flow.outdate();
+                    self.flow.settings(control.as_deref(), now)
+                };
                 self.say(ToHelper::Capture(link::Capture {
                     generation: self.generation,
                     source: capture.source,
@@ -200,11 +164,7 @@ impl Live {
                     region: capture.region,
                     width: capture.width,
                     height: capture.height,
-                    settings: stream::Settings {
-                        format: capture.format,
-                        bitrate: self.flow.bitrate(),
-                        pace: self.pacer.pace(),
-                    },
+                    settings,
                 }));
             }
             None => {
@@ -222,7 +182,7 @@ impl Live {
         if !self.available() {
             return None;
         }
-        if self.capture_failed_at.is_some() {
+        if self.failed_at.is_some() {
             return self.capture;
         }
         let source = self.source?;
@@ -257,7 +217,6 @@ impl Live {
             region,
             width,
             height,
-            format: stream::choose(&self.encodable, self.flow.viewings()),
         })
     }
 }

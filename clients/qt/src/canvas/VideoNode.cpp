@@ -15,6 +15,8 @@ extern "C" {
 #include <functional>
 #include <utility>
 
+using namespace Qt::StringLiterals;
+
 namespace kodosi {
 namespace {
 constexpr int lumaBinding = 1;
@@ -196,8 +198,8 @@ class VideoShader final : public QSGMaterialShader {
 public:
     VideoShader()
     {
-        setShaderFileName(VertexStage, QStringLiteral(":/kodosi/shaders/video.vert.qsb"));
-        setShaderFileName(FragmentStage, QStringLiteral(":/kodosi/shaders/video.frag.qsb"));
+        setShaderFileName(VertexStage, u":/kodosi/shaders/video.vert.qsb"_s);
+        setShaderFileName(FragmentStage, u":/kodosi/shaders/video.frag.qsb"_s);
     }
 
     bool updateUniformData(RenderState& state, QSGMaterial* newMaterial, QSGMaterial* oldMaterial) override

@@ -1,10 +1,7 @@
 use std::{
-    collections::HashMap,
     path::{Path, PathBuf},
-    pin::Pin,
     process::Stdio,
     sync::Arc,
-    task::{Context, Poll},
     time::Duration,
 };
 
@@ -14,28 +11,24 @@ use std::sync::{Mutex, PoisonError, Weak};
 use futures_util::{SinkExt as _, StreamExt as _};
 use serde_json::{Value, json};
 use tokio::{
-    io::{AsyncRead, AsyncWrite, ReadBuf},
-    sync::{mpsc, oneshot, watch},
+    io::{AsyncRead, AsyncWrite},
     task::JoinSet,
 };
 use tokio_tungstenite::{WebSocketStream, tungstenite::Message};
-use tokio_util::sync::CancellationToken;
+use tokio_util::{io::InspectReader, sync::CancellationToken};
 use uuid::Uuid;
 
 use super::{
     agent::ask_name,
     codex::Codex,
     pictures::Cache,
-    room::{Asked, Job},
+    room::{ChatHandle, WeakChat},
 };
 
-/// The app-server records its first client as its primary user agent, so Codex connects first.
-const AFTER_CODEX: Duration = Duration::from_millis(600);
 const START: Duration = Duration::from_secs(15);
 const START_STEP: Duration = Duration::from_millis(10);
 const END: Duration = Duration::from_secs(2);
-const ASK_AGAIN: Duration = Duration::from_secs(20);
-const MOST_WAITING: usize = 64;
+const MOST_GREETING: usize = 16 * 1024;
 
 pub(super) const NAME: &str = "codex-";
 
@@ -58,7 +51,7 @@ pub(super) async fn end_left_servers(folder: &Path) {
             continue;
         }
         if let Ok(stream) = kodosi_os::ipc::connect_file(&socket).await
-            && let Some(server) = stream.peer_pid()
+            && let Some(server) = kodosi_os::ipc::peer_pid(&stream)
         {
             drop(stream);
             tracing::info!(server, "a server of Codex that an earlier host left ends");
@@ -90,8 +83,7 @@ pub(super) struct ServerAddress {
 pub(super) async fn serve(
     endpoint: kodosi_os::ipc::Endpoint,
     server: ServerAddress,
-    room: mpsc::WeakSender<Job>,
-    mut chat: watch::Receiver<Option<crate::terminal::ChatAgent>>,
+    chat: WeakChat,
     stop: CancellationToken,
     pictures: Option<Arc<Cache>>,
 ) {
@@ -105,16 +97,13 @@ pub(super) async fn serve(
     loop {
         let first = tokio::select! {
             () = stop.cancelled() => return,
-            gone = chat.wait_for(|_| false) => {
-                drop(gone);
-                return;
-            }
+            () = chat.ended() => return,
             accepted = listener.accept() => match accepted {
                 Ok(stream) => stream,
                 Err(_) => return,
             },
         };
-        let Some(room) = room.upgrade() else {
+        let Some(room) = chat.upgrade() else {
             return;
         };
         session(first, &mut listener, &server, room, pictures.clone(), &stop).await;
@@ -125,11 +114,11 @@ async fn session(
     first: kodosi_os::ipc::Stream,
     listener: &mut kodosi_os::ipc::Listener,
     address: &ServerAddress,
-    room: mpsc::Sender<Job>,
+    room: ChatHandle,
     pictures: Option<Arc<Cache>>,
     stop: &CancellationToken,
 ) {
-    let Some(start) = first.peer_pid().and_then(kodosi_pty::process_start) else {
+    let Some(start) = kodosi_os::ipc::peer_pid(&first).and_then(kodosi_pty::process_start) else {
         return;
     };
     let server = tokio::select! {
@@ -144,8 +133,8 @@ async fn session(
     };
     let socket = &address.socket;
     let mut relays = JoinSet::new();
-    let (codex_ready, ready) = oneshot::channel();
-    relays.spawn(relay(first, socket.to_owned(), Some(codex_ready)));
+    let greeted = CancellationToken::new();
+    relays.spawn(relay(first, socket.to_owned(), greeted.clone()));
     let left = stop.child_token();
     let mut ours = JoinSet::new();
     ours.spawn(follow(
@@ -153,7 +142,7 @@ async fn session(
         room,
         left.clone(),
         pictures,
-        ready,
+        greeted.clone(),
     ));
     let mut listens = true;
     while !relays.is_empty() {
@@ -161,7 +150,7 @@ async fn session(
             () = stop.cancelled() => break,
             accepted = listener.accept(), if listens => match accepted {
                 Ok(stream) => {
-                    relays.spawn(relay(stream, socket.to_owned(), None));
+                    relays.spawn(relay(stream, socket.to_owned(), greeted.clone()));
                 }
                 Err(_) => listens = false,
             },
@@ -175,72 +164,27 @@ async fn session(
     server.stop().await;
 }
 
-async fn relay(
-    mut codex: kodosi_os::ipc::Stream,
-    socket: PathBuf,
-    ready: Option<oneshot::Sender<()>>,
-) {
+/// Passes on what Codex and its server say to each other, and tells once the server has answered.
+async fn relay(mut codex: kodosi_os::ipc::Stream, socket: PathBuf, greeted: CancellationToken) {
     let Ok(server) = kodosi_os::ipc::connect_file(&socket).await else {
         return;
     };
-    let mut server = Answered {
-        inner: server,
-        ready,
-        matched: 0,
-    };
+    let mut said = Vec::new();
+    let mut server = InspectReader::new(server, |more: &[u8]| {
+        if !greeted.is_cancelled() {
+            said.extend_from_slice(more);
+            if said.len() > MOST_GREETING || answers(&said) {
+                greeted.cancel();
+            }
+        }
+    });
     drop(tokio::io::copy_bidirectional(&mut codex, &mut server).await);
 }
 
-struct Answered<S> {
-    inner: S,
-    ready: Option<oneshot::Sender<()>>,
-    matched: u8,
-}
-
-impl<S: AsyncRead + Unpin> AsyncRead for Answered<S> {
-    fn poll_read(
-        self: Pin<&mut Self>,
-        cx: &mut Context<'_>,
-        buf: &mut ReadBuf<'_>,
-    ) -> Poll<std::io::Result<()>> {
-        let this = self.get_mut();
-        let before = buf.filled().len();
-        let poll = Pin::new(&mut this.inner).poll_read(cx, buf);
-        if matches!(poll, Poll::Ready(Ok(()))) && this.ready.is_some() {
-            for &byte in &buf.filled()[before..] {
-                if this.matched == 4 {
-                    if let Some(signal) = this.ready.take() {
-                        let _ = signal.send(());
-                    }
-                    break;
-                }
-                this.matched = match (this.matched, byte) {
-                    (0 | 2, b'\r') | (1 | 3, b'\n') => this.matched + 1,
-                    (_, b'\r') => 1,
-                    _ => 0,
-                };
-            }
-        }
-        poll
-    }
-}
-
-impl<S: AsyncWrite + Unpin> AsyncWrite for Answered<S> {
-    fn poll_write(
-        self: Pin<&mut Self>,
-        cx: &mut Context<'_>,
-        buf: &[u8],
-    ) -> Poll<std::io::Result<usize>> {
-        Pin::new(&mut self.get_mut().inner).poll_write(cx, buf)
-    }
-
-    fn poll_flush(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<std::io::Result<()>> {
-        Pin::new(&mut self.get_mut().inner).poll_flush(cx)
-    }
-
-    fn poll_shutdown(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<std::io::Result<()>> {
-        Pin::new(&mut self.get_mut().inner).poll_shutdown(cx)
-    }
+/// Whether the server said more than that it speaks WebSocket.
+fn answers(said: &[u8]) -> bool {
+    let head = said.windows(4).position(|end| end == b"\r\n\r\n");
+    head.is_some_and(|head| said.len() > head + 4)
 }
 
 struct Server {
@@ -440,16 +384,16 @@ fn settings(arguments: &[String]) -> Vec<&str> {
 
 async fn follow(
     socket: PathBuf,
-    room: mpsc::Sender<Job>,
+    room: ChatHandle,
     left: CancellationToken,
     pictures: Option<Arc<Cache>>,
-    ready: oneshot::Receiver<()>,
+    greeted: CancellationToken,
 ) {
+    // The server takes the first program that greets it for its user, so Codex comes first.
     tokio::select! {
         biased;
         () = left.cancelled() => return,
-        Ok(()) = ready => {}
-        () = tokio::time::sleep(AFTER_CODEX) => {}
+        () = greeted.cancelled() => {}
     }
     let Ok(stream) = kodosi_os::ipc::connect_file(&socket).await else {
         return;
@@ -458,7 +402,7 @@ async fn follow(
 }
 
 struct Reports {
-    room: mpsc::Sender<Job>,
+    room: ChatHandle,
     link: String,
     batch: u64,
     pictures: Option<Arc<Cache>>,
@@ -479,21 +423,14 @@ impl Reports {
         }
         event["t"] = crate::identity::now_ms().into();
         self.batch += 1;
-        let (reply, heard) = oneshot::channel();
-        let job = Job::Events {
-            link: self.link.clone(),
-            batch: self.batch,
-            events: vec![event],
-            process_session: None,
-            reply,
-        };
-        self.room.send(job).await.is_ok() && heard.await == Ok(true)
+        let link = self.link.clone();
+        self.room.hear(link, self.batch, vec![event], None).await
     }
 }
 
 pub(super) async fn report<S>(
     stream: S,
-    room: mpsc::Sender<Job>,
+    room: ChatHandle,
     left: CancellationToken,
     pictures: Option<Arc<Cache>>,
 ) where
@@ -503,56 +440,52 @@ pub(super) async fn report<S>(
         return;
     };
     reports.pictures = pictures;
-    let (commands, mut asked) = mpsc::channel::<Value>(MOST_WAITING);
-    let (decisions, mut decided) = mpsc::channel::<(Value, Value)>(MOST_WAITING);
-    let asking = tokio::spawn(ask_for_commands(
-        room.clone(),
-        reports.link.clone(),
-        commands,
-    ));
-    let mut calls = Calls::default();
-    loop {
+    let mut commands = room.next(reports.link.clone()).await;
+    let mut decisions = JoinSet::new();
+    'link: loop {
         tokio::select! {
             () = left.cancelled() => break,
             message = server.next() => {
                 let Some(Ok(message)) = message else {
                     break;
                 };
-                let Some((event, request)) = calls.heard(&message) else {
+                let Some((event, request)) = heard(&message) else {
                     continue;
                 };
                 if !reports.tell(event).await {
                     break;
                 }
-                if let Some(id) = request {
-                    tokio::spawn(wait_for_decision(
-                        room.clone(),
-                        reports.link.clone(),
-                        id,
-                        decisions.clone(),
-                    ));
+                if let Some(id) = request
+                    && let Some(ask) = ask_name(&id)
+                {
+                    let decision = room.decision(reports.link.clone(), ask).await;
+                    decisions.spawn(async move { Some((id, decision.await.ok()?)) });
                 }
             }
-            command = asked.recv() => {
-                let Some(command) = command else {
+            given = &mut commands => {
+                let Ok(given) = given else {
                     break;
                 };
-                if say(&mut server, &calls.make(command)).await.is_err() {
-                    break;
+                for command in given {
+                    if say(&mut server, &call(command)).await.is_err() {
+                        break 'link;
+                    }
                 }
+                commands = room.next(reports.link.clone()).await;
             }
-            Some((id, decision)) = decided.recv() => {
-                if say(&mut server, &json!({"id": id, "result": decision})).await.is_err() {
+            Some(decided) = decisions.join_next() => {
+                if let Ok(Some((id, decision))) = decided
+                    && say(&mut server, &json!({"id": id, "result": decision})).await.is_err()
+                {
                     break;
                 }
             }
         }
     }
-    asking.abort();
     reports.tell(json!({"k": "end"})).await;
 }
 
-async fn greet<S>(stream: S, room: mpsc::Sender<Job>) -> Option<(WebSocketStream<S>, Reports)>
+async fn greet<S>(stream: S, room: ChatHandle) -> Option<(WebSocketStream<S>, Reports)>
 where
     S: AsyncRead + AsyncWrite + Unpin,
 {
@@ -591,50 +524,36 @@ where
     reports.tell(greeting).await.then_some((server, reports))
 }
 
-#[derive(Default)]
-struct Calls {
-    made: u64,
-    tags: HashMap<u64, String>,
+/// A call of the chat as the server takes it.
+fn call(mut command: Value) -> Value {
+    let mut call = json!({"method": command["m"], "id": command["n"]});
+    if !command["p"].is_null() {
+        call["params"] = command["p"].take();
+    }
+    call
 }
 
-impl Calls {
-    fn make(&mut self, mut command: Value) -> Value {
-        self.made += 1;
-        self.tags.insert(
-            self.made,
-            command["tag"].as_str().unwrap_or_default().to_owned(),
-        );
-        let mut call = json!({"method": command["m"], "id": self.made});
-        if !command["p"].is_null() {
-            call["params"] = command["p"].take();
-        }
-        call
+/// What the server says as the chat takes it, and the name of a request that waits for an answer.
+fn heard(message: &Message) -> Option<(Value, Option<Value>)> {
+    let Message::Text(text) = message else {
+        return None;
+    };
+    let mut message = serde_json::from_str::<Value>(text.as_str()).ok()?;
+    let mut part = |name: &str| message.get_mut(name).map(Value::take);
+    let id = part("id");
+    let Some(method) = part("method") else {
+        let (result, error) = (part("result"), part("error"));
+        return Some((
+            json!({"k": "reply", "n": id?, "r": result, "e": error}),
+            None,
+        ));
+    };
+    let mut event = json!({"k": "note", "m": method, "p": part("params")});
+    if let Some(id) = &id {
+        event["k"] = "request".into();
+        event["id"] = id.clone();
     }
-
-    fn heard(&mut self, message: &Message) -> Option<(Value, Option<Value>)> {
-        let Message::Text(text) = message else {
-            return None;
-        };
-        let Value::Object(mut message) = serde_json::from_str(text.as_str()).ok()? else {
-            return None;
-        };
-        let id = message.remove("id");
-        if let Some(method) = message.remove("method") {
-            let mut event = json!({"k": "note"});
-            if let Some(id) = &id {
-                event["k"] = "request".into();
-                event["id"] = id.clone();
-            }
-            event["m"] = method;
-            event["p"] = message.remove("params").unwrap_or_default();
-            return Some((event, id));
-        }
-        let tag = self.tags.remove(&id?.as_u64()?)?;
-        let mut answer = json!({"k": "reply", "tag": tag});
-        answer["r"] = message.remove("result").unwrap_or_default();
-        answer["e"] = message.remove("error").unwrap_or_default();
-        Some((answer, None))
-    }
+    Some((event, id))
 }
 
 async fn say<S>(server: &mut WebSocketStream<S>, message: &Value) -> Result<(), ()>
@@ -664,55 +583,6 @@ where
         None
     };
     tokio::time::timeout(START, answer).await.ok().flatten()
-}
-
-async fn ask_for_commands(room: mpsc::Sender<Job>, link: String, commands: mpsc::Sender<Value>) {
-    loop {
-        let (reply, mut next) = oneshot::channel();
-        let job = Job::Next {
-            link: link.clone(),
-            reply,
-        };
-        if room.send(job).await.is_err() {
-            return;
-        }
-        let wait = tokio::time::sleep(ASK_AGAIN);
-        tokio::pin!(wait);
-        let received = tokio::select! {
-            biased;
-            res = &mut next => res.ok(),
-            () = &mut wait => next.try_recv().ok(),
-        };
-        match received {
-            Some(Some(given)) => {
-                for command in given {
-                    if commands.send(command).await.is_err() {
-                        return;
-                    }
-                }
-            }
-            Some(None) => return,
-            None => {}
-        }
-    }
-}
-
-async fn wait_for_decision(
-    room: mpsc::Sender<Job>,
-    link: String,
-    id: Value,
-    decisions: mpsc::Sender<(Value, Value)>,
-) {
-    let Some(ask) = ask_name(&id) else {
-        return;
-    };
-    let (reply, asked) = oneshot::channel();
-    if room.send(Job::Ask { link, ask, reply }).await.is_err() {
-        return;
-    }
-    if let Ok(Asked::Decision(decision)) = asked.await {
-        drop(decisions.send((id, decision)).await);
-    }
 }
 
 #[cfg(test)]

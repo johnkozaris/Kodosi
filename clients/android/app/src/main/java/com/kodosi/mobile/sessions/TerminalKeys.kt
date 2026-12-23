@@ -1,10 +1,6 @@
 package com.kodosi.mobile.sessions
 
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsFocusedAsState
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.FlowRow
@@ -18,7 +14,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -38,6 +33,8 @@ import com.kodosi.mobile.ui.KodosiType
 import com.kodosi.mobile.ui.Radius
 import com.kodosi.mobile.ui.bezel
 import com.kodosi.mobile.ui.colors
+import com.kodosi.mobile.ui.rememberTouch
+import com.kodosi.mobile.ui.ring
 
 @Composable
 internal fun KeyRow(view: TerminalView?, control: Boolean, look: TerminalLook, actions: @Composable () -> Unit) {
@@ -79,9 +76,7 @@ internal fun KeyCap(
 ) {
     val colors = look.colors
     val shape = RoundedCornerShape(Radius.sm)
-    val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
-    val focused by interaction.collectIsFocusedAsState()
+    val touch = rememberTouch()
     val fill = when {
         on && colors.paper -> colors.ink
         on -> colors.accentSoft
@@ -96,7 +91,7 @@ internal fun KeyCap(
         contentAlignment = Alignment.Center,
         modifier = Modifier
             .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-            .clickable(interaction, indication = null, role = Role.Button, onClick = press)
+            .clickable(touch.source, null, role = Role.Button, onClick = press)
             .semantics {
                 contentDescription = label
                 if (on) selected = true
@@ -105,8 +100,8 @@ internal fun KeyCap(
     ) {
         Box(
             Modifier.defaultMinSize(minWidth = 32.dp, minHeight = 42.dp)
-                .bezel(colors, shape, if (pressed) lerp(fill, Color.Black, 0.08f) else fill, quiet = true)
-                .border(1.5.dp, if (focused) colors.accentStrong else Color.Transparent, shape)
+                .bezel(colors, shape, if (touch.pressed) lerp(fill, Color.Black, 0.08f) else fill, quiet = true)
+                .ring(touch.focused, shape, colors.accentStrong)
                 .padding(horizontal = 8.dp),
             contentAlignment = Alignment.Center
         ) {

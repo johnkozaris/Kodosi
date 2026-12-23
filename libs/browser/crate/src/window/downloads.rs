@@ -1,17 +1,18 @@
 use std::path::{Path, PathBuf};
 
 use serde_json::json;
+use stream::pipe::Step;
 
-use super::{Event, Live};
+use super::Live;
 use crate::{Error, message::Download};
 
 const MOST_DOWNLOADS: usize = 16;
 
 impl Live {
-    pub(super) fn download_began(&mut self, guid: String, name: String) {
+    pub(crate) fn download_began(&mut self, guid: String, name: String) {
         if !std::mem::take(&mut self.may_download) || self.downloads.len() >= MOST_DOWNLOADS {
             self.engine
-                .devtools()
+                .devtools
                 .send("Browser.cancelDownload", &json!({ "guid": guid }), None);
             return;
         }
@@ -31,7 +32,7 @@ impl Live {
         self.dirty = true;
     }
 
-    pub(super) fn download_ended(&mut self, guid: String, done: bool) {
+    pub(crate) fn download_ended(&mut self, guid: String, done: bool) {
         let source = self.engine.download_path(&guid);
         let Some(&index) = self.downloads.get(&guid).filter(|_| done) else {
             self.delivered(&guid, None);
@@ -40,8 +41,7 @@ impl Live {
         };
         let name = self.state.downloads[index].name.clone();
         let folder = self.folder.clone();
-        let events = self.events.clone();
-        tokio::spawn(async move {
+        self.work.spawn(async move {
             let path = match deliver(&source, &folder, &name).await {
                 Ok(path) => Some(path),
                 Err(problem) => {
@@ -50,9 +50,7 @@ impl Live {
                     None
                 }
             };
-            if let Some(events) = events.upgrade() {
-                drop(events.send(Event::Delivered { guid, path }).await);
-            }
+            Box::new(move |live: &mut Self| live.delivered(&guid, path)) as Step<Self>
         });
     }
 

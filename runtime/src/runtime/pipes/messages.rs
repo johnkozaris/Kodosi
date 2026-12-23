@@ -3,10 +3,7 @@
 use tokio::time::Instant;
 use uuid::Uuid;
 
-use super::{
-    super::{Runtime, completion::Completion},
-    Kept, State,
-};
+use super::{super::Runtime, Kept, State};
 use crate::{Command, Error, Result, protocol::parse_id, text::Text};
 
 pub(in crate::runtime) struct Unanswered {
@@ -77,8 +74,8 @@ impl Runtime {
             files.clone(),
             command.clone(),
         );
-        self.spawn(async move {
-            let frame = tokio::task::spawn_blocking(move || {
+        let reading = async move {
+            tokio::task::spawn_blocking(move || {
                 crate::terminal::Attached::read(&pictures, &files).map(|attached| {
                     crate::chat::ChatRequest::message_frame(
                         destination,
@@ -91,24 +88,18 @@ impl Runtime {
                 })
             })
             .await
-            .unwrap_or_else(|error| {
-                Err(Error::Other(format!("The message was not read: {error}")))
-            });
-            Completion::ChatMessage {
-                command,
-                pipe,
-                frame,
+            .unwrap_or_else(|error| Err(Error::Other(format!("The message was not read: {error}"))))
+        };
+        self.spawn(reading, move |runtime, frame, current| {
+            match if current { frame } else { Err(Error::Stale) } {
+                Ok(frame) => runtime.deliver_message(command, pipe, frame),
+                Err(error) => runtime.error(&command, &error.before_send()),
             }
         });
         Ok(())
     }
 
-    pub(in crate::runtime) fn deliver_message(
-        &mut self,
-        command: Command,
-        pipe: Uuid,
-        frame: Vec<u8>,
-    ) {
+    fn deliver_message(&mut self, command: Command, pipe: Uuid, frame: Vec<u8>) {
         let Command::ChatSend { message_id, .. } = &command else {
             return;
         };

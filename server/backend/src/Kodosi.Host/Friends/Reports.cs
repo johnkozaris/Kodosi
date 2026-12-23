@@ -12,7 +12,6 @@ internal static partial class Reports
         {
             var username = Limits.Text(body.Username, "Username", 64).ToLowerInvariant();
             Received(loggers.CreateLogger("Kodosi.Reports"), caller.User.Id, username, Note(body.Note));
-            return Results.NoContent();
         }).RequireRateLimiting(RateLimits.Report);
 
     private static string Note(string? note)

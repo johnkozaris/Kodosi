@@ -6,13 +6,11 @@ ListRow {
     id: root
 
     property bool on: false
-    property string identifier: ""
 
     signal switched(bool wanted)
 
     KSwitch {
         on: root.on
-        objectName: root.identifier
         Accessible.name: root.title
         Accessible.description: root.subtitle
         onSwitched: wanted => root.switched(wanted)

@@ -37,7 +37,8 @@ impl Peer {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// A message as a person sees it, and as an agent reads it.
+#[derive(Default)]
 pub(super) struct Message {
     pub(super) words: String,
     pub(super) relay: Option<ChatRelay>,
@@ -53,11 +54,7 @@ impl From<String> for Message {
         Self {
             said: words.clone(),
             words,
-            relay: None,
-            mentions: Vec::new(),
-            handoff: None,
-            pictures: Vec::new(),
-            files: Vec::new(),
+            ..Self::default()
         }
     }
 }
@@ -81,12 +78,9 @@ impl Message {
             .join("\n");
         Self {
             said: format!("{words}\n\n{lines}"),
-            relay: None,
             mentions: named.iter().map(|peer| peer.mention()).collect(),
             words,
-            handoff: None,
-            pictures: Vec::new(),
-            files: Vec::new(),
+            ..Self::default()
         }
     }
 
@@ -100,61 +94,47 @@ impl Message {
 
     pub(super) fn handing(peer: &Peer) -> Self {
         Self {
-            words: String::new(),
-            relay: None,
-            mentions: Vec::new(),
             handoff: Some(peer.mention()),
-            pictures: Vec::new(),
-            files: Vec::new(),
             said: format!(
                 "{HANDED}{name}, {agent}{READ_IT}{name}{READ_END}",
                 name = peer.name,
                 agent = peer.agent.label()
             ),
+            ..Self::default()
         }
     }
 
+    /// Reads it back from what an agent got.
     pub(super) fn heard(said: &str, parse_relay: bool) -> Self {
+        let mut heard = Self::default();
         let mut words = said.trim_end();
-        let mut mentions = Vec::new();
-        let mut handoff = None;
-        let mut pictures = Vec::new();
-        let mut files = Vec::new();
         loop {
             let (before, line) = words.rsplit_once('\n').unwrap_or(("", words));
+            let path = |start: &str| line.strip_prefix(start).filter(|path| !path.is_empty());
             if let Some(mention) = mention_in(line) {
-                mentions.push(mention);
-            } else if let Some(handed) = handoff_in(line).filter(|_| handoff.is_none()) {
-                handoff = Some(handed);
-            } else if let Some(path) = line.strip_prefix(PICTURE).filter(|path| !path.is_empty()) {
-                pictures.push(picture(path));
-            } else if let Some(path) = line.strip_prefix(FILE).filter(|path| !path.is_empty()) {
-                files.push(file(path));
+                heard.mentions.push(mention);
+            } else if heard.handoff.is_none()
+                && let Some(handoff) = handoff_in(line)
+            {
+                heard.handoff = Some(handoff);
+            } else if let Some(path) = path(PICTURE) {
+                heard.pictures.push(picture(path));
+            } else if let Some(path) = path(FILE) {
+                heard.files.push(file(path));
             } else {
                 break;
             }
             words = before.trim_end();
         }
-        mentions.reverse();
-        pictures.reverse();
-        files.reverse();
-        let (words, relay) = if parse_relay {
-            match relay::parse(words) {
-                Some((body, relay)) => (body, Some(relay)),
-                None => (words.to_owned(), None),
-            }
-        } else {
-            (words.to_owned(), None)
+        heard.mentions.reverse();
+        heard.pictures.reverse();
+        heard.files.reverse();
+        let relayed = parse_relay.then(|| relay::parse(words)).flatten();
+        (heard.words, heard.relay) = match relayed {
+            Some((words, relay)) => (words, Some(relay)),
+            None => (words.to_owned(), None),
         };
-        Self {
-            words,
-            relay,
-            mentions,
-            handoff,
-            pictures,
-            files,
-            said: said.to_owned(),
-        }
+        heard
     }
 }
 

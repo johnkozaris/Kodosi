@@ -12,6 +12,7 @@ import com.kodosi.mobile.runtime.fields
 import kotlin.math.nextDown
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.TimeMark
+import kotlin.time.TimeSource
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -190,10 +191,7 @@ class ScreenFeed(
 
     @Serializable
     enum class Away {
-        @SerialName("locked")
         LOCKED,
-
-        @SerialName("asleep")
         ASLEEP,
 
         @SerialName("anotherAccount")
@@ -232,7 +230,6 @@ class ScreenFeed(
     private var view = Size(0f, 0f)
 
     private var sentLook: FrameRegion? = null
-    private val time = pipes.time
     private var lookSent: TimeMark? = null
     private var looking: Job? = null
 
@@ -351,7 +348,7 @@ class ScreenFeed(
         looking?.cancel()
         looking = null
         sentLook = look
-        lookSent = time.markNow()
+        lookSent = TimeSource.Monotonic.markNow()
         post(fields("type" to "look", "source" to source.json, "region" to look?.json, "claim" to claim))
     }
 

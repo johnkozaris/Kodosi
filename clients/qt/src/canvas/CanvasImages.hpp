@@ -3,15 +3,15 @@
 #include <QQuickImageProvider>
 
 namespace kodosi {
-class CanvasModel;
+class CanvasFiles;
 
 class CanvasImages final : public QQuickImageProvider {
 public:
-    explicit CanvasImages(CanvasModel& canvas);
+    explicit CanvasImages(CanvasFiles& files);
 
     QImage requestImage(const QString& id, QSize* size, const QSize& requestedSize) override;
 
 private:
-    CanvasModel& m_canvas;
+    CanvasFiles& m_files;
 };
 }

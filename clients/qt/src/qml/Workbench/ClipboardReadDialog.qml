@@ -24,6 +24,6 @@ KDialog {
         width: 340
         text: qsTr("A program in %1 asks for the text that you copied.").arg(root.sessionName)
         color: KodosiTheme.inkMuted
-        wrapMode: Text.WordWrap
+        wraps: true
     }
 }

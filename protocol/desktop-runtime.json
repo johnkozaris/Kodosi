@@ -348,166 +348,142 @@
     }
   },
   "events": {
-    "oneOf": [
-      {
-        "awaySeconds": "u64",
-        "host?": "'foreground' | 'background' | null",
-        "protocolVersion": "u32",
-        "type": "'system.ready'"
-      },
-      {"type":"'system.updateRequired'"},
-      {"quiet":"boolean","stops":"u32","type":"'system.restart'"},
-      {"online":"boolean","type":"'connection.state'"},
-      {"operation":"string","requestId":"string","type":"'connection.result'"},
-      {"message":"string","operation":"string","requestId":"string","type":"'connection.error'"},
-      {"operation":"string","requestId":"string","type":"'app.result'"},
-      {"message":"string","operation":"string","requestId":"string","timedOut?":"boolean","type":"'app.error'"},
-      {
+    "by type": {
+      "auth.browser": {"requestId":"string","url":"string"},
+      "auth.deletion_pending": {"confirmationUri":"string","requestId":"string"},
+      "auth.device_code": {"requestId":"string","userCode":"string","verificationUri":"string"},
+      "auth.finalizing": {},
+      "auth.ready": {
         "credentialFolder?": "string | null",
         "credentialStore?": "CredentialStore | null",
         "displayName?": "string | null",
         "enrolled?": "boolean | null",
-        "type": "'auth.ready'",
         "userId": "string"
       },
-      {"reason":"AuthRequiredReason","type":"'auth.required'"},
-      {
+      "auth.required": {"reason":"AuthRequiredReason"},
+      "auth.restoring": {
         "credentialFolder?": "string | null",
         "credentialStore?": "CredentialStore | null",
-        "reason": "AuthRestoringReason",
-        "type": "'auth.restoring'"
+        "reason": "AuthRestoringReason"
       },
-      {"requestId":"string","type":"'auth.device_code'","userCode":"string","verificationUri":"string"},
-      {"requestId":"string","type":"'auth.browser'","url":"string"},
-      {"type":"'auth.finalizing'"},
-      {"confirmationUri":"string","requestId":"string","type":"'auth.deletion_pending'"},
-      {"operation":"string","requestId":"string","type":"'auth.result'"},
-      {
-        "cause?": "ErrorCause | null",
-        "message": "string",
-        "operation": "string",
-        "requestId": "string",
-        "type": "'auth.error'"
+      "command.done": {"operation":"string","requestId":"string"},
+      "command.error": {"cause?":"ErrorCause | null","message":"string","operation":"string","requestId":"string"},
+      "command.result": {
+        "by operation": {
+          "browser.copy": {"sites":"u64"},
+          "browser.forget": {"sites":"u64"},
+          "browser.status": {
+            "adblock": "boolean",
+            "crossSiteCookies": "boolean",
+            "engine?": "string | null",
+            "excludedHosts": "[string]",
+            "formPredictions": "boolean",
+            "getting?": "u8 | null",
+            "sites": "u64",
+            "sources": "[BrowserSource]"
+          },
+          "canvas.attach": {"answer":"CanvasAnswer"},
+          "canvas.browser": {"answer":"CanvasAnswer"},
+          "canvas.desktop": {"answer":"CanvasAnswer"},
+          "canvas.document": {"answer":"CanvasAnswer"},
+          "canvas.request": {"answer":"CanvasAnswer"},
+          "canvas.show": {"answer":"CanvasAnswer"},
+          "chat.picture": {"file":"string"},
+          "devices.link.check": {"deviceLabel":"string"},
+          "devices.link.offer": {"qr":"[string]","text":"string"},
+          "devices.link.startSelf": {"code":"string","qr":"[string]"},
+          "devices.recovery.create": {"key":"string"},
+          "dosi.file.read": {"file":"DosiFileText"},
+          "dosi.file.write": {"file":"DosiFileText"},
+          "dosi.history": {"page":"DosiPage"},
+          "dosi.live": {"live?":"DosiLive | null","liveVersion":"u64"},
+          "dosi.read": {"found":"[DosiFound]"},
+          "dosi.search": {"found":"[DosiFound]"},
+          "folders.list": {"folders":"FolderList"},
+          "friends.befriend": {"befriended":"Befriended"},
+          "friends.invite": {"qr":"[string]","text":"string"},
+          "meeting.control": {"report":"MeetingReport"},
+          "meeting.start": {"meeting":"Meeting"},
+          "power.describe": {"wake":"WakeDetails"},
+          "power.signal": {"signal":"WakeSignal"},
+          "power.tested": {"wake":"WakeDetails"},
+          "project.act": {"content?":"Snapshot | null","issues?":"[Issue] | null","itemId?":"string | null"},
+          "project.open": {"members":"[ProjectMemberEntry]","project":"ProjectEntry"},
+          "provider.addAccount": {"result":"AgentAccount"},
+          "provider.agentModels": {"result":"AgentModelsReply"},
+          "provider.agentTasks": {"result":"AgentTasksReply"},
+          "provider.agentUpdates": {"result":"AgentUpdatesReply"},
+          "provider.agents": {"result":"AgentCatalog"},
+          "provider.choose": {"result":"AgentChoice"},
+          "provider.discoverConversations": {"result":"ConversationListPage"},
+          "provider.inspect": {"result":"ProviderInfo"},
+          "provider.installAgent": {"result":"AgentTasksReply"},
+          "provider.readConversation": {"result":"ConversationPage"},
+          "provider.updateAgent": {"result":"AgentTasksReply"},
+          "provider.usage": {"result":"AgentUsageReply"},
+          "repositories.list": {"repositories":"RepositoryList"},
+          "screen.allow": {"access?":"ScreenAccess | null","allowed":"boolean","available":"boolean"},
+          "screen.status": {"access?":"ScreenAccess | null","allowed":"boolean","available":"boolean"},
+          "session.close": {"text":"string"},
+          "session.create": {"sessionId":"string"},
+          "session.details": {"details?":"[SessionDetail] | null","detailsVersion":"u64"},
+          "session.read": {"text":"string"},
+          "session.suggestBranch": {"branch":"string"}
+        },
+        "requestId": "string"
       },
-      {
-        "blocked": "[BlockedEntry]",
-        "friends": "[FriendEntry]",
-        "incoming": "[FriendRequestEntry]",
-        "outgoing": "[FriendRequestEntry]",
-        "type": "'friends.snapshot'"
-      },
-      {
-        "befriended?": "Befriended | null",
-        "operation": "string",
-        "qr?": "[string] | null",
-        "requestId": "string",
-        "text?": "string | null",
-        "type": "'friends.result'"
-      },
-      {
-        "cause?": "ErrorCause | null",
-        "message": "string",
-        "operation": "string",
-        "requestId": "string",
-        "type": "'friends.error'"
-      },
-      {
+      "connection.state": {"online":"boolean"},
+      "devices.hosts": {"deviceIds":"[string]"},
+      "devices.link.offerResolved": {"deviceLabel?":"string | null","message?":"string | null","outcome":"DeviceLinkOutcome"},
+      "devices.link.resolved": {"deviceLabel":"string","outcome":"DeviceLinkOutcome"},
+      "devices.link.selfResolved": {"outcome":"DeviceLinkOutcome"},
+      "devices.link.snapshot": {"requests":"[DeviceLinkRequest]"},
+      "devices.list": {
         "devices": "[DeviceEntry]",
         "localDeviceEnrolled": "boolean",
         "notice?": "string | null",
         "reset?": "DeviceReset | null",
-        "selfDeviceId": "string",
-        "type": "'devices.list'"
+        "selfDeviceId": "string"
       },
-      {"deviceIds":"[string]","type":"'devices.hosts'"},
-      {"requests":"[DeviceLinkRequest]","type":"'devices.link.snapshot'"},
-      {"deviceLabel":"string","outcome":"DeviceLinkOutcome","type":"'devices.link.resolved'"},
-      {"outcome":"DeviceLinkOutcome","type":"'devices.link.selfResolved'"},
-      {
-        "deviceLabel?": "string | null",
-        "message?": "string | null",
-        "outcome": "DeviceLinkOutcome",
-        "type": "'devices.link.offerResolved'"
+      "document.closed": {"pipe":"string"},
+      "document.frame": {"data":"string","more":"boolean","pipe":"string","sequence":"u64"},
+      "document.lost": {"message?":"string | null","pipe":"string"},
+      "document.opened": {"pipe":"string"},
+      "dosi.canvases": {"canvases":"[SessionEntry]"},
+      "dosi.item": {"item":"DosiItem"},
+      "dosi.snapshot": {"dosi":"DosiSnapshot"},
+      "friends.snapshot": {
+        "blocked": "[BlockedEntry]",
+        "friends": "[FriendEntry]",
+        "incoming": "[FriendRequestEntry]",
+        "outgoing": "[FriendRequestEntry]"
       },
-      {
-        "code?": "string | null",
-        "deviceLabel?": "string | null",
-        "key?": "string | null",
-        "operation": "string",
-        "qr?": "[string] | null",
-        "requestId": "string",
-        "text?": "string | null",
-        "type": "'devices.result'"
-      },
-      {
-        "cause?": "ErrorCause | null",
-        "message": "string",
-        "operation": "string",
-        "requestId": "string",
-        "type": "'devices.error'"
-      },
-      {"operation":"string","requestId":"string","type":"'push.result'"},
-      {"message":"string","operation":"string","requestId":"string","type":"'push.error'"},
-      {"sessions":"[SessionEntry]","type":"'sessions.snapshot'"},
-      {
-        "branch?": "string | null",
-        "details?": "[SessionDetail] | null",
-        "detailsVersion?": "u64 | null",
-        "operation": "string",
-        "requestId": "string",
-        "sessionId?": "string | null",
-        "text?": "string | null",
-        "type": "'session.result'"
-      },
-      {"sessionId":"string","type":"'session.show'"},
-      {"message":"string","type":"'session.notice'"},
-      {
-        "message?": "string | null",
-        "name?": "string | null",
-        "sent": "u64",
-        "sessionId": "string",
-        "state": "FileState",
-        "total": "u64",
-        "type": "'session.file'"
-      },
-      {
-        "cause?": "ErrorCause | null",
-        "message": "string",
-        "operation": "string",
-        "requestId": "string",
-        "sessionId?": "string | null",
-        "type": "'session.error'"
-      },
-      {"content":"Snapshot","type":"'project.snapshot'"},
-      {
+      "meeting.notice": {"message":"string"},
+      "meeting.request": {"action":"MeetingAction","target":"MeetingTarget | null","ticket":"string"},
+      "meeting.state": {"call":"string | null"},
+      "notes.frame": {"frame":"string"},
+      "notes.state": {"notebook?":"u64 | null"},
+      "power.state": {"computers":"[ComputerPower]","keepAwake?":"KeepAwake | null"},
+      "project.show": {"projectId":"string"},
+      "project.snapshot": {"content":"Snapshot"},
+      "projects.snapshot": {
         "invitations": "[ProjectInvitationEntry]",
         "invitationsTruncated": "boolean",
         "projects": "[ProjectEntry]",
-        "projectsTruncated": "boolean",
-        "type": "'projects.snapshot'"
+        "projectsTruncated": "boolean"
       },
-      {
-        "action?": "string | null",
-        "content?": "Snapshot | null",
-        "issues?": "[Issue] | null",
-        "itemId?": "string | null",
-        "members?": "[ProjectMemberEntry] | null",
-        "operation": "string",
-        "project?": "ProjectEntry | null",
-        "projectId?": "string | null",
-        "repositoryId?": "string | null",
-        "requestId": "string",
-        "type": "'project.result'"
+      "session.file": {
+        "message?": "string | null",
+        "name": "string",
+        "sent": "u64",
+        "sessionId": "string",
+        "state": "FileState",
+        "total": "u64"
       },
-      {
-        "cause?": "ErrorCause | null",
-        "message": "string",
-        "operation": "string",
-        "projectId?": "string | null",
-        "requestId": "string",
-        "type": "'project.error'"
-      },
-      {
+      "session.notice": {"message":"string"},
+      "session.show": {"sessionId":"string"},
+      "sessions.snapshot": {"sessions":"[SessionEntry]"},
+      "sharing.approval": {
         "approvalId": "string",
         "asker": "string | null",
         "confirm": "string",
@@ -515,172 +491,27 @@
         "message": "string",
         "operation": "string",
         "readSeconds": "u64",
-        "title": "string",
-        "type": "'sharing.approval'"
+        "title": "string"
       },
-      {"approvalId":"string","outcome":"ApprovalOutcome","type":"'sharing.approvalEnded'"},
-      {"message":"string","operation":"string","requestId":"string","type":"'sharing.waiting'"},
-      {"operation":"string","requestId":"string","type":"'sharing.result'"},
-      {"message":"string","operation":"string","requestId":"string","type":"'sharing.error'"},
-      {
-        "answer": "CanvasAnswer",
-        "operation": "string",
-        "requestId": "string",
-        "sessionId": "string",
-        "type": "'canvas.result'"
-      },
-      {
-        "message": "string",
-        "operation": "string",
-        "requestId": "string",
-        "sessionId?": "string | null",
-        "type": "'canvas.error'"
-      },
-      {
-        "adblock?": "boolean | null",
-        "crossSiteCookies?": "boolean | null",
-        "engine?": "string | null",
-        "excludedHosts?": "[string] | null",
-        "formPredictions?": "boolean | null",
-        "getting?": "u8 | null",
-        "operation": "string",
-        "requestId": "string",
-        "sites?": "u64 | null",
-        "sources?": "[BrowserSource] | null",
-        "type": "'browser.result'"
-      },
-      {"message":"string","operation":"string","requestId":"string","type":"'browser.error'"},
-      {
-        "access?": "ScreenAccess | null",
-        "allowed": "boolean",
-        "available": "boolean",
-        "operation": "string",
-        "requestId": "string",
-        "type": "'screen.result'"
-      },
-      {"message":"string","operation":"string","requestId":"string","type":"'screen.error'"},
-      {"operation":"string","requestId":"string","sessionId?":"string | null","type":"'document.result'"},
-      {
-        "message": "string",
-        "operation": "string",
-        "requestId": "string",
-        "sessionId?": "string | null",
-        "type": "'document.error'"
-      },
-      {"pipe":"string","type":"'document.opened'"},
-      {"message?":"string | null","pipe":"string","type":"'document.lost'"},
-      {"data":"string","more":"boolean","pipe":"string","sequence":"u64","type":"'document.frame'"},
-      {"pipe":"string","type":"'document.closed'"},
-      {
-        "draft?": "ChatDraft | null",
-        "file?": "string | null",
-        "operation": "string",
-        "requestId": "string",
-        "type": "'chat.result'"
-      },
-      {
-        "cause?": "ErrorCause | null",
-        "message": "string",
-        "operation": "string",
-        "requestId": "string",
-        "type": "'chat.error'"
-      },
-      {"frame":"string","type":"'notes.frame'"},
-      {"notebook?":"u64 | null","type":"'notes.state'"},
-      {
-        "by operation": {
-          "provider.addAccount": {"requestId":"string","result":"AgentAccount","type":"'provider.result'"},
-          "provider.agentModels": {"requestId":"string","result":"AgentModelsReply","type":"'provider.result'"},
-          "provider.agentTasks": {"requestId":"string","result":"AgentTasksReply","type":"'provider.result'"},
-          "provider.agentUpdates": {"requestId":"string","result":"AgentUpdatesReply","type":"'provider.result'"},
-          "provider.agents": {"requestId":"string","result":"AgentCatalog","type":"'provider.result'"},
-          "provider.choose": {"requestId":"string","result":"AgentChoice","type":"'provider.result'"},
-          "provider.discoverConversations": {"requestId":"string","result":"ConversationListPage","type":"'provider.result'"},
-          "provider.inspect": {"requestId":"string","result":"ProviderInfo","type":"'provider.result'"},
-          "provider.installAgent": {"requestId":"string","result":"AgentTasksReply","type":"'provider.result'"},
-          "provider.readConversation": {"requestId":"string","result":"ConversationPage","type":"'provider.result'"},
-          "provider.updateAgent": {"requestId":"string","result":"AgentTasksReply","type":"'provider.result'"},
-          "provider.usage": {"requestId":"string","result":"AgentUsageReply","type":"'provider.result'"}
-        }
-      },
-      {"message":"string","operation":"string","requestId":"string","type":"'provider.error'"},
-      {"folders":"FolderList","operation":"string","requestId":"string","type":"'folders.result'"},
-      {"message":"string","operation":"string","requestId":"string","type":"'folders.error'"},
-      {"computers":"[ComputerPower]","keepAwake?":"KeepAwake | null","type":"'power.state'"},
-      {
-        "operation": "string",
-        "requestId": "string",
-        "signal?": "WakeSignal | null",
-        "type": "'power.result'",
-        "wake?": "WakeDetails | null"
-      },
-      {"message":"string","operation":"string","requestId":"string","type":"'power.error'"},
-      {"operation":"string","repositories":"RepositoryList","requestId":"string","type":"'repositories.result'"},
-      {"message":"string","operation":"string","requestId":"string","type":"'repositories.error'"},
-      {"projectId":"string","type":"'project.show'"},
-      {"dosi":"DosiSnapshot","type":"'dosi.snapshot'"},
-      {"item":"DosiItem","type":"'dosi.item'"},
-      {"canvases":"[SessionEntry]","type":"'dosi.canvases'"},
-      {
-        "file?": "DosiFileText | null",
-        "found?": "[DosiFound] | null",
-        "live?": "DosiLive | null",
-        "liveVersion?": "u64 | null",
-        "operation": "string",
-        "page?": "DosiPage | null",
-        "requestId": "string",
-        "type": "'dosi.result'"
-      },
-      {
-        "cause?": "ErrorCause | null",
-        "message": "string",
-        "operation": "string",
-        "requestId": "string",
-        "type": "'dosi.error'"
-      },
-      {"action":"MeetingAction","target":"MeetingTarget | null","ticket":"string","type":"'meeting.request'"},
-      {"call":"string | null","type":"'meeting.state'"},
-      {"message":"string","type":"'meeting.notice'"},
-      {
-        "meeting?": "Meeting | null",
-        "operation": "string",
-        "report?": "MeetingReport | null",
-        "requestId": "string",
-        "type": "'meeting.result'"
-      },
-      {"message":"string","operation":"string","requestId":"string","type":"'meeting.error'"},
-      {
-        "configured": "boolean",
-        "enabled": "boolean",
-        "region": "Region",
-        "revision": "u64",
-        "type": "'speech.state'",
-        "voice": "string"
-      },
-      {"frame":"Frame","stream":"string","type":"'speech.frame'"},
-      {"operation":"string","requestId":"string","type":"'speech.result'"},
-      {"message":"string","operation":"string","requestId":"string","type":"'speech.error'"},
-      {"problem?":"string | null","talk":"Talk | null","type":"'talk.state'"},
-      {"last":"boolean","type":"'talk.finish'"},
-      {"operation":"string","requestId":"string","type":"'talk.result'"},
-      {"message":"string","operation":"string","requestId":"string","type":"'talk.error'"},
-      {"sessionId":"string","type":"'term.bell'"},
-      {"cue":"Cue","sessionId":"string","type":"'term.attention'"},
-      {
-        "body": "string",
-        "cue": "Cue",
-        "runtimeIncarnationId": "string",
-        "sessionId": "string",
-        "title": "string",
-        "type": "'term.notification'"
-      }
-    ]
+      "sharing.approvalEnded": {"approvalId":"string","outcome":"ApprovalOutcome"},
+      "sharing.waiting": {"message":"string","operation":"string","requestId":"string"},
+      "speech.frame": {"frame":"Frame","stream":"string"},
+      "speech.state": {"configured":"boolean","enabled":"boolean","region":"Region","revision":"u64","voice":"string"},
+      "system.ready": {"awaySeconds":"u64","host?":"'foreground' | 'background' | null","protocolVersion":"u32"},
+      "system.restart": {"quiet":"boolean","stops":"u32"},
+      "system.updateRequired": {},
+      "talk.finish": {"last":"boolean"},
+      "talk.state": {"problem?":"string | null","talk":"Talk | null"},
+      "term.attention": {"cue":"Cue","sessionId":"string"},
+      "term.bell": {"sessionId":"string"},
+      "term.notification": {"body":"string","cue":"Cue","runtimeIncarnationId":"string","sessionId":"string","title":"string"}
+    }
   },
   "everyCommand": {"accountEpoch":"u64","accountUserId":"string | null","computer?":"string | null"},
   "everyEvent": {"accountEpoch":"u64","accountUserId":"string | null"},
   "ffiAbiVersion": 19,
   "protocolVersion": 161,
-  "terminal": {"checkpointMaxBytes":281018368,"checkpointSchema":6,"imageStorageMaxBytes":67108864,"rawInputMaxBytes":1048576},
+  "terminal": {"rawInputMaxBytes":1048576},
   "types": {
     "AccountUsage": {"account":"string","agent":"Agent","limits":"[UsageLimit]","readAtMs":"u64"},
     "Action": {
@@ -1282,7 +1113,7 @@
     "DosiWords": {"said":"string","step":"string"},
     "Effect": "'unchanged' | 'sent' | 'verified' | 'not_observed'",
     "Emotion": "'warm' | 'excited' | 'reassuringly' | 'serious' | 'curious' | 'chuckles'",
-    "ErrorCause": "'declined' | 'notSent' | 'refresh'",
+    "ErrorCause": "'declined' | 'notSent' | 'refresh' | 'timedOut'",
     "Feed": {"by kind":{"audio":{"data":"string"},"cancel":{},"finish":{},"flush":{}}},
     "FileChange": {"added":"u32","display?":"string | null","lines":"[ChangeLine]","path":"string","removed":"u32"},
     "FileState": "'sending' | 'sent' | 'failed'",
@@ -1316,6 +1147,7 @@
       "title": "string",
       "url": "string"
     },
+    "Joined": {"at":"u64","userId":"string"},
     "KeepAwake": "'agents' | 'always' | 'never'",
     "ListenSide": "'you' | 'others'",
     "ListenWord": {"end":"u32","speaker?":"u8 | null","start":"u32","text":"string"},
@@ -1387,22 +1219,6 @@
     "PromptRecipient": {"agent":"Agent","incarnationId":"string"},
     "Provider": "'claude' | 'copilot'",
     "ProviderInfo": {"executable":"string | null","files":"[ConfigFile]","message":"string | null","provider":"Provider"},
-    "ProviderReply": {
-      "by operation": {
-        "provider.addAccount": {"result":"AgentAccount"},
-        "provider.agentModels": {"result":"AgentModelsReply"},
-        "provider.agentTasks": {"result":"AgentTasksReply"},
-        "provider.agentUpdates": {"result":"AgentUpdatesReply"},
-        "provider.agents": {"result":"AgentCatalog"},
-        "provider.choose": {"result":"AgentChoice"},
-        "provider.discoverConversations": {"result":"ConversationListPage"},
-        "provider.inspect": {"result":"ProviderInfo"},
-        "provider.installAgent": {"result":"AgentTasksReply"},
-        "provider.readConversation": {"result":"ConversationPage"},
-        "provider.updateAgent": {"result":"AgentTasksReply"},
-        "provider.usage": {"result":"AgentUsageReply"}
-      }
-    },
     "PushEnvironment": "'development' | 'production'",
     "PushPlatform": "'apns' | 'fcm'",
     "Rect": {"height":"number","width":"number","x":"number","y":"number"},
@@ -1458,6 +1274,7 @@
       "id": "string",
       "incarnationId": "string",
       "isOwner": "boolean",
+      "joined?": "Joined | null",
       "kind": "SessionKind",
       "look": "TerminalLook",
       "message?": "string | null",
@@ -1493,6 +1310,7 @@
     },
     "SessionKind": "'local' | 'remote'",
     "SessionStatus": "'running' | 'reconnecting' | 'offline' | 'closing'",
+    "SharedScreen": {"access?":"ScreenAccess | null","allowed":"boolean","available":"boolean"},
     "SignInBrowser": "'system' | 'app'",
     "Snapshot": {
       "clearedPosition": "u64",
