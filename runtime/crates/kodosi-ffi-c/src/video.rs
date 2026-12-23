@@ -1,14 +1,7 @@
 use kodosi_runtime::video::{Frame, FrameKind, Shown, Took};
 use tokio::sync::{mpsc, oneshot};
 
-use super::{
-    Arc, CString, CancellationToken, KODOSI_FFI_BUSY, KODOSI_FFI_DESER_FAILED, KODOSI_FFI_OK,
-    KODOSI_FFI_RUNTIME_STOPPED, KODOSI_FFI_SESSION_NOT_FOUND, KODOSI_VIDEO_ANCHOR,
-    KODOSI_VIDEO_DELTA, KODOSI_VIDEO_FAILED, KODOSI_VIDEO_KEY, KodosiVideoFrame, KodosiVideoRegion,
-    Mutex, State, c_char, c_void,
-    callbacks::{CallbackScope, Gate},
-    lock, named_id, with_instance,
-};
+use super::*;
 
 const MOST_WATCHES: usize = 32;
 const THREAD_QUEUE: usize = 1;
@@ -152,32 +145,35 @@ impl State {
     }
 
     fn video_frame(&self, watch: &Watch, message: &bytes::Bytes) -> Option<Took> {
-        let Some(frame) = Frame::decode(message) else {
+        let Some(Frame { picture, .. }) = Frame::decode(message) else {
             return Some(Took::Failed);
         };
         let callback = self.callbacks.on_video_frame?;
-        let region = frame.region.map(|region| KodosiVideoRegion {
+        let region = picture.region.map(|region| KodosiVideoRegion {
             x: region.x as f32,
             y: region.y as f32,
             width: region.width as f32,
             height: region.height as f32,
         });
-        let picture = KodosiVideoFrame {
-            codec: frame.codec.wire(),
-            kind: match frame.kind {
+        let [width, height] = picture.size;
+        let frame = KodosiVideoFrame {
+            codec: picture.codec.wire(),
+            kind: match picture.kind {
                 FrameKind::Delta => KODOSI_VIDEO_DELTA,
                 FrameKind::Key => KODOSI_VIDEO_KEY,
                 FrameKind::Anchor => KODOSI_VIDEO_ANCHOR,
             },
-            region: region.as_ref().map_or(std::ptr::null(), std::ptr::from_ref),
-            data: frame.data.as_ptr(),
-            length: frame.data.len(),
+            width,
+            height,
+            region: region.as_ref().map_or(ptr::null(), ptr::from_ref),
+            data: picture.data.as_ptr(),
+            length: picture.data.len(),
         };
         let result = self.video_call(watch, || unsafe {
-            if let Some(update) = &frame.detail {
+            if let Some(update) = &picture.detail {
                 self.video_detail(watch, update.bytes());
             }
-            callback(watch.pipe.as_ptr(), &raw const picture, self.userdata.get())
+            callback(watch.pipe.as_ptr(), &raw const frame, self.userdata.get())
         })?;
         Some(if result == KODOSI_VIDEO_FAILED {
             Took::Failed
@@ -209,48 +205,41 @@ impl State {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kodosi_video_watch(handle: *mut c_void, pipe: *const c_char) -> i32 {
     with_instance(handle, |instance| {
-        let Some((id, name)) = (unsafe { named_id(pipe) }) else {
-            return KODOSI_FFI_DESER_FAILED;
-        };
-        let Ok(name) = CString::new(name) else {
-            return KODOSI_FFI_DESER_FAILED;
-        };
-        let watch = Arc::new(Watch::new(name, instance.state.cancel.child_token()));
+        let state = &instance.state;
+        let (id, name) = unsafe { named_id(pipe) }?;
+        let name = CString::new(name).map_err(|_| KODOSI_FFI_DESER_FAILED)?;
+        let watch = Arc::new(Watch::new(name, state.cancel.child_token()));
         let prior = {
-            let mut watches = lock(&instance.state.watches);
-            if instance.state.cancel.is_cancelled() {
-                return KODOSI_FFI_RUNTIME_STOPPED;
+            let mut watches = lock(&state.watches);
+            if state.cancel.is_cancelled() {
+                return Err(KODOSI_FFI_RUNTIME_STOPPED);
             }
             watches.retain(|_, watch| !watch.gate.is_done());
             if !watches.contains_key(&id) && watches.len() >= MOST_WATCHES {
-                return KODOSI_FFI_BUSY;
+                return Err(KODOSI_FFI_BUSY);
             }
             watches.insert(id, Arc::clone(&watch))
         };
         if let Some(prior) = prior {
             prior.end();
         }
-        if !instance.link.watch_video(&instance, id, Arc::clone(&watch)) {
+        let watching = instance.link.watch_video(instance, id, Arc::clone(&watch));
+        if watching.is_err() {
             watch.retire();
-            return KODOSI_FFI_RUNTIME_STOPPED;
         }
-        KODOSI_FFI_OK
+        watching
     })
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kodosi_video_restart(handle: *mut c_void, pipe: *const c_char) -> i32 {
     with_instance(handle, |instance| {
-        let Some((id, _)) = (unsafe { named_id(pipe) }) else {
-            return KODOSI_FFI_DESER_FAILED;
-        };
-        let Some(watch) = lock(&instance.state.watches).get(&id).cloned() else {
-            return KODOSI_FFI_SESSION_NOT_FOUND;
-        };
-        let took = lock(&watch.took).clone();
+        let (id, _) = unsafe { named_id(pipe) }?;
+        let watch = lock(&instance.state.watches).get(&id).cloned();
+        let took = lock(&watch.ok_or(KODOSI_FFI_SESSION_NOT_FOUND)?.took).clone();
         match took.map(|took| took.try_send(Took::Restart)) {
-            Some(Err(mpsc::error::TrySendError::Closed(_))) => KODOSI_FFI_SESSION_NOT_FOUND,
-            _ => KODOSI_FFI_OK,
+            Some(Err(mpsc::error::TrySendError::Closed(_))) => Err(KODOSI_FFI_SESSION_NOT_FOUND),
+            _ => Ok(()),
         }
     })
 }
@@ -258,13 +247,9 @@ pub unsafe extern "C" fn kodosi_video_restart(handle: *mut c_void, pipe: *const 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kodosi_video_unwatch(handle: *mut c_void, pipe: *const c_char) -> i32 {
     with_instance(handle, |instance| {
-        let Some((id, _)) = (unsafe { named_id(pipe) }) else {
-            return KODOSI_FFI_DESER_FAILED;
-        };
-        let Some(watch) = lock(&instance.state.watches).remove(&id) else {
-            return KODOSI_FFI_SESSION_NOT_FOUND;
-        };
-        watch.end();
-        KODOSI_FFI_OK
+        let (id, _) = unsafe { named_id(pipe) }?;
+        let watch = lock(&instance.state.watches).remove(&id);
+        watch.ok_or(KODOSI_FFI_SESSION_NOT_FOUND)?.end();
+        Ok(())
     })
 }

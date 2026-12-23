@@ -23,7 +23,7 @@ pub(super) async fn belongs_to(root: &Path, pid: Option<u32>, role: &str) -> boo
         return false;
     };
     matches!(tokio::time::timeout(HELLO_TIMEOUT, ipc::connect(&endpoint)).await,
-        Ok(Ok(connection)) if connection.peer_pid() == pid && peer.live())
+        Ok(Ok(connection)) if kodosi_os::ipc::peer_pid(&connection) == pid && peer.live())
 }
 
 pub(crate) async fn connect(
@@ -33,7 +33,7 @@ pub(crate) async fn connect(
     let pipe = ipc::connect(&role_endpoint(root, "desktop").ok()?)
         .await
         .ok()?;
-    let app = Identity::of(pipe.peer_pid()?)?;
+    let app = Identity::of(kodosi_os::ipc::peer_pid(&pipe)?)?;
     if !belongs_to(root, Some(app.pid), "app").await || !app.live() {
         return None;
     }
@@ -50,7 +50,7 @@ pub(crate) async fn connect(
 }
 
 pub(super) async fn serve(root: &Path, mut pipe: ipc::Stream) -> io::Result<()> {
-    if !belongs_to(root, pipe.peer_pid(), "host").await {
+    if !belongs_to(root, kodosi_os::ipc::peer_pid(&pipe), "host").await {
         return Err(io::ErrorKind::PermissionDenied.into());
     }
     #[cfg(target_os = "linux")]
@@ -135,7 +135,7 @@ pub(super) async fn serve(root: &Path, mut pipe: ipc::Stream) -> io::Result<()> 
     let mut child = command.spawn()?;
     let mut input = child.stdin.take().ok_or(io::ErrorKind::BrokenPipe)?;
     let mut output = child.stdout.take().ok_or(io::ErrorKind::BrokenPipe)?;
-    let (mut reader, mut writer) = pipe.into_split();
+    let (mut reader, mut writer) = tokio::io::split(pipe);
     let mut feed = (&first[..]).chain(&mut reader);
     tokio::select! {
         _ = tokio::io::copy(&mut feed, &mut input) => {},

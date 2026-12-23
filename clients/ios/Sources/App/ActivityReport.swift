@@ -36,7 +36,7 @@ final class ActivityReport {
                     guard !Task.isCancelled else { return }
                     self?.reported = state
                     break
-                } catch let error as RuntimeError where error == .rejected(Int32(KODOSI_FFI_BUSY)) || error == .timedOut || error == .unavailable {
+                } catch RuntimeError.rejected(Int32(KODOSI_FFI_BUSY)), RuntimeError.timedOut, RuntimeError.fellBehind, RuntimeError.unavailable {
                     try? await Task.sleep(for: delay)
                     delay = min(delay * 2, .seconds(2))
                 } catch {

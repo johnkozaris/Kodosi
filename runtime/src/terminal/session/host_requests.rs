@@ -1,9 +1,24 @@
 //! What other devices ask of a terminal here.
 
+use serde_json::{Value, json};
+
 use super::*;
+use crate::network::CheckpointCut;
+
+type Reply<T> = oneshot::Sender<std::result::Result<T, Text>>;
+
+fn accepted(result: Result<()>) -> std::result::Result<Value, Text> {
+    result
+        .map(|()| json!({"accepted": true}))
+        .map_err(|error| error.text())
+}
+
+fn tells(reply: Reply<Value>) -> Done {
+    Box::new(|result| drop(reply.send(accepted(result))))
+}
 
 impl LocalActor {
-    pub(super) async fn host_request(&mut self, request: HostRequest) -> Option<Text> {
+    pub(super) async fn host_request(&mut self, request: HostRequest) {
         match request {
             HostRequest::Bootstrap {
                 request_id,
@@ -57,7 +72,7 @@ impl LocalActor {
                     .take_if(|(line, _)| line.connection == Some(connection_id));
                 self.viewers.disconnect(connection_id);
                 self.tell_presence();
-                return self.release(Controller::Remote(connection_id)).await;
+                self.release(Controller::Remote(connection_id)).await;
             }
             HostRequest::Control {
                 connection_id,
@@ -66,8 +81,7 @@ impl LocalActor {
                 reply,
                 ..
             } => {
-                return self
-                    .host_control(connection_id, authorization, control, reply)
+                self.host_control(connection_id, authorization, control, reply)
                     .await;
             }
             HostRequest::File {
@@ -78,7 +92,6 @@ impl LocalActor {
                 ..
             } => self.host_file(authorization, file, to, reply),
         }
-        None
     }
 
     fn host_file(
@@ -86,7 +99,7 @@ impl LocalActor {
         authorization: CancellationToken,
         file: HostFile,
         to: FileUse,
-        reply: oneshot::Sender<std::result::Result<serde_json::Value, Text>>,
+        reply: Reply<Value>,
     ) {
         if authorization.is_cancelled() {
             drop(reply.send(Err(text!(
@@ -115,9 +128,9 @@ impl LocalActor {
                             saved
                                 .map(|path| match path {
                                     Some(path) => {
-                                        serde_json::json!({"key": crate::terminal::name_of(&path)})
+                                        json!({"key": crate::terminal::name_of(&path)})
                                     }
-                                    None => serde_json::json!({"missing": true}),
+                                    None => json!({"missing": true}),
                                 })
                                 .map_err(|error| error.text()),
                         ),
@@ -128,7 +141,7 @@ impl LocalActor {
                 self.viewers.take(file, to == FileUse::Page, reply);
             }
             (HostFile::Known { .. }, FileUse::Canvas | FileUse::Page) => {
-                drop(reply.send(Ok(serde_json::json!({"missing": true}))));
+                drop(reply.send(Ok(json!({"missing": true}))));
             }
             (_, FileUse::Dosi) => {
                 drop(reply.send(Err(crate::text::Text::plain("Not a Dosi session."))));
@@ -141,7 +154,7 @@ impl LocalActor {
         connection_id: Uuid,
         key: String,
         name: String,
-        reply: oneshot::Sender<std::result::Result<crate::canvas::PipeEnds, Text>>,
+        reply: Reply<crate::canvas::PipeEnds>,
     ) {
         if key != crate::chat::CHAT_PIPE {
             self.viewers.open(connection_id, key, name, reply);
@@ -158,106 +171,83 @@ impl LocalActor {
         connection_id: Uuid,
         authorization: CancellationToken,
         control: TerminalControl,
-        reply: oneshot::Sender<std::result::Result<serde_json::Value, Text>>,
-    ) -> Option<Text> {
+        reply: Reply<Value>,
+    ) {
         if authorization.is_cancelled() || reply.is_closed() {
             drop(reply.send(Err(text!(
                 "This connection to the session is no longer authorized."
             ))));
-            return None;
+            return;
         }
-        let mut fatal = false;
+        let viewer = Controller::Remote(connection_id);
         let result = match control {
             TerminalControl::Paste { names, text } => {
-                let paths = names
-                    .into_iter()
-                    .map(|name| self.files.join(name))
-                    .collect();
-                self.paste(
-                    Some(authorization),
-                    paths,
-                    text,
-                    InputCompletion::Remote(reply),
-                )
-                .await;
-                return None;
+                let paths = names.iter().map(|name| self.files.join(name)).collect();
+                let done = |result| {
+                    drop(reply.send(match result {
+                        Err(Error::Refused(words)) => Ok(json!({"refused": words})),
+                        result => accepted(result),
+                    }));
+                };
+                return self
+                    .paste(Some(authorization), paths, text, Box::new(done))
+                    .await;
             }
             TerminalControl::Input { bytes } => {
                 if let Some(write) = self.remote_write(bytes.into(), authorization, reply) {
                     self.type_keys(write);
                 }
-                return None;
+                return;
             }
             TerminalControl::Message { delivery, text } => {
                 if let Some(write) = self.remote_write(text.into(), authorization, reply) {
-                    let kind = InputKind::Message {
-                        delivery,
-                        connection: Some(connection_id),
-                        expected: None,
-                    };
-                    self.accept_command_input(write, kind).await;
+                    self.take_message(write, delivery, Some(connection_id), None)
+                        .await;
                 }
-                return None;
+                return;
             }
-            TerminalControl::Resize { size, claim } => self
-                .apply_resize(
-                    Controller::Remote(connection_id),
-                    authorization,
-                    size,
-                    claim,
-                )
-                .await
-                .map_err(|error| {
-                    let (error, diverged) = error.split();
-                    fatal = diverged;
-                    error
-                }),
+            TerminalControl::Resize { size, claim } => {
+                self.apply_resize(viewer, authorization, size, claim).await
+            }
             TerminalControl::Focus { focused } => {
-                let (result, diverged) = self
-                    .focus_view(
-                        Controller::Remote(connection_id),
-                        authorization,
-                        focused,
-                        false,
-                    )
-                    .await;
-                fatal = diverged
-                    || result
-                        .as_ref()
-                        .is_err_and(|error| !matches!(error, Error::Stale));
-                result
+                self.focus_view(viewer, authorization, focused, false).await
             }
             TerminalControl::Interrupt => self.interrupt(),
             TerminalControl::Close => {
-                self.host_stop_reply = Some(reply);
-                return Some(text!("The session was closed."));
+                self.ends = Some(text!("The session was closed."));
+                self.ended = Some(tells(reply));
+                return;
             }
             TerminalControl::Canvas { request } => {
-                self.viewers.ask(connection_id, request, reply);
-                return None;
+                return self.viewers.ask(connection_id, request, reply);
             }
             TerminalControl::Agent { change } => self.change_agent(*change),
             TerminalControl::Seen => {
                 if self.viewers.owns(connection_id) {
-                    drop(self.send(SessionChange::Seen { id: self.id }));
+                    self.say(Said::Seen);
                 }
                 Ok(())
             }
-            TerminalControl::Changes => self.send(SessionChange::ShowChanges { id: self.id }),
+            TerminalControl::Changes => self.send(Said::ShowChanges),
         };
-        let reason = result.as_ref().err().map(Error::text);
-        drop(
-            reply.send(
-                result
-                    .map(|()| serde_json::json!({"accepted":true}))
-                    .map_err(|error| error.text()),
-            ),
-        );
-        if fatal {
-            return Some(
-                reason.unwrap_or_else(|| text!("The terminal could not apply the control.")),
-            );
+        drop(reply.send(accepted(result)));
+    }
+
+    fn remote_write(
+        &self,
+        bytes: Bytes,
+        authorization: CancellationToken,
+        reply: Reply<Value>,
+    ) -> Option<PendingWrite> {
+        match PendingWrite::new(bytes, &self.input_budget, Some(authorization)) {
+            Ok(mut write) => {
+                write.done = Some(tells(reply));
+                Some(write)
+            }
+            Err(error) => {
+                drop(reply.send(Err(error.text())));
+                None
+            }
         }
-        None
     }
 }

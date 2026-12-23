@@ -1,43 +1,39 @@
 #pragma once
 
-#include <QElapsedTimer>
-#include <QJsonObject>
 #include <QObject>
+#include <QString>
 #include <QVariantList>
 
 namespace kodosi {
-class Workspace;
+class CommandSink;
 
 class PeopleModel final : public QObject {
     Q_OBJECT
-    Q_PROPERTY(QVariantList friends READ friends NOTIFY changed FINAL)
-    Q_PROPERTY(QVariantList incoming READ incoming NOTIFY changed FINAL)
-    Q_PROPERTY(QVariantList outgoing READ outgoing NOTIFY changed FINAL)
-    Q_PROPERTY(QVariantList blocked READ blocked NOTIFY changed FINAL)
+    Q_PROPERTY(QVariantList friends MEMBER m_friends NOTIFY changed FINAL)
+    Q_PROPERTY(QVariantList incoming MEMBER m_incoming NOTIFY changed FINAL)
+    Q_PROPERTY(QVariantList outgoing MEMBER m_outgoing NOTIFY changed FINAL)
+    Q_PROPERTY(QVariantList blocked MEMBER m_blocked NOTIFY changed FINAL)
     Q_PROPERTY(bool reporting READ reporting NOTIFY reportingChanged FINAL)
 
 public:
-    explicit PeopleModel(Workspace& workspace);
+    explicit PeopleModel(CommandSink& commands);
 
-    QVariantList friends() const { return m_friends; }
-    QVariantList incoming() const { return m_incoming; }
-    QVariantList outgoing() const { return m_outgoing; }
-    QVariantList blocked() const { return m_blocked; }
-    bool reporting() const { return !m_reportRequest.isEmpty(); }
+    [[nodiscard]] bool reporting() const;
 
-    Q_INVOKABLE void befriend(const QString& username);
-    Q_INVOKABLE void accept(const QString& username);
-    Q_INVOKABLE void decline(const QString& username);
-    Q_INVOKABLE void cancel(const QString& username);
-    Q_INVOKABLE void remove(const QString& username);
-    Q_INVOKABLE void block(const QString& username);
-    Q_INVOKABLE void unblock(const QString& username);
-    Q_INVOKABLE void report(const QString& username, const QString& note);
-    Q_INVOKABLE QString clippedNote(const QString& note) const;
-    Q_INVOKABLE void trust(const QString& username);
+    Q_INVOKABLE void befriend(const QString& username) { act("friends.befriend", username.trimmed()); }
+    Q_INVOKABLE void accept(const QString& username) { act("friends.request.accept", username); }
+    Q_INVOKABLE void decline(const QString& username) { act("friends.request.reject", username); }
+    Q_INVOKABLE void cancel(const QString& username) { act("friends.request.cancel", username); }
+    Q_INVOKABLE void remove(const QString& username) { act("friends.remove", username); }
+    Q_INVOKABLE void block(const QString& username) { act("friends.block", username); }
+    Q_INVOKABLE void unblock(const QString& username) { act("friends.unblock", username); }
+    Q_INVOKABLE void trust(const QString& username) { act("friends.identity.trust", username); }
     Q_INVOKABLE void verify(const QString& username, const QString& invite);
+    Q_INVOKABLE void report(const QString& username, const QString& note);
+    Q_INVOKABLE [[nodiscard]] QString clippedNote(const QString& note) const;
     Q_INVOKABLE void copyInvite();
-    Q_INVOKABLE QString displayName(const QString& userId) const;
+    Q_INVOKABLE [[nodiscard]] QString displayName(const QString& userId) const;
+    void reset();
 
 signals:
     void changed();
@@ -47,18 +43,12 @@ signals:
     void reportFailed(const QString& message);
 
 private:
-    friend class Workspace;
-
-    Workspace& m_workspace;
+    CommandSink& m_commands;
     QVariantList m_friends;
     QVariantList m_incoming;
     QVariantList m_outgoing;
     QVariantList m_blocked;
-    QElapsedTimer m_inviteRequested;
-    QString m_reportRequest;
 
-    void reset();
-    void receiveInvite(const QString& text);
-    bool answerReport(const QJsonObject& answer);
+    void act(const char* command, const QString& username);
 };
 }

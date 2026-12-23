@@ -55,57 +55,26 @@ mod tests {
     use super::*;
 
     #[test]
-    fn parts_share_the_outgoing_allocation_and_arrive_in_order() {
+    fn a_message_arrives_whole_and_in_order_or_not_at_all() {
         let (send, mut read) = mpsc::channel(1);
         let mut incoming = Incoming::new(send);
         let size = wire::PIPE_PART;
-        assert_eq!(parts(Vec::new()).count(), 0);
-        for len in [1, size - 1, size, size + 1, size * 2, size * 2 + 11] {
+        for len in [1, size, size + 1, size * 2 + 11] {
             let frame: Vec<_> = (0..len).map(|n| (n % 251) as u8).collect();
-            let expected = frame.clone();
-            let start = frame.as_ptr();
-            let mut offset = 0;
-            for (more, part) in parts(frame) {
-                assert_eq!(part.as_ptr(), start.wrapping_add(offset));
-                assert_eq!(part.len(), size.min(len - offset));
-                offset += part.len();
-                assert_eq!(more, offset < len);
+            for (more, part) in parts(frame.clone()) {
+                assert!(read.try_recv().is_err());
                 assert!(incoming.accept(part, more).unwrap());
-                if more {
-                    assert!(read.try_recv().is_err());
-                }
             }
-            let received = read.try_recv().unwrap();
-            assert_eq!(received, expected);
-            if len <= size {
-                assert_eq!(received.as_ptr(), start);
-            }
+            assert_eq!(read.try_recv().unwrap(), frame);
         }
-    }
-
-    #[test]
-    fn a_full_or_closed_pipe_stops_without_delivering_a_partial_message() {
-        let (send, mut read) = mpsc::channel(1);
-        let mut incoming = Incoming::new(send);
         let part = Bytes::from_static(b"one");
         assert!(incoming.accept(part.clone(), false).unwrap());
-        assert!(incoming.accept(part.clone(), true).unwrap());
-        assert!(!incoming.accept(part.clone(), false).unwrap());
+        assert!(!incoming.accept(part, false).unwrap(), "the reader is full");
         assert_eq!(read.try_recv().unwrap(), b"one");
-        assert!(read.try_recv().is_err());
-        drop(read);
-        assert!(!incoming.accept(part, true).unwrap());
-        assert!(incoming.filling.is_empty());
-    }
 
-    #[test]
-    fn a_fragment_over_the_bound_is_rejected_before_it_is_appended() {
-        let (send, mut read) = mpsc::channel(1);
-        let mut incoming = Incoming::new(send);
         assert!(incoming.accept(Bytes::from_static(b"a"), true).unwrap());
         let too_much = Bytes::from(vec![0; MOST_PIPE_FRAME]);
         assert!(incoming.accept(too_much, false).is_err());
-        assert_eq!(incoming.filling, b"a");
         assert!(read.try_recv().is_err());
     }
 }

@@ -10,7 +10,7 @@ struct SessionDetailsView: View {
     @State private var sharing = false
     @State private var name = ""
     @State private var confirmingLeave = false
-    @State private var error: String?
+    @State private var attempt = Attempt()
 
     private var current: RuntimeSession? {
         deps.session(session.id)
@@ -54,7 +54,7 @@ struct SessionDetailsView: View {
                                 symbol: .folder, tint: TileTint.amber)
                         {
                             if let directory = current.localDirectory {
-                                Button("Open") { do { try NativeFiles.open(directory) } catch { self.error = error.localizedDescription } }
+                                Button("Open") { attempt.run { try NativeFiles.open(directory) } }
                                     .buttonStyle(.kodosi(.secondary, size: .small))
                             }
                         }
@@ -69,8 +69,8 @@ struct SessionDetailsView: View {
             } else {
                 Text("This session has ended.").appTextStyle(.body).foregroundStyle(theme.colors.inkMuted)
             }
-            if let error {
-                ErrorNote(message: error)
+            if let failure = attempt.failure {
+                ErrorNote(message: failure)
             }
         }
         .padding(24)
@@ -114,12 +114,9 @@ struct SessionDetailsView: View {
 
     private func leave() {
         guard let current else { return }
-        error = nil
-        Task {
-            do {
-                try await deps.sessions.mutate("session.leave", session: current)
-                dismiss()
-            } catch { self.error = error.localizedDescription }
+        attempt.run {
+            try await deps.sessions.mutate("session.leave", session: current)
+            dismiss()
         }
     }
 }

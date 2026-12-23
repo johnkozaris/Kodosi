@@ -2,18 +2,12 @@ import CoreGraphics
 import Foundation
 import Synchronization
 
-public protocol VideoWatching: AnyObject, Sendable {
-    func watch(_ pipe: String)
-    func restart(_ pipe: String)
-    func unwatch(_ pipe: String)
-}
-
 public struct VideoFrame {
     let codec: VideoCodec
     let region: CGRect?
     let bytes: UnsafeRawBufferPointer
 
-    public init?(codec: UInt8, region: CGRect?, bytes: UnsafeRawBufferPointer) {
+    init?(codec: UInt8, region: CGRect?, bytes: UnsafeRawBufferPointer) {
         guard let codec = VideoCodec(rawValue: codec) else { return nil }
         self.codec = codec
         self.region = region
@@ -21,9 +15,27 @@ public struct VideoFrame {
     }
 }
 
+/// What a pipe's video goes to. The runtime calls it on its own threads.
+protocol VideoReceiver: AnyObject, Sendable {
+    /// False when the picture could not be shown.
+    func frame(_ frame: VideoFrame) -> Bool
+    func detail(_ update: Data)
+    func message(_ json: Data)
+    func sound(_ stream: UInt32, _ samples: UnsafeBufferPointer<Int16>)
+    func stale(_ stale: Bool)
+}
+
+/// Starts and ends the video of a pipe.
+protocol VideoWatching: AnyObject, Sendable {
+    func watch(_ pipe: String)
+    func restart(_ pipe: String)
+    func unwatch(_ pipe: String)
+}
+
+/// The pipes with video that this device has open, and what listens to each.
 public final class VideoPipes: Sendable {
     private struct Watched {
-        weak var link: DocumentLink?
+        weak var receiver: any VideoReceiver?
     }
 
     private struct State {
@@ -35,16 +47,19 @@ public final class VideoPipes: Sendable {
 
     public init() {}
 
-    public func attach(_ runtime: any VideoWatching) {
+    func attach(_ runtime: any VideoWatching) {
         state.withLock { $0.runtime = runtime }
     }
 
-    func watch(_ pipe: String, by link: DocumentLink) {
-        let runtime = state.withLock { state in
-            state.watched[pipe] = Watched(link: link)
+    subscript(pipe: String) -> any VideoReceiver? {
+        state.withLock { $0.watched[pipe]?.receiver }
+    }
+
+    func watch(_ pipe: String, by receiver: any VideoReceiver) {
+        state.withLock { state in
+            state.watched[pipe] = Watched(receiver: receiver)
             return state.runtime
-        }
-        runtime?.watch(pipe)
+        }?.watch(pipe)
     }
 
     func restart(_ pipe: String) {
@@ -52,34 +67,9 @@ public final class VideoPipes: Sendable {
     }
 
     func unwatch(_ pipe: String) {
-        let runtime = state.withLock { state in
+        state.withLock { state in
             state.watched[pipe] = nil
             return state.runtime
-        }
-        runtime?.unwatch(pipe)
-    }
-
-    public func frame(_ pipe: String, _ frame: VideoFrame) -> Bool {
-        link(pipe)?.frame(frame) ?? true
-    }
-
-    public func message(_ pipe: String, _ json: Data) {
-        link(pipe)?.message(json)
-    }
-
-    func sound(_ pipe: String, _ stream: UInt32, _ samples: UnsafeBufferPointer<Int16>) {
-        link(pipe)?.video.sound?(stream, samples)
-    }
-
-    func detail(_ pipe: String, _ update: Data) {
-        link(pipe)?.video.detail(update)
-    }
-
-    public func stale(_ pipe: String, _ stale: Bool) {
-        link(pipe)?.stale(stale)
-    }
-
-    private func link(_ pipe: String) -> DocumentLink? {
-        state.withLock { $0.watched[pipe]?.link }
+        }?.unwatch(pipe)
     }
 }

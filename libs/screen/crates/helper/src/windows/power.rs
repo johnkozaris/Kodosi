@@ -137,20 +137,11 @@ pub(super) fn wake() {
     };
 }
 
-#[derive(Default)]
-pub(super) struct Power {
-    awake: Option<HANDLE>,
-}
+/// The display stays on until this is dropped.
+pub(super) struct Awake(HANDLE);
 
-impl Power {
-    pub(super) fn keep_awake(&mut self, awake: bool) {
-        if !awake {
-            release(self.awake.take());
-            return;
-        }
-        if self.awake.is_some() {
-            return;
-        }
+impl Awake {
+    pub(super) fn request() -> Option<Self> {
         let reason = REASON_CONTEXT {
             Version: POWER_REQUEST_CONTEXT_VERSION,
             Flags: POWER_REQUEST_CONTEXT_SIMPLE_STRING,
@@ -159,31 +150,19 @@ impl Power {
             },
         };
         // SAFETY: the reason is complete, and Windows copies its text.
-        let Ok(request) = (unsafe { PowerCreateRequest(&raw const reason) }) else {
-            return;
-        };
+        let request = Self(unsafe { PowerCreateRequest(&raw const reason) }.ok()?);
         // SAFETY: `request` is the valid handle created above.
-        if unsafe { PowerSetRequest(request, PowerRequestDisplayRequired) }.is_ok() {
-            self.awake = Some(request);
-        } else {
-            // SAFETY: `request` is the valid handle created above, closed once here.
-            drop(unsafe { CloseHandle(request) });
-        }
+        let set = unsafe { PowerSetRequest(request.0, PowerRequestDisplayRequired) };
+        set.is_ok().then_some(request)
     }
 }
 
-impl Drop for Power {
+impl Drop for Awake {
     fn drop(&mut self) {
-        release(self.awake.take());
-    }
-}
-
-fn release(request: Option<HANDLE>) {
-    if let Some(request) = request {
         // SAFETY: the helper made the request and releases it once.
         unsafe {
-            drop(PowerClearRequest(request, PowerRequestDisplayRequired));
-            drop(CloseHandle(request));
+            drop(PowerClearRequest(self.0, PowerRequestDisplayRequired));
+            drop(CloseHandle(self.0));
         }
     }
 }

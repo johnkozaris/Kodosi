@@ -11,7 +11,6 @@ Flickable {
     id: root
 
     required property Models.Attachments attachments
-    required property string identifier
     property Look look: KodosiTheme.look
     /// The colour behind the row. It rounds the corners of the pictures.
     property color ground: look.lifted
@@ -45,7 +44,6 @@ Flickable {
 
         width: frame.width + 4
         height: 52
-        objectName: root.identifier + "." + kind + "." + index
 
         Rectangle {
             id: frame
@@ -76,7 +74,6 @@ Flickable {
             focusGap: 2
             focusInk: root.look.accentStrong
             focusPolicy: Qt.TabFocus
-            objectName: root.identifier + "." + entry.kind + ".remove." + entry.index
             Accessible.name: qsTr("Remove")
             onActiveFocusChanged: if (activeFocus) root.reveal(entry)
             onClicked: entry.removed()
@@ -191,12 +188,11 @@ Flickable {
                         name: "doc"
                         color: root.look.inkMuted
                     }
-                    PlainLabel {
+                    Footnote {
                         anchors.verticalCenter: parent.verticalCenter
                         width: Math.max(0, Math.min(implicitWidth, KodosiTheme.scaled(180), root.width - 40 - mark.width))
                         text: file.modelData.name
                         color: root.look.ink
-                        font.pixelSize: KodosiTheme.fontFootnote
                         elide: Text.ElideMiddle
                         Accessible.ignored: true
                     }

@@ -64,7 +64,7 @@ internal class VideoDecoder(
     private val changed = lock.newCondition()
     private var codec: MediaCodec? = null
     private var name: String? = null
-    private var configured: Stream? = null
+    private var configured: VideoStream? = null
     private var closed = false
     private var waiting = true
 
@@ -88,7 +88,7 @@ internal class VideoDecoder(
     private var outputTime = 0L
     private val showHeld = Runnable { lock.withLock { if (!closed) showHeld() } }
 
-    fun frame(bytes: ByteBuffer, key: Boolean, type: VideoCodec, crop: FrameRegion? = null): Boolean = lock.withLock {
+    fun frame(bytes: ByteBuffer, key: Boolean, stream: VideoStream, crop: FrameRegion?): Boolean = lock.withLock {
         val damage = detail.takeDamage()
         if (closed) return true
         if (bytes.remaining() > MAX_FRAME) return false
@@ -96,14 +96,12 @@ internal class VideoDecoder(
         try {
             if (key) {
                 again = null
-                val size = type.pictureSize(bytes) ?: return false
-                val stream = Stream(type, size)
                 if (stream != configured) {
                     reset()
                     start = Keyframe(bytes.copied(), stream, crop, damage)
                     create(stream)
                 }
-            } else if (waiting || configured?.codec != type) {
+            } else if (waiting || configured?.codec != stream.codec) {
                 return false
             }
             val current = checkNotNull(codec)
@@ -132,7 +130,7 @@ internal class VideoDecoder(
         }
     }
 
-    private fun create(stream: Stream) {
+    private fun create(stream: VideoStream) {
         val (type, size) = stream
         val chosen = decoders(type, size).firstOrNull { failures.getOrDefault(it, 0) < TRIES } ?: throw NoDecoder()
         val request = if (chosen in refusingFullSpeed || heat() >= PowerManager.THERMAL_STATUS_MODERATE) {
@@ -367,9 +365,12 @@ internal class VideoDecoder(
 
     private class NoDecoder : Exception()
 
-    private data class Stream(val codec: VideoCodec, val size: IntSize)
-
-    private class Keyframe(val bytes: ByteArray, val stream: Stream, val crop: FrameRegion?, val damage: ByteArray?)
+    private class Keyframe(
+        val bytes: ByteArray,
+        val stream: VideoStream,
+        val crop: FrameRegion?,
+        val damage: ByteArray?
+    )
 
     private companion object {
         const val TRIES = 3

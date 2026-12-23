@@ -1,0 +1,235 @@
+//! An agent that runs: what its command line says, the lines that change it, and the words that
+//! start it again as it runs.
+
+use super::{Agent, AgentSettings, Permissions, known::ModelLine, live::is_value, shell_word};
+use crate::terminal::TerminalFace;
+
+pub(crate) const NO_RUNNING_AGENT: &str = "No agent runs in front in this session.";
+
+pub(crate) fn asks(questions: &[&str], screen: &str) -> bool {
+    screen.lines().any(|line| questions.contains(&line.trim()))
+}
+
+/// The last value of a flag that starts so.
+pub(super) fn last_value<'a>(arguments: &'a [String], flag: &str, start: &str) -> Option<&'a str> {
+    let mut found = None;
+    let mut rest = arguments.iter().skip(1);
+    while let Some(argument) = rest.next() {
+        let value = if argument == flag {
+            rest.next().map(String::as_str)
+        } else {
+            argument
+                .strip_prefix(flag)
+                .and_then(|value| value.strip_prefix('='))
+        };
+        found = value.filter(|value| value.starts_with(start)).or(found);
+    }
+    found
+}
+
+impl Agent {
+    pub(crate) fn started_with(self, arguments: &[String]) -> AgentSettings {
+        if arguments.is_empty() {
+            return AgentSettings::default();
+        }
+        let known = self.known();
+        let value = |(flag, start): (&str, &str)| {
+            last_value(arguments, flag, start)
+                .and_then(|value| value.strip_prefix(start))
+                .filter(|value| is_value(value))
+                .map(str::to_owned)
+        };
+        AgentSettings {
+            model: value((known.model_flag, "")),
+            effort: known.effort_flag.and_then(value),
+            context: known.context_flag.and_then(|flag| value((flag, ""))),
+            permissions: known.permissions.read(arguments),
+            output: known.output.read(arguments),
+            fast: known.fast.read(arguments),
+        }
+    }
+
+    /// The model, the effort and the context window as words of the command line.
+    pub(super) fn model_words(self, settings: &AgentSettings) -> Vec<String> {
+        let known = self.known();
+        [
+            Some((known.model_flag, "", &settings.model)),
+            known
+                .effort_flag
+                .map(|(flag, start)| (flag, start, &settings.effort)),
+            known.context_flag.map(|flag| (flag, "", &settings.context)),
+        ]
+        .into_iter()
+        .flatten()
+        .filter_map(|(flag, start, value)| {
+            let value = shell_word(&format!("{start}{}", value.as_deref()?))?;
+            Some(format!("{flag} {value}"))
+        })
+        .collect()
+    }
+
+    /// The words that start it again: what changed since its start, and else what they say now.
+    pub(crate) fn chosen(
+        self,
+        arguments: &[String],
+        changed: &AgentSettings,
+        permissions: bool,
+    ) -> Vec<String> {
+        fn words(now: Option<&[&str]>, said: Vec<String>) -> Vec<String> {
+            now.map_or(said, |words| {
+                words.iter().filter_map(|word| shell_word(word)).collect()
+            })
+        }
+
+        let known = self.known();
+        let started = self.started_with(arguments);
+        let mut chosen = self.model_words(&started.changed(changed));
+        if permissions {
+            let mode = &known.permissions;
+            let now = changed
+                .permissions
+                .map(|now| mode.start(now).unwrap_or_default());
+            chosen.extend(words(now, mode.said(arguments)));
+        }
+        let now = changed
+            .output
+            .map(|now| known.output.start(now).unwrap_or_default());
+        chosen.extend(words(now, known.output.said(arguments)));
+        let now = changed
+            .fast
+            .map(|now| known.fast.start(now).unwrap_or_default());
+        chosen.extend(words(now, known.fast.said(arguments)));
+        chosen
+    }
+
+    /// Whether its terminal takes the line for this change. The chat can change more.
+    pub(crate) fn types(self, change: &AgentSettings) -> bool {
+        change.is_empty() || self.live_lines(change, None, None).is_ok()
+    }
+
+    /// The lines that change a running agent, each with what it changes.
+    pub(crate) fn live_lines(
+        self,
+        change: &AgentSettings,
+        face: Option<TerminalFace>,
+        running: Option<Permissions>,
+    ) -> Result<Vec<(String, AgentSettings)>, String> {
+        let (label, known) = (self.label(), self.known());
+        if change.is_empty() {
+            return Err("Choose what to change.".to_owned());
+        }
+        if !change.is_valid() {
+            return Err(format!(
+                "{label} has no such model, effort or context window."
+            ));
+        }
+        let unchanged = |what: &str| {
+            format!(
+                "{label} can't change its {what} while it runs. Choose it when you start {label}."
+            )
+        };
+        let can = self.live_in(face, running);
+        let in_chat = self.live_in(Some(TerminalFace::Chat), running);
+        for (what, wanted, can, in_chat) in [
+            ("model", change.model.is_some(), can.model, can.model),
+            (
+                "effort",
+                change.effort.is_some(),
+                can.effort,
+                in_chat.effort,
+            ),
+            (
+                "context window",
+                change.context.is_some(),
+                can.context,
+                in_chat.context,
+            ),
+        ] {
+            if !wanted || can {
+                continue;
+            }
+            return Err(
+                if what == "context window" && known.context_flag.is_none() {
+                    format!("{label} has no context window to choose.")
+                } else if in_chat {
+                    format!(
+                        "{label} changes its {what} only through its chat, which isn't connected now."
+                    )
+                } else {
+                    unchanged(what)
+                },
+            );
+        }
+        if change.fast.is_some() && !can.fast {
+            return Err(format!("{label} has no fast mode."));
+        }
+        let permissions = change.permissions;
+        if permissions.is_some_and(|wanted| !can.permissions.contains(&wanted)) {
+            return Err(unchanged("permissions"));
+        }
+        if change.output.is_some() {
+            return Err(unchanged("output"));
+        }
+
+        let only = AgentSettings::default;
+        let (model, effort) = (&change.model, &change.effort);
+        let mut lines = Vec::new();
+        match known.model_line {
+            Some(ModelLine::Apart) => {
+                lines.extend(model.as_ref().map(|name| {
+                    let part = AgentSettings {
+                        model: model.clone(),
+                        ..only()
+                    };
+                    (format!("/model {name}"), part)
+                }));
+                lines.extend(effort.as_ref().map(|level| {
+                    let part = AgentSettings {
+                        effort: effort.clone(),
+                        ..only()
+                    };
+                    (format!("/effort {level}"), part)
+                }));
+            }
+            Some(ModelLine::Together(for_effort, for_context)) => {
+                let part = AgentSettings {
+                    model: model.clone(),
+                    effort: effort.clone(),
+                    context: change.context.clone(),
+                    ..only()
+                };
+                let words = [
+                    ("", model),
+                    (for_effort, effort),
+                    (for_context, &change.context),
+                ];
+                let words = words
+                    .into_iter()
+                    .filter_map(|(start, value)| Some(format!(" {start}{}", value.as_ref()?)));
+                if !part.is_empty() {
+                    lines.push((format!("/model{}", words.collect::<String>()), part));
+                }
+            }
+            None => {}
+        }
+        if let Some(line) = change.fast.and_then(|fast| known.fast.line(fast)) {
+            lines.push((
+                line.to_owned(),
+                AgentSettings {
+                    fast: change.fast,
+                    ..only()
+                },
+            ));
+        }
+        if let Some(line) = permissions.and_then(|wanted| known.permissions.line(wanted)) {
+            lines.push((
+                line.to_owned(),
+                AgentSettings {
+                    permissions,
+                    ..only()
+                },
+            ));
+        }
+        Ok(lines)
+    }
+}

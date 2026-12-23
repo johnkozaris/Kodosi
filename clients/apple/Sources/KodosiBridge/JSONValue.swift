@@ -124,3 +124,44 @@ public enum JSONValue: Codable, Equatable, Sendable {
         }
     }
 }
+
+extension JSONValue: ExpressibleByStringLiteral, ExpressibleByBooleanLiteral, ExpressibleByArrayLiteral, ExpressibleByDictionaryLiteral {
+    public init(stringLiteral value: String) {
+        self = .string(value)
+    }
+
+    public init(booleanLiteral value: Bool) {
+        self = .bool(value)
+    }
+
+    public init(arrayLiteral elements: JSONValue...) {
+        self = .array(elements)
+    }
+
+    /// Leaves out the fields without a value.
+    public init(dictionaryLiteral elements: (String, JSONValue?)...) {
+        self = .object(Dictionary(elements.lazy.compactMap { key, value in value.map { (key, $0) } }) { _, last in last })
+    }
+}
+
+public extension JSONValue {
+    /// A field of an object.
+    subscript(key: String) -> JSONValue? {
+        get {
+            if case let .object(fields) = self { fields[key] } else { nil }
+        }
+        set {
+            guard case var .object(fields) = self else { return }
+            fields[key] = newValue
+            self = .object(fields)
+        }
+    }
+
+    static func strings(_ values: some Sequence<String>) -> JSONValue {
+        .array(values.map(JSONValue.string))
+    }
+
+    func encoded() -> Data? {
+        try? JSONEncoder().encode(self)
+    }
+}

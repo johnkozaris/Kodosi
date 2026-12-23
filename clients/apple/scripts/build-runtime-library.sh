@@ -30,7 +30,7 @@ fi
 
 viewer=()
 if [[ $1 != macosx ]]; then
-    viewer=(--no-default-features --features kodosi-ffi-c/talk)
+    viewer=(--no-default-features --features kodosi-ffi-c/phone)
 fi
 xcode_developer_dir=${DEVELOPER_DIR:-}
 unset SDKROOT DEVELOPER_DIR TOOLCHAINS CC CXX LD AR CFLAGS CXXFLAGS LDFLAGS CPATH

@@ -101,7 +101,7 @@ public struct ChangedIdentityNote: View {
     public var body: some View {
         VStack(alignment: .leading, spacing: 2) {
             HStack(spacing: 6) {
-                Circle().fill(theme.colors.caution).frame(width: 6, height: 6)
+                CautionDot()
                 Text(name).appTextStyle(.caption).foregroundStyle(theme.colors.ink)
             }
             Text("Their identity changed. Trust them in Friends first.", bundle: .module)

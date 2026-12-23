@@ -31,5 +31,8 @@ public struct StartFreshRequest: View {
                 .buttonStyle(.kodosi(.primary))
                 .accessibilityIdentifier("devices.reset.stop")
         }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .raised(Radius.xl, fill: theme.colors.raised)
     }
 }

@@ -12,7 +12,7 @@ struct ProjectContentView: View {
     var body: some View {
         Group {
             if workspace.shownSection == 0 {
-                ProjectSessions(projectId: projectId, state: state, workspace: workspace)
+                ProjectSessions(projectId: projectId, workspace: workspace)
             } else if deps.projects.snapshots[projectId] == nil {
                 if let failure = state.readFailure {
                     if !workspace.conversationVisible {
@@ -37,7 +37,6 @@ private struct ProjectSessions: View {
     @Environment(\.theme) private var theme
     @AppStorage(SummaryFirst.storageKey) private var summaryFirst = false
     let projectId: String
-    let state: ProjectViewState
     @Bindable var workspace: ProjectWorkspace
     @State private var adding = false
     @State private var tabFrame: CGRect?
@@ -213,11 +212,7 @@ private struct ProjectSessions: View {
     }
 
     private func remove(_ session: RuntimeSession) {
-        Task {
-            do {
-                try await deps.removeFromProject(session)
-            } catch { state.failure = error.localizedDescription }
-        }
+        deps.commands.attempt { try await deps.removeFromProject(session) }
     }
 
     private var addMenu: some View {
@@ -229,14 +224,14 @@ private struct ProjectSessions: View {
         .help("Add a session").accessibilityLabel(Text("Add session")).accessibilityIdentifier("project.terminal.add")
         .kodosiPopover(isPresented: $adding, arrowEdge: .bottom, alignment: .leading) {
             VStack(alignment: .leading, spacing: 2) {
-                PanelMenuRow(Text("New session"), icon: .symbol(.add), identifier: "project.terminal.add.new") {
+                PanelMenuRow(Text("New session"), icon: .add, identifier: "project.terminal.add.new") {
                     deps.openLauncher(projectId: projectId)
                 }
                 if !mine.isEmpty {
                     PanelMenuDivider()
                     PanelMenuHeader(title: "Share one of mine")
                     ForEach(mine) { session in
-                        PanelMenuRow(Text(session.name), icon: .agent(AgentKind(program: session.program)),
+                        PanelMenuRow(Text(session.name), icon: .terminal, agent: AgentKind(program: session.program),
                                      identifier: "project.terminal.add.\(AccessibilityIdentifier.token(session.id))")
                         {
                             share(session)
@@ -254,25 +249,14 @@ private struct ProjectSessions: View {
     }
 
     private func befriend(_ member: ProjectMemberEntry) {
-        Task {
-            do {
-                try await deps.people.befriend(member.handle)
-            } catch RuntimeError.declined {
-            } catch {
-                state.failure = error.localizedDescription
-            }
-        }
+        deps.commands.attempt { try await deps.people.befriend(member.handle) }
     }
 
     private func share(_ session: RuntimeSession) {
-        Task {
-            do {
-                try await deps.projects.attach(session.audience, to: projectId, current: deps.session(session.id))
-                workspace.shownSection = 0; deps.activateSession(session.id, inProject: projectId)
-            } catch RuntimeError.declined {
-            } catch {
-                state.failure = error.localizedDescription
-            }
+        deps.commands.attempt {
+            try await deps.projects.attach(session.audience, to: projectId, current: deps.session(session.id))
+            workspace.shownSection = 0
+            deps.activateSession(session.id, inProject: projectId)
         }
     }
 }

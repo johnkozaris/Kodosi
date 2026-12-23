@@ -2,38 +2,15 @@ import Foundation
 
 public struct ChatQuestion: Decodable, Equatable, Sendable {
     public let question: String
-    public let header: String
+    @OrEmpty public private(set) var header: String
     public let options: [ChatOption]
-    public let multiple: Bool
-    public let optional: Bool
-
-    private enum Key: String, CodingKey {
-        case question, header, options, multiple, optional
-    }
-
-    public init(from decoder: any Decoder) throws {
-        let fields = try decoder.container(keyedBy: Key.self)
-        question = try fields.decode(String.self, forKey: .question)
-        header = try fields.decodeIfPresent(String.self, forKey: .header) ?? ""
-        options = try fields.decode([ChatOption].self, forKey: .options)
-        multiple = try fields.decodeIfPresent(Bool.self, forKey: .multiple) ?? false
-        optional = try fields.decodeIfPresent(Bool.self, forKey: .optional) ?? false
-    }
+    @OrEmpty public private(set) var multiple: Bool
+    @OrEmpty public private(set) var optional: Bool
 }
 
 public struct ChatOption: Decodable, Equatable, Sendable {
     public let label: String
-    public let description: String
-
-    private enum Key: String, CodingKey {
-        case label, description
-    }
-
-    public init(from decoder: any Decoder) throws {
-        let fields = try decoder.container(keyedBy: Key.self)
-        label = try fields.decode(String.self, forKey: .label)
-        description = try fields.decodeIfPresent(String.self, forKey: .description) ?? ""
-    }
+    @OrEmpty public private(set) var description: String
 }
 
 public struct ChatAsk: Decodable, Equatable, Identifiable, Sendable {
@@ -56,11 +33,11 @@ public enum AskBody: Decodable, Equatable, Sendable {
         switch try fields.decode(String.self, forKey: .kind) {
         case "terminal": self = .terminal
         case "permission":
-            self = try .permission(fields.decode(ChatTool.self, forKey: .tool), always: fields.decodeIfPresent(AskAlways.self, forKey: .always),
-                                   helper: fields.decodeIfPresent(String.self, forKey: .helper) ?? "")
-        case "question": self = try .question(fields.decode([ChatQuestion].self, forKey: .questions))
-        case "plan": self = try .plan(fields.decode(String.self, forKey: .text),
-                                      choices: fields.decode([PlanChoice].self, forKey: .choices))
+            self = try .permission(fields(.tool), always: fields.ifPresent(.always),
+                                   helper: fields.orEmpty(.helper))
+        case "question": self = try .question(fields(.questions))
+        case "plan": self = try .plan(fields(.text),
+                                      choices: fields(.choices))
         case let kind:
             throw DecodingError.dataCorruptedError(forKey: .kind, in: fields, debugDescription: "Unknown question \(kind)")
         }
@@ -92,10 +69,10 @@ public struct AskAlways: Decodable, Equatable, Sendable {
 
     public init(from decoder: any Decoder) throws {
         let fields = try decoder.container(keyedBy: Key.self)
-        session = try fields.decode(Bool.self, forKey: .session)
+        session = try fields(.session)
         switch try fields.decode(String.self, forKey: .kind) {
-        case "rule": target = try .rule(fields.decode(String.self, forKey: .text))
-        case "mode": target = try .mode(fields.decode(ChatMode.self, forKey: .mode))
+        case "rule": target = try .rule(fields(.text))
+        case "mode": target = try .mode(fields(.mode))
         case let kind:
             throw DecodingError.dataCorruptedError(forKey: .kind, in: fields, debugDescription: "Unknown offer \(kind)")
         }
@@ -122,13 +99,13 @@ public enum ChatRequest: Equatable, Sendable {
     func json(destination: String, revision: UInt64) -> JSONValue {
         switch self {
         case let .handOff(terminal):
-            .object(["do": .string("handOff"), "destination": .string(destination), "terminal": .string(terminal)])
-        case let .unqueue(id): .object(["do": .string("unqueue"), "id": .string(id)])
-        case let .answer(ask, answer): .object(["do": .string("answer"), "ask": .string(ask), "answer": answer.json])
-        case .stop: .object(["do": .string("stop"), "destination": .string(destination), "revision": .uint(revision)])
-        case .settings: .object(["do": .string("settings"), "destination": .string(destination)])
+            ["do": "handOff", "destination": .string(destination), "terminal": .string(terminal)]
+        case let .unqueue(id): ["do": "unqueue", "id": .string(id)]
+        case let .answer(ask, answer): ["do": "answer", "ask": .string(ask), "answer": answer.json]
+        case .stop: ["do": "stop", "destination": .string(destination), "revision": .uint(revision)]
+        case .settings: ["do": "settings", "destination": .string(destination)]
         case let .set(key, value):
-            .object(["do": .string("set"), "destination": .string(destination), "key": .string(key), "value": .string(value)])
+            ["do": "set", "destination": .string(destination), "key": .string(key), "value": .string(value)]
         }
     }
 }
@@ -142,12 +119,12 @@ public enum ChatAnswer: Equatable, Sendable {
 
     var json: JSONValue {
         switch self {
-        case .allow: .object(["kind": .string("allow")])
-        case .always: .object(["kind": .string("always")])
-        case let .deny(text?): .object(["kind": .string("deny"), "text": .string(text)])
-        case .deny(nil): .object(["kind": .string("deny")])
-        case let .answers(answers): .object(["kind": .string("answers"), "answers": .array(answers.map { .array($0.map(JSONValue.string)) })])
-        case let .plan(choice): .object(["kind": .string("plan"), "choice": .string(choice.rawValue)])
+        case .allow: ["kind": "allow"]
+        case .always: ["kind": "always"]
+        case let .deny(text?): ["kind": "deny", "text": .string(text)]
+        case .deny(nil): ["kind": "deny"]
+        case let .answers(answers): ["kind": "answers", "answers": .array(answers.map { .array($0.map(JSONValue.string)) })]
+        case let .plan(choice): ["kind": "plan", "choice": .string(choice.rawValue)]
         }
     }
 }

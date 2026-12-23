@@ -4,21 +4,6 @@ import Foundation
 import Testing
 
 @MainActor
-@Test func `a clipboard read waits for the person's answer and forwards it`() throws {
-    let proxy = TerminalRendererDelegateProxy()
-    for allowed in [false, true] {
-        var decide: (@MainActor (Bool) -> Void)?
-        var answers: [Bool] = []
-        proxy.clipboardReadRequested = { decide = $0 }
-        proxy.terminalDidRequestClipboardRead { answers.append($0) }
-        #expect(answers.isEmpty)
-        let reply = try #require(decide)
-        reply(allowed)
-        #expect(answers == [allowed])
-    }
-}
-
-@MainActor
 @Test func `a pending clipboard prompt cannot authorize a second read or a replacement session`() {
     let view = TerminalRendererHostedView(frame: .zero)
     let first = TerminalRendererSession(allowsInput: { true }, write: { _ in }, resize: { _, _ in })

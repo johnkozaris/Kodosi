@@ -1,109 +1,107 @@
 #pragma once
-#include <QMap>
+
+#include "presentation/TerminalSettings.hpp"
+
 #include <QObject>
 #include <QSettings>
-#include <QString>
+#include <QStringList>
 #include <QVariantList>
 #include <QVariantMap>
+
 #include <memory>
-#include <optional>
+
 namespace kodosi {
+
+/// What the person chose for this computer. The settings file holds it.
 class DesktopSettings final : public QObject {
     Q_OBJECT
-    Q_PROPERTY(QString fontFamily READ fontFamily NOTIFY settingsChanged FINAL)
-    Q_PROPERTY(int fontSize READ fontSize NOTIFY settingsChanged FINAL)
-    Q_PROPERTY(CursorStyle cursorStyle READ cursorStyle NOTIFY settingsChanged FINAL)
-    Q_PROPERTY(double lineHeight READ lineHeight NOTIFY settingsChanged FINAL)
-    Q_PROPERTY(int scrollbackLines READ scrollbackLines NOTIFY settingsChanged FINAL)
-    Q_PROPERTY(bool cursorBlink READ cursorBlink NOTIFY settingsChanged FINAL)
+    /// system, light or dark.
+    Q_PROPERTY(QString appearance READ appearance WRITE setAppearance NOTIFY changed FINAL)
+    /// small, normal, large or larger.
+    Q_PROPERTY(QString textSize READ textSize WRITE setTextSize NOTIFY changed FINAL)
+    /// system or kodosi.
+    Q_PROPERTY(QString appFont READ appFont WRITE setAppFont NOTIFY changed FINAL)
+    Q_PROPERTY(bool reducesMotion READ reducesMotion WRITE setReducesMotion NOTIFY changed FINAL)
+    /// Sessions are named by what they do instead of by their name.
+    Q_PROPERTY(bool summaryFirst READ summaryFirst WRITE setSummaryFirst NOTIFY changed FINAL)
+    Q_PROPERTY(kodosi::TerminalSettings terminal READ terminal WRITE setTerminal NOTIFY changed FINAL)
+    Q_PROPERTY(kodosi::TerminalSettings usualTerminal READ usualTerminal CONSTANT FINAL)
+    Q_PROPERTY(bool keepsTerminalsDark READ keepsTerminalsDark WRITE setKeepsTerminalsDark NOTIFY changed FINAL)
     Q_PROPERTY(QString homeDirectory READ homeDirectory CONSTANT FINAL)
-    Q_PROPERTY(QString effectiveWorkingDirectory READ effectiveWorkingDirectory NOTIFY settingsChanged FINAL)
-    Q_PROPERTY(QString branchFolder READ branchFolder NOTIFY settingsChanged FINAL)
-    Q_PROPERTY(QString lastComputer READ lastComputer WRITE setLastComputer NOTIFY settingsChanged FINAL)
-    Q_PROPERTY(bool keepRunning READ keepRunning WRITE setKeepRunning NOTIFY settingsChanged FINAL)
-    Q_PROPERTY(bool keepRunningChosen READ keepRunningChosen NOTIFY settingsChanged FINAL)
-    Q_PROPERTY(bool opensCanvas READ opensCanvas WRITE setOpensCanvas NOTIFY settingsChanged FINAL)
-    Q_PROPERTY(bool notifies READ notifies WRITE setNotifies NOTIFY settingsChanged FINAL)
-    Q_PROPERTY(
-        bool updatesAutomatically
-        READ updatesAutomatically
-        WRITE setUpdatesAutomatically
-        NOTIFY settingsChanged
-        FINAL)
-    Q_PROPERTY(QVariantMap viewers READ viewers NOTIFY settingsChanged FINAL)
-    Q_PROPERTY(QVariantMap shownViews READ shownViews NOTIFY settingsChanged FINAL)
-    Q_PROPERTY(QVariantMap viewPreferences READ viewPreferences NOTIFY settingsChanged FINAL)
-    Q_PROPERTY(QString settingsError READ settingsError NOTIFY settingsErrorChanged FINAL)
-    Q_PROPERTY(QString language READ language WRITE setLanguage NOTIFY settingsChanged FINAL)
+    /// Where the last session started.
+    Q_PROPERTY(QString workingDirectory READ workingDirectory NOTIFY changed FINAL)
+    Q_PROPERTY(QString lastComputer READ lastComputer WRITE setLastComputer NOTIFY changed FINAL)
+    /// Where new branches get their folders. Empty for beside the repository.
+    Q_PROPERTY(QString branchFolder READ branchFolder WRITE setBranchFolder NOTIFY changed FINAL)
+    Q_PROPERTY(bool keepRunning READ keepRunning WRITE setKeepRunning NOTIFY changed FINAL)
+    Q_PROPERTY(bool keepRunningChosen READ keepRunningChosen NOTIFY changed FINAL)
+    Q_PROPERTY(bool opensCanvas READ opensCanvas WRITE setOpensCanvas NOTIFY changed FINAL)
+    Q_PROPERTY(bool notifies READ notifies WRITE setNotifies NOTIFY changed FINAL)
+    Q_PROPERTY(bool updatesAutomatically READ updatesAutomatically WRITE setUpdatesAutomatically NOTIFY changed FINAL)
+    Q_PROPERTY(QVariantMap viewers READ viewers NOTIFY changed FINAL)
+    /// Empty for the language of the system.
+    Q_PROPERTY(QString language READ language WRITE setLanguage NOTIFY changed FINAL)
     Q_PROPERTY(QString currentLanguage READ currentLanguage CONSTANT FINAL)
-    Q_PROPERTY(QString nextLanguage READ nextLanguage NOTIFY settingsChanged FINAL)
+    /// The name of the language that the app has after a restart. Empty when it stays.
+    Q_PROPERTY(QString nextLanguage READ nextLanguage NOTIFY changed FINAL)
     Q_PROPERTY(QVariantList languages READ languages CONSTANT FINAL)
+    /// Why the last choice was not saved.
+    Q_PROPERTY(QString error MEMBER m_error NOTIFY changed FINAL)
+
 public:
-    enum CursorStyle { Block, Bar, Underline };
-    Q_ENUM(CursorStyle)
-    explicit DesktopSettings(
-        std::unique_ptr<QSettings> settings, bool keepRunningByDefault = true, QObject* parent = nullptr);
-    QString fontFamily() const { return m_fontFamily; }
-    int fontSize() const { return m_fontSize; }
-    CursorStyle cursorStyle() const { return m_cursor; }
-    double lineHeight() const { return m_lineHeight; }
-    int scrollbackLines() const { return m_scrollback; }
-    bool cursorBlink() const { return m_blink; }
-    QString homeDirectory() const;
-    QString effectiveWorkingDirectory() const;
-    QString branchFolder() const { return m_branchFolder; }
-    QString lastComputer() const { return m_computer; }
-    bool keepRunning() const { return m_keepRunning.value_or(m_keepRunningByDefault); }
-    bool keepRunningChosen() const { return m_keepRunning.has_value(); }
-    bool opensCanvas() const { return m_opensCanvas; }
-    bool notifies() const { return m_notifies; }
-    bool updatesAutomatically() const { return m_updatesAutomatically; }
-    QVariantMap viewers() const;
-    QVariantMap shownViews() const;
-    QVariantMap viewPreferences() const;
-    QString settingsError() const { return m_error; }
-    QString language() const { return m_language; }
-    void setLanguage(const QString& language);
-    QString currentLanguage() const;
-    QString nextLanguage() const;
-    QVariantList languages() const;
-    Q_INVOKABLE [[nodiscard]] QString languageName(const QString& tag) const;
-    Q_INVOKABLE bool apply(
-        const QString& family, int size, int cursor, double lineHeight, int scrollback, bool blink);
+    explicit DesktopSettings(std::unique_ptr<QSettings> file, bool keepRunningByDefault = true);
+
+    [[nodiscard]] QString appearance() const { return m_file->value(u"appearance/preference", QStringLiteral("dark")).toString(); }
+    void setAppearance(const QString& name) { store(u"appearance/preference", name); }
+    [[nodiscard]] QString textSize() const { return m_file->value(u"appearance/textSize", QStringLiteral("normal")).toString(); }
+    void setTextSize(const QString& name) { store(u"appearance/textSize", name); }
+    [[nodiscard]] QString appFont() const { return m_file->value(u"appearance/appFont", QStringLiteral("system")).toString(); }
+    void setAppFont(const QString& name) { store(u"appearance/appFont", name); }
+    [[nodiscard]] bool reducesMotion() const { return m_file->value(u"appearance/reduceMotion").toBool(); }
+    void setReducesMotion(bool on) { store(u"appearance/reduceMotion", on); }
+    [[nodiscard]] bool summaryFirst() const { return m_file->value(u"appearance/summaryFirst").toBool(); }
+    void setSummaryFirst(bool on) { store(u"appearance/summaryFirst", on); }
+    [[nodiscard]] TerminalSettings terminal() const;
+    void setTerminal(const TerminalSettings& settings);
+    [[nodiscard]] static TerminalSettings usualTerminal() { return {}; }
+    [[nodiscard]] bool keepsTerminalsDark() const { return m_file->value(u"appearance/keepTerminalsDark").toBool(); }
+    void setKeepsTerminalsDark(bool on) { store(u"appearance/keepTerminalsDark", on); }
+    [[nodiscard]] QString homeDirectory() const;
+    [[nodiscard]] QString workingDirectory() const;
     void setWorkingDirectory(const QString& path);
-    void setLastComputer(const QString& computer);
-    void setKeepRunning(bool keep);
-    void setOpensCanvas(bool opens);
-    void setNotifies(bool notifies);
-    void setUpdatesAutomatically(bool automatic);
-    Q_INVOKABLE void setBranchFolder(const QString& path);
+    [[nodiscard]] QString lastComputer() const { return m_file->value(u"terminal/computer").toString(); }
+    void setLastComputer(const QString& id) { store(u"terminal/computer", id); }
+    [[nodiscard]] QString branchFolder() const { return m_file->value(u"terminal/branchFolder").toString(); }
+    void setBranchFolder(const QString& path) { store(u"terminal/branchFolder", path); }
+    [[nodiscard]] bool keepRunning() const { return m_file->value(u"app/keepRunning", m_keepRunningByDefault).toBool(); }
+    [[nodiscard]] bool keepRunningChosen() const { return m_file->contains(u"app/keepRunning"); }
+    void setKeepRunning(bool on) { store(u"app/keepRunning", on); }
+    [[nodiscard]] bool opensCanvas() const { return m_file->value(u"canvas/opensItself", true).toBool(); }
+    void setOpensCanvas(bool on) { store(u"canvas/opensItself", on); }
+    [[nodiscard]] bool notifies() const { return m_file->value(u"app/notifies", true).toBool(); }
+    void setNotifies(bool on) { store(u"app/notifies", on); }
+    [[nodiscard]] bool updatesAutomatically() const { return m_file->value(u"app/updatesAutomatically", true).toBool(); }
+    void setUpdatesAutomatically(bool on) { store(u"app/updatesAutomatically", on); }
+    [[nodiscard]] QVariantMap viewers() const;
     Q_INVOKABLE void setViewer(const QString& name, bool on);
-    Q_INVOKABLE void resetTerminal();
-    /// The fixed-width font families on this machine, for the terminal's Font list.
+    [[nodiscard]] QString language() const { return m_file->value(u"app/language").toString(); }
+    void setLanguage(const QString& tag) { store(u"app/language", tag); }
+    [[nodiscard]] QString currentLanguage() const;
+    [[nodiscard]] QString nextLanguage() const;
+    [[nodiscard]] QVariantList languages() const;
+    /// The fixed-width fonts of this computer.
     Q_INVOKABLE [[nodiscard]] static QStringList fixedFonts();
-    Q_INVOKABLE [[nodiscard]] static QString agentOf(const QString& program);
-    Q_INVOKABLE [[nodiscard]] static QString agentNamed(const QString& name);
-    Q_INVOKABLE [[nodiscard]] static QString agentLabel(const QString& agent);
-    Q_INVOKABLE [[nodiscard]] static QString effortLabel(const QString& effort);
-    Q_INVOKABLE [[nodiscard]] static QString opening(bool ownChat, bool chat);
+
 signals:
-    void settingsChanged();
-    void settingsErrorChanged();
+    void changed();
 
 private:
-    std::unique_ptr<QSettings> m_settings;
-    bool m_keepRunningByDefault;
-    QString m_fontFamily = QStringLiteral("monospace"), m_directory, m_branchFolder, m_computer, m_error, m_language;
-    int m_fontSize = 13, m_scrollback = 10000;
-    CursorStyle m_cursor = Block;
-    double m_lineHeight = 1.0;
-    bool m_blink = false;
-    bool m_opensCanvas = true;
-    bool m_notifies = true;
-    bool m_updatesAutomatically = true;
-    std::optional<bool> m_keepRunning;
-    QMap<QString, bool> m_viewers;
-    bool persist();
-    void clearError();
+    const std::unique_ptr<QSettings> m_file;
+    const bool m_keepRunningByDefault;
+    QString m_error;
+
+    void store(QAnyStringView key, const QVariant& value);
+    void save();
 };
+
 }

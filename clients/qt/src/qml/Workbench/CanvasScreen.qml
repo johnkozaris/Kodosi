@@ -14,10 +14,6 @@ Item {
     required property bool offline
     property var controlled: null
     property var session: null
-    property real pressedAt: 0
-    property point pressedPoint: Qt.point(0, 0)
-    property int pressedButton: Qt.NoButton
-    property int clicks: 0
     property point mouseAt: Qt.point(0, 0)
     property bool panStopped: false
     property bool followingAgent: false
@@ -27,15 +23,6 @@ Item {
     readonly property real panBand: 36
     readonly property real fastestPan: 900
 
-    function press(mouse: MouseEvent): void {
-        const now = Date.now();
-        const near = Math.abs(mouse.x - pressedPoint.x) < 5 && Math.abs(mouse.y - pressedPoint.y) < 5;
-        clicks = now - pressedAt < 450 && near ? Math.min(3, clicks + 1) : 1;
-        pressedAt = now;
-        pressedPoint = Qt.point(mouse.x, mouse.y);
-        pressedButton = mouse.button;
-        video.pointer("press", mouse.x, mouse.y, mouse.button, clicks, mouse.modifiers);
-    }
     function displayName(index: int): string {
         return index <= 0 ? qsTr("Main display") : qsTr("Display %1").arg(index + 1);
     }
@@ -48,10 +35,6 @@ Item {
         if (source.kind === "display")
             return displayName(video.displays.findIndex(each => each.id === source.id));
         return qsTr("Screen");
-    }
-    function heldButton(buttons: int): int {
-        return buttons & Qt.LeftButton ? Qt.LeftButton : buttons & Qt.RightButton ? Qt.RightButton
-            : buttons & Qt.MiddleButton ? Qt.MiddleButton : Qt.NoButton;
     }
     function edgePan(along: real, length: real): real {
         const speed = depth => fastestPan * Math.min(Math.max(depth / panBand, 0), 1);
@@ -78,7 +61,6 @@ Item {
                 compact: true
                 iconName: video.source.kind === "window" ? "window" : "display"
                 text: root.sourceName()
-                objectName: "canvas.screen.source"
                 Accessible.name: root.sourceName()
                 Accessible.description: qsTr("Show another display or window")
                 onClicked: sources.popupFor(sourceKey, Qt.point(0, sourceKey.height + 4))
@@ -88,7 +70,6 @@ Item {
                 glyph: "shrink"
                 size: 26
                 Accessible.name: qsTr("Show the whole screen")
-                objectName: "canvas.screen.whole"
                 onClicked: {
                     root.followingAgent = false;
                     video.showWhole();
@@ -110,18 +91,15 @@ Item {
             }
             Item { Layout.fillWidth: true }
         }
-        PlainLabel {
-            Layout.fillWidth: true
+        Footnote {
             Layout.leftMargin: 12
             Layout.rightMargin: 12
             Layout.bottomMargin: 6
             visible: !root.controlled && !root.controls && root.pictured
             text: qsTr("%1 does not allow control. Allow it in Kodosi's settings there.").arg(root.computer)
             color: KodosiTheme.caution
-            font.pixelSize: KodosiTheme.fontFootnote
             font.weight: Font.Medium
-            wrapMode: Text.Wrap
-            objectName: "canvas.screen.uncontrolled"
+            wraps: true
         }
         Rectangle {
             id: surface
@@ -131,13 +109,15 @@ Item {
             color: root.pictured ? KodosiTheme.darkLook.terminal : KodosiTheme.sheet
             clip: true
             activeFocusOnTab: true
-            objectName: "canvas.screen.picture"
-            Accessible.id: objectName
             Accessible.role: Accessible.Graphic
             Accessible.name: root.sourceName()
 
             Behavior on color { ColorAnimation { duration: KodosiTheme.motionFade } }
 
+            onActiveFocusChanged: {
+                if (!activeFocus)
+                    video.letGo();
+            }
             Keys.onPressed: event => {
                 if (!root.live || !root.controls)
                     return;
@@ -163,16 +143,16 @@ Item {
 
                 onPressed: mouse => {
                     surface.forceActiveFocus();
-                    root.press(mouse);
+                    video.pointer("press", mouse.x, mouse.y, mouse.button, mouse.modifiers);
                     if (manual.visible)
                         manual.click();
                 }
-                onReleased: mouse => video.pointer("release", mouse.x, mouse.y, mouse.button, root.clicks, mouse.modifiers)
-                onCanceled: video.pointer("release", root.pressedPoint.x, root.pressedPoint.y, root.pressedButton, root.clicks, 0)
+                onReleased: mouse => video.pointer("release", mouse.x, mouse.y, mouse.button, mouse.modifiers)
+                onCanceled: video.letGo()
                 onPositionChanged: mouse => {
                     root.mouseAt = Qt.point(mouse.x, mouse.y);
                     root.panStopped = false;
-                    video.pointer("move", mouse.x, mouse.y, root.heldButton(mouse.buttons), 0, mouse.modifiers);
+                    video.pointer("move", mouse.x, mouse.y, mouse.buttons, mouse.modifiers);
                 }
                 onWheel: wheel => {
                     if (wheel.modifiers & Qt.ControlModifier) {
@@ -235,7 +215,7 @@ Item {
                         root.panStopped = true;
                         return;
                     }
-                    video.pointer("move", root.mouseAt.x, root.mouseAt.y, root.heldButton(area.pressedButtons), 0, 0);
+                    video.pointer("move", root.mouseAt.x, root.mouseAt.y, area.pressedButtons, 0);
                 }
             }
             Image {
@@ -305,12 +285,11 @@ Item {
                             mood: "resting"
                             still: true
                         }
-                        PlainLabel {
+                        Footnote {
                             visible: !!marker.box?.note
                             Layout.maximumWidth: Math.max(0, Math.min(172, surface.width - 70))
                             text: marker.box?.note || ""
                             color: KodosiTheme.ink
-                            font.pixelSize: KodosiTheme.fontFootnote
                             wrapMode: Text.Wrap
                             maximumLineCount: 3
                         }
@@ -329,22 +308,21 @@ Item {
                 computer: root.computer
                 failure: qsTr("Can't show the screen")
                 problem: video.problem
-                objectName: "canvas.screen.cover"
                 onRetried: video.retry()
             }
             ClipboardNote {
                 id: notice
-                objectName: "canvas.screen.copied"
             }
         }
     }
     KMenu {
         id: sources
 
-        Instantiator {
+        MenuItems {
+            menu: sources
             model: video.displays
 
-            delegate: KMenuItem {
+            KMenuItem {
                 required property var modelData
                 required property int index
 
@@ -352,21 +330,19 @@ Item {
                 iconName: "display"
                 onTriggered: video.show("display", modelData.id)
             }
-            onObjectAdded: (index, item) => sources.insertItem(index, item)
-            onObjectRemoved: (index, item) => sources.removeItem(item)
         }
-        Instantiator {
+        MenuItems {
+            menu: sources
+            after: video.displays.length
             model: video.windows
 
-            delegate: KMenuItem {
+            KMenuItem {
                 required property var modelData
 
                 text: modelData.title ? modelData.title + " – " + modelData.app : modelData.app
                 iconName: "window"
                 onTriggered: video.show("window", modelData.id)
             }
-            onObjectAdded: (index, item) => sources.insertItem(video.displays.length + index, item)
-            onObjectRemoved: (index, item) => sources.removeItem(item)
         }
     }
 }

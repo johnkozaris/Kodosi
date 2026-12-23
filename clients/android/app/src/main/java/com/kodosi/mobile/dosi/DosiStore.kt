@@ -2,7 +2,6 @@ package com.kodosi.mobile.dosi
 
 import androidx.compose.foundation.text.input.clearText
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.kodosi.mobile.account.AccountState
@@ -12,12 +11,10 @@ import com.kodosi.mobile.chat.DraftAttachment
 import com.kodosi.mobile.chat.DraftFile
 import com.kodosi.mobile.chat.DraftPicture
 import com.kodosi.mobile.chat.MessageDraft
+import com.kodosi.mobile.chat.Writings
 import com.kodosi.mobile.runtime.CommandSink
 import com.kodosi.mobile.runtime.RuntimeEvent
 import com.kodosi.mobile.runtime.fields
-import com.kodosi.mobile.runtime.flag
-import com.kodosi.mobile.runtime.objects
-import com.kodosi.mobile.runtime.string
 import com.kodosi.mobile.runtime.value
 import com.kodosi.mobile.sessions.RuntimeSession
 import com.kodosi.mobile.ui.DosiMood
@@ -27,32 +24,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlinx.serialization.Serializable
-import kotlinx.serialization.json.JsonObject
-
-@Serializable
-data class DosiComputer(val device: String, val name: String)
-
-@Serializable
-data class DosiItem(
-    val id: String,
-    val turn: String,
-    val body: JsonObject,
-    val computer: String? = null,
-    val at: Long = 0L
-)
-
-@Serializable
-data class DosiSnapshot(
-    val state: String,
-    val shared: Boolean,
-    val syncProblem: String? = null,
-    val items: List<DosiItem> = emptyList(),
-    val earlier: Boolean = false,
-    val asks: List<JsonObject> = emptyList(),
-    val last: DosiComputer? = null,
-    val conversation: JsonObject? = null
-)
 
 data class DosiState(
     val snapshot: DosiSnapshot? = null,
@@ -63,60 +34,54 @@ data class DosiState(
     val device: String? = null,
     val asked: String? = null
 ) {
-    val busy: Boolean get() = snapshot?.state in setOf("working", "stopping")
-    val connected: Boolean get() = snapshot?.shared == true && (snapshot.state == "idle" || busy)
-    val questions: List<DosiItem> get() = items.filter {
-        it.body.string("kind") == "question" &&
-            it.body["answer"].toString() == "null"
-    }
-    val badge: Int get() = questions.size.takeIf { it > 0 } ?: if (
-        !busy && items.lastOrNull()?.let { it.turn != seenTurn && it.body.string("kind") != "person" } == true
-    ) {
-        1
-    } else {
-        0
+    val busy: Boolean get() = snapshot?.busy == true
+    val connected: Boolean
+        get() = snapshot?.shared == true && (snapshot.state == DosiSnapshot.State.IDLE || snapshot.busy)
+
+    /** The questions that wait for an answer. */
+    val questions: List<DosiItem> get() = items.filter { it.body is DosiBody.Question && it.body.answer == null }
+    val badge: Int get() {
+        val last = items.lastOrNull()
+        val news = !busy && last != null && last.turn != seenTurn && last.body !is DosiBody.Person
+        return questions.size.takeIf { it > 0 } ?: if (news) 1 else 0
     }
 }
 
 fun DosiState.mood(listening: Boolean = false): DosiMood {
     val last = items.lastOrNull()?.body
     return when (snapshot?.state) {
-        null, "off" -> DosiMood.OFF
+        null, DosiSnapshot.State.OFF -> DosiMood.OFF
 
-        "stopping" -> DosiMood.STOPPING
+        DosiSnapshot.State.STOPPING -> DosiMood.STOPPING
 
-        "idle" -> when {
+        DosiSnapshot.State.IDLE -> when {
             questions.isNotEmpty() -> DosiMood.ASKING
-            last?.string("kind") == "notice" && last.string("tone") != "stopped" -> DosiMood.STUCK
+            last is DosiBody.Notice && last.tone != DosiBody.Tone.STOPPED -> DosiMood.STUCK
             listening -> DosiMood.LISTENING
             else -> DosiMood.RESTING
         }
 
-        "working" -> {
-            val kind = last?.string("kind")
-            val live = last?.flag("live") == true
-            when {
-                kind == "reasoning" && live -> DosiMood.THINKING
-
-                kind == "text" && live -> DosiMood.TALKING
-
-                kind == "question" -> DosiMood.ASKING
-
-                kind == "tool" && last.string("status") == "running" ->
-                    if (last.string("action") in READS) DosiMood.READING else DosiMood.WORKING
-
-                else -> DosiMood.THINKING
-            }
+        DosiSnapshot.State.WORKING -> when (last) {
+            is DosiBody.Text if last.live -> DosiMood.TALKING
+            is DosiBody.Question -> DosiMood.ASKING
+            is DosiBody.Tool if last.live -> if (last.action in READS) DosiMood.READING else DosiMood.WORKING
+            else -> DosiMood.THINKING
         }
 
-        else -> DosiMood.RESTING
+        DosiSnapshot.State.CONNECTING, DosiSnapshot.State.UNAVAILABLE -> DosiMood.RESTING
     }
 }
 
-private val READS = setOf("look", "read", "wait", "search", "fetch")
+private val READS = setOf(
+    DosiBody.Action.LOOK,
+    DosiBody.Action.READ,
+    DosiBody.Action.WAIT,
+    DosiBody.Action.SEARCH,
+    DosiBody.Action.FETCH
+)
 
-fun DosiState.computers(account: AccountState, selectedDevice: String? = device): List<DosiComputer> {
-    val selected = account.otherDevice(selectedDevice)
+fun DosiState.computers(account: AccountState): List<DosiComputer> {
+    val selected = account.otherDevice(device)
     val last = account.otherDevice(snapshot?.last?.device)
     return (account.computers + listOfNotNull(selected, last))
         .distinctBy(Device::deviceId)
@@ -131,9 +96,9 @@ internal fun DosiState.talkComputer(account: AccountState): DosiComputer? {
 internal fun DosiState.mayContinueTalk(account: AccountState, computer: DosiComputer): Boolean =
     account.isReady && connected && account.otherDevice(computer.device) != null
 
-fun DosiState.computer(account: AccountState, selectedDevice: String? = device): DosiComputer? {
-    val computers = computers(account, selectedDevice)
-    if (selectedDevice != null) return computers.firstOrNull { it.device == selectedDevice }
+fun DosiState.computer(account: AccountState): DosiComputer? {
+    val computers = computers(account)
+    if (device != null) return computers.firstOrNull { it.device == device }
     return computers.firstOrNull { it.device == snapshot?.last?.device } ?: computers.firstOrNull()
 }
 
@@ -142,10 +107,18 @@ fun DosiState.canvas(account: AccountState, talking: DosiComputer? = null): Runt
         canvases.firstOrNull { it.hostDeviceId == chosen.device && it.isOwner && it.ownerUserId == account.userId }
     }
 
-private val DosiItem.growingWords: String?
-    get() = body.string("text")?.takeIf { body.flag("live") && body.string("kind") in setOf("text", "reasoning") }
+private val DosiBody.growing: String?
+    get() = when (this) {
+        is DosiBody.Text -> text.takeIf { live }
+        is DosiBody.Reasoning -> text.takeIf { live }
+        else -> null
+    }
 
-private fun DosiItem.withoutWords() = copy(body = JsonObject(body - "text"))
+private fun DosiItem.saying(words: String): DosiItem = when (body) {
+    is DosiBody.Text -> copy(body = body.copy(text = words))
+    is DosiBody.Reasoning -> copy(body = body.copy(text = words))
+    else -> this
+}
 
 class DosiStore(private val commands: CommandSink, private val scope: CoroutineScope) {
     val state: StateFlow<DosiState>
@@ -153,47 +126,35 @@ class DosiStore(private val commands: CommandSink, private val scope: CoroutineS
     internal var draft by mutableStateOf(MessageDraft(scope))
         private set
 
-    private class Growing(val writing: ChatWriting, val rest: DosiItem) {
-        var latest: DosiItem? = null
-    }
+    private val writings = Writings()
 
-    // A reconnect can replace live writers while the visible rows remain identical.
-    private val growing = mutableStateMapOf<String, Growing>()
+    fun writing(id: String): ChatWriting? = writings[id]
 
-    fun writing(id: String): ChatWriting? = growing[id]?.writing
-
-    private fun updateWriting(item: DosiItem): Boolean {
-        val known = growing[item.id] ?: return false
-        val words = item.growingWords ?: return false
-        // The row plan depends on whether there are words. ChatWriting handles corrections too.
-        if (words.isEmpty() != known.writing.text.isEmpty() || item.withoutWords() != known.rest) return false
-        known.latest = item
-        known.writing.set(words)
+    /** Takes an item that only says more or corrects its words, without a new list. */
+    private fun grows(item: DosiItem): Boolean {
+        val writing = writings[item.id] ?: return false
+        val words = item.body.growing ?: return false
+        val known = state.value.items.lastOrNull { it.id == item.id } ?: return false
+        // The rows depend on whether there are words.
+        if (words.isEmpty() != writing.text.isEmpty() || item.saying("") != known.saying("")) return false
+        writing.set(words)
         return true
     }
 
-    private fun List<DosiItem>.current(extra: Int): ArrayList<DosiItem> {
-        val result = ArrayList<DosiItem>(size + extra)
-        if (growing.values.any { it.latest != null }) return mapTo(result) { growing[it.id]?.latest ?: it }
-        result.addAll(this)
-        return result
-    }
+    /** The items with the words that came since. */
+    private fun current(): List<DosiItem> =
+        state.value.items.map { item -> writings[item.id]?.let { item.saying(it.text) } ?: item }
 
-    private fun follow(items: List<DosiItem>) {
-        val turn = items.lastOrNull()?.turn
-        val live = items.asReversed().takeWhile { it.turn == turn }.filter { it.growingWords != null }
-        growing.keys.retainAll(live.mapTo(HashSet()) { it.id })
-        for (item in live) {
-            val words = item.growingWords ?: continue
-            val writing = growing[item.id]?.writing ?: ChatWriting(words)
-            writing.set(words)
-            growing[item.id] = Growing(writing, item.withoutWords())
-        }
+    private fun show(next: DosiState) {
+        state.value = next
+        val turn = next.items.lastOrNull()?.turn
+        val latest = next.items.takeLastWhile { it.turn == turn }
+        writings.follow(latest.mapNotNull { item -> item.body.growing?.let { item.id to it } }.toMap())
     }
 
     fun reset() {
         state.value = DosiState()
-        growing.clear()
+        writings.clear()
         clearDraft()
     }
 
@@ -218,39 +179,33 @@ class DosiStore(private val commands: CommandSink, private val scope: CoroutineS
 
             "dosi.snapshot" -> {
                 val next = event.value<DosiSnapshot>("dosi")
-                val replaced = next.conversation?.string("id") != state.value.snapshot?.conversation?.string("id")
-                if (replaced) growing.clear()
-                state.update { previous ->
-                    val first = next.items.firstOrNull()?.id
-                    val start = if (!replaced && next.earlier) previous.items.indexOfFirst { it.id == first } else -1
+                val previous = state.value
+                val replaced = next.conversation != previous.snapshot?.conversation
+                val first = next.items.firstOrNull()?.id
+                val start = if (!replaced && next.earlier) previous.items.indexOfFirst { it.id == first } else -1
+                val items = if (start > 0) current().take(start) + next.items else next.items
+                if (replaced) writings.clear()
+                show(
                     previous.copy(
                         snapshot = next,
-                        items = if (start > 0) {
-                            previous.items.subList(0, start).current(next.items.size).apply { addAll(next.items) }
-                        } else {
-                            next.items
-                        },
+                        items = items,
                         earlier = if (start >= 0) previous.earlier else next.earlier,
-                        seenTurn = if (previous.snapshot == null && next.state !in setOf("working", "stopping")) {
+                        seenTurn = if (previous.snapshot == null && !next.busy) {
                             next.items.lastOrNull()?.turn
                         } else {
                             previous.seenTurn
                         }
                     )
-                }
-                follow(state.value.items)
+                )
             }
 
             "dosi.item" -> {
                 val item = event.value<DosiItem>("item")
-                if (updateWriting(item)) return
-                state.update {
-                    val items = it.items.current(1)
-                    val index = items.indexOfLast { old -> old.id == item.id }
-                    if (index < 0) items.add(item) else items[index] = item
-                    it.copy(items = items)
-                }
-                follow(state.value.items)
+                if (grows(item)) return
+                val items = current().toMutableList()
+                val index = items.indexOfLast { it.id == item.id }
+                if (index < 0) items += item else items[index] = item
+                show(state.value.copy(items = items))
             }
         }
     }
@@ -304,17 +259,11 @@ class DosiStore(private val commands: CommandSink, private val scope: CoroutineS
 
     suspend fun earlier() {
         val first = state.value.items.firstOrNull()?.id ?: return
-        val page = commands.request("dosi.history", fields("before" to first)).value<JsonObject>("page")
+        val page = commands.request("dosi.history", fields("before" to first)).value<DosiPage>("page")
         if (state.value.items.firstOrNull()?.id != first) return
-        val items = page.objects("items").map {
-            com.kodosi.mobile.runtime.RuntimeJson.decodeFromJsonElement(DosiItem.serializer(), it)
-        }
         state.update { old ->
             val known = old.items.mapTo(HashSet()) { it.id }
-            old.copy(
-                items = items.filter { known.add(it.id) } + old.items,
-                earlier = page.flag("earlier")
-            )
+            old.copy(items = page.items.filter { known.add(it.id) } + old.items, earlier = page.earlier)
         }
     }
 }

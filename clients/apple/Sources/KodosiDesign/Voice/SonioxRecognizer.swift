@@ -19,7 +19,7 @@ final class SonioxRecognizer: ChatRecognizer {
         guard let format = AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: 16000, channels: 1, interleaved: false)
         else { throw TalkInputFailure.noMicrophone }
         self.format = format
-        stream = try SpeechStream(revision: revision, source: ["kind": .string("dictation"), "languages": SpeechStream.languages])
+        stream = try SpeechStream(revision: revision, source: ["kind": "dictation", "languages": SpeechStream.languages])
     }
 
     func start(heard: @escaping @MainActor (TalkResult) -> Void, ended: @escaping @MainActor (any Error?) -> Void) async throws {

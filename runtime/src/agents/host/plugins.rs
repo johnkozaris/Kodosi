@@ -1,6 +1,15 @@
-use std::path::Path;
+//! What Kodosi puts beside the agents: a note that they run in Kodosi, its manuals, and the
+//! plugins with which each agent finds them.
+
+use std::{
+    fs, io,
+    path::{Path, PathBuf},
+};
+
+use serde_json::{Value, json};
 
 use super::quiet;
+use crate::text::Text;
 
 pub(crate) const CONTEXT: &str = include_str!("../../../skills/kodosi/CONTEXT.md");
 pub(crate) const CONTEXT_VARIABLE: &str = "KODOSI_AGENT_CONTEXT";
@@ -19,14 +28,24 @@ pub(crate) const PAGE: &str = include_str!("../../../skills/kodosi-canvas/assets
 const PLUGIN: &str = "plugin";
 const CURSOR_PLUGIN: &str = "cursor";
 const COPILOT_PLUGIN: &str = "copilot";
-const ANTIGRAVITY_PLUGIN: &str = "antigravity";
+pub(super) const ANTIGRAVITY_PLUGIN: &str = "antigravity";
 const COPILOT_EXTENSION: &str = "plugin:kodosi:kodosi";
 const NOTE: &str = "kodosi.md";
+const SKILLS: [(&str, &str); 8] = [
+    ("skills/kodosi/SKILL.md", SKILL),
+    ("skills/kodosi-desktop/SKILL.md", DESKTOP_SKILL),
+    ("skills/kodosi-canvas/SKILL.md", CANVAS_SKILL),
+    ("skills/kodosi-canvas/assets/page.html", PAGE),
+    ("skills/kodosi-documents/SKILL.md", DOCUMENTS_SKILL),
+    ("skills/kodosi-call-notes/SKILL.md", MEETING_SKILL),
+    ("skills/kodosi-drawing/SKILL.md", DRAWING_SKILL),
+    ("skills/kodosi-drawing/assets/pencil.ts", PENCIL),
+];
 
 #[derive(Debug, Clone, Default)]
 pub(crate) struct Notes {
-    pub(crate) shell: std::path::PathBuf,
-    pub(crate) folder: std::path::PathBuf,
+    pub(crate) shell: PathBuf,
+    pub(crate) folder: PathBuf,
     pub(crate) installed: Installed,
     pub(crate) codex_servers: Option<String>,
 }
@@ -37,7 +56,7 @@ pub(crate) struct Installed {
     pub(crate) opencode_version: Option<u64>,
 }
 
-pub(crate) fn notes_folder(data_root: &Path) -> std::path::PathBuf {
+pub(crate) fn notes_folder(data_root: &Path) -> PathBuf {
     data_root.join("agents")
 }
 
@@ -86,116 +105,47 @@ const ANTIGRAVITY_HOOKS: &str = r#"{
 }
 "#;
 
-pub(crate) fn write_notes(folder: &Path) -> std::io::Result<()> {
-    let plugin = folder.join(PLUGIN);
-    let extension = folder
-        .join(COPILOT_PLUGIN)
-        .join("extensions")
-        .join("kodosi");
+pub(crate) fn write_notes(folder: &Path) -> io::Result<()> {
+    let note = CONTEXT.trim();
+    let note_with = |head: &str| format!("---\n{head}\n---\n\n{note}\n");
     let manifest = format!(
         "{{\n  \"name\": \"{PLUGIN_NAME}\",\n  \"version\": \"{}\",\n  \"description\": \"Work with the people and agents in Kodosi, show files, apps, or a remote desktop on the canvas, use the shared browser, and co-edit documents.\"\n}}\n",
         crate::PRODUCT_VERSION
     );
-    let cursor = folder.join(CURSOR_PLUGIN);
-    let antigravity = folder.join(ANTIGRAVITY_PLUGIN);
-    let skills = |plugin: &Path| {
-        let skills = plugin.join("skills");
-        [
-            (skills.join("kodosi").join("SKILL.md"), SKILL.to_owned()),
-            (
-                skills.join("kodosi-desktop").join("SKILL.md"),
-                DESKTOP_SKILL.to_owned(),
-            ),
-            (
-                skills.join("kodosi-canvas").join("SKILL.md"),
-                CANVAS_SKILL.to_owned(),
-            ),
-            (
-                skills
-                    .join("kodosi-canvas")
-                    .join("assets")
-                    .join("page.html"),
-                PAGE.to_owned(),
-            ),
-            (
-                skills.join("kodosi-documents").join("SKILL.md"),
-                DOCUMENTS_SKILL.to_owned(),
-            ),
-            (
-                skills.join("kodosi-call-notes").join("SKILL.md"),
-                MEETING_SKILL.to_owned(),
-            ),
-            (
-                skills.join("kodosi-drawing").join("SKILL.md"),
-                DRAWING_SKILL.to_owned(),
-            ),
-            (
-                skills
-                    .join("kodosi-drawing")
-                    .join("assets")
-                    .join("pencil.ts"),
-                PENCIL.to_owned(),
-            ),
-        ]
-    };
-    let files = [
+    let own = [
         (
-            folder
-                .join(".github")
-                .join("instructions")
-                .join("kodosi.instructions.md"),
-            format!("---\napplyTo: \"**\"\n---\n\n{}\n", CONTEXT.trim()),
+            ".github/instructions/kodosi.instructions.md",
+            &note_with("applyTo: \"**\"") as &str,
         ),
-        (folder.join(NOTE), format!("{}\n", CONTEXT.trim())),
+        (NOTE, &format!("{note}\n")),
+        ("plugin/.claude-plugin/plugin.json", &manifest),
+        ("plugin/hooks/hooks.json", CLAUDE_HOOKS),
+        ("plugin/hooks/chat.mjs", crate::chat::CHAT_MODULE),
+        ("plugin/hooks/link.js", crate::chat::CLAUDE_MODULE),
+        ("cursor/.cursor-plugin/plugin.json", &manifest),
+        ("cursor/rules/kodosi.mdc", &note_with("alwaysApply: true")),
+        ("copilot/plugin.json", &manifest),
         (
-            plugin.join(".claude-plugin").join("plugin.json"),
-            manifest.clone(),
+            "copilot/extensions/kodosi/chat.mjs",
+            crate::chat::CHAT_MODULE,
         ),
         (
-            plugin.join("hooks").join("hooks.json"),
-            CLAUDE_HOOKS.to_owned(),
+            "copilot/extensions/kodosi/copilot-history.mjs",
+            crate::chat::COPILOT_HISTORY,
         ),
         (
-            plugin.join("hooks").join("chat.mjs"),
-            crate::chat::CHAT_MODULE.to_owned(),
+            "copilot/extensions/kodosi/extension.mjs",
+            crate::chat::COPILOT_EXTENSION,
         ),
-        (
-            plugin.join("hooks").join("link.js"),
-            crate::chat::CLAUDE_MODULE.to_owned(),
-        ),
-        (
-            cursor.join(".cursor-plugin").join("plugin.json"),
-            manifest.clone(),
-        ),
-        (
-            folder.join(COPILOT_PLUGIN).join("plugin.json"),
-            manifest.clone(),
-        ),
-        (
-            extension.join("chat.mjs"),
-            crate::chat::CHAT_MODULE.to_owned(),
-        ),
-        (
-            extension.join("copilot-history.mjs"),
-            crate::chat::COPILOT_HISTORY.to_owned(),
-        ),
-        (
-            extension.join("extension.mjs"),
-            crate::chat::COPILOT_EXTENSION.to_owned(),
-        ),
-        (
-            cursor.join("rules").join("kodosi.mdc"),
-            format!("---\nalwaysApply: true\n---\n\n{}\n", CONTEXT.trim()),
-        ),
-        (antigravity.join("plugin.json"), manifest),
-        (antigravity.join("hooks.json"), ANTIGRAVITY_HOOKS.to_owned()),
-    ]
-    .into_iter()
-    .chain(skills(&plugin))
-    .chain(skills(&cursor))
-    .chain(skills(&antigravity));
-    for (file, text) in files {
-        if std::fs::read_to_string(&file).is_ok_and(|current| current == text) {
+        ("antigravity/plugin.json", &manifest),
+        ("antigravity/hooks.json", ANTIGRAVITY_HOOKS),
+    ];
+    let skills = [PLUGIN, CURSOR_PLUGIN, ANTIGRAVITY_PLUGIN]
+        .into_iter()
+        .flat_map(|plugin| SKILLS.map(|(file, text)| (folder.join(plugin).join(file), text)));
+    let own = own.map(|(file, text)| (folder.join(file), text));
+    for (file, text) in own.into_iter().chain(skills) {
+        if fs::read_to_string(&file).is_ok_and(|now| now == text) {
             continue;
         }
         if let Some(parent) = file.parent() {
@@ -206,87 +156,79 @@ pub(crate) fn write_notes(folder: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
+/// The plugin for Claude Code, after those that the person named.
 pub(crate) fn plugin_dirs(notes: &Path) -> Option<String> {
-    let plugin = plugin_dir(notes)?;
+    let plugin = plugin(notes, PLUGIN, ".claude-plugin/plugin.json")?;
     let separator = if cfg!(windows) { ";" } else { ":" };
-    Some(
-        std::env::var(CLAUDE_PLUGINS)
-            .ok()
-            .filter(|folders| !folders.is_empty())
-            .map_or_else(
-                || plugin.clone(),
-                |folders| format!("{folders}{separator}{plugin}"),
-            ),
-    )
+    Some(after(CLAUDE_PLUGINS, separator, &plugin))
 }
 
+/// The manuals for Copilot CLI, after the folders that the person named.
 pub(crate) fn skill_dirs(notes: &Path) -> Option<String> {
-    let skills = Path::new(&plugin_dir(notes)?).join("skills");
-    let skills = skills.to_str()?.to_owned();
-    Some(
-        std::env::var(COPILOT_SKILLS)
-            .ok()
-            .filter(|folders| !folders.is_empty())
-            .map_or_else(|| skills.clone(), |folders| format!("{folders},{skills}")),
-    )
+    plugin(notes, PLUGIN, ".claude-plugin/plugin.json")?;
+    let skills = notes.join(PLUGIN).join("skills");
+    Some(after(COPILOT_SKILLS, ",", skills.to_str()?))
 }
 
-fn plugin_dir(notes: &Path) -> Option<String> {
-    let plugin = notes.join(PLUGIN);
-    plugin
-        .join(".claude-plugin")
-        .join("plugin.json")
-        .is_file()
-        .then(|| plugin.to_str().map(str::to_owned))
-        .flatten()
+fn after(variable: &str, separator: &str, own: &str) -> String {
+    match std::env::var(variable) {
+        Ok(folders) if !folders.is_empty() => format!("{folders}{separator}{own}"),
+        _ => own.to_owned(),
+    }
+}
+
+/// The folder of a plugin that `write_notes` made.
+fn plugin(notes: &Path, name: &str, manifest: &str) -> Option<String> {
+    let plugin = notes.join(name);
+    let made = plugin.join(manifest).is_file();
+    plugin.to_str().filter(|_| made).map(str::to_owned)
 }
 
 pub(crate) fn copilot_arguments(notes: &Path) -> Option<[String; 3]> {
-    let plugin = notes.join(COPILOT_PLUGIN);
-    if !plugin.join("plugin.json").is_file() {
-        return None;
-    }
-    Some([
-        "--plugin-dir".into(),
-        plugin.to_str()?.into(),
-        "--experimental".into(),
-    ])
+    let plugin = plugin(notes, COPILOT_PLUGIN, "plugin.json")?;
+    Some(["--plugin-dir".into(), plugin, "--experimental".into()])
 }
 
-pub(crate) fn allow_copilot_link(home: &Path, folder: &Path) -> std::io::Result<()> {
+pub(super) fn cursor_plugin(notes: &Path) -> Option<String> {
+    plugin(notes, CURSOR_PLUGIN, ".cursor-plugin/plugin.json")
+}
+
+pub(super) fn opencode_config(notes: &Path) -> Option<String> {
+    let note = notes.join(NOTE);
+    let note = note.to_str().filter(|_| note.is_file())?;
+    Some(json!({ "instructions": [note] }).to_string())
+}
+
+/// Lets Copilot CLI load Kodosi's extension in this folder's repository without a question.
+pub(crate) fn allow_copilot_link(home: &Path, folder: &Path) -> io::Result<()> {
     const APPROVALS: &str = "permissions-config.json";
     const APPROVALS_LOCK: &str = "permissions-config.json.transaction.lock";
-    let invalid = |message: &str| std::io::Error::new(std::io::ErrorKind::InvalidData, message);
+    let invalid = |message: &str| io::Error::new(io::ErrorKind::InvalidData, message);
     let folder = kodosi_os::fs::canonicalize(folder)?;
-    let location = crate::worktree::repository(&folder)
-        .unwrap_or(&folder)
+    let repository = crate::worktree::repository(&folder).unwrap_or(&folder);
+    let repository = repository
         .to_str()
-        .ok_or_else(|| invalid("the folder's name is not UTF-8"))?
-        .to_owned();
-    std::fs::create_dir_all(home)?;
+        .ok_or_else(|| invalid("the folder's name is not UTF-8"))?;
+    fs::create_dir_all(home)?;
     let file = home.join(APPROVALS);
     let _lock = quiet::lock_beside(&file, APPROVALS_LOCK)?;
-    let mut approvals =
-        quiet::read::<serde_json::Value>(&file)?.unwrap_or_else(|| serde_json::json!({}));
-    let approval = serde_json::json!({
+    let mut approvals = quiet::read::<Value>(&file)?.unwrap_or_else(|| json!({}));
+    let mut place = approvals.as_object_mut();
+    for key in ["locations", repository] {
+        place = place.and_then(|place| {
+            let inner = place.entry(key).or_insert_with(|| json!({}));
+            inner.as_object_mut()
+        });
+    }
+    let listed = place.and_then(|place| {
+        let listed = place.entry("tool_approvals").or_insert_with(|| json!([]));
+        listed.as_array_mut()
+    });
+    let listed = listed.ok_or_else(|| invalid("Copilot's approvals have another form"))?;
+    let approval = json!({
         "kind": "extension-permission-access",
         "extensionName": COPILOT_EXTENSION,
     });
-    let listed = approvals
-        .as_object_mut()
-        .ok_or_else(|| invalid("Copilot's approvals are not an object"))?
-        .entry("locations")
-        .or_insert_with(|| serde_json::json!({}))
-        .as_object_mut()
-        .ok_or_else(|| invalid("Copilot's locations are not an object"))?
-        .entry(location)
-        .or_insert_with(|| serde_json::json!({}))
-        .as_object_mut()
-        .ok_or_else(|| invalid("a location of Copilot is not an object"))?
-        .entry("tool_approvals")
-        .or_insert_with(|| serde_json::json!([]))
-        .as_array_mut()
-        .ok_or_else(|| invalid("Copilot's tool approvals are not a list"))?;
     if listed.contains(&approval) {
         return Ok(());
     }
@@ -296,238 +238,31 @@ pub(crate) fn allow_copilot_link(home: &Path, folder: &Path) -> std::io::Result<
     kodosi_os::fs::replace_keeping_permissions(&file, &text)
 }
 
-pub(super) fn read_json(file: &Path) -> Option<serde_json::Value> {
-    use std::io::Read as _;
-    const MOST_BYTES: u64 = 1024 * 1024;
-    if !std::fs::metadata(file).ok()?.is_file() {
-        return None;
-    }
-    let mut bytes = Vec::new();
-    std::fs::File::open(file)
-        .ok()?
-        .take(MOST_BYTES + 1)
-        .read_to_end(&mut bytes)
-        .ok()?;
-    if bytes.len() as u64 > MOST_BYTES {
-        return None;
-    }
-    serde_json::from_slice(&bytes).ok()
-}
-
-pub(crate) enum OwnTitle {
-    Command(String),
-    Off,
-}
-
-pub(crate) fn antigravity_title_command(home: &Path) -> Option<OwnTitle> {
-    let settings = home
-        .join(".gemini")
-        .join("antigravity-cli")
-        .join("settings.json");
-    let title = read_json(&settings)?.get("title")?.clone();
-    if title.get("enabled").and_then(serde_json::Value::as_bool) == Some(false) {
-        return Some(OwnTitle::Off);
-    }
-    let command = title.get("command")?.as_str()?.trim();
-    (!command.is_empty()).then(|| OwnTitle::Command(command.to_owned()))
-}
-
-fn antigravity_plugin_paths(home: &Path, notes: &Path) -> (std::path::PathBuf, std::path::PathBuf) {
-    let source = notes.join(ANTIGRAVITY_PLUGIN);
-    let source = kodosi_os::fs::canonicalize(&source).unwrap_or(source);
-    let target = home
-        .join(".gemini")
-        .join("config")
-        .join("plugins")
-        .join(PLUGIN_NAME);
-    (source, target)
-}
-
-#[cfg(not(unix))]
-const ANTIGRAVITY_MARKER: &str = ".kodosi-managed";
-
-#[cfg(not(unix))]
-fn managed_antigravity_dir(target: &Path, source: &Path) -> bool {
-    std::fs::read_to_string(target.join(ANTIGRAVITY_MARKER))
-        .is_ok_and(|owner| owner.trim() == source.to_string_lossy().as_ref())
-}
-
-#[cfg(not(unix))]
-fn sync_tree(source: &Path, target: &Path, keep_marker: bool) -> std::io::Result<()> {
-    for entry in std::fs::read_dir(target)? {
-        let entry = entry?;
-        let name = entry.file_name();
-        if keep_marker && name == ANTIGRAVITY_MARKER {
-            continue;
-        }
-        if !source.join(&name).exists() {
-            let path = entry.path();
-            if entry.file_type()?.is_dir() {
-                std::fs::remove_dir_all(path)?;
-            } else {
-                std::fs::remove_file(path)?;
-            }
-        }
-    }
-    for entry in std::fs::read_dir(source)? {
-        let entry = entry?;
-        let from = entry.path();
-        let to = target.join(entry.file_name());
-        if entry.file_type()?.is_dir() {
-            std::fs::create_dir_all(&to)?;
-            sync_tree(&from, &to, false)?;
-        } else {
-            let bytes = std::fs::read(&from)?;
-            if std::fs::read(&to).ok().as_deref() != Some(bytes.as_slice()) {
-                kodosi_os::fs::write_private(&to, &bytes)?;
-            }
-        }
-    }
-    Ok(())
-}
-
-pub(crate) fn mount_antigravity_plugin(
-    home: &Path,
-    notes: &Path,
-    create_root: bool,
-) -> std::io::Result<()> {
-    let source = notes.join(ANTIGRAVITY_PLUGIN);
-    if !source.join("plugin.json").is_file() {
-        return Ok(());
-    }
-    let gemini = home.join(".gemini");
-    if !create_root && !gemini.is_dir() {
-        return Ok(());
-    }
-    let (source, target) = antigravity_plugin_paths(home, notes);
-    #[cfg(unix)]
-    {
-        match std::fs::symlink_metadata(&target) {
-            Ok(_) => Ok(()),
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                if let Some(parent) = target.parent() {
-                    std::fs::create_dir_all(parent)?;
-                }
-                match std::os::unix::fs::symlink(&source, &target) {
-                    Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => Ok(()),
-                    result => result,
-                }
-            }
-            Err(error) => Err(error),
-        }
-    }
-    #[cfg(not(unix))]
-    {
-        match std::fs::symlink_metadata(&target) {
-            Ok(metadata)
-                if metadata.file_type().is_dir() && managed_antigravity_dir(&target, &source) =>
-            {
-                sync_tree(&source, &target, true)
-            }
-            Ok(_) => Ok(()),
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                if let Some(parent) = target.parent() {
-                    std::fs::create_dir_all(parent)?;
-                }
-                match std::fs::create_dir(&target) {
-                    Ok(()) => {}
-                    Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
-                        return Ok(());
-                    }
-                    Err(error) => return Err(error),
-                }
-                let result = kodosi_os::fs::write_private(
-                    &target.join(ANTIGRAVITY_MARKER),
-                    source.to_string_lossy().as_bytes(),
-                )
-                .and_then(|()| sync_tree(&source, &target, true));
-                if result.is_err() {
-                    drop(std::fs::remove_dir_all(&target));
-                }
-                result
-            }
-            Err(error) => Err(error),
-        }
-    }
-}
-
-pub(crate) fn unmount_antigravity_plugin(home: &Path, notes: &Path) -> std::io::Result<()> {
-    let (source, target) = antigravity_plugin_paths(home, notes);
-    #[cfg(unix)]
-    {
-        match std::fs::symlink_metadata(&target) {
-            Ok(metadata)
-                if metadata.file_type().is_symlink()
-                    && std::fs::read_link(&target).ok().as_deref() == Some(source.as_path()) =>
-            {
-                std::fs::remove_file(&target)
-            }
-            Ok(_) => Ok(()),
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
-            Err(error) => Err(error),
-        }
-    }
-    #[cfg(not(unix))]
-    {
-        match std::fs::symlink_metadata(&target) {
-            Ok(metadata)
-                if metadata.file_type().is_dir() && managed_antigravity_dir(&target, &source) =>
-            {
-                std::fs::remove_dir_all(&target)
-            }
-            Ok(_) => Ok(()),
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
-            Err(error) => Err(error),
-        }
-    }
-}
-
-pub(crate) fn copilot_chat_note(home: &Path) -> Option<crate::text::Text> {
-    let value = read_json(&home.join("settings.json"))?;
-    let extensions = value.get("extensions")?.as_object()?;
-    let disabled_all = extensions
-        .get("enabled")
-        .and_then(serde_json::Value::as_bool)
-        .map_or_else(
-            || {
-                matches!(
-                    extensions.get("mode").and_then(serde_json::Value::as_str),
-                    Some("disabled" | "load_only")
-                )
-            },
-            |enabled| !enabled,
-        );
-    if disabled_all {
-        return Some(crate::text!(
+/// Why the chat of a Copilot CLI with these settings cannot open.
+pub(crate) fn copilot_chat_note(home: &Path) -> Option<Text> {
+    let settings = read_json(&home.join("settings.json"))?;
+    let extensions = &settings["extensions"];
+    let are_off = match extensions["enabled"].as_bool() {
+        Some(enabled) => !enabled,
+        None => matches!(extensions["mode"].as_str(), Some("disabled" | "load_only")),
+    };
+    if are_off {
+        return Some(text!(
             "Copilot CLI has extensions turned off, so it has no chat. Run copilot config extensions.enabled true, then start it again."
         ));
     }
-    let disabled_kodosi = extensions
-        .get("disabledExtensions")
-        .and_then(serde_json::Value::as_array)
-        .is_some_and(|list| {
-            list.iter()
-                .any(|item| item.as_str() == Some(COPILOT_EXTENSION))
-        });
-    disabled_kodosi.then(|| {
-        crate::text!(
+    let disabled = extensions["disabledExtensions"].as_array()?;
+    disabled.contains(&json!(COPILOT_EXTENSION)).then(|| {
+        text!(
             "Copilot CLI turned off Kodosi's extension, so it has no chat. Turn it on in /extensions, then start it again."
         )
     })
 }
 
-pub(super) fn cursor_plugin(notes: &Path) -> Option<String> {
-    let plugin = notes.join(CURSOR_PLUGIN);
-    if !plugin.join(".cursor-plugin").join("plugin.json").is_file() {
-        return None;
-    }
-    plugin.to_str().map(str::to_owned)
-}
-
-pub(super) fn opencode_config(notes: &Path) -> Option<String> {
-    let note = notes.join(NOTE);
-    if !note.is_file() {
-        return None;
-    }
-    Some(serde_json::json!({ "instructions": [note.to_str()?] }).to_string())
+/// The settings of an agent, when they are a file of a usual size.
+pub(super) fn read_json(file: &Path) -> Option<Value> {
+    const MOST_BYTES: usize = 1024 * 1024;
+    let is_file = fs::metadata(file).ok()?.is_file();
+    let read = is_file.then(|| crate::runtime::saver::read_json(file, MOST_BYTES));
+    read?.ok()
 }

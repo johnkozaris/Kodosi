@@ -1,111 +1,50 @@
 #pragma once
 
+#include <QFont>
 #include <QObject>
-#include <QSettings>
 #include <QString>
-#include <QVariantMap>
-
-#include <memory>
 
 namespace kodosi {
 
+class DesktopSettings;
+
+/// How the app looks, from what the person chose and what the system says.
 class AppearanceModel final : public QObject {
     Q_OBJECT
-    Q_PROPERTY(Preference preference READ preference NOTIFY preferenceChanged FINAL)
-    Q_PROPERTY(bool dark READ dark NOTIFY darkChanged FINAL)
-    Q_PROPERTY(bool keepsTerminalsDark READ keepsTerminalsDark NOTIFY terminalLookChanged FINAL)
-    Q_PROPERTY(QString terminalLook READ terminalLook NOTIFY terminalLookChanged FINAL)
-    Q_PROPERTY(bool reduceMotion READ reduceMotion NOTIFY reduceMotionChanged FINAL)
-    Q_PROPERTY(bool systemReducesMotion READ systemReducesMotion NOTIFY reduceMotionChanged FINAL)
-    Q_PROPERTY(bool summaryFirst READ summaryFirst NOTIFY summaryFirstChanged FINAL)
-    Q_PROPERTY(TextSize textSize READ textSize NOTIFY textSizeChanged FINAL)
-    Q_PROPERTY(qreal textScale READ textScale NOTIFY textSizeChanged FINAL)
-    Q_PROPERTY(QString initialsFamily READ initialsFamily NOTIFY initialsFamilyChanged FINAL)
-    Q_PROPERTY(AppFont appFont READ appFont NOTIFY appFontChanged FINAL)
-    Q_PROPERTY(QString fontFamily READ fontFamily NOTIFY appFontChanged FINAL)
-    Q_PROPERTY(QString settingsError READ settingsError NOTIFY settingsErrorChanged FINAL)
+    Q_PROPERTY(bool dark READ dark NOTIFY changed FINAL)
+    Q_PROPERTY(QString terminalLook READ terminalLook NOTIFY changed FINAL)
+    Q_PROPERTY(bool reduceMotion READ reduceMotion NOTIFY changed FINAL)
+    Q_PROPERTY(bool systemReducesMotion READ systemReducesMotion NOTIFY changed FINAL)
+    Q_PROPERTY(qreal textScale READ textScale NOTIFY changed FINAL)
+    Q_PROPERTY(QString fontFamily READ fontFamily NOTIFY changed FINAL)
+    Q_PROPERTY(QString initialsFamily MEMBER m_initialsFamily CONSTANT FINAL)
 
 public:
-    enum class Preference {
-        System = 0,
-        Light = 1,
-        Dark = 2,
-    };
-    Q_ENUM(Preference)
+    explicit AppearanceModel(DesktopSettings& settings);
 
-    enum class TextSize {
-        Small = 0,
-        Normal = 1,
-        Large = 2,
-        Larger = 3,
-    };
-    Q_ENUM(TextSize)
-
-    enum class AppFont {
-        SystemFont = 0,
-        KodosiFont = 1,
-    };
-    Q_ENUM(AppFont)
-
-    explicit AppearanceModel(std::unique_ptr<QSettings> settings, QObject* parent = nullptr);
-
-    [[nodiscard]] Preference preference() const noexcept { return m_preference; }
-    [[nodiscard]] bool dark() const noexcept { return m_dark; }
-    [[nodiscard]] bool keepsTerminalsDark() const noexcept { return m_keepsTerminalsDark; }
+    [[nodiscard]] bool dark() const;
     [[nodiscard]] QString terminalLook() const;
-    [[nodiscard]] bool reduceMotion() const noexcept;
-    [[nodiscard]] bool systemReducesMotion() const noexcept { return m_systemReducesMotion; }
-    [[nodiscard]] bool summaryFirst() const noexcept { return m_summaryFirst; }
-    [[nodiscard]] TextSize textSize() const noexcept { return m_textSize; }
-    [[nodiscard]] qreal textScale() const noexcept;
-    [[nodiscard]] QString initialsFamily() const { return m_initialsFamily; }
-    void setInitialsFamily(const QString& family);
-    [[nodiscard]] AppFont appFont() const noexcept { return m_appFont; }
+    [[nodiscard]] bool reduceMotion() const;
+    [[nodiscard]] bool systemReducesMotion() const;
+    [[nodiscard]] qreal textScale() const;
     [[nodiscard]] QString fontFamily() const;
-    void setFontFamilies(const QString& system, const QString& kodosi);
-    [[nodiscard]] QString settingsError() const { return m_settingsError; }
 
-    Q_INVOKABLE [[nodiscard]] bool setPreference(int preference);
-    Q_INVOKABLE [[nodiscard]] bool setKeepsTerminalsDark(bool enabled);
-    Q_INVOKABLE [[nodiscard]] bool setReducesMotion(bool enabled);
-    Q_INVOKABLE [[nodiscard]] bool setSummaryFirst(bool enabled);
-    Q_INVOKABLE [[nodiscard]] bool setTextSize(int size);
-    Q_INVOKABLE [[nodiscard]] bool setAppFont(int font);
+    /// A number between 0 and the count that is the same for a key on every computer.
     Q_INVOKABLE [[nodiscard]] static int stableIndex(const QString& key, int count);
     Q_INVOKABLE [[nodiscard]] static int stableBits(const QString& key);
 
+    static QString loadFont(const QString& path);
+
 signals:
-    void preferenceChanged();
-    void darkChanged();
-    void terminalLookChanged();
-    void reduceMotionChanged();
-    void summaryFirstChanged();
-    void textSizeChanged();
-    void initialsFamilyChanged();
-    void appFontChanged();
-    void settingsErrorChanged();
+    void changed();
 
 private:
-    std::unique_ptr<QSettings> m_settings;
-    Preference m_preference = Preference::Dark;
-    bool m_dark = false;
-    bool m_keepsTerminalsDark = false;
-    bool m_systemReducesMotion = false;
-    bool m_reducesMotion = false;
-    bool m_summaryFirst = false;
-    TextSize m_textSize = TextSize::Normal;
+    DesktopSettings& m_settings;
+    const QFont m_systemFont;
+    const QString m_kodosiFamily;
     QString m_initialsFamily;
-    AppFont m_appFont = AppFont::SystemFont;
-    QString m_systemFamily;
-    QString m_kodosiFamily;
-    QString m_settingsError;
 
-    [[nodiscard]] bool store(const QString& key, const QVariant& value);
-    [[nodiscard]] bool persist(Preference preference);
-    void applyPreference();
-    void updateDark(Qt::ColorScheme scheme);
-    void updateMotion(bool system, bool chosen);
-    void setError(QString error);
+    void follow();
 };
 
 }

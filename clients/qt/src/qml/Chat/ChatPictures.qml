@@ -87,7 +87,6 @@ Flow {
             focusGap: 2
             focusInk: root.look.accentStrong
             focusPolicy: opens ? Qt.TabFocus : Qt.NoFocus
-            objectName: (root.preview ? "chat.preview." : "chat.picture.") + modelData.id
             Accessible.role: opens ? Accessible.Button : Accessible.Graphic
             Accessible.name: more ? qsTranslate("ChatPictureViewer", "Next picture") + " " + count.text
                 : modelData.text || qsTr("Picture")

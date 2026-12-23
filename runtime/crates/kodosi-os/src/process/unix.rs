@@ -65,63 +65,51 @@ pub(super) fn find_executables<'a>(
     })
 }
 
-pub(super) fn default_shell() -> PathBuf {
+pub fn default_shell() -> PathBuf {
     std::env::var_os("SHELL")
         .filter(|shell| Path::new(shell).is_absolute())
         .map_or_else(|| PathBuf::from("/bin/sh"), PathBuf::from)
 }
 
 #[cfg(target_os = "linux")]
-pub(super) fn session_environment() -> Option<Vec<(OsString, OsString)>> {
-    use zbus::{
-        Proxy,
-        proxy::{Builder, CacheProperties},
-    };
-
-    let variables: Vec<String> = crate::bus::ask_session(async |connection| {
-        let manager: Proxy<'_> = Builder::new(connection)
-            .destination("org.freedesktop.systemd1")
-            .path("/org/freedesktop/systemd1")
-            .interface("org.freedesktop.systemd1.Manager")
-            .cache_properties(CacheProperties::No)
-            .build()
-            .await
-            .ok()?;
-        manager.get_property("Environment").await.ok()
+pub fn session_environment() -> Option<Vec<(OsString, OsString)>> {
+    const SYSTEMD: (&str, &str, &str) = (
+        "org.freedesktop.systemd1",
+        "/org/freedesktop/systemd1",
+        "org.freedesktop.systemd1.Manager",
+    );
+    let variables: Vec<String> = crate::bus::ask_session(async |bus| {
+        crate::bus::property(bus, SYSTEMD, "Environment").await
     })?;
-    Some(
-        variables
-            .iter()
-            .filter_map(|variable| variable.split_once('='))
-            .map(|(name, value)| (name.into(), value.into()))
-            .collect(),
-    )
+    let named = variables.iter().filter_map(|own| own.split_once('='));
+    let named = named.map(|(name, value)| (name.into(), value.into()));
+    Some(named.collect())
 }
 
 #[cfg(not(target_os = "linux"))]
-pub(super) const fn session_environment() -> Option<Vec<(OsString, OsString)>> {
+pub const fn session_environment() -> Option<Vec<(OsString, OsString)>> {
     None
 }
 
-pub(super) struct EndRequest(tokio::signal::unix::Signal);
+pub struct EndRequest(tokio::signal::unix::Signal);
 
 impl EndRequest {
-    pub(super) fn new() -> std::io::Result<Self> {
+    pub fn new() -> std::io::Result<Self> {
         tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()).map(Self)
     }
 
-    pub(super) async fn received(&mut self) {
+    pub async fn received(&mut self) {
         self.0.recv().await;
     }
 }
 
-pub(super) fn detach(command: &mut std::process::Command) {
+pub fn detach(command: &mut std::process::Command) {
     use std::os::unix::process::CommandExt as _;
     command.process_group(0);
 }
 
 #[allow(unsafe_code)]
-pub(super) fn without_terminal(command: &mut std::process::Command) {
+pub fn without_terminal(command: &mut std::process::Command) {
     use std::os::unix::process::CommandExt as _;
     unsafe {
         command.pre_exec(|| rustix::process::setsid().map(drop).map_err(Into::into));
@@ -130,7 +118,7 @@ pub(super) fn without_terminal(command: &mut std::process::Command) {
 }
 
 #[allow(unsafe_code)]
-pub(super) fn with_default_signals(command: &mut std::process::Command) {
+pub fn with_default_signals(command: &mut std::process::Command) {
     use nix::sys::signal::{SaFlags, SigAction, SigHandler, SigSet, Signal, sigaction};
     use std::os::unix::process::CommandExt as _;
     unsafe {
@@ -148,25 +136,25 @@ pub(super) fn with_default_signals(command: &mut std::process::Command) {
 }
 
 #[allow(unsafe_code)]
-pub(super) fn reset_signals() {
+pub fn reset_signals() {
     use nix::sys::signal::{SigHandler, SigSet, Signal, signal};
     let _ = SigSet::empty().thread_set_mask();
     let _ = unsafe { signal(Signal::SIGPIPE, SigHandler::SigIgn) };
 }
 
-pub(super) struct Group(u32);
+pub struct Group(u32);
 
 impl Group {
-    pub(super) const fn of(pid: u32) -> std::io::Result<Self> {
+    pub const fn of(pid: u32) -> std::io::Result<Self> {
         Ok(Self(pid))
     }
 
-    pub(super) fn end(&self, force: bool) {
+    pub fn end(&self, force: bool) {
         end_group(self.0, force);
     }
 }
 
-pub(super) fn end_group(leader: u32, force: bool) {
+pub fn end_group(leader: u32, force: bool) {
     let Some(leader) = i32::try_from(leader)
         .ok()
         .and_then(rustix::process::Pid::from_raw)
@@ -181,7 +169,7 @@ pub(super) fn end_group(leader: u32, force: bool) {
     let _ = rustix::process::kill_process_group(leader, signal);
 }
 
-pub(super) fn is_running(pid: u32) -> bool {
+pub fn is_running(pid: u32) -> bool {
     let Some(pid) = i32::try_from(pid)
         .ok()
         .and_then(rustix::process::Pid::from_raw)
@@ -192,17 +180,13 @@ pub(super) fn is_running(pid: u32) -> bool {
 }
 
 pub(super) fn computer_name() -> Option<String> {
-    let (program, arguments): (&str, &[&str]) = if cfg!(target_os = "macos") {
-        ("/usr/sbin/scutil", &["--get", "ComputerName"])
-    } else {
-        ("hostname", &[])
-    };
-    let output = std::process::Command::new(program)
-        .args(arguments)
-        .output()
-        .ok()
-        .filter(|output| output.status.success())?;
-    String::from_utf8(output.stdout).ok()
+    if !cfg!(target_os = "macos") {
+        return host_name();
+    }
+    let mut asked = std::process::Command::new("/usr/sbin/scutil");
+    let output = asked.args(["--get", "ComputerName"]).output().ok()?;
+    let said = output.status.success().then_some(output.stdout)?;
+    String::from_utf8(said).ok()
 }
 
 pub(super) fn host_name() -> Option<String> {
@@ -213,7 +197,7 @@ pub(super) fn host_name() -> Option<String> {
         .map(str::to_owned)
 }
 
-pub(super) const fn allow_foreground(_pid: u32) {}
+pub const fn allow_foreground(_pid: u32) {}
 
 #[cfg(test)]
 mod tests {

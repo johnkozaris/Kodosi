@@ -11,8 +11,6 @@ struct SessionsEmpty: View {
             """,
         ) {
             SessionsArt()
-        } actions: {
-            EmptyView()
         }
         .accessibilityIdentifier("terminals.empty")
     }

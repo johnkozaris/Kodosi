@@ -44,11 +44,7 @@ struct SidebarMenu: View {
         .kodosiPopover(isPresented: $open, arrowEdge: .top, alignment: alignment) {
             SidebarMenuList { signingOut = true }
         }
-        .confirmationDialog("Sign out?", isPresented: $signingOut, titleVisibility: .visible) {
-            Button("Sign out", role: .destructive) { deps.account.signOut() }
-        } message: {
-            Text("Sharing ends. Sessions on this Mac keep running.")
-        }
+        .asksToSignOut($signingOut)
     }
 
     @ContentBuilder
@@ -95,20 +91,16 @@ private struct SidebarMenuList: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
-            PanelMenuRow(Text("Machines"), icon: .symbol(.machines), identifier: "sidebar.machines") {
-                deps.workbench.showMachines()
-            }
-            .closesFlyout($usage)
-            if let session = takeoverSession {
-                TakeoverKey(DesktopTools(session, store: deps.canvas), inMenu: true)
-                    .closesFlyout($usage)
-            }
-            if deps.notes.notebook != nil {
-                PanelMenuRow(Text("Notes"), icon: .symbol(.notes), identifier: "sidebar.notes") {
-                    deps.openNotes()
+            Group {
+                PanelMenuRow(Text("Machines"), icon: .machines, identifier: "sidebar.machines") { deps.workbench.showMachines() }
+                if let session = takeoverSession {
+                    TakeoverKey(DesktopTools(session, store: deps.canvas), inMenu: true)
                 }
-                .closesFlyout($usage)
+                if deps.notes.notebook != nil {
+                    PanelMenuRow(Text("Notes"), icon: .notes, identifier: "sidebar.notes") { deps.openNotes() }
+                }
             }
+            .onHover(perform: closeUsage)
             if !deps.launcher.usageAccounts.isEmpty {
                 UsageMenuRow(launcher: deps.launcher, open: $usage)
                     .task(id: deps.launcher.usageSourceID) { await deps.launcher.refreshUsage() }
@@ -117,38 +109,26 @@ private struct SidebarMenuList: View {
                     }
                     .transition(.opacity)
             }
-            PanelMenuRow(Text("Friends"), icon: .symbol(.friends), identifier: "header.people") {
-                deps.workbench.section = .people
-            } trailing: {
-                if !deps.people.incoming.isEmpty {
-                    CountBadge(count: deps.people.incoming.count)
+            Group {
+                PanelMenuRow(Text("Friends"), icon: .friends, identifier: "header.people") {
+                    deps.workbench.section = .people
+                } trailing: {
+                    if !deps.people.incoming.isEmpty {
+                        CountBadge(count: deps.people.incoming.count)
+                    }
+                }
+                PanelMenuRow(Text("Resume a conversation"), icon: .history, identifier: "sidebar.resume") { deps.workbench.overlay = .history }
+                PanelMenuDivider()
+                PanelMenuRow(Text("Settings"), icon: .settings, identifier: "header.settings") { deps.workbench.section = .settings }
+                PanelMenuRow(Text("About Kodosi"), icon: .about, identifier: "sidebar.about") { NSApp.orderFrontStandardAboutPanel(nil) }
+                PanelMenuRow(Text(verbatim: deps.updater.actionTitle), icon: .download, identifier: "sidebar.updates") { deps.updater.restart() }
+                    .disabled(!deps.updater.canAct)
+                if deps.account.userId != nil {
+                    PanelMenuDivider()
+                    PanelMenuRow(Text("Sign out…"), icon: .leave, identifier: "sidebar.signOut", action: signOut)
                 }
             }
-            .closesFlyout($usage)
-            PanelMenuRow(Text("Resume a conversation"), icon: .symbol(.history), identifier: "sidebar.resume") {
-                deps.workbench.overlay = .history
-            }
-            .closesFlyout($usage)
-            PanelMenuDivider()
-            PanelMenuRow(Text("Settings"), icon: .symbol(.settings), identifier: "header.settings") {
-                deps.workbench.section = .settings
-            }
-            .closesFlyout($usage)
-            PanelMenuRow(Text("About Kodosi"), icon: .symbol(.about), identifier: "sidebar.about") {
-                NSApp.orderFrontStandardAboutPanel(nil)
-            }
-            .closesFlyout($usage)
-            PanelMenuRow(Text(verbatim: deps.updater.actionTitle), icon: .symbol(.download), identifier: "sidebar.updates") {
-                deps.updater.restart()
-            }
-            .disabled(!deps.updater.canAct)
-            .closesFlyout($usage)
-            if deps.account.userId != nil {
-                PanelMenuDivider()
-                PanelMenuRow(Text("Sign out…"), icon: .symbol(.leave), identifier: "sidebar.signOut",
-                             action: signOut)
-                    .closesFlyout($usage)
-            }
+            .onHover(perform: closeUsage)
         }
         .padding(6)
         .panelMenuWidth(224)
@@ -156,13 +136,13 @@ private struct SidebarMenuList: View {
         .animation(theme.motion.fade, value: deps.launcher.usageAccounts.isEmpty)
     }
 
+    private func closeUsage(_ inside: Bool) {
+        if inside { usage = false }
+    }
+
     private func start(_ info: AgentInfo, _ account: AgentAccount) {
         close()
-        deps.workbench.launcherDraft.select(nil)
-        if deps.settings.lastComputer != nil {
-            deps.settings.lastComputer = nil
-            deps.settings.save()
-        }
+        deps.newSession.choose(.here)
         var pick = deps.launcher.choice.pick(info.agent)
         pick.account = account.name
         deps.launcher.choose(.tab(info.agent))
@@ -178,14 +158,6 @@ private extension View {
             tip("Menu")
         } else {
             self
-        }
-    }
-
-    func closesFlyout(_ flyout: Binding<Bool>) -> some View {
-        onHover { inside in
-            if inside {
-                flyout.wrappedValue = false
-            }
         }
     }
 }

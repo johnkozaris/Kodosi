@@ -1,19 +1,16 @@
 #include "presentation/ProviderFilesModel.hpp"
 
+using namespace Qt::StringLiterals;
+
 namespace kodosi {
 void ProviderFilesModel::inspect(const QString& provider, const QString& directory)
 {
     m_installation.clear();
-    request(QStringLiteral("provider.inspect"), provider, directory, {}, [this, provider](const QJsonObject& result) {
-        if (result.value(QStringLiteral("provider")).toString() != provider
-            || !result.value(QStringLiteral("files")).isArray()) {
-            m_error = tr("The provider returned an unexpected response.");
-            return;
-        }
+    emit installationChanged();
+    request("provider.inspect"_L1, provider, directory, {}, [this](const QJsonObject& result) {
         m_installation = result.toVariantMap();
         emit installationChanged();
     });
-    emit installationChanged();
 }
 
 void ProviderFilesModel::reset()

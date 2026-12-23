@@ -7,7 +7,6 @@ import QtQuick.Controls.Basic
 Item {
     id: root
 
-    required property string identifier
     required property bool ready
     property Look look: KodosiTheme.look
     property bool busy: false
@@ -36,7 +35,6 @@ Item {
         radius: KodosiTheme.radiusMd
         focusGap: 2
         focusInk: root.look.accentStrong
-        objectName: root.identifier + (stopping ? ".stop" : ".send")
         Accessible.ignored: !current
         Accessible.name: stopping ? qsTranslate("StopKey", "Stop") : root.sendLabel
 

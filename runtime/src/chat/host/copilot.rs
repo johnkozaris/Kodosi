@@ -5,52 +5,48 @@ use std::collections::{HashMap, VecDeque};
 use serde_json::{Value, json};
 
 use super::{
-    AskAlways, AskBody, ChatAnswer, ChatBody, ChatCommand, ChatContext, ChatControl, ChatCredits,
-    ChatFacts, ChatGiven, ChatMode, ChatNote, ChatNow, ChatPerson, ChatStep, ChatTask, ChatTool,
-    MOST_OUTPUT, MOST_STEPS, MOST_TARGET, MOST_TEXT, PlanChoice, TaskState, ToolDetail, ToolKind,
-    ToolState, TurnEnd,
+    AskAlways, AskBody, ChatAnswer, ChatBody, ChatContext, ChatCredits, ChatFacts, ChatGiven,
+    ChatMode, ChatNote, ChatNow, ChatPerson, ChatTool, MOST_OUTPUT, MOST_STEPS, MOST_TARGET,
+    MOST_TEXT, PlanChoice, ToolDetail, ToolKind, ToolState, TurnEnd,
     agent::{
-        Agent, Places, Route, Stop, answer, failed_note, is_command, list, mcp, mcp_text,
-        native_command, person, pictured, plan_command, reasoning, refusal_words, remember,
-        retract, show_state, sources, stop_open, text, words, writing,
+        Agent, Items, Route, answer, failed_note, is_command, list, mcp, mcp_text, native_command,
+        number, offered, pictured, plan_command, reasoning, sources, tasks, text, words, writing,
     },
-    asked::Asked,
+    asks::{Ask, Reply},
     diff,
     form::Form,
     pictures,
-    state::{Chat, ends_of, start_of},
+    places::Places,
+    state::{Chat, Doing, ends_of, start_of},
 };
 use tools::{DRAWS, change, described, is_picture, saved_pictures};
 
 pub(crate) const HISTORY: &str = include_str!("../../../links/copilot-history.mjs");
 pub(crate) const EXTENSION: &str = include_str!("../../../links/copilot.mjs");
 const MOST_HELPERS: usize = 256;
-const MOST_SAID: usize = 400;
-const MOST_FIELDS: usize = 8;
+const MOST_REQUESTS: usize = 8;
 const MOST_CHANGES: usize = 16;
 
 #[derive(Default)]
 pub(super) struct Copilot {
-    linked: bool,
     session: Option<String>,
     restoring: bool,
     history_at: u64,
-    senders: VecDeque<(String, ChatPerson)>,
+    /// Who wrote the messages of a conversation that is shown again.
+    senders: HashMap<String, ChatPerson>,
     stopping: bool,
     turn: Option<Turn>,
     compacting: Option<String>,
-    items: HashMap<String, String>,
-    people: HashMap<String, String>,
-    picture_rows: HashMap<String, String>,
-    thoughts: HashMap<String, String>,
+    items: Items,
+    people: Items,
+    picture_rows: Items,
+    thoughts: Items,
     helpers: HashMap<String, Helper>,
-    asked: Asked<Ask>,
-    named: VecDeque<(String, String)>,
+    /// The requests of forms and plans, each with the call that waits for it.
+    requests: VecDeque<(String, String)>,
     handed: Option<Handed>,
     sent: u64,
     now: Option<ChatNow>,
-    held: bool,
-    said: Option<(String, Option<ChatPerson>)>,
     planning: bool,
     permissions: Option<ChatMode>,
     tier: Option<String>,
@@ -74,44 +70,10 @@ struct Helper {
     calls: Vec<(String, ChatTool)>,
 }
 
-struct Ask {
-    call: String,
-    kind: AskKind,
-    request: Option<String>,
-}
-
-impl Ask {
-    fn outcome(&self, decision: &Value) -> (ToolState, Vec<String>) {
-        if text(decision, "kind") == "reject"
-            || decision.get("approved").and_then(Value::as_bool) == Some(false)
-            || matches!(text(decision, "action"), "decline" | "cancel")
-        {
-            return (ToolState::Denied, Vec::new());
-        }
-        let given = match &self.kind {
-            AskKind::Form(form) => form.labels(&decision["content"]),
-            _ => Vec::new(),
-        };
-        (ToolState::Running, given)
-    }
-}
-
-enum AskKind {
-    Permission {
-        commands: Vec<String>,
-        by_helper: bool,
-    },
-    Form(Form),
-    Plan {
-        actions: Vec<(PlanChoice, String)>,
-    },
-}
-
 struct Handed {
     n: u64,
     queued: String,
     text: String,
-    by: Option<ChatPerson>,
     into_turn: bool,
     expects_echo: bool,
     uncertain: bool,
@@ -120,75 +82,52 @@ struct Handed {
 impl Copilot {
     pub(super) const NAME: &'static str = "copilot";
 
-    fn show(&self, chat: &mut Chat) {
-        chat.count_background_commands();
-        let now = if self.compacting.is_some() {
-            Some(ChatNow::Compacting)
-        } else {
-            self.now.clone()
-        };
-        show_state(
-            chat,
-            self.linked,
-            self.turn.is_some() || self.compacting.is_some(),
-            now,
-        );
-    }
-
-    fn hello(&mut self, chat: &mut Chat, event: &Value) -> Vec<String> {
+    fn hello(&mut self, chat: &mut Chat, event: &Value) {
         let session = words(event, "session");
-        if let Some(handed) = self.handed.take() {
-            chat.return_unconfirmed(&handed.queued);
-        }
-        if session.is_none() || session != self.session {
-            chat.return_pending();
-        }
-        let closed = chat.close_asks(|_| true);
-        chat.reset();
+        let same = session.is_some() && session == self.session;
         *self = Self {
-            linked: true,
             session,
             planning: text(event, "mode") == "plan",
             permissions: permissions(text(event, "permissions")),
             tier: words(event, "contextTier"),
             ..Self::default()
         };
-        chat.change_facts(|facts| {
-            *facts = ChatFacts {
-                agent: Some(Self::NAME.to_owned()),
-                draft_key: self
-                    .session
-                    .as_deref()
-                    .and_then(|id| super::draft_key(Self::NAME, id)),
-                model: words(event, "model"),
-                effort: words(event, "effort"),
-                mode: self.mode(),
-                folder: words(event, "cwd"),
-                context: context(&event["context"]),
-                ..ChatFacts::default()
-            };
-        });
+        let facts = ChatFacts {
+            agent: Some(Self::NAME.to_owned()),
+            draft_key: super::draft_key(Self::NAME, self.session.as_deref()),
+            model: words(event, "model"),
+            effort: words(event, "effort"),
+            mode: self.mode(),
+            folder: words(event, "cwd"),
+            context: context(&event["context"]),
+            ..ChatFacts::default()
+        };
+        chat.greeted(same, facts);
         chat.set_commands(["compact", "plan"].map(native_command));
-        closed
     }
 
-    fn rewind(&mut self, chat: &mut Chat) -> Vec<String> {
-        chat.return_pending();
-        let closed = chat.close_asks(|_| true);
-        chat.reset();
-        chat.change_facts(|facts| facts.context = None);
+    /// The conversation is shown again from its start.
+    fn rewind(&mut self, chat: &mut Chat) {
+        let senders = self.people.iter().filter_map(|(id, item)| {
+            let Some(ChatBody::Person { by: Some(by), .. }) = chat.body(item) else {
+                return None;
+            };
+            Some((id.clone(), by.clone()))
+        });
         *self = Self {
-            linked: true,
+            senders: senders.collect(),
             restoring: true,
             session: self.session.take(),
             planning: self.planning,
             permissions: self.permissions,
             tier: self.tier.take(),
             sent: self.sent,
-            senders: std::mem::take(&mut self.senders),
             ..Self::default()
         };
-        closed
+        chat.linked = true;
+        chat.return_messages();
+        chat.reset();
+        chat.change_facts(|facts| facts.context = None);
     }
 
     const fn mode(&self) -> Option<ChatMode> {
@@ -211,10 +150,7 @@ impl Copilot {
             ) {
                 continue;
             }
-            let at = earlier
-                .get("at")
-                .and_then(Value::as_u64)
-                .unwrap_or_default();
+            let at = number(earlier, "at");
             // The journal can omit idle events. A fresh request ends the
             // previous turn at its last activity. A steer stays in that turn.
             if text(earlier, "type") == "user.message"
@@ -233,32 +169,30 @@ impl Copilot {
         }
     }
 
-    fn event(&mut self, chat: &mut Chat, event: &Value, at: u64) -> Vec<String> {
-        let data = event.get("data").unwrap_or(&Value::Null);
+    fn event(&mut self, chat: &mut Chat, event: &Value, at: u64) {
+        let data = &event["data"];
         let helper = text(event, "agent");
         match text(event, "type") {
-            "permission.completed" => return self.decided(chat, data),
+            "permission.completed" => self.decided(chat, data),
             "elicitation.requested" => {
-                self.named(text(data, "toolCallId"), text(data, "requestId"));
+                self.waits_for(text(data, "requestId"), text(data, "toolCallId"));
             }
-            "elicitation.completed" | "exit_plan_mode.completed" => {
-                return self.settled(chat, data);
-            }
+            "elicitation.completed" | "exit_plan_mode.completed" => self.settled(chat, data),
             _ if !helper.is_empty() => {
                 self.helper_event(chat, helper, event);
                 if matches!(
                     text(event, "type"),
                     "subagent.completed" | "subagent.failed" | "tool.execution_complete"
                 ) {
-                    return self.close_finished(chat, None);
+                    self.close_finished(chat, None);
                 }
             }
             "user.message" => {
                 // A history event can be redelivered after the extension hands
                 // over to live input. Identical words with a fresh ID are new.
                 let id = text(event, "id");
-                if self.people.contains_key(id) {
-                    return Vec::new();
+                if self.people.knows(id) {
+                    return;
                 }
                 self.turn.get_or_insert_with(|| Turn {
                     began: at,
@@ -298,9 +232,7 @@ impl Copilot {
                     self.compacting = None;
                     if text(data, "trigger") == "manual" {
                         let note = if data["success"] == true {
-                            ChatBody::Note {
-                                note: ChatNote::Compacted,
-                            }
+                            ChatNote::Compacted.into()
                         } else {
                             failed_note(text(data, "error"), "/compact")
                         };
@@ -308,34 +240,22 @@ impl Copilot {
                     }
                 }
             }
-            "assistant.message_start" if !self.items.contains_key(text(data, "messageId")) => {
+            "assistant.message_start" if !self.items.knows(text(data, "messageId")) => {
                 self.now = Some(ChatNow::Writing);
             }
             "assistant.reasoning_delta" => self.thought(chat, data, at, false),
             "assistant.reasoning" => self.thought(chat, data, at, true),
             "assistant.message_delta" => {
-                let id = text(data, "messageId");
-                let more = text(data, "deltaContent");
-                match self.items.get(id) {
-                    Some(item)
-                        if matches!(chat.body(item), Some(ChatBody::Text { live: true, .. })) =>
-                    {
-                        chat.write(item, more)
-                    }
-                    Some(_) => return Vec::new(),
-                    None if !id.is_empty() && !more.is_empty() => {
-                        let item = chat.push(at, answer(more, true));
-                        remember(&mut self.items, chat, id, item);
-                    }
-                    None => {}
+                let (id, more) = (text(data, "messageId"), text(data, "deltaContent"));
+                if !more.is_empty() && self.items.grow(chat, id, at, more, answer) {
+                    self.now = Some(ChatNow::Writing);
                 }
-                self.now = Some(ChatNow::Writing);
             }
             "assistant.message" => self.message(chat, data, at),
             "tool.execution_start" => self.tool(chat, data, at),
             "tool.shell_output" => {
                 if let Some(item) = self.items.get(text(data, "toolCallId")) {
-                    chat.write_tool(item, ToolKind::Command, text(data, "text"));
+                    chat.grow(item, text(data, "text"));
                 }
             }
             "tool.execution_progress" => {
@@ -343,7 +263,7 @@ impl Copilot {
                     chat.mcp_progress(item, text(data, "progressMessage"));
                 }
             }
-            "tool.execution_complete" => return self.complete(chat, data, at),
+            "tool.execution_complete" => self.complete(chat, data, at),
             "session.usage_info" => {
                 chat.change_facts(|facts| facts.context = context(data));
             }
@@ -401,11 +321,10 @@ impl Copilot {
                 if let Some(turn) = &mut self.turn {
                     turn.stopped |= data["aborted"] == true;
                 }
-                return self.end_turn(chat, at, idle == "assistant.idle");
+                self.end_turn(chat, at, idle == "assistant.idle");
             }
             _ => {}
         }
-        Vec::new()
     }
 
     fn current(&self, data: &Value) -> bool {
@@ -434,12 +353,7 @@ impl Copilot {
             return;
         }
         let tool = ChatTool::new("web_search", ToolKind::Web, state);
-        let item = chat.push(
-            at,
-            ChatBody::Tool {
-                tool: Box::new(tool),
-            },
-        );
+        let item = chat.push(at, tool);
         if state == ToolState::Running {
             self.now = Some(ChatNow::Tool { item: item.clone() });
         }
@@ -450,9 +364,7 @@ impl Copilot {
         if matches!(now, Some(ChatNow::Tool { item: shown }) if shown == item) {
             *now = None;
         }
-        if chat.tool(item).is_some_and(|tool| tool.state.is_open()) {
-            chat.change_tool(item, |tool| tool.state = state);
-        }
+        chat.go_on(item, state);
     }
 
     fn end_searches(&mut self, chat: &mut Chat) {
@@ -466,10 +378,10 @@ impl Copilot {
     fn retrying(&mut self, chat: &mut Chat, data: &Value) {
         self.end_searches(chat);
         for id in list(data, "discardedMessageIds").filter_map(Value::as_str) {
-            retract(&mut self.items, chat, id);
+            self.items.retract(chat, id);
         }
         for id in list(data, "discardedReasoningIds").filter_map(Value::as_str) {
-            retract(&mut self.thoughts, chat, id);
+            self.thoughts.retract(chat, id);
         }
         self.now = Some(ChatNow::Retrying);
     }
@@ -536,41 +448,29 @@ impl Copilot {
                 } else {
                     return;
                 }
-                chat.change_tool(&helper.item, |tool| {
-                    if let Some(ToolDetail::Agent { steps, doing, .. }) = &mut tool.detail {
-                        *steps = steps.saturating_add(u32::from(started));
-                        *doing = helper.calls.last().map(|(_, next)| ChatStep {
-                            kind: next.kind,
-                            target: next.target.clone(),
-                        });
-                    }
+                chat.change_helper(&helper.item, |steps, doing, _| {
+                    *steps = steps.saturating_add(u32::from(started));
+                    *doing = helper.calls.last().map(|(_, next)| next.doing());
                 });
             }
             "assistant.message" => {
                 let content = text(data, "content");
                 if !content.is_empty() {
-                    chat.change_tool(&helper.item, |tool| {
-                        if let Some(ToolDetail::Agent { said, .. }) = &mut tool.detail {
-                            start_of(content, MOST_SAID).clone_into(said);
-                        }
+                    chat.change_helper(&helper.item, |_, _, said| {
+                        start_of(content, MOST_TARGET).clone_into(said);
                     });
                 }
             }
             "subagent.completed" | "subagent.failed" if call.is_empty() || call == helper.call => {
-                chat.change_tool(&helper.item, |tool| {
-                    if tool.state.is_open() {
-                        tool.state = if data["cancelled"] == true {
-                            ToolState::Stopped
-                        } else if kind == "subagent.failed" {
-                            ToolState::Failed
-                        } else {
-                            ToolState::Done
-                        };
-                    }
-                    if let Some(ToolDetail::Agent { doing, .. }) = &mut tool.detail {
-                        *doing = None;
-                    }
-                });
+                let state = if data["cancelled"] == true {
+                    ToolState::Stopped
+                } else if kind == "subagent.failed" {
+                    ToolState::Failed
+                } else {
+                    ToolState::Done
+                };
+                chat.go_on(&helper.item, state);
+                chat.change_helper(&helper.item, |_, doing, _| *doing = None);
                 self.helpers.remove(id);
             }
             _ => {}
@@ -581,47 +481,19 @@ impl Copilot {
         let said = text(data, "content");
         let pictures = list(data, "attachments")
             .filter(|attached| is_picture(attached))
-            .map(|attached| {
-                pictures::of(attached)
-                    .filter(|got| !got.name.is_empty())
-                    .unwrap_or_else(|| pictures::named(text(attached, "path")))
-            })
+            .map(pictures::sent)
             .collect::<Vec<_>>();
         if said.is_empty() && pictures.is_empty() {
             return;
         }
         let row = if let Some(handed) = self.handed.take_if(|handed| handed.text == said) {
-            if let Some(author) = &handed.by
-                && !id.is_empty()
-                && id.len() <= MOST_TARGET
-            {
-                if self.senders.len() == super::MOST_DIALOGUE {
-                    self.senders.pop_front();
-                }
-                self.senders.push_back((id.to_owned(), author.clone()));
-            }
-            chat.read_queued(
-                handed.queued.clone(),
-                at,
-                pictured(said, handed.by, pictures),
-            );
+            chat.read(&handed.queued, at, |by| pictured(said, by, pictures));
             handed.queued
         } else {
-            self.held = false;
-            let by = if self.restoring {
-                self.senders
-                    .iter()
-                    .rev()
-                    .find(|(event, _)| event == id)
-                    .map(|(_, by)| by.clone())
-            } else {
-                None
-            };
-            chat.push(at, pictured(said, by, pictures))
+            chat.queue.rests = false;
+            chat.push(at, pictured(said, self.senders.remove(id), pictures))
         };
-        if !id.is_empty() && id.len() <= MOST_TARGET {
-            remember(&mut self.people, chat, id, row);
-        }
+        self.people.remember(chat, id, row);
     }
 
     fn message(&mut self, chat: &mut Chat, data: &Value, at: u64) {
@@ -640,10 +512,9 @@ impl Copilot {
                 chat.finish_text(item);
             }
         } else if empty {
-            retract(&mut self.items, chat, id);
+            self.items.retract(chat, id);
         } else {
-            let item = chat.push(at, answer(said, false));
-            remember(&mut self.items, chat, id, item);
+            self.items.show(chat, id, at, answer(said, false));
         }
         if let Some(item) = self.items.get(id) {
             chat.set_sources(item, at, sources(list(data, "sources")));
@@ -655,53 +526,32 @@ impl Copilot {
 
     fn thought(&mut self, chat: &mut Chat, data: &Value, at: u64, done: bool) {
         let id = text(data, "reasoningId");
-        if id.is_empty() || id.len() > MOST_TARGET {
+        if done {
+            let whole = text(data, "content");
+            self.thoughts.finish(chat, id, at, whole, reasoning);
+            self.now.take_if(|now| *now == ChatNow::Thinking);
             return;
         }
-        let shown = text(data, if done { "content" } else { "deltaContent" });
-        match self.thoughts.get(id) {
-            Some(item) if done && shown.is_empty() => chat.finish_text(item),
-            Some(item) if done => chat.put(item, reasoning(shown, false)),
-            Some(item)
-                if matches!(
-                    chat.body(item),
-                    Some(ChatBody::Reasoning { live: true, .. })
-                ) =>
-            {
-                chat.write(item, shown)
-            }
-            None if !shown.is_empty() => {
-                let item = chat.push(at, reasoning(shown, !done));
-                remember(&mut self.thoughts, chat, id, item);
-            }
-            _ => return,
-        }
-        if !done {
+        let more = text(data, "deltaContent");
+        if !more.is_empty() && self.thoughts.grow(chat, id, at, more, reasoning) {
             self.now = Some(ChatNow::Thinking);
-        } else if self.now == Some(ChatNow::Thinking) {
-            self.now = None;
         }
     }
 
     fn tool(&mut self, chat: &mut Chat, data: &Value, at: u64) {
         let call = text(data, "toolCallId");
-        if call.is_empty() || self.items.contains_key(call) {
+        if call.is_empty() || self.items.knows(call) {
             return;
         }
-        let item = chat.push(
-            at,
-            ChatBody::Tool {
-                tool: Box::new(described(data, &Places::of(chat))),
-            },
-        );
-        self.now = Some(ChatNow::Tool { item: item.clone() });
-        remember(&mut self.items, chat, call, item);
+        let tool = described(data, &Places::of(chat));
+        let item = self.items.show(chat, call, at, tool);
+        self.now = Some(ChatNow::Tool { item });
     }
 
-    fn complete(&mut self, chat: &mut Chat, data: &Value, at: u64) -> Vec<String> {
+    fn complete(&mut self, chat: &mut Chat, data: &Value, at: u64) {
         let call = text(data, "toolCallId");
         let Some(item) = self.items.get(call).cloned() else {
-            return Vec::new();
+            return;
         };
         if matches!(&self.now, Some(ChatNow::Tool { item: shown }) if *shown == item) {
             self.now = None;
@@ -715,12 +565,10 @@ impl Copilot {
         };
         let drew = tool.name == DRAWS && !matches!(tool.detail, Some(ToolDetail::Mcp { .. }));
         let file_step = matches!(tool.kind, ToolKind::Read | ToolKind::Write | ToolKind::Edit);
-        let (for_person, looked_at): (Vec<_>, Vec<_>) = list(data, "pictures")
-            .map(|got| {
-                let picture = pictures::of(got).unwrap_or_default();
-                (drew || (!file_step && got["shown"] == true), picture)
-            })
-            .partition(|(for_person, _)| *for_person);
+        let (for_person, looked_at) = pictures::split(list(data, "pictures").map(|got| {
+            let picture = pictures::of(got).unwrap_or_default();
+            (drew || (!file_step && got["shown"] == true), picture)
+        }));
         let prompt = if drew {
             tool.target.clone()
         } else {
@@ -771,7 +619,7 @@ impl Copilot {
                 }
                 _ => {}
             }
-            tool.pictures = looked_at.into_iter().map(|(_, picture)| picture).collect();
+            tool.pictures = looked_at;
             if success
                 && (file_step || drew && for_person.is_empty())
                 && let Some(files) = saved_pictures(data, drew)
@@ -783,22 +631,17 @@ impl Copilot {
                 if drew {
                     tool.kind = ToolKind::Write;
                     if !prompt.is_empty() {
-                        tool.detail = Some(ToolDetail::Output {
-                            text: prompt.clone(),
-                        });
+                        tool.detail = Some(ToolDetail::output(&prompt));
                     }
                 }
             }
         });
         if !for_person.is_empty() {
-            let row = chat.push(
-                at,
-                ChatBody::Pictures {
-                    pictures: for_person.into_iter().map(|(_, picture)| picture).collect(),
-                    text: prompt,
-                },
-            );
-            remember(&mut self.picture_rows, chat, call, row);
+            let shown = ChatBody::Pictures {
+                pictures: for_person,
+                text: prompt,
+            };
+            self.picture_rows.show(chat, call, at, shown);
         }
         self.close_finished(chat, Some(call))
     }
@@ -817,17 +660,12 @@ impl Copilot {
         }
     }
 
-    fn close_finished(&mut self, chat: &mut Chat, completed: Option<&str>) -> Vec<String> {
-        self.asked.close(chat, |ask| {
+    fn close_finished(&self, chat: &mut Chat, completed: Option<&str>) {
+        chat.close_asks(|ask| {
+            let of_helper = ask.is_permission() && ask.item.is_none();
             completed == Some(ask.call.as_str())
-                || (matches!(
-                    ask.kind,
-                    AskKind::Permission {
-                        by_helper: true,
-                        ..
-                    }
-                ) && helper_call(&self.helpers, &ask.call).is_none())
-        })
+                || of_helper && helper_call(&self.helpers, &ask.call).is_none()
+        });
     }
 
     fn waiting(&self, chat: &Chat, name: &str) -> Option<(String, String)> {
@@ -845,22 +683,16 @@ impl Copilot {
                 }
                 _ => None,
             })?;
-        let call = self
-            .items
-            .iter()
-            .find(|(_, shown)| *shown == item)
-            .map(|(call, _)| call.clone())?;
-        self.asked
-            .find(|ask| ask.call == call)
-            .is_none()
-            .then(|| (call, item.clone()))
+        let call = self.items.name_of(item)?;
+        let asks = chat.asks.iter().any(|ask| ask.call == *call);
+        (!asks).then(|| (call.clone(), item.clone()))
     }
 
     fn ask(&mut self, chat: &mut Chat, event: &Value) {
         let ask = text(event, "ask");
         let request = &event["request"];
         let call = text(request, "toolCallId");
-        if !chat.can_ask(ask) || call.is_empty() {
+        if !chat.asks.has_room(ask) || call.is_empty() {
             return;
         }
         let given = change(text(request, "diff"), text(request, "fileName"));
@@ -881,18 +713,22 @@ impl Copilot {
             tool.detail.clone_from(&given);
         }
         let shell = text(request, "kind") == "shell";
-        let mut commands = if shell && request["canOfferSessionApproval"] == true {
-            list(request, "commands")
-                .map(|command| text(command, "identifier"))
-                .filter(|id| !id.is_empty())
-                .map(str::to_owned)
-                .collect::<Vec<_>>()
-        } else {
-            Vec::new()
-        };
+        let offered = shell && request["canOfferSessionApproval"] == true;
+        let commands = list(request, "commands")
+            .map(|command| text(command, "identifier"))
+            .filter(|id| offered && !id.is_empty())
+            .collect::<Vec<_>>();
         let always = AskAlways::rule(commands.join(", "), true);
-        if always.is_none() {
-            commands.clear();
+        let mut yes = vec![(
+            ChatAnswer::Allow,
+            Reply::Hears(json!({"kind": "approve-once"})),
+        )];
+        if always.is_some() {
+            let hears = json!({
+                "kind": "approve-for-session",
+                "approval": {"kind": "commands", "commandIdentifiers": commands},
+            });
+            yes.push((ChatAnswer::Always, Reply::Hears(hears)));
         }
         let command = request["fullCommandText"].as_str().filter(|_| shell);
         let Some(body) = AskBody::permission(tool, command, always, helper) else {
@@ -902,56 +738,42 @@ impl Copilot {
         if let (Some(item), Some(_)) = (&item, &given) {
             chat.change_tool(item, |tool| tool.detail = given);
         }
-        let about = Ask {
-            call: call.to_owned(),
-            kind: AskKind::Permission {
-                commands,
-                by_helper: item.is_none(),
-            },
-            request: None,
-        };
-        self.asked.open(chat, ask, item, body, about);
+        chat.ask(Ask {
+            yes,
+            no: Some(json!({"kind": "reject"})),
+            no_because: Some(|words| json!({"kind": "reject", "feedback": words})),
+            stop: Some(json!({"kind": "reject"})),
+            ..Ask::new(ask, call, item, body)
+        });
     }
 
-    fn form(&mut self, chat: &mut Chat, event: &Value) {
+    fn form(&self, chat: &mut Chat, event: &Value) {
         let ask = text(event, "ask");
         let Some((questions, form)) = Form::copilot(&event["form"]) else {
             return;
         };
-        if !chat.can_ask(ask) {
+        if !chat.asks.has_room(ask) {
             return;
         }
         let (call, item) = self.waiting(chat, "ask_user").unzip();
-        let call = call.unwrap_or_default();
-        let request = self
-            .named
-            .iter()
-            .position(|(named, _)| *named == call)
-            .and_then(|index| self.named.remove(index))
-            .map(|(_, request)| request);
-        let about = Ask {
-            call,
-            kind: AskKind::Form(form),
-            request,
-        };
-        self.asked
-            .open(chat, ask, item, AskBody::Question { questions }, about);
+        let body = AskBody::Question { questions };
+        chat.ask(Ask {
+            fields: Some(Box::new(form)),
+            no: Some(json!({"action": "decline"})),
+            stop: Some(json!({"action": "cancel"})),
+            ..Ask::new(ask, &call.unwrap_or_default(), item, body)
+        });
     }
 
-    fn named(&mut self, call: &str, request: &str) {
+    fn waits_for(&mut self, request: &str, call: &str) {
         if request.is_empty() {
             return;
         }
-        if let Some(asked) = self.asked.values_mut().find(|asked| {
-            matches!(asked.kind, AskKind::Form(_)) && asked.call == call && asked.request.is_none()
-        }) {
-            asked.request = Some(request.to_owned());
-            return;
+        if self.requests.len() >= MOST_REQUESTS {
+            self.requests.pop_front();
         }
-        if self.named.len() >= MOST_FIELDS {
-            self.named.pop_front();
-        }
-        self.named.push_back((call.to_owned(), request.to_owned()));
+        self.requests
+            .push_back((request.to_owned(), call.to_owned()));
     }
 
     fn plan(&mut self, chat: &mut Chat, event: &Value) {
@@ -960,7 +782,7 @@ impl Copilot {
         let shown = Some(text(plan, "planContent"))
             .filter(|shown| !shown.trim().is_empty())
             .unwrap_or_else(|| text(plan, "summary"));
-        if !chat.can_ask(ask) || shown.trim().is_empty() {
+        if !chat.asks.has_room(ask) || shown.trim().is_empty() {
             return;
         }
         let recommended = text(plan, "recommendedAction");
@@ -974,15 +796,25 @@ impl Copilot {
             text: start_of(shown, MOST_TEXT).to_owned(),
             choices: actions.iter().map(|(choice, _)| *choice).collect(),
         };
-        let about = Ask {
-            call: call.unwrap_or_default(),
-            kind: AskKind::Plan { actions },
-            request: words(plan, "requestId"),
-        };
-        self.asked.open(chat, ask, item, body, about);
+        let call = call.unwrap_or_default();
+        self.waits_for(text(plan, "requestId"), &call);
+        let yes = actions.into_iter().map(|(choice, action)| {
+            let mut hears = json!({"approved": true, "selectedAction": action});
+            if matches!(choice, PlanChoice::Alone | PlanChoice::Helpers) {
+                hears["autoApproveEdits"] = true.into();
+            }
+            (ChatAnswer::Plan { choice }, Reply::Hears(hears))
+        });
+        chat.ask(Ask {
+            yes: yes.collect(),
+            no: Some(json!({"approved": false})),
+            no_because: Some(|words| json!({"approved": false, "feedback": words})),
+            stop: Some(json!({"approved": false})),
+            ..Ask::new(ask, &call, item, body)
+        });
     }
 
-    fn decided(&mut self, chat: &mut Chat, data: &Value) -> Vec<String> {
+    fn decided(&self, chat: &mut Chat, data: &Value) {
         let call = text(data, "toolCallId");
         let result = text(&data["result"], "kind");
         let state = if result.starts_with("approved") {
@@ -993,34 +825,41 @@ impl Copilot {
             ToolState::Denied
         };
         if let Some(item) = self.items.get(call) {
-            chat.change_tool(item, |tool| {
-                if tool.state.is_open() {
-                    tool.state = state;
-                }
-            });
+            chat.go_on(item, state);
         }
-        self.asked.close(chat, |ask| {
-            ask.call == call && matches!(ask.kind, AskKind::Permission { .. })
-        })
+        chat.close_asks(|ask| ask.is_permission() && ask.call == call);
     }
 
-    fn settled(&mut self, chat: &mut Chat, data: &Value) -> Vec<String> {
+    /// The person answered a form or a plan in the terminal, or there and here.
+    fn settled(&mut self, chat: &mut Chat, data: &Value) {
         let request = text(data, "requestId");
-        let Some(id) = self
-            .asked
-            .find(|ask| ask.request.as_deref() == Some(request))
-        else {
-            return Vec::new();
+        let mut requests = self.requests.iter();
+        let Some(at) = requests.position(|(known, _)| known == request) else {
+            return;
         };
-        self.asked.settle(chat, &id, |ask| ask.outcome(data))
+        let Some((_, call)) = self.requests.remove(at) else {
+            return;
+        };
+        let refused =
+            data["approved"] == false || matches!(text(data, "action"), "decline" | "cancel");
+        chat.end_ask(
+            |ask| !ask.is_permission() && ask.call == call,
+            |_| {
+                if refused {
+                    (ToolState::Denied, None)
+                } else {
+                    (ToolState::Running, Some(data.clone()))
+                }
+            },
+        );
     }
 
-    fn end_turn(&mut self, chat: &mut Chat, at: u64, assistant_idle: bool) -> Vec<String> {
+    fn end_turn(&mut self, chat: &mut Chat, at: u64, assistant_idle: bool) {
         self.now = None;
         self.compacting = None;
         let Some(turn) = self.turn.take() else {
             chat.finish_open(false, |_, tool| !assistant_idle && tool.in_background());
-            return Vec::new();
+            return;
         };
         self.helpers
             .retain(|_, helper| helper.background && !turn.stopped && !turn.failed);
@@ -1039,36 +878,31 @@ impl Copilot {
         if !self.stopping {
             self.retire_handed(chat);
         }
-        chat.push(
-            at,
-            ChatBody::Turn {
-                end: if turn.stopped {
-                    TurnEnd::Stopped
-                } else if turn.failed {
-                    TurnEnd::Failed
-                } else {
-                    TurnEnd::Done
-                },
-                ms: at.saturating_sub(turn.began),
-            },
-        );
-        self.named.clear();
-        self.asked
-            .close(chat, |ask| helper_call(&self.helpers, &ask.call).is_none())
+        let end = if turn.stopped {
+            TurnEnd::Stopped
+        } else if turn.failed {
+            TurnEnd::Failed
+        } else {
+            TurnEnd::Done
+        };
+        let ms = at.saturating_sub(turn.began);
+        chat.push(at, ChatBody::Turn { end, ms });
+        self.requests.clear();
+        chat.close_asks(|ask| helper_call(&self.helpers, &ask.call).is_none());
     }
 
     fn retire_handed(&mut self, chat: &mut Chat) {
         if let Some(handed) = self.handed.take() {
             if handed.uncertain {
-                chat.return_unconfirmed(&handed.queued);
+                chat.queue.unconfirm(&handed.queued);
             } else {
-                chat.unqueue(&handed.queued);
+                chat.queue.remove(&handed.queued);
             }
         }
     }
 
     fn did(&mut self, chat: &mut Chat, event: &Value) {
-        let n = event.get("n").and_then(Value::as_u64);
+        let n = event["n"].as_u64();
         let error = if event["timedOut"] == true {
             Some(
                 text!("No answer arrived in time, and Kodosi did not send the request again.")
@@ -1094,7 +928,7 @@ impl Copilot {
             }
         } else if let Some(at) = self.changes.iter().position(|change| Some(*change) == n) {
             self.changes.remove(at);
-        } else {
+        } else if n.is_some() {
             self.sent_message(chat, n, error, event);
             return;
         }
@@ -1118,18 +952,17 @@ impl Copilot {
                 if let Some(turn) = &mut self.turn {
                     turn.refuses_messages = true;
                 }
-            } else if chat.queued_command(&handed.queued) {
-                chat.return_message(&handed.queued, error);
+                chat.queue.take_back(&handed.queued);
             } else {
-                chat.refuse(&handed.queued, Some(error));
-                self.held = true;
+                chat.queue.refuse(&handed.queued, error);
             }
         } else if event["back"] == true {
-            chat.take_back(&handed.queued);
+            chat.queue.take_back(&handed.queued);
         } else if event["terminal"] == true {
-            chat.in_terminal(&handed.queued);
+            chat.queue.take_back(&handed.queued);
+            chat.queue.in_terminal(&handed.queued);
         } else if !handed.expects_echo {
-            chat.unqueue(&handed.queued);
+            chat.queue.remove(&handed.queued);
         } else {
             if handed.into_turn {
                 chat.give(&handed.queued, ChatGiven::Step);
@@ -1151,110 +984,57 @@ impl Agent for Copilot {
             .map(|model| (model, self.tier.as_deref()))
     }
 
-    fn apply(&mut self, chat: &mut Chat, event: &Value) -> Vec<String> {
-        let at = event.get("t").and_then(Value::as_u64).unwrap_or_default();
-        let closed = match text(event, "k") {
+    fn apply(&mut self, chat: &mut Chat, event: &Value) {
+        let at = number(event, "t");
+        match text(event, "k") {
             "hello" => self.hello(chat, event),
             "rewind" => self.rewind(chat),
-            "history" => {
-                self.history(chat, event);
-                Vec::new()
-            }
+            "history" => self.history(chat, event),
             "event" => {
-                let at = event.get("at").and_then(Value::as_u64).unwrap_or(at);
+                let at = event["at"].as_u64().unwrap_or(at);
                 self.event(chat, event, at)
             }
-            "picture" => {
-                self.picture(chat, event);
-                Vec::new()
-            }
-            "ask" if event.get("form").is_some() => {
-                self.form(chat, event);
-                Vec::new()
-            }
-            "ask" if event.get("plan").is_some() => {
-                self.plan(chat, event);
-                Vec::new()
-            }
-            "ask" => {
-                self.ask(chat, event);
-                Vec::new()
-            }
-            "tasks" => {
-                chat.set_tasks(list(event, "rows").map(|row| ChatTask {
-                    text: text(row, "title").to_owned(),
-                    state: match text(row, "status") {
-                        "done" | "completed" => TaskState::Done,
-                        "in_progress" => TaskState::Working,
-                        _ => TaskState::Pending,
-                    },
-                }));
-                Vec::new()
-            }
+            "picture" => self.picture(chat, event),
+            "ask" if event.get("form").is_some() => self.form(chat, event),
+            "ask" if event.get("plan").is_some() => self.plan(chat, event),
+            "ask" => self.ask(chat, event),
+            "tasks" => chat.tasks = tasks(list(event, "rows"), "title"),
             "commands" => {
-                let offered = list(event, "commands").filter_map(|row| {
-                    let name = words(row, "name")?;
-                    let opens = match name.as_str() {
-                        "model" | "effort" => Some(ChatControl::Model),
-                        "usage" | "context" => Some(ChatControl::Usage),
-                        _ => None,
-                    };
-                    Some(ChatCommand {
-                        name,
-                        opens,
-                        description: start_of(text(row, "description"), MOST_TARGET).to_owned(),
-                        origin: words(row, "origin").unwrap_or_default(),
-                        hint: words(row, "hint").unwrap_or_default(),
-                        terminal: false,
-                    })
-                });
+                let offered = list(event, "commands").filter_map(offered);
                 chat.set_commands(offered.chain(["compact", "plan"].map(native_command)));
-                Vec::new()
             }
-            "did" => {
-                self.did(chat, event);
-                Vec::new()
-            }
+            "did" => self.did(chat, event),
             "quota" => {
                 let limits = crate::agents::copilot_limits(&event["quota"]);
                 chat.change_facts(|facts| facts.limits = limits);
-                Vec::new()
             }
             "credits" => {
                 let credits = credits(event);
                 chat.change_facts(|facts| facts.credits = credits);
-                Vec::new()
             }
-            _ => Vec::new(),
-        };
-        self.show(chat);
-        closed
+            _ => {}
+        }
     }
 
-    fn lost(&mut self, chat: &mut Chat) -> Vec<String> {
-        self.linked = false;
+    fn lost(&mut self, chat: &mut Chat) {
         self.turn = None;
         self.compacting = None;
         self.now = None;
-        if let Some(handed) = self.handed.take() {
-            chat.return_unconfirmed(&handed.queued);
-        }
+        self.handed = None;
         self.stopping = false;
-        chat.take_back_all();
         self.helpers.clear();
-        stop_open(chat);
-        self.named.clear();
-        let closed = self.asked.close(chat, |_| true);
-        self.show(chat);
-        closed
+        self.requests.clear();
+        chat.leave();
     }
 
-    fn is_linked(&self) -> bool {
-        self.linked
-    }
-
-    fn retry(&mut self) {
-        self.held = false;
+    fn does(&self) -> Doing {
+        if self.compacting.is_some() {
+            Doing::Works(Some(ChatNow::Compacting))
+        } else if self.turn.is_some() {
+            Doing::Works(self.now.clone())
+        } else {
+            Doing::Rests
+        }
     }
 
     fn route(&self, text: &str, literal: bool) -> Result<Route, crate::text::Text> {
@@ -1267,183 +1047,90 @@ impl Agent for Copilot {
         )
     }
 
-    fn has(&self, queued: &str) -> bool {
-        self.handed.iter().any(|handed| handed.queued == queued)
-    }
-
-    fn decision(
-        &mut self,
-        chat: &mut Chat,
-        ask: &str,
-        answer: &ChatAnswer,
-        by: Option<&ChatPerson>,
-    ) -> Option<Value> {
-        let asked = self.asked.get(ask)?;
-        let refusal = refusal_words(answer);
-        if let (Some(words), AskKind::Permission { .. } | AskKind::Plan { .. }) =
-            (refusal, &asked.kind)
-        {
-            self.said = Some((words.to_owned(), by.cloned()));
-        }
-        Some(match (&asked.kind, answer) {
-            (AskKind::Permission { .. }, ChatAnswer::Allow) => json!({"kind": "approve-once"}),
-            (AskKind::Permission { commands, .. }, ChatAnswer::Always) if !commands.is_empty() => {
-                json!({
-                    "kind": "approve-for-session",
-                    "approval": {"kind": "commands", "commandIdentifiers": commands},
-                })
-            }
-            (AskKind::Permission { .. }, ChatAnswer::Deny { .. }) => refusal.map_or_else(
-                || json!({"kind": "reject"}),
-                |words| json!({"kind": "reject", "feedback": words}),
-            ),
-            (AskKind::Form(form), answer) => return form.decision(chat, answer, by),
-            (AskKind::Plan { actions }, ChatAnswer::Plan { choice }) => {
-                let action = &actions.iter().find(|(offered, _)| offered == choice)?.1;
-                let mut decision = json!({"approved": true, "selectedAction": action});
-                if matches!(choice, PlanChoice::Alone | PlanChoice::Helpers) {
-                    decision["autoApproveEdits"] = json!(true);
-                }
-                decision
-            }
-            (AskKind::Plan { .. }, ChatAnswer::Deny { .. }) => refusal.map_or_else(
-                || json!({"approved": false}),
-                |words| json!({"approved": false, "feedback": words}),
-            ),
-            _ => return None,
-        })
-    }
-
-    fn answered(&mut self, chat: &mut Chat, ask: &str, decision: &Value) -> bool {
-        let said = self.said.take();
-        let closed = self
-            .asked
-            .settle(chat, ask, |asked| asked.outcome(decision));
-        if closed.is_empty() {
-            return true;
-        }
-        if let Some((words, by)) = said {
-            chat.push(crate::identity::now_ms(), person(&words, by));
-        }
-        self.show(chat);
-        true
-    }
-
     fn commands(&mut self, chat: &mut Chat) -> Vec<Value> {
-        if !self.linked
-            || self.restoring
+        if self.restoring
             || self.stopping
             || self.compacting.is_some()
-            || self.held
-            || self.handed.is_some()
-            || !chat.asks().is_empty()
+            || chat.queue.any_out()
+            || !chat.asks.is_empty()
         {
             return Vec::new();
         }
-        let Some(queued) = chat.queued().iter().find(|queued| !queued.terminal) else {
+        let Some(next) = chat.queue.next() else {
             return Vec::new();
         };
+        let is_command = !next.literal && is_command(&next.said);
+        let plan = plan_command(&next.said).filter(|_| is_command);
         if let Some(turn) = &self.turn
-            && (turn.stopped
-                || turn.refuses_messages
-                || !queued.literal && is_command(&queued.said))
+            && (turn.stopped || turn.refuses_messages || is_command)
         {
             return Vec::new();
         }
-        let into_turn = self.turn.is_some();
         self.sent += 1;
-        let plan = if queued.literal {
-            None
+        let text = plan.unwrap_or(&next.said);
+        let runs = is_command && plan.is_none();
+        let mut command = if runs {
+            json!({"do": "command", "n": self.sent, "text": text.trim()})
         } else {
-            plan_command(&queued.said)
+            json!({"do": "prompt", "n": self.sent, "text": text})
         };
-        let text = plan.unwrap_or(&queued.said);
-        let queued_id = queued.id.clone();
-        let command_line = !queued.literal && plan.is_none() && is_command(text);
-        // A native command can complete without producing a user.message event.
-        let expects_echo = !command_line && (!text.is_empty() || !queued.pictured.is_empty());
-        self.handed = Some(Handed {
-            n: self.sent,
-            queued: queued_id.clone(),
-            text: text.to_owned(),
-            by: queued.by.clone(),
-            into_turn,
-            expects_echo,
-            uncertain: false,
-        });
-        if command_line {
-            return vec![json!({"do": "command", "n": self.sent, "text": text.trim()})];
-        }
-        let mut command = json!({"do": "prompt", "n": self.sent, "text": text});
-        if !queued.pictured.is_empty() {
-            command["pictures"] = json!(queued.pictured);
+        if !runs && !next.pictured.is_empty() {
+            command["pictures"] = json!(next.pictured);
         }
         if plan.is_some() {
-            command["mode"] = json!("plan");
+            command["mode"] = "plan".into();
         }
+        let into_turn = self.turn.is_some();
         if into_turn {
-            command["steer"] = json!(true);
-        } else if expects_echo {
-            chat.give(&queued_id, ChatGiven::Turn);
+            command["steer"] = true.into();
         }
+        let handed = Handed {
+            n: self.sent,
+            queued: next.shown.id.clone(),
+            text: text.to_owned(),
+            into_turn,
+            // A native command can complete without producing a user.message event.
+            expects_echo: !runs && (!text.is_empty() || !next.pictured.is_empty()),
+            uncertain: false,
+        };
+        chat.queue.goes_out(&handed.queued);
+        if !into_turn && handed.expects_echo {
+            chat.give(&handed.queued, ChatGiven::Turn);
+        }
+        self.handed = Some(handed);
         vec![command]
     }
 
-    fn stop(&mut self, chat: &mut Chat) -> Stop {
-        if !chat.asks().is_empty() {
-            return Stop::Decisions(
-                chat.asks()
-                    .iter()
-                    .filter_map(|ask| {
-                        let refusal = match &self.asked.get(&ask.id)?.kind {
-                            AskKind::Permission { .. } => json!({"kind": "reject"}),
-                            AskKind::Form(_) => json!({"action": "cancel"}),
-                            AskKind::Plan { .. } => json!({"approved": false}),
-                        };
-                        Some((ask.id.clone(), refusal))
-                    })
-                    .collect(),
-            );
+    fn stop(&mut self, chat: &mut Chat) -> Option<Value> {
+        let works = self.turn.is_some() || self.compacting.is_some();
+        if chat.refuse_asks() || self.stopping || !works {
+            return None;
         }
-        if self.stopping {
-            return Stop::Nothing;
+        self.stopping = true;
+        if let Some(turn) = &mut self.turn {
+            turn.stopped = true;
         }
-        match &mut self.turn {
-            Some(turn) => {
-                self.stopping = true;
-                turn.stopped = true;
-                let back = self
-                    .handed
-                    .iter()
-                    .filter(|handed| handed.into_turn)
-                    .map(|handed| handed.n)
-                    .collect::<Vec<_>>();
-                Stop::Command(json!({"do": "stop", "back": back}))
-            }
-            None if self.compacting.is_some() => {
-                self.stopping = true;
-                Stop::Command(json!({"do": "stop", "back": []}))
-            }
-            None => Stop::Nothing,
-        }
+        let back = self.handed.iter().filter(|handed| handed.into_turn);
+        let back = back.map(|handed| handed.n).collect::<Vec<_>>();
+        Some(json!({"do": "stop", "back": back}))
     }
 
-    fn change(&mut self, line: &str) -> Option<Value> {
+    fn change(&mut self, line: &str) -> Vec<Value> {
         let mut words = line.split_whitespace();
-        let runs = match words.next()? {
-            "/rename" => true,
-            "/model" => words.any(|word| word.starts_with("--")),
+        let runs = match words.next() {
+            Some("/rename") => true,
+            Some("/model") => words.any(|word| word.starts_with("--")),
             _ => false,
         };
-        if !self.linked || self.restoring || !runs {
-            return None;
+        if self.restoring || !runs {
+            return Vec::new();
         }
         self.sent += 1;
         self.changes.push_back(self.sent);
         if self.changes.len() > MOST_CHANGES {
             self.changes.pop_front();
         }
-        Some(json!({"do": "change", "n": self.sent, "text": line}))
+        vec![json!({"do": "change", "n": self.sent, "text": line})]
     }
 }
 

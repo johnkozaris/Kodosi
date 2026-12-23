@@ -12,95 +12,21 @@
     }
 
     @MainActor
-    public struct TerminalRendererView: View {
-        @ObservedObject private var session: TerminalRendererSession
-        private let sessionName: String
-        private let accessibilityIdentifier: String
-        private let shouldFocus: Bool
-        private let focusRequest: Int
-        private let takesFocus: Bool
-        private let allowsFocus: Bool
-        private let allowsInput: Bool
-        private let asksBeforeClipboardRead: Bool
-        private let otherComputer: String?
-        private let isSurfaceVisible: Bool
-        private let onFocus: () -> Void
-        private let onFocusChange: (Bool) -> Void
-        private let registerFocusRevoker: (TerminalFocusRevoker?) -> Void
-
-        public init(
-            session: TerminalRendererSession,
-            sessionName: String,
-            accessibilityIdentifier: String,
-            shouldFocus: Bool,
-            focusRequest: Int = 0,
-            takesFocus: Bool = true,
-            allowsFocus: Bool,
-            allowsInput: Bool,
-            asksBeforeClipboardRead: Bool = true,
-            otherComputer: String? = nil,
-            isSurfaceVisible: Bool,
-            onFocus: @escaping () -> Void,
-            onFocusChange: @escaping (Bool) -> Void,
-            registerFocusRevoker: @escaping (TerminalFocusRevoker?) -> Void = { _ in },
-        ) {
-            _session = ObservedObject(wrappedValue: session)
-            self.sessionName = sessionName
-            self.accessibilityIdentifier = accessibilityIdentifier
-            self.shouldFocus = shouldFocus
-            self.focusRequest = focusRequest
-            self.takesFocus = takesFocus
-            self.allowsFocus = allowsFocus
-            self.allowsInput = allowsInput
-            self.asksBeforeClipboardRead = asksBeforeClipboardRead
-            self.otherComputer = otherComputer
-            self.isSurfaceVisible = isSurfaceVisible
-            self.onFocus = onFocus
-            self.onFocusChange = onFocusChange
-            self.registerFocusRevoker = registerFocusRevoker
-        }
-
-        public var body: some View {
-            TerminalRendererRepresentable(
-                session: session,
-                sessionName: sessionName,
-                accessibilityIdentifier: accessibilityIdentifier,
-                shouldFocus: shouldFocus,
-                focusRequest: focusRequest,
-                takesFocus: takesFocus,
-                allowsFocus: allowsFocus,
-                allowsInput: allowsInput,
-                asksBeforeClipboardRead: asksBeforeClipboardRead,
-                otherComputer: otherComputer,
-                isSurfaceVisible: isSurfaceVisible,
-                onFocus: onFocus,
-                onFocusChange: onFocusChange,
-                registerFocusRevoker: registerFocusRevoker,
-            )
-        }
-    }
-
-    @MainActor
-    final class TerminalRendererHostedView: TerminalView {
+    public final class TerminalRendererHostedView: TerminalView {
         weak var owner: TerminalRendererSession?
-        var registeredFocusRevoker: ((TerminalFocusRevoker?) -> Void)?
         let delegateProxy = TerminalRendererDelegateProxy()
         var requestedFocus = false
         var focusRequest = 0
         var takesFocus = true
         var allowsFocus = true
         var allowsInput = true
-        var viewportText: (() -> String?)?
-        var viewportDidPotentiallyChange: (() -> Void)?
-        weak var accessibilityUpdateSession: TerminalRendererSession?
-        var accessibilityUpdateToken: UUID?
         private var accessibilityViewportText = ""
         private var isReadOnlySelectionDrag = false
         private var runtimeRejectedFocus = false
         var clipboardQuestion: TerminalClipboardQuestion?
         private var keyOfferedToMenu: NSEvent?
 
-        override func viewDidMoveToWindow() {
+        override public func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
             guard requestedFocus,
                   takesFocus,
@@ -112,7 +38,7 @@
             window.makeFirstResponder(self)
         }
 
-        override func becomeFirstResponder() -> Bool {
+        override public func becomeFirstResponder() -> Bool {
             guard allowsFocus else { return false }
             runtimeRejectedFocus = false
             return super.becomeFirstResponder()
@@ -133,7 +59,7 @@
             }
         }
 
-        func revokeNativeFocus() {
+        func giveUpKeyboard() {
             runtimeRejectedFocus = true
             if window?.firstResponder === self {
                 window?.makeFirstResponder(nil)
@@ -150,22 +76,22 @@
             !runtimeRejectedFocus
         }
 
-        override func accessibilityValue() -> Any? {
+        override public func accessibilityValue() -> Any? {
             refreshAccessibilityViewport(postNotification: false)
             return accessibilityViewportText
         }
 
-        override func accessibilityVisibleCharacterRange() -> NSRange {
+        override public func accessibilityVisibleCharacterRange() -> NSRange {
             refreshAccessibilityViewport(postNotification: false)
             return NSRange(location: 0, length: accessibilityViewportText.utf16.count)
         }
 
-        override func accessibilityNumberOfCharacters() -> Int {
+        override public func accessibilityNumberOfCharacters() -> Int {
             refreshAccessibilityViewport(postNotification: false)
             return accessibilityViewportText.utf16.count
         }
 
-        override func accessibilityString(for range: NSRange) -> String? {
+        override public func accessibilityString(for range: NSRange) -> String? {
             refreshAccessibilityViewport(postNotification: false)
             let text = accessibilityViewportText as NSString
             guard range.location != NSNotFound,
@@ -179,7 +105,7 @@
         func refreshAccessibilityViewport(
             postNotification: Bool = true,
         ) -> Bool {
-            let text = viewportText?() ?? ""
+            let text = owner?.readViewportText() ?? ""
             guard text != accessibilityViewportText else { return false }
             accessibilityViewportText = text
             if postNotification {
@@ -188,7 +114,7 @@
             return true
         }
 
-        override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        override public func performKeyEquivalent(with event: NSEvent) -> Bool {
             guard window?.firstResponder === self else { return false }
             if event.modifierFlags.contains(.command) {
                 keyOfferedToMenu = event
@@ -200,48 +126,48 @@
             return super.performKeyEquivalent(with: event)
         }
 
-        override func copy(_: Any?) {
+        override public func copy(_: Any?) {
             if !copySelectedTextToPasteboard(), let keyOfferedToMenu {
                 keyDown(with: keyOfferedToMenu)
             }
         }
 
-        override func tryToPerform(_ action: Selector, with object: Any?) -> Bool {
+        override public func tryToPerform(_ action: Selector, with object: Any?) -> Bool {
             if !allowsInput, action == NSSelectorFromString("paste:") {
                 return true
             }
             return super.tryToPerform(action, with: object)
         }
 
-        override func keyDown(with event: NSEvent) {
+        override public func keyDown(with event: NSEvent) {
             guard allowsInput else { return }
             super.keyDown(with: event)
-            viewportDidPotentiallyChange?()
+            owner?.wordsChanged()
         }
 
-        override func keyUp(with event: NSEvent) {
+        override public func keyUp(with event: NSEvent) {
             guard allowsInput else { return }
             super.keyUp(with: event)
         }
 
-        override func flagsChanged(with event: NSEvent) {
+        override public func flagsChanged(with event: NSEvent) {
             guard allowsInput else { return }
             super.flagsChanged(with: event)
         }
 
-        override func doCommand(by selector: Selector) {
+        override public func doCommand(by selector: Selector) {
             guard allowsInput else { return }
             super.doCommand(by: selector)
-            viewportDidPotentiallyChange?()
+            owner?.wordsChanged()
         }
 
-        override func insertText(_ string: Any, replacementRange: NSRange) {
+        override public func insertText(_ string: Any, replacementRange: NSRange) {
             guard allowsInput else { return }
             super.insertText(string, replacementRange: replacementRange)
-            viewportDidPotentiallyChange?()
+            owner?.wordsChanged()
         }
 
-        override func setMarkedText(
+        override public func setMarkedText(
             _ string: Any,
             selectedRange: NSRange,
             replacementRange: NSRange,
@@ -252,10 +178,10 @@
                 selectedRange: selectedRange,
                 replacementRange: replacementRange,
             )
-            viewportDidPotentiallyChange?()
+            owner?.wordsChanged()
         }
 
-        override func mouseDown(with event: NSEvent) {
+        override public func mouseDown(with event: NSEvent) {
             guard allowsInput else {
                 isReadOnlySelectionDrag = true
                 super.mouseDown(with: selectionEvent(from: event))
@@ -264,7 +190,7 @@
             super.mouseDown(with: event)
         }
 
-        override func mouseUp(with event: NSEvent) {
+        override public func mouseUp(with event: NSEvent) {
             guard allowsInput else {
                 defer { isReadOnlySelectionDrag = false }
                 guard isReadOnlySelectionDrag else { return }
@@ -274,7 +200,7 @@
             super.mouseUp(with: event)
         }
 
-        override func rightMouseDown(with event: NSEvent) {
+        override public func rightMouseDown(with event: NSEvent) {
             guard allowsInput else {
                 if let menu = selectionContextMenu() {
                     NSMenu.popUpContextMenu(menu, with: event, for: self)
@@ -284,32 +210,32 @@
             super.rightMouseDown(with: event)
         }
 
-        override func rightMouseUp(with event: NSEvent) {
+        override public func rightMouseUp(with event: NSEvent) {
             guard allowsInput else { return }
             super.rightMouseUp(with: event)
         }
 
-        override func menu(for event: NSEvent) -> NSMenu? {
+        override public func menu(for event: NSEvent) -> NSMenu? {
             guard allowsInput else { return selectionContextMenu() }
             return super.menu(for: event)
         }
 
-        override func otherMouseDown(with event: NSEvent) {
+        override public func otherMouseDown(with event: NSEvent) {
             guard allowsInput else { return }
             super.otherMouseDown(with: event)
         }
 
-        override func otherMouseUp(with event: NSEvent) {
+        override public func otherMouseUp(with event: NSEvent) {
             guard allowsInput else { return }
             super.otherMouseUp(with: event)
         }
 
-        override func mouseMoved(with event: NSEvent) {
+        override public func mouseMoved(with event: NSEvent) {
             guard allowsInput else { return }
             super.mouseMoved(with: event)
         }
 
-        override func mouseDragged(with event: NSEvent) {
+        override public func mouseDragged(with event: NSEvent) {
             guard allowsInput else {
                 guard isReadOnlySelectionDrag else { return }
 
@@ -321,17 +247,17 @@
             super.mouseDragged(with: event)
         }
 
-        override func scrollWheel(with event: NSEvent) {
+        override public func scrollWheel(with event: NSEvent) {
             super.scrollWheel(with: event)
-            viewportDidPotentiallyChange?()
+            owner?.wordsChanged()
         }
 
-        override func rightMouseDragged(with event: NSEvent) {
+        override public func rightMouseDragged(with event: NSEvent) {
             guard allowsInput else { return }
             super.rightMouseDragged(with: event)
         }
 
-        override func otherMouseDragged(with event: NSEvent) {
+        override public func otherMouseDragged(with event: NSEvent) {
             guard allowsInput else { return }
             super.otherMouseDragged(with: event)
         }
@@ -355,25 +281,45 @@
     }
 
     @MainActor
-    private struct TerminalRendererRepresentable: NSViewRepresentable {
-        @ObservedObject var session: TerminalRendererSession
-        let sessionName: String
-        let accessibilityIdentifier: String
-        let shouldFocus: Bool
-        /// A new number asks for the keyboard again, though the terminal was to have it already.
-        let focusRequest: Int
-        /// False while the person writes somewhere else. A click still gives the terminal the keyboard.
-        let takesFocus: Bool
-        let allowsFocus: Bool
-        let allowsInput: Bool
-        let asksBeforeClipboardRead: Bool
-        let otherComputer: String?
-        let isSurfaceVisible: Bool
-        let onFocus: () -> Void
-        let onFocusChange: (Bool) -> Void
-        let registerFocusRevoker: (TerminalFocusRevoker?) -> Void
+    public struct TerminalRendererView: NSViewRepresentable {
+        @ObservedObject private var session: TerminalRendererSession
+        private let sessionName: String
+        private let accessibilityIdentifier: String
+        private let shouldFocus: Bool
+        private let focusRequest: Int
+        private let takesFocus: Bool
+        private let allowsFocus: Bool
+        private let allowsInput: Bool
+        private let asksBeforeClipboardRead: Bool
+        private let otherComputer: String?
+        private let isSurfaceVisible: Bool
+        private let onFocus: () -> Void
+        private let onFocusChange: (Bool) -> Void
 
-        func makeNSView(context _: Context) -> TerminalRendererHostedView {
+        /// A new `focusRequest` asks for the keyboard again, though the terminal was to have it already. `takesFocus` is
+        /// false while the person writes somewhere else. A click still gives the terminal the keyboard.
+        public init(
+            session: TerminalRendererSession, sessionName: String, accessibilityIdentifier: String,
+            shouldFocus: Bool, focusRequest: Int, takesFocus: Bool, allowsFocus: Bool, allowsInput: Bool,
+            asksBeforeClipboardRead: Bool, otherComputer: String?, isSurfaceVisible: Bool,
+            onFocus: @escaping () -> Void, onFocusChange: @escaping (Bool) -> Void,
+        ) {
+            self.session = session
+            self.sessionName = sessionName
+            self.accessibilityIdentifier = accessibilityIdentifier
+            self.shouldFocus = shouldFocus
+            self.focusRequest = focusRequest
+            self.takesFocus = takesFocus
+            self.allowsFocus = allowsFocus
+            self.allowsInput = allowsInput
+            self.asksBeforeClipboardRead = asksBeforeClipboardRead
+            self.otherComputer = otherComputer
+            self.isSurfaceVisible = isSurfaceVisible
+            self.onFocus = onFocus
+            self.onFocusChange = onFocusChange
+        }
+
+        public func makeNSView(context _: Context) -> TerminalRendererHostedView {
             ScreenReader.follow()
             let view = session.takeLeftView() ?? TerminalRendererHostedView(frame: .zero)
             view.delegateProxy.beginViewUpdate()
@@ -383,20 +329,15 @@
             return view
         }
 
-        func updateNSView(_ view: TerminalRendererHostedView, context _: Context) {
+        public func updateNSView(_ view: TerminalRendererHostedView, context _: Context) {
             view.delegateProxy.beginViewUpdate()
             configure(view)
             synchronizeFocus(view)
             view.delegateProxy.endViewUpdate()
         }
 
-        static func dismantleNSView(_ view: TerminalRendererHostedView, coordinator _: ()) {
+        public static func dismantleNSView(_ view: TerminalRendererHostedView, coordinator _: ()) {
             view.onFocusChange = nil
-            view.viewportText = nil
-            view.viewportDidPotentiallyChange = nil
-            cancelAccessibilityUpdates(for: view)
-            view.registeredFocusRevoker?(nil)
-            view.registeredFocusRevoker = nil
             view.delegateProxy.target = nil
             view.delegateProxy.viewportDidResize = nil
             view.disconnectClipboard()
@@ -434,7 +375,7 @@
             view.allowsInput = allowsInput
             view.setSurfaceVisible(isSurfaceVisible)
             view.delegateProxy.target = session.viewState
-            view.delegateProxy.viewportDidResize = { session.signalAccessibilityViewportChange() }
+            view.delegateProxy.viewportDidResize = { session.wordsChanged() }
             view.configureClipboard(sessionName: sessionName, ask: asksBeforeClipboardRead)
             view.delegateProxy.otherComputer = otherComputer
             view.delegateProxy.filesPasted = allowsInput ? session.pasteFiles : nil
@@ -456,23 +397,8 @@
                     onFocus()
                 }
             }
-            view.viewportText = { session.readViewportText() }
-            view.viewportDidPotentiallyChange = {
-                session.signalAccessibilityViewportChange()
-            }
-            if view.accessibilityUpdateSession !== session {
-                Self.cancelAccessibilityUpdates(for: view)
-                view.accessibilityUpdateSession = session
-                view.accessibilityUpdateToken = session.registerAccessibilityUpdateHandler { [weak view] in
-                    view?.refreshAccessibilityViewport() == true
-                }
-            }
-            if TerminalAccessibilityUpdateRelay.screenReaderRuns.load(ordering: .relaxed) {
+            if ScreenReader.runs.load(ordering: .relaxed) {
                 view.refreshAccessibilityViewport()
-            }
-            view.registeredFocusRevoker = registerFocusRevoker
-            registerFocusRevoker { [weak view] in
-                view?.revokeNativeFocus()
             }
             view.setAccessibilityElement(isSurfaceVisible)
             view.setAccessibilityHidden(!isSurfaceVisible)
@@ -487,18 +413,6 @@
             if !allowsFocus, view.window?.firstResponder === view {
                 view.window?.makeFirstResponder(nil)
             }
-        }
-
-        private static func cancelAccessibilityUpdates(
-            for view: TerminalRendererHostedView,
-        ) {
-            if let session = view.accessibilityUpdateSession,
-               let token = view.accessibilityUpdateToken
-            {
-                session.unregisterAccessibilityUpdateHandler(token)
-            }
-            view.accessibilityUpdateSession = nil
-            view.accessibilityUpdateToken = nil
         }
 
         private func synchronizeFocus(_ view: TerminalRendererHostedView) {
@@ -529,12 +443,13 @@
 
     @MainActor
     enum ScreenReader {
+        nonisolated static let runs = Atomic<Bool>(false)
         private static var watch: NSKeyValueObservation?
 
         static func follow() {
             guard watch == nil else { return }
             watch = NSWorkspace.shared.observe(\.isVoiceOverEnabled, options: [.initial, .new]) { workspace, _ in
-                TerminalAccessibilityUpdateRelay.screenReaderRuns.store(workspace.isVoiceOverEnabled, ordering: .relaxed)
+                runs.store(workspace.isVoiceOverEnabled, ordering: .relaxed)
             }
         }
     }

@@ -1441,6 +1441,50 @@
         <translation>规则</translation>
     </message>
     <message>
+        <source>writing</source>
+        <translation>正在写入</translation>
+    </message>
+    <message>
+        <source>retrying</source>
+        <translation>正在重试</translation>
+    </message>
+    <message>
+        <source>compacting</source>
+        <translation>正在压缩对话</translation>
+    </message>
+    <message>
+        <source>thinking</source>
+        <translation>思考中</translation>
+    </message>
+    <message>
+        <source>Approve</source>
+        <translation>批准</translation>
+    </message>
+    <message>
+        <source>Approve, and ask before each change</source>
+        <translation>批准，并在每次更改前询问</translation>
+    </message>
+    <message>
+        <source>Approve, and allow its edits</source>
+        <translation>批准，并允许其更改</translation>
+    </message>
+    <message>
+        <source>Approve, and use the safety check</source>
+        <translation>批准，并使用安全检查</translation>
+    </message>
+    <message>
+        <source>Approve, and ask nothing</source>
+        <translation>批准，并不再询问</translation>
+    </message>
+    <message>
+        <source>Approve, and let helpers work alone</source>
+        <translation>批准，并让助手独立工作</translation>
+    </message>
+    <message>
+        <source>Leave plan mode</source>
+        <translation>退出规划模式</translation>
+    </message>
+    <message>
         <source>Thought</source>
         <translation>思考</translation>
     </message>
@@ -1472,6 +1516,10 @@
         <translation>%1%2</translation>
     </message>
     <message>
+        <source>%1 of %2 tokens</source>
+        <translation>%2 个 token 中的 %1</translation>
+    </message>
+    <message>
         <source>$</source>
         <comment>the sign of US dollars</comment>
         <translation>US$</translation>
@@ -1481,6 +1529,14 @@
         <translation>
             <numerusform>%n 项决定</numerusform>
         </translation>
+    </message>
+    <message>
+        <source>waiting</source>
+        <translation>正在等待</translation>
+    </message>
+    <message>
+        <source>worked for %1</source>
+        <translation>工作了 %1</translation>
     </message>
 </context>
 <context>
@@ -1657,29 +1713,6 @@
     <message>
         <source>d MMMM</source>
         <translation>M月d日</translation>
-    </message>
-</context>
-<context>
-    <name>DeepLinkRouter</name>
-    <message>
-        <source>The link is too long to open safely.</source>
-        <translation>链接太长，无法安全打开。</translation>
-    </message>
-    <message>
-        <source>The link contains unsafe text.</source>
-        <translation>链接中包含不安全的文本。</translation>
-    </message>
-    <message>
-        <source>The link contains unsupported parameters.</source>
-        <translation>链接中包含不支持的参数。</translation>
-    </message>
-    <message>
-        <source>This Kodosi link is invalid or unsupported.</source>
-        <translation>此 Kodosi 链接无效或不受支持。</translation>
-    </message>
-    <message>
-        <source>Kodosi could not open this link.</source>
-        <translation>Kodosi 无法打开此链接。</translation>
     </message>
 </context>
 <context>
@@ -2778,10 +2811,6 @@
     <message>
         <source>Machines</source>
         <translation>电脑</translation>
-    </message>
-    <message>
-        <source>Close</source>
-        <translation>关闭</translation>
     </message>
     <message>
         <source>Waking…</source>
@@ -5134,10 +5163,6 @@
         <translation>%1：已用 %2%</translation>
     </message>
     <message>
-        <source>Could not open the folder.</source>
-        <translation>无法打开文件夹。</translation>
-    </message>
-    <message>
         <source>Default</source>
         <translation>默认</translation>
     </message>
@@ -5185,14 +5210,6 @@
         <source>%1, resets in %2</source>
         <translation>%1，%2后重置</translation>
     </message>
-    <message>
-        <source>Kodosi could not ask for a new account.</source>
-        <translation>Kodosi 无法请求新账号。</translation>
-    </message>
-    <message>
-        <source>Kodosi could not reach this computer.</source>
-        <translation>Kodosi 无法连接到这台电脑。</translation>
-    </message>
 </context>
 <context>
     <name>kodosi::AgentPictures</name>
@@ -5206,30 +5223,54 @@
     </message>
 </context>
 <context>
-    <name>kodosi::AppearanceModel</name>
+    <name>kodosi::Agents</name>
     <message>
-        <source>Appearance was not saved because the selected preference is invalid.</source>
-        <translation>所选偏好无效，因此未保存外观。</translation>
+        <source>Shell</source>
+        <translation>Shell</translation>
     </message>
     <message>
-        <source>Motion settings could not be written. The previous choice remains active.</source>
-        <translation>无法写入动态效果设置。之前的选择仍然有效。</translation>
+        <source>None</source>
+        <translation>无</translation>
     </message>
     <message>
-        <source>Text size settings could not be written. The previous choice remains active.</source>
-        <translation>无法写入文字大小设置。之前的选择仍然有效。</translation>
+        <source>Minimal</source>
+        <translation>最低</translation>
     </message>
     <message>
-        <source>App font settings could not be written. The previous choice remains active.</source>
-        <translation>无法写入应用字体设置。之前的选择仍然有效。</translation>
+        <source>Low</source>
+        <translation>低</translation>
     </message>
     <message>
-        <source>Title settings could not be written. The previous choice remains active.</source>
-        <translation>无法写入标题设置。之前的选择仍然有效。</translation>
+        <source>Medium</source>
+        <translation>中</translation>
     </message>
     <message>
-        <source>Appearance settings could not be written. The previous preference remains active.</source>
-        <translation>无法写入外观设置。之前的偏好仍然有效。</translation>
+        <source>High</source>
+        <translation>高</translation>
+    </message>
+    <message>
+        <source>Extra high</source>
+        <translation>超高</translation>
+    </message>
+    <message>
+        <source>Max</source>
+        <translation>最高</translation>
+    </message>
+    <message>
+        <source>Works in the chat, in a separate conversation.</source>
+        <translation>在聊天中工作，使用单独的对话。</translation>
+    </message>
+    <message>
+        <source>Its own app runs in the terminal.</source>
+        <translation>它自己的应用在终端中运行。</translation>
+    </message>
+    <message>
+        <source>You can switch to the terminal at any time.</source>
+        <translation>你可以随时切换到终端。</translation>
+    </message>
+    <message>
+        <source>You can switch to the chat at any time.</source>
+        <translation>你可以随时切换到聊天。</translation>
     </message>
 </context>
 <context>
@@ -5256,10 +5297,6 @@
             <numerusform>旧版 Kodosi 仍在后台运行 %n 个会话。重启它即可使用更新，这些会话将随之结束。</numerusform>
         </translation>
     </message>
-    <message>
-        <source>Kodosi could not start.</source>
-        <translation>Kodosi 无法启动。</translation>
-    </message>
 </context>
 <context>
     <name>kodosi::BrowserSettingsModel</name>
@@ -5279,7 +5316,7 @@
     </message>
 </context>
 <context>
-    <name>kodosi::CanvasModel</name>
+    <name>kodosi::CanvasFiles</name>
     <message>
         <source>This item kept changing while Kodosi read it.</source>
         <translation>Kodosi 读取时，此内容一直在变化。</translation>
@@ -5290,22 +5327,33 @@
     </message>
 </context>
 <context>
+    <name>kodosi::CommandSink</name>
+    <message>
+        <source>Command</source>
+        <translation>命令</translation>
+    </message>
+    <message>
+        <source>Kodosi is not ready.</source>
+        <translation>Kodosi 尚未就绪。</translation>
+    </message>
+    <message>
+        <source>The command is too large.</source>
+        <translation>命令太大。</translation>
+    </message>
+    <message>
+        <source>Wait for the current operations to finish.</source>
+        <translation>请等待当前操作完成。</translation>
+    </message>
+    <message>
+        <source>%1 failed (%2).</source>
+        <translation>%1 失败（%2）。</translation>
+    </message>
+</context>
+<context>
     <name>kodosi::ConversationHistoryModel</name>
-    <message>
-        <source>Choose a conversation from this folder.</source>
-        <translation>请选择此文件夹中的对话。</translation>
-    </message>
-    <message>
-        <source>The provider returned an unexpected response.</source>
-        <translation>提供商返回了意外的响应。</translation>
-    </message>
     <message>
         <source>The conversation list reached its display limit.</source>
         <translation>对话列表已达到显示上限。</translation>
-    </message>
-    <message>
-        <source>A conversation did not match this folder.</source>
-        <translation>有一个对话与此文件夹不匹配。</translation>
     </message>
 </context>
 <context>
@@ -5365,58 +5413,6 @@
 </context>
 <context>
     <name>kodosi::DesktopSettings</name>
-    <message>
-        <source>Shell</source>
-        <translation>Shell</translation>
-    </message>
-    <message>
-        <source>None</source>
-        <translation>无</translation>
-    </message>
-    <message>
-        <source>Minimal</source>
-        <translation>最低</translation>
-    </message>
-    <message>
-        <source>Low</source>
-        <translation>低</translation>
-    </message>
-    <message>
-        <source>Medium</source>
-        <translation>中</translation>
-    </message>
-    <message>
-        <source>High</source>
-        <translation>高</translation>
-    </message>
-    <message>
-        <source>Extra high</source>
-        <translation>超高</translation>
-    </message>
-    <message>
-        <source>Max</source>
-        <translation>最高</translation>
-    </message>
-    <message>
-        <source>Works in the chat, in a separate conversation.</source>
-        <translation>在聊天中工作，使用单独的对话。</translation>
-    </message>
-    <message>
-        <source>Its own app runs in the terminal.</source>
-        <translation>它自己的应用在终端中运行。</translation>
-    </message>
-    <message>
-        <source>You can switch to the terminal at any time.</source>
-        <translation>你可以随时切换到终端。</translation>
-    </message>
-    <message>
-        <source>You can switch to the chat at any time.</source>
-        <translation>你可以随时切换到聊天。</translation>
-    </message>
-    <message>
-        <source>Choose valid terminal settings.</source>
-        <translation>请选择有效的终端设置。</translation>
-    </message>
     <message>
         <source>Kodosi could not save its settings.</source>
         <translation>Kodosi 无法保存其设置。</translation>
@@ -5541,17 +5537,6 @@
         <source>Use a name of 1 to 128 UTF-8 bytes.</source>
         <translation>请使用 1 到 128 个 UTF-8 字节的名称。</translation>
     </message>
-    <message>
-        <source>Kodosi could not ask for the repositories.</source>
-        <translation>Kodosi 无法获取仓库列表。</translation>
-    </message>
-</context>
-<context>
-    <name>kodosi::ProviderFilesModel</name>
-    <message>
-        <source>The provider returned an unexpected response.</source>
-        <translation>提供商返回了意外的响应。</translation>
-    </message>
 </context>
 <context>
     <name>kodosi::RuntimeBridge</name>
@@ -5562,14 +5547,6 @@
     <message>
         <source>Kodosi is still starting.</source>
         <translation>Kodosi 仍在启动。</translation>
-    </message>
-    <message>
-        <source>The command is too large.</source>
-        <translation>命令太大。</translation>
-    </message>
-    <message>
-        <source>Command</source>
-        <translation>命令</translation>
     </message>
     <message>
         <source>Terminal connection</source>
@@ -5584,28 +5561,12 @@
         <translation>终端断开</translation>
     </message>
     <message>
-        <source>The session subscription is invalid.</source>
-        <translation>会话订阅无效。</translation>
-    </message>
-    <message>
-        <source>The terminal input target is invalid.</source>
-        <translation>终端输入目标无效。</translation>
-    </message>
-    <message>
         <source>Terminal input</source>
         <translation>终端输入</translation>
     </message>
     <message>
-        <source>Kodosi is not ready.</source>
-        <translation>Kodosi 尚未就绪。</translation>
-    </message>
-    <message>
         <source>Kodosi could not start.</source>
         <translation>Kodosi 无法启动。</translation>
-    </message>
-    <message>
-        <source>%1 failed (%2).</source>
-        <translation>%1 失败（%2）。</translation>
     </message>
     <message>
         <source>Kodosi cannot tell if that worked. Check before you try again.</source>
@@ -5615,10 +5576,6 @@
 <context>
     <name>kodosi::SessionActionsModel</name>
     <message>
-        <source>The session link is invalid.</source>
-        <translation>会话链接无效。</translation>
-    </message>
-    <message>
         <source>This session is no longer available.</source>
         <translation>此会话已不可用。</translation>
     </message>
@@ -5627,24 +5584,12 @@
         <translation>请使用 1 到 128 个 UTF-8 字节的名称。</translation>
     </message>
     <message>
-        <source>Choose a supported provider.</source>
-        <translation>请选择受支持的提供商。</translation>
-    </message>
-    <message>
         <source>You cannot do this in the selected session.</source>
         <translation>无法在所选会话中执行此操作。</translation>
     </message>
     <message>
         <source>Sign in before you share a session.</source>
         <translation>共享会话前请先登录。</translation>
-    </message>
-    <message>
-        <source>Too many session links wait to open.</source>
-        <translation>等待打开的会话链接过多。</translation>
-    </message>
-    <message>
-        <source>Sign in to open the linked session.</source>
-        <translation>登录后才能打开链接的会话。</translation>
     </message>
 </context>
 <context>
@@ -5704,65 +5649,6 @@
     <message>
         <source>%1 is offline</source>
         <translation>%1 已离线</translation>
-    </message>
-</context>
-<context>
-    <name>kodosi::SessionChat</name>
-    <message>
-        <source>Approve</source>
-        <translation>批准</translation>
-    </message>
-    <message>
-        <source>Approve, and ask before each change</source>
-        <translation>批准，并在每次更改前询问</translation>
-    </message>
-    <message>
-        <source>Approve, and allow its edits</source>
-        <translation>批准，并允许其更改</translation>
-    </message>
-    <message>
-        <source>Approve, and use the safety check</source>
-        <translation>批准，并使用安全检查</translation>
-    </message>
-    <message>
-        <source>Approve, and ask nothing</source>
-        <translation>批准，并不再询问</translation>
-    </message>
-    <message>
-        <source>Approve, and let helpers work alone</source>
-        <translation>批准，并让助手独立工作</translation>
-    </message>
-    <message>
-        <source>Leave plan mode</source>
-        <translation>退出规划模式</translation>
-    </message>
-    <message>
-        <source>writing</source>
-        <translation>正在写入</translation>
-    </message>
-    <message>
-        <source>waiting</source>
-        <translation>正在等待</translation>
-    </message>
-    <message>
-        <source>retrying</source>
-        <translation>正在重试</translation>
-    </message>
-    <message>
-        <source>compacting</source>
-        <translation>正在压缩对话</translation>
-    </message>
-    <message>
-        <source>thinking</source>
-        <translation>思考中</translation>
-    </message>
-    <message>
-        <source>%1 of %2 tokens</source>
-        <translation>%2 个 token 中的 %1</translation>
-    </message>
-    <message>
-        <source>worked for %1</source>
-        <translation>工作了 %1</translation>
     </message>
 </context>
 <context>
@@ -5926,10 +5812,6 @@
 <context>
     <name>kodosi::TerminalView</name>
     <message>
-        <source>Terminal</source>
-        <translation>终端</translation>
-    </message>
-    <message>
         <source>Terminal updates exceeded their limit. Reconnect this view.</source>
         <translation>终端更新已超出上限。请重新连接此视图。</translation>
     </message>
@@ -5948,10 +5830,6 @@
 </context>
 <context>
     <name>kodosi::Workspace</name>
-    <message>
-        <source>Wait for the current operations to finish.</source>
-        <translation>请等待当前操作完成。</translation>
-    </message>
     <message>
         <source>This version of Kodosi is too old for the server. Update Kodosi.</source>
         <translation>此版本的 Kodosi 太旧，无法连接服务器。请更新 Kodosi。</translation>

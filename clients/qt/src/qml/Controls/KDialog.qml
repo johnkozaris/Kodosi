@@ -9,7 +9,10 @@ Dialog {
     id: root
 
     property bool destructive: false
+    /// The word on the key that agrees, where OK says too little.
+    property string action: ""
 
+    onAboutToShow: if (action.length > 0) standardButton(Dialog.Ok).text = action
     Component.onCompleted: Models.DesktopState.setModalVisible(root, visible && modal)
     onVisibleChanged: Models.DesktopState.setModalVisible(root, visible && modal)
     onModalChanged: Models.DesktopState.setModalVisible(root, visible && modal)
@@ -61,7 +64,7 @@ Dialog {
             anchors.rightMargin: 22
             anchors.bottom: parent.bottom
             anchors.bottomMargin: 6
-            wrapMode: Text.Wrap
+            wraps: true
             font.pixelSize: KodosiTheme.fontHeadline + 2
             font.weight: Font.DemiBold
             text: root.title

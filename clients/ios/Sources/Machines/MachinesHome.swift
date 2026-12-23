@@ -38,8 +38,6 @@ struct MachinesHome: View {
             if computers.isEmpty {
                 EmptyState(title: "No computer is online", message: "Open Kodosi on one of your computers.") {
                     IconTile(symbol: .machines, tint: TileTint.graphite, size: 56)
-                } actions: {
-                    EmptyView()
                 }
                 .accessibilityIdentifier("machines.empty")
             }

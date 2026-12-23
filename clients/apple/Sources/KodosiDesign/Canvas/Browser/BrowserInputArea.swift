@@ -110,7 +110,7 @@ struct BrowserInputArea {
                   let place = feed.viewPoint(x: menu.x, y: menu.y, in: bounds.size) else { return }
             presses.releaseButton(on: feed)
             let owner = feed
-            let native = menu.context.map { context in contextMenu(menu, context) } ?? list(menu)
+            let native = native(menu)
             shownMenu = native
             let chose = native.popUp(positioning: native.items.first { $0.state == .on }, at: place, in: self)
             shownMenu = nil
@@ -123,55 +123,26 @@ struct BrowserInputArea {
             }
         }
 
-        private func list(_ menu: BrowserWindow.Menu) -> NSMenu {
+        private func native(_ menu: BrowserWindow.Menu) -> NSMenu {
             let native = NSMenu()
             native.autoenablesItems = false
-            for (index, item) in menu.items.enumerated() {
-                let entry = MenuAction.item(item.label, enabled: item.enabled) { [feed] in
-                    feed.send(.choose(menu: menu.id, choice: index))
+            for row in feed.rows(of: menu, ask: ask, notes: notes) {
+                switch row {
+                case let .item(title, icon, enabled, chosen, run):
+                    let entry = MenuAction.item(title, icon: icon, enabled: enabled, run: run)
+                    entry.state = chosen ? .on : .off
+                    native.addItem(entry)
+                case .paste:
+                    let paste = MenuAction.item(String(localized: "Paste", bundle: .module),
+                                                enabled: NSPasteboard.general.availableType(from: [.string]) != nil)
+                    { [weak self, feed] in
+                        if self?.feed === feed { feed.paste(Pasteboard.text(), from: menu) }
+                    }
+                    paste.image = NSImage(systemSymbolName: "doc.on.clipboard", accessibilityDescription: nil)
+                    native.addItem(paste)
+                case .gap:
+                    native.addItem(.separator())
                 }
-                entry.state = item.chosen ? .on : .off
-                native.addItem(entry)
-            }
-            return native
-        }
-
-        private func contextMenu(_ menu: BrowserWindow.Menu, _ context: BrowserWindow.MenuContext) -> NSMenu {
-            let native = NSMenu()
-            native.autoenablesItems = false
-            let feed = feed
-            let selected = !context.selection.isEmpty
-            native.addItem(MenuAction.item(String(localized: "Copy", bundle: .module), icon: .copy, enabled: selected) {
-                feed.send(.choose(menu: menu.id, choice: BrowserWindow.MenuContext.copySelection))
-            })
-            if context.link != nil {
-                native.addItem(MenuAction.item(String(localized: "Copy Link", bundle: .module), icon: .link) {
-                    feed.send(.choose(menu: menu.id, choice: BrowserWindow.MenuContext.copyLink))
-                })
-            }
-            let paste = MenuAction.item(String(localized: "Paste", bundle: .module),
-                                        enabled: NSPasteboard.general.availableType(from: [.string]) != nil)
-            { [weak self] in
-                guard let self, self.feed === feed else { return }
-                feed.paste(Pasteboard.text(), from: menu)
-            }
-            paste.image = NSImage(systemSymbolName: "doc.on.clipboard", accessibilityDescription: nil)
-            native.addItem(paste)
-            let notes = notes.flatMap { $0.notebook == nil ? nil : $0 }
-            if ask != nil || notes != nil {
-                native.addItem(.separator())
-            }
-            if let ask {
-                native.addItem(MenuAction.item(ask.title, icon: .messageAgent) {
-                    feed.send(.choose(menu: menu.id, choice: nil))
-                    ask.send(context.words)
-                })
-            }
-            if let notes {
-                native.addItem(MenuAction.item(String(localized: "Save to Notes", bundle: .module), icon: .notes, enabled: selected) {
-                    feed.send(.choose(menu: menu.id, choice: nil))
-                    notes.add(context.selection)
-                })
             }
             return native
         }
@@ -219,21 +190,15 @@ struct BrowserInputArea {
         }
 
         @objc func copy(_: Any?) {
-            command(keyCode: 8, "c")
+            feed.strike("KeyC", typed: "c", modifiers: .meta)
         }
 
         @objc func cut(_: Any?) {
-            command(keyCode: 7, "x")
+            feed.strike("KeyX", typed: "x", modifiers: .meta)
         }
 
         override func selectAll(_: Any?) {
-            command(keyCode: 0, "a")
-        }
-
-        private func command(keyCode: UInt16, _ letter: String) {
-            guard let key = ViewerKeys.key(macKeyCode: keyCode) else { return }
-            feed.press(key, typed: letter, down: true, modifiers: .meta)
-            feed.press(key, typed: letter, down: false, modifiers: .meta)
+            feed.strike("KeyA", typed: "a", modifiers: .meta)
         }
     }
 

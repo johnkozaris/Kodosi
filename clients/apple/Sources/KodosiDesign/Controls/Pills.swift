@@ -176,6 +176,53 @@ public struct SegmentedPill<Value: Hashable>: View {
     }
 }
 
+public extension SegmentedPill {
+    /// Becomes a menu where it does not fit.
+    func fitting(_ title: String) -> some View {
+        ViewThatFits(in: .horizontal) {
+            fixedSize()
+            MenuPicker(title: LocalizedStringKey(title), selection: $selection, values: options.map(\.value), label: { value in
+                options.first { $0.value == value }?.title ?? ""
+            }, identifier: identifier)
+        }
+    }
+}
+
+/// A setting with a few choices beside its name.
+public struct ChoiceSetting<Value: Hashable>: View {
+    let title: String
+    let subtitle: String?
+    let symbol: KodosiIcon?
+    let tint: Color?
+    @Binding var selection: Value
+    let options: [SegmentOption<Value>]
+    let identifier: String
+
+    public init(_ title: String, subtitle: String? = nil, symbol: KodosiIcon? = nil, tint: Color? = nil, selection: Binding<Value>,
+                options: [SegmentOption<Value>], identifier: String)
+    {
+        self.title = title
+        self.subtitle = subtitle
+        self.symbol = symbol
+        self.tint = tint
+        _selection = selection
+        self.options = options
+        self.identifier = identifier
+    }
+
+    public var body: some View {
+        ListRow(title, subtitle: subtitle, symbol: symbol, tint: tint) {
+            SegmentedPill(selection: $selection, options: options, compact: true, identifier: identifier).fitting(title)
+        }
+        .wholeSubtitle()
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(Text(verbatim: title))
+        #if os(iOS)
+            .sensoryFeedback(.selection, trigger: selection)
+        #endif
+    }
+}
+
 public struct DockItem: Identifiable, Sendable {
     public let id: Int
     public let title: String

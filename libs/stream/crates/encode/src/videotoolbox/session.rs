@@ -53,6 +53,7 @@ pub(super) type Shape = (usize, usize, Format);
 
 pub(super) struct Coded {
     pub(super) key: bool,
+    pub(super) size: [u16; 2],
     pub(super) mark: Option<u64>,
     pub(super) data: Bytes,
 }
@@ -60,6 +61,7 @@ pub(super) struct Coded {
 struct Context {
     gate: Arc<Gate>,
     codec: Codec,
+    size: [u16; 2],
     session: u32,
 }
 
@@ -148,6 +150,7 @@ impl Session {
         let context = Arc::into_raw(Arc::new(Context {
             gate: Arc::clone(gate),
             codec: format.codec,
+            size: crate::sides(width, height),
             session: number,
         }));
         let specification = low_latency();
@@ -334,7 +337,7 @@ unsafe extern "C-unwind" fn encoded(
     let coded = NonNull::new(sample)
         .filter(|_| status == 0)
         // SAFETY: the sample is valid during the callback.
-        .and_then(|sample| unsafe { coded(sample.as_ref(), context.codec, context.session) });
+        .and_then(|sample| unsafe { coded(sample.as_ref(), context) });
     context.gate.encoded(
         marker.addr(),
         status,
@@ -347,14 +350,14 @@ unsafe extern "C-unwind" fn encoded(
 /// # Safety
 ///
 /// `sample` must be a valid compressed `CMSampleBuffer`.
-unsafe fn coded(sample: &CMSampleBuffer, codec: Codec, session: u32) -> Option<Coded> {
+unsafe fn coded(sample: &CMSampleBuffer, context: &Context) -> Option<Coded> {
     // SAFETY: the caller guarantees a valid sample.
     let (key, token) = unsafe { sync_and_token(sample) };
     // SAFETY: the caller guarantees a valid sample.
     let (description, block) = unsafe { (sample.format_description()?, sample.data_buffer()?) };
     let mut out = Vec::new();
     // SAFETY: the description belongs to the sample.
-    let length_size = unsafe { parameter_sets(&description, codec, key, &mut out)? };
+    let length_size = unsafe { parameter_sets(&description, context.codec, key, &mut out)? };
     // SAFETY: the block belongs to the sample, and `data` has room for its length.
     let data = unsafe {
         let length = block.data_length();
@@ -365,7 +368,8 @@ unsafe fn coded(sample: &CMSampleBuffer, codec: Codec, session: u32) -> Option<C
     annex_b_units(&data, length_size, &mut out)?;
     Some(Coded {
         key,
-        mark: token.map(|token| mark(session, token)),
+        size: context.size,
+        mark: token.map(|token| mark(context.session, token)),
         data: Bytes::from(out),
     })
 }

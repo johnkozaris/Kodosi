@@ -1,25 +1,18 @@
 //! What a person, an agent or a command types into a session.
 
-use std::collections::HashMap;
+use std::{collections::HashMap, path::PathBuf};
 
 use bytes::Bytes;
 use tokio::sync::{OwnedSemaphorePermit, oneshot};
 use uuid::Uuid;
 
-use super::{Runtime, completion::Completion, target::TerminalTarget};
-use crate::{Command, Error, Result, terminal::Answer};
+use super::{Runtime, target::type_line};
+use crate::{
+    Command, CommandEnvelope, Error, Result,
+    terminal::{Answer, MOST_PASTED_FILES, Picture},
+};
 
 const MAX_TYPING: usize = 32;
-
-pub(super) fn input_failure(error: Error) -> Error {
-    match error {
-        Error::Stopped | Error::NotFound => error,
-        error => Error::Input {
-            unconfirmed: !matches!(error, Error::Refused(_) | Error::Busy | Error::Stale),
-            reason: error.text(),
-        },
-    }
-}
 
 /// What is on its way to the sessions, and what of it did not arrive.
 #[derive(Default)]
@@ -131,8 +124,8 @@ impl Runtime {
         old != Some(unconfirmed)
     }
 
-    fn admit_input(&self, session: Uuid, target: TerminalTarget) -> Result<TerminalTarget> {
-        let remote = matches!(target, TerminalTarget::Remote(_));
+    fn admit_input(&self, session: Uuid) -> Result<()> {
+        let remote = !self.hosts(&session);
         let admitted = self.job_capacity().and_then(|()| {
             if remote
                 && self
@@ -146,11 +139,13 @@ impl Runtime {
                 self.reachable(session)
             }
         });
-        match admitted {
-            Ok(()) => Ok(target),
-            Err(error) if remote => Err(input_failure(error.before_send())),
-            Err(error) => Err(error),
-        }
+        admitted.map_err(|error| {
+            if remote {
+                error.before_send().of_input()
+            } else {
+                error
+            }
+        })
     }
 
     pub(super) fn input(
@@ -162,37 +157,31 @@ impl Runtime {
         permit: OwnedSemaphorePermit,
         reply: Option<oneshot::Sender<Result<()>>>,
     ) {
-        let result = self
+        let target = self
             .check_incarnation(session, incarnation)
             .and_then(|()| self.target(session))
-            .and_then(|target| self.admit_input(session, target));
-        match result {
+            .and_then(|target| self.admit_input(session).map(|()| target));
+        match target {
             Ok(target) => {
                 self.inputs.sent += 1;
                 let number = self.inputs.sent;
-                let admission = match target {
-                    #[cfg(feature = "host")]
-                    TerminalTarget::Local(terminal) => terminal.write_input(connection, bytes),
-                    TerminalTarget::Remote(terminal) => {
-                        *self.inputs.waiting.entry(session).or_default() += 1;
-                        // Clearing an earlier warning requires a host receipt. Normal typing stays pipelined.
-                        let written = terminal.write_input(
-                            connection,
-                            bytes,
-                            self.inputs.notices.contains_key(&session),
-                        );
-                        Box::pin(async move { written.await.map_err(input_failure) })
-                    }
-                };
-                self.spawn(async move {
+                if !self.hosts(&session) {
+                    *self.inputs.waiting.entry(session).or_default() += 1;
+                }
+                // Clearing an earlier warning requires a host receipt. Normal typing stays pipelined.
+                let confirm = self.inputs.notices.contains_key(&session);
+                let admission = target.write_input(connection, bytes, confirm);
+                let typing = async move {
                     let result = admission.await;
                     drop(permit);
-                    Completion::Typed {
-                        session,
-                        incarnation,
-                        number,
-                        reply,
-                        result,
+                    result
+                };
+                self.spawn(typing, move |runtime, result, current| {
+                    runtime.inputs.arrived(session);
+                    if current {
+                        runtime.finish_input(session, incarnation, number, result, reply);
+                    } else if let Some(reply) = reply {
+                        drop(reply.send(Err(Error::Stale)));
                     }
                 });
             }
@@ -210,11 +199,35 @@ impl Runtime {
         response: impl Future<Output = Result<()>> + Send + 'static,
     ) {
         let command = command.clone();
-        self.spawn(async move {
-            Completion::Terminal {
-                command,
-                result: response.await,
+        self.spawn(response, move |runtime, result, current| {
+            if !current {
+                return runtime.error(&command, &Error::Stale);
             }
+            if result.is_err()
+                && let Command::CloseSession { session_id, .. } = &command
+                && runtime.faces.finish(session_id)
+            {
+                runtime.publish_catalog();
+            }
+            match result {
+                Ok(()) => runtime.result(&command),
+                Err(_) if runtime.closed_and_gone(&command) => runtime.result(&command),
+                Err(error) => runtime.error(&command, &error),
+            }
+            if let Some(id) = command.session_id().and_then(|id| Uuid::parse_str(id).ok()) {
+                runtime.action_finished(id, command.request_id());
+            }
+        });
+    }
+
+    /// Passes an answer on to the one who waits for it.
+    pub(super) fn pass_on<T: Send + 'static>(
+        &mut self,
+        answer: Answer<T>,
+        reply: oneshot::Sender<Result<T>>,
+    ) {
+        self.spawn(answer, |_, result, current| {
+            drop(reply.send(if current { result } else { Err(Error::Stale) }));
         });
     }
 
@@ -224,7 +237,7 @@ impl Runtime {
         self.job_capacity()?;
         let target = self.target(id)?;
         let input = if enter {
-            target.type_line(text.to_owned(), false)
+            type_line(&target, text.to_owned(), false)
         } else {
             target.send_input(Bytes::from(text.to_owned()))
         };
@@ -233,70 +246,61 @@ impl Runtime {
     }
 
     pub(super) fn paste(&mut self, command: &Command) -> Result<()> {
+        let Command::Paste {
+            text,
+            pictures,
+            files,
+            ..
+        } = command
+        else {
+            return Err(Error::Invalid("expected a paste".to_owned()));
+        };
         let id = self.command_session(command)?;
         self.reachable(id)?;
         self.job_capacity()?;
-        let target = self.target(id)?;
-        let command = command.clone();
-        self.spawn(async move {
-            let result = match &command {
-                Command::Paste {
-                    text,
-                    pictures,
-                    files,
-                    ..
-                } => target.paste(text, pictures, files).await,
-                _ => Err(Error::Invalid("expected a paste".to_owned())),
-            };
-            Completion::Terminal { command, result }
-        });
-        Ok(())
-    }
-
-    #[cfg(feature = "host")]
-    pub(super) fn send_message(
-        &mut self,
-        command: &Command,
-        text: &str,
-        from: Option<&str>,
-        agent: Option<&str>,
-    ) -> Result<()> {
-        let id = self.command_session(command)?;
-        self.reachable(id)?;
-        self.job_capacity()?;
-        let from = from.map(crate::protocol::parse_id).transpose()?;
-        if from == Some(id) {
-            return Err(Error::Invalid(
-                "This is your own session. Send the message to another session.".to_owned(),
-            ));
+        if !self.hosts(&id) && pictures.len() + files.len() > MOST_PASTED_FILES {
+            return Err(Error::Refused(text!(
+                "Kodosi sends up to {most} files at a time to a session of another computer.",
+                most = MOST_PASTED_FILES
+            )));
         }
-        let line = crate::chat::relay::message_line(&self.sender(from, agent), text);
-        let delivery = self.target(id)?.type_line(line, true);
-        self.terminal_job(command, delivery);
+        let target = self.target(id)?;
+        let (text, pictures) = (text.clone(), pictures.clone());
+        let files = files.iter().map(PathBuf::from).collect();
+        self.terminal_job(command, async move {
+            let mut images = Vec::with_capacity(pictures.len());
+            for path in pictures {
+                let picture = Picture::read(path).await;
+                images.push(picture.map_err(Error::before_send)?.into_file());
+            }
+            target.paste(text, images, files).await
+        });
         Ok(())
     }
 
     pub(super) fn terminal_command(
         &mut self,
-        command: &Command,
+        envelope: &CommandEnvelope,
         connection: Uuid,
         reply: oneshot::Sender<Result<()>>,
     ) {
-        match self.terminal_response(command, connection) {
-            Ok(response) => self.spawn(async move {
-                Completion::HeadlessControl {
-                    reply,
-                    result: response.await,
-                }
-            }),
+        match self.terminal_response(envelope, connection) {
+            Ok(response) => self.pass_on(response, reply),
             Err(error) => drop(reply.send(Err(error))),
         }
     }
 
-    fn terminal_response(&self, command: &Command, connection: Uuid) -> Result<Answer<()>> {
+    fn terminal_response(
+        &self,
+        envelope: &CommandEnvelope,
+        connection: Uuid,
+    ) -> Result<Answer<()>> {
+        if self.is_stale(envelope) {
+            return Err(Error::Stale);
+        }
         self.job_capacity()?;
-        let target = || self.target(self.command_session(command)?);
-        match command {
+        let target = || self.target(self.command_session(&envelope.command)?);
+        match &envelope.command {
             Command::Resize { identity, .. } => {
                 Ok(target()?.resize(connection, identity.size()?, false))
             }

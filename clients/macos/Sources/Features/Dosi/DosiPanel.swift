@@ -23,9 +23,9 @@ struct DosiPanel: View {
             }
             DosiComposer(focus: focus)
         }
-        .onChange(of: deps.workbench.findRequest) { _, target in
-            guard target == .dosi else { return }
-            deps.workbench.findRequest = nil
+        .onChange(of: deps.workbench.request) { _, request in
+            guard request == .find(.dosi) else { return }
+            deps.workbench.request = nil
             finding.toggle()
         }
         .animation(theme.motion.spring, value: deps.listener.busy)

@@ -1,6 +1,5 @@
 pragma ComponentBehavior: Bound
 import QtQuick
-import QtQuick.Controls.Basic
 import QtQuick.Layouts
 import Kodosi 1.0
 import Kodosi.Models 1.0 as Models
@@ -38,9 +37,6 @@ Item {
         Models.Projects.setPresentation("taskRepositories", next);
     }
 
-    objectName: "project.tasks"
-    Accessible.id: objectName
-
     component Lane: ColumnLayout {
         id: lane
 
@@ -63,7 +59,6 @@ Item {
             Layout.leftMargin: 4
             enabled: lane.folds
             Accessible.name: lane.title
-            objectName: "project.tasks.lane." + lane.key
             contentItem: RowLayout {
                 spacing: 6
                 FoldTriangle {
@@ -71,7 +66,7 @@ Item {
                     size: KodosiTheme.scaled(11)
                     open: lane.open
                 }
-                PlainLabel { text: lane.title; color: KodosiTheme.inkMuted; font.pixelSize: KodosiTheme.fontFootnote; font.weight: Font.DemiBold }
+                Footnote { text: lane.title; font.weight: Font.DemiBold }
                 RollingText { text: String(cards.count); color: KodosiTheme.inkFaint; font.pixelSize: KodosiTheme.fontFootnote }
             }
             onClicked: Models.Projects.setPresentation("completed", !root.presentation.completed)
@@ -97,8 +92,6 @@ Item {
 
         Layout.fillWidth: true
         implicitHeight: column.implicitHeight + 24
-        objectName: "project.task." + modelData.id
-        Accessible.id: objectName
 
         Component.onCompleted: ready = true
         onVersionChanged: {
@@ -175,14 +168,12 @@ Item {
                     spacing: 6
 
                     PlainLabel {
-                        Layout.fillWidth: true
                         text: card.modelData.title
                         color: card.modelData.closed ? KodosiTheme.inkMuted : KodosiTheme.ink
                         font.weight: Font.Medium
                         font.strikeout: card.modelData.closed
-                        wrapMode: Text.WordWrap
+                        wraps: true
                         maximumLineCount: card.expanded ? 8 : 2
-                        elide: Text.ElideRight
 
                         TapHandler { onTapped: Models.Projects.setPresentation("expandedTask", card.expanded ? "" : card.modelData.id) }
                     }
@@ -260,23 +251,11 @@ Item {
                         page: scroll
                         editor: noteInput
 
-                        TextArea {
+                        KTextArea {
                             id: noteInput
-                            wrapMode: TextEdit.Wrap
-                            rightPadding: 10
-                            selectByMouse: true
-                            text: card.note
-                            onTextChanged: {
-                                if (text !== card.note)
-                                    Models.Projects.setPresentation("note." + card.modelData.id, text);
-                            }
+                            draft: card.note
+                            onEdited: words => Models.Projects.setPresentation("note." + card.modelData.id, words)
                             placeholderText: qsTr("Result or pull request link")
-                            color: KodosiTheme.ink
-                            placeholderTextColor: KodosiTheme.inkFaint
-                            font.family: KodosiTheme.fontFamily
-                            font.pixelSize: KodosiTheme.fontBody
-                            background: null
-                            Accessible.name: qsTr("Result or pull request link")
                         }
                     }
                 }
@@ -356,25 +335,15 @@ Item {
                         spacing: 10
 
                         KIcon { size: KodosiTheme.scaled(14); name: "add"; color: root.adding ? KodosiTheme.accentStrong : KodosiTheme.inkFaint }
-                        TextInput {
+                        LineInput {
                             id: quick
                             Layout.fillWidth: true
                             focus: true
                             text: root.presentation.taskTitle || ""
-                            onTextEdited: Models.Projects.setPresentation("taskTitle", text)
-                            color: KodosiTheme.ink
-                            font.family: KodosiTheme.fontFamily
+                            placeholderText: qsTr("Add a task")
                             font.pixelSize: KodosiTheme.fontCallout
-                            selectionColor: KodosiTheme.accent
-                            selectedTextColor: KodosiTheme.accentInk
-                            clip: true
-                            objectName: "project.task.title"
-                            Accessible.id: objectName
-                            Accessible.name: qsTr("Add a task")
-                            Accessible.role: Accessible.EditableText
+                            onTextEdited: Models.Projects.setPresentation("taskTitle", text)
                             onAccepted: root.add()
-
-                            PlainLabel { visible: quick.text.length === 0; text: qsTr("Add a task"); color: KodosiTheme.inkFaint; font.pixelSize: KodosiTheme.fontCallout }
                         }
                         KButton {
                             id: filterButton
@@ -391,11 +360,12 @@ Item {
                                 id: filterMenu
 
                                 KMenuItem { text: qsTr("All repositories"); onTriggered: Models.Projects.setPresentation("taskFilter", "") }
-                                Instantiator {
+                                MenuItems {
+                                    menu: filterMenu
+                                    after: 1
                                     model: root.repositories
-                                    onObjectAdded: (index, item) => filterMenu.insertItem(index + 1, item)
-                                    onObjectRemoved: (index, item) => filterMenu.removeItem(item)
-                                    delegate: KMenuItem {
+
+                                    KMenuItem {
                                         required property var modelData
                                         text: modelData.name
                                         iconName: "repository"
@@ -410,7 +380,6 @@ Item {
                             visible: quick.text.trim().length > 0
                             working: Models.Projects.busy
                             text: qsTr("Add")
-                            objectName: "project.task.create"
                             onClicked: root.add()
                         }
                         KIconButton {
@@ -419,7 +388,6 @@ Item {
                             size: 28
                             glyph: "issue"
                             open: issuePopover.visible
-                            objectName: "project.task.issues"
                             Accessible.name: qsTr("Add issues")
                             tip: issuePopover.visible ? "" : Accessible.name
                             onClicked: issuePopover.open()
@@ -450,28 +418,12 @@ Item {
                             page: scroll
                             editor: description
 
-                            TextArea {
+                            KTextArea {
                                 id: description
                                 leftPadding: 0
-                                rightPadding: 10
-                                text: root.presentation.taskDescription || ""
-                                onTextChanged: {
-                                    if (text !== (root.presentation.taskDescription || ""))
-                                        Models.Projects.setPresentation("taskDescription", text);
-                                }
-                                wrapMode: TextEdit.Wrap
-                                selectByMouse: true
+                                draft: root.presentation.taskDescription || ""
+                                onEdited: words => Models.Projects.setPresentation("taskDescription", words)
                                 placeholderText: qsTr("Context for whoever picks it up")
-                                color: KodosiTheme.ink
-                                placeholderTextColor: KodosiTheme.inkFaint
-                                selectionColor: KodosiTheme.accent
-                                selectedTextColor: KodosiTheme.accentInk
-                                font.family: KodosiTheme.fontFamily
-                                font.pixelSize: KodosiTheme.fontBody
-                                background: null
-                                objectName: "project.task.description"
-                                Accessible.id: objectName
-                                Accessible.name: qsTr("Context for whoever picks it up")
                             }
                         }
                         Flow {
@@ -513,7 +465,6 @@ Item {
                                 implicitHeight: issueTag.implicitHeight
                                 give: 0.95
                                 underlined: true
-                                objectName: "project.task.issue"
                                 Accessible.name: issueTag.text
                                 contentItem: Tag {
                                     id: issueTag
@@ -531,11 +482,12 @@ Item {
                                         enabled: issueChoice.chosenRepository !== null
                                         onTriggered: Models.Projects.setPresentation("taskIssueRepository", "")
                                     }
-                                    Instantiator {
+                                    MenuItems {
+                                        menu: issueMenu
+                                        after: 1
                                         model: root.repositories
-                                        onObjectAdded: (index, item) => issueMenu.insertItem(index + 1, item)
-                                        onObjectRemoved: (index, item) => issueMenu.removeItem(item)
-                                        delegate: KMenuItem {
+
+                                        KMenuItem {
                                             required property var modelData
                                             text: modelData.name
                                             iconName: "repository"

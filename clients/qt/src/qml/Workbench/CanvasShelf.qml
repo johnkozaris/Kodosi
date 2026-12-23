@@ -15,8 +15,6 @@ KScrollView {
     signal menuRequested(file: var, source: Item, position: point)
 
     contentWidth: availableWidth
-    objectName: "canvas.shelf"
-    Accessible.id: objectName
 
     Flow {
         x: 16
@@ -31,11 +29,10 @@ KScrollView {
                 id: card
 
                 required property var modelData
-                readonly property bool fresh: Models.Canvas.revision >= 0 && Models.Canvas.isNew(root.sessionId, modelData.key)
+                readonly property bool fresh: ((Models.Canvas.views[root.sessionId] || ({})).new || []).includes(modelData.key)
 
                 width: 104
                 height: 122
-                objectName: "canvas.card." + modelData.key
                 Accessible.name: modelData.name
                 contentItem: Column {
                     spacing: 8
@@ -80,23 +77,19 @@ KScrollView {
                         }
                         BreathingDot { x: parent.width - 4; y: -3; size: 7; color: KodosiTheme.glowOrange; visible: card.fresh }
                     }
-                    PlainLabel {
+                    Footnote {
                         width: card.width
                         text: card.modelData.name
                         color: card.modelData.missing === true ? KodosiTheme.inkFaint : KodosiTheme.ink
-                        font.pixelSize: KodosiTheme.fontFootnote
                         font.weight: Font.Medium
                         horizontalAlignment: Text.AlignHCenter
                         elide: Text.ElideMiddle
                     }
-                    PlainLabel {
+                    Caption {
                         width: card.width
                         text: card.modelData.missing === true ? qsTr("Missing")
                             : FileKinds.name(card.modelData.kind, card.modelData.view) + " · " + FileKinds.size(card.modelData.bytes || 0)
-                        color: KodosiTheme.inkFaint
-                        font.pixelSize: KodosiTheme.fontCaption
                         horizontalAlignment: Text.AlignHCenter
-                        elide: Text.ElideRight
                     }
                 }
                 background: Item {}
@@ -110,7 +103,6 @@ KScrollView {
                     size: 18
                     visible: card.hovered
                     backed: true
-                    objectName: "canvas.card.remove." + card.modelData.key
                     onClicked: Models.Canvas.remove(root.sessionId, card.modelData.key)
                 }
             }

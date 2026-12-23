@@ -8,17 +8,22 @@ use std::{
 };
 
 use bytes::Bytes;
-use screen::link::{self, Message, ToHelper};
-use stream::viewer::{Input, KeyAction};
+use screen::link::{self, FromHelper, Message, Pointer, Shape, ToHelper};
+use stream::viewer::{Input, KeyAction, modifier};
 use stream_encode::{Encoder, Output};
-use tokio::{io::AsyncWriteExt as _, sync::mpsc};
+use tokio::{
+    io::AsyncWriteExt as _,
+    sync::{mpsc, watch},
+    time::{Interval, MissedTickBehavior},
+};
+
+use crate::desktop::Event;
 
 pub(crate) const MESSAGES: usize = 64;
+const LAST_WORDS: Duration = Duration::from_millis(200);
 
 // The viewer sends one paste. Only the helper that installed the text can press the shortcut.
 pub(crate) fn paste_keys() -> [Input; 2] {
-    const CONTROL: u8 = 2;
-    const META: u8 = 4;
     [KeyAction::Down, KeyAction::Up].map(|action| Input::Key {
         action,
         key: "v".into(),
@@ -26,43 +31,39 @@ pub(crate) fn paste_keys() -> [Input; 2] {
         text: None,
         key_code: 86,
         modifiers: if cfg!(target_os = "macos") {
-            META
+            modifier::META
         } else {
-            CONTROL
+            modifier::CONTROL
         },
     })
 }
 
-pub(crate) fn run(session: impl Future<Output = ()>) {
+/// Runs a session with its line to the host.
+pub(crate) fn run(
+    places: watch::Receiver<Option<Place>>,
+    session: impl AsyncFnOnce(mpsc::Sender<Bytes>),
+) {
     let Ok(runtime) = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
     else {
         return;
     };
-    runtime.block_on(session);
+    runtime.block_on(async {
+        let (say, saying) = mpsc::channel(MESSAGES);
+        let writing = tokio::spawn(write(saying));
+        let pointing = tokio::spawn(send_places(places, say.clone()));
+        session(say).await;
+        pointing.abort();
+        drop(tokio::time::timeout(LAST_WORDS, writing).await);
+    });
     runtime.shutdown_timeout(Duration::ZERO);
 }
 
-pub(crate) fn hello(
-    token: String,
-    access: link::Access,
-    away: Option<link::Away>,
-) -> link::FromHelper {
-    link::FromHelper::Hello {
-        token,
-        version: link::VERSION,
-        encodable: Encoder::encodable(),
-        largest: Encoder::largest(),
-        access,
-        away,
-    }
-}
-
-pub(crate) fn look_interval() -> tokio::time::Interval {
-    let mut looking = tokio::time::interval(Duration::from_secs(2));
-    looking.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-    looking
+pub(crate) fn every(time: Duration) -> Interval {
+    let mut interval = tokio::time::interval(time);
+    interval.set_missed_tick_behavior(MissedTickBehavior::Delay);
+    interval
 }
 
 pub(crate) fn shape_id(value: impl Hash) -> u64 {
@@ -71,77 +72,128 @@ pub(crate) fn shape_id(value: impl Hash) -> u64 {
     hasher.finish() & ((1 << 53) - 1)
 }
 
-#[derive(Clone, Copy, PartialEq)]
-enum Known {
-    Nothing,
-    Where(Option<link::Pointer>),
+/// Where the pointer is, and its picture for a host that does not have it yet.
+pub(crate) struct Place {
+    generation: u64,
+    pointer: Option<(Pointer, Bytes)>,
 }
 
+pub(crate) type Places = Arc<watch::Sender<Option<Place>>>;
+
+/// The pointer of one capture. Its last place reaches the host even when the line is full now.
 pub(crate) struct Cursor {
-    say: mpsc::Sender<Bytes>,
+    places: Places,
     generation: u64,
-    told: Known,
-    shapes: link::CursorCache<()>,
+    shapes: link::CursorCache<Bytes>,
 }
 
 impl Cursor {
-    pub(crate) fn new(say: mpsc::Sender<Bytes>, generation: u64) -> Self {
+    pub(crate) fn new(places: Places, generation: u64) -> Self {
         Self {
-            say,
+            places,
             generation,
-            told: Known::Nothing,
             shapes: link::CursorCache::default(),
         }
     }
 
-    #[cfg(any(target_os = "macos", test))]
+    #[cfg(not(windows))]
     pub(crate) fn follow(&mut self, generation: u64) {
         self.generation = generation;
-        self.told = Known::Nothing;
+        self.places.send_replace(None);
     }
 
-    #[cfg(target_os = "macos")]
-    pub(crate) fn full(&self) -> bool {
-        self.say.capacity() == 0
+    pub(crate) fn learn(&mut self, id: u64, draw: impl FnOnce() -> Option<Shape>) -> Option<u64> {
+        if self.shapes.get(id).is_none() {
+            let shape = link::json(&FromHelper::Shape { shape: draw()? });
+            self.shapes.remember(id, shape);
+        }
+        Some(id)
     }
 
-    pub(crate) fn knows(&self, id: u64) -> bool {
-        self.shapes.get(id).is_some()
-    }
-
-    pub(crate) fn send_shape(
+    /// Learns a picture whose colours are not multiplied with their alpha.
+    #[cfg(any(target_os = "linux", windows))]
+    pub(crate) fn learn_pixels(
         &mut self,
-        picture: impl FnOnce() -> Option<link::Shape>,
-    ) -> Option<()> {
-        let room = self.say.try_reserve().ok()?;
-        let shape = picture()?;
-        let id = shape.id;
-        room.send(link::json(&link::FromHelper::Shape { shape }));
-        self.shapes.remember(id, ());
-        Some(())
+        rgba: &[u8],
+        (width, height): (u32, u32),
+        (x, y): (f64, f64),
+        scale: f64,
+    ) -> Option<u64> {
+        use base64::{Engine as _, engine::general_purpose::STANDARD};
+
+        let id = shape_id((
+            rgba,
+            width,
+            height,
+            x.to_bits(),
+            y.to_bits(),
+            scale.to_bits(),
+        ));
+        self.learn(id, || {
+            Some(Shape {
+                id,
+                png: STANDARD.encode(png(rgba, width, height)?),
+                x: x / scale,
+                y: y / scale,
+                width: f64::from(width) / scale,
+                height: f64::from(height) / scale,
+            })
+        })
     }
 
-    pub(crate) fn is_at(&self, pointer: Option<link::Pointer>) -> bool {
-        self.told == Known::Where(pointer)
+    /// Says whether this is another place than the last one.
+    pub(crate) fn show(&self, pointer: Option<Pointer>) -> bool {
+        let pointer = pointer.and_then(|at| Some((at, self.shapes.get(at.shape)?)));
+        self.places.send_if_modified(|last| {
+            let same = last.as_ref().is_some_and(|last| {
+                last.generation == self.generation
+                    && last.pointer.as_ref().map(|(at, _)| *at) == pointer.map(|(at, _)| at)
+            });
+            if !same {
+                *last = Some(Place {
+                    generation: self.generation,
+                    pointer: pointer.map(|(at, shape)| (at, shape.clone())),
+                });
+            }
+            !same
+        })
     }
+}
 
-    pub(crate) fn show(&mut self, pointer: Option<link::Pointer>) {
-        if !self.is_at(pointer)
-            && let Ok(room) = self.say.try_reserve()
-        {
-            room.send(link::json(&link::FromHelper::Pointer {
-                generation: self.generation,
-                pointer,
+impl Drop for Cursor {
+    fn drop(&mut self) {
+        self.places.send_replace(None);
+    }
+}
+
+async fn send_places(mut places: watch::Receiver<Option<Place>>, say: mpsc::Sender<Bytes>) {
+    let mut known = link::CursorCache::default();
+    while places.changed().await.is_ok() {
+        while let Ok(room) = say.reserve().await {
+            let last = places.borrow_and_update();
+            let Some(at) = last.as_ref() else { break };
+            if let Some((pointer, shape)) = &at.pointer
+                && known.get(pointer.shape).is_none()
+            {
+                room.send(shape.clone());
+                known.remember(pointer.shape, ());
+                continue;
+            }
+            room.send(link::json(&FromHelper::Pointer {
+                generation: at.generation,
+                pointer: at.pointer.as_ref().map(|(pointer, _)| *pointer),
             }));
-            self.told = Known::Where(pointer);
+            break;
         }
     }
 }
 
+pub(crate) type Permitted = Box<dyn Fn() -> bool + Send + Sync>;
+
 // Native capture and encoder callbacks can outlive the session's stop request.
 struct Gate {
     stopped: AtomicBool,
-    permitted: Box<dyn Fn() -> bool + Send + Sync>,
+    permitted: Permitted,
 }
 
 impl Gate {
@@ -150,17 +202,14 @@ impl Gate {
     }
 }
 
-struct Pictures<E> {
+struct Pictures {
     gate: Arc<Gate>,
     generation: u64,
     say: mpsc::Sender<Bytes>,
-    events: mpsc::UnboundedSender<E>,
-    failed: fn(u64, String) -> E,
-    #[cfg(target_os = "linux")]
-    redraw: fn() -> E,
+    events: mpsc::UnboundedSender<Event>,
 }
 
-impl<E: Send + 'static> Output for Pictures<E> {
+impl Output for Pictures {
     fn frame(&self, frame: stream::Encoded) -> bool {
         if frame.is_tile() && self.say.capacity() < 2 {
             return false;
@@ -176,12 +225,15 @@ impl<E: Send + 'static> Output for Pictures<E> {
     }
 
     fn failed(&self, problem: String) {
-        drop(self.events.send((self.failed)(self.generation, problem)));
+        drop(
+            self.events
+                .send(Event::Failed(Some(self.generation), problem)),
+        );
     }
 
     #[cfg(target_os = "linux")]
     fn redraw(&self) {
-        drop(self.events.send((self.redraw)()));
+        drop(self.events.send(Event::Redraw));
     }
 }
 
@@ -189,60 +241,44 @@ pub(crate) struct Frames {
     pub(crate) source: link::Source,
     pub(crate) generation: u64,
     gate: Arc<Gate>,
+    output: Arc<dyn Output>,
     encoding: Mutex<Encoding>,
-    #[cfg(target_os = "macos")]
-    pub(crate) output: Arc<dyn Output>,
 }
 
 pub(crate) struct Encoding {
     pub(crate) encoder: Encoder,
     #[cfg(target_os = "macos")]
-    pub(crate) display: Option<objc2_core_foundation::CGRect>,
-    #[cfg(target_os = "macos")]
     pub(crate) fresh: bool,
 }
 
 impl Frames {
-    pub(crate) fn new<E: Send + 'static>(
+    pub(crate) fn new(
         request: link::Capture,
         say: mpsc::Sender<Bytes>,
-        events: mpsc::UnboundedSender<E>,
-        failed: fn(u64, String) -> E,
-        permitted: impl Fn() -> bool + Send + Sync + 'static,
-        #[cfg(target_os = "linux")] redraw: fn() -> E,
-        #[cfg(target_os = "linux")] make: fn(stream::Settings, Arc<dyn Output>) -> Encoder,
+        events: mpsc::UnboundedSender<Event>,
+        permitted: Permitted,
+        encoder: fn(stream::Settings, Arc<dyn Output>) -> Encoder,
     ) -> Arc<Self> {
         let gate = Arc::new(Gate {
             stopped: AtomicBool::new(false),
-            permitted: Box::new(permitted),
+            permitted,
         });
         let output: Arc<dyn Output> = Arc::new(Pictures {
             gate: Arc::clone(&gate),
             generation: request.generation,
             say,
             events,
-            failed,
-            #[cfg(target_os = "linux")]
-            redraw,
         });
-        #[cfg(not(target_os = "linux"))]
-        let make = Encoder::new;
-        #[cfg(target_os = "macos")]
-        let saved = Arc::clone(&output);
-        let encoder = make(request.settings, output);
         Arc::new(Self {
             generation: request.generation,
             source: request.source,
             gate,
             encoding: Mutex::new(Encoding {
-                encoder,
-                #[cfg(target_os = "macos")]
-                display: None,
+                encoder: encoder(request.settings, Arc::clone(&output)),
                 #[cfg(target_os = "macos")]
                 fresh: true,
             }),
-            #[cfg(target_os = "macos")]
-            output: saved,
+            output,
         })
     }
 
@@ -265,6 +301,10 @@ impl Frames {
 
     pub(crate) fn revoke(&self) {
         self.gate.stopped.store(true, Ordering::Release);
+    }
+
+    pub(crate) fn failed(&self, problem: String) {
+        self.output.failed(problem);
     }
 
     #[cfg(not(target_os = "macos"))]
@@ -307,7 +347,7 @@ pub(crate) fn typed(text: &str) -> bool {
 }
 
 #[cfg(any(target_os = "linux", windows))]
-pub(crate) fn png(rgba: &[u8], width: u32, height: u32) -> Option<Vec<u8>> {
+fn png(rgba: &[u8], width: u32, height: u32) -> Option<Vec<u8>> {
     let mut bytes = Vec::new();
     let mut encoder = png::Encoder::new(&mut bytes, width, height);
     encoder.set_color(png::ColorType::Rgba);
@@ -318,7 +358,7 @@ pub(crate) fn png(rgba: &[u8], width: u32, height: u32) -> Option<Vec<u8>> {
     Some(bytes)
 }
 
-pub(crate) async fn write(mut saying: mpsc::Receiver<Bytes>) {
+async fn write(mut saying: mpsc::Receiver<Bytes>) {
     let mut output = tokio::io::stdout();
     while let Some(message) = saying.recv().await {
         if output.write_all(&message).await.is_err() || output.flush().await.is_err() {
@@ -360,13 +400,11 @@ mod tests {
             generation: 3,
             say,
             events,
-            failed: |_, _| (),
-            #[cfg(target_os = "linux")]
-            redraw: || (),
         };
         let frame = stream::Encoded {
             codec: stream::Codec::H264,
             kind: stream::FrameKind::Key,
+            size: [320, 200],
             mark: None,
             region: None,
             detail: None,
@@ -380,50 +418,5 @@ mod tests {
         visible.store(true, Ordering::Release);
         assert!(!pictures.frame(frame));
         assert!(wire.try_recv().is_err());
-    }
-
-    #[test]
-    fn a_reused_cursor_announces_the_same_position_once_per_capture() {
-        let (say, mut read) = mpsc::channel(1);
-        let mut cursor = Cursor::new(say, 1);
-        let pointer = Some(link::Pointer {
-            x: 9.,
-            y: 17.,
-            shape: 32,
-        });
-        for generation in 1..=2 {
-            cursor.follow(generation);
-            cursor.show(pointer);
-            assert_eq!(
-                read.try_recv().unwrap(),
-                link::json(&link::FromHelper::Pointer {
-                    generation,
-                    pointer
-                })
-            );
-            cursor.show(pointer);
-            assert!(read.try_recv().is_err());
-        }
-    }
-
-    #[test]
-    fn a_full_link_neither_consumes_the_cursor_nor_marks_it_sent() {
-        let (say, mut read) = mpsc::channel(1);
-        let mut cursor = Cursor::new(say.clone(), 7);
-        let mut image = Some(link::Shape {
-            id: 42,
-            png: "cursor".into(),
-            x: 1.,
-            y: 2.,
-            width: 16.,
-            height: 16.,
-        });
-        say.try_send(Bytes::new()).unwrap();
-        assert!(cursor.send_shape(|| image.take()).is_none());
-        assert!(!cursor.knows(42));
-        assert!(read.try_recv().unwrap().is_empty());
-        assert!(cursor.send_shape(|| image.take()).is_some());
-        assert!(cursor.knows(42));
-        assert!(!read.try_recv().unwrap().is_empty());
     }
 }

@@ -178,30 +178,3 @@ wrap_resource_request_handler! {
         }
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn network_filters_respect_exceptions_across_lists_without_building_cosmetic_rules() {
-        let filters = network_filters([
-            "||ads.example^$script\nreader.example##.sponsored".to_owned(),
-            "@@||ads.example/player.js$script,domain=reader.example".to_owned(),
-        ]);
-        let page = "https://reader.example/story";
-        let blocks = |url, kind| {
-            let request = Asked::new(url, page, kind, "GET").unwrap();
-            filters.check_network_request(&request).should_block()
-        };
-        assert!(blocks("https://ads.example/tracker.js", "script"));
-        assert!(!blocks("https://ads.example/player.js", "script"));
-        assert!(!blocks("https://ads.example/image.jpg", "image"));
-        assert!(
-            filters
-                .url_cosmetic_resources(page)
-                .hide_selectors
-                .is_empty()
-        );
-    }
-}

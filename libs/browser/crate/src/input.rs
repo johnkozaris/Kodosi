@@ -1,20 +1,24 @@
 use serde::Serialize;
 use serde_json::{Value, json};
 
-use stream::viewer::{Input, KeyAction, MouseAction, MouseButton, Pressed};
+use stream::viewer::{
+    Input, KeyAction, MouseAction, MouseButton, Pressed,
+    modifier::{CONTROL, META, SHIFT},
+};
 
-use crate::devtools::{Answer, Devtools, Slot};
+use crate::devtools::{Answer, Devtools};
 
+const MOUSE: &str = "Input.dispatchMouseEvent";
+const KEY: &str = "Input.dispatchKeyEvent";
+
+/// The mouse and the keyboard of a window, which belong to one page at a time.
 #[derive(Default)]
 pub(crate) struct Device {
     session: Option<String>,
     pressed: Pressed,
-    releases: Vec<Slot>,
+    /// The page has not taken the last click yet.
+    pub(crate) answer: Option<Answer>,
 }
-
-const MOUSE: &str = "Input.dispatchMouseEvent";
-const KEY: &str = "Input.dispatchKeyEvent";
-const CANCEL_MOUSE: usize = 3;
 
 impl Device {
     pub(crate) fn idle(&self) -> bool {
@@ -25,92 +29,96 @@ impl Device {
         self.pressed.dragging()
     }
 
-    pub(crate) fn send(
-        &mut self,
-        tools: &Devtools,
-        session: String,
-        event: Input,
-    ) -> Result<Option<Answer>, ()> {
+    /// Plays an input on this page, unless it ends what never began.
+    pub(crate) fn send(&mut self, tools: &Devtools, session: String, event: Input) -> bool {
         if self.session.as_ref().is_some_and(|old| old != &session) {
             self.interrupt(tools);
         }
-        let room = self.admit(tools, &event).ok_or(())?;
-        let answer = dispatch(tools, room, &session, event);
+        if !self.pressed.accept(&event) {
+            return false;
+        }
+        self.play(tools, &session, event);
         self.session = (!self.idle()).then_some(session);
-        Ok(answer)
+        true
     }
 
-    fn admit(&mut self, tools: &Devtools, event: &Input) -> Option<Slot> {
-        let reserve = match event {
-            Input::Key {
-                action: KeyAction::Up,
-                ..
-            }
-            | Input::Mouse {
-                action: MouseAction::Release,
-                ..
-            } => {
-                if !self.pressed.accept(event) {
-                    return None;
-                }
-                let room = self.releases.pop();
-                self.trim();
-                return room;
-            }
-            Input::Key {
-                action: KeyAction::Down,
-                ..
-            } => 1,
-            Input::Mouse {
-                action: MouseAction::Press,
-                ..
-            } => CANCEL_MOUSE,
-            _ => 0,
+    /// Lets go of what is held, outside of the page, so that nothing is clicked or dropped.
+    pub(crate) fn interrupt(&mut self, tools: &Devtools) {
+        let Some(session) = self.session.take() else {
+            return;
         };
-        let room = tools.reserve()?;
-        for _ in 0..reserve {
-            let Some(slot) = tools.reserve() else {
-                self.trim();
-                return None;
-            };
-            self.releases.push(slot);
-        }
-        let accepted = self.pressed.accept(event);
-        if reserve != 0 {
-            self.trim();
-        }
-        accepted.then_some(room)
-    }
-
-    fn trim(&mut self) {
-        self.releases
-            .truncate(self.pressed.held_keys() + usize::from(self.dragging()) * CANCEL_MOUSE);
-    }
-
-    pub(crate) fn interrupt(&mut self, tools: &Devtools) -> Option<Answer> {
-        let session = self.session.take()?;
-        let mut answer = None;
         for mut event in std::mem::take(&mut self.pressed).released() {
             if let Input::Mouse { x, y, clicks, .. } = &mut event {
-                tools.send_reserved(
-                    self.releases.pop()?,
-                    "Input.cancelDragging",
-                    &json!({}),
-                    &session,
-                );
-                *x = -1.;
-                *y = -1.;
-                *clicks = 0;
-                let reset =
+                tools.send("Input.cancelDragging", &json!({}), Some(&session));
+                (*x, *y, *clicks) = (-1., -1., 0);
+                let away =
                     json!({"type":"mouseMoved", "x": *x, "y": *y, "button":"none", "buttons":0});
-                tools.send_reserved(self.releases.pop()?, MOUSE, &reset, &session);
+                tools.send(MOUSE, &away, Some(&session));
             }
-            if let Some(sent) = dispatch(tools, self.releases.pop()?, &session, event) {
-                answer = Some(sent);
+            self.play(tools, &session, event);
+        }
+    }
+
+    fn play(&mut self, tools: &Devtools, session: &str, event: Input) {
+        let mac = cfg!(target_os = "macos");
+        let session = Some(session);
+        match event {
+            Input::Mouse {
+                action,
+                x,
+                y,
+                button,
+                clicks,
+                delta_x,
+                delta_y,
+                modifiers,
+            } => {
+                let kind = match action {
+                    MouseAction::Press => "mousePressed",
+                    MouseAction::Release => "mouseReleased",
+                    MouseAction::Move => "mouseMoved",
+                    MouseAction::Wheel => "mouseWheel",
+                };
+                let (button, held) = match button {
+                    MouseButton::None => ("none", 0),
+                    MouseButton::Left => ("left", 1),
+                    MouseButton::Right => ("right", 2),
+                    MouseButton::Middle => ("middle", 4),
+                };
+                let released = action == MouseAction::Release;
+                let params = Mouse {
+                    kind,
+                    x,
+                    y,
+                    button,
+                    buttons: if released { 0 } else { held },
+                    click_count: clicks,
+                    delta_x,
+                    delta_y,
+                    modifiers: host_modifiers(modifiers, mac),
+                };
+                if action == MouseAction::Move {
+                    tools.send(MOUSE, &params, session);
+                } else {
+                    self.answer = Some(tools.request(MOUSE, &params, session));
+                }
+            }
+            Input::Key {
+                action,
+                key,
+                code,
+                text,
+                key_code,
+                modifiers,
+            } => {
+                let text = text.as_deref();
+                let params = key_event(action, &key, &code, text, key_code, modifiers, mac);
+                tools.send(KEY, &params, session);
+            }
+            Input::Text { text } => {
+                tools.send("Input.insertText", &json!({ "text": text }), session)
             }
         }
-        debug_assert!(self.releases.is_empty());
-        answer
     }
 }
 
@@ -129,80 +137,6 @@ struct Mouse {
     modifiers: u8,
 }
 
-fn dispatch(tools: &Devtools, slot: Slot, session: &str, event: Input) -> Option<Answer> {
-    let mac = cfg!(target_os = "macos");
-    match event {
-        Input::Mouse {
-            action,
-            x,
-            y,
-            button,
-            clicks,
-            delta_x,
-            delta_y,
-            modifiers,
-        } => {
-            let kind = match action {
-                MouseAction::Press => "mousePressed",
-                MouseAction::Release => "mouseReleased",
-                MouseAction::Move => "mouseMoved",
-                MouseAction::Wheel => "mouseWheel",
-            };
-            let (button, held) = match button {
-                MouseButton::None => ("none", 0),
-                MouseButton::Left => ("left", 1),
-                MouseButton::Right => ("right", 2),
-                MouseButton::Middle => ("middle", 4),
-            };
-            let params = Mouse {
-                kind,
-                x,
-                y,
-                button,
-                buttons: if action == MouseAction::Release {
-                    0
-                } else {
-                    held
-                },
-                click_count: clicks,
-                delta_x,
-                delta_y,
-                modifiers: host_modifiers(modifiers, mac),
-            };
-            if action != MouseAction::Move {
-                return Some(tools.request(slot, MOUSE, &params, Some(session)));
-            }
-            tools.send_reserved(slot, MOUSE, &params, session);
-        }
-        Input::Key {
-            action,
-            key,
-            code,
-            text,
-            key_code,
-            modifiers,
-        } => {
-            let params = key_event(
-                action,
-                &key,
-                &code,
-                text.as_deref(),
-                key_code,
-                modifiers,
-                mac,
-            );
-            tools.send_reserved(slot, KEY, &params, session);
-        }
-        Input::Text { text } => {
-            tools.send_reserved(slot, "Input.insertText", &json!({ "text": text }), session)
-        }
-    }
-    None
-}
-
-const META: u8 = 4;
-const CONTROL: u8 = 2;
-const SHIFT: u8 = 8;
 const SEARCH: &str = "https://www.google.com/search?q=";
 
 pub(crate) fn address(typed: &str) -> String {

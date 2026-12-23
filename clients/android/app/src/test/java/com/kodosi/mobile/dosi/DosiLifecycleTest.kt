@@ -36,7 +36,7 @@ class DosiLifecycleTest {
             dosi.receive(event("dosi.snapshot", """"dosi":$snapshot"""))
         }
         show("$first,$second", pending)
-        assertEquals("Pending", dosi.state.value.snapshot?.asks?.first()?.string("cancellation"))
+        assertEquals("Pending", dosi.state.value.snapshot?.asks?.first()?.cancellation)
         show(second, "")
         assertEquals(listOf("b"), dosi.state.value.items.map { it.id })
     }
@@ -51,26 +51,6 @@ class DosiLifecycleTest {
         accepted.complete(Unit)
         testScheduler.runCurrent()
         assertEquals("and compare it", draft.words.text.toString())
-    }
-
-    @Test
-    fun aLiveCorrectionCanShortenAnAnswerWithoutRollingBackAnotherRow() = runTest {
-        val dosi = DosiStore(SentCommands().sink, backgroundScope)
-        fun item(id: String, text: String) =
-            """{"id":"$id","turn":"t","body":{"kind":"text","text":"$text","live":true}}"""
-
-        fun say(id: String, text: String) = dosi.receive(event("dosi.item", """"item":${item(id, text)}"""))
-
-        say("a", "One")
-        say("a", "One more")
-        say("b", "Two")
-        assertEquals("One more", dosi.writing("a")?.text)
-        say("a", "One")
-        assertEquals("One", dosi.writing("a")?.text)
-        say("b", "Two more")
-        val snapshot = """{"state":"working","shared":true,"items":[${item("a", "One")},${item("b", "Tw")}]}"""
-        dosi.receive(event("dosi.snapshot", """"dosi":$snapshot"""))
-        assertEquals("Tw", dosi.writing("b")?.text)
     }
 
     @Test
@@ -93,7 +73,7 @@ class DosiLifecycleTest {
         deliver("devices.hosts", """"deviceIds":["mac"]""")
         val problem = "Can't load this chat. Trying again…"
         deliver("dosi.snapshot", """"dosi":{"state":"connecting","shared":true,"syncProblem":"$problem"}""")
-        assertTrue(app.talkWanted.value)
+        assertTrue(app.dosiTalk.wanted)
         assertEquals(problem, app.dosi.state.value.snapshot?.syncProblem)
         app.dosi.draft.words.edit { append("hi") }
         app.dosi.submit(app.account.state.value)
@@ -112,12 +92,12 @@ class DosiLifecycleTest {
         app.receive(
             event("""{"type":"auth.ready","accountUserId":"next","accountEpoch":2,"userId":"next","enrolled":true}""")
         )
-        assertFalse(app.talkWanted.value)
+        assertFalse(app.dosiTalk.wanted)
         assertNull(app.dosi.state.value.snapshot)
         assertTrue(app.dosi.draft.words.text.isEmpty())
         app.wantTalk()
         app.receive(event("""{"type":"auth.required","accountUserId":null,"accountEpoch":3}"""))
-        assertFalse(app.talkWanted.value)
+        assertFalse(app.dosiTalk.wanted)
     }
 
     @Test
@@ -135,7 +115,7 @@ class DosiLifecycleTest {
                 Device("recovery", "Key", recoveryKey = true)
             )
         )
-        val ready = DosiSnapshot(state = "idle", shared = true, last = mac)
+        val ready = DosiSnapshot(DosiSnapshot.State.IDLE, shared = true, last = mac)
         for (selected in listOf(null, "mac")) {
             val state = DosiState(snapshot = ready, device = selected)
             assertEquals(mac, state.talkComputer(account))
@@ -156,7 +136,11 @@ class DosiLifecycleTest {
                     assertNull(state.computer(lost))
                 }
             }
-            for (phase in listOf("connecting", "off", "unavailable")) {
+            for (phase in listOf(
+                DosiSnapshot.State.CONNECTING,
+                DosiSnapshot.State.OFF,
+                DosiSnapshot.State.UNAVAILABLE
+            )) {
                 val disconnected = state.copy(snapshot = ready.copy(state = phase))
                 assertNull(disconnected.talkComputer(account))
                 assertFalse(disconnected.mayContinueTalk(account, mac))

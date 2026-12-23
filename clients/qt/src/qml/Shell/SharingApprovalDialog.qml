@@ -73,7 +73,6 @@ KDialog {
 
     closePolicy: Popup.NoAutoClose
     title: shown.title ?? ""
-    objectName: "sharing.question"
     width: Math.min(440, parent ? parent.width - 48 : 440)
     height: Math.min(implicitHeight, parent ? parent.height - 48 : implicitHeight)
     y: parent ? (parent.height - height) / 2 + rise : 0
@@ -191,9 +190,8 @@ KDialog {
                 PlainLabel {
                     id: heading
 
-                    Layout.fillWidth: true
                     text: root.shown.title ?? ""
-                    wrapMode: Text.Wrap
+                    wraps: true
                     font.pixelSize: KodosiTheme.fontTitle
                     font.weight: Font.DemiBold
                 }
@@ -209,15 +207,13 @@ KDialog {
                         name: "terminal"
                         color: KodosiTheme.caution
                     }
-                    PlainLabel {
+                    Footnote {
                         id: asker
 
-                        Layout.fillWidth: true
                         Layout.alignment: Qt.AlignTop
                         text: root.shown.asker ?? ""
                         color: KodosiTheme.caution
-                        wrapMode: Text.Wrap
-                        font.pixelSize: KodosiTheme.fontFootnote
+                        wraps: true
                         font.weight: Font.DemiBold
                     }
                     FontMetrics {
@@ -226,17 +222,14 @@ KDialog {
                     }
                 }
                 PlainLabel {
-                    Layout.fillWidth: true
                     text: root.shown.message ?? ""
-                    wrapMode: Text.Wrap
+                    wraps: true
                 }
                 CheckBox {
                     id: consent
 
                     property real drawn: 0
 
-                    objectName: "sharing.question.consent"
-                    Accessible.id: objectName
                     Layout.fillWidth: true
                     implicitHeight: Math.max(44, implicitContentHeight + topPadding + bottomPadding)
                     leftPadding: 12
@@ -314,11 +307,10 @@ KDialog {
                             PlainLabel {
                                 id: consentText
 
-                                Layout.fillWidth: true
                                 Layout.alignment: Qt.AlignTop
                                 Layout.topMargin: Math.max(0, (tick.height - consentLine.height) / 2)
                                 text: consent.text
-                                wrapMode: Text.Wrap
+                                wraps: true
                                 Accessible.ignored: true
                             }
                             FontMetrics {
@@ -347,7 +339,6 @@ KDialog {
             KButton {
                 id: cancel
 
-                objectName: "sharing.question.cancel"
                 variant: KButton.Secondary
                 text: qsTranslate("QPlatformTheme", "Cancel")
                 onClicked: root.answer(false)
@@ -355,7 +346,6 @@ KDialog {
             KButton {
                 id: confirm
 
-                objectName: "sharing.question.confirm"
                 variant: KButton.Danger
                 enabled: root.allowed
                 text: root.shown.confirm ?? ""

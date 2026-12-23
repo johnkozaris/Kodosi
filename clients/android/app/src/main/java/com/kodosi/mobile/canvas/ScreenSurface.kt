@@ -79,6 +79,33 @@ internal class ScreenSurface(context: Context, private val feed: ScreenFeed) :
 
     override fun placement() = feed.placement(width.toFloat(), height.toFloat())
 
+    private val rested = Runnable { clearAim() }
+
+    override val hovers: Boolean get() = feed.run == null || feed.control.value
+
+    override fun pointed(point: Offset, pressed: Boolean) {
+        if (feed.run == null) return
+        feed.aiming.value = point
+        if (pressed) feed.windowClicks.value++
+    }
+
+    override fun aim(delta: Offset): Offset? {
+        if (!trackpad) return null
+        val location = feed.trackpadPoint(delta, width.toFloat(), height.toFloat()) ?: return null
+        if (delta != Offset.Zero) settleAim()
+        return location
+    }
+
+    override fun settleAim() {
+        removeCallbacks(rested)
+        if (!dragging && feed.run == null) postDelayed(rested, 180L)
+    }
+
+    override fun clearAim() {
+        removeCallbacks(rested)
+        feed.aiming.value = null
+    }
+
     override fun paste() {
         if (feed.run != null) return
         val text = context.copiedText()

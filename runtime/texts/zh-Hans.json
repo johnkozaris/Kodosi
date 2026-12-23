@@ -332,7 +332,6 @@
 "The sign-ins could not be read: {error}": "无法读取登录信息：{error}",
 "The task's repository is unavailable.": "此任务的仓库不可用。",
 "The terminal could not apply its new size.": "终端无法应用新尺寸。",
-"The terminal could not apply the control.": "终端无法应用此控制。",
 "The terminal did not accept input from this connection.": "终端未接受来自此连接的输入。",
 "The text is empty or too long.": "文本为空或过长。",
 "The {count} sessions that run on this computer move to that account, which gets full control of them.": "在这台电脑上运行的 {count} 个会话将转到该账号，该账号将能完全控制它们。",

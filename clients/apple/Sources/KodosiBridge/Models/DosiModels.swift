@@ -101,11 +101,11 @@ public enum DosiBody: Decodable, Equatable, Sendable {
         let fields = try decoder.container(keyedBy: Key.self)
         switch try fields.decode(String.self, forKey: .kind) {
         case "person":
-            self = try .person(fields.decode(String.self, forKey: .text), attachments: fields.decodeIfPresent([ChatFile].self, forKey: .attachments) ?? [])
-        case "text": self = try .text(fields.decode(String.self, forKey: .text), live: fields.decode(Bool.self, forKey: .live))
+            self = try .person(fields(.text), attachments: fields.orEmpty(.attachments))
+        case "text": self = try .text(fields(.text), live: fields(.live))
         case "reasoning":
-            self = try .reasoning(fields.decode(String.self, forKey: .text), live: fields.decode(Bool.self, forKey: .live),
-                                  seconds: fields.decodeIfPresent(Int.self, forKey: .seconds))
+            self = try .reasoning(fields(.text), live: fields(.live),
+                                  seconds: fields.ifPresent(.seconds))
         case "tool": self = try .tool(DosiTool(from: decoder))
         case "question": self = try .question(DosiQuestion(from: decoder))
         case "notice": self = try .notice(DosiNotice(from: decoder))
@@ -209,6 +209,6 @@ public struct DosiContext: Equatable, Sendable {
     var json: JSONValue? {
         guard terminal != nil || project != nil else { return nil }
         let value: (String?) -> JSONValue = { $0.map(JSONValue.string) ?? .null }
-        return .object(["terminal": value(terminal), "project": value(project)])
+        return ["terminal": value(terminal), "project": value(project)]
     }
 }

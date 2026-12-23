@@ -127,7 +127,6 @@ LocalWebView {
         visible: opacity > 0
         transformOrigin: Item.Bottom
         focusPolicy: Qt.NoFocus
-        objectName: "canvas.page.ask"
         Accessible.name: root.askTitle
         contentItem: Row {
             spacing: 7
@@ -145,11 +144,10 @@ LocalWebView {
                 mood: "resting"
                 still: true
             }
-            PlainLabel {
+            Footnote {
                 anchors.verticalCenter: parent.verticalCenter
                 text: root.askTitle
                 color: KodosiTheme.accentStrong
-                font.pixelSize: KodosiTheme.fontFootnote
                 font.weight: Font.DemiBold
             }
         }

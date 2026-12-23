@@ -1,0 +1,93 @@
+import KodosiBridge
+import KodosiDesign
+import SwiftUI
+
+/// Opens the sheet that writes a task, and filters the list below it.
+struct ProjectTaskEntry: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.theme) private var theme
+    let projectId: String
+    let repositories: [ProjectRepository]
+    @State private var composing = false
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Button { composing = true } label: {
+                HStack(spacing: 10) {
+                    Image(icon: .add).font(scaled: 12, weight: .bold)
+                    Text("Add a task").appTextStyle(.callout)
+                    Spacer(minLength: 0)
+                }
+                .foregroundStyle(theme.colors.inkFaint)
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("project.task.new")
+            if !repositories.isEmpty {
+                ProjectTaskFilter(state: model.projects.view(projectId), repositories: repositories)
+            }
+        }
+        .padding(.leading, 14).padding(.trailing, 6)
+        .raised(Radius.xl)
+        .sheet(isPresented: $composing) { ProjectTaskComposer(projectId: projectId) }
+    }
+}
+
+private struct ProjectTaskComposer: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.theme) private var theme
+    @Environment(\.dismiss) private var dismiss
+    let projectId: String
+    @State private var draft = ProjectTaskDraft()
+    @State private var adding = Attempt()
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(spacing: 10) {
+                    Image(icon: .add).font(.system(size: 12, weight: .bold))
+                        .foregroundStyle(focused ? theme.colors.accentStrong : theme.colors.inkFaint)
+                    TextField("Add a task", text: $draft.title, axis: .vertical)
+                        .textFieldStyle(.plain)
+                        .tint(theme.colors.accent)
+                        .lineLimit(1 ... 3)
+                        .appTextStyle(.callout)
+                        .focused($focused)
+                        .accessibilityIdentifier("project.task.title")
+                }
+                ProjectTaskContext(draft: $draft, repositories: model.projects.snapshots[projectId]?.repositories ?? [])
+            }
+            .padding(14)
+            .raised(Radius.xl, elevation: focused ? .lifted : .resting)
+            .overlay {
+                RoundedRectangle(cornerRadius: Radius.xl, style: .continuous)
+                    .strokeBorder(theme.colors.accent.opacity(focused ? 0.5 : 0), lineWidth: 1.5)
+            }
+            .animation(theme.motion.hover, value: focused)
+            if let failure = adding.failure {
+                ErrorNote(message: failure).transition(AnyTransition.rise)
+            }
+        }
+        .animation(theme.motion.spring, value: adding.failure)
+        .sheetPage(Text("New task"), width: 640, detents: [.medium, .large], leave: .cancel("project.task.cancel", busy: adding.running)) {
+            Button(action: create) {
+                Text(adding.running ? "Adding…" : "Add").shimmer(adding.running)
+            }
+            .disabled(!draft.canCreate || adding.running)
+            .accessibilityIdentifier("project.task.create")
+        }
+        .sensoryFeedback(.success, trigger: adding.done)
+        .onAppear { focused = true }
+    }
+
+    private func create() {
+        let submitted = draft
+        guard submitted.canCreate else { return }
+        adding.run { [projects = model.projects] in
+            try await projects.createTask(submitted, in: projectId)
+            if draft == submitted { dismiss() }
+        }
+    }
+}

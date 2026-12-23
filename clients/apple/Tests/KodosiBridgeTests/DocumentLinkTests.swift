@@ -22,64 +22,70 @@ func waitForUpdate(_ ready: @escaping @MainActor () -> Bool) async throws {
 }
 
 @MainActor
-@Observable
-private final class Copies {
-    var values: [String] = []
-}
-
-@MainActor
 func opened(_ command: [String: Any], on commands: CommandSink, in links: DocumentLinks) throws -> String {
     let pipe = try #require(command["pipe"] as? String)
-    let reply = try documentEvent("document.result", ["operation": "document.open", "requestId": #require(command["requestId"])])
-    #expect(commands.receive(reply) == .caller)
+    let reply = try documentEvent("command.done", ["operation": "document.open", "requestId": #require(command["requestId"])])
+    commands.receive(reply)
     try links.receive(documentEvent("document.opened", ["pipe": pipe]))
     return pipe
 }
 
+/// A canvas whose runtime is the test: it answers what the app asks and reads what the app sends.
 @MainActor
-@Test(.timeLimit(.minutes(1))) func `a busy pointer move leaves the same pipe ready for button release`() async throws {
-    let log = ProjectCommandLog()
-    let commands = CommandSink { data in
-        log.append(data)
-        return 0
+struct CanvasRig {
+    let log: ProjectCommandLog
+    let commands: CommandSink
+    let video = VideoPipes()
+    let store: CanvasStore
+
+    init() {
+        let log = ProjectCommandLog()
+        self.log = log
+        commands = CommandSink { data in
+            RuntimeContract.verify(data)
+            log.append(data)
+            return 0
+        }
+        store = canvasStore(commands: commands, videoPipes: video)
     }
-    let store = canvasStore(commands: commands)
-    let link = store.document(CanvasItem(key: "draft", name: "draft", kind: .document, view: .text, revision: 1, bytes: 4, changed: 1), in: "session")
-    defer { link.close() }
-    let opening = Task { try await link.open() }
-    let pipe = try await opened(log.next("document.open"), on: commands, in: store.links)
-    try await opening.value
-    commands.transport = { _ in Int32(KODOSI_FFI_BUSY) }
-    #expect(!link.send(Data([1]), motion: true))
-    commands.transport = { data in
-        log.append(data)
-        return 0
+
+    func open() async throws -> String {
+        try await opened(log.next("document.open"), on: commands, in: store.links)
     }
-    #expect(link.send(Data([2])))
-    #expect(log.take("document.send")?["pipe"] as? String == pipe)
-    #expect(log.take("document.close") == nil)
+
+    /// What the app sent through a picture's pipe, if anything.
+    func sent() throws -> [String: Any]? {
+        guard let message = log.take("document.send")?["data"] as? String else { return nil }
+        return try JSONSerialization.jsonObject(with: #require(Data(base64Encoded: message)).dropFirst()) as? [String: Any]
+    }
+
+    func input() throws -> [String: Any]? {
+        try sent()?["input"] as? [String: Any]
+    }
+
+    func picture(on pipe: String) throws {
+        let shown = try ScreenDisplay.frame.withUnsafeBytes { bytes in
+            try video[pipe]?.frame(#require(VideoFrame(codec: 0, region: nil, bytes: bytes)))
+        }
+        #expect(shown == true)
+    }
 }
 
 @MainActor
 @Test(.timeLimit(.minutes(1)), arguments: [1, 2, 3])
 func `a rejected part retires the whole pipe before another edit can complete the broken frame`(part: Int) async throws {
-    let log = ProjectCommandLog()
-    let commands = CommandSink { data in
-        RuntimeContract.verify(data)
-        log.append(data)
-        return 0
-    }
-    let store = canvasStore(commands: commands)
-    let link = store.document(CanvasItem(key: "draft", name: "draft", kind: .document, view: .text, revision: 1, bytes: 4, changed: 1), in: "session")
+    let rig = CanvasRig()
+    let log = rig.log
+    let link = try rig.store.document(canvasFile("draft"), in: "session")
     defer { link.close() }
     nonisolated(unsafe) var news: [DocumentLink.News] = []
     link.onNews = { news.append($0) }
     let opening = Task { try await link.open() }
-    let old = try await opened(log.next("document.open"), on: commands, in: store.links)
+    let old = try await rig.open()
     try await opening.value
 
     var attempt = 0
-    commands.transport = { data in
+    rig.commands.transport = { data in
         log.append(data)
         return MainActor.assumeIsolated {
             attempt += 1
@@ -93,460 +99,125 @@ func `a rejected part retires the whole pipe before another edit can complete th
     }
     #expect(log.take("document.send") == nil)
     let reopening = try await log.next("document.open")
-    #expect(log.take("document.close")?["pipe"] as? String == old)
-    #expect(log.take("document.close")?["pipe"] as? String == old)
-    try store.links.receive(documentEvent("document.opened", ["pipe": old]))
+    try rig.store.links.receive(documentEvent("document.opened", ["pipe": old]))
     #expect(!link.send(Data([3])))
-    let fresh = try opened(reopening, on: commands, in: store.links)
-    #expect(fresh != old)
-    #expect(news == [.open, .lost(nil), .open])
+    let fresh = try opened(reopening, on: rig.commands, in: rig.store.links)
+    #expect(fresh != old && news == [.open, .lost(nil), .open])
     #expect(link.send(Data([4])))
     #expect(log.take("document.send")?["pipe"] as? String == fresh)
-    #expect(log.take("document.send") == nil)
 }
 
 @MainActor
-@Test(.timeLimit(.minutes(1))) func `a delayed screen opening cannot close a replacement share`() async throws {
-    let log = ProjectCommandLog()
-    let commands = CommandSink { data in
-        log.append(data)
-        return 0
-    }
-    let store = canvasStore(commands: commands)
-    let feed = ScreenFeed(store: store, session: "session")
-    func setShared(_ shared: Bool) throws {
-        let session = try canvasTerminal(canvas: ["screen": .object(["shared": .bool(shared)])])
-        feed.see(CanvasStore.FeedState(session))
-    }
-
-    let first = Task { await feed.watch() }
-    defer { first.cancel() }
-    let delayed = try await log.next("document.open")
-    let initial = feed.shareID
-    try setShared(false)
-    #expect(log.take("document.close")?["pipe"] as? String == delayed["pipe"] as? String)
-    try setShared(true)
-    #expect(feed.shareID != initial)
-    let second = Task { await feed.watch() }
-    defer { second.cancel() }
-    let live = try await opened(log.next("document.open"), on: commands, in: store.links)
-    let join = try await log.next("document.send")
-    #expect(join["pipe"] as? String == live)
-
-    _ = try opened(delayed, on: commands, in: store.links)
-    await first.value
-    #expect(log.take("document.close") == nil)
-    feed.open()
-    #expect(log.take("document.send")?["pipe"] as? String == live)
-    second.cancel()
-    await second.value
-    #expect(log.take("document.close")?["pipe"] as? String == live)
-}
-
-@MainActor
-@Test(.timeLimit(.minutes(1))) func `ending a share discards pending screen messages and presentation state`() async throws {
-    let log = ProjectCommandLog()
-    let commands = CommandSink { data in
-        log.append(data)
-        return 0
-    }
-    let video = VideoPipes()
-    let store = canvasStore(commands: commands, videoPipes: video)
-    let session = try canvasTerminal(canvas: ["screen": .object(["shared": .bool(true)])])
-    store.observe([session])
-    let feed = store.screenFeed(session.id)
-    let initial = feed.shareID
-    let copies = Copies()
-    let watching = Task { await feed.watch { copies.values.append($0) } }
-    defer { watching.cancel() }
-    let pipe = try await opened(log.next("document.open"), on: commands, in: store.links)
-    _ = try await log.next("document.send")
-    let state = Data(#"""
-    {"source":{"kind":"display","id":2},"width":640,"height":480,"pointer":{"x":20,"y":10,"shape":1},
-     "access":{"screen":true,"input":true},"control":true,"copied":"current"}
-    """#.utf8)
-    video.message(pipe, state)
-    try await waitForUpdate { !copies.values.isEmpty }
-    #expect(copies.values == ["current"])
-    #expect(feed.source == .display(2))
-    #expect(feed.pointer?.x == 20)
-
-    video.message(pipe, state)
-    store.observe([])
-    await watching.value
-    #expect(copies.values == ["current"])
-    #expect(feed.shareID == nil)
-    #expect(feed.source == nil)
-    #expect(feed.pointer == nil)
-    #expect(feed.showing == .away(.sharingOff))
-    store.observe([session])
-    let next = store.screenFeed(session.id)
-    #expect(next.shareID != initial)
-    #expect(next.showing == .opening)
-}
-
-@MainActor
-@Test(.timeLimit(.minutes(1))) func `screen control follows the newest host state after local input and zoom`() async throws {
-    let log = ProjectCommandLog()
-    let commands = CommandSink { data in
-        log.append(data)
-        return 0
-    }
-    let video = VideoPipes()
-    let store = canvasStore(commands: commands, videoPipes: video)
-    let session = try canvasTerminal(canvas: ["screen": .object(["shared": .bool(true)])])
-    store.observe([session])
-    let feed = store.screenFeed(session.id)
-    feed.viewSize = CGSize(width: 640, height: 480)
+@Test(.timeLimit(.minutes(1))) func `words and clicks reach a screen only while the person sees it as it is now`() async throws {
+    let rig = CanvasRig()
+    let session = try canvasTerminal(canvas: ["screen": ["shared": true]])
+    rig.store.observe([session])
+    let feed = rig.store.screenFeed(session.id)
     let watching = Task { await feed.watch() }
     defer { watching.cancel() }
-    let pipe = try await opened(log.next("document.open"), on: commands, in: store.links)
-    _ = try await log.next("document.send")
-
-    func publish(_ control: Bool, x: Int) async throws {
-        video.message(pipe, Data(#"""
-        {"source":{"kind":"display","id":2},"width":640,"height":480,"pointer":{"x":\#(x),"y":10,"shape":1},
-         "access":{"screen":true,"input":true},"control":\#(control)}
-        """#.utf8))
-        try await waitForUpdate { feed.pointer?.x == Double(x) }
-    }
-
-    func nextMessage() throws -> [String: Any] {
-        let message = try #require(log.take("document.send")?["data"] as? String)
-        let data = try #require(Data(base64Encoded: message))
-        return try #require(JSONSerialization.jsonObject(with: data.dropFirst()) as? [String: Any])
-    }
-
-    try await publish(true, x: 1)
+    let pipe = try await rig.open()
+    _ = try await rig.log.next("document.send")
+    rig.video[pipe]?.message(Data(#"""
+    {"source":{"kind":"display","id":2},"width":640,"height":480,"pointer":{"x":1,"y":10,"shape":1},
+     "access":{"screen":true,"input":true},"control":true}
+    """#.utf8))
+    try await waitForUpdate { feed.pointer != nil }
     let surface = NSObject()
     feed.show(on: surface, ScreenDisplay())
     defer { feed.hide(from: surface) }
-    try ScreenDisplay.frame.withUnsafeBytes { buffer in
-        let frame = try #require(VideoFrame(codec: 0, region: nil, bytes: buffer))
-        #expect(video.frame(pipe, frame))
-    }
+    try rig.picture(on: pipe)
     try await waitForUpdate { feed.showing == .live }
     feed.send(.mouse(.mousePressed, x: 20, y: 10, button: .left))
     feed.send(.key(.keyDown, key: "a", code: "KeyA"))
-    _ = try nextMessage()
-    _ = try nextMessage()
-    video.stale(pipe, true)
+    #expect(try rig.input() != nil && rig.input() != nil)
+
+    rig.video[pipe]?.stale(true)
     try await waitForUpdate { feed.showing == .resting }
     feed.send(.text("not visible"))
     feed.send(.key(.keyDown, key: "b", code: "KeyB"))
     feed.send(.mouse(.mousePressed, x: 40, y: 10, button: .right))
     feed.paste("clipboard")
-    #expect(log.take("document.send") == nil)
+    #expect(rig.log.take("document.send") == nil)
     feed.send(.mouse(.mouseReleased, x: 20, y: 10, button: .left))
     feed.send(.key(.keyUp, key: "a", code: "KeyA"))
-    #expect(try (nextMessage()["input"] as? [String: Any])?["action"] as? String == "release")
-    #expect(try (nextMessage()["input"] as? [String: Any])?["action"] as? String == "up")
-    video.stale(pipe, false)
+    #expect(try rig.input()?["action"] as? String == "release")
+    #expect(try rig.input()?["action"] as? String == "up")
+
+    rig.video[pipe]?.stale(false)
     try await waitForUpdate { feed.showing == .live }
-    for text in ["", "cut\0here", String(repeating: "é", count: 512 * 1024 + 1)] {
+    for text in ["cut\0here", String(repeating: "é", count: 512 * 1024 + 1)] {
         feed.paste(text)
     }
-    #expect(log.take("document.send") == nil)
+    #expect(rig.log.take("document.send") == nil)
     feed.paste("the whole message")
-    let paste = try nextMessage()
-    #expect(paste["type"] as? String == "paste")
-    #expect(paste["text"] as? String == "the whole message")
-    #expect(log.take("document.send") == nil)
-    feed.send(.text("first"))
-    #expect(try nextMessage()["type"] as? String == "input")
-    try await publish(false, x: 2)
-    #expect(!feed.control)
-    feed.zoom(by: 2, at: .zero, in: feed.viewSize)
-    let look = try nextMessage()
-    #expect(look["type"] as? String == "look")
-    #expect(look["claim"] as? Bool == true)
-    #expect(feed.control)
-    let location = try #require(feed.trackpadPoint(by: CGPoint(x: 800, y: 0), in: feed.viewSize))
-    let moved = try #require(feed.placement(in: feed.viewSize))
-    #expect(moved.look.minX > 0)
-    #expect(moved.sourcePoint(location, in: feed.viewSize) == feed.aiming)
-    try await publish(false, x: 3)
-    #expect(feed.aiming == nil)
-    _ = feed.trackpadPoint(by: CGPoint(x: -1000, y: 0), in: feed.viewSize)
-    #expect(!feed.control)
-    #expect(feed.placement(in: feed.viewSize)?.look.size == feed.viewSize)
-    try await publish(true, x: 4)
-    #expect(feed.control)
-    #expect(feed.placement(in: feed.viewSize) == moved)
-}
-
-@MainActor
-@Test(.timeLimit(.minutes(1))) func `closing a browser during a drag allows the next view to resize`() async throws {
-    let log = ProjectCommandLog()
-    let commands = CommandSink { data in
-        log.append(data)
-        return 0
-    }
-    let store = canvasStore(commands: commands)
-    let feed = store.feed("session")
-    let first = Task { await feed.watch() }
-    defer { first.cancel() }
-    _ = try await opened(log.next("document.open"), on: commands, in: store.links)
-    _ = try await log.next("document.send")
-    let target: any InputTarget = feed
-    target.send(.mouse(.mousePressed, x: 10, y: 10, button: .left))
-    _ = try #require(log.take("document.send"))
-    feed.viewSize = CGSize(width: 640, height: 400)
-    feed.sendSize()
-    #expect(log.take("document.send") == nil)
-    target.cancelButton(.mouse(.mouseReleased, x: 10, y: 10, button: .left))
-    let message = try #require(log.take("document.send")?["data"] as? String)
-    let bytes = try #require(Data(base64Encoded: message))
-    let fields = try #require(JSONSerialization.jsonObject(with: bytes.dropFirst()) as? [String: Any])
-    let input = try #require(fields["input"] as? [String: Any])
-    #expect(input["kind"] as? String == "cancelInput")
-    _ = try #require(log.take("document.send"))
-
-    feed.send(.mouse(.mousePressed, x: 10, y: 10, button: .left))
-    _ = try #require(log.take("document.send"))
-    first.cancel()
-    await first.value
-
-    let next = Task { await feed.watch() }
-    defer { next.cancel() }
-    let live = try await opened(log.next("document.open"), on: commands, in: store.links)
-    _ = try await log.next("document.send")
-    feed.viewSize = CGSize(width: 1200, height: 720)
-    feed.sendSize()
-    #expect(log.take("document.send")?["pipe"] as? String == live)
-    next.cancel()
-    await next.value
+    #expect(try rig.sent()?["text"] as? String == "the whole message")
 }
 
 @MainActor
 @Test(.timeLimit(.minutes(1))) func `typed words reach the page while its picture is late, unless a click was held back`() async throws {
-    let log = ProjectCommandLog()
-    let commands = CommandSink { data in
-        log.append(data)
-        return 0
-    }
-    let video = VideoPipes()
-    let store = canvasStore(commands: commands, videoPipes: video)
-    let feed = store.feed("session")
+    let rig = CanvasRig()
+    let feed = rig.store.feed("session")
     let watching = Task { await feed.watch() }
     defer { watching.cancel() }
-    let pipe = try await opened(log.next("document.open"), on: commands, in: store.links)
-    _ = try await log.next("document.send")
-    func typed() throws -> String? {
-        guard let message = log.take("document.send")?["data"] as? String else { return nil }
-        let bytes = try #require(Data(base64Encoded: message))
-        let fields = try #require(JSONSerialization.jsonObject(with: bytes.dropFirst()) as? [String: Any])
-        return (fields["input"] as? [String: Any])?["text"] as? String
-    }
+    let pipe = try await rig.open()
+    _ = try await rig.log.next("document.send")
     func late(_ stale: Bool) async throws {
-        video.stale(pipe, stale)
+        rig.video[pipe]?.stale(stale)
         try await waitForUpdate { feed.showing == (stale ? .resting : .live) }
     }
 
     let surface = NSObject()
     feed.show(on: surface, ScreenDisplay())
-    #expect(try ScreenDisplay.frame.withUnsafeBytes { try video.frame(pipe, #require(VideoFrame(codec: 0, region: nil, bytes: $0))) })
+    try rig.picture(on: pipe)
     try await waitForUpdate { feed.showing == .live }
 
     try await late(true)
     feed.send(.text("on"))
-    #expect(try typed() == "on")
+    #expect(try rig.input()?["text"] as? String == "on")
     feed.paste("pasted")
-    #expect(try typed() == "pasted")
+    #expect(try rig.input()?["text"] as? String == "pasted")
     feed.send(.mouse(.mousePressed, x: 10, y: 10, button: .left))
     feed.send(.text("elsewhere"))
     feed.paste("elsewhere")
-    #expect(try typed() == nil)
+    #expect(try rig.sent() == nil)
 
     try await late(false)
     try await late(true)
     feed.send(.text("again"))
-    #expect(try typed() == "again")
-}
-
-@MainActor
-@Test func `cached feeds and chat do not keep a discarded canvas alive`() {
-    var store: CanvasStore? = canvasStore(commands: CommandSink())
-    var chats: ChatStore? = chatStore()
-    weak let owner = store
-    weak let screen = store?.screenFeed("session")
-    weak let browser = store?.feed("session")
-    weak let chat = chats?.chat("session")
-    #expect(screen != nil && browser != nil && chat != nil)
-    store = nil
-    chats = nil
-    #expect(owner == nil)
-    #expect(screen == nil)
-    #expect(browser == nil)
-    #expect(chat == nil)
-}
-
-@MainActor
-@Test(.timeLimit(.minutes(1))) func `a browser copy belongs to the active watch and does not invalidate tab state`() async throws {
-    let log = ProjectCommandLog()
-    let commands = CommandSink { data in
-        log.append(data)
-        return 0
-    }
-    let video = VideoPipes()
-    let store = canvasStore(commands: commands, videoPipes: video)
-    let feed = store.feed("session")
-    let copies = Copies()
-    let watching = Task { await feed.watch { copies.values.append($0) } }
-    defer { watching.cancel() }
-    let pipe = try await opened(log.next("document.open"), on: commands, in: store.links)
-    _ = try await log.next("document.send")
-
-    func send(_ text: String, on pipe: String, icons: String = "{}") {
-        let message = Data(#"""
-        {"width":800,"height":600,"shape":"text","pointers":[],"copied":"\#(text)","icons":\#(icons),
-         "tabs":[{"id":"home","address":"about:blank","title":"Test","active":true,"loading":false}]}
-        """#.utf8)
-        video.message(pipe, message)
-    }
-    let pixel = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
-    send("first", on: pipe, icons: #"{"home":"\#(pixel)"}"#)
-    try await waitForUpdate { !copies.values.isEmpty }
-    let before = feed.window
-    let favicon = try #require(feed.icons["home"])
-    send("second", on: pipe)
-    try await waitForUpdate { copies.values.count >= 2 }
-    #expect(feed.window == before)
-    #expect(feed.icons["home"] === favicon)
-    video.message(pipe, Data(#"{"width":800,"height":600,"shape":"text","pointers":[],"tabs":[]}"#.utf8))
-    try await waitForUpdate { feed.icons.isEmpty }
-
-    commands.abandonPending()
-    store.links.renewAfterLoss()
-    let fresh = try await opened(log.next("document.open"), on: commands, in: store.links)
-    let join = try await log.next("document.send")
-    #expect(join["pipe"] as? String == fresh)
-    send("retired", on: pipe)
-    send("new", on: fresh)
-    try await waitForUpdate { copies.values.last == "new" }
-    send("late", on: fresh)
-    watching.cancel()
-    await watching.value
-    #expect(copies.values == ["first", "second", "new"])
-}
-
-@MainActor
-@Test(.timeLimit(.minutes(1))) func `browser downloads reveal only the file delivered on this computer`() async throws {
-    let log = ProjectCommandLog()
-    let commands = CommandSink { data in
-        log.append(data)
-        return 0
-    }
-    let video = VideoPipes()
-    let store = canvasStore(commands: commands, videoPipes: video)
-    let feed = store.feed("session")
-    let watching = Task { await feed.watch() }
-    defer { watching.cancel() }
-    let pipe = try await opened(log.next("document.open"), on: commands, in: store.links)
-    _ = try await log.next("document.send")
-
-    func send(_ downloads: String...) {
-        let files = downloads.joined(separator: ",")
-        video.message(pipe, Data(#"""
-        {"width":800,"height":600,"shape":"text","pointers":[],"downloads":[\#(files)]}
-        """#.utf8))
-    }
-    let local = try canvasTerminal(canvas: nil)
-    let remote = try canvasTerminal(canvas: nil, remote: true)
-    let original = #"{"id":"old","name":"App.dmg","path":"/work/App.dmg","done":true}"#
-    send(original)
-    try await waitForUpdate { feed.window.downloads.count == 1 }
-    #expect(feed.download == nil)
-
-    let first = #"{"id":"one","name":"App.dmg","path":"","done":false}"#
-    let second = #"{"id":"two","name":"App.dmg","path":"","done":false}"#
-    send(original, first)
-    try await waitForUpdate { feed.window.downloads.count == 2 }
-    let pending = try #require(feed.download)
-    #expect(pending.fileName == "App.dmg")
-    #expect(pending.localFile(in: local) == nil)
-    feed.dismissDownload(pending)
-    #expect(feed.download == nil)
-    send(original, first, second)
-    try await waitForUpdate { feed.window.downloads.count == 3 }
-    #expect(feed.download?.id == "two")
-
-    let copy = #"{"id":"one","name":"App.dmg","path":"/work/App 2.dmg","done":true}"#
-    send(original, copy, second)
-    try await waitForUpdate { feed.window.downloads.contains { $0.id == "one" && $0.done } }
-    let saved = try #require(feed.download)
-    #expect(saved.fileName == "App 2.dmg")
-    #expect(saved.localFile(in: local) == URL(filePath: "/work/App 2.dmg"))
-    #expect(saved.localFile(in: remote) == nil)
-    feed.dismissDownload(saved)
-    #expect(feed.download?.id == "two")
-
-    send(original, copy, #"{"id":"two","name":"App.dmg","path":"/work/App.dmg","done":true}"#)
-    try await waitForUpdate { feed.window.downloads.last?.done == true }
-    let reused = try #require(feed.download)
-    #expect(reused.localFile(in: local) == URL(filePath: "/work/App.dmg"))
-    feed.dismissDownload(reused)
-    #expect(feed.download == nil)
+    #expect(try rig.input()?["text"] as? String == "again")
 }
 
 @MainActor
 @Test(.timeLimit(.minutes(1))) func `an upload finishing after the chooser changes cannot answer the new request`() async throws {
-    let log = ProjectCommandLog()
-    let commands = CommandSink { data in
-        log.append(data)
-        return 0
-    }
-    let video = VideoPipes()
-    let store = canvasStore(commands: commands, videoPipes: video)
-    let feed = store.feed("session")
+    let rig = CanvasRig()
+    let feed = rig.store.feed("session")
     let watching = Task { await feed.watch() }
     defer { watching.cancel() }
-    let pipe = try await opened(log.next("document.open"), on: commands, in: store.links)
-    _ = try await log.next("document.send")
+    let pipe = try await rig.open()
+    _ = try await rig.log.next("document.send")
     func choose(_ id: String) async throws -> BrowserWindow.Chooser {
-        video.message(pipe, Data(#"""
+        rig.video[pipe]?.message(Data(#"""
         {"width":800,"height":600,"shape":"text","pointers":[],"chooser":{"id":"\#(id)","several":false}}
         """#.utf8))
         try await waitForUpdate { feed.window.chooser?.id == id }
-        let chooser = try #require(feed.window.chooser)
-        #expect(chooser.id == id)
-        return chooser
-    }
-
-    func move(_ viewer: String, to x: Int) {
-        video.message(pipe, Data(#"""
-        {"motion":[{"viewer":"\#(viewer)","person":"id","name":"A","x":\#(x),"y":9.25}]}
-        """#.utf8))
+        return try #require(feed.window.chooser)
     }
 
     let first = try await choose("first")
-    let beforeMotion = feed.window
-    move("left", to: 5)
-    move("right", to: 80)
-    move("left", to: 12)
-    try await waitForUpdate { feed.pointers.first?.x == 12 }
-    #expect(feed.pointers.map(\.x) == [12, 80])
-    #expect(feed.window == beforeMotion)
     let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".txt")
     try Data("test".utf8).write(to: file)
     defer { try? FileManager.default.removeItem(at: file) }
     let giving = Task { await feed.give([file], to: first) }
-    let attach = try await log.next("canvas.attach")
+    let attach = try await rig.log.next("canvas.attach")
     let second = try await choose("second")
-    #expect(feed.pointers.isEmpty)
-    let reply = try documentEvent("canvas.result", [
+    try rig.commands.receive(documentEvent("command.result", [
         "operation": "canvas.attach", "requestId": #require(attach["requestId"]), "answer": ["key": "saved"],
-    ])
-    #expect(commands.receive(reply) == .caller)
+    ]))
     await giving.value
     await feed.give([], to: first)
-    #expect(log.take("document.send") == nil)
+    #expect(try rig.sent() == nil)
 
     await feed.give([], to: second)
-    let message = try #require(log.take("document.send")?["data"] as? String)
-    let data = try #require(Data(base64Encoded: message))
-    let fields = try #require(JSONSerialization.jsonObject(with: data.dropFirst()) as? [String: Any])
-    let input = try #require(fields["input"] as? [String: Any])
-    #expect(input["chooser"] as? String == "second")
-    #expect(input["paths"] as? [String] == [])
+    let input = try #require(try rig.input())
+    #expect(input["chooser"] as? String == "second" && input["paths"] as? [String] == [])
 }

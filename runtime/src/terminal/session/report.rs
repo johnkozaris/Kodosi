@@ -28,20 +28,27 @@ impl LocalActor {
     /// Tells the host that the record has news. A full queue hears it after a later turn.
     pub(super) fn ring(&mut self) {
         if self.unheard {
-            self.unheard = self
-                .changes
-                .try_send(SessionChange::Changed { id: self.id })
-                .is_err();
+            self.unheard = self.changes.try_send(self.words(Said::News)).is_err();
         }
     }
 
-    /// Sends an event after the news that came before it.
-    pub(super) fn send(&mut self, event: SessionChange) -> Result<()> {
+    const fn words(&self, said: Said) -> SessionChange {
+        SessionChange::Here { id: self.id, said }
+    }
+
+    /// Tells the host something after the news that came before it.
+    pub(super) fn send(&mut self, said: Said) -> Result<()> {
         self.ring();
         if self.unheard {
             return Err(Error::Busy);
         }
-        self.changes.try_send(event).map_err(|_| Error::Busy)
+        let words = self.words(said);
+        self.changes.try_send(words).map_err(|_| Error::Busy)
+    }
+
+    /// Tells the host something that nobody misses when it has no room.
+    pub(super) fn say(&mut self, said: Said) {
+        drop(self.send(said));
     }
 
     pub(super) fn connected_users(&self) -> Vec<String> {
@@ -206,7 +213,7 @@ impl LocalActor {
         if let Some(typed) = &mut self.typed_line {
             let ended = waits && typed.shell_waited && typed.at.elapsed() >= LINE_STARTS_WITHIN;
             typed.shell_waited = waits;
-            if ended && self.send(SessionChange::LineEnded { id: self.id }).is_ok() {
+            if ended && self.send(Said::LineEnded).is_ok() {
                 self.typed_line = None;
             }
         }
@@ -295,9 +302,6 @@ impl LocalActor {
                     .and_then(|settings| settings.permissions),
             )
             .map_err(Error::Invalid)?;
-        self.send(SessionChange::AgentChange {
-            id: self.id,
-            change,
-        })
+        self.send(Said::Agent(change))
     }
 }

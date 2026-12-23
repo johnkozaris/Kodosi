@@ -9,9 +9,7 @@ struct ProjectCreateSheet: View {
     let created: (String) -> Void
     @State private var name = ""
     @State private var invited: Set<String> = []
-    @State private var creating = false
-    @State private var failure: String?
-    @State private var made = 0
+    @State private var making = Attempt()
     @FocusState private var focused: Bool
 
     private var valid: Bool {
@@ -19,61 +17,36 @@ struct ProjectCreateSheet: View {
     }
 
     var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(spacing: 22) {
-                    VStack(spacing: 18) {
-                        ProjectSigil(key: name.isEmpty ? "new" : name, size: 68)
-                            .animation(theme.motion.spring, value: name)
-                        TextField("Launch week", text: $name)
-                            .focused($focused)
-                            .submitLabel(.done)
-                            .onSubmit(create)
-                            .accessibilityLabel(Text("Project name"))
-                            .accessibilityIdentifier("projects.create.name")
-                        Text("Everyone in the project shares its conversation. Your sessions in it go to your friends.")
-                            .appTextStyle(.caption).fontWeight(.regular)
-                            .foregroundStyle(theme.colors.inkFaint)
-                            .multilineTextAlignment(.center)
-                    }
-                    friends
-                    if let failure {
-                        ErrorNote(message: failure).transition(AnyTransition.rise)
-                    }
-                }
-                .padding(20)
-                .frame(maxWidth: 520)
-                .frame(maxWidth: .infinity)
-                .animation(theme.motion.spring, value: failure)
-                .animation(theme.motion.snappy, value: invited)
+        VStack(spacing: 22) {
+            VStack(spacing: 18) {
+                ProjectSigil(key: name.isEmpty ? "new" : name, size: 68)
+                    .animation(theme.motion.spring, value: name)
+                TextField("Launch week", text: $name)
+                    .focused($focused)
+                    .submitLabel(.done)
+                    .onSubmit(create)
+                    .accessibilityLabel(Text("Project name"))
+                    .accessibilityIdentifier("projects.create.name")
+                Text("Everyone in the project shares its conversation. Your sessions in it go to your friends.")
+                    .appTextStyle(.caption).fontWeight(.regular)
+                    .foregroundStyle(theme.colors.inkFaint)
+                    .multilineTextAlignment(.center)
             }
-            .background(theme.colors.surface)
-            .navigationTitle("New project")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
-                        .buttonStyle(.kodosi(.ghost, size: .small))
-                        .fixedSize()
-                        .accessibilityIdentifier("projects.create.cancel")
-                }
-                .sharedBackgroundVisibility(.hidden)
-                ToolbarItem(placement: .confirmationAction) {
-                    Button(action: create) {
-                        Text(creating ? "Making…" : "Make project").shimmer(creating)
-                    }
-                    .buttonStyle(.kodosi(.primary, size: .small))
-                    .fixedSize()
-                    .disabled(!valid || creating)
-                    .accessibilityIdentifier("projects.create.confirm")
-                }
-                .sharedBackgroundVisibility(.hidden)
+            friends
+            if let failure = making.failure {
+                ErrorNote(message: failure).transition(AnyTransition.rise)
             }
         }
-        .presentationDetents([.medium, .large])
-        .kodosiSheet()
-        .interactiveDismissDisabled(creating)
-        .sensoryFeedback(.success, trigger: made)
+        .animation(theme.motion.spring, value: making.failure)
+        .animation(theme.motion.snappy, value: invited)
+        .sheetPage(Text("New project"), width: 520, detents: [.medium, .large], leave: .cancel("projects.create.cancel", busy: making.running)) {
+            Button(action: create) {
+                Text(making.running ? "Making…" : "Make project").shimmer(making.running)
+            }
+            .disabled(!valid || making.running)
+            .accessibilityIdentifier("projects.create.confirm")
+        }
+        .sensoryFeedback(.success, trigger: making.done)
         .sensoryFeedback(.selection, trigger: invited)
         .onAppear { focused = true }
     }
@@ -118,7 +91,7 @@ struct ProjectCreateSheet: View {
                          blocked: friend.identityChanged && !selected)
         }
         .buttonStyle(PressScaleStyle())
-        .disabled(friend.identityChanged || creating)
+        .disabled(friend.identityChanged || making.running)
         .accessibilityLabel(Text(friend.personName))
         .accessibilityValue(friend.identityChanged ? Text("New identity") : Text(verbatim: ""))
         .accessibilityHint(friend.identityChanged ? Text("Their identity changed. Trust them in Friends first.") : Text(verbatim: ""))
@@ -127,22 +100,11 @@ struct ProjectCreateSheet: View {
     }
 
     private func create() {
-        guard valid, !creating else { return }
-        creating = true
-        failure = nil
+        guard valid else { return }
         let friends = model.people.friends.map(\.userId).filter { invited.contains($0) }
-        Task {
-            defer { creating = false }
-            do {
-                let projectId = try await model.projects.create(name: name, inviting: friends)
-                made += 1
-                created(projectId)
-                dismiss()
-            } catch is CancellationError {
-                return
-            } catch {
-                failure = error.localizedDescription
-            }
+        making.run {
+            try await created(model.projects.create(name: name, inviting: friends))
+            dismiss()
         }
     }
 }

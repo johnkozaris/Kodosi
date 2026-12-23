@@ -1,82 +1,51 @@
-use std::time::Duration;
+//! The conversation log that the devices of an account share through the server: how far this
+//! device has read it, and what it still writes to it.
 
-use uuid::Uuid;
+use tokio::time::Instant;
 
 use super::{
     DosiBody, DosiRecord, MAX_MESSAGE_BYTES,
+    chat::Account,
     conversation::{MAX_TEXT_BYTES, clip},
     outbox::Outbox,
     store::Store,
 };
-#[cfg(feature = "host")]
-use super::{
-    DosiFile, Failure, PerFile, WorkspaceEdit, WorkspaceResult, WorkspaceWrite, saves::PendingSave,
-};
-use crate::network::Backoff;
+use crate::{Result, network::Backoff, text::Text};
 
 const REASONING_BYTES: usize = 8 * 1024;
 const TOOL_BYTES: usize = 4 * 1024;
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Reading {
-    Idle,
-    Running,
-    Again,
-    Wanted,
-}
-
-pub(super) struct Written {
-    pub record: Option<DosiRecord>,
-    pub follows: bool,
-    pub write: Option<DosiRecord>,
-    pub sync: Option<u64>,
-}
-
-pub(super) struct Again {
-    pub write: Option<DosiRecord>,
-    pub sync: Option<u64>,
-    #[cfg(feature = "host")]
-    pub saves: Vec<WorkspaceWrite>,
-}
-
 pub(super) struct Shared {
-    pub user: Uuid,
-    #[cfg_attr(
-        not(feature = "host"),
-        expect(dead_code, reason = "only a host writes turns")
-    )]
-    pub computer: String,
-    synced: Option<u64>,
-    pub sync_problem: Option<crate::text::Text>,
-    heard: u64,
-    reading: Reading,
+    pub account: Account,
     pub outbox: Outbox,
-    #[cfg(feature = "host")]
-    saves: PerFile<PendingSave>,
+    /// How far the log is known here, once it was read.
+    synced: Option<u64>,
+    /// The newest record that the server told of.
+    heard: u64,
+    reading: bool,
+    /// There may be more than the read that runs brings.
+    behind: bool,
+    pub problem: Option<Text>,
+    /// The server has another log than the one that is saved here, which stays until that is read.
     pub replacing: bool,
     backoff: Backoff,
+    /// The server gets a rest after something failed.
+    rests_until: Option<Instant>,
 }
 
 impl Shared {
-    pub(super) fn new(
-        user: Uuid,
-        computer: String,
-        synced: Option<u64>,
-        store: &Store,
-        device: &str,
-    ) -> Self {
+    pub(super) fn new(account: Account, synced: Option<u64>, store: &Store) -> Self {
         Self {
-            user,
-            computer,
+            outbox: store.outbox(account.user, &account.device),
+            account,
             synced,
-            sync_problem: None,
             heard: 0,
-            reading: Reading::Idle,
-            outbox: store.outbox(user, device),
-            #[cfg(feature = "host")]
-            saves: PerFile::of(|file| PendingSave::open(store, user, file)),
+            reading: false,
+            behind: true,
+            problem: None,
             replacing: false,
             backoff: Backoff::new(),
+            rests_until: None,
         }
     }
 
@@ -84,159 +53,95 @@ impl Shared {
         self.synced
     }
 
-    pub(super) fn begin_with(
-        &mut self,
-        id: String,
-        record: DosiRecord,
-    ) -> crate::Result<Option<DosiRecord>> {
-        self.outbox.begin_with(id, fit(record))
+    /// Something worked, or may work again.
+    pub(super) const fn resume(&mut self) {
+        self.backoff.worked();
+        self.rests_until = None;
     }
 
-    pub(super) fn push(&mut self, record: DosiRecord) -> crate::Result<Option<DosiRecord>> {
+    pub(super) fn pause(&mut self) {
+        self.rests_until = Some(Instant::now() + self.backoff.wait());
+    }
+
+    pub(super) const fn due(&self) -> Option<Instant> {
+        self.rests_until
+    }
+
+    pub(super) fn rests(&mut self) -> bool {
+        self.rests_until.take_if(|until| *until <= Instant::now());
+        self.rests_until.is_some()
+    }
+
+    pub(super) fn push(&mut self, record: DosiRecord) -> Result<()> {
         self.outbox.push(fit(record))
     }
 
-    pub(super) fn written(&mut self, sequence: u64) -> Written {
-        self.backoff.worked();
-        let record = self.outbox.complete();
-        let follows = self.synced.is_some_and(|synced| synced + 1 == sequence);
-        if follows {
+    pub(super) fn begin_with(&mut self, conversation: String, request: DosiRecord) -> Result<()> {
+        self.outbox.begin_with(conversation, fit(request))
+    }
+
+    /// The server has a record from here. Says whether it is the next one of the log.
+    pub(super) fn written(&mut self, sequence: u64) -> bool {
+        self.resume();
+        let next = self.synced.is_some_and(|synced| synced + 1 == sequence);
+        if next {
             self.synced = Some(sequence);
         }
-        self.heard = self.heard.max(sequence);
-        let write = self.outbox.next();
-        Written {
-            record,
-            follows,
-            write,
-            sync: self.needs_sync().then(|| self.sync()).flatten(),
+        self.hear(Some(sequence));
+        next
+    }
+
+    /// The server is there and says that the log changed, up to `sequence` if it knows.
+    pub(super) fn hear(&mut self, sequence: Option<u64>) {
+        self.rests_until = None;
+        match sequence {
+            Some(sequence) => {
+                self.heard = self.heard.max(sequence);
+                self.behind |= self.reading && Some(sequence) > self.synced;
+            }
+            None => self.behind = true,
         }
     }
 
-    fn needs_sync(&self) -> bool {
-        self.synced
-            .is_none_or(|synced| !self.outbox.writing() && self.heard > synced)
+    /// The next record of the log can be the one that is on its way from here. That needs no read.
+    pub(super) fn wants_read(&self) -> bool {
+        let missing = |synced: u64| !self.outbox.writing() && self.heard > synced;
+        !self.reading && (self.behind || self.synced.is_none_or(missing))
     }
 
-    pub(super) fn hear(&mut self, sequence: Option<u64>) -> Option<u64> {
-        let Some(sequence) = sequence else {
-            return self.sync();
-        };
-        self.heard = self.heard.max(sequence);
-        self.needs_sync().then(|| self.sync()).flatten()
+    /// Starts a read, and says after which record.
+    pub(super) fn read(&mut self) -> u64 {
+        self.reading = true;
+        self.behind = false;
+        self.synced.unwrap_or_default()
     }
 
-    pub(super) fn sync(&mut self) -> Option<u64> {
-        if matches!(self.reading, Reading::Running | Reading::Again) {
-            self.reading = Reading::Again;
-            return None;
-        }
-        self.reading = Reading::Running;
-        Some(self.synced.unwrap_or_default())
-    }
-
-    pub(super) fn synced_to(&mut self, sequence: u64) -> bool {
-        let again = self.reading == Reading::Again;
-        self.reading = Reading::Idle;
-        self.backoff.worked();
-        self.sync_problem = None;
+    pub(super) fn read_to(&mut self, sequence: u64) {
+        self.resume();
+        self.reading = false;
+        self.problem = None;
         self.replacing = false;
-        self.synced = Some(self.synced.unwrap_or_default().max(sequence));
-        again
+        self.heard = self.synced.unwrap_or_default().max(sequence);
+        self.synced = Some(self.heard);
     }
 
-    pub(super) fn sync_failed(&mut self, problem: crate::text::Text) -> bool {
-        self.reading = Reading::Wanted;
-        if self.sync_problem.as_ref() == Some(&problem) {
-            return false;
-        }
-        self.sync_problem = Some(problem);
-        true
+    /// Says whether the person does not know the problem yet.
+    pub(super) fn read_failed(&mut self, problem: Text) -> bool {
+        self.pause();
+        self.reading = false;
+        self.behind = true;
+        let news = self.problem.as_ref() != Some(&problem);
+        self.problem = Some(problem);
+        news
     }
 
     pub(super) fn reset(&mut self) {
         self.synced = None;
         self.heard = 0;
         self.replacing = true;
-        self.reading = Reading::Idle;
+        self.reading = false;
+        self.behind = true;
         self.outbox.reset();
-        #[cfg(feature = "host")]
-        for file in DosiFile::ALL {
-            self.saves[file].reset();
-        }
-    }
-
-    #[cfg(feature = "host")]
-    pub(super) fn save(
-        &mut self,
-        edit: WorkspaceEdit,
-        from_settings: bool,
-    ) -> std::io::Result<Option<WorkspaceWrite>> {
-        let save = &mut self.saves[edit.file];
-        save.stage(edit, from_settings)?;
-        Ok(if self.replacing { None } else { save.next() })
-    }
-
-    #[cfg(feature = "host")]
-    pub(super) fn saved(
-        &mut self,
-        edit: &WorkspaceEdit,
-        result: Result<WorkspaceResult, Failure>,
-    ) -> Option<WorkspaceWrite> {
-        self.saves[edit.file].saved(edit, result)
-    }
-
-    #[cfg(feature = "host")]
-    pub(super) fn workspace_saves(&mut self) -> Vec<WorkspaceWrite> {
-        if self.replacing {
-            return Vec::new();
-        }
-        DosiFile::ALL
-            .into_iter()
-            .filter_map(|file| self.saves[file].next())
-            .collect()
-    }
-
-    #[cfg(feature = "host")]
-    pub(super) fn problem(&self, file: DosiFile) -> Option<crate::text::Text> {
-        self.saves[file].problem()
-    }
-
-    /// Leaves in the log what this computer takes over, and names the files that the server
-    /// does not have although it was read from its start.
-    #[cfg(feature = "host")]
-    pub(super) fn workspace(&mut self, log: &mut super::DosiLog) -> Vec<DosiFile> {
-        let mut missing = Vec::new();
-        for file in DosiFile::ALL {
-            let save = &mut self.saves[file];
-            match log.files[file].take() {
-                Some(text) => log.files[file] = save.receive(text, log.sequence),
-                None if self.synced.is_none() && !save.waits() => missing.push(file),
-                None => {}
-            }
-        }
-        missing
-    }
-
-    pub(super) fn retry(&mut self) -> Again {
-        let write = self.outbox.next();
-        let wanted =
-            self.reading == Reading::Wanted || (self.reading == Reading::Idle && self.needs_sync());
-        let sync = wanted.then(|| self.sync()).flatten();
-        Again {
-            write,
-            sync,
-            #[cfg(feature = "host")]
-            saves: self.workspace_saves(),
-        }
-    }
-
-    pub(super) fn backoff(&mut self) -> Duration {
-        self.backoff.wait()
-    }
-
-    pub(super) const fn hurry(&mut self) {
-        self.backoff.worked();
     }
 }
 

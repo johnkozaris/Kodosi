@@ -14,11 +14,6 @@ nonisolated enum Provider: String, Decodable, CaseIterable, Sendable {
     }
 }
 
-nonisolated struct ProviderConversationIdentity: Equatable, Sendable {
-    let provider: Provider
-    let nativeConversationId: String
-}
-
 nonisolated struct ProviderConversation: Decodable, Equatable, Identifiable, Sendable {
     let provider: Provider
     let nativeConversationId: String
@@ -34,8 +29,9 @@ nonisolated struct ProviderConversation: Decodable, Equatable, Identifiable, Sen
         return title.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    var identity: ProviderConversationIdentity {
-        ProviderConversationIdentity(provider: provider, nativeConversationId: nativeConversationId)
+    /// What resumes it in a new session.
+    var resume: JSONValue {
+        ["provider": .string(provider.rawValue), "nativeConversationId": .string(nativeConversationId)]
     }
 }
 

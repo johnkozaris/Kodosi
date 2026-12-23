@@ -2,16 +2,14 @@ package com.kodosi.mobile.dosi
 
 import android.content.Context
 import java.io.File
-import java.io.InputStream
 import java.security.MessageDigest
 import java.util.Properties
 
 internal object TalkModels {
-    fun folder(context: Context, detectorOnly: Boolean): File =
-        prepare(File(context.noBackupFilesDir, "talk-models"), detectorOnly) { context.assets.open("talk/$it") }
-
     @Synchronized
-    internal fun prepare(root: File, detectorOnly: Boolean = false, open: (String) -> InputStream): File {
+    fun folder(context: Context, detectorOnly: Boolean): File {
+        val root = File(context.noBackupFilesDir, "talk-models")
+        fun open(name: String) = context.assets.open("talk/$name")
         val pin = open("TalkModels.lock").use { it.readBytes() }
         val digest = MessageDigest.getInstance("SHA-256").digest(pin).take(8).joinToString("") { "%02x".format(it) }
         val folder = File(root, digest)

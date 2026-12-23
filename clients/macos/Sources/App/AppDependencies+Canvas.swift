@@ -29,22 +29,6 @@ extension AppDependencies {
         }
     }
 
-    func openBrowser(of session: RuntimeSession) {
-        Task {
-            do {
-                try await canvas.openBrowser(of: session)
-            } catch { show(error) }
-        }
-    }
-
-    func openScreen(of session: RuntimeSession) {
-        Task {
-            do {
-                try await canvas.openScreen(of: session)
-            } catch { show(error) }
-        }
-    }
-
     func addFile(to session: RuntimeSession) -> Bool {
         let panel = NSOpenPanel()
         panel.allowsMultipleSelection = true
@@ -55,12 +39,10 @@ extension AppDependencies {
     }
 
     func add(_ files: [URL], to session: RuntimeSession) {
-        Task {
-            do {
-                for file in files {
-                    try await canvas.attach(file, in: session.id)
-                }
-            } catch { show(error) }
+        commands.attempt { [self] in
+            for file in files {
+                try await canvas.attach(file, in: session.id)
+            }
         }
     }
 }

@@ -16,8 +16,9 @@ public final class ProjectStore {
     public var visibleProjectId: String?
 
     @ObservationIgnored public var isFront: () -> Bool = { true }
-    @ObservationIgnored public var notify: (String) -> Void = { _ in }
-    @ObservationIgnored let commands: CommandSink
+    /// Tells of projects that the person is no longer in.
+    @ObservationIgnored public var onDeparture: (Set<String>) -> Void = { _ in }
+    @ObservationIgnored public let commands: CommandSink
     @ObservationIgnored private var views: [String: ProjectViewState] = [:]
     /// Rejoining the same project starts a new membership. Earlier reads belong to the old one.
     private final class Membership {
@@ -28,7 +29,6 @@ public final class ProjectStore {
     }
 
     @ObservationIgnored private var memberships: [String: Membership] = [:]
-    @ObservationIgnored private var listWaiters: [UUID: CheckedContinuation<Void, Never>] = [:]
 
     public init(commands: CommandSink) {
         self.commands = commands
@@ -47,7 +47,6 @@ public final class ProjectStore {
         visibleProjectId = nil
         views = [:]
         memberships = [:]
-        finishListWaiters()
     }
 
     public func view(_ projectId: String) -> ProjectViewState {
@@ -118,7 +117,7 @@ public final class ProjectStore {
             guard let self, memberships[projectId] === member else { return }
             switch result {
             case .success: member.seen = max(member.seen, position)
-            case let .failure(error): report(error)
+            case let .failure(error): commands.report(error)
             }
         }
     }
@@ -135,32 +134,13 @@ public final class ProjectStore {
             try receiveList(event)
         case "project.snapshot":
             try receiveSnapshot(event.value("content"))
-        case "project.result":
-            if let id = event.string("projectId"), let operation = event.string("operation"),
-               operation == "project.leave" || operation == "project.delete"
-            {
-                forget([id])
-            }
         default:
             break
         }
     }
 
-    public func refreshList() async {
-        let sent = commands.send("project.list")
-        guard CommandSink.didAcceptSynchronously(sent) else {
-            report(sent.map(RuntimeError.rejected) ?? RuntimeError.unavailable)
-            return
-        }
-        let id = UUID()
-        let timeout = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(6))
-            self?.finishListWaiter(id)
-        }
-        await withCheckedContinuation { continuation in
-            listWaiters[id] = continuation
-        }
-        timeout.cancel()
+    public func refresh() async {
+        _ = try? await commands.request("project.list")
     }
 
     public func open(_ projectId: String) async {
@@ -249,11 +229,10 @@ public final class ProjectStore {
     }
 
     @discardableResult
-    func act(_ projectId: String, _ action: [String: JSONValue]) async throws -> RuntimeEvent {
+    func act(_ projectId: String, _ action: JSONValue) async throws -> RuntimeEvent {
         guard let member = membership(projectId) else { throw RuntimeError.unavailable }
-        let reply = try await commands.request("project.act", ["projectId": .string(projectId), "action": .object(action)])
+        let reply = try await commands.request("project.act", ["projectId": .string(projectId), "action": action])
         guard memberships[projectId] === member else { throw CancellationError() }
-        guard reply.string("projectId") == projectId else { throw RuntimeError.unavailable }
         return reply
     }
 
@@ -264,12 +243,12 @@ public final class ProjectStore {
     private func receiveList(_ event: RuntimeEvent) throws {
         let received: [ProjectEntry] = try event.value("projects")
         let receivedInvitations: [ProjectInvitationEntry] = try event.value("invitations")
-        let truncated = event.payload["projectsTruncated"] == .bool(true)
+        let truncated = event.payload["projectsTruncated"] == true
         let present = Set(received.map(\.id))
         entries = received
         invitations = receivedInvitations
         listed = true
-        listTruncated = truncated || event.payload["invitationsTruncated"] == .bool(true)
+        listTruncated = truncated || event.payload["invitationsTruncated"] == true
         departed.subtract(present)
         if !truncated {
             forget(Set(memberships.keys).subtracting(present))
@@ -283,10 +262,9 @@ public final class ProjectStore {
         if let visible = visibleProjectId, !departed.contains(visible), truncated || present.contains(visible) {
             Task { try? await loadDetail(visible) }
         }
-        finishListWaiters()
     }
 
-    private func forget(_ projects: Set<String>) {
+    func forget(_ projects: Set<String>) {
         guard !projects.isEmpty else { return }
         departed.formUnion(projects)
         for project in projects {
@@ -307,6 +285,7 @@ public final class ProjectStore {
                 }
             }
         }
+        onDeparture(projects)
     }
 
     private func receiveSnapshot(_ received: ProjectSnapshot) {
@@ -342,18 +321,6 @@ public final class ProjectStore {
         snapshots[projectId] = next
         if state.reading {
             see(projectId, looking: false)
-        }
-    }
-
-    private func finishListWaiter(_ id: UUID) {
-        listWaiters.removeValue(forKey: id)?.resume()
-    }
-
-    private func finishListWaiters() {
-        let waiters = Array(listWaiters.values)
-        listWaiters.removeAll()
-        for waiter in waiters {
-            waiter.resume()
         }
     }
 }

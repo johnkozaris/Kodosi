@@ -8,23 +8,16 @@ struct BrowserSettingsView: View {
     private static let engineKey = "engine"
     private static let privacyKey = "privacy"
 
-    private struct Privacy: Equatable {
-        var formPredictions: Bool
-        var crossSiteCookies: Bool
-        var adblock: Bool
-        var excludedHosts: [String]
-    }
-
     @Environment(AppDependencies.self) private var deps
     @Environment(\.theme) private var theme
     @AppStorage(BrowserHistory.storageKey) private var history = BrowserHistory()
     @State private var status: BrowserStatus?
-    @State private var revision = 0
-    @State private var working: String?
+    /// Counts the questions about the browser's state. Only the answer to the last one counts.
+    @State private var asked = 0
+    @State private var attempt = Attempt()
     @State private var done: [String: String] = [:]
-    @State private var problem: String?
     @State private var clearing = false
-    @State private var chosen: Privacy?
+    @State private var chosen: BrowserPrivacy?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 22) {
@@ -48,14 +41,14 @@ struct BrowserSettingsView: View {
                               isOn: privacy(\.adblock))
                     .accessibilityIdentifier("settings.browser.adblock")
             }
-            if let excluded = privacyChoices?.excludedHosts, !excluded.isEmpty {
+            if let excluded = shownPrivacy?.excludedHosts, !excluded.isEmpty {
                 ListGroup(title: "Excluded sites") {
                     ForEach(excluded, id: \.self) { host in
                         ListRow(host) {
                             let token = AccessibilityIdentifier.token(host)
-                            Button("Remove") { removeExcludedHost(host) }
+                            Button("Remove") { changePrivacy { $0.excludedHosts.removeAll { $0 == host } } }
                                 .buttonStyle(.kodosi(.secondary, size: .small))
-                                .disabled(working != nil)
+                                .disabled(attempt.running)
                                 .accessibilityIdentifier("settings.browser.excluded.\(token)")
                         }
                     }
@@ -87,13 +80,13 @@ struct BrowserSettingsView: View {
                                 .buttonStyle(.kodosi(.secondary, size: .small))
                                 .accessibilityIdentifier("settings.browser.allow.\(token)")
                         } else {
-                            CopySignIns(source: source.name, copying: working == source.name) { scope in
+                            CopySignIns(source: source.name, copying: attempt.subject == source.name) { scope in
                                 run(source.name) {
                                     let sites = try await deps.commands.copySignIns(from: source.name, scope: scope)
                                     done[source.name] = String(localized: "Copied for \(sites) sites")
                                 }
                             }
-                            .disabled(working != nil)
+                            .disabled(attempt.running)
                             .accessibilityIdentifier("settings.browser.copy.\(token)")
                         }
                     }
@@ -111,43 +104,38 @@ struct BrowserSettingsView: View {
                 {
                     Button("Remove All…") { clearing = true }
                         .buttonStyle(.kodosi(.secondary, size: .small))
-                        .disabled(working != nil)
+                        .disabled(attempt.running)
                         .accessibilityIdentifier("settings.browser.clear")
                 }
             }
-            if let problem {
-                ErrorNote(message: problem).transition(AnyTransition.rise)
+            if let failure = attempt.failure {
+                ErrorNote(message: failure).transition(AnyTransition.rise)
             }
         }
-        .animation(theme.motion.spring, value: problem)
+        .animation(theme.motion.spring, value: attempt.failure)
         .animation(theme.motion.spring, value: status)
         .confirmationDialog("Remove all browsing data?", isPresented: $clearing, titleVisibility: .visible) {
             Button("Remove All", role: .destructive) { clear() }
         } message: { Text("Sites forget you in your private sessions on this Mac, and open pages reload.") }
         .task(id: deps.accountEpoch) {
             clearing = false
-            await load()
+            await look()
         }
         .task(id: getting) {
             while getting {
                 try? await Task.sleep(for: .milliseconds(400))
-                let requested = revision
-                let fresh = try? await deps.commands.browserStatus()
-                guard !Task.isCancelled else { return }
-                if let fresh, requested == revision {
-                    status = fresh
-                }
+                if !Task.isCancelled { try? await load() }
             }
         }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-            if working == nil {
-                Task { await load() }
+            if !attempt.running {
+                Task { await look() }
             }
         }
     }
 
     private var getting: Bool {
-        working == Self.engineKey || status?.getting != nil
+        attempt.subject == Self.engineKey || status?.getting != nil
     }
 
     private var engineLine: String {
@@ -164,43 +152,23 @@ struct BrowserSettingsView: View {
         return String(localized: "For \(sites) sites")
     }
 
-    private var privacyChoices: Privacy? {
-        chosen ?? status.map {
-            Privacy(formPredictions: $0.formPredictions, crossSiteCookies: $0.crossSiteCookies,
-                    adblock: $0.adblock, excludedHosts: $0.excludedHosts)
-        }
+    private var shownPrivacy: BrowserPrivacy? {
+        chosen ?? status?.privacy
     }
 
-    private func privacy(_ choice: WritableKeyPath<Privacy, Bool>) -> Binding<Bool> {
-        Binding {
-            privacyChoices?[keyPath: choice] ?? false
-        } set: { on in
-            guard var changed = privacyChoices else { return }
-            changed[keyPath: choice] = on
-            savePrivacy(changed)
-        }
+    private func privacy(_ choice: WritableKeyPath<BrowserPrivacy, Bool>) -> Binding<Bool> {
+        Binding { shownPrivacy?[keyPath: choice] ?? false } set: { on in changePrivacy { $0[keyPath: choice] = on } }
     }
 
-    private func removeExcludedHost(_ host: String) {
-        guard var changed = privacyChoices else { return }
-        changed.excludedHosts.removeAll { $0 == host }
-        savePrivacy(changed)
-    }
-
-    private func savePrivacy(_ changed: Privacy) {
+    private func changePrivacy(_ change: (inout BrowserPrivacy) -> Void) {
+        guard !attempt.running, var changed = shownPrivacy else { return }
+        change(&changed)
         chosen = changed
-        run(Self.privacyKey) {
-            try await deps.commands.setBrowserPrivacy(
-                formPredictions: changed.formPredictions,
-                crossSiteCookies: changed.crossSiteCookies,
-                adblock: changed.adblock,
-                excludedHosts: changed.excludedHosts,
-            )
-        }
+        run(Self.privacyKey) { [changed] in try await deps.commands.setBrowserPrivacy(changed) }
     }
 
     private func privacyChoice(_ title: String, _ subtitle: String, isOn: Binding<Bool>) -> some View {
-        SwitchRow(title, subtitle: subtitle, isOn: isOn).disabled(privacyChoices == nil || working != nil)
+        SwitchRow(title, subtitle: subtitle, isOn: isOn).disabled(shownPrivacy == nil || attempt.running)
     }
 
     private func step(_ title: String, key: String, identifier: String, disabled: Bool = false,
@@ -209,15 +177,10 @@ struct BrowserSettingsView: View {
         Button {
             run(key, action)
         } label: {
-            Text(title).opacity(working == key ? 0 : 1)
-                .overlay {
-                    if working == key {
-                        Spinner(size: 12)
-                    }
-                }
+            BusyLabel(title: title, busy: attempt.subject == key)
         }
         .buttonStyle(.kodosi(.secondary, size: .small))
-        .disabled(working != nil || disabled)
+        .disabled(attempt.running || disabled)
         .accessibilityIdentifier(identifier)
     }
 
@@ -232,34 +195,42 @@ struct BrowserSettingsView: View {
         }
     }
 
-    private func load() async {
-        revision += 1
-        let requested = revision
-        do {
-            let fresh = try await deps.commands.browserStatus()
-            guard !Task.isCancelled, requested == revision else { return }
-            status = fresh
-            chosen = nil
-        } catch {
-            guard !Task.isCancelled, requested == revision else { return }
-            problem = error.localizedDescription
+    private func load() async throws {
+        asked += 1
+        let mine = asked
+        let fresh = try await deps.commands.browserStatus()
+        guard !Task.isCancelled, mine == asked else { return }
+        status = fresh
+        chosen = nil
+    }
+
+    private func look() async {
+        do { try await load() } catch {
+            if !Task.isCancelled { attempt.failure = error.localizedDescription }
         }
     }
 
     private func run(_ key: String, _ action: @escaping @MainActor () async throws -> Void) {
-        revision += 1
-        working = key
-        problem = nil
         done[key] = nil
-        Task {
-            do {
-                try await action()
-            } catch {
-                problem = error.localizedDescription
+        attempt.run(key) {
+            do { try await action() } catch {
+                try? await load()
+                throw error
             }
-            await load()
-            working = nil
+            try await load()
         }
+    }
+}
+
+private struct BusyLabel: View {
+    let title: String
+    let busy: Bool
+
+    var body: some View {
+        Text(title).opacity(busy ? 0 : 1)
+            .overlay {
+                if busy { Spinner(size: 12) }
+            }
     }
 }
 
@@ -277,12 +248,7 @@ private struct CopySignIns: View {
             allSites = false
             showing = true
         } label: {
-            Text("Copy…").opacity(copying ? 0 : 1)
-                .overlay {
-                    if copying {
-                        Spinner(size: 12)
-                    }
-                }
+            BusyLabel(title: String(localized: "Copy…"), busy: copying)
         }
         .buttonStyle(.kodosi(.secondary, size: .small))
         .popover(isPresented: $showing) {

@@ -15,33 +15,20 @@ namespace kodosi {
 
 class TerminalView;
 
+/// Connects each view with the terminal of its session, as soon as and as long as that can be reached.
 class TerminalSurfaceController final : public QObject {
     Q_OBJECT
 
 public:
-    TerminalSurfaceController(
-        TerminalSessionRegistry& registry,
-        RuntimeBridge& runtime,
-        SessionCatalogModel& sessions,
-        int checkpointTimeoutMs = 15'000,
-        QObject* parent = nullptr);
+    TerminalSurfaceController(TerminalSessionRegistry& registry, RuntimeBridge& runtime, SessionCatalogModel& sessions);
 
-    Q_INVOKABLE [[nodiscard]] bool bind(
-        kodosi::TerminalView* view,
-        const QString& sessionId);
-    Q_INVOKABLE [[nodiscard]] bool retry(
-        kodosi::TerminalView* view,
-        const QString& sessionId);
+    Q_INVOKABLE [[nodiscard]] bool bind(kodosi::TerminalView* view, const QString& sessionId);
+    Q_INVOKABLE [[nodiscard]] bool retry(kodosi::TerminalView* view, const QString& sessionId);
     Q_INVOKABLE void detach(kodosi::TerminalView* view);
 
 signals:
-    void attachmentRejected(
-        kodosi::TerminalView* surface,
-        QString sessionId,
-        QString reason);
-    void attachmentReady(
-        kodosi::TerminalView* surface,
-        QString sessionId);
+    void attachmentRejected(kodosi::TerminalView* surface, QString sessionId, QString reason);
+    void attachmentReady(kodosi::TerminalView* surface, QString sessionId);
 
 private:
     struct Binding {
@@ -64,7 +51,6 @@ private:
     std::uint64_t m_nextSubscriptionGeneration = 0;
     std::uint64_t m_nextSurfaceGeneration = 0;
     QTimer m_attachmentRetryTimer;
-    int m_checkpointTimeoutMs;
     bool m_waitingForFreshCatalog = true;
 
     [[nodiscard]] Binding* bindingOf(const TerminalView* view);

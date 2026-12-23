@@ -1,132 +1,80 @@
-#[cfg(feature = "host")]
-use bytes::Bytes;
-use serde_json::{Value, json};
+use futures_util::future::BoxFuture;
 use tokio::time::{Duration, Instant};
 use uuid::Uuid;
 
-use super::{MAX_JOBS, Runtime, completion::Completion};
+use super::{MAX_JOBS, Runtime, asking::Question};
 use crate::{
-    Command, Error, Event, EventBody, Result,
-    dosi::{Chat, DosiComputer, DosiContext, DosiLive, Failure, Message, Output},
+    Command, Error, EventBody, Result,
+    dosi::{DosiComputer, DosiContext, DosiLive},
     network,
-    protocol::{SessionEntry, SessionKind},
+    protocol::{Reply, SessionEntry, SessionKind},
 };
 
 const FIRST_RETRY: Duration = Duration::from_secs(1);
 const LAST_RETRY: Duration = Duration::from_secs(30);
 static SENDING_FILES: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(2);
 
-enum FileTarget {
-    #[cfg(feature = "host")]
-    Here(std::path::PathBuf),
-    There(crate::terminal::RemoteTerminal),
-}
+/// Brings a file to the computer where Dosi runs.
+pub(super) type Keep = Box<
+    dyn Fn(crate::terminal::SentFile) -> BoxFuture<'static, Result<crate::dosi::DosiAttachment>>
+        + Send
+        + Sync,
+>;
 
-impl FileTarget {
-    async fn keep(&self, file: crate::terminal::SentFile) -> Result<crate::dosi::DosiAttachment> {
-        match self {
-            #[cfg(feature = "host")]
-            Self::Here(folder) => crate::dosi::attachments::keep(folder.clone(), file).await,
-            Self::There(remote) => {
-                let attachment = crate::dosi::DosiAttachment {
-                    name: file.name.clone(),
-                    sha256: file.sha256(),
-                };
-                let confirmed = remote.attach(file, network::FileUse::Dosi).await?;
-                if confirmed != attachment.sha256 {
-                    return Err(Error::Stale);
-                }
-                Ok(attachment)
-            }
-        }
-    }
+fn keep_there(remote: crate::terminal::RemoteTerminal) -> Keep {
+    Box::new(move |file| {
+        let remote = remote.clone();
+        Box::pin(async move {
+            let attachment = crate::dosi::DosiAttachment {
+                name: file.name.clone(),
+                sha256: file.sha256(),
+            };
+            let confirmed = remote.send_file(file, network::FileUse::Dosi).await?;
+            (confirmed == attachment.sha256).ok_or(Error::Stale)?;
+            Ok(attachment)
+        })
+    })
 }
 
 #[derive(Default)]
 pub(super) struct Watch {
     turn: Option<String>,
-    asking: bool,
     version: Option<u64>,
-    next: Option<Instant>,
-    failures: u32,
+    question: Question,
 }
 
 impl Runtime {
-    pub(super) fn dosi_chat(&self) -> &Chat {
-        #[cfg(feature = "host")]
-        return &self.dosi.chat;
-        #[cfg(not(feature = "host"))]
-        &self.dosi
-    }
-
-    pub(super) fn dosi_chat_mut(&mut self) -> &mut Chat {
-        #[cfg(feature = "host")]
-        return &mut self.dosi.chat;
-        #[cfg(not(feature = "host"))]
-        &mut self.dosi
-    }
-
-    pub(super) fn dosi_canvases(&self) -> Vec<&SessionEntry> {
-        let entries = self.remotes.values().filter(|entry| entry.dosi);
-        #[cfg(feature = "host")]
-        let entries = entries.chain(self.dosi_canvas.iter().map(|canvas| &canvas.entry));
-        let mut canvases = entries.collect::<Vec<_>>();
+    pub(super) fn dosi_canvases(&self) -> Vec<SessionEntry> {
+        let there = self.remotes.values().filter(|remote| remote.listed.dosi);
+        let mut canvases = there
+            .map(|remote| self.remote_entry(remote))
+            .chain(self.own_dosi_canvas().cloned())
+            .collect::<Vec<_>>();
         canvases.sort_by_cached_key(|entry| {
             (
                 entry.kind == SessionKind::Remote,
                 entry.host_name.as_deref().map(str::to_lowercase),
-                entry.id.as_str(),
+                entry.id.clone(),
             )
         });
         canvases
     }
 
-    pub(super) fn dosi_canvases_event(&self, canvases: Vec<SessionEntry>) -> Event {
-        Event {
-            account_user_id: self.scope.user.clone(),
-            account_epoch: self.scope.epoch,
-            event: EventBody::DosiCanvases { canvases },
-            recipient: None,
-        }
-    }
-
     pub(super) fn tell_dosi_canvases(&mut self) {
-        let current = self.dosi_canvases();
-        if self
-            .dosi_canvases_told
-            .as_ref()
-            .is_some_and(|last| current.iter().copied().eq(last))
-        {
-            return;
+        let canvases = self.dosi_canvases();
+        if self.dosi_canvases_told.as_ref() != Some(&canvases) {
+            self.dosi_canvases_told = Some(canvases.clone());
+            self.emit(EventBody::DosiCanvases { canvases });
         }
-        let canvases = current.into_iter().cloned().collect::<Vec<_>>();
-        self.dosi_canvases_told = Some(canvases.clone());
-        self.send_event(self.dosi_canvases_event(canvases));
     }
 
-    pub(super) fn dosi_message(&mut self, message: Message) {
-        let mut out = Output::default();
-        self.dosi.handle(message, &mut out);
-        self.dosi_output(out);
-    }
-
-    fn dosi_file_target(&self, device: Option<&str>) -> Result<(Uuid, FileTarget)> {
-        #[cfg(feature = "host")]
-        if device.is_none()
-            || device
-                == self
-                    .network
-                    .identity()
-                    .as_ref()
-                    .map(|identity| identity.device_id.as_str())
+    /// The canvas of the computer where Dosi runs, and how a file gets there.
+    fn dosi_files(&self, device: Option<&str>) -> Result<(Uuid, Keep)> {
+        let own = self.network.identity().map(|identity| identity.device_id);
+        if (device.is_none() || device == own.as_deref())
+            && let Some(here) = self.dosi_files_here()?
         {
-            if !self.dosi.is_on() {
-                return Err(Error::Refused(text!(
-                    "Dosi is off on this computer. Turn it on in Settings."
-                )));
-            }
-            let canvas = self.dosi_canvas.as_ref().ok_or(Error::NotFound)?;
-            return Ok((canvas.id, FileTarget::Here(self.dosi.input_folder())));
+            return Ok(here);
         }
         let unreachable = || {
             Error::Text(text!(
@@ -134,20 +82,16 @@ impl Runtime {
             ))
         };
         let device = device.ok_or_else(unreachable)?;
-        let (id, _) = self
+        let id = self
             .remotes
-            .iter()
-            .find(|(_, entry)| {
-                entry.dosi
-                    && entry.is_owner
-                    && self.scope.user.is_some()
-                    && entry.owner_user_id == self.scope.user
-                    && entry.host_device_id.as_deref() == Some(device)
-            })
+            .values()
+            .map(|remote| &remote.listed)
+            .find(|listed| listed.dosi && self.owns(listed) && listed.host_device_id == device)
+            .map(|listed| listed.id)
             .ok_or_else(unreachable)?;
-        self.reachable(*id).map_err(|_| unreachable())?;
-        let remote = self.remote(*id).ok_or_else(unreachable)?;
-        Ok((*id, FileTarget::There(remote.clone())))
+        self.reachable(id).map_err(|_| unreachable())?;
+        let remote = self.remote(id).ok_or_else(unreachable)?;
+        Ok((id, keep_there(remote.clone())))
     }
 
     fn prepare_dosi_files(&mut self, command: &Command) -> Result<()> {
@@ -160,48 +104,66 @@ impl Runtime {
         else {
             return Err(Error::NotFound);
         };
-        let (canvas, target) = self.dosi_file_target(device.as_deref())?;
+        let (canvas, keep) = self.dosi_files(device.as_deref())?;
         self.job_capacity()?;
         let permit = SENDING_FILES.try_acquire().map_err(|_| Error::Busy)?;
         let (pictures, files, command) = (pictures.clone(), files.clone(), command.clone());
         let conversation = self.dosi_chat().conversation_id().map(str::to_owned);
-        self.spawn(async move {
+        let keeping = async move {
             let _permit = permit;
-            let result = async {
-                let attached = tokio::task::spawn_blocking(move || {
-                    crate::terminal::Attached::read(&pictures, &files)
-                })
-                .await
-                .map_err(|error| Error::Other(format!("The message was not read: {error}")))??;
-                let mut refs = Vec::new();
-                for file in attached
-                    .pictures
-                    .into_iter()
-                    .map(crate::terminal::Picture::into_file)
-                    .chain(attached.files)
-                {
-                    refs.push(target.keep(file).await?);
-                }
-                Ok(refs)
+            let attached = tokio::task::spawn_blocking(move || {
+                crate::terminal::Attached::read(&pictures, &files)
+            })
+            .await
+            .map_err(|error| Error::Other(format!("The message was not read: {error}")))??;
+            let mut refs = Vec::new();
+            for file in attached
+                .pictures
+                .into_iter()
+                .map(crate::terminal::Picture::into_file)
+                .chain(attached.files)
+            {
+                refs.push(keep(file).await?);
             }
-            .await;
-            Completion::DosiAttachments {
-                command,
-                canvas,
-                conversation,
-                result,
-            }
+            Ok(refs)
+        };
+        self.spawn(keeping, move |runtime, result, current| {
+            let result = if current { result } else { Err(Error::Stale) };
+            runtime.dosi_files_ready(&command, canvas, conversation.as_deref(), result);
         });
         Ok(())
     }
 
-    pub(super) fn dosi_files_ready(
+    fn dosi_files_ready(
         &mut self,
         command: &Command,
         canvas: Uuid,
         conversation: Option<&str>,
         result: Result<Vec<crate::dosi::DosiAttachment>>,
     ) {
+        let sent = result.and_then(|attachments| {
+            let Command::DosiSend { device, .. } = command else {
+                return Err(Error::NotFound);
+            };
+            if self.dosi_chat().conversation_id() != conversation
+                || self.dosi_files(device.as_deref())?.0 != canvas
+            {
+                return Err(Error::Stale);
+            }
+            self.send_to_dosi(command, attachments)
+        });
+        self.tend_dosi();
+        match sent {
+            Ok(()) => self.result(command),
+            Err(error) => self.error(command, &error.before_send()),
+        }
+    }
+
+    fn send_to_dosi(
+        &mut self,
+        command: &Command,
+        attachments: Vec<crate::dosi::DosiAttachment>,
+    ) -> Result<()> {
         let Command::DosiSend {
             text,
             context,
@@ -209,305 +171,102 @@ impl Runtime {
             ..
         } = command
         else {
-            return;
+            return Err(Error::NotFound);
         };
-        let mut out = Output::default();
-        let sent = result.and_then(|attachments| {
-            if self.dosi_chat().conversation_id() != conversation
-                || self.dosi_file_target(device.as_deref())?.0 != canvas
-            {
-                return Err(Error::Stale);
-            }
-            let context = context
-                .as_ref()
-                .and_then(|context| self.dosi_context(context));
-            let computer = device.as_deref().map(|device| self.dosi_computer(device));
-            self.dosi
-                .send(text, attachments, context, computer, None, &mut out)
-        });
-        match sent {
-            Ok(()) => self.dosi_answer(command, out, None),
-            Err(error) => self.error(command, &error.before_send()),
-        }
+        let context = context
+            .as_ref()
+            .and_then(|context| self.dosi_context(context));
+        let computer = device.as_deref().map(|device| self.dosi_computer(device));
+        self.dosi.send(text, attachments, context, computer, None)?;
+        Ok(())
     }
 
     pub(super) fn dosi_command(&mut self, command: &Command) -> Result<()> {
-        let mut out = Output::default();
-        let extra = match command {
+        let mut reply = None;
+        match command {
             Command::DosiSend {
                 pictures, files, ..
             } if !pictures.is_empty() || !files.is_empty() => {
                 return self.prepare_dosi_files(command);
             }
-            Command::DosiSend {
-                text,
-                context,
-                device,
-                ..
-            } => {
-                let context = context
-                    .as_ref()
-                    .and_then(|context| self.dosi_context(context));
-                let computer = device.as_deref().map(|device| self.dosi_computer(device));
-                self.dosi
-                    .send(text, Vec::new(), context, computer, None, &mut out)?;
-                None
-            }
-            Command::DosiStop { .. } => {
-                self.dosi.stop(&mut out);
-                None
-            }
-            Command::DosiUnqueue { queued_id, .. } => {
-                self.dosi.unqueue(queued_id, &mut out)?;
-                None
-            }
+            Command::DosiSend { .. } => self.send_to_dosi(command, Vec::new())?,
+            Command::DosiStop { .. } => self.dosi.stop(),
+            Command::DosiUnqueue { queued_id, .. } => self.dosi.unqueue(queued_id)?,
             Command::DosiAnswer {
                 item_id, choices, ..
             } => {
-                self.dosi.answer(item_id, choices.clone(), &mut out)?;
-                None
+                self.dosi.answer(item_id, choices.clone())?;
             }
-            #[cfg(feature = "host")]
-            Command::DosiAsk {
-                token,
-                question,
-                options,
-                keys,
-                multiple,
-                terminal,
-                ..
-            } => {
-                self.dosi.ask(
-                    token,
-                    question.clone(),
-                    options.clone(),
-                    keys.clone(),
-                    *multiple,
-                    terminal.clone(),
-                    &mut out,
-                )?;
-                None
-            }
-            #[cfg(feature = "host")]
-            Command::DosiSearch { words, .. } => Some(json!({"found":self.dosi.search(words)})),
-            #[cfg(feature = "host")]
-            Command::DosiRead { item_id, .. } => Some(json!({"found":self.dosi.read(item_id)?})),
-            Command::DosiNew { .. } => {
-                self.dosi.renew(&mut out)?;
-                None
-            }
-            #[cfg(feature = "host")]
-            Command::DosiUse { on, .. } => {
-                self.dosi.turn(*on, &mut out);
-                self.keep_dosi_canvas();
-                None
-            }
-            #[cfg(feature = "host")]
-            Command::DosiConfigure { change, .. } => {
-                self.dosi.configure(change, &mut out)?;
-                None
-            }
-            #[cfg(feature = "host")]
-            Command::DosiReadFile { file, .. } => {
-                Some(json!({"file":self.dosi.read_file(*file, &mut out)}))
-            }
-            #[cfg(feature = "host")]
-            Command::DosiWriteFile {
-                file,
-                text,
-                expected_revision,
-                ..
-            } => match self
-                .dosi
-                .write_file(*file, expected_revision, text.as_deref(), &mut out)
-            {
-                Ok(saved) => Some(json!({"file":saved})),
-                Err(error) => {
-                    // A local edit discovered by the revision check still needs to sync.
-                    self.dosi_output(out);
-                    return Err(error);
-                }
-            },
+            Command::DosiNew { .. } => self.dosi.renew()?,
             Command::DosiHistory { before, .. } => {
-                Some(json!({"page":self.dosi_chat().page(before)}))
+                let page = self.dosi_chat().page(before);
+                reply = Some(Reply::DosiHistory { page });
             }
-            #[cfg(feature = "host")]
-            Command::DosiLive { after, .. } => {
-                let (version, live) = self.dosi.live_since(*after);
-                let mut fields = json!({"liveVersion":version});
-                if let Some(live) = live {
-                    fields["live"] = json!(live);
-                }
-                Some(fields)
-            }
-            #[cfg(feature = "host")]
-            Command::DosiWarm { conversation, .. } => {
-                self.dosi.warm(conversation, &mut out);
-                None
-            }
-            #[cfg(not(feature = "host"))]
-            Command::DosiAsk { .. }
-            | Command::DosiSearch { .. }
-            | Command::DosiRead { .. }
-            | Command::DosiLive { .. }
-            | Command::DosiWarm { .. }
-            | Command::DosiUse { .. }
-            | Command::DosiConfigure { .. }
-            | Command::DosiReadFile { .. }
-            | Command::DosiWriteFile { .. } => {
-                return Err(Error::Text(super::commands::no_dosi()));
-            }
-            _ => return Err(Error::Invalid("expected a Dosi command".to_owned())),
-        };
-        self.dosi_answer(command, out, extra);
+            _ => reply = self.dosi_here(command)?,
+        }
+        self.tend_dosi();
+        match reply {
+            Some(reply) => self.reply(command, reply),
+            None => self.result(command),
+        }
         Ok(())
-    }
-
-    fn dosi_answer(&mut self, command: &Command, out: Output, extra: Option<Value>) {
-        self.dosi_output(out);
-        let mut answer = super::events::answer(command, Ok(()));
-        if let Some(Value::Object(fields)) = extra {
-            for (key, value) in fields {
-                answer[key] = value;
-            }
-        }
-        self.emit(answer);
-    }
-
-    #[cfg(feature = "host")]
-    pub(super) fn learn_agents(&mut self, command: &Command, value: &Value) {
-        if !matches!(command, Command::InspectAgents { .. }) {
-            return;
-        }
-        if let Ok(catalog) = serde_json::from_value(value.clone()) {
-            let mut out = Output::default();
-            self.dosi.learn(&catalog, &mut out);
-            self.dosi_output(out);
-        }
     }
 
     pub(super) fn dosi_account(&mut self, new_scope: bool) {
         let account = self.approved_account();
-        let mut out = Output {
-            snapshot: new_scope,
-            ..Output::default()
-        };
-        #[cfg(feature = "host")]
-        if new_scope || account.is_some() || self.network.restoring_event().is_none() {
-            self.dosi.share(account, network::host_label, &mut out);
+        self.share_dosi(account, new_scope);
+        if new_scope {
+            self.dosi_chat_mut().show_again();
         }
-        #[cfg(not(feature = "host"))]
-        self.dosi.share(account, &mut out);
-        self.dosi_output(out);
     }
 
     pub(super) fn dosi_computer(&self, device: &str) -> DosiComputer {
-        let name = self
-            .cached_events
-            .get("devices.list")
-            .and_then(|list| list.get("devices"))
-            .and_then(Value::as_array)
-            .into_iter()
-            .flatten()
-            .find(|entry| entry.get("deviceId").and_then(Value::as_str) == Some(device))
-            .and_then(|entry| entry.get("label").and_then(Value::as_str))
-            .unwrap_or_default();
+        let known = self
+            .devices()
+            .iter()
+            .find(|known| known.device_id == device);
         DosiComputer {
             device: device.to_owned(),
-            name: name.to_owned(),
+            name: known.map_or_default(|known| known.label.clone()),
         }
     }
 
-    pub(super) fn dosi_retry_now(&mut self) {
-        let mut out = Output::default();
-        self.dosi.retry_now(&mut out);
-        self.dosi_output(out);
+    pub(super) fn dosi_snapshot(&self) -> EventBody {
+        let dosi = self.dosi.snapshot();
+        EventBody::DosiSnapshot { dosi }
     }
 
-    pub(super) fn dosi_nudge(&mut self, sequence: Option<u64>) {
-        let mut out = Output::default();
-        self.dosi_chat_mut().nudge(sequence, &mut out);
-        self.dosi_output(out);
-    }
-
-    pub(super) fn dosi_output(&mut self, out: Output) {
-        #[cfg(feature = "talk")]
-        let items = out.items;
-        #[cfg(feature = "host")]
-        let publish_live = out.snapshot || !out.events.is_empty();
-        for event in out.events {
-            self.emit(event);
+    /// Lets Dosi go on, and does what follows from it: tells the apps, writes to the log, reads it.
+    pub(super) fn tend_dosi(&mut self) {
+        self.dosi_goes_on();
+        let out = self.dosi_chat_mut().take();
+        for item in &out.items {
+            let item = item.clone().shown();
+            self.emit(EventBody::DosiItem { item });
         }
         if out.snapshot {
-            self.emit(self.dosi.snapshot());
+            self.emit(self.dosi_snapshot());
         }
-        #[cfg(feature = "host")]
-        {
-            if publish_live {
-                if let Some(canvas) = self.dosi_canvas.as_ref() {
-                    canvas
-                        .place
-                        .canvas
-                        .desktop
-                        .copilot(&self.launcher, self.dosi.desktop_decisions());
-                }
-                let version = self.dosi.live_version();
-                self.dosi_live
-                    .send_if_modified(|told| std::mem::replace(told, version) != version);
-            }
-            self.check_meeting_target();
-            let working = self.dosi.works() || self.meeting.is_some();
-            if working {
-                self.postpone_restart();
-            }
-            self.power.dosi_works(working);
+        self.dosi_told_here(&out);
+        let chat = self.dosi_chat();
+        let (generation, Some(user)) = (chat.generation(), chat.book_user()) else {
+            return;
+        };
+        if let Some(record) = out.write {
+            let network = self.network.clone();
+            let writing = async move { network.dosi_write(user, record).await };
+            self.spawn(writing, move |runtime, result, _| {
+                runtime.dosi_chat_mut().written(generation, result);
+            });
         }
-        #[cfg(feature = "host")]
-        for typing in out.typing {
-            self.type_for_dosi(&typing.session, typing.text);
+        if let Some(after) = out.read {
+            let network = self.network.clone();
+            let reading = async move { network.dosi_read(user, after).await };
+            self.spawn(reading, move |runtime, result, _| {
+                runtime.dosi.synced(generation, result);
+            });
         }
-        if let Some(user) = self.dosi_chat().book_user() {
-            if let Some(record) = out.write {
-                self.dosi_request(move |network, generation| async move {
-                    let result = network
-                        .dosi_write(user, record)
-                        .await
-                        .map_err(|error| Failure {
-                            retry: !error.never_taken(),
-                            message: error.dosi_text(text!("Dosi couldn't save this message.")),
-                        });
-                    Message::Written { generation, result }
-                });
-            }
-            if let Some(after) = out.sync {
-                self.dosi_request(move |network, generation| async move {
-                    Message::Synced {
-                        generation,
-                        result: network.dosi_read(user, after).await,
-                    }
-                });
-            }
-            #[cfg(feature = "host")]
-            for write in out.saves {
-                self.dosi_request(move |network, generation| async move {
-                    let result = network
-                        .dosi_save(user, &write)
-                        .await
-                        .map_err(|error| Failure {
-                            retry: error.retry_dosi_save(),
-                            message: error
-                                .dosi_text(text!("Dosi couldn't update your other devices.")),
-                        });
-                    Message::Saved {
-                        generation,
-                        edit: write.edit,
-                        result,
-                    }
-                });
-            }
-        }
-        #[cfg(feature = "talk")]
-        self.talk_hears(&items);
+        self.save_dosi_files(user, generation);
     }
 
     pub(super) fn watch_dosi(&mut self) {
@@ -516,111 +275,48 @@ impl Runtime {
         };
         if self.dosi_watch.turn.as_deref() != Some(turn.as_str()) {
             self.dosi_watch = Watch {
-                turn: Some(turn.clone()),
-                asking: self.dosi_watch.asking,
+                turn: Some(turn),
                 ..Watch::default()
             };
         }
-        let watch = &mut self.dosi_watch;
-        if watch.asking
-            || watch.next.is_some_and(|next| next > Instant::now())
-            || self.jobs.len() >= MAX_JOBS
-        {
-            return;
-        }
-        let Ok(request) = serde_json::to_value(Command::DosiLive {
+        let command = Command::DosiLive {
             request_id: Uuid::now_v7().to_string(),
-            after: watch.version,
-        }) else {
-            return;
+            after: self.dosi_watch.version,
         };
-        watch.asking = true;
-        let network = self.network.clone();
-        self.spawn(async move {
-            let result = network
-                .ask_computer(&device, request)
-                .await
-                .map_err(Error::from);
-            Completion::DosiLive { turn, result }
-        });
+        self.ask(
+            |runtime, _| Some(&mut runtime.dosi_watch.question),
+            &device,
+            &command,
+            |runtime, _, answer| runtime.dosi_watched(answer),
+        );
     }
 
-    pub(super) fn dosi_watched(&mut self, turn: &str, result: Result<Value>) {
-        self.dosi_watch.asking = false;
-        if self.dosi_watch.turn.as_deref() == Some(turn) {
-            let mut out = Output::default();
-            let told = result.and_then(live_of).and_then(|(version, live)| {
-                live.is_none_or(|live| self.dosi_chat_mut().live(live, &mut out))
-                    .then_some(version)
-                    .ok_or_else(|| Error::Invalid("the words continue no shown text".to_owned()))
-            });
-            let watch = &mut self.dosi_watch;
-            watch.version = told.as_ref().ok().copied();
-            match told {
-                Ok(_) => {
-                    watch.failures = 0;
-                    watch.next = None;
-                }
-                Err(error) => {
-                    watch.failures = watch.failures.saturating_add(1);
-                    watch.next = Some(Instant::now() + retry_after(watch.failures));
-                    tracing::debug!(%error, "another computer did not tell what its Dosi writes");
-                }
+    fn dosi_watched(&mut self, answer: Result<Option<Reply>>) {
+        let told = answer.and_then(live_of).and_then(|(version, live)| {
+            live.is_none_or(|live| self.dosi_chat_mut().live(live))
+                .then_some(version)
+                .ok_or_else(|| Error::Invalid("the words continue no shown text".to_owned()))
+        });
+        let watch = &mut self.dosi_watch;
+        watch.version = told.as_ref().ok().copied();
+        match told {
+            Ok(_) => watch.question.answered(Duration::ZERO),
+            Err(error) => {
+                watch.question.failed(FIRST_RETRY, LAST_RETRY);
+                tracing::debug!(%error, "another computer did not tell what its Dosi writes");
             }
-            self.dosi_output(out);
         }
         self.watch_dosi();
     }
 
     fn shows_dosi(&self) -> bool {
-        #[cfg(feature = "talk")]
-        if self.talk.is_open() {
-            return true;
-        }
-        self.on_screen()
+        self.here.talks() || self.on_screen()
     }
 
     pub(super) fn dosi_due(&self) -> Option<Instant> {
-        self.dosi_watch.next.filter(|_| {
-            !self.dosi_watch.asking
-                && self.jobs.len() < MAX_JOBS
-                && self.shows_dosi()
-                && self.dosi_chat().watched().is_some()
+        self.dosi_watch.question.due().filter(|_| {
+            self.jobs.len() < MAX_JOBS && self.shows_dosi() && self.dosi_chat().watched().is_some()
         })
-    }
-
-    fn dosi_request<F>(&self, request: impl FnOnce(network::BackendClient, u64) -> F)
-    where
-        F: Future<Output = Message> + Send + 'static,
-    {
-        let chat = self.dosi_chat();
-        chat.deliver(request(self.network.clone(), chat.generation()));
-    }
-
-    #[cfg(feature = "host")]
-    fn type_for_dosi(&mut self, session: &str, text: String) {
-        let input = self.job_capacity().and_then(|()| {
-            // The CLI resolved the name before asking. A later name match can be a different session.
-            let id = crate::protocol::parse_id(session)?;
-            Ok(self.target(id)?.send_input(Bytes::from(text.into_bytes())))
-        });
-        match input {
-            Ok(input) => self.spawn(async move {
-                Completion::Input {
-                    result: input.await,
-                }
-            }),
-            Err(error) => self.dosi_input_failed(&error),
-        }
-    }
-
-    #[cfg(feature = "host")]
-    pub(super) fn dosi_input_failed(&self, error: &Error) {
-        tracing::warn!(%error, "an answer of Dosi did not reach its terminal");
-        self.tell_apps(&json!({
-            "type": "session.notice",
-            "message": text!("Dosi could not confirm delivery. Check before sending again.")
-        }));
     }
 
     fn dosi_context(&self, context: &DosiContext) -> Option<String> {
@@ -652,20 +348,9 @@ impl Runtime {
     }
 }
 
-fn retry_after(failures: u32) -> Duration {
-    FIRST_RETRY
-        .saturating_mul(1_u32 << failures.saturating_sub(1).min(5))
-        .min(LAST_RETRY)
-}
-
-fn live_of(answer: Value) -> Result<(u64, Option<DosiLive>)> {
-    match EventBody::new(answer) {
-        Ok(EventBody::DosiResult {
-            live_version: Some(version),
-            live,
-            ..
-        }) => Ok((version, live)),
-        Ok(EventBody::DosiError { message, .. }) => Err(Error::Text(message)),
+fn live_of(reply: Option<Reply>) -> Result<(u64, Option<DosiLive>)> {
+    match reply {
+        Some(Reply::DosiLive { live_version, live }) => Ok((live_version, live)),
         _ => Err(Error::Text(crate::protocol::other_version())),
     }
 }

@@ -186,7 +186,10 @@ impl Video {
         let Some(frame) = viewer::Frame::decode(&message) else {
             return;
         };
-        match self.viewing.arrived(frame.id, frame.kind, Instant::now()) {
+        match self
+            .viewing
+            .arrived(frame.id, frame.picture.kind, Instant::now())
+        {
             Arrival::Hand => {
                 if self.show(Shown::Frame(message)) {
                     self.viewing.stamped(&frame);

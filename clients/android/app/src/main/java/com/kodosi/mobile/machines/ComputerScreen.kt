@@ -18,7 +18,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -28,7 +27,6 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kodosi.mobile.AppModel
 import com.kodosi.mobile.R
@@ -51,7 +49,9 @@ import com.kodosi.mobile.ui.ListLine
 import com.kodosi.mobile.ui.PageHeader
 import com.kodosi.mobile.ui.StatusSign
 import com.kodosi.mobile.ui.TileTint
-import com.kodosi.mobile.ui.rememberLocalNetworkGate
+import com.kodosi.mobile.ui.WhileResumed
+import com.kodosi.mobile.ui.rememberLocalNetworkPermission
+import com.kodosi.mobile.ui.rememberWakeGate
 import kotlinx.coroutines.launch
 
 private class AwakeChoice(val value: String, @StringRes val title: Int, val symbol: AppSymbol, val tint: Color)
@@ -71,7 +71,6 @@ fun ComputerScreen(model: AppModel, id: String, back: (() -> Unit)?, terminal: (
 private fun ComputerDetail(model: AppModel, id: String, back: (() -> Unit)?, terminal: (String) -> Unit) {
     val account by model.account.state.collectAsStateWithLifecycle()
     val colors = KodosiTheme.colors
-    val scope = rememberCoroutineScope()
     val device = account.otherDevice(id)
     val power = account.power[id]
     val online = account.online && device != null && id in account.onlineHosts
@@ -79,30 +78,10 @@ private fun ComputerDetail(model: AppModel, id: String, back: (() -> Unit)?, ter
     var sleeping by remember(ready) { mutableStateOf(false) }
     var testing by remember(ready) { mutableStateOf(false) }
     var removing by remember { mutableStateOf(false) }
-    var retryAfterGrant by remember { mutableStateOf(false) }
-    val localNetworkGate = rememberLocalNetworkGate(
-        model.preferences,
-        R.string.local_network_wake_title,
-        R.string.local_network_wake_reason,
-        rememberDecline = false
-    ) { granted ->
-        if (granted && retryAfterGrant) {
-            retryAfterGrant = false
-            if (power?.canWake == true) model.account.wakeComputer(id)
-        } else {
-            retryAfterGrant = false
-        }
-    }
-    val localNetwork = localNetworkGate.permission
+    val localNetwork = rememberLocalNetworkPermission(model.preferences)
+    val wakeGate = rememberWakeGate(model.preferences, localNetwork)
     val launcher = model.launcher(id)
     val launched by launcher.state.collectAsStateWithLifecycle()
-    val orderedAgents = if (online) {
-        val active = launched.allAgents.filter { it.installed || launched.tasks[it.agent]?.status == "running" }
-        val missing = launched.allAgents.filter { !it.installed && launched.tasks[it.agent]?.status != "running" }
-        active + missing
-    } else {
-        emptyList()
-    }
     SideEffect(device == null) {
         if (device == null) back?.invoke()
     }
@@ -111,10 +90,7 @@ private fun ComputerDetail(model: AppModel, id: String, back: (() -> Unit)?, ter
         launch { quietly { launcher.agents() } }
         launch { launcher.checkUpdates() }
     }
-    LifecycleResumeEffect(launcher, online) {
-        val watching = if (online) scope.launch { launcher.watchTasks() } else null
-        onPauseOrDispose { watching?.cancel() }
-    }
+    WhileResumed(launcher, online) { if (online) launcher.watchTasks() }
     Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
         PageHeader(device?.label.orEmpty(), back)
         if (device == null) return@Column
@@ -143,7 +119,7 @@ private fun ComputerDetail(model: AppModel, id: String, back: (() -> Unit)?, ter
                         )
                     } else if (power?.canWake == true) {
                         KodosiButton(stringResource(R.string.wake_computer), {
-                            localNetworkGate.run { model.account.wakeComputer(id) }
+                            wakeGate { model.account.wakeComputer(id) }
                         })
                     } else if (ready != null) {
                         KodosiButton(stringResource(R.string.sleep_computer), {
@@ -160,13 +136,13 @@ private fun ComputerDetail(model: AppModel, id: String, back: (() -> Unit)?, ter
                         !localNetwork.granted
                     ) {
                         {
-                            val canAsk = !localNetwork.permanentlyDenied
-                            KodosiTextButton(onClick = {
+                            val blocked = localNetwork.permanentlyDenied
+                            val label = if (blocked) R.string.open_settings else R.string.permission_allow
+                            KodosiTextButton(stringResource(label)) {
                                 model.preferences.localNetworkAsked()
-                                retryAfterGrant = true
-                                localNetwork.request(openSettingsOnSilentReject = true)
-                            }) {
-                                Text(stringResource(if (canAsk) R.string.permission_allow else R.string.open_settings))
+                                localNetwork.request(opensSettings = true) { allowed ->
+                                    if (allowed && power.canWake) model.account.wakeComputer(id)
+                                }
                             }
                         }
                     } else {
@@ -227,14 +203,16 @@ private fun ComputerDetail(model: AppModel, id: String, back: (() -> Unit)?, ter
                     }
                 }
             }
-            if (orderedAgents.isNotEmpty()) {
-                item { ComputerAgents(model, launcher, launched, orderedAgents, scope, terminal) }
+            if (online && launched.allAgents.isNotEmpty()) {
+                item { ComputerAgents(model, launcher, launched, terminal) }
             }
             if (device.deviceId != account.selfDeviceId) {
                 item {
-                    KodosiTextButton(onClick = { removing = true }, Modifier.padding(start = 4.dp)) {
-                        Text(stringResource(R.string.remove), color = colors.danger)
-                    }
+                    KodosiTextButton(
+                        stringResource(R.string.remove),
+                        Modifier.padding(start = 4.dp),
+                        danger = true
+                    ) { removing = true }
                 }
             }
         }
@@ -245,24 +223,16 @@ private fun ComputerDetail(model: AppModel, id: String, back: (() -> Unit)?, ter
             stringResource(R.string.sleep_computer_title, device.label),
             listOfNotNull(stringResource(R.string.sleep_computer_message), ready.sleepWarning).joinToString("\n\n"),
             stringResource(R.string.sleep_computer),
-            { sleeping = false },
-            {
-                sleeping = false
-                scope.launch { model.runAction { model.account.sleepComputer(ready) } }
-            }
-        )
+            { sleeping = false }
+        ) { model.act { model.account.sleepComputer(ready) } }
     }
     if (testing && ready?.canTest == true) {
         ConfirmDialog(
             stringResource(R.string.check_wake_title, device.label),
             stringResource(R.string.check_wake_message),
             stringResource(R.string.check_wake),
-            { testing = false },
-            {
-                testing = false
-                localNetworkGate.run { model.account.testWake(ready) }
-            }
-        )
+            { testing = false }
+        ) { wakeGate { model.account.testWake(ready) } }
     }
     if (removing) {
         ConfirmDialog(
@@ -270,15 +240,7 @@ private fun ComputerDetail(model: AppModel, id: String, back: (() -> Unit)?, ter
             stringResource(R.string.remove_device_message),
             stringResource(R.string.remove),
             { removing = false },
-            {
-                scope.launch {
-                    model.runAction {
-                        model.account.revokeDevice(device)
-                        removing = false
-                    }
-                }
-            },
             destructive = true
-        )
+        ) { model.act { model.account.revokeDevice(device) } }
     }
 }

@@ -1,199 +1,107 @@
 import Foundation
+import KodosiKit
+import os
 import Synchronization
 
+/// The runtime's events in their order, until the app reads them. When they do not fit, the app fell behind: it drops
+/// what waits and asks for its state again.
 public final class RuntimeEventInbox: Sendable {
-    public enum Arrival: Equatable, Sendable {
-        case data(Data)
-        case behind(Drop)
-    }
-
-    private enum Item: Sendable {
-        case event(RuntimeEvent)
-        case unreadable(any Error)
-        case behind(Drop)
-    }
-
     public struct Drop: Equatable, Sendable {
         public var events = 0
         public var bytes = 0
-        public var behindFor = Duration.zero
-        public var kinds = ""
     }
 
     private struct State {
-        var incoming: [Data] = []
-        var outgoing: [Data] = []
-        var byteCount = 0
-        var filling: ContinuousClock.Instant?
-        var waiter: CheckedContinuation<Arrival?, Never>?
-        var closed = false
+        var events: [Data] = []
+        var bytes = 0
         var dropped: Drop?
-        var droppedKinds: [String: (events: Int, bytes: Int)] = [:]
-
-        var count: Int {
-            incoming.count + outgoing.count
-        }
-
-        var isEmpty: Bool {
-            incoming.isEmpty && outgoing.isEmpty
-        }
     }
 
     private let state = Mutex(State())
+    private let arrivals = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingNewest(1))
     private let maximumBytes: Int
     private let maximumCount: Int
-    private let decoder = JSONDecoder()
 
     public init(maximumBytes: Int = 64 * 1024 * 1024, maximumCount: Int = 4096) {
         self.maximumBytes = maximumBytes
         self.maximumCount = maximumCount
     }
 
-    public func reopen() {
-        state.withLock {
-            precondition($0.waiter == nil && $0.isEmpty)
-            $0.closed = false
-            $0.dropped = nil
-            $0.droppedKinds = [:]
-        }
-    }
-
-    @discardableResult
-    public func push(_ data: Data) -> Bool {
-        var waiting: CheckedContinuation<Arrival?, Never>?
-        let accepted = state.withLock { state in
-            guard !state.closed else { return false }
-            if let current = state.waiter {
-                waiting = current
-                state.waiter = nil
-                return true
-            }
-            if state.count < maximumCount, state.byteCount <= maximumBytes - data.count {
-                if state.isEmpty {
-                    state.filling = .now
-                }
-                state.incoming.append(data)
-                state.byteCount += data.count
-                return true
-            }
+    public func push(_ data: Data) {
+        state.withLock { state in
+            state.events.append(data)
+            state.bytes += data.count
+            guard state.events.count > maximumCount || state.bytes > maximumBytes else { return }
             var drop = state.dropped ?? Drop()
-            drop.events += state.count + 1
-            drop.bytes += state.byteCount + data.count
-            drop.behindFor = max(drop.behindFor, state.filling.map { .now - $0 } ?? .zero)
-            for dropped in state.outgoing + state.incoming + [data] {
-                let kind = Self.kind(of: dropped)
-                state.droppedKinds[kind, default: (0, 0)].events += 1
-                state.droppedKinds[kind, default: (0, 0)].bytes += dropped.count
-            }
-            state.dropped = drop
-            state.incoming.removeAll()
-            state.outgoing.removeAll()
-            state.byteCount = 0
-            state.filling = nil
-            return false
+            drop.events += state.events.count
+            drop.bytes += state.bytes
+            state = State(dropped: drop)
         }
-        waiting?.resume(returning: .data(data))
-        return accepted
+        arrivals.continuation.yield()
     }
 
-    public func next() async -> Arrival? {
-        await withCheckedContinuation { continuation in
-            let ready: Arrival?? = state.withLock { state in
-                // An old reader queued before stop must not take the first item of a restart.
-                guard !Task.isCancelled else { return .some(nil) }
-                if var dropped = state.dropped {
-                    dropped.kinds = state.droppedKinds.sorted { $0.value.bytes > $1.value.bytes }.prefix(4)
-                        .map { "\($0.key) \($0.value.events) in \($0.value.bytes / 1024) KB" }
-                        .joined(separator: ", ")
-                    state.dropped = nil
-                    state.droppedKinds = [:]
-                    return .behind(dropped)
-                }
-                if state.outgoing.isEmpty {
-                    state.outgoing = state.incoming.reversed()
-                    state.incoming.removeAll(keepingCapacity: true)
-                }
-                if let data = state.outgoing.popLast() {
-                    state.byteCount -= data.count
-                    if state.isEmpty {
-                        state.filling = nil
-                    }
-                    return .data(data)
-                }
-                if state.closed {
-                    return .some(nil)
-                }
-                precondition(state.waiter == nil, "one runtime event consumer")
-                state.waiter = continuation
-                return nil
-            }
-            if let ready {
-                continuation.resume(returning: ready)
-            }
-        }
-    }
-
-    @concurrent
-    private func nextItem() async -> Item? {
-        switch await next() {
-        case nil:
-            return nil
-        case let .behind(drop):
-            return .behind(drop)
-        case let .data(data):
-            do {
-                return try .event(decoder.decode(RuntimeEvent.self, from: data))
-            } catch {
-                return .unreadable(error)
-            }
+    /// What arrived since the last call, and what was dropped before it.
+    public func take() -> (dropped: Drop?, events: [Data]) {
+        state.withLock { state in
+            defer { state = State() }
+            return (state.dropped, state.events)
         }
     }
 
     @MainActor
     func consume(commandSink: CommandSink, receive: @MainActor (RuntimeEvent) throws -> Void) async {
-        var faults = RuntimeEventFaults()
-        while !Task.isCancelled, let item = await nextItem() {
-            guard !Task.isCancelled else { return }
-            switch item {
-            case let .event(event):
-                do {
-                    try receive(event)
-                } catch {
-                    faults.unreadable(event.type, error)
-                }
-            case let .unreadable(error):
-                faults.unreadable(nil, error)
-            case let .behind(drop):
-                RuntimeEventFaults.behind(drop)
+        var lastFault: String?
+        for await _ in arrivals.stream {
+            let (dropped, events) = take()
+            if let dropped {
+                Self.log("The app fell behind the runtime's events and dropped \(dropped.events) of them, \(dropped.bytes) bytes, "
+                    + "so it asks for its state again.", level: KODOSI_LOG_WARNING)
                 commandSink.abandonPending()
                 commandSink.send("app.resync")
             }
-        }
-    }
-
-    private static func kind(of data: Data) -> String {
-        for end in [data.suffix(256), data.prefix(256)] {
-            let text = String(decoding: end, as: UTF8.self)
-            if let start = text.range(of: #""type":""#) {
-                return String(text[start.upperBound...].prefix { $0 != "\"" })
+            for data in events {
+                var type: String?
+                do {
+                    let event = try await Self.decode(data)
+                    guard !Task.isCancelled else { return }
+                    type = event.type
+                    try receive(event)
+                } catch {
+                    let fault = "The app could not read \(type.map { "the event \($0)" } ?? "an event"): \(Self.reason(error))"
+                    if fault != lastFault {
+                        lastFault = fault
+                        Self.log(fault, level: KODOSI_LOG_ERROR)
+                    }
+                }
             }
         }
-        return "unknown"
     }
 
-    public func close() {
-        let waiting = state.withLock {
-            $0.closed = true
-            $0.dropped = nil
-            $0.droppedKinds = [:]
-            $0.incoming.removeAll()
-            $0.outgoing.removeAll()
-            $0.byteCount = 0
-            $0.filling = nil
-            let current = $0.waiter
-            $0.waiter = nil
-            return current
+    @concurrent
+    private static func decode(_ data: Data) async throws -> RuntimeEvent {
+        try JSONDecoder().decode(RuntimeEvent.self, from: data)
+    }
+
+    private static func reason(_ error: any Error) -> String {
+        guard let error = error as? DecodingError else { return String(describing: error) }
+        var path: [any CodingKey] = []
+        let context: DecodingError.Context
+        switch error {
+        case let .typeMismatch(_, found), let .valueNotFound(_, found), let .dataCorrupted(found):
+            context = found
+        case let .keyNotFound(key, found):
+            context = found
+            path = [key]
+        @unknown default:
+            return String(describing: error)
         }
-        waiting?.resume(returning: nil)
+        let place = (context.codingPath + path).map { $0.intValue.map(String.init) ?? $0.stringValue }.joined(separator: ".")
+        return place.isEmpty ? context.debugDescription : "\(place): \(context.debugDescription)"
+    }
+
+    private static func log(_ line: String, level: some BinaryInteger) {
+        Logger.runtime.log(level: Int32(level) == Int32(KODOSI_LOG_ERROR) ? .error : .default, "\(line, privacy: .public)")
+        var line = line
+        line.withUTF8 { _ = kodosi_log(Int32(level), $0.baseAddress, UInt($0.count)) }
     }
 }

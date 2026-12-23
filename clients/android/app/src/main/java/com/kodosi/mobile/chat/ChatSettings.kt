@@ -17,9 +17,7 @@ import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -44,7 +42,6 @@ import com.kodosi.mobile.ui.ButtonSize
 import com.kodosi.mobile.ui.KodosiButton
 import com.kodosi.mobile.ui.KodosiField
 import com.kodosi.mobile.ui.KodosiMenu
-import com.kodosi.mobile.ui.KodosiMenuItem
 import com.kodosi.mobile.ui.KodosiSheet
 import com.kodosi.mobile.ui.KodosiSpinner
 import com.kodosi.mobile.ui.KodosiSwitch
@@ -66,7 +63,7 @@ internal fun ChatSettingsSheet(chat: SessionChat, settings: List<ChatSetting>, d
                 it.description.contains(words, ignoreCase = true)
         }
     }
-    KodosiSheet(onDismissRequest = dismiss, sheetState = rememberBottomSheetState(initialValue = SheetValue.Hidden)) {
+    KodosiSheet(dismiss, stopsHalfway = true) {
         Column(
             Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, bottom = 20.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -161,22 +158,7 @@ private fun SettingControl(setting: ChatSetting, set: (String) -> Unit) {
                 }
                 KodosiMenu(open, { open = false }) {
                     setting.options.forEach { option ->
-                        KodosiMenuItem(text = {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(option, Modifier.weight(1f))
-                                if (option == setting.value) {
-                                    Spacer(Modifier.width(12.dp))
-                                    AppIcon(
-                                        AppSymbol.CHECK,
-                                        Modifier.size(13.dp),
-                                        tint = KodosiTheme.colors.accentStrong
-                                    )
-                                }
-                            }
-                        }, onClick = {
-                            open = false
-                            if (option != setting.value) set(option)
-                        })
+                        Item(option, chosen = option == setting.value) { if (option != setting.value) set(option) }
                     }
                 }
             }

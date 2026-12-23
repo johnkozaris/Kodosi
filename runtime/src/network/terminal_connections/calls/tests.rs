@@ -1,14 +1,9 @@
-use zeroize::Zeroizing;
-
 use super::*;
-use crate::{
-    identity::{
-        device_cert::DeviceCertificate,
-        keys::DeviceKeys,
-        pins::VerifiedIdentity,
-        signed_device_list::{DeviceListEntry, SignedDeviceList},
-    },
-    network::BackendConfig,
+use crate::identity::{
+    device_cert::DeviceCertificate,
+    keys::DeviceKeys,
+    pins::VerifiedIdentity,
+    signed_device_list::{DeviceListEntry, SignedDeviceList},
 };
 
 fn devices(user: &str, device: &str, key: &[u8]) -> VerifiedIdentity {
@@ -41,36 +36,15 @@ fn devices(user: &str, device: &str, key: &[u8]) -> VerifiedIdentity {
 
 #[tokio::test]
 async fn only_a_signed_device_of_this_person_can_call_this_computer() {
-    let root = tempfile::tempdir().unwrap();
-    let network = BackendClient::new(BackendConfig {
-        api_url: reqwest::Url::parse("http://127.0.0.1:1/").unwrap(),
-        issuer: "http://127.0.0.1:1".into(),
-        client_id: "test".into(),
-        scopes: vec![],
-        data_root: root.path().to_owned(),
-        secret_service: "test".into(),
-        isolated: true,
-    })
-    .unwrap();
+    let (_root, network) = crate::network::fake_backend::client("http://127.0.0.1:1");
     let user = Uuid::now_v7().to_string();
-    let credentials = Credentials {
-        user_id: user.clone(),
-        display_name: "Ana".into(),
-        token: Zeroizing::new("token".into()),
-        keys: Arc::new(DeviceKeys::generate().unwrap()),
-        enrolled: true,
-        notice: None,
-        generation: network.generation(),
-        cancel: CancellationToken::new(),
-    };
+    let credentials = network.sign_in_as(&user, DeviceKeys::generate().unwrap());
     let laptop = Uuid::now_v7().to_string();
     let key = [1; 32];
-    network.keep_identity(
-        &credentials,
-        &user,
-        &devices(&user, &laptop, &key),
-        "tag".into(),
-    );
+    let trusted = devices(&user, &laptop, &key);
+    credentials
+        .account
+        .keep_identity(&user, &trusted, "tag".into());
 
     let friend = Uuid::now_v7().to_string();
     let refused = admit(&network, &credentials, (&friend, &laptop), &key)

@@ -5,7 +5,6 @@ import SwiftUI
 struct ProjectInfoSheet: View {
     @Environment(AppModel.self) private var model
     @Environment(\.theme) private var theme
-    @Environment(\.dismiss) private var dismiss
     let projectId: String
     let left: () -> Void
     @State private var invited: Set<String> = []
@@ -13,10 +12,8 @@ struct ProjectInfoSheet: View {
     @State private var confirmingEnd = false
     @State private var confirmingClear = false
     @State private var removing: ProjectMemberEntry?
-    @State private var memberAction = MemberAction()
-    @State private var busy = false
-    @State private var failure: String?
-    @State private var done = 0
+    @State private var changing = Attempt()
+    @State private var inviting = Attempt()
 
     private var projects: ProjectStore {
         model.projects
@@ -31,108 +28,85 @@ struct ProjectInfoSheet: View {
     }
 
     var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 22) {
-                    VStack(spacing: 12) {
-                        ProjectSigil(key: projectId, size: 64)
-                        Text(name)
-                            .appTextStyle(.title)
-                            .foregroundStyle(theme.colors.ink)
-                            .multilineTextAlignment(.center)
-                        Label("Encrypted end to end", icon: .lock.fill)
-                            .appTextStyle(.caption)
-                            .foregroundStyle(theme.colors.inkMuted)
-                    }
-                    .frame(maxWidth: .infinity)
-                    .padding(.top, 6)
-                    ProjectMembersSection(projectId: projectId, owner: owner) {
-                        removing = $0
-                    } block: {
-                        memberAction.block($0)
-                    } report: {
-                        memberAction.report($0)
-                    }
-                    if owner {
-                        inviteSection
-                    }
-                    ProjectRepositoriesSection(projectId: projectId)
-                    if let failure {
-                        ErrorNote(message: failure).transition(AnyTransition.rise)
-                    }
-                    ListGroup {
-                        if owner {
-                            Button { renaming = true } label: {
-                                ListRow(String(localized: "Rename"), symbol: .edit, tint: TileTint.graphite)
-                            }
-                            .buttonStyle(ListRowButtonStyle())
-                            .accessibilityIdentifier("projects.rename")
-                        }
-                        Button { confirmingClear = true } label: {
-                            ListRow(String(localized: "Clear chat…"), symbol: .erase, tint: TileTint.graphite)
-                        }
-                        .buttonStyle(ListRowButtonStyle())
-                        .disabled(projects.snapshots[projectId]?.messages.isEmpty ?? true)
-                        .accessibilityIdentifier("projects.clear")
-                        Button { confirmingEnd = true } label: {
-                            ListRow(owner ? String(localized: "Delete project…") : String(localized: "Leave project…"),
-                                    symbol: owner ? .trash : .leave, tint: TileTint.red,
-                                    titleColor: theme.colors.danger)
-                        }
-                        .buttonStyle(ListRowButtonStyle())
-                        .accessibilityIdentifier(owner ? "projects.delete" : "projects.leave")
-                    }
-                    .disabled(busy)
-                }
-                .padding(20)
-                .frame(maxWidth: 640)
-                .frame(maxWidth: .infinity)
+        VStack(alignment: .leading, spacing: 22) {
+            VStack(spacing: 12) {
+                ProjectSigil(key: projectId, size: 64)
+                Text(name)
+                    .appTextStyle(.title)
+                    .foregroundStyle(theme.colors.ink)
+                    .multilineTextAlignment(.center)
+                Label("Encrypted end to end", icon: .lock.fill)
+                    .appTextStyle(.caption)
+                    .foregroundStyle(theme.colors.inkMuted)
             }
-            .background(theme.colors.surface)
-            .navigationTitle("Project")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    IconButton(title: "Done", symbol: .close, identifier: "projects.info.done", size: 32) { dismiss() }
-                }
-                .sharedBackgroundVisibility(.hidden)
+            .frame(maxWidth: .infinity)
+            .padding(.top, 6)
+            ProjectMembersSection(projectId: projectId, owner: owner) { removing = $0 }
+            if owner {
+                inviteSection
             }
-            .sheet(isPresented: $renaming) {
-                RenameSheet(title: "Rename project", field: "Project name", name: name, identifier: "projects.rename") { newName in
-                    perform { try await projects.rename(projectId, to: newName) }
-                }
+            ProjectRepositoriesSection(projectId: projectId)
+            if let failure = changing.failure ?? inviting.failure {
+                ErrorNote(message: failure).transition(AnyTransition.rise)
             }
-            .confirmationDialog(
-                owner ? String(localized: "Delete \(name)?") : String(localized: "Leave \(name)?"),
-                isPresented: $confirmingEnd, titleVisibility: .visible,
-            ) {
-                Button(owner ? "Delete project" : "Leave project", role: .destructive, action: end)
-            } message: {
+            ListGroup {
                 if owner {
-                    Text("Its conversation and sharing end. Sessions keep running.")
-                } else {
-                    Text("You lose its sessions and conversation until someone invites you again.")
+                    Button { renaming = true } label: {
+                        ListRow(String(localized: "Rename"), symbol: .edit, tint: TileTint.graphite)
+                    }
+                    .buttonStyle(ListRowButtonStyle())
+                    .accessibilityIdentifier("projects.rename")
                 }
-            }
-            .confirmationDialog("Clear the chat for you?", isPresented: $confirmingClear, titleVisibility: .visible) {
-                Button("Clear chat", role: .destructive) {
-                    perform { try await projects.clearConversation(projectId) }
+                Button { confirmingClear = true } label: {
+                    ListRow(String(localized: "Clear chat…"), symbol: .erase, tint: TileTint.graphite)
                 }
-            } message: {
-                Text("The messages up to now disappear from all your devices. Everyone else keeps them.")
-            }
-            .confirmationDialog(String(localized: "Remove \(removing?.personName ?? "")?"), item: $removing, titleVisibility: .visible) { member in
-                Button("Remove from project", role: .destructive) {
-                    perform { try await projects.remove(member, from: projectId) }
+                .buttonStyle(ListRowButtonStyle())
+                .disabled(projects.snapshots[projectId]?.messages.isEmpty ?? true)
+                .accessibilityIdentifier("projects.clear")
+                Button { confirmingEnd = true } label: {
+                    ListRow(owner ? String(localized: "Delete project…") : String(localized: "Leave project…"),
+                            symbol: owner ? .trash : .leave, tint: TileTint.red,
+                            titleColor: theme.colors.danger)
                 }
-            } message: { _ in
-                Text("They lose its sessions and conversation until you invite them again.")
+                .buttonStyle(ListRowButtonStyle())
+                .accessibilityIdentifier(owner ? "projects.delete" : "projects.leave")
             }
-            .memberAction($memberAction, people: model.people)
+            .disabled(changing.running)
         }
-        .presentationDetents([.medium, .large])
-        .kodosiSheet()
-        .sensoryFeedback(.success, trigger: done)
+        .sheet(isPresented: $renaming) {
+            RenameSheet(title: "Rename project", field: "Project name", name: name, identifier: "projects.rename") { newName in
+                changing.run { try await projects.rename(projectId, to: newName) }
+            }
+        }
+        .confirmationDialog(
+            owner ? String(localized: "Delete \(name)?") : String(localized: "Leave \(name)?"),
+            isPresented: $confirmingEnd, titleVisibility: .visible,
+        ) {
+            Button(owner ? "Delete project" : "Leave project", role: .destructive, action: end)
+        } message: {
+            if owner {
+                Text("Its conversation and sharing end. Sessions keep running.")
+            } else {
+                Text("You lose its sessions and conversation until someone invites you again.")
+            }
+        }
+        .confirmationDialog("Clear the chat for you?", isPresented: $confirmingClear, titleVisibility: .visible) {
+            Button("Clear chat", role: .destructive) {
+                changing.run { try await projects.clearConversation(projectId) }
+            }
+        } message: {
+            Text("The messages up to now disappear from all your devices. Everyone else keeps them.")
+        }
+        .confirmationDialog(String(localized: "Remove \(removing?.personName ?? "")?"), item: $removing, titleVisibility: .visible) { member in
+            Button("Remove from project", role: .destructive) {
+                changing.run { try await projects.remove(member, from: projectId) }
+            }
+        } message: { _ in
+            Text("They lose its sessions and conversation until you invite them again.")
+        }
+        .asksAboutPeople()
+        .sheetPage(Text("Project"), width: 640, detents: [.medium, .large], leave: .close("projects.info.done"))
+        .sensoryFeedback(.success, trigger: changing.done + inviting.done)
     }
 
     @ContentBuilder
@@ -153,7 +127,7 @@ struct ProjectInfoSheet: View {
     }
 
     private func inviteRow(_ friend: FriendEntry) -> some View {
-        let sent = invited.contains(friend.userId)
+        let sent = invited.contains(friend.userId) || inviting.subject == friend.userId
         return ListRow(title: friend.personName,
                        subtitle: friend.identityChanged ? String(localized: "Their identity changed. Trust them in Friends first.") : "@\(friend.handle)")
         {
@@ -166,56 +140,27 @@ struct ProjectInfoSheet: View {
                     .contentTransition(.symbolEffect(.replace))
             }
             .buttonStyle(.kodosi(sent ? .ghost : .tinted, size: .small))
-            .disabled(sent || friend.identityChanged)
+            .disabled(sent || inviting.running || friend.identityChanged)
             .accessibilityIdentifier("projects.invite.\(AccessibilityIdentifier.token(friend.userId))")
         }
         .animation(theme.motion.snappy, value: sent)
     }
 
     private func invite(_ friend: FriendEntry) {
-        invited.insert(friend.userId)
-        failure = nil
-        let projects = projects
-        let projectId = projectId
-        Task {
-            do {
-                try await projects.invite(friend.userId, to: projectId)
-                done += 1
-            } catch is CancellationError, RuntimeError.declined {
-                invited.remove(friend.userId)
-            } catch {
-                invited.remove(friend.userId)
-                failure = error.localizedDescription
-            }
+        inviting.run(friend.userId) { [projects] in
+            try await projects.invite(friend.userId, to: projectId)
+            invited.insert(friend.userId)
         }
     }
 
     private func end() {
-        let owner = owner
-        perform {
+        changing.run { [projects, owner] in
             if owner {
                 try await projects.delete(projectId)
             } else {
                 try await projects.leave(projectId)
             }
             left()
-        }
-    }
-
-    private func perform(_ work: @escaping () async throws -> Void) {
-        guard !busy else { return }
-        busy = true
-        failure = nil
-        Task {
-            defer { busy = false }
-            do {
-                try await work()
-                done += 1
-            } catch is CancellationError {
-                return
-            } catch {
-                failure = error.localizedDescription
-            }
         }
     }
 }

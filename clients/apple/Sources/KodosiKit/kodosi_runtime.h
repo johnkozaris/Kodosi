@@ -8,7 +8,7 @@
 #include <stdint.h>
 #include <stdlib.h>
 #if defined(__ANDROID__) || defined(__ENVIRONMENT_IPHONE_OS_VERSION_MIN_REQUIRED__)
-#define KODOSI_VIEWER_TALK
+#define KODOSI_PHONE
 #endif
 
 
@@ -120,27 +120,27 @@
 
 #define KODOSI_MESSAGE_MAX_BYTES 33554432
 
-#if defined(KODOSI_VIEWER_TALK)
+#if defined(KODOSI_PHONE)
 #define KODOSI_TALK_MICROPHONE_RATE 16000
 #endif
 
-#if defined(KODOSI_VIEWER_TALK)
+#if defined(KODOSI_PHONE)
 #define KODOSI_TALK_VOICE_RATE 24000
 #endif
 
-#if defined(KODOSI_VIEWER_TALK)
+#if defined(KODOSI_PHONE)
 #define KODOSI_TALK_SOUND 0
 #endif
 
-#if defined(KODOSI_VIEWER_TALK)
+#if defined(KODOSI_PHONE)
 #define KODOSI_TALK_SENTENCE_END 1
 #endif
 
-#if defined(KODOSI_VIEWER_TALK)
+#if defined(KODOSI_PHONE)
 #define KODOSI_TALK_HUSH 2
 #endif
 
-#if defined(KODOSI_VIEWER_TALK)
+#if defined(KODOSI_PHONE)
 #define KODOSI_TALK_HEAR_MAX_SAMPLES 16000
 #endif
 
@@ -205,6 +205,8 @@ typedef struct kodosi_video_region_t {
 typedef struct kodosi_video_frame_t {
   uint8_t codec;
   uint8_t kind;
+  uint16_t width;
+  uint16_t height;
   const struct kodosi_video_region_t *region;
   const uint8_t *data;
   uintptr_t length;
@@ -231,7 +233,7 @@ typedef struct kodosi_callbacks_t {
   kodosi_video_message_cb_t on_video_detail;
 } kodosi_callbacks_t;
 
-#if defined(KODOSI_VIEWER_TALK)
+#if defined(KODOSI_PHONE)
 typedef void (*kodosi_talk_sound_cb_t)(uint64_t, int32_t, uint64_t, const float*, uintptr_t, void*);
 #endif
 
@@ -380,15 +382,15 @@ int64_t kodosi_stage_step(const uint8_t *stage,
                           uintptr_t capacity)
 ;
 
-#if defined(KODOSI_VIEWER_TALK)
+#if defined(KODOSI_PHONE)
  int32_t kodosi_talk_play(void *handle, kodosi_talk_sound_cb_t callback, void *userdata) ;
 #endif
 
-#if defined(KODOSI_VIEWER_TALK)
+#if defined(KODOSI_PHONE)
  int32_t kodosi_talk_hear(void *handle, const float *samples, uintptr_t count) ;
 #endif
 
-#if defined(KODOSI_VIEWER_TALK)
+#if defined(KODOSI_PHONE)
 
 int32_t kodosi_talk_words(void *handle,
                           const uint8_t *done,
@@ -401,7 +403,7 @@ int32_t kodosi_talk_words(void *handle,
 ;
 #endif
 
-#if defined(KODOSI_VIEWER_TALK)
+#if defined(KODOSI_PHONE)
  int32_t kodosi_talk_sounded(void *handle, uint64_t sentence, int32_t ended) ;
 #endif
 

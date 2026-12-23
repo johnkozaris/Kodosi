@@ -42,11 +42,7 @@ pub(super) fn described(name: &str, input: &Value, places: &Places) -> ChatTool 
             let command = text(input, "command");
             (
                 command.lines().next().unwrap_or_default(),
-                (!command.is_empty()).then(|| ToolDetail::Command {
-                    command: ends_of(command, MOST_OUTPUT),
-                    output: String::new(),
-                    background: false,
-                }),
+                (!command.is_empty()).then(|| ToolDetail::command(&ends_of(command, MOST_OUTPUT))),
             )
         }
         ToolKind::Read => (file.as_str(), None),
@@ -70,13 +66,7 @@ pub(super) fn described(name: &str, input: &Value, places: &Places) -> ChatTool 
         ToolKind::Web => (first(&["url", "query"]), None),
         ToolKind::Agent => (
             text(input, "description"),
-            Some(ToolDetail::Agent {
-                name: start_of(text(input, "subagent_type"), MOST_TARGET).to_owned(),
-                steps: 0,
-                doing: None,
-                said: String::new(),
-                children: Vec::new(),
-            }),
+            Some(ToolDetail::helper(text(input, "subagent_type"))),
         ),
         ToolKind::Skill => (text(input, "skill"), None),
         ToolKind::Question => {
@@ -85,18 +75,10 @@ pub(super) fn described(name: &str, input: &Value, places: &Places) -> ChatTool 
                 list(input, "questions")
                     .next()
                     .map_or_default(|question| text(question, "question")),
-                (!questions.is_empty()).then_some(ToolDetail::Question {
-                    questions,
-                    answers: Vec::new(),
-                }),
+                (!questions.is_empty()).then(|| ToolDetail::questions(questions)),
             )
         }
-        ToolKind::Plan => (
-            "",
-            Some(ToolDetail::Plan {
-                text: start_of(text(input, "plan"), MOST_TEXT).to_owned(),
-            }),
-        ),
+        ToolKind::Plan => ("", Some(ToolDetail::plan(text(input, "plan")))),
         ToolKind::Other
             if let Some((server, tool)) = name
                 .strip_prefix("mcp__")
@@ -120,12 +102,7 @@ pub(super) fn described(name: &str, input: &Value, places: &Places) -> ChatTool 
 fn questions(input: &Value) -> Vec<ChatQuestion> {
     list(input, "questions")
         .take(MOST_QUESTIONS)
-        .map(|each| {
-            question(
-                each,
-                each.get("multiSelect").and_then(Value::as_bool) == Some(true),
-            )
-        })
+        .map(|each| question(each, each["multiSelect"] == true))
         .collect()
 }
 
@@ -138,16 +115,14 @@ pub(super) fn finish(tool: &mut ChatTool, output: &str) {
             ..
         }) => *shown = ends_of(output, MOST_OUTPUT),
         Some(ToolDetail::Agent { said, .. }) if said.is_empty() => {
-            start_of(output, MOST_SAID).clone_into(said);
+            start_of(output, MOST_TARGET).clone_into(said);
         }
         None if matches!(
             tool.kind,
             ToolKind::Search | ToolKind::Web | ToolKind::Other
         ) && !output.is_empty() =>
         {
-            tool.detail = Some(ToolDetail::Output {
-                text: ends_of(output, MOST_OUTPUT),
-            });
+            tool.detail = Some(ToolDetail::output(output));
         }
         _ => {}
     }
@@ -157,11 +132,7 @@ pub(super) fn fail(tool: &mut ChatTool, error: &str) {
     match &mut tool.detail {
         Some(ToolDetail::Mcp { error: shown, .. }) => mcp_text(error).clone_into(shown),
         Some(ToolDetail::Command { output, .. }) => *output = ends_of(error, MOST_OUTPUT),
-        _ if !error.is_empty() => {
-            tool.detail = Some(ToolDetail::Output {
-                text: ends_of(error, MOST_OUTPUT),
-            });
-        }
+        _ if !error.is_empty() => tool.detail = Some(ToolDetail::output(error)),
         _ => {}
     }
 }

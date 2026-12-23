@@ -200,37 +200,31 @@ mod tests {
     }
 
     #[test]
-    fn a_proof_holds_only_for_the_same_code_nonce_and_keys() {
-        let key = LinkKey::derive(&typed("TAFX-E5HG-TN8E"), &[2; NONCE_LEN]).unwrap();
-        let proof = key.request_proof(&identity(&[1; 1952])).unwrap();
-        assert_eq!(
-            proof[..4],
-            [0x4c, 0x3d, 0xc6, 0x6e],
-            "the derivation changed"
-        );
-        assert!(key.proves_request(&identity(&[1; 1952]), &proof).unwrap());
-        let mut signing = [1; 1952];
-        signing[1951] = 0;
-        assert!(!key.proves_request(&identity(&signing), &proof).unwrap());
-        for (code, nonce) in [("TAFX-E5HG-TN8F", 2), ("TAFX-E5HG-TN8E", 3)] {
-            let other = LinkKey::derive(&typed(code), &[nonce; NONCE_LEN]).unwrap();
-            assert!(!other.proves_request(&identity(&[1; 1952]), &proof).unwrap());
-        }
-    }
-
-    #[test]
-    fn a_scanned_secret_proves_only_with_the_same_secret_and_nonce() {
-        let key = LinkKey::derive(&scanned(7), &[2; NONCE_LEN]).unwrap();
-        let proof = key.request_proof(&identity(&[1; 1952])).unwrap();
-        assert_eq!(
-            proof[..4],
-            [0xef, 0x37, 0x5c, 0xd5],
-            "the derivation changed"
-        );
-        assert!(key.proves_request(&identity(&[1; 1952]), &proof).unwrap());
-        for (secret, nonce) in [(8, 2), (7, 3)] {
-            let other = LinkKey::derive(&scanned(secret), &[nonce; NONCE_LEN]).unwrap();
-            assert!(!other.proves_request(&identity(&[1; 1952]), &proof).unwrap());
+    fn a_proof_holds_only_for_the_same_secret_nonce_and_keys() {
+        let (own, other) = ([1; 1952], [[1; 1951].as_slice(), &[0]].concat());
+        for (secret, another, first_bytes) in [
+            (
+                typed("TAFX-E5HG-TN8E"),
+                typed("TAFX-E5HG-TN8F"),
+                [0x4c, 0x3d, 0xc6, 0x6e],
+            ),
+            (scanned(7), scanned(8), [0xef, 0x37, 0x5c, 0xd5]),
+        ] {
+            let key = LinkKey::derive(&secret, &[2; NONCE_LEN]).unwrap();
+            let proof = key.request_proof(&identity(&own)).unwrap();
+            assert_eq!(proof[..4], first_bytes, "the derivation changed");
+            for (secret, nonce, signing, holds) in [
+                (&secret, 2, &own[..], true),
+                (&secret, 2, &other[..], false),
+                (&secret, 3, &own[..], false),
+                (&another, 2, &own[..], false),
+            ] {
+                let key = LinkKey::derive(secret, &[nonce; NONCE_LEN]).unwrap();
+                assert_eq!(
+                    key.proves_request(&identity(signing), &proof).unwrap(),
+                    holds
+                );
+            }
         }
     }
 
@@ -238,23 +232,16 @@ mod tests {
     fn an_approval_proof_names_one_device_and_one_identity() {
         let key = LinkKey::derive(&typed("TAFX-E5HG-TN8E"), &[2; NONCE_LEN]).unwrap();
         let proof = key.approval_proof(USER, "device", &[5; 32]).unwrap();
-        assert!(
-            key.proves_approval(USER, "device", &[5; 32], &proof)
-                .unwrap()
-        );
-        assert!(
-            !key.proves_approval(USER, "device", &[6; 32], &proof)
-                .unwrap()
-        );
-        assert!(
-            !key.proves_approval(USER, "other", &[5; 32], &proof)
-                .unwrap()
-        );
         let request = key.request_proof(&identity(&[1; 1952])).unwrap();
-        assert!(
-            !key.proves_approval(USER, "device", &[5; 32], &request)
-                .unwrap()
-        );
+        for (device, root, proof, holds) in [
+            ("device", [5; 32], &proof, true),
+            ("device", [6; 32], &proof, false),
+            ("other", [5; 32], &proof, false),
+            ("device", [5; 32], &request, false),
+        ] {
+            let proves = key.proves_approval(USER, device, &root, proof);
+            assert_eq!(proves.unwrap(), holds);
+        }
     }
 
     #[test]

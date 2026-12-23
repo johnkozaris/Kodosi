@@ -14,8 +14,9 @@ mod types;
 mod validation;
 mod views;
 
-use std::time::Duration;
+use std::{path::PathBuf, time::Duration};
 
+use bytes::Bytes;
 use uuid::Uuid;
 
 pub(crate) const TYPING: Duration = Duration::from_secs(3);
@@ -50,16 +51,17 @@ pub(crate) use picture::{PictureFormat, is_picture_name, keep_within, mark_used}
 pub(crate) use picture::{picture_part, pictures_root, read_picture, save as save_picture};
 pub(crate) use remote::RemoteTerminal;
 #[cfg(feature = "host")]
-pub(crate) use session::TerminalSession;
+pub(crate) use session::{NewSession, TerminalSession};
 pub use status::{BlockedKind, ProgramState, ProgramStatus, Waiting};
 pub(crate) use status::{display_text, is_display_text};
-pub use subscribers::{ControlFrame, DataFrame, Frame, RefreshRetry, Subscription};
+pub use subscribers::{ControlFrame, DataFrame, Frame, Subscription};
 pub(crate) use title::{title_spins, title_words};
 pub use types::{
-    CellPixels, Checkpoint, TERMINAL_CHECKPOINT_SCHEMA_VERSION, TERMINAL_IMAGE_STORAGE_MAX_BYTES,
-    TERMINAL_INPUT_MAX_BYTES, TERMINAL_REMOTE_IMAGE_DATA_MAX_BYTES,
-    TERMINAL_REMOTE_IMAGE_DATA_MIN_BYTES, TERMINAL_SNAPSHOT_MAX_BYTES,
-    TERMINAL_SNAPSHOT_TEXT_MAX_BYTES, TerminalFace, TerminalLook, TerminalMetadata, TerminalSize,
+    CellPixels, Checkpoint, Resize, TERMINAL_CHECKPOINT_SCHEMA_VERSION,
+    TERMINAL_IMAGE_STORAGE_MAX_BYTES, TERMINAL_INPUT_MAX_BYTES,
+    TERMINAL_REMOTE_IMAGE_DATA_MAX_BYTES, TERMINAL_REMOTE_IMAGE_DATA_MIN_BYTES,
+    TERMINAL_SNAPSHOT_MAX_BYTES, TERMINAL_SNAPSHOT_TEXT_MAX_BYTES, TerminalFace, TerminalLook,
+    TerminalMetadata, TerminalSize,
 };
 
 #[cfg(test)]
@@ -68,69 +70,46 @@ pub(crate) use types::snapshot_limits;
 pub(crate) use types::{AgentRuns, ChatAgent, TERMINAL_TITLE_MAX_BYTES};
 pub(crate) use types::{SessionView, ViewSize, is_valid_folder, no_helpers};
 
+/// A session as something to reach, here or on another computer.
+pub(crate) trait Terminal: Send + Sync {
+    /// A new view of it, which leaves when it is dropped.
+    fn subscribe(&self) -> Answer<Subscription>;
+    fn focus(&self, connection: Uuid, focused: bool, returning: bool) -> Answer<()>;
+    fn resize(&self, connection: Uuid, size: ViewSize, claim: bool) -> Answer<()>;
+    fn read(&self, history: bool) -> Answer<String>;
+    /// `confirm` asks another computer to say that the input arrived.
+    fn write_input(&self, connection: Uuid, bytes: Bytes, confirm: bool) -> Answer<()>;
+    fn send_input(&self, bytes: Bytes) -> Answer<()>;
+    fn message(&self, text: String, delivery: Uuid) -> Answer<()>;
+    fn paste(&self, text: String, pictures: Vec<SentFile>, files: Vec<PathBuf>) -> Answer<()>;
+    /// Closes the session, or only interrupts what runs in it.
+    fn end(&self, closing: bool) -> Answer<()>;
+}
+
+/// The canvas and the chat of a session, or Dosi's canvas, here or on another computer.
+pub(crate) trait Board: Send + Sync {
+    fn attach(&self, file: SentFile, page: bool) -> Answer<String>;
+    fn ask(&self, request: crate::canvas::CanvasRequest) -> Answer<crate::canvas::CanvasAnswer>;
+    /// Another computer knows the pipe as `pipe`. This one knows who looks as `view`, who comes
+    /// back with another pipe.
+    fn open(
+        &self,
+        pipe: Uuid,
+        view: Uuid,
+        key: String,
+        name: String,
+    ) -> Answer<crate::canvas::PipeEnds>;
+}
+
 pub(crate) enum SessionChange {
-    RemoteEnded {
-        id: Uuid,
-        instance_id: Uuid,
-    },
-    /// The record of a terminal here has news, or Dosi's canvas changed.
+    /// What a terminal here says. Dosi's canvas also says that it has news.
     #[cfg(feature = "host")]
-    Changed {
+    Here { id: Uuid, said: Said },
+    /// What this view of a session on another computer says.
+    There {
         id: Uuid,
-    },
-    #[cfg(feature = "host")]
-    AgentChange {
-        id: Uuid,
-        change: crate::agents::AgentSettings,
-    },
-    #[cfg(feature = "host")]
-    Bell {
-        id: Uuid,
-    },
-    #[cfg(feature = "host")]
-    Seen {
-        id: Uuid,
-    },
-    #[cfg(feature = "host")]
-    Notification {
-        id: Uuid,
-        title: String,
-        body: String,
-    },
-    #[cfg(feature = "host")]
-    LineEnded {
-        id: Uuid,
-    },
-    #[cfg(feature = "host")]
-    ShowChanges {
-        id: Uuid,
-    },
-    #[cfg(feature = "host")]
-    Ended {
-        id: Uuid,
-        reason: crate::text::Text,
-    },
-    Metadata {
-        id: Uuid,
-        incarnation: Uuid,
-        instance_id: Uuid,
-        metadata: TerminalMetadata,
-    },
-    RemoteInterrupted {
-        id: Uuid,
-        incarnation: Uuid,
-        instance_id: Uuid,
-        loss: crate::network::RemoteLoss,
-    },
-    RemotePaused {
-        id: Uuid,
-        incarnation: Uuid,
-        instance_id: Uuid,
-    },
-    RemoteResumed {
-        id: Uuid,
-        incarnation: Uuid,
-        instance_id: Uuid,
+        instance: Uuid,
+        told: Told,
     },
     PipeEnded {
         pipe: Uuid,
@@ -153,30 +132,44 @@ pub(crate) enum SessionChange {
         key: String,
         reply: tokio::sync::oneshot::Sender<crate::protocol::ChatDraft>,
     },
-    RemoteRoute {
-        id: Uuid,
-        incarnation: Uuid,
-        instance_id: Uuid,
-    },
-    RemoteWanted {
-        id: Uuid,
-        incarnation: Uuid,
-        instance_id: Uuid,
-    },
-    RemoteClosed {
-        id: Uuid,
-        incarnation: Uuid,
-        instance_id: Uuid,
-        loss: crate::network::RemoteLoss,
-    },
+}
+
+pub(crate) enum Told {
+    Metadata(TerminalMetadata),
+    /// Nothing arrives from the other computer now, or it does again.
+    Stalled(bool),
+    /// The connection goes straight to the other computer, or over the server.
+    Direct(bool),
     File {
-        id: Uuid,
-        incarnation: Uuid,
-        instance_id: Uuid,
-        name: Option<String>,
+        name: String,
         state: crate::protocol::FileState,
         sent: u64,
         total: u64,
         message: Option<crate::text::Text>,
     },
+    /// Nobody looks, so it let the connection go.
+    Paused,
+    /// It needs the connection again.
+    Wanted,
+    Resumed,
+    Interrupted(crate::network::RemoteLoss),
+    Closed(crate::network::RemoteLoss),
+    /// The session itself ended.
+    Ended,
+}
+
+#[cfg(feature = "host")]
+pub(crate) enum Said {
+    /// Its record changed.
+    News,
+    Agent(crate::agents::AgentSettings),
+    Bell,
+    Seen,
+    Notification {
+        title: String,
+        body: String,
+    },
+    LineEnded,
+    ShowChanges,
+    Ended(crate::text::Text),
 }

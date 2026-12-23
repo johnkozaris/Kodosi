@@ -12,61 +12,49 @@ struct DosiThinking: View {
 struct DosiMini: View {
     @Environment(DosiPlace.self) private var place
     @Environment(\.theme) private var theme
+    let tool: DosiTool
+
+    var body: some View {
+        if tool.target?.kind == .terminals, !place.sessions().isEmpty {
+            HStack(spacing: -5) {
+                ForEach(place.sessions().prefix(3)) { AgentMark(session: $0, size: 14).cutOut() }
+            }
+        } else if tool.target?.kind == .projects, !place.projects().isEmpty {
+            HStack(spacing: -5) {
+                ForEach(place.projects().prefix(3)) { ProjectSigil(key: $0.id, size: 14).cutOut() }
+            }
+        } else if DosiTargetMark.shows(tool.target, in: place) {
+            DosiTargetMark(target: tool.target, size: 14)
+        } else {
+            Image(icon: tool.symbol).font(.system(size: 7.5, weight: .bold)).foregroundStyle(theme.colors.inkMuted)
+                .frame(width: 14, height: 14)
+                .background(theme.colors.lifted, in: RoundedRectangle(cornerRadius: 4, style: .continuous))
+        }
+    }
+}
+
+/// The mark of the one session, project or agent that a step was about.
+private struct DosiTargetMark: View {
+    @Environment(DosiPlace.self) private var place
     let target: DosiTarget?
-    let action: DosiTool.Action
+    let size: CGFloat
+
+    @MainActor static func shows(_ target: DosiTarget?, in place: DosiPlace) -> Bool {
+        switch target?.kind {
+        case .terminal: target.flatMap { place.terminal($0.value) } != nil
+        case .project, .agent: true
+        default: false
+        }
+    }
 
     var body: some View {
         switch target?.kind {
         case .terminal:
-            if let target, let session = place.terminal(target.value) {
-                AgentMark(session: session, size: 14)
-            } else {
-                glyph(.terminal)
-            }
-        case .project:
-            ProjectSigil(key: target.map { place.project($0.value)?.id ?? $0.value } ?? "", size: 14)
-        case .terminals where !place.sessions().isEmpty:
-            HStack(spacing: -5) {
-                ForEach(place.sessions().prefix(3)) { session in
-                    AgentMark(session: session, size: 14)
-                        .overlay { RoundedRectangle(cornerRadius: 4.2, style: .continuous).stroke(theme.colors.ground, lineWidth: 1.5) }
-                }
-            }
-        case .projects where !place.projects().isEmpty:
-            HStack(spacing: -5) {
-                ForEach(place.projects().prefix(3)) { project in
-                    ProjectSigil(key: project.id, size: 14)
-                        .overlay { RoundedRectangle(cornerRadius: 4.2, style: .continuous).stroke(theme.colors.ground, lineWidth: 1.5) }
-                }
-            }
-        case .agent:
-            AgentMark(kind: AgentKind(program: target?.value ?? ""), size: 14)
-        case .url:
-            glyph(.web)
-        case .file:
-            glyph(.doc)
-        case .query:
-            glyph(.search)
-        case .command:
-            glyph(.prompt)
-        default:
-            glyph(action.symbol)
+            if let session = target.flatMap({ place.terminal($0.value) }) { AgentMark(session: session, size: size) }
+        case .project: ProjectSigil(key: target.map { place.project($0.value)?.id ?? $0.value } ?? "", size: size)
+        case .agent: AgentMark(kind: AgentKind(program: target?.value ?? ""), size: size)
+        default: EmptyView()
         }
-    }
-
-    private func glyph(_ symbol: KodosiIcon) -> some View {
-        StepGlyph(symbol: symbol)
-    }
-}
-
-struct StepGlyph: View {
-    @Environment(\.theme) private var theme
-    let symbol: KodosiIcon
-
-    var body: some View {
-        Image(icon: symbol).font(.system(size: 7.5, weight: .bold)).foregroundStyle(theme.colors.inkMuted)
-            .frame(width: 14, height: 14)
-            .background(theme.colors.lifted, in: RoundedRectangle(cornerRadius: 4, style: .continuous))
     }
 }
 
@@ -76,12 +64,7 @@ struct DosiWork: View {
     @Environment(\.chatFindTarget) private var findTarget
     let items: [DosiItem]
     let hold: () -> Void
-    @State private var open = false
-    @State private var railOpen = false
-    @State private var thoughtOpen = false
-    @State private var decisionsOpen = false
-    @State private var filesOpen = false
-    @State private var attention: String?
+    @State private var folds = TrailFolds()
 
     private let work: DosiRowPlan.Work
     private let marks: [DosiTool]
@@ -89,7 +72,7 @@ struct DosiWork: View {
     private let changed: [(DosiItem, DosiTool)]
     private var tools: [(DosiItem, DosiTool)] = []
     private var decisions: [(DosiItem, DosiQuestion)] = []
-    private var reasoningTexts: [String] = []
+    private var thoughts: [String] = []
     private var rail: [DosiItem] = []
 
     init(items: [DosiItem], work: DosiRowPlan.Work, hold: @escaping () -> Void) {
@@ -111,7 +94,7 @@ struct DosiWork: View {
             case let .tool(tool): tools.append((item, tool))
             case let .question(question): decisions.append((item, question))
             case let .reasoning(text, _, _):
-                reasoningTexts.append(text)
+                thoughts.append(text)
                 continue
             case .text: break
             default: continue
@@ -121,168 +104,135 @@ struct DosiWork: View {
     }
 
     var body: some View {
-        let hasChips = work.failed > 0 || !reasoningTexts.isEmpty || !touched.isEmpty || !decisions.isEmpty || !changed.isEmpty
-        let showRail = !hasChips || railOpen
-
-        VStack(alignment: .leading, spacing: 6) {
-            TrailHeader(open: $open, failed: work.failed, duration: !work.running && work.seconds > 0 ? "\(work.seconds)s" : nil, hold: hold) {
-                if !marks.isEmpty {
-                    HStack(spacing: -4) {
-                        ForEach(marks.enumerated(), id: \.offset) { _, tool in
-                            DosiMini(target: tool.target, action: tool.action)
-                                .overlay {
-                                    RoundedRectangle(cornerRadius: 4.2, style: .continuous)
-                                        .stroke(theme.colors.ground, lineWidth: 1.5)
-                                }
-                        }
+        Trail(folds: $folds, failed: work.failed, duration: !work.running && work.seconds > 0 ? "\(work.seconds)s" : nil,
+              steps: tools.isEmpty ? rail.count : tools.count, thoughts: thoughts,
+              hasChips: !touched.isEmpty || !decisions.isEmpty || !changed.isEmpty,
+              firstFailed: { tools.first { $0.1.status == .failed }?.0.id }, hold: hold)
+        {
+            if !marks.isEmpty {
+                HStack(spacing: -4) {
+                    ForEach(marks.enumerated(), id: \.offset) { _, tool in
+                        DosiMini(tool: tool).cutOut()
                     }
-                }
-                if let summary = work.summary {
-                    Spinner(size: 10)
-                    Text(verbatim: summary)
-                        .appTextStyle(.footnote)
-                        .foregroundStyle(theme.colors.ink)
-                        .lineLimit(1)
-                } else {
-                    TrailSummary(steps: tools.count, decisions: decisions.count, hasThought: !reasoningTexts.isEmpty)
-                        .foregroundStyle(theme.colors.inkMuted)
                 }
             }
-
-            if open {
-                VStack(alignment: .leading, spacing: 8) {
-                    if hasChips {
-                        FlowLayout(spacing: 5) {
-                            if work.failed > 0 {
-                                TrailChip(active: false, caution: true) {
-                                    hold()
-                                    attention = tools.first { $0.1.status == .failed }?.0.id
-                                    railOpen = true
-                                } label: {
-                                    Circle().fill(theme.colors.caution).frame(width: 6, height: 6)
-                                    Text("\(work.failed) failed", bundle: .module)
-                                }
-                            }
-                            if !reasoningTexts.isEmpty {
-                                TrailChip(active: thoughtOpen) {
-                                    hold()
-                                    thoughtOpen.toggle()
-                                } label: {
-                                    Text("Thought", bundle: .module)
-                                }
-                            }
-                            ForEach(touched, id: \.self) { target in
-                                TrailChip(active: false) {
-                                    place.open(target)
-                                } label: {
-                                    if target.kind == .terminal, let session = place.terminal(target.value) {
-                                        AgentMark(session: session, size: 13)
-                                        Text(verbatim: session.name).lineLimit(1)
-                                    } else if target.kind == .project {
-                                        let proj = place.project(target.value)
-                                        ProjectSigil(key: proj?.id ?? target.value, size: 13)
-                                        Text(verbatim: proj?.name ?? target.value).lineLimit(1)
-                                    } else {
-                                        Text(verbatim: target.value).lineLimit(1)
-                                    }
-                                    Image(icon: .open).font(mac: 8.5, ios: .caption2).foregroundStyle(theme.colors.inkFaint)
-                                }
-                            }
-                            if !decisions.isEmpty {
-                                TrailChip(active: decisionsOpen) {
-                                    hold()
-                                    decisionsOpen.toggle()
-                                } label: {
-                                    Image(icon: .check).font(mac: 8.5, ios: .caption2, weight: .bold).foregroundStyle(theme.colors.ready)
-                                    Text("\(decisions.count) decisions", bundle: .module)
-                                }
-                            }
-                            if !changed.isEmpty {
-                                TrailChip(active: filesOpen) {
-                                    hold()
-                                    filesOpen.toggle()
-                                } label: {
-                                    Text("Changed \(changed.count) files", bundle: .module)
-                                }
-                            }
-                            AllStepsButton(open: $railOpen, count: tools.isEmpty ? rail.count : tools.count, hold: hold)
-                        }
+            if let summary = work.summary {
+                Spinner(size: 10)
+                Text(verbatim: summary).appTextStyle(.footnote).foregroundStyle(theme.colors.ink).lineLimit(1)
+            } else {
+                TrailSummary(steps: tools.count, decisions: decisions.count, hasThought: !thoughts.isEmpty)
+                    .foregroundStyle(theme.colors.inkMuted)
+            }
+        } below: {
+            EmptyView()
+        } chips: {
+            ForEach(touched, id: \.self) { target in
+                TrailChip(active: false) {
+                    place.open(target)
+                } label: {
+                    if target.kind == .terminal, let session = place.terminal(target.value) {
+                        AgentMark(session: session, size: 13)
+                        Text(verbatim: session.name).lineLimit(1)
+                    } else if target.kind == .project {
+                        let project = place.project(target.value)
+                        ProjectSigil(key: project?.id ?? target.value, size: 13)
+                        Text(verbatim: project?.name ?? target.value).lineLimit(1)
+                    } else {
+                        Text(verbatim: target.value).lineLimit(1)
                     }
-
-                    if thoughtOpen, !reasoningTexts.isEmpty {
-                        ReasoningBox(texts: reasoningTexts)
-                            .transition(.opacity)
-                    }
-
-                    if decisionsOpen, !decisions.isEmpty {
-                        VStack(alignment: .leading, spacing: 6) {
-                            ForEach(decisions, id: \.0.id) { _, q in
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(verbatim: q.question).appTextStyle(.caption).foregroundStyle(theme.colors.inkFaint)
-                                    let chosen = q.answer?.isEmpty == false ? q.answer!.joined(separator: ", ") : String(localized: "not answered", bundle: .module)
-                                    HStack(spacing: 5) {
-                                        Image(icon: q.answer?.isEmpty == false ? .check : .empty)
-                                            .font(mac: 8.5, ios: .caption2, weight: .bold)
-                                            .foregroundStyle(q.answer?.isEmpty == false ? theme.colors.ready : theme.colors.inkFaint)
-                                        Text(verbatim: chosen).appTextStyle(.footnote).foregroundStyle(theme.colors.ink)
-                                    }
-                                }
-                            }
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(10)
-                        .well(Radius.sm)
-                        .transition(.opacity)
-                    }
-
-                    if filesOpen, !changed.isEmpty {
-                        VStack(alignment: .leading, spacing: 4) {
-                            ForEach(changed, id: \.0.id) { _, tool in
-                                HStack(spacing: 6) {
-                                    Image(icon: tool.action == .write ? .compose : .edit)
-                                        .font(mac: 9.5, ios: .caption2, weight: .semibold)
-                                        .foregroundStyle(theme.colors.inkFaint)
-                                    Text(verbatim: tool.target?.value ?? tool.words.step)
-                                        .appTextStyle(.monoCaption).foregroundStyle(theme.colors.ink)
-                                        .lineLimit(1).truncationMode(.head)
-                                }
-                            }
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(10)
-                        .well(Radius.sm)
-                        .transition(.opacity)
-                    }
-
-                    if showRail, !rail.isEmpty {
-                        StepRail {
-                            ForEach(rail) { item in
-                                DosiStepLine(item: item, hold: hold, showAttention: item.id == attention)
+                    Image(icon: .open).font(mac: 8.5, ios: .caption2).foregroundStyle(theme.colors.inkFaint)
+                }
+            }
+            if !decisions.isEmpty {
+                TrailChip(active: folds.decisions) {
+                    hold()
+                    folds.decisions.toggle()
+                } label: {
+                    Image(icon: .check).font(mac: 8.5, ios: .caption2, weight: .bold).foregroundStyle(theme.colors.ready)
+                    Text("\(decisions.count) decisions", bundle: .module)
+                }
+            }
+            if !changed.isEmpty {
+                TrailChip(active: folds.files) {
+                    hold()
+                    folds.files.toggle()
+                } label: {
+                    Text("Changed \(changed.count) files", bundle: .module)
+                }
+            }
+        } details: {
+            if folds.decisions, !decisions.isEmpty {
+                VStack(alignment: .leading, spacing: 6) {
+                    ForEach(decisions, id: \.0.id) { _, question in
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(verbatim: question.question).appTextStyle(.caption).foregroundStyle(theme.colors.inkFaint)
+                            HStack(spacing: 5) {
+                                Image(icon: question.answered ? .check : .empty).font(mac: 8.5, ios: .caption2, weight: .bold)
+                                    .foregroundStyle(question.answered ? theme.colors.ready : theme.colors.inkFaint)
+                                Text(verbatim: question.chosen).appTextStyle(.footnote).foregroundStyle(theme.colors.ink)
                             }
                         }
                     }
                 }
-                .transition(.opacity)
+                .trailBox()
+            }
+            if folds.files, !changed.isEmpty {
+                VStack(alignment: .leading, spacing: 4) {
+                    ForEach(changed, id: \.0.id) { _, tool in
+                        HStack(spacing: 6) {
+                            Image(icon: tool.action == .write ? .compose : .edit).font(mac: 9.5, ios: .caption2, weight: .semibold)
+                                .foregroundStyle(theme.colors.inkFaint)
+                            Text(verbatim: tool.target?.value ?? tool.words.step)
+                                .appTextStyle(.monoCaption).foregroundStyle(theme.colors.ink)
+                                .lineLimit(1).truncationMode(.head)
+                        }
+                    }
+                }
+                .trailBox()
+            }
+        } rail: {
+            ForEach(rail) { item in
+                DosiStepLine(item: item, reveal: item.id == folds.step || item.id == findTarget, hold: hold)
             }
         }
-        .animation(theme.motion.snappy, value: open)
-        .animation(theme.motion.snappy, value: railOpen)
-        .animation(theme.motion.snappy, value: thoughtOpen)
-        .animation(theme.motion.snappy, value: decisionsOpen)
-        .animation(theme.motion.snappy, value: filesOpen)
         .onChange(of: findTarget, initial: true) { _, target in
             guard let target, let matched = items.first(where: { $0.id == target }) else { return }
-            attention = nil
-            open = true
+            folds.open = true
             switch matched.body {
-            case .reasoning:
-                thoughtOpen = true
-            case .question:
-                decisionsOpen = true
-            default:
-                railOpen = true
+            case .reasoning: folds.thought = true
+            case .question: folds.decisions = true
+            default: folds.show(step: nil)
             }
         }
+    }
+}
+
+private extension DosiQuestion {
+    var answered: Bool {
+        answer?.isEmpty == false
+    }
+
+    var chosen: String {
+        answered ? (answer ?? []).joined(separator: ", ") : String(localized: "not answered", bundle: .module)
+    }
+}
+
+private extension View {
+    func trailBox() -> some View {
+        frame(maxWidth: .infinity, alignment: .leading).padding(10).well(Radius.sm).transition(.opacity)
+    }
+
+    /// Keeps marks that overlap apart.
+    func cutOut() -> some View {
+        modifier(CutOut())
+    }
+}
+
+private struct CutOut: ViewModifier {
+    @Environment(\.theme) private var theme
+
+    func body(content: Content) -> some View {
+        content.overlay { RoundedRectangle(cornerRadius: 4.2, style: .continuous).stroke(theme.colors.ground, lineWidth: 1.5) }
     }
 }
 
@@ -290,11 +240,9 @@ struct DosiStepLine: View {
     @Environment(DosiPlace.self) private var place
     @Environment(\.theme) private var theme
     @Environment(\.dosiComputer) private var computer
-    @Environment(\.chatFindTarget) private var findTarget
     let item: DosiItem
+    let reveal: Bool
     let hold: () -> Void
-    var showAttention = false
-    @State private var open = false
 
     private func openable(_ tool: DosiTool) -> Bool {
         if place.dosi.canvas(showing: tool, on: computer) != nil {
@@ -315,122 +263,36 @@ struct DosiStepLine: View {
     var body: some View {
         switch item.body {
         case let .tool(tool):
-            let canOpen = openable(tool)
-            let hasOutput = tool.output != nil
-            let isFailed = tool.status == .failed
-            let rowContent = HStack(spacing: 8) {
-                DosiRailBadge(target: tool.target, action: tool.action, failed: isFailed)
-                Text(verbatim: tool.words.step)
-                    .font(mac: 11.5, ios: .footnote, design: .monospaced)
-                    .foregroundStyle(tool.status == .running || isFailed ? theme.colors.ink : theme.colors.inkMuted)
-                    .lineLimit(1).truncationMode(.middle)
-                Spacer(minLength: 4)
-                if tool.status == .running {
-                    Spinner(size: 10)
-                } else if isFailed {
-                    Circle().fill(theme.colors.caution).frame(width: 6, height: 6)
+            StepRow(words: tool.words.step, help: tool.target?.value ?? "", code: true, strong: tool.status == .running,
+                    failed: tool.status == .failed, opens: tool.output != nil, reveal: reveal,
+                    go: openable(tool) ? { place.open(tool, of: computer) } : nil, hold: hold)
+            {
+                if tool.status != .failed, DosiTargetMark.shows(tool.target, in: place) {
+                    RailBadge(halo: theme.colors.ground) { DosiTargetMark(target: tool.target, size: 18) }
+                } else {
+                    RailIconBadge(symbol: tool.status == .failed ? tool.action.symbol : tool.symbol,
+                                  sign: tool.status == .failed ? .failed : nil, halo: theme.colors.ground)
                 }
-                if hasOutput {
-                    Image(icon: .disclosure).font(mac: 8, ios: .caption2, weight: .bold)
-                        .rotationEffect(.degrees(open ? 90 : 0))
-                        .foregroundStyle(theme.colors.inkFaint)
-                }
-            }
-            .stepLineTarget()
-            VStack(alignment: .leading, spacing: 4) {
-                HStack(spacing: 8) {
-                    if hasOutput || canOpen {
-                        Button {
-                            if hasOutput {
-                                hold()
-                                open.toggle()
-                            } else if canOpen {
-                                place.open(tool, of: computer)
-                            }
-                        } label: {
-                            rowContent
-                        }
-                        .buttonStyle(.plain)
-                        .help(tool.target?.value ?? "")
-                    } else {
-                        rowContent.help(tool.target?.value ?? "")
-                    }
-                    if canOpen {
-                        Button { place.open(tool, of: computer) } label: {
-                            Image(icon: .open).font(mac: 10, ios: .caption)
-                                .foregroundStyle(theme.colors.inkFaint)
-                                .frame(width: 22).controlHeight(24).touchTarget(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .help(tool.target?.value ?? "")
-                    }
-                }
-                if open, let output = tool.output {
-                    CodeTile(text: "", output: output)
-                        .padding(.leading, 18).padding(.bottom, 6)
-                        .transition(AnyTransition.unfold)
-                }
-            }
-            .animation(theme.motion.snappy, value: open)
-            .onChange(of: showAttention, initial: true) { _, show in
-                if show, hasOutput {
-                    open = true
-                }
-            }
-            .onChange(of: findTarget, initial: true) { _, target in
-                if target == item.id, hasOutput {
-                    open = true
-                }
+            } status: {
+                if tool.status == .running { Spinner(size: 10) }
+            } detail: {
+                CodeTile(text: "", output: tool.output ?? "")
             }
         case let .text(text, _):
             Text(verbatim: text)
                 .appTextStyle(.footnote).foregroundStyle(theme.colors.inkMuted)
                 .textSelection(.enabled)
                 .padding(.vertical, 4).padding(.leading, 4)
-        case let .question(q):
-            let chosen = q.answer?.isEmpty == false ? q.answer!.joined(separator: ", ") : String(localized: "not answered", bundle: .module)
+        case let .question(question):
             HStack(spacing: 8) {
-                RailIconBadge(symbol: q.answer?.isEmpty == false ? .check : .empty, halo: theme.colors.ground)
-                Text(verbatim: "\(q.question) → \(chosen)")
+                RailIconBadge(symbol: question.answered ? .check : .empty, halo: theme.colors.ground)
+                Text(verbatim: "\(question.question) → \(question.chosen)")
                     .appTextStyle(.footnote).foregroundStyle(theme.colors.inkMuted)
                     .lineLimit(2)
             }
-            #if os(iOS)
-            .frame(minHeight: 38)
-            #else
-            .frame(minHeight: 28)
-            #endif
+            .stepLineTarget()
         default:
             EmptyView()
-        }
-    }
-}
-
-private struct DosiRailBadge: View {
-    @Environment(DosiPlace.self) private var place
-    @Environment(\.theme) private var theme
-    let target: DosiTarget?
-    let action: DosiTool.Action
-    let failed: Bool
-
-    var body: some View {
-        if failed {
-            RailIconBadge(symbol: action.symbol, sign: .failed, halo: theme.colors.ground)
-        } else if target?.kind == .terminal, let target, let session = place.terminal(target.value) {
-            RailBadge(halo: theme.colors.ground) { AgentMark(session: session, size: 18) }
-        } else if target?.kind == .project, let target {
-            RailBadge(halo: theme.colors.ground) { ProjectSigil(key: place.project(target.value)?.id ?? target.value, size: 18) }
-        } else if target?.kind == .agent, let target {
-            RailBadge(halo: theme.colors.ground) { AgentMark(kind: AgentKind(program: target.value), size: 18) }
-        } else {
-            let symbol: KodosiIcon = switch target?.kind {
-            case .url: .web
-            case .file: .doc
-            case .query: .search
-            case .command: .prompt
-            default: action.symbol
-            }
-            RailIconBadge(symbol: symbol, halo: theme.colors.ground)
         }
     }
 }

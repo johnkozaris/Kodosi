@@ -27,7 +27,6 @@ KPopover {
             close()
     }
 
-    objectName: "sidebar.branch"
     width: 280
     transformOrigin: Popup.TopLeft
     padding: 16
@@ -53,27 +52,22 @@ KPopover {
             spacing: 8
 
             KIcon { size: KodosiTheme.scaled(15); name: "branch"; color: KodosiTheme.inkMuted }
-            PlainLabel { text: qsTr("New branch"); color: KodosiTheme.ink; font.pixelSize: KodosiTheme.fontHeadline; font.weight: Font.DemiBold }
+            PlainLabel { text: qsTr("New branch"); font.pixelSize: KodosiTheme.fontHeadline; font.weight: Font.DemiBold }
         }
         KTextField {
             id: branchName
 
             Layout.fillWidth: true
-            objectName: "sidebar.branch.name"
             Accessible.name: qsTr("Branch name")
             placeholderText: qsTr("Branch name")
             onAccepted: root.start()
         }
-        PlainLabel {
-            Layout.fillWidth: true
+        Caption {
             text: qsTr("The branch gets its own folder, and a session starts there.")
-            color: KodosiTheme.inkFaint
-            font.pixelSize: KodosiTheme.fontCaption
-            wrapMode: Text.WordWrap
+            wraps: true
         }
         KButton {
             Layout.fillWidth: true
-            objectName: "sidebar.branch.start"
             variant: KButton.Primary
             enabled: branchName.text.trim().length > 0
             text: qsTr("Start")

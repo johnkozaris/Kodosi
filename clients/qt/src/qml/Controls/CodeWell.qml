@@ -35,33 +35,24 @@ Item {
             width: view.width
             spacing: 6
 
-            TextEdit {
+            KReadOnlyText {
                 width: parent.width
                 visible: root.code.length > 0
                 text: root.code
-                textFormat: TextEdit.PlainText
-                readOnly: true
-                selectByMouse: true
                 wrapMode: TextEdit.WrapAnywhere
-                color: root.look.ink
                 font.family: "monospace"
                 font.pixelSize: KodosiTheme.fontCaption
-                selectionColor: root.look.accent
-                selectedTextColor: root.look.accentInk
+                look: root.look
             }
-            TextEdit {
+            KReadOnlyText {
                 width: parent.width
                 visible: root.output.length > 0
                 text: root.output
-                textFormat: TextEdit.PlainText
-                readOnly: true
-                selectByMouse: true
                 wrapMode: TextEdit.WrapAnywhere
                 color: root.look.inkMuted
                 font.family: "monospace"
                 font.pixelSize: KodosiTheme.fontCaption
-                selectionColor: root.look.accent
-                selectedTextColor: root.look.accentInk
+                look: root.look
             }
         }
     }

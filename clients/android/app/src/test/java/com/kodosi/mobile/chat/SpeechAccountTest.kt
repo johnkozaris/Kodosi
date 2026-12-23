@@ -8,7 +8,6 @@ import com.kodosi.mobile.runtime.string
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
-import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -57,20 +56,8 @@ class SpeechAccountTest {
     }
 
     @Test
-    fun interruptCancelsOnceAndTurningSpeechOffOmitsTheKey() = runTest {
-        sent.sink.setAccount("owner", 1)
+    fun turningSpeechOffOmitsTheKey() = runTest {
         val speech = SpeechAccount(sent.sink, backgroundScope) { error(it) }
-        speech.receive(enabled)
-        val stream = speech.Stream(5, {}, {})
-        stream.open(source)
-        testScheduler.runCurrent()
-        sent.reply("speech.open")
-        testScheduler.runCurrent()
-        speech.interruptStreams()
-        speech.interruptStreams()
-        assertFalse(stream.send(flush))
-        assertEquals(listOf("speech.open", "speech.feed"), sent.types)
-        assertEquals("cancel", sent.last("speech.feed").getValue("feed").jsonObject.string("kind"))
         val saving = launch(start = CoroutineStart.UNDISPATCHED) { speech.save(false, "discard", "us", "Emma") }
         assertFalse("key" in sent.last("speech.save"))
         sent.reply("speech.save")

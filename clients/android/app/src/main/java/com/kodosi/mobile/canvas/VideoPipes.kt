@@ -1,10 +1,13 @@
 package com.kodosi.mobile.canvas
 
+import android.content.Context
+import android.net.wifi.WifiManager
 import android.os.PowerManager
+import android.util.Log
+import androidx.compose.ui.unit.IntSize
 import com.kodosi.mobile.runtime.CommandSink
 import com.kodosi.mobile.runtime.RuntimeEvent
-import com.kodosi.mobile.runtime.VideoRuntime
-import com.kodosi.mobile.runtime.VideoSink
+import com.kodosi.mobile.runtime.RuntimeHandle
 import com.kodosi.mobile.sessions.RuntimeSession
 import java.nio.ByteBuffer
 import java.util.concurrent.ConcurrentHashMap
@@ -27,14 +30,12 @@ class VideoPipes(
     private val commands: CommandSink,
     thread: Executor = Executors.newSingleThreadExecutor { Thread(it, "Kodosi video") },
     private val wifi: StreamingWifi? = null,
-    power: PowerManager? = null,
-    internal val time: TimeSource = TimeSource.Monotonic
-) : Executor by thread,
-    VideoSink {
+    power: PowerManager? = null
+) : Executor by thread {
     val dispatcher: CoroutineDispatcher = thread.asCoroutineDispatcher()
 
     @Volatile
-    var runtime: VideoRuntime? = null
+    var runtime: RuntimeHandle? = null
 
     @Volatile
     var paced = false
@@ -60,25 +61,32 @@ class VideoPipes(
         power?.addThermalStatusListener { status -> execute { heated(status) } }
     }
 
-    override fun frame(pipe: String, codec: Int, key: Boolean, region: FloatArray?, bytes: ByteBuffer): Boolean {
+    fun frame(
+        pipe: String,
+        codec: Int,
+        size: IntSize,
+        key: Boolean,
+        region: FloatArray?,
+        bytes: ByteBuffer
+    ): Boolean {
         val feed = watched[pipe] ?: return true
-        val type = VideoCodec.of(codec) ?: return false
-        return feed.frame(pipe, type, key, region?.let { FrameRegion(it[0], it[1], it[2], it[3]) }, bytes)
+        val stream = VideoStream(VideoCodec.of(codec) ?: return false, size)
+        return feed.frame(pipe, stream, key, region?.let { FrameRegion(it[0], it[1], it[2], it[3]) }, bytes)
     }
 
-    override fun message(pipe: String, json: ByteArray) {
+    fun message(pipe: String, json: ByteArray) {
         watched[pipe]?.message(pipe, json)
     }
 
-    override fun detail(pipe: String, update: ByteArray) {
+    fun detail(pipe: String, update: ByteArray) {
         watched[pipe]?.detail(pipe, update)
     }
 
-    override fun sound(pipe: String, stream: Int, pcm: ShortArray) {
+    fun sound(pipe: String, stream: Int, pcm: ShortArray) {
         (watched[pipe] as? BrowserFeed)?.sound?.value?.receive(stream, pcm)
     }
 
-    override fun stale(pipe: String, stale: Boolean) {
+    fun stale(pipe: String, stale: Boolean) {
         watched[pipe]?.stale(pipe, stale)
     }
 
@@ -89,7 +97,7 @@ class VideoPipes(
 
     internal fun wake(feed: VideoFeed) {
         if (feed !in showing) return
-        lastWake = time.markNow()
+        lastWake = TimeSource.Monotonic.markNow()
         if (awake != null) return
         wifi?.keep(true)
         awake = work.launch {
@@ -118,19 +126,17 @@ class VideoPipes(
     }
 
     internal fun link(feed: VideoFeed, key: String): DocumentLink {
-        val watch = object : DocumentLink.Watch {
-            override fun watch(pipe: String) {
+        val link = DocumentLink(commands, work, feed.session, key, onClose = { links.remove(it) }) { pipe, open ->
+            if (open) {
                 watched[pipe] = feed
                 runtime?.watchVideo(pipe)
-            }
-
-            override fun unwatch(pipe: String) {
+            } else {
                 watched.remove(pipe)
                 runtime?.unwatchVideo(pipe)
             }
         }
-        return DocumentLink(commands, work, feed.session, key, watch) { links.remove(it) }
-            .also { link -> execute { links.add(link) } }
+        execute { links.add(link) }
+        return link
     }
 
     internal fun restart(pipe: String) {
@@ -233,5 +239,21 @@ class VideoPipes(
         const val SCREEN = "screen"
         const val BROWSER = "browser"
         val LIFECYCLE = setOf("document.opened", "document.lost", "document.closed")
+    }
+}
+
+class StreamingWifi(context: Context) {
+    private val lock = context.getSystemService(WifiManager::class.java)
+        ?.createWifiLock(WifiManager.WIFI_MODE_FULL_LOW_LATENCY, "Kodosi video")
+        ?.apply { setReferenceCounted(false) }
+
+    fun keep(on: Boolean) {
+        val wifi = lock ?: return
+        if (wifi.isHeld == on) return
+        try {
+            if (on) wifi.acquire() else wifi.release()
+        } catch (error: RuntimeException) {
+            Log.w("Kodosi", "Could not change low latency Wi-Fi mode.", error)
+        }
     }
 }

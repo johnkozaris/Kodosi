@@ -67,7 +67,6 @@ Column {
         duration: root.line.duration || ""
         ink: root.asks ? root.look.accent : root.look.inkFaint
         look: root.look
-        objectName: "chat.work." + root.line.id
         onClicked: root.toggle(root.line.id)
 
         Component {
@@ -100,11 +99,10 @@ Column {
             color: root.look.inkMuted
             size: 14
         }
-        PlainLabel {
+        Caption {
             Layout.fillWidth: true
             text: root.line.pictureFiles || ""
             font.family: "monospace"
-            font.pixelSize: KodosiTheme.fontCaption
             color: root.look.inkMuted
             elide: Text.ElideMiddle
         }
@@ -237,17 +235,13 @@ Column {
                                         color: root.look.inkMuted
                                     }
                                 }
-                                background: Rectangle {
-                                    radius: KodosiTheme.radiusXs
-                                    color: batchBtn.hovered ? root.look.raised : "transparent"
-                                }
+                                fill: batchBtn.hovered ? root.look.raised : "transparent"
                                 contentItem: RowLayout {
                                     spacing: 8
-                                    PlainLabel {
+                                    Footnote {
                                         Layout.fillWidth: true
                                         text: batchBtn.text
                                         color: root.look.ink
-                                        font.pixelSize: KodosiTheme.fontFootnote
                                     }
                                     ChangeCount {
                                         added: batchCol.batch.added ?? 0

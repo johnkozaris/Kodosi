@@ -18,7 +18,8 @@ public final class SessionStore {
     public private(set) var listed = false
     /// It answered since the last call of `stale`.
     @ObservationIgnored public private(set) var fresh = false
-    @ObservationIgnored private var listing: String?
+    /// The request for the list whose answer counts.
+    @ObservationIgnored private var listing: UUID?
     @ObservationIgnored private var dosiCanvases: [RuntimeSession] = []
     /// The order that the person chose, until the runtime has it.
     @ObservationIgnored private var arrangement: [String]?
@@ -28,13 +29,13 @@ public final class SessionStore {
     public let chats: ChatStore
     @ObservationIgnored public let links: DocumentLinks
     @ObservationIgnored public let documentPages = CanvasDocumentPages()
-    @ObservationIgnored public let focus: TerminalProcessFocusCoordinator
-    @ObservationIgnored public let live: TerminalSessionManager
+    @ObservationIgnored public let live: LiveTerminals
     /// Runs for every change of the list, also when it empties, before anything else reads it.
     @ObservationIgnored public var changed: (_ before: [RuntimeSession]) -> Void = { _ in }
     /// Runs for a new list of the runtime, once the canvases, chats and terminals follow it.
     @ObservationIgnored public var settled: (_ before: [RuntimeSession]) -> Void = { _ in }
-    @ObservationIgnored public var failed: (any Error) -> Void = { _ in }
+    /// Runs when the runtime answered the last request for the list.
+    @ObservationIgnored public var refreshed: () -> Void = {}
 
     public init(
         commands: CommandSink, runtime: RuntimeHandle, style: @escaping @MainActor (TerminalLook) -> TerminalStyle,
@@ -44,20 +45,10 @@ public final class SessionStore {
         links = DocumentLinks(commands: commands, videoPipes: runtime.videoPipes)
         canvas = CanvasStore(commands: commands, links: links)
         chats = ChatStore(commands: commands, links: links)
-        let focus = TerminalProcessFocusCoordinator(commands: commands)
-        self.focus = focus
-        live = TerminalSessionManager(
-            runtimeHandle: runtime, commandSink: commands, style: style, beep: beep,
-            onFocusResult: { sessionId, incarnation, requestId, accepted in
-                focus.applyResult(sessionId: sessionId, runtimeIncarnationId: incarnation, requestId: requestId, accepted: accepted)
-            },
-        )
+        live = LiveTerminals(runtime: runtime, commands: commands, style: style, beep: beep)
     }
 
     public func reset() {
-        for session in entries {
-            focus.releaseSession(sessionId: session.id)
-        }
         live.reconcile(with: [])
         entries = []
         dosiCanvases = []
@@ -78,10 +69,8 @@ public final class SessionStore {
         switch event.type {
         case "sessions.snapshot":
             try receiveList(event)
-        case "session.result":
-            settleList(event, fresh: true)
         case "session.file":
-            live.receiveFile(event)
+            try live.receiveFile(event)
         case let type where type.hasPrefix("document."):
             links.receive(event)
         default:
@@ -91,8 +80,7 @@ public final class SessionStore {
 
     private func receiveList(_ event: RuntimeEvent) throws {
         var received: [RuntimeSession] = try event.value("sessions")
-        let incarnations = Dictionary(received.lazy.map { ($0.id, $0.incarnationId) }, uniquingKeysWith: { first, _ in first })
-        guard incarnations.count == received.count else {
+        guard Set(received.map(\.id)).count == received.count else {
             throw RuntimeError.invalidResponse(String(localized: "Kodosi got a session list it cannot read."))
         }
         if let arrangement {
@@ -105,9 +93,6 @@ public final class SessionStore {
         let before = entries
         entries = received
         observe()
-        for old in before where incarnations[old.id] != old.incarnationId {
-            focus.releaseSession(sessionId: old.id)
-        }
         live.reconcile(with: received)
         settled(before)
     }
@@ -127,9 +112,16 @@ public final class SessionStore {
     }
 
     public func list() {
-        let request = UUIDv7.generate()
+        let request = UUID()
         listing = request
-        commands.perform("session.list", ["requestId": .string(request)])
+        commands.request("session.list") { [weak self] result in
+            guard let self, listing == request else { return }
+            listing = nil
+            listed = true
+            guard case .success = result else { return }
+            fresh = true
+            refreshed()
+        }
     }
 
     public func refresh() async {
@@ -137,22 +129,12 @@ public final class SessionStore {
     }
 
     public func stale() {
+        listing = nil
         fresh = false
     }
 
-    func absorb(error event: RuntimeEvent) {
-        settleList(event, fresh: false)
-    }
-
-    private func settleList(_ event: RuntimeEvent, fresh: Bool) {
-        guard let listing, event.string("requestId") == listing else { return }
-        self.listing = nil
-        listed = true
-        self.fresh = self.fresh || fresh
-    }
-
     public func start(_ session: SessionStart) async throws -> String? {
-        try await commands.request("session.create", session.fields).string("sessionId")
+        try await commands.request("session.create", session.json).string("sessionId")
     }
 
     public func open(_ id: String) async throws {
@@ -171,28 +153,21 @@ public final class SessionStore {
         let before = entries.map(\.id).filter(Set(ids).contains)
         arrangement = ids
         entries = entries.arranging(ids)
-        Task {
-            do {
-                _ = try await commands.request("session.arrange", ["sessionIds": .array(ids.map(JSONValue.string))])
-            } catch {
-                failed(error)
-                if arrangement == ids {
-                    entries = entries.arranging(before)
-                }
-            }
-            if arrangement == ids {
-                arrangement = nil
+        commands.request("session.arrange", ["sessionIds": .strings(ids)]) { [weak self] result in
+            guard let self, arrangement == ids else { return }
+            arrangement = nil
+            if case let .failure(error) = result {
+                entries = entries.arranging(before)
+                commands.report(error)
             }
         }
     }
 
     public func markUnread(_ session: RuntimeSession, _ unread: Bool) {
-        attempt { [commands] in
-            _ = try await commands.request("session.unread", ["sessionId": .string(session.id), "unread": .bool(unread)])
-        }
+        commands.perform("session.unread", ["sessionId": .string(session.id), "unread": .bool(unread)])
     }
 
-    public func mutate(_ operation: String, session target: RuntimeSession, fields: [String: JSONValue] = [:]) async throws {
+    public func mutate(_ operation: String, session target: RuntimeSession, fields: JSONValue = [:]) async throws {
         try await commands.mutate(operation, session: target, current: session(target.id), fields: fields)
     }
 
@@ -230,18 +205,8 @@ public final class SessionStore {
         act("session.leave", on: session)
     }
 
-    private func act(_ operation: String, on session: RuntimeSession, fields: [String: JSONValue] = [:]) {
-        attempt { [weak self] in try await self?.mutate(operation, session: session, fields: fields) }
-    }
-
-    private func attempt(_ work: @escaping @MainActor () async throws -> Void) {
-        Task { [failed] in
-            do {
-                try await work()
-            } catch {
-                failed(error)
-            }
-        }
+    private func act(_ operation: String, on session: RuntimeSession, fields: JSONValue = [:]) {
+        commands.attempt { [weak self] in try await self?.mutate(operation, session: session, fields: fields) }
     }
 }
 

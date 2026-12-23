@@ -38,6 +38,42 @@ struct ChatDockActivity: View {
     }
 }
 
+/// A line above a message box that opens on a list.
+struct DockFold<Title: View, Rows: View>: View {
+    @Environment(\.theme) private var theme
+    let symbol: KodosiIcon
+    var hint = Text(verbatim: "")
+    let identifier: String
+    @Binding var open: Bool
+    @ContentBuilder let title: Title
+    @ContentBuilder let rows: () -> Rows
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Button { open.toggle() } label: {
+                HStack(spacing: 7) {
+                    Image(icon: symbol).font(mac: 10, ios: .caption, weight: .semibold).foregroundStyle(theme.colors.inkMuted)
+                    title.appTextStyle(.footnote).foregroundStyle(theme.colors.inkMuted).lineLimit(1)
+                    Spacer(minLength: 0)
+                    FoldChevron(open: open)
+                }
+                .controlHeight(22).touchTarget(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help(hint)
+            .accessibilityValue(open ? Text("Expanded", bundle: .module) : Text("Collapsed", bundle: .module))
+            .accessibilityHint(hint)
+            .accessibilityIdentifier(identifier)
+            if open {
+                rows().padding(.leading, 2).padding(.bottom, 5).transition(AnyTransition.unfold)
+            }
+        }
+        .padding(.horizontal, 10).padding(.vertical, 2)
+        .background { BezelBackground(shape: RoundedRectangle(cornerRadius: 13, style: .continuous), fill: theme.colors.raised, bezel: .quiet) }
+        .animation(theme.motion.snappy, value: open)
+    }
+}
+
 private struct ChatHelpers: View {
     @Environment(\.theme) private var theme
     let helpers: [ChatHelper]
@@ -46,38 +82,21 @@ private struct ChatHelpers: View {
     @Binding var saying: Set<String>
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Button { open.toggle() } label: {
-                HStack(spacing: 7) {
-                    Image(icon: .agents).font(mac: 10, ios: .caption, weight: .semibold).foregroundStyle(theme.colors.inkMuted)
-                    Text("\(helpers.count) helpers work", bundle: .module).appTextStyle(.footnote).foregroundStyle(theme.colors.inkMuted)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    Image(icon: .disclosure).font(mac: 8, ios: .caption2, weight: .bold)
-                        .rotationEffect(.degrees(open ? 90 : 0)).foregroundStyle(theme.colors.inkFaint)
-                }
-                .controlHeight(22).touchTarget(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .help(open ? Text("Hide the helpers", bundle: .module) : Text("Show the helpers", bundle: .module))
-            .accessibilityHint(open ? Text("Hide the helpers", bundle: .module) : Text("Show the helpers", bundle: .module))
-            .accessibilityIdentifier("chat.helpers")
-            if open {
-                VStack(alignment: .leading, spacing: 8) {
-                    ForEach(helpers) { helper in
-                        ChatHelperLine(helper: helper, agent: agent, says: saying.contains(helper.id)) {
-                            if saying.remove(helper.id) == nil {
-                                saying.insert(helper.id)
-                            }
+        DockFold(symbol: .agents, hint: open ? Text("Hide the helpers", bundle: .module) : Text("Show the helpers", bundle: .module),
+                 identifier: "chat.helpers", open: $open)
+        {
+            Text("\(helpers.count) helpers work", bundle: .module)
+        } rows: {
+            VStack(alignment: .leading, spacing: 8) {
+                ForEach(helpers) { helper in
+                    ChatHelperLine(helper: helper, agent: agent, says: saying.contains(helper.id)) {
+                        if saying.remove(helper.id) == nil {
+                            saying.insert(helper.id)
                         }
                     }
                 }
-                .padding(.leading, 2).padding(.bottom, 6)
-                .transition(AnyTransition.unfold)
             }
         }
-        .padding(.horizontal, 10).padding(.vertical, 2)
-        .background { BezelBackground(shape: RoundedRectangle(cornerRadius: 13, style: .continuous), fill: theme.colors.raised, bezel: .quiet) }
-        .animation(theme.motion.snappy, value: open)
         .animation(theme.motion.snappy, value: saying)
     }
 }

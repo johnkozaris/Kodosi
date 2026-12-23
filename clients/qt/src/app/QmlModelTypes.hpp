@@ -6,9 +6,11 @@
 #include "canvas/CanvasWeb.hpp"
 #include "presentation/AccountModel.hpp"
 #include "presentation/AgentLauncherModel.hpp"
+#include "presentation/Agents.hpp"
 #include "presentation/AppearanceModel.hpp"
 #include "presentation/BrowserSettingsModel.hpp"
 #include "presentation/CanvasDocuments.hpp"
+#include "presentation/CanvasFiles.hpp"
 #include "presentation/CanvasModel.hpp"
 #include "presentation/chat/ChatProse.hpp"
 #include "presentation/ConversationHistoryModel.hpp"
@@ -24,7 +26,7 @@
 #include "presentation/ScreenSharingModel.hpp"
 #include "presentation/SessionActionsModel.hpp"
 #include "presentation/SessionCatalogModel.hpp"
-#include "presentation/chat/SessionChat.hpp"
+#include "presentation/chat/SessionChats.hpp"
 #include "presentation/SessionTilingLayoutModel.hpp"
 #include "presentation/SharingModel.hpp"
 #include "presentation/ShortcutsModel.hpp"
@@ -72,6 +74,7 @@ KODOSI_PROVIDED(kodosi::DesktopTray, Tray)
 KODOSI_PROVIDED(kodosi::ApplicationLifecycleModel, ApplicationLifecycle)
 KODOSI_PROVIDED(kodosi::TerminalSurfaceController, TerminalSurfaces)
 KODOSI_PROVIDED(kodosi::CanvasModel, Canvas)
+KODOSI_PROVIDED(kodosi::CanvasFiles, CanvasFiles)
 KODOSI_PROVIDED(kodosi::BrowserSettingsModel, BrowserSettings)
 KODOSI_PROVIDED(kodosi::ScreenSharingModel, ScreenSharing)
 KODOSI_PROVIDED(kodosi::CanvasDocuments, CanvasDocuments)
@@ -114,6 +117,19 @@ struct ScreenVideoForeign {
     QML_NAMED_ELEMENT(ScreenVideo)
 };
 
+struct AgentsForeign {
+    Q_GADGET
+    QML_FOREIGN(kodosi::Agents)
+    QML_NAMED_ELEMENT(Agents)
+    QML_SINGLETON
+};
+
+struct TerminalSettingsForeign {
+    Q_GADGET
+    QML_FOREIGN(kodosi::TerminalSettings)
+    QML_VALUE_TYPE(terminalSettings)
+};
+
 struct TerminalViewForeign {
     Q_GADGET
     QML_FOREIGN(kodosi::TerminalView)
@@ -130,6 +146,13 @@ struct KeyedListModelForeign {
     Q_GADGET
     QML_FOREIGN(kodosi::KeyedListModel)
     QML_NAMED_ELEMENT(KeyedList)
+};
+
+struct LaunchDraftForeign {
+    Q_GADGET
+    QML_FOREIGN(kodosi::LaunchDraft)
+    QML_NAMED_ELEMENT(LaunchDraft)
+    QML_UNCREATABLE("The launcher has one draft.")
 };
 
 struct DraftAttachmentsForeign {

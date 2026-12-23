@@ -82,18 +82,6 @@ Flickable {
         next[key] = next[key] !== true
         return next
     }
-    function syncPill(): void {
-        if (!pillTarget || collapsed) {
-            pill.visible = false
-            return
-        }
-        const origin = pillTarget.mapToItem(content, 0, 0)
-        pill.x = content.x + origin.x
-        pill.y = content.y + origin.y
-        pill.width = pillTarget.width
-        pill.height = pillTarget.height
-        pill.visible = true
-    }
     function claimPill(item: Item, selected: bool): void {
         if (selected)
             pillTarget = item
@@ -101,21 +89,17 @@ Flickable {
             pillTarget = null
     }
 
-    onPillTargetChanged: Qt.callLater(syncPill)
-    onGroupsChanged: Qt.callLater(syncPill)
-    onProjectsChanged: Qt.callLater(syncPill)
-    onProjectsFoldedChanged: Qt.callLater(syncPill)
-    onInvitationsChanged: Qt.callLater(syncPill)
-    onCollapsedChanged: Qt.callLater(syncPill)
-
     contentHeight: content.implicitHeight + 16
     clip: true
     boundsBehavior: Flickable.StopAtBounds
     ScrollBar.vertical: KScrollBar {}
 
     SelectionPill {
-        id: pill
-        visible: false
+        x: content.x
+        y: content.y + Place.within(root.pillTarget, content).y
+        width: content.width
+        height: root.pillTarget?.height ?? 0
+        visible: !!root.pillTarget && !root.collapsed
         radius: KodosiTheme.radiusMd
         fill: KodosiTheme.raised
 
@@ -129,13 +113,9 @@ Flickable {
         width: root.width - 16
         spacing: 2
 
-        onImplicitHeightChanged: Qt.callLater(root.syncPill)
-        onWidthChanged: Qt.callLater(root.syncPill)
-
         SidebarSection {
             title: qsTr("Projects")
             addName: qsTr("New project")
-            identifier: "sidebar.projects"
             interactive: root.projectsFoldable
             foldable: root.projectsFoldable
             folded: root.projectsFolded
@@ -199,14 +179,12 @@ Flickable {
                 }
             }
         }
-        PlainLabel {
+        Caption {
             width: parent.width
             leftPadding: 10
             visible: !root.projectsFolded && Models.Projects.catalogTruncated
             text: qsTr("Some projects are not shown.")
-            color: KodosiTheme.inkFaint
-            font.pixelSize: KodosiTheme.fontCaption
-            wrapMode: Text.WordWrap
+            wraps: true
         }
         Item { width: 1; height: 14 }
         Repeater {
@@ -224,7 +202,6 @@ Flickable {
 
                 width: content.width
                 height: folderColumn.implicitHeight
-                onYChanged: Qt.callLater(root.syncPill)
 
                 Column {
                     id: folderColumn
@@ -238,7 +215,6 @@ Flickable {
                         visible: active
                         sourceComponent: SidebarSection {
                             title: folder.unreads ? qsTr("Unreads") : qsTr("Sessions")
-                            identifier: folder.unreads ? "sidebar.unreads" : "sidebar.terminals"
                             interactive: !folder.unreads
                             onClicked: Models.DesktopState.activeView = Models.DesktopState.Sessions
                         }
@@ -272,7 +248,6 @@ Flickable {
                         height: 24
                         visible: folder.group.folder === true && !folder.computerFolded
                         underlined: true
-                        objectName: "sidebar.folder." + folder.group.key
                         Accessible.name: folder.group.host ? qsTr("%1 on %2").arg(folderLabel.text, folder.group.host) : folderLabel.text
                         contentItem: RowLayout {
                             spacing: 6
@@ -283,16 +258,14 @@ Flickable {
                                 solid: true
                                 color: KodosiTheme.inkFaint
                             }
-                            PlainLabel {
+                            Caption {
                                 id: folderLabel
                                 Layout.fillWidth: true
                                 Layout.maximumWidth: Math.ceil(implicitWidth)
                                 Layout.minimumWidth: Math.min(implicitWidth, 40)
                                 text: folder.group.name || ""
                                 color: folderHeader.hovered ? KodosiTheme.inkMuted : KodosiTheme.inkFaint
-                                font.pixelSize: KodosiTheme.fontCaption
                                 font.weight: Font.Medium
-                                elide: Text.ElideRight
                             }
                             FoldTriangle { size: KodosiTheme.scaled(8); open: !folder.folded }
                             Item { Layout.fillWidth: true }
@@ -308,7 +281,6 @@ Flickable {
                                 visible: folder.group.repository === true
                                     && (folderHover.hovered || (branchPopover.visible && branchPopover.directory === folder.group.directory))
                                 open: branchPopover.visible && branchPopover.directory === folder.group.directory
-                                objectName: "sidebar.folder.branch." + folder.group.key
                                 Accessible.name: qsTr("New session on a new branch in %1").arg(folder.group.name)
                                 tip: branchPopover.visible ? "" : qsTr("New session on a new branch")
                                 onClicked: branchPopover.openAt(branchButton, folder.group.directory)
@@ -320,9 +292,8 @@ Flickable {
                                 size: 20
                                 glyph: "add"
                                 visible: folder.group.canStart === true && folderHover.hovered
-                                objectName: "sidebar.folder.new." + folder.group.key
                                 Accessible.name: agent.length > 0
-                                    ? qsTr("New %1 in %2").arg(Models.DesktopSettings.agentLabel(agent), folder.group.name)
+                                    ? qsTr("New %1 in %2").arg(Models.Agents.label(agent), folder.group.name)
                                     : qsTr("New session in %1").arg(folder.group.name)
                                 onClicked: Models.SessionActions.createInFolder(folder.group.key)
                             }
@@ -332,7 +303,6 @@ Flickable {
                                 glyph: "close"
                                 destructive: true
                                 visible: folder.group.offline === true && folderHover.hovered
-                                objectName: "sidebar.folder.close." + folder.group.key
                                 Accessible.name: qsTr("Close sessions")
                                 onClicked: closeDialog.askOffline((folder.group.sessions || []).map(session => session.id), folder.group.host || "")
                             }
@@ -388,7 +358,6 @@ Flickable {
                         height: rowColumn.height
                         visible: rowRepeater.count > 0
                         keys: ["application/x-kodosi-sidebar-session"]
-                        onYChanged: Qt.callLater(root.syncPill)
                         onEntered: drag => {
                             const sessionId = rows.dragged(drag)
                             drag.accepted = sessionId.length > 0
@@ -413,7 +382,7 @@ Flickable {
                                 if (folder.group.pinned)
                                     Models.DesktopState.arrangePins(ids)
                                 else
-                                    Models.SessionActions.arrange(ids)
+                                    Models.Sessions.arrange(ids)
                                 if (focused)
                                     Qt.callLater(() => rowRepeater.itemAt(rows.shown.findIndex(session => session.id === focused))?.forceActiveFocus())
                             }
@@ -449,8 +418,6 @@ Flickable {
                                     onHoldsPillChanged: root.claimPill(row, holdsPill)
                                     Component.onCompleted: root.claimPill(row, holdsPill)
                                     Component.onDestruction: root.claimPill(row, false)
-                                    onYChanged: Qt.callLater(root.syncPill)
-                                    onHeightChanged: Qt.callLater(root.syncPill)
 
                                     onClicked: Models.SessionActions.activate(sessionId)
                                     onDoubleClicked: {
@@ -552,7 +519,6 @@ Flickable {
 
         UnreadMenuItem {
             unread: Models.Projects.unreadProjects.indexOf(projectMenu.projectId) >= 0
-            objectName: "sidebar.project.unread"
             onTriggered: Models.Projects.markUnread(projectMenu.projectId, !unread)
         }
     }
@@ -566,12 +532,10 @@ Flickable {
         KMenuItem {
             text: Models.DesktopState.pinnedSessionIds.indexOf(terminalMenu.sessionId) >= 0 ? qsTr("Unpin") : qsTr("Pin")
             iconName: "pin"
-            objectName: "sidebar.terminal.pin"
             onTriggered: Models.DesktopState.togglePin(terminalMenu.sessionId)
         }
         UnreadMenuItem {
             unread: Models.Sessions.unseen.indexOf(terminalMenu.sessionId) >= 0
-            objectName: "sidebar.terminal.unread"
             onTriggered: Models.SessionActions.markUnread(terminalMenu.sessionId, !unread)
         }
         KMenuItem { text: qsTr("Rename"); iconName: "edit"; enabled: terminalMenu.session.isOwner === true; onTriggered: root.renamingId = terminalMenu.sessionId }

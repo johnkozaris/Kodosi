@@ -5,12 +5,12 @@ include_guard = "KODOSI_RUNTIME_H"
 documentation = false
 after_includes = """
 #if defined(__ANDROID__) || defined(__ENVIRONMENT_IPHONE_OS_VERSION_MIN_REQUIRED__)
-#define KODOSI_VIEWER_TALK
+#define KODOSI_PHONE
 #endif
 """
 
 [defines]
-"feature = talk" = "KODOSI_VIEWER_TALK"
+"feature = phone" = "KODOSI_PHONE"
 "target_os = android" = "__ANDROID__"
 "target_os = linux" = "__linux__"
 "target_os = windows" = "_WIN32"

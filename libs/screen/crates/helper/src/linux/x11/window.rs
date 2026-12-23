@@ -319,3 +319,17 @@ pub(super) fn focused(x: &RustConnection, target: WindowId) -> bool {
     }
     false
 }
+
+pub(super) fn pointed(x: &RustConnection, target: WindowId) -> bool {
+    let Ok(window) = Window::try_from(target.native) else {
+        return false;
+    };
+    let size = x.get_geometry(window).ok().and_then(|c| c.reply().ok());
+    let pointer = x.query_pointer(window).ok().and_then(|c| c.reply().ok());
+    // The person at the computer comes first where nothing says otherwise.
+    size.zip(pointer).is_none_or(|(size, at)| {
+        at.same_screen
+            && (0..i32::from(size.width)).contains(&i32::from(at.win_x))
+            && (0..i32::from(size.height)).contains(&i32::from(at.win_y))
+    })
+}

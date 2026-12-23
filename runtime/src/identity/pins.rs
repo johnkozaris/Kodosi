@@ -11,6 +11,7 @@ use uuid::Uuid;
 use super::{
     device_cert::{DeviceCertificate, verify_certificate},
     signed_device_list::{SignedDeviceList, verify_signed_device_list},
+    storage::kept,
     wire_codec::{
         MAX_DEVICE_CERTIFICATE_BODY_LEN, MAX_SIGNED_DEVICE_LIST_BODY_LEN, ML_DSA_65_SIGNATURE_LEN,
     },
@@ -111,6 +112,16 @@ struct StoredPins {
     pins: BTreeMap<String, Pin>,
 }
 
+impl Default for StoredPins {
+    fn default() -> Self {
+        Self {
+            version: 1,
+            pins: BTreeMap::new(),
+        }
+    }
+}
+
+#[derive(Default)]
 pub(crate) struct Pins {
     path: PathBuf,
     pins: BTreeMap<String, Pin>,
@@ -118,20 +129,10 @@ pub(crate) struct Pins {
 
 impl Pins {
     pub(crate) fn load(path: PathBuf) -> Result<Self> {
-        let pins = match std::fs::read(&path) {
-            Ok(bytes) => {
-                if bytes.len() > 16 * 1024 * 1024 {
-                    return Err(invalid("Saved device trust exceeds its limit."));
-                }
-                let stored: StoredPins = serde_json::from_slice(&bytes)?;
-                if stored.version != 1 {
-                    return Err(invalid("Saved device trust uses an unsupported format."));
-                }
-                stored.pins
-            }
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => BTreeMap::new(),
-            Err(e) => return Err(e.into()),
-        };
+        let StoredPins { version, pins } = kept(&path, 16 * 1024 * 1024)?;
+        if version != 1 {
+            return Err(invalid("Saved device trust uses an unsupported format."));
+        }
         Ok(Self { path, pins })
     }
 
@@ -211,10 +212,7 @@ impl Pins {
         at_ms: u64,
         previous: Option<(&IdentityBundle, u64)>,
     ) -> Result<VerifiedIdentity> {
-        let mut history = Self {
-            path: PathBuf::new(),
-            pins: BTreeMap::new(),
-        };
+        let mut history = Self::default();
         if let Some((older, at)) = previous {
             history.verify_current(older, Anchor::Root(root), at, true, false)?;
         }
@@ -228,11 +226,7 @@ impl Pins {
         root: &Root,
         at_ms: u64,
     ) -> Result<VerifiedIdentity> {
-        let mut history = Self {
-            path: PathBuf::new(),
-            pins: BTreeMap::new(),
-        };
-        history.verify_current(bundle, Anchor::Root(root), at_ms, true, false)
+        Self::default().verify_current(bundle, Anchor::Root(root), at_ms, true, false)
     }
 
     pub(crate) fn without_time(bundle: &IdentityBundle, root: &Root) -> Result<VerifiedIdentity> {
@@ -305,7 +299,7 @@ impl Pins {
             }
         }
         if list.issued_at_ms > now_ms.saturating_add(5 * 60_000)
-            || (!allow_expired && list.expires_at_ms.is_some_and(|expiry| expiry <= now_ms))
+            || (!allow_expired && list.has_ended(now_ms))
         {
             return Err(untrusted("The signed device list is no longer current."));
         }
@@ -512,7 +506,7 @@ fn validate_bootstrap_chain(
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 pub(crate) fn decode(value: &str, limit: usize) -> Result<Vec<u8>> {
     if value.len() > limit.div_ceil(3).saturating_mul(4) {

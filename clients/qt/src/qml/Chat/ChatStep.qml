@@ -21,14 +21,11 @@ Column {
     spacing: 4
 
     KKey {
-        id: line
-
         width: root.width
         implicitHeight: KodosiTheme.scaled(24)
         tip: root.step.target || ""
         focusInk: root.look.accentStrong
         activeFocusOnTab: root.step.opens === true
-        objectName: "chat.step." + root.step.id
         Accessible.role: root.step.opens ? Accessible.Button : Accessible.StaticText
         Accessible.name: [root.step.words, sign.label || stateWords.text].filter(Boolean).join(", ")
         onClicked: {
@@ -71,13 +68,12 @@ Column {
                     font: root.step.mono ? Qt.font({ family: "monospace", pixelSize: KodosiTheme.fontCaption }) : Qt.font({ family: KodosiTheme.fontFamily, pixelSize: KodosiTheme.fontFootnote })
                     elide: Text.ElideMiddle
                 }
-                PlainLabel {
+                Caption {
                     id: stateWords
                     anchors.verticalCenter: parent.verticalCenter
                     visible: text.length > 0 && !sign.mark
                     text: root.step.state === "denied" ? qsTr("denied") : root.step.state === "stopped" ? qsTr("stopped") : ""
                     color: root.look.inkFaint
-                    font.pixelSize: KodosiTheme.fontCaption
                 }
                 Rectangle {
                     id: failDot
@@ -136,10 +132,9 @@ Column {
                         name: "sync"
                         color: root.look.inkFaint
                     }
-                    PlainLabel {
+                    Caption {
                         text: qsTr("in the background")
                         color: root.look.inkFaint
-                        font.pixelSize: KodosiTheme.fontCaption
                     }
                 }
             }
@@ -167,11 +162,10 @@ Column {
                             ToolTip.delay: Tip.delay
 
                             HoverHandler { id: changeHover }
-                            PlainLabel {
+                            Caption {
                                 text: fileBlock.modelData.name || ""
                                 color: root.look.inkMuted
                                 font.family: "monospace"
-                                font.pixelSize: KodosiTheme.fontCaption
                             }
                             ChangeCount {
                                 added: fileBlock.modelData.added ?? 0
@@ -211,15 +205,14 @@ Column {
                 bottomPadding: 6
                 spacing: 4
 
-                PlainLabel {
+                Caption {
                     width: parent.width
                     text: [root.detail.server, root.detail.tool].filter(Boolean).join(" / ")
                         + (root.detail.duration ? "  " + root.detail.duration
                             : root.detail.ms == null ? "" : "  " + qsTr("%1 ms").arg(root.detail.ms))
                     color: root.look.ink
                     font.family: "monospace"
-                    font.pixelSize: KodosiTheme.fontCaption
-                    wrapMode: Text.Wrap
+                    wraps: true
                 }
                 Repeater {
                     model: [{ label: qsTr("Input"), words: root.detail.input, danger: false },
@@ -233,10 +226,9 @@ Column {
                         width: parent.width
                         spacing: 3
 
-                        PlainLabel {
+                        Caption {
                             text: field.modelData.label
                             color: field.modelData.danger ? root.look.danger : root.look.inkMuted
-                            font.pixelSize: KodosiTheme.fontCaption
                         }
                         Loader {
                             width: parent.width
@@ -248,7 +240,7 @@ Column {
                                     text: field.modelData.words
                                     color: root.look.danger
                                     font.pixelSize: KodosiTheme.fontFootnote
-                                    selectionColor: root.look.accent
+                                    look: root.look
                                 }
                             }
                             Component {
@@ -287,16 +279,15 @@ Column {
                             text: pair.modelData.question
                             color: root.look.inkMuted
                             font.pixelSize: KodosiTheme.fontFootnote
-                            selectionColor: root.look.accent
+                            look: root.look
                         }
                         KReadOnlyText {
                             width: parent.width
                             visible: text.length > 0
                             text: pair.modelData.answer
-                            color: root.look.ink
                             font.pixelSize: KodosiTheme.fontFootnote
                             font.weight: Font.DemiBold
-                            selectionColor: root.look.accent
+                            look: root.look
                         }
                     }
                 }
@@ -305,22 +296,11 @@ Column {
         Component {
             id: plan
 
-            Item {
-                implicitHeight: planProse.implicitHeight + 30
+            Column {
+                bottomPadding: 6
 
-                Raised {
+                ChatPlan {
                     width: parent.width
-                    height: parent.height - 6
-                    radius: KodosiTheme.radiusLg
-                    look: root.look
-                    fill: root.look.raised
-                }
-                AgentProse {
-                    id: planProse
-
-                    x: 12
-                    y: 12
-                    width: parent.width - 24
                     blocks: root.detail.blocks || []
                     look: root.look
                     onLinkActivated: link => root.linkActivated(link)
@@ -338,17 +318,15 @@ Column {
                     visible: root.detail.steps > 0 || !(root.detail.children || []).length
                     spacing: 6
 
-                    PlainLabel {
+                    Footnote {
                         visible: text.length > 0
                         text: root.detail.name || ""
                         color: root.look.ink
-                        font.pixelSize: KodosiTheme.fontFootnote
                         font.weight: Font.DemiBold
                     }
-                    PlainLabel {
+                    Caption {
                         text: qsTr("%n steps", "", root.detail.steps ?? 0)
                         color: root.look.inkFaint
-                        font.pixelSize: KodosiTheme.fontCaption
                     }
                 }
                 Row {
@@ -363,27 +341,18 @@ Column {
                         name: root.detail.doingIcon || "tools"
                         color: root.look.inkFaint
                     }
-                    PlainLabel {
+                    Caption {
                         width: parent.width - 21
                         text: root.detail.doing || ""
                         color: root.look.inkMuted
                         font.family: "monospace"
-                        font.pixelSize: KodosiTheme.fontCaption
                         elide: Text.ElideMiddle
                     }
                 }
-                Text {
+                HelperWords {
                     width: parent.width
-                    visible: (root.detail.said || "").length > 0
-                    text: Prose.styled(root.detail.said || "", root.look)
-                    textFormat: Text.RichText
-                    wrapMode: Text.Wrap
-                    maximumLineCount: 6
-                    elide: Text.ElideRight
-                    color: root.look.inkMuted
-                    linkColor: root.look.accentStrong
-                    font.family: KodosiTheme.fontFamily
-                    font.pixelSize: KodosiTheme.fontFootnote
+                    said: root.detail.said || ""
+                    look: root.look
                     onLinkActivated: link => root.linkActivated(link)
                 }
                 Repeater {
@@ -396,15 +365,14 @@ Column {
                         width: parent.width
                         spacing: 2
 
-                        PlainLabel {
+                        Footnote {
                             width: parent.width
                             text: [child.modelData.name || child.modelData.id, child.modelData.model,
                                 ({ preparing: qsTr("Preparing"), asking: qsTr("Needs your answer"), running: qsTr("Running"),
                                     done: qsTr("Done"), failed: qsTr("Failed"), denied: qsTr("denied"),
                                     stopped: qsTr("stopped") })[child.modelData.state]].filter(Boolean).join("  ")
                             color: root.look.ink
-                            font.pixelSize: KodosiTheme.fontFootnote
-                            wrapMode: Text.Wrap
+                            wraps: true
                         }
                         KReadOnlyText {
                             width: parent.width
@@ -412,7 +380,7 @@ Column {
                             text: child.modelData.text || ""
                             color: root.look.inkMuted
                             font.pixelSize: KodosiTheme.fontCaption
-                            selectionColor: root.look.accent
+                            look: root.look
                         }
                     }
                 }

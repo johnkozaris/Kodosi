@@ -30,7 +30,73 @@ final class SelectedWords {
     }
 }
 
-#if os(iOS)
+#if os(macOS)
+    struct SelectableTextSheet: View {
+        let text: String
+        let quote: ((String) -> Void)?
+        @Environment(\.dismiss) private var dismiss
+        @State private var selected = SelectedWords()
+
+        var body: some View {
+            VStack(alignment: .leading, spacing: 10) {
+                Text("Quote selection", bundle: .module).appTextStyle(.headline)
+                QuoteSelection(text: text, selected: selected)
+                HStack {
+                    Spacer()
+                    Button { dismiss() } label: { Text("Cancel", bundle: .module) }
+                        .keyboardShortcut(.cancelAction)
+                    Button {
+                        let words = selected.isEmpty ? text : selected.words
+                        if !words.isEmpty { quote?(words) }
+                        dismiss()
+                    } label: {
+                        Text(selected.isEmpty ? "Quote message" : "Quote selection", bundle: .module)
+                    }
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(quote == nil)
+                }
+            }
+            .padding(16).frame(minWidth: 350, idealWidth: 460, minHeight: 230, idealHeight: 330)
+        }
+    }
+
+    private struct QuoteSelection: NSViewRepresentable {
+        let text: String
+        let selected: SelectedWords
+
+        final class Coordinator: NSObject, NSTextViewDelegate {
+            let selected: SelectedWords
+            init(_ selected: SelectedWords) {
+                self.selected = selected
+            }
+
+            func textViewDidChangeSelection(_ notification: Notification) {
+                guard let view = notification.object as? NSTextView else { return }
+                selected.update(view.textStorage, range: view.selectedRange())
+            }
+        }
+
+        func makeCoordinator() -> Coordinator {
+            Coordinator(selected)
+        }
+
+        func makeNSView(context: Context) -> NSScrollView {
+            let scroll = NSTextView.scrollableTextView()
+            guard let view = scroll.documentView as? NSTextView else { return scroll }
+            view.isEditable = false
+            view.isSelectable = true
+            view.isRichText = false
+            view.font = .preferredFont(forTextStyle: .body)
+            view.textContainerInset = NSSize(width: 8, height: 8)
+            view.string = text
+            view.delegate = context.coordinator
+            view.setAccessibilityIdentifier("chat.quote.selection")
+            return scroll
+        }
+
+        func updateNSView(_: NSScrollView, context _: Context) {}
+    }
+#else
     public struct SelectableTextSheet: View {
         @Environment(\.theme) private var theme
         @Environment(\.dismiss) private var dismiss
@@ -47,34 +113,19 @@ final class SelectedWords {
         }
 
         public var body: some View {
-            NavigationStack {
-                SelectableText(text: text, selection: selection, open: open)
-                    .padding(.horizontal, 16)
-                    .background(theme.colors.surface)
-                    .navigationTitle(Text("Select text", bundle: .module))
-                    .navigationBarTitleDisplayMode(.inline)
-                    .toolbar {
-                        ToolbarItem(placement: .cancellationAction) {
-                            IconButton(title: "Done", bundle: .module, symbol: .close, identifier: "text.select.done", size: 32) {
-                                dismiss()
-                            }
-                        }
-                        .sharedBackgroundVisibility(.hidden)
-                        if let quote {
-                            ToolbarItem(placement: .confirmationAction) {
-                                Button {
-                                    let words = selection.words
-                                    if !words.isEmpty { quote(words) }
-                                    dismiss()
-                                } label: { Text("Quote selection", bundle: .module) }
-                                    .disabled(selection.isEmpty)
-                            }
-                        }
+            SelectableText(text: text, selection: selection, open: open)
+                .padding(.horizontal, 16)
+                .sheetPage(Text("Select text", bundle: .module), detents: [.medium, .large], leave: .close("text.select.done")) {
+                    if let quote {
+                        Button {
+                            let words = selection.words
+                            if !words.isEmpty { quote(words) }
+                            dismiss()
+                        } label: { Text("Quote selection", bundle: .module) }
+                            .disabled(selection.isEmpty)
                     }
-            }
-            .presentationDetents([.medium, .large])
-            .kodosiSheet()
-            .onDisappear { afterDismiss?() }
+                }
+                .onDisappear { afterDismiss?() }
         }
 
         private func open(_ url: URL) {

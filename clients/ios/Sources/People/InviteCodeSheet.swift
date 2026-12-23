@@ -5,58 +5,34 @@ import SwiftUI
 struct InviteCodeSheet: View {
     @Environment(AppModel.self) private var model
     @Environment(\.theme) private var theme
-    @Environment(\.dismiss) private var dismiss
 
     private var people: PeopleStore {
         model.people
     }
 
     var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(spacing: 22) {
-                    card
-                        .arrive()
-                    Text("Your friend scans this code with their camera to add you.")
-                        .appTextStyle(.callout)
-                        .foregroundStyle(theme.colors.inkMuted)
-                        .multilineTextAlignment(.center)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .arrive(delay: 0.04)
-                    if let invite = people.ownInvite {
-                        ShareLink(item: invite, preview: SharePreview(Text("My Kodosi invite"))) {
-                            Label("Share my invite", icon: .share)
-                                .frame(maxWidth: .infinity)
-                        }
-                        .buttonStyle(.kodosi(.secondary, size: .large))
-                        .accessibilityIdentifier("people.invite.share")
-                        .transition(.opacity)
-                    }
+        VStack(spacing: 22) {
+            card
+                .arrive()
+            Text("Your friend scans this code with their camera to add you.")
+                .appTextStyle(.callout)
+                .foregroundStyle(theme.colors.inkMuted)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+                .arrive(delay: 0.04)
+            if let invite = people.ownInvite {
+                ShareLink(item: invite, preview: SharePreview(Text("My Kodosi invite"))) {
+                    Label("Share my invite", icon: .share)
+                        .frame(maxWidth: .infinity)
                 }
-                .frame(maxWidth: 400)
-                .frame(maxWidth: .infinity)
-                .padding(.horizontal, 24)
-                .padding(.vertical, 16)
-                .animation(theme.motion.soft, value: people.ownInviteCode)
-            }
-            .scrollBounceBehavior(.basedOnSize)
-            .background(theme.colors.surface)
-            .navigationTitle("Your invite")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    IconButton(title: "Close", symbol: .close, identifier: "people.invite.close", size: 32) { dismiss() }
-                }
-                .sharedBackgroundVisibility(.hidden)
+                .buttonStyle(.kodosi(.secondary, size: .large))
+                .accessibilityIdentifier("people.invite.share")
+                .transition(.opacity)
             }
         }
-        .presentationDetents([.large])
-        .kodosiSheet()
-        .task {
-            if people.ownInvite == nil {
-                people.requestInvite()
-            }
-        }
+        .animation(theme.motion.soft, value: people.ownInviteCode)
+        .sheetPage(Text("Your invite"), width: 400, leave: .close("people.invite.close"))
+        .task { people.loadInvite() }
     }
 
     private var card: some View {
@@ -71,7 +47,7 @@ struct InviteCodeSheet: View {
             } else if people.fetchingInvite {
                 Spinner(size: 18)
             } else {
-                Button("Try again") { people.requestInvite() }
+                Button("Try again") { people.loadInvite() }
                     .buttonStyle(.kodosi(.secondary))
                     .accessibilityIdentifier("people.invite.retry")
             }

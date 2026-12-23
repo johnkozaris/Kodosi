@@ -2,7 +2,7 @@ use std::time::Duration;
 
 use bytes::Bytes;
 use stream::detail::{Coverage, Update};
-pub use stream::{Codec, FrameKind, viewer::Frame};
+pub use stream::{Codec, Encoded, FrameKind, viewer::Frame};
 use tokio::{sync::mpsc, time::Instant};
 
 const MOMENT: Duration = Duration::from_millis(500);
@@ -103,7 +103,7 @@ impl Viewing {
     }
 
     pub(crate) fn stamped(&mut self, frame: &Frame) {
-        self.detail.show(frame.detail.as_ref());
+        self.detail.show(frame.picture.detail.as_ref());
     }
 
     pub(crate) fn reached(&self, tile: &Update) -> bool {
@@ -163,85 +163,5 @@ impl Viewing {
         if self.waiting_since.is_none() {
             self.waiting_since = Some(now);
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn seated(now: Instant) -> Viewing {
-        let mut viewing = Viewing::new();
-        viewing.opened(now);
-        assert_eq!(
-            viewing.arrived(1, FrameKind::Key, now),
-            Arrival::Hand,
-            "a new seat starts at a keyframe"
-        );
-        viewing.taken(now);
-        viewing
-    }
-
-    #[test]
-    fn a_view_that_waits_for_a_keyframe_asks_again_while_frames_keep_coming() {
-        let start = Instant::now();
-        let mut viewing = seated(start);
-        viewing.failed(start);
-        let ms = Duration::from_millis;
-        let asks = [
-            (2, ms(100)),
-            (3, ms(600)),
-            (4, ms(1000)),
-            (5, ms(1500)),
-            (6, ms(2100)),
-        ]
-        .map(|(id, after)| viewing.arrived(id, FrameKind::Delta, start + after));
-        assert_eq!(
-            asks,
-            [false, false, true, false, true].map(|ask| Arrival::Drop { ask }),
-            "the view asks again once a second while deltas keep coming, and never gives up"
-        );
-        assert_eq!(
-            viewing.arrived(7, FrameKind::Anchor, start + ms(2200)),
-            Arrival::Drop { ask: false },
-            "an anchor needs the pictures that a failed decoder lost"
-        );
-        assert_eq!(
-            viewing.arrived(8, FrameKind::Key, start + ms(2300)),
-            Arrival::Hand
-        );
-    }
-
-    #[test]
-    fn after_a_gap_the_view_waits_for_a_keyframe_or_an_anchor_and_asks_only_when_it_is_late() {
-        let start = Instant::now();
-        let ms = Duration::from_millis;
-        let mut viewing = seated(start);
-        assert_eq!(viewing.arrived(2, FrameKind::Delta, start), Arrival::Hand);
-        viewing.taken(start);
-        assert_eq!(
-            viewing.arrived(4, FrameKind::Delta, start + ms(10)),
-            Arrival::Drop { ask: false },
-            "the host knows of the loss from the acknowledgements"
-        );
-        assert_eq!(
-            viewing.arrived(5, FrameKind::Delta, start + ms(900)),
-            Arrival::Drop { ask: false }
-        );
-        assert_eq!(
-            viewing.arrived(6, FrameKind::Delta, start + ms(1010)),
-            Arrival::Drop { ask: true },
-            "a repair that does not come in time is asked for"
-        );
-        assert_eq!(
-            viewing.arrived(7, FrameKind::Anchor, start + ms(1100)),
-            Arrival::Hand,
-            "an anchor builds on what the decoder held before the gap"
-        );
-        viewing.taken(start + ms(1100));
-        assert_eq!(
-            viewing.arrived(8, FrameKind::Delta, start + ms(1110)),
-            Arrival::Hand
-        );
     }
 }

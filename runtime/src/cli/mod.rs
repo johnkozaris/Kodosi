@@ -7,11 +7,13 @@ use std::{
 };
 
 use clap::{CommandFactory as _, Parser as _};
-use serde_json::{Value, json};
+use serde_json::json;
 use uuid::Uuid;
 
 use crate::{Config, Error, HostKind, Result};
 
+mod account;
+mod agents;
 mod antigravity;
 mod arguments;
 mod canvas;
@@ -29,10 +31,9 @@ mod sessions;
 mod terminal;
 
 use arguments::{
-    Action, AgentAction, Arguments, AuthAction, DeviceAction, DosiAction, FriendAction, HostAction,
-    ProviderAction, SkillTopic,
+    Action, Arguments, AuthAction, DeviceAction, DosiAction, FriendAction, HostAction, SkillTopic,
 };
-use link::{Cli, path};
+use link::Cli;
 
 fn this_session() -> Option<String> {
     std::env::var("KODOSI_SESSION_ID")
@@ -238,31 +239,36 @@ async fn dispatch(args: Arguments) -> Result<u8> {
     }
     refuse_for_dosi(&args.command)?;
     let mut cli = Cli::connect(&config.data_root, json).await?;
-    sessions::list(&args.command, &mut cli).await;
+    sessions::refresh(&args.command, &mut cli).await;
     match args.command {
         Action::Desktop(action) => return desktop::run(action, &mut cli).await,
-        Action::Show { things } => return canvas::show(&things, &mut cli).await,
-        Action::Browser { arguments } => return canvas::browse(&arguments, &mut cli).await,
-        Action::Doc { arguments } => return canvas::document(&arguments, &mut cli).await,
+        Action::Show { things } => {
+            return canvas::use_here(canvas::show(&things)?, &mut cli).await;
+        }
+        Action::Browser { arguments } => {
+            let command = json!({"type":"canvas.browser","arguments":arguments});
+            return canvas::use_here(command, &mut cli).await;
+        }
+        Action::Doc { arguments } => {
+            let command = json!({"type":"canvas.document","arguments":arguments});
+            return canvas::use_here(command, &mut cli).await;
+        }
         Action::Session(arguments::SessionAction::Wait {
             session,
             until,
             timeout,
         }) => return sessions::wait(&mut cli, &session, &until, timeout).await,
         Action::Session(action) => sessions::run(action, &mut cli, &config.data_root).await,
-        Action::Status => cli.show_status(render::status),
+        Action::Status => cli.show_status(sessions::status),
         Action::Canvas { action } => canvas::run(action, &mut cli).await,
         Action::Project(arguments) => projects::run(arguments, &mut cli).await,
         Action::Dosi(action) => dosi::run(action, &mut cli).await,
         Action::Devices(action) => devices::run(action, &mut cli).await,
-        Action::Friends(action) => cli.run(friends::command(action)).await,
-        Action::Meeting(action) => {
-            let command = meeting::command(action, &cli.context)?;
-            cli.run(command).await
-        }
-        Action::Agent(action) => cli.run(agent_command(action)?).await,
-        Action::Auth(action) => cli.run(auth_command(&action)).await,
-        Action::Provider(action) => cli.run(provider_command(action)?).await,
+        Action::Friends(action) => friends::run(action, &mut cli).await,
+        Action::Meeting(action) => meeting::run(action, &mut cli).await,
+        Action::Agent(action) => agents::run(action, &mut cli).await,
+        Action::Auth(action) => account::run(&action, &mut cli).await,
+        Action::Provider(action) => agents::conversations(action, &mut cli).await,
         Action::Skill { .. } | Action::Acp { .. } | Action::Host { .. } => {
             Err(Error::Invalid("unexpected command".into()))
         }
@@ -328,64 +334,6 @@ const fn guarded(action: &Action) -> bool {
     )
 }
 
-fn agent_command(action: AgentAction) -> Result<Value> {
-    Ok(match action {
-        AgentAction::List => json!({"type":"provider.agents"}),
-        AgentAction::Models { agent } => {
-            json!({"type":"provider.agentModels","agent":agent_name(&agent)?,"ask":true})
-        }
-        AgentAction::Usage => json!({"type":"provider.usage"}),
-    })
-}
-
-fn agent_name(agent: &str) -> Result<&'static str> {
-    crate::agents::Agent::named(agent)
-        .map(crate::agents::Agent::name)
-        .ok_or_else(|| {
-            Error::Invalid(format!(
-                "Kodosi knows these agents: {}.",
-                crate::agents::Agent::ALL
-                    .map(crate::agents::Agent::name)
-                    .join(", ")
-            ))
-        })
-}
-
-fn auth_command(action: &AuthAction) -> Value {
-    json!({"type":match action {
-        AuthAction::Login => "auth.login.start",
-        AuthAction::Logout => "auth.logout",
-        AuthAction::DeleteAccount => "auth.deleteAccount",
-    }})
-}
-
-fn provider_command(action: ProviderAction) -> Result<Value> {
-    Ok(match action {
-        ProviderAction::Inspect {
-            provider,
-            directory,
-        } => {
-            let directory = directory.as_deref().map(path).transpose()?;
-            json!({"type":"provider.inspect","provider":provider,"workingDirectory":directory})
-        }
-        ProviderAction::History {
-            provider,
-            directory,
-            cursor,
-        } => {
-            json!({"type":"provider.discoverConversations","cursor":cursor,"provider":provider,"workingDirectory":path(&directory)?})
-        }
-        ProviderAction::Read {
-            provider,
-            conversation,
-            directory,
-            before_byte,
-        } => {
-            json!({"type":"provider.readConversation","beforeByte":before_byte,"provider":provider,"nativeConversationId":conversation,"workingDirectory":path(&directory)?})
-        }
-    })
-}
-
 fn output(value: &impl serde::Serialize, json: bool, text: &str) -> Result<()> {
     if json {
         print_json(value)
@@ -409,4 +357,25 @@ fn print_json(value: &impl serde::Serialize) -> Result<()> {
 }
 
 #[cfg(test)]
-mod tests;
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dosi_can_inspect_devices_but_cannot_approve_one_or_change_identity() {
+        let permitted = |command: &str| {
+            let args = Arguments::try_parse_from(command.split_whitespace()).unwrap();
+            !guarded(&args.command)
+        };
+        assert!(permitted("kodosi --json devices list"));
+        for command in [
+            "kodosi devices approve 1234",
+            "kodosi devices recover",
+            "kodosi devices reset",
+            "kodosi friends trust robin",
+            "kodosi friends verify robin invite",
+            "kodosi auth delete-account",
+        ] {
+            assert!(!permitted(command), "{command}");
+        }
+    }
+}

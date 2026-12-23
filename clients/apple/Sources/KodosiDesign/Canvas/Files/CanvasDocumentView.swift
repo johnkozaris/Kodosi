@@ -23,14 +23,7 @@ struct CanvasDocumentView: View {
         ZStack {
             if let page {
                 if let failure = page.failure {
-                    SessionStateCard(
-                        symbol: .warning,
-                        title: String(localized: "This did not load", bundle: .module),
-                        message: failure,
-                        working: false,
-                    ) {
-                        Button { page.retry() } label: { Text("Try again", bundle: .module) }.buttonStyle(.kodosi(.secondary))
-                    }
+                    CanvasFailure(message: failure, retry: page.retry)
                 } else {
                     WebView(page.page)
                         .webViewLinkPreviews(.disabled)

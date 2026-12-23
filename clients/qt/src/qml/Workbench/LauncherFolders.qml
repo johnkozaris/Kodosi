@@ -66,7 +66,7 @@ Item {
         const rows = []
         const recent = places.recent || Models.Sessions.sessions.filter(session => session.kind === "local")
             .map(session => session.workingDirectory || "")
-        for (const path of [directory, Models.DesktopSettings.effectiveWorkingDirectory].concat(recent)) {
+        for (const path of [directory, Models.DesktopSettings.workingDirectory].concat(recent)) {
             const key = pathKey(path)
             if (path && !seen.has(key)) {
                 seen.add(key)
@@ -141,7 +141,6 @@ Item {
                 variant: KButton.Ghost
                 iconName: "chevron-left"
                 compact: true
-                objectName: "launcher.folder.recents"
                 onClicked: root.launcher.closeFolders()
             }
             PlainLabel {
@@ -156,20 +155,17 @@ Item {
                 color: KodosiTheme.inkMuted
                 size: KodosiTheme.scaled(15)
             }
-            PlainLabel {
+            Footnote {
                 text: root.computerName
                 elide: Text.ElideMiddle
-                font.pixelSize: KodosiTheme.fontFootnote
-                color: KodosiTheme.inkMuted
             }
         }
         Rectangle { visible: root.remote; Layout.fillWidth: true; implicitHeight: 1; color: KodosiTheme.hairline }
         PlainLabel {
             visible: root.remote && text.length > 0
-            Layout.fillWidth: true
             Layout.margins: 12
             text: root.launcher.folderError
-            wrapMode: Text.Wrap
+            wraps: true
             color: KodosiTheme.danger
         }
         RowLayout {
@@ -196,12 +192,11 @@ Item {
                     font.weight: Font.DemiBold
                     elide: Text.ElideMiddle
                 }
-                PlainLabel {
+                Caption {
                     Layout.fillWidth: true
                     text: root.shown(root.listing.path || "")
                     visible: text !== root.folderName(root.listing.path || "")
                     font.family: "monospace"
-                    font.pixelSize: KodosiTheme.fontCaption
                     color: KodosiTheme.inkMuted
                     elide: Text.ElideMiddle
                 }
@@ -213,7 +208,6 @@ Item {
                 compact: true
                 iconName: "arrow-up"
                 text: root.listing.path === root.listing.home ? root.listing.parent || "" : root.folderName(root.listing.parent || "")
-                objectName: "launcher.folder.up"
                 Accessible.name: qsTr("Parent folder") + ", " + root.shown(root.listing.parent || "")
                 tip: root.listing.parent || ""
                 onClicked: root.up()
@@ -239,8 +233,6 @@ Item {
             subfolders: root.browsing
             initialHighlight: root.previousChild
             rows: root.browsing ? root.listing.folders.map(name => ({ id: name, title: name })) : root.recentRows()
-            objectName: root.browsing ? "launcher.list.browse" : "launcher.list.folder"
-            Accessible.id: objectName
             onPicked: id => {
                 if (root.launcher.openingFolder)
                     return
@@ -265,7 +257,6 @@ Item {
                 variant: root.browsing ? KButton.Primary : KButton.Secondary
                 working: root.launcher.openingFolder
                 enabled: !working && (!root.remote || !!root.places.home || !!root.launcher.folderError)
-                objectName: root.browsing ? "launcher.folder.use" : "launcher.folder.choose"
                 tip: root.browsing ? root.listing.path || "" : ""
                 onClicked: root.confirm()
             }

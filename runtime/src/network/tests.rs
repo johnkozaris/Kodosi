@@ -1,21 +1,14 @@
+use serde_json::Value;
+
 use super::*;
 
-/// Tests read what goes to the apps by its fields.
-impl std::ops::Index<&str> for NetworkEvent {
-    type Output = Value;
-
-    fn index(&self, field: &str) -> &Value {
-        static NOTHING: Value = Value::Null;
+impl NetworkEvent {
+    /// What the apps hear of it.
+    pub(crate) fn told(&self) -> Value {
         match self {
-            Self::App(event) => &event[field],
-            _ => &NOTHING,
+            Self::App(event) => serde_json::to_value(event).unwrap(),
+            _ => Value::Null,
         }
-    }
-}
-
-impl PartialEq<Value> for NetworkEvent {
-    fn eq(&self, other: &Value) -> bool {
-        matches!(self, Self::App(event) if event == other)
     }
 }
 

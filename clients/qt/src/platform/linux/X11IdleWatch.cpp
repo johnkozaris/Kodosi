@@ -12,6 +12,8 @@
 #include <X11/Xlib.h>
 #include <X11/extensions/sync.h>
 
+using namespace Qt::StringLiterals;
+
 namespace kodosi {
 namespace {
 
@@ -90,7 +92,7 @@ private:
 std::unique_ptr<IdleWatch> x11IdleWatch(IdleWatch::Quiet quiet)
 {
     // Under XWayland, the X server only observes input directed at X11 windows.
-    if (QGuiApplication::platformName() != QStringLiteral("xcb") || qEnvironmentVariableIsSet("WAYLAND_DISPLAY"))
+    if (QGuiApplication::platformName() != "xcb"_L1 || qEnvironmentVariableIsSet("WAYLAND_DISPLAY"))
         return nullptr;
     auto* x11 = qGuiApp->nativeInterface<QNativeInterface::QX11Application>();
     auto* display = x11 ? x11->display() : nullptr;

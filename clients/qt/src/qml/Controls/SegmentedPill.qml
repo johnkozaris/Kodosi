@@ -18,7 +18,6 @@ Item {
     property bool symbolic: false
     property real radius: height / 2
     property Look look: KodosiTheme.look
-    property string identifier: "segment"
     readonly property int currentIndex: {
         for (let index = 0; index < options.length; ++index) {
             if (options[index].value === currentValue)
@@ -73,7 +72,6 @@ Item {
                 required property int index
                 readonly property bool selected: root.currentIndex === index
 
-                objectName: root.identifier + "." + modelData.value
                 Accessible.name: modelData.label
                 Accessible.description: modelData.count > 0 ? String(modelData.count) : ""
                 Accessible.role: Accessible.PageTab

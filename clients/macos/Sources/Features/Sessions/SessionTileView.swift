@@ -32,14 +32,11 @@ struct SessionTileView: View, Equatable {
     let isFocused: Bool
     var projectEmbedded = false
     @State private var surfaceId = UUID()
-    @State private var confirmingClose = false
-    @State private var choosingOffline = false
+    @State private var askingToClose = false
     @State private var isClosing = false
     @State private var finding = false
     @State private var hover = TileHover()
     @State private var lit = false
-    @State private var joined: AvatarStack.Person?
-    @State private var joinCount = 0
     @State private var renaming = false
     @State private var inTitleBar = false
 
@@ -70,7 +67,7 @@ struct SessionTileView: View, Equatable {
                 session: session, isFocused: isFocused, projectEmbedded: projectEmbedded, inTitleBar: inTitleBar,
                 hover: hover, lit: lit, viewers: viewers, fill: headerFill, isClosing: isClosing,
                 renaming: $renaming, find: showsChat && !session.showsChatProgress ? { finding.toggle() } : nil,
-                select: select, close: askToClose,
+                select: select, close: { askingToClose = true },
             )
             .background {
                 if !joinsCanvas {
@@ -88,12 +85,7 @@ struct SessionTileView: View, Equatable {
                      fill: showsChat ? theme.colors.chat : nil)
         .dosiTouch(deps.dosiTouches[session.id] ?? DosiTouch(), radius: radius)
         .overlay(alignment: .topTrailing) {
-            if let joined {
-                JoinCard(person: joined)
-                    .padding(.top, 44).padding(.trailing, 12)
-                    .transition(.opacity.combined(with: .offset(y: -8)).combined(with: .scale(scale: 0.96, anchor: .topTrailing)))
-                    .allowsHitTesting(false)
-            }
+            JoinCard(joined: session.joined, viewers: viewers).padding(.top, 44).padding(.trailing, 12)
         }
         .onHover { inside in withAnimation(theme.motion.hover) { hover.inside = inside } }
         .onChange(of: isSelected) { _, selected in
@@ -106,91 +98,31 @@ struct SessionTileView: View, Equatable {
                 canvasPlace.hide()
             }
         }
-        .onChange(of: deps.workbench.closeRequest) { _, id in
-            guard id == session.id,
-                  projectEmbedded ? deps.workbench.section == .projects : deps.workbench.section == .sessions
-            else { return }
-            deps.workbench.closeRequest = nil
-            askToClose()
-        }
-        .onChange(of: deps.workbench.findRequest) { _, target in
-            guard target == .session(session.id),
-                  projectEmbedded ? deps.workbench.section == .projects : deps.workbench.section == .sessions
-            else { return }
-            deps.workbench.findRequest = nil
-            if showsChat, !session.showsChatProgress { finding.toggle() }
+        .onChange(of: deps.workbench.request) { _, request in
+            guard deps.workbench.section == (projectEmbedded ? .projects : .sessions) else { return }
+            switch request {
+            case .close(session.id): askingToClose = true
+            case .find(.session(session.id)): if showsChat, !session.showsChatProgress { finding.toggle() }
+            default: return
+            }
+            deps.workbench.request = nil
         }
         .onAppear {
             lit = isSelected
         }
-        .onChange(of: viewers.map(\.id)) { old, new in
-            guard let added = new.first(where: { !old.contains($0) }), let person = viewers.first(where: { $0.id == added }) else { return }
-            withAnimation(theme.motion.spring) { joined = person }
-            joinCount += 1
-        }
-        .task(id: joinCount) {
-            guard joinCount > 0 else { return }
-            try? await Task.sleep(for: .seconds(3.6))
-            guard !Task.isCancelled else { return }
-            withAnimation(theme.motion.soft) { joined = nil }
-        }
-        .onDisappear {
-            deps.sessions.focus.release(surfaceId: surfaceId)
-            deps.sessions.focus.registerRevoker(surfaceId: surfaceId, revoker: nil)
-        }
-        .confirmationDialog("Close \(session.name)?", isPresented: $confirmingClose, titleVisibility: .visible) {
-            Button("Close", role: .destructive) { closeSession() }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("Its programs stop.")
-        }
-        .offlineChoice($choosingOffline, for: [session])
+        .onDisappear { deps.sessions.live[session.id]?.unfocus(by: surfaceId) }
+        .asksToClose(session, $askingToClose, close: closeSession)
     }
 
     @ContentBuilder
     private var terminal: some View {
-        if !session.isConnected, session.unreachable(online: deps.account.online) {
-            SessionStateCard(
-                symbol: .offline, title: String(localized: "Offline"),
-                message: String(localized: "The session opens when the connection is back."), working: false,
-            ) {
-                Button("Try again") { deps.account.retryConnection() }
-                    .buttonStyle(.kodosi(.primary))
-                    .accessibilityIdentifier("\(AccessibilityIdentifier.stageSession(session.id)).unreachable.retry")
-            }
-        } else if !session.isConnected {
-            let away = session.status == .offline && session.connectionState != .blocked
-            let power = away ? session.hostDeviceId.flatMap { deps.power.computers[$0] } : nil
-            SessionStateCard(
-                symbol: session.connectionState == .blocked ? .lock : .offline,
-                title: session.statusLabel,
-                message: away ? power?.problem ?? String(localized: "The session opens when its computer is back.") : session.message,
-                working: session.connectionState == .connecting || power?.busy == .waking,
-            ) {
-                if session.connectionState == .offline, !away {
-                    Button("Connect") { deps.activateSession(session.id) }
-                        .buttonStyle(.kodosi(.primary))
-                        .accessibilityIdentifier("\(AccessibilityIdentifier.stageSession(session.id)).connect")
-                } else if session.connectionState == .blocked {
-                    Button("Open devices") { deps.workbench.showAccount() }
-                } else if let power, power.away == .asleep {
-                    if power.checkLocalNetwork == true {
-                        Button("Open System Settings") { Privacy.open(.localNetwork) }
-                            .accessibilityIdentifier("\(AccessibilityIdentifier.stageSession(session.id)).localNetwork")
-                    }
-                    Button(power.canWake ? "Wake" : "Waking…") { deps.power.wake(power.deviceId) }
-                        .buttonStyle(.kodosi(.primary))
-                        .disabled(!power.canWake)
-                        .accessibilityIdentifier("\(AccessibilityIdentifier.stageSession(session.id)).wake")
-                }
-            }
+        if !session.isConnected, let cover = SessionCover.of(session, in: deps) {
+            card(cover)
         } else {
-            let manager = deps.sessions.live
-            let managed = manager.session(for: session.id)
-            let state = manager.renderState(for: session.id)
+            let live = deps.sessions.live.terminal(of: session.id)
             let chatting = showsChat
             ZStack {
-                screen(manager: manager, managed: managed, state: state)
+                screen(live)
                     .opacity(chatting ? 0 : 1).allowsHitTesting(!chatting).accessibilityHidden(chatting)
                     .environment(\.terminalTileVisible, tileVisible && !chatting)
                 if session.showsChatProgress {
@@ -228,7 +160,7 @@ struct SessionTileView: View, Equatable {
 
     private func selectChat() {
         guard chatInteractive else { return }
-        deps.workbench.stopWriting()
+        deps.workbench.keyboard.stopWriting()
         if !projectEmbedded, !isSelected { select() }
         if deps.typeAhead.isHolding {
             let chat = deps.chats.chat(session.id)
@@ -245,19 +177,12 @@ struct SessionTileView: View, Equatable {
         deps.activateSession(id)
     }
 
-    private func screen(manager: TerminalSessionManager, managed: ManagedTerminalSession, state: TerminalRenderState) -> some View {
+    private func screen(_ live: LiveTerminal) -> some View {
         VStack(spacing: 0) {
-            surface(manager: manager, managed: managed, state: state)
-            if let message = manager.inputError(for: session.id) {
-                HStack(spacing: 8) {
-                    Circle().fill(theme.colors.caution).frame(width: 6, height: 6)
-                    Text(message).appTextStyle(.footnote).foregroundStyle(theme.colors.ink)
-                    Spacer()
-                    Button("Dismiss") { manager.clearInputError(for: session.id) }.buttonStyle(.kodosi(.ghost, size: .small))
-                }
-                .padding(.leading, 12).padding(.trailing, 4).frame(height: 34)
-                .raised(Radius.sm, fill: theme.colors.raised)
-                .padding(.top, 5)
+            surface(live)
+            if let message = live.inputError {
+                CautionNote(message: message, identifier: "\(AccessibilityIdentifier.stageSession(session.id)).input") { live.inputError = nil }
+                    .padding(.top, 5)
             }
             let outside = session.programOutside == true && session.kind == .local && !deps.workbench.notedOutside.contains(session.id)
             let programNote = !outside && session.kind == .local && session.face == nil
@@ -268,7 +193,6 @@ struct SessionTileView: View, Equatable {
                     text: Text("\(session.agent.label) started by hand doesn't see Kodosi. Start it from Kodosi next time."),
                     identifier: "\(AccessibilityIdentifier.stageSession(session.id)).outside",
                     lineLimit: 2,
-                    selectable: false,
                 ) {
                     deps.workbench.notedOutside.insert(session.id)
                 }
@@ -278,7 +202,6 @@ struct SessionTileView: View, Equatable {
                     text: Text(verbatim: note),
                     identifier: "\(AccessibilityIdentifier.stageSession(session.id)).note",
                     lineLimit: 3,
-                    selectable: true,
                 ) {
                     deps.workbench.dismissedNotes[session.id] = note
                 }
@@ -287,10 +210,11 @@ struct SessionTileView: View, Equatable {
         }
     }
 
-    private func surface(manager: TerminalSessionManager, managed: ManagedTerminalSession, state: TerminalRenderState) -> some View {
-        ZStack {
+    private func surface(_ live: LiveTerminal) -> some View {
+        let state = live.state
+        return ZStack {
             TerminalSurfaceWrapper(
-                renderer: managed.renderer, sessionId: session.id, sessionName: session.name, token: managed.token,
+                renderer: live.renderer, sessionId: session.id, sessionName: session.name, connection: live.connection,
                 isFocused: isSelected && state == .rendered && !renaming,
                 focusRequest: isSelected ? deps.workbench.keyRequest : 0,
                 allowsInput: session.canControl && state == .rendered,
@@ -301,30 +225,22 @@ struct SessionTileView: View, Equatable {
                 select()
             } onFocusChange: { focused in
                 if focused, session.canControl {
-                    deps.sessions.focus.acquire(
-                        sessionId: session.id, runtimeIncarnationId: session.incarnationId,
-                        subscriptionId: managed.token.subscriptionId,
-                        subscriptionGeneration: managed.token.subscriptionGeneration, surfaceId: surfaceId,
-                    )
-                    deps.typeAhead.deliver(to: session.id, accepts: managed.renderer.acceptsInput(from:))
+                    live.focus(by: surfaceId)
+                    deps.typeAhead.deliver(to: session.id, accepts: live.renderer.acceptsInput(from:))
                 } else {
-                    deps.sessions.focus.release(surfaceId: surfaceId)
+                    live.unfocus(by: surfaceId)
                 }
-            } registerFocusRevoker: { revoker in
-                deps.sessions.focus.registerRevoker(surfaceId: surfaceId, revoker: revoker)
             }
-            .id(managed.token.subscriptionId)
+            .id(live.connection.subscription)
             .accessibilityHidden(state != .rendered)
             switch state {
             case .rendered:
-                if managed.reflow.waiting, stageVisible, tileVisible, !showsChat {
+                if live.reflow.waiting, stageVisible, tileVisible, !showsChat {
                     TerminalPlaceholder()
                 }
             case .connecting: ConnectingCard()
-            case let .closed(message):
-                failure(message: message ?? String(localized: "The session closed."), manager: manager)
-            case let .failed(message):
-                failure(message: message, manager: manager)
+            case let .closed(message): card(.unavailable(message))
+            case let .failed(message): card(.unavailable(message))
             }
         }
         .overlay(alignment: .top) {
@@ -338,7 +254,7 @@ struct SessionTileView: View, Equatable {
             .animation(theme.motion.spring, value: waits)
         }
         .overlay(alignment: .bottomTrailing) {
-            let file = manager.file(for: session.id)
+            let file = live.file
             ZStack {
                 if let file, let computer = session.otherComputer {
                     FileNotice(name: file.name, computer: computer, fraction: file.fraction, arrived: file.arrived)
@@ -352,28 +268,14 @@ struct SessionTileView: View, Equatable {
         }
     }
 
-    private func failure(message: String, manager: TerminalSessionManager) -> some View {
-        SessionStateCard(symbol: .boltOff, title: String(localized: "This session is not available"), message: message, working: false) {
-            Button("Try again") {
-                deps.sessions.focus.releaseSession(sessionId: session.id)
-                manager.retryTerminal(sessionId: session.id)
-            }
-            .buttonStyle(.kodosi(.primary))
-            .accessibilityIdentifier("\(AccessibilityIdentifier.stageSession(session.id)).terminal.retry")
-        }
-        .background(theme.colors.terminal)
+    private func card(_ cover: SessionCover) -> some View {
+        SessionCoverCard(cover, of: session, identifier: AccessibilityIdentifier.stageSession(session.id),
+                         connect: { deps.activateSession(session.id) }, retry: { deps.sessions.live.restart(session.id) },
+                         openSettings: { Privacy.open(.localNetwork) }, openDevices: { deps.workbench.showAccount() })
     }
 
     private func select() {
         deps.workbench.selectSession(session.id)
-    }
-
-    private func askToClose() {
-        if session.hostOffline {
-            choosingOffline = true
-        } else {
-            confirmingClose = true
-        }
     }
 
     private func closeSession() {
@@ -409,7 +311,7 @@ private struct ConnectingCard: View {
     var body: some View {
         ZStack {
             if late {
-                SessionStateCard(symbol: nil, title: String(localized: "Connecting"), message: nil, working: true) { EmptyView() }
+                SessionStateCard(symbol: nil, title: String(localized: "Connecting"), working: true)
                     .accessibilityLabel(Text("Connecting to the session"))
                     .background(theme.colors.terminal)
             } else {
@@ -423,21 +325,42 @@ private struct ConnectingCard: View {
     }
 }
 
+/// Says for a moment that someone came to look at the session.
 private struct JoinCard: View {
+    private static let stays: TimeInterval = 3.6
+
     @Environment(\.theme) private var theme
-    let person: AvatarStack.Person
+    let joined: SessionJoin?
+    let viewers: [AvatarStack.Person]
+    @State private var shown = false
 
     var body: some View {
-        HStack(spacing: 9) {
-            PersonAvatar(name: person.name, key: person.id, size: 26)
-            VStack(alignment: .leading, spacing: 1) {
-                Text("\(person.name) joined").appTextStyle(.subhead).foregroundStyle(theme.colors.ink)
-                Text("Full control").appTextStyle(.caption).foregroundStyle(theme.colors.inkMuted)
+        ZStack {
+            if shown, let person = viewers.first(where: { $0.id == joined?.userId }) {
+                HStack(spacing: 9) {
+                    PersonAvatar(name: person.name, key: person.id, size: 26)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text("\(person.name) joined").appTextStyle(.subhead).foregroundStyle(theme.colors.ink)
+                        Text("Full control").appTextStyle(.caption).foregroundStyle(theme.colors.inkMuted)
+                    }
+                }
+                .padding(.leading, 9).padding(.trailing, 14).frame(height: 44)
+                .raised(Radius.lg, fill: theme.colors.lifted, elevation: .floating)
+                .accessibilityElement(children: .combine)
+                .transition(.opacity.combined(with: .offset(y: -8)).combined(with: .scale(scale: 0.96, anchor: .topTrailing)))
             }
         }
-        .padding(.leading, 9).padding(.trailing, 14).frame(height: 44)
-        .raised(Radius.lg, fill: theme.colors.lifted, elevation: .floating)
-        .accessibilityElement(children: .combine)
+        .allowsHitTesting(false)
+        .task(id: joined) {
+            // The engine of this device sets the time, so one from before the tile appeared has run out.
+            let left = joined.map { min(Self.stays + $0.date.timeIntervalSinceNow, Self.stays) } ?? 0
+            withAnimation(theme.motion.spring) { shown = left > 0 }
+            guard left > 0 else { return }
+            try? await Task.sleep(for: .seconds(left))
+            if !Task.isCancelled {
+                withAnimation(theme.motion.soft) { shown = false }
+            }
+        }
     }
 }
 
@@ -446,17 +369,11 @@ private struct SessionNote: View {
     let text: Text
     let identifier: String
     let lineLimit: Int
-    let selectable: Bool
     let dismiss: () -> Void
 
     var body: some View {
         HStack(spacing: 8) {
-            if selectable {
-                text.appTextStyle(.footnote).foregroundStyle(theme.colors.inkMuted).lineLimit(lineLimit)
-                    .textSelection(.enabled)
-            } else {
-                text.appTextStyle(.footnote).foregroundStyle(theme.colors.inkMuted).lineLimit(lineLimit)
-            }
+            text.appTextStyle(.footnote).foregroundStyle(theme.colors.inkMuted).lineLimit(lineLimit).textSelection(.enabled)
             Spacer(minLength: 4)
             IconButton(title: "Dismiss", symbol: .close, identifier: "\(identifier).dismiss",
                        size: 22, action: dismiss)

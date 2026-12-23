@@ -1,104 +1,37 @@
 #pragma once
 
 #include "presentation/DesktopStateModel.hpp"
+#include "presentation/KeyedListModel.hpp"
 
-#include <QAbstractListModel>
 #include <QHash>
 #include <QRectF>
 #include <QSizeF>
 #include <QStringList>
-#include <QVector>
 
 namespace kodosi {
 
-class SessionTilingLayoutModel final : public QAbstractListModel {
+/// Where each session of the stage stands, and the dividers between them.
+class SessionTilingLayoutModel final : public KeyedListModel {
     Q_OBJECT
-    Q_PROPERTY(
-        qreal viewportWidth
-        READ viewportWidth
-        WRITE setViewportWidth
-        NOTIFY viewportChanged
-        FINAL)
-    Q_PROPERTY(
-        qreal viewportHeight
-        READ viewportHeight
-        WRITE setViewportHeight
-        NOTIFY viewportChanged
-        FINAL)
-    Q_PROPERTY(qreal contentHeight READ contentHeight NOTIFY geometryChanged FINAL)
-    Q_PROPERTY(
-        qreal accessibilityTextScale
-        READ accessibilityTextScale
-        WRITE setAccessibilityTextScale
-        NOTIFY accessibilityTextScaleChanged
-        FINAL)
+    Q_PROPERTY(QSizeF viewport MEMBER m_viewport NOTIFY viewportChanged FINAL)
+    Q_PROPERTY(qreal contentHeight MEMBER m_contentHeight NOTIFY contentHeightChanged FINAL)
 
 public:
-    enum class EntryType {
-        Tile,
-        Divider,
-    };
-    Q_ENUM(EntryType)
+    SessionTilingLayoutModel();
 
-    enum Role {
-        EntryTypeRole = Qt::UserRole + 1,
-        StableIdRole,
-        SessionIdRole,
-        XRole,
-        YRole,
-        WidthRole,
-        HeightRole,
-        VisibleRole,
-        OrientationRole,
-        PercentageRole,
-    };
-    Q_ENUM(Role)
-
-    explicit SessionTilingLayoutModel(QObject* parent = nullptr);
-
-    [[nodiscard]] int rowCount(const QModelIndex& parent = {}) const override;
-    [[nodiscard]] QVariant data(const QModelIndex& index, int role) const override;
-    [[nodiscard]] QHash<int, QByteArray> roleNames() const override;
-
-    [[nodiscard]] qreal viewportWidth() const noexcept { return m_viewportWidth; }
-    [[nodiscard]] qreal viewportHeight() const noexcept { return m_viewportHeight; }
-    [[nodiscard]] qreal contentHeight() const noexcept { return m_contentHeight; }
-    [[nodiscard]] qreal accessibilityTextScale() const noexcept { return m_accessibilityTextScale; }
+    void setStage(const QStringList& sessionIds, const QString& selected, DesktopStateModel::StageLayoutMode mode);
+    /// The size that the terminal of one more session gets.
     [[nodiscard]] QSizeF nextTerminalSize() const;
 
-    void setViewportWidth(qreal width);
-    void setViewportHeight(qreal height);
-    void setStage(QStringList sessionIds, QString selected, DesktopStateModel::StageLayoutMode mode);
-    void setAccessibilityTextScale(qreal scale);
-
     Q_INVOKABLE [[nodiscard]] QString neighbor(const QString& sessionId, const QString& direction) const;
-    Q_INVOKABLE [[nodiscard]] qreal adjustDivider(
-        const QString& stableId,
-        qreal deltaPixels);
+    /// Moves the divider above a row, or the one before a column of it. Gives how far it went.
+    Q_INVOKABLE qreal moveDivider(int row, int column, qreal pixels);
 
 signals:
     void viewportChanged();
-    void accessibilityTextScaleChanged();
-    void geometryChanged();
+    void contentHeightChanged();
 
 private:
-    struct Entry {
-        EntryType type = EntryType::Tile;
-        QString stableId;
-        QString sessionId;
-        qreal x = 0;
-        qreal y = 0;
-        qreal width = 0;
-        qreal height = 0;
-        qreal percentage = 0;
-        Qt::Orientation orientation = Qt::Horizontal;
-        int boundaryRow = -1;
-        int boundaryColumn = -1;
-        bool visible = false;
-
-        bool operator==(const Entry&) const = default;
-    };
-
     struct Grid {
         int count = 0;
         int columns = 0;
@@ -111,29 +44,20 @@ private:
         [[nodiscard]] qreal columnSpace(int row) const;
     };
 
-    Grid m_grid;
-    QVector<Entry> m_entries;
-    QStringList m_stagedSessionIds;
-    QString m_selectedSessionId;
-    QVector<QVector<qreal>> m_columnProportions;
-    QVector<qreal> m_rowProportions;
-    QHash<QString, QRectF> m_lastGridTileGeometry;
-    qreal m_viewportWidth = 0;
-    qreal m_viewportHeight = 0;
+    QSizeF m_viewport;
     qreal m_contentHeight = 0;
-    qreal m_accessibilityTextScale = 1;
-    DesktopStateModel::StageLayoutMode m_layoutMode =
-        DesktopStateModel::StageLayoutMode::Focus;
+    QStringList m_sessions;
+    QString m_selected;
+    DesktopStateModel::StageLayoutMode m_mode = DesktopStateModel::Focus;
+    Grid m_grid;
+    /// How the space is shared out. The parts add up to 1.
+    QList<qreal> m_rows;
+    QList<QList<qreal>> m_columns;
+    /// Where the sessions stand in the grid. A session that is out of sight keeps its size, so its program sees no change.
+    QHash<QString, QRectF> m_tiles;
 
-    [[nodiscard]] qreal minimumTileHeight() const noexcept;
     [[nodiscard]] Grid gridFor(int count) const;
-    void rebuild(bool sessionsChanged = false);
-    void synchronizeEntries(const QVector<Entry>& entries);
-    [[nodiscard]] QVector<Entry> buildEntries();
-    [[nodiscard]] int adaptiveColumnCount(
-        int sessionCount,
-        qreal width,
-        qreal height) const;
+    void rebuild(bool even);
 };
 
 }

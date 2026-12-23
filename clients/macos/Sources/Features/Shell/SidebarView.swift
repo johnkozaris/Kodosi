@@ -385,7 +385,7 @@ struct NotificationOffer: View {
                 _ = try await deps.sessionNotifications.requestAuthorization()
             } catch {
                 dismissed = false
-                deps.show(error)
+                deps.commands.report(error)
             }
         }
     }
@@ -527,21 +527,7 @@ struct AccountCapsule: View {
             .disabled(deps.account.signingIn)
             .accessibilityIdentifier("header.signIn")
         } else {
-            Button { deps.workbench.showAccount() } label: {
-                PersonAvatar(name: deps.account.selfName, size: 24, isSelf: true)
-                    .overlay(alignment: .topTrailing) {
-                        if !deps.account.deviceRequests.isEmpty || deps.account.otherDeviceReset != nil {
-                            StatusSign(form: .hand, size: 9, backing: theme.colors.ground).offset(x: 5, y: -5)
-                                .transition(AnyTransition.pop)
-                        }
-                    }
-                    .animation(theme.motion.snappy, value: deps.account.deviceRequests.isEmpty && deps.account.otherDeviceReset == nil)
-                    .frame(width: 34, height: 34)
-                    .hoverRow()
-            }
-            .buttonStyle(PressScaleStyle())
-            .tip(verbatim: deps.account.selfName).accessibilityLabel(Text("Account"))
-            .accessibilityIdentifier("sidebar.account")
+            SelfKey(size: 24, room: 34, radius: Radius.md)
         }
     }
 }

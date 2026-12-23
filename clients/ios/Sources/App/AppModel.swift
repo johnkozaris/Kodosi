@@ -11,7 +11,6 @@ import UIKit
 
 @Observable
 final class AppModel: AppCore {
-    let notices = NoticeCenter()
     let lock: AppLock
     let visits: SessionVisits
     let dosiTalk: DosiTalk
@@ -63,17 +62,17 @@ final class AppModel: AppCore {
                 if self?.inFront == true { self?.resolveShares() }
             }
         }
-        sessions.settled = { [visits] _ in visits.settle() }
-        dosiTalk.notify = { [notices] message in notices.show(message) }
+        sessions.settled = { [visits, weak self] _ in
+            visits.settle()
+            self?.settleNotifications()
+        }
+        sessions.refreshed = { [weak self] in self?.settleNotifications() }
+        dosiTalk.notify = { [weak self] in self?.show($0) }
         dosiTalk.changed = { [weak self] in self?.reportLifecycle() }
     }
 
     isolated deinit {
         if shareSignal >= 0 { notify_cancel(shareSignal) }
-    }
-
-    override func show(_ message: String) {
-        notices.show(message)
     }
 
     override func start() {
@@ -88,8 +87,10 @@ final class AppModel: AppCore {
     }
 
     override var inFront: Bool {
-        scene == .active && !lock.locked
+        scene == .active && !locked
     }
+
+    override var locked: Bool { lock.locked }
 
     func sceneChanged(to scenePhase: ScenePhase) {
         lock.sceneChanged(to: scenePhase)
@@ -112,6 +113,11 @@ final class AppModel: AppCore {
         }
         guard scenePhase == .active, phase == .ready else { return }
         refresh()
+    }
+
+    /// Takes back the notifications that the list no longer calls for. An old list says nothing about them.
+    private func settleNotifications() {
+        if sessions.fresh { push.settle(sessions.entries) }
     }
 
     private func reportPresence() {
@@ -167,6 +173,32 @@ final class AppModel: AppCore {
         let screen = ProjectScreenState()
         projectScreens[projectId] = screen
         return screen
+    }
+
+    override var lastComputer: String? {
+        get { UserDefaults.standard.string(forKey: "terminals.lastComputer") }
+        set { UserDefaults.standard.set(newValue, forKey: "terminals.lastComputer") }
+    }
+
+    override var preferredPlace: NewSession.Place? {
+        let online = account.computers.map(\.deviceId)
+        return (online.first { $0 == lastComputer } ?? online.first).map(NewSession.Place.computer)
+    }
+
+    override var dosiComputer: DosiComputer? {
+        if let current = dosiTalk.computer {
+            return current
+        }
+        if let dosiDevice {
+            return trustedDosiComputer(dosiDevice)
+        }
+        let computers = dosiComputers
+        return computers.first { $0.device == dosi.snapshot?.last?.device } ?? computers.first
+    }
+
+    override func reachesDosi(on computer: DosiComputer?, withFiles: Bool) -> Bool {
+        guard let computer, !lock.locked, dosiConnected, trustedDosiComputer(computer.device) != nil else { return false }
+        return !withFiles || dosiTakesFiles(on: computer)
     }
 
     func refreshLaunchers() async {
@@ -231,8 +263,6 @@ final class AppModel: AppCore {
             checkDosiTalkAccess()
         case "dosi.snapshot" where !dosiConnected:
             dosiTalk.end()
-        case "sessions.snapshot" where sessions.fresh, "session.result" where sessions.fresh:
-            push.settle(sessions.entries)
         case let type where type.hasPrefix("talk."):
             try dosiTalk.receive(event)
         default:

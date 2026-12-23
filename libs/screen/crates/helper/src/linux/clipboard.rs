@@ -12,10 +12,8 @@ use zbus::{
     message::Type as MessageType, names::MemberName,
 };
 
-use super::{
-    portal::{CLIPBOARD, DESKTOP, DESKTOP_PATH, Desktop, Problem},
-    session::Event,
-};
+use super::portal::{self, CLIPBOARD, DESKTOP, DESKTOP_PATH, Desktop};
+use crate::desktop::Event;
 
 const TEXT: [&str; 5] = [
     "text/plain;charset=utf-8",
@@ -28,8 +26,8 @@ pub(super) const PRIVATE: &str = "x-kde-passwordManagerHint";
 const TRANSFER_LIMIT: Duration = Duration::from_secs(2);
 
 pub(super) struct Clipboard {
-    capture: watch::Sender<Option<u64>>,
-    puts: mpsc::Sender<(String, oneshot::Sender<u64>)>,
+    reading: watch::Sender<Option<u64>>,
+    puts: mpsc::Sender<(String, oneshot::Sender<()>)>,
     task: tokio::task::JoinHandle<()>,
 }
 
@@ -50,32 +48,31 @@ impl Clipboard {
             .await
             .ok()?;
         let (puts, put) = mpsc::channel(1);
-        let (capture, active) = watch::channel(None);
+        let (reading, active) = watch::channel(None);
         let session = Session {
             active,
-            paste: 0,
             bus: desktop.bus().clone(),
             session: OwnedObjectPath::from(desktop.session().to_owned()),
         };
         let task = tokio::spawn(run(session, signals, put, events, presence));
         Some(Self {
-            capture,
+            reading,
             puts,
             task,
         })
     }
 
-    pub(super) fn follow(&self, generation: Option<u64>) {
-        self.capture.send_replace(generation);
+    pub(super) fn follow(&self, reading: Option<u64>) {
+        self.reading.send_replace(reading);
     }
 
-    pub(super) async fn put(&self, text: String) -> Option<u64> {
+    pub(super) async fn put(&self, text: String) -> bool {
         let (reply, result) = oneshot::channel();
-        self.puts.try_send((text, reply)).ok()?;
-        tokio::time::timeout(TRANSFER_LIMIT, result)
-            .await
-            .ok()?
-            .ok()
+        self.puts.try_send((text, reply)).is_ok()
+            && matches!(
+                tokio::time::timeout(TRANSFER_LIMIT, result).await,
+                Ok(Ok(()))
+            )
     }
 }
 
@@ -86,7 +83,6 @@ impl Drop for Clipboard {
 }
 
 struct Session {
-    paste: u64,
     active: watch::Receiver<Option<u64>>,
     bus: zbus::Connection,
     session: OwnedObjectPath,
@@ -100,9 +96,9 @@ struct Owner {
 }
 
 async fn run(
-    mut session: Session,
+    session: Session,
     mut signals: MessageStream,
-    mut puts: mpsc::Receiver<(String, oneshot::Sender<u64>)>,
+    mut puts: mpsc::Receiver<(String, oneshot::Sender<()>)>,
     events: mpsc::UnboundedSender<Event>,
     presence: super::away::Presence,
 ) {
@@ -122,22 +118,15 @@ async fn run(
                 if presence.away().is_some() {
                     return;
                 }
-                let Some(generation) = *session.active.borrow() else { continue };
+                let Some(reading) = *session.active.borrow() else { continue };
                 // A late SetSelection must never offer old data after the caller gave up.
                 let accepted = tokio::select! {
                     biased;
                     () = reply.closed() => false,
                     accepted = session.offer() => accepted,
                 };
-                let paste = session.paste.wrapping_add(1);
-                if accepted && presence.away().is_none()
-                    && *session.active.borrow() == Some(generation) && reply.send(paste).is_ok()
-                {
-                    session.paste = paste;
-                    offered = Some(text);
-                } else {
-                    offered = None;
-                }
+                let current = presence.away().is_none() && *session.active.borrow() == Some(reading);
+                offered = (accepted && current && reply.send(()).is_ok()).then_some(text);
             }
         }
     }
@@ -153,7 +142,7 @@ impl Session {
         let header = signal.header();
         match header.member().map(MemberName::as_str) {
             Some("SelectionOwnerChanged") => {
-                let Some(generation) = *self.active.borrow() else {
+                let Some(reading) = *self.active.borrow() else {
                     return true;
                 };
                 let Ok((path, owner)) = signal.body().deserialize::<(OwnedObjectPath, Owner)>()
@@ -171,15 +160,9 @@ impl Session {
                     .into_iter()
                     .find(|text| kinds.iter().any(|kind| kind == text))
                     && let Some(text) = self.read(kind).await
-                    && *self.active.borrow() == Some(generation)
+                    && *self.active.borrow() == Some(reading)
                 {
-                    return events
-                        .send(Event::Copied {
-                            generation,
-                            paste: self.paste,
-                            text,
-                        })
-                        .is_ok();
+                    return events.send(Event::Copied { reading, text }).is_ok();
                 }
             }
             Some("SelectionTransfer") => {
@@ -245,13 +228,10 @@ impl Session {
             .ok()
     }
 
-    async fn call<B>(&self, method: &'static str, body: &B) -> Result<zbus::Message, Problem>
+    async fn call<B>(&self, method: &str, body: &B) -> zbus::Result<zbus::Message>
     where
-        B: serde::Serialize + DynamicType + Sync,
+        B: serde::Serialize + DynamicType,
     {
-        Ok(self
-            .bus
-            .call_method(Some(DESKTOP), DESKTOP_PATH, Some(CLIPBOARD), method, body)
-            .await?)
+        portal::call(&self.bus, CLIPBOARD, method, body).await
     }
 }

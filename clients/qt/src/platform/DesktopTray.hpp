@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QObject>
+
 #include <memory>
 
 class QAction;
@@ -11,36 +12,31 @@ namespace kodosi {
 
 class DesktopSettings;
 
+/// The icon of the app in the system tray, where the desktop has one.
 class DesktopTray final : public QObject {
     Q_OBJECT
     Q_PROPERTY(bool available READ available CONSTANT FINAL)
-    Q_PROPERTY(bool notesOffered READ notesOffered WRITE setNotesOffered NOTIFY notesOfferedChanged FINAL)
-    Q_PROPERTY(bool controlling READ controlling WRITE setControlling NOTIFY controllingChanged FINAL)
-public:
-    explicit DesktopTray(DesktopSettings& settings, QObject* parent = nullptr);
-    ~DesktopTray() override;
-    DesktopTray(const DesktopTray&) = delete;
-    DesktopTray& operator=(const DesktopTray&) = delete;
+    Q_PROPERTY(bool notesOffered MEMBER m_notesOffered NOTIFY changed FINAL)
+    Q_PROPERTY(bool controlling MEMBER m_controlling NOTIFY changed FINAL)
 
-    [[nodiscard]] bool available() const noexcept { return m_icon != nullptr; }
-    [[nodiscard]] bool notesOffered() const noexcept { return m_notesOffered; }
-    void setNotesOffered(bool value);
-    [[nodiscard]] bool controlling() const noexcept { return m_controlling; }
-    void setControlling(bool value);
+public:
+    explicit DesktopTray(DesktopSettings& settings);
+    ~DesktopTray() override;
+
+    [[nodiscard]] bool available() const { return m_icon != nullptr; }
 
 signals:
     void openRequested();
     void notesRequested();
     void stopControlRequested();
-    void controllingChanged();
     void quitRequested();
-    void notesOfferedChanged();
+    void changed();
 
 private:
     DesktopSettings& m_settings;
     std::unique_ptr<QMenu> m_menu;
     std::unique_ptr<QSystemTrayIcon> m_icon;
-    QAction* m_notesAction = nullptr;
+    QAction* m_notes = nullptr;
     QAction* m_stopControl = nullptr;
     bool m_controlling = false;
     bool m_notesOffered = false;

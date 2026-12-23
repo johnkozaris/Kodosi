@@ -1,262 +1,136 @@
 //! The control of a window as it goes from the agent to a person and back, and how it ends.
 
-use super::*;
+use screen::Catalog;
 
-pub(super) const HANDOFF_FRESH: Duration = Duration::from_secs(3);
+use super::{operate::HANDOFF_FRESH, *};
 
 impl Session {
+    /// Starts the helper for the window and gives the control to the agent, or to the owner who directs it.
     pub(super) async fn begin(
         &self,
         binding: &Binding,
-        generation: u64,
-        cancel: CancellationToken,
+        grant: &Grant,
         refresh: bool,
-        director: Option<Viewer>,
-    ) -> Result<(), &'static str> {
+        director: Option<&Viewer>,
+    ) -> Result<(), Code> {
         binding
-            .fence(generation, None)
+            .fence(grant.generation, None)
             .await
-            .map_err(|_| "target_gone")?;
-        let open = Open {
-            version: VERSION,
-            window: Window {
-                pid: binding.target.pid,
-                id: binding.target.native,
-            },
-            generation: Uuid::now_v7().simple().to_string(),
-            directed: director.is_some(),
-        };
+            .map_err(|_| Code::TargetGone)?;
         let start = async {
             let (stream, app) = local_host::desktop::connect(
                 &self.host.0.root,
                 #[cfg(target_os = "linux")]
-                binding.listing.login.as_deref().ok_or("unsupported")?,
+                binding.listing.login.as_deref().ok_or(Code::Unsupported)?,
             )
             .await
-            .ok_or("unsupported")?;
-            {
-                let mut held = lock(&self.host.0.run);
-                let target = held
-                    .as_mut()
-                    .filter(|r| {
-                        self.same(r) && !cancel.is_cancelled() && r.state.generation == generation
-                    })
-                    .and_then(|r| r.target.as_mut())
-                    .ok_or("refused")?;
-                if target.app.is_some_and(|original| original != app)
-                    || target.process == app
-                    || target.source().is_none()
-                {
-                    return Err("refused");
-                }
-                target.app = Some(app);
-            }
-            let mut client = Client::open(stream, open)
-                .await
-                .map_err(|code| match code {
-                    Failure::Refused => "permission_required",
-                    Failure::TargetGone => "target_gone",
-                    _ => "unsupported",
-                })?;
-            let fresh = if refresh {
-                match client
-                    .call(Operation::Inspect {
-                        find: None,
-                        image: false,
-                    })
-                    .await
-                {
-                    Ok(Outcome::Observed { observation }) => Some(observation),
-                    Ok(Outcome::Failed {
-                        code: Failure::TargetGone,
-                    }) => return Err("target_gone"),
-                    _ => return Err("refused"),
-                }
-            } else {
-                None
+            .ok_or(Code::Unsupported)?;
+            self.during(grant, |run| run.helped_by(app))
+                .filter(|helped| *helped)
+                .ok_or(Code::Refused)?;
+            let window = Open {
+                version: VERSION,
+                window: Window {
+                    pid: binding.target.pid,
+                    id: binding.target.native,
+                },
+                generation: Uuid::now_v7().simple().to_string(),
+                directed: director.is_some(),
             };
-            Ok((client, fresh))
+            let mut client =
+                Client::open(stream, window)
+                    .await
+                    .map_err(|failure| match failure {
+                        Failure::Refused => Code::PermissionRequired,
+                        Failure::TargetGone => Code::TargetGone,
+                        _ => Code::Unsupported,
+                    })?;
+            if !refresh {
+                return Ok((client, None));
+            }
+            match client.call(operate::READ).await {
+                Ok(Outcome::Observed { observation }) => Ok((client, Some(observation))),
+                Ok(Outcome::Failed {
+                    code: Failure::TargetGone,
+                }) => Err(Code::TargetGone),
+                _ => Err(Code::Refused),
+            }
         };
-        let (client, fresh) = tokio::select! {
+        let (client, read) = tokio::select! {
             biased;
-            () = cancel.cancelled() => return Err("refused"),
-            result = timeout(CALL,start) => result.map_err(|_|"unsupported")??,
+            () = grant.ended.cancelled() => return Err(Code::Refused),
+            started = timeout(CALL, start) => started.map_err(|_| Code::Unsupported)??,
         };
         *self.host.0.worker.lock().await = Some(client);
-        let mut held = lock(&self.host.0.run);
-        let run = held
-            .as_mut()
-            .filter(|r| self.same(r) && r.state.generation == generation && !cancel.is_cancelled())
-            .ok_or("refused")?;
-        let source = run
-            .target
-            .as_ref()
-            .and_then(Target::source)
-            .ok_or("target_gone")?;
-        if run.expired() {
-            return Err("target_gone");
-        }
-        if let Some(owner) = director {
-            if !owner.present(&binding.listing.current.borrow().watchers) || self.shared() {
-                return Err("refused");
+        self.during(grant, |run| {
+            let source = run.source().filter(|_| !run.expired());
+            let source = source.ok_or(Code::TargetGone)?;
+            if let Some(owner) = director {
+                if !owner.present(&binding.listing.current.borrow().watchers) || !self.open() {
+                    return Err(Code::Refused);
+                }
+                run.owner = Some(owner.clone());
             }
-            run.state.phase = Phase::Live;
-            run.owner = Some(owner);
-        } else {
-            run.state.phase = Phase::Agent;
-        }
-        if let Some(observation) = fresh {
-            run.remember(&observation, &source);
-            run.handoff = Some((Instant::now(), observation));
-            run.state.activity = Some(Activity::Inspect);
-            run.state.result = Some("observed".into());
-        }
-        run.changed();
-        Ok(())
+            run.state.phase = match director {
+                Some(_) => Phase::Live,
+                None => Phase::Agent,
+            };
+            if let Some(observation) = read {
+                run.remember(&observation, &source);
+                run.hand_off(observation);
+                run.state.activity = Some(Activity::Inspect);
+                run.state.result = Some(Code::Observed);
+            }
+            Ok(())
+        })
+        .unwrap_or(Err(Code::Refused))
     }
 
+    /// Looks after the window until it ends: who looks at it, whether it still is there, and whether the
+    /// owner touched it.
     pub(super) fn monitor(&self, id: &str, binding: &Binding) {
-        let session = self.clone();
-        let id = id.to_owned();
+        let (session, id) = (self.clone(), id.to_owned());
         let mut catalog = binding.listing.current.clone();
-        let (mut interruption, mut physical) = {
-            let current = catalog.borrow_and_update();
-            (current.interruption, current.physical)
-        };
+        let mut before = catalog.borrow_and_update().clone();
         let mut screen = self.host.0.screen.state();
         tokio::spawn(async move {
             let mut tick = tokio::time::interval(Duration::from_secs(1));
             tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
             let mut checked = Instant::now();
             loop {
-                tokio::select! {
-                    result = catalog.changed() => if result.is_err() {
-                        let reason = if catalog.borrow().stopped { "stopped" } else { "target_gone" };
-                        session.stop(Some(&id),reason);
-                        break
-                    },
-                    result = screen.changed() => if result.is_err() { session.stop(Some(&id),"refused"); break },
-                    _ = tick.tick() => {}
-                }
-                let (interrupted, local, obstructed, last_input, watchers, stopped) = {
-                    let current = catalog.borrow_and_update();
-                    (
-                        current.interruption,
-                        current.physical,
-                        current.obstructed,
-                        current.last_input,
-                        current.watchers.clone(),
-                        current.stopped,
-                    )
+                let gone = tokio::select! {
+                    changed = catalog.changed() => changed.is_err().then_some(Code::TargetGone),
+                    changed = screen.changed() => changed.is_err().then_some(Code::Refused),
+                    _ = tick.tick() => None,
                 };
-                if stopped {
-                    session.stop(Some(&id), "stopped");
-                    break;
+                let now = catalog.borrow_and_update().clone();
+                if let Some(reason) = now.stopped.then_some(Code::Stopped).or(gone) {
+                    session.stop(|run| run.id == id, reason);
+                    return;
                 }
-                let touched = local != physical;
-                physical = local;
-                let pause = {
-                    let mut held = lock(&session.host.0.run);
-                    let Some(run) = held.as_mut().filter(|r| {
-                        session.same(r) && r.id == id && r.state.phase != Phase::Stopping
-                    }) else {
-                        break;
-                    };
-                    let Some(target) = &run.target else { break };
-                    let source = target.source();
-                    if run.state.phase == Phase::Human
-                        && let Some(at) = last_input
-                    {
-                        run.active = run.active.max(at.into());
+                let watchable = session.watchable();
+                let looked = session.held(
+                    |run| run.id == id && run.ends.is_none(),
+                    |run| run.look(&now, &before, watchable, &mut checked),
+                );
+                match looked {
+                    None => return,
+                    Some(Looked::Fine) => {}
+                    Some(Looked::Unsure(grant)) => session.check_view(grant),
+                    Some(Looked::Interrupted(grant)) => {
+                        let physical = now.physical != before.physical;
+                        let obstructed = now.obstructed && now.interruption != before.interruption;
+                        session.interrupt(&grant, physical, obstructed).await;
                     }
-                    let watchable = session.watchable();
-                    if run.expired()
-                        || source.is_none()
-                        || run.program == Caller::Peer && !watchable
-                    {
-                        drop(held);
-                        session.stop(
-                            Some(&id),
-                            if source.is_none() {
-                                "target_gone"
-                            } else {
-                                "refused"
-                            },
-                        );
-                        break;
-                    }
-                    if run.presence(&watchers) || run.state.watchable != watchable {
-                        run.state.watchable = watchable;
-                        run.changed();
-                    }
-                    if run
-                        .handoff
-                        .as_ref()
-                        .is_some_and(|(at, _)| at.elapsed() > HANDOFF_FRESH)
-                    {
-                        run.handoff = None;
-                    }
-                    if run
-                        .live_controls
-                        .as_ref()
-                        .is_some_and(live::Proposal::expired)
-                    {
-                        run.live_controls = None;
-                        run.channel.live.clear();
-                    }
-                    if run.geometry.is_some() && source.as_ref().map(geometry) != run.geometry {
-                        run.invalidate();
-                    }
-                    let lost = run.owner.as_ref().is_some_and(|v| {
-                        !v.present(&watchers) || !watchable && matches!(v, Viewer::Remote { .. })
-                    });
-                    if interrupted != interruption
-                        && matches!(run.state.phase, Phase::Human | Phase::Live)
-                        && matches!(run.owner, Some(Viewer::Local))
-                    {
-                        if run.state.phase == Phase::Live {
-                            run.channel.live.clear();
-                            run.clear_view();
-                            run.state.result = Some("interrupted".into());
-                            run.changed();
-                        }
-                        run.active = Instant::now();
-                        interruption = interrupted;
-                    }
-                    let pause = lost || interrupted != interruption;
-                    if !pause
-                        && run.state.phase == Phase::Agent
-                        && !run.inflight
-                        && run.geometry.is_some()
-                    {
-                        let interval = match run.active.elapsed().as_secs() {
-                            0..=10 => 1,
-                            11..=60 => 2,
-                            _ => 5,
-                        };
-                        if checked.max(run.active).elapsed() >= Duration::from_secs(interval) {
-                            checked = Instant::now();
-                            session.check_view(run);
-                        }
-                    }
-                    pause.then_some(run.state.generation)
-                };
-                let newly_obstructed = interrupted != interruption && obstructed;
-                interruption = interrupted;
-                if let Some(epoch) = pause {
-                    session
-                        .interrupt(&id, epoch, touched, newly_obstructed)
-                        .await;
                 }
+                before = now;
             }
         });
     }
 
-    fn check_view(&self, run: &WindowRun) {
+    /// Asks the helper whether the window still shows what the agent read.
+    fn check_view(&self, grant: Grant) {
         let session = self.clone();
-        let id = run.id.clone();
-        let generation = run.state.generation;
-        let cancel = run.cancellation.clone();
         tokio::spawn(async move {
             let Ok(mut worker) = session.host.0.worker.try_lock() else {
                 return;
@@ -264,183 +138,121 @@ impl Session {
             let Some(client) = worker.as_mut() else {
                 return;
             };
-            if cancel.is_cancelled()
-                || !lock(&session.host.0.run).as_ref().is_some_and(|r| {
-                    r.id == id && !r.inflight && r.geometry.is_some() && !r.expired()
-                })
-            {
+            let idle = |run: &mut WindowRun| !run.inflight && run.view.is_some() && !run.expired();
+            if session.during(&grant, idle) != Some(true) {
                 return;
             }
-            let result = tokio::select! {
+            let checked = tokio::select! {
                 biased;
-                () = cancel.cancelled() => return,
-                result = timeout(CALL, client.check()) => result.unwrap_or(Err(Failure::OutcomeUnknown)),
+                () = grant.ended.cancelled() => return,
+                checked = timeout(CALL, client.check()) => checked.unwrap_or(Err(Failure::OutcomeUnknown)),
             };
-            match result {
+            session.during(&grant, |run| match checked {
                 Ok(()) => {}
-                Err(Failure::StaleView) => {
-                    let mut held = lock(&session.host.0.run);
-                    if let Some(run) = held
-                        .as_mut()
-                        .filter(|r| r.id == id && !cancel.is_cancelled() && r.geometry.is_some())
-                    {
-                        run.invalidate();
-                    }
-                }
-                Err(Failure::TargetGone) => session.stop_transition(&id, generation, "target_gone"),
-                Err(_) => session.stop_transition(&id, generation, "outcome_unknown"),
-            }
+                Err(Failure::StaleView) if run.view.is_some() => run.invalidate(),
+                Err(Failure::StaleView) => {}
+                Err(Failure::TargetGone) => drop(run.end(Code::TargetGone)),
+                Err(_) => drop(run.end(Code::OutcomeUnknown)),
+            });
         });
     }
 
-    pub(super) async fn interrupt(&self, id: &str, epoch: u64, physical: bool, obstructed: bool) {
-        if physical {
-            if self.channel.origin.is_some() {
-                // The person at a routed destination has no session UI to hand control back.
-                // Never give that decision to a spectator on the originating computer.
-                self.stop(Some(id), "stopped");
-            } else {
-                let _ = self
-                    .change(id, epoch, Phase::Human, Some(Viewer::Local))
-                    .await;
-            }
-        } else if self.change(id, epoch, Phase::Paused, None).await.is_ok() && obstructed {
-            let mut held = lock(&self.host.0.run);
-            if let Some(run) = held.as_mut().filter(|r| {
-                self.same(r)
-                    && r.id == id
-                    && r.state.phase == Phase::Paused
-                    && r.state.generation == epoch + 1
-            }) {
-                run.state.result = Some("obstructed".into());
-                run.changed();
-            }
+    pub(super) async fn interrupt(&self, grant: &Grant, physical: bool, obstructed: bool) {
+        let (run, generation) = (&grant.run, grant.generation);
+        if physical && self.channel.origin.is_some() {
+            // The person at a routed destination has no session UI to hand control back.
+            // Never give that decision to a spectator on the originating computer.
+            self.stop(|held| held.id == *run, Code::Stopped);
+        } else if physical {
+            let local = Some(Viewer::Local);
+            let _ = self.change(run, generation, Phase::Human, local).await;
+        } else if self
+            .change(run, generation, Phase::Paused, None)
+            .await
+            .is_ok()
+            && obstructed
+        {
+            self.held(
+                |held| held.is(run, generation + 1) && held.state.phase == Phase::Paused,
+                |held| held.state.result = Some(Code::Obstructed),
+            );
         }
     }
 
+    /// Takes the control from whoever has it and gives it to the next one, unless something happened meanwhile.
     pub(super) async fn change(
         &self,
-        id: &str,
-        epoch: u64,
+        run: &str,
+        generation: u64,
         next: Phase,
         viewer: Option<Viewer>,
-    ) -> Result<(), &'static str> {
-        let (binding, generation) = {
-            let mut held = lock(&self.host.0.run);
-            let run = held
-                .as_mut()
-                .filter(|r| self.same(r) && r.id == id && r.state.generation == epoch)
-                .ok_or("stale_view")?;
-            if !Viewer::may_change(run.state.phase, run.owner.as_ref(), next, viewer.as_ref())
-                || run.expired()
-                || self.closed()
-                || self.shared()
-                || next == Phase::Agent && run.program == Caller::Takeover
-                || viewer.as_ref().is_some_and(|v| !v.live())
-            {
-                return Err("refused");
-            }
-            let binding = run.target.as_ref().ok_or("target_gone")?.binding.clone();
-            if matches!(next, Phase::Human | Phase::Live)
-                && let Some(viewer) = &viewer
-                && !viewer.present(&binding.listing.current.borrow().watchers)
-            {
-                return Err("stale_view");
-            }
-            run.retire(Phase::Pausing);
-            if next == Phase::Human {
-                run.owner.clone_from(&viewer);
-            }
-            (binding, run.state.generation)
-        };
-        let abandoned = DropGuard::new((), |()| {
-            self.stop_transition(id, generation, "outcome_unknown");
-        });
-        let _transition = self.host.0.transitions.lock().await;
-        if !self.host.drain().await {
-            self.stop(Some(id), "outcome_unknown");
-            return Err("outcome_unknown");
+    ) -> Result<(), Code> {
+        if !self.open() || viewer.as_ref().is_some_and(|viewer| !viewer.live()) {
+            return Err(Code::Refused);
         }
-        let cancel = {
-            let mut held = lock(&self.host.0.run);
-            let run = held
-                .as_mut()
-                .filter(|r| r.id == id && r.state.generation == generation)
-                .ok_or("refused")?;
-            run.cancellation = CancellationToken::new();
-            run.inflight = false;
-            run.active = Instant::now();
-            run.cancellation.clone()
-        };
+        let given = self.held(
+            |held| held.is(run, generation),
+            |run| run.give_up(next, viewer.as_ref()),
+        );
+        let (binding, grant) = given.ok_or(Code::StaleView)??;
+        let abandoned = self.guard(&grant, Code::OutcomeUnknown);
+        let _transition = self.host.0.transitions.lock().await;
+        // Whoever has the control by now: without certainty about the input, nobody keeps the window.
+        let uncertain = || self.stop(|held| held.id == run, Code::OutcomeUnknown);
+        if !self.host.drain().await {
+            uncertain();
+            return Err(Code::OutcomeUnknown);
+        }
+        self.during(&grant, |_| ()).ok_or(Code::Refused)?;
         if matches!(next, Phase::Agent | Phase::Live) {
-            let result = self
-                .begin(
-                    &binding,
-                    generation,
-                    cancel,
-                    next == Phase::Agent,
-                    if next == Phase::Live { viewer } else { None },
-                )
+            let director = viewer.as_ref().filter(|_| next == Phase::Live);
+            let begun = self
+                .begin(&binding, &grant, next == Phase::Agent, director)
                 .await;
             DropGuard::dismiss(abandoned);
-            if let Err(code) = result {
-                self.stop_transition(id, generation, code);
+            if let Err(reason) = begun {
+                self.during(&grant, |run| run.end(reason));
             }
-            return result;
+            return begun;
         }
         let writer = viewer
             .as_ref()
             .filter(|_| next == Phase::Human)
             .and_then(Viewer::seat);
-        if binding.fence(generation, writer).await.is_err() {
-            self.stop(Some(id), "outcome_unknown");
-            return Err("outcome_unknown");
+        if binding.fence(grant.generation, writer).await.is_err() {
+            uncertain();
+            return Err(Code::OutcomeUnknown);
         }
-        let mut held = lock(&self.host.0.run);
-        let run = held
-            .as_mut()
-            .filter(|r| {
-                r.id == id && !cancel.is_cancelled() && viewer.as_ref().is_none_or(Viewer::live)
-            })
-            .ok_or("refused")?;
-        run.owner = viewer;
-        run.state.phase = next;
-        run.presence(&binding.listing.current.borrow().watchers);
-        run.changed();
+        let live = viewer.as_ref().is_none_or(Viewer::live);
+        let changed = self.during(&grant, |run| {
+            if live {
+                run.owner = viewer;
+                run.state.phase = next;
+                run.watched_by(&binding.listing.current.borrow().watchers);
+            }
+        });
+        changed.filter(|()| live).ok_or(Code::Refused)?;
         DropGuard::dismiss(abandoned);
         Ok(())
     }
+}
 
-    pub(super) fn stop(&self, id: Option<&str>, reason: &'static str) -> Option<CancellationToken> {
-        self.stop_at(id, None, reason)
-    }
-
-    pub(super) fn stop_transition(&self, id: &str, generation: u64, reason: &'static str) {
-        self.stop_at(Some(id), Some(generation), reason);
-    }
-
-    pub(super) fn stop_at(
-        &self,
-        id: Option<&str>,
-        generation: Option<u64>,
-        reason: &'static str,
-    ) -> Option<CancellationToken> {
-        let mut held = lock(&self.host.0.run);
-        let run = held.as_mut().filter(|r| {
-            self.same(r)
-                && id.is_none_or(|id| id == r.id)
-                && generation.is_none_or(|g| g == r.state.generation)
-        })?;
-        let stopped = run.stopped.clone();
-        if run.state.phase == Phase::Stopping && run.route.is_none() {
-            return Some(stopped);
+impl Desktop {
+    async fn drain(&self) -> bool {
+        match self.0.worker.lock().await.take() {
+            Some(client) => client.stop().await,
+            None => true,
         }
+    }
+
+    /// Carries out that a window ends: the helper goes, then the window is free, and only then the place.
+    pub(super) fn finish(&self, run: &mut WindowRun) {
         run.retire(Phase::Stopping);
         if let Some(route) = run.route.take() {
             route.end();
         }
-        let binding = run.target.as_ref().map(|t| t.binding.clone());
-        let host = self.host.clone();
+        let binding = run.target.as_ref().map(|target| target.binding.clone());
+        let host = self.clone();
         tokio::spawn(async move {
             let _transition = host.0.transitions.lock().await;
             let drained = host.drain().await;
@@ -448,19 +260,136 @@ impl Session {
                 Some(binding) => binding.end().await.is_ok(),
                 None => true,
             };
+            let certain = |reason: &Code| {
+                drained && (released || matches!(reason, Code::TargetGone | Code::Stopped))
+            };
+            // The next window of this session must not start before this one said why it ended.
             let mut held = lock(&host.0.run);
-            if let Some(run) = held.take() {
-                *lock(&run.channel.ended) = Some(
-                    if drained && (released || matches!(reason, "target_gone" | "stopped")) {
-                        reason
-                    } else {
-                        "outcome_unknown"
-                    },
-                );
-                run.channel.revision.send_replace(None);
-                run.stopped.cancel();
-            }
+            let Some(run) = held.take() else {
+                return;
+            };
+            *lock(&run.channel.ended) =
+                Some(run.ends.filter(certain).unwrap_or(Code::OutcomeUnknown));
+            run.channel.revision.send_replace(None);
+            run.stopped.cancel();
         });
-        Some(stopped)
+    }
+}
+
+enum Looked {
+    Fine,
+    Unsure(Grant),
+    Interrupted(Grant),
+}
+
+impl WindowRun {
+    /// The helper that starts for this window. It must be the one from before and not the window's own program.
+    fn helped_by(&mut self, app: Identity) -> bool {
+        let Some(target) = &mut self.target else {
+            return false;
+        };
+        let fits = target.app.is_none_or(|before| before == app)
+            && target.process != app
+            && target.source().is_some();
+        if fits {
+            target.app = Some(app);
+        }
+        fits
+    }
+
+    pub(super) fn hand_off(&mut self, observation: Observation) {
+        if let Some(view) = &mut self.view {
+            view.handoff = Some((Instant::now(), observation));
+        }
+    }
+
+    /// Leaves the control for the next one, if that one may have it.
+    fn give_up(&mut self, next: Phase, viewer: Option<&Viewer>) -> Result<(Binding, Grant), Code> {
+        if !Viewer::may_change(self.state.phase, self.owner.as_ref(), next, viewer)
+            || self.expired()
+            || next == Phase::Agent && self.program == Caller::Takeover
+        {
+            return Err(Code::Refused);
+        }
+        let target = self.target.as_ref().ok_or(Code::TargetGone)?;
+        let binding = target.binding.clone();
+        if matches!(next, Phase::Human | Phase::Live)
+            && let Some(viewer) = viewer
+            && !viewer.present(&binding.listing.current.borrow().watchers)
+        {
+            return Err(Code::StaleView);
+        }
+        self.retire(Phase::Pausing);
+        if next == Phase::Human {
+            self.owner = viewer.cloned();
+        }
+        Ok((binding, self.grant()))
+    }
+
+    fn look(
+        &mut self,
+        now: &Catalog,
+        before: &Catalog,
+        watchable: bool,
+        checked: &mut Instant,
+    ) -> Looked {
+        let source = self.source();
+        if self.state.phase == Phase::Human
+            && let Some(at) = now.last_input
+        {
+            self.active = self.active.max(at.into());
+        }
+        if self.expired() || source.is_none() || self.program == Caller::Peer && !watchable {
+            self.end(if source.is_none() {
+                Code::TargetGone
+            } else {
+                Code::Refused
+            });
+            return Looked::Fine;
+        }
+        self.state.watchable = watchable;
+        self.watched_by(&now.watchers);
+        self.offered.take_if(|offered| offered.expired());
+        if let Some(view) = &mut self.view {
+            view.handoff.take_if(|(at, _)| at.elapsed() > HANDOFF_FRESH);
+            view.proposal.take_if(|proposal| proposal.expired());
+            if source.as_ref().map(Geometry::of) != Some(view.geometry) {
+                self.invalidate();
+            }
+        }
+        let lost = self.owner.as_ref().is_some_and(|owner| {
+            !owner.present(&now.watchers) || !watchable && matches!(owner, Viewer::Remote { .. })
+        });
+        let mut interrupted = now.interruption != before.interruption;
+        if interrupted
+            && matches!(self.state.phase, Phase::Human | Phase::Live)
+            && matches!(self.owner, Some(Viewer::Local))
+        {
+            // The owner has the control already, so nobody has to give it up.
+            if self.state.phase == Phase::Live {
+                self.offered = None;
+                self.forget_view();
+                self.state.result = Some(Code::Interrupted);
+            }
+            self.active = Instant::now();
+            interrupted = false;
+        }
+        if lost || interrupted {
+            return Looked::Interrupted(self.grant());
+        }
+        let pause = match self.active.elapsed().as_secs() {
+            0..=10 => 1,
+            11..=60 => 2,
+            _ => 5,
+        };
+        if self.state.phase != Phase::Agent
+            || self.inflight
+            || self.view.is_none()
+            || (*checked).max(self.active).elapsed() < Duration::from_secs(pause)
+        {
+            return Looked::Fine;
+        }
+        *checked = Instant::now();
+        Looked::Unsure(self.grant())
     }
 }

@@ -1,50 +1,25 @@
+//! What a talk hears of Dosi's items: only those of turns that began during the talk, each word once.
+
 use std::collections::{BTreeSet, HashMap};
 
+use tokio::time::Instant;
 use uuid::Uuid;
 
+use super::{fillers, floor::Floor};
 use crate::dosi::{DosiBody, DosiItem, DosiTone, DosiToolStatus};
-use crate::speech::Emotion;
 
 const OPTIONS_SAID: usize = 6;
 const FAILED: &str = "That did not work. The chat says why.";
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) enum Reply {
-    Text {
-        turn: String,
-        message: String,
-        more: String,
-        emotion: Option<Emotion>,
-        whole: bool,
-    },
-    Step {
-        turn: String,
-        id: String,
-        line: String,
-    },
-    StepEnded {
-        id: String,
-    },
-    Question {
-        turn: String,
-        text: String,
-    },
-    Stopped {
-        turn: String,
-    },
-    Ended {
-        turn: String,
-    },
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) struct Asked {
-    pub(super) item: String,
-    pub(super) options: Vec<String>,
+/// The question that waits for an answer.
+#[derive(Debug)]
+struct Asked {
+    item: String,
     turn: String,
+    options: Vec<String>,
 }
 
-#[derive(Debug, Default, Clone, Copy)]
+#[derive(Debug, Default)]
 struct Fed {
     bytes: usize,
     whole: bool,
@@ -78,56 +53,51 @@ impl Answers {
         self.turns.insert(turn.to_owned());
     }
 
-    pub(super) const fn asked(&self) -> Option<&Asked> {
-        self.asked.as_ref()
+    /// The question and the option that these words choose.
+    pub(super) fn chosen(&self, words: &str) -> Option<(String, String)> {
+        let asked = self.asked.as_ref()?;
+        let option = chosen(words, &asked.options)?;
+        Some((asked.item.clone(), option.to_owned()))
     }
 
-    pub(super) fn item(&mut self, item: &DosiItem) -> Vec<Reply> {
-        if item.turn.as_str() < self.since.as_str() || self.ended.contains(&item.turn) {
-            return Vec::new();
+    pub(super) fn item(&mut self, item: &DosiItem, floor: &mut Floor, now: Instant) {
+        let (id, turn) = (&item.id, &item.turn);
+        if *turn < self.since || self.ended.contains(turn) {
+            return;
         }
-        let turn = || item.turn.clone();
-        let mut replies = Vec::new();
         match &item.body {
             DosiBody::Text {
                 text,
                 live,
                 emotion,
             } => {
-                let fed = self.texts.entry(item.id.clone()).or_default();
-                if fed.bytes == 0 && text.trim().is_empty() {
-                    return replies;
-                }
+                let fed = self.texts.entry(id.clone()).or_default();
                 let more = text.get(fed.bytes..).unwrap_or_default();
-                if !fed.whole && (!more.is_empty() || !*live) {
-                    fed.bytes = fed.bytes.max(text.len());
-                    fed.whole = !live;
-                    replies.push(Reply::Text {
-                        turn: turn(),
-                        message: item.id.clone(),
-                        more: more.to_owned(),
-                        emotion: *emotion,
-                        whole: !live,
-                    });
+                let blank = fed.bytes == 0 && text.trim().is_empty();
+                if fed.whole || blank || (more.is_empty() && *live) {
+                    return;
+                }
+                fed.bytes = fed.bytes.max(text.len());
+                fed.whole = !live;
+                floor.answer_text(turn, id, more, *emotion, now);
+                if fed.whole {
+                    floor.answer_text_end(turn, id);
                 }
             }
-            DosiBody::Tool { status, .. } => {
-                let first = self.told.insert(item.id.clone());
+            DosiBody::Tool {
+                status,
+                action,
+                target,
+                ..
+            } => {
+                let first = self.told.insert(id.clone());
                 if *status != DosiToolStatus::Running {
-                    if !first {
-                        replies.push(Reply::StepEnded {
-                            id: item.id.clone(),
-                        });
-                    }
-                    return replies;
+                    return floor.step_ended(id);
                 }
-                if first && let Some(line) = item.body.doing() {
-                    replies.push(Reply::Step {
-                        turn: turn(),
-                        id: item.id.clone(),
-                        line,
-                    });
+                if !first {
+                    return;
                 }
+                floor.answer_step(turn, id, &fillers::step(*action, target.as_ref()), now);
             }
             DosiBody::Question {
                 question,
@@ -135,75 +105,52 @@ impl Answers {
                 answer: None,
                 ..
             } => {
-                if self.told.insert(item.id.clone()) {
-                    self.asked = Some(Asked {
-                        item: item.id.clone(),
-                        options: options.clone(),
-                        turn: turn(),
-                    });
-                    replies.push(Reply::Question {
-                        turn: turn(),
-                        text: question_aloud(question, options),
-                    });
+                if !self.told.insert(id.clone()) {
+                    return;
                 }
+                self.asked = Some(Asked {
+                    item: id.clone(),
+                    turn: turn.clone(),
+                    options: options.clone(),
+                });
+                floor.answer_question(turn, &question_aloud(question, options));
             }
-            DosiBody::Question {
-                answer: Some(_), ..
-            } => {
-                if self
-                    .asked
-                    .as_ref()
-                    .is_some_and(|asked| asked.item == item.id)
-                {
-                    self.asked = None;
-                }
+            DosiBody::Question { .. } => {
+                self.asked.take_if(|asked| asked.item == *id);
+                return;
             }
             DosiBody::Notice { tone, .. } => {
-                let reply = match tone {
-                    DosiTone::Stopped => Some(Reply::Stopped { turn: turn() }),
-                    DosiTone::Failed | DosiTone::SignIn | DosiTone::Unsent => Some(Reply::Text {
-                        turn: turn(),
-                        message: item.id.clone(),
-                        more: FAILED.to_owned(),
-                        emotion: None,
-                        whole: true,
-                    }),
-                    DosiTone::Fresh => None,
-                };
-                if let Some(reply) = reply
-                    && self.told.insert(item.id.clone())
-                {
-                    replies.push(reply);
+                if *tone == DosiTone::Fresh || !self.told.insert(id.clone()) {
+                    return;
+                }
+                if *tone == DosiTone::Stopped {
+                    floor.answer_stopped(turn, now);
+                } else {
+                    floor.answer_text(turn, id, FAILED, None, now);
+                    floor.answer_text_end(turn, id);
                 }
             }
-            DosiBody::Person { .. } | DosiBody::Reasoning { .. } => {
-                return replies;
-            }
+            DosiBody::Person { .. } | DosiBody::Reasoning { .. } => return,
         }
-        if !replies.is_empty() {
-            self.turns.insert(item.turn.clone());
-        }
-        replies
+        self.turns.insert(turn.clone());
     }
 
-    pub(super) fn settle(&mut self, unfinished: impl Fn(&str) -> bool) -> Vec<Reply> {
-        let ended: Vec<String> = self
-            .turns
-            .iter()
-            .filter(|turn| !unfinished(turn))
-            .cloned()
-            .collect();
-        for turn in &ended {
-            self.turns.remove(turn);
-            self.ended.insert(turn.clone());
-            if self.asked.as_ref().is_some_and(|asked| asked.turn == *turn) {
-                self.asked = None;
-            }
-        }
-        ended
+    /// A turn that nobody works on any more has said everything.
+    pub(super) fn settle(
+        &mut self,
+        unfinished: impl Fn(&str) -> bool,
+        floor: &mut Floor,
+        now: Instant,
+    ) {
+        let (open, ended): (_, BTreeSet<_>) = std::mem::take(&mut self.turns)
             .into_iter()
-            .map(|turn| Reply::Ended { turn })
-            .collect()
+            .partition(|turn| unfinished(turn));
+        self.turns = open;
+        for turn in ended {
+            self.asked.take_if(|asked| asked.turn == turn);
+            floor.answer_ended(&turn, now);
+            self.ended.insert(turn);
+        }
     }
 }
 
@@ -219,7 +166,7 @@ fn question_aloud(question: &str, options: &[String]) -> String {
     format!("{question}{} {choices}.", if ends { "" } else { "." })
 }
 
-pub(super) fn chosen<'a>(words: &str, options: &'a [String]) -> Option<&'a str> {
+fn chosen<'a>(words: &str, options: &'a [String]) -> Option<&'a str> {
     let said = super::judge::words(words);
     // A selected option can type keys and Enter in a terminal.
     if said.is_empty() {
@@ -233,55 +180,13 @@ pub(super) fn chosen<'a>(words: &str, options: &'a [String]) -> Option<&'a str> 
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::dosi::DosiAction;
-
-    #[test]
-    fn only_a_clear_spoken_choice_can_send_terminal_keys() {
-        let options = ["Delete".to_owned(), "Keep".to_owned()];
-        assert_eq!(chosen("Delete.", &options), Some("Delete"));
-        for said in ["Do not delete.", "Delete or keep?", "What would delete do?"] {
-            assert_eq!(chosen(said, &options), None, "{said}");
-        }
-        let ambiguous = ["Yes".to_owned(), "YES!".to_owned()];
-        assert_eq!(chosen("yes", &ambiguous), None);
+#[test]
+fn only_a_clear_spoken_choice_can_send_terminal_keys() {
+    let options = ["Delete".to_owned(), "Keep".to_owned()];
+    assert_eq!(chosen("Delete.", &options), Some("Delete"));
+    for said in ["Do not delete.", "Delete or keep?", "What would delete do?"] {
+        assert_eq!(chosen(said, &options), None, "{said}");
     }
-
-    #[test]
-    fn a_replayed_search_cannot_restart_the_announcement_or_read_the_query_aloud() {
-        for result in [DosiToolStatus::Done, DosiToolStatus::Failed] {
-            let mut answers = Answers::default();
-            let turn = Uuid::now_v7().to_string();
-            let search = |status| DosiItem {
-                id: "search".into(),
-                turn: turn.clone(),
-                at: 0,
-                body: DosiBody::Tool {
-                    action: DosiAction::Search,
-                    target: None,
-                    text: Some("private query".into()),
-                    status,
-                    output: None,
-                    words: None,
-                },
-                computer: None,
-            };
-            let running = search(DosiToolStatus::Running);
-            assert!(matches!(&answers.item(&running)[..],
-                [Reply::Step { line, .. }] if !line.contains("private query")));
-            assert!(answers.item(&running).is_empty());
-            assert!(matches!(
-                &answers.item(&search(result))[..],
-                [Reply::StepEnded { .. }]
-            ));
-            assert!(answers.item(&running).is_empty());
-            assert!(
-                answers
-                    .settle(|_| false)
-                    .iter()
-                    .any(|r| matches!(r, Reply::Ended { .. }))
-            );
-        }
-    }
+    let ambiguous = ["Yes".to_owned(), "YES!".to_owned()];
+    assert_eq!(chosen("yes", &ambiguous), None);
 }

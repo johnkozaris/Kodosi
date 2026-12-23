@@ -38,7 +38,7 @@ class KodosiApplication : Application() {
             model.documents.trim()
             model.chats.pictures.clear()
             model.chats.prose.clear()
-            model.releaseKeptTerminals()
+            model.visits.closeLeft()
         }
     }
 }

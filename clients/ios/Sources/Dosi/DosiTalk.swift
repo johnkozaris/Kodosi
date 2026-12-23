@@ -175,7 +175,7 @@ final class DosiTalk {
             guard SpeechAccount.shared.active == speech else { return close() }
             guard runtime.talkPlay(through: voice) else { throw Failure.noRuntime }
             ScreenAwake.talk(on: true)
-            var fields: [String: JSONValue] = ["device": .string(computer.device), "models": .string(Self.models.path)]
+            var fields: JSONValue = ["device": .string(computer.device), "models": .string(Self.models.path)]
             if let speech {
                 fields["speech"] = .uint(speech)
                 fields["languages"] = SpeechStream.languages
@@ -226,7 +226,7 @@ final class DosiTalk {
         if !heardWords {
             trouble = .failed
         }
-        guard audible, phase == .on, CommandSink.didAcceptSynchronously(commands.send("talk.stop", ["cue": .bool(true)])) else {
+        guard audible, phase == .on, CommandSink.didAcceptSynchronously(commands.send("talk.stop", ["cue": true])) else {
             return end()
         }
         ending = true

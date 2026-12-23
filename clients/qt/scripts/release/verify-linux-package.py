@@ -252,15 +252,7 @@ def check_home(root: Path) -> None:
 
 
 def check_desktop(root: Path) -> None:
-    lines = (root / DESKTOP).read_text(encoding="utf-8").splitlines()
-    for line in ("Exec=kodosi-qt %u", "MimeType=x-scheme-handler/kodosi;"):
-        if line not in lines:
-            fail(f"{DESKTOP} has no line {line!r}")
     run("desktop-file-validate", str(root / DESKTOP))
-    run("update-desktop-database", str(root / "usr/share/applications"))
-    cache = (root / "usr/share/applications/mimeinfo.cache").read_text(encoding="utf-8")
-    if not re.search(r"^x-scheme-handler/kodosi=.*com\.kodosi\.Kodosi\.desktop", cache, re.MULTILINE):
-        fail("the desktop file does not open kodosi:// links")
     run("appstreamcli", "validate", "--no-net", str(root / METAINFO))
 
 

@@ -14,22 +14,12 @@ pub(super) fn described(update: &Value) -> ChatTool {
         (_, "fetch") => ToolKind::Web,
         _ => ToolKind::Other,
     };
-    let input = update.get("rawInput").unwrap_or(&Value::Null);
+    let input = &update["rawInput"];
     let name = words(update, "name").unwrap_or_else(|| text(update, "kind").to_owned());
     ChatTool {
         detail: match kind {
-            ToolKind::Command => Some(ToolDetail::Command {
-                command: String::new(),
-                output: String::new(),
-                background: false,
-            }),
-            ToolKind::Agent => Some(ToolDetail::Agent {
-                name: start_of(text(input, "TypeName"), MOST_TARGET).to_owned(),
-                steps: 0,
-                doing: None,
-                said: String::new(),
-                children: Vec::new(),
-            }),
+            ToolKind::Command => Some(ToolDetail::command("")),
+            ToolKind::Agent => Some(ToolDetail::helper(text(input, "TypeName"))),
             _ => None,
         },
         ..ChatTool::new(&name, kind, ToolState::Preparing)
@@ -37,9 +27,9 @@ pub(super) fn described(update: &Value) -> ChatTool {
 }
 
 pub(super) fn news(tool: &mut ChatTool, update: &Value, places: &Places) {
-    let input = update.get("rawInput").unwrap_or(&Value::Null);
-    let output = update.get("rawOutput").unwrap_or(&Value::Null);
-    let exited = output.get("exit_code").and_then(Value::as_i64);
+    let input = &update["rawInput"];
+    let output = &update["rawOutput"];
+    let exited = output["exit_code"].as_i64();
     tool.state = match text(update, "status") {
         "pending" => ToolState::Preparing,
         "in_progress" => ToolState::Running,
@@ -72,22 +62,19 @@ pub(super) fn news(tool: &mut ChatTool, update: &Value, places: &Places) {
             tool.picture_target = names;
         }
     }
-    let printed = output
-        .get("output")
-        .and_then(Value::as_str)
+    let printed = output["output"]
+        .as_str()
         .map(str::to_owned)
         .or_else(|| {
-            let texts = list(update, "content")
-                .filter(|content| text(content, "type") == "content")
+            let texts = parts(update, "content", "content")
                 .filter_map(|content| content.pointer("/content/text").and_then(Value::as_str))
                 .collect::<Vec<_>>();
             (!texts.is_empty()).then(|| texts.join("\n"))
         })
         .map(|printed| command_output(&printed));
-    let change = list(update, "content")
-        .filter(|content| text(content, "type") == "diff")
+    let change = parts(update, "content", "diff")
         .map(|content| {
-            let old = content.get("oldText").and_then(Value::as_str);
+            let old = content["oldText"].as_str();
             let new = text(content, "newText");
             (
                 text(content, "path").to_owned(),
@@ -151,27 +138,13 @@ pub(super) fn content_text(update: &Value) -> Option<&str> {
 }
 
 pub(super) fn pictures_of(update: &Value) -> (Option<Vec<ChatPicture>>, Vec<ChatPicture>) {
-    let Some(content) = update.get("content").and_then(Value::as_array) else {
+    if !update["content"].is_array() {
         return (None, Vec::new());
-    };
-    let (for_person, looked_at): (Vec<_>, Vec<_>) = content
-        .iter()
-        .filter(|part| text(part, "type") == "content")
-        .map(|part| &part["content"])
-        .filter(|block| text(block, "type") == "image")
-        .map(|block| {
-            let audience = list(&block["annotations"], "audience")
-                .filter_map(Value::as_str)
-                .collect::<Vec<_>>();
-            let alone = audience.contains(&"user") && !audience.contains(&"assistant");
-            (alone, pictures::of(block).unwrap_or_default())
-        })
-        .partition(|(alone, _)| *alone);
-    let pictures = |shown: Vec<(bool, ChatPicture)>| {
-        shown
-            .into_iter()
-            .map(|(_, picture)| picture)
-            .collect::<Vec<_>>()
-    };
-    (Some(pictures(looked_at)), pictures(for_person))
+    }
+    let blocks = parts(update, "content", "content").map(|part| &part["content"]);
+    let shown = blocks.filter(|block| text(block, "type") == "image");
+    let (for_person, looked_at) = pictures::split(
+        shown.map(|block| (for_person(block), pictures::of(block).unwrap_or_default())),
+    );
+    (Some(looked_at), for_person)
 }

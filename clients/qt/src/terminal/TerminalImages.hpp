@@ -1,19 +1,19 @@
 #pragma once
 
-#include "terminal/GhosttyHandle.hpp"
+#include "terminal/GhosttyCall.hpp"
 #include "terminal/TerminalFrame.hpp"
 
-#include <cstdint>
 #include <ghostty/vt.h>
+
+#include <cstdint>
 #include <unordered_map>
 
 namespace kodosi {
 
+/// The pictures in a terminal. Their pixels are converted once.
 class TerminalImages final {
 public:
-    [[nodiscard]] QVector<TerminalImagePlacement> capture(
-        GhosttyTerminal terminal,
-        GhosttyRenderState renderState);
+    [[nodiscard]] QVector<TerminalImagePlacement> capture(GhosttyTerminal terminal, GhosttyRenderState renderState);
 
 private:
     struct Pixels {

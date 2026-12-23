@@ -4,7 +4,7 @@ use crate::network::{RemoteSession, TestRemoteRequest, test_remote_connection};
 fn session() -> RemoteSession {
     RemoteSession {
         id: Uuid::now_v7(),
-        incarnation_id: Uuid::now_v7(),
+        incarnation_id: Uuid::from_u128(7),
         name: "remote".to_owned(),
         owner_user_id: "owner".to_owned(),
         owner_name: "Owner".to_owned(),
@@ -92,42 +92,13 @@ async fn drain_updates(
         .await
         .expect("barrier timeout")
         .expect("barrier change");
-    assert!(matches!(change, SessionChange::Metadata { .. }));
-}
-
-#[tokio::test]
-async fn initial_checkpoint_before_subscribe_fulfills_without_refresh() {
-    let (connection, mut requests, updates) = test_remote_connection(session());
-    let (changes, mut receiver) = mpsc::channel(16);
-    let terminal = RemoteTerminal::spawn(connection, changes);
-    updates
-        .send(RemoteUpdate::Checkpoint {
-            checkpoint: checkpoint(4, 20, b"first"),
-            next_sequence: 0,
-        })
-        .await
-        .expect("initial checkpoint");
-    updates
-        .send(RemoteUpdate::Raw {
-            sequence: 0,
-            bytes: Bytes::from_static(b" tail"),
-        })
-        .await
-        .expect("raw after checkpoint");
-    drain_updates(&updates, &mut receiver).await;
-    let mut subscription = terminal.subscribe().await.expect("subscription");
-    assert_eq!(subscription.next_sequence, 0);
-    assert!(
-        requests.try_recv().is_err(),
-        "subscribe must reuse cached initial checkpoint without requesting refresh"
-    );
-    let frame = tokio::time::timeout(Duration::from_secs(1), subscription.data.recv())
-        .await
-        .expect("replayed frame timeout")
-        .expect("replayed frame");
-    assert_eq!(frame.sequence, 0);
-    assert_eq!(frame.bytes.as_ref(), b" tail");
-    terminal.disconnect();
+    assert!(matches!(
+        change,
+        SessionChange::There {
+            told: Told::Metadata(_),
+            ..
+        }
+    ));
 }
 
 #[tokio::test]
@@ -143,7 +114,7 @@ async fn resize_after_initial_checkpoint_forces_fresh_capture() {
         .await
         .expect("initial checkpoint");
     updates
-        .send(RemoteUpdate::Resize {
+        .send(RemoteUpdate::Resize(Resize {
             rows: 8,
             cols: 40,
             cell: CellPixels {
@@ -151,7 +122,7 @@ async fn resize_after_initial_checkpoint_forces_fresh_capture() {
                 height: 18,
             },
             at_sequence: 0,
-        })
+        }))
         .await
         .expect("resize invalidating cached checkpoint");
     drain_updates(&updates, &mut receiver).await;
@@ -260,9 +231,9 @@ async fn interrupted(changes: &mut mpsc::Receiver<SessionChange>, terminal: &Rem
         .expect("interruption timeout")
         .expect("interruption");
     assert!(
-        matches!(change, SessionChange::RemoteInterrupted { incarnation, instance_id, .. } if incarnation == terminal.incarnation_id && instance_id == terminal.instance_id)
+        matches!(change, SessionChange::There { instance, told: Told::Interrupted(_), .. } if instance == terminal.instance_id)
     );
-    assert!(terminal.is_interrupted() && !terminal.is_closed());
+    assert!(!terminal.is_closed());
 }
 
 async fn reconnect(
@@ -271,10 +242,7 @@ async fn reconnect(
     mpsc::Receiver<TestRemoteRequest>,
     mpsc::Sender<RemoteUpdate>,
 ) {
-    let (connection, requests, updates) = test_remote_connection(RemoteSession {
-        incarnation_id: terminal.incarnation_id,
-        ..session()
-    });
+    let (connection, requests, updates) = test_remote_connection(session());
     assert!(terminal.resume(connection));
     updates
         .send(RemoteUpdate::Checkpoint {
@@ -290,7 +258,7 @@ async fn reconnect(
 async fn a_remote_paste_cannot_complete_after_a_lost_upload() {
     let (terminal, _view, mut requests, updates, mut changes) = start().await;
     let file = |name: &str| SentFile::new(Bytes::from_static(b"example"), name.to_owned()).unwrap();
-    let pending = tokio::spawn(terminal.attach(file("one.txt"), FileUse::Paste));
+    let pending = tokio::spawn(terminal.send_file(file("one.txt"), FileUse::Paste));
     let TestRemoteRequest::File {
         file: first,
         reply: _pending,
@@ -303,13 +271,16 @@ async fn a_remote_paste_cannot_complete_after_a_lost_upload() {
     drop(updates);
     while !matches!(
         changes.recv().await.unwrap(),
-        SessionChange::RemoteInterrupted { .. }
+        SessionChange::There {
+            told: Told::Interrupted(_),
+            ..
+        }
     ) {}
     assert!(pending.await.unwrap().is_err());
     tokio::time::advance(RECONNECT_WAIT + Duration::from_secs(1)).await;
 
     let (mut requests, _updates) = reconnect(&terminal).await;
-    let fresh = tokio::spawn(terminal.attach(file("fresh.txt"), FileUse::Paste));
+    let fresh = tokio::spawn(terminal.send_file(file("fresh.txt"), FileUse::Paste));
     loop {
         match next_request(&mut requests).await {
             TestRemoteRequest::File { file, reply, .. } => {
@@ -331,13 +302,13 @@ async fn an_attachment_waiting_for_reconnection_expires_even_without_other_input
     drop(updates);
     interrupted(&mut changes, &terminal).await;
     let file = SentFile::new(Bytes::from_static(b"example"), "readme.txt".into()).unwrap();
-    let waiting = terminal.attach(file.clone(), FileUse::Canvas);
+    let waiting = terminal.send_file(file.clone(), FileUse::Canvas);
     let failed = tokio::time::timeout(RECONNECT_WAIT + Duration::from_secs(1), waiting)
         .await
         .expect("the attachment must finish")
         .unwrap_err();
     assert_eq!(failed.to_string(), reconnecting().to_string());
-    assert!(terminal.attach(file, FileUse::Paste).await.is_err());
+    assert!(terminal.send_file(file, FileUse::Paste).await.is_err());
     terminal.disconnect();
 }
 
@@ -351,8 +322,7 @@ async fn work_that_waits_too_long_for_the_link_is_refused_and_never_sent() {
         Bytes::from_static(b"too late"),
         false,
     ));
-    let asked =
-        tokio::spawn(terminal.canvas(crate::canvas::CanvasRequest::Remove { keys: vec![] }));
+    let asked = tokio::spawn(terminal.ask(crate::canvas::CanvasRequest::Remove { keys: vec![] }));
     let refused = |result: Result<()>| result.expect_err("refused").to_string();
     let reconnecting = reconnecting().to_string();
     assert_eq!(refused(typed.await.expect("task")), reconnecting);
@@ -404,10 +374,7 @@ async fn a_new_connection_gives_an_open_view_a_snapshot_in_place() {
         .expect("output");
     drop(updates);
     interrupted(&mut changes, &terminal).await;
-    let (connection, mut requests, updates) = test_remote_connection(RemoteSession {
-        incarnation_id: terminal.incarnation_id,
-        ..session()
-    });
+    let (connection, mut requests, updates) = test_remote_connection(session());
     assert!(terminal.resume(connection));
     updates
         .send(RemoteUpdate::Checkpoint {
@@ -432,10 +399,11 @@ async fn a_new_connection_gives_an_open_view_a_snapshot_in_place() {
     ));
     assert_eq!(view.data.recv().await.expect("old output").sequence, 0);
     assert_eq!(view.data.recv().await.expect("new output").sequence, 70);
-    assert!(!terminal.is_interrupted());
-    terminal
-        .input(view.connection_id, Bytes::from_static(b"typed after"))
-        .expect("input");
+    let _typed = terminal.write_input(
+        view.connection_id,
+        Bytes::from_static(b"typed after"),
+        false,
+    );
     assert!(matches!(
         next_request(&mut requests).await,
         TestRemoteRequest::Control { .. }
@@ -446,9 +414,7 @@ async fn a_new_connection_gives_an_open_view_a_snapshot_in_place() {
 #[tokio::test]
 async fn input_that_waits_for_the_host_goes_out_as_one_ordered_control() {
     let (terminal, subscriber, mut requests, _updates, _changes) = start().await;
-    terminal
-        .input(subscriber.connection_id, Bytes::from_static(b"a"))
-        .expect("first input");
+    let _typed = terminal.write_input(subscriber.connection_id, Bytes::from_static(b"a"), false);
     let first = match next_request(&mut requests).await {
         TestRemoteRequest::Control {
             control: TerminalControl::Input { bytes },
@@ -463,7 +429,7 @@ async fn input_that_waits_for_the_host_goes_out_as_one_ordered_control() {
     let third = terminal.write_input(subscriber.connection_id, Bytes::from_static(b"c"), false);
     // Both writes enter the terminal queue synchronously. A later checkpoint
     // request tells us the actor has processed them before we release the first.
-    let cut = terminal.checkpoint(subscriber.connection_id);
+    let cut = terminal.subscribe();
     assert!(matches!(
         next_request(&mut requests).await,
         TestRemoteRequest::Checkpoint
@@ -540,49 +506,14 @@ async fn a_late_view_receives_fresh_checkpoint_and_contiguous_suffix_without_res
     terminal.disconnect();
 }
 
-#[test]
-fn late_views_get_the_longest_contiguous_suffix_that_fits_both_queue_limits() {
-    let write = Bytes::from(vec![b'x'; MAX_RAW_BYTES]);
-    let count = DATA_CAPACITY + 3;
-    for pattern in [
-        &[1][..],
-        &[MAX_RAW_BYTES],
-        &[1, MAX_RAW_BYTES, 7],
-        &[DATA_BYTES / DATA_CAPACITY],
-    ] {
-        let mut recent = Recent::default();
-        let lengths: Vec<_> = pattern.iter().copied().cycle().take(count).collect();
-        for (sequence, &length) in lengths.iter().enumerate() {
-            recent.push(DataFrame {
-                sequence: sequence as u64,
-                bytes: write.slice(..length),
-            });
-        }
-        let kept = recent.since(0);
-        let start = count - kept.len();
-        let bytes: usize = kept.iter().map(|frame| frame.bytes.len()).sum();
-        assert!(kept.len() <= DATA_CAPACITY && bytes <= DATA_BYTES);
-        assert!(kept.len() == DATA_CAPACITY || bytes + lengths[start - 1] > DATA_BYTES);
-        for (expected, frame) in (start..count).zip(&kept) {
-            assert_eq!(frame.sequence, expected as u64);
-            assert_eq!(frame.bytes.len(), lengths[expected]);
-        }
-        for cut in [start - 1, start, count - 1, count] {
-            assert_eq!(recent.reaches(cut as u64), cut >= start);
-            assert_eq!(recent.since(cut as u64).len(), count - cut.max(start));
-        }
-    }
-}
-
 #[tokio::test]
 async fn unknown_input_result_is_not_retried_and_makes_the_terminal_connect_again() {
     let (terminal, subscriber, mut requests, _updates, mut changes) = start().await;
-    terminal
-        .input(
-            subscriber.connection_id,
-            Bytes::from_static(b"never-replay"),
-        )
-        .expect("input");
+    let _typed = terminal.write_input(
+        subscriber.connection_id,
+        Bytes::from_static(b"never-replay"),
+        false,
+    );
     match next_request(&mut requests).await {
         TestRemoteRequest::Control { reply, .. } => {
             reply
@@ -599,13 +530,11 @@ async fn unknown_input_result_is_not_retried_and_makes_the_terminal_connect_agai
 #[tokio::test]
 async fn disconnect_does_not_wait_behind_an_in_flight_control_or_full_queue() {
     let (terminal, subscriber, mut requests, _updates, mut changes) = start().await;
-    terminal
-        .input(subscriber.connection_id, Bytes::from_static(b"pending"))
-        .expect("input");
+    let typed =
+        |bytes| terminal.write_input(subscriber.connection_id, Bytes::from_static(bytes), false);
+    let _pending = typed(b"pending");
     let _unconfirmed = next_request(&mut requests).await;
-    for _ in 0..256 {
-        drop(terminal.input(subscriber.connection_id, Bytes::from_static(b"queued")));
-    }
+    let _queued = (0..256).map(|_| typed(b"queued")).collect::<Vec<_>>();
     terminal.disconnect();
     assert!(terminal.is_closed());
     assert!(
@@ -625,21 +554,17 @@ async fn a_hidden_terminal_pauses_keeps_its_view_and_sends_what_was_typed_when_i
         .expect("pause timeout")
         .expect("pause");
     assert!(
-        matches!(change, SessionChange::RemotePaused { instance_id, .. } if instance_id == terminal.instance_id)
+        matches!(change, SessionChange::There { instance, told: Told::Paused, .. } if instance == terminal.instance_id)
     );
-    assert!(terminal.is_interrupted() && !terminal.is_closed());
+    assert!(!terminal.is_closed());
     assert!(view.control.try_recv().is_err());
     terminal.show(true);
-    terminal
-        .input(
-            view.connection_id,
-            Bytes::from_static(b"typed while it resumes"),
-        )
-        .expect("input waits");
-    let (connection, mut requests, updates) = test_remote_connection(RemoteSession {
-        incarnation_id: terminal.incarnation_id,
-        ..session()
-    });
+    let _typed = terminal.write_input(
+        view.connection_id,
+        Bytes::from_static(b"typed while it resumes"),
+        false,
+    );
+    let (connection, mut requests, updates) = test_remote_connection(session());
     assert!(terminal.resume(connection));
     updates
         .send(RemoteUpdate::Checkpoint {

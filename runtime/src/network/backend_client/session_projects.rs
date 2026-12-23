@@ -3,16 +3,23 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 use super::{BackendClient, Credentials, Result, SessionDto, crypto};
-#[cfg(feature = "host")]
-use crate::identity::{ML_DSA_65_SIGNATURE_LEN, pins::decode};
 
 impl BackendClient {
-    pub(super) fn project_choice(
+    /// The signed choice of the project that a session goes into, or of none.
+    pub(super) async fn project_choice(
+        &self,
         credentials: &Credentials,
         current: &SessionDto,
         project: Option<Uuid>,
-        history: &str,
     ) -> Result<Value> {
+        let history = match project {
+            Some(project) => {
+                self.refresh_project_keys(credentials, project, None)
+                    .await?;
+                self.project_history(credentials, project).await?
+            }
+            None => String::new(),
+        };
         let sequence = (current.project_sequence + 1).max(crate::identity::now_ms());
         let device = &credentials.keys.device_id;
         let preimage = crypto::terminal_project_preimage(
@@ -20,7 +27,7 @@ impl BackendClient {
             current.id,
             current.incarnation_id,
             project,
-            history,
+            &history,
             sequence,
             device,
         )?;
@@ -91,7 +98,7 @@ fn signature_holds(dto: &SessionDto, public: &[u8]) -> bool {
     let Some(choice) = &dto.project_choice else {
         return false;
     };
-    let Ok(preimage) = crypto::terminal_project_preimage(
+    crypto::terminal_project_preimage(
         &dto.owner_user_id,
         dto.id,
         dto.incarnation_id,
@@ -99,26 +106,23 @@ fn signature_holds(dto: &SessionDto, public: &[u8]) -> bool {
         &choice.history,
         dto.project_sequence,
         &choice.device_id,
-    ) else {
-        return false;
-    };
-    decode(&choice.signature, ML_DSA_65_SIGNATURE_LEN)
-        .is_ok_and(|signature| crypto::verify(public, &preimage, &signature))
+    )
+    .is_ok_and(|preimage| crypto::signed_by(public, &preimage, &choice.signature))
 }
 
 #[cfg(all(test, feature = "host"))]
 mod tests {
     use super::*;
-    use crate::{identity::keys::DeviceKeys, network::wire::ProjectChoice};
+    use crate::{
+        identity::keys::DeviceKeys,
+        network::{fake_backend::listed, wire::ProjectChoice},
+    };
 
     fn dto(project: Option<Uuid>, sequence: u64) -> SessionDto {
-        serde_json::from_value(json!({
-            "id":Uuid::now_v7(),"incarnationId":Uuid::now_v7(),"name":"Terminal","ownerUserId":"owner",
-            "ownerName":"Owner","hostDeviceId":"host","hostName":"Host","projectId":project,"projectName":null,
-            "sharedWith":[],"authorizationRevision":1,"hostOnline":true,"projectSequence":sequence,"projectChoice":null,
-            "hidden":false,"markedUnread":false,"dosi":false
-        }))
-        .unwrap()
+        let mut dto: SessionDto =
+            serde_json::from_value(listed("owner", "host", project, &[])).unwrap();
+        dto.project_sequence = sequence;
+        dto
     }
 
     fn signed(keys: &DeviceKeys, mut dto: SessionDto) -> SessionDto {
@@ -142,28 +146,20 @@ mod tests {
     }
 
     #[test]
-    fn a_host_takes_a_project_only_with_a_newer_signed_choice() {
+    fn a_host_takes_a_project_only_with_a_newer_signed_choice_and_leaves_one_without() {
         let project = Some(Uuid::now_v7());
-        let claimed = dto(project, 7);
-        assert_eq!(project_change((None, 0), &claimed, false), None);
-        assert_eq!(
-            project_change((None, 0), &claimed, true),
-            Some((project, 7))
-        );
-        assert_eq!(project_change((project, 3), &claimed, false), None);
-        assert_eq!(
-            project_change((project, 3), &claimed, true),
-            Some((project, 7))
-        );
-    }
-
-    #[test]
-    fn a_host_leaves_a_project_without_a_signature_and_keeps_its_newest_sequence() {
-        let project = Some(Uuid::now_v7());
-        let left = dto(None, 9);
-        assert_eq!(project_change((project, 5), &left, false), Some((None, 5)));
-        assert_eq!(project_change((project, 5), &left, true), Some((None, 9)));
-        assert_eq!(project_change((None, 5), &left, false), None);
+        let (claimed, left) = (dto(project, 7), dto(None, 9));
+        for (kept, dto, signed, change) in [
+            ((None, 0), &claimed, false, None),
+            ((None, 0), &claimed, true, Some((project, 7))),
+            ((project, 3), &claimed, false, None),
+            ((project, 3), &claimed, true, Some((project, 7))),
+            ((project, 5), &left, false, Some((None, 5))),
+            ((project, 5), &left, true, Some((None, 9))),
+            ((None, 5), &left, false, None),
+        ] {
+            assert_eq!(project_change(kept, dto, signed), change);
+        }
     }
 
     #[test]
@@ -173,19 +169,16 @@ mod tests {
         assert!(signature_holds(&choice, keys.signing_public()));
         let other = DeviceKeys::generate().unwrap();
         assert!(!signature_holds(&choice, other.signing_public()));
-        let mut moved = choice.clone();
-        moved.project_id = Some(Uuid::now_v7());
-        assert!(!signature_holds(&moved, keys.signing_public()));
-        let mut replayed = choice.clone();
-        replayed.project_sequence = 12;
-        assert!(!signature_holds(&replayed, keys.signing_public()));
-        let mut forked = choice.clone();
-        if let Some(signed) = forked.project_choice.as_mut() {
-            signed.history = "b".repeat(64);
+        let changes: [fn(&mut SessionDto); 4] = [
+            |moved| moved.project_id = Some(Uuid::now_v7()),
+            |replayed| replayed.project_sequence = 12,
+            |forked| forked.project_choice.as_mut().unwrap().history = "b".repeat(64),
+            |elsewhere| elsewhere.incarnation_id = Uuid::now_v7(),
+        ];
+        for change in changes {
+            let mut changed = choice.clone();
+            change(&mut changed);
+            assert!(!signature_holds(&changed, keys.signing_public()));
         }
-        assert!(!signature_holds(&forked, keys.signing_public()));
-        let mut elsewhere = choice;
-        elsewhere.incarnation_id = Uuid::now_v7();
-        assert!(!signature_holds(&elsewhere, keys.signing_public()));
     }
 }

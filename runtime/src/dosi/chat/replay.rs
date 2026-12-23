@@ -1,31 +1,22 @@
-//! Apply confirmed log entries and reconcile them with in-flight local requests.
+//! What follows from the records of the log, and from what this device still waits for.
+
 use super::*;
 
 impl Chat {
-    pub(super) fn replay(
-        &mut self,
-        entries: Vec<DosiEntry>,
-        restoring: bool,
-        out: &mut Output,
-        heard: &mut Vec<Heard>,
-    ) {
+    pub(super) fn replay(&mut self, entries: Vec<DosiEntry>, restoring: bool) -> Vec<Heard> {
+        let mut heard = Vec::new();
         for entry in entries {
-            self.record(entry, restoring, out, heard);
+            heard.extend(self.record(entry, restoring));
         }
         // Retire outgoing requests only against the final conversation in this batch.
         if let Some(mut current) = self.conversation.take() {
-            self.arrive(&mut current, false, out);
+            self.arrive(&mut current, false);
             self.conversation = Some(current);
         }
+        heard
     }
 
-    fn record(
-        &mut self,
-        entry: DosiEntry,
-        restoring: bool,
-        out: &mut Output,
-        heard: &mut Vec<Heard>,
-    ) {
+    fn record(&mut self, entry: DosiEntry, restoring: bool) -> Option<Heard> {
         let seen = Seen {
             sequence: entry.sequence,
             mine: entry.mine,
@@ -38,7 +29,7 @@ impl Chat {
                     .as_ref()
                     .is_none_or(|current| current.id < conversation);
                 if newer && !self.marks.below(&conversation) {
-                    self.adopt(conversation.clone(), out);
+                    self.adopt(conversation.clone());
                 }
                 if let Some(current) = self
                     .conversation
@@ -55,31 +46,30 @@ impl Chat {
                 computer,
                 at,
             } => {
-                if self.belongs(&conversation, out) {
+                if self.belongs(&conversation) {
                     let writer = DosiComputer {
                         device: entry.device,
                         name: computer,
                     };
-                    self.record_turn(turn, open, writer, at, seen, out);
+                    self.record_turn(turn, open, writer, at, seen);
                 }
             }
             DosiRecord::Stop { turn } => {
-                if let Log::Shared(shared) = &mut self.log {
+                if let Some(shared) = &mut self.shared {
                     shared.outbox.stopped(&turn);
                 }
-                self.settle_turn(&turn);
-                if !self.withdrawn(&turn, out) && !seen.mine {
-                    heard.push(Heard::Stopped(turn));
+                self.marks.settle(&turn);
+                if !self.withdrawn(&turn) && !seen.mine {
+                    return Some(Heard::Stopped(turn));
                 }
             }
             DosiRecord::Item { conversation, item } => {
                 if seen.mine {
-                    self.confirm_answer(&conversation, &item, out);
+                    self.confirm_answer(&conversation, &item);
                 }
-                if self.belongs(&conversation, out)
-                    && let Some(answered) = self.record_item(item, seen, &entry.device, out)
-                {
-                    heard.push(Heard::Answered(answered));
+                if self.belongs(&conversation) {
+                    let answered = self.record_item(item, seen, &entry.device);
+                    return answered.map(Heard::Answered);
                 }
             }
             DosiRecord::Ask {
@@ -89,42 +79,34 @@ impl Chat {
                 voice,
                 item,
             } => {
-                if !self.belongs(&conversation, out) {
-                    return;
+                if !self.belongs(&conversation) {
+                    return None;
                 }
                 if seen.mine && self.devices.is_none() {
                     // A replay of our cached receipt cannot resolve a later failure.
                     self.retract(&item.turn);
                 } else if seen.mine
-                    && let Log::Shared(shared) = &mut self.log
+                    && let Some(shared) = &mut self.shared
                     && shared.outbox.confirmed(&item.turn)
                 {
-                    self.asks
-                        .retain(|ask| ask.turn != item.turn || ask.state != Asked::Failed);
                     if let Some(current) = &mut self.conversation {
                         current.clear_failure(&item.turn);
                     }
                 }
-                self.record_ask(
-                    (computer, entry.device),
-                    (context, voice),
-                    item,
-                    Some(seen),
-                    out,
-                );
+                let ask = Ask {
+                    computer,
+                    from: entry.device,
+                    context,
+                    voice,
+                    state: Asked::Waiting,
+                };
+                self.record_ask(item, ask, Some(seen));
             }
         }
+        None
     }
 
-    fn record_turn(
-        &mut self,
-        turn: String,
-        open: bool,
-        writer: DosiComputer,
-        at: i64,
-        seen: Seen,
-        out: &mut Output,
-    ) {
+    fn record_turn(&mut self, turn: String, open: bool, writer: DosiComputer, at: i64, seen: Seen) {
         if open {
             self.opened(&turn, (!seen.mine).then_some(seen.sequence));
             if !writer.device.is_empty()
@@ -141,35 +123,32 @@ impl Chat {
         }
         if open {
             let device = Some(writer.device).filter(|device| self.current_device(device));
-            self.remote_turn(turn, writer.name, device, at, out);
+            self.remote_turn(turn, writer.name, device, at);
         } else if self
             .remote
             .as_ref()
             .is_some_and(|remote| remote.turn == turn)
         {
             self.remote = None;
-            out.snapshot = true;
+            self.out.snapshot = true;
         }
     }
 
-    pub(super) fn withdrawn(&mut self, turn: &str, out: &mut Output) -> bool {
-        let Some(ask) = self.asks.iter_mut().find(|ask| {
-            ask.turn == turn && matches!(ask.state, Asked::Waiting | Asked::Withdrawing)
-        }) else {
+    /// Nobody takes the request any more. Says whether it still waited.
+    pub(super) fn withdrawn(&mut self, turn: &str) -> bool {
+        let asked = self.conversation.as_mut();
+        let asked = asked.and_then(|conversation| conversation.ask_mut(turn));
+        let Some((_, ask)) = asked.filter(|(_, ask)| ask.waits()) else {
             return false;
         };
         ask.state = Asked::Withdrawn;
-        if let Some(conversation) = self.conversation.as_mut() {
-            conversation.withdraw(turn);
-        }
-        if self.marks.withdraw(turn) {
-            self.marked();
-        }
-        out.snapshot = true;
+        self.marks.withdraw(turn);
+        self.out.snapshot = true;
         true
     }
 
-    pub(super) fn confirm_answer(&mut self, conversation: &str, item: &DosiItem, out: &mut Output) {
+    /// The log has an answer from here, which counts from now on.
+    pub(super) fn confirm_answer(&mut self, conversation: &str, item: &DosiItem) {
         let DosiBody::Question {
             answer: Some(choices),
             ..
@@ -180,7 +159,7 @@ impl Chat {
         if choices.is_empty() {
             return;
         }
-        let Log::Shared(shared) = &mut self.log else {
+        let Some(shared) = &mut self.shared else {
             return;
         };
         let recovered = shared.outbox.confirm_answer(conversation, &item.id);
@@ -193,22 +172,15 @@ impl Chat {
         };
         if recovered {
             current.clear_failure(&item.id);
-            out.snapshot = true;
         }
         // A write can be acknowledged across a sequence gap. After restart the
         // receipt is still authoritative even though the outbox is already empty.
-        if let Ok(confirmed) = current.answer(&item.id, choices.clone()) {
-            out.item(&confirmed);
-        }
+        let confirmed = current.answer(&item.id, choices.clone());
+        self.out.snapshot |= recovered || confirmed.is_ok();
+        self.out.items.extend(confirmed);
     }
 
-    fn record_item(
-        &mut self,
-        mut item: DosiItem,
-        seen: Seen,
-        writer: &str,
-        out: &mut Output,
-    ) -> Option<DosiItem> {
+    fn record_item(&mut self, mut item: DosiItem, seen: Seen, writer: &str) -> Option<DosiItem> {
         if let Some(remote) = self
             .remote
             .as_mut()
@@ -236,71 +208,42 @@ impl Chat {
                 return None;
             }
             if choices.is_empty() {
-                if let Some(closed) = current.close(&item.id) {
-                    out.item(&closed);
-                }
+                self.out.items.extend(current.close(&item.id));
                 return None;
             }
             let answered = current.answer(&item.id, choices).ok()?;
-            out.item(&answered);
-            if self.marks.answer(&answered.id) {
-                self.marked();
-            }
+            self.out.item(&answered);
+            self.marks.answer(&answered.id);
             return Some(answered);
         }
         item.canvas_origin((!seen.mine).then_some(writer));
-        self.upsert(item, seen, Delivery::Sent, out);
+        self.upsert(item, seen, Delivery::Sent);
         None
     }
 
-    pub(super) fn record_ask(
-        &mut self,
-        (computer, from): (DosiComputer, String),
-        (context, voice): (Option<String>, Option<DosiVoice>),
-        item: DosiItem,
-        seen: Option<Seen>,
-        out: &mut Output,
-    ) {
-        let DosiBody::Person { text, attachments } = &item.body else {
+    /// Shows a request, which waits unless something else is known of it.
+    pub(super) fn record_ask(&mut self, item: DosiItem, mut ask: Ask, seen: Option<Seen>) {
+        if !matches!(item.body, DosiBody::Person { .. }) {
             return;
-        };
-        if !self.asks.iter().any(|ask| ask.turn == item.turn) {
-            let state = if self.marks.withdrawn(&item.turn) {
-                if let Some(conversation) = self.conversation.as_mut() {
-                    conversation.withdraw(&item.turn);
-                }
-                Asked::Withdrawn
-            } else if self.marks.settled(&item.turn) {
-                Asked::Taken
-            } else if matches!(&self.log, Log::Shared(shared) if shared.outbox.stopping(&item.turn))
-            {
-                Asked::Withdrawing
-            } else {
-                Asked::Waiting
-            };
-            self.asks.push(Ask {
-                turn: item.turn.clone(),
-                item: item.id.clone(),
-                computer,
-                from,
-                text: text.clone(),
-                attachments: attachments.clone(),
-                context,
-                voice,
-                state,
-            });
-            self.bound_asks();
-            out.snapshot = true;
         }
+        let stopping = |shared: &Shared| shared.outbox.stopping(&item.turn);
+        if self.marks.withdrawn(&item.turn) {
+            ask.state = Asked::Withdrawn;
+        } else if self.marks.settled(&item.turn) {
+            ask.state = Asked::Taken;
+        } else if self.shared.as_ref().is_some_and(stopping) {
+            ask.state = Asked::Withdrawing;
+        }
+        self.out.snapshot = true;
         if let Some(seen) = seen {
-            self.upsert(item, seen, Delivery::Waiting, out);
+            self.upsert(item, seen, Delivery::Asked(ask));
         } else if let Some(current) = self.conversation.as_mut() {
-            current.insert_local(item.clone(), Delivery::Waiting);
-            out.item(&item);
+            self.out.item(&item);
+            current.insert_local(item, Delivery::Asked(ask));
         }
     }
 
-    fn upsert(&mut self, item: DosiItem, seen: Seen, delivery: Delivery, out: &mut Output) {
+    fn upsert(&mut self, item: DosiItem, seen: Seen, delivery: Delivery) {
         let Some(current) = self.conversation.as_mut() else {
             return;
         };
@@ -308,80 +251,41 @@ impl Chat {
         if current.upsert(item, seen.sequence, seen.mine, seen.restoring, delivery)
             && let Some(item) = id.and_then(|id| current.item(&id))
         {
-            out.item(item);
+            self.out.item(item);
         }
     }
 
-    fn belongs(&mut self, conversation: &str, out: &mut Output) -> bool {
+    fn belongs(&mut self, conversation: &str) -> bool {
         match &self.conversation {
             Some(current) if current.id == conversation => true,
             Some(current) if current.confirmed || current.id.as_str() > conversation => false,
             _ if self.marks.below(conversation) => false,
             _ => {
-                self.adopt(conversation.to_owned(), out);
+                self.adopt(conversation.to_owned());
                 true
             }
         }
     }
 
-    fn adopt(&mut self, id: String, out: &mut Output) {
+    fn adopt(&mut self, id: String) {
         self.leave();
         let started = conversation::time_of(&id).unwrap_or_else(conversation::now);
         self.conversation = Some(Conversation::new(id, started));
-        out.snapshot = true;
+        self.out.snapshot = true;
     }
 
-    fn remote_turn(
-        &mut self,
-        turn: String,
-        computer: String,
-        device: Option<String>,
-        at: i64,
-        out: &mut Output,
-    ) {
-        match self.remote.as_mut().filter(|remote| remote.turn == turn) {
-            Some(remote) => remote.last = remote.last.max(at),
-            None => {
-                self.remote = Some(Remote {
-                    turn: turn.clone(),
-                    computer,
-                    device,
-                    last: at,
-                    stopping: None,
-                    unfinished: Vec::new(),
-                });
-            }
-        }
-        let left = self
-            .remote
-            .as_ref()
-            .filter(|remote| remote.live())
-            .map(|remote| REMOTE_LIFE - (conversation::now() - remote.last));
-        match left {
-            Some(left) => {
-                let wait = Duration::from_millis(u64::try_from(left).unwrap_or_default())
-                    + Duration::from_secs(1);
-                self.later(
-                    wait,
-                    Message::Gone {
-                        generation: self.generation,
-                        turn,
-                    },
-                );
-            }
-            None => self.remote = None,
-        }
-        out.snapshot = true;
-    }
-
-    fn bound_asks(&mut self) {
-        while self.asks.len() > MAX_ASKS {
-            let done = self
-                .asks
-                .iter()
-                .position(|ask| !matches!(ask.state, Asked::Waiting | Asked::Withdrawing))
-                .unwrap_or(0);
-            self.asks.remove(done);
-        }
+    fn remote_turn(&mut self, turn: String, computer: String, device: Option<String>, at: i64) {
+        let remote = self.remote.take().filter(|remote| remote.turn == turn);
+        let mut remote = remote.unwrap_or_else(|| Remote {
+            turn,
+            computer,
+            device,
+            last: at,
+            stopping: None,
+            unfinished: Vec::new(),
+        });
+        remote.last = remote.last.max(at);
+        self.remote = Some(remote).filter(|remote| remote.left().is_some());
+        self.out.snapshot = true;
     }
 }

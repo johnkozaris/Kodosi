@@ -4,13 +4,18 @@
 #include <QLibraryInfo>
 #include <QLocale>
 #include <QTranslator>
+
+#include <kodosi_runtime.h>
+
 #include <array>
 #include <utility>
+
+using namespace Qt::StringLiterals;
 
 namespace kodosi::AppLanguage {
 namespace {
 
-QString g_current = QStringLiteral("en");
+QString g_current = u"en"_s;
 QTranslator* g_own = nullptr;
 QTranslator* g_qt = nullptr;
 
@@ -32,20 +37,20 @@ QTranslator* g_qt = nullptr;
 
 QString qtName(const QString& tag)
 {
-    return tag == QStringLiteral("zh-Hans") ? QStringLiteral("zh_CN") : tag;
+    return tag == "zh-Hans"_L1 ? u"zh_CN"_s : tag;
 }
 
 QString supported(const QString& asked)
 {
-    const auto lower = asked.toLower().replace(QLatin1Char('_'), QLatin1Char('-'));
-    if (lower.startsWith(QStringLiteral("zh")))
-        return !lower.contains(QStringLiteral("hans"))
-                && (lower.contains(QStringLiteral("hant")) || lower.endsWith(QStringLiteral("-tw"))
-                    || lower.endsWith(QStringLiteral("-hk")) || lower.endsWith(QStringLiteral("-mo")))
+    const auto lower = asked.toLower().replace(u'_', u'-');
+    if (lower.startsWith("zh"_L1))
+        return !lower.contains(u"hans"_s)
+                && (lower.contains(u"hant"_s) || lower.endsWith("-tw"_L1)
+                    || lower.endsWith("-hk"_L1) || lower.endsWith("-mo"_L1))
             ? QString()
-            : QStringLiteral("zh-Hans");
+            : u"zh-Hans"_s;
     for (const auto& choice : choices()) {
-        if (lower == choice.tag || lower.startsWith(choice.tag + QLatin1Char('-')))
+        if (lower == choice.tag || lower.startsWith(choice.tag + u'-'))
             return choice.tag;
     }
     return {};
@@ -57,7 +62,7 @@ QString system()
         if (const auto tag = supported(asked); !tag.isEmpty())
             return tag;
     }
-    return QStringLiteral("en");
+    return u"en"_s;
 }
 
 }
@@ -65,15 +70,15 @@ QString system()
 const QList<Choice>& choices()
 {
     static const QList<Choice> all {
-        { QStringLiteral("en"), QStringLiteral("English") },
-        { QStringLiteral("de"), QStringLiteral("Deutsch") },
-        { QStringLiteral("el"), QStringLiteral("Ελληνικά") },
-        { QStringLiteral("es"), QStringLiteral("Español") },
-        { QStringLiteral("fr"), QStringLiteral("Français") },
-        { QStringLiteral("it"), QStringLiteral("Italiano") },
-        { QStringLiteral("ja"), QStringLiteral("日本語") },
-        { QStringLiteral("ko"), QStringLiteral("한국어") },
-        { QStringLiteral("zh-Hans"), QStringLiteral("简体中文") },
+        { u"en"_s, u"English"_s },
+        { u"de"_s, u"Deutsch"_s },
+        { u"el"_s, u"Ελληνικά"_s },
+        { u"es"_s, u"Español"_s },
+        { u"fr"_s, u"Français"_s },
+        { u"it"_s, u"Italiano"_s },
+        { u"ja"_s, u"日本語"_s },
+        { u"ko"_s, u"한국어"_s },
+        { u"zh-Hans"_s, u"简体中文"_s },
     };
     return all;
 }
@@ -93,8 +98,10 @@ QString name(const QString& tag)
     return tag;
 }
 
-void install(QCoreApplication& app, const QString& tag)
+void install(QCoreApplication& app, const QString& chosen)
 {
+    const auto tag = resolved(chosen);
+    kodosi_set_language(tag.toUtf8().constData());
     for (auto* translator : { std::exchange(g_own, nullptr), std::exchange(g_qt, nullptr) }) {
         if (translator != nullptr) {
             QCoreApplication::removeTranslator(translator);
@@ -105,12 +112,12 @@ void install(QCoreApplication& app, const QString& tag)
     const QLocale locale(qtName(tag));
     QLocale::setDefault(locale);
     g_own = new QTranslator(&app);
-    if (g_own->load(QStringLiteral(":/i18n/kodosi_%1.qm").arg(qtName(tag))))
+    if (g_own->load(u":/i18n/kodosi_%1.qm"_s.arg(qtName(tag))))
         QCoreApplication::installTranslator(g_own);
-    if (tag == QStringLiteral("en"))
+    if (tag == "en"_L1)
         return;
     g_qt = new QTranslator(&app);
-    if (g_qt->load(locale, QStringLiteral("qt"), QStringLiteral("_"), QLibraryInfo::path(QLibraryInfo::TranslationsPath)))
+    if (g_qt->load(locale, u"qt"_s, u"_"_s, QLibraryInfo::path(QLibraryInfo::TranslationsPath)))
         QCoreApplication::installTranslator(g_qt);
 }
 

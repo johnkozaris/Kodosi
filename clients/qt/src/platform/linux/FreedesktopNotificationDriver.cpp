@@ -1,256 +1,129 @@
 #include "platform/linux/FreedesktopNotificationDriver.hpp"
+
 #include "app/AppActivation.hpp"
 
-#include <QDBusError>
 #include <QDBusMessage>
 #include <QDBusPendingCallWatcher>
 #include <QDBusPendingReply>
-#include <QSet>
 #include <QVariantMap>
 
-#include <limits>
+#include <algorithm>
+#include <utility>
+
+using namespace Qt::StringLiterals;
 
 namespace kodosi {
 namespace {
 
-const auto service = QStringLiteral("org.freedesktop.Notifications");
-const auto path = QStringLiteral("/org/freedesktop/Notifications");
-const auto interface = QStringLiteral("org.freedesktop.Notifications");
+const auto service = u"org.freedesktop.Notifications"_s;
+const auto path = u"/org/freedesktop/Notifications"_s;
 
-QDBusMessage method(const QString& name)
+QDBusMessage method(const QString& name, const QVariantList& arguments)
 {
-    return QDBusMessage::createMethodCall(service, path, interface, name);
+    auto request = QDBusMessage::createMethodCall(service, path, service, name);
+    request.setArguments(arguments);
+    return request;
 }
 
 }
 
-FreedesktopNotificationDriver::FreedesktopNotificationDriver(QObject* parent)
-    : DesktopNotificationDriver(parent)
-    , m_bus(QDBusConnection::sessionBus())
-    , m_serviceWatcher(
-          service,
-          m_bus,
-          QDBusServiceWatcher::WatchForOwnerChange,
-          this)
+FreedesktopNotificationDriver::FreedesktopNotificationDriver()
+    : m_bus(QDBusConnection::sessionBus())
+    , m_service(service, m_bus, QDBusServiceWatcher::WatchForOwnerChange)
 {
-    (void)m_bus.connect(
-        service,
-        path,
-        interface,
-        QStringLiteral("ActionInvoked"),
-        this,
-        SLOT(onActionInvoked(uint,QString)));
-    (void)m_bus.connect(
-        service,
-        path,
-        interface,
-        QStringLiteral("ActivationToken"),
-        this,
-        SLOT(onActivationToken(uint,QString)));
-    (void)m_bus.connect(
-        service,
-        path,
-        interface,
-        QStringLiteral("NotificationClosed"),
-        this,
-        SLOT(onNotificationClosed(uint,uint)));
-    connect(
-        &m_serviceWatcher,
-        &QDBusServiceWatcher::serviceOwnerChanged,
-        this,
-        [this](
-            const QString&,
-            const QString& oldOwner,
-            const QString& newOwner) {
-            if (oldOwner.isEmpty() || oldOwner == newOwner) {
-                return;
-            }
-            QSet<QString> invalidated;
-            for (auto key = m_idsByKey.cbegin(); key != m_idsByKey.cend(); ++key) {
-                invalidated.insert(key.key());
-            }
-            for (auto key = m_postGenerations.cbegin();
-                 key != m_postGenerations.cend();
-                 ++key) {
-                invalidated.insert(key.key());
-            }
-            ++m_serviceGeneration;
-            m_idsByKey.clear();
-            m_keysById.clear();
-            m_activationTokens.clear();
-            m_postGenerations.clear();
-            for (const auto& key : invalidated) {
-                emit notificationClosed(key);
-            }
-        });
+    m_bus.connect(service, path, service, u"ActionInvoked"_s, this, SLOT(onActionInvoked(uint,QString)));
+    m_bus.connect(service, path, service, u"ActivationToken"_s, this, SLOT(onActivationToken(uint,QString)));
+    m_bus.connect(service, path, service, u"NotificationClosed"_s, this, SLOT(onNotificationClosed(uint,uint)));
+    // The next notification service does not know these numbers.
+    connect(&m_service, &QDBusServiceWatcher::serviceOwnerChanged, this, [this](const QString&, const QString& before) {
+        if (before.isEmpty())
+            return;
+        for (const auto& sessionId : std::exchange(m_posted, {}).keys())
+            emit closed(sessionId);
+    });
 }
 
 FreedesktopNotificationDriver::~FreedesktopNotificationDriver()
 {
     QList<QDBusPendingCall> closing;
-    for (auto id = m_keysById.cbegin(); id != m_keysById.cend(); ++id) {
-        auto request = method(QStringLiteral("CloseNotification"));
-        request.setArguments({QVariant::fromValue(id.key())});
-        closing.append(m_bus.asyncCall(request, 1000));
+    for (const auto& posted : std::as_const(m_posted)) {
+        if (posted.id)
+            closing.append(m_bus.asyncCall(method(u"CloseNotification"_s, { posted.id }), 1000));
     }
-    for (auto& call : closing) {
+    for (auto& call : closing)
         call.waitForFinished();
-    }
 }
 
-void FreedesktopNotificationDriver::post(
-    const DesktopNotification& notification)
+void FreedesktopNotificationDriver::post(const DesktopNotification& notification)
 {
-    if (!notification.valid()) {
-        emit notificationClosed(notification.key);
-        return;
-    }
-
-    const auto replaced = m_idsByKey.value(notification.key);
-    if (m_pendingPosts >= 32 || (replaced == 0 && m_idsByKey.size() >= 256)
-        || m_nextPostGeneration == std::numeric_limits<quint64>::max()) {
-        withdraw(notification.key);
-        emit notificationClosed(notification.key);
-        return;
-    }
-    const auto generation = ++m_nextPostGeneration;
-    const auto serviceGeneration = m_serviceGeneration;
-    m_postGenerations.insert(notification.key, generation);
-
-    QVariantMap hints;
-    hints.insert(
-        QStringLiteral("desktop-entry"),
-        QStringLiteral("com.kodosi.Kodosi"));
-    hints.insert(QStringLiteral("urgency"),
-        QVariant::fromValue(static_cast<uchar>(notification.cue == NotificationCue::List ? 0 : 1)));
+    auto& posted = m_posted[notification.sessionId];
+    posted.number = ++m_number;
+    QVariantMap hints { { u"desktop-entry"_s, u"com.kodosi.Kodosi"_s },
+        { u"urgency"_s, QVariant::fromValue(uchar(notification.cue == NotificationCue::List ? 0 : 1)) } };
     if (notification.cue == NotificationCue::Sound)
-        hints.insert(QStringLiteral("sound-name"), QStringLiteral("message-new-instant"));
+        hints.insert(u"sound-name"_s, u"message-new-instant"_s);
     else
-        hints.insert(QStringLiteral("suppress-sound"), true);
-
-    auto request = method(QStringLiteral("Notify"));
-    request.setArguments({
-        QStringLiteral("Kodosi"),
-        QVariant::fromValue(replaced),
-        QStringLiteral("com.kodosi.Kodosi"),
-        notification.title,
-        notification.body.toHtmlEscaped(),
-        QStringList {QStringLiteral("default"), tr("Open Kodosi")},
-        hints,
-        -1,
-    });
+        hints.insert(u"suppress-sound"_s, true);
+    const auto request = method(u"Notify"_s,
+        { u"Kodosi"_s, posted.id, u"com.kodosi.Kodosi"_s, notification.title, notification.body.toHtmlEscaped(),
+            QStringList { u"default"_s, tr("Open Kodosi") }, hints, -1 });
     auto* watcher = new QDBusPendingCallWatcher(m_bus.asyncCall(request, 5000), this);
-    ++m_pendingPosts;
-    connect(
-        watcher,
-        &QDBusPendingCallWatcher::finished,
-        this,
-        [this,
-         key = notification.key,
-         generation,
-         serviceGeneration](QDBusPendingCallWatcher* call) {
-            const QDBusPendingReply<uint> reply = *call;
-            --m_pendingPosts;
+    connect(watcher, &QDBusPendingCallWatcher::finished, this,
+        [this, sessionId = notification.sessionId, number = m_number](QDBusPendingCallWatcher* call) {
             call->deleteLater();
-            if (reply.isError()) {
-                if (m_postGenerations.value(key) != generation
-                    || m_serviceGeneration != serviceGeneration) {
-                    return;
-                }
-                withdraw(key);
-                emit notificationClosed(key);
-                return;
-            }
-
-            const auto id = reply.value();
-            if (id == 0 && m_postGenerations.value(key) == generation
-                && m_serviceGeneration == serviceGeneration) {
-                withdraw(key);
-                emit notificationClosed(key);
-                return;
-            }
-            if (m_postGenerations.value(key) != generation
-                || m_serviceGeneration != serviceGeneration) {
-                if (m_serviceGeneration == serviceGeneration && !m_keysById.contains(id)) {
+            const QDBusPendingReply<uint> reply = *call;
+            const uint id = reply.isError() ? 0 : reply.value();
+            const auto posted = m_posted.find(sessionId);
+            if (posted == m_posted.end() || posted->number != number) {
+                // It came to the screen after it was withdrawn or replaced.
+                if (id && find(id) == m_posted.end())
                     close(id);
-                }
-                return;
+            } else if (id) {
+                posted->id = id;
+            } else {
+                withdraw(sessionId);
+                emit closed(sessionId);
             }
-            m_postGenerations.remove(key);
-            if (const auto prior = m_keysById.constFind(id);
-                prior != m_keysById.cend() && prior.value() != key) {
-                m_idsByKey.remove(prior.value());
-            }
-            if (const auto previous = m_idsByKey.value(key); previous != 0 && previous != id) {
-                m_keysById.remove(previous);
-                m_activationTokens.remove(previous);
-                close(previous);
-            }
-            m_idsByKey.insert(key, id);
-            m_keysById.insert(id, key);
         });
 }
 
-void FreedesktopNotificationDriver::withdraw(const QString& key)
+void FreedesktopNotificationDriver::withdraw(const QString& sessionId)
 {
-    m_postGenerations.remove(key);
-    const auto id = m_idsByKey.take(key);
-    if (id == 0) {
-        return;
-    }
-    m_keysById.remove(id);
-    m_activationTokens.remove(id);
-    close(id);
+    if (const auto id = m_posted.take(sessionId).id)
+        close(id);
 }
 
-void FreedesktopNotificationDriver::onActionInvoked(
-    const uint id,
-    const QString& action)
+void FreedesktopNotificationDriver::onActionInvoked(uint id, const QString& action)
 {
-    const auto key = m_keysById.value(id);
-    if (key.isEmpty() || action != QStringLiteral("default")) {
-        return;
-    }
-    emit actionInvoked(key, action, m_activationTokens.take(id));
+    if (const auto posted = find(id); posted != m_posted.end() && action == "default"_L1)
+        emit activated(QString(posted.key()), QString(posted->token));
 }
 
-void FreedesktopNotificationDriver::onActivationToken(
-    const uint id,
-    const QString& token)
+void FreedesktopNotificationDriver::onActivationToken(uint id, const QString& token)
 {
-    if (m_keysById.contains(id) && !token.isEmpty() && isSafeActivationToken(token)) {
-        m_activationTokens.insert(id, token);
-    }
+    if (const auto posted = find(id); posted != m_posted.end() && isSafeActivationToken(token))
+        posted->token = token;
 }
 
-void FreedesktopNotificationDriver::onNotificationClosed(
-    const uint id,
-    const uint reason)
+void FreedesktopNotificationDriver::onNotificationClosed(uint id, uint reason)
 {
     constexpr uint expired = 1;
-    if (reason == expired)
+    const auto posted = find(id);
+    if (posted == m_posted.end() || reason == expired)
         return;
-    const auto key = m_keysById.value(id);
-    forget(id);
-    if (!key.isEmpty()) {
-        emit notificationClosed(key);
-    }
+    const auto sessionId = posted.key();
+    m_posted.erase(posted);
+    emit closed(sessionId);
 }
 
-void FreedesktopNotificationDriver::close(const uint id)
+FreedesktopNotificationDriver::Notifications::iterator FreedesktopNotificationDriver::find(uint id)
 {
-    auto request = method(QStringLiteral("CloseNotification"));
-    request.setArguments({QVariant::fromValue(id)});
-    (void)m_bus.call(request, QDBus::NoBlock);
+    return std::ranges::find(m_posted, id, &Posted::id);
 }
 
-void FreedesktopNotificationDriver::forget(const uint id)
+void FreedesktopNotificationDriver::close(uint id)
 {
-    const auto key = m_keysById.take(id);
-    if (!key.isEmpty() && m_idsByKey.value(key) == id) {
-        m_idsByKey.remove(key);
-    }
-    m_activationTokens.remove(id);
+    m_bus.call(method(u"CloseNotification"_s, { id }), QDBus::NoBlock);
 }
 
 }

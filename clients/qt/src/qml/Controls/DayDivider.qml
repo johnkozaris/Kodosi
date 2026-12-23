@@ -24,13 +24,12 @@ Item {
         radius: height / 2
         color: KodosiTheme.alpha(root.look.ink, 0.07)
 
-        PlainLabel {
+        Caption {
             id: day
 
             anchors.centerIn: parent
             text: root.label
             color: root.look.inkMuted
-            font.pixelSize: KodosiTheme.fontCaption
             font.weight: Font.Medium
         }
     }

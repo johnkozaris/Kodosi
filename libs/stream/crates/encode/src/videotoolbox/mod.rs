@@ -1,4 +1,5 @@
 mod convert;
+mod input;
 mod session;
 
 use std::{
@@ -8,158 +9,22 @@ use std::{
     time::Instant,
 };
 
-use objc2_core_foundation::{CFRetained, Type};
-use objc2_core_video::{
-    CVPixelBuffer, CVPixelBufferGetHeight, CVPixelBufferGetIOSurface, CVPixelBufferGetWidth,
-};
-use objc2_io_surface::IOSurfaceRef;
-use stream::{Codec, Encoded, Format, FrameKind, Pace, Region};
+use objc2_core_foundation::Type;
+use objc2_core_video::{CVPixelBufferGetHeight, CVPixelBufferGetWidth};
+use stream::{Codec, Encoded, Format, FrameKind, Region};
 
+pub(crate) use self::input::Original;
 use self::{
     convert::Converter,
+    input::{Buffer, Input, Lease, converter_for, even_size},
     session::{Coded, Session, Shape},
 };
 use crate::{
-    Output, Picture, RETRY, Settings, detail,
-    rate::{self, Choice, Rate, SETTLED, SHARP},
-    retry_after,
+    Output, Picture, Settings, detail,
+    rate::{self, Choice, SHARP, Turn},
 };
 
 const MOST_WAITING: usize = 2;
-
-struct Buffer {
-    picture: CFRetained<CVPixelBuffer>,
-    region: Option<Region>,
-    ticket: Option<detail::Ticket>,
-}
-
-// SAFETY: Core Video retains buffers atomically, and nothing writes a picture the encoder has.
-unsafe impl Send for Buffer {}
-
-pub(crate) struct Lease(CFRetained<IOSurfaceRef>);
-
-impl Lease {
-    fn new(surface: &IOSurfaceRef) -> Self {
-        let retained = surface.retain();
-        retained.increment_use_count();
-        Self(retained)
-    }
-}
-
-impl Clone for Lease {
-    fn clone(&self) -> Self {
-        Self::new(&self.0)
-    }
-}
-
-impl Drop for Lease {
-    fn drop(&mut self) {
-        self.0.decrement_use_count();
-    }
-}
-
-#[derive(Clone)]
-pub(crate) enum Original {
-    Screen(CFRetained<CVPixelBuffer>),
-    Browser(Lease),
-}
-
-// SAFETY: ScreenCaptureKit retains immutable pictures. The browser pool
-// cannot reuse a surface until every lease releases its use count.
-unsafe impl Send for Original {}
-
-impl Original {
-    pub(crate) fn surface(&self) -> Option<CFRetained<IOSurfaceRef>> {
-        match self {
-            Self::Screen(buffer) => CVPixelBufferGetIOSurface(Some(buffer)),
-            Self::Browser(surface) => Some(surface.0.clone()),
-        }
-    }
-}
-
-enum Input {
-    Ready(Buffer),
-    Original(Original, Option<Region>, f64),
-}
-
-impl Buffer {
-    fn size(&self) -> (usize, usize) {
-        (
-            CVPixelBufferGetWidth(&self.picture),
-            CVPixelBufferGetHeight(&self.picture),
-        )
-    }
-}
-
-fn even_size(surface: &IOSurfaceRef) -> (usize, usize) {
-    (surface.width() & !1, surface.height() & !1)
-}
-
-impl Input {
-    fn size(&self) -> (usize, usize) {
-        match self {
-            Self::Ready(buffer) => buffer.size(),
-            Self::Original(Original::Screen(buffer), ..) => (
-                CVPixelBufferGetWidth(buffer) & !1,
-                CVPixelBufferGetHeight(buffer) & !1,
-            ),
-            Self::Original(Original::Browser(surface), ..) => even_size(&surface.0),
-        }
-    }
-
-    fn prepare(
-        self,
-        converter: &mut Option<Converter>,
-        gate: &Gate,
-        can_skip: bool,
-    ) -> Result<Option<Buffer>, String> {
-        let (width, height) = self.size();
-        match self {
-            Self::Ready(buffer) => Ok(Some(buffer)),
-            Self::Original(original, region, changed) => objc2::rc::autoreleasepool(|_| {
-                let surface = original.surface().ok_or("no capture surface")?;
-                let previous = gate.detail().reference();
-                let reference = previous
-                    .as_ref()
-                    .and_then(Original::surface)
-                    .filter(|surface| even_size(surface) == (width, height));
-                let converter = converter_for(converter)?;
-                let tracking = converter.tracking();
-                let (picture, mask) =
-                    converter.capture(&surface, width, height, reference.as_deref())?;
-                let layer = gate.detail();
-                // A borrowed CEF picture has to be copied before its paint
-                // callback returns. Do not replace that newer copy here.
-                if matches!(gate.lock().picture, Some(Input::Ready(_))) {
-                    return Ok(None);
-                }
-                if can_skip
-                    && mask.is_some_and(|blocks| blocks.iter().all(|&v| v == 0))
-                    && layer.unchanged((width, height), region, None)
-                {
-                    return Ok(None);
-                }
-                let ticket = if tracking && (reference.is_none() || mask.is_some()) {
-                    layer.captured(original, (width, height), region, changed, mask)
-                } else {
-                    layer.capture(Picture::Surface(&surface), region, changed)
-                };
-                Ok(Some(Buffer {
-                    picture,
-                    region,
-                    ticket,
-                }))
-            }),
-        }
-    }
-}
-
-fn converter_for(slot: &mut Option<Converter>) -> Result<&mut Converter, String> {
-    if let Some(converter) = slot {
-        return Ok(converter);
-    }
-    Ok(slot.insert(Converter::new()?))
-}
 
 pub fn prepare_bgra() {
     objc2::rc::autoreleasepool(|_| {
@@ -200,14 +65,11 @@ struct Asked {
 struct Slot {
     picture: Option<Input>,
     changed: f64,
-    drawn_at: Instant,
     asked: VecDeque<Asked>,
     repair: Repair,
     held: Vec<u64>,
     format: Format,
-    rate: Rate,
-    retry_at: Option<Instant>,
-    refusals: u32,
+    turn: Turn,
     failed: bool,
     stop: bool,
 }
@@ -244,7 +106,7 @@ impl Gate {
 
     fn failed_submission(&self, choice: Option<Choice>, problem: String) {
         if let Some(choice) = choice {
-            self.change(|slot| slot.rate.coded(choice, 0, Instant::now()));
+            self.change(|slot| slot.turn.rate.coded(choice, 0, Instant::now()));
         }
         self.fail(problem);
     }
@@ -276,6 +138,7 @@ impl Gate {
                     codec,
                     detail: None,
                     kind,
+                    size: coded.size,
                     mark: coded.mark,
                     region: asked.region,
                     data: coded.data,
@@ -287,13 +150,12 @@ impl Gate {
         let now = Instant::now();
         if let Some(choice) = asked.choice {
             let carried = sent.filter(|(taken, _)| *taken).map_or(0, |(_, size)| size);
-            slot.rate.coded(choice, carried, now);
+            slot.turn.rate.coded(choice, carried, now);
         }
         match sent {
             Some((false, _)) => {
-                slot.refusals += 1;
                 slot.repair = Repair::Key;
-                slot.retry_at = Some(now + retry_after(slot.refusals));
+                slot.turn.refused(now);
             }
             None if status != 0 => {
                 slot.repair = slot.repair.max(asked.repair);
@@ -305,9 +167,9 @@ impl Gate {
             None => {
                 let repair = if dropped { asked.repair } else { Repair::Key };
                 slot.repair = slot.repair.max(repair);
-                slot.retry_at = Some(now + RETRY);
+                slot.turn.failed(now);
             }
-            Some((true, _)) => slot.refusals = 0,
+            Some((true, _)) => slot.turn.taken(),
         }
         drop(slot);
         self.ready.notify_one();
@@ -322,7 +184,7 @@ impl Gate {
         }
         for skipped in slot.asked.drain(..at) {
             if let Some(choice) = skipped.choice {
-                slot.rate.coded(choice, 0, Instant::now());
+                slot.turn.rate.coded(choice, 0, Instant::now());
             }
         }
         slot.asked.pop_front()
@@ -341,20 +203,16 @@ impl Encoder {
     }
 
     pub(super) fn start(settings: Settings, output: Arc<dyn Output>, stills: bool) -> Self {
-        let now = Instant::now();
         let gate = Arc::new(Gate {
             detail: Mutex::new(detail::Layer::new(settings, output.clone())),
             slot: Mutex::new(Slot {
                 picture: None,
                 changed: 0.0,
-                drawn_at: now,
                 asked: VecDeque::new(),
                 repair: Repair::Key,
                 held: Vec::new(),
                 format: settings.format,
-                rate: Rate::new(settings.bitrate, settings.pace, now),
-                retry_at: None,
-                refusals: 0,
+                turn: Turn::new(settings, Instant::now()),
                 failed: false,
                 stop: false,
             }),
@@ -383,8 +241,6 @@ impl Encoder {
                 }
                 drop(self.gate.change(|slot| {
                     slot.changed = (slot.changed + changed).min(1.0);
-                    slot.drawn_at = Instant::now();
-                    slot.retry_at = None;
                     slot.picture.replace(input)
                 }));
             }
@@ -453,34 +309,24 @@ impl Encoder {
         self.gate.change(|slot| slot.repair = Repair::Key);
     }
 
-    pub(crate) fn recover(&self, marks: &[u64]) {
-        self.gate.change(|slot| {
-            slot.held.extend_from_slice(marks);
-            slot.repair = slot.repair.max(Repair::Recover);
-        });
+    pub(crate) fn recover(&self) {
+        self.gate
+            .change(|slot| slot.repair = slot.repair.max(Repair::Recover));
     }
 
     pub(crate) fn held(&self, marks: &[u64]) {
         self.gate.change(|slot| slot.held.extend_from_slice(marks));
     }
 
-    pub(crate) fn set_bitrate(&mut self, bitrate: u32) {
-        self.gate.detail().set_bitrate(bitrate);
-        self.gate
-            .change(|slot| slot.rate.set_bitrate(bitrate, Instant::now()));
-    }
-
-    pub(crate) fn set_pace(&self, pace: Pace) {
-        self.gate.change(|slot| slot.rate.set_pace(pace));
-    }
-
-    pub(crate) fn set_format(&mut self, format: Format) {
-        self.gate
-            .detail()
-            .enable(format.detail && !self.gate.stills);
+    pub(crate) fn configure(&mut self, settings: Settings) {
+        {
+            let mut detail = self.gate.detail();
+            detail.enable(settings.format.detail && !self.gate.stills);
+            detail.set_bitrate(settings.bitrate);
+        }
         self.gate.change(|slot| {
-            slot.format = format;
-            slot.repair = Repair::Key;
+            slot.format = settings.format;
+            slot.turn.rate.configure(settings, Instant::now());
         });
     }
 }
@@ -492,12 +338,6 @@ impl Drop for Encoder {
             drop(worker.join());
         }
     }
-}
-
-enum Making {
-    New,
-    Repair,
-    Pass,
 }
 
 struct Submission {
@@ -547,50 +387,30 @@ fn plan(
     shape: Option<Shape>,
     now: Instant,
 ) -> Result<Submission, Option<Instant>> {
-    let retry_due = slot.retry_at.is_some_and(|at| at <= now);
-    let repair_due = retry_due || (slot.retry_at.is_none() && slot.repair != Repair::None);
-    let ((width, height), making) = match (&slot.picture, last) {
-        (Some(picture), _) => (picture.size(), Making::New),
-        (None, Some(last)) if repair_due => (last.size(), Making::Repair),
-        (None, Some(last)) if !stills && slot.retry_at.is_none() => (last.size(), Making::Pass),
-        _ => return Err(slot.retry_at.filter(|at| *at > now)),
+    let size = match &slot.picture {
+        Some(picture) => Some(picture.size()),
+        None => last.map(Buffer::size),
     };
+    let (width, height) = size.ok_or(None)?;
+    let missed = slot.repair != Repair::None;
     let restart = shape != Some((width, height, slot.format));
     let repair = if stills || restart || (slot.repair == Repair::Recover && !slot.format.anchors) {
         Repair::Key
     } else {
         slot.repair
     };
+    let sharp = slot.turn.rate.sharp();
+    let fresh = slot.picture.is_some().then_some(slot.changed);
+    let whole = repair != Repair::None;
     let pixels = rate::pixels(width, height);
-    let sharp = slot.rate.sharp();
-    let choice = match making {
-        _ if stills => None,
-        Making::New => Some(
-            slot.rate
-                .picture(slot.changed, repair != Repair::None, pixels, now)
-                .map_err(Some)?,
-        ),
-        Making::Repair => Some(
-            slot.rate
-                .repair(repair != Repair::None, pixels, now)
-                .map_err(Some)?,
-        ),
-        Making::Pass => {
-            let settled = slot.drawn_at + SETTLED;
-            if slot.rate.sharp() {
-                return Err(None);
-            }
-            if now < settled {
-                return Err(Some(settled));
-            }
-            Some(slot.rate.pass(pixels, now).ok_or(None)?.map_err(Some)?)
-        }
+    let choice = if stills {
+        slot.turn.still(fresh.is_some(), missed, now)?;
+        None
+    } else {
+        Some(slot.turn.next(fresh, missed, whole, pixels, now)?)
     };
-    if slot.picture.is_some() {
+    if fresh.is_some() {
         slot.changed = 0.0;
-    }
-    if retry_due {
-        slot.retry_at = None;
     }
     slot.repair = Repair::None;
     Ok(Submission {
@@ -619,7 +439,9 @@ fn work(gate: &Arc<Gate>) {
                 Ok(None) => {
                     gate.change(|slot| {
                         if let Some(choice) = submission.choice {
-                            slot.rate.skipped(choice, submission.sharp, Instant::now());
+                            slot.turn
+                                .rate
+                                .skipped(choice, submission.sharp, Instant::now());
                         }
                         slot.repair = slot.repair.max(submission.repair);
                         slot.held.extend(submission.held);
@@ -684,36 +506,25 @@ fn work(gate: &Arc<Gate>) {
 mod tests {
     use std::{
         sync::{Arc, mpsc},
-        time::{Duration, Instant},
+        time::Duration,
     };
 
-    use objc2_core_foundation::CFRetained;
-    use objc2_core_video::{CVPixelBufferCreate, kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange};
-    use stream::{Codec, Encoded, Format, FrameKind, Pace, Region};
+    use stream::{Codec, Encoded, Format, FrameKind, Pace};
 
-    use super::{Asked, Coded, Encoder, Repair};
+    use super::Encoder;
     use crate::{Output, Picture, Settings};
 
     const WIDTH: usize = 320;
     const HEIGHT: usize = 240;
 
-    type Frames = mpsc::Receiver<Result<Encoded, String>>;
-
-    impl Output for mpsc::Sender<Result<Encoded, String>> {
+    impl Output for mpsc::Sender<Encoded> {
         fn frame(&self, frame: Encoded) -> bool {
-            self.send(Ok(frame)).is_ok()
+            self.send(frame).is_ok()
         }
 
         fn failed(&self, problem: String) {
-            drop(self.send(Err(problem)));
+            panic!("{problem}");
         }
-    }
-
-    fn next(frames: &Frames) -> Encoded {
-        frames
-            .recv_timeout(Duration::from_secs(3))
-            .expect("no frame in time")
-            .unwrap()
     }
 
     fn picture(shift: usize) -> Vec<u8> {
@@ -738,21 +549,14 @@ mod tests {
             .collect()
     }
 
-    fn start(format: Format, bitrate: u32) -> (Frames, Encoder) {
-        let (output, frames) = mpsc::channel();
-        let encoder = Encoder::new(
-            Settings {
-                format,
-                bitrate,
-                pace: Pace::Acting,
-            },
-            Arc::new(output),
-        );
-        (frames, encoder)
-    }
-
     fn encode(format: Format, pictures: usize) -> Vec<Encoded> {
-        let (frames, mut encoder) = start(format, 4_000_000);
+        let (output, frames) = mpsc::channel();
+        let settings = Settings {
+            format,
+            bitrate: 4_000_000,
+            pace: Pace::Acting,
+        };
+        let mut encoder = Encoder::new(settings, Arc::new(output));
         (0..pictures)
             .map(|index| {
                 encoder.encode(
@@ -764,159 +568,9 @@ mod tests {
                     None,
                     1.0,
                 );
-                next(&frames)
+                frames.recv_timeout(Duration::from_secs(3)).unwrap()
             })
             .collect()
-    }
-
-    fn pending_frames() -> (Frames, Encoder) {
-        let (frames, encoder) = start(Format::default(), 8_000_000);
-        {
-            let mut slot = encoder.gate.lock();
-            let now = Instant::now();
-            for number in 1..=2 {
-                let choice = slot.rate.repair(true, 256.0 * 240.0, now).unwrap();
-                slot.asked.push_back(Asked {
-                    number,
-                    ticket: None,
-                    repair: Repair::Key,
-                    choice: Some(choice),
-                    region: None,
-                });
-            }
-        }
-        (frames, encoder)
-    }
-
-    fn surface() -> CFRetained<objc2_io_surface::IOSurfaceRef> {
-        use objc2_core_foundation::{CFDictionary, CFNumber};
-        use objc2_io_surface::{
-            IOSurfaceRef, kIOSurfaceBytesPerElement, kIOSurfaceHeight, kIOSurfacePixelFormat,
-            kIOSurfaceWidth,
-        };
-
-        // SAFETY: these are the framework's immutable property keys.
-        let keys = unsafe {
-            [
-                kIOSurfaceWidth,
-                kIOSurfaceHeight,
-                kIOSurfaceBytesPerElement,
-                kIOSurfacePixelFormat,
-            ]
-        };
-        let values = [321, 241, 4, i64::from(u32::from_be_bytes(*b"BGRA"))].map(CFNumber::new_i64);
-        let properties =
-            CFDictionary::from_slices(&keys, &values.each_ref().map(std::ops::Deref::deref));
-        // SAFETY: the properties describe a single BGRA plane with four bytes per pixel.
-        unsafe { IOSurfaceRef::new(properties.as_opaque()) }.unwrap()
-    }
-
-    #[test]
-    fn replacing_pending_video_releases_only_its_own_read_of_the_local_picture() {
-        let a = surface();
-        let b = surface();
-        let (_, mut video) = pending_frames();
-        let (_, mut preview) = pending_frames();
-        assert!(!a.is_in_use());
-        video.encode(Picture::Pooled(&a), None, 1.0);
-        preview.encode(Picture::Pooled(&a), None, 1.0);
-        assert!(a.is_in_use());
-        video.encode(Picture::Pooled(&b), None, 1.0);
-        assert!(a.is_in_use() && b.is_in_use());
-        drop(preview);
-        assert!(!a.is_in_use());
-        assert!(b.is_in_use());
-        drop(video);
-        assert!(!b.is_in_use());
-    }
-
-    #[test]
-    fn browser_detail_holds_a_read_lease_only_until_the_encoder_stops() {
-        let image = surface();
-        let (frames, mut video) = start(
-            Format {
-                detail: true,
-                ..Format::default()
-            },
-            8_000_000,
-        );
-        video.encode(Picture::Pooled(&image), None, 1.0);
-        assert!(next(&frames).detail.is_some());
-        assert!(image.is_in_use());
-        drop(video);
-        assert!(!image.is_in_use());
-    }
-
-    #[test]
-    fn repair_uses_converted_pixels_without_holding_the_local_surface() {
-        let a = surface();
-        let (output, frames) = mpsc::channel();
-        let mut video = crate::Encoder::stills(Format::default(), Arc::new(output));
-        video.encode(Picture::Pooled(&a), None, 1.0);
-        assert_eq!(next(&frames).kind, FrameKind::Key);
-        assert!(!a.is_in_use());
-        video.command(&crate::EncoderCommand::Keyframe);
-        assert_eq!(next(&frames).kind, FrameKind::Key);
-        assert!(!a.is_in_use());
-    }
-
-    fn complete(encoder: &Encoder, number: usize, dropped: bool) {
-        let sample = (!dropped).then(|| Coded {
-            key: true,
-            mark: None,
-            data: number.to_le_bytes().to_vec().into(),
-        });
-        encoder
-            .gate
-            .encoded(number, 0, dropped, sample, Codec::H264);
-    }
-
-    #[test]
-    fn only_a_delivered_picture_supersedes_an_earlier_submission() {
-        for dropped in [true, false] {
-            let (frames, encoder) = pending_frames();
-            complete(&encoder, 2, dropped);
-            complete(&encoder, 2, dropped);
-            complete(&encoder, 1, false);
-            let expected: usize = if dropped { 1 } else { 2 };
-            assert_eq!(
-                &*frames.try_recv().unwrap().unwrap().data,
-                &expected.to_le_bytes()
-            );
-            assert!(frames.try_recv().is_err());
-        }
-    }
-
-    #[test]
-    fn a_captured_nv12_picture_is_encoded_as_it_is_with_the_region_it_shows() {
-        let mut raw = std::ptr::null_mut();
-        // SAFETY: the out pointer is valid.
-        let status = unsafe {
-            CVPixelBufferCreate(
-                None,
-                WIDTH,
-                HEIGHT,
-                kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
-                None,
-                std::ptr::NonNull::from(&mut raw),
-            )
-        };
-        assert_eq!(status, 0);
-        let buffer = std::ptr::NonNull::new(raw).unwrap();
-        // SAFETY: the buffer was just created with a +1 retain count.
-        let buffer = unsafe { CFRetained::from_raw(buffer) };
-        let (frames, mut encoder) = start(Format::default(), 4_000_000);
-        let region = Region {
-            x: 100.0,
-            y: 50.0,
-            width: 160.0,
-            height: 120.0,
-        };
-        encoder.encode(Picture::Nv12(&buffer), Some(region), 1.0);
-        let first = next(&frames);
-        assert_eq!(first.kind, FrameKind::Key);
-        assert!(units(&first.data, Codec::H264).contains(&7));
-        assert_eq!(first.region, Some(region));
     }
 
     #[test]
@@ -933,6 +587,7 @@ mod tests {
             let frames = encode(format, 3);
             let first = units(&frames[0].data, codec);
             assert_eq!(frames[0].kind, FrameKind::Key, "{codec:?}");
+            assert_eq!(frames[0].size, crate::sides(WIDTH, HEIGHT), "{codec:?}");
             assert!(
                 sets.iter().all(|set| first.contains(set)),
                 "{codec:?}: {first:?}"

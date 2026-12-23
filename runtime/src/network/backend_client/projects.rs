@@ -6,6 +6,7 @@ use crate::projects::{
     self, Action, Payload, Snapshot,
     crypto::{self as project_crypto, Secret, SignedState, State as KeyState, VerifiedState},
 };
+use crate::protocol::ProjectInvitationEntry;
 use serde::{Deserialize, Serialize};
 
 const MEMBER_CHECK: Duration = Duration::from_mins(5);
@@ -13,12 +14,13 @@ const PAGE_LIMIT: usize = 200;
 const SHOWN_MESSAGES: usize = 100;
 const KEPT_MESSAGES: usize = 1000;
 
+/// What one device of one person holds of their projects. `Credentials::projects` opens it.
 #[derive(Default)]
 pub(crate) struct ProjectCache {
-    generation: u64,
+    user: String,
+    device: String,
     projects: BTreeMap<Uuid, CachedProject>,
     contents: BTreeMap<Uuid, Content>,
-    registered: Option<String>,
     hidden: BTreeMap<Hidden, Uuid>,
 }
 #[derive(Clone, Default)]
@@ -96,6 +98,27 @@ pub(crate) struct ProjectMember {
     #[serde(default)]
     pub(crate) handle: String,
 }
+/// The projects of a person and their invitations, as the server lists them.
+#[derive(Default, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub(super) struct Catalog {
+    projects: Vec<Listed>,
+    invitations: Vec<ProjectInvitationEntry>,
+    projects_truncated: bool,
+    invitations_truncated: bool,
+    dosi: Option<Uuid>,
+    notes: Option<Uuid>,
+    speech: Option<Uuid>,
+}
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Listed {
+    id: Uuid,
+    name: String,
+    owner_user_id: String,
+    #[serde(default)]
+    marked_unread: bool,
+}
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 struct Head {
     version: u64,
@@ -116,6 +139,7 @@ mod content;
 mod dosi;
 mod hidden;
 mod keys;
+#[cfg(feature = "host")]
 mod linked_issues;
 mod members;
 mod membership;
@@ -126,10 +150,13 @@ mod speech;
 mod tests;
 
 use hidden::Hidden;
-pub(super) use membership::members_with_friend_only;
 #[cfg(test)]
 pub(crate) use notes::tests::NotesServer;
 pub(crate) use notes::{NoteWrite, NotesPage};
+
+fn no_keys() -> Error {
+    Error::Text(text!("Project keys are missing."))
+}
 
 pub(super) fn project_key_proof(user: &str, device: &str, public: &[u8]) -> Result<Vec<u8>> {
     crypto::signed_fields(

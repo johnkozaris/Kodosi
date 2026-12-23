@@ -1,3 +1,5 @@
+#![cfg(feature = "host")]
+
 use std::{
     collections::{HashMap, HashSet, VecDeque},
     sync::Arc,
@@ -6,9 +8,9 @@ use std::{
 
 use bytes::Bytes;
 use stream::{
-    Ask, Codec, Encoded, Flow, FrameKind, Viewing,
+    Codec, Encoded, EncoderCommand, Flow, FrameKind, Pictures, Viewing,
     media::{self, Link, Packer, Unpacker},
-    viewer::Pictures,
+    viewer::{FRAME, Receipt},
 };
 
 const STEP: Duration = Duration::from_micros(250);
@@ -97,17 +99,30 @@ impl Picture {
 #[derive(Default)]
 struct Encoder {
     newest: u32,
-    repair: Option<Ask>,
+    repair: Option<FrameKind>,
     held: Vec<u64>,
     marks: u64,
     deltas: u32,
 }
 
 impl Encoder {
+    fn hear(&mut self, commands: Vec<EncoderCommand>) {
+        for command in commands {
+            match command {
+                EncoderCommand::Keyframe => self.repair = Some(FrameKind::Key),
+                EncoderCommand::Recover => {
+                    self.repair.get_or_insert(FrameKind::Anchor);
+                }
+                EncoderCommand::Held(marks) => self.held.extend(marks),
+                _ => {}
+            }
+        }
+    }
+
     fn frame(&mut self, change: Option<usize>, screen: usize) -> Option<(u32, Made)> {
         let (kind, refers, bytes) = match self.repair.take() {
-            Some(Ask::Keyframe) => (FrameKind::Key, None, screen),
-            Some(Ask::Recover) => self
+            Some(FrameKind::Key) => (FrameKind::Key, None, screen),
+            Some(_) => self
                 .held
                 .last()
                 .map_or((FrameKind::Key, None, screen), |mark| {
@@ -174,17 +189,20 @@ fn run(case: Case, loss: f64, seed: u64, stall: Option<Duration>) -> Outcome {
     let one_way = case.rtt / 2;
     let (pacing, transported) = ((case.capacity * 1.25) as u64, (case.capacity * 0.7) as u64);
     let mut random = Random(0x9e37_79b9_7f4a_7c15 ^ seed.wrapping_mul(0x2545_f491_4f6c_dd1d));
-    let mut flow = Flow::new();
+    let mut flow = Flow::new(vec![Codec::H264]);
     let pictures = Arc::new(Pictures::default());
     let viewing = Viewing {
-        decoders: &[],
+        decoders: Vec::new(),
         anchors: true,
     };
     flow.watch(VIEWER, viewing, &pictures, false, start);
-    flow.rate(VIEWER, transported, Some(VIEWER), start);
-    flow.keyframe_asked(start);
+    let rate = Receipt::Rate {
+        bitrate: transported,
+    };
+    flow.receipt(VIEWER, rate, start);
+    flow.start(Some(VIEWER), start);
     let mut encoder = Encoder {
-        repair: Some(Ask::Keyframe),
+        repair: Some(FrameKind::Key),
         ..Encoder::default()
     };
     let mut packer = Packer::new(1);
@@ -219,10 +237,8 @@ fn run(case: Case, loss: f64, seed: u64, stall: Option<Duration>) -> Outcome {
         let mut told = Vec::new();
 
         if step % LIVE_EVERY == 0 {
-            flow.steer(Some(VIEWER), now);
-            assert_eq!(flow.hopeless(now), Vec::<String>::new(), "{}", case.name);
-            encoder.repair = flow.ask(now).or(encoder.repair);
-            encoder.held.extend(flow.held());
+            assert_eq!(flow.tick(now), Vec::<String>::new(), "{}", case.name);
+            encoder.hear(flow.commands(Some(VIEWER), now));
         }
         let mut change = None;
         let mut whole = false;
@@ -238,14 +254,19 @@ fn run(case: Case, loss: f64, seed: u64, stall: Option<Duration>) -> Outcome {
             let picture = Encoded {
                 codec: Codec::H264,
                 kind: frame.kind,
+                size: [320, 200],
                 mark: frame.mark,
                 region: None,
                 detail: None,
                 data: Bytes::from(vec![0; frame.bytes]),
             };
-            encoder.repair = flow.broadcast(picture, now).or(encoder.repair);
+            flow.frame(picture, now);
+            encoder.hear(flow.commands(Some(VIEWER), now));
             assert_eq!(flow.latest(), id);
             while let Some(message) = pictures.take() {
+                if message.first() != Some(&FRAME) {
+                    continue;
+                }
                 let link = Link {
                     rtt,
                     pacing,
@@ -282,11 +303,12 @@ fn run(case: Case, loss: f64, seed: u64, stall: Option<Duration>) -> Outcome {
             packer.report(&report, now, rtt);
         }
         while let Some((_, id)) = acks.pop_front_if(|(due, _)| *due <= now) {
-            flow.ack(VIEWER, id, now);
+            flow.receipt(VIEWER, Receipt::Ack { frame: id }, now);
+            encoder.hear(flow.commands(Some(VIEWER), now));
         }
         for id in packer.lost() {
-            flow.lost(VIEWER, id, now);
-            encoder.repair = flow.ask(now).or(encoder.repair);
+            flow.receipt(VIEWER, Receipt::Lost { frame: id }, now);
+            encoder.hear(flow.commands(Some(VIEWER), now));
         }
 
         while let Some((_, shard)) = wire.pop_front_if(|(due, _)| *due <= now) {

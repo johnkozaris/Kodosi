@@ -36,7 +36,6 @@ KSheet {
     }
 
     closePolicy: Popup.CloseOnEscape
-    objectName: "signIn"
     padding: 24
     fill: KodosiTheme.surface
 
@@ -67,7 +66,6 @@ KSheet {
             Item { Layout.fillWidth: true }
             KIconButton {
                 glyph: "close"
-                objectName: "signIn.close"
                 Accessible.name: qsTr("Close")
                 onClicked: root.close()
             }
@@ -98,7 +96,6 @@ KSheet {
                 compact: true
                 variant: KButton.Ghost
                 iconName: "open"
-                objectName: "signIn.open"
                 text: qsTr("Open the browser again")
                 onClicked: Models.DesktopFiles.openWebUrl(Models.Account.signInPage)
             }
@@ -109,14 +106,11 @@ KSheet {
                 visible: root.stage === "computer"
             }
             PlainLabel {
-                Layout.fillWidth: true
                 visible: root.stage === "failed"
-                objectName: "signIn.error"
-                Accessible.id: objectName
                 text: Models.AppState.error
                 color: KodosiTheme.danger
                 horizontalAlignment: Text.AlignHCenter
-                wrapMode: Text.WordWrap
+                wraps: true
             }
             ColumnLayout {
                 Layout.fillWidth: true
@@ -130,13 +124,10 @@ KSheet {
                     font.weight: Font.DemiBold
                     horizontalAlignment: Text.AlignHCenter
                 }
-                PlainLabel {
-                    Layout.fillWidth: true
+                Footnote {
                     text: qsTr("Share a session or make a project.")
-                    color: KodosiTheme.inkMuted
-                    font.pixelSize: KodosiTheme.fontFootnote
                     horizontalAlignment: Text.AlignHCenter
-                    wrapMode: Text.WordWrap
+                    wraps: true
                 }
             }
             Item { Layout.fillHeight: true }
@@ -149,21 +140,18 @@ KSheet {
             KButton {
                 visible: root.stage !== "done"
                 variant: KButton.Ghost
-                objectName: "signIn.cancel"
                 text: root.stage === "failed" ? qsTr("Close") : root.stage === "computer" ? qsTr("Not now") : qsTr("Cancel")
                 onClicked: root.close()
             }
             KButton {
                 visible: root.stage === "failed"
                 variant: KButton.Primary
-                objectName: "signIn.retry"
                 text: qsTr("Try again")
                 onClicked: Models.AppState.clearError()
             }
             KButton {
                 visible: root.stage === "done"
                 variant: KButton.Primary
-                objectName: "signIn.done"
                 text: qsTr("Done")
                 onClicked: root.close()
             }

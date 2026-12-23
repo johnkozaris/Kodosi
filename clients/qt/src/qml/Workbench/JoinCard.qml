@@ -5,16 +5,22 @@ import Kodosi 1.0
 import QtQuick
 import QtQuick.Layouts
 
-/// Says who joined a session.
+/// Says who joined a session, while that is news.
 Item {
     id: root
 
     required property Look look
-    property string user: ""
+    /// Who came last while this device looked on, and when.
+    required property var joined
+    readonly property string user: joined?.userId ?? ""
+    readonly property real since: joined?.at ?? 0
+    readonly property int stay: 3200
 
-    function welcome(joined: string): void {
-        user = joined
-        appearance.restart()
+    onSinceChanged: {
+        appearance.stop()
+        opacity = 0
+        if (Date.now() - since < stay)
+            appearance.start()
     }
 
     width: row.implicitWidth + 24
@@ -39,13 +45,13 @@ Item {
         ColumnLayout {
             spacing: 1
             PlainLabel { text: qsTr("%1 joined").arg(Identity.personName(root.user)); color: root.look.ink; font.weight: Font.DemiBold }
-            PlainLabel { text: qsTr("Full control"); color: root.look.inkMuted; font.pixelSize: KodosiTheme.fontCaption }
+            Caption { text: qsTr("Full control"); color: root.look.inkMuted }
         }
     }
     SequentialAnimation {
         id: appearance
         NumberAnimation { target: root; property: "opacity"; to: 1; duration: KodosiTheme.motionFade }
-        PauseAnimation { duration: 3200 }
+        PauseAnimation { duration: root.stay }
         NumberAnimation { target: root; property: "opacity"; to: 0; duration: KodosiTheme.reduceMotion ? 0 : 500 }
     }
 }

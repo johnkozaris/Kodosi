@@ -14,7 +14,11 @@ elevation, shapes, components, and interaction rules.
   them from a generated copy of the outlines that its code names.
 - Text takes its family from the theme's `fontFamily`, the app font of Settings, because a Qt
   Quick text keeps the family that it starts with. Kodosi's text controls take it themselves; a
-  plain `Text`, `TextEdit` or `TextArea` sets it.
+  plain `Text` or `TextEdit` sets it.
+- `Controls/` has one of each, such as `Question` before something happens, `RenameField`, `TabStrip`,
+  `SheetHead`, `Capsule` for a few words above other things, and `KTextArea` and `LineInput` to write
+  in. Every thread is a `ThreadView`: it stays at its end until someone reads further up, and keeps
+  their place.
 - People's initials in avatars are set in Kodosi NF. A letter that the font does not have comes
   from the system's font.
 - Motion uses short eased transitions in place of macOS springs. Looping indicators tick from a

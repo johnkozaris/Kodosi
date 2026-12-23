@@ -12,7 +12,6 @@ KKey {
     give: 0.95
     tip: Models.Dosi.line
     underlined: true
-    objectName: "sidebar.dosi"
     Accessible.name: "Dosi"
     Accessible.description: Models.Dosi.line
 

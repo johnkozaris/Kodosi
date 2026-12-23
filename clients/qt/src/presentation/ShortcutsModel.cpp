@@ -9,6 +9,8 @@
 #include <ranges>
 #include <utility>
 
+using namespace Qt::StringLiterals;
+
 namespace kodosi {
 namespace {
 
@@ -25,11 +27,10 @@ struct Action {
     QStringList also = {};
 };
 
-const auto numbered = QStringLiteral("numberedTerminal");
+const auto numbered = u"numberedTerminal"_s;
 
 const QList<Action>& actions()
 {
-    using namespace Qt::StringLiterals;
     static const QList<Action> list {
         { u"newTerminal"_s, Session, QT_TRANSLATE_NOOP("kodosi::ShortcutsModel", "New session"), { u"Ctrl+Shift+N"_s }, true },
         { u"sameAgent"_s, Session, QT_TRANSLATE_NOOP("kodosi::ShortcutsModel", "Same agent"), { u"Ctrl+Shift+T"_s }, true },
@@ -78,7 +79,7 @@ const Action* find(const QString& id)
 
 QString settingsKey(const QString& action)
 {
-    return QStringLiteral("shortcuts/") + action;
+    return u"shortcuts/"_s + action;
 }
 
 QString nativeText(const QString& sequence)
@@ -122,7 +123,7 @@ struct ShortcutsModel::Table {
                 spans.append(number);
             previous = digit;
         }
-        ranges.insert(key, nativeText(key).chopped(1) + (spans.isEmpty() ? QStringLiteral("—") : spans.join(u',')));
+        ranges.insert(key, nativeText(key).chopped(1) + (spans.isEmpty() ? u"—"_s : spans.join(u',')));
     }
 };
 
@@ -204,10 +205,10 @@ QVariantList ShortcutsModel::rows() const
         QVariantList keys;
         for (const auto& key : table.keys.value(action.id).toStringList()) {
             const auto label = action.id == numbered ? table.ranges.value(key) : nativeText(key);
-            keys.append(QVariantMap { { QStringLiteral("sequence"), key }, { QStringLiteral("label"), label } });
+            keys.append(QVariantMap { { u"sequence"_s, key }, { u"label"_s, label } });
         }
-        rows.append(QVariantMap { { QStringLiteral("action"), action.id }, { QStringLiteral("group"), int { action.group } },
-            { QStringLiteral("title"), tr(action.title) }, { QStringLiteral("keys"), keys } });
+        rows.append(QVariantMap { { u"action"_s, action.id }, { u"group"_s, int { action.group } },
+            { u"title"_s, tr(action.title) }, { u"keys"_s, keys } });
     }
     return rows;
 }
@@ -218,9 +219,9 @@ QVariantList ShortcutsModel::bindings() const
     QVariantList list;
     for (const auto& action : actions()) {
         const auto add = [&](int number, const QStringList& sequences) {
-            list.append(QVariantMap { { QStringLiteral("action"), action.id }, { QStringLiteral("number"), number },
-                { QStringLiteral("sequences"), sequences }, { QStringLiteral("everywhere"), action.everywhere },
-                { QStringLiteral("repeats"), action.group == Moving } });
+            list.append(QVariantMap { { u"action"_s, action.id }, { u"number"_s, number },
+                { u"sequences"_s, sequences }, { u"everywhere"_s, action.everywhere },
+                { u"repeats"_s, action.group == Moving } });
         };
         if (action.id == numbered) {
             for (int digit = 1; digit <= 9; ++digit)
@@ -254,7 +255,7 @@ QString ShortcutsModel::bind(const QString& action, const QString& sequence, con
 {
     if (find(action) == nullptr || sequence.isEmpty() || (action == numbered && !isDigit(sequence)))
         return {};
-    const auto chord = action == numbered ? sequence.chopped(1) + QLatin1Char('1') : sequence;
+    const auto chord = action == numbered ? sequence.chopped(1) + u'1' : sequence;
     const auto table = resolved();
     const auto* previous = action == numbered ? nullptr : table.owners.value(chord);
     if (previous && previous->id != action && previous->id != numbered) {

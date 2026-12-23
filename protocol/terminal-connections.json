@@ -1,6 +1,6 @@
 {
-  "terminalConnectionProtocolVersion": 29,
-  "oldestTerminalConnectionProtocolVersion": 29,
+  "terminalConnectionProtocolVersion": 30,
+  "oldestTerminalConnectionProtocolVersion": 30,
   "channelProtocolVersion": 33,
   "compatibilityPolicy": {
     "deviceConnection": "the server admits each device whose hello protocolVersion is from oldestTerminalConnectionProtocolVersion to terminalConnectionProtocolVersion; it refuses others with refused, reason version",
@@ -366,6 +366,7 @@
   "media": {
     "purpose": "the video frames (and browser tab audio) of a browser, screen, or desktop-window pipe go as QUIC datagrams while the channel runs on a lane, so a lost packet delays only its own frame",
     "offer": "the host sends mediaOffer for each video pipe when its route moves to a lane, and again on each later lane; the viewer answers with a report of no entries, each 200 ms until a shard comes; the host sends the pipe's frames on the flow only after the first report, and in pipeData before it and whenever the route is on the relay; JSON messages and still image tiles always go in pipeData",
+    "frame": "1, the number of the picture (u32be), flags (1 key, 2 anchor, 4 region, 8 detail), the codec (0 h264, 1 hevc), its width and height (u16be each), a region (four f32be: x, y, width, height), the detail and the video bytes",
     "detail": "a viewer requests original colors with detail on a decoder in watch. Frame flag 8 puts a u32be length and a reset or clear after any region, before the video bytes. A separate tile starts with 8 and carries a PNG. The viewer acknowledges it with detail {tile:[stamp, x<<16|y]}, independently of the frame acknowledgements. A tile that arrives late can only cover blocks unchanged since its stamp.",
     "flows": "the host numbers its flows on one connection; a datagram's kind tells shards (1, from the host), reports (2, from the viewer), and browser audio packets (3, from the host) apart, so the two devices of a connection number their flows apart",
     "shard": "kind:u8 1, flow:u16, frame:u16 (the flow's frame number), index:u16, originals:u16, recoveries:u16, length:u32 (bytes of the frame), then the shard: indices below originals are parts of the frame in order, the others Reed-Solomon recovery shards over GF(2^16) of equal parts, the last part padded with zeros; numbers in network byte order",

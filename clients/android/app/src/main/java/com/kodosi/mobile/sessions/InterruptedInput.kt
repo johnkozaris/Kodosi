@@ -4,7 +4,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -54,6 +53,7 @@ import com.kodosi.mobile.ui.KodosiButton
 import com.kodosi.mobile.ui.KodosiTheme
 import com.kodosi.mobile.ui.KodosiType
 import com.kodosi.mobile.ui.Radius
+import com.kodosi.mobile.ui.SpacedRow
 import com.kodosi.mobile.ui.UndimmedOnPaper
 import com.kodosi.mobile.ui.colors
 import com.kodosi.mobile.ui.raised
@@ -65,11 +65,7 @@ internal fun InterruptedInput(connection: TerminalConnection, held: InterruptedT
     val colors = KodosiTheme.colors
     val scope = rememberCoroutineScope()
     val text = held.words.text
-    Row(
-        Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 14.dp, vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
+    SpacedRow(8.dp, Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 14.dp, vertical = 4.dp)) {
         Column(Modifier.weight(1f)) {
             val label = if (text.isNotEmpty()) R.string.terminal_unsent_text else R.string.terminal_typing_interrupted
             Text(
@@ -152,10 +148,7 @@ private fun ReviewTyping(held: InterruptedTyping, paste: () -> Unit) {
                     style = KodosiType.footnote,
                     color = colors.inkMuted
                 )
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
+                SpacedRow(6.dp) {
                     ActionIcon(AppSymbol.CLOSE, R.string.close, dismiss, enabled = !held.pasting)
                     BasicSecureTextField(
                         held.words,

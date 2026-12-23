@@ -15,11 +15,13 @@ class LinuxPresenceSource final : public PresenceSource {
     Q_OBJECT
 
 public:
-    explicit LinuxPresenceSource(QObject* parent = nullptr);
+    LinuxPresenceSource();
     ~LinuxPresenceSource() override;
 
-    [[nodiscard]] bool reportsInput() const override { return m_idle != nullptr; }
-    [[nodiscard]] Input input() override { return { .quiet = m_quiet, .readAgainIn = std::nullopt }; }
+    [[nodiscard]] std::optional<Input> input() override
+    {
+        return m_idle ? std::optional(Input { .quiet = m_quiet, .readAgainIn = std::nullopt }) : std::nullopt;
+    }
     [[nodiscard]] bool away() const override { return m_locked || m_inactive || m_sleeping; }
     void setAwayTime(std::chrono::milliseconds time) override;
 
@@ -36,7 +38,6 @@ private:
     bool m_inactive = false;
     bool m_sleeping = false;
 
-    void watchSession();
     void readSession();
     void follow(const QVariantMap& facts);
     void set(bool& fact, bool value);

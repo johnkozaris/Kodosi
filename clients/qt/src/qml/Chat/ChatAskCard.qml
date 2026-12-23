@@ -19,7 +19,6 @@ Item {
     signal terminalRequested()
 
     implicitHeight: Math.min(content.implicitHeight + 22, Math.max(76, room))
-    objectName: "chat.ask." + ask.id
     Accessible.role: Accessible.Grouping
     Accessible.name: ask.kind === "terminal" ? qsTr("Answer in terminal") : ask.kind === "permission" ? ask.title || "" : ask.kind === "plan" ? qsTr("Plan") : ask.topics || ""
 
@@ -59,7 +58,6 @@ Item {
 
         KButton {
             text: qsTr("Answer in terminal")
-            objectName: "chat.ask.terminal"
             terminalLook: root.look
             variant: KButton.Primary
             compact: true
@@ -71,16 +69,17 @@ Item {
         id: header
 
         property string sign: "hand"
-        property var session: ({})
-        property Look look: KodosiTheme.look
+        /// What the agent asks about, beside its mark.
+        property string iconName: ""
         default property alias title: holder.data
 
+        Layout.fillWidth: true
         spacing: 8
 
         AgentMark {
             size: 20
-            program: root.chat.facts.agent || header.session.program || ""
-            account: header.session.programAccount ?? -1
+            program: root.chat.facts.agent || root.session.program || ""
+            account: root.session.programAccount ?? -1
             working: false
         }
         RowLayout {
@@ -88,11 +87,19 @@ Item {
 
             Layout.fillWidth: true
             spacing: 6
+
+            KIcon {
+                Layout.preferredWidth: KodosiTheme.scaled(15)
+                Layout.preferredHeight: KodosiTheme.scaled(11)
+                visible: header.iconName.length > 0
+                name: header.iconName
+                color: root.look.inkFaint
+            }
         }
         StatusSign {
             session: Models.Sessions.signNamed(header.sign)
             size: 14
-            look: header.look
+            look: root.look
         }
     }
     component AnswerKey: KButton {
@@ -125,24 +132,13 @@ Item {
                 font.pixelSize: KodosiTheme.fontCaption
             }
             Header {
-                Layout.fillWidth: true
-                sign: "hand"
-                session: root.session
-                look: root.look
+                iconName: root.ask.icon || "tools"
 
-                KIcon {
-                    Layout.preferredWidth: KodosiTheme.scaled(15)
-                    Layout.preferredHeight: KodosiTheme.scaled(11)
-                    Layout.alignment: Qt.AlignVCenter
-                    name: root.ask.icon || "tools"
-                    color: root.look.inkFaint
-                }
-                PlainLabel {
+                Footnote {
                     Layout.fillWidth: true
                     text: root.ask.title || ""
                     color: root.look.ink
                     font.family: "monospace"
-                    font.pixelSize: KodosiTheme.fontFootnote
                     wrapMode: Text.WrapAnywhere
 
                     ToolTip.visible: titleHover.hovered
@@ -163,12 +159,10 @@ Item {
                     name: "agents"
                     color: root.look.inkFaint
                 }
-                PlainLabel {
+                Caption {
                     Layout.fillWidth: true
                     text: root.ask.helper || ""
                     color: root.look.inkFaint
-                    font.pixelSize: KodosiTheme.fontCaption
-                    elide: Text.ElideRight
                 }
             }
             CodeWell {
@@ -198,13 +192,11 @@ Item {
                     payload: ({ kind: "allow" })
                     variant: KButton.Primary
                     text: qsTr("Allow once")
-                    objectName: "chat.ask.allow"
                 }
                 AnswerKey {
                     terminalLook: root.look
                     payload: ({ kind: "deny" })
                     text: qsTr("Deny")
-                    objectName: "chat.ask.deny"
                 }
                 AnswerKey {
                     id: always
@@ -217,17 +209,15 @@ Item {
                     payload: ({ kind: "always" })
                     text: root.ask.sessionOnly ? qsTr("Allow %1 for this session").arg(root.ask.always || "")
                         : qsTr("Always %1").arg(root.ask.always || "")
-                    objectName: "chat.ask.always"
 
-                    contentItem: PlainLabel {
+                    contentItem: Footnote {
                         id: offer
 
                         text: always.text
                         color: always.foreground
                         font.family: root.ask.alwaysCode ? "monospace" : KodosiTheme.fontFamily
-                        font.pixelSize: KodosiTheme.fontFootnote
                         font.weight: Font.DemiBold
-                        wrapMode: Text.Wrap
+                        wraps: true
                         horizontalAlignment: Text.AlignHCenter
                         verticalAlignment: Text.AlignVCenter
                     }
@@ -268,10 +258,7 @@ Item {
             spacing: 10
 
             Header {
-                Layout.fillWidth: true
                 sign: "question"
-                session: root.session
-                look: root.look
 
                 PlainLabel {
                     Layout.fillWidth: true
@@ -279,7 +266,6 @@ Item {
                     text: root.ask.topics || ""
                     color: root.look.ink
                     font.weight: Font.DemiBold
-                    elide: Text.ElideRight
                 }
             }
             Flickable {
@@ -315,8 +301,7 @@ Item {
                             KReadOnlyText {
                                 width: parent.width
                                 text: asked.label
-                                color: root.look.ink
-                                selectionColor: root.look.accent
+                                look: root.look
                             }
                             Loader {
                                 width: parent.width
@@ -333,7 +318,6 @@ Item {
                                         }
                                     }
 
-                                    objectName: "chat.ask.field." + asked.index
                                     text: asked.chosen[0] || ""
                                     Accessible.name: asked.label
                                     onTextEdited: root.chat.pick(root.ask.version, asked.index, [text])
@@ -384,7 +368,6 @@ Item {
                                             give: 0.98
                                             radius: KodosiTheme.radiusMd - 3
                                             focusInk: root.look.accentStrong
-                                            objectName: "chat.ask.option." + modelData.label
                                             Accessible.role: asked.modelData.multiple ? Accessible.CheckBox : Accessible.RadioButton
                                             Accessible.name: modelData.label
                                             Accessible.description: modelData.description
@@ -428,17 +411,15 @@ Item {
                                                         text: option.modelData.label
                                                         color: option.on ? root.look.ink : root.look.inkMuted
                                                         font.weight: Font.DemiBold
-                                                        wrapMode: Text.WordWrap
+                                                        wraps: true
                                                     }
-                                                    PlainLabel {
+                                                    Footnote {
                                                         width: parent.width
                                                         visible: text.length > 0
                                                         text: option.modelData.description
                                                         color: root.look.inkFaint
-                                                        font.pixelSize: KodosiTheme.fontFootnote
-                                                        wrapMode: Text.WordWrap
+                                                        wraps: true
                                                         maximumLineCount: 3
-                                                        elide: Text.ElideRight
                                                     }
                                                 }
                                                 KIcon {
@@ -467,7 +448,6 @@ Item {
                 terminalLook: root.look
                 text: qsTr("Send")
                 enabled: card.complete
-                objectName: "chat.ask.send"
                 onVisualFocusChanged: if (visualFocus) viewport.positionViewAtChild(this, Flickable.Contain)
                 onClicked: root.chat.answer(root.ask.version, { kind: "answers", answers: card.questions.map((entry, index) => card.picked[index] || []) })
             }
@@ -481,17 +461,8 @@ Item {
             spacing: 10
 
             Header {
-                Layout.fillWidth: true
-                sign: "hand"
-                session: root.session
-                look: root.look
+                iconName: "tasks"
 
-                KIcon {
-                    Layout.preferredWidth: KodosiTheme.scaled(15)
-                    Layout.preferredHeight: KodosiTheme.scaled(11)
-                    name: "tasks"
-                    color: root.look.inkFaint
-                }
                 PlainLabel {
                     Layout.fillWidth: true
                     text: qsTr("Plan")
@@ -545,14 +516,12 @@ Item {
                         payload: ({ kind: "plan", choice: modelData.choice })
                         variant: index === 0 ? KButton.Primary : KButton.Secondary
                         text: modelData.label
-                        objectName: "chat.ask.plan." + modelData.choice
                     }
                 }
                 AnswerKey {
                     terminalLook: root.look
                     payload: ({ kind: "deny" })
                     text: qsTr("Keep planning")
-                    objectName: "chat.ask.deny"
                 }
             }
         }

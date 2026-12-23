@@ -4,9 +4,9 @@ use std::{
     time::Instant,
 };
 
-use stream::{Format, Region};
+use stream::Region;
 
-use crate::{Output, Pace, Picture, Settings, detail};
+use crate::{Output, Picture, Settings, detail};
 
 pub(crate) struct Pixels {
     pub(crate) bgra: Arc<Vec<u8>>,
@@ -16,8 +16,8 @@ pub(crate) struct Pixels {
     pub(crate) ticket: Option<detail::Ticket>,
 }
 
-#[derive(Default)]
 pub(crate) struct Slot {
+    pub(crate) settings: Settings,
     pub(crate) picture: Option<Pixels>,
     #[cfg(target_os = "linux")]
     pub(crate) converted: Option<crate::vaapi::Converted>,
@@ -28,9 +28,6 @@ pub(crate) struct Slot {
     #[cfg(target_os = "linux")]
     pub(crate) gpu_stopped: bool,
     pub(crate) key: bool,
-    pub(crate) format: Option<Format>,
-    pub(crate) bitrate: Option<u32>,
-    pub(crate) pace: Option<Pace>,
     pub(crate) stop: bool,
 }
 
@@ -69,7 +66,21 @@ impl Encoder {
         output: Arc<dyn Output>,
         work: impl FnOnce(&Shared) + Send + 'static,
     ) -> Self {
-        let shared: Shared = Arc::default();
+        let slot = Slot {
+            settings,
+            picture: None,
+            #[cfg(target_os = "linux")]
+            converted: None,
+            changed: 0.0,
+            spare: Vec::new(),
+            #[cfg(target_os = "linux")]
+            spare_surface: None,
+            #[cfg(target_os = "linux")]
+            gpu_stopped: false,
+            key: false,
+            stop: false,
+        };
+        let shared: Shared = Arc::new((Mutex::new(slot), Condvar::new()));
         let working = Arc::clone(&shared);
         let worker = std::thread::Builder::new()
             .name("kodosi-encoder".to_owned())
@@ -97,21 +108,10 @@ impl Encoder {
         self.change(|slot| slot.key = true);
     }
 
-    pub(crate) fn set_format(&mut self, format: Format) {
-        self.detail.enable(format.detail);
-        self.change(|slot| {
-            slot.format = Some(format);
-            slot.key = true;
-        });
-    }
-
-    pub(crate) fn set_bitrate(&mut self, bitrate: u32) {
-        self.detail.set_bitrate(bitrate);
-        self.change(|slot| slot.bitrate = Some(bitrate));
-    }
-
-    pub(crate) fn set_pace(&self, pace: Pace) {
-        self.change(|slot| slot.pace = Some(pace));
+    pub(crate) fn configure(&mut self, settings: Settings) {
+        self.detail.enable(settings.format.detail);
+        self.detail.set_bitrate(settings.bitrate);
+        self.change(|slot| slot.settings = settings);
     }
 
     pub(crate) fn encode(&self, picture: Picture<'_>, region: Option<Region>, changed: f64) {

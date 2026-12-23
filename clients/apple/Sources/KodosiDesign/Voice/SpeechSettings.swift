@@ -9,8 +9,7 @@ public struct SpeechSettings: View {
     @State private var key = ""
     @State private var region = "us"
     @State private var voice = "Emma"
-    @State private var saving = false
-    @State private var problem: String?
+    @State private var saving = Attempt()
 
     /// With a symbol, the row leads with its tile.
     public init(symbol: KodosiIcon? = nil) {
@@ -87,12 +86,12 @@ public struct SpeechSettings: View {
                 }
                 .padding(14)
             }
-            if saving { ProgressView().padding(10) }
-            if let problem {
+            if saving.running { ProgressView().padding(10) }
+            if let problem = saving.failure {
                 Text(verbatim: problem).foregroundStyle(theme.colors.caution).appTextStyle(.footnote).padding(14)
             }
         }
-        .disabled(saving)
+        .disabled(saving.running)
         .onChange(of: speech.revision) { dismiss() }
         .onDisappear { dismiss() }
     }
@@ -102,28 +101,21 @@ public struct SpeechSettings: View {
     private func edit() {
         region = speech.region
         voice = speech.voice
-        problem = nil
+        saving.failure = nil
         editing = true
     }
 
     private func dismiss() {
         editing = false
         key = ""
-        problem = nil
+        saving.failure = nil
     }
 
     private func save(_ enabled: Bool, remove: Bool = false) {
-        saving = true
-        problem = nil
-        Task {
-            defer { saving = false }
-            do {
-                try await speech.save(enabled: enabled, key: enabled ? key : "", region: enabled ? region : speech.region,
-                                      voice: enabled ? voice : speech.voice, remove: remove)
-                dismiss()
-            } catch {
-                problem = error.localizedDescription
-            }
+        saving.run {
+            try await speech.save(enabled: enabled, key: enabled ? key : "", region: enabled ? region : speech.region,
+                                  voice: enabled ? voice : speech.voice, remove: remove)
+            dismiss()
         }
     }
 }

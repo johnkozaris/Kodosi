@@ -20,8 +20,8 @@ struct DosiHome: View {
         let model = model
         return DosiPlace(
             dosi: model.dosi,
-            terminal: { referred($0, in: model.sessions.entries, id: \.id, name: \.name) },
-            project: { referred($0, in: model.projects.entries, id: \.id, name: \.name) },
+            terminal: { model.terminal(named: $0) },
+            project: { model.project(named: $0) },
             sessions: { model.sessions.entries.filter { !$0.hidden } },
             projects: { model.projects.entries },
             open: open,
@@ -35,25 +35,13 @@ struct DosiHome: View {
     }
 
     private func open(_ target: DosiTarget) {
-        switch target.kind {
-        case .terminal:
-            if let session = referred(target.value, in: model.sessions.entries, id: \.id, name: \.name) {
-                openRoute(SessionRoute(sessionId: session.id))
-            }
-        case .project:
-            if let project = referred(target.value, in: model.projects.entries, id: \.id, name: \.name) {
-                openRoute(ProjectRoute(projectId: project.id))
-            }
-        case .terminals:
-            showTab(.sessions)
-        case .projects:
-            showTab(.projects)
-        case .url:
-            if let url = URL(string: target.value), ["http", "https"].contains(url.scheme?.lowercased() ?? "") {
-                openURL(url)
-            }
-        case .agent, .file, .query, .command, .tool:
-            break
+        switch model.link(to: target) {
+        case let .session(session): openRoute(SessionRoute(sessionId: session.id))
+        case let .project(project): openRoute(ProjectRoute(projectId: project.id))
+        case .sessions: showTab(.sessions)
+        case .projects: showTab(.projects)
+        case let .page(url): openURL(url)
+        case nil: break
         }
     }
 }
@@ -62,7 +50,6 @@ private struct DosiScreen: View {
     @Environment(AppModel.self) private var model
     @Environment(\.theme) private var theme
     @Environment(\.scenePhase) private var scenePhase
-    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
     @FocusState private var composing: Bool
     @Binding var openCanvas: String?
     @State private var shown = false
@@ -108,18 +95,8 @@ private struct DosiScreen: View {
                 }
             }
             .overlay(alignment: .top) {
-                if let arrival, let canvas, canvas.canvas?.shown(arrival.key) != nil {
-                    CanvasBanner(shown: arrival) {
-                        model.sessions.canvas.open(arrival, in: canvas)
-                        openCanvas = canvas.id
-                    } dismiss: {
-                        model.sessions.canvas.closeCanvas(canvas.id)
-                        self.arrival = nil
-                    }
-                    .padding(8)
-                }
+                CanvasBanner(session: canvas, arrival: $arrival) { openCanvas = canvas?.id }.padding(8)
             }
-            .animation(theme.motion.spring, value: arrival)
             .fullScreenCover(isPresented: Binding { openCanvas != nil } set: { open in
                 if !open {
                     openCanvas = nil
@@ -162,13 +139,6 @@ private struct DosiScreen: View {
                     arrival = nil
                 } else if !model.dosi.draft.isEmpty {
                     composing = true
-                }
-            }
-            .task(id: arrival) {
-                guard arrival != nil, !voiceOver else { return }
-                try? await Task.sleep(for: CanvasBanner.stay)
-                if !Task.isCancelled {
-                    arrival = nil
                 }
             }
     }

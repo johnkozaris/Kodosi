@@ -22,10 +22,10 @@ enum class EpaperMaker(val title: String) {
     }
 }
 
-fun Preferences.drawsForEpaper(device: EpaperMaker? = EpaperMaker.device): Boolean = when (epaper) {
+fun Preferences.drawsForEpaper(): Boolean = when (epaper) {
     "on" -> true
     "off" -> false
-    else -> device != null
+    else -> EpaperMaker.device != null
 }
 
 fun reachOnyx(): Boolean = onyx

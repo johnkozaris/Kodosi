@@ -1448,6 +1448,50 @@
         <translation>Regole</translation>
     </message>
     <message>
+        <source>writing</source>
+        <translation>sta scrivendo</translation>
+    </message>
+    <message>
+        <source>retrying</source>
+        <translation>riprova</translation>
+    </message>
+    <message>
+        <source>compacting</source>
+        <translation>sta compattando la conversazione</translation>
+    </message>
+    <message>
+        <source>thinking</source>
+        <translation>sta pensando</translation>
+    </message>
+    <message>
+        <source>Approve</source>
+        <translation>Approva</translation>
+    </message>
+    <message>
+        <source>Approve, and ask before each change</source>
+        <translation>Approva e chiedi prima di ogni modifica</translation>
+    </message>
+    <message>
+        <source>Approve, and allow its edits</source>
+        <translation>Approva e consenti le sue modifiche</translation>
+    </message>
+    <message>
+        <source>Approve, and use the safety check</source>
+        <translation>Approva e usa il controllo di sicurezza</translation>
+    </message>
+    <message>
+        <source>Approve, and ask nothing</source>
+        <translation>Approva e non chiedere nulla</translation>
+    </message>
+    <message>
+        <source>Approve, and let helpers work alone</source>
+        <translation>Approva e lascia lavorare gli assistenti da soli</translation>
+    </message>
+    <message>
+        <source>Leave plan mode</source>
+        <translation>Esci dalla modalità piano</translation>
+    </message>
+    <message>
         <source>Thought</source>
         <translation>Pensiero</translation>
     </message>
@@ -1480,6 +1524,10 @@
         <translation>%1 %2</translation>
     </message>
     <message>
+        <source>%1 of %2 tokens</source>
+        <translation>%1 di %2 token</translation>
+    </message>
+    <message>
         <source>$</source>
         <comment>the sign of US dollars</comment>
         <translation>USD</translation>
@@ -1490,6 +1538,14 @@
             <numerusform>%n decisione</numerusform>
             <numerusform>%n decisioni</numerusform>
         </translation>
+    </message>
+    <message>
+        <source>waiting</source>
+        <translation>in attesa</translation>
+    </message>
+    <message>
+        <source>worked for %1</source>
+        <translation>ha lavorato per %1</translation>
     </message>
 </context>
 <context>
@@ -1671,29 +1727,6 @@
     <message>
         <source>d MMMM</source>
         <translation>d MMMM</translation>
-    </message>
-</context>
-<context>
-    <name>DeepLinkRouter</name>
-    <message>
-        <source>The link is too long to open safely.</source>
-        <translation>Il link è troppo lungo per aprirlo in sicurezza.</translation>
-    </message>
-    <message>
-        <source>The link contains unsafe text.</source>
-        <translation>Il link contiene testo non sicuro.</translation>
-    </message>
-    <message>
-        <source>The link contains unsupported parameters.</source>
-        <translation>Il link contiene parametri non supportati.</translation>
-    </message>
-    <message>
-        <source>This Kodosi link is invalid or unsupported.</source>
-        <translation>Questo link di Kodosi non è valido o non è supportato.</translation>
-    </message>
-    <message>
-        <source>Kodosi could not open this link.</source>
-        <translation>Kodosi non è riuscito ad aprire questo link.</translation>
     </message>
 </context>
 <context>
@@ -2794,10 +2827,6 @@
     <message>
         <source>Machines</source>
         <translation>Computer</translation>
-    </message>
-    <message>
-        <source>Close</source>
-        <translation>Chiudi</translation>
     </message>
     <message>
         <source>Waking…</source>
@@ -5162,10 +5191,6 @@
         <translation>%1: %2% usato</translation>
     </message>
     <message>
-        <source>Could not open the folder.</source>
-        <translation>Impossibile aprire la cartella.</translation>
-    </message>
-    <message>
         <source>Default</source>
         <translation>Predefinito</translation>
     </message>
@@ -5216,14 +5241,6 @@
         <source>%1, resets in %2</source>
         <translation>%1, si reimposta tra %2</translation>
     </message>
-    <message>
-        <source>Kodosi could not ask for a new account.</source>
-        <translation>Kodosi non è riuscito a richiedere un nuovo account.</translation>
-    </message>
-    <message>
-        <source>Kodosi could not reach this computer.</source>
-        <translation>Kodosi non è riuscito a raggiungere questo computer.</translation>
-    </message>
 </context>
 <context>
     <name>kodosi::AgentPictures</name>
@@ -5237,30 +5254,54 @@
     </message>
 </context>
 <context>
-    <name>kodosi::AppearanceModel</name>
+    <name>kodosi::Agents</name>
     <message>
-        <source>Appearance was not saved because the selected preference is invalid.</source>
-        <translation>L&apos;aspetto non è stato salvato perché la preferenza scelta non è valida.</translation>
+        <source>Shell</source>
+        <translation>Shell</translation>
     </message>
     <message>
-        <source>Motion settings could not be written. The previous choice remains active.</source>
-        <translation>Non è stato possibile salvare le impostazioni del movimento. Resta attiva la scelta precedente.</translation>
+        <source>None</source>
+        <translation>Nessuno</translation>
     </message>
     <message>
-        <source>Text size settings could not be written. The previous choice remains active.</source>
-        <translation>Non è stato possibile salvare l&apos;impostazione della dimensione del testo. Resta attiva la scelta precedente.</translation>
+        <source>Minimal</source>
+        <translation>Minimo</translation>
     </message>
     <message>
-        <source>App font settings could not be written. The previous choice remains active.</source>
-        <translation>Non è stato possibile salvare l&apos;impostazione del font dell&apos;app. Resta attiva la scelta precedente.</translation>
+        <source>Low</source>
+        <translation>Basso</translation>
     </message>
     <message>
-        <source>Title settings could not be written. The previous choice remains active.</source>
-        <translation>Non è stato possibile salvare l&apos;impostazione del titolo. Resta attiva la scelta precedente.</translation>
+        <source>Medium</source>
+        <translation>Medio</translation>
     </message>
     <message>
-        <source>Appearance settings could not be written. The previous preference remains active.</source>
-        <translation>Non è stato possibile salvare le impostazioni dell&apos;aspetto. Resta attiva la preferenza precedente.</translation>
+        <source>High</source>
+        <translation>Alto</translation>
+    </message>
+    <message>
+        <source>Extra high</source>
+        <translation>Molto alto</translation>
+    </message>
+    <message>
+        <source>Max</source>
+        <translation>Massimo</translation>
+    </message>
+    <message>
+        <source>Works in the chat, in a separate conversation.</source>
+        <translation>Lavora nella chat, in una conversazione a parte.</translation>
+    </message>
+    <message>
+        <source>Its own app runs in the terminal.</source>
+        <translation>La sua app gira nel terminale.</translation>
+    </message>
+    <message>
+        <source>You can switch to the terminal at any time.</source>
+        <translation>Puoi passare al terminale in qualsiasi momento.</translation>
+    </message>
+    <message>
+        <source>You can switch to the chat at any time.</source>
+        <translation>Puoi passare alla chat in qualsiasi momento.</translation>
     </message>
 </context>
 <context>
@@ -5288,10 +5329,6 @@
             <numerusform>La versione precedente di Kodosi esegue ancora %n sessioni in background. Riavviala per usare l&apos;aggiornamento. Le sue sessioni verranno chiuse.</numerusform>
         </translation>
     </message>
-    <message>
-        <source>Kodosi could not start.</source>
-        <translation>Kodosi non è riuscito ad avviarsi.</translation>
-    </message>
 </context>
 <context>
     <name>kodosi::BrowserSettingsModel</name>
@@ -5312,7 +5349,7 @@
     </message>
 </context>
 <context>
-    <name>kodosi::CanvasModel</name>
+    <name>kodosi::CanvasFiles</name>
     <message>
         <source>This item kept changing while Kodosi read it.</source>
         <translation>Questo elemento continuava a cambiare mentre Kodosi lo leggeva.</translation>
@@ -5323,22 +5360,33 @@
     </message>
 </context>
 <context>
+    <name>kodosi::CommandSink</name>
+    <message>
+        <source>Command</source>
+        <translation>Comando</translation>
+    </message>
+    <message>
+        <source>Kodosi is not ready.</source>
+        <translation>Kodosi non è pronto.</translation>
+    </message>
+    <message>
+        <source>The command is too large.</source>
+        <translation>Il comando è troppo grande.</translation>
+    </message>
+    <message>
+        <source>Wait for the current operations to finish.</source>
+        <translation>Attendi che finiscano le operazioni in corso.</translation>
+    </message>
+    <message>
+        <source>%1 failed (%2).</source>
+        <translation>%1 non riuscito (%2).</translation>
+    </message>
+</context>
+<context>
     <name>kodosi::ConversationHistoryModel</name>
-    <message>
-        <source>Choose a conversation from this folder.</source>
-        <translation>Scegli una conversazione di questa cartella.</translation>
-    </message>
-    <message>
-        <source>The provider returned an unexpected response.</source>
-        <translation>Il provider ha restituito una risposta inattesa.</translation>
-    </message>
     <message>
         <source>The conversation list reached its display limit.</source>
         <translation>L&apos;elenco delle conversazioni ha raggiunto il limite di visualizzazione.</translation>
-    </message>
-    <message>
-        <source>A conversation did not match this folder.</source>
-        <translation>Una conversazione non corrispondeva a questa cartella.</translation>
     </message>
 </context>
 <context>
@@ -5398,58 +5446,6 @@
 </context>
 <context>
     <name>kodosi::DesktopSettings</name>
-    <message>
-        <source>Shell</source>
-        <translation>Shell</translation>
-    </message>
-    <message>
-        <source>None</source>
-        <translation>Nessuno</translation>
-    </message>
-    <message>
-        <source>Minimal</source>
-        <translation>Minimo</translation>
-    </message>
-    <message>
-        <source>Low</source>
-        <translation>Basso</translation>
-    </message>
-    <message>
-        <source>Medium</source>
-        <translation>Medio</translation>
-    </message>
-    <message>
-        <source>High</source>
-        <translation>Alto</translation>
-    </message>
-    <message>
-        <source>Extra high</source>
-        <translation>Molto alto</translation>
-    </message>
-    <message>
-        <source>Max</source>
-        <translation>Massimo</translation>
-    </message>
-    <message>
-        <source>Works in the chat, in a separate conversation.</source>
-        <translation>Lavora nella chat, in una conversazione a parte.</translation>
-    </message>
-    <message>
-        <source>Its own app runs in the terminal.</source>
-        <translation>La sua app gira nel terminale.</translation>
-    </message>
-    <message>
-        <source>You can switch to the terminal at any time.</source>
-        <translation>Puoi passare al terminale in qualsiasi momento.</translation>
-    </message>
-    <message>
-        <source>You can switch to the chat at any time.</source>
-        <translation>Puoi passare alla chat in qualsiasi momento.</translation>
-    </message>
-    <message>
-        <source>Choose valid terminal settings.</source>
-        <translation>Scegli impostazioni del terminale valide.</translation>
-    </message>
     <message>
         <source>Kodosi could not save its settings.</source>
         <translation>Kodosi non è riuscito a salvare le sue impostazioni.</translation>
@@ -5574,17 +5570,6 @@
         <source>Use a name of 1 to 128 UTF-8 bytes.</source>
         <translation>Usa un nome da 1 a 128 byte UTF-8.</translation>
     </message>
-    <message>
-        <source>Kodosi could not ask for the repositories.</source>
-        <translation>Kodosi non è riuscito a richiedere i repository.</translation>
-    </message>
-</context>
-<context>
-    <name>kodosi::ProviderFilesModel</name>
-    <message>
-        <source>The provider returned an unexpected response.</source>
-        <translation>Il provider ha restituito una risposta inattesa.</translation>
-    </message>
 </context>
 <context>
     <name>kodosi::RuntimeBridge</name>
@@ -5595,14 +5580,6 @@
     <message>
         <source>Kodosi is still starting.</source>
         <translation>Kodosi si sta ancora avviando.</translation>
-    </message>
-    <message>
-        <source>The command is too large.</source>
-        <translation>Il comando è troppo grande.</translation>
-    </message>
-    <message>
-        <source>Command</source>
-        <translation>Comando</translation>
     </message>
     <message>
         <source>Terminal connection</source>
@@ -5617,28 +5594,12 @@
         <translation>Disconnessione dal terminale</translation>
     </message>
     <message>
-        <source>The session subscription is invalid.</source>
-        <translation>La sottoscrizione della sessione non è valida.</translation>
-    </message>
-    <message>
-        <source>The terminal input target is invalid.</source>
-        <translation>La destinazione dell&apos;input del terminale non è valida.</translation>
-    </message>
-    <message>
         <source>Terminal input</source>
         <translation>Input del terminale</translation>
     </message>
     <message>
-        <source>Kodosi is not ready.</source>
-        <translation>Kodosi non è pronto.</translation>
-    </message>
-    <message>
         <source>Kodosi could not start.</source>
         <translation>Kodosi non è riuscito ad avviarsi.</translation>
-    </message>
-    <message>
-        <source>%1 failed (%2).</source>
-        <translation>%1 non riuscito (%2).</translation>
     </message>
     <message>
         <source>Kodosi cannot tell if that worked. Check before you try again.</source>
@@ -5648,10 +5609,6 @@
 <context>
     <name>kodosi::SessionActionsModel</name>
     <message>
-        <source>The session link is invalid.</source>
-        <translation>Il link della sessione non è valido.</translation>
-    </message>
-    <message>
         <source>This session is no longer available.</source>
         <translation>Questa sessione non è più disponibile.</translation>
     </message>
@@ -5660,24 +5617,12 @@
         <translation>Usa un nome da 1 a 128 byte UTF-8.</translation>
     </message>
     <message>
-        <source>Choose a supported provider.</source>
-        <translation>Scegli un provider supportato.</translation>
-    </message>
-    <message>
         <source>You cannot do this in the selected session.</source>
         <translation>Non puoi farlo nella sessione selezionata.</translation>
     </message>
     <message>
         <source>Sign in before you share a session.</source>
         <translation>Accedi prima di condividere una sessione.</translation>
-    </message>
-    <message>
-        <source>Too many session links wait to open.</source>
-        <translation>Troppi link di sessione sono in attesa di essere aperti.</translation>
-    </message>
-    <message>
-        <source>Sign in to open the linked session.</source>
-        <translation>Accedi per aprire la sessione collegata.</translation>
     </message>
 </context>
 <context>
@@ -5737,65 +5682,6 @@
     <message>
         <source>%1 is offline</source>
         <translation>%1 è offline</translation>
-    </message>
-</context>
-<context>
-    <name>kodosi::SessionChat</name>
-    <message>
-        <source>Approve</source>
-        <translation>Approva</translation>
-    </message>
-    <message>
-        <source>Approve, and ask before each change</source>
-        <translation>Approva e chiedi prima di ogni modifica</translation>
-    </message>
-    <message>
-        <source>Approve, and allow its edits</source>
-        <translation>Approva e consenti le sue modifiche</translation>
-    </message>
-    <message>
-        <source>Approve, and use the safety check</source>
-        <translation>Approva e usa il controllo di sicurezza</translation>
-    </message>
-    <message>
-        <source>Approve, and ask nothing</source>
-        <translation>Approva e non chiedere nulla</translation>
-    </message>
-    <message>
-        <source>Approve, and let helpers work alone</source>
-        <translation>Approva e lascia lavorare gli assistenti da soli</translation>
-    </message>
-    <message>
-        <source>Leave plan mode</source>
-        <translation>Esci dalla modalità piano</translation>
-    </message>
-    <message>
-        <source>writing</source>
-        <translation>sta scrivendo</translation>
-    </message>
-    <message>
-        <source>waiting</source>
-        <translation>in attesa</translation>
-    </message>
-    <message>
-        <source>retrying</source>
-        <translation>riprova</translation>
-    </message>
-    <message>
-        <source>compacting</source>
-        <translation>sta compattando la conversazione</translation>
-    </message>
-    <message>
-        <source>thinking</source>
-        <translation>sta pensando</translation>
-    </message>
-    <message>
-        <source>%1 of %2 tokens</source>
-        <translation>%1 di %2 token</translation>
-    </message>
-    <message>
-        <source>worked for %1</source>
-        <translation>ha lavorato per %1</translation>
     </message>
 </context>
 <context>
@@ -5959,10 +5845,6 @@
 <context>
     <name>kodosi::TerminalView</name>
     <message>
-        <source>Terminal</source>
-        <translation>Terminale</translation>
-    </message>
-    <message>
         <source>Terminal updates exceeded their limit. Reconnect this view.</source>
         <translation>Gli aggiornamenti del terminale hanno superato il limite. Riconnetti questa vista.</translation>
     </message>
@@ -5981,10 +5863,6 @@
 </context>
 <context>
     <name>kodosi::Workspace</name>
-    <message>
-        <source>Wait for the current operations to finish.</source>
-        <translation>Attendi che finiscano le operazioni in corso.</translation>
-    </message>
     <message>
         <source>This version of Kodosi is too old for the server. Update Kodosi.</source>
         <translation>Questa versione di Kodosi è troppo vecchia per il server. Aggiorna Kodosi.</translation>

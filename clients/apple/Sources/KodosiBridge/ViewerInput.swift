@@ -1,16 +1,16 @@
-public enum ViewerInput: Encodable, Equatable, Sendable {
+public enum ViewerInput: Equatable, Sendable {
     static func canPaste(_ text: String) -> Bool {
         !text.isEmpty && text.utf8.count <= 1024 * 1024 && !text.utf8.contains(0)
     }
 
-    public enum MouseEvent: String, Encodable, Sendable {
+    public enum MouseEvent: String, Sendable {
         case mousePressed = "press", mouseReleased = "release", mouseMoved = "move", mouseWheel = "wheel"
     }
 
-    public enum MouseButton: String, Encodable, Sendable { case none, left, middle, right }
-    public enum KeyEvent: String, Encodable, Sendable { case keyDown = "down", keyUp = "up" }
+    public enum MouseButton: String, Sendable { case none, left, middle, right }
+    public enum KeyEvent: String, Sendable { case keyDown = "down", keyUp = "up" }
 
-    public struct Modifiers: OptionSet, Encodable, Sendable {
+    public struct Modifiers: OptionSet, Sendable {
         public let rawValue: UInt8
         public init(rawValue: UInt8) {
             self.rawValue = rawValue
@@ -20,6 +20,8 @@ public enum ViewerInput: Encodable, Equatable, Sendable {
         public static let control = Modifiers(rawValue: 2)
         public static let meta = Modifiers(rawValue: 4)
         public static let shift = Modifiers(rawValue: 8)
+
+        fileprivate var json: JSONValue { .uint(UInt64(rawValue)) }
     }
 
     case mouse(MouseEvent, x: Double, y: Double, button: MouseButton = .none, clicks: Int = 0, deltaX: Double = 0, deltaY: Double = 0,
@@ -46,34 +48,19 @@ public enum ViewerInput: Encodable, Equatable, Sendable {
         return false
     }
 
-    public func encode(to encoder: any Encoder) throws {
-        var container = encoder.container(keyedBy: Field.self)
+    var json: JSONValue {
         switch self {
         case let .mouse(event, x, y, button, clicks, deltaX, deltaY, modifiers):
-            try container.encode("mouse", forKey: .kind)
-            try container.encode(event, forKey: .action)
-            try container.encode(x, forKey: .x)
-            try container.encode(y, forKey: .y)
-            try container.encode(button, forKey: .button)
-            try container.encode(clicks, forKey: .clicks)
-            try container.encode(deltaX, forKey: .deltaX)
-            try container.encode(deltaY, forKey: .deltaY)
-            try container.encode(modifiers.rawValue, forKey: .modifiers)
+            [
+                "kind": "mouse", "action": .string(event.rawValue), "x": .double(x), "y": .double(y), "button": .string(button.rawValue),
+                "clicks": .int(Int64(clicks)), "deltaX": .double(deltaX), "deltaY": .double(deltaY), "modifiers": modifiers.json,
+            ]
         case let .key(event, key, code, text, keyCode, modifiers):
-            try container.encode("key", forKey: .kind)
-            try container.encode(event, forKey: .action)
-            try container.encode(key, forKey: .key)
-            try container.encode(code, forKey: .code)
-            try container.encodeIfPresent(text, forKey: .text)
-            try container.encode(keyCode, forKey: .keyCode)
-            try container.encode(modifiers.rawValue, forKey: .modifiers)
-        case let .text(text):
-            try container.encode("text", forKey: .kind)
-            try container.encode(text, forKey: .text)
+            [
+                "kind": "key", "action": .string(event.rawValue), "key": .string(key), "code": .string(code),
+                "text": text.map(JSONValue.string), "keyCode": .int(Int64(keyCode)), "modifiers": modifiers.json,
+            ]
+        case let .text(text): ["kind": "text", "text": .string(text)]
         }
-    }
-
-    private enum Field: String, CodingKey {
-        case kind, action, x, y, button, clicks, deltaX, deltaY, modifiers, key, code, text, keyCode
     }
 }

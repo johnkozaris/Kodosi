@@ -332,7 +332,6 @@
 "The sign-ins could not be read: {error}": "No se pudieron leer los accesos: {error}",
 "The task's repository is unavailable.": "El repositorio de esta tarea no está disponible.",
 "The terminal could not apply its new size.": "El terminal no ha podido aplicar su nuevo tamaño.",
-"The terminal could not apply the control.": "El terminal no ha podido aplicar el control.",
 "The terminal did not accept input from this connection.": "El terminal no ha aceptado la entrada de esta conexión.",
 "The text is empty or too long.": "El texto está vacío o es demasiado largo.",
 "The {count} sessions that run on this computer move to that account, which gets full control of them.": "Las {count} sesiones que funcionan en este ordenador pasan a esa cuenta, que tendrá control total de ellas.",

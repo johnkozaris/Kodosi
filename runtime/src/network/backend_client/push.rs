@@ -1,55 +1,43 @@
 use std::time::Duration;
 
 use reqwest::Method;
-use serde_json::{Value, json};
-use tokio_util::sync::CancellationToken;
+use serde_json::Value;
 
-use super::{BackendClient, Credentials, Error, Result, wire};
+use super::{BackendClient, Error, Result};
 
 const PUSH_TOKEN: &str = "api/me/push-token";
 const SIGN_OUT_WAIT: Duration = Duration::from_secs(3);
 
 impl BackendClient {
-    pub(super) async fn register_push(&self, args: &Value) -> Result<()> {
+    pub(super) async fn register_push(&self, token: Value) -> Result<()> {
         let credentials = self.credentials()?;
-        let mut body = json!({
-            "platform": wire::text(args, "platform")?,
-            "token": wire::text(args, "token")?,
-        });
-        if let Some(environment) = args.get("environment").and_then(Value::as_str) {
-            body["environment"] = json!(environment);
-        }
-        available(
-            self.inner
-                .http
-                .device(Method::PUT, PUSH_TOKEN, &credentials, Some(body))
-                .await,
-        )
+        let device = credentials.device();
+        available(device.tell(Method::PUT, PUSH_TOKEN, token).await)
     }
 
     pub(super) async fn unregister_push(&self) -> Result<()> {
         match self.credentials() {
-            Ok(credentials) => self.remove_push_token(&credentials).await,
-            Err(Error::SignedOut) => Ok(()),
+            Ok(credentials) if credentials.enrolled => {
+                let device = credentials.device();
+                available(device.tell(Method::DELETE, PUSH_TOKEN, Value::Null).await)
+            }
+            Ok(_) | Err(Error::SignedOut) => Ok(()),
             Err(error) => Err(error),
         }
     }
 
     pub(super) async fn unregister_push_before_sign_out(&self) {
-        let Some(mut credentials) = self
-            .inner
-            .credentials
-            .read()
-            .ok()
-            .and_then(|credentials| credentials.clone())
-        else {
+        let Some(credentials) = self.person().filter(|person| person.enrolled) else {
             return;
         };
-        credentials.cancel = CancellationToken::new();
-        match tokio::time::timeout(SIGN_OUT_WAIT, self.remove_push_token(&credentials)).await {
-            Ok(Ok(())) => {}
-            Ok(Err(error)) => {
-                tracing::warn!(%error, "the push token of this device stays on the server after the sign-out");
+        let removal = credentials
+            .leaving()
+            .tell(Method::DELETE, PUSH_TOKEN, Value::Null);
+        match tokio::time::timeout(SIGN_OUT_WAIT, removal).await {
+            Ok(removed) => {
+                if let Err(error) = available(removed) {
+                    tracing::warn!(%error, "the push token of this device stays on the server after the sign-out");
+                }
             }
             Err(_) => {
                 tracing::warn!(
@@ -58,23 +46,11 @@ impl BackendClient {
             }
         }
     }
-
-    async fn remove_push_token(&self, credentials: &Credentials) -> Result<()> {
-        if !credentials.enrolled {
-            return Ok(());
-        }
-        available(
-            self.inner
-                .http
-                .device(Method::DELETE, PUSH_TOKEN, credentials, None)
-                .await,
-        )
-    }
 }
 
-fn available(result: Result<Value>) -> Result<()> {
+fn available(result: Result<()>) -> Result<()> {
     match result {
-        Ok(_) | Err(Error::Backend { status: 404, .. }) => Ok(()),
-        Err(error) => Err(error),
+        Err(Error::Backend { status: 404, .. }) => Ok(()),
+        result => result,
     }
 }

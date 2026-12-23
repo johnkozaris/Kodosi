@@ -4,8 +4,7 @@ import SwiftUI
 public struct ReportForm: View {
     @Environment(\.theme) private var theme
     @State private var note = ""
-    @State private var waiting: Task<Void, Never>?
-    @State private var failure: String?
+    @State private var sending = Attempt()
     @FocusState private var writing: Bool
     let name: String
     let key: String
@@ -51,7 +50,7 @@ public struct ReportForm: View {
                     RoundedRectangle(cornerRadius: Radius.lg, style: .continuous)
                         .strokeBorder(theme.colors.accent.opacity(writing ? 0.55 : 0), lineWidth: 1.5)
                 }
-                .disabled(sending)
+                .disabled(sending.running)
                 .onChange(of: note) { _, text in
                     let fitting = ProductInput.clip(text, bytes: ProductInput.reportNoteBytes)
                     if fitting != text {
@@ -59,7 +58,7 @@ public struct ReportForm: View {
                     }
                 }
                 .accessibilityIdentifier("people.report.note")
-            if let failure {
+            if let failure = sending.failure {
                 ErrorNote(message: failure).transition(AnyTransition.rise)
             }
             HStack(spacing: 8) {
@@ -68,37 +67,27 @@ public struct ReportForm: View {
                     .buttonStyle(.kodosi(.ghost, size: .large))
                     .accessibilityIdentifier("people.report.cancel")
                 Button(action: report) {
-                    Text("Report", bundle: .module).frame(maxWidth: .infinity).shimmer(sending)
+                    Text("Report", bundle: .module).frame(maxWidth: .infinity).shimmer(sending.running)
                 }
                 .buttonStyle(.kodosi(.danger, size: .large))
-                .disabled(sending)
+                .disabled(sending.running)
                 .accessibilityIdentifier("people.report.send")
             }
         }
-        .animation(theme.motion.spring, value: failure)
+        .animation(theme.motion.spring, value: sending.failure)
         .animation(theme.motion.hover, value: writing)
-        .interactiveDismissDisabled(sending)
-        .onDisappear { waiting?.cancel() }
+        .interactiveDismissDisabled(sending.running)
+        .onDisappear { sending.cancel() }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("people.report")
     }
 
-    private var sending: Bool {
-        waiting != nil
-    }
-
     private func report() {
-        guard !sending else { return }
-        failure = nil
-        waiting = Task {
-            defer { waiting = nil }
-            do {
-                try await send(note)
-                // A late answer must not close the next report.
-                if !Task.isCancelled { reported() }
-            } catch {
-                if !Task.isCancelled { failure = error.localizedDescription }
-            }
+        sending.run {
+            try await send(note)
+            // A late answer must not close the next report.
+            try Task.checkCancellation()
+            reported()
         }
     }
 }

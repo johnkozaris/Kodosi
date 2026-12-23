@@ -18,46 +18,19 @@ struct ApproveDeviceSheet: View {
         account.approval?.isBusy == true
     }
 
-    private var confirmingLabel: String? {
-        if case let .confirming(label) = account.approval {
-            label
-        } else {
-            nil
-        }
-    }
-
     var body: some View {
-        NavigationStack {
-            ScrollView {
-                Group {
-                    if case let .approved(label) = account.approval {
-                        approved(label)
-                    } else if scanning {
-                        scanner
-                    } else {
-                        form
-                    }
-                }
-                .animation(theme.motion.spring, value: account.approval)
-                .animation(theme.motion.spring, value: scanning)
-                .frame(maxWidth: 460)
-                .frame(maxWidth: .infinity)
-                .padding(.horizontal, 24)
-                .padding(.vertical, 20)
-            }
-            .scrollBounceBehavior(.basedOnSize)
-            .background(theme.colors.surface)
-            .navigationTitle("Add a device")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    IconButton(title: "Close", symbol: .close, identifier: "settings.approve.close", size: 32) { dismiss() }
-                }
-                .sharedBackgroundVisibility(.hidden)
+        Group {
+            if case let .approved(label) = account.approval {
+                DeviceApproved(label, identifier: "settings.approve") { dismiss() }.padding(.top, 24)
+            } else if scanning {
+                scanner
+            } else {
+                form
             }
         }
-        .presentationDetents([.large])
-        .kodosiSheet()
+        .animation(theme.motion.spring, value: account.approval)
+        .animation(theme.motion.spring, value: scanning)
+        .sheetPage(Text("Add a device"), width: 460, leave: .close("settings.approve.close"))
         .sensoryFeedback(trigger: account.approval) { _, approval in
             switch approval {
             case .approved: .success
@@ -65,15 +38,7 @@ struct ApproveDeviceSheet: View {
             case .checking, .confirming, .approving, nil: nil
             }
         }
-        .confirmationDialog(Text("Approve \(confirmingLabel ?? "")?"), isPresented: Binding(get: { confirmingLabel != nil }, set: { _ in }),
-                            titleVisibility: .visible)
-        {
-            Button("Approve") { account.confirmApproval() }
-                .accessibilityIdentifier("settings.devices.confirmApprove")
-            Button("Cancel", role: .cancel) { account.finishApproval() }
-        } message: {
-            Text("It gets all your sessions, projects and friends. Approve it only if you have that device with you.")
-        }
+        .asksBeforeApproving()
         .onDisappear { account.finishApproval() }
     }
 
@@ -91,13 +56,7 @@ struct ApproveDeviceSheet: View {
             }
             if !account.deviceRequests.isEmpty {
                 ListGroup {
-                    ForEach(account.deviceRequests) { request in
-                        ListRow(request.deviceLabel, subtitle: String(localized: "Waiting for approval"),
-                                symbol: .pair, tint: TileTint.graphite)
-                        {
-                            StatusSign(form: .hand)
-                        }
-                    }
+                    ForEach(account.deviceRequests) { DeviceRequestRow($0) }
                 }
                 .transition(AnyTransition.rise)
             }
@@ -173,33 +132,6 @@ struct ApproveDeviceSheet: View {
         }
         .animation(theme.motion.hover, value: codeFocused)
         .accessibilityIdentifier("settings.devices.code")
-    }
-
-    private func approved(_ label: String) -> some View {
-        VStack(spacing: 22) {
-            StatusSign(form: .done, size: 46)
-                .frame(width: 84, height: 84)
-                .background(theme.colors.readySoft, in: Circle())
-                .transition(AnyTransition.pop)
-            VStack(spacing: 8) {
-                Text(label.isEmpty ? String(localized: "The device is approved.") : String(localized: "\(label) is approved."))
-                    .appTextStyle(.title)
-                    .foregroundStyle(theme.colors.ink)
-                    .multilineTextAlignment(.center)
-                Text("It can use your sessions and projects now.")
-                    .appTextStyle(.callout)
-                    .foregroundStyle(theme.colors.inkMuted)
-                    .multilineTextAlignment(.center)
-            }
-            .arrive(delay: 0.1)
-            Button { dismiss() } label: {
-                Text("Done").frame(maxWidth: .infinity)
-            }
-            .buttonStyle(.kodosi(.primary, size: .large))
-            .accessibilityIdentifier("settings.approve.done")
-            .arrive(delay: 0.18)
-        }
-        .padding(.top, 24)
     }
 
     private func approve() {

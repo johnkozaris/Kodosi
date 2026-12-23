@@ -79,7 +79,6 @@ KSheet {
         list.positionViewAtIndex(index, ListView.Contain)
     }
 
-    objectName: "palette"
     width: Math.min(580, parent ? parent.width - 48 : 580)
     y: 96
     fill: KodosiTheme.surface
@@ -112,44 +111,25 @@ KSheet {
                 spacing: 10
 
                 KIcon { size: KodosiTheme.scaled(15); name: "search"; color: KodosiTheme.inkMuted }
-                TextInput {
+                LineInput {
                     id: query
                     Layout.fillWidth: true
-                    color: KodosiTheme.ink
-                    font.family: KodosiTheme.fontFamily
-                    font.pixelSize: KodosiTheme.fontBody
-                    selectionColor: KodosiTheme.accent
-                    selectedTextColor: KodosiTheme.accentInk
-                    clip: true
-                    objectName: "palette.query"
-                    Accessible.id: objectName
-                    Accessible.name: placeholder.text
-                    Accessible.role: Accessible.EditableText
+                    placeholderText: qsTr("Go to a session, a project or a person")
                     onTextChanged: root.index = 0
                     Keys.onDownPressed: root.move(1)
                     Keys.onUpPressed: root.move(-1)
                     Keys.onReturnPressed: root.run(root.results[root.index])
                     Keys.onEnterPressed: root.run(root.results[root.index])
-
-                    PlainLabel {
-                        id: placeholder
-                        visible: query.text.length === 0
-                        text: qsTr("Go to a session, a project or a person")
-                        color: KodosiTheme.inkFaint
-                        font.pixelSize: KodosiTheme.fontBody
-                    }
                 }
                 Keycap { text: "esc" }
             }
         }
-        PlainLabel {
+        Footnote {
             Layout.fillWidth: true
             Layout.topMargin: 14
             Layout.bottomMargin: 24
             visible: root.results.length === 0
             text: qsTr("Nothing matches.")
-            color: KodosiTheme.inkMuted
-            font.pixelSize: KodosiTheme.fontFootnote
             horizontalAlignment: Text.AlignHCenter
         }
         ListView {
@@ -165,15 +145,13 @@ KSheet {
             spacing: 1
             ScrollBar.vertical: KScrollBar {}
             section.property: "group"
-            section.delegate: PlainLabel {
+            section.delegate: Caption {
                 required property string section
 
                 width: ListView.view.width
                 height: 28
                 leftPadding: 12
                 text: section
-                color: KodosiTheme.inkFaint
-                font.pixelSize: KodosiTheme.fontCaption
                 font.weight: Font.Medium
                 verticalAlignment: Text.AlignBottom
                 bottomPadding: 4
@@ -188,7 +166,6 @@ KSheet {
                 width: ListView.view.width
                 height: 36
                 radius: KodosiTheme.radiusMd
-                objectName: "palette.item." + modelData.id
                 Accessible.name: modelData.title
 
                 contentItem: RowLayout {
@@ -209,13 +186,10 @@ KSheet {
                             size: 24
                         }
                     }
-                    PlainLabel { text: entry.modelData.title; font.weight: Font.Medium; elide: Text.ElideRight; Layout.maximumWidth: 300 }
-                    PlainLabel {
+                    PlainLabel { text: entry.modelData.title; font.weight: Font.Medium; Layout.maximumWidth: 300 }
+                    Footnote {
                         Layout.fillWidth: true
                         text: entry.modelData.detail || ""
-                        color: KodosiTheme.inkMuted
-                        font.pixelSize: KodosiTheme.fontFootnote
-                        elide: Text.ElideRight
                     }
                     Keycap { Layout.rightMargin: 8; visible: entry.highlighted; glyph: "return" }
                 }

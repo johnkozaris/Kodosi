@@ -14,29 +14,15 @@ struct CodeScan {
 }
 
 struct CodeScanSheet: View {
-    @Environment(\.theme) private var theme
-    @Environment(\.dismiss) private var dismiss
     let title: LocalizedStringResource
     let scan: CodeScan
 
     var body: some View {
-        NavigationStack {
-            CodeScanView(scan: scan)
-                .padding(.horizontal, 16)
-                .padding(.bottom, 16)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(theme.colors.surface)
-                .navigationTitle(Text(title))
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbar {
-                    ToolbarItem(placement: .cancellationAction) {
-                        IconButton(title: "Close", symbol: .close, identifier: "\(scan.identifier).close", size: 32) { dismiss() }
-                    }
-                    .sharedBackgroundVisibility(.hidden)
-                }
-        }
-        .presentationDetents([.large])
-        .kodosiSheet()
+        CodeScanView(scan: scan)
+            .padding(.horizontal, 16)
+            .padding(.bottom, 16)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .sheetPage(Text(title), leave: .close("\(scan.identifier).close"))
     }
 }
 

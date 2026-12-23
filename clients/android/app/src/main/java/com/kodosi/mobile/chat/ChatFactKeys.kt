@@ -5,8 +5,6 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -63,8 +61,11 @@ import com.kodosi.mobile.ui.KodosiMenu
 import com.kodosi.mobile.ui.KodosiTheme
 import com.kodosi.mobile.ui.KodosiType
 import com.kodosi.mobile.ui.Radius
+import com.kodosi.mobile.ui.SpacedRow
 import com.kodosi.mobile.ui.bezel
+import com.kodosi.mobile.ui.litLift
 import com.kodosi.mobile.ui.raised
+import com.kodosi.mobile.ui.rememberTouch
 import com.kodosi.mobile.ui.snappy
 import kotlinx.coroutines.delay
 
@@ -271,24 +272,14 @@ internal fun FactKey(
     content: @Composable RowScope.() -> Unit
 ) {
     val colors = KodosiTheme.colors
-    val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
-    val lit = onClick != null && (pressed || open)
+    val touch = rememberTouch()
+    val lit = onClick != null && (touch.pressed || open)
     val pressable = if (onClick == null) {
         Modifier
     } else {
-        Modifier.clickable(interaction, indication = null, role = Role.Button, onClick = onClick)
+        Modifier.clickable(touch.source, null, role = Role.Button, onClick = onClick)
     }
-    val face = if (lit) {
-        Modifier.bezel(
-            colors,
-            CircleShape,
-            lerp(colors.lifted, colors.ink, if (colors.isDark) 0.05f else 0.03f),
-            quiet = true
-        )
-    } else {
-        Modifier
-    }
+    val face = if (lit) Modifier.bezel(colors, CircleShape, colors.litLift, quiet = true) else Modifier
     CompositionLocalProvider(LocalContentColor provides if (lit) colors.ink else colors.inkMuted) {
         Box(modifier.heightIn(min = 48.dp).then(pressable), contentAlignment = Alignment.Center) {
             Row(
@@ -329,13 +320,9 @@ private fun RowScope.ModelFace(name: String, effort: String?, levels: List<Strin
 }
 
 @Composable
-internal fun ChatModeLabel(mode: ChatMode, named: Boolean, style: TextStyle, modifier: Modifier = Modifier) {
+internal fun ChatModeLabel(mode: ChatMode, named: Boolean, style: TextStyle) {
     val words = ChatWords.mode(mode)
-    Row(
-        modifier.clearAndSetSemantics { contentDescription = words },
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp)
-    ) {
+    SpacedRow(4.dp, Modifier.clearAndSetSemantics { contentDescription = words }) {
         AppIcon(ChatWords.modeSymbol(mode), Modifier.size(14.dp), tint = LocalContentColor.current)
         if (named) Text(words, style = style, maxLines = 1)
     }

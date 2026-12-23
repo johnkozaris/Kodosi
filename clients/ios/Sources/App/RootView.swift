@@ -81,16 +81,14 @@ struct RootView: View {
             notesPresented = raised && notesInSheet
         }
         .overlay(alignment: .top) {
-            if screen == .main || screen == .onboarding, model.updateRequired, !model.updateNoticeDismissed {
-                NoticePill(message: String(localized: "Update Kodosi to connect."), identifier: "notice.update",
-                           action: { openURL(AppStore.page) }, actionTitle: Text("Update"),
-                           dismiss: { model.updateNoticeDismissed = true })
-                    .padding(.horizontal, 16)
-                    .padding(.top, 8)
-                    .transition(.move(edge: .top).combined(with: .opacity))
-            } else {
-                NoticeBanner()
+            NoticeBanner {
+                if screen == .main || screen == .onboarding, model.updateRequired, !model.updateNoticeDismissed {
+                    NoticePill(message: String(localized: "Update Kodosi to connect."), identifier: "notice.update",
+                               action: { openURL(AppStore.page) }, actionTitle: Text("Update"),
+                               dismiss: { model.updateNoticeDismissed = true })
+                }
             }
+            .padding(.horizontal, 16).padding(.top, 8)
         }
         .sheet(item: sheet) { presented in
             switch presented {
@@ -208,32 +206,5 @@ struct StartFailureView: View {
         }
         .padding(32)
         .frame(maxWidth: 420)
-    }
-}
-
-struct NoticeBanner: View {
-    @Environment(NoticeCenter.self) private var notices
-    @Environment(\.theme) private var theme
-
-    var body: some View {
-        ZStack {
-            if let notice = notices.current {
-                NoticePill(message: notice.message, identifier: "notice", sign: notice.done ? .status(.done) : .caution) {
-                    notices.dismiss(notice)
-                }
-                .padding(.horizontal, 16)
-                .padding(.top, 8)
-                .transition(.move(edge: .top).combined(with: .opacity))
-                .task(id: notice.id) {
-                    if notice.done {
-                        AccessibilityNotification.Announcement(notice.message).post()
-                    }
-                    try? await Task.sleep(for: .seconds(6))
-                    notices.dismiss(notice)
-                }
-                .sensoryFeedback(notice.done ? .success : .warning, trigger: notice.id)
-            }
-        }
-        .animation(theme.motion.spring, value: notices.current)
     }
 }

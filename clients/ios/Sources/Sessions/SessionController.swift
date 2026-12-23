@@ -5,21 +5,6 @@ import KodosiTerminalSessions
 import Observation
 import UIKit
 
-struct TerminalPresence: Equatable {
-    var visible = false
-    var active = false
-    var rendered = false
-    var canControl = false
-
-    var watching: Bool {
-        visible && active
-    }
-
-    var focused: Bool {
-        watching && rendered && canControl
-    }
-}
-
 enum TerminalMessage {
     static func text(from draft: String) -> String? {
         var text = draft
@@ -31,7 +16,7 @@ enum TerminalMessage {
     }
 
     static func fits(_ text: String) -> Bool {
-        text.utf8.count <= TerminalInputQueue.chunkBytes
+        text.utf8.count <= TerminalConnection.chunkBytes
     }
 }
 
@@ -40,9 +25,8 @@ final class SessionController {
     private(set) var sessionId: String
     let surfaceId = UUID()
     var draft = ""
-    private(set) var presence = TerminalPresence()
-    private(set) var holdsFocus = false
-    private(set) var focusDeclined = false
+    private(set) var visible = false
+    private(set) var active = false
     private(set) var opening = false
     private(set) var openFailure: String?
     private(set) var inputNote: String?
@@ -55,8 +39,8 @@ final class SessionController {
     @ObservationIgnored let lock: AppLock
     @ObservationIgnored private var openTask: Task<Void, Never>?
     @ObservationIgnored private var listed: RuntimeSession?
+    /// The person came here or did something here, and the terminal does not know it yet.
     @ObservationIgnored private var acted = false
-    private var gone = false
 
     init(sessionId: String, visits: SessionVisits, lock: AppLock) {
         self.sessionId = sessionId
@@ -75,63 +59,55 @@ final class SessionController {
         return store.entries.restart(of: listed.id, owner: owner, host: host)
     }
 
-    var surface: ManagedTerminalSession? {
-        guard !gone, let session, session.isConnected, session.shownFace == .terminal else { return nil }
-        return store.live.session(for: sessionId)
+    /// The terminal of the session, once the screen showed it.
+    var live: LiveTerminal? {
+        store.live[sessionId]
     }
 
-    var renderState: TerminalRenderState {
-        store.live.renderState(for: sessionId)
+    /// The terminal that the screen shows. It starts with the first look at it.
+    var terminal: LiveTerminal? {
+        guard visible, let session, session.isConnected, session.shownFace == .terminal else { return nil }
+        return store.live.terminal(of: sessionId)
     }
 
-    var sizeNote: String? {
-        store.live.resizeNote(for: sessionId)
+    var watching: Bool {
+        visible && active
     }
 
-    var inputError: String? {
-        store.live.inputError(for: sessionId)
-    }
-
-    var file: TerminalFile? {
-        store.live.file(for: sessionId)
-    }
-
-    var canType: Bool {
-        presence.focused && !lock.locked
+    var rendered: Bool {
+        session?.shownFace == .terminal && live?.state == .rendered
     }
 
     var allowsKeyboard: Bool {
-        presence.visible && presence.rendered && presence.canControl && !lock.locked
+        visible && rendered && session?.canControl == true && !lock.locked
+    }
+
+    var canType: Bool {
+        active && allowsKeyboard
     }
 
     func appear(active: Bool) {
-        guard !presence.visible else { return }
-        gone = false
-        presence.visible = true
-        presence.active = active
+        guard !visible else { return }
+        visible = true
+        self.active = active
         acted = true
         visits.show(sessionId, on: surfaceId)
-        store.focus.registerRevoker(surfaceId: surfaceId) { [weak self] in
-            self?.focusRevoked()
-        }
         refresh()
         open()
     }
 
     func disappear() {
-        guard presence.visible else { return }
-        gone = true
-        presence.visible = false
+        guard visible else { return }
+        visible = false
         leave()
         visits.leave(sessionId, from: surfaceId)
-        store.focus.registerRevoker(surfaceId: surfaceId, revoker: nil)
     }
 
     func setActive(_ active: Bool) {
-        guard presence.active != active else { return }
-        presence.active = active
+        guard self.active != active else { return }
+        self.active = active
         refresh()
-        guard active, presence.visible else { return }
+        guard active, visible else { return }
         recover()
     }
 
@@ -141,42 +117,16 @@ final class SessionController {
         } else if let session {
             listed = session
         }
-        var current = presence
-        current.rendered = session?.shownFace == .terminal && renderState == .rendered
-        current.canControl = session?.canControl == true
-        if current != presence {
-            presence = current
-        }
-        visits.watch(sessionId, presence.watching, on: surfaceId)
-        guard presence.visible, let surface else {
-            store.live.releaseInput(for: sessionId, by: surfaceId)
-            releaseFocus()
-            return
-        }
-        let focused = canType
-        surface.token.setInputAllowed(focused, by: surfaceId)
-        guard focused, !focusDeclined, let session else {
-            releaseFocus()
-            return
-        }
-        let act = acted
+        visits.watch(sessionId, watching, on: surfaceId)
+        guard let terminal else { return letGo() }
+        terminal.connection.allowInput(canType, by: surfaceId)
+        guard canType else { return terminal.unfocus(by: surfaceId) }
+        terminal.focus(by: surfaceId, returning: !acted)
+        if acted { terminal.act() }
         acted = false
-        store.focus.acquire(
-            sessionId: sessionId,
-            runtimeIncarnationId: session.incarnationId,
-            subscriptionId: surface.token.subscriptionId,
-            subscriptionGeneration: surface.token.subscriptionGeneration,
-            surfaceId: surfaceId,
-            returning: !act,
-        )
-        if act {
-            store.focus.act(surfaceId: surfaceId)
-        }
-        holdsFocus = true
     }
 
     func focusTerminal() {
-        focusDeclined = false
         acted = true
         refresh()
     }
@@ -187,19 +137,19 @@ final class SessionController {
     }
 
     func resizeHere() {
-        releaseFocus()
+        live?.unfocus(by: surfaceId)
         focusTerminal()
-        store.live.takeSize(for: sessionId)
+        live?.takeSize()
     }
 
     /// What arrived on the canvas for the person to open. It is taken once, while they are looking.
     func canvasArrival(open: Bool) -> CanvasShown? {
-        guard presence.active, !lock.locked, let session else { return nil }
+        guard active, !lock.locked, let session else { return nil }
         return store.canvas.follow(session, open: open, opens: false).arrived
     }
 
     func open() {
-        guard openTask == nil, presence.visible, let session, session.canOpen else { return }
+        guard openTask == nil, visible, let session, session.canOpen else { return }
         opening = true
         openFailure = nil
         openTask = Task { [weak self, store, sessionId] in
@@ -215,10 +165,7 @@ final class SessionController {
     }
 
     func retry() {
-        store.focus.releaseSession(sessionId: sessionId)
-        holdsFocus = false
-        focusDeclined = false
-        store.live.retryTerminal(sessionId: sessionId)
+        store.live.restart(sessionId)
         refresh()
     }
 
@@ -228,7 +175,7 @@ final class SessionController {
             inputNote = String(localized: "This message is too long to send at once.")
             return false
         }
-        guard canType, let renderer = surface?.renderer, renderer.pasteText(text) else { return false }
+        guard canType, let renderer = terminal?.renderer, renderer.pasteText(text) else { return false }
         renderer.sendKeyPress(.keyboardReturnOrEnter)
         draft = ""
         inputNote = nil
@@ -237,13 +184,13 @@ final class SessionController {
     }
 
     func press(_ key: TerminalKey) {
-        guard canType, let renderer = surface?.renderer, renderer.sendKeyPress(key.usage, modifiers: key.modifiers) else { return }
+        guard canType, let renderer = terminal?.renderer, renderer.sendKeyPress(key.usage, modifiers: key.modifiers) else { return }
         presses += 1
     }
 
     func dismissInputNotes() {
         inputNote = nil
-        store.live.clearInputError(for: sessionId)
+        live?.inputError = nil
     }
 
     func interrupt() {
@@ -266,12 +213,11 @@ final class SessionController {
         leave()
         visits.forget(sessionId, from: surfaceId)
         sessionId = next.id
-        if presence.visible {
+        if visible {
             visits.show(sessionId, on: surfaceId)
         }
         listed = next
         openFailure = nil
-        focusDeclined = false
         open()
     }
 
@@ -279,9 +225,13 @@ final class SessionController {
         openTask?.cancel()
         openTask = nil
         opening = false
-        releaseFocus()
+        letGo()
         visits.watch(sessionId, false, on: surfaceId)
-        store.live.releaseInput(for: sessionId, by: surfaceId)
+    }
+
+    private func letGo() {
+        live?.unfocus(by: surfaceId)
+        live?.connection.allowInput(false, by: surfaceId)
     }
 
     private func recover() {
@@ -289,24 +239,13 @@ final class SessionController {
         if !session.isConnected || openFailure != nil {
             open()
         }
-        switch renderState {
+        switch live?.state {
         case .failed, .closed:
             if session.isConnected, session.shownFace == .terminal {
                 retry()
             }
-        case .connecting, .rendered:
+        case .connecting, .rendered, nil:
             break
         }
-    }
-
-    private func releaseFocus() {
-        guard holdsFocus else { return }
-        holdsFocus = false
-        store.focus.release(surfaceId: surfaceId)
-    }
-
-    private func focusRevoked() {
-        holdsFocus = false
-        focusDeclined = true
     }
 }

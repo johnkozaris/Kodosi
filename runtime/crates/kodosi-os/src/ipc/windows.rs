@@ -28,31 +28,34 @@ use windows_sys::Win32::{
     System::Pipes::{GetNamedPipeClientProcessId, GetNamedPipeServerProcessId},
 };
 
+use super::checked;
 use crate::win::{self, Descriptor};
 
 const BACKLOG: i32 = 128;
 
-pub(super) enum Endpoint {
+pub enum Endpoint {
     Pipe(String),
     File { directory: PathBuf, path: PathBuf },
 }
 
 impl Endpoint {
-    pub(super) fn new(namespace: &str, role: &str) -> io::Result<Self> {
+    pub fn new(namespace: &str, role: &str) -> io::Result<Self> {
         Ok(Self::Pipe(format!(
-            r"\\.\pipe\kodosi-{}-{namespace}-{role}",
-            win::user_sid()?
+            r"\\.\pipe\kodosi-{}-{}-{}",
+            win::user_sid()?,
+            checked(namespace)?,
+            checked(role)?
         )))
     }
 
-    pub(super) fn socket_file(namespace: &str, role: &str) -> io::Result<Self> {
+    pub fn socket_file(namespace: &str, role: &str) -> io::Result<Self> {
         let directory = private_dir(namespace)?;
-        let path = directory.join(format!("{role}.sock"));
+        let path = directory.join(format!("{}.sock", checked(role)?));
         SockAddr::unix(&path)?;
         Ok(Self::File { directory, path })
     }
 
-    pub(super) fn address(&self) -> &Path {
+    pub fn address(&self) -> &Path {
         match self {
             Self::Pipe(name) => Path::new(name),
             Self::File { path, .. } => path,
@@ -60,11 +63,11 @@ impl Endpoint {
     }
 }
 
-pub(super) fn private_dir(namespace: &str) -> io::Result<PathBuf> {
-    Ok(std::env::temp_dir().join(format!("kodosi-{namespace}")))
+pub fn private_dir(namespace: &str) -> io::Result<PathBuf> {
+    Ok(std::env::temp_dir().join(format!("kodosi-{}", checked(namespace)?)))
 }
 
-pub(super) enum Listener {
+pub enum Listener {
     Pipe {
         name: String,
         descriptor: Descriptor,
@@ -78,14 +81,14 @@ pub(super) enum Listener {
 }
 
 impl Listener {
-    pub(super) async fn bind(endpoint: &Endpoint) -> io::Result<Self> {
+    pub async fn bind(endpoint: &Endpoint) -> io::Result<Self> {
         match endpoint {
             Endpoint::Pipe(name) => bind_pipe(name),
             Endpoint::File { directory, path } => bind_file(directory, path).await,
         }
     }
 
-    pub(super) async fn accept(&mut self) -> io::Result<Stream> {
+    pub async fn accept(&mut self) -> io::Result<Stream> {
         match self {
             Self::Pipe {
                 name,
@@ -180,7 +183,7 @@ fn ready(socket: Socket) -> io::Result<TcpStream> {
     TcpStream::from_std(socket.into())
 }
 
-pub(super) async fn connect(endpoint: &Endpoint) -> io::Result<Stream> {
+pub async fn connect(endpoint: &Endpoint) -> io::Result<Stream> {
     match endpoint {
         Endpoint::Pipe(name) => connect_pipe(name).await,
         Endpoint::File { path, .. } => {
@@ -214,7 +217,7 @@ async fn connect_pipe(name: &str) -> io::Result<Stream> {
     Ok(Stream::Client(client))
 }
 
-pub(super) async fn connect_file(path: &Path) -> io::Result<Stream> {
+pub async fn connect_file(path: &Path) -> io::Result<Stream> {
     let socket = Socket::new(Domain::UNIX, Type::STREAM, None)?;
     socket.set_nonblocking(true)?;
     match socket.connect(&SockAddr::unix(path)?) {
@@ -229,13 +232,13 @@ pub(super) async fn connect_file(path: &Path) -> io::Result<Stream> {
     Ok(Stream::File(stream))
 }
 
-pub(super) enum Stream {
+pub enum Stream {
     Server(NamedPipeServer),
     Client(NamedPipeClient),
     File(TcpStream),
 }
 
-pub(super) fn peer_pid(stream: &Stream) -> Option<u32> {
+pub fn peer_pid(stream: &Stream) -> Option<u32> {
     let mut pid = 0;
     let found = match stream {
         Stream::Server(pipe) => unsafe {

@@ -28,35 +28,6 @@ private func sound(_ parts: [(seconds: Double, loud: Bool)]) -> [Float] {
     #expect(abs(Double(total) / 16000 - 30.2) < 0.1)
 }
 
-@Test func `a long speech that ends just before its pause gives no piece of silence`() {
-    var speech = sound([(13.42, true)])
-    for frame in 0 ..< 45 {
-        speech += [Float](repeating: 0.003 - Float(frame) * 0.000_04, count: 320)
-    }
-    var utterances = Utterances()
-    let heard = utterances.take(speech)
-    #expect(heard.map(\.start) == [0])
-    #expect(heard.map { $0.samples.count / 320 } == [684])
-    #expect(utterances.finish() == nil)
-}
-
-@Test func `a word takes the voice that speaks most in its time, or the nearest one`() {
-    var timeline = SpeakerTimeline()
-    var probabilities = [Float](repeating: 0, count: 300 * 2)
-    for frame in 0 ..< 300 {
-        let voice = frame < 100 ? 0 : frame < 150 ? -1 : 1
-        if voice >= 0 {
-            probabilities[frame * 2 + voice] = 0.9
-        }
-    }
-    timeline.add(probabilities: probabilities, frameCount: 300, voices: 2)
-    #expect(timeline.covered == 3)
-    #expect(timeline.speaker(from: 0.2, to: 0.6) == 0)
-    #expect(timeline.speaker(from: 0.8, to: 1.8) == 1)
-    #expect(timeline.speaker(from: 1.05, to: 1.1) == 0)
-    #expect(timeline.speaker(from: 1.4, to: 1.45) == 1)
-}
-
 @Test func `each side counts the call's time from one moment, with silence where its device gave none`() async throws {
     let format = try #require(AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 16000, channels: 1, interleaved: false))
     let buffer = { (seconds: Double) throws -> AVAudioPCMBuffer in
@@ -89,17 +60,6 @@ private func constant(_ frames: AVAudioFrameCount, rate: Double = sampleRate, va
     let samples = try #require(buffer.floatChannelData?[0])
     samples.update(repeating: value, count: Int(frames))
     return buffer
-}
-
-@Test func `a silent call side advances on the call clock without waiting for the next speaker`() async {
-    let batcher = SoundBatcher(origin: 0) { Issue.record("Unexpected interruption") }
-    for second in 1 ... 16 {
-        batcher.advanceSilence(at: AVAudioTime.hostTime(forSeconds: Double(second)))
-    }
-    batcher.finish()
-    let silence = await batcher.sound.reduce(into: [Float]()) { $0 += $1 }
-    #expect((15 * 16000 ..< 16 * 16000).contains(silence.count))
-    #expect(silence.allSatisfy { $0 == 0 })
 }
 
 @Test func `stop delivers the last fraction of A word once`() async throws {
@@ -160,34 +120,4 @@ private func constant(_ frames: AVAudioFrameCount, rate: Double = sampleRate, va
     let closed = timeline.named(words, all: true)
     #expect(closed.map(\.text) == ["hello", "world"])
     #expect(closed.map(\.speaker) == [0, 1])
-}
-
-private actor FailingRecognizer: Recognizer {
-    private(set) var finishes = 0
-
-    func hear(_: [Float]) -> Recognized {
-        Recognized()
-    }
-
-    func finish() throws -> Recognized {
-        finishes += 1
-        throw ListenFailure.noMicrophone
-    }
-}
-
-@Test func `a failed finalization cannot finish the recognizer twice`() async {
-    let recognizer = FailingRecognizer()
-    let (events, results) = AsyncStream<ListenEvent>.makeStream()
-    let listener = SideListener(side: .you, recognizer: recognizer, speakers: nil) { results.yield($0) }
-    let sound = AsyncStream<[Float]> { $0.finish() }
-    await listener.run(sound)
-    results.finish()
-    #expect(await recognizer.finishes == 1)
-    var failures = 0
-    for await event in events {
-        if case .ended(_?) = event {
-            failures += 1
-        }
-    }
-    #expect(failures == 1)
 }

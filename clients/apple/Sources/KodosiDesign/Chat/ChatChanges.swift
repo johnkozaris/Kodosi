@@ -48,11 +48,30 @@ struct ChangedFileEntry: Identifiable, Equatable {
     }
 }
 
+/// How many lines came and went.
+struct ChangeCount: View {
+    @Environment(\.theme) private var theme
+    private let added: Int
+    private let removed: Int
+
+    init(added: Int, removed: Int) {
+        self.added = added
+        self.removed = removed
+    }
+
+    init(_ files: [ChangedFileEntry]) {
+        self.init(added: files.reduce(0) { $0 + $1.added }, removed: files.reduce(0) { $0 + $1.removed })
+    }
+
+    var body: some View {
+        Text(verbatim: "+\(added)").foregroundStyle(theme.colors.ready)
+        Text(verbatim: "−\(removed)").foregroundStyle(theme.colors.danger)
+    }
+}
+
 struct ChatFileBatchLine: View {
     @Environment(\.theme) private var theme
     let files: [ChangedFileEntry]
-    let added: Int
-    let removed: Int
     let match: ChatFindHit?
     let hold: () -> Void
     @State private var open = false
@@ -69,13 +88,8 @@ struct ChatFileBatchLine: View {
                         .appTextStyle(.footnote).foregroundStyle(theme.colors.ink)
                         .lineLimit(1)
                     Spacer(minLength: 4)
-                    HStack(spacing: 4) {
-                        Text(verbatim: "+\(added)").foregroundStyle(theme.colors.ready)
-                        Text(verbatim: "−\(removed)").foregroundStyle(theme.colors.danger)
-                    }
-                    .appTextStyle(.monoCaption)
-                    Image(icon: .disclosure).font(mac: 8, ios: .caption2, weight: .bold)
-                        .rotationEffect(.degrees(open ? 90 : 0)).foregroundStyle(theme.colors.inkFaint)
+                    HStack(spacing: 4) { ChangeCount(files) }.appTextStyle(.monoCaption)
+                    FoldChevron(open: open)
                 }
                 .stepLineTarget()
             }
@@ -108,12 +122,11 @@ struct ChangedFilesExplorer: View {
         if files.count == 1, let only = files.first {
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 6) {
-                    Text(verbatim: only.displayPath).appTextStyle(.monoCaption).foregroundStyle(theme.colors.inkMuted)
-                        .lineLimit(1).truncationMode(.middle)
+                    Text(verbatim: only.displayPath).foregroundStyle(theme.colors.inkMuted).lineLimit(1).truncationMode(.middle)
                     Spacer(minLength: 4)
-                    Text(verbatim: "+\(only.added)").appTextStyle(.monoCaption).foregroundStyle(theme.colors.ready)
-                    Text(verbatim: "−\(only.removed)").appTextStyle(.monoCaption).foregroundStyle(theme.colors.danger)
+                    ChangeCount([only])
                 }
+                .appTextStyle(.monoCaption)
                 ChangeLines(lines: only.lines, most: 40)
             }
         } else {
@@ -166,19 +179,19 @@ struct ChangedFilesExplorer: View {
                                             }
                                             Text(verbatim: file.fileName).foregroundStyle(theme.colors.ink)
                                         }
-                                        .appTextStyle(.monoCaption).lineLimit(1).truncationMode(.head)
+                                        .lineLimit(1).truncationMode(.head)
                                         Spacer(minLength: 4)
-                                        Text(verbatim: "+\(file.added)").appTextStyle(.monoCaption).foregroundStyle(theme.colors.ready)
-                                        Text(verbatim: "−\(file.removed)").appTextStyle(.monoCaption).foregroundStyle(theme.colors.danger)
+                                        ChangeCount([file])
                                     }
+                                    .appTextStyle(.monoCaption)
                                     #if os(iOS)
-                                    .frame(minHeight: 38)
+                                        .frame(minHeight: 38)
                                     #else
-                                    .frame(minHeight: 26)
+                                        .frame(minHeight: 26)
                                     #endif
-                                    .padding(.leading, 6).padding(.trailing, 12)
-                                    .background(expanded ? theme.colors.raised : Color.clear, in: RoundedRectangle(cornerRadius: Radius.xs))
-                                    .contentShape(Rectangle())
+                                        .padding(.leading, 6).padding(.trailing, 12)
+                                        .background(expanded ? theme.colors.raised : Color.clear, in: RoundedRectangle(cornerRadius: Radius.xs))
+                                        .contentShape(Rectangle())
                                 }
                                 .buttonStyle(.plain)
                                 if expanded, !file.lines.isEmpty {

@@ -2,8 +2,8 @@ package com.kodosi.mobile.projects
 
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import com.kodosi.mobile.runtime.SentCommands
-import com.kodosi.mobile.runtime.answer
 import com.kodosi.mobile.runtime.event
+import com.kodosi.mobile.runtime.refusal
 import com.kodosi.mobile.runtime.string
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
@@ -60,7 +60,7 @@ class ProjectStoreTest {
         projects.receive(event("project.snapshot", """"content":{"projectId":"team","messages":[$message]}"""))
         assertNull(draft.pending)
         projects.post("team")
-        sent.sink.receive(answer("project.error", id, "project.act", """"message":"Late""""))
+        sent.sink.receive(refusal(id, "project.act", "Late"))
         testScheduler.runCurrent()
         assertEquals("Second", draft.pending?.text)
         assertEquals(listOf("First"), projects.state.value.snapshots["team"]?.messages?.map { it.text })

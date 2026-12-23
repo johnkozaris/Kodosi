@@ -27,18 +27,8 @@ set(KODOSI_GHOSTTY_VT_ARCHIVE_NAME "ghostty-vt-static.lib")
 set(KODOSI_RUNTIME_SYSTEM_LIBRARIES kernel32 ntdll userenv ws2_32 dbghelp)
 set(KODOSI_COMPILE_OPTIONS /W4 -Wpedantic /WX)
 set(KODOSI_RUNTIME_LINK_OPTIONS "$<$<CXX_COMPILER_LINKER_ID:LLD>:-lld-allow-duplicate-weak>")
-set(KODOSI_PLATFORM_SOURCES
-    platform/windows/PackageUpdate.cpp
-    platform/windows/PackageUpdate.hpp
-    platform/windows/ToastNotificationDriver.cpp
-    platform/windows/ToastNotificationDriver.hpp
-    platform/windows/WindowFrame.cpp
-    platform/windows/WindowFrame.hpp
-    platform/windows/WindowsPresenceSource.cpp
-    platform/windows/WindowsPresenceSource.hpp
-)
+set(KODOSI_PLATFORM windows)
 set(KODOSI_PLATFORM_LIBRARIES windowsapp user32 dwmapi shell32 wtsapi32)
-set(KODOSI_TEST_LAUNCHER "")
 set(KODOSI_TEST_ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software")
 set(KODOSI_TEST_ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
 set(KODOSI_QT_SBOM_MODULES qtbase qtdeclarative qtsvg qtpositioning qtwebchannel qtmultimedia)

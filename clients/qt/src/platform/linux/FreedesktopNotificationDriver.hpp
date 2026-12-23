@@ -12,11 +12,11 @@ class FreedesktopNotificationDriver final : public DesktopNotificationDriver {
     Q_OBJECT
 
 public:
-    explicit FreedesktopNotificationDriver(QObject* parent = nullptr);
+    FreedesktopNotificationDriver();
     ~FreedesktopNotificationDriver() override;
 
     void post(const DesktopNotification& notification) override;
-    void withdraw(const QString& key) override;
+    void withdraw(const QString& sessionId) override;
 
 private slots:
     void onActionInvoked(uint id, const QString& action);
@@ -24,18 +24,22 @@ private slots:
     void onNotificationClosed(uint id, uint reason);
 
 private:
-    QDBusConnection m_bus;
-    QDBusServiceWatcher m_serviceWatcher;
-    QHash<QString, uint> m_idsByKey;
-    QHash<uint, QString> m_keysById;
-    QHash<uint, QString> m_activationTokens;
-    QHash<QString, quint64> m_postGenerations;
-    int m_pendingPosts = 0;
-    quint64 m_nextPostGeneration = 0;
-    quint64 m_serviceGeneration = 0;
+    struct Posted {
+        quint64 number = 0;
+        /// 0 until the desktop answers.
+        uint id = 0;
+        /// With it the desktop lets the window come to the front.
+        QString token;
+    };
+    using Notifications = QHash<QString, Posted>;
 
+    QDBusConnection m_bus;
+    QDBusServiceWatcher m_service;
+    Notifications m_posted;
+    quint64 m_number = 0;
+
+    [[nodiscard]] Notifications::iterator find(uint id);
     void close(uint id);
-    void forget(uint id);
 };
 
 }

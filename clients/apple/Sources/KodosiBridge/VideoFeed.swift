@@ -1,4 +1,5 @@
 import CoreGraphics
+import Foundation
 import Observation
 
 /// What the streams of the browser and of a screen share: the view that shows the pictures, what that view has now, and
@@ -59,7 +60,11 @@ public class VideoFeed {
 
     func viewResized() {}
 
-    func watch(_: VideoSize, opened _: Bool) {}
+    /// Shows the stream until the task ends. `copied` gets what a person copied in it.
+    public func watch(copied _: (String) -> Void = { _ in }) async {}
+
+    /// Asks for the pictures.
+    func ask(for _: VideoSize, opened _: Bool) {}
 
     func resize(to _: VideoSize) {}
 
@@ -123,13 +128,34 @@ public class VideoFeed {
         joined = true
         let size = currentSize
         sentSize = size
-        watch(size, opened: opened)
+        ask(for: size, opened: opened)
         opened = false
     }
 
     func part() {
         joined = false
         settling?.cancel()
+    }
+
+    /// Opens the link and takes what it says, until it closes or the person watches something else.
+    func follow<Message>(_ link: DocumentLink, _ heard: AsyncStream<VideoChannel<Message>.Heard>, while current: () -> Bool = { true },
+                         take: (VideoChannel<Message>.Heard) -> Void) async
+    {
+        failure = nil
+        do {
+            try await link.open()
+        } catch {
+            if !Task.isCancelled, current() { failure = error.localizedDescription }
+            return
+        }
+        for await item in heard {
+            guard !Task.isCancelled, current() else { return }
+            switch item {
+            case .news(.open): join()
+            case .news(.closed): return
+            default: take(item)
+            }
+        }
     }
 
     private var currentSize: VideoSize {

@@ -10,7 +10,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -46,6 +45,7 @@ import com.kodosi.mobile.ui.AppSymbol
 import com.kodosi.mobile.ui.KodosiMenu
 import com.kodosi.mobile.ui.KodosiTheme
 import com.kodosi.mobile.ui.KodosiType
+import com.kodosi.mobile.ui.SpacedRow
 import com.kodosi.mobile.ui.snappy
 import com.kodosi.mobile.ui.tint
 import kotlin.math.ceil
@@ -147,11 +147,7 @@ internal fun ChatUsageKey(facts: ChatFacts, form: FactsForm, open: Boolean, setO
 
 @Composable
 private fun UsageMark(used: Float, level: UsageLevel, shown: String?, spoken: String) {
-    Row(
-        Modifier.clearAndSetSemantics { contentDescription = spoken },
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp)
-    ) {
+    SpacedRow(4.dp, Modifier.clearAndSetSemantics { contentDescription = spoken }) {
         UsageRing(used, level, Modifier.size(14.dp), stroke = 2.dp)
         if (shown != null) {
             Text(
@@ -230,11 +226,7 @@ private fun CircledSign(content: @Composable () -> Unit) {
 @Composable
 private fun UsageLine(sign: @Composable () -> Unit, title: String, detail: String?) {
     val colors = KodosiTheme.colors
-    Row(
-        Modifier.semantics(mergeDescendants = true) {},
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
+    SpacedRow(10.dp, Modifier.semantics(mergeDescendants = true) {}) {
         Box(Modifier.size(22.dp), contentAlignment = Alignment.Center) { sign() }
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(title, style = KodosiType.footnote, color = colors.ink)

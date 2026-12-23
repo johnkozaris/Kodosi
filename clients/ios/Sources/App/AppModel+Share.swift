@@ -52,7 +52,7 @@ extension AppModel {
             UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: [ShareInbox.reminder])
         } catch {
             if shareOwner?.account != account.userId { resetShares() }
-            if inFront { notices.show(ShareInbox.Failure.unreadable.localizedDescription) }
+            if inFront { show(ShareInbox.Failure.unreadable.localizedDescription) }
         }
     }
 
@@ -121,7 +121,7 @@ extension AppModel {
                 guard session.face != nil, let destination = chat.messageDestination else { return connecting }
                 return .message(destination: destination)
             }
-            guard sessions.live.renderState(for: session.id) == .rendered else { return connecting }
+            guard sessions.live[session.id]?.state == .rendered else { return connecting }
             return .paste(program: session.program)
         }
     }
@@ -175,9 +175,9 @@ extension AppModel {
         reviewingShares = false
         guard inFront else { return }
         if case .paste = action {
-            notices.confirm(String(localized: "Pasted without Return", table: "Share"))
+            confirm(String(localized: "Pasted without Return", table: "Share"))
         } else {
-            notices.confirm(String(localized: "Sent to \(target.title)", table: "Share"))
+            confirm(String(localized: "Sent to \(target.title)", table: "Share"))
         }
     }
 }

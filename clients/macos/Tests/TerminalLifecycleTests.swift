@@ -1,34 +1,52 @@
-import CoreGraphics
 import Foundation
 import KodosiBridge
 @testable import KodosiDesktopCore
 import KodosiTerminal
-import KodosiTerminalSessions
+@testable import KodosiTerminalSessions
 import Testing
 
-@Test func `releasing renderer cancels its connection without closing the session`() throws {
+@Test func `a terminal without a view lets its line go and never closes the session`() throws {
     let defaults = try #require(EphemeralUserDefaults(prefix: "RendererRelease"))
-    let runtime = RuntimeHandle(inbox: RuntimeEventInbox())
-    let commands = CommandSink { _ in Issue.record("Renderer release must not send session.close"); return 0 }
-    var disconnected: [String] = []
+    let commands = CommandSink { _ in Issue.record("A session closes only when a person closes it"); return 0 }
     let settings = DesktopSettings(defaults: defaults).terminalSettings
-    let manager = TerminalSessionManager(runtimeHandle: runtime, commandSink: commands,
-                                         style: { KodosiTerminalStyle.make(settings: settings, look: $0) },
-                                         disconnectTerminal: { id, _, _ in disconnected.append(id) })
-    let id = UUIDv7.generate()
-    let incarnation = UUIDv7.generate()
-    let entry = Data("""
-    {"id":"\(id)","incarnationId":"\(incarnation)","kind":"local","working":false,"shownFace":"terminal",
-     "name":"Scratch","isOwner":true,"status":"running","connectionState":"local","sharedWith":[],"attention":false,"hidden":false}
-    """.utf8)
-    try manager.reconcile(with: [JSONDecoder().decode(RuntimeSession.self, from: entry)])
-    let first = manager.session(for: id)
-    manager.releaseSession(for: id)
-    #expect(!first.token.isActive)
-    #expect(disconnected == [id])
-    let reopened = manager.session(for: id)
-    #expect(reopened !== first)
-    #expect(reopened.runtimeIncarnationId == incarnation)
-    #expect(reopened.token.subscriptionGeneration > first.token.subscriptionGeneration)
-    manager.releaseSession(for: id)
+    let terminals = LiveTerminals(runtime: RuntimeHandle(), commands: commands, style: { KodosiTerminalStyle.make(settings: settings, look: $0) })
+    let session = try runtimeSession(kind: "local", connection: "local")
+    terminals.reconcile(with: [session])
+    let first = terminals.terminal(of: session.id)
+    terminals.release(session.id)
+    #expect(!first.connection.isOpen && terminals[session.id] == nil)
+    let reopened = terminals.terminal(of: session.id)
+    #expect(reopened !== first && reopened.connection.isOpen && reopened.incarnation == session.incarnationId)
+    terminals.release(session.id)
+}
+
+@Test func `a terminal that the runtime refuses twice gives up the keyboard until the person works in it`() throws {
+    let defaults = try #require(EphemeralUserDefaults(prefix: "TerminalFocus"))
+    let settings = DesktopSettings(defaults: defaults).terminalSettings
+    var focuses: [JSONValue] = []
+    let commands = CommandSink()
+    commands.transport { data in
+        if let command = try? JSONDecoder().decode(JSONValue.self, from: data), command["type"] == "session.focus" { focuses.append(command) }
+        return 0
+    }
+    let terminals = LiveTerminals(runtime: RuntimeHandle(), commands: commands, style: { KodosiTerminalStyle.make(settings: settings, look: $0) })
+    let session = try runtimeSession(kind: "local", connection: "local")
+    terminals.reconcile(with: [session])
+    let terminal = terminals.terminal(of: session.id)
+    let view = UUID()
+    func answer(_ accepted: Bool) throws {
+        try terminal.receive(.focus(request: #require(focuses.last?["requestId"]?.stringValue), accepted: accepted))
+    }
+    terminal.focus(by: view, returning: true)
+    terminal.act()
+    try answer(true)
+    #expect(focuses.map { $0["returning"] } == [true, nil])
+    try answer(false)
+    try answer(false)
+    #expect(focuses.count == 3)
+    terminal.focus(by: view, returning: true)
+    #expect(focuses.count == 3)
+    terminal.focus(by: view)
+    #expect(focuses.count == 4)
+    terminals.release(session.id)
 }

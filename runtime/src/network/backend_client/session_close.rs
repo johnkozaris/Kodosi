@@ -1,9 +1,9 @@
 use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64};
+#[cfg(feature = "host")]
+use reqwest::Method;
 use serde_json::{Value, json};
 
 use super::{BackendClient, Credentials, Result, SessionDto, crypto};
-#[cfg(feature = "host")]
-use crate::identity::{ML_DSA_65_SIGNATURE_LEN, pins::decode};
 
 impl BackendClient {
     pub(super) fn close_request(credentials: &Credentials, current: &SessionDto) -> Result<Value> {
@@ -31,12 +31,10 @@ impl BackendClient {
             "api/sessions/{}/close-request?incarnationId={}",
             dto.id, dto.incarnation_id
         );
-        let _response: Value = self
-            .inner
-            .http
-            .device(reqwest::Method::DELETE, &path, credentials, None)
-            .await?;
-        Ok(())
+        credentials
+            .device()
+            .tell(Method::DELETE, &path, Value::Null)
+            .await
     }
 }
 
@@ -45,17 +43,14 @@ pub(crate) fn close_signature_holds(dto: &SessionDto, public: &[u8]) -> bool {
     let Some(request) = &dto.close_request else {
         return false;
     };
-    let Ok(preimage) = crypto::terminal_close_preimage(
+    crypto::terminal_close_preimage(
         &dto.owner_user_id,
         dto.id,
         dto.incarnation_id,
         &request.user_id,
         &request.device_id,
-    ) else {
-        return false;
-    };
-    decode(&request.signature, ML_DSA_65_SIGNATURE_LEN)
-        .is_ok_and(|signature| crypto::verify(public, &preimage, &signature))
+    )
+    .is_ok_and(|preimage| crypto::signed_by(public, &preimage, &request.signature))
 }
 
 #[cfg(all(test, feature = "host"))]
@@ -63,16 +58,14 @@ mod tests {
     use uuid::Uuid;
 
     use super::*;
-    use crate::{identity::keys::DeviceKeys, network::wire::CloseRequest};
+    use crate::{
+        identity::keys::DeviceKeys,
+        network::{fake_backend::listed, wire::CloseRequest},
+    };
 
     fn asked(keys: &DeviceKeys, user: &str) -> SessionDto {
-        let mut dto: SessionDto = serde_json::from_value(json!({
-            "id":Uuid::now_v7(),"incarnationId":Uuid::now_v7(),"name":"Terminal","ownerUserId":"owner",
-            "ownerName":"Owner","hostDeviceId":"host","hostName":"Host","projectId":null,"projectName":null,
-            "sharedWith":[],"authorizationRevision":1,"hostOnline":false,"projectSequence":0,"projectChoice":null,
-            "hidden":false,"markedUnread":false,"dosi":false
-        }))
-        .unwrap();
+        let mut dto: SessionDto =
+            serde_json::from_value(listed("owner", "host", None, &[])).unwrap();
         let preimage = crypto::terminal_close_preimage(
             &dto.owner_user_id,
             dto.id,
@@ -96,16 +89,15 @@ mod tests {
         assert!(close_signature_holds(&request, keys.signing_public()));
         let other = DeviceKeys::generate().unwrap();
         assert!(!close_signature_holds(&request, other.signing_public()));
-        let mut elsewhere = request.clone();
-        elsewhere.incarnation_id = Uuid::now_v7();
-        assert!(!close_signature_holds(&elsewhere, keys.signing_public()));
-        let mut someone = request.clone();
-        if let Some(asked) = &mut someone.close_request {
-            asked.user_id = "owner".to_owned();
+        let changes: [fn(&mut SessionDto); 3] = [
+            |elsewhere| elsewhere.incarnation_id = Uuid::now_v7(),
+            |someone| someone.close_request.as_mut().unwrap().user_id = "owner".to_owned(),
+            |unasked| unasked.close_request = None,
+        ];
+        for change in changes {
+            let mut changed = request.clone();
+            change(&mut changed);
+            assert!(!close_signature_holds(&changed, keys.signing_public()));
         }
-        assert!(!close_signature_holds(&someone, keys.signing_public()));
-        let mut unasked = request;
-        unasked.close_request = None;
-        assert!(!close_signature_holds(&unasked, keys.signing_public()));
     }
 }

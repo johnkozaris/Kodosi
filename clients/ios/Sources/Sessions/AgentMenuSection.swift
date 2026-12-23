@@ -47,40 +47,16 @@ struct AgentMenuSection: View {
             .accessibilityIdentifier("terminal.menu.models")
         }
         if !modelChoices.isEmpty {
-            Picker(selection: choice(current.model ?? "") { AgentSettings(model: $0) }) {
-                ForEach(modelChoices) { option in
-                    Text(verbatim: option.label).tag(option.id)
-                }
-            } label: {
-                Label("Model", icon: .agent)
-                Text(verbatim: shown(controls.modelName ?? String(localized: "Default"), waits: pending.model != nil))
-            }
-            .pickerStyle(.menu)
-            .accessibilityIdentifier("terminal.menu.model")
+            picker("Model", .agent, modelChoices.map { ($0.id, $0.label) }, current.model, shown: controls.modelName ?? String(localized: "Default"),
+                   waits: pending.model != nil, identifier: "terminal.menu.model") { AgentSettings(model: $0) }
         }
         if !effortLevels.isEmpty {
-            Picker(selection: choice(current.effort ?? "") { AgentSettings(effort: $0) }) {
-                ForEach(effortLevels) { level in
-                    Text(verbatim: level.label).tag(level.id)
-                }
-            } label: {
-                Label("Effort", icon: .gauge)
-                Text(verbatim: shown(effortLevels.first { $0.id == current.effort }?.label ?? "", waits: pending.effort != nil))
-            }
-            .pickerStyle(.menu)
-            .accessibilityIdentifier("terminal.menu.effort")
+            picker("Effort", .gauge, effortLevels.map { ($0.id, $0.label) }, current.effort, waits: pending.effort != nil,
+                   identifier: "terminal.menu.effort") { AgentSettings(effort: $0) }
         }
         if live.context, controls.contexts.count > 1 {
-            Picker(selection: choice(current.context ?? "") { AgentSettings(context: $0) }) {
-                ForEach(controls.contexts) { context in
-                    Text(verbatim: context.label).tag(context.id)
-                }
-            } label: {
-                Label("Context window", icon: .chip)
-                Text(verbatim: shown(controls.context?.label ?? "", waits: pending.context != nil))
-            }
-            .pickerStyle(.menu)
-            .accessibilityIdentifier("terminal.menu.context")
+            picker("Context window", .chip, controls.contexts.map { ($0.id, $0.label) }, current.context, waits: pending.context != nil,
+                   identifier: "terminal.menu.context") { AgentSettings(context: $0) }
             if controls.context?.costsMore == true {
                 Text("Costs more with this model.")
             }
@@ -94,20 +70,27 @@ struct AgentMenuSection: View {
         if !live.permissions.isEmpty {
             let permissions = current.permissions
             let options = AgentPermissions.allCases.filter { live.permissions.contains($0) || $0 == permissions }
-            Picker(selection: choice(permissions?.rawValue ?? "") { AgentSettings(permissions: AgentPermissions(rawValue: $0)) }) {
-                ForEach(options, id: \.self) { option in
-                    Text(verbatim: option.label).tag(option.rawValue)
-                }
-            } label: {
-                Label("Permissions", icon: (permissions ?? .ask).symbol)
-                Text(verbatim: shown(permissions?.label ?? "", waits: pending.permissions != nil))
-            }
-            .pickerStyle(.menu)
-            .accessibilityIdentifier("terminal.menu.permissions")
+            picker("Permissions", (permissions ?? .ask).symbol, options.map { ($0.rawValue, $0.label) }, permissions?.rawValue,
+                   waits: pending.permissions != nil, identifier: "terminal.menu.permissions")
+            { AgentSettings(permissions: AgentPermissions(rawValue: $0)) }
         }
         if live.keeps {
             Text("\(agent.label) also keeps the model, effort and fast mode the next time it starts.")
         }
+    }
+
+    private func picker(
+        _ title: LocalizedStringKey, _ icon: KodosiIcon, _ options: [(id: String, label: String)], _ current: String?, shown name: String? = nil,
+        waits: Bool, identifier: String, change: @escaping (String) -> AgentSettings,
+    ) -> some View {
+        Picker(selection: choice(current ?? "", change: change)) {
+            ForEach(options, id: \.id) { Text(verbatim: $0.label).tag($0.id) }
+        } label: {
+            Label(title, icon: icon)
+            Text(verbatim: shown(name ?? options.first { $0.id == current }?.label ?? "", waits: waits))
+        }
+        .pickerStyle(.menu)
+        .accessibilityIdentifier(identifier)
     }
 
     private func shown(_ value: String, waits: Bool) -> String {

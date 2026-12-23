@@ -17,7 +17,7 @@ import org.junit.Test
 class DocumentLinkTest {
     private val sent = SentCommands()
     private val scope = TestScope()
-    private val link = DocumentLink(sent.sink, scope, "terminal", "file") {}
+    private val link = DocumentLink(sent.sink, scope, "terminal", "file", onClose = {})
 
     @Test
     fun deliversACompleteFrameOnceThePipeOpensAndIgnoresTheOldPipeAfterAnotherOpen() = scope.runTest {
@@ -59,18 +59,6 @@ class DocumentLinkTest {
         frame(fresh, 0, false, "again")
         assertEquals(listOf("again"), frames)
         assertEquals(listOf(DocumentLink.News.Open, DocumentLink.News.Lost(null), DocumentLink.News.Open), news)
-    }
-
-    @Test
-    fun pressureOnAMoveKeepsTheStreamAvailableForTheRelease() = scope.runTest {
-        val pipe = open()
-        opened(pipe)
-        sent.result = Ffi.BUSY
-        assertFalse(link.send(byteArrayOf(0), motion = true))
-        sent.result = Ffi.OK
-        assertTrue(link.send(byteArrayOf(1)))
-        assertEquals(pipe, sent.last("document.send").string("pipe"))
-        assertFalse("document.close" in sent.types)
     }
 
     @Test

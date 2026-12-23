@@ -12,6 +12,8 @@
 #include <numbers>
 #include <utility>
 
+using namespace Qt::StringLiterals;
+
 namespace kodosi {
 
 namespace light {
@@ -474,7 +476,7 @@ void LightTrack::itemChange(ItemChange change, const ItemChangeData& value)
 
 void LightTrack::refresh()
 {
-    const bool turns = m_mode != QLatin1StringView("progress") && !m_still && isVisible() && window() != nullptr
+    const bool turns = m_mode != "progress"_L1 && !m_still && isVisible() && window() != nullptr
         && width() > 0 && height() > 0;
     if (turns != m_turning) {
         m_turning = turns;
@@ -503,7 +505,7 @@ QSGNode* LightTrack::updatePaintNode(QSGNode* oldNode, UpdatePaintNodeData*)
     if (!(shape == m_mesh.shape()))
         m_mesh = light::Mesh(shape);
     const bool reindexed
-        = m_mesh.paint({ m_mode == QLatin1StringView("progress"), m_fraction, m_angle, m_light, m_still });
+        = m_mesh.paint({ m_mode == "progress"_L1, m_fraction, m_angle, m_light, m_still });
     const auto& vertices = m_mesh.vertices();
     const auto& indices = m_mesh.indices();
     if (vertices.empty() || indices.empty()) {

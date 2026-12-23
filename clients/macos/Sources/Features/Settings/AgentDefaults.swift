@@ -4,9 +4,9 @@ import SwiftUI
 
 struct AgentDefaults: View {
     @Environment(AppDependencies.self) private var deps
-    @Environment(\.theme) private var theme
     let info: AgentInfo
-    @State private var menu: LauncherMenu?
+    @State private var choosesAccount = false
+    @State private var choosesModel = false
 
     private var launcher: LauncherState {
         deps.launcher
@@ -32,33 +32,18 @@ struct AgentDefaults: View {
             }
             if info.chat {
                 let face = SessionFace(chat: plan.chat)
-                ModeSetting(
-                    title: String(localized: "Opens in"), detail: face.opening(ownChat: info.ownChat),
-                    options: [SessionFace.terminal, .chat].map { SegmentOption(value: $0 == .chat, title: $0.label) },
-                    current: plan.chat, identifier: "settings.agents.view",
-                ) { chat in
-                    choosePick { $0.chat = chat }
-                }
+                ChoiceSetting(String(localized: "Opens in"), subtitle: face.opening(ownChat: info.ownChat), selection: picked(plan.chat) { $0.chat = $1 },
+                              options: [SessionFace.terminal, .chat].map { SegmentOption(value: $0 == .chat, title: $0.label) },
+                              identifier: "settings.agents.view")
             }
             if info.permissions.count > 1 {
-                let permissions = plan.permissions
-                ModeSetting(
-                    title: String(localized: "Permissions"), detail: permissions.detail(for: info.kind),
-                    options: info.permissions.map { SegmentOption(value: $0, title: $0.label) }, current: permissions,
-                    identifier: "settings.agents.permissions",
-                ) { permissions in
-                    choosePick { $0.permissions = permissions }
-                }
+                ChoiceSetting(String(localized: "Permissions"), subtitle: plan.permissions.detail(for: info.kind),
+                              selection: picked(plan.permissions) { $0.permissions = $1 },
+                              options: info.permissions.map { SegmentOption(value: $0, title: $0.label) }, identifier: "settings.agents.permissions")
             }
             if !plan.outputs.isEmpty {
-                let output = plan.output
-                ModeSetting(
-                    title: String(localized: "Verbosity"), detail: output.detail,
-                    options: plan.outputs.map { SegmentOption(value: $0, title: $0.label) }, current: output,
-                    identifier: "settings.agents.output",
-                ) { output in
-                    choosePick { $0.output = output }
-                }
+                ChoiceSetting(String(localized: "Verbosity"), subtitle: plan.output.detail, selection: picked(plan.output) { $0.output = $1 },
+                              options: plan.outputs.map { SegmentOption(value: $0, title: $0.label) }, identifier: "settings.agents.output")
             }
         }
         .task(id: info.agent) { await launcher.loadModels(info.agent) }
@@ -73,10 +58,13 @@ struct AgentDefaults: View {
                 tint: info.kind.tint(account: info.accounts.firstIndex { $0.name == account?.name }),
             )
         } trailing: {
-            ChoiceButton(title: title, open: presented(.account), identifier: "settings.agents.account", label: String(localized: "Account")) {
+            ChoiceButton(title: title, open: $choosesAccount, identifier: "settings.agents.account", label: String(localized: "Account")) {
                 PickerList(
-                    rows: LauncherMenu.accounts(info, current: account?.name ?? "").filter { $0.kind != .action },
-                    identifier: "settings.agents.list.account", width: 330, pick: pick, close: closeMenu,
+                    rows: PickerRow.accounts(of: info, current: account?.name) { name in
+                        choosePick { $0.account = name }
+                        choosesAccount = false
+                    },
+                    identifier: "settings.agents.list.account", width: 330, close: { choosesAccount = false },
                 )
             }
         }
@@ -92,62 +80,18 @@ struct AgentDefaults: View {
                 title: title,
                 value: [title, level.map { plan.efforts[$0].label }, context?.label].compactMap(\.self).joined(separator: ", "),
                 note: context?.label, loading: plan.models == nil && loading, bars: level.map { (level: $0, count: plan.efforts.count) },
-                open: presented(.model), identifier: "settings.agents.model", label: String(localized: "Model and effort"),
+                open: $choosesModel, identifier: "settings.agents.model", label: String(localized: "Model and effort"),
             ) {
-                VStack(spacing: 0) {
-                    PickerList(
-                        rows: LauncherMenu.models(plan, loading: loading),
-                        identifier: "settings.agents.list.model", width: 310, pick: pick, close: closeMenu,
-                    )
-                    if !plan.efforts.isEmpty {
-                        Rectangle().fill(theme.colors.hairline.opacity(0.6)).frame(height: 0.5)
-                        EffortMeter(levels: plan.efforts, current: plan.effortId, identifier: "settings.agents.effort") { effort in
-                            choosePick { $0.effort = effort }
-                            closeMenu()
-                        }
-                    }
-                    if !plan.contexts.isEmpty {
-                        Rectangle().fill(theme.colors.hairline.opacity(0.6)).frame(height: 0.5)
-                        ContextMeter(contexts: plan.contexts, current: plan.contextId, identifier: "settings.agents.context") { context in
-                            choosePick { $0.context = context }
-                            closeMenu()
-                        }
-                    }
-                }
-                .frame(width: 310)
-                .task { await launcher.loadModels(info.agent, ask: true) }
+                ModelPicker(plan, loading: loading, identifier: "settings.agents", close: { choosesModel = false }, pick: choosePick)
+                    .task { await launcher.loadModels(info.agent, ask: true) }
             }
         }
     }
 
-    private func presented(_ kind: LauncherMenu) -> Binding<Bool> {
-        Binding {
-            menu == kind
-        } set: { shown in
-            if shown {
-                menu = kind
-            } else if menu == kind {
-                menu = nil
-            }
+    private func picked<Value: Equatable>(_ current: Value, _ change: @escaping (inout AgentPick, Value) -> Void) -> Binding<Value> {
+        Binding { current } set: { value in
+            if value != current { choosePick { change(&$0, value) } }
         }
-    }
-
-    private func closeMenu() {
-        guard menu != nil else { return }
-        withAnimation(theme.motion.snappy) { menu = nil }
-    }
-
-    private func pick(_ id: String) {
-        guard let menu else { return }
-        switch menu.pick(id) {
-        case let .account(name):
-            choosePick { $0.account = name }
-        case let .model(model):
-            choosePick { $0.model = model }
-        default:
-            break
-        }
-        closeMenu()
     }
 
     private func choosePick(_ change: (inout AgentPick) -> Void) {
@@ -188,28 +132,5 @@ private struct ChoiceButton<Content: View>: View {
         .accessibilityValue(Text(verbatim: value ?? title))
         .accessibilityIdentifier(identifier)
         .kodosiPopover(isPresented: $open, alignment: .trailing, content: content)
-    }
-}
-
-private struct ModeSetting<Value: Hashable>: View {
-    let title: String
-    let detail: String
-    let options: [SegmentOption<Value>]
-    let current: Value
-    let identifier: String
-    let pick: (Value) -> Void
-
-    var body: some View {
-        ListRow(title, subtitle: detail) {
-            SegmentedPill(selection: Binding(get: { current }, set: { picked in
-                if picked != current {
-                    pick(picked)
-                }
-            }), options: options, compact: true, identifier: identifier)
-                .fittingSettingsRow(LocalizedStringKey(title))
-        }
-        .wholeSubtitle()
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel(Text(verbatim: title))
     }
 }

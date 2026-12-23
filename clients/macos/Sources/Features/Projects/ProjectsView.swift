@@ -27,8 +27,7 @@ struct NewProjectSheet: View {
     @Environment(AppDependencies.self) private var deps
     @Environment(\.theme) private var theme
     @State private var name = ""
-    @State private var creating = false
-    @State private var error: String?
+    @State private var making = Attempt()
     @FocusState private var focused: Bool
 
     private var valid: Bool {
@@ -47,15 +46,15 @@ struct NewProjectSheet: View {
             TextField("Launch week", text: $name)
                 .textFieldStyle(WellTextFieldStyle(radius: Radius.lg)).focused($focused)
                 .onSubmit(create).accessibilityIdentifier("projects.create.name")
-            if let error {
+            if let error = making.failure {
                 ErrorNote(message: error)
             }
             HStack(spacing: 8) {
                 Button("Cancel") { deps.workbench.close(.newProject) }.keyboardShortcut(.cancelAction).buttonStyle(.kodosi(.ghost, size: .large))
                 Button(action: create) {
-                    Text(creating ? "Making…" : "Make project").frame(maxWidth: .infinity).shimmer(creating)
+                    Text(making.running ? "Making…" : "Make project").frame(maxWidth: .infinity).shimmer(making.running)
                 }
-                .buttonStyle(.kodosi(.primary, size: .large)).disabled(creating || !valid)
+                .buttonStyle(.kodosi(.primary, size: .large)).disabled(making.running || !valid)
                 .accessibilityIdentifier("projects.create.confirm")
             }
         }
@@ -64,17 +63,11 @@ struct NewProjectSheet: View {
     }
 
     private func create() {
-        guard valid, !creating else { return }
-        creating = true
-        error = nil
-        Task {
-            defer { creating = false }
-            do {
-                let id = try await deps.projects.create(name: name, inviting: [])
-                deps.workbench.close(.newProject)
-                name = ""
-                deps.openProject(id: id)
-            } catch { self.error = error.localizedDescription }
+        guard valid else { return }
+        making.run {
+            let id = try await deps.projects.create(name: name, inviting: [])
+            deps.workbench.close(.newProject)
+            deps.openProject(id: id)
         }
     }
 }

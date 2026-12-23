@@ -10,16 +10,16 @@ use zeroize::Zeroizing;
 
 const NOT_FOUND: i32 = -25300;
 
-pub(super) const fn available() -> bool {
+pub const fn system_store_available() -> bool {
     true
 }
 
-pub(super) struct Store {
+pub struct SecretStore {
     service: String,
 }
 
-impl Store {
-    pub(super) fn new(service: &str, _directory: &Path) -> Self {
+impl SecretStore {
+    pub fn new(service: &str, _directory: &Path) -> Self {
         Self {
             service: service.to_owned(),
         }
@@ -31,7 +31,7 @@ impl Store {
         options
     }
 
-    pub(super) fn load(&self, name: &str) -> io::Result<Option<Zeroizing<String>>> {
+    pub fn load(&self, name: &str) -> io::Result<Option<Zeroizing<String>>> {
         match generic_password(self.options(name)) {
             Ok(bytes) => String::from_utf8(bytes)
                 .map(|value| Some(Zeroizing::new(value)))
@@ -48,7 +48,7 @@ impl Store {
         }
     }
 
-    pub(super) fn store(&self, name: &str, value: &str) -> io::Result<()> {
+    pub fn store(&self, name: &str, value: &str) -> io::Result<()> {
         let options = self.options(name);
         #[cfg(target_os = "ios")]
         let options = self.protect_new_item(options, name)?;
@@ -80,7 +80,7 @@ impl Store {
         Ok(options)
     }
 
-    pub(super) fn delete(&self, name: &str) -> io::Result<()> {
+    pub fn delete(&self, name: &str) -> io::Result<()> {
         match delete_generic_password_options(self.options(name)) {
             Ok(()) => Ok(()),
             Err(error) if error.code() == NOT_FOUND => Ok(()),

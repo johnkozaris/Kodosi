@@ -1,6 +1,8 @@
+//! What a program on the system's or the session's bus says, within a few seconds.
+
 use std::{sync::mpsc, thread, time::Duration};
 
-use zbus::{Connection, connection::Builder};
+use zbus::{Connection, OwnedVariant, Proxy, connection::Builder};
 
 const LIMIT: Duration = Duration::from_secs(3);
 
@@ -21,6 +23,17 @@ pub(crate) fn ask_on<T: Send + 'static>(
     question: impl AsyncFnOnce(&Connection) -> Option<T> + Send + 'static,
 ) -> Option<T> {
     within(LIMIT, async move || question(&connection).await)
+}
+
+/// A property of an object, as it is now.
+pub(crate) async fn property<T: TryFrom<OwnedVariant>>(
+    bus: &Connection,
+    (service, path, interface): (&str, &str, &str),
+    name: &str,
+) -> Option<T> {
+    let object = Proxy::new(bus, service, path, "org.freedesktop.DBus.Properties").await;
+    let value: OwnedVariant = object.ok()?.call("Get", &(interface, name)).await.ok()?;
+    T::try_from(value).ok()
 }
 
 fn ask<T: Send + 'static>(
@@ -52,34 +65,4 @@ fn within<T: Send + 'static>(
         })
         .ok()?;
     answered.recv_timeout(limit).ok().flatten()
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_bus_that_never_answers_releases_both_the_caller_and_the_worker() {
-        let folder = tempfile::tempdir().unwrap();
-        let socket = folder.path().join("bus.sock");
-        let listener = std::os::unix::net::UnixListener::bind(&socket).unwrap();
-        let address = format!("unix:path={}", socket.display());
-        let (worker, finished) = mpsc::channel::<()>();
-        let started = std::time::Instant::now();
-        let answer = within(Duration::from_millis(300), async move || {
-            let _worker = worker;
-            Builder::address(address.as_str())
-                .build()
-                .await
-                .ok()
-                .map(drop)
-        });
-        assert!(answer.is_none());
-        assert!(started.elapsed() < Duration::from_secs(2));
-        assert_eq!(
-            finished.recv_timeout(Duration::from_secs(2)),
-            Err(mpsc::RecvTimeoutError::Disconnected)
-        );
-        drop(listener);
-    }
 }

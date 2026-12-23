@@ -1,18 +1,17 @@
 #pragma once
 
-#include "app/DeepLinkRouter.hpp"
 #include "presentation/AccountModel.hpp"
 #include "presentation/DevicesModel.hpp"
 #include "presentation/dosi/DosiModel.hpp"
-#include "presentation/ProjectsModel.hpp"
 #include "presentation/PeopleModel.hpp"
+#include "presentation/ProjectsModel.hpp"
 #include "presentation/SessionActionsModel.hpp"
 #include "presentation/SharingModel.hpp"
+#include "runtime/CommandSink.hpp"
 
-#include <QHash>
-#include <QJsonObject>
+#include <QList>
 #include <QObject>
-#include <QPointer>
+#include <QString>
 #include <QStringList>
 #include <QUrl>
 
@@ -21,84 +20,52 @@
 
 namespace kodosi {
 class CanvasModel;
-class CommandDispatcher;
 class DesktopSettings;
 class DesktopStateModel;
 class SessionCatalogModel;
 
+/// The signed-in window: what belongs to the account, and what the person has in front of them.
 class Workspace final : public QObject {
     Q_OBJECT
     Q_PROPERTY(QString error READ error NOTIFY errorChanged FINAL)
 
 public:
-    Workspace(CommandDispatcher& commands, SessionCatalogModel& sessions,
-        DesktopStateModel& desktop, DesktopSettings& settings, QObject* parent = nullptr);
+    Workspace(CommandSink& commands, SessionCatalogModel& sessions, CanvasModel& canvas, DesktopStateModel& desktop,
+        DesktopSettings& settings);
 
-    QString error() const { return m_error; }
-    AccountModel& account() { return m_account; }
-    PeopleModel& people() { return m_people; }
-    DevicesModel& devices() { return m_devices; }
-    ProjectsModel& projects() { return m_projects; }
-    DosiModel& dosi() { return m_dosi; }
-    SessionActionsModel& sessionActions() { return m_sessionActions; }
-    SharingModel& sharing() { return m_sharing; }
+    [[nodiscard]] QString error() const { return m_error; }
+    [[nodiscard]] AccountModel& account() { return m_account; }
+    [[nodiscard]] PeopleModel& people() { return m_people; }
+    [[nodiscard]] DevicesModel& devices() { return m_devices; }
+    [[nodiscard]] ProjectsModel& projects() { return m_projects; }
+    [[nodiscard]] SessionActionsModel& sessionActions() { return m_sessionActions; }
+    [[nodiscard]] DosiModel& dosi() { return m_dosi; }
+    [[nodiscard]] SharingModel& sharing() { return m_sharing; }
 
-    Q_INVOKABLE void clearError();
-    void apply(const QJsonObject& event, std::uint64_t accountEpoch);
-    void abandonPending(const QString& message);
-    void reset();
-    void route(const DeepLinkDestination& destination);
-    void setError(QString error);
-    void setTerminalLook(QString look);
-    void attachCanvas(CanvasModel& canvas);
-    Q_INVOKABLE void addFiles(const QString& sessionId, const QList<QUrl>& files);
+    Q_INVOKABLE void clearError() { setError({}); }
+    void setTerminalLook(const QString& look);
+    /// Asks for everything that the lists of the account show.
+    Q_INVOKABLE void refresh();
+
     /// The session the person works in: the one a command acts on.
     Q_INVOKABLE [[nodiscard]] QString frontSessionId() const;
     /// Opens the canvas beside a session where that session is shown: in its project's page or on the stage.
     Q_INVOKABLE void openCanvas(const QString& sessionId, const QString& section = {});
     Q_INVOKABLE void closeCanvas(const QString& sessionId);
     Q_INVOKABLE [[nodiscard]] bool canvasOpen(const QString& sessionId) const;
+    Q_INVOKABLE void addFiles(const QString& sessionId, const QList<QUrl>& files);
 
 signals:
     void errorChanged();
-    void hostReady(bool sameAccount);
-    void showRequested(const QString& sessionId);
-    void accountDataCleared();
+    /// The host answers. After this many seconds without input a person is away.
+    void hostReady(int awaySeconds);
 
 private:
-    friend class AccountModel;
-    friend class DevicesModel;
-    friend class DosiModel;
-    friend class ProjectsModel;
-    friend class PeopleModel;
-    friend class SessionActionsModel;
-    friend class SharingModel;
-
-    enum class PendingDomain { Session, Project };
-    struct Pending {
-        PendingDomain domain;
-        QString operation;
-        QString sessionId;
-        QString projectId;
-        QString action;
-        QVariantMap context;
-        bool quiet = false;
-    };
-
-    CommandDispatcher& m_commands;
+    CommandSink& m_commands;
     SessionCatalogModel& m_sessions;
+    CanvasModel& m_canvas;
     DesktopStateModel& m_desktop;
     DesktopSettings& m_settings;
-    QPointer<CanvasModel> m_canvas;
-    QHash<QString, Pending> m_pending;
-    std::optional<std::tuple<QStringList, bool, bool>> m_reportedVisible;
-    QString m_terminalLook;
-    QString m_reportedLook;
-    QString m_viewedDosiCanvas;
-    bool m_hostReady = false;
-    QString m_restoreRequest;
-    bool m_restored = false;
-    QString m_error;
     AccountModel m_account;
     PeopleModel m_people;
     DevicesModel m_devices;
@@ -106,21 +73,28 @@ private:
     SessionActionsModel m_sessionActions;
     DosiModel m_dosi;
     SharingModel m_sharing;
+    QString m_error;
+    QString m_terminalLook;
+    QString m_viewedDosiCanvas;
+    /// What this host knows of the window. It is gone with the host.
+    struct Told {
+        std::optional<std::tuple<QStringList, bool, bool>> visible;
+        QString look;
+        bool restored = false;
+    };
+    std::optional<Told> m_told;
 
-    QString sendRequest(QString type, QJsonObject values = {});
-    bool sendUntracked(QString type, QJsonObject values = {});
-    QString sendTracked(PendingDomain domain, QString type, QJsonObject values = {},
-        QString sessionId = {}, QString projectId = {}, bool quiet = false, QVariantMap context = {});
-    void notifyBusy();
+    void setError(const QString& error);
+    void welcome(const QJsonObject& event);
+    void settle(const QJsonObject& event);
+    void forgetAccount();
+    /// Brings the sessions back that ran when this computer stopped.
+    void restoreSessions();
     void reportVisible();
     void reportLook();
     [[nodiscard]] bool shownInProject(const QString& sessionId) const;
     void followCanvas();
     void viewDosiCanvas();
     void followDosiCanvas();
-    void askRestore();
-    void receiveResult(const QString& type, const QJsonObject& event);
-    void clearAccountData(bool clearLinks, const QString& userId);
-    static bool validName(const QString& name);
 };
 }

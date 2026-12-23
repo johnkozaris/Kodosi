@@ -1,109 +1,121 @@
 import Foundation
+@testable import KodosiBridge
 import KodosiKit
-import KodosiTerminalSessions
+@testable import KodosiTerminalSessions
 import Synchronization
 import Testing
 
 @Suite(.timeLimit(.minutes(1)))
 struct TerminalInputTests {
-    @Test(arguments: [
-        1, 40 * 1024, TerminalInputQueue.chunkBytes / 2, TerminalInputQueue.chunkBytes / 2 + 1,
-        TerminalInputQueue.chunkBytes - 1, TerminalInputQueue.chunkBytes, TerminalInputQueue.chunkBytes + 1,
-    ])
-    func `typing keeps its order across chunk boundaries`(_ pieceSize: Int) async {
-        let queue = TerminalInputQueue(
-            perSessionBudget: 1 << 20, globalBudget: 1 << 21,
-            coalesceLimit: TerminalInputQueue.chunkBytes, busyDelays: [.zero],
-        )
-        let sent = TerminalChunkRecorder()
+    private let view = UUID()
+
+    private func line(
+        limit: Int = 1 << 20, failed: @escaping @Sendable (TerminalInputFailure) -> Void = { _ in Issue.record("Typing must not fail") },
+        send: @escaping @Sendable (Data) -> Int32,
+    ) -> TerminalConnection {
+        let line = TerminalConnection(TerminalSubscription(to: "s1"), limit: limit, busyDelay: .zero, send: send, failed: failed)
+        #expect(line.attach(1) == .connect && line.restored(1))
+        line.allowInput(true, by: view)
+        return line
+    }
+
+    @Test(arguments: [1, TerminalConnection.chunkBytes - 1, TerminalConnection.chunkBytes + 1])
+    func `typing arrives once and in order, also when the runtime is busy`(size: Int) async {
+        let (chunks, sent) = AsyncStream<Data>.makeStream()
+        let refused = Mutex(false)
+        let line = line { data in
+            guard refused.withLock({ refused in defer { refused.toggle() }; return refused }) else { return Int32(KODOSI_FFI_BUSY) }
+            sent.yield(data)
+            return Int32(KODOSI_FFI_OK)
+        }
         var expected = Data()
         for index in 0 ..< 6 {
-            let piece = Data(repeating: UInt8(index), count: pieceSize)
+            let piece = Data(repeating: UInt8(index), count: size)
             expected.append(piece)
-            queue.enqueue(piece, subscriptionId: "s1", visit: 1, send: { data in
-                sent.append(data)
+            line.type(piece)
+        }
+        var received = Data()
+        for await chunk in chunks {
+            #expect(chunk.count <= max(size, TerminalConnection.chunkBytes))
+            received.append(chunk)
+            if received.count >= expected.count { break }
+        }
+        #expect(received == expected)
+    }
+
+    @Test func `a Return behind refused text cannot run a part of a command`() async {
+        let (chunks, sent) = AsyncStream<Data>.makeStream()
+        let typed = Mutex<TerminalConnection?>(nil)
+        let line = line { failure in
+            #expect(failure == .rejected(code: Int32(KODOSI_FFI_STALE_SUBSCRIPTION)))
+            typed.withLock { $0 }?.type(Data("next".utf8))
+        } send: { data in
+            guard data == Data("text".utf8) else {
+                sent.yield(data)
                 return Int32(KODOSI_FFI_OK)
-            }, onFailure: { _ in Issue.record("Typing must not fail") })
-        }
-        let chunks = await sent.drain(queue)
-        #expect(chunks.reduce(into: Data()) { $0.append($1) } == expected)
-        let largest = max(pieceSize, TerminalInputQueue.chunkBytes)
-        #expect(chunks.allSatisfy { $0.count <= largest })
-    }
-
-    @Test func `a busy runtime gets the same chunk again without loss or repeat`() async {
-        let queue = TerminalInputQueue(
-            perSessionBudget: 1 << 20, globalBudget: 1 << 21,
-            coalesceLimit: TerminalInputQueue.chunkBytes, busyDelays: [.zero],
-        )
-        let sent = TerminalChunkRecorder()
-        let attempted = Mutex(false)
-        queue.enqueue(Data("1\r".utf8), subscriptionId: "s1", visit: 1, send: { data in
-            let retry = attempted.withLock { previous in
-                defer { previous = true }
-                return previous
             }
-            guard retry else { return Int32(KODOSI_FFI_BUSY) }
-            sent.append(data)
-            return Int32(KODOSI_FFI_OK)
-        }, onFailure: { _ in Issue.record("A busy runtime must be retried") })
-        let delivered = await sent.drain(queue)
-        #expect(delivered == [Data("1\r".utf8)])
-    }
-
-    @Test func `a Return queued behind rejected text cannot submit a partial command`() async {
-        let queue = TerminalInputQueue(perSessionBudget: 8, globalBudget: 8, coalesceLimit: 1, busyDelays: [.zero])
-        let sent = TerminalChunkRecorder()
-        let record: TerminalInputQueue.Sender = { bytes in
-            sent.append(bytes)
-            return Int32(KODOSI_FFI_OK)
-        }
-        queue.enqueue(Data("text".utf8), subscriptionId: "s1", visit: 1, send: { _ in
-            queue.enqueue(Data([13]), subscriptionId: "s1", visit: 1, send: record, onFailure: { _ in })
+            typed.withLock { $0 }?.type(Data([13]))
             return Int32(KODOSI_FFI_STALE_SUBSCRIPTION)
-        }, onFailure: { _ in
-            queue.enqueue(Data("next".utf8), subscriptionId: "s1", visit: 1, send: record, onFailure: { _ in })
-        })
-        var received = sent.chunks.makeAsyncIterator()
+        }
+        typed.withLock { $0 = line }
+        line.type(Data("text".utf8))
+        var received = chunks.makeAsyncIterator()
         #expect(await received.next() == Data("next".utf8))
     }
 
-    @Test func `closing and reopening a terminal during a write retires the old subscription`() async {
-        let queue = TerminalInputQueue(
-            perSessionBudget: 8, globalBudget: 8, coalesceLimit: 8, busyDelays: [.zero],
-        )
-        let sent = TerminalChunkRecorder()
-        queue.enqueue(Data("previous".utf8), subscriptionId: "s1", visit: 1, send: { _ in
-            queue.cancel(subscriptionId: "s1")
-            queue.enqueue(Data("new".utf8), subscriptionId: "s1", visit: 2, send: { data in
-                sent.append(data)
+    @Test func `typing goes only to the screen that the person sees`() {
+        let line = TerminalConnection(TerminalSubscription(to: "s1"), send: { _ in Int32(KODOSI_FFI_OK) }, failed: { _ in })
+        let second = UUID()
+        line.allowInput(true, by: view)
+        #expect(!line.takesInput)
+        #expect(line.attach(1) == .connect && line.attach(2) == .refresh)
+        #expect(!line.restored(1) && !line.takesInput)
+        #expect(line.restored(2) && line.takesInput)
+        line.allowInput(true, by: second)
+        line.allowInput(false, by: view)
+        #expect(line.takesInput)
+        line.allowInput(false, by: second)
+        #expect(!line.takesInput)
+        line.allowInput(true, by: view)
+        #expect(line.takesInput && line.attach(3) == .refresh && !line.takesInput)
+        line.close()
+        #expect(!line.restored(3) && !line.takesInput)
+    }
+
+    @Test func `what was typed before a view left is not sent when it comes back`() async {
+        let (chunks, sent) = AsyncStream<Data>.makeStream()
+        let typed = Mutex<TerminalConnection?>(nil)
+        let line = line { [view] data in
+            guard data == Data("before".utf8) else {
+                sent.yield(data)
                 return Int32(KODOSI_FFI_OK)
-            }, onFailure: { _ in Issue.record("The new subscription should have a fresh budget") })
-            return Int32(KODOSI_FFI_STALE_SUBSCRIPTION)
-        }, onFailure: { _ in Issue.record("A retired subscription cannot fail the new terminal") })
-        var received = sent.chunks.makeAsyncIterator()
-        let first = await received.next()
-        #expect(first == Data("new".utf8))
-    }
-}
-
-private struct TerminalChunkRecorder: Sendable {
-    private let channel = AsyncStream<Data>.makeStream()
-
-    var chunks: AsyncStream<Data> { channel.stream }
-
-    func append(_ data: Data) {
-        channel.continuation.yield(data)
+            }
+            let line = typed.withLock { $0 }
+            line?.type(Data("also before".utf8))
+            line?.allowInput(false, by: view)
+            line?.allowInput(true, by: view)
+            line?.type(Data("after".utf8))
+            return Int32(KODOSI_FFI_BUSY)
+        }
+        typed.withLock { $0 = line }
+        line.type(Data("before".utf8))
+        var received = chunks.makeAsyncIterator()
+        #expect(await received.next() == Data("after".utf8))
     }
 
-    func drain(_ queue: TerminalInputQueue) async -> [Data] {
-        queue.enqueue(Data([0]), subscriptionId: "s1", visit: .max, send: { _ in
-            channel.continuation.finish()
-            return Int32(KODOSI_FFI_OK)
-        }, onFailure: { _ in
-            Issue.record("The terminal did not finish sending")
-            channel.continuation.finish()
-        })
-        return await chunks.reduce(into: []) { $0.append($1) }
+    @Test func `a late refusal cannot end the subscription that replaced it or one that the runtime took`() {
+        let terminals = TerminalSubscriptions()
+        func add() -> TerminalSubscription {
+            let subscription = TerminalSubscription(to: "terminal")
+            terminals.add(subscription, TerminalReceiver { _ in } control: { _ in } checkpoint: { _, _, _, _ in 0 } refused: { _ in })
+            return subscription
+        }
+        let first = add()
+        let second = add()
+        #expect(terminals.refuse(first) == nil && terminals[second] != nil)
+        terminals.accept(second)
+        #expect(terminals.refuse(second) == nil && terminals[second] != nil)
+        let third = add()
+        #expect(terminals.refuse(third) != nil && terminals[third] == nil)
     }
 }

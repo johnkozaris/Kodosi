@@ -13,7 +13,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.SolidColor
@@ -24,7 +23,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.kodosi.mobile.R
 import com.kodosi.mobile.chat.SpeechAccount
-import com.kodosi.mobile.runtime.failureOf
 import com.kodosi.mobile.ui.AppSymbol
 import com.kodosi.mobile.ui.ButtonKind
 import com.kodosi.mobile.ui.IconTile
@@ -37,39 +35,29 @@ import com.kodosi.mobile.ui.ListGroup
 import com.kodosi.mobile.ui.ListLine
 import com.kodosi.mobile.ui.MenuPicker
 import com.kodosi.mobile.ui.TileTint
+import com.kodosi.mobile.ui.rememberWork
 import com.kodosi.mobile.ui.well
 import java.util.Locale
-import kotlinx.coroutines.launch
 
 @Composable
 internal fun SpeechSettings(speech: SpeechAccount) {
     val state = speech.state
-    val scope = rememberCoroutineScope()
     val colors = KodosiTheme.colors
     var editing by remember(state.revision) { mutableStateOf(false) }
-    var saving by remember { mutableStateOf(false) }
-    var problem by remember(state.revision) { mutableStateOf<String?>(null) }
-    val didNotWork = stringResource(R.string.did_not_work)
+    val work = rememberWork()
     var region by remember(state, editing) { mutableStateOf(state.region) }
     val voice = remember(state, editing) { TextFieldState(state.voice) }
     val key = remember(state, editing) { TextFieldState() }
 
-    fun save(enabled: Boolean, remove: Boolean = false) {
-        saving = true
-        problem = null
-        scope.launch {
-            problem = failureOf(didNotWork) {
-                speech.save(
-                    enabled,
-                    key.text.toString(),
-                    if (enabled) region else state.region,
-                    if (enabled) voice.text.toString() else state.voice,
-                    remove
-                )
-                editing = false
-            }
-            saving = false
-        }
+    fun save(enabled: Boolean, remove: Boolean = false) = work.start {
+        speech.save(
+            enabled,
+            key.text.toString(),
+            if (enabled) region else state.region,
+            if (enabled) voice.text.toString() else state.voice,
+            remove
+        )
+        editing = false
     }
 
     val title = stringResource(R.string.speech_soniox)
@@ -81,10 +69,10 @@ internal fun SpeechSettings(speech: SpeechAccount) {
         ) {
             if (!editing || state.enabled) {
                 KodosiSwitch(state.enabled, { on ->
-                    problem = null
+                    work.forgetFailure()
                     editing = on
                     if (!on) save(false)
-                }, title, enabled = !saving)
+                }, title, enabled = !work.busy)
             }
         }
         if (editing) {
@@ -98,7 +86,7 @@ internal fun SpeechSettings(speech: SpeechAccount) {
                 stringResource(R.string.speech_region),
                 regions.first { it.first == region }.second,
                 regions,
-                enabled = !saving
+                enabled = !work.busy
             ) { region = it }
             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 val requiresKey = !state.configured || region != state.region
@@ -106,36 +94,35 @@ internal fun SpeechSettings(speech: SpeechAccount) {
                 Text(label, style = KodosiType.footnote, color = colors.inkMuted)
                 BasicSecureTextField(
                     state = key,
-                    enabled = !saving,
+                    enabled = !work.busy,
                     textObfuscationMode = TextObfuscationMode.Hidden,
                     textStyle = KodosiType.body.copy(color = colors.ink),
                     cursorBrush = SolidColor(colors.accent),
                     modifier = Modifier.fillMaxWidth().well(colors).padding(14.dp).semantics {
-                        contentDescription =
-                            label
+                        contentDescription = label
                     }
                 )
                 KodosiField(
                     voice,
                     label = stringResource(R.string.speech_voice),
-                    enabled = !saving,
+                    enabled = !work.busy,
                     lineLimits = TextFieldLineLimits.SingleLine
                 )
                 KodosiButton(
                     stringResource(R.string.speech_enable),
                     { save(true) },
                     Modifier.fillMaxWidth(),
-                    enabled = !saving && (key.text.isNotBlank() || !requiresKey)
+                    enabled = !work.busy && (key.text.isNotBlank() || !requiresKey)
                 )
                 KodosiButton(
                     stringResource(R.string.cancel),
                     {
                         editing = false
-                        problem = null
+                        work.forgetFailure()
                     },
                     Modifier.fillMaxWidth(),
                     kind = ButtonKind.SECONDARY,
-                    enabled = !saving
+                    enabled = !work.busy
                 )
             }
         } else if (state.configured) {
@@ -146,7 +133,7 @@ internal fun SpeechSettings(speech: SpeechAccount) {
                         { editing = true },
                         Modifier.fillMaxWidth(),
                         kind = ButtonKind.SECONDARY,
-                        enabled = !saving
+                        enabled = !work.busy
                     )
                 }
                 KodosiButton(
@@ -154,10 +141,12 @@ internal fun SpeechSettings(speech: SpeechAccount) {
                     { save(false, remove = true) },
                     Modifier.fillMaxWidth(),
                     kind = ButtonKind.SECONDARY,
-                    enabled = !saving
+                    enabled = !work.busy
                 )
             }
         }
-        problem?.let { Text(it, style = KodosiType.footnote, color = colors.ink, modifier = Modifier.padding(14.dp)) }
+        work.failure?.let {
+            Text(it, style = KodosiType.footnote, color = colors.ink, modifier = Modifier.padding(14.dp))
+        }
     }
 }

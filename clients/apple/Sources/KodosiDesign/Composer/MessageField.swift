@@ -39,6 +39,27 @@ public struct MessageFocus {
     }
 }
 
+/// The keyboard of the message box that a view shows.
+@propertyWrapper
+public struct BoxFocus: DynamicProperty {
+    #if os(macOS)
+        @State private var focused = false
+        @State private var request = ComposerTextField.FocusRequest()
+
+        public var wrappedValue: MessageFocus {
+            MessageFocus($focused, request: $request)
+        }
+    #else
+        @FocusState private var focused: Bool
+
+        public var wrappedValue: MessageFocus {
+            MessageFocus($focused)
+        }
+    #endif
+
+    public init() {}
+}
+
 /// The box that a person writes a message in. Return takes the mention that is offered, or sends. Return with Shift or
 /// Option writes a new line. Whoever shows the box also shows what `MentionSearch.found` has.
 public struct MessageField: View {

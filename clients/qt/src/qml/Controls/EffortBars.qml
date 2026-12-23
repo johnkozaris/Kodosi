@@ -21,8 +21,6 @@ Row {
         model: root.count
 
         Rectangle {
-            id: bar
-
             required property int index
 
             anchors.bottom: parent ? parent.bottom : undefined

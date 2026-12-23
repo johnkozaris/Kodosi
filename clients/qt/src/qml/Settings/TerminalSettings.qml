@@ -7,36 +7,21 @@ import Kodosi.Models 1.0 as Models
 ColumnLayout {
     id: root
 
-    readonly property bool changed: fontFamily !== Models.DesktopSettings.fontFamily || size.value !== Models.DesktopSettings.fontSize
-        || cursorStyle !== Models.DesktopSettings.cursorStyle || scrollback.value !== Models.DesktopSettings.scrollbackLines
-        || cursorBlink !== Models.DesktopSettings.cursorBlink || lineHeight.value !== storedLineHeight
-    readonly property int storedLineHeight: Math.round(Models.DesktopSettings.lineHeight * 100)
-    property string fontFamily: Models.DesktopSettings.fontFamily
-    /// The fixed-width fonts of this machine, with the font in use and the default one, which may be neither.
+    /// What the person tries out here before it applies to every terminal.
+    property Models.terminalSettings draft: Models.DesktopSettings.terminal
+    readonly property bool changed: draft !== Models.DesktopSettings.terminal
     readonly property var machineFonts: Models.DesktopSettings.fixedFonts()
-    readonly property var fonts: Array.from(new Set(machineFonts.concat([fontFamily, Models.DesktopSettings.fontFamily, "monospace"])))
+    /// With the font in use and the default one, which may be neither.
+    readonly property var fonts: Array.from(new Set(machineFonts.concat([Models.DesktopSettings.terminal.fontFamily, "monospace"])))
         .sort((one, other) => one.localeCompare(other))
-    property int cursorStyle: Models.DesktopSettings.cursorStyle
-    property bool cursorBlink: Models.DesktopSettings.cursorBlink
 
-    function revert(): void {
-        fontFamily = Models.DesktopSettings.fontFamily;
-        size.value = Models.DesktopSettings.fontSize;
-        lineHeight.value = storedLineHeight;
-        cursorStyle = Models.DesktopSettings.cursorStyle;
-        scrollback.value = Models.DesktopSettings.scrollbackLines;
-        cursorBlink = Models.DesktopSettings.cursorBlink;
+    function apply(settings: Models.terminalSettings): void {
+        Models.DesktopSettings.terminal = settings;
+        draft = settings;
     }
 
     spacing: 18
 
-    Connections {
-        function onSettingsChanged() {
-            root.revert();
-        }
-
-        target: Models.DesktopSettings
-    }
     Item {
         Layout.fillWidth: true
         implicitHeight: sample.implicitHeight + 28
@@ -45,7 +30,7 @@ ColumnLayout {
         Column {
             id: sample
 
-            readonly property real leading: lineHeight.value / 100
+            readonly property real leading: root.draft.lineHeight
             readonly property real cellWidth: metrics.averageCharacterWidth
             x: 16
             y: 14
@@ -54,8 +39,8 @@ ColumnLayout {
             FontMetrics {
                 id: metrics
 
-                font.family: root.fontFamily
-                font.pixelSize: size.value
+                font.family: root.draft.fontFamily
+                font.pixelSize: root.draft.fontSize
             }
             component Prompt: Text {
                 text: "~/kodosi ❯"
@@ -82,9 +67,9 @@ ColumnLayout {
                 Prompt { lineHeight: 1 }
                 CursorBlock {
                     anchors.bottom: parent.bottom
-                    width: root.cursorStyle === 1 ? 2 : sample.cellWidth
-                    height: root.cursorStyle === 2 ? 2 : metrics.height
-                    blinks: root.cursorBlink
+                    width: root.draft.cursor === 1 ? 2 : sample.cellWidth
+                    height: root.draft.cursor === 2 ? 2 : metrics.height
+                    blinks: root.draft.blink
                     color: KodosiTheme.terminalLook.accent
                 }
             }
@@ -103,34 +88,20 @@ ColumnLayout {
                 compact: true
                 iconName: "chevrons"
                 iconTrailing: true
-                text: root.fontFamily
-                objectName: "panel.settingsView.family"
+                text: root.draft.fontFamily
                 Accessible.name: qsTr("Terminal font")
-                Accessible.description: root.fontFamily
-                onClicked: {
-                    if (fontPopover.visible)
-                        fontPopover.close();
-                    else
-                        fontPopover.open();
-                }
+                Accessible.description: root.draft.fontFamily
+                onClicked: fontMenu.toggle()
 
-                LauncherDropdown {
-                    id: fontPopover
+                PickerMenu {
+                    id: fontMenu
 
                     x: fontKey.width - width
-                    onOpened: fontList.reset()
-                    contentItem: PickerList {
-                        id: fontList
-
-                        rows: root.fonts.map(name => ({ id: name, title: name, current: name === root.fontFamily }))
-                        listWidth: 280
-                        objectName: "panel.settingsView.family.list"
-                        Accessible.id: objectName
-                        onPicked: id => {
-                            root.fontFamily = id;
-                            fontPopover.close();
-                        }
-                        onClosed: fontPopover.close()
+                    rows: root.fonts.map(name => ({ id: name, title: name, current: name === root.draft.fontFamily }))
+                    listWidth: 280
+                    onPicked: id => {
+                        root.draft.fontFamily = id;
+                        close();
                     }
                 }
             }
@@ -139,29 +110,25 @@ ColumnLayout {
             title: qsTr("Size")
 
             KSpinBox {
-                id: size
-
                 Accessible.name: qsTr("Terminal font size")
                 from: 8
-                objectName: "panel.settingsView.size"
                 to: 32
-                value: Models.DesktopSettings.fontSize
+                value: root.draft.fontSize
+                onValueModified: root.draft.fontSize = value
             }
         }
         ListRow {
             title: qsTr("Line height")
 
             KSpinBox {
-                id: lineHeight
-
                 Accessible.name: qsTr("Terminal line height")
                 editable: false
                 from: 80
-                objectName: "panel.settingsView.lineHeight"
                 stepSize: 5
                 to: 200
-                value: root.storedLineHeight
+                value: Math.round(root.draft.lineHeight * 100)
                 textFromValue: value => (value / 100).toFixed(2)
+                onValueModified: root.draft.lineHeight = value / 100
             }
         }
     }
@@ -174,36 +141,32 @@ ColumnLayout {
 
             SegmentedPill {
                 compact: true
-                identifier: "panel.settingsView.cursor"
                 options: [
                     { value: 0, label: qsTr("Block") },
                     { value: 1, label: qsTr("Bar") },
                     { value: 2, label: qsTr("Underline") }
                 ]
-                currentValue: root.cursorStyle
-                onActivated: value => root.cursorStyle = value
+                currentValue: root.draft.cursor
+                onActivated: value => root.draft.cursor = value
             }
         }
         SwitchRow {
             title: qsTr("Blink the cursor")
-            identifier: "panel.settingsView.blink"
-            on: root.cursorBlink
-            onSwitched: wanted => root.cursorBlink = wanted
+            on: root.draft.blink
+            onSwitched: wanted => root.draft.blink = wanted
         }
         ListRow {
             title: qsTr("Scrollback")
             subtitle: qsTr("Lines kept for each terminal")
 
             KSpinBox {
-                id: scrollback
-
                 Accessible.name: qsTr("Scrollback lines")
                 implicitWidth: 150
                 from: 100
-                objectName: "panel.settingsView.scrollback"
                 stepSize: 1000
                 to: 100000
-                value: Models.DesktopSettings.scrollbackLines
+                value: root.draft.scrollback
+                onValueModified: root.draft.scrollback = value
             }
         }
     }
@@ -211,33 +174,25 @@ ColumnLayout {
         Layout.fillWidth: true
         spacing: 8
 
-        PlainLabel {
-            Layout.fillWidth: true
-            color: KodosiTheme.danger
-            font.pixelSize: KodosiTheme.fontFootnote
-            text: Models.DesktopSettings.settingsError
-            wrapMode: Text.WordWrap
-        }
+        Item { Layout.fillWidth: true }
         KButton {
-            objectName: "panel.settingsView.reset"
             text: qsTr("Defaults")
             variant: KButton.Ghost
 
-            onClicked: Models.DesktopSettings.resetTerminal()
+            onClicked: root.apply(Models.DesktopSettings.usualTerminal)
         }
         KButton {
             variant: KButton.Ghost
             text: qsTr("Revert")
             visible: root.changed
-            onClicked: root.revert()
+            onClicked: root.draft = Models.DesktopSettings.terminal
         }
         KButton {
-            objectName: "panel.settingsView.apply-terminal-settings"
             variant: KButton.Primary
             visible: root.changed
             text: qsTr("Apply")
 
-            onClicked: Models.DesktopSettings.apply(root.fontFamily, size.value, root.cursorStyle, lineHeight.value / 100, scrollback.value, root.cursorBlink)
+            onClicked: root.apply(root.draft)
         }
     }
     ListGroup {
@@ -246,22 +201,20 @@ ColumnLayout {
 
         SwitchRow {
             title: qsTr("Keep terminals dark")
-            identifier: "settings.keepTerminalsDark"
-            on: Models.Appearance.keepsTerminalsDark
-            onSwitched: wanted => Models.Appearance.setKeepsTerminalsDark(wanted)
+            on: Models.DesktopSettings.keepsTerminalsDark
+            onSwitched: wanted => Models.DesktopSettings.keepsTerminalsDark = wanted
         }
         ListRow {
             title: qsTr("Title")
 
             SegmentedPill {
                 compact: true
-                identifier: "settings.terminal.title"
                 options: [
                     { value: false, label: qsTr("Name") },
                     { value: true, label: qsTr("Summary") }
                 ]
-                currentValue: Models.Appearance.summaryFirst
-                onActivated: value => Models.Appearance.setSummaryFirst(value)
+                currentValue: Models.DesktopSettings.summaryFirst
+                onActivated: value => Models.DesktopSettings.summaryFirst = value
             }
         }
     }
@@ -274,27 +227,25 @@ ColumnLayout {
             subtitle: Models.DesktopSettings.branchFolder || qsTr("Beside the repository")
 
             KButton {
-                objectName: "panel.settingsView.branchFolder.reset"
                 compact: true
                 text: qsTr("Beside the repository")
                 variant: KButton.Ghost
                 visible: Models.DesktopSettings.branchFolder.length > 0
 
-                onClicked: Models.DesktopSettings.setBranchFolder("")
+                onClicked: Models.DesktopSettings.branchFolder = ""
             }
             KButton {
-                objectName: "panel.settingsView.branchFolder"
                 compact: true
                 text: qsTr("Choose…")
 
-                onClicked: Models.DesktopFiles.requestDirectory("branches", Models.DesktopSettings.branchFolder || Models.DesktopSettings.effectiveWorkingDirectory)
+                onClicked: Models.DesktopFiles.requestDirectory("branches", Models.DesktopSettings.branchFolder || Models.DesktopSettings.workingDirectory)
             }
         }
     }
     Connections {
         function onDirectoryPicked(purpose: string, path: string) {
             if (purpose === "branches")
-                Models.DesktopSettings.setBranchFolder(path);
+                Models.DesktopSettings.branchFolder = path;
         }
 
         target: Models.DesktopFiles

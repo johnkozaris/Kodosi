@@ -34,7 +34,6 @@ Button {
         : ink
 
     hoverEnabled: true
-    Accessible.id: objectName
     ToolTip.text: tip
     ToolTip.visible: hovered && tip.length > 0
     ToolTip.delay: Tip.delay
@@ -105,8 +104,6 @@ Button {
     }
 
     KFocusIndicator {
-        objectName: "control.keyboardFocus"
-        Accessible.id: objectName
         active: root.visualFocus && root.enabled
         color: root.variant === KButton.Primary ? root.look.accentInk
             : root.variant === KButton.Danger ? root.look.dangerInk

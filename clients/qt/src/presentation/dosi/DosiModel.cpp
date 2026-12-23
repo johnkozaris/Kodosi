@@ -4,129 +4,136 @@
 #include "presentation/ProjectsModel.hpp"
 #include "presentation/SessionActionsModel.hpp"
 #include "presentation/SessionCatalogModel.hpp"
-#include "presentation/Workspace.hpp"
 #include "presentation/dosi/DosiItem.hpp"
 #include "presentation/dosi/DosiWords.hpp"
+#include "runtime/CommandSink.hpp"
+#include "runtime/RuntimeCall.hpp"
 
+#include <QDateTime>
 #include <QJsonArray>
 #include <QLocale>
 #include <kodosi_runtime.h>
 
 #include <algorithm>
+#include <ranges>
 #include <utility>
+
+using namespace Qt::StringLiterals;
 
 namespace kodosi {
 using namespace dosi;
 namespace {
-const auto writtenDraft = QStringLiteral("draft");
-
-bool grows(const QVariantMap& known, const QVariantMap& next)
+QList<QJsonObject> itemsOf(const QJsonObject& page)
 {
-    auto had = bodyOf(known);
-    auto has = bodyOf(next);
-    const auto kind = has.value(QStringLiteral("kind")).toString();
-    if ((kind != QStringLiteral("text") && kind != QStringLiteral("reasoning")) || !has.value(QStringLiteral("live")).toBool())
+    QList<QJsonObject> items;
+    for (const auto& item : page["items"_L1].toArray())
+        items.append(item.toObject());
+    return items;
+}
+
+QString conversationOf(const QJsonObject& snapshot)
+{
+    return snapshot["conversation"_L1]["id"_L1].toString();
+}
+
+/// Whether the next state of an item only adds words to the known one.
+bool grows(QJsonObject known, QJsonObject next)
+{
+    auto had = body(known);
+    auto has = body(next);
+    const auto kind = text(has, "kind");
+    if ((kind != "text"_L1 && kind != "reasoning"_L1) || !has.value("live"_L1).toBool())
         return false;
-    const auto before = had.take(QStringLiteral("text")).toString();
-    if (before.isEmpty() || !has.take(QStringLiteral("text")).toString().startsWith(before))
+    const auto before = had.take("text"_L1).toString();
+    if (before.isEmpty() || !has.take("text"_L1).toString().startsWith(before))
         return false;
-    auto rest = known;
-    auto restNext = next;
-    rest.insert(QStringLiteral("body"), had);
-    restNext.insert(QStringLiteral("body"), has);
-    return rest == restNext;
+    known.insert("body"_L1, had);
+    next.insert("body"_L1, has);
+    return known == next;
 }
 }
 
-DosiModel::DosiModel(Workspace& workspace, SessionCatalogModel& sessions)
-    : m_workspace(workspace)
+DosiModel::DosiModel(CommandSink& commands, SessionCatalogModel& sessions, CanvasModel& canvas, DesktopStateModel& desktop,
+    ProjectsModel& projects, SessionActionsModel& actions)
+    : m_commands(commands)
     , m_sessions(sessions)
-    , m_instructions(*this, QStringLiteral("instructions"))
-    , m_memory(*this, QStringLiteral("memory"))
+    , m_canvas(canvas)
+    , m_desktop(desktop)
+    , m_projects(projects)
+    , m_actions(actions)
+    , m_instructions(commands, u"instructions"_s)
+    , m_memory(commands, u"memory"_s)
 {
-    connect(&sessions, &SessionCatalogModel::changed, this, [this] {
-        if (!m_items.isEmpty())
-            rebuild(false);
-    });
-    connect(&workspace.m_projects, &ProjectsModel::catalogChanged, this, [this] {
-        if (!m_items.isEmpty())
-            rebuild(false);
-    });
-    connect(&workspace.m_desktop, &DesktopStateModel::dosiOpenChanged, this, &DosiModel::refreshSeen);
-    connect(&workspace.m_desktop, &DesktopStateModel::sidebarOpenChanged, this, &DosiModel::refreshSeen);
+    commands.hear("dosi.snapshot"_L1, this, [this](const QJsonObject& event) { receive(event["dosi"_L1].toObject()); });
+    commands.hear("dosi.item"_L1, this, [this](const QJsonObject& event) { upsert(event["item"_L1].toObject()); });
     connect(&sessions, &SessionCatalogModel::dosiCanvasesChanged, this, &DosiModel::canvasChanged);
-    connect(&sessions, &SessionCatalogModel::dosiCanvasesChanged, this, [this] {
+    connect(&desktop, &DesktopStateModel::dosiCanvasChanged, this, &DosiModel::canvasChanged);
+    connect(&desktop, &DesktopStateModel::dosiOpenChanged, this, &DosiModel::refreshSeen);
+    connect(&desktop, &DesktopStateModel::sidebarOpenChanged, this, &DosiModel::refreshSeen);
+    // The rows name sessions, projects and files on Dosi's canvas.
+    const auto refresh = [this] {
         if (!m_items.isEmpty())
             rebuild(false);
-    });
-    connect(&workspace.m_desktop, &DesktopStateModel::dosiCanvasChanged, this, &DosiModel::canvasChanged);
+    };
+    connect(&sessions, &SessionCatalogModel::changed, this, refresh);
+    connect(&sessions, &SessionCatalogModel::dosiCanvasesChanged, this, refresh);
+    connect(&projects, &ProjectsModel::catalogChanged, this, refresh);
     connect(&m_attachments, &DraftAttachments::refused, this, [this](const QString& reason) {
         if (!reason.isEmpty())
-            m_workspace.setError(reason);
+            m_commands.report(reason);
     });
 }
 
 QString DosiModel::state() const
 {
-    const auto value = m_snapshot.value(QStringLiteral("state")).toString();
-    return value.isEmpty() ? QStringLiteral("unavailable") : value;
+    return m_snapshot["state"_L1].toString(u"unavailable"_s);
 }
 
 bool DosiModel::busy() const
 {
     const auto value = state();
-    return value == QStringLiteral("working") || value == QStringLiteral("stopping");
+    return value == "working"_L1 || value == "stopping"_L1;
 }
 
 bool DosiModel::workingHere() const
 {
-    return m_snapshot.value(QStringLiteral("workingHere")).toBool();
+    return m_snapshot["workingHere"_L1].toBool();
 }
 
 QString DosiModel::mood() const
 {
     const auto value = state();
-    if (value == QStringLiteral("unavailable") || value == QStringLiteral("off"))
-        return QStringLiteral("off");
-    if (value == QStringLiteral("stopping"))
-        return QStringLiteral("stopping");
-    if (value != QStringLiteral("working")) {
-        if (value == QStringLiteral("idle") && asking())
-            return QStringLiteral("asking");
-        if (value == QStringLiteral("idle") && !m_items.isEmpty() && kindOf(m_items.last()) == QStringLiteral("notice")
-            && bodyOf(m_items.last()).value(QStringLiteral("tone")).toString() != QStringLiteral("stopped"))
-            return QStringLiteral("stuck");
-        return QStringLiteral("resting");
+    if (value == "unavailable"_L1 || value == "off"_L1)
+        return u"off"_s;
+    if (value == "stopping"_L1)
+        return value;
+    const auto last = m_items.isEmpty() ? QJsonObject {} : body(m_items.last());
+    const auto kind = text(last, "kind");
+    if (value != "working"_L1) {
+        if (value == "idle"_L1 && asking())
+            return u"asking"_s;
+        return value == "idle"_L1 && kind == "notice"_L1 && text(last, "tone") != "stopped"_L1 ? u"stuck"_s : u"resting"_s;
     }
-    if (m_items.isEmpty())
-        return QStringLiteral("thinking");
-    const auto content = bodyOf(m_items.last());
-    const auto last = content.value(QStringLiteral("kind")).toString();
-    const auto live = content.value(QStringLiteral("live")).toBool();
-    if (last == QStringLiteral("reasoning") && live)
-        return QStringLiteral("thinking");
-    if (last == QStringLiteral("text") && live)
-        return QStringLiteral("talking");
-    if (last == QStringLiteral("question"))
-        return QStringLiteral("asking");
-    if (last == QStringLiteral("tool") && content.value(QStringLiteral("status")).toString() == QStringLiteral("running")) {
-        static const QStringList reads { QStringLiteral("look"), QStringLiteral("read"), QStringLiteral("wait"),
-            QStringLiteral("search"), QStringLiteral("fetch") };
-        return reads.contains(content.value(QStringLiteral("action")).toString()) ? QStringLiteral("reading")
-                                                                                   : QStringLiteral("working");
+    if (kind == "text"_L1 && last["live"_L1].toBool())
+        return u"talking"_s;
+    if (kind == "question"_L1)
+        return u"asking"_s;
+    if (kind == "tool"_L1 && text(last, "status") == "running"_L1) {
+        static const QStringList reads { u"look"_s, u"read"_s, u"wait"_s, u"search"_s, u"fetch"_s };
+        return reads.contains(text(last, "action")) ? u"reading"_s : u"working"_s;
     }
-    return QStringLiteral("thinking");
+    return u"thinking"_s;
 }
 
 QString DosiModel::line() const
 {
     const auto value = state();
-    if (value == QStringLiteral("unavailable"))
+    if (value == "unavailable"_L1)
         return tr("Set up Dosi");
-    if (value == QStringLiteral("stopping"))
+    if (value == "stopping"_L1)
         return tr("Dosi is stopping");
-    if (value == QStringLiteral("working")) {
-        const auto computer = m_snapshot.value(QStringLiteral("remote")).toObject().value(QStringLiteral("computer")).toString();
+    if (value == "working"_L1) {
+        const auto computer = m_snapshot["remote"_L1]["computer"_L1].toString();
         return computer.isEmpty() ? tr("Dosi is working") : tr("Dosi is working on %1").arg(computer);
     }
     if (asking())
@@ -136,13 +143,12 @@ QString DosiModel::line() const
 
 bool DosiModel::unseen() const
 {
-    return !busy() && !m_items.isEmpty() && turnOf(m_items.last()) != m_seenTurn
-        && kindOf(m_items.last()) != QStringLiteral("person");
+    return !busy() && !m_items.isEmpty() && turnOf(m_items.last()) != m_seenTurn && kindOf(m_items.last()) != "person"_L1;
 }
 
 bool DosiModel::asking() const
 {
-    return std::any_of(m_items.cbegin(), m_items.cend(), [](const QVariant& item) { return openQuestion(bodyOf(item)); });
+    return std::ranges::any_of(m_items, openQuestion, body);
 }
 
 QVariantList DosiModel::touched() const
@@ -152,20 +158,20 @@ QVariantList DosiModel::touched() const
         return result;
     const auto turn = turnOf(m_items.last());
     QStringList keys;
-    for (auto item = m_items.crbegin(); item != m_items.crend() && result.size() < 3; ++item) {
-        if (turnOf(*item) != turn || kindOf(*item) != QStringLiteral("tool"))
+    for (const auto& item : m_items | std::views::reverse) {
+        if (result.size() == 3)
+            break;
+        if (turnOf(item) != turn || kindOf(item) != "tool"_L1)
             continue;
-        const auto target = bodyOf(*item).value(QStringLiteral("target")).toMap();
-        const auto kind = target.value(QStringLiteral("kind")).toString();
-        const auto value = target.value(QStringLiteral("value")).toString();
-        const auto key = kind + QLatin1Char(':') + value;
-        if ((kind != QStringLiteral("terminal") && kind != QStringLiteral("project")) || keys.contains(key))
-            continue;
-        const auto id = kind == QStringLiteral("terminal") ? terminalId(value) : projectId(value);
-        if (id.isEmpty())
+        const auto target = body(item)["target"_L1].toObject();
+        const auto kind = text(target, "kind");
+        const auto value = text(target, "value");
+        const auto key = kind + u':' + value;
+        const auto id = named(kind, value).id;
+        if (id.isEmpty() || keys.contains(key))
             continue;
         keys.append(key);
-        result.prepend(QVariantMap { { QStringLiteral("kind"), kind }, { QStringLiteral("id"), id }, { QStringLiteral("key"), key } });
+        result.prepend(QVariantMap { { u"kind"_s, kind }, { u"id"_s, id }, { u"key"_s, key } });
     }
     return result;
 }
@@ -177,54 +183,75 @@ QString DosiModel::liveTurn() const
 
 bool DosiModel::pending() const
 {
-    if (state() != QStringLiteral("working") || !m_snapshot.value(QStringLiteral("remote")).toObject().isEmpty())
+    if (state() != "working"_L1 || !m_snapshot["remote"_L1].toObject().isEmpty())
         return false;
-    if (m_items.isEmpty())
-        return true;
-    const auto turn = turnOf(m_items.last());
-    for (auto item = m_items.crbegin(); item != m_items.crend() && turnOf(*item) == turn; ++item) {
-        const auto content = bodyOf(*item);
-        if (content.value(QStringLiteral("live")).toBool() || openQuestion(content)
-            || content.value(QStringLiteral("status")).toString() == QStringLiteral("running"))
-            return false;
-    }
-    return true;
+    return std::ranges::none_of(m_items, [turn = liveTurn()](const QJsonObject& item) {
+        const auto content = body(item);
+        return turnOf(item) == turn
+            && (content["live"_L1].toBool() || openQuestion(content) || text(content, "status") == "running"_L1);
+    });
 }
 
 QVariantMap DosiModel::details() const
 {
     QStringList agents;
-    for (const auto& value : m_snapshot.value(QStringLiteral("agents")).toArray()) {
+    for (const auto& value : m_snapshot["agents"_L1].toArray()) {
         const auto agent = value.toObject();
-        if (agent.value(QStringLiteral("installed")).toBool())
-            agents.append(agent.value(QStringLiteral("agent")).toString());
+        if (agent["installed"_L1].toBool())
+            agents.append(text(agent, "agent"));
     }
-    const auto shared = m_snapshot.value(QStringLiteral("shared")).toBool();
-    const auto started = m_snapshot.value(QStringLiteral("conversation")).toObject().value(QStringLiteral("startedAt"));
+    const bool shared = m_snapshot["shared"_L1].toBool();
     const auto place = shared ? tr("on all your computers") : tr("on this computer");
-    const auto conversation = started.isDouble()
+    const auto started = m_snapshot["conversation"_L1]["startedAt"_L1];
+    const auto since = started.isDouble()
         ? tr("Started %1, %2").arg(QLocale().toString(QDateTime::fromMSecsSinceEpoch(started.toInteger()), QLocale::ShortFormat), place)
         : place;
-    return {
-        { QStringLiteral("remote"), m_snapshot.value(QStringLiteral("remote")).toObject().value(QStringLiteral("computer")).toString() },
-        { QStringLiteral("earlier"), m_earlier },
-        { QStringLiteral("loadingEarlier"), m_loadingEarlier },
-        { QStringLiteral("queued"), m_snapshot.value(QStringLiteral("queued")).toArray().toVariantList() },
-        { QStringLiteral("shared"), shared },
-        { QStringLiteral("syncProblem"), m_snapshot.value(QStringLiteral("syncProblem")).toString() },
-        { QStringLiteral("folder"), m_snapshot.value(QStringLiteral("folder")).toString() },
-        { QStringLiteral("conversation"), conversation },
-        { QStringLiteral("setup"), m_snapshot.value(QStringLiteral("setup")).toObject().toVariantMap() },
-        { QStringLiteral("agents"), agents },
+    return { { u"remote"_s, m_snapshot["remote"_L1]["computer"_L1].toString() }, { u"earlier"_s, m_earlier },
+        { u"loadingEarlier"_s, m_commands.asks(this, "dosi.history"_L1) },
+        { u"queued"_s, m_snapshot["queued"_L1].toArray().toVariantList() }, { u"shared"_s, shared },
+        { u"syncProblem"_s, text(m_snapshot, "syncProblem") }, { u"folder"_s, text(m_snapshot, "folder") },
+        { u"conversation"_s, since }, { u"setup"_s, m_snapshot["setup"_L1].toObject().toVariantMap() }, { u"agents"_s, agents } };
+}
+
+QVariantMap DosiModel::canvas() const
+{
+    const auto canvases = m_sessions.dosiCanvases();
+    const auto picked = m_desktop.dosiCanvasComputer();
+    const auto wanted = picked.isEmpty() ? m_snapshot["last"_L1]["device"_L1].toString() : picked;
+    const auto found = std::ranges::find_if(
+        canvases, [&](const QVariant& canvas) { return canvas.toMap().value(u"computerId"_s).toString() == wanted; });
+    return found != canvases.end() ? found->toMap() : canvases.value(0).toMap();
+}
+
+DosiModel::Named DosiModel::named(const QString& kind, const QString& reference) const
+{
+    if (reference.isEmpty())
+        return {};
+    QList<Named> exact;
+    QList<Named> near;
+    const auto compare = [&](const QString& id, const QString& name) {
+        if (id == reference || name == reference)
+            exact.append({ .id = id, .name = name });
+        else if ((reference.size() >= 4 && id.endsWith(reference)) || name.compare(reference, Qt::CaseInsensitive) == 0)
+            near.append({ .id = id, .name = name });
     };
+    if (kind == "terminal"_L1) {
+        for (const auto& session : m_sessions.all())
+            compare(session.id, session.name);
+    } else if (kind == "project"_L1) {
+        for (const auto& entry : m_projects.projects()) {
+            const auto project = entry.toMap();
+            compare(project.value(u"id"_s).toString(), project.value(u"name"_s).toString());
+        }
+    }
+    const auto& found = exact.isEmpty() ? near : exact;
+    return found.size() == 1 ? found.first() : Named {};
 }
 
 void DosiModel::setDraft(const QString& draft)
 {
-    if (m_draft == draft)
-        return;
-    m_draft = draft;
-    emit draftChanged();
+    if (std::exchange(m_draft, draft) != draft)
+        emit draftChanged();
 }
 
 void DosiModel::addPicked(const QList<QUrl>& files, quint64 version)
@@ -233,213 +260,166 @@ void DosiModel::addPicked(const QList<QUrl>& files, quint64 version)
         m_attachments.addFiles(files);
 }
 
-void DosiModel::finishSend(bool accepted)
-{
-    const auto words = std::exchange(m_sentWords, {});
-    m_attachments.endSend(accepted);
-    // What someone typed meanwhile stays.
-    if (accepted && m_draft.startsWith(words)) {
-        auto start = words.size();
-        while (start < m_draft.size() && m_draft.at(start).isSpace())
-            ++start;
-        m_draft = m_draft.sliced(start);
-    }
-    emit draftChanged();
-}
-
-QVariantMap DosiModel::canvas() const
-{
-    const auto canvases = m_sessions.dosiCanvases();
-    const auto picked = m_workspace.m_desktop.dosiCanvasComputer();
-    const auto wanted = picked.isEmpty()
-        ? m_snapshot.value(QStringLiteral("last")).toObject().value(QStringLiteral("device")).toString() : picked;
-    for (const auto& canvas : canvases) {
-        if (const auto fields = canvas.toMap(); fields.value(QStringLiteral("computerId")).toString() == wanted)
-            return fields;
-    }
-    return canvases.isEmpty() ? QVariantMap {} : canvases.first().toMap();
-}
-
 void DosiModel::ask(const QString& words)
 {
     const auto written = m_draft.trimmed();
-    setDraft(written.isEmpty() ? words : written + QLatin1Char('\n') + words);
-    m_workspace.m_desktop.openDosi();
+    setDraft(written.isEmpty() ? words : written + u'\n' + words);
+    m_desktop.openDosi();
     emit asked();
 }
 
 QJsonObject DosiModel::context() const
 {
-    const auto& desktop = m_workspace.m_desktop;
+    QJsonObject shown;
     QString terminal;
-    QString project;
-    if (desktop.activeView() == DesktopStateModel::Sessions) {
-        terminal = desktop.selectedSessionId();
-    } else if (desktop.activeView() == DesktopStateModel::Projects) {
-        project = m_workspace.m_projects.selectedProjectId();
-        if (!project.isEmpty())
-            terminal = m_workspace.m_projects.presentation().value(QStringLiteral("terminal")).toString();
+    if (m_desktop.activeView() == DesktopStateModel::Sessions) {
+        terminal = m_desktop.selectedSessionId();
+    } else if (const auto project = m_projects.selectedProjectId();
+        m_desktop.activeView() == DesktopStateModel::Projects && !project.isEmpty()) {
+        shown.insert("project"_L1, project);
+        terminal = m_projects.presentation().value(u"terminal"_s).toString();
     }
-    if (terminal.isEmpty() && project.isEmpty())
-        return {};
-    return { { QStringLiteral("terminal"), optional(terminal) }, { QStringLiteral("project"), optional(project) } };
+    if (!terminal.isEmpty())
+        shown.insert("terminal"_L1, terminal);
+    return shown;
 }
 
-void DosiModel::send(const QString& text)
+void DosiModel::send(const QString& words)
 {
-    const bool draft = text.isEmpty();
-    const auto message = (draft ? m_draft : text).trimmed();
-    if (state() == QStringLiteral("unavailable") || (message.isEmpty() && (!draft || m_attachments.empty())))
+    const bool draft = words.isEmpty();
+    const auto written = draft ? m_draft : words;
+    const auto said = written.trimmed();
+    if (state() == "unavailable"_L1 || (said.isEmpty() && (!draft || m_attachments.empty())))
         return;
-    const auto type = QStringLiteral("dosi.send");
-    QJsonObject values { { QStringLiteral("text"), message } };
+    QJsonObject message { { u"text"_s, said } };
     if (const auto where = context(); !where.isEmpty())
-        values.insert(QStringLiteral("context"), where);
+        message.insert("context"_L1, where);
     if (!draft) {
-        request(type, values, QString {});
+        m_commands.perform("dosi.send"_L1, message);
         return;
     }
     if (sending() || m_attachments.preparing() > 0)
         return;
     const auto attached = m_attachments.contents();
     if (!attached.pictures.isEmpty())
-        values.insert(QStringLiteral("pictures"), QJsonArray::fromStringList(attached.pictures));
+        message.insert("pictures"_L1, QJsonArray::fromStringList(attached.pictures));
     if (!attached.files.isEmpty())
-        values.insert(QStringLiteral("files"), QJsonArray::fromStringList(attached.files));
-    if (request(type, std::move(values), writtenDraft).isEmpty())
-        return;
-    m_sentWords = m_draft;
+        message.insert("files"_L1, QJsonArray::fromStringList(attached.files));
     m_attachments.beginSend();
+    m_commands.ask("dosi.send"_L1, message, this, [this, written](const CommandSink::Answer& answer) {
+        m_attachments.endSend(answer.has_value());
+        // The words stay in the box until they are received. What someone typed meanwhile stays after that.
+        if (answer && m_draft.startsWith(written)) {
+            auto start = written.size();
+            while (start < m_draft.size() && m_draft.at(start).isSpace())
+                ++start;
+            m_draft = m_draft.sliced(start);
+        }
+        emit draftChanged();
+        if (!answer)
+            m_commands.report(answer.error());
+    });
     emit draftChanged();
 }
 
 void DosiModel::stop()
 {
-    request(QStringLiteral("dosi.stop"));
+    m_commands.perform("dosi.stop"_L1);
 }
 
 void DosiModel::unqueue(const QString& id)
 {
-    request(QStringLiteral("dosi.unqueue"), { { QStringLiteral("queuedId"), id } });
+    m_commands.perform("dosi.unqueue"_L1, { { u"queuedId"_s, id } });
 }
 
 void DosiModel::use(bool on)
 {
-    m_workspace.m_desktop.setDosiOn(on);
-    request(QStringLiteral("dosi.use"), { { QStringLiteral("on"), on } });
+    m_desktop.setDosiOn(on);
+    m_commands.perform("dosi.use"_L1, { { u"on"_s, on } });
 }
 
 void DosiModel::answer(const QString& itemId, const QStringList& choices)
 {
-    request(QStringLiteral("dosi.answer"),
-        { { QStringLiteral("itemId"), itemId }, { QStringLiteral("choices"), QJsonArray::fromStringList(choices) } });
+    m_commands.perform("dosi.answer"_L1, { { u"itemId"_s, itemId }, { u"choices"_s, QJsonArray::fromStringList(choices) } });
 }
 
 void DosiModel::renew()
 {
-    request(QStringLiteral("dosi.new"));
+    m_commands.perform("dosi.new"_L1);
 }
 
 void DosiModel::choose(const QVariantMap& change)
 {
-    QJsonObject value { { QStringLiteral("type"), change.value(QStringLiteral("type")).toString() } };
-    const QStringList keys = value.value(QStringLiteral("type")).toString() == QStringLiteral("pick")
-        ? QStringList { QStringLiteral("agent"), QStringLiteral("account"), QStringLiteral("model"), QStringLiteral("effort") }
-        : QStringList { QStringLiteral("agent") };
-    for (const auto& key : keys)
-        value.insert(key, optional(change.value(key).toString()));
-    request(QStringLiteral("dosi.setup"), { { QStringLiteral("change"), value } }, QString {});
+    const auto type = change.value(u"type"_s).toString();
+    QJsonObject value { { u"type"_s, type } };
+    for (const auto& key : type == "pick"_L1 ? QStringList { u"agent"_s, u"account"_s, u"model"_s, u"effort"_s } : QStringList { u"agent"_s }) {
+        const auto chosen = change.value(key).toString();
+        value.insert(key, chosen.isEmpty() ? QJsonValue() : QJsonValue(chosen));
+    }
+    m_commands.ask("dosi.setup"_L1, { { u"change"_s, value } }, this, [this](const CommandSink::Answer& answer) {
+        if (answer)
+            emit saved();
+        else
+            m_commands.report(answer.error());
+    });
 }
 
 QVariantMap DosiModel::memoryUsage(const QString& text)
 {
     const auto bytes = text.toUtf8();
-    const auto usage = kodosi_dosi_memory_usage(
-        reinterpret_cast<const uint8_t*>(bytes.constData()), static_cast<uintptr_t>(bytes.size()));
-    return { { QStringLiteral("lines"), static_cast<int>(usage.lines) },
-        { QStringLiteral("maxLines"), static_cast<int>(usage.max_lines) },
-        { QStringLiteral("bytes"), bytes.size() },
-        { QStringLiteral("maxBytes"), static_cast<int>(usage.max_bytes) },
-        { QStringLiteral("valid"), usage.valid } };
+    const auto usage = kodosi_dosi_memory_usage(runtimeBytes(bytes), runtimeSize(bytes));
+    return { { u"lines"_s, static_cast<int>(usage.lines) }, { u"maxLines"_s, static_cast<int>(usage.max_lines) },
+        { u"bytes"_s, bytes.size() }, { u"maxBytes"_s, static_cast<int>(usage.max_bytes) }, { u"valid"_s, usage.valid } };
 }
 
 void DosiModel::loadEarlier()
 {
-    if (!m_earlier || m_loadingEarlier || m_items.isEmpty())
+    if (!m_earlier || m_items.isEmpty() || m_commands.asks(this, "dosi.history"_L1))
         return;
-    m_loadingEarlier = true;
-    emit changed();
     const auto first = idOf(m_items.first());
-    request(QStringLiteral("dosi.history"), { { QStringLiteral("before"), first } }, first);
+    m_commands.ask("dosi.history"_L1, { { u"before"_s, first } }, this, [this, first](const CommandSink::Answer& answer) {
+        if (!answer)
+            m_commands.report(answer.error());
+        else if (!m_items.isEmpty() && idOf(m_items.first()) == first)
+            prepend(answer->value("page"_L1).toObject());
+        rebuild();
+    });
+    emit changed();
+}
+
+void DosiModel::prepend(const QJsonObject& page)
+{
+    auto earlier = itemsOf(page);
+    earlier.removeIf([this](const QJsonObject& item) { return std::ranges::contains(m_items, idOf(item), idOf); });
+    m_items = earlier + m_items;
+    m_earlier = page["earlier"_L1].toBool();
 }
 
 void DosiModel::open(const QString& place, const QString& value)
 {
-    auto& desktop = m_workspace.m_desktop;
-    if (place == QStringLiteral("terminal")) {
-        if (const auto id = terminalId(value); !id.isEmpty())
-            m_workspace.m_sessionActions.activate(id);
-    } else if (place == QStringLiteral("project")) {
-        if (const auto id = projectId(value); !id.isEmpty()) {
-            desktop.setActiveView(DesktopStateModel::Projects);
-            m_workspace.m_projects.open(id);
-        }
-    } else if (place == QStringLiteral("terminals")) {
-        desktop.setActiveView(DesktopStateModel::Sessions);
-    }
-}
-
-QVariantMap DosiModel::confirmedCanvas(const QVariantMap& item) const
-{
-    const auto body = bodyOf(item);
-    const auto target = body.value(QStringLiteral("target")).toMap().value(QStringLiteral("canvas")).toMap();
-    const auto key = target.value(QStringLiteral("key")).toString();
-    const auto device = target.value(QStringLiteral("device")).toString();
-    if (key.isEmpty() || body.value(QStringLiteral("action")) != QStringLiteral("show")
-        || (device.isEmpty() && !item.value(QStringLiteral("computer")).toString().isEmpty()))
-        return {};
-    const auto* session = m_sessions.dosiCanvas(device);
-    if (!session)
-        return {};
-    QVariantMap result { { QStringLiteral("canvasId"), session->id }, { QStringLiteral("computerId"), session->hostDeviceId },
-        { QStringLiteral("key"), key } };
-    if (key == QStringLiteral("browser") || key == QStringLiteral("screen"))
-        return session->canvas.contains(key) ? result : QVariantMap {};
-    if (body.value(QStringLiteral("status")) == QStringLiteral("done")) {
-        for (const auto& entry : session->canvas.value(QStringLiteral("items")).toList()) {
-            const auto file = entry.toMap();
-            if (file.value(QStringLiteral("key")) == key && !file.value(QStringLiteral("missing")).toBool()) {
-                result.insert(QStringLiteral("name"), file.value(QStringLiteral("name")));
-                return result;
-            }
-        }
-    }
-    return {};
+    if (place == "terminals"_L1)
+        return m_desktop.setActiveView(DesktopStateModel::Sessions);
+    const auto id = named(place, value).id;
+    if (id.isEmpty())
+        return;
+    if (place == "terminal"_L1)
+        m_actions.activate(id);
+    else
+        m_projects.show(id);
 }
 
 void DosiModel::show(const QString& itemId, const QString& sessionId, const QString& key)
 {
     const auto found = std::ranges::find(m_items, itemId, idOf);
-    if (found == m_items.end() || sessionId.isEmpty() || key.isEmpty() || !m_workspace.m_canvas)
+    if (found == m_items.end() || sessionId.isEmpty() || key.isEmpty())
         return;
-    const auto chosen = confirmedCanvas(found->toMap());
-    if (chosen.value(QStringLiteral("canvasId")).toString() != sessionId || chosen.value(QStringLiteral("key")).toString() != key)
+    const auto place = confirmedCanvas(*found);
+    if (place.value(u"canvasId"_s) != sessionId || place.value(u"key"_s) != key)
         return;
-    auto& desktop = m_workspace.m_desktop;
-    desktop.setDosiCanvasComputer(chosen.value(QStringLiteral("computerId")).toString());
-    m_workspace.m_canvas->reveal(sessionId, key);
-    desktop.openDosi();
-    desktop.setDosiCanvasShown(true);
-}
-
-QString DosiModel::terminalId(const QString& reference) const
-{
-    return idOf(referredEntry(m_sessions.sessions(), reference));
-}
-
-QString DosiModel::projectId(const QString& reference) const
-{
-    return idOf(referredEntry(m_workspace.m_projects.projects(), reference));
+    m_desktop.setDosiCanvasComputer(place.value(u"computerId"_s).toString());
+    m_canvas.reveal(sessionId, key);
+    m_desktop.openDosi();
+    m_desktop.setDosiCanvasShown(true);
 }
 
 QString DosiModel::moodLabel(const QString& name)
@@ -447,52 +427,29 @@ QString DosiModel::moodLabel(const QString& name)
     return DosiWords::mood(name);
 }
 
-void DosiModel::apply(const QString& type, const QJsonObject& event)
+void DosiModel::receive(const QJsonObject& snapshot)
 {
-    if (type == QStringLiteral("dosi.snapshot"))
-        applySnapshot(event.value(QStringLiteral("dosi")).toObject());
-    else if (type == QStringLiteral("dosi.item"))
-        upsert(event.value(QStringLiteral("item")).toObject().toVariantMap());
-    else if (type == QStringLiteral("dosi.result") || type == QStringLiteral("dosi.error"))
-        receive(event, type == QStringLiteral("dosi.result"));
-}
-
-void DosiModel::applySnapshot(const QJsonObject& dosi)
-{
-    const auto conversation = [](const QJsonObject& snapshot) {
-        return snapshot.value(QStringLiteral("conversation")).toObject().value(QStringLiteral("id")).toString();
-    };
-    const auto previous = conversation(m_snapshot);
-    const bool replaced = m_snapshot.isEmpty() || previous != conversation(dosi);
-    const bool moved = m_snapshot.value(QStringLiteral("last")) != dosi.value(QStringLiteral("last"));
-    m_snapshot = dosi;
-    m_snapshot.remove(QStringLiteral("items"));
-    for (auto* file : { &m_memory, &m_instructions }) {
-        const auto problem = dosi.value(file->name() + QStringLiteral("Problem")).toString();
-        if (std::exchange(file->m_problem, problem) != problem)
-            emit file->changed();
-    }
+    const auto conversation = conversationOf(snapshot);
+    const bool replaced = m_snapshot.isEmpty() || conversationOf(m_snapshot) != conversation;
+    const bool moved = m_snapshot.value("last"_L1) != snapshot["last"_L1];
+    m_snapshot = snapshot;
+    m_snapshot.remove("items"_L1);
+    m_memory.setProblem(text(snapshot, "memoryProblem"));
+    m_instructions.setProblem(text(snapshot, "instructionsProblem"));
     if (moved)
         emit canvasChanged();
-    m_workspace.m_desktop.setDosiOn(state() != QStringLiteral("off"));
-    const auto items = dosi.value(QStringLiteral("items")).toArray().toVariantList();
-    qsizetype start = -1;
-    if (!replaced && dosi.value(QStringLiteral("earlier")).toBool() && !items.isEmpty()) {
-        const auto first = idOf(items.first());
-        for (qsizetype index = 0; index < m_items.size(); ++index) {
-            if (idOf(m_items.at(index)) == first) {
-                start = index;
-                break;
-            }
-        }
-    }
-    if (start < 0) {
+    m_desktop.setDosiOn(state() != "off"_L1);
+    const auto items = itemsOf(snapshot);
+    const bool earlier = snapshot["earlier"_L1].toBool();
+    // The earlier items that the person already loaded stay above the ones of the snapshot.
+    const auto start = !replaced && earlier && !items.isEmpty() ? std::ranges::find(m_items, idOf(items.first()), idOf) : m_items.end();
+    if (start == m_items.end()) {
         m_items = items;
-        m_earlier = dosi.value(QStringLiteral("earlier")).toBool();
+        m_earlier = earlier;
     } else {
-        m_items = m_items.mid(0, start) + items;
+        m_items = m_items.first(start - m_items.begin()) + items;
     }
-    if (!m_primed && !conversation(dosi).isEmpty()) {
+    if (!m_primed && !conversation.isEmpty()) {
         m_primed = true;
         if (!busy() && !m_items.isEmpty())
             m_seenTurn = turnOf(m_items.last());
@@ -500,14 +457,13 @@ void DosiModel::applySnapshot(const QJsonObject& dosi)
     rebuild();
 }
 
-void DosiModel::upsert(const QVariantMap& item)
+void DosiModel::upsert(const QJsonObject& item)
 {
-    const auto id = idOf(item);
-    const auto found = std::find_if(m_items.rbegin(), m_items.rend(), [&](const QVariant& entry) { return idOf(entry) == id; });
-    if (found == m_items.rend()) {
+    const auto found = std::ranges::find(m_items, idOf(item), idOf);
+    if (found == m_items.end()) {
         m_items.append(item);
     } else {
-        const bool grew = grows(found->toMap(), item);
+        const bool grew = grows(*found, item);
         *found = item;
         if (grew && grow(item))
             return;
@@ -516,58 +472,13 @@ void DosiModel::upsert(const QVariantMap& item)
     rebuild();
 }
 
-bool DosiModel::grow(const QVariantMap& item)
+void DosiModel::touch(const QJsonObject& item)
 {
-    const auto id = idOf(item);
-    for (auto i = m_thread.rowCount(); i-- > 0;) {
-        auto row = m_thread.value(i).toMap();
-        if (idOf(row) != id)
-            continue;
-        const auto kind = kindOf(item);
-        if (row.value(QStringLiteral("kind")).toString() != kind)
-            return false;
-        const auto words = bodyOf(item).value(QStringLiteral("text")).toString();
-        if (kind == QStringLiteral("text"))
-            m_thread.show(id, words);
-        row.insert(QStringLiteral("text"), words);
-        m_thread.setValue(i, row);
-        return true;
-    }
-    return false;
-}
-
-void DosiModel::showRows(const QVariantList& rows)
-{
-    QSet<QString> kept;
-    QSet<QString> parts;
-    for (const auto& value : rows) {
-        const auto row = value.toMap();
-        const auto id = idOf(row);
-        const auto kind = row.value(QStringLiteral("kind")).toString();
-        parts.insert(id);
-        if (kind == QStringLiteral("text")) {
-            kept.insert(id);
-            m_thread.show(id, row.value(QStringLiteral("text")).toString());
-        } else if (kind == QStringLiteral("work")) {
-            for (const auto& part : { ".rail", ".thought", ".decisions", ".files" })
-                parts.insert(id + QLatin1StringView(part));
-            for (const auto& step : row.value(QStringLiteral("steps")).toList())
-                parts.insert(idOf(step));
-        }
-    }
-    m_thread.setValues(rows);
-    m_thread.retain(kept);
-    m_thread.closeAllBut(parts);
-}
-
-void DosiModel::touch(const QVariantMap& item)
-{
-    const auto content = bodyOf(item);
-    const auto target = content.value(QStringLiteral("target")).toMap();
-    if (content.value(QStringLiteral("kind")).toString() != QStringLiteral("tool")
-        || target.value(QStringLiteral("kind")).toString() != QStringLiteral("terminal"))
+    const auto content = body(item);
+    const auto target = content["target"_L1].toObject();
+    if (text(content, "kind") != "tool"_L1 || text(target, "kind") != "terminal"_L1)
         return;
-    const auto session = terminalId(target.value(QStringLiteral("value")).toString());
+    const auto session = named(u"terminal"_s, text(target, "value")).id;
     if (session.isEmpty())
         return;
     const auto id = idOf(item);
@@ -576,109 +487,31 @@ void DosiModel::touch(const QVariantMap& item)
         if (m_touched.size() >= 512)
             m_touched.clear();
         m_touched.insert(id);
-        current = { { QStringLiteral("count"), current.value(QStringLiteral("count")).toInt() + 1 }, { QStringLiteral("item"), id } };
-    } else if (current.value(QStringLiteral("item")).toString() != id) {
+        current = { { u"count"_s, current.value(u"count"_s).toInt() + 1 }, { u"item"_s, id } };
+    } else if (current.value(u"item"_s) != id) {
         return;
     }
-    static const QStringList shown { QStringLiteral("type"), QStringLiteral("press"), QStringLiteral("interrupt") };
-    current.insert(QStringLiteral("said"), content.value(QStringLiteral("words")).toMap().value(QStringLiteral("said")));
-    current.insert(QStringLiteral("running"), content.value(QStringLiteral("status")).toString() == QStringLiteral("running"));
-    current.insert(QStringLiteral("shows"), shown.contains(content.value(QStringLiteral("action")).toString()));
+    static const QStringList shown { u"type"_s, u"press"_s, u"interrupt"_s };
+    current.insert({ { u"said"_s, content["words"_L1]["said"_L1].toVariant() },
+        { u"running"_s, text(content, "status") == "running"_L1 }, { u"shows"_s, shown.contains(text(content, "action")) } });
     m_touches.insert(session, current);
     emit touchesChanged();
 }
 
-void DosiModel::receive(const QJsonObject& event, bool accepted)
+bool DosiModel::shown() const
 {
-    const auto pending = m_pending.take(event.value(QStringLiteral("requestId")).toString());
-    if (pending.file) {
-        pending.file->finish(event, pending.value);
-        return;
-    }
-    const bool sent = pending.operation == QStringLiteral("dosi.send");
-    if (sent && pending.value == writtenDraft && sending())
-        finishSend(accepted);
-    const auto history = pending.operation == QStringLiteral("dosi.history");
-    if (history)
-        m_loadingEarlier = false;
-    if (!accepted) {
-        if (history)
-            emit changed();
-        m_workspace.setError(event.value(QStringLiteral("message")).toString());
-        return;
-    }
-    if (pending.operation == QStringLiteral("dosi.setup"))
-        emit saved();
-    if (!history)
-        return;
-    const auto page = event.value(QStringLiteral("page")).toObject();
-    if (!m_items.isEmpty() && idOf(m_items.first()) == pending.value) {
-        QSet<QString> known;
-        for (const auto& item : std::as_const(m_items))
-            known.insert(idOf(item));
-        QVariantList earlier;
-        for (const auto& value : page.value(QStringLiteral("items")).toArray()) {
-            const auto item = value.toObject().toVariantMap();
-            if (!known.contains(idOf(item)))
-                earlier.append(item);
-        }
-        m_items = earlier + m_items;
-        m_earlier = page.value(QStringLiteral("earlier")).toBool();
-    }
-    rebuild();
-}
-
-QString DosiModel::request(const QString& type, QJsonObject values, std::optional<QString> tracked, DosiFile* file)
-{
-    const auto id = m_workspace.sendRequest(type, std::move(values));
-    if (!id.isEmpty() && tracked)
-        m_pending.insert(id, { type, *tracked, file });
-    return id;
-}
-
-void DosiModel::rebuild(bool alwaysNotify)
-{
-    auto nextRows = buildRows(QDateTime::currentDateTime());
-    QVariantMap nextQuestions;
-    for (const auto& item : std::as_const(m_items)) {
-        const auto content = bodyOf(item);
-        if (!openQuestion(content))
-            continue;
-        const auto session = terminalId(content.value(QStringLiteral("terminal")).toString());
-        if (session.isEmpty())
-            continue;
-        nextQuestions.insert(session, QVariantMap { { QStringLiteral("item"), idOf(item) },
-            { QStringLiteral("question"), content.value(QStringLiteral("question")).toString() },
-            { QStringLiteral("options"), content.value(QStringLiteral("options")).toStringList() },
-            { QStringLiteral("multiple"), content.value(QStringLiteral("multiple")).toBool() } });
-    }
-    const auto& desktop = m_workspace.m_desktop;
-    const auto nextSeen = desktop.dosiOpen() && desktop.sidebarOpen() && !m_items.isEmpty()
-        ? turnOf(m_items.last())
-        : m_seenTurn;
-    if (!alwaysNotify && nextRows == m_thread.values() && nextQuestions == m_terminalQuestions && nextSeen == m_seenTurn)
-        return;
-    showRows(nextRows);
-    m_terminalQuestions = std::move(nextQuestions);
-    m_seenTurn = nextSeen;
-    emit changed();
+    return m_desktop.dosiOpen() && m_desktop.sidebarOpen();
 }
 
 void DosiModel::refreshSeen()
 {
-    const auto& desktop = m_workspace.m_desktop;
-    if (!desktop.dosiOpen() || !desktop.sidebarOpen() || m_items.isEmpty() || m_seenTurn == turnOf(m_items.last()))
-        return;
-    m_seenTurn = turnOf(m_items.last());
-    emit changed();
+    if (shown() && !m_items.isEmpty() && std::exchange(m_seenTurn, turnOf(m_items.last())) != m_seenTurn)
+        emit changed();
 }
 
 void DosiModel::reset()
 {
     m_attachments.clear();
-    m_attachments.endSend(false);
-    m_sentWords.clear();
-    m_pending.clear();
     m_draft.clear();
     m_snapshot = {};
     m_items.clear();
@@ -686,12 +519,11 @@ void DosiModel::reset()
     m_terminalQuestions.clear();
     m_touches.clear();
     m_touched.clear();
-    m_instructions.clear();
-    m_memory.clear();
+    m_instructions.reset();
+    m_memory.reset();
     m_seenTurn.clear();
     m_primed = false;
     m_earlier = false;
-    m_loadingEarlier = false;
     emit draftChanged();
     emit changed();
     emit touchesChanged();

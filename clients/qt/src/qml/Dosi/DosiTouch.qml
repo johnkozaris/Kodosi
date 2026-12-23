@@ -88,13 +88,12 @@ Item {
                 mood: root.touch.running ? "working" : "resting"
                 still: true
             }
-            PlainLabel {
+            Caption {
                 anchors.verticalCenter: parent.verticalCenter
                 width: Math.min(implicitWidth, 220)
                 text: root.touch.said || ""
                 color: root.look.ink
                 font.family: "monospace"
-                font.pixelSize: KodosiTheme.fontCaption
                 elide: Text.ElideMiddle
             }
         }
