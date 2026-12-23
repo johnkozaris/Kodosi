@@ -29,18 +29,24 @@ DesktopTray::DesktopTray(DesktopSettings& settings)
         if (reason == QSystemTrayIcon::Trigger || reason == QSystemTrayIcon::DoubleClick)
             emit openRequested();
     });
-    connect(this, &DesktopTray::changed, this, &DesktopTray::follow);
     connect(&m_settings, &DesktopSettings::changed, this, &DesktopTray::follow);
-    follow();
+    offer(false, false);
 }
 
 DesktopTray::~DesktopTray() = default;
 
+void DesktopTray::offer(bool notes, bool stopControl)
+{
+    if (!m_icon)
+        return;
+    m_notes->setVisible(notes);
+    m_stopControl->setVisible(stopControl);
+    follow();
+}
+
 void DesktopTray::follow()
 {
-    m_notes->setVisible(m_notesOffered);
-    m_stopControl->setVisible(m_controlling);
-    m_icon->setVisible(m_settings.keepRunning() || m_controlling);
+    m_icon->setVisible(m_settings.keepRunning() || m_stopControl->isVisible());
 }
 
 }

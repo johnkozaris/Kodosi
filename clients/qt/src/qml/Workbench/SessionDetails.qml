@@ -16,8 +16,6 @@ KSheet {
         : session.isOwner === false ? qsTr("Shared by %1").arg(session.ownerName || qsTr("a friend"))
         : qsTr("Not shared")
 
-    signal shareRequested(string sessionId)
-
     function openSession(id: string): void {
         sessionId = id;
         open();
@@ -121,7 +119,7 @@ KSheet {
 
                     onClicked: {
                         root.close();
-                        root.shareRequested(root.sessionId);
+                        Ask.share(root.sessionId);
                     }
                 }
                 KButton {

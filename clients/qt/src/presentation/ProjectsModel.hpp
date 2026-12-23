@@ -58,11 +58,11 @@ public:
 
     Q_INVOKABLE void setPresentation(const QString& key, const QVariant& value);
     void followTerminal(const QString& replaced, const QString& id);
-    /// The person sees the project that is open, and everything new in it.
-    void show(const QString& id);
 
     Q_INVOKABLE void create(const QString& name);
     Q_INVOKABLE void open(const QString& id);
+    /// Opens a project and its page.
+    Q_INVOKABLE void show(const QString& id);
     Q_INVOKABLE void rename(const QString& name);
     Q_INVOKABLE void remove();
     Q_INVOKABLE void leave();

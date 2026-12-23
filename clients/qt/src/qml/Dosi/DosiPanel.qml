@@ -17,11 +17,11 @@ FocusScope {
     }
 
     Connections {
-        function onDosiFindRequested() {
+        function onFindInDosi() {
             thread.find()
         }
 
-        target: Models.DesktopState
+        target: Ask
     }
 
     ColumnLayout {

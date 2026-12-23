@@ -92,6 +92,8 @@ QtObject {
     readonly property real radiusTile: 12
 
     readonly property real frameInset: 8
+    /// Windows gives the bar with the title to the app.
+    readonly property bool drawsTitleBar: Qt.platform.os === "windows"
     readonly property real titleBarHeight: 36
     readonly property real headerHeight: 54
     readonly property real controlHeight: scaled(32)

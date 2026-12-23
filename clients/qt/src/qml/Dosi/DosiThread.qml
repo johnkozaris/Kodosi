@@ -162,7 +162,7 @@ ThreadView {
     }
     list.delegate: DosiThreadRow {
         onHeld: root.list.hold()
-        onLinkActivated: link => linkReview.follow(link, row.computer || "")
+        onLinkActivated: link => Models.Links.follow(link, row.computer || "")
     }
 
     Column {
@@ -216,10 +216,5 @@ ThreadView {
                 }
             }
         }
-    }
-    LinkDialog {
-        id: linkReview
-
-        onCopyRequested: target => Models.DesktopFiles.copyText(target)
     }
 }

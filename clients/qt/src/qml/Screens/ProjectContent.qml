@@ -16,10 +16,6 @@ Item {
     readonly property bool loaded: !!Models.Projects.content.projectId
     readonly property real sheetWidth: Math.max(300, Math.min(540, presentation.conversationWidth || 372))
 
-    signal inspectSessionRequested(string sessionId)
-    signal shareSessionRequested(string sessionId)
-    signal newTerminalRequested(string projectId)
-
     ColumnLayout {
         anchors.fill: parent
         spacing: 0
@@ -60,9 +56,6 @@ Item {
 
                     ProjectSessions {
                         open: root.visible && root.section === 0
-                        onInspectSessionRequested: id => root.inspectSessionRequested(id)
-                        onShareSessionRequested: id => root.shareSessionRequested(id)
-                        onNewTerminalRequested: projectId => root.newTerminalRequested(projectId)
                     }
                     Item {
                         ProjectSkeleton { anchors.fill: parent; visible: !root.loaded && !root.presentation.failure }

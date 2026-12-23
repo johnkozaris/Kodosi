@@ -46,26 +46,10 @@ Item {
     }
     readonly property string signInText: Models.Account.signedIn ? qsTr("Approve this device")
         : Models.Account.signingIn ? qsTr("Signing in…") : qsTr("Sign in")
-    property bool titleBar: false
-    property bool notesOffered: false
-
-    signal newTerminalRequested
-    signal detailsRequested(string sessionId)
-    signal shareRequested(string sessionId)
-    signal resumeRequested
-    signal paletteRequested
-    signal newProjectRequested
-    signal aboutRequested
-    signal notesRequested
-    signal machinesRequested(string computer)
 
     /// Opens the Account section, at its code field when a device waits for approval.
     function showAccount(): void {
         Models.DesktopState.showSettings(Models.DesktopState.Account, Models.Devices.requests.length > 0)
-    }
-    function openProject(id: string): void {
-        Models.DesktopState.activeView = Models.DesktopState.Projects
-        Models.Projects.open(id)
     }
 
     Accessible.name: qsTr("Projects and sessions")
@@ -83,15 +67,7 @@ Item {
         accountReady: root.accountReady
         signInText: root.signInText
         approvalSign: root.approvalSign
-        titleBar: root.titleBar
-        notesOffered: root.notesOffered
-        onNewTerminalRequested: root.newTerminalRequested()
-        onProjectRequested: id => root.openProject(id)
         onAccountRequested: root.showAccount()
-        onResumeRequested: root.resumeRequested()
-        onAboutRequested: root.aboutRequested()
-        onNotesRequested: root.notesRequested()
-        onMachinesRequested: root.machinesRequested("")
     }
 
     ColumnLayout {
@@ -101,10 +77,10 @@ Item {
 
         RowLayout {
             Layout.fillWidth: true
-            Layout.preferredHeight: root.titleBar ? KodosiTheme.titleBarHeight : -1
+            Layout.preferredHeight: KodosiTheme.drawsTitleBar ? KodosiTheme.titleBarHeight : -1
             Layout.leftMargin: root.dosi ? 10 : 16
             Layout.rightMargin: 8
-            Layout.topMargin: root.titleBar ? 3 : 14
+            Layout.topMargin: KodosiTheme.drawsTitleBar ? 3 : 14
             spacing: 2
 
             KKey {
@@ -188,7 +164,7 @@ Item {
                 glyph: "search"
                 Accessible.name: qsTr("Go to…")
                 tip: Models.Shortcuts.hints.goTo ? qsTr("Go to… (%1)").arg(Models.Shortcuts.hints.goTo) : qsTr("Go to…")
-                onClicked: root.paletteRequested()
+                onClicked: Ask.palette()
             }
             KIconButton {
                 glyph: "sidebar"
@@ -200,7 +176,7 @@ Item {
             Layout.fillWidth: true
             Layout.leftMargin: 12
             Layout.rightMargin: 12
-            Layout.topMargin: root.titleBar ? 10 : 14
+            Layout.topMargin: KodosiTheme.drawsTitleBar ? 10 : 14
             Layout.bottomMargin: 6
             spacing: 8
             visible: !root.dosi
@@ -247,7 +223,7 @@ Item {
                             Behavior on opacity { NumberAnimation { duration: KodosiTheme.motionHover } }
                         }
                     }
-                    onClicked: root.newTerminalRequested()
+                    onClicked: Ask.launcher("")
                 }
             }
             SegmentedPill {
@@ -278,11 +254,6 @@ Item {
             selection: root.selection
             accountReady: root.accountReady
             approvalSign: root.approvalSign
-            onProjectRequested: id => root.openProject(id)
-            onNewProjectRequested: root.newProjectRequested()
-            onDetailsRequested: id => root.detailsRequested(id)
-            onShareRequested: id => root.shareRequested(id)
-            onMachinesRequested: computer => root.machinesRequested(computer)
         }
         DosiRow {
             Layout.fillWidth: true
@@ -346,7 +317,7 @@ Item {
                             session: signInButton.approving ? root.approvalSign : null
                         }
                     }
-                    onClicked: Models.DesktopState.signInRequested()
+                    onClicked: Ask.signIn()
                 }
                 KKey {
                     id: account
@@ -377,12 +348,6 @@ Item {
                     Layout.fillWidth: root.accountReady
                     named: root.accountReady || !Models.Account.signedIn
                     selected: root.selection === "people" || root.selection === "settings"
-                    notesOffered: root.notesOffered
-                    onAboutRequested: root.aboutRequested()
-                    onNotesRequested: root.notesRequested()
-                    onMachinesRequested: root.machinesRequested("")
-                    onResumeRequested: root.resumeRequested()
-                    onStartRequested: root.newTerminalRequested()
                 }
             }
         }

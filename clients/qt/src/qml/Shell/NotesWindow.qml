@@ -7,9 +7,7 @@ import Kodosi.Models 1.0 as Models
 Window {
     id: root
 
-    readonly property bool offered: Models.Notes.open && Models.CanvasWeb.available
-    readonly property bool drawsTitleBar: Qt.platform.os === "windows"
-    signal newSessionRequested
+    readonly property bool offered: Models.Notes.offered
 
     function open(): void {
         if (!root.offered)
@@ -30,7 +28,7 @@ Window {
     }
 
     color: KodosiTheme.surface
-    flags: drawsTitleBar
+    flags: KodosiTheme.drawsTitleBar
         ? Qt.Window | Qt.ExpandedClientAreaHint | Qt.NoTitleBarBackgroundHint | Qt.CustomizeWindowHint
         : Qt.Window
     objectName: "window.notes"
@@ -53,18 +51,17 @@ Window {
         id: page
 
         anchors.fill: parent
-        anchors.topMargin: root.drawsTitleBar ? KodosiTheme.titleBarHeight : 0
+        anchors.topMargin: KodosiTheme.drawsTitleBar ? KodosiTheme.titleBarHeight : 0
         active: false
         focus: true
         sourceComponent: NotesPage {
             backgroundColor: root.color
             focus: ready
             up: root.visible
-            onNewSessionRequested: root.newSessionRequested()
         }
     }
     Item {
-        visible: root.drawsTitleBar
+        visible: KodosiTheme.drawsTitleBar
         anchors.left: parent.left
         anchors.right: parent.right
         height: KodosiTheme.titleBarHeight

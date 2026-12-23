@@ -36,11 +36,6 @@ Rectangle {
     signal selected()
     signal facePicked(string face)
     signal keysReturned()
-    signal canvasRequested(string section)
-    signal shareRequested()
-    signal inspectRequested()
-    signal findRequested()
-    signal closeRequested()
 
     topLeftRadius: KodosiTheme.radiusTile
     topRightRadius: KodosiTheme.radiusTile
@@ -190,7 +185,7 @@ Rectangle {
             tip: qsTr("Show the changes")
             onClicked: {
                 if (Models.SessionActions.showChanges(root.sessionId))
-                    root.canvasRequested("files");
+                    Models.AppState.openCanvas(root.sessionId, "files");
             }
         }
         Item {
@@ -297,7 +292,7 @@ Rectangle {
                     anchors.verticalCenter: parent.verticalCenter
                     session: root.session
                     look: root.look
-                    onPicked: section => root.canvasRequested(section)
+                    onPicked: section => Models.AppState.openCanvas(root.sessionId, section)
                 }
                 KIconButton {
                     anchors.verticalCenter: parent.verticalCenter
@@ -305,7 +300,7 @@ Rectangle {
                     size: 26
                     terminalLook: root.look
                     Accessible.name: qsTr("Canvas")
-                    onClicked: root.canvasRequested("")
+                    onClicked: Models.AppState.openCanvas(root.sessionId)
                 }
                 Rectangle {
                     anchors.verticalCenter: parent.verticalCenter
@@ -322,10 +317,6 @@ Rectangle {
                     projectEmbedded: root.projectEmbedded
                     zoomed: root.zoomed
                     resting: !root.pointed && !root.active
-                    onShareRequested: root.shareRequested()
-                    onInspectRequested: root.inspectRequested()
-                    onFindRequested: root.findRequested()
-                    onCloseRequested: root.closeRequested()
                 }
             }
         }

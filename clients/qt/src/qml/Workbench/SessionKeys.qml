@@ -22,10 +22,6 @@ Row {
     property bool resting: false
 
     signal widenRequested(bool wide)
-    signal shareRequested()
-    signal inspectRequested()
-    signal findRequested()
-    signal closeRequested()
 
     spacing: 0
     opacity: resting ? 0.6 : 1
@@ -53,9 +49,6 @@ Row {
             canvasWidens: root.canvasWidens
             canvasWide: root.canvasWide
             onWidenRequested: wide => root.widenRequested(wide)
-            onShareRequested: root.shareRequested()
-            onInspectRequested: root.inspectRequested()
-            onFindRequested: root.findRequested()
         }
     }
     KIconButton {
@@ -64,6 +57,6 @@ Row {
         terminalLook: root.look
         destructive: true
         Accessible.name: qsTr("Close session")
-        onClicked: root.closeRequested()
+        onClicked: Ask.close([root.sessionId])
     }
 }

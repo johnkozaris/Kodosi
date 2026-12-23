@@ -3,13 +3,14 @@ import QtQuick
 import QtQuick.Controls.Basic
 import Kodosi.Models 1.0 as Models
 
+/// Asks about sessions whose computer is away: they wait hidden until it is back, or close for good.
 KDialog {
     property var sessionIds: []
     property string host: ""
 
-    function ask(ids: var, hostName: string): void {
+    function ask(ids: var): void {
         sessionIds = ids;
-        host = hostName;
+        host = Models.Sessions.of(ids[0] ?? "").fields.hostLabel || "";
         open();
     }
 

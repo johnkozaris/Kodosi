@@ -35,7 +35,7 @@ Item {
             variant: KButton.Primary
             large: true
             text: Models.Account.signedIn ? qsTr("Approve this device") : qsTr("Sign in")
-            onClicked: Models.DesktopState.signInRequested()
+            onClicked: Ask.signIn()
         }
     }
     KScrollView {

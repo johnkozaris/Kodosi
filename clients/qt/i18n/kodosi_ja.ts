@@ -771,10 +771,6 @@
         <translation>セッション</translation>
     </message>
     <message>
-        <source>The link comes from a canvas. Open it only if you trust it.</source>
-        <translation>このリンクはキャンバスから来たものです。信頼できる場合にのみ開いてください。</translation>
-    </message>
-    <message>
         <source>Ask %1 about this</source>
         <translation>%1 に質問する</translation>
     </message>
@@ -2885,6 +2881,10 @@
         <source>Open</source>
         <translation>開く</translation>
     </message>
+    <message>
+        <source>The link comes from a canvas. Open it only if you trust it.</source>
+        <translation>このリンクはキャンバスから来たものです。信頼できる場合にのみ開いてください。</translation>
+    </message>
 </context>
 <context>
     <name>MachinesSheet</name>
@@ -3000,56 +3000,8 @@
 <context>
     <name>Main</name>
     <message>
-        <source>Kodosi was updated. Stop the kodosi host command, then restart Kodosi.</source>
-        <translation>Kodosi がアップデートされました。kodosi host コマンドを停止してから、Kodosi を再起動してください。</translation>
-    </message>
-    <message>
-        <source>Kodosi was updated. Restart it to use the new version.</source>
-        <translation>Kodosi がアップデートされました。新しいバージョンを使うには再起動してください。</translation>
-    </message>
-    <message>
-        <source>%1 asked to start fresh. Stop it unless you asked for it.</source>
-        <translation>%1 が新しく始めることを求めています。自分で求めたのでなければ、止めてください。</translation>
-    </message>
-    <message>
-        <source>%1 wants to use your account.</source>
-        <translation>%1 があなたのアカウントへのアクセスを求めています。</translation>
-    </message>
-    <message>
-        <source>%1 devices want to use your account.</source>
-        <translation>%1 台のデバイスがあなたのアカウントへのアクセスを求めています。</translation>
-    </message>
-    <message>
-        <source>This computer waits for approval from another of your devices.</source>
-        <translation>このコンピュータは、ほかのデバイスからの承認を待っています。</translation>
-    </message>
-    <message>
-        <source>This computer needs approval before it can share.</source>
-        <translation>このコンピュータで共有するには承認が必要です。</translation>
-    </message>
-    <message>
         <source>Kodosi</source>
         <translation>Kodosi</translation>
-    </message>
-    <message>
-        <source>Restart</source>
-        <translation>再起動</translation>
-    </message>
-    <message>
-        <source>Approve…</source>
-        <translation>承認…</translation>
-    </message>
-    <message>
-        <source>Review…</source>
-        <translation>確認…</translation>
-    </message>
-    <message>
-        <source>Show code</source>
-        <translation>コードを表示</translation>
-    </message>
-    <message>
-        <source>Open Settings</source>
-        <translation>設定を開く</translation>
     </message>
 </context>
 <context>
@@ -3079,6 +3031,57 @@
     <message>
         <source>Dismiss</source>
         <translation>閉じる</translation>
+    </message>
+</context>
+<context>
+    <name>Notices</name>
+    <message>
+        <source>Kodosi was updated. Stop the kodosi host command, then restart Kodosi.</source>
+        <translation>Kodosi がアップデートされました。kodosi host コマンドを停止してから、Kodosi を再起動してください。</translation>
+    </message>
+    <message>
+        <source>Kodosi was updated. Restart it to use the new version.</source>
+        <translation>Kodosi がアップデートされました。新しいバージョンを使うには再起動してください。</translation>
+    </message>
+    <message>
+        <source>%1 asked to start fresh. Stop it unless you asked for it.</source>
+        <translation>%1 が新しく始めることを求めています。自分で求めたのでなければ、止めてください。</translation>
+    </message>
+    <message>
+        <source>%1 wants to use your account.</source>
+        <translation>%1 があなたのアカウントへのアクセスを求めています。</translation>
+    </message>
+    <message>
+        <source>%1 devices want to use your account.</source>
+        <translation>%1 台のデバイスがあなたのアカウントへのアクセスを求めています。</translation>
+    </message>
+    <message>
+        <source>This computer waits for approval from another of your devices.</source>
+        <translation>このコンピュータは、ほかのデバイスからの承認を待っています。</translation>
+    </message>
+    <message>
+        <source>This computer needs approval before it can share.</source>
+        <translation>このコンピュータで共有するには承認が必要です。</translation>
+    </message>
+    <message>
+        <source>Restart</source>
+        <translation>再起動</translation>
+    </message>
+    <message>
+        <source>Review…</source>
+        <translation>確認…</translation>
+    </message>
+    <message>
+        <source>Approve…</source>
+        <translation>承認…</translation>
+    </message>
+    <message>
+        <source>Show code</source>
+        <translation>コードを表示</translation>
+    </message>
+    <message>
+        <source>Open Settings</source>
+        <translation>設定を開く</translation>
     </message>
 </context>
 <context>
@@ -5699,6 +5702,13 @@
     </message>
 </context>
 <context>
+    <name>kodosi::Links</name>
+    <message>
+        <source>Kodosi could not open the link.</source>
+        <translation>Kodosi はリンクを開けませんでした。</translation>
+    </message>
+</context>
+<context>
     <name>kodosi::ProjectsModel</name>
     <message>
         <source>Use a name of 1 to 128 UTF-8 bytes.</source>
@@ -5985,10 +5995,6 @@
     <message>
         <source>The terminal input queue is full, so Kodosi did not take the input.</source>
         <translation>ターミナルの入力キューがいっぱいのため、Kodosi は入力を受け付けませんでした。</translation>
-    </message>
-    <message>
-        <source>Kodosi could not open the link.</source>
-        <translation>Kodosi はリンクを開けませんでした。</translation>
     </message>
 </context>
 <context>

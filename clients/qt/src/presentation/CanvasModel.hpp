@@ -15,17 +15,17 @@
 
 namespace kodosi {
 class CommandSink;
+class Links;
 
 /// The canvas beside each session: what it shows, what is new on it, and the window that an agent works in.
 class CanvasModel final : public QObject {
     Q_OBJECT
     /// What to draw for each session, as the runtime names it: current, new, shelf, opening and emptyFiles.
     Q_PROPERTY(QVariantMap views MEMBER m_views NOTIFY changed FINAL)
-    Q_PROPERTY(QString controlledSession READ controlledSession NOTIFY desktopChanged FINAL)
     Q_PROPERTY(QVariantMap desktopWindows READ desktopWindows NOTIFY desktopChanged FINAL)
 
 public:
-    CanvasModel(CommandSink& commands, SessionCatalogModel& sessions,
+    CanvasModel(CommandSink& commands, SessionCatalogModel& sessions, Links& links,
         quint64 started = static_cast<quint64>(QDateTime::currentMSecsSinceEpoch()), QObject* parent = nullptr);
 
     Q_INVOKABLE void pick(const QString& sessionId, const QString& key);
@@ -64,7 +64,9 @@ public:
     Q_INVOKABLE [[nodiscard]] QString question(const QString& sessionId, const QString& key, const QString& words) const;
 
     [[nodiscard]] QVariantMap desktopWindows() const;
-    [[nodiscard]] QString controlledSession() const;
+    /// An agent works in a window of this computer.
+    [[nodiscard]] bool controlling() const { return !controlledSession().isEmpty(); }
+    void stopControl();
     Q_INVOKABLE void desktopIntent(const QString& sessionId, const QVariantMap& intent);
     void reset();
 
@@ -73,8 +75,6 @@ signals:
     void desktopChanged();
     void videoChosen(const QString& sessionId, const QString& section);
     void filesGiven(const QString& sessionId, const QString& chooser, const QStringList& keys);
-    void linkQuestionRequested(const QString& sessionId, const QUrl& link, const QString& target);
-    void linkRefused(const QString& sessionId, const QString& target, const QString& reason);
 
 private:
     struct Desktop {
@@ -99,6 +99,7 @@ private:
 
     CommandSink& m_commands;
     SessionCatalogModel& m_sessions;
+    Links& m_links;
     quint64 m_started = 0;
     QHash<QString, Canvas> m_canvases;
     QVariantMap m_views;
@@ -106,6 +107,7 @@ private:
     QHash<QString, int> m_watched;
 
     void observe();
+    [[nodiscard]] QString controlledSession() const;
     /// Whether the window that an agent worked in went.
     bool observeDesktop(const SessionCatalogModel::Session& session, Canvas& canvas);
     QJsonObject step(const QString& sessionId, const QJsonObject& action);

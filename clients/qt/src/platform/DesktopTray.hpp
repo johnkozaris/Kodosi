@@ -16,21 +16,20 @@ class DesktopSettings;
 class DesktopTray final : public QObject {
     Q_OBJECT
     Q_PROPERTY(bool available READ available CONSTANT FINAL)
-    Q_PROPERTY(bool notesOffered MEMBER m_notesOffered NOTIFY changed FINAL)
-    Q_PROPERTY(bool controlling MEMBER m_controlling NOTIFY changed FINAL)
 
 public:
     explicit DesktopTray(DesktopSettings& settings);
     ~DesktopTray() override;
 
     [[nodiscard]] bool available() const { return m_icon != nullptr; }
+    /// Says whether Notes can open, and whether an agent works in a window of this computer.
+    void offer(bool notes, bool stopControl);
 
 signals:
     void openRequested();
     void notesRequested();
     void stopControlRequested();
     void quitRequested();
-    void changed();
 
 private:
     DesktopSettings& m_settings;
@@ -38,8 +37,6 @@ private:
     std::unique_ptr<QSystemTrayIcon> m_icon;
     QAction* m_notes = nullptr;
     QAction* m_stopControl = nullptr;
-    bool m_controlling = false;
-    bool m_notesOffered = false;
 
     void follow();
 };

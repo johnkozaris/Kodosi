@@ -15,10 +15,9 @@ KSheet {
         return needle.length === 0 ? all : all.filter(item => item.title.toLowerCase().indexOf(needle) >= 0 || (item.detail || "").toLowerCase().indexOf(needle) >= 0)
     }
     property int index: 0
-    /// Says whether a command of Models.Shortcuts can run now.
-    required property var offers
+    required property Commands commands
     /// The commands listed under Actions, by their names in Models.Shortcuts.
-    readonly property var commands: [
+    readonly property var listed: [
         { action: "newTerminal", icon: "add", tint: KodosiTheme.tileOrange },
         { action: "quickTerminal", icon: "terminal", tint: KodosiTheme.tileOrange },
         { action: "resume", icon: "history", tint: KodosiTheme.tileAmber },
@@ -28,8 +27,6 @@ KSheet {
         { action: "friends", icon: "friends", tint: KodosiTheme.tileBlue },
         { action: "settings", icon: "settings", tint: KodosiTheme.tileGraphite }
     ]
-
-    signal commandRequested(string command)
 
     function terminals(): var {
         return Identity.sessions(Models.Sessions.ids).map(session => ({
@@ -48,7 +45,7 @@ KSheet {
         }))
     }
     function actions(): var {
-        return commands.filter(command => root.offers(command.action)).map(command => ({
+        return listed.filter(command => root.commands.can(command.action)).map(command => ({
             id: "action." + command.action, group: qsTr("Actions"), title: Models.Shortcuts.titles[command.action],
             kind: "action", key: command.action, icon: command.icon, tint: command.tint
         }))
@@ -62,14 +59,13 @@ KSheet {
             Models.SessionActions.activate(item.key)
             break
         case "project":
-            Models.DesktopState.activeView = Models.DesktopState.Projects
-            Models.Projects.open(item.key)
+            Models.Projects.show(item.key)
             break
         case "person":
             Models.DesktopState.activeView = Models.DesktopState.People
             break
         default:
-            root.commandRequested(item.key)
+            root.commands.run(item.key, 0)
         }
     }
     function move(offset: int): void {

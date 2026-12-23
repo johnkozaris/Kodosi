@@ -157,13 +157,6 @@ signals:
     void dismissedNotesChanged();
     void restored(const QStringList& sessionIds);
     void leftStage(const QString& sessionId);
-    /// Find in chat was asked for a session. The tile that shows it opens its find field.
-    void findRequested(const QString& sessionId);
-    void dosiFindRequested();
-    /// The person asked to sign in, or to go on with it. The window shows the sign-in sheet.
-    void signInRequested();
-    /// The person asked to quit. The window asks first when sessions would stop.
-    void quitRequested();
     void notesOnTopChanged();
 
 protected:

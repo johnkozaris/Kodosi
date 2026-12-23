@@ -9,6 +9,7 @@ set_source_files_properties(
     qml/Theme/Identity.qml
     qml/Theme/Mentions.qml
     qml/Dosi/Fold.qml
+    qml/Shell/Ask.qml
     qml/Controls/Place.qml
     qml/Controls/Tip.qml
     qml/Controls/Prose.qml

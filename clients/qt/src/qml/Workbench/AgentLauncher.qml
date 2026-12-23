@@ -37,7 +37,6 @@ ColumnLayout {
     readonly property string userId: Models.Account.userId
 
     signal closeRequested
-    signal resumeRequested
     signal started
 
     AgentChoice {
@@ -424,7 +423,10 @@ ColumnLayout {
             glyph: "history"
             size: 32
             Accessible.name: qsTr("Resume a conversation")
-            onClicked: root.resumeRequested()
+            onClicked: {
+                root.closeRequested()
+                Ask.history()
+            }
         }
     }
 }

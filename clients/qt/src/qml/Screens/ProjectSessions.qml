@@ -23,15 +23,11 @@ ColumnLayout {
         return Models.Sessions.ids.filter(id => !rest.includes(id))
     }
 
-    signal inspectSessionRequested(string sessionId)
-    signal shareSessionRequested(string sessionId)
-    signal newTerminalRequested(string projectId)
-
     function takeKeys(): void {
         projectStage.tile?.forceTerminalFocus();
     }
     function newTerminal(): void {
-        newTerminalRequested(Models.Projects.selectedProjectId);
+        Ask.launcher(Models.Projects.selectedProjectId);
     }
     function openTerminalMenu(sessionId: string, source: Item, position: point): void {
         terminalMenu.sessionId = sessionId;
@@ -240,14 +236,9 @@ ColumnLayout {
             canvasSession: root.terminalShown && root.presentation.showsCanvas === true ? tile?.session : null
             wide: root.presentation.canvasWide === true
             chosenWidth: root.presentation.canvasWidth || 0
-            onHideRequested: Models.AppState.closeCanvas(root.shownTerminal)
             onWideChosen: chosen => Models.Projects.setPresentation("canvasWide", chosen)
             onWidthChosen: chosen => Models.Projects.setPresentation("canvasWidth", chosen)
             onAsked: tile?.forceTerminalFocus()
-            onInspectSessionRequested: id => root.inspectSessionRequested(id)
-            onShareSessionRequested: id => root.shareSessionRequested(id)
-            onCloseRequested: tile?.requestClose()
-            onFindRequested: tile?.findInChat()
 
             Loader {
                 id: terminal
@@ -259,9 +250,6 @@ ColumnLayout {
                     joined: true
                     canvasOpen: projectStage.open
                     interactionEnabled: root.open && !Models.DesktopState.modalOpen && !projectStage.zoomed
-                    onInspectSessionRequested: id => root.inspectSessionRequested(id)
-                    onShareSessionRequested: id => root.shareSessionRequested(id)
-                    onCanvasRequested: section => Models.AppState.openCanvas(root.shownTerminal, section)
                     Component.onCompleted: Qt.callLater(offerKeys)
                 }
             }

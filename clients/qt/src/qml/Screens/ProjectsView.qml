@@ -11,10 +11,6 @@ Item {
     readonly property bool accountReady: Models.Account.ready
     readonly property bool selected: Models.Projects.selectedProjectId.length > 0
 
-    signal inspectSessionRequested(string sessionId)
-    signal shareSessionRequested(string sessionId)
-    signal newTerminalRequested(string projectId)
-
     function openCreate(): void {
         create.open();
     }
@@ -24,9 +20,6 @@ Item {
 
         anchors.fill: parent
         visible: root.accountReady && root.selected
-        onInspectSessionRequested: id => root.inspectSessionRequested(id)
-        onShareSessionRequested: id => root.shareSessionRequested(id)
-        onNewTerminalRequested: projectId => root.newTerminalRequested(projectId)
     }
     KPopover {
         id: create

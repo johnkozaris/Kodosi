@@ -20,7 +20,8 @@ struct Fixture {
     QTemporaryDir dir;
     test::Commands commands;
     kodosi::SessionCatalogModel sessions { commands };
-    kodosi::CanvasModel canvas { commands, sessions };
+    kodosi::Links links;
+    kodosi::CanvasModel canvas { commands, sessions, links };
     kodosi::DesktopStateModel desktop { std::make_unique<QSettings>(dir.filePath(u"ui.ini"_s), QSettings::IniFormat), sessions, canvas };
     kodosi::DesktopSettings settings { std::make_unique<QSettings>(dir.filePath(u"terminal.ini"_s), QSettings::IniFormat) };
     kodosi::Workspace workspace { commands, sessions, canvas, desktop, settings };

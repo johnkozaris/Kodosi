@@ -41,10 +41,6 @@ Item {
     property string terminalError: ""
     property bool connectingLong: false
 
-    signal inspectSessionRequested(string sessionId)
-    signal shareSessionRequested(string sessionId)
-    signal canvasRequested(string section)
-
     function bindTerminal(): void {
         terminalError = "";
         header.problem = "";
@@ -113,9 +109,6 @@ Item {
     function select(): void {
         Models.DesktopState.selectSession(sessionId);
     }
-    function requestClose(): void {
-        closeConfirmation.ask(root.sessionId, root.sessionName);
-    }
     function findInChat(): void {
         (chatView.item as SessionChatView)?.find();
     }
@@ -160,12 +153,13 @@ Item {
         target: Models.TerminalSurfaces
     }
     Connections {
-        function onFindRequested(sessionId: string) {
+        function onFind(sessionId: string) {
+            // A canvas that covers the session steps back first.
             if (sessionId === root.sessionId && root.shown)
-                root.findInChat();
+                Qt.callLater(root.findInChat);
         }
 
-        target: Models.DesktopState
+        target: Ask
     }
     HoverHandler { id: tileHover }
     Raised {
@@ -201,11 +195,6 @@ Item {
             onSelected: root.select()
             onFacePicked: face => root.pickFace(face)
             onKeysReturned: root.forceTerminalFocus()
-            onCanvasRequested: section => root.canvasRequested(section)
-            onShareRequested: root.shareSessionRequested(root.sessionId)
-            onInspectRequested: root.inspectSessionRequested(root.sessionId)
-            onFindRequested: root.findInChat()
-            onCloseRequested: root.requestClose()
         }
         Loader {
             Layout.fillWidth: true
@@ -231,7 +220,6 @@ Item {
 
                 anchors.fill: parent
                 asksBeforeClipboardRead: root.session.isOwner !== true
-                otherComputer: root.session.kind === "local" ? "" : (root.session.hostLabel || "")
                 settings: Models.DesktopSettings.terminal
                 dark: root.look.dark
 
@@ -247,8 +235,7 @@ Item {
                         clipboardRead.open()
                 }
                 onTerminalReadyChanged: if (!terminal.terminalReady) clipboardRead.close()
-                onLinkQuestionRequested: (link, target) => linkReview.ask(link, target)
-                onLinkRefused: (target, reason) => linkReview.refuse(target, reason)
+                onLinkActivated: link => Models.Links.follow(link, Identity.otherComputer(root.session))
                 onOperationError: message => header.problem = message || qsTr("Session action failed")
                 onPicturePasted: path => Models.SessionActions.pastePicture(root.sessionId, path)
                 onFilesPasted: paths => Models.SessionActions.pasteFiles(root.sessionId, paths)
@@ -270,11 +257,6 @@ Item {
 
                     onFocused: root.select()
                     onTerminalRequested: root.pickFace("terminal")
-                    onCanvasItemRequested: key => {
-                        Models.Canvas.reveal(root.sessionId, key)
-                        root.canvasRequested("")
-                    }
-                    onLinkActivated: link => linkReview.follow(link, terminal.otherComputer)
                 }
             }
             ShimmerText {
@@ -443,13 +425,5 @@ Item {
         sessionName: root.sessionName
 
         onAnswered: allowed => terminal.answerClipboardRead(allowed)
-    }
-    LinkDialog {
-        id: linkReview
-
-        onCopyRequested: target => terminal.copyText(target)
-    }
-    CloseSessionDialog {
-        id: closeConfirmation
     }
 }

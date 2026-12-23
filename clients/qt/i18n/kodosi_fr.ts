@@ -773,10 +773,6 @@
         <translation>Session</translation>
     </message>
     <message>
-        <source>The link comes from a canvas. Open it only if you trust it.</source>
-        <translation>Le lien provient d&apos;un canvas. Ouvrez-le seulement si vous lui faites confiance.</translation>
-    </message>
-    <message>
         <source>Ask %1 about this</source>
         <translation>Demander à %1 à ce sujet</translation>
     </message>
@@ -2900,6 +2896,10 @@
         <source>Open</source>
         <translation>Ouvrir</translation>
     </message>
+    <message>
+        <source>The link comes from a canvas. Open it only if you trust it.</source>
+        <translation>Le lien provient d&apos;un canvas. Ouvrez-le seulement si vous lui faites confiance.</translation>
+    </message>
 </context>
 <context>
     <name>MachinesSheet</name>
@@ -3015,56 +3015,8 @@
 <context>
     <name>Main</name>
     <message>
-        <source>Kodosi was updated. Stop the kodosi host command, then restart Kodosi.</source>
-        <translation>Kodosi a été mis à jour. Arrêtez la commande kodosi host, puis redémarrez Kodosi.</translation>
-    </message>
-    <message>
-        <source>Kodosi was updated. Restart it to use the new version.</source>
-        <translation>Kodosi a été mis à jour. Redémarrez-le pour utiliser la nouvelle version.</translation>
-    </message>
-    <message>
-        <source>%1 asked to start fresh. Stop it unless you asked for it.</source>
-        <translation>%1 a demandé à repartir de zéro. Arrêtez-le, sauf si vous l&apos;avez demandé vous-même.</translation>
-    </message>
-    <message>
-        <source>%1 wants to use your account.</source>
-        <translation>%1 veut utiliser votre compte.</translation>
-    </message>
-    <message>
-        <source>%1 devices want to use your account.</source>
-        <translation>%1 appareils veulent utiliser votre compte.</translation>
-    </message>
-    <message>
-        <source>This computer waits for approval from another of your devices.</source>
-        <translation>Cet ordinateur attend l&apos;approbation d&apos;un autre de vos appareils.</translation>
-    </message>
-    <message>
-        <source>This computer needs approval before it can share.</source>
-        <translation>Cet ordinateur doit être approuvé avant de pouvoir partager.</translation>
-    </message>
-    <message>
         <source>Kodosi</source>
         <translation>Kodosi</translation>
-    </message>
-    <message>
-        <source>Restart</source>
-        <translation>Redémarrer</translation>
-    </message>
-    <message>
-        <source>Approve…</source>
-        <translation>Approuver…</translation>
-    </message>
-    <message>
-        <source>Review…</source>
-        <translation>Examiner…</translation>
-    </message>
-    <message>
-        <source>Show code</source>
-        <translation>Afficher le code</translation>
-    </message>
-    <message>
-        <source>Open Settings</source>
-        <translation>Ouvrir les Réglages</translation>
     </message>
 </context>
 <context>
@@ -3094,6 +3046,57 @@
     <message>
         <source>Dismiss</source>
         <translation>Ignorer</translation>
+    </message>
+</context>
+<context>
+    <name>Notices</name>
+    <message>
+        <source>Kodosi was updated. Stop the kodosi host command, then restart Kodosi.</source>
+        <translation>Kodosi a été mis à jour. Arrêtez la commande kodosi host, puis redémarrez Kodosi.</translation>
+    </message>
+    <message>
+        <source>Kodosi was updated. Restart it to use the new version.</source>
+        <translation>Kodosi a été mis à jour. Redémarrez-le pour utiliser la nouvelle version.</translation>
+    </message>
+    <message>
+        <source>%1 asked to start fresh. Stop it unless you asked for it.</source>
+        <translation>%1 a demandé à repartir de zéro. Arrêtez-le, sauf si vous l&apos;avez demandé vous-même.</translation>
+    </message>
+    <message>
+        <source>%1 wants to use your account.</source>
+        <translation>%1 veut utiliser votre compte.</translation>
+    </message>
+    <message>
+        <source>%1 devices want to use your account.</source>
+        <translation>%1 appareils veulent utiliser votre compte.</translation>
+    </message>
+    <message>
+        <source>This computer waits for approval from another of your devices.</source>
+        <translation>Cet ordinateur attend l&apos;approbation d&apos;un autre de vos appareils.</translation>
+    </message>
+    <message>
+        <source>This computer needs approval before it can share.</source>
+        <translation>Cet ordinateur doit être approuvé avant de pouvoir partager.</translation>
+    </message>
+    <message>
+        <source>Restart</source>
+        <translation>Redémarrer</translation>
+    </message>
+    <message>
+        <source>Review…</source>
+        <translation>Examiner…</translation>
+    </message>
+    <message>
+        <source>Approve…</source>
+        <translation>Approuver…</translation>
+    </message>
+    <message>
+        <source>Show code</source>
+        <translation>Afficher le code</translation>
+    </message>
+    <message>
+        <source>Open Settings</source>
+        <translation>Ouvrir les Réglages</translation>
     </message>
 </context>
 <context>
@@ -5733,6 +5736,13 @@
     </message>
 </context>
 <context>
+    <name>kodosi::Links</name>
+    <message>
+        <source>Kodosi could not open the link.</source>
+        <translation>Kodosi n&apos;a pas pu ouvrir le lien.</translation>
+    </message>
+</context>
+<context>
     <name>kodosi::ProjectsModel</name>
     <message>
         <source>Use a name of 1 to 128 UTF-8 bytes.</source>
@@ -6019,10 +6029,6 @@
     <message>
         <source>The terminal input queue is full, so Kodosi did not take the input.</source>
         <translation>La file de saisie du terminal est pleine, Kodosi n&apos;a donc pas accepté la saisie.</translation>
-    </message>
-    <message>
-        <source>Kodosi could not open the link.</source>
-        <translation>Kodosi n&apos;a pas pu ouvrir le lien.</translation>
     </message>
 </context>
 <context>

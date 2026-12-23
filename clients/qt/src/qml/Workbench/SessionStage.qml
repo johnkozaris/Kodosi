@@ -15,9 +15,6 @@ Item {
     readonly property string countText: qsTr("%n sessions", "", count)
     readonly property string scrollHint: stage.contentHeight > stage.height ? qsTr("Scroll for more sessions") : ""
 
-    signal inspectSessionRequested(string sessionId)
-    signal shareSessionRequested(string sessionId)
-    signal resumeRequested()
     signal keysGiven()
 
     /// The selected session takes the keyboard, because the person picked it or because nothing else has it.
@@ -111,14 +108,9 @@ Item {
                         canvasSession: root.visible && Models.DesktopState.canvasSessionId === tile.sessionId ? tile.session : null
                         wide: Models.DesktopState.canvasWide
                         chosenWidth: Models.DesktopState.canvasWidth
-                        onHideRequested: Models.AppState.closeCanvas(tile.sessionId)
                         onWideChosen: chosen => Models.DesktopState.canvasWide = chosen
                         onWidthChosen: chosen => Models.DesktopState.canvasWidth = chosen
                         onAsked: tile.forceTerminalFocus()
-                        onInspectSessionRequested: sessionId => root.inspectSessionRequested(sessionId)
-                        onShareSessionRequested: sessionId => root.shareSessionRequested(sessionId)
-                        onCloseRequested: tile.requestClose()
-                        onFindRequested: tile.findInChat()
 
                         SessionTile {
                             id: tile
@@ -130,9 +122,6 @@ Item {
                             interactionEnabled: root.interactionEnabled && entry.modelData.shown && !pair.zoomed
                             accessibilitySuppressed: !entry.modelData.shown
                             zoomed: root.focusMode && active
-                            onInspectSessionRequested: sessionId => root.inspectSessionRequested(sessionId)
-                            onShareSessionRequested: sessionId => root.shareSessionRequested(sessionId)
-                            onCanvasRequested: section => Models.AppState.openCanvas(sessionId, section)
                             Component.onCompleted: root.offerKeys()
                         }
                         Connections {
@@ -160,6 +149,5 @@ Item {
 
         anchors.fill: stage
         visible: !stage.visible
-        onResumeRequested: root.resumeRequested()
     }
 }

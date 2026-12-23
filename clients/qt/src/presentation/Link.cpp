@@ -127,12 +127,21 @@ LinkDecision decideLink(const QString& value, const QString& otherComputer)
     };
 }
 
-LinkDecision followLink(const QString& value, const QString& otherComputer)
+void Links::follow(const QString& link, const QString& otherComputer, bool onCanvas)
 {
-    auto decision = decideLink(value, otherComputer);
-    if (decision.action == LinkDecision::Action::Open)
-        QDesktopServices::openUrl(decision.url);
-    return decision;
+    const auto decision = decideLink(link, otherComputer);
+    switch (decision.action) {
+    case LinkDecision::Action::Open:
+        if (!QDesktopServices::openUrl(decision.url))
+            emit failed(tr("Kodosi could not open the link."));
+        break;
+    case LinkDecision::Action::Ask:
+        emit asked(decision.url, decision.shown, onCanvas);
+        break;
+    case LinkDecision::Action::Refuse:
+        emit refused(decision.shown, decision.reason);
+        break;
+    }
 }
 
 }

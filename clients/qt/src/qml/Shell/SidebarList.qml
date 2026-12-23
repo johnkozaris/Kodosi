@@ -31,12 +31,6 @@ Flickable {
     property var collapsedFolders: ({})
     property var collapsedComputers: ({})
 
-    signal projectRequested(string id)
-    signal newProjectRequested
-    signal detailsRequested(string sessionId)
-    signal shareRequested(string sessionId)
-    signal machinesRequested(string computer)
-
     function landed(sessions: var, landing: var): var {
         if (!sessions.includes(landing.sessionId))
             return sessions
@@ -109,7 +103,7 @@ Flickable {
             unread: root.projectsUnread
             waitingSession: root.projectsWaitingSession
             onClicked: Models.DesktopState.projectsCollapsed = !Models.DesktopState.projectsCollapsed
-            onAddClicked: root.accountReady ? root.newProjectRequested() : Models.DesktopState.signInRequested()
+            onAddClicked: root.accountReady ? Ask.newProject() : Ask.signIn()
 
             Repeater {
                 model: root.projectsFolded ? root.projects.length : 0
@@ -157,7 +151,7 @@ Flickable {
                 Component.onCompleted: root.claimPill(project, selected)
                 Component.onDestruction: root.claimPill(project, false)
 
-                onClicked: root.projectRequested(entry.id)
+                onClicked: Models.Projects.show(entry.id)
                 T.ContextMenu.onRequested: position => {
                     projectMenu.projectId = project.entry.id || ""
                     projectMenu.popupFor(project, position)
@@ -219,7 +213,6 @@ Flickable {
                         folded: folder.computerFolded
                         sessions: folder.computerFolded ? root.computerSessions(folder.computer.id) : []
                         onClicked: root.collapsedComputers = root.toggled(root.collapsedComputers, folder.computer.id)
-                        onSettingsRequested: root.machinesRequested(machine.deviceId)
                         T.ContextMenu.onRequested: position => {
                             if (!computerHeader.machine)
                                 return
@@ -294,7 +287,7 @@ Flickable {
                                 destructive: true
                                 visible: folder.computer.away === true && folderHover.hovered
                                 Accessible.name: qsTr("Close sessions")
-                                onClicked: closeDialog.askOffline(folder.group.sessions || [], folder.computer.name || "")
+                                onClicked: Ask.close(folder.group.sessions || [])
                             }
                         }
                         HoverHandler { id: folderHover }
@@ -412,7 +405,6 @@ Flickable {
                                             root.renamingId = sessionId
                                     }
                                     onRenameEnded: root.renamingId = ""
-                                    onCloseRequested: closeDialog.ask(sessionId, session.name || "")
                                     T.ContextMenu.onRequested: position => {
                                         terminalMenu.sessionId = row.sessionId
                                         terminalMenu.popupFor(row, position)
@@ -496,7 +488,7 @@ Flickable {
 
         property string computer: ""
 
-        KMenuItem { text: qsTr("Machine settings"); iconName: "machines"; onTriggered: root.machinesRequested(machineMenu.computer) }
+        KMenuItem { text: qsTr("Machine settings"); iconName: "machines"; onTriggered: Ask.machines(machineMenu.computer) }
     }
     KMenu {
         id: projectMenu
@@ -525,16 +517,13 @@ Flickable {
             onTriggered: Models.SessionActions.markUnread(terminalMenu.sessionId, !unread)
         }
         KMenuItem { text: qsTr("Rename"); iconName: "edit"; enabled: terminalMenu.session.isOwner === true; onTriggered: root.renamingId = terminalMenu.sessionId }
-        KMenuItem { text: qsTr("Share…"); iconName: "share"; enabled: terminalMenu.session.isOwner === true; onTriggered: root.shareRequested(terminalMenu.sessionId) }
-        KMenuItem { text: qsTr("Details"); iconName: "info"; onTriggered: root.detailsRequested(terminalMenu.sessionId) }
+        KMenuItem { text: qsTr("Share…"); iconName: "share"; enabled: terminalMenu.session.isOwner === true; onTriggered: Ask.share(terminalMenu.sessionId) }
+        KMenuItem { text: qsTr("Details"); iconName: "info"; onTriggered: Ask.details(terminalMenu.sessionId) }
         KMenuSeparator {}
         KMenuItem { text: qsTr("Minimize"); iconName: "minimize"; enabled: Models.DesktopState.stagedSessionIds.indexOf(terminalMenu.sessionId) >= 0; onTriggered: Models.DesktopState.minimize(terminalMenu.sessionId) }
-        KMenuItem { text: qsTr("Close…"); iconName: "close"; destructive: true; enabled: terminalMenu.session.canClose === true; onTriggered: closeDialog.ask(terminalMenu.sessionId, terminalMenu.session.name || "") }
+        KMenuItem { text: qsTr("Close…"); iconName: "close"; destructive: true; enabled: terminalMenu.session.canClose === true; onTriggered: Ask.close([terminalMenu.sessionId]) }
     }
     BranchPopover {
         id: branchPopover
-    }
-    CloseSessionDialog {
-        id: closeDialog
     }
 }

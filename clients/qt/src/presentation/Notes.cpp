@@ -69,8 +69,9 @@ QJsonArray written(const QStringList& paths)
 
 }
 
-Notes::Notes(CommandSink& commands)
+Notes::Notes(CommandSink& commands, bool drawn)
     : m_commands(commands)
+    , m_drawn(drawn)
 {
     commands.hear("notes.frame"_L1, this, [this](const QJsonObject& event) { emit received(event["frame"_L1].toString()); });
     commands.hear("notes.state"_L1, this, [this](const QJsonObject& event) {

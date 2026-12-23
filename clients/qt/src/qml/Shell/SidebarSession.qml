@@ -28,7 +28,6 @@ KKey {
     readonly property bool signed: sign.form.length > 0
 
     signal renameEnded
-    signal closeRequested
 
     height: 38
     radius: KodosiTheme.radiusMd
@@ -177,7 +176,7 @@ KKey {
                 destructive: true
                 enabled: root.session.canClose === true
                 Accessible.name: qsTr("Close session")
-                onClicked: root.closeRequested()
+                onClicked: Ask.close([root.sessionId])
             }
         }
         Item {

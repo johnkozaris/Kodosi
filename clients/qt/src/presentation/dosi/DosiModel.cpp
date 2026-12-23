@@ -68,9 +68,9 @@ DosiModel::DosiModel(CommandSink& commands, SessionCatalogModel& sessions, Canva
     , m_desktop(desktop)
     , m_projects(projects)
     , m_actions(actions)
+    , m_status(unknownStatus())
     , m_instructions(commands, u"instructions"_s)
     , m_memory(commands, u"memory"_s)
-    , m_status(unknownStatus())
     , m_unsent(commands)
 {
     connect(&m_unsent, &UnsentWords::changed, this, &DosiModel::draftChanged);

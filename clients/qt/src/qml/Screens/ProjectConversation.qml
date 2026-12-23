@@ -165,7 +165,7 @@ Item {
                     targets: root.targets
                     terminal: Identity.session(modelData.terminalId || "")
                     onTerminalRequested: id => root.terminalRequested(id)
-                    onLinkActivated: link => linkReview.follow(link, "")
+                    onLinkActivated: link => Models.Links.follow(link)
                     onDeleteAsked: deleteMessage.ask(modelData.id)
                     onBlockAsked: (handle, name) => root.blockAsked(handle, name)
                     onReportAsked: (handle, name) => root.reportAsked(handle, name)
@@ -271,10 +271,5 @@ Item {
         message: qsTr("The messages up to now disappear from all your devices. Everyone else keeps them.")
         action: qsTr("Clear chat")
         onAccepted: Models.Projects.act({ type: "clearConversation" })
-    }
-    LinkDialog {
-        id: linkReview
-
-        onCopyRequested: target => Models.DesktopFiles.copyText(target)
     }
 }

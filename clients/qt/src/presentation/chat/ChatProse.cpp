@@ -1,5 +1,4 @@
 #include "presentation/chat/ChatProse.hpp"
-#include "presentation/Link.hpp"
 #include "runtime/RuntimeCall.hpp"
 
 #include <kodosi_runtime.h>
@@ -375,22 +374,6 @@ QVariantList ChatProse::said(const QString& text, const QJsonArray& names)
     close();
     m_said.insert(key, new QVariantList(parts), key.size() + runCost * runs.size());
     return parts;
-}
-
-QVariantMap ChatProse::follow(const QString& link, const QString& otherComputer)
-{
-    const auto decision = followLink(link, otherComputer);
-    switch (decision.action) {
-    case LinkDecision::Action::Open:
-        return { { u"action"_s, u"open"_s } };
-    case LinkDecision::Action::Ask:
-        return { { u"action"_s, u"ask"_s }, { u"url"_s, decision.url },
-            { u"shown"_s, decision.shown } };
-    case LinkDecision::Action::Refuse:
-        break;
-    }
-    return { { u"action"_s, u"refuse"_s }, { u"shown"_s, decision.shown },
-        { u"reason"_s, decision.reason } };
 }
 
 }

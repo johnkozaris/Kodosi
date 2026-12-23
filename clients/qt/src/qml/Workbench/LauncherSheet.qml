@@ -4,7 +4,6 @@ import QtQuick
 KSheet {
     id: root
 
-    signal resumeRequested
     signal started
 
     function openFor(projectId: string): void {
@@ -25,10 +24,6 @@ KSheet {
         onStarted: {
             root.close()
             root.started()
-        }
-        onResumeRequested: {
-            root.close()
-            root.resumeRequested()
         }
     }
 }

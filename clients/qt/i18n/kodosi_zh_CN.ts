@@ -771,10 +771,6 @@
         <translation>会话</translation>
     </message>
     <message>
-        <source>The link comes from a canvas. Open it only if you trust it.</source>
-        <translation>此链接来自画布。仅在你信任它时打开。</translation>
-    </message>
-    <message>
         <source>Ask %1 about this</source>
         <translation>就此询问 %1</translation>
     </message>
@@ -2885,6 +2881,10 @@
         <source>Open</source>
         <translation>打开</translation>
     </message>
+    <message>
+        <source>The link comes from a canvas. Open it only if you trust it.</source>
+        <translation>此链接来自画布。仅在你信任它时打开。</translation>
+    </message>
 </context>
 <context>
     <name>MachinesSheet</name>
@@ -3000,56 +3000,8 @@
 <context>
     <name>Main</name>
     <message>
-        <source>Kodosi was updated. Stop the kodosi host command, then restart Kodosi.</source>
-        <translation>Kodosi 已更新。请停止 kodosi host 命令，然后重启 Kodosi。</translation>
-    </message>
-    <message>
-        <source>Kodosi was updated. Restart it to use the new version.</source>
-        <translation>Kodosi 已更新。重启即可使用新版本。</translation>
-    </message>
-    <message>
-        <source>%1 asked to start fresh. Stop it unless you asked for it.</source>
-        <translation>%1 请求重新开始。除非是你自己请求的，否则请阻止它。</translation>
-    </message>
-    <message>
-        <source>%1 wants to use your account.</source>
-        <translation>%1 想使用你的账号。</translation>
-    </message>
-    <message>
-        <source>%1 devices want to use your account.</source>
-        <translation>有 %1 台设备想使用你的账号。</translation>
-    </message>
-    <message>
-        <source>This computer waits for approval from another of your devices.</source>
-        <translation>这台电脑正在等待你的另一台设备批准。</translation>
-    </message>
-    <message>
-        <source>This computer needs approval before it can share.</source>
-        <translation>这台电脑需要获得批准才能共享。</translation>
-    </message>
-    <message>
         <source>Kodosi</source>
         <translation>Kodosi</translation>
-    </message>
-    <message>
-        <source>Restart</source>
-        <translation>重启</translation>
-    </message>
-    <message>
-        <source>Approve…</source>
-        <translation>批准…</translation>
-    </message>
-    <message>
-        <source>Review…</source>
-        <translation>查看…</translation>
-    </message>
-    <message>
-        <source>Show code</source>
-        <translation>显示验证码</translation>
-    </message>
-    <message>
-        <source>Open Settings</source>
-        <translation>打开设置</translation>
     </message>
 </context>
 <context>
@@ -3079,6 +3031,57 @@
     <message>
         <source>Dismiss</source>
         <translation>关闭</translation>
+    </message>
+</context>
+<context>
+    <name>Notices</name>
+    <message>
+        <source>Kodosi was updated. Stop the kodosi host command, then restart Kodosi.</source>
+        <translation>Kodosi 已更新。请停止 kodosi host 命令，然后重启 Kodosi。</translation>
+    </message>
+    <message>
+        <source>Kodosi was updated. Restart it to use the new version.</source>
+        <translation>Kodosi 已更新。重启即可使用新版本。</translation>
+    </message>
+    <message>
+        <source>%1 asked to start fresh. Stop it unless you asked for it.</source>
+        <translation>%1 请求重新开始。除非是你自己请求的，否则请阻止它。</translation>
+    </message>
+    <message>
+        <source>%1 wants to use your account.</source>
+        <translation>%1 想使用你的账号。</translation>
+    </message>
+    <message>
+        <source>%1 devices want to use your account.</source>
+        <translation>有 %1 台设备想使用你的账号。</translation>
+    </message>
+    <message>
+        <source>This computer waits for approval from another of your devices.</source>
+        <translation>这台电脑正在等待你的另一台设备批准。</translation>
+    </message>
+    <message>
+        <source>This computer needs approval before it can share.</source>
+        <translation>这台电脑需要获得批准才能共享。</translation>
+    </message>
+    <message>
+        <source>Restart</source>
+        <translation>重启</translation>
+    </message>
+    <message>
+        <source>Review…</source>
+        <translation>查看…</translation>
+    </message>
+    <message>
+        <source>Approve…</source>
+        <translation>批准…</translation>
+    </message>
+    <message>
+        <source>Show code</source>
+        <translation>显示验证码</translation>
+    </message>
+    <message>
+        <source>Open Settings</source>
+        <translation>打开设置</translation>
     </message>
 </context>
 <context>
@@ -5699,6 +5702,13 @@
     </message>
 </context>
 <context>
+    <name>kodosi::Links</name>
+    <message>
+        <source>Kodosi could not open the link.</source>
+        <translation>Kodosi 无法打开链接。</translation>
+    </message>
+</context>
+<context>
     <name>kodosi::ProjectsModel</name>
     <message>
         <source>Use a name of 1 to 128 UTF-8 bytes.</source>
@@ -5985,10 +5995,6 @@
     <message>
         <source>The terminal input queue is full, so Kodosi did not take the input.</source>
         <translation>终端输入队列已满，Kodosi 未接收此输入。</translation>
-    </message>
-    <message>
-        <source>Kodosi could not open the link.</source>
-        <translation>Kodosi 无法打开链接。</translation>
     </message>
 </context>
 <context>

@@ -9,8 +9,6 @@ Item {
     /// The sessions are not here yet, and this computer is about to hear of them.
     readonly property bool pending: !Models.Sessions.listed && Models.Sessions.count === 0 && Models.Account.online
 
-    signal resumeRequested
-
     function focusLauncher(): bool {
         if (!launcher.visible)
             return false
@@ -39,6 +37,5 @@ Item {
         width: Math.min(560, parent.width - 48)
         visible: !root.pending
         centered: true
-        onResumeRequested: root.resumeRequested()
     }
 }

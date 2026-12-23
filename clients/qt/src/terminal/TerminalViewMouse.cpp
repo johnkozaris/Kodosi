@@ -1,10 +1,8 @@
 #include "terminal/TerminalView.hpp"
 
-#include "presentation/Link.hpp"
 #include "terminal/TerminalLink.hpp"
 
 #include <QCursor>
-#include <QDesktopServices>
 #include <QGuiApplication>
 #include <QHoverEvent>
 #include <QMouseEvent>
@@ -108,7 +106,7 @@ bool TerminalView::releaseMouse(const QMouseEvent& event)
         return false;
     if (const auto pressed = std::exchange(m_pressedLink, std::nullopt)) {
         if (const auto cell = cellAt(event.position()); cell && linkAt(*cell) == pressed)
-            openLink(*pressed);
+            emit linkActivated(*pressed);
         return true;
     }
     if (!m_selecting)
@@ -250,23 +248,6 @@ bool TerminalView::opensLinks(Qt::KeyboardModifiers modifiers) const
         modifiers.setFlag(Qt::ShiftModifier, false);
     }
     return m_canType && modifiers == Qt::ControlModifier;
-}
-
-void TerminalView::openLink(const QString& link)
-{
-    const auto decision = decideLink(link, m_otherComputer);
-    switch (decision.action) {
-    case LinkDecision::Action::Open:
-        if (!QDesktopServices::openUrl(decision.url))
-            emit operationError(tr("Kodosi could not open the link."));
-        break;
-    case LinkDecision::Action::Ask:
-        emit linkQuestionRequested(decision.url, decision.shown);
-        break;
-    case LinkDecision::Action::Refuse:
-        emit linkRefused(decision.shown, decision.reason);
-        break;
-    }
 }
 
 void TerminalView::updatePointer(Qt::KeyboardModifiers modifiers)

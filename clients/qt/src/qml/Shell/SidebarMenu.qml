@@ -12,16 +12,9 @@ KKey {
     property bool selected: false
     /// Shows the word Menu beside the picture. The key then takes the room of its word, or the room it is given.
     property bool named: false
-    property bool notesOffered: false
     property int size: 34
     property bool opensRight: false
     readonly property bool lit: hovered || menu.visible || selected
-
-    signal aboutRequested
-    signal notesRequested
-    signal machinesRequested
-    signal resumeRequested
-    signal startRequested
 
     function start(agent: string, account: string): void {
         menu.dismiss()
@@ -29,7 +22,7 @@ KKey {
         Models.DesktopSettings.lastComputer = ""
         Models.Launcher.chooseAgent(agent)
         Models.Launcher.choose("account", agent, account)
-        root.startRequested()
+        Ask.launcher("")
     }
 
     implicitWidth: named ? face.implicitWidth : size
@@ -111,14 +104,14 @@ KKey {
         KMenuItem {
             text: qsTr("Machines")
             iconName: "machines"
-            onTriggered: root.machinesRequested()
+            onTriggered: Ask.machines("")
         }
         KMenuItem {
-            visible: root.notesOffered
+            visible: Models.Notes.offered
             text: qsTr("Notes")
             iconName: "notes"
             hint: Models.Shortcuts.hints.notes
-            onTriggered: root.notesRequested()
+            onTriggered: Ask.notes()
         }
         UsageMenu {
             onStartRequested: (agent, account) => root.start(agent, account)
@@ -132,7 +125,7 @@ KKey {
         KMenuItem {
             text: qsTr("Resume a conversation")
             iconName: "history"
-            onTriggered: root.resumeRequested()
+            onTriggered: Ask.history()
         }
         KMenuSeparator {}
         KMenuItem {
@@ -144,7 +137,7 @@ KKey {
         KMenuItem {
             text: qsTr("About Kodosi")
             iconName: "about"
-            onTriggered: root.aboutRequested()
+            onTriggered: Ask.about()
         }
         KMenuSeparator {}
         KMenuItem {
@@ -156,7 +149,7 @@ KKey {
         KMenuItem {
             text: qsTr("Quit Kodosi")
             iconName: "power"
-            onTriggered: Models.DesktopState.quitRequested()
+            onTriggered: Ask.quit(false)
         }
     }
     SignOutDialog {

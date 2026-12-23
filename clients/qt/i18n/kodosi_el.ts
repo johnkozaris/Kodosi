@@ -773,10 +773,6 @@
         <translation>Συνεδρία</translation>
     </message>
     <message>
-        <source>The link comes from a canvas. Open it only if you trust it.</source>
-        <translation>Ο σύνδεσμος προέρχεται από ένα canvas. Ανοίξτε τον μόνο αν τον εμπιστεύεστε.</translation>
-    </message>
-    <message>
         <source>Ask %1 about this</source>
         <translation>Ρωτήστε το %1 γι&apos; αυτό</translation>
     </message>
@@ -2900,6 +2896,10 @@
         <source>Open</source>
         <translation>Άνοιγμα</translation>
     </message>
+    <message>
+        <source>The link comes from a canvas. Open it only if you trust it.</source>
+        <translation>Ο σύνδεσμος προέρχεται από ένα canvas. Ανοίξτε τον μόνο αν τον εμπιστεύεστε.</translation>
+    </message>
 </context>
 <context>
     <name>MachinesSheet</name>
@@ -3015,56 +3015,8 @@
 <context>
     <name>Main</name>
     <message>
-        <source>Kodosi was updated. Stop the kodosi host command, then restart Kodosi.</source>
-        <translation>Το Kodosi ενημερώθηκε. Σταματήστε την εντολή kodosi host και μετά κάντε επανεκκίνηση του Kodosi.</translation>
-    </message>
-    <message>
-        <source>Kodosi was updated. Restart it to use the new version.</source>
-        <translation>Το Kodosi ενημερώθηκε. Κάντε επανεκκίνηση για να χρησιμοποιήσετε τη νέα έκδοση.</translation>
-    </message>
-    <message>
-        <source>%1 asked to start fresh. Stop it unless you asked for it.</source>
-        <translation>Η συσκευή %1 ζήτησε νέα αρχή. Σταματήστε την, εκτός αν τη ζητήσατε εσείς.</translation>
-    </message>
-    <message>
-        <source>%1 wants to use your account.</source>
-        <translation>Η συσκευή %1 θέλει να χρησιμοποιήσει τον λογαριασμό σας.</translation>
-    </message>
-    <message>
-        <source>%1 devices want to use your account.</source>
-        <translation>%1 συσκευές θέλουν να χρησιμοποιήσουν τον λογαριασμό σας.</translation>
-    </message>
-    <message>
-        <source>This computer waits for approval from another of your devices.</source>
-        <translation>Αυτός ο υπολογιστής περιμένει έγκριση από άλλη συσκευή σας.</translation>
-    </message>
-    <message>
-        <source>This computer needs approval before it can share.</source>
-        <translation>Αυτός ο υπολογιστής χρειάζεται έγκριση πριν μπορέσει να μοιραστεί.</translation>
-    </message>
-    <message>
         <source>Kodosi</source>
         <translation>Kodosi</translation>
-    </message>
-    <message>
-        <source>Restart</source>
-        <translation>Επανεκκίνηση</translation>
-    </message>
-    <message>
-        <source>Approve…</source>
-        <translation>Έγκριση…</translation>
-    </message>
-    <message>
-        <source>Review…</source>
-        <translation>Έλεγχος…</translation>
-    </message>
-    <message>
-        <source>Show code</source>
-        <translation>Εμφάνιση κωδικού</translation>
-    </message>
-    <message>
-        <source>Open Settings</source>
-        <translation>Άνοιγμα Ρυθμίσεων</translation>
     </message>
 </context>
 <context>
@@ -3094,6 +3046,57 @@
     <message>
         <source>Dismiss</source>
         <translation>Κλείσιμο</translation>
+    </message>
+</context>
+<context>
+    <name>Notices</name>
+    <message>
+        <source>Kodosi was updated. Stop the kodosi host command, then restart Kodosi.</source>
+        <translation>Το Kodosi ενημερώθηκε. Σταματήστε την εντολή kodosi host και μετά κάντε επανεκκίνηση του Kodosi.</translation>
+    </message>
+    <message>
+        <source>Kodosi was updated. Restart it to use the new version.</source>
+        <translation>Το Kodosi ενημερώθηκε. Κάντε επανεκκίνηση για να χρησιμοποιήσετε τη νέα έκδοση.</translation>
+    </message>
+    <message>
+        <source>%1 asked to start fresh. Stop it unless you asked for it.</source>
+        <translation>Η συσκευή %1 ζήτησε νέα αρχή. Σταματήστε την, εκτός αν τη ζητήσατε εσείς.</translation>
+    </message>
+    <message>
+        <source>%1 wants to use your account.</source>
+        <translation>Η συσκευή %1 θέλει να χρησιμοποιήσει τον λογαριασμό σας.</translation>
+    </message>
+    <message>
+        <source>%1 devices want to use your account.</source>
+        <translation>%1 συσκευές θέλουν να χρησιμοποιήσουν τον λογαριασμό σας.</translation>
+    </message>
+    <message>
+        <source>This computer waits for approval from another of your devices.</source>
+        <translation>Αυτός ο υπολογιστής περιμένει έγκριση από άλλη συσκευή σας.</translation>
+    </message>
+    <message>
+        <source>This computer needs approval before it can share.</source>
+        <translation>Αυτός ο υπολογιστής χρειάζεται έγκριση πριν μπορέσει να μοιραστεί.</translation>
+    </message>
+    <message>
+        <source>Restart</source>
+        <translation>Επανεκκίνηση</translation>
+    </message>
+    <message>
+        <source>Review…</source>
+        <translation>Έλεγχος…</translation>
+    </message>
+    <message>
+        <source>Approve…</source>
+        <translation>Έγκριση…</translation>
+    </message>
+    <message>
+        <source>Show code</source>
+        <translation>Εμφάνιση κωδικού</translation>
+    </message>
+    <message>
+        <source>Open Settings</source>
+        <translation>Άνοιγμα Ρυθμίσεων</translation>
     </message>
 </context>
 <context>
@@ -5733,6 +5736,13 @@
     </message>
 </context>
 <context>
+    <name>kodosi::Links</name>
+    <message>
+        <source>Kodosi could not open the link.</source>
+        <translation>Το Kodosi δεν μπόρεσε να ανοίξει τον σύνδεσμο.</translation>
+    </message>
+</context>
+<context>
     <name>kodosi::ProjectsModel</name>
     <message>
         <source>Use a name of 1 to 128 UTF-8 bytes.</source>
@@ -6019,10 +6029,6 @@
     <message>
         <source>The terminal input queue is full, so Kodosi did not take the input.</source>
         <translation>Η ουρά εισόδου του τερματικού είναι γεμάτη, οπότε το Kodosi δεν δέχτηκε την είσοδο.</translation>
-    </message>
-    <message>
-        <source>Kodosi could not open the link.</source>
-        <translation>Το Kodosi δεν μπόρεσε να ανοίξει τον σύνδεσμο.</translation>
     </message>
 </context>
 <context>

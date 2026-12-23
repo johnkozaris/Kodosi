@@ -15,16 +15,8 @@ Item {
     required property bool accountReady
     required property string signInText
     required property var approvalSign
-    property bool titleBar: false
-    property bool notesOffered: false
 
-    signal newTerminalRequested
-    signal projectRequested(string id)
     signal accountRequested
-    signal resumeRequested
-    signal aboutRequested
-    signal notesRequested
-    signal machinesRequested
 
     component RailItem: KKey {
         id: item
@@ -55,7 +47,7 @@ Item {
 
         Column {
             Layout.alignment: Qt.AlignHCenter
-            Layout.topMargin: root.titleBar ? (KodosiTheme.titleBarHeight - 28) / 2 + 3 : 10
+            Layout.topMargin: KodosiTheme.drawsTitleBar ? (KodosiTheme.titleBarHeight - 28) / 2 + 3 : 10
             spacing: 10
 
             KIconButton {
@@ -91,7 +83,7 @@ Item {
                 contentItem: Item {
                     KIcon { anchors.centerIn: parent; size: 14; name: "add"; color: KodosiTheme.accentInk; opacity: railNewSpot.hidden ? 0 : 1 }
                 }
-                onClicked: root.newTerminalRequested()
+                onClicked: Ask.launcher("")
             }
         }
         Flickable {
@@ -143,7 +135,7 @@ Item {
                                 ring: KodosiTheme.ground
                             }
                         }
-                        onClicked: root.projectRequested(entry.id)
+                        onClicked: Models.Projects.show(entry.id)
                     }
                 }
                 Rectangle {
@@ -240,18 +232,12 @@ Item {
                         backing: KodosiTheme.ground
                     }
                 }
-                onClicked: root.accountReady ? root.accountRequested() : Models.DesktopState.signInRequested()
+                onClicked: root.accountReady ? root.accountRequested() : Ask.signIn()
             }
             SidebarMenu {
                 anchors.horizontalCenter: parent.horizontalCenter
                 opensRight: true
                 selected: root.selection === "people" || root.selection === "settings"
-                notesOffered: root.notesOffered
-                onAboutRequested: root.aboutRequested()
-                onNotesRequested: root.notesRequested()
-                onMachinesRequested: root.machinesRequested()
-                onResumeRequested: root.resumeRequested()
-                onStartRequested: root.newTerminalRequested()
             }
         }
     }

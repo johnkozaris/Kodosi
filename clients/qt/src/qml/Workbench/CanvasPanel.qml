@@ -40,10 +40,6 @@ Item {
     signal widen(bool wide)
     signal hide()
     signal asked()
-    signal inspectSessionRequested(string sessionId)
-    signal shareSessionRequested(string sessionId)
-    signal closeRequested()
-    signal findRequested()
 
     /// Asks about a file, with the words that someone selected in it.
     function ask(key: string): void {
@@ -75,24 +71,6 @@ Item {
     Accessible.role: Accessible.Pane
     Accessible.name: qsTr("Canvas of %1").arg(session.name || qsTr("Session"))
 
-    Connections {
-        function onLinkQuestionRequested(id: string, link: url, target: string) {
-            if (id === root.sessionId)
-                linkReview.ask(link, target);
-        }
-        function onLinkRefused(id: string, target: string, reason: string) {
-            if (id === root.sessionId)
-                linkReview.refuse(target, reason);
-        }
-
-        target: Models.Canvas
-    }
-    LinkDialog {
-        id: linkReview
-        trust: qsTr("The link comes from a canvas. Open it only if you trust it.")
-
-        onCopyRequested: target => Models.DesktopFiles.copyText(target)
-    }
     HoverHandler { id: hover }
     DropArea {
         anchors.fill: parent
@@ -197,10 +175,6 @@ Item {
                 canvasWidens: root.widens
                 canvasWide: root.wide
                 onWidenRequested: wide => root.widen(wide)
-                onShareRequested: root.shareSessionRequested(root.sessionId)
-                onInspectRequested: root.inspectSessionRequested(root.sessionId)
-                onFindRequested: root.findRequested()
-                onCloseRequested: root.closeRequested()
             }
         }
         Rectangle {

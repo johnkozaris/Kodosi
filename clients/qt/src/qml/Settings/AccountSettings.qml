@@ -66,7 +66,7 @@ ColumnLayout {
                     else if (root.waits)
                         Models.Account.retryConnection();
                     else
-                        Models.DesktopState.signInRequested();
+                        Ask.signIn();
                 }
             }
         }

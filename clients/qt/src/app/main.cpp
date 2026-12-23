@@ -18,6 +18,7 @@
 #include "presentation/ConversationHistoryModel.hpp"
 #include "presentation/DesktopSettings.hpp"
 #include "presentation/DesktopStateModel.hpp"
+#include "presentation/Link.hpp"
 #include "presentation/Notes.hpp"
 #include "presentation/ProviderFilesModel.hpp"
 #include "presentation/SessionCatalogModel.hpp"
@@ -160,17 +161,18 @@ int main(int argc, char* argv[])
     RuntimeBridge runtime(terminalSessions);
     ApplicationLifecycleModel lifecycle(runtime);
     SessionCatalogModel sessions(runtime);
-    CanvasModel canvas(runtime, sessions);
+    Links links;
+    CanvasModel canvas(runtime, sessions, links);
     CanvasFiles canvasFiles(runtime, sessions);
     DesktopStateModel desktop(settings(), sessions, canvas);
     Workspace workspace(runtime, sessions, canvas, desktop, desktopSettings);
     BrowserSettingsModel browserSettings(runtime);
     ScreenSharingModel screenSharing(runtime);
     CanvasDocuments documents(runtime, runtime, sessions);
-    Notes notes(runtime);
     SessionChats chats(runtime, documents, sessions);
     ChatProse prose;
     CanvasWeb canvasWeb(canvasFiles);
+    Notes notes(runtime, canvasWeb.available());
     ConversationHistoryModel history(runtime);
     ProviderFilesModel providerFiles(runtime);
     AgentLauncherModel launcher(runtime);
@@ -205,6 +207,9 @@ int main(int argc, char* argv[])
         });
     TerminalSurfaceController surfaces(terminalSessions, runtime, sessions);
     DesktopTray tray(desktopSettings);
+    const auto offerInTray = [&] { tray.offer(notes.offered(), canvas.controlling()); };
+    follow(notes, &Notes::notebookChanged, tray, offerInTray);
+    follow(canvas, &CanvasModel::desktopChanged, tray, offerInTray);
     installTerminalAccessibility();
 
     QObject::connect(&runtime, &RuntimeBridge::runningChanged, &app, [&](bool running) {
@@ -231,9 +236,12 @@ int main(int argc, char* argv[])
         launcher.lookAgain();
     });
     QObject::connect(&files, &DesktopFileIntegration::failed, &runtime, qOverload<const QString&>(&CommandSink::report));
+    QObject::connect(&links, &Links::failed, &runtime, qOverload<const QString&>(&CommandSink::report));
     QObject::connect(&files, &DesktopFileIntegration::filesPicked, &workspace, &Workspace::addFiles);
     QObject::connect(&files, &DesktopFileIntegration::dosiFilesPicked, &workspace.dosi(), &DosiModel::addPicked);
     QObject::connect(&files, &DesktopFileIntegration::noteFilesPicked, &notes, &Notes::read);
+    QObject::connect(&workspace.account(), &AccountModel::signInPageReady, &files, &DesktopFileIntegration::openWebUrl);
+    QObject::connect(&workspace.account(), &AccountModel::browserAnswered, &app, [&] { desktop.bringToFront(); });
     QObject::connect(&canvasFiles, &CanvasFiles::copyReady, &files, &DesktopFileIntegration::saveCopy);
     QObject::connect(&chats, &SessionChats::copyReady, &files, &DesktopFileIntegration::saveCopy);
     // Qt collects garbage in slices. An item that it creates between two slices can lose its properties, and stays empty.
@@ -245,7 +253,7 @@ int main(int argc, char* argv[])
     [&engine](auto&... models) { (qml::provide(engine, models), ...); }(workspace, workspace.account(),
         workspace.people(), workspace.devices(), workspace.projects(), workspace.dosi(), workspace.sessionActions(),
         workspace.sharing(), history, providerFiles, launcher, appearance, desktopSettings, desktop, sessions, tiling, files,
-        lifecycle, surfaces, tray, canvas, canvasFiles, documents, notes, canvasWeb, shortcuts, chats, prose, browserSettings,
+        lifecycle, surfaces, tray, links, canvas, canvasFiles, documents, notes, canvasWeb, shortcuts, chats, prose, browserSettings,
         screenSharing);
     auto* chatImages = new ChatImages(chats);
     engine.addImageProvider(u"canvas"_s, new CanvasImages(canvasFiles));
@@ -291,6 +299,7 @@ int main(int argc, char* argv[])
     QObject::connect(&sessionNotifications, &SessionNotifications::sessionRequested, &workspace.sessionActions(),
         &SessionActionsModel::openNotified);
     QObject::connect(&tray, &DesktopTray::openRequested, &app, [&] { desktop.bringToFront(); });
+    QObject::connect(&tray, &DesktopTray::stopControlRequested, &canvas, &CanvasModel::stopControl);
 #ifdef Q_OS_LINUX
     PackageUpdate update(executable);
     lifecycle.setUpdateCheck([executable] { return PackageUpdate::ready(executable); });

@@ -6,7 +6,6 @@
 #include "terminal/TerminalView.hpp"
 
 #include <QClipboard>
-#include <QDesktopServices>
 #include <QDir>
 #include <QFile>
 #include <QGuiApplication>
@@ -149,13 +148,6 @@ struct Terminal {
     }
 };
 
-class Urls final : public QObject {
-    Q_OBJECT
-public:
-    QList<QUrl> opened;
-public slots:
-    void open(const QUrl& url) { opened.append(url); }
-};
 }
 
 class TerminalKernelTest final : public QObject {
@@ -361,8 +353,7 @@ private slots:
         QCOMPARE(disguised.shown, script);
 #endif
         Terminal t;
-        Urls urls;
-        QDesktopServices::setUrlHandler(u"https"_s, &urls, "open");
+        QSignalSpy followed(&t.view, &kodosi::TerminalView::linkActivated);
         t.registry.receiveData({ .subscription = t.subscription, .sequence = 1,
             .bytes = "\r\x1b[2K\x1b]8;;https://example.com/not-visible\x1b\\link\x1b]8;;\x1b\\" });
         const auto cell = t.view.terminalCellSize() * t.view.viewportScale();
@@ -372,8 +363,7 @@ private slots:
             QCoreApplication::sendEvent(&t.view, &click);
         }
         QCoreApplication::processEvents();
-        QDesktopServices::unsetUrlHandler(u"https"_s);
-        QVERIFY(urls.opened.isEmpty());
+        QVERIFY(followed.isEmpty());
     }
 
     void aViewLetsGoOfASessionThatWasReplaced()

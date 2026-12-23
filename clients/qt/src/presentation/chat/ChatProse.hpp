@@ -70,7 +70,7 @@ private:
     QStringList m_opened;
 };
 
-/// The words of people, and where their links lead.
+/// The words of people.
 class ChatProse final : public QObject {
     Q_OBJECT
 
@@ -78,7 +78,6 @@ public:
     using QObject::QObject;
 
     Q_INVOKABLE [[nodiscard]] QVariantList said(const QString& text, const QJsonArray& names);
-    Q_INVOKABLE [[nodiscard]] static QVariantMap follow(const QString& link, const QString& otherComputer);
 
 private:
     QCache<QByteArray, QVariantList> m_said { 1 << 21 };

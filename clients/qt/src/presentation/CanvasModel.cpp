@@ -6,7 +6,6 @@
 
 #include <kodosi_runtime.h>
 
-#include <QDesktopServices>
 #include <QDir>
 #include <QJsonArray>
 #include <QSet>
@@ -51,10 +50,11 @@ QString answerOf(const auto& ask)
 }
 }
 
-CanvasModel::CanvasModel(CommandSink& commands, SessionCatalogModel& sessions, quint64 started, QObject* parent)
+CanvasModel::CanvasModel(CommandSink& commands, SessionCatalogModel& sessions, Links& links, quint64 started, QObject* parent)
     : QObject(parent)
     , m_commands(commands)
     , m_sessions(sessions)
+    , m_links(links)
     , m_started(started)
 {
     connect(&sessions, &SessionCatalogModel::received, this, &CanvasModel::observe);
@@ -333,19 +333,7 @@ QString CanvasModel::shownAt(const QString& sessionId, const QString& link) cons
 void CanvasModel::follow(const QString& sessionId, const QUrl& link)
 {
     const auto* session = m_sessions.session(sessionId);
-    const auto decision
-        = decideLink(link.toString(QUrl::FullyEncoded), session && !session->local() ? session->computer() : QString {});
-    switch (decision.action) {
-    case LinkDecision::Action::Open:
-        QDesktopServices::openUrl(decision.url);
-        return;
-    case LinkDecision::Action::Ask:
-        emit linkQuestionRequested(sessionId, decision.url, decision.shown);
-        return;
-    case LinkDecision::Action::Refuse:
-        emit linkRefused(sessionId, decision.shown, decision.reason);
-        return;
-    }
+    m_links.follow(link.toString(QUrl::FullyEncoded), session && !session->local() ? session->computer() : QString {}, true);
 }
 
 QString CanvasModel::question(const QString& sessionId, const QString& key, const QString& words) const
@@ -388,6 +376,12 @@ QString CanvasModel::controlledSession() const
             return id;
     }
     return {};
+}
+
+void CanvasModel::stopControl()
+{
+    if (const auto id = controlledSession(); !id.isEmpty())
+        askDesktop(id, { { u"do"_s, u"stop"_s }, { u"run"_s, m_canvases[id].desktop->state["run"_L1] } });
 }
 
 bool CanvasModel::observeDesktop(const SessionCatalogModel::Session& session, Canvas& canvas)

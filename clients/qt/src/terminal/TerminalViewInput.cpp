@@ -393,9 +393,4 @@ bool TerminalView::copySelection(QClipboard::Mode mode)
     return !text || !text->isEmpty();
 }
 
-void TerminalView::copyText(const QString& text)
-{
-    QGuiApplication::clipboard()->setText(text);
-}
-
 }

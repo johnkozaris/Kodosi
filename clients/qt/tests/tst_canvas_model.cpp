@@ -5,6 +5,7 @@
 #include "presentation/CanvasDocuments.hpp"
 #include "presentation/CanvasFiles.hpp"
 #include "presentation/CanvasModel.hpp"
+#include "presentation/Link.hpp"
 
 #include <kodosi_runtime.h>
 
@@ -63,7 +64,8 @@ public:
 struct Fixture {
     Commands commands;
     kodosi::SessionCatalogModel sessions { commands };
-    kodosi::CanvasModel canvas { commands, sessions };
+    kodosi::Links links;
+    kodosi::CanvasModel canvas { commands, sessions, links };
     kodosi::CanvasFiles files { commands, sessions };
     kodosi::CanvasDocuments documents { commands, commands, sessions };
 
@@ -195,11 +197,11 @@ private slots:
     {
         Fixture f;
         f.commands.list({ test::session(1, true, { { u"hostName"_s, u"studio"_s } }) });
-        QSignalSpy refused(&f.canvas, &kodosi::CanvasModel::linkRefused);
-        QSignalSpy asked(&f.canvas, &kodosi::CanvasModel::linkQuestionRequested);
+        QSignalSpy refused(&f.links, &kodosi::Links::refused);
+        QSignalSpy asked(&f.links, &kodosi::Links::asked);
         for (const auto& address : { u"http://localhost:3000/"_s, u"file:///home/ana/plan.md"_s }) {
             f.canvas.follow(test::id(1), QUrl(address));
-            QVERIFY(refused.takeFirst().at(2).toString().contains(u"studio"_s));
+            QVERIFY(refused.takeFirst().at(1).toString().contains(u"studio"_s));
         }
         f.canvas.follow(test::id(1), QUrl(u"vscode://file/home/ana/main.rs"_s));
         QCOMPARE(asked.size(), 1);

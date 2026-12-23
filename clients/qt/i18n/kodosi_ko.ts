@@ -771,10 +771,6 @@
         <translation>세션</translation>
     </message>
     <message>
-        <source>The link comes from a canvas. Open it only if you trust it.</source>
-        <translation>이 링크는 캔버스에서 왔어요. 믿을 수 있을 때만 여세요.</translation>
-    </message>
-    <message>
         <source>Ask %1 about this</source>
         <translation>%1에게 물어보기</translation>
     </message>
@@ -2885,6 +2881,10 @@
         <source>Open</source>
         <translation>열기</translation>
     </message>
+    <message>
+        <source>The link comes from a canvas. Open it only if you trust it.</source>
+        <translation>이 링크는 캔버스에서 왔어요. 믿을 수 있을 때만 여세요.</translation>
+    </message>
 </context>
 <context>
     <name>MachinesSheet</name>
@@ -3000,56 +3000,8 @@
 <context>
     <name>Main</name>
     <message>
-        <source>Kodosi was updated. Stop the kodosi host command, then restart Kodosi.</source>
-        <translation>Kodosi가 업데이트됐어요. kodosi host 명령을 멈춘 뒤 Kodosi를 다시 시작하세요.</translation>
-    </message>
-    <message>
-        <source>Kodosi was updated. Restart it to use the new version.</source>
-        <translation>Kodosi가 업데이트됐어요. 새 버전을 쓰려면 다시 시작하세요.</translation>
-    </message>
-    <message>
-        <source>%1 asked to start fresh. Stop it unless you asked for it.</source>
-        <translation>%1에서 새로 시작하려고 해요. 직접 요청한 게 아니라면 중지하세요.</translation>
-    </message>
-    <message>
-        <source>%1 wants to use your account.</source>
-        <translation>%1에서 내 계정에 접근하려고 해요.</translation>
-    </message>
-    <message>
-        <source>%1 devices want to use your account.</source>
-        <translation>기기 %1대가 내 계정에 접근하려고 해요.</translation>
-    </message>
-    <message>
-        <source>This computer waits for approval from another of your devices.</source>
-        <translation>이 컴퓨터는 다른 기기의 승인을 기다리고 있어요.</translation>
-    </message>
-    <message>
-        <source>This computer needs approval before it can share.</source>
-        <translation>이 컴퓨터는 공유하기 전에 승인이 필요해요.</translation>
-    </message>
-    <message>
         <source>Kodosi</source>
         <translation>Kodosi</translation>
-    </message>
-    <message>
-        <source>Restart</source>
-        <translation>다시 시작</translation>
-    </message>
-    <message>
-        <source>Approve…</source>
-        <translation>승인…</translation>
-    </message>
-    <message>
-        <source>Review…</source>
-        <translation>확인…</translation>
-    </message>
-    <message>
-        <source>Show code</source>
-        <translation>코드 보기</translation>
-    </message>
-    <message>
-        <source>Open Settings</source>
-        <translation>설정 열기</translation>
     </message>
 </context>
 <context>
@@ -3079,6 +3031,57 @@
     <message>
         <source>Dismiss</source>
         <translation>닫기</translation>
+    </message>
+</context>
+<context>
+    <name>Notices</name>
+    <message>
+        <source>Kodosi was updated. Stop the kodosi host command, then restart Kodosi.</source>
+        <translation>Kodosi가 업데이트됐어요. kodosi host 명령을 멈춘 뒤 Kodosi를 다시 시작하세요.</translation>
+    </message>
+    <message>
+        <source>Kodosi was updated. Restart it to use the new version.</source>
+        <translation>Kodosi가 업데이트됐어요. 새 버전을 쓰려면 다시 시작하세요.</translation>
+    </message>
+    <message>
+        <source>%1 asked to start fresh. Stop it unless you asked for it.</source>
+        <translation>%1에서 새로 시작하려고 해요. 직접 요청한 게 아니라면 중지하세요.</translation>
+    </message>
+    <message>
+        <source>%1 wants to use your account.</source>
+        <translation>%1에서 내 계정에 접근하려고 해요.</translation>
+    </message>
+    <message>
+        <source>%1 devices want to use your account.</source>
+        <translation>기기 %1대가 내 계정에 접근하려고 해요.</translation>
+    </message>
+    <message>
+        <source>This computer waits for approval from another of your devices.</source>
+        <translation>이 컴퓨터는 다른 기기의 승인을 기다리고 있어요.</translation>
+    </message>
+    <message>
+        <source>This computer needs approval before it can share.</source>
+        <translation>이 컴퓨터는 공유하기 전에 승인이 필요해요.</translation>
+    </message>
+    <message>
+        <source>Restart</source>
+        <translation>다시 시작</translation>
+    </message>
+    <message>
+        <source>Review…</source>
+        <translation>확인…</translation>
+    </message>
+    <message>
+        <source>Approve…</source>
+        <translation>승인…</translation>
+    </message>
+    <message>
+        <source>Show code</source>
+        <translation>코드 보기</translation>
+    </message>
+    <message>
+        <source>Open Settings</source>
+        <translation>설정 열기</translation>
     </message>
 </context>
 <context>
@@ -5699,6 +5702,13 @@
     </message>
 </context>
 <context>
+    <name>kodosi::Links</name>
+    <message>
+        <source>Kodosi could not open the link.</source>
+        <translation>Kodosi가 링크를 열지 못했어요.</translation>
+    </message>
+</context>
+<context>
     <name>kodosi::ProjectsModel</name>
     <message>
         <source>Use a name of 1 to 128 UTF-8 bytes.</source>
@@ -5985,10 +5995,6 @@
     <message>
         <source>The terminal input queue is full, so Kodosi did not take the input.</source>
         <translation>터미널 입력 대기열이 가득 차서 Kodosi가 입력을 받지 않았어요.</translation>
-    </message>
-    <message>
-        <source>Kodosi could not open the link.</source>
-        <translation>Kodosi가 링크를 열지 못했어요.</translation>
     </message>
 </context>
 <context>

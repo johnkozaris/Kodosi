@@ -22,9 +22,6 @@ KMenu {
     readonly property var launcher: agentChanges.launcher
 
     signal widenRequested(bool wide)
-    signal shareRequested()
-    signal inspectRequested()
-    signal findRequested()
 
     cascade: true
 
@@ -35,7 +32,7 @@ KMenu {
         iconName: "search"
         text: Models.Shortcuts.titles.findInChat
         hint: Models.Shortcuts.hints.findInChat
-        onTriggered: root.findRequested()
+        onTriggered: Ask.find(root.sessionId)
     }
     KMenuSeparator { visible: find.visible && !root.agentOnly }
     Caption {
@@ -122,13 +119,13 @@ KMenu {
         text: qsTr("Share…")
         iconName: "share"
         visible: !root.agentOnly && root.shareable
-        onTriggered: root.shareRequested()
+        onTriggered: Ask.share(root.sessionId)
     }
     KMenuItem {
         text: qsTr("Details")
         iconName: "info"
         visible: !root.agentOnly
-        onTriggered: root.inspectRequested()
+        onTriggered: Ask.details(root.sessionId)
     }
     KMenuItem {
         text: qsTr("Remove from project")

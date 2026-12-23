@@ -51,6 +51,11 @@ QtObject {
         return (session.connectedUsers || []).filter(user => user !== Models.Account.userId)
     }
 
+    /// The name of the computer that a session runs on, when it is not this one.
+    function otherComputer(session: var): string {
+        return session.kind === "local" ? "" : session.hostLabel || ""
+    }
+
     /// This computer has no connection, and the session runs on another one.
     function unreachable(session: var): bool {
         return session.kind === "remote" && !Models.Account.online && !session.noAccess

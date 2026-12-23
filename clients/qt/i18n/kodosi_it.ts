@@ -773,10 +773,6 @@
         <translation>Sessione</translation>
     </message>
     <message>
-        <source>The link comes from a canvas. Open it only if you trust it.</source>
-        <translation>Il link arriva da un canvas. Aprilo solo se ti fidi.</translation>
-    </message>
-    <message>
         <source>Ask %1 about this</source>
         <translation>Chiedi a %1</translation>
     </message>
@@ -2900,6 +2896,10 @@
         <source>Open</source>
         <translation>Apri</translation>
     </message>
+    <message>
+        <source>The link comes from a canvas. Open it only if you trust it.</source>
+        <translation>Il link arriva da un canvas. Aprilo solo se ti fidi.</translation>
+    </message>
 </context>
 <context>
     <name>MachinesSheet</name>
@@ -3015,56 +3015,8 @@
 <context>
     <name>Main</name>
     <message>
-        <source>Kodosi was updated. Stop the kodosi host command, then restart Kodosi.</source>
-        <translation>Kodosi è stato aggiornato. Ferma il comando kodosi host, poi riavvia Kodosi.</translation>
-    </message>
-    <message>
-        <source>Kodosi was updated. Restart it to use the new version.</source>
-        <translation>Kodosi è stato aggiornato. Riavvialo per usare la nuova versione.</translation>
-    </message>
-    <message>
-        <source>%1 asked to start fresh. Stop it unless you asked for it.</source>
-        <translation>%1 ha chiesto di ricominciare da zero. Fermalo, a meno che non l&apos;abbia chiesto tu.</translation>
-    </message>
-    <message>
-        <source>%1 wants to use your account.</source>
-        <translation>%1 vuole usare il tuo account.</translation>
-    </message>
-    <message>
-        <source>%1 devices want to use your account.</source>
-        <translation>%1 dispositivi vogliono usare il tuo account.</translation>
-    </message>
-    <message>
-        <source>This computer waits for approval from another of your devices.</source>
-        <translation>Questo computer attende l&apos;approvazione da un altro tuo dispositivo.</translation>
-    </message>
-    <message>
-        <source>This computer needs approval before it can share.</source>
-        <translation>Questo computer deve essere approvato prima di poter condividere.</translation>
-    </message>
-    <message>
         <source>Kodosi</source>
         <translation>Kodosi</translation>
-    </message>
-    <message>
-        <source>Restart</source>
-        <translation>Riavvia</translation>
-    </message>
-    <message>
-        <source>Approve…</source>
-        <translation>Approva…</translation>
-    </message>
-    <message>
-        <source>Review…</source>
-        <translation>Controlla…</translation>
-    </message>
-    <message>
-        <source>Show code</source>
-        <translation>Mostra codice</translation>
-    </message>
-    <message>
-        <source>Open Settings</source>
-        <translation>Apri Impostazioni</translation>
     </message>
 </context>
 <context>
@@ -3094,6 +3046,57 @@
     <message>
         <source>Dismiss</source>
         <translation>Chiudi</translation>
+    </message>
+</context>
+<context>
+    <name>Notices</name>
+    <message>
+        <source>Kodosi was updated. Stop the kodosi host command, then restart Kodosi.</source>
+        <translation>Kodosi è stato aggiornato. Ferma il comando kodosi host, poi riavvia Kodosi.</translation>
+    </message>
+    <message>
+        <source>Kodosi was updated. Restart it to use the new version.</source>
+        <translation>Kodosi è stato aggiornato. Riavvialo per usare la nuova versione.</translation>
+    </message>
+    <message>
+        <source>%1 asked to start fresh. Stop it unless you asked for it.</source>
+        <translation>%1 ha chiesto di ricominciare da zero. Fermalo, a meno che non l&apos;abbia chiesto tu.</translation>
+    </message>
+    <message>
+        <source>%1 wants to use your account.</source>
+        <translation>%1 vuole usare il tuo account.</translation>
+    </message>
+    <message>
+        <source>%1 devices want to use your account.</source>
+        <translation>%1 dispositivi vogliono usare il tuo account.</translation>
+    </message>
+    <message>
+        <source>This computer waits for approval from another of your devices.</source>
+        <translation>Questo computer attende l&apos;approvazione da un altro tuo dispositivo.</translation>
+    </message>
+    <message>
+        <source>This computer needs approval before it can share.</source>
+        <translation>Questo computer deve essere approvato prima di poter condividere.</translation>
+    </message>
+    <message>
+        <source>Restart</source>
+        <translation>Riavvia</translation>
+    </message>
+    <message>
+        <source>Review…</source>
+        <translation>Controlla…</translation>
+    </message>
+    <message>
+        <source>Approve…</source>
+        <translation>Approva…</translation>
+    </message>
+    <message>
+        <source>Show code</source>
+        <translation>Mostra codice</translation>
+    </message>
+    <message>
+        <source>Open Settings</source>
+        <translation>Apri Impostazioni</translation>
     </message>
 </context>
 <context>
@@ -5733,6 +5736,13 @@
     </message>
 </context>
 <context>
+    <name>kodosi::Links</name>
+    <message>
+        <source>Kodosi could not open the link.</source>
+        <translation>Kodosi non è riuscito ad aprire il link.</translation>
+    </message>
+</context>
+<context>
     <name>kodosi::ProjectsModel</name>
     <message>
         <source>Use a name of 1 to 128 UTF-8 bytes.</source>
@@ -6019,10 +6029,6 @@
     <message>
         <source>The terminal input queue is full, so Kodosi did not take the input.</source>
         <translation>La coda di input del terminale è piena, quindi Kodosi non ha accettato l&apos;input.</translation>
-    </message>
-    <message>
-        <source>Kodosi could not open the link.</source>
-        <translation>Kodosi non è riuscito ad aprire il link.</translation>
     </message>
 </context>
 <context>

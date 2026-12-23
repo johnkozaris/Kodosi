@@ -15,12 +15,16 @@ namespace kodosi {
 class Notes final : public QObject {
     Q_OBJECT
     Q_PROPERTY(bool open READ open NOTIFY notebookChanged FINAL)
+    /// The person can open the page of Notes on this computer.
+    Q_PROPERTY(bool offered READ offered NOTIFY notebookChanged FINAL)
     Q_PROPERTY(qulonglong notebook READ notebook NOTIFY notebookChanged FINAL)
 
 public:
-    explicit Notes(CommandSink& commands);
+    /// `drawn` says that this computer can show the page.
+    Notes(CommandSink& commands, bool drawn);
 
     [[nodiscard]] bool open() const { return m_notebook.has_value(); }
+    [[nodiscard]] bool offered() const { return m_drawn && open(); }
     [[nodiscard]] qulonglong notebook() const { return m_notebook.value_or(0); }
 
     Q_INVOKABLE void send(qulonglong notebook, const QString& frame);
@@ -40,6 +44,7 @@ private:
     void turn(std::optional<qulonglong> notebook);
 
     CommandSink& m_commands;
+    const bool m_drawn;
     std::optional<qulonglong> m_notebook;
 };
 

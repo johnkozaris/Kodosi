@@ -2,22 +2,15 @@ import Kodosi 1.0
 import QtQuick
 import Kodosi.Models 1.0 as Models
 
+/// Asks before a session closes.
 Question {
     property string sessionId: ""
     property string sessionName: ""
 
-    function ask(id: string, name: string): void {
-        const session = Models.Sessions.of(id).fields;
-        if (session.away) {
-            offline.ask([id], session.hostLabel || "");
-            return;
-        }
+    function ask(id: string): void {
         sessionId = id;
-        sessionName = name;
+        sessionName = Models.Sessions.of(id).fields.name || "";
         open();
-    }
-    function askOffline(ids: var, host: string): void {
-        offline.ask(ids, host);
     }
 
     destructive: true
@@ -25,8 +18,4 @@ Question {
     message: qsTr("Its programs stop.")
     action: qsTr("Close")
     onAccepted: Models.SessionActions.close(sessionId)
-
-    OfflineSessionDialog {
-        id: offline
-    }
 }

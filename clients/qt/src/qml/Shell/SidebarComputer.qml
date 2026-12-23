@@ -23,8 +23,6 @@ KKey {
     readonly property bool showActions: machine !== null
         && (hover.hovered || visualFocus || machineSettings.visualFocus || wakeMachine.visualFocus)
 
-    signal settingsRequested
-
     height: first ? 26 : 42
     padding: 0
     underlined: true
@@ -93,7 +91,7 @@ KKey {
                 size: 22
                 glyph: "settings"
                 Accessible.name: qsTr("Machine settings")
-                onClicked: root.settingsRequested()
+                onClicked: Ask.machines(root.machine.deviceId)
             }
         }
     }

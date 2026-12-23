@@ -160,7 +160,7 @@ KSheet {
             text: Models.Account.signedIn ? qsTr("Approve this device") : qsTr("Sign in")
             onClicked: {
                 root.close();
-                Models.DesktopState.signInRequested();
+                Ask.signIn();
             }
         }
         ColumnLayout {

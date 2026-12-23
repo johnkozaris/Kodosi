@@ -15,7 +15,6 @@
 #include <QSet>
 #include <QStringList>
 #include <QTimer>
-#include <QUrl>
 
 #include <cstdint>
 #include <deque>
@@ -36,7 +35,6 @@ class TerminalView : public QQuickItem {
     Q_PROPERTY(bool canType READ canType NOTIFY canTypeChanged FINAL)
     Q_PROPERTY(bool hasSelection READ hasSelection NOTIFY frameChanged FINAL)
     Q_PROPERTY(bool asksBeforeClipboardRead MEMBER m_asksBeforeClipboardRead NOTIFY asksBeforeClipboardReadChanged FINAL)
-    Q_PROPERTY(QString otherComputer MEMBER m_otherComputer NOTIFY otherComputerChanged FINAL)
 
 public:
     explicit TerminalView(QQuickItem* parent = nullptr);
@@ -65,7 +63,6 @@ public:
     Q_INVOKABLE void copySelectionToClipboard() { copySelection(QClipboard::Clipboard); }
     Q_INVOKABLE void pasteFromClipboard() { paste(QClipboard::Clipboard); }
     Q_INVOKABLE void answerClipboardRead(bool allowed);
-    Q_INVOKABLE void copyText(const QString& text);
 
     [[nodiscard]] QString accessibleText() const;
     [[nodiscard]] int accessibleCursorPosition() const;
@@ -79,7 +76,6 @@ signals:
     void terminalReadyChanged();
     void canTypeChanged();
     void asksBeforeClipboardReadChanged();
-    void otherComputerChanged();
     void frameChanged();
     void focused();
     void terminalError(const QString& message);
@@ -88,8 +84,7 @@ signals:
     void connectionCompleted(bool connected, std::int32_t result);
     void terminalClosed(const QString& reason);
     void clipboardReadRequested();
-    void linkQuestionRequested(const QUrl& link, const QString& target);
-    void linkRefused(const QString& target, const QString& reason);
+    void linkActivated(const QString& link);
     void picturePasted(const QString& path);
     void filesPasted(const QStringList& paths);
 
@@ -146,7 +141,6 @@ private:
     GhosttyTerminalKernel::Frame m_frame;
     bool m_canType = false;
     bool m_asksBeforeClipboardRead = true;
-    QString m_otherComputer;
 
     TerminalSettings m_settings;
     QFont m_font;
@@ -246,7 +240,6 @@ private:
     [[nodiscard]] int wheelRows(const QWheelEvent& event);
     [[nodiscard]] std::optional<QString> linkAt(const QPoint& cell) const;
     [[nodiscard]] bool opensLinks(Qt::KeyboardModifiers modifiers) const;
-    void openLink(const QString& link);
     void updatePointer(Qt::KeyboardModifiers modifiers);
     void showTerminalPointer();
 };

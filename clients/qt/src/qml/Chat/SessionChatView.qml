@@ -8,8 +8,6 @@ FocusScope {
 
     signal focused
     signal terminalRequested
-    signal canvasItemRequested(string key)
-    signal linkActivated(string link)
 
     required property string sessionId
     required property bool shown
@@ -46,9 +44,13 @@ FocusScope {
         if (terminal.length > 0)
             Models.SessionActions.activate(terminal)
         else if (shown.length > 0)
-            root.canvasItemRequested(shown)
+            root.reveal(shown)
         else
-            root.linkActivated(link)
+            Models.Links.follow(link, Identity.otherComputer(root.session))
+    }
+    function reveal(file: string): void {
+        Models.Canvas.reveal(root.sessionId, file)
+        Models.AppState.openCanvas(root.sessionId)
     }
     function peer(terminal: string): var {
         return Mentions.peerTargets(root.chat.peers).find(target => target.id === terminal) || null
@@ -97,7 +99,7 @@ FocusScope {
             onLinkActivated: link => root.open(link)
             onFileRequested: key => {
                 if (root.shownFiles.includes(key))
-                    root.canvasItemRequested(key)
+                    root.reveal(key)
             }
             onPictureOpened: name => viewer.show(name)
             onFindEnded: dock.focusComposer()

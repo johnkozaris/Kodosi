@@ -10,7 +10,6 @@ EditorWebView {
     property bool attached: false
     final property bool ready: false
     final property double notebook: 0
-    signal newSessionRequested
     readonly property var targets: {
         const list = [];
         if (!root.up)
@@ -117,8 +116,11 @@ EditorWebView {
             Models.DesktopFiles.copyText(text);
         }
         function newSession(): void {
-            if (root.up && root.ready && root.notebook === Models.Notes.notebook)
-                root.newSessionRequested();
+            if (!root.up || !root.ready || root.notebook !== Models.Notes.notebook)
+                return;
+            Models.DesktopState.bringToFront();
+            if (!Models.DesktopState.modalOpen)
+                Ask.launcher("");
         }
         function send(request: string, target: string, text: string, now: bool, ink: string): void {
             const words = text.trim();

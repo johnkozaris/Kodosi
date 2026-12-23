@@ -20,6 +20,7 @@
 #include "presentation/DevicesModel.hpp"
 #include "presentation/dosi/DosiModel.hpp"
 #include "presentation/KeyedListModel.hpp"
+#include "presentation/Link.hpp"
 #include "presentation/Notes.hpp"
 #include "presentation/PeopleModel.hpp"
 #include "presentation/ProjectsModel.hpp"
@@ -74,6 +75,7 @@ KODOSI_PROVIDED(kodosi::DesktopFileIntegration, DesktopFiles)
 KODOSI_PROVIDED(kodosi::DesktopTray, Tray)
 KODOSI_PROVIDED(kodosi::ApplicationLifecycleModel, ApplicationLifecycle)
 KODOSI_PROVIDED(kodosi::TerminalSurfaceController, TerminalSurfaces)
+KODOSI_PROVIDED(kodosi::Links, Links)
 KODOSI_PROVIDED(kodosi::CanvasModel, Canvas)
 KODOSI_PROVIDED(kodosi::CanvasFiles, CanvasFiles)
 KODOSI_PROVIDED(kodosi::BrowserSettingsModel, BrowserSettings)

@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 
 import Kodosi 1.0
 import QtQuick
+import Kodosi.Models 1.0 as Models
 
 Item {
     id: root
@@ -32,14 +33,26 @@ Item {
     readonly property real inset: 16
     property real part: zoomed ? 1 : 0
 
-    signal hideRequested()
     signal wideChosen(bool wide)
     signal widthChosen(real width)
     signal asked()
-    signal inspectSessionRequested(string sessionId)
-    signal shareSessionRequested(string sessionId)
-    signal closeRequested()
-    signal findRequested()
+
+    /// Shows the session that the canvas covers.
+    function uncover(): void {
+        if (narrow)
+            Models.AppState.closeCanvas(canvasSessionId);
+        else
+            wideChosen(false);
+    }
+
+    Connections {
+        function onFind(sessionId: string): void {
+            if (sessionId === root.canvasSessionId && root.zoomed)
+                root.uncover();
+        }
+
+        target: Ask
+    }
 
     CanvasBody {
         anchors.fill: parent
@@ -72,22 +85,10 @@ Item {
             projectEmbedded: root.projectEmbedded
             zoomedSession: root.zoomedSession
             onWiden: wide => root.wideChosen(wide)
-            onHide: root.hideRequested()
+            onHide: Models.AppState.closeCanvas(modelData)
             onAsked: {
                 root.wideChosen(false);
                 root.asked();
-            }
-            onInspectSessionRequested: id => root.inspectSessionRequested(id)
-            onShareSessionRequested: id => root.shareSessionRequested(id)
-            onCloseRequested: root.closeRequested()
-            onFindRequested: {
-                if (root.zoomed) {
-                    if (root.narrow)
-                        root.hideRequested()
-                    else
-                        root.wideChosen(false)
-                }
-                root.findRequested()
             }
         }
     }
@@ -135,7 +136,7 @@ Item {
             Accessible.role: Accessible.Button
             Accessible.name: qsTr("Side by side")
             Accessible.description: qsTr("Shows the session beside its canvas")
-            onClicked: root.narrow ? root.hideRequested() : root.wideChosen(false)
+            onClicked: root.uncover()
         }
     }
     MouseArea {
