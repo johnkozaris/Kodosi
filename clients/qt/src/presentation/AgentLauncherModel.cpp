@@ -22,12 +22,6 @@ auto named(const QVariantList& entries, const QString& key, const QString& value
     return std::ranges::find_if(entries, [&](const QVariant& entry) { return field(entry, key) == value; });
 }
 
-/// The value as long as the list has an entry with this id.
-QString listed(const QString& value, const QVariantList& entries)
-{
-    return named(entries, u"id"_s, value) == entries.end() ? QString {} : value;
-}
-
 bool installed(const QVariant& info)
 {
     return info.toMap().value(u"installed"_s).toBool();
@@ -166,38 +160,31 @@ QVariantMap AgentLauncherModel::plans() const
     return plans;
 }
 
-// What the person saved, as far as the agent still offers it.
+// What starts next with an agent, as the person chose it, and what else they can choose. The engine drops what the
+// agent does not offer any more.
 QVariantMap AgentLauncherModel::plan(const QVariantMap& info) const
 {
     const auto agent = field(info, u"agent"_s);
     const auto picks = m_choice.value(u"picks"_s).toList();
     const auto picked = named(picks, u"agent"_s, agent);
-    const auto saved = picked == picks.end() ? QVariantMap() : picked->toMap();
+    const auto pick = picked == picks.end() ? QVariantMap() : picked->toMap();
     const auto accounts = info.value(u"accounts"_s).toList();
-    const auto chosen = named(accounts, u"name"_s, field(saved, u"account"_s));
-    const auto account = chosen == accounts.end() ? accounts.value(0) : *chosen;
-    const bool known = m_models.contains(agent);
-    const auto kept = [&](const QString& value, const QVariantList& offered) { return known ? listed(value, offered) : value; };
+    const auto account = named(accounts, u"name"_s, field(pick, u"account"_s));
     const auto offer = m_models.value(agent).toMap();
     const auto models = offer.value(u"models"_s).toList();
-    const auto modelId = kept(field(saved, u"model"_s), models);
+    const auto modelId = field(pick, u"model"_s);
     const auto model = named(models, u"id"_s, modelId);
-    const auto efforts = AgentLauncherModel::efforts(offer, modelId);
-    const auto effortId = kept(field(saved, u"effort"_s), efforts);
     const auto contexts = model == models.end() ? QVariantList() : model->toMap().value(u"contexts"_s).toList();
-    const auto contextId = kept(field(saved, u"context"_s), contexts);
-    const auto offered = [&](const QString& kind, const QString& all, const QString& usual) {
-        const auto value = field(saved, kind);
-        return info.value(all).toStringList().contains(value) ? value : field(info, usual);
-    };
-    const auto permissions = offered(u"permissions"_s, u"permissions"_s, u"defaultPermissions"_s);
-    const auto output = offered(u"output"_s, u"outputs"_s, u"defaultOutput"_s);
+    const auto effortId = field(pick, u"effort"_s);
+    const auto contextId = field(pick, u"context"_s);
+    const auto permissions = pick.value(u"permissions"_s, info.value(u"defaultPermissions"_s));
+    const auto output = pick.value(u"output"_s, info.value(u"defaultOutput"_s));
     const auto outputs = info.value(u"outputs"_s).toStringList();
-    const bool fast = info.value(u"fast"_s).toBool() && saved.value(u"fast"_s).toBool();
-    const bool chat = info.value(u"chat"_s).toBool() && saved.value(u"chat"_s, true).toBool();
+    const bool fast = pick.value(u"fast"_s).toBool();
+    const bool chat = info.value(u"chat"_s).toBool() && pick.value(u"chat"_s, true).toBool();
     QVariant start;
-    if (installed(info) && account.isValid()) {
-        QVariantMap starting { { u"agent"_s, agent }, { u"account"_s, field(account, u"name"_s) }, { u"model"_s, modelId },
+    if (installed(info)) {
+        QVariantMap starting { { u"agent"_s, agent }, { u"account"_s, nullable(field(pick, u"account"_s)) }, { u"model"_s, modelId },
             { u"effort"_s, effortId }, { u"context"_s, contextId }, { u"permissions"_s, permissions }, { u"fast"_s, fast } };
         if (info.value(u"chat"_s).toBool())
             starting.insert(u"chat"_s, chat);
@@ -205,8 +192,9 @@ QVariantMap AgentLauncherModel::plan(const QVariantMap& info) const
             starting.insert(u"output"_s, output);
         start = starting;
     }
-    return { { u"account"_s, account }, { u"modelId"_s, modelId }, { u"model"_s, model == models.end() ? QVariant() : *model },
-        { u"efforts"_s, efforts }, { u"effortId"_s, effortId }, { u"contexts"_s, contexts }, { u"contextId"_s, contextId },
+    return { { u"account"_s, account == accounts.end() ? QVariant() : *account }, { u"modelId"_s, modelId },
+        { u"model"_s, model == models.end() ? QVariant() : *model }, { u"efforts"_s, efforts(offer, modelId) },
+        { u"effortId"_s, effortId }, { u"contexts"_s, contexts }, { u"contextId"_s, contextId },
         { u"permissions"_s, permissions }, { u"output"_s, output },
         { u"outputs"_s, chat && info.value(u"ownChat"_s).toBool() ? QStringList() : outputs }, { u"fast"_s, fast },
         { u"chat"_s, chat }, { u"start"_s, start } };

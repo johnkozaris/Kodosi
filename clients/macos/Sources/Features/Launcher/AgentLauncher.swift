@@ -582,9 +582,9 @@ private extension AgentLauncher {
     }
 
     func modelKey(_ info: AgentInfo) -> some View {
-        let named = plan.model?.label ?? plan.modelId
+        let named = plan.model?.label ?? plan.pick?.model
         let title = named ?? String(localized: "Model")
-        let level = plan.efforts.firstIndex { $0.id == plan.effortId }
+        let level = plan.efforts.firstIndex { $0.id == plan.pick?.effort }
         let context = plan.context
         return LauncherKey(
             title: title,

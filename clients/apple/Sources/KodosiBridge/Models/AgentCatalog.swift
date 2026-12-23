@@ -262,6 +262,8 @@ public enum UsageLevel: String, Decodable, Comparable, Sendable {
     }
 }
 
+/// What starts next with an agent, as the person chose it on that computer, and what else they can choose. The engine
+/// keeps the choice and drops what the agent does not offer any more.
 @MainActor
 public struct LaunchPlan {
     public let info: AgentInfo?
@@ -273,7 +275,7 @@ public struct LaunchPlan {
     public init(launcher: LauncherState, agent: String? = nil) {
         let agent = agent ?? launcher.choice.agent
         info = launcher.agent(agent)
-        pick = agent.map(launcher.choice.pick)
+        pick = info.map { launcher.choice.pick($0.agent) }
         models = agent.flatMap { launcher.models[$0] }
         usage = launcher.usage
         loadingUsage = launcher.loadingUsage
@@ -281,7 +283,7 @@ public struct LaunchPlan {
 
     public func usage(of account: AgentAccount?) -> UsageLimit? {
         guard let info, let account else { return nil }
-        return usage[AccountUsage.key(info.agent, account.name)]?.headline(for: modelId)
+        return usage[AccountUsage.key(info.agent, account.name)]?.headline(for: pick?.model)
     }
 
     public func loadsUsage(of account: AgentAccount?) -> Bool {
@@ -290,58 +292,35 @@ public struct LaunchPlan {
     }
 
     public var account: AgentAccount? {
-        guard let info else { return nil }
-        return info.accounts.first { $0.name == pick?.account } ?? info.accounts.first
-    }
-
-    public var modelId: String? {
-        guard let saved = pick?.model else { return nil }
-        guard let models else { return saved }
-        return models.models.contains { $0.id == saved } ? saved : nil
+        info?.accounts.first { $0.name == pick?.account }
     }
 
     public var model: AgentModel? {
-        models?.models.first { $0.id == modelId }
-    }
-
-    public var efforts: [AgentOption] {
-        models?.efforts(for: modelId) ?? []
-    }
-
-    public var effortId: String? {
-        guard let saved = pick?.effort else { return nil }
-        guard models != nil else { return saved }
-        return efforts.contains { $0.id == saved } ? saved : nil
-    }
-
-    public var contexts: [ModelContext] {
-        models?.contexts(for: modelId) ?? []
-    }
-
-    public var contextId: String? {
-        guard let saved = pick?.context else { return nil }
-        guard models != nil else { return saved }
-        return contexts.contains { $0.id == saved } ? saved : nil
-    }
-
-    public var context: ModelContext? {
-        contexts.first { $0.id == contextId }
+        models?.models.first { $0.id == pick?.model }
     }
 
     public var listsModels: Bool {
-        models == nil || !(models?.models.isEmpty ?? true)
+        models?.models.isEmpty != true
+    }
+
+    public var efforts: [AgentOption] {
+        models?.efforts(for: pick?.model) ?? []
+    }
+
+    public var contexts: [ModelContext] {
+        models?.contexts(for: pick?.model) ?? []
+    }
+
+    public var context: ModelContext? {
+        contexts.first { $0.id == pick?.context }
     }
 
     public var permissions: AgentPermissions {
-        guard let info else { return .ask }
-        guard let saved = pick?.permissions, info.permissions.contains(saved) else { return info.defaultPermissions }
-        return saved
+        pick?.permissions ?? info?.defaultPermissions ?? .ask
     }
 
     public var output: AgentOutput {
-        guard let info else { return .standard }
-        guard let saved = pick?.output, info.outputs.contains(saved) else { return info.defaultOutput }
-        return saved
+        pick?.output ?? info?.defaultOutput ?? .standard
     }
 
     public var outputs: [AgentOutput] {
@@ -350,7 +329,7 @@ public struct LaunchPlan {
     }
 
     public var fast: Bool {
-        pick?.fast == true && info?.fast == true
+        pick?.fast == true
     }
 
     public var chat: Bool {
@@ -361,21 +340,12 @@ public struct LaunchPlan {
         info?.installed == true && info?.chat == true && info?.ownChat == true
     }
 
-    public var shown: AgentPick? {
-        info.map {
-            AgentPick(
-                agent: $0.agent, account: account?.name, model: modelId, effort: effortId, context: contextId,
-                permissions: permissions, output: output, fast: fast, chat: chat,
-            )
-        }
-    }
-
-    /// What `session.create` takes of this choice. An empty word asks for the agent's own default.
+    /// What `session.create` takes of the choice that shows. An empty word asks for the agent's own default.
     public var start: JSONValue? {
-        guard let info, info.installed, let account else { return nil }
+        guard let info, info.installed, let pick else { return nil }
         return [
-            "agent": .string(info.agent), "account": .string(account.name), "model": .string(modelId ?? ""),
-            "effort": .string(effortId ?? ""), "context": .string(contextId ?? ""), "permissions": .string(permissions.rawValue),
+            "agent": .string(info.agent), "account": pick.account.map(JSONValue.string), "model": .string(pick.model ?? ""),
+            "effort": .string(pick.effort ?? ""), "context": .string(pick.context ?? ""), "permissions": .string(permissions.rawValue),
             "output": info.outputs.isEmpty ? nil : .string(output.rawValue), "fast": .bool(fast), "chat": info.chat ? .bool(chat) : nil,
         ]
     }

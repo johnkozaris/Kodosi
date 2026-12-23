@@ -72,8 +72,8 @@ struct AgentDefaults: View {
 
     private func model(_ plan: LaunchPlan) -> some View {
         let loading = launcher.loadingModels.contains(info.agent)
-        let title = plan.model?.label ?? plan.modelId ?? String(localized: "Default")
-        let level = plan.efforts.firstIndex { $0.id == plan.effortId }
+        let title = plan.model?.label ?? plan.pick?.model ?? String(localized: "Default")
+        let level = plan.efforts.firstIndex { $0.id == plan.pick?.effort }
         let context = plan.context
         return ListRow(String(localized: "Model")) {
             ChoiceButton(
@@ -95,7 +95,7 @@ struct AgentDefaults: View {
     }
 
     private func choosePick(_ change: (inout AgentPick) -> Void) {
-        guard var pick = plan.shown else { return }
+        guard var pick = plan.pick else { return }
         change(&pick)
         launcher.choose(.pick(pick))
     }

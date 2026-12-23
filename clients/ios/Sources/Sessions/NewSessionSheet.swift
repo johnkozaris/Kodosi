@@ -333,14 +333,14 @@ private struct AgentRows: View {
     }
 
     private var modelRow: some View {
-        let ids: [String?] = [nil] + (plan.models?.models.map(\.id) ?? [plan.modelId].compactMap(\.self))
+        let ids: [String?] = [nil] + (plan.models?.models.map(\.id) ?? [plan.pick?.model].compactMap(\.self))
         let label = { (id: String?) in
             id.map { id in plan.models?.models.first { $0.id == id }?.label ?? id } ?? String(localized: "Default")
         }
         return ChoiceRow(
-            title: String(localized: "Model"), value: label(plan.modelId),
+            title: String(localized: "Model"), value: label(plan.pick?.model),
             loading: plan.models == nil && launcher.loadingModels.contains(agent.agent),
-            values: ids, selection: plan.modelId, label: label,
+            values: ids, selection: plan.pick?.model, label: label,
             choose: { model in draft.choose { $0.model = model } },
             actions: plan.models == nil ? [ChoiceAction(
                 id: "terminals.new.models", title: String(localized: "Load models"),
@@ -352,11 +352,11 @@ private struct AgentRows: View {
     }
 
     private var effortRow: some View {
-        let level = plan.efforts.firstIndex { $0.id == plan.effortId }
+        let level = plan.efforts.firstIndex { $0.id == plan.pick?.effort }
         let label = { (id: String?) in id.map { id in plan.efforts.first { $0.id == id }?.label ?? id } ?? String(localized: "Auto") }
         return ChoiceRow(
-            title: String(localized: "Effort"), value: label(plan.effortId), values: [nil] + plan.efforts.map(\.id),
-            selection: plan.effortId, label: label, choose: { effort in draft.choose { $0.effort = effort } },
+            title: String(localized: "Effort"), value: label(plan.pick?.effort), values: [nil] + plan.efforts.map(\.id),
+            selection: plan.pick?.effort, label: label, choose: { effort in draft.choose { $0.effort = effort } },
             leading: { IconTile(symbol: .gauge, tint: TileTint.amber, size: 28) },
             accessory: {
                 if let level {
@@ -372,7 +372,7 @@ private struct AgentRows: View {
         return ChoiceRow(
             title: String(localized: "Context window"),
             subtitle: plan.context?.costsMore == true ? String(localized: "Costs more with this model.") : nil,
-            value: label(plan.contextId), values: [nil] + plan.contexts.map(\.id), selection: plan.contextId, label: label,
+            value: label(plan.pick?.context), values: [nil] + plan.contexts.map(\.id), selection: plan.pick?.context, label: label,
             choose: { context in draft.choose { $0.context = context } },
             leading: { IconTile(symbol: .chip, tint: TileTint.blue, size: 28) },
         )

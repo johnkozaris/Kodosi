@@ -124,7 +124,7 @@ public final class NewSession: Identifiable {
     }
 
     public func choose(_ change: (inout AgentPick) -> Void) {
-        guard var pick = plan.shown else { return }
+        guard var pick = plan.pick else { return }
         change(&pick)
         choose(.pick(pick))
     }
