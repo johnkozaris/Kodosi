@@ -1,5 +1,4 @@
 pragma ComponentBehavior: Bound
-pragma Translator: "DeviceSettings"
 
 import Kodosi 1.0
 import QtQuick

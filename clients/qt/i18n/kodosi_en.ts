@@ -2,6 +2,16 @@
 <!DOCTYPE TS>
 <TS version="2.1" language="en_US" sourcelanguage="en">
 <context>
+    <name>AdblockKey</name>
+    <message numerus="yes">
+        <source>%n blocked</source>
+        <translation>
+            <numerusform>%n blocked</numerusform>
+            <numerusform>%n blocked</numerusform>
+        </translation>
+    </message>
+</context>
+<context>
     <name>BrowserSettings</name>
     <message numerus="yes">
         <source>For %n sites</source>
@@ -12,17 +22,17 @@
     </message>
 </context>
 <context>
-    <name>CanvasBrowser</name>
+    <name>ChangedFiles</name>
     <message numerus="yes">
-        <source>%n blocked</source>
+        <source>Filter %n files</source>
         <translation>
-            <numerusform>%n blocked</numerusform>
-            <numerusform>%n blocked</numerusform>
+            <numerusform>Filter %n file</numerusform>
+            <numerusform>Filter %n files</numerusform>
         </translation>
     </message>
 </context>
 <context>
-    <name>ChatDock</name>
+    <name>ChatActivity</name>
     <message numerus="yes">
         <source>%n helpers work</source>
         <translation>
@@ -88,13 +98,6 @@
 <context>
     <name>ChatWork</name>
     <message numerus="yes">
-        <source>Filter %n files</source>
-        <translation>
-            <numerusform>Filter %n file</numerusform>
-            <numerusform>Filter %n files</numerusform>
-        </translation>
-    </message>
-    <message numerus="yes">
         <source>%n failed</source>
         <translation>
             <numerusform>%n failed</numerusform>
@@ -113,13 +116,6 @@
         <translation>
             <numerusform>%n helper</numerusform>
             <numerusform>%n helpers</numerusform>
-        </translation>
-    </message>
-    <message numerus="yes">
-        <source>All %n steps</source>
-        <translation>
-            <numerusform>%n step</numerusform>
-            <numerusform>All %n steps</numerusform>
         </translation>
     </message>
 </context>
@@ -154,7 +150,17 @@
     </message>
 </context>
 <context>
-    <name>ProjectContent</name>
+    <name>ProjectConversation</name>
+    <message numerus="yes">
+        <source>%n new</source>
+        <translation>
+            <numerusform>%n new</numerusform>
+            <numerusform>%n new</numerusform>
+        </translation>
+    </message>
+</context>
+<context>
+    <name>ProjectHeader</name>
     <message numerus="yes">
         <source>%n people</source>
         <translation>
@@ -174,16 +180,6 @@
         <translation>
             <numerusform>%n new message</numerusform>
             <numerusform>%n new messages</numerusform>
-        </translation>
-    </message>
-</context>
-<context>
-    <name>ProjectConversation</name>
-    <message numerus="yes">
-        <source>%n new</source>
-        <translation>
-            <numerusform>%n new</numerusform>
-            <numerusform>%n new</numerusform>
         </translation>
     </message>
 </context>
@@ -211,6 +207,26 @@
         <translation>
             <numerusform>%n session</numerusform>
             <numerusform>%n sessions</numerusform>
+        </translation>
+    </message>
+</context>
+<context>
+    <name>TrailFold</name>
+    <message numerus="yes">
+        <source>All %n steps</source>
+        <translation>
+            <numerusform>%n step</numerusform>
+            <numerusform>All %n steps</numerusform>
+        </translation>
+    </message>
+</context>
+<context>
+    <name>TrailHeader</name>
+    <message numerus="yes">
+        <source>%n failed</source>
+        <translation>
+            <numerusform>%n failed</numerusform>
+            <numerusform>%n failed</numerusform>
         </translation>
     </message>
 </context>
