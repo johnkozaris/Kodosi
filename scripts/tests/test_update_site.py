@@ -101,7 +101,7 @@ def prepare_checkout(checkout: Path, *, keyring_bytes: bytes, browser_pub: bytes
     link_file = checkout / "libs/browser/crate/src/link.rs"
     link_file.parent.mkdir(parents=True, exist_ok=True)
     link_file.write_text(f"pub const VERSION: u32 = {browser_link};\n", encoding="utf-8")
-    engine_file = checkout / "runtime/src/canvas/engine.rs"
+    engine_file = checkout / "runtime/src/canvas/host/engine/install.rs"
     engine_file.parent.mkdir(parents=True, exist_ok=True)
     engine_file.write_text(
         f'const FEED_KEY: &str = "{base64.b64encode(browser_pub).decode("ascii")}";\n',

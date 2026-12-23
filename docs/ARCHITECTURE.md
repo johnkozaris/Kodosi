@@ -234,7 +234,7 @@ files, a shared browser and its host's screen. Dosi has one canvas per enabled c
 session has no terminal, is visible only to the owner's devices and appears with the Dosi
 conversation. The backend excludes it from sharing, projects and the session count.
 
-[One task](../runtime/src/canvas/task.rs) owns the files, the mark on the screen and the browser's
+[One task](../runtime/src/canvas/host/task.rs) owns the files, the mark on the screen and the browser's
 state. What takes longer, such as an agent's browser command, runs in the future of who asked, with
 the window that the task gave out for it.
 

@@ -29,7 +29,7 @@ APT_KEY = ROOT / "clients/qt/packaging/linux/kodosi-archive-keyring.pgp"
 WINDOWS_CERTIFICATE = ROOT / "clients/qt/packaging/windows/Kodosi.cer"
 MACOS_CONFIG = ROOT / "clients/macos/Config/Release.xcconfig"
 SPARKLE = "{http://www.andymatuschak.org/xml-namespaces/sparkle}"
-BROWSER_ENGINE = ROOT / "runtime/src/canvas/engine.rs"
+BROWSER_ENGINE = ROOT / "runtime/src/canvas/host/engine/install.rs"
 APP_INSTALLER_WORKER = Path(__file__).resolve().parent / "appinstaller-worker.js"
 
 _ED_P = (1 << 255) - 19
