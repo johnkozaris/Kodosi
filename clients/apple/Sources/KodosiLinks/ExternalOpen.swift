@@ -20,50 +20,29 @@
             (Bundle.main.object(forInfoDictionaryKey: "KodosiNonPublishableBuild") as? String) == "NO"
         }
 
-        /// LaunchServices inherits `$HOME` while Cocoa resolves Application Support from `pw_dir`,
-        /// so isolated runs must restore the real home before spawning external apps.
-        public static func open(
-            _ url: URL,
-            environment: [String: String] = ProcessInfo.processInfo.environment,
-            realHome: String = FileManager.default.homeDirectoryForCurrentUser.path(percentEncoded: false),
-        ) {
-            guard !openIfIsolated(url, environment: environment, realHome: realHome) else { return }
-            NSWorkspace.shared.open(url)
+        /// The environment for other apps while this copy keeps its data apart. LaunchServices inherits `$HOME`, Cocoa finds
+        /// Application Support by `pw_dir`, so they need the person's own home back.
+        private static var outside: [String: String]? {
+            sanitizedEnvironment(ProcessInfo.processInfo.environment,
+                                 realHome: FileManager.default.homeDirectoryForCurrentUser.path(percentEncoded: false),
+                                 publishableRelease: isPublishableRelease)
         }
 
-        public static func openIfIsolated(
-            _ url: URL,
-            environment: [String: String] = ProcessInfo.processInfo.environment,
-            realHome: String = FileManager.default.homeDirectoryForCurrentUser.path(percentEncoded: false),
-        ) -> Bool {
-            guard let clean = sanitizedEnvironment(
-                environment,
-                realHome: realHome,
-                publishableRelease: isPublishableRelease,
-            ) else {
-                return false
-            }
-            guard let target = targetArgument(for: url) else { return true }
-            DispatchQueue.global(qos: .userInitiated).async {
-                _ = runOpen(target, environment: clean)
+        public static func open(_ url: URL) {
+            if !openIfIsolated(url) { NSWorkspace.shared.open(url) }
+        }
+
+        public static func openIfIsolated(_ url: URL) -> Bool {
+            guard let outside else { return false }
+            if let target = targetArgument(for: url) {
+                DispatchQueue.global(qos: .userInitiated).async { _ = runOpen(target, environment: outside) }
             }
             return true
         }
 
-        public static func openSynchronously(
-            _ url: URL,
-            environment: [String: String] = ProcessInfo.processInfo.environment,
-            realHome: String = FileManager.default.homeDirectoryForCurrentUser.path(percentEncoded: false),
-        ) -> Bool {
-            guard let clean = sanitizedEnvironment(
-                environment,
-                realHome: realHome,
-                publishableRelease: isPublishableRelease,
-            ) else {
-                return NSWorkspace.shared.open(url)
-            }
-            guard let target = targetArgument(for: url) else { return false }
-            return runOpen(target, environment: clean)
+        public static func openSynchronously(_ url: URL) -> Bool {
+            guard let outside else { return NSWorkspace.shared.open(url) }
+            return targetArgument(for: url).map { runOpen($0, environment: outside) } ?? false
         }
 
         static func sanitizedEnvironment(

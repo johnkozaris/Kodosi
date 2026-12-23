@@ -236,7 +236,9 @@ final class CanvasFrame {
         scripts.addUserScript(WKUserScript(source: Self.watch, injectionTime: .atDocumentEnd, forMainFrameOnly: true, in: world))
         scripts.add(watcher, contentWorld: world, name: "selection")
         links.watch(scripts)
-        page = WebPage(configuration: configuration, navigationDecider: CanvasNavigation(links: links))
+        page = WebPage(configuration: configuration, navigationDecider: CanvasNavigation(links: links) {
+            $0.scheme == Self.scheme || $0.absoluteString == "about:blank" || $0.absoluteString == "about:srcdoc"
+        })
         watcher.seen = { [weak self] selection in
             if self?.selection != selection {
                 self?.selection = selection
@@ -412,14 +414,14 @@ struct CanvasSchemeHandler: URLSchemeHandler {
     }
 }
 
+/// A page of a canvas stays with its own content. Everything else goes through the question for links.
 struct CanvasNavigation: WebPage.NavigationDeciding {
     let links: CanvasLinks
+    let owns: (URL) -> Bool
 
     func decidePolicy(for action: WebPage.NavigationAction, preferences _: inout WebPage.NavigationPreferences) async -> WKNavigationActionPolicy {
         guard let url = action.request.url else { return .cancel }
-        if url.scheme == CanvasFrame.scheme || url.absoluteString == "about:blank" || url.absoluteString == "about:srcdoc" {
-            return action.shouldPerformDownload ? .cancel : .allow
-        }
+        if owns(url) { return action.shouldPerformDownload ? .cancel : .allow }
         links.follow(action)
         return .cancel
     }
