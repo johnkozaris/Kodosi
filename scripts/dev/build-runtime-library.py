@@ -11,15 +11,11 @@ import subprocess
 import sys
 from pathlib import Path
 
-from rust_programs import host_target, place
+from rust_programs import host_target, place, program as program_name
 
 
 def archive_name(target: str) -> str:
     return "kodosi_ffi_c.lib" if target.endswith("-windows-msvc") else "libkodosi_ffi_c.a"
-
-
-def program_name(target: str) -> str:
-    return "kodosi.exe" if target.endswith("-windows-msvc") else "kodosi"
 
 
 def build(
@@ -74,7 +70,7 @@ def build(
     if program:
         if len(programs) != 1:
             raise SystemExit("Cargo did not report one kodosi program")
-        copies.append((programs[0], bundle / program_name(target)))
+        copies.append((programs[0], bundle / program_name("kodosi", target)))
     for source, destination in copies:
         place(source, destination)
     return bundle

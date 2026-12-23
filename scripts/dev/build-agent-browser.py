@@ -14,32 +14,17 @@ import sys
 import tempfile
 from pathlib import Path
 
-from rust_programs import place, write_licenses
-from worktree import file_lock, shared_root
+from rust_programs import place, program, write_licenses
+from worktree import file_lock, git, pins, shared_root
 
 ROOT = Path(__file__).resolve().parents[2]
+PIN = ROOT / "third_party/AgentBrowser.lock"
 REPOSITORY = "https://github.com/vercel-labs/agent-browser.git"
 WORK = shared_root(ROOT) / ".tools/agent-browser"
 CALLER_SETTINGS = ("CFLAGS", "CXXFLAGS", "MACOSX_DEPLOYMENT_TARGET")
 
 
-def pin() -> dict[str, str]:
-    values = {}
-    for line in (ROOT / "third_party/AgentBrowser.lock").read_text(encoding="utf-8").splitlines():
-        name, _, value = line.partition("=")
-        values[name.strip()] = value.strip()
-    commit = values.get("commit", "")
-    if set(values) != {"version", "commit"} or len(commit) != 40 or not all(c in "0123456789abcdef" for c in commit):
-        raise SystemExit("AgentBrowser.lock names its version and the commit of that version")
-    return values
-
-
-def git(folder: Path, *arguments: str) -> str:
-    result = subprocess.run(["git", *arguments], cwd=folder, check=True, capture_output=True, text=True)
-    return result.stdout.strip()
-
-
-def source(commit: str, version: str) -> Path:
+def source(commit: str) -> Path:
     folder = WORK / commit
     if not (folder / "cli/Cargo.toml").is_file():
         WORK.mkdir(parents=True, exist_ok=True)
@@ -53,19 +38,16 @@ def source(commit: str, version: str) -> Path:
             shutil.rmtree(fetched, ignore_errors=True)
     if git(folder, "rev-parse", "HEAD") != commit or git(folder, "status", "--porcelain", "--untracked-files=no"):
         raise SystemExit(f"{folder} is not commit {commit}. Delete it and build again.")
-    manifest = (folder / "cli/Cargo.toml").read_text(encoding="utf-8")
-    if f'version = "{version}"' not in manifest:
-        raise SystemExit(f"Commit {commit} is not agent-browser {version}")
     return folder
 
 
 def build(folder: Path, target: str) -> Path:
     flags = f"--remap-path-prefix={Path.home()}=~"
-    name = "agent-browser.exe" if target.endswith("-windows-msvc") else "agent-browser"
+    name = program("agent-browser", target)
     rust = subprocess.run(["rustc", "--version", "--verbose"], cwd=ROOT, check=True, capture_output=True, text=True).stdout
     made_with = "\n".join([rust, flags, *(os.environ.get(name, "") for name in CALLER_SETTINGS)])
-    program = folder / "bin" / target / hashlib.sha256(made_with.encode()).hexdigest()[:16] / name
-    if not program.is_file():
+    built = folder / "bin" / target / hashlib.sha256(made_with.encode()).hexdigest()[:16] / name
+    if not built.is_file():
         environment = {
             **os.environ,
             "CARGO_ENCODED_RUSTFLAGS": flags,
@@ -78,21 +60,18 @@ def build(folder: Path, target: str) -> Path:
              "--manifest-path", str(folder / "cli/Cargo.toml"),
              "--target", target, "--target-dir", str(cargo_target)],
             cwd=ROOT, env=environment, check=True, stdout=sys.stderr)
-        program.parent.mkdir(parents=True, exist_ok=True)
-        part = program.with_name(f".{name}.part")
-        shutil.copy2(cargo_target / target / "release" / name, part)
-        os.replace(part, program)
+        place(cargo_target / target / "release" / name, built)
         shutil.rmtree(cargo_target, ignore_errors=True)
-    if str(Path.home()).encode() in program.read_bytes():
-        raise SystemExit(f"{program} names the home folder of the build")
-    return program
+    if str(Path.home()).encode() in built.read_bytes():
+        raise SystemExit(f"{built} names the home folder of the build")
+    return built
 
 
 def notices(folder: Path, target: str, output: Path) -> None:
     shutil.rmtree(output, ignore_errors=True)
     output.mkdir(parents=True)
     shutil.copyfile(folder / "LICENSE", output / "LICENSE")
-    shutil.copyfile(ROOT / "third_party/AgentBrowser.lock", output / "AgentBrowser.lock")
+    shutil.copyfile(PIN, output / PIN.name)
     write_licenses(folder / "cli/Cargo.toml", "agent-browser", target, "agent-browser", output / "rust")
 
 
@@ -102,12 +81,11 @@ def main() -> None:
     parser.add_argument("--output-dir", type=Path, required=True)
     parser.add_argument("--notices", type=Path)
     arguments = parser.parse_args()
-    pinned = pin()
     with file_lock(WORK / ".lock"):
-        folder = source(pinned["commit"], pinned["version"])
-        program = build(folder, arguments.target)
-    destination = arguments.output_dir / program.name
-    place(program, destination)
+        folder = source(pins(PIN)["commit"])
+        built = build(folder, arguments.target)
+    destination = arguments.output_dir / built.name
+    place(built, destination)
     if arguments.notices:
         notices(folder, arguments.target, arguments.notices)
     print(destination)

@@ -198,7 +198,7 @@ async fn serve_connection(
         return serve_video(stream, &runtime, pipe, cancel).await;
     }
     let Some(session) = hello.session_id else {
-        let pid = stream.peer_pid();
+        let pid = kodosi_os::ipc::peer_pid(&stream);
         let app = hello.client == ClientKind::App && desktop::belongs_to(folder, pid, "app").await;
         let caller = pid.and_then(kodosi_os::process::Identity::of);
         let origin = if app {
@@ -281,7 +281,7 @@ async fn serve_commands(
         ..Welcome::default()
     };
     write_json(&mut stream, &welcome).await?;
-    let (reader, mut writer) = stream.into_split();
+    let (reader, mut writer) = tokio::io::split(stream);
     let mut reader = FrameReader::new(reader);
     reader.maximum = crate::protocol::MAX_COMMAND_BYTES;
     loop {
@@ -345,7 +345,7 @@ async fn serve_video(
     )
     .await?;
     let crate::video::VideoWatch { mut shown, took } = watch;
-    let (reader, mut writer) = stream.into_split();
+    let (reader, mut writer) = tokio::io::split(stream);
     let mut reader = FrameReader::new(reader);
     loop {
         tokio::select! {
@@ -383,7 +383,7 @@ async fn serve_terminal(
     cancel: CancellationToken,
 ) -> Result<()> {
     const PENDING: usize = 32;
-    let (reader, mut writer) = stream.into_split();
+    let (reader, mut writer) = tokio::io::split(stream);
     let mut reader = FrameReader::new(reader);
     write_checkpoint(
         &mut writer,

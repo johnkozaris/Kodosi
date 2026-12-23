@@ -24,11 +24,11 @@ unsafe extern "C" {
     fn IOPSGetProvidingPowerSourceType(snapshot: CFTypeRef) -> CFStringRef;
 }
 
-pub(super) const fn sleeps_with_its_screen() -> bool {
+pub const fn sleeps_with_its_screen() -> bool {
     false
 }
 
-pub(super) fn on_battery() -> bool {
+pub fn on_battery() -> bool {
     let snapshot = unsafe { IOPSCopyPowerSourcesInfo() };
     if snapshot.is_null() {
         return false;
@@ -38,10 +38,10 @@ pub(super) fn on_battery() -> bool {
     !source.is_null() && unsafe { CFString::wrap_under_get_rule(source) } == BATTERY_POWER
 }
 
-pub(super) struct Awake(u32);
+pub struct Awake(u32);
 
 impl Awake {
-    pub(super) fn hold(reason: &str) -> io::Result<Self> {
+    pub fn hold(reason: &str) -> io::Result<Self> {
         let kind = CFString::from_static_string("PreventUserIdleSystemSleep");
         let name = CFString::new(reason);
         let mut assertion = 0;
@@ -69,11 +69,11 @@ impl Drop for Awake {
     }
 }
 
-pub(super) const fn can_sleep() -> io::Result<()> {
+pub const fn can_sleep() -> io::Result<()> {
     Ok(())
 }
 
-pub(super) fn sleep() -> io::Result<super::Sleep> {
+pub fn sleep() -> io::Result<super::Sleep> {
     let output = Command::new("/usr/bin/pmset").arg("sleepnow").output()?;
     if output.status.success() {
         Ok(super::Sleep::Starts)

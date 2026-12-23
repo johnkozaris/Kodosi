@@ -1,6 +1,8 @@
-use bytes::Bytes;
 use serde::{Deserialize, Serialize};
-use stream::{Decoder, Size, viewer};
+use stream::{
+    Size, Viewing,
+    viewer::{self, Receipt},
+};
 
 use super::{Pointer, State};
 
@@ -13,9 +15,8 @@ use super::{Pointer, State};
 pub(crate) enum ToWindow {
     Watch {
         size: Size,
-        decoders: Vec<Decoder>,
-        #[serde(default)]
-        anchors: bool,
+        #[serde(flatten)]
+        viewing: Viewing,
         #[serde(default)]
         opened: bool,
         #[serde(default)]
@@ -27,25 +28,14 @@ pub(crate) enum ToWindow {
         selection: u32,
         stream: Option<u32>,
     },
-    Ack {
-        frame: u32,
-    },
-    Detail {
-        tile: [u32; 2],
-    },
-    Keyframe,
     Size {
         size: Size,
     },
     Input {
         input: Input,
     },
-    Rate {
-        bitrate: u64,
-    },
-    Lost {
-        frame: u32,
-    },
+    #[serde(untagged)]
+    Receipt(Receipt),
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]
@@ -103,14 +93,17 @@ pub(crate) enum Act {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
-#[serde(untagged)]
-pub(crate) enum ToViewer {
-    State(Box<State>),
-    Motion { motion: Vec<Pointer> },
+pub(crate) struct Motion {
+    pub(crate) motion: Vec<Pointer>,
 }
 
-impl ToViewer {
-    pub(crate) fn encode(&self) -> Bytes {
-        viewer::json(self)
+impl State {
+    /// What was only said once must not get lost with a state that nobody read.
+    pub(crate) fn after(mut self, earlier: Self) -> Self {
+        self.copied = self.copied.or(earlier.copied);
+        for (tab, icon) in earlier.icons {
+            self.icons.entry(tab).or_insert(icon);
+        }
+        self
     }
 }

@@ -7,7 +7,7 @@ pub(super) fn end(tool: &mut ChatTool, item: &Value, done: bool) {
     }) = &mut tool.detail
     {
         *background = false;
-        if let Some(whole) = item.get("aggregatedOutput").and_then(Value::as_str) {
+        if let Some(whole) = item["aggregatedOutput"].as_str() {
             *output = ends_of(whole, MOST_OUTPUT);
         }
     }
@@ -38,7 +38,7 @@ pub(super) fn mcp_call(item: &Value) -> ToolDetail {
             MOST_OUTPUT,
         );
         mcp_text(text(&item["error"], "message")).clone_into(error);
-        *ms = item.get("durationMs").and_then(Value::as_u64);
+        *ms = item["durationMs"].as_u64();
     }
     detail
 }
@@ -135,19 +135,17 @@ pub(super) fn change(item: &Value, places: &Places) -> Option<ChatTool> {
     })
 }
 
-pub(super) fn plan(words: &str, done: bool) -> ChatBody {
+pub(super) fn plan(words: &str, done: bool) -> ChatTool {
     let state = if done {
         ToolState::Done
     } else {
         ToolState::Running
     };
-    ChatBody::Tool {
-        tool: Box::new(ChatTool {
-            detail: Some(ToolDetail::Plan {
-                text: start_of(words, MOST_TEXT).to_owned(),
-            }),
-            ..ChatTool::new("plan", ToolKind::Plan, state)
+    ChatTool {
+        detail: Some(ToolDetail::Plan {
+            text: start_of(words, MOST_TEXT).to_owned(),
         }),
+        ..ChatTool::new("plan", ToolKind::Plan, state)
     }
 }
 
@@ -211,10 +209,7 @@ fn for_person(block: &Value) -> bool {
 pub(crate) fn take_pictures(event: &mut Value, folder: &Path) {
     match event {
         Value::Object(fields) => {
-            let kind = fields
-                .get("type")
-                .and_then(Value::as_str)
-                .unwrap_or_default();
+            let kind = fields["type"].as_str().unwrap_or_default();
             if kind == "reasoning" {
                 return;
             }
@@ -242,7 +237,7 @@ pub(crate) fn take_pictures(event: &mut Value, folder: &Path) {
                     .map(|path| pictures::keep_file(path, folder))
                     .filter(|kept| !kept.name.is_empty())
                     .or_else(|| {
-                        let data = fields.get("result").and_then(Value::as_str)?;
+                        let data = fields["result"].as_str()?;
                         Some(pictures::keep_bytes(data, folder))
                     }),
                 "image" => fields

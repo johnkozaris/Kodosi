@@ -1,5 +1,5 @@
 use super::*;
-use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _, split};
 
 fn namespace() -> String {
     format!("test-{}-{}", std::process::id(), rand_suffix())
@@ -36,8 +36,8 @@ async fn serves_its_user_and_refuses_a_second_owner(endpoint: Endpoint) {
     let server = tokio::spawn(async move {
         for _ in 0..2 {
             let stream = listener.accept().await.unwrap();
-            assert_eq!(stream.peer_pid(), Some(std::process::id()));
-            let (mut reader, mut writer) = stream.into_split();
+            assert_eq!(peer_pid(&stream), Some(std::process::id()));
+            let (mut reader, mut writer) = split(stream);
             let mut byte = [0u8; 1];
             reader.read_exact(&mut byte).await.unwrap();
             writer.write_all(&[byte[0] + 1]).await.unwrap();
@@ -46,7 +46,7 @@ async fn serves_its_user_and_refuses_a_second_owner(endpoint: Endpoint) {
     });
     for value in [1u8, 7] {
         let mut client = connect(&endpoint).await.unwrap();
-        assert_eq!(client.peer_pid(), Some(std::process::id()));
+        assert_eq!(peer_pid(&client), Some(std::process::id()));
         client.write_all(&[value]).await.unwrap();
         let mut reply = [0u8; 1];
         client.read_exact(&mut reply).await.unwrap();

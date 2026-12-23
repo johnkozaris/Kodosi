@@ -106,12 +106,26 @@ types an agent's command into a shell, gives it a short note and the `kodosi` sk
 execution, permissions, settings, and conversations with the provider. Whatever Kodosi changes in an
 agent's own folders while it runs, it restores when it stops.
 
+What a computer knows about an agent stands in one description for each agent
+(`runtime/src/agents/host/known/`): how it is installed and updated, the words that start it in each
+mode and how to read them back, the lines that change it while it runs, its models, its plan, and how
+it gets the note. The launcher is the only part that asks the agents' programs and the shell. It
+keeps each answer until the answer is old or the program changed, and everybody who asks at the same
+time gets the same one. A new agent is one more description.
+
 The chat is a second view of a session. Each supported agent reports structured events through its
 native interface (a plugin, an extension, an app server, or the Agent Client Protocol), and
 messages, answers, and stops go back the same way. Kodosi never reads the terminal screen or types
 keystrokes for the chat, and keeps no copy of a conversation: when a chat links again, the agent's
 interface reads the agent's own record back. Pictures and files travel with messages and stay on the
 session's computer, and pictures lose their metadata before they leave a device.
+
+One task owns the chat of a session. The agent's link, the people who look at it, and the runtime
+hand it steps, which run in the order they arrive. An adapter for each agent only translates. A
+question holds what the agent hears for each answer, so it is answered once and closes with its
+conversation. A message waits in one queue until the agent has read it. If the agent leaves in
+between, the message returns to its sender as unconfirmed and does not go out again. The host knows
+what the viewers have, and derives each update from that and from the chat as it is.
 
 Each provider reads its own history and live events. The host turns both into an ordered view.
 Dialogue and step previews have separate limits. When previews fill their byte allowance,
@@ -272,7 +286,7 @@ Agents use the same host task through `kodosi doc`.
 
 ### Shared browser
 
-[The browser host](../libs/browser/) runs one offscreen Chromium instance per session
+[The browser host](../libs/browser/) runs one offscreen Chromium instance per profile
 using prebuilt CEF. A signed feed supplies the engine for the local protocol version.
 On macOS a local view composites the browser layer directly. On Linux and Windows it reads
 two BGRA buffers from an anonymous mapping. Only local views receive process and mapping
@@ -280,7 +294,9 @@ identifiers. Remote views and local views without a usable layer share one video
 
 The host and the browser talk over two private connections that a one-time token opens. One of
 them carries Chromium's DevTools, which run over a pipe inside the browser's process. There is no
-debugging port, because every program on the computer could use it.
+debugging port, because every program on the computer could use it. Every command goes out once and
+in order. The browser takes each at once, so one that leaves its commands waiting hangs, and the
+host ends it.
 
 The agent uses `agent-browser` to control its session's tabs. Private sessions share one
 profile and the computer's ad-blocker settings. Each shared session gets a disposable
@@ -291,6 +307,11 @@ profile with isolated ad-blocker state.
 The [`kodosi-screen` helper](../libs/screen/) captures the screen and receives viewer input
 from the host over pipes. It lives in `Contents/Helpers/` on macOS and beside `kodosi` on
 Linux and Windows. The host checks [screen access](PRODUCT.md#canvas) for each viewer.
+
+[One session](../libs/screen/crates/helper/src/session.rs) in the helper has the rules for every
+desktop: who may type, when a capture runs, what is copied, and what the host knows. macOS,
+Windows, Wayland and X11 answer the same few questions, such as where an input lands.
+Input is played once or not at all. What still waits when someone loses control is dropped.
 
 ### Native app tools
 
@@ -362,6 +383,16 @@ reference once, within eight seconds.
 The screen helper and browser engine use [the same encoders and flow control](../libs/stream/).
 A stream uses HEVC while every viewer can decode it in hardware and H.264 otherwise. The
 viewer's runtime orders frames. The native app decodes and displays them.
+
+One worker owns each screen, app window or browser window. Viewers, the helper process and the app
+hand it steps, and it takes one after the other. A viewer joins through a
+[pipe](../libs/stream/crates/stream/src/pipe.rs) that ends in a mailbox. There newer news replace
+older ones, so a slow viewer gets less and holds up nobody.
+
+One [flow](../libs/stream/crates/stream/src/flow.rs) per encoder follows which pictures each viewer
+has. From the receipts it derives what the next picture may refer to, who needs a key frame and
+every command to the encoder. The rate is what the network measured for the viewer in control, or
+else for the slowest one.
 
 When a viewer requests exact color, the sender tracks stationary areas separately from motion.
 On a Mac, Metal compares screen captures and leased browser surfaces during conversion.

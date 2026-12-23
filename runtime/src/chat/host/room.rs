@@ -19,7 +19,7 @@ use tokio_util::sync::DropGuard;
 
 use super::{
     ChatAnswer, ChatBody, ChatFrame, ChatPerson, ChatRequest, MOST_MESSAGE, MOST_QUEUED,
-    agent::{self, Agent, Route, Stop},
+    agent::{self, Agent, Route},
     mention::{Message, Peer, Peers},
     message::{Kept, has_files},
     pictures::Cache,
@@ -38,7 +38,6 @@ const STEPS: usize = 256;
 const SILENCE: Duration = Duration::from_secs(45);
 const TEXT_PACE: Duration = Duration::from_millis(66);
 const GRACE: Duration = Duration::from_secs(3);
-const MOST_DECISIONS: usize = 32;
 const MOST_TAKEN: usize = 64;
 const MOST_RETIRED_LINKS: usize = 16;
 
@@ -117,8 +116,6 @@ impl ChatHandle {
             told: Instant::now(),
             text_due: None,
             stop: None,
-            waits: HashMap::new(),
-            decisions: HashMap::new(),
             viewers: HashMap::new(),
             made: 0,
             taken: VecDeque::new(),
@@ -282,7 +279,7 @@ impl ChatHandle {
         let (waits, decision) = oneshot::channel();
         self.step(move |room| {
             if room.heard_from(&link).is_some() {
-                room.wait_for(ask, waits);
+                room.chat.asks.wait(&ask, waits);
             }
         })
         .await;
@@ -353,8 +350,6 @@ struct Room {
     text_due: Option<Instant>,
     /// The revision that the person saw who wants the turn to stop.
     stop: Option<u64>,
-    waits: HashMap<String, oneshot::Sender<Value>>,
-    decisions: HashMap<String, Value>,
     viewers: HashMap<u64, Viewer>,
     made: u64,
     taken: VecDeque<Taken>,
@@ -395,7 +390,7 @@ impl Room {
 
     fn know_peers(&mut self) {
         let shown = self.peers().into_iter().map(|peer| peer.shown).collect();
-        self.chat.set_peers(shown);
+        self.chat.peers = shown;
     }
 
     /// The other sessions with an agent.
@@ -416,7 +411,7 @@ impl Room {
     }
 
     fn linked_agent(&self) -> Option<&dyn Agent> {
-        self.agent.as_deref().filter(|agent| agent.is_linked())
+        self.agent.as_deref().filter(|_| self.chat.linked)
     }
 
     fn from_own_terminal(&self, process_session: Option<u32>) -> bool {
@@ -447,16 +442,16 @@ impl Room {
             return true;
         }
         link.batch = batch;
+        let destination = self.chat.destination().to_owned();
         for event in events {
-            let closed = self
-                .agent
-                .as_mut()
-                .map_or_default(|agent| agent.apply(&mut self.chat, event));
-            self.close(closed);
+            if let Some(agent) = &mut self.agent {
+                agent.apply(&mut self.chat, event);
+                self.chat.does(agent.does());
+            }
         }
-        if self.linked_agent().is_none() {
+        if !self.chat.linked {
             self.retire_link();
-        } else if self.chat.has_reset() {
+        } else if self.chat.destination() != destination {
             self.forget_commands();
         }
         true
@@ -477,13 +472,13 @@ impl Room {
             self.retire_link();
         }
         if let Some(other) = other {
-            self.chat.return_pending();
+            self.chat.return_messages();
             self.chat.reset();
             self.chat.set_commands([]);
             self.chat.set_settings([]);
             self.agent = Some(other);
         } else if let Some(agent) = &mut self.agent {
-            agent.relinked(&mut self.chat);
+            agent.relinked();
         }
         self.link = Some(Link {
             id: link,
@@ -507,11 +502,9 @@ impl Room {
     }
 
     fn lose(&mut self) {
-        let closed = self
-            .agent
-            .as_mut()
-            .map_or_default(|agent| agent.lost(&mut self.chat));
-        self.close(closed);
+        if let Some(agent) = &mut self.agent {
+            agent.lost(&mut self.chat);
+        }
     }
 
     fn retire_link(&mut self) {
@@ -527,26 +520,9 @@ impl Room {
     /// What was for the conversation before does not reach the next one.
     fn forget_commands(&mut self) {
         self.stop = None;
-        self.decisions.clear();
-        self.waits.clear();
+        self.chat.asks.forget_answers();
         if let Some(link) = &mut self.link {
             link.commands.clear();
-        }
-    }
-
-    fn close(&mut self, asks: Vec<String>) {
-        for ask in asks {
-            self.decisions.remove(&ask);
-            self.waits.remove(&ask);
-        }
-    }
-
-    fn wait_for(&mut self, ask: String, waits: oneshot::Sender<Value>) {
-        if self.chat.asks().iter().any(|open| open.id == ask) {
-            self.decisions.remove(&ask);
-            self.waits.insert(ask, waits);
-        } else if let Some(decision) = self.decisions.remove(&ask) {
-            drop(waits.send(decision));
         }
     }
 
@@ -564,19 +540,17 @@ impl Room {
     }
 
     fn change(&mut self, line: &str) -> bool {
-        let agent = self.agent.as_mut().filter(|agent| agent.is_linked());
-        let command = agent.and_then(|agent| agent.change(line));
-        self.command(command)
+        let agent = self.agent.as_mut().filter(|_| self.chat.linked);
+        let commands = agent.map_or_default(|agent| agent.change(line));
+        let changes = !commands.is_empty();
+        self.command(commands);
+        changes
     }
 
-    /// Has a command wait for the link.
-    fn command(&mut self, command: Option<Value>) -> bool {
-        match (command, &mut self.link) {
-            (Some(command), Some(link)) => {
-                link.commands.push(command);
-                true
-            }
-            _ => false,
+    /// Has commands wait for the link.
+    fn command(&mut self, commands: impl IntoIterator<Item = Value>) {
+        if let Some(link) = &mut self.link {
+            link.commands.extend(commands);
         }
     }
 
@@ -595,8 +569,8 @@ impl Room {
                 terminal,
             } if current(&destination) => self.hand_off(by, &terminal),
             ChatRequest::Unqueue { id } => {
-                if self.agent.as_ref().is_some_and(|agent| !agent.has(&id)) {
-                    self.chat.unqueue(&id);
+                if !self.chat.queue.is_out(&id) {
+                    self.chat.queue.remove(&id);
                 }
             }
             ChatRequest::Answer { ask, answer } => self.answer(viewer, &by, ask, &answer),
@@ -610,7 +584,7 @@ impl Room {
                 }
             }
             ChatRequest::Settings { destination } if current(&destination) => {
-                let agent = self.agent.as_mut();
+                let agent = self.agent.as_mut().filter(|_| self.chat.linked);
                 let command = agent.and_then(|agent| agent.settings(&mut self.chat));
                 self.command(command);
             }
@@ -619,7 +593,7 @@ impl Room {
                 key,
                 value,
             } if current(&destination) => {
-                let agent = self.agent.as_mut();
+                let agent = self.agent.as_mut().filter(|_| self.chat.linked);
                 let command = agent.and_then(|agent| agent.set(&mut self.chat, &key, &value));
                 self.command(command);
             }
@@ -697,18 +671,10 @@ impl Room {
             .ok_or_else(|| {
                 text!("The agent takes no messages now. Send it again once it is back.")
             })?;
-        if self.chat.is_full() {
+        if self.chat.queue.is_full() {
             return Err(full());
         }
         agent.route(text, literal)
-    }
-
-    /// A person wrote, so what waited for that goes on.
-    fn wrote(&mut self) {
-        self.resume = None;
-        if let Some(agent) = &mut self.agent {
-            agent.retry();
-        }
     }
 
     fn prompt(
@@ -721,9 +687,10 @@ impl Room {
         if text.trim().is_empty() || text.len() > MOST_MESSAGE {
             return Err(text!("The text is empty or too long."));
         }
-        self.chat.queue_prompt(text, by).ok_or_else(full)?;
-        self.wrote();
-        Ok(())
+        let text = text.to_owned().into();
+        let queued = self.chat.enqueue(text, by, Vec::new(), true);
+        self.resume = None;
+        queued.map(|_| ()).ok_or_else(full)
     }
 
     async fn message(
@@ -739,9 +706,9 @@ impl Room {
         }
         if let Some(id) = self.enqueue(by, text, attached, literal).await? {
             if route == Route::Terminal {
-                self.chat.in_terminal(&id);
+                self.chat.queue.in_terminal(&id);
             }
-            self.wrote();
+            self.resume = None;
         }
         Ok(())
     }
@@ -749,7 +716,7 @@ impl Room {
     /// The app has already moved on to the new conversation, so the chat shows the message with
     /// the others that were waiting when the old one ended.
     async fn keep_unsent(&mut self, by: ChatPerson, text: &str, attached: Attached, literal: bool) {
-        if self.chat.is_full() {
+        if self.chat.queue.is_full() {
             return;
         }
         let mut kept = self.enqueue(by.clone(), text, attached, literal).await;
@@ -758,8 +725,8 @@ impl Room {
             kept = self.enqueue(by, text, Attached::default(), literal).await;
         }
         if let Ok(Some(id)) = kept {
-            self.chat
-                .return_message(&id, other_conversation().to_string());
+            let reason = other_conversation().to_string();
+            self.chat.queue.give_back(&id, reason);
         }
     }
 
@@ -797,27 +764,17 @@ impl Room {
         self.resume = None;
         let mut peers = self.peers().into_iter();
         if let Some(peer) = peers.find(|peer| peer.shown.terminal == terminal)
-            && self.linked_agent().is_some()
-            && self
-                .chat
-                .queue(Message::handing(&peer), Some(by), Vec::new())
-                .is_some()
+            && self.chat.linked
         {
-            self.wrote();
+            let message = Message::handing(&peer);
+            self.chat.enqueue(message, Some(by), Vec::new(), false);
         }
     }
 
     fn answer(&mut self, viewer: u64, by: &ChatPerson, ask: String, answer: &ChatAnswer) {
         self.resume = None;
-        let (Some(agent), Some(native)) = (
-            &mut self.agent,
-            self.chat.provider_ask(&ask, answer).map(str::to_owned),
-        ) else {
-            return;
-        };
-        if let Some(decision) = agent.decision(&mut self.chat, &native, answer, Some(by)) {
-            self.decide(native, decision);
-        } else if let Some(source) = self.viewers.get(&viewer)
+        if self.chat.answer(&ask, answer, by) == Some(false)
+            && let Some(source) = self.viewers.get(&viewer)
             && !source.show(encoded(&ChatFrame::AnswerRejected(ask)))
         {
             self.viewers.remove(&viewer);
@@ -831,41 +788,13 @@ impl Room {
             return;
         }
         let listens = self.link.as_ref().is_some_and(Link::listens);
-        if self.chat.asks().is_empty() && !listens {
+        if self.chat.asks.is_empty() && !listens {
             return;
         }
         self.stop = None;
-        let Some(agent) = &mut self.agent else { return };
-        match agent.stop(&mut self.chat) {
-            Stop::Decisions(decisions) => {
-                for (ask, decision) in decisions {
-                    self.decide(ask, decision);
-                }
-            }
-            Stop::Command(command) => {
-                self.command(Some(command));
-            }
-            Stop::Nothing => {}
-        }
-    }
-
-    fn decide(&mut self, ask: String, decision: Value) {
-        let waits = self
-            .agent
-            .as_mut()
-            .is_some_and(|agent| agent.answered(&mut self.chat, &ask, &decision));
-        if !waits {
-            return;
-        }
-        let unheard = match self.waits.remove(&ask) {
-            Some(wait) => wait.send(decision).err(),
-            None => Some(decision),
-        };
-        if let Some(decision) = unheard
-            && self.decisions.len() < MOST_DECISIONS
-        {
-            self.decisions.insert(ask, decision);
-        }
+        let agent = self.agent.as_mut();
+        let command = agent.and_then(|agent| agent.stop(&mut self.chat));
+        self.command(command);
     }
 
     fn attach(&mut self, person: ChatPerson) -> PipeEnds {
@@ -897,17 +826,18 @@ impl Room {
     /// Tells the agent, the session and the viewers what follows from the last step.
     fn tell(&mut self) {
         self.stop_if_current();
-        if let Some(link) = &mut self.link
+        if let (Some(link), Some(agent)) = (&mut self.link, &mut self.agent)
+            && self.chat.linked
             && link.listens()
         {
-            if let Some(agent) = &mut self.agent {
-                link.commands.extend(agent.commands(&mut self.chat));
-            }
+            link.commands.extend(agent.commands(&mut self.chat));
             link.give();
         }
+        if let Some(agent) = &self.agent {
+            self.chat.does(agent.does());
+        }
         let linked = self
-            .agent
-            .as_deref()
+            .linked_agent()
             .filter(|agent| agent.can_show_chat())
             .map(|agent| ChatAgent {
                 face: if self.opens == Some(agent.name()) {
@@ -915,7 +845,7 @@ impl Room {
                 } else {
                     agent.works_in()
                 },
-                helpers: self.chat.activity().helper_count(),
+                helpers: u8::try_from(self.chat.helpers().0.len()).unwrap_or(u8::MAX),
                 runs: runs(agent, &self.chat),
                 plan: agent.plan(),
             });

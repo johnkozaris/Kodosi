@@ -1,3 +1,4 @@
+mod app;
 mod client;
 mod cursor;
 mod devtools;
@@ -64,7 +65,7 @@ fn start(sandbox: *mut u8) -> i32 {
     }
     let _ = api_hash(cef_dll_sys::CEF_API_VERSION_LAST, 0);
     let args = Args::new();
-    let mut app = engine::app();
+    let mut app = app::app();
     let code = execute_process(Some(args.as_main_args()), Some(&mut app), sandbox);
     if code >= 0 {
         return code;
@@ -140,7 +141,7 @@ pub fn run_helper() -> i32 {
         return NO_FRAMEWORK;
     };
     let _ = api_hash(cef_dll_sys::CEF_API_VERSION_LAST, 0);
-    let mut app = engine::app();
+    let mut app = app::app();
     execute_process(
         Some(args.as_main_args()),
         Some(&mut app),

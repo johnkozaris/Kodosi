@@ -41,8 +41,6 @@ pub(super) mod restore;
 mod terminal;
 mod wake;
 
-pub(crate) use publish::not_published;
-
 pub(super) type Dosi = crate::dosi::Engine;
 
 /// The state of a computer's part.
@@ -276,6 +274,7 @@ impl Runtime {
         self.here.look.saved().await;
         self.here.power.saved().await;
         self.here.launcher.saved().await;
+        self.here.recent.saved().await;
     }
 
     /// Keeps session creation serialized with the bounded IPC reply. A failed write drops the

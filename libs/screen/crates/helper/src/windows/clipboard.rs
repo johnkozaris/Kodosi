@@ -1,6 +1,7 @@
 use std::{thread, time::Duration};
 
 use screen::link::MOST_CLIPBOARD;
+use tokio::sync::Notify;
 use windows::{
     Win32::{
         Foundation::{GlobalFree, HANDLE, HGLOBAL, HWND},
@@ -17,8 +18,6 @@ use windows::{
     core::{PCWSTR, w},
 };
 
-use super::app::Window;
-
 const TRIES: u32 = 10;
 const RETRY: Duration = Duration::from_millis(10);
 const PRIVATE: [PCWSTR; 2] = [
@@ -30,36 +29,17 @@ const ALLOWED: [PCWSTR; 2] = [
     w!("CanUploadToCloudClipboard"),
 ];
 
-pub(super) struct Clipboard {
-    seen: u32,
+static CHANGED: Notify = Notify::const_new();
+
+pub(super) fn tell_changed() {
+    CHANGED.notify_one();
 }
 
-impl Clipboard {
-    pub(super) fn new() -> Self {
-        Self { seen: sequence() }
-    }
-
-    pub(super) const fn seen(&self) -> u32 {
-        self.seen
-    }
-
-    pub(super) fn settle(&mut self) {
-        self.seen = sequence();
-    }
-
-    pub(super) fn changed(&mut self) -> bool {
-        let now = sequence();
-        now != std::mem::replace(&mut self.seen, now)
-    }
-
-    pub(super) fn put(&mut self, window: Window, text: &str) -> bool {
-        let set = window.put_clipboard(text);
-        self.seen = sequence();
-        set
-    }
+pub(crate) async fn changed() {
+    CHANGED.notified().await;
 }
 
-fn sequence() -> u32 {
+pub(crate) fn count() -> u32 {
     // SAFETY: `GetClipboardSequenceNumber` takes no arguments.
     unsafe { GetClipboardSequenceNumber() }
 }
@@ -90,7 +70,7 @@ pub(super) fn write(owner: HWND, text: &str) -> bool {
     }
 }
 
-pub(super) fn copied() -> Option<String> {
+pub(crate) fn copied() -> Option<String> {
     if !open(None) {
         return None;
     }

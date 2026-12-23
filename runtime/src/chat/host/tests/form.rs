@@ -115,7 +115,7 @@ fn an_agent_hears_each_answer_under_its_own_name_and_only_what_its_form_allows()
 }
 
 #[test]
-fn words_that_answer_no_field_become_the_next_message_or_leave_the_question_open() {
+fn words_that_answer_no_field_are_the_next_message_or_leave_the_question_open() {
     let schema = json!({"properties":{
         "city":{"title":"Destination","type":"string"},
         "route":{"title":"Route","type":"string","enum":["Rail","Air"]}
@@ -124,13 +124,14 @@ fn words_that_answer_no_field_become_the_next_message_or_leave_the_question_open
         for n in 0..MOST_QUEUED {
             play.says(&format!("earlier {n}"));
         }
-        let words = typed(" /plan something else ");
-        assert_eq!(play.answer(&words), None, "no room for the words");
+        let too_long = typed(&"x".repeat(MOST_MESSAGE + 1));
+        assert_eq!(play.answer(&too_long), None);
         assert_eq!(play.view.asks.len(), 1);
-        play.chat.unqueue(&play.view.queued[0].id);
+        let words = typed(" /plan something else ");
         assert_eq!(play.answer(&words), Some(json!({"action":"decline"})));
         assert!(play.view.asks.is_empty());
-        let wrote = play.view.queued.last().expect("the words");
+        assert_eq!(play.view.queued.len(), MOST_QUEUED + 1);
+        let wrote = &play.view.queued[0];
         assert_eq!(
             (&*wrote.text, &wrote.by),
             ("/plan something else", &Some(sam()))

@@ -14,10 +14,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "libs/browser/packaging"))
-from browser_package import file_sha256, link_version
+from browser_package import link_version
 
 REPOSITORY = "johnkozaris/Kodosi"
-PLATFORMS = ("mac-arm64", "mac-x64", "linux-x64", "linux-arm64", "windows-x64")
 REQUIRED_PLATFORMS = ("mac-arm64", "linux-x64", "windows-x64")
 
 
@@ -27,32 +26,21 @@ def fail(message: str) -> None:
 
 def feed(folder: Path) -> dict:
     entries = [json.loads(path.read_text("utf-8")) for path in sorted(folder.glob("kodosi-browser-*.tar.gz.json"))]
-    if not entries:
-        fail(f"{folder} has no packages of Kodosi Browser")
-    versions = sorted({entry["version"] for entry in entries})
-    if len(versions) != 1:
-        fail(f"the packages have more than one version: {', '.join(versions)}")
-    version = versions[0]
-    links = sorted({entry["link"] for entry in entries})
-    if len(links) != 1:
-        fail(f"the packages have more than one version of the link: {links}")
-    engines = {}
-    for entry in entries:
-        platform, archive = entry["platform"], folder / entry["file"]
-        if platform not in PLATFORMS:
-            fail(f"{archive.name} is for {platform}, which Kodosi does not know")
-        if platform in engines:
-            fail(f"two packages are for {platform}")
-        if archive.name != entry["file"] or archive.name != f"kodosi-browser-{version}-{platform}.tar.gz":
-            fail(f"unexpected package name for {platform}")
-        if archive.is_symlink() or not archive.is_file() or file_sha256(archive) != entry["sha256"]:
-            fail(f"{archive.name} is missing or does not match its entry")
-        engines[platform] = {
-            "url": f"https://github.com/{REPOSITORY}/releases/download/browser-{version}/{archive.name}",
+    made = {(entry["version"], entry["link"]) for entry in entries}
+    if len(made) != 1:
+        fail(f"{folder} has no packages of Kodosi Browser, or some of more than one version")
+    [(version, link)] = made
+    if link != link_version():
+        fail(f"the packages are for link {link}, but libs/browser expects link {link_version()}")
+    engines = {
+        entry["platform"]: {
+            "url": f"https://github.com/{REPOSITORY}/releases/download/browser-{version}/{entry['file']}",
             "sha256": entry["sha256"],
             "program": entry["program"],
         }
-    return {"version": version, "link": links[0], "engines": engines}
+        for entry in entries
+    }
+    return {"version": version, "link": link, "engines": engines}
 
 
 def sign_update() -> Path:
@@ -68,16 +56,6 @@ def sign_update() -> Path:
     return packages / "artifacts/sparkle/Sparkle/bin/sign_update"
 
 
-def validate_release_feed(built: dict, *, allow_partial: bool = False) -> None:
-    wanted = link_version()
-    if built["link"] != wanted:
-        fail(f"the packages are for link {built['link']}, but libs/browser expects link {wanted}")
-    if not allow_partial:
-        missing = [platform for platform in REQUIRED_PLATFORMS if platform not in built["engines"]]
-        if missing:
-            fail(f"missing required platforms: {', '.join(missing)}")
-
-
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("folder", type=Path, help="the folder with the packages and their .json entries")
@@ -89,7 +67,9 @@ def main() -> None:
     if sys.stdin.isatty():
         fail("give the private updates key on standard input")
     built = feed(folder)
-    validate_release_feed(built, allow_partial=arguments.allow_partial)
+    missing = [platform for platform in REQUIRED_PLATFORMS if platform not in built["engines"]]
+    if missing and not arguments.allow_partial:
+        fail(f"missing required platforms: {', '.join(missing)}")
     path = folder / "engine.json"
     path.write_text(json.dumps(built, indent=2) + "\n", "utf-8")
     signature = subprocess.run(

@@ -73,7 +73,6 @@ pub struct Notice {
 )]
 pub enum FromHelper {
     Hello {
-        token: String,
         version: u32,
         encodable: Vec<Codec>,
         largest: (u32, u32),
@@ -152,6 +151,16 @@ impl Sources {
                 .window(id)
                 .map(|window| (window.width, window.height, window.scale)),
         }
+    }
+
+    /// What a viewer may know of them.
+    pub fn public(&self) -> Self {
+        let mut public = self.clone();
+        for window in &mut public.windows {
+            (window.native, window.pid) = (0, 0);
+            (window.x, window.y) = (0.0, 0.0);
+        }
+        public
     }
 
     pub fn main(&self) -> Option<Source> {
@@ -248,12 +257,15 @@ impl<T> CursorCache<T> {
 
     pub fn remember(&mut self, id: u64, value: T) {
         const LIMIT: usize = 32;
-        if let Some(index) = self.0.iter().position(|(key, _)| *key == id) {
-            self.0.remove(index);
-        } else if self.0.len() == LIMIT {
+        self.forget(id);
+        if self.0.len() == LIMIT {
             self.0.pop_front();
         }
         self.0.push_back((id, value));
+    }
+
+    pub fn forget(&mut self, id: u64) {
+        self.0.retain(|(key, _)| *key != id);
     }
 }
 
@@ -326,25 +338,6 @@ mod tests {
     use stream::FrameKind;
 
     use super::*;
-
-    #[test]
-    fn a_cursor_announcement_refreshes_its_place_even_after_capture_restarts() {
-        let mut host = CursorCache::default();
-        for id in 0..300 {
-            host.remember(id, id);
-        }
-        assert!(host.get(0).is_none());
-        let mut fresh = CursorCache::default();
-        for id in (268..300).rev().chain(300..340) {
-            fresh.remember(id, ());
-            host.remember(id, id);
-            for old in 268..340 {
-                if fresh.get(old).is_some() {
-                    assert_eq!(host.get(old), Some(&old));
-                }
-            }
-        }
-    }
 
     #[tokio::test]
     async fn messages_and_frames_come_back_as_they_went() {

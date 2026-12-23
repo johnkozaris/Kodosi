@@ -13,7 +13,7 @@ import sys
 import time
 from pathlib import Path
 
-from worktree import shared_root, try_file_lock
+from worktree import pins, shared_root, try_file_lock
 
 ROOT = Path(__file__).resolve().parents[2]
 LEFTOVER = re.compile(r"\.stage[.-]|^\.fetch-|\.tmp\.\d+$")
@@ -54,55 +54,18 @@ def tracked_files(root: Path, name: str) -> list[Path]:
     return [root / os.fsdecode(field) for field in listed.split(b"\0") if field]
 
 
-def checkout_pin(root: Path, name: str) -> Path | None:
-    matches = tracked_files(root, name)
-    return matches[0] if len(matches) == 1 and matches[0].is_file() else None
+def checkout_pins(root: Path, name: str) -> dict[str, str]:
+    """Nothing when the checkout does not say clearly what it pins."""
+    files = [path for path in tracked_files(root, name) if path.is_file()]
+    return pins(files[0]) if len(files) == 1 else {}
 
 
-def pinned_agent_browser(root: Path) -> set[str]:
-    lock = checkout_pin(root, "AgentBrowser.lock")
-    if lock is None:
-        return set()
-    commits = set()
-    for line in lock.read_text(encoding="utf-8").splitlines():
-        key, _, value = line.partition("=")
-        if key.strip() == "commit":
-            if not re.fullmatch(r"[0-9a-f]{40}", value.strip()):
-                return set()
-            commits.add(value.strip())
-    return commits if len(commits) == 1 else set()
-
-
-def apple_pins(root: Path) -> dict[str, str]:
-    pins = root / "clients/apple/Tools.env"
-    if not pins.is_file():
-        return {}
-    return dict(line.partition("=")[::2] for line in pins.read_text(encoding="utf-8").splitlines() if "=" in line)
-
-
-def pinned_apple_tools(root: Path) -> set[str]:
+def pinned_tools(root: Path, name: str) -> set[str]:
     return {
-        f"{key.removesuffix('_VERSION').lower()}-{value.strip()}"
-        for key, value in apple_pins(root).items()
+        f"{key.removesuffix('_VERSION').lower().replace('_', '-')}-{version}"
+        for key, version in checkout_pins(root, name).items()
         if key.endswith("_VERSION")
     }
-
-
-def pinned_apple_downloads(root: Path) -> set[str]:
-    return {value.strip().rpartition("/")[2] for key, value in apple_pins(root).items() if key.endswith("_URL")}
-
-
-def pinned_cargo_tools(root: Path) -> set[str]:
-    tools = set()
-    env = checkout_pin(root, "rust-tools.env")
-    if env is not None:
-        for line in env.read_text(encoding="utf-8").splitlines():
-            key, sep, value = line.partition("=")
-            if sep and key.endswith("_VERSION"):
-                if not value.strip():
-                    return set()
-                tools.add(f"{key.removesuffix('_VERSION').lower().replace('_', '-')}-{value.strip()}")
-    return tools
 
 
 def prune_others(folder: Path, kept: set[str], reason: str, dry_run: bool) -> int:
@@ -207,8 +170,9 @@ def main() -> None:
                 else:
                     print(f"Keeping {shared_dir} ({format_size(directory_bytes(shared_dir))}) — pass --include-xcode-caches to clear")
 
+    commits = {root: checkout_pins(root, "AgentBrowser.lock").get("commit") for root in pinning}
     reclaimed += prune_pinned(
-        main_root / ".tools/agent-browser", {root: pinned_agent_browser(root) for root in pinning},
+        main_root / ".tools/agent-browser", {root: {commit} if commit else set() for root, commit in commits.items()},
         "AgentBrowser.lock", "old agent-browser commit", arguments.dry_run,
     )
     bun_versions = {
@@ -218,17 +182,22 @@ def main() -> None:
     }
     if bun_versions:
         reclaimed += prune_others(main_root / ".tools/bun", bun_versions, "old Bun version", arguments.dry_run)
-    apple_tools = set().union(*map(pinned_apple_tools, pinning))
+    apple_tools = set().union(*(pinned_tools(root, "Tools.env") for root in pinning))
     if apple_tools:
         reclaimed += prune_others(
             main_root / "clients/apple/.tools", apple_tools | {"downloads"}, "old Apple tool version", arguments.dry_run
         )
     reclaimed += prune_pinned(
-        main_root / ".tools/rust", {root: pinned_cargo_tools(root) for root in pinning},
+        main_root / ".tools/rust", {root: pinned_tools(root, "rust-tools.env") for root in pinning},
         "rust-tools.env", "old Cargo tool version", arguments.dry_run,
     )
     downloads = main_root / "clients/apple/.tools/downloads"
-    pinned_downloads = set().union(*map(pinned_apple_downloads, pinning))
+    pinned_downloads = {
+        value.rpartition("/")[2]
+        for root in pinning
+        for key, value in checkout_pins(root, "Tools.env").items()
+        if key.endswith("_URL")
+    }
     if pinned_downloads and downloads.is_dir():
         for entry in sorted(downloads.iterdir()):
             if entry.is_file() and not LEFTOVER.search(entry.name) and entry.name not in pinned_downloads:

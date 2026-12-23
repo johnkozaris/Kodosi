@@ -19,7 +19,7 @@ const CONTENT_TYPE: &str = "application/octet-stream";
 type Wallet = Mutex<SecretService<'static>>;
 static SECRET_SERVICE: Session<Wallet> = Session::new();
 
-pub(super) fn available() -> bool {
+pub fn system_store_available() -> bool {
     secret_service().is_ok()
 }
 
@@ -31,12 +31,12 @@ fn secret_service() -> io::Result<Arc<Wallet>> {
     })
 }
 
-pub(super) struct Store {
+pub struct SecretStore {
     service: String,
 }
 
-impl Store {
-    pub(super) fn new(service: &str, _directory: &Path) -> Self {
+impl SecretStore {
+    pub fn new(service: &str, _directory: &Path) -> Self {
         Self {
             service: service.to_owned(),
         }
@@ -76,7 +76,7 @@ impl Store {
         action(&wallet, item).map_err(failed)
     }
 
-    pub(super) fn load(&self, name: &str) -> io::Result<Option<Zeroizing<String>>> {
+    pub fn load(&self, name: &str) -> io::Result<Option<Zeroizing<String>>> {
         self.with_item(name, "Secret Service is unavailable", |_, item| {
             item.map(|item| item.get_secret()).transpose()
         })?
@@ -94,7 +94,7 @@ impl Store {
         .transpose()
     }
 
-    pub(super) fn store(&self, name: &str, value: &str) -> io::Result<()> {
+    pub fn store(&self, name: &str, value: &str) -> io::Result<()> {
         self.with_item(
             name,
             "Could not store the credential in Secret Service",
@@ -118,7 +118,7 @@ impl Store {
         )
     }
 
-    pub(super) fn delete(&self, name: &str) -> io::Result<()> {
+    pub fn delete(&self, name: &str) -> io::Result<()> {
         self.with_item(
             name,
             "Could not remove the credential from Secret Service",

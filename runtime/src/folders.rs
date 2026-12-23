@@ -1,3 +1,5 @@
+//! The folders of this computer, as another device browses them, and the recent ones.
+
 use std::{
     path::{Path, PathBuf},
     time::Duration,
@@ -6,28 +8,26 @@ use std::{
 use crate::{
     Error, Result,
     protocol::{FolderList, check::directory},
-    runtime::saver::read_json,
+    runtime::saver::Saver,
 };
 
 const SHOWN: usize = 500;
 const READ: usize = 20_000;
 const RECENT: usize = 48;
-const MAX_RECENT_BYTES: usize = 512 * 1024;
 const WAIT: Duration = Duration::from_secs(5);
 const FILE: &str = "folders.json";
 
 pub(crate) struct Recent {
-    file: PathBuf,
     folders: Vec<String>,
+    saver: Saver,
 }
 
 impl Recent {
     pub(crate) fn load(data_root: &Path) -> Self {
-        let file = data_root.join(FILE);
-        let saved = read_json::<Vec<String>>(&file, MAX_RECENT_BYTES).unwrap_or_default();
+        let (saved, saver) = Saver::load::<Vec<String>>(data_root.join(FILE), "the recent folders");
         let mut folders = Vec::new();
         append_unique(&mut folders, saved);
-        Self { file, folders }
+        Self { folders, saver }
     }
 
     pub(crate) fn remember(&mut self, folder: &str) {
@@ -39,12 +39,11 @@ impl Recent {
         self.folders.retain(|known| known != folder);
         self.folders.insert(0, folder.to_owned());
         self.folders.truncate(RECENT);
-        let saved = serde_json::to_vec(&self.folders)
-            .map_err(Error::from)
-            .and_then(|bytes| Ok(kodosi_os::fs::write_private(&self.file, &bytes)?));
-        if let Err(error) = saved {
-            tracing::warn!(%error, "could not save the recent folders");
-        }
+        self.saver.save_json(&self.folders);
+    }
+
+    pub(crate) async fn saved(&self) {
+        self.saver.saved().await;
     }
 
     pub(crate) fn with(&self, running: impl IntoIterator<Item = String>) -> Vec<String> {

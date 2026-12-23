@@ -11,35 +11,36 @@ use super::{
     MOST_SHARDS, REPORT, REPORT_HEADER, SHARD_HEADER, frame_id, frame_wait, part_bytes,
     starts_over,
 };
+use crate::pace::crossing;
 
 const REPORT_MARGIN: Duration = Duration::from_millis(250);
-pub(super) const LOSSY_FOR: Duration = Duration::from_millis(400);
-pub(super) const RECENT_LOSS: Duration = Duration::from_secs(10);
+const LOSSY_FOR: Duration = Duration::from_millis(400);
+const RECENT_LOSS: Duration = Duration::from_secs(10);
 const LEAST_PARITY: f64 = 0.1;
 const MOST_PARITY: f64 = 0.5;
-pub(super) const PACKET_BYTES: usize = 40;
+const PACKET_BYTES: usize = 40;
 
 pub struct Packer {
     flow: u16,
-    pub(super) next: u16,
-    pub(super) frames: VecDeque<Packed>,
-    pub(super) again: VecDeque<Again>,
+    next: u16,
+    frames: VecDeque<Packed>,
+    again: VecDeque<Again>,
     protection: Protection,
     lost: Vec<u32>,
 }
 
-pub(super) struct Packed {
+struct Packed {
     frame: u16,
     id: Option<u32>,
     starts_over: bool,
     queued_at: Instant,
-    pub(super) deadline: Instant,
+    deadline: Instant,
     answer: Duration,
-    pub(super) shards: Vec<Bytes>,
+    shards: Vec<Bytes>,
     first_sent_at: Instant,
-    pub(super) sent_at: Vec<Instant>,
+    sent_at: Vec<Instant>,
     last_sent_at: Option<Instant>,
-    pub(super) recoveries: usize,
+    recoveries: usize,
     rest: Rest,
     told: bool,
 }
@@ -65,7 +66,7 @@ impl Packed {
         }
     }
 
-    pub(super) fn forget_at(&self) -> Instant {
+    fn forget_at(&self) -> Instant {
         self.deadline
             .max(self.last_sent_at.unwrap_or(self.deadline))
             + self.answer
@@ -76,7 +77,7 @@ impl Packed {
         self.forget_at().min(arrival)
     }
 
-    pub(super) fn unsent(&self) -> &[Bytes] {
+    fn unsent(&self) -> &[Bytes] {
         if self.rest == Rest::Waits {
             &self.shards[self.sent_at.len()..]
         } else {
@@ -85,7 +86,7 @@ impl Packed {
     }
 }
 
-pub(super) struct Again {
+struct Again {
     frame: u16,
     indices: VecDeque<usize>,
     asked_at: Instant,
@@ -306,13 +307,7 @@ impl Packer {
             .collect()
     }
 
-    pub(super) fn resend(
-        &mut self,
-        position: usize,
-        indices: &[usize],
-        now: Instant,
-        rtt: Duration,
-    ) {
+    fn resend(&mut self, position: usize, indices: &[usize], now: Instant, rtt: Duration) {
         let packed = &self.frames[position];
         if packed.rest == Rest::Passed {
             return;
@@ -394,7 +389,7 @@ impl Packer {
             .retain(|again| again.frame.wrapping_sub(missed.frame) > span);
     }
 
-    pub(super) fn settle(&mut self, position: usize) {
+    fn settle(&mut self, position: usize) {
         if let Some(settled) = self.frames.remove(position) {
             self.again.retain(|again| again.frame != settled.frame);
         }
@@ -424,7 +419,7 @@ impl Packer {
         });
     }
 
-    pub(super) fn waiting_bytes(&self) -> usize {
+    fn waiting_bytes(&self) -> usize {
         let unsent = self.frames.iter().flat_map(Packed::unsent);
         let again = self
             .again
@@ -444,24 +439,19 @@ impl Packer {
     }
 }
 
-fn crossing(bytes: usize, pacing: u64) -> Duration {
-    let bits = u64::try_from(bytes).unwrap_or(u64::MAX).saturating_mul(8);
-    Duration::from_micros(bits.saturating_mul(1_000_000) / pacing.max(1))
-}
-
 /// `reed_solomon_simd` accepts only shards of an even number of bytes.
 pub(super) fn shard_capacity(datagram_bytes: usize) -> usize {
     datagram_bytes.saturating_sub(SHARD_HEADER) & !1
 }
 
 #[derive(Default)]
-pub(super) struct Protection {
+struct Protection {
     lossy_until: Option<Instant>,
     loss: f64,
 }
 
 impl Protection {
-    pub(super) fn parity(
+    fn parity(
         &self,
         originals: usize,
         packet_bytes: usize,
@@ -493,7 +483,7 @@ impl Protection {
         usize::from(recent && crossing(total, link.pacing) <= crate::Pace::Acting.frame_time() / 2)
     }
 
-    pub(super) fn lost(&mut self, fraction: f64, now: Instant) {
+    fn lost(&mut self, fraction: f64, now: Instant) {
         self.loss = 0.2f64.mul_add(fraction.clamp(0.0, 1.0), 0.8 * self.loss);
         self.lossy_until = Some(now + LOSSY_FOR);
     }
@@ -506,7 +496,7 @@ impl Protection {
 pub(super) struct Entry {
     pub(super) frame: u16,
     pub(super) state: u8,
-    pub(super) indices: Vec<usize>,
+    indices: Vec<usize>,
 }
 
 pub(super) fn entries(report: &[u8]) -> Vec<Entry> {
