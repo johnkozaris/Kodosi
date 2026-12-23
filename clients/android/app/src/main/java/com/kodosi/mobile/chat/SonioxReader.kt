@@ -13,10 +13,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.isActive
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
 
 internal class SonioxReader(
     private val speech: SpeechAccount,
@@ -77,13 +76,13 @@ internal class SonioxReader(
             .build()
         val format = AudioFormat.Builder()
             .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
-            .setSampleRate(24000)
+            .setSampleRate(RATE)
             .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
             .build()
         val track = AudioTrack.Builder()
             .setAudioAttributes(attributes)
             .setAudioFormat(format)
-            .setBufferSizeInBytes(maxOf(AudioTrack.getMinBufferSize(24000, format.channelMask, format.encoding), 3840))
+            .setBufferSizeInBytes(maxOf(AudioTrack.getMinBufferSize(RATE, format.channelMask, format.encoding), 3840))
             .setTransferMode(AudioTrack.MODE_STREAM)
             .build()
         var focused = false
@@ -95,21 +94,16 @@ internal class SonioxReader(
             var frames = 0L
             track.play()
             for (audio in buffers) {
-                var offset = 0
-                while (isActive && offset < audio.size) {
-                    val count = track.write(audio, offset, audio.size - offset, AudioTrack.WRITE_NON_BLOCKING)
-                    check(count >= 0)
-                    if (count == 0) {
-                        delay(5)
-                        continue
-                    }
-                    offset += count
+                for (offset in audio.indices step SLICE_BYTES) {
+                    // Each write waits for room, so a slice is as long as stopping can take.
+                    ensureActive()
+                    val count = minOf(SLICE_BYTES, audio.size - offset)
+                    check(track.write(audio, offset, count, AudioTrack.WRITE_BLOCKING) == count)
                     frames += count / 2
                 }
             }
-            withTimeoutOrNull(2000L) {
-                while (track.playbackHeadPosition.toLong() < frames) delay(10)
-            }
+            // What was written last still has to sound.
+            delay((frames - track.playbackHeadPosition) * 1000 / RATE)
             track.stop()
         } finally {
             try {
@@ -122,5 +116,10 @@ internal class SonioxReader(
                 if (focused) manager.abandonAudioFocusRequest(focus)
             }
         }
+    }
+
+    private companion object {
+        const val RATE = 24_000
+        const val SLICE_BYTES = 2_400
     }
 }

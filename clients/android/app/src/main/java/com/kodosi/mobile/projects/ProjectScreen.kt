@@ -61,7 +61,6 @@ import com.kodosi.mobile.chat.PersonWords
 import com.kodosi.mobile.people.BlockDialog
 import com.kodosi.mobile.people.Person
 import com.kodosi.mobile.people.ReportDialog
-import com.kodosi.mobile.runtime.failureOf
 import com.kodosi.mobile.sessions.AgentKind
 import com.kodosi.mobile.sessions.RuntimeSession
 import com.kodosi.mobile.sessions.SessionCard
@@ -96,6 +95,7 @@ import com.kodosi.mobile.ui.moving
 import com.kodosi.mobile.ui.personTint
 import com.kodosi.mobile.ui.raised
 import com.kodosi.mobile.ui.rememberLoading
+import com.kodosi.mobile.ui.rememberWork
 import com.kodosi.mobile.ui.tint
 import kotlinx.coroutines.launch
 
@@ -508,30 +508,12 @@ private fun ProjectSessions(model: AppModel, projectId: String, terminal: (Strin
     val preferences by model.preferences.state.collectAsStateWithLifecycle()
     val projects by model.projects.state.collectAsStateWithLifecycle()
     val people by model.people.state.collectAsStateWithLifecycle()
-    val scope = rememberCoroutineScope()
     var choosing by remember { mutableStateOf(false) }
-    var adding by remember { mutableStateOf(false) }
-    var failure by remember { mutableStateOf<String?>(null) }
+    val work = rememberWork()
     val sessions = catalog.sessions.filter { it.projectId == projectId }
     val friendOnly = projects.details[projectId]?.members.orEmpty().filter { it.friendOnlyTerminals > 0 }
-    fun befriend(member: ProjectMember) {
-        failure = null
-        scope.launch {
-            failureOf(model.words.didNotWork) {
-                model.people.act("friends.befriend", member.handle)
-            }?.let { failure = it }
-        }
-    }
     val mine = catalog.sessions.filter {
         it.isOwner && it.projectId != projectId && it.status != RuntimeSession.Status.CLOSING && !it.hidden
-    }
-    fun add(session: RuntimeSession) {
-        adding = true
-        failure = null
-        scope.launch {
-            failureOf(model.words.didNotWork) { model.sessions.attach(session, projectId) }?.let { failure = it }
-            adding = false
-        }
     }
     LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
         item(key = "actions") {
@@ -542,7 +524,7 @@ private fun ProjectSessions(model: AppModel, projectId: String, terminal: (Strin
                         Box {
                             KodosiTextButton(
                                 stringResource(R.string.add_my_session),
-                                enabled = account.online && !adding
+                                enabled = account.online && !work.busy
                             ) {
                                 choosing = true
                             }
@@ -555,13 +537,13 @@ private fun ProjectSessions(model: AppModel, projectId: String, terminal: (Strin
                                         leading = {
                                             AgentMark(session.agent, 24.dp, account = session.programAccount)
                                         }
-                                    ) { add(session) }
+                                    ) { work.start { model.sessions.attach(session, projectId) } }
                                 }
                             }
                         }
                     }
                 }
-                Unfolding(failure) {
+                Unfolding(work.failure) {
                     ErrorNote(it, Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite })
                 }
                 Unfolding(!account.online && mine.isNotEmpty()) {
@@ -573,7 +555,7 @@ private fun ProjectSessions(model: AppModel, projectId: String, terminal: (Strin
             FriendOnlyNote(
                 member.name,
                 asked = people.outgoing.any { it.userId == member.userId },
-                add = { befriend(member) },
+                add = { model.act { model.people.act("friends.befriend", member.handle) } },
                 modifier = moving().fillMaxWidth().padding(vertical = 5.dp)
             )
         }

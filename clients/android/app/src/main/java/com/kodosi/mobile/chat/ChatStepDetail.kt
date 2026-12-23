@@ -89,13 +89,7 @@ internal fun StepDetail(id: String, tool: ChatTool, modifier: Modifier = Modifie
             is ChatToolDetail.Mcp -> {
                 val name = listOf(detail.server, detail.tool).filter(String::isNotBlank).joinToString(" / ")
                 val ms = detail.ms?.let {
-                    if (it >=
-                        1_000L
-                    ) {
-                        ChatWords.duration(it)
-                    } else {
-                        stringResource(R.string.chat_milliseconds, it)
-                    }
+                    if (it < 1_000L) stringResource(R.string.chat_milliseconds, it) else ChatWords.duration(it)
                 }
                 Text(listOfNotNull(name, ms).joinToString("  "), style = ChatType.monoCaption, color = colors.ink)
                 for ((label, value, danger) in listOf(
@@ -154,28 +148,8 @@ internal fun StepDetail(id: String, tool: ChatTool, modifier: Modifier = Modifie
                         )
                     }
                 }
-                detail.doing?.let { step ->
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        AppIcon(ChatWords.symbol(step.kind), Modifier.size(11.dp), tint = colors.inkFaint)
-                        Spacer(Modifier.width(6.dp))
-                        Text(
-                            step.target,
-                            style = ChatType.monoCaption,
-                            color = colors.inkMuted,
-                            maxLines = 1,
-                            overflow = TextOverflow.MiddleEllipsis
-                        )
-                    }
-                }
-                if (detail.said.isNotEmpty()) {
-                    Text(
-                        rememberLines(detail.said),
-                        style = KodosiType.footnote,
-                        color = colors.inkMuted,
-                        maxLines = 6,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
+                detail.doing?.let { HelperStep(it) }
+                if (detail.said.isNotEmpty()) HelperWords(detail.said)
                 for (child in detail.children) {
                     val state = when (child.state) {
                         ChatToolState.PREPARING -> R.string.chat_preparing

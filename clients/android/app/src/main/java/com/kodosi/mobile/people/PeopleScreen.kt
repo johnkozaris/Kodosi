@@ -1,6 +1,7 @@
 package com.kodosi.mobile.people
 
 import android.content.Intent
+import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -13,6 +14,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.rememberTextFieldState
@@ -24,7 +26,6 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -39,6 +40,7 @@ import com.kodosi.mobile.AppModel
 import com.kodosi.mobile.R
 import com.kodosi.mobile.sessions.RuntimeSession
 import com.kodosi.mobile.sessions.SessionCard
+import com.kodosi.mobile.sessions.SessionsState
 import com.kodosi.mobile.ui.ActionIcon
 import com.kodosi.mobile.ui.AgentMark
 import com.kodosi.mobile.ui.AppIcon
@@ -75,7 +77,6 @@ import com.kodosi.mobile.ui.loadingRow
 import com.kodosi.mobile.ui.moving
 import com.kodosi.mobile.ui.rememberLoading
 import com.kodosi.mobile.ui.rememberWork
-import kotlinx.coroutines.launch
 
 @Composable
 fun PeopleScreen(
@@ -93,15 +94,14 @@ fun PeopleScreen(
     var blocking by remember { mutableStateOf<Person?>(null) }
     var reporting by remember { mutableStateOf<Person?>(null) }
     var sending by remember { mutableStateOf(emptySet<String>()) }
-    val scope = rememberCoroutineScope()
     fun befriend(operation: String, handle: String) {
         if (handle in sending) return
-        sending = sending + handle
-        scope.launch {
+        sending += handle
+        model.act {
             try {
-                model.runAction { model.people.act(operation, handle) }
+                model.people.act(operation, handle)
             } finally {
-                sending = sending - handle
+                sending -= handle
             }
         }
     }
@@ -125,16 +125,8 @@ fun PeopleScreen(
         })
         LazyColumn(Modifier.weight(1f).padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             loadingRow(!state.loaded)
-            if (state.incoming.isNotEmpty()) {
-                item(key = "incoming") {
-                    SectionTitle(
-                        stringResource(R.string.incoming_requests),
-                        moving()
-                    )
-                }
-            }
-            items(state.incoming, key = { "incoming-${it.userId}" }) { person ->
-                KodosiCard(moving(), radius = Radius.xl) {
+            people("incoming", R.string.incoming_requests, state.incoming) { person ->
+                KodosiCard(radius = Radius.xl) {
                     ListLine(person.name, subtitle = "@${person.handle}", leading = {
                         PersonAvatar(person.name, person.userId, 40.dp)
                     }) {
@@ -151,51 +143,20 @@ fun PeopleScreen(
                     }
                 }
             }
-            if (state.friends.isNotEmpty()) {
-                item(key = "friends") {
-                    SectionTitle(stringResource(R.string.friends), moving())
-                }
+            people("friends", R.string.friends, state.friends) { person ->
+                FriendCard(person, catalog.sharedBy(person.userId)) { open(person.userId) }
             }
-            items(state.friends, key = { it.userId }) { person ->
-                FriendCard(
-                    person,
-                    catalog.sessions.filter { it.ownerUserId == person.userId && !it.hidden },
-                    moving()
-                ) {
-                    open(person.userId)
-                }
-            }
-            if (state.outgoing.isNotEmpty()) {
-                item(key = "outgoing") {
-                    SectionTitle(
-                        stringResource(R.string.outgoing_requests),
-                        moving()
-                    )
-                }
-            }
-            items(state.outgoing, key = { "outgoing-${it.userId}" }) { person ->
-                Box(moving()) {
-                    ListLine(person.name, subtitle = "@${person.handle}") {
-                        KodosiTextButton(stringResource(R.string.cancel_request)) {
-                            model.act { model.people.act("friends.request.cancel", person.handle) }
-                        }
+            people("outgoing", R.string.outgoing_requests, state.outgoing) { person ->
+                ListLine(person.name, subtitle = "@${person.handle}") {
+                    KodosiTextButton(stringResource(R.string.cancel_request)) {
+                        model.act { model.people.act("friends.request.cancel", person.handle) }
                     }
                 }
             }
-            if (state.blocked.isNotEmpty()) {
-                item(key = "blocked") {
-                    SectionTitle(
-                        stringResource(R.string.blocked_people),
-                        moving()
-                    )
-                }
-            }
-            items(state.blocked, key = { "blocked-${it.userId}" }) { person ->
-                Box(moving()) {
-                    ListLine(person.name, subtitle = "@${person.handle}") {
-                        KodosiTextButton(stringResource(R.string.unblock)) {
-                            model.act { model.people.act("friends.unblock", person.handle) }
-                        }
+            people("blocked", R.string.blocked_people, state.blocked) { person ->
+                ListLine(person.name, subtitle = "@${person.handle}") {
+                    KodosiTextButton(stringResource(R.string.unblock)) {
+                        model.act { model.people.act("friends.unblock", person.handle) }
                     }
                 }
             }
@@ -220,6 +181,19 @@ fun PeopleScreen(
     blocking?.let { BlockDialog(model, it, close = { blocking = null }) }
     reporting?.let { ReportDialog(model, it) { reporting = null } }
 }
+
+private fun LazyListScope.people(
+    key: String,
+    @StringRes title: Int,
+    people: List<Person>,
+    row: @Composable (Person) -> Unit
+) {
+    if (people.isEmpty()) return
+    item(key = key) { SectionTitle(stringResource(title), moving()) }
+    items(people, key = { "$key-${it.userId}" }) { person -> Box(moving()) { row(person) } }
+}
+
+private fun SessionsState.sharedBy(person: String) = sessions.filter { it.ownerUserId == person && !it.hidden }
 
 @Composable
 private fun AddFriendDialog(model: AppModel, close: () -> Unit) {
@@ -357,14 +331,9 @@ private fun InviteCode(rows: List<String>?, failed: Boolean, retry: () -> Unit) 
 }
 
 @Composable
-private fun FriendCard(
-    person: Person,
-    shared: List<RuntimeSession>,
-    modifier: Modifier = Modifier,
-    open: (() -> Unit)? = null
-) {
+private fun FriendCard(person: Person, shared: List<RuntimeSession>, open: (() -> Unit)? = null) {
     val colors = KodosiTheme.colors
-    KodosiCard(modifier.fillMaxWidth(), onClick = open, radius = Radius.xl) {
+    KodosiCard(Modifier.fillMaxWidth(), onClick = open, radius = Radius.xl) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.Top) {
                 PersonAvatar(person.name, person.userId, 46.dp)
@@ -430,18 +399,18 @@ fun FriendScreen(model: AppModel, id: String, back: () -> Unit, terminal: (Strin
     val account by model.account.state.collectAsStateWithLifecycle()
     val preferences by model.preferences.state.collectAsStateWithLifecycle()
     val person = people.friends.firstOrNull { it.userId == id }
+    val shared = catalog.sharedBy(id)
     var verifying by remember { mutableStateOf(false) }
     var trusting by remember { mutableStateOf(false) }
     var removing by remember { mutableStateOf(false) }
     var blocking by remember { mutableStateOf<Person?>(null) }
     var reporting by remember { mutableStateOf<Person?>(null) }
-    val scope = rememberCoroutineScope()
     Column(Modifier.fillMaxSize()) {
         PageHeader(person?.name ?: stringResource(R.string.friends), back)
         if (person == null) return@Column
         LazyColumn(Modifier.weight(1f).padding(horizontal = 16.dp)) {
             item {
-                FriendCard(person, catalog.sessions.filter { it.ownerUserId == id && !it.hidden })
+                FriendCard(person, shared)
             }
             if (person.trusted) {
                 item {
@@ -460,9 +429,9 @@ fun FriendScreen(model: AppModel, id: String, back: () -> Unit, terminal: (Strin
                 item {
                     KodosiTextButton(stringResource(R.string.trust_identity), enabled = !trusting) {
                         trusting = true
-                        scope.launch {
+                        model.act {
                             try {
-                                model.runAction { model.people.act("friends.identity.trust", person.handle) }
+                                model.people.act("friends.identity.trust", person.handle)
                             } finally {
                                 trusting = false
                             }
@@ -471,7 +440,7 @@ fun FriendScreen(model: AppModel, id: String, back: () -> Unit, terminal: (Strin
                 }
             }
             item { SectionTitle(stringResource(R.string.sessions)) }
-            items(catalog.sessions.filter { it.ownerUserId == id && !it.hidden }, key = { it.id }) { session ->
+            items(shared, key = { it.id }) { session ->
                 SessionCard(
                     session,
                     account.online,

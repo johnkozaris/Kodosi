@@ -1,11 +1,13 @@
 package com.kodosi.mobile.chat
 
+import androidx.annotation.StringRes
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -48,39 +50,58 @@ import com.kodosi.mobile.ui.StatusSign
 import com.kodosi.mobile.ui.Unfolding
 import com.kodosi.mobile.ui.raised
 
+/** A card in the dock that a tap opens. */
 @Composable
-internal fun ChatTasks(tasks: List<ChatTask>, modifier: Modifier = Modifier) {
+private fun FoldingCard(
+    symbol: AppSymbol,
+    @StringRes show: Int,
+    @StringRes hide: Int,
+    modifier: Modifier,
+    spoken: String? = null,
+    title: @Composable RowScope.(open: Boolean) -> Unit,
+    content: @Composable () -> Unit
+) {
     val colors = KodosiTheme.colors
     var open by rememberSaveable { mutableStateOf(false) }
-    val done = tasks.count { it.state == TaskState.DONE }
-    val current = tasks.firstOrNull { it.state == TaskState.WORKING }
-        ?: tasks.firstOrNull { it.state == TaskState.PENDING }
-    val spoken = pluralStringResource(R.plurals.chat_tasks_done, done, done, tasks.size)
-    val action = stringResource(if (open) R.string.chat_hide_tasks else R.string.chat_show_tasks)
-    Column(
-        modifier.fillMaxWidth().raised(colors, RoundedCornerShape(Radius.control)).padding(horizontal = 12.dp)
-    ) {
+    val action = stringResource(if (open) hide else show)
+    Column(modifier.fillMaxWidth().raised(colors, RoundedCornerShape(Radius.control)).padding(horizontal = 12.dp)) {
         Row(
             Modifier.fillMaxWidth().heightIn(min = 44.dp)
                 .clickable(null, null, role = Role.Button, onClickLabel = action) { open = !open }
-                .semantics(mergeDescendants = true) { contentDescription = spoken },
+                .semantics(mergeDescendants = true) { if (spoken != null) contentDescription = spoken },
             verticalAlignment = Alignment.CenterVertically
         ) {
-            AppIcon(AppSymbol.TASKS, Modifier.size(12.dp), tint = colors.inkMuted)
+            AppIcon(symbol, Modifier.size(12.dp), tint = colors.inkMuted)
             Spacer(Modifier.width(7.dp))
+            title(open)
+            Spacer(Modifier.width(6.dp))
+            WorkChevron(open)
+        }
+        Unfolding(open) { Box(Modifier.padding(bottom = 10.dp)) { content() } }
+    }
+}
+
+@Composable
+internal fun ChatTasks(tasks: List<ChatTask>, modifier: Modifier = Modifier) {
+    val colors = KodosiTheme.colors
+    val done = tasks.count { it.state == TaskState.DONE }
+    val current = tasks.firstOrNull { it.state == TaskState.WORKING }
+        ?: tasks.firstOrNull { it.state == TaskState.PENDING }
+    FoldingCard(
+        AppSymbol.TASKS,
+        R.string.chat_show_tasks,
+        R.string.chat_hide_tasks,
+        modifier,
+        pluralStringResource(R.plurals.chat_tasks_done, done, done, tasks.size),
+        title = { open ->
             RollingText("$done/${tasks.size}", ChatType.monoCaption, colors.inkMuted)
             Spacer(Modifier.width(8.dp))
             Box(Modifier.weight(1f)) {
                 if (!open && current != null) RollingText(current.text, KodosiType.footnote, colors.ink)
             }
-            Spacer(Modifier.width(6.dp))
-            WorkChevron(open)
         }
-        Unfolding(open) {
-            Column(Modifier.padding(bottom = 10.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                tasks.forEach { task -> TaskLine(task) }
-            }
-        }
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(5.dp)) { tasks.forEach { TaskLine(it) } }
     }
 }
 
@@ -110,38 +131,28 @@ private fun TaskLine(task: ChatTask) {
 
 @Composable
 internal fun ChatHelpers(helpers: List<ChatHelper>, agent: AgentKind, modifier: Modifier = Modifier) {
-    val colors = KodosiTheme.colors
-    var open by rememberSaveable { mutableStateOf(false) }
     var saying by rememberSaveable { mutableStateOf(emptySet<String>()) }
-    val action = stringResource(if (open) R.string.chat_hide_helpers else R.string.chat_show_helpers)
-    Column(
-        modifier.fillMaxWidth().raised(colors, RoundedCornerShape(Radius.control)).padding(horizontal = 12.dp)
-    ) {
-        Row(
-            Modifier.fillMaxWidth().heightIn(min = 44.dp)
-                .clickable(null, null, role = Role.Button, onClickLabel = action) { open = !open },
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            AppIcon(AppSymbol.AGENTS, Modifier.size(12.dp), tint = colors.inkMuted)
-            Spacer(Modifier.width(7.dp))
+    FoldingCard(
+        AppSymbol.AGENTS,
+        R.string.chat_show_helpers,
+        R.string.chat_hide_helpers,
+        modifier,
+        title = {
             Text(
                 pluralStringResource(R.plurals.chat_helpers, helpers.size, helpers.size),
                 style = KodosiType.footnote,
-                color = colors.inkMuted,
+                color = KodosiTheme.colors.inkMuted,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f)
             )
-            Spacer(Modifier.width(6.dp))
-            WorkChevron(open)
         }
-        Unfolding(open) {
-            Column(Modifier.padding(bottom = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                helpers.forEach { helper ->
-                    key(helper.id) {
-                        HelperLine(helper, agent, helper.id in saying) {
-                            saying = if (helper.id in saying) saying - helper.id else saying + helper.id
-                        }
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            helpers.forEach { helper ->
+                key(helper.id) {
+                    HelperLine(helper, agent, helper.id in saying) {
+                        saying = if (helper.id in saying) saying - helper.id else saying + helper.id
                     }
                 }
             }
@@ -178,16 +189,7 @@ private fun HelperLine(helper: ChatHelper, agent: AgentKind, says: Boolean, pres
             if (helper.doing != null || helper.steps > 0) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     helper.doing?.let { step ->
-                        AppIcon(ChatWords.symbol(step.kind), Modifier.size(11.dp), tint = colors.inkFaint)
-                        Spacer(Modifier.width(6.dp))
-                        Text(
-                            step.target,
-                            style = ChatType.monoCaption,
-                            color = colors.inkMuted,
-                            maxLines = 1,
-                            overflow = TextOverflow.MiddleEllipsis,
-                            modifier = Modifier.weight(1f, fill = false)
-                        )
+                        HelperStep(step, Modifier.weight(1f, fill = false))
                         Spacer(Modifier.width(6.dp))
                     }
                     if (helper.steps > 0) {
@@ -201,16 +203,37 @@ private fun HelperLine(helper: ChatHelper, agent: AgentKind, says: Boolean, pres
                     }
                 }
             }
-            Unfolding(says && helper.said.isNotEmpty()) {
-                Text(
-                    rememberLines(helper.said),
-                    style = KodosiType.footnote,
-                    color = colors.inkMuted,
-                    maxLines = 6,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(top = 2.dp)
-                )
-            }
+            Unfolding(says && helper.said.isNotEmpty()) { HelperWords(helper.said, Modifier.padding(top = 2.dp)) }
         }
     }
+}
+
+/** What a helper is doing. */
+@Composable
+internal fun HelperStep(step: ChatStep, modifier: Modifier = Modifier) {
+    val colors = KodosiTheme.colors
+    Row(modifier, verticalAlignment = Alignment.CenterVertically) {
+        AppIcon(ChatWords.symbol(step.kind), Modifier.size(11.dp), tint = colors.inkFaint)
+        Spacer(Modifier.width(6.dp))
+        Text(
+            step.target,
+            style = ChatType.monoCaption,
+            color = colors.inkMuted,
+            maxLines = 1,
+            overflow = TextOverflow.MiddleEllipsis
+        )
+    }
+}
+
+/** The last words of a helper. */
+@Composable
+internal fun HelperWords(said: String, modifier: Modifier = Modifier) {
+    Text(
+        rememberLines(said),
+        modifier,
+        style = KodosiType.footnote,
+        color = KodosiTheme.colors.inkMuted,
+        maxLines = 6,
+        overflow = TextOverflow.Ellipsis
+    )
 }
