@@ -10,7 +10,7 @@ use super::{
     decode_metadata, encode_control, encode_metadata, invalid, packing,
 };
 use crate::{
-    network::Resize,
+    network::{Error, Resize},
     terminal::{CellPixels, TerminalMetadata},
     text::Text,
 };
@@ -48,6 +48,39 @@ pub(crate) struct Accept {
 pub(crate) struct Refuse {
     pub code: String,
     pub message: Text,
+}
+
+const BUSY: &str = "busy";
+
+#[cfg(feature = "host")]
+impl Refuse {
+    /// Another try can work.
+    pub(crate) fn busy(message: Text) -> Self {
+        Self {
+            code: BUSY.to_owned(),
+            message,
+        }
+    }
+
+    pub(crate) fn access(message: Text) -> Self {
+        Self {
+            code: "access".to_owned(),
+            message,
+        }
+    }
+}
+
+impl From<Refuse> for Error {
+    fn from(refuse: Refuse) -> Self {
+        if refuse.code == BUSY {
+            return Self::Busy;
+        }
+        Self::Backend {
+            status: 403,
+            message: refuse.message,
+            limit: None,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

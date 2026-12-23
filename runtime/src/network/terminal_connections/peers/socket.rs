@@ -90,15 +90,19 @@ impl Demux {
         self.broken.load(Ordering::Acquire)
     }
 
-    pub(super) fn send_to(&self, destination: SocketAddr, contents: &[u8]) -> io::Result<()> {
-        let destination = match destination {
-            SocketAddr::V4(address) if self.dual => {
-                SocketAddr::new(IpAddr::V6(address.ip().to_ipv6_mapped()), address.port())
+    /// The address in the form that this socket takes.
+    fn addressed(&self, to: SocketAddr) -> SocketAddr {
+        match to {
+            SocketAddr::V4(to) if self.dual => {
+                SocketAddr::new(IpAddr::V6(to.ip().to_ipv6_mapped()), to.port())
             }
-            destination => destination,
-        };
+            to => to,
+        }
+    }
+
+    pub(super) fn send_to(&self, destination: SocketAddr, contents: &[u8]) -> io::Result<()> {
         self.try_send(&Transmit {
-            destination,
+            destination: self.addressed(destination),
             ecn: None,
             contents,
             segment_size: None,
@@ -193,10 +197,13 @@ impl Demux {
     }
 
     fn send_as_routed(&self, transmit: &Transmit<'_>) -> io::Result<()> {
-        if !relay::is_stand_in(transmit.destination) {
-            return self.io.try_io(Interest::WRITABLE, || {
+        let send = |transmit: &Transmit<'_>| {
+            self.io.try_io(Interest::WRITABLE, || {
                 self.state.try_send((&self.io).into(), transmit)
-            });
+            })
+        };
+        if !relay::is_stand_in(transmit.destination) {
+            return send(transmit);
         }
         let Some((server, header)) = self
             .relays
@@ -207,21 +214,12 @@ impl Demux {
             return Ok(());
         };
         let packet = relay::wrapped(header, transmit.contents, transmit.segment_size);
-        let destination = match server {
-            SocketAddr::V4(address) if self.dual => {
-                SocketAddr::new(IpAddr::V6(address.ip().to_ipv6_mapped()), address.port())
-            }
-            server => server,
-        };
-        let wrapped = Transmit {
-            destination,
+        send(&Transmit {
+            destination: self.addressed(server),
             ecn: None,
             contents: &packet,
             segment_size: relay::wrapped_segment(transmit.segment_size),
             src_ip: None,
-        };
-        self.io.try_io(Interest::WRITABLE, || {
-            self.state.try_send((&self.io).into(), &wrapped)
         })
     }
 }

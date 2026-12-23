@@ -3,7 +3,7 @@ use std::{
     fmt, io,
     net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr},
     num::NonZeroUsize,
-    pin::Pin,
+    pin::{Pin, pin},
     sync::{
         Mutex as Locked, Weak,
         atomic::{AtomicBool, AtomicU32, AtomicUsize},
@@ -11,7 +11,10 @@ use std::{
     task::{Context, Poll, ready},
 };
 
-use futures_util::stream::FuturesUnordered;
+use futures_util::{
+    future::{self, Either},
+    stream::FuturesUnordered,
+};
 #[cfg(feature = "host")]
 use noq::crypto::rustls::QuicServerConfig;
 use noq::{
@@ -245,47 +248,25 @@ impl Peers {
         let bound = self.bind().await.ok()?;
         let dual = bound.socket.local_addr().ok()?.is_ipv6();
         let candidates = usable(theirs, &(self.networks)(), dual);
-        if candidates.is_empty() {
-            if let Some(lane) = bound.reach_at(host_key, candidates, pipe).await {
-                return Some(lane);
-            }
-            let stand_in = self.through_relay(pipe, &bound).await?;
-            return bound
-                .reach_at(host_key, vec![(stand_in, false)], pipe)
-                .await;
+        let direct = pin!(bound.reach_at(host_key, candidates, pipe));
+        let relayed = pin!(self.through_relay(pipe, &bound));
+        let (lane, stand_in) =
+            match future::select(direct, pin!(tokio::time::sleep(RELAY_HEAD_START))).await {
+                Either::Left((Some(lane), _)) => (Some(lane), None),
+                Either::Left((None, _)) => (None, relayed.await),
+                // The relay gets ready while the devices still try to meet.
+                Either::Right(((), direct)) => match future::select(direct, relayed).await {
+                    Either::Left((Some(lane), _)) => (Some(lane), None),
+                    Either::Left((None, relayed)) => (None, relayed.await),
+                    Either::Right((stand_in, direct)) => (direct.await, stand_in),
+                },
+            };
+        if lane.is_some() {
+            self.release_unused_relay(pipe, &bound);
+            return lane;
         }
-        let direct_done = Notify::new();
-        let direct = async {
-            let lane = bound.reach_at(host_key, candidates, pipe).await;
-            direct_done.notify_one();
-            lane
-        };
-        let prebind = async {
-            tokio::select! {
-                () = tokio::time::sleep(RELAY_HEAD_START) => {}
-                () = direct_done.notified() => {}
-            }
-            self.through_relay(pipe, &bound).await
-        };
-        tokio::pin!(direct, prebind);
-        let stand_in = tokio::select! {
-            lane = &mut direct => {
-                if let Some(lane) = lane {
-                    self.release_unused_relay(pipe, &bound);
-                    return Some(lane);
-                }
-                prebind.await?
-            }
-            stand_in = &mut prebind => {
-                if let Some(lane) = direct.await {
-                    self.release_unused_relay(pipe, &bound);
-                    return Some(lane);
-                }
-                stand_in?
-            }
-        };
         bound
-            .reach_at(host_key, vec![(stand_in, false)], pipe)
+            .reach_at(host_key, vec![(stand_in?, false)], pipe)
             .await
     }
 }
@@ -484,24 +465,14 @@ impl Peers {
                 )
             });
         let ipv6 = ipv6.filter(|_| has_global_v6);
-        let seen4_fut = async {
-            match ipv4 {
-                Some(server) => bound.socket.stun(server).await,
-                None => None,
-            }
+        let seen_by = async |server: Option<SocketAddr>| match server {
+            Some(server) => bound.socket.stun(server).await,
+            None => None,
         };
-        let seen6_fut = async {
-            match ipv6 {
-                Some(server) => bound.socket.stun(server).await,
-                None => None,
-            }
+        let pair = match future::select(pin!(seen_by(ipv4)), pin!(seen_by(ipv6))).await {
+            Either::Left((seen4, seen6)) => [seen4, await_second_stun(seen4, seen6).await],
+            Either::Right((seen6, seen4)) => [await_second_stun(seen6, seen4).await, seen6],
         };
-        tokio::pin!(seen4_fut, seen6_fut);
-        let (seen4, seen6) = tokio::select! {
-            seen4 = &mut seen4_fut => (seen4, await_second_stun(seen4, seen6_fut).await),
-            seen6 = &mut seen6_fut => (await_second_stun(seen6, seen4_fut).await, seen6),
-        };
-        let pair = [seen4, seen6];
         *kept = Some(Addresses {
             relay: server,
             until: tokio::time::Instant::now() + STUN_KEPT,
