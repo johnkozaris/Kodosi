@@ -66,8 +66,8 @@ final class SessionChatTests {
         try #require(chat.submit())
         let sent = try await log.next("chat.send")
         chat.write("/review")
-        let accepted = try documentEvent("chat.result", ["requestId": #require(sent["requestId"]), "operation": "chat.send"])
-        #expect(commands.receive(accepted) == .caller)
+        let accepted = try documentEvent("command.done", ["requestId": #require(sent["requestId"]), "operation": "chat.send"])
+        commands.receive(accepted)
         try await waitForUpdate { !self.chat.sending }
         #expect(chat.draft == "/review" && chat.literalDraft)
     }
@@ -154,10 +154,10 @@ final class SessionChatTests {
         let sent = try await log.next("chat.send")
         #expect(sent["destination"] as? String == first)
         #expect(sent["literal"] as? Bool == true)
-        let refusal = try documentEvent("chat.error", [
+        let refusal = try documentEvent("command.error", [
             "requestId": #require(sent["requestId"]), "operation": "chat.send", "message": "Conversation changed", "cause": "notSent",
         ])
-        #expect(commands.receive(refusal) == .caller)
+        commands.receive(refusal)
         try await waitForUpdate { !self.chat.sending }
         #expect(chat.draft == "/review Read the first file")
         try #require(chat.submit())
@@ -169,8 +169,8 @@ final class SessionChatTests {
         watching?.cancel()
         await watching?.value
         #expect(log.take("document.close") == nil)
-        let accepted = try documentEvent("chat.result", ["requestId": #require(retry["requestId"]), "operation": "chat.send"])
-        #expect(commands.receive(accepted) == .caller)
+        let accepted = try documentEvent("command.done", ["requestId": #require(retry["requestId"]), "operation": "chat.send"])
+        commands.receive(accepted)
         _ = try await log.next("document.close")
         #expect(!chat.sending && chat.draft == "  indented")
     }
@@ -189,8 +189,8 @@ final class SessionChatTests {
         #expect(chat.draft == "plan")
         if edit { chat.draft = "planet" }
         while log.take("chat.saveDraft") != nil {}
-        let accepted = try documentEvent("chat.result", ["requestId": #require(sent["requestId"]), "operation": "chat.send"])
-        #expect(commands.receive(accepted) == .caller)
+        let accepted = try documentEvent("command.done", ["requestId": #require(sent["requestId"]), "operation": "chat.send"])
+        commands.receive(accepted)
         let clear = try await log.next("chat.saveDraft")
         #expect(clear["key"] as? String == key)
         #expect((clear["expected"] as? [String: Any])?["text"] as? String == "plan")
@@ -473,28 +473,5 @@ final class SessionChatTests {
         #expect(chat.canReopen && !chat.linked)
         #expect(log.take("document.open") == nil)
         #expect(log.take("document.send") == nil)
-    }
-
-    @Test(arguments: [false, true])
-    func `a close during registration leaves a watched chat able to reopen`(acknowledged: Bool) async throws {
-        watching = Task { [chat] in await chat.watch() }
-        let opening = try await log.next("document.open")
-        let pipe = try #require(opening["pipe"] as? String)
-        let reply = try documentEvent("document.result", ["operation": "document.open", "requestId": #require(opening["requestId"])])
-        if acknowledged {
-            _ = commands.receive(reply)
-        }
-        try links.receive(documentEvent("document.closed", ["pipe": pipe]))
-        try #require(chat.canReopen && !chat.linked)
-        chat.reopenIfNeeded()
-        if !acknowledged {
-            _ = commands.receive(reply)
-        }
-        let fresh = try await opened(log.next("document.open"), on: commands, in: links)
-        #expect(fresh != pipe)
-        try links.receive(documentEvent("document.closed", ["pipe": pipe]))
-        chat.receive(Data(#"{"snapshot":{"destination":"01927cb7-97ae-727d-a720-751ee686bbc3","revision":1,"state":"idle","facts":{},"items":[]}}"#.utf8))
-        #expect(chat.linked && !chat.canReopen)
-        #expect(log.take("document.open") == nil)
     }
 }

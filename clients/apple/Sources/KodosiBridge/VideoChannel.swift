@@ -58,6 +58,7 @@ public protocol VideoDisplay: Sendable {
     func stop()
 }
 
+/// Plays the video of one link at a time in one view, and tells what else comes with it.
 final class VideoChannel<Message: Decodable & Sendable>: Sendable {
     enum Heard: Sendable {
         case news(DocumentLink.News)
@@ -66,20 +67,69 @@ final class VideoChannel<Message: Decodable & Sendable>: Sendable {
         case stale(Bool)
     }
 
-    private final class Playback: Sendable {
+    private final class Playback: VideoReceiver {
         let link: DocumentLink
         let teller: AsyncStream<Heard>.Continuation
         let samples = Mutex(VideoSamples())
+        private weak let channel: VideoChannel?
+        private let turn: @Sendable (Message) -> UInt64?
 
-        init(_ link: DocumentLink, _ teller: AsyncStream<Heard>.Continuation) {
+        init(_ link: DocumentLink, _ teller: AsyncStream<Heard>.Continuation, in channel: VideoChannel,
+             turn: @escaping @Sendable (Message) -> UInt64?)
+        {
             self.link = link
             self.teller = teller
+            self.channel = channel
+            self.turn = turn
+        }
+
+        func news(_ news: DocumentLink.News) {
+            if case .lost = news {
+                channel?.rest(self)
+            }
+            teller.yield(.news(news))
+        }
+
+        func frame(_ frame: VideoFrame) -> Bool {
+            channel?.frame(frame, on: self) ?? true
+        }
+
+        func detail(_ update: Data) {
+            samples.withLock { _ in channel?.state(of: self)?.display?.detail(update) }
+        }
+
+        func message(_ json: Data) {
+            guard let message = try? JSONDecoder().decode(Message.self, from: json) else { return }
+            guard let turn = turn(message) else {
+                teller.yield(.message(message))
+                return
+            }
+            channel?.change(self) { state in
+                if state.turn != turn {
+                    state.turn = turn
+                    state.draw += 1
+                    state.shown = false
+                }
+                teller.yield(.message(message))
+            }
+        }
+
+        func sound(_ stream: UInt32, _ samples: UnsafeBufferPointer<Int16>) {
+            channel?.state(of: self)?.listener?.receive(stream, samples)
+        }
+
+        func stale(_ stale: Bool) {
+            if stale {
+                channel?.rest(self)
+            }
+            teller.yield(.stale(stale))
         }
     }
 
     private struct State {
         var playback: Playback?
         var display: any VideoDisplay?
+        weak var listener: BrowserSound?
         var surface = 0
         var shown = false
         var turn: UInt64?
@@ -103,54 +153,22 @@ final class VideoChannel<Message: Decodable & Sendable>: Sendable {
         }
         guard !Task.isCancelled else { return nil }
         let (heard, teller) = AsyncStream.makeStream(of: Heard.self)
-        let playback = Playback(link, teller)
+        let playback = Playback(link, teller, in: self, turn: turn)
         state.withLock { $0.playback = playback }
-        link.onNews = { [weak self, weak playback] news in
-            guard let playback else { return }
-            if case .lost = news {
-                self?.rest(playback)
-            }
-            playback.teller.yield(.news(news))
-        }
-        link.video = VideoCalls(
-            frame: { [weak self, weak playback] frame in
-                guard let playback else { return true }
-                return self?.frame(frame, on: playback) ?? true
-            },
-            detail: { [weak self, weak playback] update in
-                guard let playback else { return }
-                playback.samples.withLock { _ in
-                    let display = self?.state.withLock { state in
-                        state.playback === playback ? state.display : nil
-                    }
-                    display?.detail(update)
-                }
-            },
-            message: { [weak self, weak playback] json in
-                guard let playback, let message = try? JSONDecoder().decode(Message.self, from: json) else { return }
-                if let turn = turn(message) {
-                    self?.state.withLock { state in
-                        guard state.playback === playback else { return }
-                        if state.turn != turn {
-                            state.turn = turn
-                            state.draw += 1
-                            state.shown = false
-                        }
-                        playback.teller.yield(.message(message))
-                    }
-                    return
-                }
-                playback.teller.yield(.message(message))
-            },
-            stale: { [weak self, weak playback] stale in
-                guard let playback else { return }
-                if stale {
-                    self?.rest(playback)
-                }
-                playback.teller.yield(.stale(stale))
-            },
-        )
+        link.onNews = { [weak playback] in playback?.news($0) }
+        link.video = playback
         return heard
+    }
+
+    /// Nil once another link plays, or none.
+    private func state(of playback: Playback) -> State? {
+        state.withLock { $0.playback === playback ? $0 : nil }
+    }
+
+    private func change(_ playback: Playback, _ body: (inout State) -> Void) {
+        state.withLock { state in
+            if state.playback === playback { body(&state) }
+        }
     }
 
     @MainActor
@@ -215,28 +233,18 @@ final class VideoChannel<Message: Decodable & Sendable>: Sendable {
     }
 
     private func rest(_ playback: Playback) {
-        state.withLock { state in
-            if state.playback === playback {
-                state.shown = false
-                state.draw += 1
-            }
+        change(playback) { state in
+            state.shown = false
+            state.draw += 1
         }
     }
 
-    @MainActor
     func listen(_ listener: BrowserSound?) {
-        guard let link = state.withLock({ $0.playback?.link }) else { return }
-        if let listener {
-            link.video.sound = { [weak listener] stream, samples in
-                listener?.receive(stream, samples)
-            }
-        } else {
-            link.video.sound = nil
-        }
+        state.withLock { $0.listener = listener }
     }
 
-    func post(_ message: some Encodable, motion: Bool = false) {
-        guard let body = try? JSONEncoder().encode(message) else { return }
+    func post(_ message: JSONValue, motion: Bool = false) {
+        guard let body = message.encoded() else { return }
         state.withLock { $0.playback }?.link.send(Data([0]) + body, motion: motion)
     }
 
@@ -264,8 +272,8 @@ final class VideoChannel<Message: Decodable & Sendable>: Sendable {
     }
 
     private func showed(_ playback: Playback, surface: Int, draw: Int, region: CGRect?) {
-        state.withLock { state in
-            guard state.playback === playback, state.display != nil, state.surface == surface, state.draw == draw,
+        change(playback) { state in
+            guard state.display != nil, state.surface == surface, state.draw == draw,
                   !state.shown || region != state.region else { return }
             state.shown = true
             state.region = region
@@ -274,18 +282,15 @@ final class VideoChannel<Message: Decodable & Sendable>: Sendable {
     }
 }
 
-struct DeviceDecoder: Encodable {
-    static let here = [
-        DeviceDecoder(codec: "h264", hardware: VTIsHardwareDecodeSupported(kCMVideoCodecType_H264)),
-        DeviceDecoder(codec: "hevc", hardware: VTIsHardwareDecodeSupported(kCMVideoCodecType_HEVC)),
+/// What this device decodes.
+enum DeviceDecoder {
+    static let json: JSONValue = [
+        ["codec": "h264", "hardware": .bool(VTIsHardwareDecodeSupported(kCMVideoCodecType_H264)), "detail": true],
+        ["codec": "hevc", "hardware": .bool(VTIsHardwareDecodeSupported(kCMVideoCodecType_HEVC)), "detail": true],
     ]
-
-    let codec: String
-    let hardware: Bool
-    let detail = true
 }
 
-struct VideoSize: Encodable, Equatable {
+struct VideoSize: Equatable {
     let width: Int
     let height: Int
     let scale: Double
@@ -295,4 +300,6 @@ struct VideoSize: Encodable, Equatable {
         height = Int(size.height)
         self.scale = Double(hot ? max(1, scale / 2) : scale)
     }
+
+    var json: JSONValue { ["width": .int(Int64(width)), "height": .int(Int64(height)), "scale": .double(scale)] }
 }

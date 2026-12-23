@@ -120,7 +120,7 @@ public final class MessageReader: NSObject {
 
         func start(_ words: String, language: String, revision: UInt64, completion: @escaping (any Error?) -> Void) throws {
             let stream = try SpeechStream(revision: revision, source: [
-                "kind": .string("read"), "text": .string(words), "language": .string(language),
+                "kind": "read", "text": .string(words), "language": .string(language),
             ])
             self.stream = stream
             self.completion = completion

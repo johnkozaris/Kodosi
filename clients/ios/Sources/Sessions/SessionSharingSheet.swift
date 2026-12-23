@@ -10,28 +10,14 @@ struct SessionSharingSheet: View {
     @State private var addingFriend = false
 
     var body: some View {
-        NavigationStack {
-            Group {
-                if let session = model.sessions.session(sessionId) {
-                    content(session)
-                } else {
-                    SessionStateCard(symbol: .boltOff, title: String(localized: "This session has ended."), message: nil, working: false) {
-                        EmptyView()
-                    }
-                }
-            }
-            .background(theme.colors.surface)
-            .navigationTitle("Sharing")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    IconButton(title: "Done", symbol: .close, identifier: "terminal.sharing.done", size: 32) { dismiss() }
-                }
-                .sharedBackgroundVisibility(.hidden)
+        Group {
+            if let session = model.sessions.session(sessionId) {
+                content(session)
+            } else {
+                SessionStateCard(symbol: .boltOff, title: String(localized: "This session has ended."))
             }
         }
-        .presentationDetents([.medium, .large])
-        .kodosiSheet()
+        .sheetPage(Text("Sharing"), detents: [.medium, .large], leave: .close("terminal.sharing.done"))
         .sheet(isPresented: $addingFriend) { AddFriendSheet() }
     }
 

@@ -18,6 +18,7 @@ open class AppCore {
     public var updateNoticeDismissed = false
     public private(set) var accountKnown = false
     public private(set) var accountEpoch: UInt64 = 0
+    public private(set) var notice: Notice?
 
     public let commands: CommandSink
     public let runtime: RuntimeHandle
@@ -29,7 +30,7 @@ open class AppCore {
     public let dosi: DosiStore
     public let approvals: SharingApprovals
     public let notes: MyNotes
-    @ObservationIgnored private var launchers: [String: LauncherState] = [:]
+    @ObservationIgnored private var launchers: [String?: LauncherState] = [:]
     @ObservationIgnored private var network: NetworkWatch?
     @ObservationIgnored private var routeChanged = false
 
@@ -45,19 +46,36 @@ open class AppCore {
         approvals = SharingApprovals(commands: commands)
         notes = MyNotes(commands: commands)
         commands.onFailure = { [weak self] message in self?.show(message) }
-        account.notify = { [weak self] message in self?.show(message) }
-        projects.notify = { [weak self] message in self?.show(message) }
-        approvals.notify = { [weak self] message in self?.show(message) }
-        sessions.failed = { [weak self] error in self?.show(error) }
+        account.showsSignIn = { [weak self] in self?.showsSignIn == true }
         projects.isFront = { [weak self] in self?.inFront == true }
     }
 
     open var inFront: Bool { true }
 
+    /// The app waits for its owner, and shows nothing of a computer until then.
+    open var locked: Bool { false }
+
     /// The runtime hears of a new network now, or at the next `reportNetwork`.
     open var followsNetwork: Bool { true }
 
-    open func show(_: String) {}
+    /// Tells the person what went wrong.
+    public func show(_ problem: String) {
+        notice = Notice(message: problem, done: false, epoch: accountKnown ? accountEpoch : nil)
+    }
+
+    /// Tells the person that something they asked for is done.
+    public func confirm(_ message: String) {
+        notice = Notice(message: message, done: true, epoch: accountKnown ? accountEpoch : nil)
+    }
+
+    public func dismiss(_ notice: Notice) {
+        if self.notice == notice { self.notice = nil }
+    }
+
+    /// The person went on, so a problem that they were told of is past.
+    public func dismissProblem() {
+        if notice?.done == false { notice = nil }
+    }
 
     open func accountChanged(from _: (userId: String?, epoch: UInt64)?, by _: RuntimeEvent) {}
 
@@ -65,18 +83,8 @@ open class AppCore {
 
     open func authChanged(_: RuntimeEvent, from _: SignInStage) {}
 
-    /// False when the failure already shows in its own place.
-    open func showsError(_: RuntimeEvent, absorbed: Bool, from _: SignInStage) -> Bool {
-        !absorbed
-    }
-
-    /// A person who said No themselves gets no message about it.
-    public func show(_ error: any Error) {
-        switch error {
-        case is CancellationError, RuntimeError.declined: return
-        default: show(error.localizedDescription)
-        }
-    }
+    /// A sign-in that fails while the person does not see it is told in a notice.
+    open var showsSignIn: Bool { !account.isReady }
 
     open func start() {
         guard !runtime.active else { return }
@@ -99,6 +107,7 @@ open class AppCore {
 
     open func retry() {
         phase = .launching
+        dismissProblem()
         shutdown { [weak self] in
             guard let self else { return }
             accountKnown = false
@@ -132,7 +141,7 @@ open class AppCore {
         resetStores(userId: nil)
         notes.release()
         SpeechAccount.shared.reset(commands)
-        commands.cancelPending(RuntimeError.timedOut)
+        commands.abandonPending()
         commands.transport = nil
         runtime.stop(completion: completion)
     }
@@ -143,7 +152,7 @@ open class AppCore {
     }
 
     open func resetStores(userId: String?) {
-        launchers.removeAll()
+        launchers = launchers.filter { $0.key == nil }
         account.reset(userId: userId)
         power.forgetComputers()
         people.reset(userId: userId)
@@ -158,6 +167,7 @@ open class AppCore {
         if !accountKnown || event.accountEpoch > accountEpoch {
             guard ["auth.ready", "auth.required", "system.ready"].contains(event.type) else { return false }
             let before = accountKnown ? (account.userId, accountEpoch) : nil
+            if let before, notice?.epoch == before.1 { notice = nil }
             resetStores(userId: event.accountUserId)
             accountKnown = true
             accountEpoch = event.accountEpoch
@@ -181,7 +191,8 @@ open class AppCore {
         commands.perform("project.list")
     }
 
-    open func launcher(for computer: String) -> LauncherState {
+    /// The programs of a computer, or of this one.
+    public func launcher(for computer: String?) -> LauncherState {
         if let known = launchers[computer] {
             return known
         }
@@ -191,9 +202,40 @@ open class AppCore {
     }
 
     /// The programs of the session's computer, unless it is somebody else's.
-    open func launcher(of session: RuntimeSession) -> LauncherState? {
+    public func launcher(of session: RuntimeSession) -> LauncherState? {
+        if session.kind == .local { return launcher(for: nil) }
         guard session.isOwner, let host = session.hostDeviceId else { return nil }
         return launcher(for: host)
+    }
+
+    /// The computer that the person chose last for a new session.
+    open var lastComputer: String? {
+        get { nil }
+        set {}
+    }
+
+    /// Where a new session starts when the person does not choose. Nil while there is no computer to start it on.
+    open var preferredPlace: NewSession.Place? { nil }
+
+    /// The folder on this computer that a new session starts in when the person does not choose one.
+    open var localFolder: String? { nil }
+
+    /// The start page also installs an agent.
+    open var installsAgents: Bool { false }
+
+    open func start(_ session: SessionStart) async throws -> String? {
+        try await sessions.start(session)
+    }
+
+    /// What the person looks at while they write to Dosi.
+    open var dosiContext: DosiContext { DosiContext() }
+
+    /// The computer whose Dosi answers here. Nil on a computer, which has its own.
+    open var dosiComputer: DosiComputer? { nil }
+
+    /// A message for Dosi can go out now.
+    open func reachesDosi(on _: DosiComputer?, withFiles _: Bool) -> Bool {
+        dosi.canSend
     }
 
     public final func receive(_ event: RuntimeEvent) throws {
@@ -202,12 +244,8 @@ open class AppCore {
             return
         }
         guard acceptAccount(event) else { return }
-        let delivery = commands.receive(event)
-        if event.type.hasSuffix(".error") {
-            receiveError(event, delivery: delivery)
-        } else {
-            try dispatch(event)
-        }
+        commands.receive(event)
+        try dispatch(event)
     }
 
     open func dispatch(_ event: RuntimeEvent) throws {
@@ -264,18 +302,6 @@ open class AppCore {
         default:
             break
         }
-    }
-
-    private func receiveError(_ event: RuntimeEvent, delivery: CommandSink.Delivery) {
-        sessions.absorb(error: event)
-        guard delivery == .app, !["provider.", "canvas.", "document.", "app."].contains(where: event.type.hasPrefix),
-              !["project.act", "meeting.reply"].contains(event.string("operation") ?? "") else { return }
-        people.absorb(error: event)
-        let message = event.string("message") ?? String(localized: "That did not work.")
-        let stage = account.stage
-        let absorbed = account.absorb(error: event, message: message)
-        guard showsError(event, absorbed: absorbed, from: stage), !event.failedQuietly else { return }
-        show(message)
     }
 }
 

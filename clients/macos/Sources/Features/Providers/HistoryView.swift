@@ -7,7 +7,7 @@ struct HistoryView: View {
     @Environment(\.closePanel) private var dismiss
     @Environment(\.theme) private var theme
     @State private var browser: ConversationBrowser?
-    @State private var resuming = false
+    @State private var resuming = Attempt()
     @State private var foldersOpen = false
 
     var body: some View {
@@ -54,7 +54,7 @@ struct HistoryView: View {
                 }
                 preview(browser)
             }
-            if let message = browser.message {
+            if let message = resuming.failure ?? browser.message {
                 ErrorNote(message: message).padding(.horizontal, 16).padding(.top, 8)
             }
             HStack(spacing: 8) {
@@ -71,10 +71,10 @@ struct HistoryView: View {
                 }
                 Spacer()
                 Button { resume(browser) } label: {
-                    Label(resuming ? String(localized: "Starting…") : String(localized: "Resume in a new session"), icon: .play)
-                        .shimmer(resuming)
+                    Label(resuming.running ? String(localized: "Starting…") : String(localized: "Resume in a new session"), icon: .play)
+                        .shimmer(resuming.running)
                 }
-                .buttonStyle(.kodosi(.primary, size: .large)).disabled(browser.selected == nil || resuming)
+                .buttonStyle(.kodosi(.primary, size: .large)).disabled(browser.selected == nil || resuming.running)
                 .accessibilityIdentifier("panel.resume.start")
             }
             .padding(.horizontal, 16).frame(height: 64)
@@ -86,22 +86,22 @@ struct HistoryView: View {
     }
 
     private func folderKey(_ browser: ConversationBrowser) -> some View {
-        LauncherPopKey(
+        LauncherKey(
             title: browser.directory.isEmpty ? String(localized: "All folders") : HostPath.folderName(browser.directory),
-            maxWidth: 130, open: foldersOpen, identifier: "panel.resume.folder", label: String(localized: "Choose a folder"),
+            boxed: true, maxWidth: 130, open: foldersOpen, identifier: "panel.resume.folder", label: String(localized: "Choose a folder"),
         ) {
             Image(icon: .folder).font(scaled: 11, weight: .semibold).foregroundStyle(theme.colors.inkMuted)
-        } action: {
+        } accessory: {} action: {
             foldersOpen.toggle()
         }
         .kodosiPopover(isPresented: $foldersOpen, alignment: .trailing) {
             VStack(alignment: .leading, spacing: 2) {
-                PanelMenuRow(Text("All folders"), icon: .symbol(.folder), identifier: "panel.resume.allProjects") {
+                PanelMenuRow(Text("All folders"), icon: .folder, identifier: "panel.resume.allProjects") {
                     browser.directory = ""
                     browser.load()
                 }
                 .disabled(browser.directory.isEmpty)
-                PanelMenuRow(Text("Choose a folder…"), icon: .symbol(.folder.fill), identifier: "panel.resume.chooseFolder") {
+                PanelMenuRow(Text("Choose a folder…"), icon: .folder.fill, identifier: "panel.resume.chooseFolder") {
                     Task {
                         if let directory = await pickWorkingDirectory(initialDirectory: browser.directory) {
                             browser.directory = directory
@@ -214,14 +214,9 @@ struct HistoryView: View {
 
     private func resume(_ browser: ConversationBrowser) {
         guard let selected = browser.selected else { return }
-        resuming = true
-        Task {
-            defer { resuming = false }
-            do {
-                try await deps.createSession(name: selected.sessionName,
-                                             directory: selected.workingDirectory, resume: selected.identity)
-                dismiss()
-            } catch { browser.message = error.localizedDescription }
+        resuming.run {
+            try await deps.open(SessionStart(name: selected.sessionName, directory: selected.workingDirectory, resume: selected.resume))
+            dismiss()
         }
     }
 }

@@ -101,7 +101,7 @@ struct ChatRelayMessage: View {
                 .raisedCapsule(fill: theme.colors.raised)
             }
             if let time {
-                ProjectMessageTime(date: time)
+                MessageTime(date: time)
             }
         }
     }
@@ -170,7 +170,7 @@ struct ChatOtherPerson: View {
                     Text(verbatim: person.name).appTextStyle(.caption).fontWeight(.semibold)
                         .foregroundStyle(theme.colors.inkMuted).lineLimit(1)
                     if let time {
-                        ProjectMessageTime(date: time)
+                        MessageTime(date: time)
                     }
                 }
                 if !said.pictures.isEmpty {

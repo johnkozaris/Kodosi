@@ -9,18 +9,12 @@ struct DosiComposer: View {
     var focused: FocusState<Bool>.Binding
     @State private var sent = 0
 
-    private var typed: Bool {
-        model.dosi.draft.contains { !$0.isWhitespace } || !model.dosi.attachments.isEmpty
-    }
-
     private var stops: Bool {
-        model.dosi.busy && !typed
+        model.dosi.busy && !model.dosi.typed
     }
 
     private var canSend: Bool {
-        guard let computer = model.dosiComputer else { return false }
-        return typed && model.dosiConnected && model.dosi.attachments.preparing == 0 && !model.dosi.sending &&
-            (model.dosi.attachments.isEmpty || model.dosiTakesFiles(on: computer))
+        model.dosi.complete && model.reachesDosi(on: model.dosiComputer, withFiles: !model.dosi.attachments.isEmpty)
     }
 
     var body: some View {
@@ -31,6 +25,7 @@ struct DosiComposer: View {
         let computer = model.dosiComputer
         let chooses = computer.map { model.dosiComputers.count > 1 || model.dosiAway($0) } ?? true
         VStack(alignment: .leading, spacing: 8) {
+            DosiQueue(dosi)
             if let session = model.dosiCanvas, session.hasDesktopRun {
                 DesktopStrip(DesktopTools(session, store: model.sessions.canvas))
             }
@@ -58,7 +53,7 @@ struct DosiComposer: View {
                     .transition(AnyTransition.rise)
             }
             if talks {
-                DosiTalking(talk: talk, mood: dosi.mood())
+                DosiTalkBar(turn: talk.turn(thinking: dosi.mood()), level: talk.level, soniox: talk.usingSoniox, end: talk.end)
                     .transition(.opacity)
             } else {
                 DraftAttachmentError(dosi.attachments)
@@ -78,6 +73,7 @@ struct DosiComposer: View {
         .frame(maxWidth: 760)
         .frame(maxWidth: .infinity)
         .animation(theme.motion.snappy, value: stops)
+        .animation(theme.motion.spring, value: dosi.queued.map(\.id))
         .animation(theme.motion.snappy, value: canSend)
         .animation(theme.motion.snappy, value: talks)
         .animation(theme.motion.hover, value: focused.wrappedValue)
@@ -109,7 +105,7 @@ struct DosiComposer: View {
                     .accessibilityIdentifier("dosi.stop")
                     .disabled(dosi.state == .stopping)
                     .transition(AnyTransition.pop)
-            } else if typed || !model.dosiTalk.available || computer == nil {
+            } else if dosi.typed || !model.dosiTalk.available || computer == nil {
                 SendKey(enabled: canSend, size: 34, action: send)
                     .accessibilityLabel(Text("Send"))
                     .accessibilityIdentifier("dosi.send")
@@ -125,15 +121,6 @@ struct DosiComposer: View {
         if width == .compact {
             focused.wrappedValue = false
         }
-    }
-}
-
-private struct DosiTalking: View {
-    let talk: DosiTalk
-    let mood: DosiFace.Mood
-
-    var body: some View {
-        DosiTalkBar(turn: talk.turn(thinking: mood), level: talk.level, soniox: talk.usingSoniox, end: talk.end)
     }
 }
 

@@ -1,48 +1,48 @@
 import Foundation
 import KodosiKit
 import os
+import Synchronization
 
 public final class RuntimeHandle: Sendable {
-    private let handleSlot = RuntimeHandleSlot()
+    /// The runtime that runs now. Each start is a new life, and a call for an earlier one does nothing.
+    private struct Life {
+        var address: UInt = 0
+        var number: UInt64 = 0
+    }
+
+    private let life = Mutex(Life())
+    private let inbox = Mutex(RuntimeEventInbox())
+    let terminals = TerminalSubscriptions()
+    public let videoPipes = VideoPipes()
+    #if os(iOS)
+        let talkSpeaker = TalkSpeakerSlot()
+    #endif
     @MainActor private var retainedSelf: Unmanaged<RuntimeHandle>?
     @MainActor private var startGeneration: UInt64 = 0
     @MainActor private var starting = false
     @MainActor private var eventTask: Task<Void, Never>?
 
-    private let terminalSubscriptions = TerminalSubscriptionRegistry()
-
-    private let inbox: RuntimeEventInbox
-    public let videoPipes = VideoPipes()
-    #if os(iOS)
-        let talkSpeaker = TalkSpeakerSlot()
-    #endif
-
-    public init(inbox: RuntimeEventInbox = RuntimeEventInbox()) {
-        self.inbox = inbox
+    public init() {
         videoPipes.attach(self)
     }
 
     public var isRunning: Bool {
-        handleSlot.isRunning
+        currentLife != nil
     }
 
     @MainActor public var active: Bool {
         starting || isRunning
     }
 
-    public func currentGeneration() -> UInt64? {
-        handleSlot.currentGeneration()
+    var currentLife: UInt64? {
+        life.withLock { $0.address == 0 ? nil : $0.number }
     }
 
+    /// Calls the runtime, unless it does not run or started again since `number`.
     @discardableResult
-    public func withHandle<T>(
-        matching expectedGeneration: UInt64,
-        _ body: (UnsafeMutableRawPointer) -> T,
-    ) -> T? {
-        guard let snapshot = handleSlot.snapshot(matching: expectedGeneration) else {
-            return nil
-        }
-        return body(snapshot.pointer)
+    func call<T>(in number: UInt64? = nil, _ body: (UnsafeMutableRawPointer) -> T) -> T? {
+        let address = life.withLock { number == nil || number == $0.number ? $0.address : 0 }
+        return UnsafeMutableRawPointer(bitPattern: address).map(body)
     }
 
     public static let expectedFFIABIVersion: Int32 = 19
@@ -72,7 +72,8 @@ public final class RuntimeHandle: Sendable {
             completion(.started); return
         }
         starting = true
-        inbox.reopen()
+        let inbox = RuntimeEventInbox()
+        self.inbox.withLock { $0 = inbox }
         startGeneration &+= 1
         let generation = startGeneration
         _ = kodosi_set_language(AppLanguage.current)
@@ -106,16 +107,15 @@ public final class RuntimeHandle: Sendable {
                     }
                     return
                 }
-                guard let address, let handle = UnsafeMutableRawPointer(bitPattern: address) else {
+                guard let address else {
                     retained.release()
                     completion(.failed(failure))
                     return
                 }
                 retainedSelf = retained
-                handleSlot.install(handle)
+                life.withLock { $0 = Life(address: address, number: $0.number + 1) }
                 commandSink.transport = { [weak self] data in
-                    guard let self, let current = currentGeneration() else { return nil }
-                    return withHandle(matching: current) { handle in
+                    self?.call { handle in
                         data.withUnsafeBytes { bytes in
                             kodosi_send_command(handle, bytes.bindMemory(to: UInt8.self).baseAddress, UInt(data.count))
                         }
@@ -123,7 +123,7 @@ public final class RuntimeHandle: Sendable {
                 }
                 // The runtime can deliver its first snapshot during kodosi_start. Drain it
                 // only once the transport is ready for commands sent in response.
-                eventTask = Task(name: "Runtime events") { [inbox] in
+                eventTask = Task(name: "Runtime events") {
                     await inbox.consume(commandSink: commandSink, receive: receive)
                 }
                 completion(.started)
@@ -136,17 +136,15 @@ public final class RuntimeHandle: Sendable {
         startGeneration &+= 1
         eventTask?.cancel()
         eventTask = nil
-        inbox.close()
-        let snapshot = handleSlot.tombstone()
+        let address = life.withLock { life in
+            defer { life.address = 0 }
+            return life.address
+        }
         #if os(iOS)
             talkPlayEnded()
         #endif
-        let pendingTerminalConnections = terminalSubscriptions.removeAll()
-        for pending in pendingTerminalConnections {
-            pending(String(localized: "Kodosi stopped before the session connected.", bundle: .module))
-        }
-
-        guard let snapshot else {
+        terminals.removeAll()
+        guard address != 0 else {
             completion()
             return
         }
@@ -155,115 +153,13 @@ public final class RuntimeHandle: Sendable {
 
         Logger.runtime.info("Stopping Rust runtime...")
         DispatchQueue.global(qos: .userInitiated).async {
-            kodosi_stop(snapshot.pointer)
+            kodosi_stop(UnsafeMutableRawPointer(bitPattern: address))
             Task { @MainActor in
                 Logger.runtime.info("Rust runtime stopped")
                 retained?.release()
                 completion()
             }
         }
-    }
-
-    public func refreshTerminal(
-        sessionId: String,
-        subscriptionId: String,
-        subscriptionGeneration: UInt64,
-    ) {
-        guard terminalSubscriptions.contains(
-            sessionId: sessionId,
-            subscriptionId: subscriptionId,
-            subscriptionGeneration: subscriptionGeneration,
-        ) else {
-            Logger.terminal.debug(
-                "Ignored stale terminal refresh for \(sessionId), subscription \(subscriptionId)",
-            )
-            return
-        }
-        guard let generation = handleSlot.currentGeneration() else { return }
-        let result = withHandle(matching: generation) { handle in
-            sessionId.withCString { sessionPointer in
-                subscriptionId.withCString { subscriptionPointer in
-                    kodosi_terminal_refresh(
-                        handle,
-                        sessionPointer,
-                        subscriptionPointer,
-                        subscriptionGeneration,
-                    )
-                }
-            }
-        }
-        if result != Int32(KODOSI_FFI_OK) {
-            Logger.terminal.error(
-                "terminal_refresh failed for \(sessionId): \(result ?? Int32(KODOSI_FFI_RUNTIME_STOPPED))",
-            )
-        }
-    }
-
-    public func disconnectTerminal(
-        sessionId: String,
-        subscriptionId: String,
-        subscriptionGeneration: UInt64,
-    ) {
-        guard let removed = terminalSubscriptions.remove(
-            sessionId: sessionId,
-            subscriptionId: subscriptionId,
-            subscriptionGeneration: subscriptionGeneration,
-        ) else {
-            Logger.terminal.debug(
-                "Ignored stale terminal disconnect for \(sessionId), subscription \(subscriptionId)",
-            )
-            return
-        }
-        removed.pendingFailure?(String(localized: "The connection to the session was cancelled.", bundle: .module))
-        guard let generation = handleSlot.currentGeneration() else { return }
-        disconnectRustTerminal(
-            sessionId: sessionId,
-            subscriptionId: subscriptionId,
-            subscriptionGeneration: subscriptionGeneration,
-            handleGeneration: generation,
-        )
-    }
-
-    private func disconnectRustTerminal(
-        sessionId: String,
-        subscriptionId: String,
-        subscriptionGeneration: UInt64,
-        handleGeneration: UInt64,
-    ) {
-        _ = withHandle(matching: handleGeneration) { handle in
-            sessionId.withCString { sessionPointer in
-                subscriptionId.withCString { subscriptionPointer in
-                    kodosi_terminal_disconnect(
-                        handle,
-                        sessionPointer,
-                        subscriptionPointer,
-                        subscriptionGeneration,
-                    )
-                }
-            }
-        }
-    }
-
-    private static let terminalConnectBackoff: [Duration] = [
-        .milliseconds(5), .milliseconds(10), .milliseconds(20), .milliseconds(40),
-    ]
-
-    private func completeTerminalConnection(
-        sessionId: String,
-        subscriptionId: String,
-        subscriptionGeneration: UInt64,
-        result: Int32,
-        message: String? = nil,
-    ) {
-        let failure = result == Int32(KODOSI_FFI_OK)
-            ? nil
-            : message ?? RuntimeError.words(for: result) ?? String(localized: "The session could not connect.", bundle: .module)
-        terminalSubscriptions.complete(
-            sessionId: sessionId,
-            subscriptionId: subscriptionId,
-            subscriptionGeneration: subscriptionGeneration,
-            failure: failure,
-        )
     }
 
     static func resolve(_ ud: UnsafeMutableRawPointer?) -> RuntimeHandle? {
@@ -275,181 +171,7 @@ public final class RuntimeHandle: Sendable {
     private static let onEvent: kodosi_event_cb_t = { json, len, ud in
         autoreleasepool {
             guard len <= KODOSI_MAX_FRAME_BYTES, let json, let runtime = resolve(ud) else { return }
-            runtime.inbox.push(Data(bytes: json, count: Int(len)))
-        }
-    }
-
-    private static let onTerminalData: kodosi_terminal_data_cb_t = { sid, subscriptionId, subscriptionGeneration, _, bytes, len, ud in
-        autoreleasepool {
-            guard let sid, let subscriptionId, let bytes, let self_ = resolve(ud) else { return }
-            let sessionId = String(cString: sid)
-            let subscriptionIdValue = String(cString: subscriptionId)
-
-            let connection = self_.terminalSubscriptions.connection(
-                sessionId: sessionId,
-                subscriptionId: subscriptionIdValue,
-                subscriptionGeneration: subscriptionGeneration,
-            )
-
-            guard let connection else {
-                Logger.terminal.debug(
-                    "Ignored stale terminal data for \(sessionId), subscription \(subscriptionIdValue)",
-                )
-                return
-            }
-            connection.onData(Data(bytes: bytes, count: Int(len)))
-        }
-    }
-
-    private static let onTerminalControl: kodosi_terminal_control_cb_t = { sid, subscriptionId, subscriptionGeneration, json, len, ud in
-        autoreleasepool {
-            guard len <= KODOSI_TERMINAL_CONTROL_MAX_BYTES,
-                  let sid, let subscriptionId, let json, let self_ = resolve(ud)
-            else { return }
-            let sessionId = String(cString: sid)
-            let subscriptionIdValue = String(cString: subscriptionId)
-
-            let connection = self_.terminalSubscriptions.connection(
-                sessionId: sessionId,
-                subscriptionId: subscriptionIdValue,
-                subscriptionGeneration: subscriptionGeneration,
-            )
-
-            guard let connection else { return }
-            connection.onControl(Data(bytes: json, count: Int(len)))
-        }
-    }
-
-    private static let onTerminalCheckpoint: kodosi_terminal_checkpoint_cb_t = { sid, subscriptionId, generation, _, rows, cols, console, bytes, len, ud in
-        autoreleasepool {
-            guard rows > 0, cols > 0,
-                  len > 0, len <= KODOSI_TERMINAL_SNAPSHOT_MAX_BYTES,
-                  let sid, let subscriptionId, let bytes, let self_ = resolve(ud)
-            else { return Int32(KODOSI_FFI_TERMINAL_CHECKPOINT_REJECTED) }
-            let sessionId = String(cString: sid)
-            let subscriptionIdValue = String(cString: subscriptionId)
-            guard let connection = self_.terminalSubscriptions.connection(
-                sessionId: sessionId,
-                subscriptionId: subscriptionIdValue,
-                subscriptionGeneration: generation,
-            ) else { return Int32(KODOSI_FFI_STALE_SUBSCRIPTION) }
-            let snapshot = UnsafeBufferPointer(start: bytes, count: Int(len))
-            return connection.onCheckpoint(snapshot.span, console, cols, rows)
-        }
-    }
-
-    private static let onTerminalConnectResult: kodosi_terminal_connect_result_cb_t = { sid, subscriptionId, subscriptionGeneration, result, ud in
-        autoreleasepool {
-            guard let sid, let subscriptionId, let self_ = resolve(ud) else { return }
-            self_.completeTerminalConnection(
-                sessionId: String(cString: sid),
-                subscriptionId: String(cString: subscriptionId),
-                subscriptionGeneration: subscriptionGeneration,
-                result: result,
-            )
-        }
-    }
-}
-
-public extension RuntimeHandle {
-    func connectTerminal(sessionId: String, connection: TerminalSubscriptionRegistry.Connection) {
-        let subscriptionId = connection.subscriptionId
-        let subscriptionGeneration = connection.subscriptionGeneration
-        guard terminalSubscriptions.install(connection, sessionId: sessionId) else {
-            Logger.terminal.debug(
-                "Ignored stale terminal connect for \(sessionId), generation \(subscriptionGeneration)",
-            )
-            return
-        }
-        let activeGeneration = handleSlot.currentGeneration()
-        guard let activeGeneration else {
-            completeTerminalConnection(
-                sessionId: sessionId,
-                subscriptionId: subscriptionId,
-                subscriptionGeneration: subscriptionGeneration,
-                result: Int32(KODOSI_FFI_RUNTIME_STOPPED),
-                message: String(localized: "Kodosi is not ready.", bundle: .module),
-            )
-            Logger.terminal.error("connectTerminal: runtime handle is nil for \(sessionId)")
-            return
-        }
-
-        Task {
-            await self.establishTerminalConnection(
-                sessionId: sessionId,
-                subscriptionId: subscriptionId,
-                subscriptionGeneration: subscriptionGeneration,
-                handleGeneration: activeGeneration,
-            )
-        }
-    }
-
-    private func establishTerminalConnection(
-        sessionId: String,
-        subscriptionId: String,
-        subscriptionGeneration: UInt64,
-        handleGeneration activeGeneration: UInt64,
-    ) async {
-        for attempt in 0 ... Self.terminalConnectBackoff.count {
-            guard terminalSubscriptions.contains(
-                sessionId: sessionId,
-                subscriptionId: subscriptionId,
-                subscriptionGeneration: subscriptionGeneration,
-            ) else { return }
-            let result = withHandle(matching: activeGeneration) { handle in
-                sessionId.withCString { sessionPointer in
-                    subscriptionId.withCString { subscriptionPointer in
-                        kodosi_terminal_connect(
-                            handle,
-                            sessionPointer,
-                            subscriptionPointer,
-                            subscriptionGeneration,
-                        )
-                    }
-                }
-            }
-            if result == Int32(KODOSI_FFI_OK) {
-                guard terminalSubscriptions.contains(
-                    sessionId: sessionId,
-                    subscriptionId: subscriptionId,
-                    subscriptionGeneration: subscriptionGeneration,
-                ) else {
-                    disconnectRustTerminal(
-                        sessionId: sessionId,
-                        subscriptionId: subscriptionId,
-                        subscriptionGeneration: subscriptionGeneration,
-                        handleGeneration: activeGeneration,
-                    )
-                    return
-                }
-                Logger.terminal.info("terminal_connect accepted for \(sessionId)")
-                return
-            }
-            if result == Int32(KODOSI_FFI_BUSY),
-               attempt < Self.terminalConnectBackoff.count
-            {
-                try? await Task.sleep(for: Self.terminalConnectBackoff[attempt])
-                continue
-            }
-            if let result {
-                Logger.terminal.error("terminal_connect failed for \(sessionId): \(result)")
-                completeTerminalConnection(
-                    sessionId: sessionId,
-                    subscriptionId: subscriptionId,
-                    subscriptionGeneration: subscriptionGeneration,
-                    result: result,
-                )
-            } else {
-                Logger.terminal.error("terminal_connect aborted after runtime restart for \(sessionId)")
-                completeTerminalConnection(
-                    sessionId: sessionId,
-                    subscriptionId: subscriptionId,
-                    subscriptionGeneration: subscriptionGeneration,
-                    result: Int32(KODOSI_FFI_RUNTIME_STOPPED),
-                    message: String(localized: "Kodosi started again before the session connected.", bundle: .module),
-                )
-            }
-            return
+            runtime.inbox.withLock { $0 }.push(Data(bytes: json, count: Int(len)))
         }
     }
 }

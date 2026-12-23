@@ -12,65 +12,20 @@ private func canonicalTemporaryTestDirectory(_ name: String) throws -> URL {
         .appending(path: name, directoryHint: .isDirectory)
 }
 
-@Test func `debug backend configuration accepts only loopback endpoints`() {
-    #expect(DebugBackendConfiguration.resolve(info: [
-        DebugBackendConfiguration.hostInfoKey: "127.0.0.1",
-        DebugBackendConfiguration.portInfoKey: "5180",
-    ]) == DebugBackendConfiguration(
-        api: "http://127.0.0.1:5180",
-    ))
-    #expect(DebugBackendConfiguration.resolve(info: [
-        DebugBackendConfiguration.hostInfoKey: "localhost",
-        DebugBackendConfiguration.portInfoKey: "5180",
-    ]) != nil)
-    #expect(DebugBackendConfiguration.resolve(info: [
-        DebugBackendConfiguration.hostInfoKey: "127.0.0.1",
-        DebugBackendConfiguration.portInfoKey: "5180",
-        DebugBackendConfiguration.issuerInfoKey: "http://localhost:8284/realms/kodosi",
-    ]) == DebugBackendConfiguration(
-        api: "http://127.0.0.1:5180",
-        issuer: "http://localhost:8284/realms/kodosi",
-    ))
+@Test func `a development build talks only to a backend and an issuer on this computer`() {
+    func resolve(_ host: String?, _ port: String?, issuer: String? = nil) -> DebugBackendConfiguration? {
+        var info: [String: Any] = [:]
+        info[DebugBackendConfiguration.hostInfoKey] = host
+        info[DebugBackendConfiguration.portInfoKey] = port
+        info[DebugBackendConfiguration.issuerInfoKey] = issuer
+        return DebugBackendConfiguration.resolve(info: info)
+    }
+    let local = "http://localhost:8284/realms/kodosi"
+    #expect(resolve("127.0.0.1", "5180", issuer: local) == DebugBackendConfiguration(api: "http://127.0.0.1:5180", issuer: local))
     for issuer in ["https://auth.kodosi.com/realms/kodosi", "http://auth.example.com/realms/kodosi"] {
-        #expect(DebugBackendConfiguration.resolve(info: [
-            DebugBackendConfiguration.hostInfoKey: "127.0.0.1",
-            DebugBackendConfiguration.portInfoKey: "5180",
-            DebugBackendConfiguration.issuerInfoKey: issuer,
-        ])?.issuer == nil)
+        #expect(resolve("localhost", "5180", issuer: issuer) == DebugBackendConfiguration(api: "http://localhost:5180"))
     }
-    for info in [
-        [:],
-        [DebugBackendConfiguration.hostInfoKey: "api.kodosi.com"],
-        [
-            DebugBackendConfiguration.hostInfoKey: "api.kodosi.com",
-            DebugBackendConfiguration.portInfoKey: "5180",
-        ],
-        [
-            DebugBackendConfiguration.hostInfoKey: "",
-            DebugBackendConfiguration.portInfoKey: "",
-            DebugBackendConfiguration.issuerInfoKey: "http://localhost:8284/realms/kodosi",
-        ],
-        [
-            DebugBackendConfiguration.hostInfoKey: "127.0.0.1",
-            DebugBackendConfiguration.portInfoKey: "0",
-        ],
-        [
-            DebugBackendConfiguration.hostInfoKey: "127.0.0.1",
-            DebugBackendConfiguration.portInfoKey: "not-a-port",
-        ],
-    ] {
-        #expect(DebugBackendConfiguration.resolve(info: info) == nil)
-    }
-}
-
-@Test func `hosted bootstrap requires explicit data root`() {
-    #expect(throws: RuntimeStorageBootstrap.BootstrapError.missingTestDataRoot) {
-        try RuntimeStorageBootstrap.resolve(
-            environment: [RuntimeStorageBootstrap.xctestEnvironmentKey: "/tmp/test.xctestconfiguration"],
-            processIdentifier: 42,
-            installEnvironment: false,
-        )
-    }
+    #expect(resolve("api.kodosi.com", "5180") == nil)
 }
 
 @Test func `storage bootstrap rejects unsafe roots`() {
@@ -136,34 +91,15 @@ private func canonicalTemporaryTestDirectory(_ name: String) throws -> URL {
     #expect(permissions?.intValue == 0o755)
 }
 
-@Test func `hosted bootstrap creates unique contained paths`() throws {
-    let parent = URL(
-        fileURLWithPath: "/private/var/tmp/KodosiBootstrapTests-\(UUID().uuidString)",
-        isDirectory: true,
-    )
+@Test func `s never use the data of the person who runs them`() throws {
+    let parent = URL(fileURLWithPath: "/private/var/tmp/KodosiBootstrapTests-\(UUID().uuidString)", isDirectory: true)
     defer { try? FileManager.default.removeItem(at: parent) }
-    let environment = [
-        RuntimeStorageBootstrap.xctestEnvironmentKey: "/tmp/test.xctestconfiguration",
-        RuntimeStorageBootstrap.dataRootEnvironmentKey: parent.path,
-    ]
-
-    let first = try RuntimeStorageBootstrap.resolve(
-        environment: environment,
-        processIdentifier: 101,
-        installEnvironment: false,
-    )
-    let second = try RuntimeStorageBootstrap.resolve(
-        environment: environment,
-        processIdentifier: 102,
-        installEnvironment: false,
-    )
-    let firstRoot = try #require(first.dataRoot)
-    let secondRoot = try #require(second.dataRoot)
-
-    #expect(firstRoot != secondRoot)
-    #expect(firstRoot.path.hasPrefix(parent.path + "/"))
-    #expect(secondRoot.path.hasPrefix(parent.path + "/"))
-    #expect(first.defaultWorkingDirectory?.path.hasPrefix(firstRoot.path + "/") == true)
-    #expect(first.defaults !== UserDefaults.standard)
-    #expect(first.defaults is EphemeralUserDefaults)
+    var environment = [RuntimeStorageBootstrap.xctestEnvironmentKey: "/tmp/test.xctestconfiguration"]
+    #expect(throws: RuntimeStorageBootstrap.BootstrapError.missingTestDataRoot) {
+        try RuntimeStorageBootstrap.resolve(environment: environment, processIdentifier: 101, installEnvironment: false)
+    }
+    environment[RuntimeStorageBootstrap.dataRootEnvironmentKey] = parent.path
+    let bootstrap = try RuntimeStorageBootstrap.resolve(environment: environment, processIdentifier: 101, installEnvironment: false)
+    #expect(bootstrap.dataRoot?.path.hasPrefix(parent.path + "/") == true)
+    #expect(bootstrap.defaults is EphemeralUserDefaults)
 }

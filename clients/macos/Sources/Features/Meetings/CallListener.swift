@@ -48,7 +48,6 @@ final class CallListener {
         }
     }
 
-    var failed: ((String) -> Void)?
     var started: ((MeetingTarget?) -> Void)?
 
     @ObservationIgnored private let commands: CommandSink
@@ -330,7 +329,7 @@ final class CallListener {
     private func streaming(_ source: ListenSource, call: String, revision: UInt64, events: AsyncStream<ListenEvent>.Continuation) async throws -> ListenSession {
         func make(_ side: ListenSide) throws -> SpeechStream {
             let stream = try SpeechStream(revision: revision, source: [
-                "kind": .string("meeting"), "call": .string(call), "side": .string(side.rawValue),
+                "kind": "meeting", "call": .string(call), "side": .string(side.rawValue),
                 "languages": SpeechStream.languages,
             ])
             stream.onClose = { error in
@@ -364,7 +363,7 @@ final class CallListener {
         default:
             let message = Self.message(error)
             problem = message
-            failed?(message)
+            commands.onFailure(message)
             return
         }
         problem = audioIssue?.message
@@ -403,7 +402,11 @@ final class CallListener {
     private func sendWords(to id: String) throws {
         while let batch = unsent.first {
             do {
-                try commands.hear(call: id, side: batch.side, words: batch.words, until: batch.until)
+                try commands.hear(call: id, side: batch.side, words: batch.words, until: batch.until) { [weak self] error in
+                    guard let self, call?.call == id else { return }
+                    commands.report(error)
+                    stop(incomplete: true)
+                }
             } catch let RuntimeError.rejected(code) where code == Int32(KODOSI_FFI_PAYLOAD_TOO_LARGE) || code == Int32(KODOSI_FFI_DESER_FAILED) {
                 // Retrying this batch would also prevent the final stop command.
                 report(RuntimeError.rejected(code))
@@ -450,7 +453,7 @@ final class CallListener {
                     guard call?.call == id else { return }
                     if error as? RuntimeError == .rejected(Int32(KODOSI_FFI_BUSY)), delay != delays.last { continue }
                     phase = .stopFailed(error.localizedDescription)
-                    failed?(error.localizedDescription)
+                    commands.onFailure(error.localizedDescription)
                     return
                 }
             }

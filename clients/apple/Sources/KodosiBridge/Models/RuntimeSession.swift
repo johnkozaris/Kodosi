@@ -54,6 +54,16 @@ public struct TerminalPlace: Decodable, Equatable, Sendable {
     public let name: String
 }
 
+/// Who came to look at a session last, while this device looked on.
+public struct SessionJoin: Decodable, Equatable, Sendable {
+    public let userId: String
+    private let at: UInt64
+
+    public var date: Date {
+        Date(timeIntervalSince1970: TimeInterval(at) / 1000)
+    }
+}
+
 public enum TerminalLook: String, Decodable, Sendable {
     case dark, light
 }
@@ -107,6 +117,7 @@ public struct RuntimeSession: Decodable, Equatable, Identifiable, Sendable {
     public let projectId: String?
     public let projectName: String?
     public let connectedUsers: [String]?
+    public let joined: SessionJoin?
     public let sharedWith: [String]
     public let restoredFrom: String?
     private let stopped: Bool?

@@ -18,7 +18,7 @@ struct SettingsView: View {
                         case .agents: AgentSettingsView()
                         case .dosi: DosiSettingsView().id(deps.accountEpoch)
                         case .browser: BrowserSettingsView()
-                        case .documents: DocumentSettingsView()
+                        case .documents: DocumentSettings()
                         case .account: AccountSettingsView()
                         case .shortcuts: ShortcutSettingsView()
                         }
@@ -29,17 +29,6 @@ struct SettingsView: View {
                 .padding(.top, 54).padding(.bottom, 90)
                 .frame(maxWidth: 760, alignment: .leading).frame(maxWidth: .infinity)
             }
-        }
-    }
-}
-
-extension SegmentedPill {
-    func fittingSettingsRow(_ title: LocalizedStringKey) -> some View {
-        ViewThatFits(in: .horizontal) {
-            fixedSize()
-            MenuPicker(title: title, selection: $selection, values: options.map(\.value), label: { value in
-                options.first { $0.value == value }?.title ?? ""
-            }, identifier: identifier)
         }
     }
 }

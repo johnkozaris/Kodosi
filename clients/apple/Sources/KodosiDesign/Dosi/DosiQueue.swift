@@ -10,59 +10,38 @@ public struct DosiQueue: View {
         self.dosi = dosi
     }
 
-    private var grouped: Bool {
-        dosi.queued.count > 1
-    }
-
     private var rowHeight: CGFloat {
         max(26, theme.scaled(26))
     }
 
     public var body: some View {
-        if !dosi.queued.isEmpty {
-            VStack(spacing: 0) {
-                if grouped {
-                    Button { expanded.toggle() } label: {
-                        HStack(spacing: 7) {
-                            clock
-                            Text("\(dosi.queued.count) messages queued", bundle: .module)
-                                .appTextStyle(.footnote).foregroundStyle(theme.colors.inkMuted)
-                            Spacer(minLength: 0)
-                            Image(icon: .disclosure).font(scaled: 8, weight: .bold)
-                                .rotationEffect(.degrees(expanded ? 90 : 0)).foregroundStyle(theme.colors.inkFaint)
-                        }
-                        .padding(.horizontal, 10).frame(minHeight: rowHeight).touchTarget(Rectangle())
+        if dosi.queued.count > 1 {
+            DockFold(symbol: .clock, identifier: "dosi.queue", open: $expanded) {
+                Text("\(dosi.queued.count) messages queued", bundle: .module)
+            } rows: {
+                HeightLimit(3 * rowHeight) {
+                    SteadyScrollView {
+                        VStack(spacing: 0) { rows }
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityValue(expanded ? Text("Expanded", bundle: .module) : Text("Collapsed", bundle: .module))
-                    .accessibilityIdentifier("dosi.queue")
-                    .onDisappear { expanded = false }
+                    .scrollIndicatorsFlash(onAppear: true)
+                    .scrollBounceBehavior(.basedOnSize)
                 }
-                if !grouped || expanded {
-                    HeightLimit(3 * rowHeight) {
-                        SteadyScrollView {
-                            VStack(spacing: 0) { rows }
-                        }
-                        .scrollIndicatorsFlash(onAppear: true)
-                        .scrollBounceBehavior(.basedOnSize)
-                    }
-                    .fixedSize(horizontal: false, vertical: true)
-                    .transition(AnyTransition.unfold)
-                }
+                .fixedSize(horizontal: false, vertical: true)
             }
-            .background { BezelBackground(shape: RoundedRectangle(cornerRadius: Radius.md), fill: theme.colors.raised, bezel: .quiet) }
-            .animation(theme.motion.snappy, value: expanded)
+            .onDisappear { expanded = false }
+        } else if !dosi.queued.isEmpty {
+            HStack(spacing: 7) {
+                Image(icon: .clock).font(mac: 10, ios: .caption, weight: .semibold).foregroundStyle(theme.colors.inkMuted)
+                rows
+            }
+            .padding(.leading, 10).padding(.trailing, 3)
+            .background { BezelBackground(shape: RoundedRectangle(cornerRadius: 13, style: .continuous), fill: theme.colors.raised, bezel: .quiet) }
         }
-    }
-
-    private var clock: some View {
-        Image(icon: .clock).font(scaled: 9, weight: .semibold).foregroundStyle(theme.colors.inkFaint)
     }
 
     private var rows: some View {
         ForEach(dosi.queued) { queued in
             HStack(spacing: 7) {
-                if !grouped { clock }
                 VStack(alignment: .leading, spacing: 2) {
                     if !queued.text.isEmpty {
                         Text(verbatim: queued.text).appTextStyle(.footnote).foregroundStyle(theme.colors.ink).lineLimit(1)
@@ -80,8 +59,6 @@ public struct DosiQueue: View {
                 }
                 .accessibilityValue(Text(verbatim: ([queued.text] + (queued.attachments ?? []).map(\.name)).filter { !$0.isEmpty }.formatted()))
             }
-            .padding(.leading, grouped ? 26 : 10)
-            .padding(.trailing, dosi.queued.count > 3 ? 10 : 3)
             .padding(.vertical, 2).frame(minHeight: rowHeight)
             .transition(AnyTransition.rise)
         }
@@ -116,7 +93,7 @@ public struct DosiConnectionNote: View {
                 }
             } else if let problem = dosi.snapshot?.syncProblem {
                 HStack(spacing: 8) {
-                    Circle().fill(theme.colors.caution).frame(width: 6, height: 6).accessibilityHidden(true)
+                    CautionDot()
                     Text(verbatim: problem).fixedSize(horizontal: false, vertical: true)
                 }
             } else if let connecting {

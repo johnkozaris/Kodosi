@@ -226,13 +226,9 @@ public final class LauncherState {
         var first = true
         while !Task.isCancelled {
             do {
-                var extra: [String: JSONValue] = [:]
                 let revision = tasksRevision
-                if !first, let rev = revision {
-                    extra["after"] = .uint(rev)
-                }
+                let reply = try await commands.request("provider.agentTasks", fields(["after": first ? nil : revision.map(JSONValue.uint)]))
                 first = false
-                let reply = try await commands.request("provider.agentTasks", fields(extra))
                 let answer: AgentTasksReply = try reply.value("result")
                 let finished = adoptTasks(answer, requestedAt: revision)
                 if finished {
@@ -339,7 +335,7 @@ public final class LauncherState {
     }
 
     public func folders(at path: String? = nil) async throws -> FolderList {
-        let reply = try await commands.request("folders.list", fields(path.map { ["path": .string($0)] } ?? [:]))
+        let reply = try await commands.request("folders.list", fields(["path": path.map(JSONValue.string)]))
         let list: FolderList = try reply.value("folders")
         if path == nil {
             places = list
@@ -347,11 +343,9 @@ public final class LauncherState {
         return list
     }
 
-    private func fields(_ fields: [String: JSONValue] = [:]) -> [String: JSONValue] {
+    private func fields(_ fields: JSONValue = [:]) -> JSONValue {
         var fields = fields
-        if let computer {
-            fields["computer"] = .string(computer)
-        }
+        fields["computer"] = computer.map(JSONValue.string)
         return fields
     }
 

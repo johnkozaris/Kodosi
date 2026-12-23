@@ -19,12 +19,12 @@ public struct FileNotice: View {
     #if os(iOS)
         @Environment(\.dynamicTypeSize) private var typeSize
     #endif
-    public let name: String?
+    public let name: String
     public let computer: String
     public let fraction: Double
     public let arrived: Bool
 
-    public init(name: String?, computer: String, fraction: Double, arrived: Bool) {
+    public init(name: String, computer: String, fraction: Double, arrived: Bool) {
         self.name = name
         self.computer = computer
         self.fraction = fraction
@@ -61,12 +61,7 @@ public struct FileNotice: View {
     }
 
     private var words: Text {
-        switch (name, arrived) {
-        case let (name?, true): Text("\(name) sent to \(computer)", bundle: .module)
-        case let (name?, false): Text("Sending \(name) to \(computer)", bundle: .module)
-        case (nil, true): Text("Picture sent to \(computer)", bundle: .module)
-        case (nil, false): Text("Sending picture to \(computer)", bundle: .module)
-        }
+        arrived ? Text("\(name) sent to \(computer)", bundle: .module) : Text("Sending \(name) to \(computer)", bundle: .module)
     }
 
     #if os(iOS)
@@ -112,7 +107,7 @@ public struct ErrorNote: View {
 
     public var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Circle().fill(theme.colors.caution).frame(width: 6, height: 6).offset(y: -1).accessibilityHidden(true)
+            CautionDot().offset(y: -1)
             Text(message).appTextStyle(.footnote).foregroundStyle(theme.colors.ink).textSelection(.enabled)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -185,7 +180,7 @@ public struct NoticePill: View {
         HStack(spacing: 10) {
             switch sign {
             case .caution:
-                Circle().fill(theme.colors.caution).frame(width: 7, height: 7).accessibilityHidden(true)
+                CautionDot()
             case let .status(form):
                 StatusSign(form: form, size: 12)
             }
@@ -215,6 +210,7 @@ public struct NoticePill: View {
         #endif
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier(identifier)
+            .transition(.move(edge: .top).combined(with: .opacity))
     }
 }
 
@@ -264,6 +260,12 @@ public struct EmptyState<Art: View, Actions: View>: View {
         }
         .padding(28)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+public extension EmptyState where Actions == EmptyView {
+    init(title: LocalizedStringKey, message: LocalizedStringKey? = nil, @ContentBuilder art: @escaping () -> Art) {
+        self.init(title: title, message: message, art: art) { EmptyView() }
     }
 }
 
@@ -355,7 +357,9 @@ public struct SessionStateCard<Actions: View>: View {
     let working: Bool
     @ContentBuilder let actions: () -> Actions
 
-    public init(symbol: KodosiIcon?, title: String, message: String?, working: Bool, @ContentBuilder actions: @escaping () -> Actions) {
+    public init(symbol: KodosiIcon?, title: String, message: String? = nil, working: Bool = false,
+                @ContentBuilder actions: @escaping () -> Actions)
+    {
         self.symbol = symbol
         self.title = title
         self.message = message
@@ -386,5 +390,11 @@ public struct SessionStateCard<Actions: View>: View {
         .padding(20)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .accessibilityElement(children: .contain)
+    }
+}
+
+public extension SessionStateCard where Actions == EmptyView {
+    init(symbol: KodosiIcon?, title: String, message: String? = nil, working: Bool = false) {
+        self.init(symbol: symbol, title: title, message: message, working: working) { EmptyView() }
     }
 }

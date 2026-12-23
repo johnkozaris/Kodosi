@@ -442,7 +442,7 @@ private struct ChatDockFailure: View {
 
     var body: some View {
         HStack(spacing: 7) {
-            Circle().fill(theme.colors.caution).frame(width: 6, height: 6).accessibilityHidden(true)
+            CautionDot()
             text.appTextStyle(.footnote).foregroundStyle(theme.colors.inkMuted).lineLimit(2)
         }
         .padding(.leading, 6)

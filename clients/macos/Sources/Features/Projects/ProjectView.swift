@@ -23,7 +23,7 @@ struct ProjectView: View {
             VStack(spacing: 0) {
                 ProjectHeader(detail: detail, state: state, workspace: workspace, narrow: narrow) { section in
                     workspace.shownSection = section
-                    deps.workbench.stopWriting(in: .project)
+                    deps.workbench.keyboard.stopWriting(in: .project)
                     if narrow {
                         workspace.conversationVisible = false
                     }
@@ -148,7 +148,7 @@ struct ProjectHeader: View {
             .buttonStyle(PressScaleStyle()).help("People").accessibilityLabel(Text("Project members"))
             .accessibilityIdentifier("project.people")
             .kodosiPopover(isPresented: $workspace.peopleVisible, arrowEdge: .bottom) {
-                ProjectPeoplePopover(detail: detail, state: state, workspace: workspace)
+                ProjectPeoplePopover(detail: detail, workspace: workspace)
             }
             if workspace.conversationVisible {
                 IconButton(title: "Hide conversation", symbol: .chats.fill,
@@ -167,20 +167,20 @@ struct ProjectHeader: View {
             .kodosiPopover(isPresented: $workspace.optionsVisible, arrowEdge: .bottom, alignment: .trailing) {
                 VStack(alignment: .leading, spacing: 2) {
                     if isOwner {
-                        PanelMenuRow(Text("Rename"), icon: .symbol(.edit), identifier: "project.options.rename") {
+                        PanelMenuRow(Text("Rename"), icon: .edit, identifier: "project.options.rename") {
                             name = detail.project.name; workspace.renaming = true
                         }
                     }
-                    PanelMenuRow(Text("Refresh"), icon: .symbol(.refresh), identifier: "project.options.refresh") {
+                    PanelMenuRow(Text("Refresh"), icon: .refresh, identifier: "project.options.refresh") {
                         Task { await deps.projects.read(projectId) }
                     }
                     PanelMenuDivider()
                     if isOwner {
-                        PanelMenuRow(Text("Delete project…"), icon: .symbol(.trash), identifier: "project.options.delete", destructive: true) {
+                        PanelMenuRow(Text("Delete project…"), icon: .trash, identifier: "project.options.delete", destructive: true) {
                             confirmDelete = true
                         }
                     } else {
-                        PanelMenuRow(Text("Leave project…"), icon: .symbol(.leave),
+                        PanelMenuRow(Text("Leave project…"), icon: .leave,
                                      identifier: "project.options.leave", destructive: true)
                         {
                             confirmLeave = true
@@ -212,12 +212,9 @@ struct ProjectHeader: View {
     }
 
     private func run(_ work: @escaping (ProjectStore) async throws -> Void) {
-        let projects = deps.projects
-        Task {
-            do {
-                try await work(projects)
-                if deps.workbench.selectedProjectId == projectId { workspace.renaming = false }
-            } catch { state.failure = error.localizedDescription }
+        deps.commands.attempt { [projects = deps.projects] in
+            try await work(projects)
+            if deps.workbench.selectedProjectId == projectId { workspace.renaming = false }
         }
     }
 }
@@ -254,8 +251,8 @@ struct NoticeDot: View {
 struct ProjectPeoplePopover: View {
     @Environment(AppDependencies.self) private var deps
     @Environment(\.theme) private var theme
+    @Environment(\.personActions) private var personActions
     let detail: ProjectDetail
-    let state: ProjectViewState
     let workspace: ProjectWorkspace
     @State private var invited: Set<String> = []
 
@@ -321,10 +318,8 @@ struct ProjectPeoplePopover: View {
                     if isOwner {
                         Button("Remove from project", role: .destructive) { remove(member) }
                     }
-                    Button("Block…", role: .destructive) { act { $0.blocking = BlockTarget(handle: member.handle, name: name) } }
-                    Button("Report…", role: .destructive) {
-                        act { $0.overlay = .report(ReportTarget(userId: member.userId, handle: member.handle, name: name)) }
-                    }
+                    Button("Block…", role: .destructive) { act(personActions.block, on: member) }
+                    Button("Report…", role: .destructive) { act(personActions.report, on: member) }
                 } label: {
                     Image(icon: .more).font(.system(size: 11, weight: .semibold)).foregroundStyle(theme.colors.inkFaint)
                         .frame(width: 24, height: 24).contentShape(Circle())
@@ -336,31 +331,25 @@ struct ProjectPeoplePopover: View {
         .padding(.horizontal, 8).frame(height: 40)
     }
 
-    private func act(_ ask: (WorkbenchState) -> Void) {
+    private func act(_ ask: (PersonEntry) -> Void, on member: ProjectMemberEntry) {
         workspace.peopleVisible = false
-        ask(deps.workbench)
+        ask(member.person)
     }
 
     private func invite(_ friend: FriendEntry) {
         invited.insert(friend.userId)
-        Task {
+        deps.commands.attempt { [projects = deps.projects] in
             do {
-                try await deps.projects.invite(friend.userId, to: detail.project.id)
-            } catch RuntimeError.declined {
-                invited.remove(friend.userId)
+                try await projects.invite(friend.userId, to: detail.project.id)
             } catch {
                 invited.remove(friend.userId)
-                state.failure = error.localizedDescription
+                throw error
             }
         }
     }
 
     private func remove(_ member: ProjectMemberEntry) {
-        Task {
-            do {
-                try await deps.projects.remove(member, from: detail.project.id)
-            } catch { state.failure = error.localizedDescription }
-        }
+        deps.commands.attempt { [projects = deps.projects] in try await projects.remove(member, from: detail.project.id) }
     }
 }
 

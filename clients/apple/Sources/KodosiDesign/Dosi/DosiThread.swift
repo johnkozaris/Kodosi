@@ -182,7 +182,7 @@ public struct DosiThread: View {
                         }
                         LazyVStack(alignment: .leading, spacing: 0) {
                             if place.dosi.earlier, let first = items.first {
-                                Button {
+                                EarlierKey(loading: place.dosi.loadingEarlier, identifier: "dosi.earlier") {
                                     following = false
                                     restoringEarlier = true
                                     let anchor = first.id
@@ -204,10 +204,8 @@ public struct DosiThread: View {
                                             }
                                         }
                                     }
-                                } label: { Label { Text("Earlier", bundle: .module) } icon: { Image(icon: .arrowUp) } }
-                                    .buttonStyle(.kodosi(.ghost, size: .small)).frame(maxWidth: .infinity)
-                                    .disabled(place.dosi.loadingEarlier).padding(.bottom, 4)
-                                    .accessibilityIdentifier("dosi.earlier")
+                                }
+                                .padding(.bottom, 4)
                             }
                             ForEach(rows) { row in
                                 DosiRowView(row: row, live: live, deferFooter: deferredFooterIds.contains(row.id),
@@ -238,11 +236,11 @@ public struct DosiThread: View {
                 }
                 .environment(\.chatFindHit, hit)
                 .environment(\.lastDosiReply, lastReply)
-                .followsEnd($following, position: $position, holding: $finding) {
+                .environment(\.messageBox, place.dosi)
+                .followsEnd($following, position: $position, holding: $finding, marker: proxy) {
                     if restoringEarlier { restoringEarlier = false }
                 }
                 .defaultScrollAnchor(welcome ? .center : .bottom, for: .alignment)
-                .defaultScrollAnchor(following && !finding ? .bottom : nil, for: .sizeChanges)
                 .onDisappear { restoringEarlier = false }
                 .onChange(of: finding) { restoringEarlier = false }
                 .onChange(of: hit) { _, selected in
@@ -272,28 +270,6 @@ public struct DosiThread: View {
                 .onChange(of: place.dosi.snapshot?.conversation?.id) { _, _ in
                     restoringEarlier = false
                     following = true
-                }
-                .onChange(of: onScreen) { _, shown in
-                    if shown, following, !finding, !rows.isEmpty {
-                        Task { @MainActor in
-                            guard following, !finding else { return }
-                            withTransaction(\.disablesAnimations, true) {
-                                proxy.scrollTo("latest", anchor: .bottom)
-                                position.scrollTo(edge: .bottom)
-                            }
-                        }
-                    }
-                }
-                .onChange(of: scenePhase) { _, phase in
-                    if phase == .active, onScreen, following, !finding, !rows.isEmpty {
-                        Task { @MainActor in
-                            guard following, !finding else { return }
-                            withTransaction(\.disablesAnimations, true) {
-                                proxy.scrollTo("latest", anchor: .bottom)
-                                position.scrollTo(edge: .bottom)
-                            }
-                        }
-                    }
                 }
                 .overlay(alignment: .bottom) {
                     ZStack {
@@ -363,9 +339,7 @@ private struct DosiRowView: View, Equatable {
         case let .footer(text, itemId):
             if lastReply == itemId {
                 DosiTurnRow(turn: "", starts: false, live: live) {
-                    MessageKeys(text: text, row: itemId, scope: "dosi") { words in
-                        place.dosi.ask(about: words.components(separatedBy: .newlines).map { "> " + $0 }.joined(separator: "\n") + "\n\n")
-                    }
+                    MessageKeys(text: text, row: itemId, scope: "dosi")
                 }
             }
         }
@@ -401,31 +375,15 @@ struct DosiItemContent: View {
     @Environment(DosiPlace.self) private var place
     @Environment(\.chatFindTarget) private var findTarget
     @Environment(\.lastDosiReply) private var lastReply
-    @State private var quoting = false
 
     var body: some View {
         switch item.body {
         case let .text(text, live):
             VStack(alignment: .leading, spacing: 2) {
                 AgentProse(text: text, live: live, writing: place.dosi.writing(item.id))
-                    .contextMenu {
-                        if !live {
-                            Button { Pasteboard.copy(text) } label: { Text("Copy", bundle: .module) }
-                            Button { quoting = true } label: { Text("Quote selection", bundle: .module) }
-                            Button { place.dosi.ask(about: text) } label: { Text("Add to draft", bundle: .module) }
-                            Divider()
-                            if MessageReader.shared.reading == text {
-                                Button { MessageReader.shared.stop() } label: { Text("Stop reading", bundle: .module) }
-                            } else {
-                                Button { MessageReader.shared.read(text) } label: { Text("Read aloud", bundle: .module) }
-                            }
-                            Divider()
-                            Button(action: find) { Text("Find in chat", bundle: .module) }
-                        }
-                    }
-                    .sheet(isPresented: $quoting) { SelectableTextSheet(text: text, quote: quote) }
+                    .copiesMessage(live ? nil : text, find: find)
                 if !live, !text.isEmpty, !deferFooter, lastReply == item.id {
-                    MessageKeys(text: text, row: item.id, scope: "dosi", insertQuote: quote)
+                    MessageKeys(text: text, row: item.id, scope: "dosi")
                 }
             }
         case let .reasoning(text, live, seconds):
@@ -440,10 +398,6 @@ struct DosiItemContent: View {
         case .person, .tool:
             EmptyView()
         }
-    }
-
-    private func quote(_ words: String) {
-        place.dosi.ask(about: words.components(separatedBy: .newlines).map { "> " + $0 }.joined(separator: "\n") + "\n\n")
     }
 }
 

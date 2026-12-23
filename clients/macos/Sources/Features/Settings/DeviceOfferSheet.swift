@@ -9,7 +9,7 @@ struct DeviceOfferSheet: View {
     var body: some View {
         Group {
             switch deps.account.offer {
-            case let .approved(label): approved(label)
+            case let .approved(label): DeviceApproved(label, identifier: "deviceOffer", done: deps.account.endOffer)
             case .ended: ended(nil)
             case let .failed(message): ended(message)
             case .requesting, .shown, nil: code
@@ -44,25 +44,6 @@ struct DeviceOfferSheet: View {
             Button("Cancel") { deps.account.endOffer() }
                 .buttonStyle(.kodosi(.ghost)).keyboardShortcut(.cancelAction)
                 .accessibilityIdentifier("deviceOffer.cancel")
-        }
-    }
-
-    private func approved(_ label: String) -> some View {
-        VStack(spacing: 20) {
-            StatusSign(form: .done, size: 46)
-                .frame(width: 84, height: 84)
-                .background(theme.colors.readySoft, in: Circle())
-                .transition(AnyTransition.pop)
-            VStack(spacing: 8) {
-                Text(label.isEmpty ? String(localized: "The device is approved.") : String(localized: "\(label) is approved."))
-                    .appTextStyle(.title).foregroundStyle(theme.colors.ink).multilineTextAlignment(.center)
-                    .accessibilityIdentifier("deviceOffer.approved")
-                Text("It can use your sessions and projects now.")
-                    .appTextStyle(.callout).foregroundStyle(theme.colors.inkMuted).multilineTextAlignment(.center)
-            }
-            Button("Done") { deps.account.endOffer() }
-                .buttonStyle(.kodosi(.primary)).keyboardShortcut(.defaultAction)
-                .accessibilityIdentifier("deviceOffer.done")
         }
     }
 

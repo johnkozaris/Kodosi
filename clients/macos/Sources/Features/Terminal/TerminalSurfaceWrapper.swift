@@ -17,7 +17,7 @@ struct TerminalSurfaceWrapper: View {
     @ObservedObject var renderer: TerminalRendererSession
     let sessionId: String
     let sessionName: String
-    let token: TerminalConnectionToken
+    let connection: TerminalConnection
     let isFocused: Bool
     let focusRequest: Int
     let allowsInput: Bool
@@ -26,7 +26,6 @@ struct TerminalSurfaceWrapper: View {
     let isSurfaceVisible: Bool
     let onFocus: () -> Void
     let onFocusChange: (Bool) -> Void
-    let registerFocusRevoker: (TerminalFocusRevoker?) -> Void
     @Environment(\.theme) private var theme
     @Environment(\.terminalTileVisible) private var tileVisible
     @Environment(\.terminalStageVisible) private var stageVisible
@@ -57,15 +56,14 @@ struct TerminalSurfaceWrapper: View {
             isSurfaceVisible: isSurfaceVisible && stageVisible && tileVisible,
             onFocus: onFocus,
             onFocusChange: onFocusChange,
-            registerFocusRevoker: registerFocusRevoker,
         )
         .background(theme.colors.terminal)
         .onChange(of: inputAllowed, initial: true) { _, enabled in
-            token.setInputAllowed(enabled, by: view)
+            connection.allowInput(enabled, by: view)
             if !enabled { onFocusChange(false) }
         }
         .onDisappear {
-            token.setInputAllowed(false, by: view)
+            connection.allowInput(false, by: view)
         }
     }
 }

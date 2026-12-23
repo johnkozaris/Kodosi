@@ -134,7 +134,7 @@ public struct CautionNote<Actions: View>: View {
 
     public var body: some View {
         HStack(spacing: 8) {
-            Circle().fill(theme.colors.caution).frame(width: 6, height: 6).accessibilityHidden(true)
+            CautionDot()
             Text(message).appTextStyle(.footnote).foregroundStyle(theme.colors.ink).lineLimit(lines)
             Spacer(minLength: 4)
             actions

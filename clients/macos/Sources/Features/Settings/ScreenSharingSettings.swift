@@ -8,38 +8,36 @@ final class ScreenSharingChoice {
     private(set) var sharing: ScreenSharing?
     private(set) var turning: Bool?
     private(set) var problem: String?
-    private var writes = 0
+    /// Counts the questions to the host. Only the answer to the last one counts.
+    private var asked = 0
 
     var allowed: Bool {
         turning ?? sharing?.allowed ?? false
     }
 
     func refresh(from sink: CommandSink) async {
-        guard turning == nil else { return }
-        let started = writes
-        do {
-            let updated = try await sink.screenSharing()
-            guard !Task.isCancelled, turning == nil, writes == started else { return }
-            sharing = updated
-            problem = nil
-        } catch {
-            guard !Task.isCancelled, turning == nil, writes == started else { return }
-            problem = error.localizedDescription
-        }
+        if turning == nil { await ask { try await sink.screenSharing() } }
     }
 
     func allow(_ allowed: Bool, through sink: CommandSink) {
         guard turning == nil else { return }
-        writes += 1
         turning = allowed
         Task {
-            defer { turning = nil }
-            do {
-                sharing = try await sink.shareScreen(allowed)
-                problem = nil
-            } catch {
-                problem = error.localizedDescription
-            }
+            await ask { try await sink.shareScreen(allowed) }
+            turning = nil
+        }
+    }
+
+    private func ask(_ question: () async throws -> ScreenSharing) async {
+        asked += 1
+        let mine = asked
+        do {
+            let answer = try await question()
+            guard !Task.isCancelled, mine == asked else { return }
+            sharing = answer
+            problem = nil
+        } catch {
+            if !Task.isCancelled, mine == asked { problem = error.localizedDescription }
         }
     }
 }

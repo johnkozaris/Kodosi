@@ -24,8 +24,7 @@ public struct SessionSharingEditor: View {
     private let addFriend: () -> Void
     private let dismiss: () -> Void
     @State private var selection: Selection
-    @State private var saving = false
-    @State private var failure: String?
+    @State private var saving = Attempt()
 
     public init(
         _ session: RuntimeSession, current: @escaping (String) -> RuntimeSession?,
@@ -47,7 +46,7 @@ public struct SessionSharingEditor: View {
     }
 
     private var actionTitle: String {
-        if saving { return String(localized: "Sharing…", bundle: .module) }
+        if saving.running { return String(localized: "Sharing…", bundle: .module) }
         if !selection.changed {
             return selection.projectId != nil || !selection.people.isEmpty
                 ? String(localized: "Shared", bundle: .module) : String(localized: "Share", bundle: .module)
@@ -75,14 +74,14 @@ public struct SessionSharingEditor: View {
             #else
                 choices
             #endif
-            if let failure {
+            if let failure = saving.failure {
                 ErrorNote(message: failure).transition(AnyTransition.rise)
             }
             Button(action: save) {
-                Text(actionTitle).frame(maxWidth: .infinity).shimmer(saving)
+                Text(actionTitle).frame(maxWidth: .infinity).shimmer(saving.running)
             }
             .buttonStyle(.kodosi(.primary, size: .large))
-            .disabled(saving || !selection.changed || !session.canOpen || !available ||
+            .disabled(saving.running || !selection.changed || !session.canOpen || !available ||
                 (selection.projectId == selection.original.projectId && session.status == .offline))
             #if os(macOS)
                 .accessibilityIdentifier("sharing.save")
@@ -103,12 +102,12 @@ public struct SessionSharingEditor: View {
     }
 
     private func reset() {
-        failure = !saving && selection.changed ? RuntimeError.sessionChanged.localizedDescription : nil
+        saving.failure = !saving.running && selection.changed ? RuntimeError.sessionChanged.localizedDescription : nil
         selection = Selection(session.audience)
     }
 
     private func edit(_ change: (inout Selection) -> Void) {
-        failure = nil
+        saving.failure = nil
         withAnimation(theme.motion.snappy) { change(&selection) }
     }
 
@@ -139,7 +138,7 @@ public struct SessionSharingEditor: View {
                         } label: {
                             ProjectChoice(name: project.name, key: project.id, selected: selected)
                         }
-                        .buttonStyle(PressScaleStyle()).disabled(saving)
+                        .buttonStyle(PressScaleStyle()).disabled(saving.running)
                         .accessibilityAddTraits(selected ? .isSelected : [])
                         .accessibilityIdentifier("terminal.sharing.project.\(AccessibilityIdentifier.token(project.id))")
                     }
@@ -193,7 +192,7 @@ public struct SessionSharingEditor: View {
             FriendChoice(name: name, key: friend.userId, selected: selected, changed: friend.identityChanged, blocked: blocked, ring: ring)
         }
         .buttonStyle(PressScaleStyle())
-        .disabled(saving || blocked || session.status == .offline)
+        .disabled(saving.running || blocked || session.status == .offline)
         .accessibilityLabel(Text(verbatim: label))
         .accessibilityValue(friend.identityChanged ? Text("New identity", bundle: .module) : Text(verbatim: ""))
         .accessibilityHint(Text(verbatim: blocked ? hint : ""))
@@ -206,23 +205,15 @@ public struct SessionSharingEditor: View {
 
     private func save() {
         let edit = selection
-        guard !saving, edit.changed else { return }
-        saving = true
-        failure = nil
-        Task {
-            defer { saving = false }
-            do {
-                let latest = current(edit.original.id)
-                if edit.projectId != edit.original.projectId {
-                    try await projects.attach(edit.original, to: edit.projectId, current: latest)
-                } else {
-                    try await people.share(edit.original, with: edit.people, current: latest)
-                }
-                dismiss()
-            } catch RuntimeError.declined {
-            } catch {
-                failure = error.localizedDescription
+        guard edit.changed else { return }
+        saving.run {
+            let latest = current(edit.original.id)
+            if edit.projectId != edit.original.projectId {
+                try await projects.attach(edit.original, to: edit.projectId, current: latest)
+            } else {
+                try await people.share(edit.original, with: edit.people, current: latest)
             }
+            dismiss()
         }
     }
 }

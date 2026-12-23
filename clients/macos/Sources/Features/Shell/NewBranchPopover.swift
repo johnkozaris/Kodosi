@@ -8,12 +8,15 @@ struct NewBranchPopover: View {
     @Environment(\.closePanel) private var dismiss
     let directory: String
     @State private var branch = ""
-    @State private var starting = false
-    @State private var error: String?
+    @State private var starting = Attempt()
     @FocusState private var focused: Bool
 
     private var name: String {
         branch.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private var ready: Bool {
+        !starting.running && ProductInput.validName(name)
     }
 
     var body: some View {
@@ -25,13 +28,13 @@ struct NewBranchPopover: View {
             Text("The branch gets its own folder, and a session starts there.")
                 .appTextStyle(.caption).fontWeight(.regular).foregroundStyle(theme.colors.inkFaint)
                 .fixedSize(horizontal: false, vertical: true)
-            if let error {
+            if let error = starting.failure {
                 ErrorNote(message: error)
             }
             Button(action: start) {
-                Text(starting ? "Starting…" : "Start").frame(maxWidth: .infinity).shimmer(starting)
+                Text(starting.running ? "Starting…" : "Start").frame(maxWidth: .infinity).shimmer(starting.running)
             }
-            .buttonStyle(.kodosi(.primary)).disabled(starting || name.isEmpty)
+            .buttonStyle(.kodosi(.primary)).disabled(!ready)
             .accessibilityIdentifier("branch.start")
         }
         .padding(16)
@@ -45,17 +48,10 @@ struct NewBranchPopover: View {
     }
 
     private func start() {
-        guard !starting, !name.isEmpty else { return }
-        starting = true
-        error = nil
-        Task {
-            defer { starting = false }
-            do {
-                try await deps.createSession(name: name, directory: directory, branch: name)
-                dismiss()
-            } catch {
-                self.error = error.localizedDescription
-            }
+        guard ready else { return }
+        starting.run {
+            try await deps.open(SessionStart(name: name, directory: directory, branch: name))
+            dismiss()
         }
     }
 }

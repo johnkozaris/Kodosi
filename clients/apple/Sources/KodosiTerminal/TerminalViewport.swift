@@ -1,4 +1,4 @@
-public struct TerminalViewport: Sendable {
+public struct TerminalViewport: Equatable, Sendable {
     public let columns: UInt16
     public let rows: UInt16
     public let cellWidthPixels: UInt32

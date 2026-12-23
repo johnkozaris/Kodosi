@@ -30,7 +30,6 @@ struct ScreenInputArea {
         private static let panBand: CGFloat = 36
         private static let fastestPan: CGFloat = 900
         private static let sides: [UInt16: UInt] = [56: 0x02, 60: 0x04, 59: 0x01, 62: 0x2000, 58: 0x20, 61: 0x40, 55: 0x08, 54: 0x10]
-        private static let capsLock: UInt16 = 57
 
         var inside: (Bool) -> Void = { _ in }
         private var shape: UInt64?
@@ -116,9 +115,8 @@ struct ScreenInputArea {
         override func flagsChanged(with event: NSEvent) {
             guard let key = ViewerKeys.key(macKeyCode: event.keyCode) else { return }
             let held = ViewerInput.Modifiers(event.modifierFlags)
-            if event.keyCode == Self.capsLock {
-                feed.send(.key(key, typed: nil, down: true, modifiers: held))
-                feed.send(.key(key, typed: nil, down: false, modifiers: held))
+            if key.code == "CapsLock" {
+                feed.strike(key.code, modifiers: held)
             } else if let side = Self.sides[event.keyCode] {
                 presses.key(key, typed: nil, down: event.modifierFlags.rawValue & side != 0, modifiers: held, on: feed)
             }

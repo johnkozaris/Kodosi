@@ -75,11 +75,7 @@ private struct CanvasFileItem: View {
             if item.missing {
                 CanvasMissing(item: item)
             } else if let failure, held == nil {
-                SessionStateCard(symbol: .warning, title: String(localized: "This did not load", bundle: .module),
-                                 message: failure, working: false)
-                {
-                    Button { Task { await load() } } label: { Text("Try again", bundle: .module) }.buttonStyle(.kodosi(.secondary))
-                }
+                CanvasFailure(message: failure) { Task { await load() } }
             } else if item.kind == .page {
                 let page = held
                 CanvasPageView(key: item.key, frames: frames, content: page?.data, revision: item.revision,
@@ -136,6 +132,19 @@ private struct CanvasFileItem: View {
             if !Task.isCancelled {
                 failure = error.localizedDescription
             }
+        }
+    }
+}
+
+struct CanvasFailure: View {
+    var message: String?
+    let retry: () -> Void
+
+    var body: some View {
+        SessionStateCard(symbol: .warning, title: String(localized: "This did not load", bundle: .module), message: message) {
+            Button(action: retry) { Text("Try again", bundle: .module) }
+                .buttonStyle(.kodosi(.secondary))
+                .accessibilityIdentifier("canvas.retry")
         }
     }
 }

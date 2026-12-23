@@ -93,60 +93,28 @@ public struct CanvasFilesBar<Actions: View>: View {
             .accessibilityLabel(Text("All files", bundle: .module))
             .accessibilityAddTraits(shelf ? .isSelected : [])
             .accessibilityIdentifier("canvas.files.all")
-            if let add {
-                let plus = IconButton(title: "Add a file…", bundle: .module, symbol: .add, identifier: "canvas.files.add",
-                                      size: row, action: add)
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 4) {
-                        tabs(files, shelf: shelf).fixedSize()
-                        plus
-                        Spacer(minLength: 0)
-                    }
-                    HStack(spacing: 4) {
-                        scrollingTabs(files, shelf: shelf)
-                        plus
+            CanvasTabs(chosen: chosen, height: row) { reveal in
+                HStack(spacing: 2) {
+                    ForEach(files) { file in
+                        tab(file, selected: !shelf && file.key == chosen) {
+                            pick(file.key)
+                            if chosen == file.key { reveal?(file.key) }
+                        }
+                        .id(file.key)
+                        .transition(.scale(scale: 0.9).combined(with: .opacity))
                     }
                 }
-            } else {
-                scrollingTabs(files, shelf: shelf)
+                .padding(.vertical, 1)
+                .animation(theme.motion.snappy, value: files.map(\.key))
+                .animation(theme.motion.snappy, value: shelf ? nil : chosen)
+                .fixedSize(horizontal: reveal == nil, vertical: reveal == nil)
+            } after: {
+                if let add {
+                    IconButton(title: "Add a file…", bundle: .module, symbol: .add, identifier: "canvas.files.add", size: row, action: add)
+                }
             }
         }
         .padding(.horizontal, 6).frame(height: row + 6)
-    }
-
-    private func scrollingTabs(_ files: [CanvasItem], shelf: Bool) -> some View {
-        ScrollViewReader { reader in
-            SteadyScrollView(.horizontal) {
-                tabs(files, shelf: shelf) { key in
-                    withAnimation(theme.motion.snappy) { reader.scrollTo(key) }
-                }
-            }
-            .scrollIndicators(.never)
-            .touchRoom(height: row)
-            .onChange(of: chosen, initial: true) { _, key in
-                if let key {
-                    withAnimation(theme.motion.snappy) { reader.scrollTo(key) }
-                }
-            }
-        }
-    }
-
-    private func tabs(_ files: [CanvasItem], shelf: Bool, reveal: @escaping (String) -> Void = { _ in }) -> some View {
-        HStack(spacing: 2) {
-            ForEach(files) { file in
-                tab(file, selected: !shelf && file.key == chosen) {
-                    pick(file.key)
-                    if chosen == file.key {
-                        reveal(file.key)
-                    }
-                }
-                .id(file.key)
-                .transition(.scale(scale: 0.9).combined(with: .opacity))
-            }
-        }
-        .padding(.vertical, 1)
-        .animation(theme.motion.snappy, value: files.map(\.key))
-        .animation(theme.motion.snappy, value: shelf ? nil : chosen)
     }
 
     private func tab(_ file: CanvasItem, selected: Bool, open: @escaping () -> Void) -> some View {
@@ -201,15 +169,7 @@ public struct CanvasFilesBar<Actions: View>: View {
                 }
             }
         #else
-            .onHover { inside in
-                withAnimation(theme.motion.hover) {
-                    if inside {
-                        pointed = file.key
-                    } else if pointed == file.key {
-                        pointed = nil
-                    }
-                }
-            }
+            .points($pointed.animation(theme.motion.hover), at: file.key)
         #endif
             .background {
                 if selected {

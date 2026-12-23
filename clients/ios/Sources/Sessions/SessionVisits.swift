@@ -52,7 +52,7 @@ final class SessionVisits {
     func reportVisible() {
         let visible = watchingSessionId.map { [JSONValue.string($0)] } ?? []
         sessions.commands.perform("session.visible", [
-            "sessionIds": .array(visible), "watching": .bool(watchingSessionId != nil), "onScreen": .bool(true),
+            "sessionIds": .array(visible), "watching": .bool(watchingSessionId != nil), "onScreen": true,
         ])
     }
 
@@ -111,7 +111,7 @@ final class SessionVisits {
     }
 
     private func release(_ sessionId: String) {
-        sessions.live.releaseSession(for: sessionId)
+        sessions.live.release(sessionId)
         sessions.disconnect(sessionId)
     }
 }

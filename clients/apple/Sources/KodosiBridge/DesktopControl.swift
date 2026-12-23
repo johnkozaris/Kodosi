@@ -31,7 +31,7 @@ public struct DesktopState: Decodable, Equatable, Sendable {
         package let kind: Kind
 
         var previous: JSONValue {
-            .object(["reference": .string(reference), "label": .string(label), "kind": .string(kind.rawValue)])
+            ["reference": .string(reference), "label": .string(label), "kind": .string(kind.rawValue)]
         }
     }
 
@@ -137,7 +137,7 @@ public final class DesktopControl {
         if keepingProvider, let launching {
             // The catalog can announce the end before the launch request returns.
             if launching == .front { failure = Self.launchFailure }
-            else { commands.onFailure?(Self.launchFailure) }
+            else { commands.onFailure(Self.launchFailure) }
         }
         launching = nil
         refused = false
@@ -151,11 +151,11 @@ public final class DesktopControl {
         clear()
     }
 
-    private func ask(_ intent: [String: JSONValue]) async throws -> DesktopState {
+    private func ask(_ intent: JSONValue) async throws -> DesktopState {
         guard available else { throw CancellationError() }
         let account = commands.account
         let event = try await commands.request("canvas.request", [
-            "sessionId": .string(session), "request": .object(["type": .string("desktop"), "intent": .object(intent)]),
+            "sessionId": .string(session), "request": ["type": "desktop", "intent": intent],
         ])
         guard available, commands.account == account else { throw CancellationError() }
         var state = try event.value("answer", as: Answer.self).state
@@ -198,7 +198,7 @@ public final class DesktopControl {
             }
             guard action == change else { return }
             do {
-                let next = try await ask(["do": .string("state")])
+                let next = try await ask(["do": "state"])
                 guard action == change, (next.revision ?? 0) >= (revision ?? 0) else { return }
                 failure = nil
                 accept(next)
@@ -230,11 +230,11 @@ public final class DesktopControl {
         feed.authorize(nil)
         hide()
         if let run = state?.run {
-            issue(["do": .string("stop"), "run": .string(run)])
+            issue(["do": "stop", "run": .string(run)])
         } else if let revision {
             Task {
-                guard let run = try? await ask(["do": .string("state")]).run, revision == self.revision else { return }
-                issue(["do": .string("stop"), "run": .string(run)])
+                guard let run = try? await ask(["do": "state"]).run, revision == self.revision else { return }
+                issue(["do": "stop", "run": .string(run)])
             }
         }
     }
@@ -244,7 +244,7 @@ public final class DesktopControl {
             endTakeover()
             feed.authorize(nil)
             guard let run = state?.run else { return }
-            let stopping = Task { _ = try? await ask(["do": .string("stop"), "run": .string(run)]) }
+            let stopping = Task { _ = try? await ask(["do": "stop", "run": .string(run)]) }
             let limit = Task {
                 try? await Task.sleep(for: .seconds(2))
                 stopping.cancel()
@@ -258,14 +258,14 @@ public final class DesktopControl {
         guard !changing, let state, state.canResume, let run = state.run else { return }
         endTakeover()
         feed.authorize(nil)
-        issue(["do": .string("resume"), "run": .string(run), "generation": .uint(state.generation)])
+        issue(["do": "resume", "run": .string(run), "generation": .uint(state.generation)])
     }
 
     package func checkDecisions() async {
         guard available, takeover == nil else { return }
         let account = commands.account
         let check = checkingDecisions ?? Task<Bool?, Never> { [weak self] in
-            guard let state = try? await self?.ask(["do": .string("liveReady")]) else { return nil }
+            guard let state = try? await self?.ask(["do": "liveReady"]) else { return nil }
             return state.decisions == true
         }
         checkingDecisions = check
@@ -286,11 +286,11 @@ public final class DesktopControl {
         guard canStartTakeover, !changing,
               model == .apple ? Takeover.appleAvailable : decisions else { return }
         let expected = state
-        let intent: [String: JSONValue]
+        let intent: JSONValue
         if let expected, let run = expected.run {
-            intent = ["do": .string("liveStart"), "run": .string(run), "generation": .uint(expected.generation)]
+            intent = ["do": "liveStart", "run": .string(run), "generation": .uint(expected.generation)]
         } else if local, let front {
-            intent = ["do": .string("liveWindow"), "pid": .uint(UInt64(front.pid)), "window": .uint(UInt64(front.window))]
+            intent = ["do": "liveWindow", "pid": .uint(UInt64(front.pid)), "window": .uint(UInt64(front.window))]
         } else {
             failure = String(localized: "Bring an app window forward first.", bundle: .module)
             return
@@ -308,7 +308,7 @@ public final class DesktopControl {
                 default: Self.launchFailure
                 }
                 if expected?.run != nil, granted.run == nil || granted.phase == .stopping {
-                    commands.onFailure?(reason)
+                    commands.onFailure(reason)
                 } else {
                     refused = true
                     failure = reason
@@ -331,9 +331,9 @@ public final class DesktopControl {
         return here || watching && feed.showing == .live
     }
 
-    func liveRequest(_ sender: Takeover, _ action: String, fields: [String: JSONValue] = [:]) async throws -> DesktopState {
+    func liveRequest(_ sender: Takeover, _ action: String, fields: JSONValue = [:]) async throws -> DesktopState {
         try Task.checkCancellation()
-        guard canDirect(sender), action == "liveRead" && fields.isEmpty || sender.quiet else { throw CancellationError() }
+        guard canDirect(sender), action == "liveRead" && fields == [:] || sender.quiet else { throw CancellationError() }
         var intent = fields
         intent["do"] = .string(action)
         intent["run"] = .string(sender.run)
@@ -367,7 +367,7 @@ public final class DesktopControl {
         decisions = false
     }
 
-    private func issue(_ intent: [String: JSONValue], launch: Launch? = nil, after: (@MainActor (DesktopState) -> Void)? = nil) {
+    private func issue(_ intent: JSONValue, launch: Launch? = nil, after: (@MainActor (DesktopState) -> Void)? = nil) {
         change += 1
         let change = change
         let account = commands.account

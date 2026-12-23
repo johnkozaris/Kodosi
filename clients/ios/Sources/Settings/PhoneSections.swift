@@ -18,39 +18,27 @@ struct TerminalSection: View {
         VStack(alignment: .leading, spacing: 14) {
             TerminalPreview(family: TerminalAppearance.fontFamily, size: CGFloat(size.points), lineHeight: 1.1, blinks: false)
             ListGroup(footer: "Larger text fits fewer characters on each line.") {
-                ListRow(String(localized: "Appearance"), symbol: .appearance, tint: TileTint.graphite) {
-                    SegmentedPill(selection: $themePreference, options: [
-                        SegmentOption(value: .system, title: String(localized: "Auto")),
-                        SegmentOption(value: .light, title: String(localized: "Light"), symbol: .sun),
-                        SegmentOption(value: .dark, title: String(localized: "Dark"), symbol: .moon),
-                    ], compact: true, identifier: "settings.appearance")
-                }
-                ListRow(String(localized: "App font"), symbol: .textFormat, tint: TileTint.graphite) {
-                    SegmentedPill(selection: $appFont, options: [
-                        SegmentOption(value: AppFont.system.rawValue, title: String(localized: "System")),
-                        SegmentOption(value: AppFont.kodosi.rawValue, title: "Kodosi"),
-                    ], compact: true, identifier: "settings.appFont")
-                }
-                ListRow(String(localized: "Size"), symbol: .textSize, tint: TileTint.teal) {
-                    SegmentedPill(selection: $textSize, options: TerminalAppearance.TextSize.allCases.map {
-                        SegmentOption(value: $0.rawValue, title: $0.title)
-                    }, compact: true, identifier: "settings.terminal.textSize")
-                }
-                ListRow(String(localized: "Title"), symbol: .title, tint: TileTint.blue) {
-                    SegmentedPill(selection: $summaryFirst, options: [
-                        SegmentOption(value: false, title: String(localized: "Name")),
-                        SegmentOption(value: true, title: String(localized: "Summary")),
-                    ], compact: true, identifier: "settings.terminal.title")
-                }
+                ChoiceSetting(String(localized: "Appearance"), symbol: .appearance, tint: TileTint.graphite, selection: $themePreference, options: [
+                    SegmentOption(value: .system, title: String(localized: "Auto")),
+                    SegmentOption(value: .light, title: String(localized: "Light"), symbol: .sun),
+                    SegmentOption(value: .dark, title: String(localized: "Dark"), symbol: .moon),
+                ], identifier: "settings.appearance")
+                ChoiceSetting(String(localized: "App font"), symbol: .textFormat, tint: TileTint.graphite, selection: $appFont, options: [
+                    SegmentOption(value: AppFont.system.rawValue, title: String(localized: "System")),
+                    SegmentOption(value: AppFont.kodosi.rawValue, title: "Kodosi"),
+                ], identifier: "settings.appFont")
+                ChoiceSetting(String(localized: "Size"), symbol: .textSize, tint: TileTint.teal, selection: $textSize,
+                              options: TerminalAppearance.TextSize.allCases.map { SegmentOption(value: $0.rawValue, title: $0.title) },
+                              identifier: "settings.terminal.textSize")
+                ChoiceSetting(String(localized: "Title"), symbol: .title, tint: TileTint.blue, selection: $summaryFirst, options: [
+                    SegmentOption(value: false, title: String(localized: "Name")),
+                    SegmentOption(value: true, title: String(localized: "Summary")),
+                ], identifier: "settings.terminal.title")
                 SwitchRow(String(localized: "Keep the screen on"), subtitle: String(localized: "While a session is open"),
                           symbol: .awake, tint: TileTint.amber, isOn: $keepScreenOn)
                     .accessibilityIdentifier("settings.terminal.keepScreenOn")
             }
         }
-        .sensoryFeedback(.selection, trigger: themePreference)
-        .sensoryFeedback(.selection, trigger: appFont)
-        .sensoryFeedback(.selection, trigger: textSize)
-        .sensoryFeedback(.selection, trigger: summaryFirst)
         .onChange(of: textSize) { _, _ in model.sessions.live.restyle() }
         .onChange(of: keepScreenOn) { _, _ in ScreenAwake.update() }
     }

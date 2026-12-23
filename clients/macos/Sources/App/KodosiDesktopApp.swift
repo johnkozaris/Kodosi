@@ -20,6 +20,8 @@ struct KodosiDesktopApp: App {
             RootView()
                 .frame(minWidth: AppDelegate.minimumWindowSize.width, minHeight: AppDelegate.minimumWindowSize.height)
                 .environment(appDelegate.dependencies)
+                .environment(appDelegate.dependencies as AppCore)
+                .environment(appDelegate.dependencies.workbench.keyboard)
                 .environment(appDelegate.dependencies.notes)
                 .environment(\.openURL, OpenURLAction { url in
                     ExternalOpen.openIfIsolated(url) ? .handled : .systemAction
@@ -36,6 +38,8 @@ struct KodosiDesktopApp: App {
             NotesWindowView()
                 .environment(\.appWindow, .notes)
                 .environment(appDelegate.dependencies)
+                .environment(appDelegate.dependencies as AppCore)
+                .environment(appDelegate.dependencies.workbench.keyboard)
                 .environment(\.openURL, OpenURLAction { url in
                     ExternalOpen.openIfIsolated(url) ? .handled : .systemAction
                 })
@@ -141,8 +145,8 @@ struct RootView: View {
                     VStack(spacing: 16) {
                         Text(Self.describe(failure)).appTextStyle(.footnote).foregroundStyle(theme.colors.inkMuted)
                             .multilineTextAlignment(.center).frame(maxWidth: 460)
-                        if let notice = deps.errorMessage {
-                            ErrorNote(message: notice).frame(maxWidth: 460)
+                        if let notice = deps.notice, !notice.done {
+                            ErrorNote(message: notice.message).frame(maxWidth: 460)
                         }
                         HStack(spacing: 8) {
                             Button("Try again") { deps.retry() }

@@ -8,38 +8,23 @@ public enum ProjectTaskChange: String, Sendable {
 }
 
 enum ProjectAction {
-    static func post(_ text: String) -> [String: JSONValue] {
-        ["type": .string("post"), "text": .string(text)]
+    static func post(_ text: String) -> JSONValue {
+        ["type": "post", "text": .string(text)]
     }
 
-    static func deleteMessage(_ messageId: String) -> [String: JSONValue] {
-        ["type": .string("deleteMessage"), "messageId": .string(messageId)]
+    static func read(before: UInt64? = nil) -> JSONValue {
+        ["type": "read", "before": before.map(JSONValue.uint)]
     }
 
-    static let clearConversation: [String: JSONValue] = ["type": .string("clearConversation")]
-
-    static func read(before: UInt64? = nil) -> [String: JSONValue] {
-        var action: [String: JSONValue] = ["type": .string("read")]
-        if let before {
-            action["before"] = .uint(before)
-        }
-        return action
-    }
-
-    static func createTask(_ draft: ProjectTaskDraft) -> [String: JSONValue] {
-        var action: [String: JSONValue] = [
-            "type": .string("createTask"),
-            "title": .string(draft.title.trimmingCharacters(in: .whitespacesAndNewlines)),
+    static func createTask(_ draft: ProjectTaskDraft) -> JSONValue {
+        [
+            "type": "createTask", "title": .string(draft.title.trimmingCharacters(in: .whitespacesAndNewlines)),
             "description": .string(draft.description.trimmingCharacters(in: .whitespacesAndNewlines)),
-            "repositoryIds": .array(draft.repositoryIds.sorted().map(JSONValue.string)),
+            "repositoryIds": .strings(draft.repositoryIds.sorted()), "issueRepositoryId": draft.issueRepositoryId.map(JSONValue.string),
         ]
-        if let issueRepositoryId = draft.issueRepositoryId {
-            action["issueRepositoryId"] = .string(issueRepositoryId)
-        }
-        return action
     }
 
-    static func createTask(from message: ProjectMessage) -> [String: JSONValue] {
+    static func createTask(from message: ProjectMessage) -> JSONValue {
         let line = message.text.split(whereSeparator: \.isNewline)
             .lazy.map { $0.trimmingCharacters(in: .whitespaces) }
             .first { !$0.isEmpty } ?? message.text
@@ -50,23 +35,10 @@ enum ProjectAction {
         return createTask(draft)
     }
 
-    static func updateTask(_ taskId: String, change: ProjectTaskChange, note: String? = nil) -> [String: JSONValue] {
-        var action: [String: JSONValue] = ["type": .string("updateTask"), "taskId": .string(taskId), "change": .string(change.rawValue)]
-        if let note = note?.trimmingCharacters(in: .whitespacesAndNewlines), !note.isEmpty {
-            action["note"] = .string(note)
-        }
-        return action
-    }
-
-    static func addRepository(_ address: String) -> [String: JSONValue] {
-        ["type": .string("addRepository"), "url": .string(address.trimmingCharacters(in: .whitespacesAndNewlines))]
-    }
-
-    static func issues(_ repositoryId: String) -> [String: JSONValue] {
-        ["type": .string("issues"), "repositoryId": .string(repositoryId)]
-    }
-
-    static func importIssue(repositoryId: String, number: UInt64) -> [String: JSONValue] {
-        ["type": .string("importIssue"), "repositoryId": .string(repositoryId), "number": .uint(number)]
+    static func updateTask(_ taskId: String, change: ProjectTaskChange, note: String? = nil) -> JSONValue {
+        let note = note?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return [
+            "type": "updateTask", "taskId": .string(taskId), "change": .string(change.rawValue), "note": note.isEmpty ? nil : .string(note),
+        ]
     }
 }

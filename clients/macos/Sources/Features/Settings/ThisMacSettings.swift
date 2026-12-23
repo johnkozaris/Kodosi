@@ -152,7 +152,7 @@ struct ThisMacSettings: View {
             do {
                 try await ask()
             } catch {
-                deps.show(error)
+                deps.commands.report(error)
             }
             asking = false
             revision += 1

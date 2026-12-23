@@ -15,12 +15,10 @@ struct VideoCover: View {
     var body: some View {
         switch showing {
         case let .away(away):
-            SessionStateCard(symbol: away.symbol, title: away.line(on: computer), message: nil, working: false) {
-                EmptyView()
-            }
-            .accessibilityIdentifier("\(identifier).away")
+            SessionStateCard(symbol: away.symbol, title: away.line(on: computer))
+                .accessibilityIdentifier("\(identifier).away")
         case .failed:
-            SessionStateCard(symbol: .warning, title: failed, message: nil, working: false) {
+            SessionStateCard(symbol: .warning, title: failed) {
                 Button(action: retry) { Text("Try again", bundle: .module) }
                     .buttonStyle(.kodosi(.secondary))
                     .accessibilityHint(Text(verbatim: failure ?? ""))
@@ -35,6 +33,46 @@ struct VideoCover: View {
             OpeningSpinner()
                 .accessibilityIdentifier("\(identifier).opening")
         }
+    }
+}
+
+extension View {
+    /// Shows a stream here while `runs`, at the size of this view. Another try starts it again.
+    func watches(_ feed: VideoFeed, runs: Bool, tries: Binding<Int>) -> some View {
+        modifier(WatchesVideo(feed: feed, runs: runs, tries: tries))
+    }
+}
+
+private struct WatchesVideo: ViewModifier {
+    private struct Watch: Equatable {
+        let runs: Bool
+        let tries: Int
+    }
+
+    @Environment(\.displayScale) private var scale
+    let feed: VideoFeed
+    let runs: Bool
+    @Binding var tries: Int
+    @State private var copies = 0
+
+    func body(content: Content) -> some View {
+        content
+            .overlay { CopiedNotice(copies: copies) }
+            .clipped()
+            .onGeometryChange(for: CGSize.self) { $0.size } action: { feed.viewSize = $0 }
+            .onChange(of: scale, initial: true) { _, scale in feed.viewScale = scale }
+            .onChange(of: feed.offline) { _, offline in
+                if !offline, feed.failure != nil {
+                    tries += 1
+                }
+            }
+            .task(id: Watch(runs: runs, tries: tries)) {
+                guard runs else { return }
+                await feed.watch { words in
+                    Pasteboard.copy(words)
+                    copies += 1
+                }
+            }
     }
 }
 
@@ -117,7 +155,7 @@ extension VideoAway {
     }
 }
 
-struct CopiedNotice: View {
+private struct CopiedNotice: View {
     private static let stays = Duration.milliseconds(1500)
 
     @Environment(\.theme) private var theme

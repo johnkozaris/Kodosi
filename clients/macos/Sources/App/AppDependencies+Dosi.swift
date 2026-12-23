@@ -16,18 +16,6 @@ extension AppDependencies {
         }
     }
 
-    var dosiContext: DosiContext {
-        switch workbench.section {
-        case .sessions:
-            return DosiContext(terminal: workbench.focusedSessionId ?? workbench.selectedSessionId)
-        case .projects:
-            guard let project = workbench.selectedProjectId else { return DosiContext() }
-            return DosiContext(terminal: projectWorkspace(project).selectedTerminal, project: project)
-        case .people, .settings:
-            return DosiContext()
-        }
-    }
-
     var dosiLine: String {
         switch dosi.state {
         case .unavailable: return String(localized: "Set up Dosi")
@@ -66,6 +54,11 @@ extension AppDependencies {
         workbench.dosiOn && dosi.canSend
     }
 
+    /// Dosi listens to a call, not one of the sessions.
+    var callForDosi: Bool {
+        listener.busy && listener.target == nil
+    }
+
     func dictateToDosi() {
         guard canAskDosi, dosiDictation.available, !listener.busy, !talkingToWindow else { return }
         workbench.openDosi()
@@ -76,59 +69,18 @@ extension AppDependencies {
         }
     }
 
-    func sendToDosi(_ text: String? = nil) {
-        let context = dosiContext
-        let epoch = accountEpoch
-        Task {
-            guard accountEpoch == epoch, canAskDosi else { return }
-            do {
-                if let text {
-                    try await dosi.send(text, context: context)
-                } else {
-                    try await dosi.submit(context: context)
-                }
-            } catch {
-                guard accountEpoch == epoch else { return }
-                show(error)
-            }
-        }
-    }
-
-    func terminal(named reference: String) -> RuntimeSession? {
-        referred(reference, in: sessions.entries, id: \.id, name: \.name)
-    }
-
-    func project(named reference: String) -> ProjectEntry? {
-        referred(reference, in: projects.entries, id: \.id, name: \.name)
-    }
-
     func open(_ target: DosiTarget) {
-        switch target.kind {
-        case .terminal:
-            if let session = terminal(named: target.value) {
-                activateSession(session.id)
-            }
-        case .project:
-            if let project = project(named: target.value) {
-                openProject(project)
-            }
-        case .terminals:
-            workbench.section = .sessions
-        case .url:
-            if let url = URL(string: target.value), ["http", "https"].contains(url.scheme?.lowercased() ?? "") {
-                openExternalURL(url)
-            }
-        case .projects, .agent, .file, .query, .command, .tool:
-            break
+        switch link(to: target) {
+        case let .session(session): activateSession(session.id)
+        case let .project(project): openProject(project)
+        case .sessions: workbench.section = .sessions
+        case let .page(url): openExternalURL(url)
+        case .projects, nil: break
         }
     }
 
     var dosiCanvas: RuntimeSession? {
         dosi.canvas(on: workbench.dosiCanvasComputer ?? dosi.snapshot?.last?.device) ?? dosi.canvases.first
-    }
-
-    var talkingToWindow: Bool {
-        canvas.usingMicrophone
     }
 
     var showsDosiCanvas: Bool {
@@ -155,7 +107,7 @@ extension AppDependencies {
 
     func followDosiCanvas() {
         guard windowShown(), workbench.dosiOpen, !workbench.sidebarCollapsed, let shown = dosiCanvas else { return }
-        let opens = settings.opensCanvas && workbench.writing == .dosi
+        let opens = settings.opensCanvas && workbench.keyboard.writing == .dosi
         if canvas.follow(shown, open: workbench.dosiCanvasShown, opens: opens).revealed {
             workbench.showDosiCanvas()
         }

@@ -133,6 +133,7 @@ public struct SessionChatView<ModelKey: View, BarKey: View>: View {
         .environment(\.chatPictures, ChatPictureShow(chat: chat, open: openPicture))
         .environment(\.chatCanvas, chatCanvas)
         .environment(\.chatDraft, chat)
+        .environment(\.messageBox, chat)
         .environment(\.chatSessionOpener, openSession.map(ChatSessionOpener.init(open:)))
         .showsPictures(of: chat, opened: $opened, close: closePicture)
         .environment(\.proseFolder, chat.facts.folder)

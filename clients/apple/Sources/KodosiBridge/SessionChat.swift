@@ -63,9 +63,7 @@ public final class SessionChat {
         var quote: String?
 
         var stored: JSONValue {
-            var fields: [String: JSONValue] = ["text": .string(text), "literal": .bool(literal)]
-            if let quote { fields["quote"] = .string(quote) }
-            return .object(fields)
+            ["text": .string(text), "literal": .bool(literal), "quote": quote.map(JSONValue.string)]
         }
 
         /// A slash exposed by an insertion or a receipt is part of the message.
@@ -327,11 +325,7 @@ public final class SessionChat {
         guard !text.isEmpty || quote != nil || !attachments.isEmpty, attachments.preparing == 0,
               let link else { return false }
         let sentQuote = quote
-        let words = if let sentQuote {
-            sentQuote.components(separatedBy: .newlines).map { "> " + $0 }.joined(separator: "\n") + (text.isEmpty ? "" : "\n\n" + text)
-        } else {
-            text
-        }
+        let words = [sentQuote?.quoted, text].compactMap(\.self).filter { !$0.isEmpty }.joined(separator: "\n\n")
         let submitted = message
         let typed = submitted.text
         let sentPictures = attachments.pictures
@@ -451,10 +445,9 @@ public final class SessionChat {
     }
 
     private func save(_ value: Message, for key: String, expected: Message? = nil) {
-        guard let commands = store?.draftCommands(for: self) else { return }
-        var fields: [String: JSONValue] = ["sessionId": .string(session), "key": .string(key), "draft": value.stored]
-        if let expected { fields["expected"] = expected.stored }
-        commands.send("chat.saveDraft", fields)
+        store?.draftCommands(for: self)?.send("chat.saveDraft", [
+            "sessionId": .string(session), "key": .string(key), "draft": value.stored, "expected": expected?.stored,
+        ])
     }
 
     /// A message of an earlier conversation arrived. That conversation can be open again, with the message in the box.
@@ -801,6 +794,13 @@ public final class SessionChat {
     private func renew() {
         closeLink()
         reopenIfNeeded()
+    }
+}
+
+public extension String {
+    /// The words as a quote in a message.
+    var quoted: String {
+        components(separatedBy: .newlines).map { "> " + $0 }.joined(separator: "\n")
     }
 }
 

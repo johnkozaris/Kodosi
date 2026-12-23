@@ -49,18 +49,9 @@ public struct RuntimeEvent: Decodable, Sendable {
         return try value.decode(as: type)
     }
 
-    /// What a failure means beyond its words.
-    public enum Cause: String {
-        case declined, notSent, refresh
-    }
-
-    public var cause: Cause? {
-        string("cause").flatMap(Cause.init)
-    }
-
-    /// The person said No themselves, or Kodosi tries again by itself.
-    public var failedQuietly: Bool {
-        cause == .declined || cause == .refresh
+    /// All its fields as one value.
+    public func decoded<T: Decodable>(as type: T.Type = T.self) throws -> T {
+        try JSONValue.object(payload).decode(as: type)
     }
 }
 
@@ -69,61 +60,56 @@ public enum RuntimeError: LocalizedError, Equatable {
     case rejected(Int32)
     case invalidResponse(String)
     case operation(String)
-    case timedOut
     case accountChanged
+    /// The app missed events and gets everything anew, so it waits for no answer from before.
+    case fellBehind
+    /// The person said No themselves.
     case declined(String)
     case notSent(String)
+    /// Kodosi asks again by itself.
+    case refresh(String)
+    /// The answer never came, so nobody knows if it worked.
+    case timedOut(String)
+
+    /// What the runtime says of a request that failed.
+    init(_ event: RuntimeEvent) {
+        let message = event.string("message") ?? String(localized: "That did not work.", bundle: .module)
+        self = switch event.string("cause") {
+        case "declined": .declined(message)
+        case "notSent": .notSent(message)
+        case "refresh": .refresh(message)
+        case "timedOut": .timedOut(message)
+        default: .operation(message)
+        }
+    }
 
     public var errorDescription: String? {
         switch self {
         case .unavailable: String(localized: "Kodosi is not ready.", bundle: .module)
         case let .rejected(code): Self.words(for: code) ?? String(localized: "That did not work.", bundle: .module)
-        case let .invalidResponse(message), let .operation(message), let .declined(message), let .notSent(message): message
-        case .timedOut: String(localized: "Kodosi cannot tell if that worked. Check before you try again.", bundle: .module)
+        case let .invalidResponse(message), let .operation(message), let .declined(message), let .notSent(message), let .refresh(message),
+             let .timedOut(message): message
+        case .fellBehind: String(localized: "Kodosi cannot tell if that worked. Check before you try again.", bundle: .module)
         case .accountChanged: String(localized: "Your account changed before that finished.", bundle: .module)
         }
+    }
+
+    /// The person gave it up themselves, or Kodosi asks again by itself.
+    static func isSilent(_ error: any Error) -> Bool {
+        switch error {
+        case is CancellationError, RuntimeError.declined, RuntimeError.refresh: true
+        default: false
+        }
+    }
+
+    /// The app stopped waiting, for another account or because it fell behind.
+    public static func gaveUp(_ error: any Error) -> Bool {
+        [.accountChanged, .fellBehind].contains(error as? RuntimeError)
     }
 
     public static func words(for code: Int32) -> String? {
         var words = [CChar](repeating: 0, count: Int(KODOSI_FAILURE_WORDS_BYTES))
         guard kodosi_failure_words(code, &words, UInt(words.count)) == 1 else { return nil }
         return String(decoding: words.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }, as: UTF8.self)
-    }
-}
-
-public struct RuntimeCommand: Encodable, Sendable {
-    public let type: String
-    public var fields: [String: JSONValue] = [:]
-
-    public init(type: String, fields: [String: JSONValue] = [:]) {
-        self.type = type
-        self.fields = fields
-    }
-
-    public func encode(to encoder: any Encoder) throws {
-        var value = fields
-        value["type"] = .string(type)
-        try value.encode(to: encoder)
-    }
-}
-
-public struct RuntimeCommandEnvelope<Command: Encodable>: Encodable {
-    public let accountUserId: String?
-    public let accountEpoch: UInt64
-    public let command: Command
-
-    public init(accountUserId: String?, accountEpoch: UInt64, command: Command) {
-        self.accountUserId = accountUserId
-        self.accountEpoch = accountEpoch
-        self.command = command
-    }
-
-    private enum CodingKeys: String, CodingKey { case accountUserId, accountEpoch }
-
-    public func encode(to encoder: any Encoder) throws {
-        try command.encode(to: encoder)
-        var envelope = encoder.container(keyedBy: CodingKeys.self)
-        try envelope.encode(accountUserId, forKey: .accountUserId)
-        try envelope.encode(accountEpoch, forKey: .accountEpoch)
     }
 }

@@ -2,14 +2,6 @@ import Foundation
 import KodosiKit
 import Synchronization
 
-struct VideoCalls {
-    var frame: @Sendable (VideoFrame) -> Bool = { _ in true }
-    var detail: @Sendable (Data) -> Void = { _ in }
-    var message: @Sendable (Data) -> Void = { _ in }
-    var sound: (@Sendable (UInt32, UnsafeBufferPointer<Int16>) -> Void)?
-    var stale: @Sendable (Bool) -> Void = { _ in }
-}
-
 public final class DocumentLink: Sendable {
     public enum News: Equatable, Sendable {
         case open
@@ -23,6 +15,7 @@ public final class DocumentLink: Sendable {
         var next: UInt64?
         var onFrame: @Sendable (Data) -> Void = { _ in }
         var onNews: @Sendable (News) -> Void = { _ in }
+        weak var video: any VideoReceiver?
 
         @discardableResult
         mutating func close() -> String? {
@@ -57,7 +50,6 @@ public final class DocumentLink: Sendable {
     private let key: String
     private let videoPipes: VideoPipes?
     private let state = Mutex(State())
-    private let callbacks = Mutex(VideoCalls())
 
     init(commands: CommandSink, session: String, key: String, videoPipes: VideoPipes? = nil) {
         self.commands = commands
@@ -85,21 +77,10 @@ public final class DocumentLink: Sendable {
         set { state.withLock { $0.onNews = newValue } }
     }
 
-    var video: VideoCalls {
-        get { callbacks.withLock { $0 } }
-        set { callbacks.withLock { $0 = newValue } }
-    }
-
-    func frame(_ frame: VideoFrame) -> Bool {
-        video.frame(frame)
-    }
-
-    func message(_ json: Data) {
-        video.message(json)
-    }
-
-    func stale(_ stale: Bool) {
-        video.stale(stale)
+    /// What the pictures and sounds of the pipe go to.
+    var video: any VideoReceiver? {
+        get { state.withLock { $0.video } }
+        set { state.withLock { $0.video = newValue } }
     }
 
     func restartVideo() {
@@ -169,14 +150,11 @@ public final class DocumentLink: Sendable {
         guard let pipe = readyPipe, commands.account == account else { throw RuntimeError.unavailable }
         @MainActor func send(_ written: [URL]) async throws {
             guard readyPipe == pipe, commands.account == account, stillCurrent() else { throw RuntimeError.unavailable }
-            var fields: [String: JSONValue] = [
-                "pipe": .string(pipe), "messageId": .string(id), "text": .string(text),
-                "destination": .string(destination),
-                "pictures": .array(written.map { .string($0.path) }), "files": .array(files.map { .string($0.path) }),
-            ]
-            fields["promptFor"] = promptFor.map { .object(["agent": .string($0.agent), "incarnationId": .string($0.incarnation)]) }
-            if literal { fields["literal"] = .bool(true) }
-            _ = try await commands.request("chat.send", fields)
+            _ = try await commands.request("chat.send", [
+                "pipe": .string(pipe), "messageId": .string(id), "text": .string(text), "destination": .string(destination),
+                "pictures": .strings(written.map(\.path)), "files": .strings(files.map(\.path)), "literal": literal ? true : nil,
+                "promptFor": promptFor.map { ["agent": .string($0.agent), "incarnationId": .string($0.incarnation)] },
+            ])
         }
         if pictures.isEmpty {
             try await send([])
@@ -205,7 +183,7 @@ public final class DocumentLink: Sendable {
     @discardableResult
     private func retire(_ pipe: String) -> Task<Void, Never>? {
         videoPipes?.unwatch(pipe)
-        let fields = ["pipe": JSONValue.string(pipe)]
+        let fields: JSONValue = ["pipe": .string(pipe)]
         guard commands.post("document.close", fields, for: account) == Int32(KODOSI_FFI_BUSY) else { return nil }
         return Task { @MainActor [commands, account] in
             for delay in Self.retryDelays {
@@ -283,8 +261,8 @@ public final class DocumentLink: Sendable {
                 _ = try await commands.request("document.open", [
                     "sessionId": .string(session), "pipe": .string(pipe), "key": .string(key),
                 ])
-                if self.pipe == pipe {
-                    videoPipes?.watch(pipe, by: self)
+                if self.pipe == pipe, let video {
+                    videoPipes?.watch(pipe, by: video)
                 }
                 return
             } catch let error as RuntimeError where error == .rejected(Int32(KODOSI_FFI_BUSY)) || error == .unavailable {

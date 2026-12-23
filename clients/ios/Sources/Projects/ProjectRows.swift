@@ -86,7 +86,7 @@ struct ProjectInvitationRow: View {
                     joined(invitation.projectId)
                 }
             } catch {
-                model.projects.report(error)
+                model.commands.report(error)
             }
         }
     }

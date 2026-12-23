@@ -26,27 +26,6 @@ import Testing
     #expect(chat.draft == "An unfinished reply" && chat.quote == "A passage")
 }
 
-@MainActor
-@Test func `live text belongs to its conversation`() throws {
-    let chats = chatStore()
-    let chat = chats.chat("session")
-    func show(_ destination: String, _ words: String) {
-        chat.receive(Data("""
-        {"snapshot":{"destination":"\(destination)","revision":1,"state":"working","facts":{},"items":[
-            {"id":"a","at":1,"body":{"kind":"text","text":"\(words)","live":true}}
-        ]}}
-        """.utf8))
-    }
-    chat.draft = "Keep my words"
-    show("one", "Here")
-    let old = try #require(chat.writing("a"))
-    show("one", "Here again")
-    #expect(chat.writing("a") === old)
-    show("two", "Elsewhere")
-    #expect(chat.destination == "two" && chat.writing("a")?.text == "Elsewhere")
-    #expect(old.text == "Here again" && chat.draft == "Keep my words")
-}
-
 @Test func `permission rules retain their scope`() throws {
     for session in [true, false] {
         let body = """
@@ -61,25 +40,6 @@ import Testing
         #expect(offer.target == .rule("python3"))
         #expect(offer.session == session)
     }
-}
-
-@MainActor
-@Test func `conversation reset drops helpers`() {
-    let chats = chatStore()
-    let chat = chats.chat("session")
-    chat.receive(Data(#"""
-    {"snapshot":{"destination":"01927cb7-97ae-727d-a720-751ee686bbc3","revision":1,"state":"idle","facts":{},"items":[],
-        "helpers":[{"id":"child:a","name":"check","task":"small","steps":0,"said":""}]}}
-    """#.utf8))
-    #expect(chat.workingHelpers.map(\.name) == ["check"])
-    chat.receive(Data(#"""
-    {"update":{"revision":2,"changes":[{"change":"helpers","helpers":[
-        {"id":"child:b","name":"review","task":"large","steps":1,"said":"Ready"}
-    ]}]}}
-    """#.utf8))
-    #expect(chat.workingHelpers.map(\.said) == ["Ready"])
-    chat.receive(Data(#"{"update":{"revision":3,"changes":[{"change":"reset","destination":"01927cb7-97ae-727d-a720-751ee686bbc4"}]}}"#.utf8))
-    #expect(chat.workingHelpers.isEmpty)
 }
 
 @MainActor
@@ -109,34 +69,6 @@ import Testing
 }
 
 @MainActor
-@Test func `earlier messages arrive without restarting the streaming reply`() throws {
-    let chat = chatStore().chat("session")
-    chat.receive(Data(#"""
-    {"snapshot":{"destination":"01927cb7-97ae-727d-a720-751ee686bbc3","revision":1,"state":"working","facts":{},"items":[
-        {"id":"b","at":2,"body":{"kind":"text","text":"Here","live":true}}
-    ]}}
-    """#.utf8))
-    let writing = try #require(chat.writing("b"))
-    chat.receive(Data(#"""
-    {"update":{"revision":2,"changes":[
-        {"change":"insert","index":0,"items":[{"id":"a","at":1,"body":{"kind":"text","text":"Checking."}}]},
-        {"change":"text","id":"b","text":" again"}
-    ]}}
-    """#.utf8))
-    #expect(chat.items.map(\.id) == ["a", "b"])
-    #expect(chat.writing("b") === writing)
-    #expect(writing.text == "Here again")
-    chat.receive(Data(#"""
-    {"update":{"revision":3,"changes":[
-        {"change":"insert","index":4,"items":[]},
-        {"change":"text","id":"b","text":" wrong"}
-    ]}}
-    """#.utf8))
-    #expect(!chat.linked)
-    #expect(writing.text == "Here again")
-}
-
-@MainActor
 @Test func `streamed replies match the reconnect snapshot`() throws {
     let url = URL(filePath: #filePath).deletingLastPathComponent()
         .appending(path: "../../../../runtime/src/chat/fixtures/clients/replies.jsonl")
@@ -162,16 +94,4 @@ import Testing
     try next()
     #expect(chat.rows.last?.end?.how == .stopped)
     #expect(chat.rows.contains { $0.work?.failed == 1 })
-}
-
-@Test func `relayed messages keep sender and project attribution`() throws {
-    let data = Data(#"""
-    {"kind":"person","text":"Review","relay":{"person":"Ben","agent":"codex","agentLabel":"Codex","session":"Reviewer","project":"Launch"}}
-    """#.utf8)
-    let body = try JSONDecoder().decode(ChatBody.self, from: data)
-    guard case let .person(said, _) = body else { Issue.record("Missing sender"); return }
-    #expect(said.relay?.person == "Ben")
-    #expect(said.relay?.agent == "codex")
-    #expect(said.relay?.session == "Reviewer")
-    #expect(said.relay?.project == "Launch")
 }

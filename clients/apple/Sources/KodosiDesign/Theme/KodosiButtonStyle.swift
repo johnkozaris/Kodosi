@@ -136,28 +136,32 @@ public struct FactKeyStyle: ButtonStyle {
     @Environment(\.theme) private var theme
     @State private var hovered = false
     let open: Bool
+    let boxed: Bool
 
     public func makeBody(configuration: Configuration) -> some View {
         let lit = hovered || configuration.isPressed || open
+        let shape = RoundedRectangle(cornerRadius: boxed ? Radius.sm : 100, style: .continuous)
         configuration.label
-            .factKey()
+            .padding(.horizontal, boxed ? 8 : 10).frame(minHeight: boxed ? 26 : 30)
             .foregroundStyle(lit ? theme.colors.ink : theme.colors.inkMuted)
             .background {
                 if lit {
-                    BezelBackground(shape: Capsule(), fill: theme.buttonFace(lit: true), bezel: .quiet)
+                    BezelBackground(shape: shape, fill: boxed && open ? theme.colors.accentSoft : theme.buttonFace(lit: true), bezel: .quiet)
                         .environment(\.bezelPressed, configuration.isPressed)
                         .transition(.opacity)
+                } else if boxed {
+                    shape.fill(theme.colors.ink.opacity(theme.isDark ? 0.05 : 0.055))
                 }
             }
-            .touchTarget(Capsule())
+            .touchTarget(shape)
             .onHover { hovered = $0 }
             .animation(theme.motion.hover, value: lit)
     }
 }
 
 public extension ButtonStyle where Self == FactKeyStyle {
-    static func factKey(open: Bool) -> FactKeyStyle {
-        FactKeyStyle(open: open)
+    static func factKey(open: Bool, boxed: Bool = false) -> FactKeyStyle {
+        FactKeyStyle(open: open, boxed: boxed)
     }
 }
 

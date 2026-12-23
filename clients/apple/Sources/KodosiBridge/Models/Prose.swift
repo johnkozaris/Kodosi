@@ -72,24 +72,22 @@ public struct ProseWritten: Sendable, Decodable {
     public let drawn: Int
 }
 
-public struct ProseRun: Equatable, Sendable {
+public struct ProseRun: Decodable, Equatable, Sendable {
     public let text: String
-    public let strong: Bool
-    public let emphasis: Bool
-    public let code: Bool
-    public let struck: Bool
-    public let link: String?
-    public let file: String?
-    public let mention: Int?
+    @OrEmpty public private(set) var strong = false
+    @OrEmpty public private(set) var emphasis = false
+    @OrEmpty public private(set) var code = false
+    @OrEmpty public private(set) var struck = false
+    public private(set) var link: String?
+    public private(set) var file: String?
+    public private(set) var mention: Int?
 
     public static func runs(of text: String, names: [[String]] = []) -> [ProseRun] {
         let names = names.isEmpty ? [] : (try? JSONEncoder().encode(names)).map(Array.init) ?? []
         let decoded: [ProseRun]? = readProse(text) { words, out, capacity in
             kodosi_prose_inline(words.baseAddress, UInt(words.count), names, UInt(names.count), out, capacity)
         }
-        return decoded ?? [ProseRun(
-            text: text, strong: false, emphasis: false, code: false, struck: false, link: nil, file: nil, mention: nil,
-        )]
+        return decoded ?? [ProseRun(text: text)]
     }
 }
 
@@ -116,48 +114,21 @@ extension ProseBlock: Decodable {
 
     public init(from decoder: any Decoder) throws {
         let values = try decoder.container(keyedBy: Key.self)
-        lists = try values.decode([Int].self, forKey: .lists)
-        quote = try values.decode(Int.self, forKey: .quote)
+        lists = try values(.lists)
+        quote = try values(.quote)
         mark = switch try values.decodeIfPresent(String.self, forKey: .mark) {
         case "bullet": .bullet
-        case "number": try .number(values.decode(UInt64.self, forKey: .number))
+        case "number": try .number(values(.number))
         case "done": .done
         case "todo": .todo
         default: nil
         }
         body = switch try values.decode(String.self, forKey: .kind) {
-        case "heading":
-            try .heading(level: values.decode(Int.self, forKey: .level), values.decode([ProseRun].self, forKey: .runs))
-        case "code":
-            try .code(language: values.decode(String.self, forKey: .language), text: values.decode(String.self, forKey: .text))
-        case "table":
-            try .table(ProseTable(
-                sides: values.decode([ProseTable.Side].self, forKey: .sides),
-                header: values.decode([[ProseRun]].self, forKey: .header),
-                rows: values.decode([[[ProseRun]]].self, forKey: .rows),
-            ))
-        case "rule":
-            .rule
-        default:
-            try .text(values.decode([ProseRun].self, forKey: .runs))
+        case "heading": try .heading(level: values(.level), values(.runs))
+        case "code": try .code(language: values(.language), text: values(.text))
+        case "table": try .table(ProseTable(sides: values(.sides), header: values(.header), rows: values(.rows)))
+        case "rule": .rule
+        default: try .text(values(.runs))
         }
-    }
-}
-
-extension ProseRun: Decodable {
-    private enum Key: String, CodingKey {
-        case text, strong, emphasis, code, struck, link, file, mention
-    }
-
-    public init(from decoder: any Decoder) throws {
-        let values = try decoder.container(keyedBy: Key.self)
-        text = try values.decode(String.self, forKey: .text)
-        strong = try values.decodeIfPresent(Bool.self, forKey: .strong) ?? false
-        emphasis = try values.decodeIfPresent(Bool.self, forKey: .emphasis) ?? false
-        code = try values.decodeIfPresent(Bool.self, forKey: .code) ?? false
-        struck = try values.decodeIfPresent(Bool.self, forKey: .struck) ?? false
-        link = try values.decodeIfPresent(String.self, forKey: .link)
-        file = try values.decodeIfPresent(String.self, forKey: .file)
-        mention = try values.decodeIfPresent(Int.self, forKey: .mention)
     }
 }

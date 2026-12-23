@@ -16,44 +16,44 @@ extension [RuntimeSession] {
     var unseenIds: [String] {
         compactMap { $0.unseen ? $0.id : nil }
     }
-
-    func arranging(_ ids: [String]) -> [RuntimeSession] {
-        var seen: Set<String> = []
-        let order = ids.filter { seen.insert($0).inserted }
-        let moved = Dictionary(filter { seen.contains($0.id) }.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-        var next = order.compactMap { moved[$0] }.makeIterator()
-        return map { moved[$0.id] == nil ? $0 : next.next() ?? $0 }
-    }
 }
 
-struct SidebarMove: Equatable {
-    let sessionId: String
+/// Where a row that the person drags would land in its list.
+struct ListMove: Equatable {
+    let id: String
     let place: Int
 
-    static func landing(sessionId: String, y: CGFloat, height: CGFloat, count: Int) -> SidebarMove? {
+    static func landing(_ id: String, y: CGFloat, height: CGFloat, count: Int) -> ListMove? {
         guard height > 0, count > 1 else { return nil }
         let place = Int(y / (height + rowSpacing) * CGFloat(count))
-        return SidebarMove(sessionId: sessionId, place: min(max(place, 0), count - 1))
+        return ListMove(id: id, place: min(max(place, 0), count - 1))
     }
 
-    func applied(to sessions: [RuntimeSession]) -> [RuntimeSession] {
-        guard let lifted = sessions.first(where: { $0.id == sessionId }) else { return sessions }
-        var arranged = sessions.filter { $0.id != sessionId }
+    func applied<Item: Identifiable<String>>(to items: [Item]) -> [Item] {
+        guard let lifted = items.first(where: { $0.id == id }) else { return items }
+        var arranged = items.filter { $0.id != id }
         arranged.insert(lifted, at: min(place, arranged.count))
         return arranged
+    }
+
+    /// Takes the drop, and says the new order when it is another one.
+    func drop(_ type: UTType, _ info: DropInfo, in items: [some Identifiable<String>], arrange: ([String]) -> Void) {
+        info.itemProviders(for: [type]).first?.loadDataRepresentation(forTypeIdentifier: type.identifier) { _, _ in }
+        let arranged = applied(to: items).map(\.id)
+        if arranged != items.map(\.id) { arrange(arranged) }
     }
 }
 
 private struct SessionRowStack<Row: View>: View {
     @Environment(\.theme) private var theme
     let sessions: [RuntimeSession]
-    let move: SidebarMove?
+    let move: ListMove?
     @ContentBuilder let row: (RuntimeSession) -> Row
 
     var body: some View {
         VStack(alignment: .leading, spacing: rowSpacing) {
             ForEach(move?.applied(to: sessions) ?? sessions) { session in
-                let lifted = move?.sessionId == session.id
+                let lifted = move?.id == session.id
                 row(session)
                     .opacity(lifted ? 0 : 1)
                     .overlay { DropSlot(radius: Radius.md, shown: lifted) }
@@ -68,7 +68,7 @@ struct ArrangedRows<Row: View>: View {
     let sessions: [RuntimeSession]
     let arrange: ([String]) -> Void
     @ContentBuilder let row: (RuntimeSession) -> Row
-    @State private var move: SidebarMove?
+    @State private var move: ListMove?
     @State private var height: CGFloat = 0
 
     var body: some View {
@@ -82,7 +82,7 @@ struct ArrangedRows<Row: View>: View {
 private struct ArrangeDrop: DropDelegate {
     let sessions: [RuntimeSession]
     let height: CGFloat
-    @Binding var move: SidebarMove?
+    @Binding var move: ListMove?
     let arrange: ([String]) -> Void
 
     private var dragged: String? {
@@ -108,18 +108,10 @@ private struct ArrangeDrop: DropDelegate {
 
     func performDrop(info: DropInfo) -> Bool {
         let target = move ?? landing(info)
-        info.itemProviders(for: [.kodosiSession]).first?.loadDataRepresentation(forTypeIdentifier: UTType.kodosiSession.identifier) { _, _ in }
-        withTransaction(Transaction(animation: nil)) {
-            move = nil
-        }
-        SessionDrag.current = nil
-        SessionDrag.fromSidebar = false
-        guard let target else { return false }
-        let arranged = target.applied(to: sessions).map(\.id)
-        if arranged != sessions.map(\.id) {
-            arrange(arranged)
-        }
-        return true
+        withTransaction(Transaction(animation: nil)) { move = nil }
+        SessionDrag.end()
+        target?.drop(.kodosiSession, info, in: sessions, arrange: arrange)
+        return target != nil
     }
 
     private func follow(_ info: DropInfo) {
@@ -127,21 +119,8 @@ private struct ArrangeDrop: DropDelegate {
         move = landing
     }
 
-    private func landing(_ info: DropInfo) -> SidebarMove? {
-        guard let dragged else { return nil }
-        return SidebarMove.landing(sessionId: dragged, y: info.location.y, height: height, count: sessions.count)
-    }
-}
-
-struct FolderMove: Equatable {
-    let folderId: String
-    let place: Int
-
-    func applied(to folders: [SessionFolderGroup]) -> [SessionFolderGroup] {
-        guard let lifted = folders.first(where: { $0.id == folderId }) else { return folders }
-        var arranged = folders.filter { $0.id != folderId }
-        arranged.insert(lifted, at: min(place, arranged.count))
-        return arranged
+    private func landing(_ info: DropInfo) -> ListMove? {
+        dragged.flatMap { ListMove.landing($0, y: info.location.y, height: height, count: sessions.count) }
     }
 }
 
@@ -154,8 +133,8 @@ struct ArrangedFolders<Header: View, Row: View>: View {
     let arrangeSessions: ([String]) -> Void
     @ContentBuilder let header: (SessionFolderGroup, _ first: Bool) -> Header
     @ContentBuilder let row: (RuntimeSession) -> Row
-    @State private var folderMove: FolderMove?
-    @State private var sessionMove: SidebarMove?
+    @State private var folderMove: ListMove?
+    @State private var sessionMove: ListMove?
     @State private var heights: [String: CGFloat] = [:]
     @State private var rowFrames: [String: CGRect] = [:]
 
@@ -172,10 +151,10 @@ struct ArrangedFolders<Header: View, Row: View>: View {
         let shown = (folderMove?.applied(to: namedFolders) ?? namedFolders) + trailingFolders
         VStack(alignment: .leading, spacing: rowSpacing) {
             ForEach(shown) { group in
-                let lifted = folderMove?.folderId == group.id
+                let lifted = folderMove?.id == group.id
                 let isCollapsed = group.directory != nil && collapsed.contains(group.id)
                 let groupMove = sessionMove.flatMap { move in
-                    group.sessions.contains(where: { $0.id == move.sessionId }) ? move : nil
+                    group.sessions.contains(where: { $0.id == move.id }) ? move : nil
                 }
                 VStack(alignment: .leading, spacing: rowSpacing) {
                     header(group, group.id == shown.first?.id)
@@ -211,8 +190,8 @@ private struct ArrangeFoldersDrop: DropDelegate {
     let collapsed: Set<String>
     let heights: [String: CGFloat]
     let rowFrames: [String: CGRect]
-    @Binding var folderMove: FolderMove?
-    @Binding var sessionMove: SidebarMove?
+    @Binding var folderMove: ListMove?
+    @Binding var sessionMove: ListMove?
     let arrangeFolders: ([String]) -> Void
     let arrangeSessions: ([String]) -> Void
 
@@ -254,38 +233,18 @@ private struct ArrangeFoldersDrop: DropDelegate {
     }
 
     func performDrop(info: DropInfo) -> Bool {
-        if let dragged = draggedFolder(info) {
-            let target = folderMove ?? folderLanding(info, dragged: dragged)
-            info.itemProviders(for: [.kodosiFolder]).first?.loadDataRepresentation(forTypeIdentifier: UTType.kodosiFolder.identifier) { _, _ in }
-            withTransaction(Transaction(animation: nil)) {
-                folderMove = nil
-            }
-            FolderDrag.current = nil
-            FolderDrag.computerId = nil
-            let arranged = target.applied(to: namedFolders).map(\.id)
-            if arranged != namedFolders.map(\.id) {
-                arrangeFolders(arranged)
-            }
-            return true
+        let folder = draggedFolder(info).map { folderMove ?? folderLanding(info, dragged: $0) }
+        let session = folder == nil ? draggedSession(info) : nil
+        let landing = session.flatMap { sessionMove ?? sessionLanding(info, dragged: $0) }
+        withTransaction(Transaction(animation: nil)) {
+            folderMove = nil
+            sessionMove = nil
         }
-        if let dragged = draggedSession(info) {
-            let target = sessionMove ?? sessionLanding(info, dragged: dragged)
-            info.itemProviders(for: [.kodosiSession]).first?.loadDataRepresentation(forTypeIdentifier: UTType.kodosiSession.identifier) { _, _ in }
-            withTransaction(Transaction(animation: nil)) {
-                sessionMove = nil
-            }
-            SessionDrag.current = nil
-            SessionDrag.fromSidebar = false
-            guard let target else { return false }
-            let arranged = target.applied(to: dragged.folder.sessions).map(\.id)
-            if arranged != dragged.folder.sessions.map(\.id) {
-                arrangeSessions(arranged)
-            }
-            return true
-        }
-        folderMove = nil
-        sessionMove = nil
-        return false
+        FolderDrag.end()
+        SessionDrag.end()
+        folder?.drop(.kodosiFolder, info, in: namedFolders, arrange: arrangeFolders)
+        landing?.drop(.kodosiSession, info, in: session?.folder.sessions ?? [], arrange: arrangeSessions)
+        return folder != nil || landing != nil
     }
 
     @discardableResult
@@ -303,38 +262,31 @@ private struct ArrangeFoldersDrop: DropDelegate {
             }
             return true
         }
-        if folderMove != nil {
+        if folderMove != nil || sessionMove != nil {
             folderMove = nil
-        }
-        if sessionMove != nil {
             sessionMove = nil
         }
         return false
     }
 
-    private func folderLanding(_ info: DropInfo, dragged: String) -> FolderMove {
+    private func folderLanding(_ info: DropInfo, dragged: String) -> ListMove {
         let others = namedFolders.filter { $0.id != dragged }
         var y: CGFloat = 0
         for (index, folder) in others.enumerated() {
             let h = max(heights[folder.id] ?? 32, 24)
             if info.location.y < y + h / 2 {
-                return FolderMove(folderId: dragged, place: index)
+                return ListMove(id: dragged, place: index)
             }
             y += h + rowSpacing
         }
-        return FolderMove(folderId: dragged, place: others.count)
+        return ListMove(id: dragged, place: others.count)
     }
 
-    private func sessionLanding(_ info: DropInfo, dragged: (id: String, folder: SessionFolderGroup)) -> SidebarMove? {
+    private func sessionLanding(_ info: DropInfo, dragged: (id: String, folder: SessionFolderGroup)) -> ListMove? {
         guard let frame = rowFrames[dragged.folder.id],
               info.location.y >= frame.minY - 32, info.location.y <= frame.maxY + 24
         else { return nil }
-        let clampedY = min(max(info.location.y - frame.minY, 0), frame.height)
-        return SidebarMove.landing(
-            sessionId: dragged.id,
-            y: clampedY,
-            height: frame.height,
-            count: dragged.folder.sessions.count,
-        )
+        return ListMove.landing(dragged.id, y: min(max(info.location.y - frame.minY, 0), frame.height), height: frame.height,
+                                count: dragged.folder.sessions.count)
     }
 }

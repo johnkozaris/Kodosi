@@ -6,20 +6,18 @@ import Observation
 @Observable
 public final class CanvasStore {
     /// What the runtime's canvas view says to draw for one session.
-    private struct Drawn: Equatable {
+    private struct Drawn: Decodable, Equatable {
         let current: String?
-        let new: Set<String>
+        let new: [String]
         let emptyFiles: Bool
         let shelf: Bool
         let opening: Bool
+    }
 
-        init(_ drawn: [String: Any]) {
-            current = drawn["current"] as? String
-            new = Set(drawn["new"] as? [String] ?? [])
-            emptyFiles = drawn["emptyFiles"] as? Bool ?? false
-            shelf = drawn["shelf"] as? Bool ?? false
-            opening = drawn["opening"] as? Bool ?? false
-        }
+    private struct Step: Decodable {
+        let drawn: Drawn
+        let revealed: Bool
+        let arrived: String?
     }
 
     private struct Observed: Equatable {
@@ -68,8 +66,7 @@ public final class CanvasStore {
     let commands: CommandSink
     let links: DocumentLinks
     private var drawn: [String: Drawn] = [:]
-    /// Each session's canvas view, kept as the runtime gave it.
-    @ObservationIgnored private var views: [String: Data] = [:]
+    @ObservationIgnored private var views: [String: RuleState<Step>] = [:]
     @ObservationIgnored private var observed: [String: Observed] = [:]
     private var reads: [Stored: Double] = [:]
     private let started: UInt64
@@ -178,10 +175,8 @@ public final class CanvasStore {
             guard observed[session.id] != now else { continue }
             observed[session.id] = now
             let waited = isOpening(session.id)
-            var action: [String: Any] = ["type": "observe", "connected": now.connected]
-            action["canvas"] = session.canvas?.held
-            action["started"] = session.kind == .remote ? nil : started
-            step(session.id, action)
+            step(session.id, ["type": "observe", "connected": .bool(now.connected), "canvas": session.canvas?.held,
+                              "started": session.kind == .remote ? nil : .uint(started)])
             if waited, !isOpening(session.id) {
                 use(session)
             }
@@ -212,33 +207,15 @@ public final class CanvasStore {
         }
     }
 
-    /// The runtime's rule for a canvas view (`runtime/src/canvas/view.rs`): a view and an action
-    /// in, a step out. Tests run without the runtime and replace it.
-    @ObservationIgnored public var viewStep: @MainActor (Data, Data) -> Data? = CanvasStore.runtimeViewStep
-
-    private static func runtimeViewStep(_ view: Data, _ action: Data) -> Data? {
-        runtimeAnswer { out, capacity in
-            view.withUnsafeBytes { view in
-                action.withUnsafeBytes { asked in
-                    kodosi_canvas_step(view.bindMemory(to: UInt8.self).baseAddress, UInt(view.count),
-                                       asked.bindMemory(to: UInt8.self).baseAddress, UInt(asked.count), out, capacity)
-                }
-            }
-        }
-    }
+    /// The runtime's rule for a canvas view (`runtime/src/canvas/view.rs`).
+    @ObservationIgnored public var viewStep = runtimeRule(kodosi_canvas_step)
 
     /// Takes one action on a session's canvas view and keeps what the rule says to draw.
     @discardableResult
-    private func step(_ session: String, _ action: [String: Any]) -> [String: Any]? {
-        guard let asked = try? JSONSerialization.data(withJSONObject: action),
-              let answer = viewStep(views[session] ?? Data(), asked),
-              let step = try? JSONSerialization.jsonObject(with: answer) as? [String: Any],
-              let next = step["view"], let kept = try? JSONSerialization.data(withJSONObject: next),
-              let shown = (step["drawn"] as? [String: Any]).map(Drawn.init)
-        else { return nil }
-        views[session] = kept
-        if drawn[session] != shown {
-            drawn[session] = shown
+    private func step(_ session: String, _ action: JSONValue) -> Step? {
+        guard let step = views[session, default: RuleState("view")].take(action, by: viewStep) else { return nil }
+        if drawn[session] != step.drawn {
+            drawn[session] = step.drawn
         }
         return step
     }
@@ -252,7 +229,7 @@ public final class CanvasStore {
     }
 
     public func saw(_ shown: CanvasShown, in session: String) {
-        step(session, ["type": "saw", "key": shown.key])
+        step(session, ["type": "saw", "key": .string(shown.key)])
     }
 
     public func current(_ session: RuntimeSession) -> CanvasShown? {
@@ -298,14 +275,14 @@ public final class CanvasStore {
     /// `arrived` is left for the person to open.
     public func follow(_ session: RuntimeSession, open: Bool, opens: Bool) -> (revealed: Bool, arrived: CanvasShown?) {
         guard let canvas = session.canvas, !watchingWindow(session),
-              let step = step(session.id, ["type": "follow", "open": open, "opens": opens])
+              let step = step(session.id, ["type": "follow", "open": .bool(open), "opens": .bool(opens)])
         else { return (false, nil) }
-        return (step["revealed"] as? Bool == true, (step["arrived"] as? String).flatMap(canvas.shown))
+        return (step.revealed, step.arrived.flatMap(canvas.shown))
     }
 
     public func reveal(_ shown: CanvasShown, in session: RuntimeSession) {
         stopWatching(session.id)
-        step(session.id, ["type": "reveal", "key": shown.key])
+        step(session.id, ["type": "reveal", "key": .string(shown.key)])
     }
 
     public func closeCanvas(_ session: String) {
@@ -354,12 +331,12 @@ public final class CanvasStore {
 
     public func pick(_ key: String, in session: String) {
         stopWatching(session)
-        step(session, ["type": "pick", "key": key])
+        step(session, ["type": "pick", "key": .string(key)])
     }
 
     public func show(_ section: CanvasSection, in session: RuntimeSession) {
         stopWatching(session.id)
-        step(session.id, ["type": "show", "kind": section.rawValue])
+        step(session.id, ["type": "show", "kind": .string(section.rawValue)])
         use(session)
     }
 
@@ -372,7 +349,7 @@ public final class CanvasStore {
     }
 
     public func showShelf(_ shown: Bool, in session: String) {
-        step(session, ["type": "shelf", "shown": shown])
+        step(session, ["type": "shelf", "shown": .bool(shown)])
     }
 
     public func stored(_ item: CanvasItem, in session: String) -> Data? {
@@ -462,13 +439,13 @@ public final class CanvasStore {
             return
         }
         try await open(.screen, of: session) {
-            _ = try await self.ask(session.id, .object(["type": .string("showScreen")]))
+            _ = try await self.ask(session.id, ["type": "showScreen"])
         }
     }
 
     private func open(_ section: CanvasSection, of session: RuntimeSession, by asking: () async throws -> Void) async throws {
         stopWatching(session.id)
-        step(session.id, ["type": "expect", "kind": section.rawValue])
+        step(session.id, ["type": "expect", "kind": .string(section.rawValue)])
         do {
             try await asking()
         } catch {
@@ -478,13 +455,13 @@ public final class CanvasStore {
     }
 
     public func act(_ act: BrowserAct, in session: String) async throws {
-        _ = try await ask(session, .object(["type": .string("act"), "action": act.json]))
+        _ = try await ask(session, ["type": "act", "action": act.json])
     }
 
     public func attach(_ file: URL, in session: String) async throws {
         guard let key = try await upload(file, to: session) else { return }
         stopWatching(session)
-        step(session, ["type": "reveal", "key": key])
+        step(session, ["type": "reveal", "key": .string(key)])
     }
 
     func upload(_ file: URL, to session: String, page: Bool = false) async throws -> String? {
@@ -501,7 +478,7 @@ public final class CanvasStore {
     }
 
     public func remove(_ keys: [String], in session: String) async throws {
-        _ = try await ask(session, .object(["type": .string("remove"), "keys": .array(keys.map(JSONValue.string))]))
+        _ = try await ask(session, ["type": "remove", "keys": .strings(keys)])
     }
 
     public func removeAll(in session: String) async throws {
@@ -509,7 +486,7 @@ public final class CanvasStore {
     }
 
     public func trash(_ item: CanvasItem, in session: String) async throws {
-        _ = try await ask(session, .object(["type": .string("trash"), "key": .string(item.key)]))
+        _ = try await ask(session, ["type": "trash", "key": .string(item.key)])
     }
 
     private func ask(_ session: String, _ request: JSONValue) async throws -> Answer {
@@ -525,7 +502,7 @@ public final class CanvasStore {
             while total.map({ UInt64(data.count) < $0 }) ?? true {
                 let offset = UInt64(data.count)
                 let answer = try await ask(item.session, .object([
-                    "type": .string("read"), "key": .string(item.key), "preview": .bool(item.preview),
+                    "type": "read", "key": .string(item.key), "preview": .bool(item.preview),
                     "revision": .uint(revision), "offset": .uint(offset),
                 ]))
                 try Task.checkCancellation()

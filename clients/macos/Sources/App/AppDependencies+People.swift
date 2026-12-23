@@ -3,11 +3,6 @@ import KodosiBridge
 import KodosiDesign
 
 extension AppDependencies {
-    func copyInvite() {
-        inviteRequested = .now
-        people.requestInvite()
-    }
-
     func activity(of session: RuntimeSession) -> AgentMark.Activity {
         session.mark(rested: session.isConnected && workbench.stagedSessionIds.contains(session.id) ? .awake : .asleep)
     }
@@ -18,7 +13,7 @@ extension AppDependencies {
             try await sessions.mutate("session.close", session: session)
         } catch {
             workbench.cancelClosing(session.id)
-            show(error)
+            commands.report(error)
         }
     }
 
@@ -31,10 +26,10 @@ extension AppDependencies {
 
 extension AppDependencies {
     func respond(to invitation: ProjectInvitationEntry, accept: Bool) {
-        projects.run { [weak self] in
-            try await self?.projects.respond(to: invitation, accept: accept)
+        commands.attempt { [self] in
+            try await projects.respond(to: invitation, accept: accept)
             if accept {
-                self?.openProject(id: invitation.projectId)
+                openProject(id: invitation.projectId)
             }
         }
     }

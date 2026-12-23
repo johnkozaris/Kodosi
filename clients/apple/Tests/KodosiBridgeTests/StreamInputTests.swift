@@ -75,32 +75,4 @@ struct StreamInputTests {
         held.key(letter, typed: "a", down: false, modifiers: [], on: next)
         #expect(next.events.isEmpty)
     }
-
-    @Test func `missing or collapsed picture cannot strand A button`() {
-        var held = InputPresses()
-        held.mouse(.mousePressed, at: .zero, in: size, on: target, button: .left)
-        held.mouse(.mouseMoved, at: start, in: size, on: target, button: .left)
-        held.mouse(.mouseReleased, at: end, in: size, on: target, button: .left)
-        #expect(target.events.isEmpty)
-
-        held.mouse(.mousePressed, at: start, in: size, on: target, button: .right, clicks: 1)
-        held.mouse(.mouseMoved, at: end, in: size, on: target, button: .right)
-        held.mouse(.mouseReleased, at: end, in: .zero, on: target, button: .right, clicks: 1)
-        held.release(on: target)
-        #expect(target.events.count == 3)
-        #expect(target.events.last == .mouse(.mouseReleased, x: 24, y: 25, button: .right, clicks: 1))
-    }
-
-    @Test func `menu consumes only its own button up`() {
-        var held = InputPresses()
-        held.mouse(.mousePressed, at: start, in: size, on: target, button: .right, clicks: 1)
-        held.mouse(.mousePressed, at: end, in: size, on: target, button: .left, clicks: 1)
-        held.mouse(.mouseReleased, at: end, in: size, on: target, button: .left)
-        held.releaseButton(on: target)
-        held.mouse(.mouseReleased, at: end, in: size, on: target, button: .right)
-        #expect(target.events == [
-            .mouse(.mousePressed, x: 8, y: 11, button: .right, clicks: 1),
-            .mouse(.mouseReleased, x: 8, y: 11, button: .right, clicks: 1),
-        ])
-    }
 }

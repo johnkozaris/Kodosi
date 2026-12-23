@@ -86,8 +86,7 @@ struct ChatSources: View {
                 HStack(spacing: 5) {
                     Image(icon: .link).font(mac: 10, ios: .caption, weight: .medium)
                     Text("\(sources.count) references", bundle: .module).appTextStyle(.footnote)
-                    Image(icon: .disclosure).font(mac: 8, ios: .caption2, weight: .bold)
-                        .rotationEffect(.degrees(open ? 90 : 0))
+                    FoldChevron(open: open)
                 }
                 .foregroundStyle(theme.colors.inkFaint)
                 .controlHeight(24).touchTarget(Rectangle())

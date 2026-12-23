@@ -26,23 +26,8 @@ extension AppModel {
         return computers
     }
 
-    var dosiComputer: DosiComputer? {
-        if let current = dosiTalk.computer {
-            return current
-        }
-        if let dosiDevice {
-            return trustedDosiComputer(dosiDevice)
-        }
-        let computers = dosiComputers
-        return computers.first { $0.device == dosi.snapshot?.last?.device } ?? computers.first
-    }
-
     var dosiCanvas: RuntimeSession? {
         dosi.canvas(on: dosiComputer?.device)
-    }
-
-    func canvasSession(_ id: String) -> RuntimeSession? {
-        sessions.session(id) ?? dosi.canvases.first { $0.id == id }
     }
 
     func view(dosiCanvas id: String?, insteadOf old: String?) {
@@ -77,37 +62,9 @@ extension AppModel {
         return canvas.isOwner && canvas.isConnected && visits.watchingSessionId == canvas.id
     }
 
-    func sendToDosi(_ text: String? = nil, sent: (() -> Void)? = nil) {
-        guard dosiConnected, let computer = dosiComputer else { return }
-        let epoch = accountEpoch
-        Task {
-            guard accountEpoch == epoch, !lock.locked, dosiConnected, trustedDosiComputer(computer.device) != nil else { return }
-            if text == nil, !dosi.attachments.isEmpty, !dosiTakesFiles(on: computer) {
-                return
-            }
-            do {
-                if let text {
-                    try await dosi.send(text, context: DosiContext(), to: computer)
-                } else {
-                    guard try await dosi.submit(context: DosiContext(), to: computer) else { return }
-                }
-                if accountEpoch == epoch {
-                    sent?()
-                }
-            } catch {
-                guard accountEpoch == epoch else { return }
-                show(error)
-            }
-        }
-    }
-
     func talkWithDosi() {
         guard inFront, dosiTalk.available, !talkingToWindow, let computer = dosiTalkComputer else { return }
         let names = ["Dosi", "Kodosi"] + sessions.entries.filter { !$0.hidden }.map(\.name) + projects.entries.map(\.name)
         dosiTalk.begin(with: computer, names: names)
-    }
-
-    var talkingToWindow: Bool {
-        sessions.canvas.usingMicrophone
     }
 }

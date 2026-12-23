@@ -5,7 +5,6 @@ import SwiftUI
 struct AppShell: View {
     @Environment(AppDependencies.self) private var deps
     @Environment(\.theme) private var theme
-    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
     @State private var picture: ChatPictureViewing?
 
     var body: some View {
@@ -29,7 +28,7 @@ struct AppShell: View {
                     VStack(spacing: 0) {
                         destination.frame(maxWidth: .infinity, maxHeight: .infinity)
                             .environment(\.terminalInteractionEnabled, terminalsInteractive)
-                            .environment(\.takesKeys, workbench.writing == nil)
+                            .environment(\.takesKeys, workbench.keyboard.writing == nil)
                         if deps.listener.target != nil || !workbench.dosiOpen || workbench.sidebarCollapsed,
                            deps.listener.busy || deps.listener.audioIssue != nil
                         {
@@ -58,20 +57,20 @@ struct AppShell: View {
                 CommandPalette()
             }
             ZStack {
-                if let sheet, !sheet.isLauncher {
+                if let sheet, sheet != .opened(.launcher) {
                     sheetLayer(sheet).transition(.opacity)
                 }
             }
             .animation(theme.motion.fade, value: sheet)
             .zIndex(1)
-            if let sheet, sheet.isLauncher {
+            if let sheet, sheet == .opened(.launcher) {
                 sheetLayer(sheet).zIndex(1)
             }
         }
         .ignoresSafeArea()
         .overlay(alignment: .top) {
-            if sheet == .opened(.machines), let error = deps.errorMessage {
-                errorNotice(error)
+            if sheet == .opened(.machines) {
+                NoticeBanner().padding(.top, Metrics.frameInset + 10)
             }
         }
         .environment(\.meetingUsesMicrophone, deps.listener.busy)
@@ -90,22 +89,10 @@ struct AppShell: View {
         .environment(\.allowScreen, AllowScreenAction { [theme] grant in
             PrivacyGuide.shared.show(grant == .recording ? .screenRecording : .accessibility, theme: theme)
         })
-        .blockConfirmation(item: $workbench.blocking, name: \.name) { target in deps.people.block(handle: target.handle) }
-        .onChange(of: workbench.stagedSessionIds) { _, _ in
-            Task { @MainActor in deps.reconcileTerminals() }
-        }
-        .onChange(of: workbench.focusedSessionId) { _, _ in
-            Task { @MainActor in deps.reconcileTerminals() }
-        }
-        .onChange(of: workbench.section) { _, _ in deps.errorMessage = nil }
-        .onChange(of: workbench.selectedSessionId) { _, _ in deps.errorMessage = nil }
-        .onChange(of: deps.doneMessage) { _, done in
-            if done != nil {
-                deps.errorMessage = nil
-            }
-        }
+        .asksBeforeBlocking($workbench.blocking)
+        .environment(\.personActions, PersonActions(block: { workbench.blocking = $0 }, report: { workbench.overlay = .report($0) }))
         .background(VisibleReporter())
-        .onChange(of: terminalsInteractive, initial: true) { _, open in workbench.stageTakesKeys = open }
+        .onChange(of: terminalsInteractive, initial: true) { _, open in workbench.keyboard.stageTakesKeys = open }
     }
 
     @ContentBuilder
@@ -146,7 +133,9 @@ struct AppShell: View {
         case .deviceOffer:
             SheetLayer(close: deps.account.endOffer, content: { DeviceOfferSheet() })
         case let .opened(.report(person)):
-            SheetLayer(close: close, content: { ReportSheet(person: person) })
+            SheetLayer(close: close, content: {
+                ReportPerson(person) { deps.workbench.close(.report(person)) }.padding(28).frame(width: 420)
+            })
         case let .opened(.details(id)):
             SheetLayer(close: close, content: {
                 if let session = deps.session(id) {
@@ -163,70 +152,32 @@ struct AppShell: View {
             SheetLayer(close: close, content: { HistoryView() })
         case .opened(.machines):
             SheetLayer(close: close, content: { MachinesSheet() })
-        case let .opened(.launcher(request)):
-            SheetLayer(close: close, rises: false, framed: false, anchorHeight: 340, content: {
-                AgentLauncher(projectId: request.projectId, defaultFolder: deps.selectedLocalDirectory, started: close, close: close)
-            })
+        case .opened(.launcher):
+            SheetLayer(close: close, rises: false, framed: false, anchorHeight: 340, content: { AgentLauncher(close: close) })
         case .opened(.palette), .opened(.share):
             EmptyView()
         }
     }
 
     private var notice: some View {
-        ZStack {
+        NoticeBanner {
             if deps.updateRequired, !deps.updateNoticeDismissed {
                 NoticePill(message: String(localized: "This version of Kodosi is too old for the server. Update Kodosi."),
                            identifier: "shell.update", action: deps.updater.started ? { deps.updater.restart() } : nil,
                            actionTitle: Text(verbatim: deps.updater.actionTitle), dismiss: { deps.updateNoticeDismissed = true })
-                    .padding(.top, Metrics.frameInset + 10)
-                    .transition(.move(edge: .top).combined(with: .opacity))
-            } else if let done = deps.doneMessage {
-                NoticePill(message: done, identifier: "shell.done", sign: .status(.done)) { deps.doneMessage = nil }
-                    .padding(.top, Metrics.frameInset + 10)
-                    .transition(.move(edge: .top).combined(with: .opacity))
-                    .task(id: done) {
-                        AccessibilityNotification.Announcement(done).post()
-                        try? await Task.sleep(for: .seconds(6))
-                        if !Task.isCancelled, deps.doneMessage == done {
-                            deps.doneMessage = nil
-                        }
-                    }
-            } else if let error = deps.errorMessage {
-                errorNotice(error)
             } else if let device = deps.deviceNotice {
                 NoticePill(message: device.message, identifier: "shell.devices", sign: .status(.hand), action: deps.openDeviceNotice,
                            actionTitle: Text(device.actionTitle), dismiss: deps.dismissDeviceNotice)
-                    .padding(.top, Metrics.frameInset + 10)
-                    .transition(.move(edge: .top).combined(with: .opacity))
             }
         }
-        .animation(theme.motion.spring, value: deps.errorMessage)
-        .animation(theme.motion.spring, value: deps.doneMessage)
+        .padding(.top, Metrics.frameInset + 10)
         .animation(theme.motion.spring, value: deps.updateRequired && !deps.updateNoticeDismissed)
         .animation(theme.motion.spring, value: deps.deviceNotice)
-    }
-
-    private func errorNotice(_ error: String) -> some View {
-        NoticePill(message: error, identifier: "shell.error") { deps.errorMessage = nil }
-            .padding(.top, Metrics.frameInset + 10)
-            .transition(.move(edge: .top).combined(with: .opacity))
-            .task(id: error) {
-                AccessibilityNotification.Announcement(error).post()
-                guard !voiceOver else { return }
-                try? await Task.sleep(for: .seconds(8))
-                if !Task.isCancelled, deps.errorMessage == error {
-                    deps.errorMessage = nil
-                }
-            }
     }
 }
 
 enum AppSheet: Equatable {
     case signIn, recoveryKey, deviceOffer, opened(WorkbenchState.Overlay)
-
-    var isLauncher: Bool {
-        if case .opened(.launcher) = self { true } else { false }
-    }
 }
 
 extension AppDependencies {
@@ -287,6 +238,6 @@ private struct VisibleReporter: View {
             .onChange(of: deps.frontSessionId) { _, _ in deps.followCanvas() }
             .onChange(of: deps.viewedDosiCanvas, initial: true) { _, _ in deps.viewDosiCanvas() }
             .onChange(of: deps.dosi.canvases) { _, _ in deps.followDosiCanvas() }
-            .onChange(of: deps.workbench.writing) { _, _ in deps.followDosiCanvas() }
+            .onChange(of: deps.workbench.keyboard.writing) { _, _ in deps.followDosiCanvas() }
     }
 }

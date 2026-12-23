@@ -12,13 +12,13 @@ public enum ChatFrame: Decodable, Sendable {
 
     public init(from decoder: any Decoder) throws {
         let fields = try decoder.container(keyedBy: Key.self)
-        if let snapshot = try fields.decodeIfPresent(ChatSnapshot.self, forKey: .snapshot) {
+        if let snapshot: ChatSnapshot = try fields.ifPresent(.snapshot) {
             self = .snapshot(snapshot)
-        } else if let update = try fields.decodeIfPresent(ChatUpdate.self, forKey: .update) {
+        } else if let update: ChatUpdate = try fields.ifPresent(.update) {
             self = .update(update)
-        } else if let id = try fields.decodeIfPresent(String.self, forKey: .answerRejected) {
+        } else if let id: String = try fields.ifPresent(.answerRejected) {
             self = .answerRejected(id)
-        } else if let draft = try fields.decodeIfPresent(ChatDraft.self, forKey: .draft) {
+        } else if let draft: ChatDraft = try fields.ifPresent(.draft) {
             self = .draft(draft)
         } else {
             throw DecodingError.dataCorrupted(DecodingError.Context(codingPath: decoder.codingPath, debugDescription: "Unknown chat frame"))
@@ -39,42 +39,20 @@ public struct ChatDraft: Decodable, Sendable {
 }
 
 public struct ChatSnapshot: Decodable, Equatable, Sendable {
-    public var destination: String
-    public var revision: UInt64
-    public var state: ChatState
-    public var now: ChatNow?
-    public var facts: ChatFacts
-    public var items: [ChatItem]
-    public var rows: [ChatRowPlan]
-    public var asks: [ChatAsk]
-    public var queued: [ChatQueued]
-    public var tasks: [ChatTask]
-    public var helpers: [ChatHelper]
-    public var commands: [ChatCommand]
-    public var settings: [ChatSetting]
-    public var peers: [ChatPeer]
-
-    private enum Key: String, CodingKey {
-        case destination, revision, state, now, facts, items, rows, asks, queued, tasks, helpers, commands, settings, peers
-    }
-
-    public init(from decoder: any Decoder) throws {
-        let fields = try decoder.container(keyedBy: Key.self)
-        destination = try fields.decode(String.self, forKey: .destination)
-        revision = try fields.decode(UInt64.self, forKey: .revision)
-        state = try fields.decode(ChatState.self, forKey: .state)
-        now = try fields.decodeIfPresent(ChatNow.self, forKey: .now)
-        facts = try fields.decode(ChatFacts.self, forKey: .facts)
-        items = try fields.decode([ChatItem].self, forKey: .items)
-        rows = try fields.decodeIfPresent([ChatRowPlan].self, forKey: .rows) ?? []
-        asks = try fields.decodeIfPresent([ChatAsk].self, forKey: .asks) ?? []
-        queued = try fields.decodeIfPresent([ChatQueued].self, forKey: .queued) ?? []
-        tasks = try fields.decodeIfPresent([ChatTask].self, forKey: .tasks) ?? []
-        helpers = try fields.decodeIfPresent([ChatHelper].self, forKey: .helpers) ?? []
-        commands = try fields.decodeIfPresent([ChatCommand].self, forKey: .commands) ?? []
-        settings = try fields.decodeIfPresent([ChatSetting].self, forKey: .settings) ?? []
-        peers = try fields.decodeIfPresent([ChatPeer].self, forKey: .peers) ?? []
-    }
+    public let destination: String
+    public let revision: UInt64
+    public let state: ChatState
+    public let now: ChatNow?
+    public let facts: ChatFacts
+    public let items: [ChatItem]
+    @OrEmpty public private(set) var rows: [ChatRowPlan]
+    @OrEmpty public private(set) var asks: [ChatAsk]
+    @OrEmpty public private(set) var queued: [ChatQueued]
+    @OrEmpty public private(set) var tasks: [ChatTask]
+    @OrEmpty public private(set) var helpers: [ChatHelper]
+    @OrEmpty public private(set) var commands: [ChatCommand]
+    @OrEmpty public private(set) var settings: [ChatSetting]
+    @OrEmpty public private(set) var peers: [ChatPeer]
 }
 
 public struct ChatUpdate: Decodable, Equatable, Sendable {
@@ -147,30 +125,21 @@ public enum ChatChange: Decodable, Equatable, Sendable {
     public init(from decoder: any Decoder) throws {
         let fields = try decoder.container(keyedBy: Key.self)
         switch try fields.decode(String.self, forKey: .change) {
-        case "insert":
-            self = try .insert(
-                index: fields.decode(Int.self, forKey: .index),
-                items: fields.decode([ChatItem].self, forKey: .items),
-            )
-        case "item": self = try .item(fields.decode(ChatItem.self, forKey: .item))
-        case "text": self = try .text(id: fields.decode(String.self, forKey: .id), text: fields.decode(String.self, forKey: .text))
-        case "toolText":
-            self = try .toolText(
-                id: fields.decode(String.self, forKey: .id),
-                text: fields.decode(String.self, forKey: .text),
-                clip: fields.decodeIfPresent(ChatClip.self, forKey: .clip),
-            )
-        case "remove": self = try .remove(id: fields.decode(String.self, forKey: .id))
-        case "asks": self = try .asks(fields.decode([ChatAsk].self, forKey: .asks))
-        case "queued": self = try .queued(fields.decode([ChatQueued].self, forKey: .queued))
-        case "tasks": self = try .tasks(fields.decode([ChatTask].self, forKey: .tasks))
-        case "helpers": self = try .helpers(fields.decode([ChatHelper].self, forKey: .helpers))
-        case "commands": self = try .commands(fields.decode([ChatCommand].self, forKey: .commands))
-        case "settings": self = try .settings(fields.decode([ChatSetting].self, forKey: .settings))
-        case "peers": self = try .peers(fields.decode([ChatPeer].self, forKey: .peers))
-        case "facts": self = try .facts(fields.decode(ChatFacts.self, forKey: .facts))
-        case "state": self = try .state(fields.decode(ChatState.self, forKey: .state), now: fields.decodeIfPresent(ChatNow.self, forKey: .now))
-        case "reset": self = try .reset(destination: fields.decode(String.self, forKey: .destination))
+        case "insert": self = try .insert(index: fields(.index), items: fields(.items))
+        case "item": self = try .item(fields(.item))
+        case "text": self = try .text(id: fields(.id), text: fields(.text))
+        case "toolText": self = try .toolText(id: fields(.id), text: fields(.text), clip: fields.ifPresent(.clip))
+        case "remove": self = try .remove(id: fields(.id))
+        case "asks": self = try .asks(fields(.asks))
+        case "queued": self = try .queued(fields(.queued))
+        case "tasks": self = try .tasks(fields(.tasks))
+        case "helpers": self = try .helpers(fields(.helpers))
+        case "commands": self = try .commands(fields(.commands))
+        case "settings": self = try .settings(fields(.settings))
+        case "peers": self = try .peers(fields(.peers))
+        case "facts": self = try .facts(fields(.facts))
+        case "state": self = try .state(fields(.state), now: fields.ifPresent(.now))
+        case "reset": self = try .reset(destination: fields(.destination))
         case let change:
             throw DecodingError.dataCorruptedError(forKey: .change, in: fields, debugDescription: "Unknown chat change \(change)")
         }
@@ -212,7 +181,7 @@ public enum ChatNow: Decodable, Equatable, Sendable {
         case "waiting": self = .waiting
         case "retrying": self = .retrying
         case "writing": self = .writing
-        case "tool": self = try .tool(item: fields.decode(String.self, forKey: .item))
+        case "tool": self = try .tool(item: fields(.item))
         case "compacting": self = .compacting
         case let kind:
             throw DecodingError.dataCorruptedError(forKey: .kind, in: fields, debugDescription: "Unknown chat activity \(kind)")
@@ -244,17 +213,16 @@ public enum ChatBody: Decodable, Equatable, Sendable {
     public init(from decoder: any Decoder) throws {
         let fields = try decoder.container(keyedBy: Key.self)
         switch try fields.decode(String.self, forKey: .kind) {
-        case "person":
-            self = try .person(ChatSaid(from: decoder), by: fields.decodeIfPresent(ChatPerson.self, forKey: .by))
-        case "text": self = try .text(fields.decode(String.self, forKey: .text), live: fields.decodeIfPresent(Bool.self, forKey: .live) ?? false)
-        case "reasoning": self = try .reasoning(fields.decode(String.self, forKey: .text), live: fields.decodeIfPresent(Bool.self, forKey: .live) ?? false)
-        case "canvasFile": self = try .canvasFile(key: fields.decode(String.self, forKey: .key), name: fields.decode(String.self, forKey: .name))
-        case "sources": self = try .sources(fields.decode([ChatSource].self, forKey: .sources))
-        case "tool": self = try .tool(fields.decode(ChatTool.self, forKey: .tool))
+        case "person": self = try .person(ChatSaid(from: decoder), by: fields.ifPresent(.by))
+        case "text": self = try .text(fields(.text), live: fields.orEmpty(.live))
+        case "reasoning": self = try .reasoning(fields(.text), live: fields.orEmpty(.live))
+        case "canvasFile": self = try .canvasFile(key: fields(.key), name: fields(.name))
+        case "sources": self = try .sources(fields(.sources))
+        case "tool": self = try .tool(fields(.tool))
         case "pictures":
-            self = try .pictures(fields.decode([ChatPicture].self, forKey: .pictures), text: fields.decodeIfPresent(String.self, forKey: .text) ?? "")
-        case "turn": self = try .turn(fields.decode(TurnEnd.self, forKey: .end), ms: fields.decodeIfPresent(UInt64.self, forKey: .ms) ?? 0)
-        case "note": self = try .note(fields.decode(ChatNote.self, forKey: .note))
+            self = try .pictures(fields(.pictures), text: fields.orEmpty(.text))
+        case "turn": self = try .turn(fields(.end), ms: fields.orEmpty(.ms))
+        case "note": self = try .note(fields(.note))
         case let kind:
             throw DecodingError.dataCorruptedError(forKey: .kind, in: fields, debugDescription: "Unknown chat item \(kind)")
         }
@@ -282,9 +250,9 @@ public enum ChatNote: Decodable, Equatable, Sendable {
         case "compacted": self = .compacted
         case "reverted": self = .reverted
         case "signedOut": self = .signedOut
-        case "recap": self = try .recap(fields.decode(String.self, forKey: .text))
+        case "recap": self = try .recap(fields(.text))
         case "failed":
-            self = try .failed(error: fields.decode(String.self, forKey: .error), text: fields.decodeIfPresent(String.self, forKey: .text) ?? "")
+            self = try .failed(error: fields(.error), text: fields.orEmpty(.text))
         case let kind:
             throw DecodingError.dataCorruptedError(forKey: .kind, in: fields, debugDescription: "Unknown chat note \(kind)")
         }
@@ -295,11 +263,11 @@ public struct ChatTool: Decodable, Equatable, Sendable {
     public let name: String
     public let kind: ChatToolKind
     public let state: ChatToolState
-    public let target: String
+    @OrEmpty public private(set) var target: String
     public internal(set) var detail: ChatToolDetail?
-    public let pictures: [ChatPicture]
+    @OrEmpty public private(set) var pictures: [ChatPicture]
     /// What the step says, and what it says of the pictures it worked with.
-    public let words: String
+    @OrEmpty public private(set) var words: String
     public let caption: String?
 
     public var liveText: String? {
@@ -309,22 +277,6 @@ public struct ChatTool: Decodable, Equatable, Sendable {
         case let .plan(text) where state != .asking: return text
         default: return nil
         }
-    }
-
-    private enum Key: String, CodingKey {
-        case name, kind, state, target, detail, pictures, words, caption
-    }
-
-    public init(from decoder: any Decoder) throws {
-        let fields = try decoder.container(keyedBy: Key.self)
-        name = try fields.decode(String.self, forKey: .name)
-        kind = try fields.decode(ChatToolKind.self, forKey: .kind)
-        state = try fields.decode(ChatToolState.self, forKey: .state)
-        target = try fields.decodeIfPresent(String.self, forKey: .target) ?? ""
-        detail = try fields.decodeIfPresent(ChatToolDetail.self, forKey: .detail)
-        pictures = try fields.decodeIfPresent([ChatPicture].self, forKey: .pictures) ?? []
-        words = try fields.decodeIfPresent(String.self, forKey: .words) ?? ""
-        caption = try fields.decodeIfPresent(String.self, forKey: .caption)
     }
 }
 
@@ -367,23 +319,17 @@ public enum ChatToolDetail: Decodable, Equatable, Sendable {
 
     public init(from decoder: any Decoder) throws {
         let fields = try decoder.container(keyedBy: Key.self)
-        let text = { (key: Key) in try fields.decodeIfPresent(String.self, forKey: key) ?? "" }
         switch try fields.decode(String.self, forKey: .kind) {
         case "command":
-            self = try .command(command: fields.decode(String.self, forKey: .command), output: text(.output),
-                                background: fields.decodeIfPresent(Bool.self, forKey: .background) ?? false)
-        case "change":
-            self = try .change(files: fields.decode([ChatFileChange].self, forKey: .files))
-        case "output": self = try .output(fields.decode(String.self, forKey: .text))
+            self = try .command(command: fields(.command), output: fields.orEmpty(.output), background: fields.orEmpty(.background))
+        case "change": self = try .change(files: fields(.files))
+        case "output": self = try .output(fields(.text))
         case "mcp": self = try .mcp(ChatMCP(from: decoder))
-        case "question":
-            self = try .question(fields.decode([ChatQuestion].self, forKey: .questions),
-                                 answers: fields.decodeIfPresent([String].self, forKey: .answers) ?? [])
-        case "plan": self = try .plan(fields.decode(String.self, forKey: .text))
+        case "question": self = try .question(fields(.questions), answers: fields.orEmpty(.answers))
+        case "plan": self = try .plan(fields(.text))
         case "agent":
-            self = try .agent(name: text(.name), steps: fields.decodeIfPresent(Int.self, forKey: .steps) ?? 0,
-                              doing: fields.decodeIfPresent(ChatStep.self, forKey: .doing), said: text(.said),
-                              children: fields.decodeIfPresent([ChatChild].self, forKey: .children) ?? [])
+            self = try .agent(name: fields.orEmpty(.name), steps: fields.orEmpty(.steps), doing: fields.ifPresent(.doing),
+                              said: fields.orEmpty(.said), children: fields.orEmpty(.children))
         case let kind:
             throw DecodingError.dataCorruptedError(forKey: .kind, in: fields, debugDescription: "Unknown tool detail \(kind)")
         }
@@ -423,17 +369,7 @@ public struct ChatSource: Decodable, Equatable, Sendable {
 
 public struct ChatStep: Decodable, Equatable, Sendable {
     public let kind: ChatToolKind
-    public let target: String
-
-    private enum Key: String, CodingKey {
-        case kind, target
-    }
-
-    public init(from decoder: any Decoder) throws {
-        let fields = try decoder.container(keyedBy: Key.self)
-        kind = try fields.decode(ChatToolKind.self, forKey: .kind)
-        target = try fields.decodeIfPresent(String.self, forKey: .target) ?? ""
-    }
+    @OrEmpty public private(set) var target: String
 }
 
 public struct ChangeLine: Decodable, Equatable, Sendable {
@@ -460,13 +396,13 @@ public struct ChatQueued: Decodable, Equatable, Identifiable, Sendable {
 
     public init(from decoder: any Decoder) throws {
         let fields = try decoder.container(keyedBy: Key.self)
-        id = try fields.decode(String.self, forKey: .id)
+        id = try fields(.id)
         said = try ChatSaid(from: decoder)
-        refused = try fields.decodeIfPresent(String.self, forKey: .refused)
-        terminal = try fields.decodeIfPresent(Bool.self, forKey: .terminal) ?? false
-        given = try fields.decodeIfPresent(ChatGiven.self, forKey: .given)
-        starting = try fields.decodeIfPresent(Bool.self, forKey: .starting) ?? false
-        by = try fields.decodeIfPresent(ChatPerson.self, forKey: .by)
+        refused = try fields.ifPresent(.refused)
+        terminal = try fields.orEmpty(.terminal)
+        given = try fields.ifPresent(.given)
+        starting = try fields.orEmpty(.starting)
+        by = try fields.ifPresent(.by)
     }
 }
 
@@ -477,28 +413,14 @@ public enum ChatGiven: String, Decodable, Sendable {
 
 public struct ChatCommand: Decodable, Equatable, Identifiable, Sendable {
     public let name: String
-    public let description: String
-    public let origin: String
-    public let hint: String
+    @OrEmpty public private(set) var description: String
+    @OrEmpty public private(set) var origin: String
+    @OrEmpty public private(set) var hint: String
     public let opens: ChatControl?
-    public let terminal: Bool
+    @OrEmpty public private(set) var terminal: Bool
 
     public var id: String {
         name
-    }
-
-    private enum Key: String, CodingKey {
-        case name, description, opens, terminal, origin, hint
-    }
-
-    public init(from decoder: any Decoder) throws {
-        let fields = try decoder.container(keyedBy: Key.self)
-        name = try fields.decode(String.self, forKey: .name)
-        description = try fields.decodeIfPresent(String.self, forKey: .description) ?? ""
-        origin = try fields.decodeIfPresent(String.self, forKey: .origin) ?? ""
-        hint = try fields.decodeIfPresent(String.self, forKey: .hint) ?? ""
-        opens = try fields.decodeIfPresent(ChatControl.self, forKey: .opens)
-        terminal = try fields.decodeIfPresent(Bool.self, forKey: .terminal) ?? false
     }
 }
 
@@ -511,31 +433,15 @@ public enum ChatControl: String, Decodable, Sendable {
 public struct ChatSetting: Decodable, Equatable, Identifiable, Sendable {
     public let key: String
     public let label: String
-    public let description: String
+    @OrEmpty public private(set) var description: String
     public let kind: ChatSettingKind
     public internal(set) var value: String
-    public let options: [String]
-    public let locked: Bool
+    @OrEmpty public private(set) var options: [String]
+    @OrEmpty public private(set) var locked: Bool
     public internal(set) var refusal: String?
 
     public var id: String {
         key
-    }
-
-    private enum Key: String, CodingKey {
-        case key, label, description, kind, value, options, locked, refusal
-    }
-
-    public init(from decoder: any Decoder) throws {
-        let fields = try decoder.container(keyedBy: Key.self)
-        key = try fields.decode(String.self, forKey: .key)
-        label = try fields.decode(String.self, forKey: .label)
-        description = try fields.decodeIfPresent(String.self, forKey: .description) ?? ""
-        kind = try fields.decode(ChatSettingKind.self, forKey: .kind)
-        value = try fields.decode(String.self, forKey: .value)
-        options = try fields.decodeIfPresent([String].self, forKey: .options) ?? []
-        locked = try fields.decodeIfPresent(Bool.self, forKey: .locked) ?? false
-        refusal = try fields.decodeIfPresent(String.self, forKey: .refusal)
     }
 }
 
@@ -549,41 +455,17 @@ public struct ChatPerson: Decodable, Equatable, Sendable {
 }
 
 public struct ChatFacts: Decodable, Equatable, Sendable {
-    public var agent: String?
-    var draftKey: String?
-    public var model: String?
-    public var folder: String?
-    public var effort: String?
-    public var mode: ChatMode?
-    public var context: ChatContext?
-    public var limits: [UsageLimit]
-    public var cost: Double?
-    public var credits: ChatCredits?
-    public var background: Int
-
-    private enum Key: String, CodingKey {
-        case agent, draftKey, model, folder, effort, mode, context, limits, cost, credits, background
-    }
-
-    public init() {
-        limits = []
-        background = 0
-    }
-
-    public init(from decoder: any Decoder) throws {
-        let fields = try decoder.container(keyedBy: Key.self)
-        agent = try fields.decodeIfPresent(String.self, forKey: .agent)
-        draftKey = try fields.decodeIfPresent(String.self, forKey: .draftKey)
-        model = try fields.decodeIfPresent(String.self, forKey: .model)
-        folder = try fields.decodeIfPresent(String.self, forKey: .folder)
-        effort = try fields.decodeIfPresent(String.self, forKey: .effort)
-        mode = try fields.decodeIfPresent(ChatMode.self, forKey: .mode)
-        context = try fields.decodeIfPresent(ChatContext.self, forKey: .context)
-        limits = try fields.decodeIfPresent([UsageLimit].self, forKey: .limits) ?? []
-        cost = try fields.decodeIfPresent(Double.self, forKey: .cost)
-        credits = try fields.decodeIfPresent(ChatCredits.self, forKey: .credits)
-        background = try fields.decodeIfPresent(Int.self, forKey: .background) ?? 0
-    }
+    public private(set) var agent: String?
+    private(set) var draftKey: String?
+    public private(set) var model: String?
+    public private(set) var folder: String?
+    public private(set) var effort: String?
+    public private(set) var mode: ChatMode?
+    public private(set) var context: ChatContext?
+    @OrEmpty public private(set) var limits: [UsageLimit] = []
+    public private(set) var cost: Double?
+    public private(set) var credits: ChatCredits?
+    @OrEmpty public private(set) var background: Int = 0
 }
 
 public struct ChatContext: Decodable, Equatable, Sendable {

@@ -23,7 +23,7 @@ extension AppDependencies {
         guard !typeAhead.isHolding else { return }
         workbench.overlay = nil
         guard workbench.hasRoom(for: UUID().uuidString) else {
-            errorMessage = stageFullMessage
+            show(stageFullMessage)
             return
         }
         let request = typeAhead.hold()
@@ -31,12 +31,12 @@ extension AppDependencies {
         Task { [weak self] in
             guard let self else { return }
             do {
-                let id = try await createSession(directory: directory, like: like, activate: false)
+                let id = try await start(SessionStart(directory: directory, like: like))
                 typeAhead.expect(id, for: request)
                 if let id { activateSession(id) }
             } catch {
                 typeAhead.expect(nil, for: request)
-                show(error)
+                commands.report(error)
             }
         }
     }

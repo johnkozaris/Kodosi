@@ -1,6 +1,8 @@
 import Foundation
 import Observation
 
+/// The size that a terminal's lines have now. When a view asks for a very different one, the old lines would show in the
+/// wrong places for a moment, so the view covers them until the new ones are there, or for a fifth of a second.
 @MainActor
 @Observable
 public final class TerminalReflow {
@@ -15,73 +17,52 @@ public final class TerminalReflow {
     }
 
     private var shown: Grid?
-    public var rows: UInt16? { shown?.rows }
+    private var cover: Task<Void, Never>?
     @ObservationIgnored private var target: Grid?
-    @ObservationIgnored private var limit: ContinuousClock.Instant?
-    @ObservationIgnored private var reveal: Task<Void, Never>?
-    private(set) var revealAt: ContinuousClock.Instant?
-    public var waiting: Bool { revealAt != nil }
+    @ObservationIgnored private var latest = ContinuousClock.now
 
-    func received(columns: UInt16, rows: UInt16, at now: ContinuousClock.Instant = .now) {
+    public var rows: UInt16? { shown?.rows }
+    public var waiting: Bool { cover != nil }
+
+    func received(columns: UInt16, rows: UInt16) {
         let grid = Grid(columns: columns, rows: rows)
         shown = grid
         guard target == grid else { return }
         target = nil
-        if let limit {
-            schedule(min(limit, now + .milliseconds(32)))
-        }
+        if waiting { coverUntil(min(latest, .now + .milliseconds(32))) }
     }
 
-    func requested(columns: UInt16, rows: UInt16, at now: ContinuousClock.Instant = .now) {
+    func requested(columns: UInt16, rows: UInt16) {
         guard let shown else { return }
         let grid = Grid(columns: columns, rows: rows)
+        let before = target
         guard grid != shown else {
-            if target != nil { cancel() }
+            if before != nil { cancel() }
             return
         }
-        if let limit {
-            target = grid
-            schedule(limit)
-            return
-        }
-        guard grid.differsWidely(from: shown) else {
+        guard waiting || grid.differsWidely(from: shown) else {
             target = nil
             return
         }
-        let previous = target
         target = grid
-        if let previous, !grid.differsWidely(from: previous) { return }
-        let deadline = now + .milliseconds(220)
-        limit = deadline
-        schedule(deadline)
+        if !waiting {
+            if let before, !grid.differsWidely(from: before) { return }
+            latest = .now + .milliseconds(220)
+        }
+        coverUntil(latest)
     }
 
     func cancel() {
         target = nil
-        finish()
+        cover?.cancel()
+        cover = nil
     }
 
-    func revealIfDue(at now: ContinuousClock.Instant) {
-        guard let revealAt, now >= revealAt else { return }
-        finish()
-    }
-
-    private func finish() {
-        reveal?.cancel()
-        reveal = nil
-        revealAt = nil
-        limit = nil
-    }
-
-    private func schedule(_ deadline: ContinuousClock.Instant) {
-        guard revealAt != deadline else { return }
-        revealAt = deadline
-        reveal?.cancel()
-        reveal = Task { [weak self] in
-            do {
-                try await Task.sleep(until: deadline)
-                self?.revealIfDue(at: .now)
-            } catch {}
+    private func coverUntil(_ end: ContinuousClock.Instant) {
+        cover?.cancel()
+        cover = Task { [weak self] in
+            try? await Task.sleep(until: end)
+            if !Task.isCancelled { self?.cover = nil }
         }
     }
 }

@@ -289,16 +289,12 @@ public struct AgentStart: Equatable, Sendable {
     }
 
     public var json: JSONValue {
-        var fields: [String: JSONValue] = ["agent": .string(agent)]
-        fields["account"] = account.map(JSONValue.string)
-        fields["model"] = model.map(JSONValue.string)
-        fields["effort"] = effort.map(JSONValue.string)
-        fields["context"] = context.map(JSONValue.string)
-        fields["permissions"] = permissions.map { .string($0.rawValue) }
-        fields["output"] = output.map { .string($0.rawValue) }
-        fields["fast"] = fast.map(JSONValue.bool)
-        fields["chat"] = chat.map(JSONValue.bool)
-        return .object(fields)
+        [
+            "agent": .string(agent), "account": account.map(JSONValue.string), "model": model.map(JSONValue.string),
+            "effort": effort.map(JSONValue.string), "context": context.map(JSONValue.string),
+            "permissions": permissions.map { .string($0.rawValue) }, "output": output.map { .string($0.rawValue) },
+            "fast": fast.map(JSONValue.bool), "chat": chat.map(JSONValue.bool),
+        ]
     }
 }
 

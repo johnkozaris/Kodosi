@@ -8,8 +8,7 @@ struct AddFriendSheet: View {
     @Environment(\.theme) private var theme
     @Environment(\.dismiss) private var dismiss
     @State private var text: String
-    @State private var adding = false
-    @State private var failure: String?
+    @State private var adding = Attempt()
     @State private var showingInvite = false
     @State private var scanning = false
     @FocusState private var focused: Bool
@@ -26,78 +25,58 @@ struct AddFriendSheet: View {
     }
 
     var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(spacing: 26) {
-                    VStack(spacing: 14) {
-                        TogetherArt(size: 52)
-                            .scaleEffect(0.8)
-                            .arrive()
-                        Text("Friends can open the sessions you share, and you can open theirs.")
-                            .appTextStyle(.callout)
-                            .foregroundStyle(theme.colors.inkMuted)
-                            .multilineTextAlignment(.center)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .arrive(delay: 0.04)
-                    }
-                    VStack(spacing: 12) {
-                        field
-                        if let failure {
-                            ErrorNote(message: failure).transition(AnyTransition.rise)
-                        }
-                        Button(action: add) {
-                            Text(adding ? "Adding…" : "Add friend").frame(maxWidth: .infinity).shimmer(adding)
-                        }
-                        .buttonStyle(.kodosi(.primary, size: .large))
-                        .disabled(trimmed.isEmpty || adding)
-                        .accessibilityIdentifier("people.addFriend")
-                        if DataScannerViewController.isSupported {
-                            Button { scanning = true } label: {
-                                Label("Scan their invite", icon: .scan)
-                                    .frame(maxWidth: .infinity)
-                            }
-                            .buttonStyle(.kodosi(.secondary, size: .large))
-                            .accessibilityIdentifier("people.addFriend.scan")
-                        }
-                    }
-                    .arrive(delay: 0.08)
-                    divider
-                        .arrive(delay: 0.12)
-                    VStack(spacing: 10) {
-                        Text("Show them your invite, or share it. They add it to send you a request.")
-                            .appTextStyle(.footnote)
-                            .foregroundStyle(theme.colors.inkMuted)
-                            .multilineTextAlignment(.center)
-                            .fixedSize(horizontal: false, vertical: true)
-                        Button { showingInvite = true } label: {
-                            Label("Show my invite", icon: .qr)
-                                .frame(maxWidth: .infinity)
-                        }
-                        .buttonStyle(.kodosi(.secondary, size: .large))
-                        .accessibilityIdentifier("people.addFriend.showInvite")
-                    }
-                    .arrive(delay: 0.16)
-                }
-                .frame(maxWidth: 460)
-                .frame(maxWidth: .infinity)
-                .padding(.horizontal, 24)
-                .padding(.vertical, 16)
-                .animation(theme.motion.spring, value: failure)
+        VStack(spacing: 26) {
+            VStack(spacing: 14) {
+                TogetherArt(size: 52)
+                    .scaleEffect(0.8)
+                    .arrive()
+                Text("Friends can open the sessions you share, and you can open theirs.")
+                    .appTextStyle(.callout)
+                    .foregroundStyle(theme.colors.inkMuted)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .arrive(delay: 0.04)
             }
-            .scrollBounceBehavior(.basedOnSize)
-            .scrollDismissesKeyboard(.interactively)
-            .background(theme.colors.surface)
-            .navigationTitle("Add a friend")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    IconButton(title: "Close", symbol: .close, identifier: "people.addFriend.close", size: 32) { dismiss() }
+            VStack(spacing: 12) {
+                field
+                if let failure = adding.failure {
+                    ErrorNote(message: failure).transition(AnyTransition.rise)
                 }
-                .sharedBackgroundVisibility(.hidden)
+                Button(action: add) {
+                    Text(adding.running ? "Adding…" : "Add friend").frame(maxWidth: .infinity).shimmer(adding.running)
+                }
+                .buttonStyle(.kodosi(.primary, size: .large))
+                .disabled(trimmed.isEmpty || adding.running)
+                .accessibilityIdentifier("people.addFriend")
+                if DataScannerViewController.isSupported {
+                    Button { scanning = true } label: {
+                        Label("Scan their invite", icon: .scan)
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.kodosi(.secondary, size: .large))
+                    .accessibilityIdentifier("people.addFriend.scan")
+                }
             }
+            .arrive(delay: 0.08)
+            divider
+                .arrive(delay: 0.12)
+            VStack(spacing: 10) {
+                Text("Show them your invite, or share it. They add it to send you a request.")
+                    .appTextStyle(.footnote)
+                    .foregroundStyle(theme.colors.inkMuted)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                Button { showingInvite = true } label: {
+                    Label("Show my invite", icon: .qr)
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.kodosi(.secondary, size: .large))
+                .accessibilityIdentifier("people.addFriend.showInvite")
+            }
+            .arrive(delay: 0.16)
         }
-        .presentationDetents([.large])
-        .kodosiSheet()
+        .animation(theme.motion.spring, value: adding.failure)
+        .sheetPage(Text("Add a friend"), width: 460, leave: .close("people.addFriend.close"))
         .sheet(isPresented: $showingInvite) { InviteCodeSheet() }
         .sheet(isPresented: $scanning) {
             CodeScanSheet(title: "Scan their invite", scan: CodeScan(
@@ -114,9 +93,7 @@ struct AddFriendSheet: View {
                 opened = nil
                 send(invite)
             }
-            if model.people.ownInvite == nil {
-                model.people.requestInvite()
-            }
+            model.people.loadInvite()
         }
     }
 
@@ -177,18 +154,10 @@ struct AddFriendSheet: View {
     }
 
     private func send(_ invite: String) {
-        guard !invite.isEmpty, !adding else { return }
-        adding = true
-        failure = nil
-        Task {
-            defer { adding = false }
-            do {
-                try await model.people.befriend(invite)
-                dismiss()
-            } catch RuntimeError.declined {
-            } catch {
-                failure = error.localizedDescription
-            }
+        guard !invite.isEmpty else { return }
+        adding.run { [people = model.people] in
+            try await people.befriend(invite)
+            dismiss()
         }
     }
 }

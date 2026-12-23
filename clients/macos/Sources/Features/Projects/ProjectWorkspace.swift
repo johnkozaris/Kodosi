@@ -16,7 +16,6 @@ final class ProjectWorkspace {
     var canvasWidth: CGFloat?
     var task = ProjectTaskDraft()
     var selectedRepository: String?
-    var expandedTask: String?
     var showsRepositoryPicker = false
     var showsIssuePicker = false
     var busy = false

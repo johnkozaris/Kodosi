@@ -16,7 +16,7 @@ public extension ProjectStore {
         state.failure = nil
         state.followsLatest = true
         commands.request("project.act", [
-            "requestId": .string(id), "projectId": .string(projectId), "action": .object(ProjectAction.post(text)),
+            "requestId": .string(id), "projectId": .string(projectId), "action": ProjectAction.post(text),
         ]) { [weak state] result in
             guard let state, state.pendingPost?.id == id else { return }
             switch result {
@@ -44,11 +44,11 @@ public extension ProjectStore {
     }
 
     func delete(_ message: ProjectMessage, in projectId: String) async throws {
-        try await act(projectId, ProjectAction.deleteMessage(message.id))
+        try await act(projectId, ["type": "deleteMessage", "messageId": .string(message.id)])
     }
 
     func clearConversation(_ projectId: String) async throws {
-        try await act(projectId, ProjectAction.clearConversation)
+        try await act(projectId, ["type": "clearConversation"])
     }
 
     func update(_ task: ProjectTask, in projectId: String, change: ProjectTaskChange, note: String? = nil) async throws {
@@ -57,11 +57,12 @@ public extension ProjectStore {
         if let note, state.notes[task.id] == note {
             state.notes[task.id] = nil
         }
+        if change == .close { state.finishedTasks += 1 }
     }
 
     func addRepository(_ address: String, to projectId: String) async throws {
         guard !address.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
-        try await act(projectId, ProjectAction.addRepository(address))
+        try await act(projectId, ["type": "addRepository", "url": .string(address.trimmingCharacters(in: .whitespacesAndNewlines))])
     }
 
     func loadIssues(_ repositoryId: String, in projectId: String) async {
@@ -73,8 +74,7 @@ public extension ProjectStore {
         list.request = request
         state.issues[repositoryId] = list
         do {
-            let reply = try await act(projectId, ProjectAction.issues(repositoryId))
-            guard reply.string("repositoryId") == repositoryId else { throw RuntimeError.unavailable }
+            let reply = try await act(projectId, ["type": "issues", "repositoryId": .string(repositoryId)])
             list.entries = try reply.value("issues")
         } catch {
             if !(error is CancellationError) { list.failure = error.localizedDescription }
@@ -85,7 +85,7 @@ public extension ProjectStore {
     }
 
     func importIssue(_ number: UInt64, from repositoryId: String, in projectId: String) async throws {
-        try await act(projectId, ProjectAction.importIssue(repositoryId: repositoryId, number: number))
+        try await act(projectId, ["type": "importIssue", "repositoryId": .string(repositoryId), "number": .uint(number)])
     }
 
     func create(name: String, inviting friends: [String]) async throws -> String {
@@ -106,7 +106,7 @@ public extension ProjectStore {
             }
         }
         if missed > 0 {
-            notify(String(localized: "Some invitations did not go out. Invite them again from the project.", bundle: .module))
+            commands.onFailure(String(localized: "Some invitations did not go out. Invite them again from the project.", bundle: .module))
         }
         return projectId
     }
@@ -131,10 +131,12 @@ public extension ProjectStore {
 
     func delete(_ projectId: String) async throws {
         _ = try await commands.request("project.delete", ["projectId": .string(projectId)])
+        forget([projectId])
     }
 
     func leave(_ projectId: String) async throws {
         _ = try await commands.request("project.leave", ["projectId": .string(projectId)])
+        forget([projectId])
     }
 
     func remove(_ member: ProjectMemberEntry, from projectId: String) async throws {
@@ -145,25 +147,6 @@ public extension ProjectStore {
         if !unread {
             view(projectId).unread = 0
         }
-        run { [commands] in
-            _ = try await commands.request("project.unread", ["projectId": .string(projectId), "unread": .bool(unread)])
-        }
-    }
-
-    func run(_ work: @escaping () async throws -> Void) {
-        Task {
-            do {
-                try await work()
-            } catch {
-                report(error)
-            }
-        }
-    }
-
-    func report(_ error: any Error) {
-        switch error {
-        case is CancellationError, RuntimeError.declined: return
-        default: notify(error.localizedDescription)
-        }
+        commands.perform("project.unread", ["projectId": .string(projectId), "unread": .bool(unread)])
     }
 }

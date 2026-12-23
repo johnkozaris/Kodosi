@@ -22,7 +22,6 @@ public struct CanvasBrowserView: View {
     let session: RuntimeSession
     var typing = false
     var ask: CanvasAsk?
-    @Environment(\.displayScale) private var displayScale
     @Environment(\.onScreen) private var onScreen
     @Environment(\.scenePhase) private var scenePhase
     @State private var soundHint = false
@@ -32,7 +31,6 @@ public struct CanvasBrowserView: View {
     @State private var choice = 0
     @State private var signInHelp = false
     @State private var tries = 0
-    @State private var copies = 0
     #if os(macOS)
         @State private var pointedTab: String?
     #endif
@@ -67,11 +65,6 @@ public struct CanvasBrowserView: View {
     private var address: String {
         let page = activeTab?.address
         return draft ?? submitted ?? (page == Self.blankPage ? "" : page ?? "")
-    }
-
-    private struct Watch: Equatable {
-        let watching: Bool
-        let tries: Int
     }
 
     private struct Wake: Equatable {
@@ -115,8 +108,7 @@ public struct CanvasBrowserView: View {
                         .transition(.opacity)
                 } else if !onScreen, !showing.speaks {
                     if !pictured {
-                        SessionStateCard(symbol: .eyeOff, title: String(localized: "Viewing paused", bundle: .module),
-                                         message: nil, working: false) { EmptyView() }
+                        SessionStateCard(symbol: .eyeOff, title: String(localized: "Viewing paused", bundle: .module))
                             .accessibilityIdentifier("canvas.browser.paused")
                     }
                 } else if !showing.speaks, browser.state == .starting, let getting = browser.getting {
@@ -139,7 +131,6 @@ public struct CanvasBrowserView: View {
                         .padding(12).allowsHitTesting(false)
                         .transition(.opacity)
                 }
-                CopiedNotice(copies: copies)
                 if onScreen, showing == .live || feed.window.dialog != nil {
                     BrowserPartsLayer(feed: feed, answering: $answering, ask: ask)
                 }
@@ -151,22 +142,7 @@ public struct CanvasBrowserView: View {
                 }
             }
             .animation(theme.motion.fade, value: showing)
-            .clipped()
-            .onGeometryChange(for: CGSize.self) { $0.size } action: { feed.viewSize = $0 }
-            .onChange(of: displayScale, initial: true) { _, scale in feed.viewScale = scale }
-            .onChange(of: feed.offline) { _, offline in
-                if !offline, feed.failure != nil {
-                    tries += 1
-                }
-            }
-            .task(id: Watch(watching: browser.problem == nil && onScreen, tries: tries)) {
-                if browser.problem == nil, onScreen {
-                    await feed.watch { words in
-                        Pasteboard.copy(words)
-                        copies += 1
-                    }
-                }
-            }
+            .watches(feed, runs: browser.problem == nil && onScreen, tries: $tries)
             .task(id: Wake(asleep: browser.state == .asleep, onScreen: onScreen)) {
                 if browser.state == .asleep, browser.problem == nil, onScreen {
                     await feed.wakeIfAsleep()
@@ -282,62 +258,36 @@ public struct CanvasBrowserView: View {
     }
 
     private var tabs: [BrowserWindow.Tab] {
-        if !feed.window.tabs.isEmpty {
-            return feed.window.tabs
-        }
-        return browser.tabs.map { BrowserWindow.Tab(id: $0.id, title: $0.title, address: $0.url, active: $0.active, loading: false) }
+        feed.window.tabs.isEmpty ? browser.windowTabs : feed.window.tabs
     }
 
     private var tabStrip: some View {
         let tabs = tabs
-        let active = tabs.first(where: \.active)?.id
-        let plus = IconButton(title: "New tab", bundle: .module, symbol: .add, identifier: "canvas.browser.newTab", size: control) {
-            feed.send(.newTab)
-            nameNewTab()
-        }
-        return ViewThatFits(in: .horizontal) {
-            HStack(spacing: 4) {
-                tabKeys(tabs)
-                plus
-                Spacer(minLength: 0)
-            }
-            HStack(spacing: 4) {
-                ScrollViewReader { reader in
-                    SteadyScrollView(.horizontal) {
-                        tabKeys(tabs, scrolling: true)
-                    }
-                    .scrollIndicators(.never)
-                    .touchRoom(height: control)
-                    .onChange(of: active, initial: true) { _, active in
-                        if let active {
-                            withAnimation(theme.motion.snappy) { reader.scrollTo(active) }
+        let active = activeTab?.id
+        return CanvasTabs(chosen: active, height: control) { reveal in
+            HStack(spacing: 2) {
+                ForEach(tabs) { tab in
+                    Group {
+                        if reveal != nil, width == .compact {
+                            tabKey(tab).containerRelativeFrame(.horizontal) { available, _ in min(available, 200) }
+                        } else {
+                            tabKey(tab)
                         }
                     }
+                    .id(tab.id)
+                    .transition(.scale(scale: 0.9).combined(with: .opacity))
                 }
-                plus
+            }
+            .padding(.vertical, 1)
+            .animation(theme.motion.snappy, value: tabs.map(\.id))
+            .animation(theme.motion.snappy, value: active)
+        } after: {
+            IconButton(title: "New tab", bundle: .module, symbol: .add, identifier: "canvas.browser.newTab", size: control) {
+                feed.send(.newTab)
+                nameNewTab()
             }
         }
         .padding(.horizontal, 6).padding(.top, 4)
-    }
-
-    private func tabKeys(_ tabs: [BrowserWindow.Tab], scrolling: Bool = false) -> some View {
-        let active = tabs.first(where: \.active)?.id
-        return HStack(spacing: 2) {
-            ForEach(tabs) { tab in
-                Group {
-                    if scrolling, width == .compact {
-                        tabKey(tab).containerRelativeFrame(.horizontal) { available, _ in min(available, 200) }
-                    } else {
-                        tabKey(tab)
-                    }
-                }
-                .id(tab.id)
-                .transition(.scale(scale: 0.9).combined(with: .opacity))
-            }
-        }
-        .padding(.vertical, 1)
-        .animation(theme.motion.snappy, value: tabs.map(\.id))
-        .animation(theme.motion.snappy, value: active)
     }
 
     private func tabKey(_ tab: BrowserWindow.Tab) -> some View {
@@ -374,15 +324,7 @@ public struct CanvasBrowserView: View {
             #endif
         }
         #if os(macOS)
-        .onHover { inside in
-            withAnimation(theme.motion.hover) {
-                if inside {
-                    pointedTab = tab.id
-                } else if pointedTab == tab.id {
-                    pointedTab = nil
-                }
-            }
-        }
+        .points($pointedTab.animation(theme.motion.hover), at: tab.id)
         #endif
     }
 

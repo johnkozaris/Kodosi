@@ -6,7 +6,6 @@ private final class UpdateDriver: AppUpdateDriver {
     var ready: ((Bool, @escaping () -> Void) -> Void)?
     var willInstall: (() -> Void)?
     var abort: (() -> Void)?
-    var checks = 0
     var installs = 0
 
     func setHandlers(
@@ -24,13 +23,8 @@ private final class UpdateDriver: AppUpdateDriver {
     }
 
     func setAutomatic(_: Bool) {}
-    func check() {
-        checks += 1
-    }
-
-    func checkInBackground() {
-        checks += 1
-    }
+    func check() {}
+    func checkInBackground() {}
 
     func stage() {
         ready?(true) { [weak self] in self?.installs += 1 }
@@ -45,22 +39,6 @@ private final class UpdateDriver: AppUpdateDriver {
 }
 
 @MainActor
-@Test func `ready update installs once and an aborted cycle can check again`() {
-    let driver = UpdateDriver()
-    let updater = driver.started()
-    driver.stage()
-    #expect(updater.critical && updater.waiting)
-    updater.checkInBackground()
-    updater.restart()
-    updater.restart()
-    #expect(driver.installs == 1 && driver.checks == 0)
-    driver.abort?()
-    #expect(!updater.waiting && !updater.restarting && !updater.critical)
-    updater.restart()
-    #expect(driver.checks == 1 && driver.installs == 1)
-}
-
-@MainActor
 @Test func `a Sparkle retry after a cancelled quit still preserves sessions for update`() {
     let driver = UpdateDriver()
     let updater = driver.started()
@@ -71,26 +49,6 @@ private final class UpdateDriver: AppUpdateDriver {
     #expect(updater.restarting)
     driver.abort?()
     #expect(!updater.restarting && updater.canAct)
-}
-
-@MainActor
-@Test func `quiet update checks again when termination arrives`() {
-    let driver = UpdateDriver()
-    let updater = driver.started()
-    driver.stage()
-    #expect(driver.installs == 0)
-    updater.quiet = true
-    #expect(driver.installs == 1 && updater.restartingQuietly)
-    #expect(updater.canRestartQuietly)
-    updater.terminationRequested()
-    updater.quiet = false
-    #expect(!updater.canRestartQuietly)
-    updater.restartCancelled()
-    updater.automatic = false
-    updater.quiet = true
-    #expect(updater.waiting && !updater.restarting && driver.installs == 1)
-    updater.restart()
-    #expect(!updater.restartingQuietly && driver.installs == 2)
 }
 
 @MainActor

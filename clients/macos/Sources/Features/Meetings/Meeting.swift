@@ -16,7 +16,7 @@ struct MeetingTarget: Decodable, Equatable {
     }
 
     var json: JSONValue {
-        .object(["sessionId": .string(sessionId), "incarnationId": .string(incarnationId), "agent": .string(agent)])
+        ["sessionId": .string(sessionId), "incarnationId": .string(incarnationId), "agent": .string(agent)]
     }
 }
 
@@ -35,23 +35,22 @@ extension CommandSink {
         ]).value("meeting")
     }
 
-    func hear(call: String, side: ListenSide, words: [ListenWord], until: Double) throws {
+    /// Throws when the runtime does not take the words. `lost` tells that it could not write them down.
+    func hear(call: String, side: ListenSide, words: [ListenWord], until: Double, lost: @escaping (any Error) -> Void) throws {
         func milliseconds(_ seconds: Double) -> JSONValue {
             .int(Int64((min(86400, max(0, seconds)) * 1000).rounded()))
         }
 
         let words = words.map { word -> JSONValue in
-            var fields: [String: JSONValue] = [
+            [
                 "text": .string(word.text), "start": milliseconds(word.start), "end": milliseconds(word.end),
+                "speaker": word.speaker.map { .int(Int64($0)) },
             ]
-            if let speaker = word.speaker { fields["speaker"] = .int(Int64(speaker)) }
-            return .object(fields)
         }
-        let result = send("meeting.heard", [
+        try submit("meeting.heard", [
             "call": .string(call), "side": .string(side.rawValue), "words": .array(words), "until": milliseconds(until),
-        ])
-        guard Self.didAcceptSynchronously(result) else {
-            throw result.map(RuntimeError.rejected) ?? RuntimeError.unavailable
+        ]) { result in
+            if case let .failure(error) = result, !RuntimeError.gaveUp(error) { lost(error) }
         }
     }
 
@@ -86,20 +85,20 @@ extension AppDependencies {
         case "meeting.state":
             listener.follow(event.string("call"))
         case "meeting.notice":
-            errorMessage = event.string("message")
+            event.string("message").map(show)
         case "meeting.request":
             let ticket: String = try event.value("ticket")
             let target: MeetingTarget? = try event.value("target")
             let action: MeetingAction = try event.value("action")
             commands.perform("meeting.reply", [
-                "ticket": .string(ticket), "report": .object(controlMeeting(action, target: target)),
+                "ticket": .string(ticket), "report": controlMeeting(action, target: target),
             ])
         default:
             break
         }
     }
 
-    private func controlMeeting(_ action: MeetingAction, target: MeetingTarget?) -> [String: JSONValue] {
+    private func controlMeeting(_ action: MeetingAction, target: MeetingTarget?) -> JSONValue {
         func clean(_ raw: String, limit: Int) -> String {
             var out = ""
             var bytes = 0
@@ -112,14 +111,14 @@ extension AppDependencies {
             }
             return out.trimmingCharacters(in: .whitespacesAndNewlines)
         }
-        func failure(_ message: String) -> [String: JSONValue] {
+        func failure(_ message: String) -> JSONValue {
             let safe = clean(message, limit: 4096)
-            return ["state": .string("failed"), "message": .string(safe.isEmpty ? String(localized: "That did not work.") : safe)]
+            return ["state": "failed", "message": .string(safe.isEmpty ? String(localized: "That did not work.") : safe)]
         }
         switch action.kind {
         case .sources:
             let names = ListenSource.apps().map { clean($0.name, limit: 200) }.filter { !$0.isEmpty }
-            return ["state": .string("sources"), "apps": .array(names.prefix(256).map(JSONValue.string))]
+            return ["state": "sources", "apps": .array(names.prefix(256).map(JSONValue.string))]
         case .start:
             guard !listener.busy, !listener.recordingOnHost else {
                 return failure(String(localized: "A meeting is already being recorded."))
@@ -142,15 +141,15 @@ extension AppDependencies {
         case .status:
             break
         }
-        guard listener.target == target else { return ["state": .string("off")] }
+        guard listener.target == target else { return ["state": "off"] }
         switch listener.phase {
-        case .preparing: return ["state": .string("preparing")]
-        case .stopping: return ["state": .string("stopping")]
+        case .preparing: return ["state": "preparing"]
+        case .stopping: return ["state": "stopping"]
         case let .stopFailed(message): return failure(message)
         case .listening:
-            guard let call = listener.call else { return ["state": .string("stopping")] }
-            return ["state": .string("recording"), "source": .string(call.source), "file": .string(call.file)]
-        case .off: return listener.problem.map(failure) ?? ["state": .string("off")]
+            guard let call = listener.call else { return ["state": "stopping"] }
+            return ["state": "recording", "source": .string(call.source), "file": .string(call.file)]
+        case .off: return listener.problem.map(failure) ?? ["state": "off"]
         }
     }
 }

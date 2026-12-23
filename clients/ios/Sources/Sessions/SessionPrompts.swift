@@ -1,30 +1,18 @@
 import KodosiBridge
+import KodosiDesign
 import SwiftUI
 
-enum SessionPrompt: Identifiable, Equatable {
-    case rename(RuntimeSession)
-    case close(RuntimeSession)
-    case offline(RuntimeSession)
-    case leave(RuntimeSession)
+/// A question about a session, or the sheet that renames it.
+struct SessionPrompt: Equatable {
+    enum Kind { case rename, close, offline, leave }
 
-    static func closing(_ session: RuntimeSession) -> Self {
-        session.hostOffline ? .offline(session) : .close(session)
-    }
+    let kind: Kind
+    let session: RuntimeSession
 
-    var id: String {
-        switch self {
-        case let .rename(session): "rename.\(session.id)"
-        case let .close(session): "close.\(session.id)"
-        case let .offline(session): "offline.\(session.id)"
-        case let .leave(session): "leave.\(session.id)"
-        }
-    }
-
-    var session: RuntimeSession {
-        switch self {
-        case let .rename(session), let .close(session), let .offline(session), let .leave(session): session
-        }
-    }
+    static func rename(_ session: RuntimeSession) -> Self { Self(kind: .rename, session: session) }
+    static func leave(_ session: RuntimeSession) -> Self { Self(kind: .leave, session: session) }
+    /// One whose computer is away can also hide until it is back.
+    static func closing(_ session: RuntimeSession) -> Self { Self(kind: session.hostOffline ? .offline : .close, session: session) }
 }
 
 private struct SessionPrompts: ViewModifier {
@@ -32,62 +20,12 @@ private struct SessionPrompts: ViewModifier {
     @Binding var prompt: SessionPrompt?
     let onEnd: () -> Void
 
-    private func presenting(_ matches: @escaping (SessionPrompt) -> Bool) -> Binding<Bool> {
-        Binding(
-            get: { prompt.map(matches) ?? false },
-            set: { shown in
-                if !shown {
-                    prompt = nil
-                }
-            },
-        )
+    private func asks(_ kind: SessionPrompt.Kind) -> Binding<Bool> {
+        Binding(get: { prompt?.kind == kind }, set: { if !$0 { prompt = nil } })
     }
 
     private var renaming: Binding<RuntimeSession?> {
-        Binding(
-            get: {
-                if case let .rename(session) = prompt {
-                    session
-                } else {
-                    nil
-                }
-            },
-            set: { session in
-                if session == nil {
-                    prompt = nil
-                }
-            },
-        )
-    }
-
-    private var closing: Binding<Bool> {
-        presenting {
-            if case .close = $0 {
-                true
-            } else {
-                false
-            }
-        }
-    }
-
-    private var leaving: Binding<Bool> {
-        presenting {
-            if case .leave = $0 {
-                true
-            } else {
-                false
-            }
-        }
-    }
-
-    private var away: Binding<Bool> {
-        presenting {
-            if case .offline = $0 {
-                true
-            } else {
-                false
-            }
-        }
+        Binding(get: { prompt?.kind == .rename ? prompt?.session : nil }, set: { if $0 == nil { prompt = nil } })
     }
 
     func body(content: Content) -> some View {
@@ -99,7 +37,7 @@ private struct SessionPrompts: ViewModifier {
             }
             .confirmationDialog(
                 prompt.map { String(localized: "Close \($0.session.name)?") } ?? "",
-                isPresented: closing,
+                isPresented: asks(.close),
                 titleVisibility: .visible,
                 presenting: prompt,
             ) { current in
@@ -113,7 +51,7 @@ private struct SessionPrompts: ViewModifier {
             }
             .confirmationDialog(
                 prompt.map { String(localized: "\($0.session.hostLabel) is offline") } ?? "",
-                isPresented: away,
+                isPresented: asks(.offline),
                 titleVisibility: .visible,
                 presenting: prompt,
             ) { current in
@@ -128,7 +66,7 @@ private struct SessionPrompts: ViewModifier {
                 }
                 .accessibilityIdentifier("terminal.offline.close")
             }
-            .confirmationDialog("Leave this session?", isPresented: leaving, titleVisibility: .visible, presenting: prompt) { current in
+            .confirmationDialog("Leave this session?", isPresented: asks(.leave), titleVisibility: .visible, presenting: prompt) { current in
                 Button("Leave", role: .destructive) {
                     model.sessions.leave(current.session)
                     onEnd()
@@ -143,6 +81,23 @@ private struct SessionPrompts: ViewModifier {
 extension View {
     func sessionPrompts(_ prompt: Binding<SessionPrompt?>, onEnd: @escaping () -> Void = {}) -> some View {
         modifier(SessionPrompts(prompt: prompt, onEnd: onEnd))
+    }
+}
+
+/// The ways out of a session, in the menus of its row and of its page.
+struct SessionEndKeys: View {
+    let session: RuntimeSession
+    @Binding var prompt: SessionPrompt?
+
+    var body: some View {
+        if session.canLeave {
+            Button("Leave", icon: .leave, role: .destructive) { prompt = .leave(session) }
+                .accessibilityIdentifier("terminal.menu.leave")
+        }
+        if session.canClose {
+            Button("Close session", icon: .close, role: .destructive) { prompt = .closing(session) }
+                .accessibilityIdentifier("terminal.menu.close")
+        }
     }
 }
 

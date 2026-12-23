@@ -122,7 +122,7 @@ final class PushNotifications: NSObject, UNUserNotificationCenterDelegate {
     func received(token: Data) {
         guard ready, enabled, permission == .allowed else { return }
         commands.perform("push.register", [
-            "platform": .string("apns"),
+            "platform": "apns",
             "token": .string(token.map { String(format: "%02x", $0) }.joined()),
             "environment": .string(Self.environment),
         ])
