@@ -1,5 +1,6 @@
 mod apply;
 mod blank;
+mod merge;
 mod model;
 mod ops;
 mod read;
@@ -54,7 +55,7 @@ impl Format for Pptx {
     }
 
     fn compare(from: &Model, to: &Model) -> Vec<Change> {
-        apply::compare(from, to)
+        merge::compare(from, to)
     }
 
     fn write(
