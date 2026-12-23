@@ -121,7 +121,8 @@ impl Codex {
                 self.calls
                     .ask("thread/unsubscribe", params, |_, _, _, _| {});
             }
-            chat.change_facts(|facts| facts.draft_key = super::super::draft_key(Self::NAME, id));
+            let key = super::super::draft_key(Self::NAME, Some(id));
+            chat.change_facts(|facts| facts.draft_key = key);
             self.follows = Follows::No;
         }
         describe(chat, thread);

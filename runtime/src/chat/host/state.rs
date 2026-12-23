@@ -9,8 +9,8 @@ use std::collections::{HashMap, HashSet};
 use super::{
     ChatBody, ChatChild, ChatClip, ChatCommand, ChatFacts, ChatGiven, ChatHelper, ChatItem,
     ChatNote, ChatNow, ChatPeer, ChatPerson, ChatPicture, ChatSetting, ChatSnapshot, ChatSource,
-    ChatState, ChatTask, ChatTool, FileChange, MOST_COMMANDS, MOST_MESSAGE, MOST_OUTPUT,
-    MOST_SETTINGS, MOST_TARGET, MOST_TASKS, MOST_TEXT, ToolDetail, ToolKind, ToolState,
+    ChatState, ChatStep, ChatTask, ChatTool, FileChange, MOST_COMMANDS, MOST_MESSAGE, MOST_OUTPUT,
+    MOST_SETTINGS, MOST_TEXT, ToolDetail, ToolKind, ToolState,
     agent::Places,
     asks::Asks,
     mention::{Message, picture},
@@ -43,7 +43,7 @@ pub(super) struct Chat {
     items: Vec<ChatItem>,
     pub(super) asks: Asks,
     pub(super) queue: Queue,
-    tasks: Vec<ChatTask>,
+    pub(super) tasks: Vec<ChatTask>,
     commands: Vec<ChatCommand>,
     pub(super) settings: Vec<ChatSetting>,
     pub(super) peers: Vec<ChatPeer>,
@@ -80,42 +80,6 @@ impl From<ChatTool> for ChatBody {
 impl From<ChatNote> for ChatBody {
     fn from(note: ChatNote) -> Self {
         Self::Note { note }
-    }
-}
-
-impl ChatTool {
-    pub(super) fn new(name: &str, kind: ToolKind, state: ToolState) -> Self {
-        Self {
-            name: start_of(name, MOST_TARGET).to_owned(),
-            kind,
-            state,
-            target: String::new(),
-            detail: None,
-            pictures: Vec::new(),
-            picture_target: String::new(),
-            words: None,
-            caption: None,
-        }
-    }
-
-    pub(super) fn in_background(&self) -> bool {
-        matches!(
-            self.detail,
-            Some(ToolDetail::Command {
-                background: true,
-                ..
-            })
-        )
-    }
-
-    fn end_turn(&mut self, commands_continue: bool) {
-        if let Some(ToolDetail::Command { background, .. }) = &mut self.detail {
-            *background = commands_continue && self.state == ToolState::Running;
-            if *background {
-                return;
-            }
-        }
-        self.state = ToolState::Stopped;
     }
 }
 
@@ -223,6 +187,31 @@ impl Chat {
         }
     }
 
+    /// Says how a step went on, unless it is over.
+    pub(super) fn go_on(&mut self, id: &str, state: ToolState) {
+        self.change_tool(id, |tool| {
+            if tool.state.is_open() {
+                tool.state = state;
+            }
+        });
+    }
+
+    /// Changes how much a helper did, what it does and what it says, in the step that shows it.
+    pub(super) fn change_helper(
+        &mut self,
+        id: &str,
+        change: impl FnOnce(&mut u32, &mut Option<ChatStep>, &mut String),
+    ) {
+        self.change_tool(id, |tool| {
+            if let Some(ToolDetail::Agent {
+                steps, doing, said, ..
+            }) = &mut tool.detail
+            {
+                change(steps, doing, said);
+            }
+        });
+    }
+
     pub(super) fn mcp_progress(&mut self, id: &str, message: &str) {
         let progress = super::agent::mcp_text(message);
         self.change_tool(id, |tool| {
@@ -327,6 +316,17 @@ impl Chat {
         let gone = items.filter(|(_, item)| item.id == id || item.id == sources);
         let gone = gone.map(|(index, _)| index).collect::<Vec<_>>();
         self.drop_items(&gone);
+    }
+
+    /// An agent is there, with this conversation from its start. What waits is for the same one only.
+    pub(super) fn greeted(&mut self, same: bool, facts: ChatFacts) {
+        self.queue.lose();
+        if !same {
+            self.return_messages();
+        }
+        self.reset();
+        self.linked = true;
+        self.change_facts(|known| *known = facts);
     }
 
     /// Shows another conversation, or the same one from its start.
@@ -459,14 +459,6 @@ impl Chat {
             *picture = self.sized_picture(std::mem::take(picture));
         }
         body
-    }
-
-    pub(super) fn set_tasks(&mut self, tasks: impl Iterator<Item = ChatTask>) {
-        let tasks = tasks.take(MOST_TASKS).map(|task| ChatTask {
-            text: start_of(&task.text, MOST_TARGET).to_owned(),
-            ..task
-        });
-        self.tasks = tasks.collect();
     }
 
     pub(super) fn set_commands(&mut self, commands: impl IntoIterator<Item = ChatCommand>) {

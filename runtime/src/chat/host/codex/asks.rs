@@ -34,11 +34,7 @@ impl Codex {
     }
 
     pub(super) fn request(&self, chat: &mut Chat, event: &Value, at: u64) {
-        let Some(ask) = event
-            .get("id")
-            .and_then(ask_name)
-            .filter(|id| chat.asks.has_room(id))
-        else {
+        let Some(ask) = chat.asks.name(&event["id"]) else {
             return;
         };
         let params = &event["p"];

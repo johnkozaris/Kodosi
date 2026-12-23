@@ -86,11 +86,7 @@ pub(super) fn command(item: &Value, places: &Places) -> ChatTool {
     };
     ChatTool {
         target: start_of(&target, MOST_TARGET).to_owned(),
-        detail: Some(ToolDetail::Command {
-            command: start_of(command, MOST_OUTPUT).to_owned(),
-            output: String::new(),
-            background: false,
-        }),
+        detail: Some(ToolDetail::command(command)),
         ..ChatTool::new("shell", kind, ToolState::Running)
     }
 }
@@ -142,9 +138,7 @@ pub(super) fn plan(words: &str, done: bool) -> ChatTool {
         ToolState::Running
     };
     ChatTool {
-        detail: Some(ToolDetail::Plan {
-            text: start_of(words, MOST_TEXT).to_owned(),
-        }),
+        detail: Some(ToolDetail::plan(words)),
         ..ChatTool::new("plan", ToolKind::Plan, state)
     }
 }

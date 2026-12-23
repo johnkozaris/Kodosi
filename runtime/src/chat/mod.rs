@@ -760,9 +760,11 @@ pub struct ChatFacts {
 }
 
 #[cfg(feature = "host")]
-fn draft_key(agent: &str, conversation: &str) -> Option<String> {
-    (!conversation.is_empty())
-        .then(|| crate::hex::sha256_hex(format!("{agent}\0{conversation}").as_bytes()))
+fn draft_key(agent: &str, conversation: Option<&str>) -> Option<String> {
+    let conversation = conversation.filter(|name| !name.is_empty())?;
+    Some(crate::hex::sha256_hex(
+        format!("{agent}\0{conversation}").as_bytes(),
+    ))
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, specta::Type)]

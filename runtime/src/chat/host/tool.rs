@@ -1,7 +1,46 @@
-//! The words of a step in the session chat.
+//! The steps of an agent, and the words that say what each one does.
 
-use super::{ChatTool, ToolDetail, ToolKind};
+use super::{
+    ChatQuestion, ChatStep, ChatTool, MOST_OUTPUT, MOST_TARGET, MOST_TEXT, ToolDetail, ToolKind,
+    ToolState,
+    state::{ends_of, start_of},
+};
 use crate::{deeds::step, dosi::DosiAction, text::Text};
+
+impl ToolDetail {
+    pub(super) fn command(command: &str) -> Self {
+        Self::Command {
+            command: start_of(command, MOST_OUTPUT).to_owned(),
+            output: String::new(),
+            background: false,
+        }
+    }
+
+    pub(super) fn output(output: &str) -> Self {
+        let text = ends_of(output, MOST_OUTPUT);
+        Self::Output { text }
+    }
+
+    pub(super) fn plan(plan: &str) -> Self {
+        let text = start_of(plan, MOST_TEXT).to_owned();
+        Self::Plan { text }
+    }
+
+    pub(super) const fn questions(questions: Vec<ChatQuestion>) -> Self {
+        let answers = Vec::new();
+        Self::Question { questions, answers }
+    }
+
+    pub(super) fn helper(name: &str) -> Self {
+        Self::Agent {
+            name: start_of(name, MOST_TARGET).to_owned(),
+            steps: 0,
+            doing: None,
+            said: String::new(),
+            children: Vec::new(),
+        }
+    }
+}
 
 impl ToolKind {
     const fn action(self) -> DosiAction {
@@ -20,6 +59,48 @@ impl ToolKind {
 }
 
 impl ChatTool {
+    pub(super) fn new(name: &str, kind: ToolKind, state: ToolState) -> Self {
+        Self {
+            name: start_of(name, MOST_TARGET).to_owned(),
+            kind,
+            state,
+            target: String::new(),
+            detail: None,
+            pictures: Vec::new(),
+            picture_target: String::new(),
+            words: None,
+            caption: None,
+        }
+    }
+
+    pub(super) fn in_background(&self) -> bool {
+        matches!(
+            self.detail,
+            Some(ToolDetail::Command {
+                background: true,
+                ..
+            })
+        )
+    }
+
+    pub(super) fn end_turn(&mut self, commands_continue: bool) {
+        if let Some(ToolDetail::Command { background, .. }) = &mut self.detail {
+            *background = commands_continue && self.state == ToolState::Running;
+            if *background {
+                return;
+            }
+        }
+        self.state = ToolState::Stopped;
+    }
+
+    /// The step, as the row of its helper shows it.
+    pub(super) fn doing(&self) -> ChatStep {
+        ChatStep {
+            kind: self.kind,
+            target: self.target.clone(),
+        }
+    }
+
     /// Gives the step its words, and the pictures it only named theirs.
     pub(crate) fn say(&mut self) {
         self.words = Some(self.says());

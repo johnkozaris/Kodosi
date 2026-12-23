@@ -13,13 +13,12 @@ use serde_json::{Map, Value, json};
 
 use super::{
     AskAlways, AskBody, ChatAnswer, ChatBody, ChatChild, ChatContext, ChatControl, ChatFacts,
-    ChatGiven, ChatMode, ChatNote, ChatNow, ChatPerson, ChatPicture, ChatTask, ChatTool,
-    MOST_OUTPUT, MOST_QUESTIONS, MOST_TARGET, MOST_TEXT, PlanChoice, TaskState, ToolDetail,
-    ToolKind, ToolState, TurnEnd,
+    ChatGiven, ChatMode, ChatNote, ChatNow, ChatPerson, ChatPicture, ChatTool, MOST_OUTPUT,
+    MOST_QUESTIONS, MOST_TARGET, MOST_TEXT, PlanChoice, ToolDetail, ToolKind, ToolState, TurnEnd,
     agent::{
         Agent, Items, Places, Route, answer, answers_all, ask_name, failed_note, for_person,
         is_name, list, mcp, mcp_text, native_command, number, parts, pictured, question, reasoning,
-        refusal_words, slash, sources, text, visible_content, words, writing,
+        refusal_words, said_in, slash, sources, tasks, text, visible_content, words, writing,
     },
     asks::{Ask, Fields, Filled, Reply},
     calls::{Calls, outcome},
@@ -210,25 +209,18 @@ impl Codex {
     pub(super) const NAME: &'static str = "codex";
 
     fn hello(&mut self, chat: &mut Chat) {
-        chat.queue.lose();
-        chat.reset();
-        chat.linked = true;
         *self = Self {
             loading_modes: true,
             previous_thread: self.thread.take().or_else(|| self.previous_thread.take()),
             ..Self::default()
         };
-        chat.change_facts(|facts| {
-            *facts = ChatFacts {
-                agent: Some(Self::NAME.to_owned()),
-                // Codex usually still has the same thread open. Another one brings its own key.
-                draft_key: self
-                    .previous_thread
-                    .as_deref()
-                    .and_then(|id| super::draft_key(Self::NAME, id)),
-                ..ChatFacts::default()
-            };
-        });
+        // Codex usually still has the same thread open. Another one brings its own key.
+        let facts = ChatFacts {
+            agent: Some(Self::NAME.to_owned()),
+            draft_key: super::draft_key(Self::NAME, self.previous_thread.as_deref()),
+            ..ChatFacts::default()
+        };
+        chat.greeted(true, facts);
         let mut model = native_command("model");
         model.opens = Some(ChatControl::Model);
         let mut review = native_command("review");
@@ -578,16 +570,7 @@ impl Codex {
                 }
                 self.offer_plan(chat, turn);
             }
-            "turn/plan/updated" if current => {
-                chat.set_tasks(list(params, "plan").map(|step| ChatTask {
-                    text: text(step, "step").to_owned(),
-                    state: match text(step, "status") {
-                        "completed" => TaskState::Done,
-                        "inProgress" => TaskState::Working,
-                        _ => TaskState::Pending,
-                    },
-                }))
-            }
+            "turn/plan/updated" if current => chat.tasks = tasks(list(params, "plan"), "step"),
             "item/started" | "item/completed"
                 if text(&params["item"], "type") == "enteredReviewMode" =>
             {
@@ -913,17 +896,10 @@ impl Codex {
     }
 
     fn said_by_person(&mut self, chat: &mut Chat, item: &Value, at: u64) -> Option<String> {
-        let said = parts(item, "content", "text")
-            .map(|part| text(part, "text"))
-            .collect::<Vec<_>>()
-            .join("\n");
+        let said = said_in(item, "content");
         let pictures = list(item, "content")
             .filter_map(|part| match text(part, "type") {
-                "localImage" => Some(
-                    pictures::of(part)
-                        .filter(|kept| !kept.name.is_empty())
-                        .unwrap_or_else(|| pictures::named(text(part, "path"))),
-                ),
+                "localImage" => Some(pictures::sent(part)),
                 "image" => Some(pictures::of(part).unwrap_or_default()),
                 _ => None,
             })
@@ -979,13 +955,8 @@ impl Codex {
             let error = turn.pointer("/error/message").and_then(Value::as_str);
             chat.push(at, failed_note("", error.unwrap_or_default()));
         }
-        chat.push(
-            at,
-            ChatBody::Turn {
-                end,
-                ms: number(turn, "durationMs"),
-            },
-        );
+        let ms = number(turn, "durationMs");
+        chat.push(at, ChatBody::Turn { end, ms });
         chat.close_asks(|_| true);
     }
 

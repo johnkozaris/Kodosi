@@ -170,6 +170,17 @@ pub(super) fn of(value: &Value) -> Option<ChatPicture> {
     })
 }
 
+/// The pictures of these parts. One that was not kept has no name.
+pub(super) fn all<'a>(parts: impl Iterator<Item = &'a Value>) -> Vec<ChatPicture> {
+    parts.map(|part| of(part).unwrap_or_default()).collect()
+}
+
+/// The picture of a file that a person sent. Its name shows it when it was not kept.
+pub(super) fn sent(part: &Value) -> ChatPicture {
+    let kept = of(part).filter(|kept| !kept.name.is_empty());
+    kept.unwrap_or_else(|| named(part["path"].as_str().unwrap_or_default()))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

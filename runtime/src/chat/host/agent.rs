@@ -3,9 +3,9 @@ use std::collections::{HashMap, HashSet};
 use serde_json::Value;
 
 use super::{
-    ChatAnswer, ChatBody, ChatCommand, ChatFacts, ChatNote, ChatOption, ChatPerson, ChatPicture,
-    ChatQuestion, ChatSource, MOST_CALLS, MOST_OPTIONS, MOST_OUTPUT, MOST_TARGET, MOST_TEXT,
-    ToolDetail,
+    ChatAnswer, ChatBody, ChatCommand, ChatControl, ChatFacts, ChatNote, ChatOption, ChatPerson,
+    ChatPicture, ChatQuestion, ChatSource, ChatTask, MOST_CALLS, MOST_OPTIONS, MOST_OUTPUT,
+    MOST_TARGET, MOST_TASKS, MOST_TEXT, TaskState, ToolDetail,
     antigravity::Antigravity,
     claude::Claude,
     codex::Codex,
@@ -152,6 +152,25 @@ pub(super) fn parts<'a>(
     list(value, key).filter(move |part| text(part, "type") == kind)
 }
 
+/// What the texts among these parts say.
+pub(super) fn said_in(value: &Value, key: &str) -> String {
+    let said = parts(value, key, "text").map(|part| text(part, "text"));
+    said.collect::<Vec<_>>().join("\n")
+}
+
+/// The steps of a plan.
+pub(super) fn tasks<'a>(steps: impl Iterator<Item = &'a Value>, key: &str) -> Vec<ChatTask> {
+    let steps = steps.take(MOST_TASKS).map(|step| ChatTask {
+        text: start_of(text(step, key), MOST_TARGET).to_owned(),
+        state: match text(step, "status") {
+            "completed" | "done" => TaskState::Done,
+            "inProgress" | "in_progress" => TaskState::Working,
+            _ => TaskState::Pending,
+        },
+    });
+    steps.collect()
+}
+
 pub(super) fn person(said: &str, by: Option<ChatPerson>) -> ChatBody {
     pictured(said, by, Vec::new())
 }
@@ -205,6 +224,22 @@ pub(super) fn native_command(name: &str) -> ChatCommand {
         opens: None,
         terminal: false,
     }
+}
+
+/// A command that the agent offers.
+pub(super) fn offered(command: &Value) -> Option<ChatCommand> {
+    let name = words(command, "name")?;
+    Some(ChatCommand {
+        opens: match name.as_str() {
+            "model" | "effort" => Some(ChatControl::Model),
+            "usage" | "context" => Some(ChatControl::Usage),
+            _ => None,
+        },
+        description: start_of(text(command, "description"), MOST_TARGET).to_owned(),
+        origin: words(command, "origin").unwrap_or_default(),
+        hint: words(command, "hint").unwrap_or_default(),
+        ..native_command(&name)
+    })
 }
 
 pub(super) fn sources<'a>(entries: impl Iterator<Item = &'a Value>) -> Vec<ChatSource> {

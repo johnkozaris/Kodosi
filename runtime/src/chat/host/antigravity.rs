@@ -1,3 +1,4 @@
+mod settings;
 mod tools;
 
 use std::{collections::HashSet, sync::Arc};
@@ -7,11 +8,11 @@ use serde_json::{Value, json};
 
 use super::{
     AskAlways, AskBody, ChatAnswer, ChatBody, ChatCommand, ChatContext, ChatControl, ChatFacts,
-    ChatGiven, ChatMode, ChatNote, ChatNow, ChatPicture, ChatTask, ChatTool, MOST_OPTIONS,
-    MOST_OUTPUT, MOST_TARGET, MOST_TEXT, TaskState, ToolDetail, ToolKind, ToolState, TurnEnd,
+    ChatGiven, ChatMode, ChatNote, ChatNow, ChatPicture, ChatTool, MOST_OPTIONS, MOST_OUTPUT,
+    MOST_TARGET, MOST_TEXT, ToolDetail, ToolKind, ToolState, TurnEnd,
     agent::{
-        Agent, Items, Places, Route, answer, ask_name, failed_note, for_person, list,
-        native_command, number, parts, pictured, reasoning, slash, text, visible_content, words,
+        Agent, Items, Places, Route, answer, failed_note, for_person, list, native_command, number,
+        offered, parts, pictured, reasoning, slash, tasks, text, visible_content, words,
     },
     asks::{Ask, Reply},
     calls::{Calls, outcome},
@@ -26,12 +27,12 @@ use crate::{
     terminal::{Picture, TerminalFace},
     text::Text,
 };
+use settings::{changes, invalid_choice};
 use tools::{ASK_QUESTION, command_line, content_text, described, news, pictures_of};
 
 const SIGNED_OUT: i64 = -32000;
 pub(super) const SIGN_IN: &str = "kodosi/signIn";
 pub(super) const FORM: &str = "elicitation/create";
-const SET_OPTION: &str = "session/set_config_option";
 const MOST_SHOWN: usize = 1024;
 
 #[derive(Default)]
@@ -86,13 +87,7 @@ impl Antigravity {
 
     fn hello(&mut self, chat: &mut Chat, event: &Value, at: u64) {
         let resume = words(&event["start"], "resume");
-        chat.queue.lose();
-        if resume.is_none() || resume != self.conversation {
-            chat.return_messages();
-        }
-        chat.reset();
-        chat.linked = true;
-        chat.set_commands([]);
+        let same = resume.is_some() && resume == self.conversation;
         let started = &event["started"];
         let capabilities = &started["agentCapabilities"];
         *self = Self {
@@ -109,17 +104,14 @@ impl Antigravity {
             starting: true,
             ..Self::default()
         };
-        let folder = Some(self.folder.clone()).filter(|folder| !folder.is_empty());
-        chat.change_facts(|facts| {
-            *facts = ChatFacts {
-                agent: Some(Self::NAME.to_owned()),
-                draft_key: resume
-                    .as_deref()
-                    .and_then(|id| super::draft_key(Self::NAME, id)),
-                folder,
-                ..ChatFacts::default()
-            };
-        });
+        let facts = ChatFacts {
+            agent: Some(Self::NAME.to_owned()),
+            draft_key: super::draft_key(Self::NAME, resume.as_deref()),
+            folder: Some(self.folder.clone()).filter(|folder| !folder.is_empty()),
+            ..ChatFacts::default()
+        };
+        chat.greeted(same, facts);
+        chat.set_commands([]);
         if !can_reopen(event) {
             self.fail_restore(chat, at, "");
         } else if let Some(conversation) = resume {
@@ -159,10 +151,8 @@ impl Antigravity {
 
     /// The conversation is there. It starts once it works as the person chose.
     fn opened(&mut self, chat: &mut Chat, result: &Value) {
-        chat.change_facts(|facts| {
-            let conversation = self.conversation.as_deref();
-            facts.draft_key = conversation.and_then(|id| super::draft_key(Self::NAME, id));
-        });
+        let key = super::draft_key(Self::NAME, self.conversation.as_deref());
+        chat.change_facts(|facts| facts.draft_key = key);
         self.finish_writing(chat);
         self.took(chat, result);
         self.starting = self.choose(result);
@@ -198,204 +188,10 @@ impl Antigravity {
         chat.push(at, failed_note(&error, reason));
     }
 
-    fn choose(&mut self, result: &Value) -> bool {
-        let Some(conversation) = self.conversation.clone() else {
-            return false;
-        };
-        if let Some(mode) = self.start["mode"].as_str() {
-            let mode = if mode.is_empty() { "default" } else { mode };
-            if result.pointer("/modes/currentModeId") != Some(&json!(mode))
-                && self.modes.iter().any(|offered| offered == mode)
-            {
-                let params = json!({"sessionId": conversation, "modeId": mode});
-                self.adjust("session/set_mode", params);
-            }
-        }
-        if let (Some(model), Some(option)) = (words(&self.start, "model"), self.model_option())
-            && text(option, "currentValue") != model
-            && (offers(option, &model) || self.models.contains(&model))
-        {
-            let params = option_params(&conversation, option, &model);
-            self.calls
-                .ask(SET_OPTION, params, |agent, chat, at, chosen| {
-                    agent.starting = false;
-                    match chosen {
-                        Ok(chosen) => {
-                            agent.took(chat, chosen);
-                            agent.choose_effort();
-                        }
-                        Err(error) => failed(chat, error, at),
-                    }
-                });
-            return true;
-        }
-        self.choose_effort();
-        false
-    }
-
-    fn choose_effort(&mut self) {
-        if let (Some(conversation), Some(effort), Some(option)) = (
-            self.conversation.as_deref(),
-            words(&self.start, "effort"),
-            self.effort_option(),
-        ) && text(option, "currentValue") != effort
-            && offers(option, &effort)
-        {
-            let params = option_params(conversation, option, &effort);
-            self.adjust(SET_OPTION, params);
-        }
-    }
-
-    /// Changes how the agent works, and shows what came of it.
-    fn adjust(&mut self, method: &str, params: Value) {
-        self.calls
-            .ask(method, params, |agent, chat, at, set| match set {
-                Ok(set) => agent.took(chat, set),
-                Err(error) => failed(chat, error, at),
-            });
-    }
-
-    fn model_option(&self) -> Option<&Value> {
-        self.options
-            .iter()
-            .find(|option| text(option, "id") == "model" || text(option, "category") == "model")
-    }
-
-    fn effort_option(&self) -> Option<&Value> {
-        self.options
-            .iter()
-            .find(|option| text(option, "category") == "thought_level")
-    }
-
-    fn option(&self, command: &str) -> Option<&Value> {
-        match command {
-            "model" => self.model_option(),
-            "effort" => self.effort_option(),
-            "mode" if !self.offers.unrestricted => self
-                .options
-                .iter()
-                .find(|option| text(option, "category") == "mode"),
-            _ => None,
-        }
-    }
-
-    fn publish_commands(&self, chat: &mut Chat) {
-        let controls = ["model", "effort", "mode"].into_iter().filter_map(|name| {
-            let values = if let Some(option) = self.option(name) {
-                choices(option)
-                    .filter_map(|entry| words(entry, "value"))
-                    .take(super::MOST_CHOICES)
-                    .collect::<Vec<_>>()
-            } else if name == "mode" && !self.offers.unrestricted {
-                self.modes.clone()
-            } else {
-                return None;
-            };
-            if values.is_empty() {
-                return None;
-            }
-            let mut command = native_command(name);
-            command.opens = (name != "mode").then_some(ChatControl::Model);
-            command.hint = start_of(&values.join(" | "), MOST_TARGET).to_owned();
-            Some(command)
-        });
-        chat.set_commands(self.advertised.iter().cloned().chain(controls));
-    }
-
-    /// The call that runs this command, if it is one that Kodosi offers for the agent.
-    fn configuration(&self, line: &str, literal: bool) -> Result<Option<Change>, Text> {
-        let Some((name, value)) = slash(line) else {
-            return Ok(None);
-        };
-        if literal {
-            return Err(text!(
-                "This agent can't send a slash command as plain text."
-            ));
-        }
-        if !matches!(name, "model" | "mode" | "effort")
-            || self.advertised.iter().any(|command| command.name == name)
-        {
-            return Ok(None);
-        }
-        let session = self.conversation.as_deref().ok_or_else(invalid_choice)?;
-        if let Some(option) = self.option(name) {
-            if offers(option, value) {
-                return Ok(Some((SET_OPTION, option_params(session, option, value))));
-            }
-        } else if name == "mode"
-            && !self.offers.unrestricted
-            && self.modes.iter().any(|mode| mode == value)
-        {
-            let params = json!({"sessionId": session, "modeId": value});
-            return Ok(Some(("session/set_mode", params)));
-        }
-        Err(invalid_choice())
-    }
-
-    fn took(&mut self, chat: &mut Chat, result: &Value) {
-        if let Some(modes) = result.pointer("/modes/availableModes") {
-            self.modes = list_of(modes, "id");
-        }
-        if let Some(models) = result.pointer("/models/availableModels") {
-            self.models = list_of(models, "modelId");
-        }
-        if let Some(options) = result["configOptions"].as_array() {
-            self.options.clone_from(options);
-            self.show_options(chat);
-            if let Some(option) = self.option("mode") {
-                self.show_mode(chat, text(option, "currentValue"));
-            }
-        }
-        if let Some(mode) = result
-            .pointer("/modes/currentModeId")
-            .and_then(Value::as_str)
-        {
-            self.show_mode(chat, mode);
-        }
-        self.publish_commands(chat);
-    }
-
-    fn show_options(&self, chat: &mut Chat) {
-        let model = self.model_option();
-        let effort = self.effort_option();
-        let limits = self
-            .plan
-            .as_ref()
-            .zip(model)
-            .and_then(|(plan, option)| {
-                let current = text(option, "currentValue");
-                let choice = choices(option).find(|choice| text(choice, "value") == current)?;
-                let name = choice.get("name")?.as_str()?;
-                Some(plan.for_model(name, crate::identity::now_ms()))
-            })
-            .unwrap_or_default();
-        chat.change_facts(|facts| {
-            if let Some(model) = model.and_then(|option| words(option, "currentValue")) {
-                facts.model = Some(model);
-            }
-            if let Some(effort) = effort.and_then(|option| words(option, "currentValue")) {
-                facts.effort = Some(effort);
-            }
-            facts.limits = limits;
-        });
-    }
-
     fn clear_plan(&mut self, chat: &mut Chat) {
         if self.plan.take().is_some() {
             chat.change_facts(|facts| facts.limits.clear());
         }
-    }
-
-    fn show_mode(&self, chat: &mut Chat, mode: &str) {
-        let mode = match mode {
-            _ if self.offers.unrestricted => Some(ChatMode::Unrestricted),
-            "default" => Some(ChatMode::Ask),
-            "accept-edits" => Some(ChatMode::Edits),
-            "plan" => Some(ChatMode::Plan),
-            "auto" => Some(ChatMode::Auto),
-            _ => None,
-        };
-        chat.change_facts(|facts| facts.mode = mode.or(facts.mode));
     }
 
     /// The agent has something to say about the message that it got last, so it read it.
@@ -464,31 +260,20 @@ impl Antigravity {
             "agent_message_chunk" => self.write(chat, update, at, false),
             "agent_thought_chunk" => self.write(chat, update, at, true),
             "tool_call" | "tool_call_update" => self.tool(chat, update, at),
-            "plan" => chat.set_tasks(list(update, "entries").map(|entry| ChatTask {
-                text: text(entry, "content").to_owned(),
-                state: match text(entry, "status") {
-                    "completed" => TaskState::Done,
-                    "in_progress" => TaskState::Working,
-                    _ => TaskState::Pending,
-                },
-            })),
+            "plan" => chat.tasks = tasks(list(update, "entries"), "content"),
             "current_mode_update" => self.show_mode(chat, text(update, "currentModeId")),
             "config_option_update" => self.took(chat, update),
             "available_commands_update" => {
-                self.advertised =
-                    ChatCommand::catalog(list(update, "availableCommands").filter_map(|command| {
-                        Some(ChatCommand {
-                            name: words(command, "name")?,
-                            description: start_of(text(command, "description"), MOST_TARGET)
-                                .to_owned(),
-                            origin: words(command, "origin")
-                                .or_else(|| words(command, "source"))
-                                .unwrap_or_default(),
-                            hint: words(&command["input"], "hint").unwrap_or_default(),
-                            opens: None,
-                            terminal: false,
-                        })
-                    }));
+                let commands = list(update, "availableCommands").filter_map(|command| {
+                    let origin = words(command, "origin").or_else(|| words(command, "source"));
+                    Some(ChatCommand {
+                        origin: origin.unwrap_or_default(),
+                        hint: words(&command["input"], "hint").unwrap_or_default(),
+                        opens: None,
+                        ..offered(command)?
+                    })
+                });
+                self.advertised = ChatCommand::catalog(commands);
                 self.publish_commands(chat);
             }
             "usage_update" => {
@@ -575,18 +360,12 @@ impl Antigravity {
         if self.shown.len() >= MOST_SHOWN {
             self.shown.clear();
         }
-        let pictures = pictures
+        let new = pictures
             .into_iter()
-            .filter(|picture| picture.name.is_empty() || self.shown.insert(picture.name.clone()))
-            .collect::<Vec<_>>();
+            .filter(|picture| picture.name.is_empty() || self.shown.insert(picture.name.clone()));
+        let (pictures, text) = (new.collect::<Vec<_>>(), String::new());
         if !pictures.is_empty() {
-            chat.push(
-                at,
-                ChatBody::Pictures {
-                    pictures,
-                    text: String::new(),
-                },
-            );
+            chat.push(at, ChatBody::Pictures { pictures, text });
         }
     }
 
@@ -636,11 +415,7 @@ impl Antigravity {
     }
 
     fn request(&mut self, chat: &mut Chat, event: &Value, at: u64) {
-        let Some(ask) = event
-            .get("id")
-            .and_then(ask_name)
-            .filter(|id| chat.asks.has_room(id))
-        else {
+        let Some(ask) = chat.asks.name(&event["id"]) else {
             return;
         };
         let params = &event["p"];
@@ -762,39 +537,9 @@ impl Antigravity {
             }
         };
         chat.finish_open(end == TurnEnd::Done, |_, tool| !tool.in_background());
-        chat.push(
-            at,
-            ChatBody::Turn {
-                end,
-                ms: at.saturating_sub(turn.at),
-            },
-        );
+        let ms = at.saturating_sub(turn.at);
+        chat.push(at, ChatBody::Turn { end, ms });
         chat.close_asks(|_| true);
-    }
-
-    /// Changes a setting as this line says, whatever the agent offers.
-    fn setting(&mut self, line: &str) -> bool {
-        let (Some(conversation), Some((command, value))) =
-            (self.conversation.as_deref(), changes(line))
-        else {
-            return false;
-        };
-        let option = match command {
-            "/mode" if self.offers.unrestricted => return false,
-            "/mode" => {
-                let params = json!({"sessionId": conversation, "modeId": value});
-                self.adjust("session/set_mode", params);
-                return true;
-            }
-            "/model" => self.model_option(),
-            _ => self.effort_option(),
-        };
-        let Some(option) = option else {
-            return false;
-        };
-        let params = option_params(conversation, option, value);
-        self.adjust(SET_OPTION, params);
-        true
     }
 
     /// Hands the next message over, or runs the command that it is.
@@ -967,17 +712,6 @@ impl Agent for Antigravity {
     }
 }
 
-/// A call that changes how the agent works.
-type Change = (&'static str, Value);
-
-fn option_params(conversation: &str, option: &Value, value: &str) -> Value {
-    json!({"sessionId": conversation, "configId": text(option, "id"), "value": value})
-}
-
-fn invalid_choice() -> Text {
-    text!("Choose one of the values offered by this agent.")
-}
-
 /// Whether the agent can open the conversation again that it was started with, if any.
 pub(super) fn can_reopen(hello: &Value) -> bool {
     text(&hello["start"], "resume").is_empty()
@@ -996,45 +730,6 @@ fn failed(chat: &mut Chat, error: &Value, at: u64) {
     let detail = error.pointer("/data/message").unwrap_or(&error["data"]);
     let note = failed_note(text(error, "message"), detail.as_str().unwrap_or_default());
     chat.push(at, note);
-}
-
-fn list_of(entries: &Value, key: &str) -> Vec<String> {
-    entries
-        .as_array()
-        .into_iter()
-        .flatten()
-        .take(64)
-        .filter_map(|entry| {
-            if key.is_empty() {
-                entry
-                    .as_str()
-                    .map(|text| start_of(text, MOST_TARGET).to_owned())
-            } else {
-                words(entry, key)
-            }
-        })
-        .collect()
-}
-
-fn changes(line: &str) -> Option<(&str, &str)> {
-    let (command, value) = line.trim().split_once(' ')?;
-    let value = value.trim();
-    (matches!(command, "/model" | "/effort" | "/mode") && !value.is_empty())
-        .then_some((command, value))
-}
-
-fn choices(option: &Value) -> impl Iterator<Item = &Value> {
-    list(option, "options").flat_map(|entry| {
-        if entry.get("value").is_some() {
-            std::slice::from_ref(entry)
-        } else {
-            entry["options"].as_array().map_or(&[][..], Vec::as_slice)
-        }
-    })
-}
-
-fn offers(option: &Value, value: &str) -> bool {
-    choices(option).any(|entry| text(entry, "value") == value)
 }
 
 pub(super) fn unanswered(method: &str) -> Value {

@@ -6,14 +6,13 @@ use serde_json::{Value, json};
 use tokio::time::{Duration, Instant};
 
 use super::{
-    AskAlways, AskBody, ChatAnswer, ChatBody, ChatCommand, ChatContext, ChatControl, ChatFacts,
-    ChatGiven, ChatMode, ChatNote, ChatNow, ChatPicture, ChatQuestion, ChatSetting,
-    ChatSettingKind, ChatStep, ChatTool, MOST_CALLS, MOST_CHOICES, MOST_DIALOGUE, MOST_OUTPUT,
-    MOST_QUESTIONS, MOST_QUEUED, MOST_TARGET, MOST_TEXT, PlanChoice, ToolDetail, ToolKind,
-    ToolState, TurnEnd,
+    AskAlways, AskBody, ChatAnswer, ChatBody, ChatContext, ChatControl, ChatFacts, ChatGiven,
+    ChatMode, ChatNote, ChatNow, ChatPicture, ChatQuestion, ChatSetting, ChatSettingKind, ChatTool,
+    MOST_CALLS, MOST_CHOICES, MOST_DIALOGUE, MOST_OUTPUT, MOST_QUESTIONS, MOST_QUEUED, MOST_TARGET,
+    MOST_TEXT, PlanChoice, ToolDetail, ToolKind, ToolState, TurnEnd,
     agent::{
-        Agent, Places, answer, answers_all, failed_note, list, mcp, mcp_text, number, parts,
-        person, pictured, question, reasoning, sources, text, words,
+        Agent, Items, Places, answer, answers_all, failed_note, list, mcp, mcp_text, number,
+        offered, parts, person, pictured, question, reasoning, said_in, sources, text, words,
     },
     asks::{Ask, Fields, Filled, Reply},
     diff,
@@ -31,7 +30,6 @@ const REFUSED_WITH_WORDS: &str = "The user doesn't want to proceed with this too
     tell you how to proceed, the user said:\n";
 const MOST_ROWS: usize = 4096;
 const NO_CONTENT: &str = "(no content)";
-const MOST_SAID: usize = 400;
 const PROMPT_RECEIPT_LIMIT: Duration = Duration::from_mins(1);
 const STOPPED: [&str; 2] = [
     "the prompt was removed from the queue before it ran",
@@ -40,7 +38,8 @@ const STOPPED: [&str; 2] = [
 
 #[derive(Default)]
 pub(super) struct Claude {
-    calls: HashMap<String, Call>,
+    /// The steps that show the calls. A call without a step is not for a person.
+    calls: Items,
     helpers: HashMap<String, Helper>,
     rows: Rows,
     writing: VecDeque<Writing>,
@@ -145,11 +144,6 @@ impl Ways {
     }
 }
 
-struct Call {
-    item: Option<String>,
-    helper: Option<String>,
-}
-
 #[derive(Default)]
 struct Helper {
     call: Option<String>,
@@ -210,11 +204,16 @@ impl Rows {
 impl Claude {
     pub(super) const NAME: &'static str = "claude";
 
-    fn item_of(&self, call: &str) -> Option<String> {
-        self.calls.get(call)?.item.clone()
+    fn item_of(&self, call: &str) -> Option<&String> {
+        self.calls.get(call).filter(|item| !item.is_empty())
     }
 
     fn helper(&mut self, id: &str) -> &mut Helper {
+        if self.helpers.len() >= MOST_CALLS {
+            let shown = |call: &String| self.calls.knows(call);
+            self.helpers
+                .retain(|_, helper| helper.working || helper.call.as_ref().is_some_and(shown));
+        }
         self.helpers.entry(id.to_owned()).or_default()
     }
 
@@ -222,38 +221,6 @@ impl Claude {
         let name = text(event, "mode");
         self.ways.saw(name, text(event, "from"));
         chat.change_facts(|facts| facts.mode = mode(name).or(facts.mode));
-    }
-
-    fn forget(&mut self, chat: &Chat) {
-        if self.calls.len() <= MOST_CALLS {
-            return;
-        }
-        let shown = chat
-            .items()
-            .iter()
-            .map(|item| item.id.as_str())
-            .collect::<HashSet<_>>();
-        let helpers = &self.helpers;
-        self.calls.retain(|_, call| {
-            let of_item = call
-                .item
-                .as_deref()
-                .is_some_and(|item| shown.contains(item));
-            let of_helper = call
-                .helper
-                .as_ref()
-                .and_then(|helper| helpers.get(helper))
-                .is_some_and(|helper| helper.working);
-            of_item || of_helper
-        });
-        let calls = &self.calls;
-        self.helpers.retain(|_, helper| {
-            helper.working
-                || helper
-                    .call
-                    .as_ref()
-                    .is_some_and(|call| calls.contains_key(call))
-        });
     }
 
     fn hello(&mut self, chat: &mut Chat, event: &Value) {
@@ -282,7 +249,7 @@ impl Claude {
         self.switched(chat, event);
         chat.change_facts(|facts| {
             facts.agent = Some(Self::NAME.to_owned());
-            facts.draft_key = super::draft_key(Self::NAME, conversation);
+            facts.draft_key = super::draft_key(Self::NAME, Some(conversation));
             facts.folder = words(event, "cwd").or_else(|| facts.folder.take());
         });
         if let Some(usage) = event.get("usage") {
@@ -293,18 +260,13 @@ impl Claude {
     }
 
     fn publish_commands(&self, chat: &mut Chat, event: &Value) {
-        let offers_settings = self.changing.is_some();
         chat.set_commands(list(event, "commands").filter_map(|command| {
-            let name = words(command, "name")?;
-            let opens = opens(&name, offers_settings);
-            Some(ChatCommand {
-                terminal: opens.is_none() && shows_view(&name),
-                opens,
-                description: start_of(text(command, "description"), MOST_TARGET).to_owned(),
-                origin: words(command, "origin").unwrap_or_default(),
-                hint: words(command, "hint").unwrap_or_default(),
-                name,
-            })
+            let mut command = offered(command)?;
+            if self.changing.is_some() && matches!(&*command.name, "config" | "settings") {
+                command.opens = Some(ChatControl::Settings);
+            }
+            command.terminal = command.opens.is_none() && shows_view(&command.name);
+            Some(command)
         }));
     }
 
@@ -350,7 +312,7 @@ impl Claude {
                 let mut tool = described(name, input, &Places::of(chat));
                 let pending = text(used, "pending");
                 if !pending.is_empty() {
-                    self.add_tool(chat, pending, tool, 0);
+                    self.calls.show(chat, pending, 0, tool);
                     continue;
                 }
                 if used["isError"] == true {
@@ -364,9 +326,7 @@ impl Claude {
                     tool.state = ToolState::Done;
                     finish(&mut tool, text(used, "text"));
                 }
-                tool.pictures = list(used, "pictures")
-                    .map(|part| pictures::of(part).unwrap_or_default())
-                    .collect();
+                tool.pictures = pictures::all(list(used, "pictures"));
                 let id = chat.push(0, tool);
                 if name == "WebSearch" {
                     chat.set_sources(&id, 0, sources(list(used, "sources")));
@@ -415,9 +375,7 @@ impl Claude {
             "\n",
             MOST_TEXT,
         );
-        let pictures = parts(event, "content", "image")
-            .map(|block| pictures::of(block).unwrap_or_default())
-            .collect::<Vec<_>>();
+        let pictures = pictures::all(parts(event, "content", "image"));
         if !words.is_empty() || !pictures.is_empty() {
             let handed = if from_chat {
                 self.take_prompt(&words)
@@ -481,17 +439,10 @@ impl Claude {
         if !self.rows.is_new(text(event, "uuid")) {
             return;
         }
-        let words = parts(event, "content", "text")
-            .map(|block| text(block, "text").trim())
-            .collect::<Vec<_>>()
-            .join("\n");
-        if !words.is_empty() {
-            chat.push(
-                at,
-                ChatNote::Recap {
-                    text: start_of(&words, MOST_OUTPUT).to_owned(),
-                },
-            );
+        let words = said_in(event, "content");
+        let text = start_of(words.trim(), MOST_OUTPUT).to_owned();
+        if !text.is_empty() {
+            chat.push(at, ChatNote::Recap { text });
         }
     }
 
@@ -621,7 +572,7 @@ impl Claude {
         self.end_writing(chat);
         for tool in list(event, "serverTools").take(100) {
             let (id, name) = (text(tool, "id"), text(tool, "name"));
-            if id.is_empty() || name.is_empty() || self.calls.contains_key(id) {
+            if id.is_empty() || name.is_empty() || self.calls.knows(id) {
                 continue;
             }
             let state = if tool["finished"] == true {
@@ -629,7 +580,8 @@ impl Claude {
             } else {
                 ToolState::Stopped
             };
-            self.add_tool(chat, id, ChatTool::new(name, kind(name), state), at);
+            self.calls
+                .show(chat, id, at, ChatTool::new(name, kind(name), state));
         }
     }
 
@@ -640,7 +592,7 @@ impl Claude {
         }
         self.end_writing(chat);
         let tool = described(name, &Value::Null, &Places::of(chat));
-        let item = self.add_tool(chat, id, tool, at);
+        let item = self.calls.show(chat, id, at, tool);
         self.now = Some(ChatNow::Tool { item });
     }
 
@@ -649,84 +601,41 @@ impl Claude {
         let input = &block["input"];
         let known = self.item_of(id);
         if is_hidden(name, input) {
-            self.forget(chat);
             if let Some(item) = known {
-                chat.remove(&item);
+                chat.remove(item);
             }
-            self.calls.insert(
-                id.to_owned(),
-                Call {
-                    item: None,
-                    helper: None,
-                },
-            );
+            self.calls.remember(chat, id, String::new());
             return;
         }
         let tool = described(name, input, &Places::of(chat));
         if let Some(item) = known {
-            let state = chat.tool(&item).map_or(tool.state, |tool| tool.state);
-            chat.put(&item, ChatTool { state, ..tool });
-            return;
+            let state = chat.tool(item).map_or(tool.state, |tool| tool.state);
+            chat.put(item, ChatTool { state, ..tool });
+        } else {
+            self.calls.show(chat, id, at, tool);
         }
-        self.add_tool(chat, id, tool, at);
     }
 
-    fn add_tool(&mut self, chat: &mut Chat, id: &str, tool: ChatTool, at: u64) -> String {
-        self.forget(chat);
-        let item = chat.push(at, tool);
-        self.calls.insert(
-            id.to_owned(),
-            Call {
-                item: Some(item.clone()),
-                helper: None,
-            },
-        );
-        item
+    /// The step that shows this helper.
+    fn row_of(&self, helper: &str) -> Option<&String> {
+        self.item_of(self.helpers.get(helper)?.call.as_ref()?)
     }
 
-    fn step(&mut self, chat: &mut Chat, helper: &str, block: &Value) {
-        self.forget(chat);
-        self.calls.insert(
-            text(block, "id").to_owned(),
-            Call {
-                item: None,
-                helper: Some(helper.to_owned()),
-            },
-        );
+    fn step(&self, chat: &mut Chat, helper: &str, block: &Value) {
+        let Some(row) = self.row_of(helper) else {
+            return;
+        };
         let step = described(text(block, "name"), &block["input"], &Places::of(chat));
-        self.change_helper(chat, helper, |steps, doing, _| {
+        chat.change_helper(row, |steps, doing, _| {
             *steps = steps.saturating_add(1);
-            *doing = Some(ChatStep {
-                kind: step.kind,
-                target: step.target,
-            });
+            *doing = Some(step.doing());
         });
     }
 
     fn said(&self, chat: &mut Chat, helper: &str, words: &str) {
-        self.change_helper(chat, helper, |_, _, said| {
-            start_of(words, MOST_SAID).clone_into(said);
-        });
-    }
-
-    fn change_helper(
-        &self,
-        chat: &mut Chat,
-        helper: &str,
-        change: impl FnOnce(&mut u32, &mut Option<ChatStep>, &mut String),
-    ) {
-        let call = self
-            .helpers
-            .get(helper)
-            .and_then(|helper| helper.call.as_ref());
-        if let Some(item) = call.and_then(|call| self.item_of(call)) {
-            chat.change_tool(&item, |tool| {
-                if let Some(ToolDetail::Agent {
-                    steps, doing, said, ..
-                }) = &mut tool.detail
-                {
-                    change(steps, doing, said);
-                }
+        if let Some(row) = self.row_of(helper) {
+            chat.change_helper(row, |_, _, said| {
+                start_of(words, MOST_TARGET).clone_into(said);
             });
         }
     }
@@ -742,7 +651,7 @@ impl Claude {
         helper.task.clone_from(&task);
         helper.working = true;
         if let Some(item) = self.item_of(call) {
-            chat.change_tool(&item, |tool| {
+            chat.change_tool(item, |tool| {
                 tool.state = ToolState::Running;
                 if tool.target.is_empty() {
                     tool.target = task;
@@ -752,19 +661,14 @@ impl Claude {
     }
 
     fn end_helper(&mut self, chat: &mut Chat, id: &str, reason: &str) {
-        let helper = self.helper(id);
-        helper.working = false;
-        let call = helper.call.clone();
-        if let Some(item) = call.and_then(|call| self.item_of(&call)) {
-            chat.change_tool(&item, |tool| {
-                if tool.state.is_open() {
-                    tool.state = match reason {
-                        "aborted" => ToolState::Stopped,
-                        "error" | "refusal" => ToolState::Failed,
-                        _ => ToolState::Done,
-                    };
-                }
-            });
+        self.helper(id).working = false;
+        if let Some(row) = self.row_of(id) {
+            let state = match reason {
+                "aborted" => ToolState::Stopped,
+                "error" | "refusal" => ToolState::Failed,
+                _ => ToolState::Done,
+            };
+            chat.go_on(row, state);
         }
     }
 
@@ -781,16 +685,11 @@ impl Claude {
             return;
         };
         let failed = block["is_error"] == true;
-        let output = parts(block, "content", "text")
-            .map(|part| text(part, "text"))
-            .collect::<Vec<_>>()
-            .join("\n");
-        let got = parts(block, "content", "image")
-            .map(|part| pictures::of(part).unwrap_or_default())
-            .collect::<Vec<_>>();
+        let output = said_in(block, "content");
+        let got = pictures::all(parts(block, "content", "image"));
         let stopped = self.turn.as_ref().is_some_and(|turn| turn.stopped);
         let works = self.works(id);
-        chat.change_tool(&item, |tool| {
+        chat.change_tool(item, |tool| {
             tool.pictures = got;
             if failed {
                 tool.state = match tool.state {
@@ -867,7 +766,8 @@ impl Claude {
                 json!({"behavior": "deny", "message": message})
             }),
             stop: Some(refusal("The person stopped the turn.")),
-            ..Ask::new(id, call, self.item_of(call), body)
+            helper: text(event, "agent").to_owned(),
+            ..Ask::new(id, call, self.item_of(call).cloned(), body)
         });
     }
 
@@ -875,20 +775,14 @@ impl Claude {
         let id = text(event, "id");
         self.saw_mode(chat, event);
         Self::close(chat, id);
-        if let Some(item) = self.item_of(id) {
-            let accepted = text(event, "decision") == "accept";
-            chat.change_tool(&item, |tool| {
-                if tool.state.is_open() {
-                    tool.state = if accepted {
-                        ToolState::Running
-                    } else {
-                        ToolState::Denied
-                    };
-                }
-            });
-            if accepted {
-                self.now = Some(ChatNow::Tool { item });
-            }
+        let Some(item) = self.item_of(id).cloned() else {
+            return;
+        };
+        if text(event, "decision") == "accept" {
+            chat.go_on(&item, ToolState::Running);
+            self.now = Some(ChatNow::Tool { item });
+        } else {
+            chat.go_on(&item, ToolState::Denied);
         }
     }
 
@@ -899,14 +793,11 @@ impl Claude {
         };
         let result = &event["result"];
         let works = self.works(id);
-        if chat
-            .tool(&item)
-            .is_some_and(|tool| tool.name == "WebSearch")
-        {
+        if chat.tool(item).is_some_and(|tool| tool.name == "WebSearch") {
             let at = number(event, "t");
-            chat.set_sources(&item, at, sources(list(event, "sources")));
+            chat.set_sources(item, at, sources(list(event, "sources")));
         }
-        chat.change_tool(&item, |tool| {
+        chat.change_tool(item, |tool| {
             if tool.state.is_open() && !works {
                 tool.state = ToolState::Done;
             }
@@ -946,8 +837,8 @@ impl Claude {
         let stopped = self.turn.take().is_some_and(|turn| turn.stopped);
         self.now = None;
         let works = |item: &str| {
-            let mut calls = self.calls.iter();
-            calls.any(|(id, call)| call.item.as_deref() == Some(item) && self.works(id))
+            let call = self.calls.name_of(item);
+            call.is_some_and(|call| self.works(call))
         };
         let unwritten = chat.those(|item| match &item.body {
             ChatBody::Tool { tool } => {
@@ -966,16 +857,10 @@ impl Claude {
             _ if stopped => TurnEnd::Stopped,
             _ => TurnEnd::Done,
         };
-        chat.push(
-            at,
-            ChatBody::Turn {
-                end,
-                ms: number(event, "ms"),
-            },
-        );
+        let ms = number(event, "ms");
+        chat.push(at, ChatBody::Turn { end, ms });
         chat.close_asks(|ask| {
-            let call = self.calls.get(&ask.call);
-            let helper = call.and_then(|call| self.helpers.get(call.helper.as_ref()?));
+            let helper = self.helpers.get(&ask.helper);
             helper.is_none_or(|helper| !helper.working)
         });
     }
@@ -1060,7 +945,7 @@ impl Claude {
             return;
         }
         if let Some(item) = self.item_of(text(event, "id")) {
-            chat.change_tool(&item, |tool| {
+            chat.change_tool(item, |tool| {
                 tool.state = ToolState::Stopped;
                 if let Some(ToolDetail::Command { background, .. }) = &mut tool.detail {
                     *background = false;
@@ -1083,7 +968,7 @@ impl Agent for Claude {
         let at = number(event, "t");
         let helper = text(event, "agent");
         let kind = text(event, "k");
-        if helper.is_empty() && matches!(kind, "step" | "think" | "text" | "tool") {
+        if matches!(kind, "step" | "think" | "text" | "tool") {
             self.turn.get_or_insert(Turn { stopped: false });
         }
         match kind {
@@ -1096,7 +981,7 @@ impl Agent for Claude {
                 chat.queue.rests = false;
             }
             "turn" => self.helper(helper).working = true,
-            "step" if helper.is_empty() => {
+            "step" => {
                 self.end_writing(chat);
                 self.writing.clear();
                 chat.change_facts(|facts| {
@@ -1104,10 +989,10 @@ impl Agent for Claude {
                     facts.effort = words(event, "effort").or_else(|| facts.effort.take());
                 });
             }
-            "think" if helper.is_empty() => self.write(chat, event, at, true),
-            "text" if helper.is_empty() => self.write(chat, event, at, false),
-            "tool" if helper.is_empty() => self.begin(chat, event, at),
-            "stepEnd" if helper.is_empty() => self.end_step(chat, event, at),
+            "think" => self.write(chat, event, at, true),
+            "text" => self.write(chat, event, at, false),
+            "tool" => self.begin(chat, event, at),
+            "stepEnd" => self.end_step(chat, event, at),
             "turnEnd" if helper.is_empty() => self.end_turn(chat, event, at),
             "turnEnd" => self.end_helper(chat, helper, text(event, "reason")),
             "ask" => self.ask(chat, event),
@@ -1148,13 +1033,9 @@ impl Agent for Claude {
                 }
             }
             "failure" => {
-                chat.push(
-                    at,
-                    ChatNote::Failed {
-                        error: start_of(text(event, "error"), MOST_TARGET).to_owned(),
-                        text: ends_of(text(event, "details"), MOST_OUTPUT),
-                    },
-                );
+                let error = start_of(text(event, "error"), MOST_TARGET).to_owned();
+                let text = ends_of(text(event, "details"), MOST_OUTPUT);
+                chat.push(at, ChatNote::Failed { error, text });
             }
             "stop" => {
                 if let Some(turn) = &mut self.turn {
@@ -1309,15 +1190,6 @@ impl Agent for Claude {
     fn stop(&mut self, chat: &mut Chat) -> Option<Value> {
         let stops = !chat.refuse_asks() && self.turn.is_some();
         stops.then(|| json!({"do": "stop"}))
-    }
-}
-
-fn opens(name: &str, offers_settings: bool) -> Option<ChatControl> {
-    match name {
-        "model" | "effort" => Some(ChatControl::Model),
-        "usage" | "context" => Some(ChatControl::Usage),
-        "config" | "settings" if offers_settings => Some(ChatControl::Settings),
-        _ => None,
     }
 }
 

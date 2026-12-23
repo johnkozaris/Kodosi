@@ -18,18 +18,8 @@ pub(super) fn described(update: &Value) -> ChatTool {
     let name = words(update, "name").unwrap_or_else(|| text(update, "kind").to_owned());
     ChatTool {
         detail: match kind {
-            ToolKind::Command => Some(ToolDetail::Command {
-                command: String::new(),
-                output: String::new(),
-                background: false,
-            }),
-            ToolKind::Agent => Some(ToolDetail::Agent {
-                name: start_of(text(input, "TypeName"), MOST_TARGET).to_owned(),
-                steps: 0,
-                doing: None,
-                said: String::new(),
-                children: Vec::new(),
-            }),
+            ToolKind::Command => Some(ToolDetail::command("")),
+            ToolKind::Agent => Some(ToolDetail::helper(text(input, "TypeName"))),
             _ => None,
         },
         ..ChatTool::new(&name, kind, ToolState::Preparing)

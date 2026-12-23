@@ -5,13 +5,13 @@ use std::collections::{HashMap, VecDeque};
 use serde_json::{Value, json};
 
 use super::{
-    AskAlways, AskBody, ChatAnswer, ChatBody, ChatCommand, ChatContext, ChatControl, ChatCredits,
-    ChatFacts, ChatGiven, ChatMode, ChatNote, ChatNow, ChatPerson, ChatStep, ChatTask, ChatTool,
-    MOST_OUTPUT, MOST_STEPS, MOST_TARGET, MOST_TEXT, PlanChoice, TaskState, ToolDetail, ToolKind,
-    ToolState, TurnEnd,
+    AskAlways, AskBody, ChatAnswer, ChatBody, ChatContext, ChatCredits, ChatFacts, ChatGiven,
+    ChatMode, ChatNote, ChatNow, ChatPerson, ChatTool, MOST_OUTPUT, MOST_STEPS, MOST_TARGET,
+    MOST_TEXT, PlanChoice, ToolDetail, ToolKind, ToolState, TurnEnd,
     agent::{
         Agent, Items, Places, Route, answer, failed_note, is_command, list, mcp, mcp_text,
-        native_command, number, pictured, plan_command, reasoning, sources, text, words, writing,
+        native_command, number, offered, pictured, plan_command, reasoning, sources, tasks, text,
+        words, writing,
     },
     asks::{Ask, Reply},
     diff,
@@ -24,7 +24,6 @@ use tools::{DRAWS, change, described, is_picture, saved_pictures};
 pub(crate) const HISTORY: &str = include_str!("../../../links/copilot-history.mjs");
 pub(crate) const EXTENSION: &str = include_str!("../../../links/copilot.mjs");
 const MOST_HELPERS: usize = 256;
-const MOST_SAID: usize = 400;
 const MOST_REQUESTS: usize = 8;
 const MOST_CHANGES: usize = 16;
 
@@ -85,12 +84,7 @@ impl Copilot {
 
     fn hello(&mut self, chat: &mut Chat, event: &Value) {
         let session = words(event, "session");
-        chat.queue.lose();
-        if session.is_none() || session != self.session {
-            chat.return_messages();
-        }
-        chat.reset();
-        chat.linked = true;
+        let same = session.is_some() && session == self.session;
         *self = Self {
             session,
             planning: text(event, "mode") == "plan",
@@ -98,21 +92,17 @@ impl Copilot {
             tier: words(event, "contextTier"),
             ..Self::default()
         };
-        chat.change_facts(|facts| {
-            *facts = ChatFacts {
-                agent: Some(Self::NAME.to_owned()),
-                draft_key: self
-                    .session
-                    .as_deref()
-                    .and_then(|id| super::draft_key(Self::NAME, id)),
-                model: words(event, "model"),
-                effort: words(event, "effort"),
-                mode: self.mode(),
-                folder: words(event, "cwd"),
-                context: context(&event["context"]),
-                ..ChatFacts::default()
-            };
-        });
+        let facts = ChatFacts {
+            agent: Some(Self::NAME.to_owned()),
+            draft_key: super::draft_key(Self::NAME, self.session.as_deref()),
+            model: words(event, "model"),
+            effort: words(event, "effort"),
+            mode: self.mode(),
+            folder: words(event, "cwd"),
+            context: context(&event["context"]),
+            ..ChatFacts::default()
+        };
+        chat.greeted(same, facts);
         chat.set_commands(["compact", "plan"].map(native_command));
     }
 
@@ -374,9 +364,7 @@ impl Copilot {
         if matches!(now, Some(ChatNow::Tool { item: shown }) if shown == item) {
             *now = None;
         }
-        if chat.tool(item).is_some_and(|tool| tool.state.is_open()) {
-            chat.change_tool(item, |tool| tool.state = state);
-        }
+        chat.go_on(item, state);
     }
 
     fn end_searches(&mut self, chat: &mut Chat) {
@@ -460,41 +448,29 @@ impl Copilot {
                 } else {
                     return;
                 }
-                chat.change_tool(&helper.item, |tool| {
-                    if let Some(ToolDetail::Agent { steps, doing, .. }) = &mut tool.detail {
-                        *steps = steps.saturating_add(u32::from(started));
-                        *doing = helper.calls.last().map(|(_, next)| ChatStep {
-                            kind: next.kind,
-                            target: next.target.clone(),
-                        });
-                    }
+                chat.change_helper(&helper.item, |steps, doing, _| {
+                    *steps = steps.saturating_add(u32::from(started));
+                    *doing = helper.calls.last().map(|(_, next)| next.doing());
                 });
             }
             "assistant.message" => {
                 let content = text(data, "content");
                 if !content.is_empty() {
-                    chat.change_tool(&helper.item, |tool| {
-                        if let Some(ToolDetail::Agent { said, .. }) = &mut tool.detail {
-                            start_of(content, MOST_SAID).clone_into(said);
-                        }
+                    chat.change_helper(&helper.item, |_, _, said| {
+                        start_of(content, MOST_TARGET).clone_into(said);
                     });
                 }
             }
             "subagent.completed" | "subagent.failed" if call.is_empty() || call == helper.call => {
-                chat.change_tool(&helper.item, |tool| {
-                    if tool.state.is_open() {
-                        tool.state = if data["cancelled"] == true {
-                            ToolState::Stopped
-                        } else if kind == "subagent.failed" {
-                            ToolState::Failed
-                        } else {
-                            ToolState::Done
-                        };
-                    }
-                    if let Some(ToolDetail::Agent { doing, .. }) = &mut tool.detail {
-                        *doing = None;
-                    }
-                });
+                let state = if data["cancelled"] == true {
+                    ToolState::Stopped
+                } else if kind == "subagent.failed" {
+                    ToolState::Failed
+                } else {
+                    ToolState::Done
+                };
+                chat.go_on(&helper.item, state);
+                chat.change_helper(&helper.item, |_, doing, _| *doing = None);
                 self.helpers.remove(id);
             }
             _ => {}
@@ -505,11 +481,7 @@ impl Copilot {
         let said = text(data, "content");
         let pictures = list(data, "attachments")
             .filter(|attached| is_picture(attached))
-            .map(|attached| {
-                pictures::of(attached)
-                    .filter(|got| !got.name.is_empty())
-                    .unwrap_or_else(|| pictures::named(text(attached, "path")))
-            })
+            .map(pictures::sent)
             .collect::<Vec<_>>();
         if said.is_empty() && pictures.is_empty() {
             return;
@@ -659,9 +631,7 @@ impl Copilot {
                 if drew {
                     tool.kind = ToolKind::Write;
                     if !prompt.is_empty() {
-                        tool.detail = Some(ToolDetail::Output {
-                            text: prompt.clone(),
-                        });
+                        tool.detail = Some(ToolDetail::output(&prompt));
                     }
                 }
             }
@@ -855,11 +825,7 @@ impl Copilot {
             ToolState::Denied
         };
         if let Some(item) = self.items.get(call) {
-            chat.change_tool(item, |tool| {
-                if tool.state.is_open() {
-                    tool.state = state;
-                }
-            });
+            chat.go_on(item, state);
         }
         chat.close_asks(|ask| ask.is_permission() && ask.call == call);
     }
@@ -912,19 +878,15 @@ impl Copilot {
         if !self.stopping {
             self.retire_handed(chat);
         }
-        chat.push(
-            at,
-            ChatBody::Turn {
-                end: if turn.stopped {
-                    TurnEnd::Stopped
-                } else if turn.failed {
-                    TurnEnd::Failed
-                } else {
-                    TurnEnd::Done
-                },
-                ms: at.saturating_sub(turn.began),
-            },
-        );
+        let end = if turn.stopped {
+            TurnEnd::Stopped
+        } else if turn.failed {
+            TurnEnd::Failed
+        } else {
+            TurnEnd::Done
+        };
+        let ms = at.saturating_sub(turn.began);
+        chat.push(at, ChatBody::Turn { end, ms });
         self.requests.clear();
         chat.close_asks(|ask| helper_call(&self.helpers, &ask.call).is_none());
     }
@@ -1036,33 +998,9 @@ impl Agent for Copilot {
             "ask" if event.get("form").is_some() => self.form(chat, event),
             "ask" if event.get("plan").is_some() => self.plan(chat, event),
             "ask" => self.ask(chat, event),
-            "tasks" => {
-                chat.set_tasks(list(event, "rows").map(|row| ChatTask {
-                    text: text(row, "title").to_owned(),
-                    state: match text(row, "status") {
-                        "done" | "completed" => TaskState::Done,
-                        "in_progress" => TaskState::Working,
-                        _ => TaskState::Pending,
-                    },
-                }));
-            }
+            "tasks" => chat.tasks = tasks(list(event, "rows"), "title"),
             "commands" => {
-                let offered = list(event, "commands").filter_map(|row| {
-                    let name = words(row, "name")?;
-                    let opens = match name.as_str() {
-                        "model" | "effort" => Some(ChatControl::Model),
-                        "usage" | "context" => Some(ChatControl::Usage),
-                        _ => None,
-                    };
-                    Some(ChatCommand {
-                        name,
-                        opens,
-                        description: start_of(text(row, "description"), MOST_TARGET).to_owned(),
-                        origin: words(row, "origin").unwrap_or_default(),
-                        hint: words(row, "hint").unwrap_or_default(),
-                        terminal: false,
-                    })
-                });
+                let offered = list(event, "commands").filter_map(offered);
                 chat.set_commands(offered.chain(["compact", "plan"].map(native_command)));
             }
             "did" => self.did(chat, event),

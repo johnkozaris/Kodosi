@@ -4,8 +4,8 @@ use std::{
 };
 
 use super::{
-    ChatBody, ChatNote, ChatPicture, ChatSnapshot, ChatTool, ToolDetail, ToolKind, ToolState,
-    TurnEnd,
+    ChatBody, ChatNote, ChatPerson, ChatPicture, ChatRelay, ChatSnapshot, ChatTool, ToolDetail,
+    ToolKind, ToolState, TurnEnd,
 };
 
 const MOST: usize = 64 * 1024;
@@ -31,7 +31,7 @@ pub(crate) fn transcript(chat: &ChatSnapshot, folders: &[PathBuf]) -> Option<Str
                 files,
                 ..
             } => {
-                let person = by.as_ref().map_or("User", |by| by.name.as_str());
+                let who = who(by.as_ref(), relay.as_ref());
                 match (relay, handoff) {
                     (Some(relay), _) if relay.count > 1 => paragraph(
                         &mut text,
@@ -40,37 +40,11 @@ pub(crate) fn transcript(chat: &ChatSnapshot, folders: &[PathBuf]) -> Option<Str
                             relay.count, relay.project, relay.person
                         ),
                     ),
-                    (Some(relay), _) if !relay.agent_label.is_empty() => {
-                        let owner = if relay.person.is_empty() {
-                            "your agent".to_owned()
-                        } else {
-                            format!("agent of {}", relay.person)
-                        };
-                        let place = if relay.session.is_empty() {
-                            format!("{} ({owner})", relay.agent_label)
-                        } else {
-                            format!("{} ({}, {owner})", relay.agent_label, relay.session)
-                        };
-                        let who = if relay.project.is_empty() {
-                            place
-                        } else {
-                            format!("{place} in {}", relay.project)
-                        };
-                        paragraph(&mut text, &format!("{who}: {words}"));
-                    }
-                    (Some(relay), _) => {
-                        let who = if relay.project.is_empty() {
-                            relay.person.clone()
-                        } else {
-                            format!("{} in {}", relay.person, relay.project)
-                        };
-                        paragraph(&mut text, &format!("{who}: {words}"));
-                    }
                     (None, Some(handoff)) if words.is_empty() => paragraph(
                         &mut text,
-                        &format!("{person} handed over the work of {}.", handoff.name),
+                        &format!("{who} handed over the work of {}.", handoff.name),
                     ),
-                    _ => paragraph(&mut text, &format!("{person}: {words}")),
+                    _ => paragraph(&mut text, &format!("{who}: {words}")),
                 }
                 pictured(&mut text, pictures, folders, "sent");
                 for file in files {
@@ -157,6 +131,28 @@ pub(crate) fn transcript(chat: &ChatSnapshot, folders: &[PathBuf]) -> Option<Str
     Some(format!(
         "{head}\n\n(… middle of conversation omitted: ~{omitted_kb} KB …)\n\n{tail}"
     ))
+}
+
+fn who(by: Option<&ChatPerson>, relay: Option<&ChatRelay>) -> String {
+    let Some(relay) = relay else {
+        return by.map_or("User", |by| by.name.as_str()).to_owned();
+    };
+    let mut who = relay.person.clone();
+    if !relay.agent_label.is_empty() {
+        let owner = match relay.person.as_str() {
+            "" => "your agent".to_owned(),
+            person => format!("agent of {person}"),
+        };
+        who = match relay.session.as_str() {
+            "" => format!("{} ({owner})", relay.agent_label),
+            session => format!("{} ({session}, {owner})", relay.agent_label),
+        };
+    }
+    if !relay.project.is_empty() {
+        who.push_str(" in ");
+        who.push_str(&relay.project);
+    }
+    who
 }
 
 fn pictured(text: &mut String, shown: &[ChatPicture], folders: &[PathBuf], did: &str) {
