@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.text.input.TextFieldState
-import androidx.compose.material3.adaptive.currentWindowAdaptiveInfoV2
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -24,14 +23,11 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.window.core.layout.WindowSizeClass
 import com.kodosi.mobile.AppModel
 import com.kodosi.mobile.canvas.WindowControls
 import com.kodosi.mobile.runtime.RuntimeJson
@@ -45,6 +41,8 @@ import com.kodosi.mobile.ui.LinkOpener
 import com.kodosi.mobile.ui.LocalLinkOpener
 import com.kodosi.mobile.ui.WhileResumed
 import com.kodosi.mobile.ui.compactIme
+import com.kodosi.mobile.ui.compactWindow
+import com.kodosi.mobile.ui.rememberHideKeyboard
 
 @Composable
 fun SessionChatView(
@@ -77,12 +75,7 @@ fun SessionChatView(
     WhileResumed(chat) { chat.watch() }
     val draft = chat.field(view)
     val haptics = LocalHapticFeedback.current
-    val keyboard = LocalSoftwareKeyboardController.current
-    val focus = LocalFocusManager.current
-    val hideKeyboard: () -> Unit = {
-        focus.clearFocus()
-        keyboard?.hide()
-    }
+    val hideKeyboard = rememberHideKeyboard()
     val target = view.target
     val destination = target?.destination
     var previous by rememberSaveable { mutableStateOf(destination) }
@@ -121,9 +114,7 @@ fun SessionChatView(
     val shownFiles = remember(session.canvas?.items) {
         session.canvas?.items.orEmpty().filter { it.available }.map { it.key }
     }
-    val compact = !currentWindowAdaptiveInfoV2()
-        .windowSizeClass
-        .isWidthAtLeastBreakpoint(WindowSizeClass.WIDTH_DP_MEDIUM_LOWER_BOUND)
+    val compact = compactWindow()
     WhileResumed(chat, destination, compact) {
         chat.submitted.collect { sentTo ->
             if (sentTo == destination && chat.view.value.chat?.destination == sentTo) {

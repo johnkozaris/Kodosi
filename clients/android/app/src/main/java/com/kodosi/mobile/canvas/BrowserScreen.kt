@@ -89,6 +89,7 @@ import com.kodosi.mobile.ui.KodosiType
 import com.kodosi.mobile.ui.MenuKey
 import com.kodosi.mobile.ui.ProgressCaption
 import com.kodosi.mobile.ui.raised
+import com.kodosi.mobile.ui.rememberHideKeyboard
 import com.kodosi.mobile.ui.ring
 import com.kodosi.mobile.ui.well
 import kotlinx.coroutines.delay
@@ -108,6 +109,7 @@ fun BrowserScreen(
     val context = LocalContext.current
     val keyboard = LocalSoftwareKeyboardController.current
     val focus = LocalFocusManager.current
+    val hideKeyboard = rememberHideKeyboard()
     val history by model.preferences.browserHistory.collectAsStateWithLifecycle()
     val notebook by model.notes.notebook.collectAsStateWithLifecycle()
     val feed = remember(session) { model.video.browser(session) }
@@ -224,8 +226,7 @@ fun BrowserScreen(
     val open: (String) -> Unit = {
         if (awake) {
             feed.input(fields("kind" to "open", "address" to it))
-            focus.clearFocus()
-            keyboard?.hide()
+            hideKeyboard()
             view?.requestFocus()
         }
     }
@@ -371,10 +372,7 @@ fun BrowserScreen(
                 }
             }
             if (addressFocused) {
-                ActionIcon(AppSymbol.CLOSE, R.string.cancel, {
-                    focus.clearFocus()
-                    keyboard?.hide()
-                })
+                ActionIcon(AppSymbol.CLOSE, R.string.cancel, hideKeyboard)
             } else {
                 BrowserAdblockKey(
                     enabled = awake,

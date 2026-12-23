@@ -9,7 +9,6 @@ import android.graphics.RectF
 import android.text.InputType
 import android.view.GestureDetector
 import android.view.HapticFeedbackConstants
-import android.view.KeyCharacterMap
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.ViewConfiguration
@@ -27,6 +26,8 @@ import com.kodosi.mobile.R
 import com.kodosi.mobile.runtime.fields
 import com.kodosi.mobile.ui.ActionIcon
 import com.kodosi.mobile.ui.AppSymbol
+import com.kodosi.mobile.ui.TypedKeys
+import com.kodosi.mobile.ui.words
 import kotlin.math.hypot
 
 private const val MOST_PASTED = 1024 * 1024
@@ -124,7 +125,7 @@ internal abstract class StreamInput(context: Context, private val feed: VideoFee
     private var flingAtY = 0f
     private var touchStoppedFling = false
     private val flingStep = Runnable { flingFrame() }
-    private var accent = 0
+    private val typed = TypedKeys()
     private val gestures = GestureDetector(
         context,
         object : GestureDetector.SimpleOnGestureListener() {
@@ -426,7 +427,7 @@ internal abstract class StreamInput(context: Context, private val feed: VideoFee
 
     private fun suspendInput() {
         editor = null
-        accent = 0
+        typed.forget()
         interrupt()
     }
 
@@ -601,17 +602,9 @@ internal abstract class StreamInput(context: Context, private val feed: VideoFee
             key(named.first, named.first, named.second, modifiers)
             return true
         }
-        val char = event.getUnicodeChar(
-            event.metaState and (KeyEvent.META_CTRL_MASK or KeyEvent.META_ALT_MASK or KeyEvent.META_META_MASK).inv()
-        )
-        if (char == 0) return super.onKeyDown(keyCode, event)
-        if (char and KeyCharacterMap.COMBINING_ACCENT != 0) {
-            accent = char and KeyCharacterMap.COMBINING_ACCENT_MASK
-            return true
-        }
-        val composed = KeyCharacterMap.getDeadChar(accent, char).takeIf { accent != 0 && it != 0 }
-        accent = 0
-        val text = String(Character.toChars(composed ?: char))
+        val shortcuts = KeyEvent.META_CTRL_MASK or KeyEvent.META_ALT_MASK or KeyEvent.META_META_MASK
+        val text = typed.words(event, ignored = shortcuts) ?: return super.onKeyDown(keyCode, event)
+        if (text.isEmpty()) return true
         if (modifiers and 7 == 0) {
             feed.input(fields("kind" to "text", "text" to text))
         } else if (modifiers == CONTROL && text.equals("v", ignoreCase = true)) {

@@ -45,7 +45,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -80,6 +79,7 @@ import com.kodosi.mobile.ui.compactIme
 import com.kodosi.mobile.ui.fade
 import com.kodosi.mobile.ui.raised
 import com.kodosi.mobile.ui.reducedMotion
+import com.kodosi.mobile.ui.rememberHideKeyboard
 import com.kodosi.mobile.ui.snappy
 
 @Composable
@@ -103,8 +103,8 @@ internal fun ChatDock(
     var usageOpen by remember { mutableStateOf(false) }
     var settingsOpen by remember { mutableStateOf(false) }
     val offersSettings = view.commands.any { it.opens == ChatControl.SETTINGS }
-    val focus = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
+    val hideKeyboard = rememberHideKeyboard()
     fun canOpen(control: ChatControl): Boolean {
         val message = chat.draft
         if (!view.canWriteMessage || message.literal || message.attachments.items.isNotEmpty() ||
@@ -119,8 +119,7 @@ internal fun ChatDock(
         }
     }
     val open: (ChatControl) -> Unit = { control ->
-        focus.clearFocus()
-        keyboard?.hide()
+        hideKeyboard()
         when (control) {
             ChatControl.MODEL -> modelOpen = changesAgent
             ChatControl.USAGE -> usageOpen = true
@@ -350,8 +349,7 @@ internal fun ChatDock(
                             stop = if (view.working) chat::stop else null,
                             talkLabel = stringResource(R.string.chat_dictate),
                             talk = {
-                                focus.clearFocus()
-                                keyboard?.hide()
+                                hideKeyboard()
                                 startTalk()
                             }.takeIf { talk.recognizes && missing.isEmpty() },
                             attachments = attachments.composer(

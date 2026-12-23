@@ -7,10 +7,7 @@ import android.content.ClipboardManager
 import android.content.ContentResolver
 import android.content.Context
 import android.graphics.Canvas
-import android.graphics.Paint
 import android.graphics.Rect
-import android.graphics.RectF
-import android.graphics.RenderNode
 import android.net.Uri
 import android.os.SystemClock
 import android.text.Html
@@ -19,7 +16,6 @@ import android.view.ActionMode
 import android.view.DragEvent
 import android.view.GestureDetector
 import android.view.InputDevice
-import android.view.KeyCharacterMap
 import android.view.KeyEvent
 import android.view.Menu
 import android.view.MenuItem
@@ -30,13 +26,12 @@ import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
 import android.view.inputmethod.InputMethodManager
 import androidx.core.content.FileProvider
-import androidx.core.graphics.withTranslation
 import com.kodosi.mobile.R
 import com.kodosi.mobile.SentFiles
+import com.kodosi.mobile.ui.TypedKeys
 import com.kodosi.mobile.ui.copyText
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
-import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.min
 import kotlinx.coroutines.CancellationException
@@ -67,23 +62,10 @@ class TerminalView(
     var onPasteFiles: (List<Uri>) -> Unit = {}
     var onSelectionChanged: (Boolean) -> Unit = {}
 
-    private val regular = resources.getFont(R.font.jetbrains_mono_regular)
-    private val bold = resources.getFont(R.font.jetbrains_mono_bold)
-    private val italic = resources.getFont(R.font.jetbrains_mono_italic)
-    private val boldItalic = resources.getFont(R.font.jetbrains_mono_bold_italic)
-    private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        typeface = regular
-        textSize = FONT_SIZE_DP * resources.displayMetrics.density
-    }
-    private val fill = Paint()
-    private var cellWidth = ceil(text.measureText("M")).toInt()
-    private var cellHeight = ceil(text.fontMetrics.descent - text.fontMetrics.ascent).toInt()
-    private var baseline = -text.fontMetrics.ascent
-    private val line = max(1, (resources.displayMetrics.density).toInt())
-    private val run = StringBuilder()
+    private val painter = TerminalPainter(resources)
     private var scrolled = 0f
     private var wheelRows = 0f
-    private var accent = 0
+    private val typed = TypedKeys()
     private var issuedEditor = 0L
     private var activeEditor = 0L
     private var composing = ""
@@ -105,9 +87,6 @@ class TerminalView(
         paperUpdate()
     }
     private val animate = Runnable { changed() }
-    private val backgrounds = RowNodes("terminal backgrounds", ::drawBackgrounds)
-    private val texts = RowNodes("terminal text", ::drawText)
-    private val picture = RectF()
 
     @Volatile
     private var reading: Reading? = null
@@ -176,7 +155,6 @@ class TerminalView(
         }
     }
 
-    private var paper: PaperInk? = null
     private var typedAt = 0L
     private var flushedAt = 0L
     private val flush = object : Runnable {
@@ -208,8 +186,8 @@ class TerminalView(
 
             override fun onSingleTapUp(event: MotionEvent): Boolean {
                 val frame = shown
-                val column = (event.x / cellWidth).toInt()
-                val row = ((event.y + (frame?.let(::top) ?: 0)) / cellHeight).toInt()
+                val column = (event.x / painter.cellWidth).toInt()
+                val row = ((event.y + (frame?.let { painter.top(it, height) } ?: 0)) / painter.cellHeight).toInt()
                 if (tracksMouse(event)) {
                     mouse(0, event, 1)
                     mouse(1, event, 1)
@@ -232,8 +210,8 @@ class TerminalView(
                     return
                 }
                 connection.kernel.select(
-                    (event.x / cellWidth).toInt(),
-                    ((event.y + top(frame)) / cellHeight).toInt(),
+                    (event.x / painter.cellWidth).toInt(),
+                    ((event.y + painter.top(frame, height)) / painter.cellHeight).toInt(),
                     word = true
                 )
                 showSelection()
@@ -243,9 +221,9 @@ class TerminalView(
 
             override fun onScroll(first: MotionEvent?, event: MotionEvent, dx: Float, dy: Float): Boolean {
                 scrolled += dy
-                val rows = (scrolled / cellHeight).toInt()
+                val rows = (scrolled / painter.cellHeight).toInt()
                 if (rows != 0) {
-                    scrolled -= rows * cellHeight
+                    scrolled -= rows * painter.cellHeight
                     scrollRows(event, rows, tracksMouse(event))
                 }
                 return true
@@ -259,7 +237,6 @@ class TerminalView(
         isFocusedByDefault = true
         defaultFocusHighlightEnabled = false
         isClickable = true
-        text.letterSpacing = (cellWidth - text.measureText("M")) / text.textSize
     }
 
     fun showKeyboard() {
@@ -270,29 +247,13 @@ class TerminalView(
     }
 
     fun fontSize(dp: Float) {
-        val pixels = dp * resources.displayMetrics.density
-        if (text.textSize == pixels) return
-        text.textSize = pixels
-        text.typeface = regular
-        text.letterSpacing = 0f
-        cellWidth = ceil(text.measureText("M")).toInt()
-        cellHeight = ceil(text.fontMetrics.descent - text.fontMetrics.ascent).toInt()
-        baseline = -text.fontMetrics.ascent
-        text.letterSpacing = (cellWidth - text.measureText("M")) / text.textSize
-        backgrounds.forget()
-        texts.forget()
+        if (!painter.fontSize(dp)) return
         onSizeChanged(width, height, width, height)
         invalidate()
     }
 
     fun look(next: TerminalLook) {
-        val onPaper = epaper && next == TerminalLook.LIGHT
-        if (onPaper != (paper != null)) {
-            paper = if (onPaper) PaperInk() else null
-            backgrounds.forget()
-            texts.forget()
-            invalidate()
-        }
+        if (painter.onPaper(epaper && next == TerminalLook.LIGHT)) invalidate()
         if (connection.kernel.look(next)) changed()
     }
 
@@ -420,8 +381,7 @@ class TerminalView(
         frameQueued.set(false)
         reading?.end()
         reading = null
-        backgrounds.discard()
-        texts.discard()
+        painter.discard()
         super.onDetachedFromWindow()
     }
 
@@ -474,9 +434,9 @@ class TerminalView(
     override fun onSizeChanged(width: Int, height: Int, oldWidth: Int, oldHeight: Int) {
         if (isFocusableInTouchMode && hasWindowFocus()) requestFocus()
         if (width <= 0 || height <= 0) return
-        val cols = max(1, width / cellWidth)
-        val rows = max(MINIMUM_ROWS, height / cellHeight)
-        connection.setViewport(Viewport(cols, rows, cellWidth, cellHeight))
+        val cols = max(1, width / painter.cellWidth)
+        val rows = max(MINIMUM_ROWS, height / painter.cellHeight)
+        connection.setViewport(Viewport(cols, rows, painter.cellWidth, painter.cellHeight))
     }
 
     override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
@@ -515,8 +475,8 @@ class TerminalView(
         if (selecting && event.actionMasked == MotionEvent.ACTION_MOVE) {
             val frame = shown ?: return true
             connection.kernel.select(
-                (event.x / cellWidth).toInt(),
-                ((event.y + top(frame)) / cellHeight).toInt(),
+                (event.x / painter.cellWidth).toInt(),
+                ((event.y + painter.top(frame, height)) / painter.cellHeight).toInt(),
                 word = false
             )
             changed()
@@ -535,8 +495,8 @@ class TerminalView(
             (if (event.metaState and KeyEvent.META_CTRL_ON != 0) TerminalKernel.Modifier.CONTROL else 0) or
             (if (event.metaState and KeyEvent.META_ALT_ON != 0) TerminalKernel.Modifier.ALT else 0)
         connection.kernel.mouse(
-            action, event.x, event.y + top(frame), width, frame.rows * cellHeight,
-            cellWidth, cellHeight, button, modifiers
+            action, event.x, event.y + painter.top(frame, height), width, frame.rows * painter.cellHeight,
+            painter.cellWidth, painter.cellHeight, button, modifiers
         )?.let(connection::send)
     }
 
@@ -571,159 +531,15 @@ class TerminalView(
     private fun endEditing() {
         activeEditor = ++issuedEditor
         composing = ""
-        accent = 0
+        typed.forget()
         control = false
     }
 
     override fun onDraw(canvas: Canvas) {
-        val frame = reading?.drawing() ?: return
-        canvas.drawColor(if (paper != null) PaperInk.PAPER else frame.background)
-        canvas.withTranslation(0f, -top(frame).toFloat()) {
-            pictures(this, frame, 0)
-            backgrounds.draw(this, frame, cellWidth, cellHeight)
-            pictures(this, frame, 1)
-            texts.draw(this, frame, cellWidth, cellHeight)
-            pictures(this, frame, 2)
-            drawCursor(this, frame)
-        }
+        painter.draw(canvas, reading?.drawing() ?: return, height, focused = hasFocus())
         if (!epaper) {
             removeCallbacks(animate)
             connection.kernel.animationDelay?.let { postDelayed(animate, it.coerceAtLeast(8)) }
-        }
-    }
-
-    private fun pictures(canvas: Canvas, frame: TerminalFrame, layer: Int) {
-        for (image in frame.images) {
-            if (image.layer != layer) continue
-            image.place(picture, cellWidth, cellHeight)
-            canvas.drawBitmap(image.bitmap, image.source, picture, null)
-        }
-    }
-
-    private fun top(frame: TerminalFrame): Int {
-        val hidden = max(0, frame.rows * cellHeight - height)
-        val cursorTop = frame.cursor.row * cellHeight
-        if (!frame.cursor.visible || cursorTop >= hidden) return hidden
-        return min(hidden, max(0, cursorTop + cellHeight - height))
-    }
-
-    private fun drawBackgrounds(canvas: Canvas, frame: TerminalFrame, row: Int, y: Float) {
-        var column = 0
-        while (column < frame.cols) {
-            val color = background(frame, column, row)
-            var end = column + 1
-            while (end < frame.cols && background(frame, end, row) == color) end++
-            if (color != 0) {
-                fill.color = color
-                canvas.drawRect((column * cellWidth).toFloat(), y, (end * cellWidth).toFloat(), y + cellHeight, fill)
-            }
-
-            column = end
-        }
-    }
-
-    private fun drawText(canvas: Canvas, frame: TerminalFrame, row: Int, top: Float) {
-        val y = top + baseline
-        var column = 0
-        while (column < frame.cols) {
-            val width = frame.width(column, row)
-            val content = frame.text(column, row)
-            if (content == null || width == 0) {
-                column++
-                continue
-            }
-            val color = foreground(frame, column, row)
-            val style = frame.style(column, row)
-            run.setLength(0)
-            run.append(content)
-            var end = column + 1
-            if (width == 1) {
-                while (end < frame.cols && frame.width(end, row) == 1 && foreground(frame, end, row) == color &&
-                    frame.style(end, row) == style
-                ) {
-                    run.append(frame.text(end, row) ?: " ")
-                    end++
-                }
-            } else {
-                end = column + width
-            }
-            paint(color, style)
-            val x = (column * cellWidth).toFloat()
-            val span = ((end - column) * cellWidth).toFloat()
-            val left = if (width == 1) x else x + max(0f, (span - text.measureText(run, 0, run.length)) / 2)
-            canvas.drawText(run, 0, run.length, left, y, text)
-            decorate(canvas, style, x, span, top)
-            column = end
-        }
-    }
-
-    private fun background(frame: TerminalFrame, column: Int, row: Int): Int {
-        val color = frame.background(column, row)
-        return paper?.background(color, frame.reversed(column, row)) ?: color
-    }
-
-    private fun foreground(frame: TerminalFrame, column: Int, row: Int): Int {
-        val color = frame.foreground(column, row)
-        return paper?.text(color, frame.reversed(column, row)) ?: color
-    }
-
-    private fun paint(color: Int, style: Int) {
-        val isBold = style and TerminalFrame.Style.BOLD != 0
-        val isItalic = style and TerminalFrame.Style.ITALIC != 0
-        text.typeface = when {
-            isBold && isItalic -> boldItalic
-            isBold -> bold
-            isItalic -> italic
-            else -> regular
-        }
-        text.color = color
-    }
-
-    private fun decorate(canvas: Canvas, style: Int, x: Float, width: Float, top: Float) {
-        fill.color = text.color
-        if (style and TerminalFrame.Style.UNDERLINE != 0) {
-            val y = top + baseline + line * 2
-            canvas.drawRect(x, y, x + width, y + line, fill)
-        }
-        if (style and TerminalFrame.Style.STRIKETHROUGH != 0) {
-            val y = top + cellHeight / 2f
-            canvas.drawRect(x, y, x + width, y + line, fill)
-        }
-        if (style and TerminalFrame.Style.OVERLINE != 0) {
-            canvas.drawRect(x, top, x + width, top + line, fill)
-        }
-    }
-
-    private fun drawCursor(canvas: Canvas, frame: TerminalFrame) {
-        val cursor = frame.cursor
-        if (!cursor.visible || cursor.column >= frame.cols || cursor.row >= frame.rows) return
-        val column = if (cursor.wideTail && cursor.column > 0) cursor.column - 1 else cursor.column
-        val wide = frame.width(column, cursor.row) == 2
-        val left = (column * cellWidth).toFloat()
-        val top = (cursor.row * cellHeight).toFloat()
-        val right = left + cellWidth * if (wide) 2 else 1
-        val bottom = top + cellHeight
-        fill.color = if (paper != null) PaperInk.INK else frame.cursorColor
-        val style = if (hasFocus()) cursor.style else TerminalFrame.CursorStyle.HOLLOW
-        when (style) {
-            TerminalFrame.CursorStyle.BLOCK -> {
-                canvas.drawRect(left, top, right, bottom, fill)
-                val content = frame.text(column, cursor.row) ?: return
-                paint(if (paper != null) PaperInk.PAPER else frame.background, frame.style(column, cursor.row))
-                val glyph = if (wide) left + max(0f, (right - left - text.measureText(content)) / 2) else left
-                canvas.drawText(content, glyph, top + baseline, text)
-            }
-
-            TerminalFrame.CursorStyle.BAR -> canvas.drawRect(left, top, left + line * 2, bottom, fill)
-
-            TerminalFrame.CursorStyle.UNDERLINE -> canvas.drawRect(left, bottom - line * 2, right, bottom, fill)
-
-            TerminalFrame.CursorStyle.HOLLOW -> {
-                fill.style = Paint.Style.STROKE
-                fill.strokeWidth = line.toFloat()
-                canvas.drawRect(left + line / 2f, top + line / 2f, right - line / 2f, bottom - line / 2f, fill)
-                fill.style = Paint.Style.FILL
-            }
         }
     }
 
@@ -774,15 +590,7 @@ class TerminalView(
             send(key, modifiers)
             return true
         }
-        val character = event.getUnicodeChar(event.metaState and MODIFIER_META.inv())
-        if (character == 0) return false
-        if (character and KeyCharacterMap.COMBINING_ACCENT != 0) {
-            accent = character and KeyCharacterMap.COMBINING_ACCENT_MASK
-            return true
-        }
-        val composed = KeyCharacterMap.getDeadChar(accent, character).takeIf { accent != 0 && it != 0 }
-        accent = 0
-        type(String(Character.toChars(composed ?: character)), modifiers)
+        type(typed.words(event, ignored = KeyEvent.META_CTRL_MASK or KeyEvent.META_ALT_MASK) ?: return false, modifiers)
         return true
     }
 
@@ -866,55 +674,12 @@ class TerminalView(
         override fun sendKeyEvent(event: KeyEvent): Boolean = current() && this@TerminalView.dispatchKeyEvent(event)
     }
 
-    private class RowNodes(private val name: String, private val row: (Canvas, TerminalFrame, Int, Float) -> Unit) {
-        private var nodes = arrayOfNulls<RenderNode>(0)
-        private var versions = LongArray(0)
-
-        fun draw(canvas: Canvas, frame: TerminalFrame, cellWidth: Int, cellHeight: Int) {
-            if (!canvas.isHardwareAccelerated) {
-                for (at in 0 until frame.rows) row(canvas, frame, at, (at * cellHeight).toFloat())
-                return
-            }
-            if (nodes.size != frame.rows) {
-                discard()
-                nodes = arrayOfNulls(frame.rows)
-                versions = LongArray(frame.rows)
-            }
-            for (at in 0 until frame.rows) {
-                val node = nodes[at] ?: RenderNode(name).also {
-                    it.setClipToBounds(false)
-                    nodes[at] = it
-                }
-                if (versions[at] != frame.version(at) || !node.hasDisplayList()) {
-                    node.setPosition(0, at * cellHeight, frame.cols * cellWidth, (at + 1) * cellHeight)
-                    val recording = node.beginRecording()
-                    try {
-                        row(recording, frame, at, 0f)
-                    } finally {
-                        node.endRecording()
-                    }
-                    versions[at] = frame.version(at)
-                }
-                canvas.drawRenderNode(node)
-            }
-        }
-
-        fun forget() = versions.fill(0)
-
-        fun discard() {
-            nodes.forEach { it?.discardDisplayList() }
-            forget()
-        }
-    }
-
     companion object {
         const val MINIMUM_ROWS = 10
         private val FRAMES = Executors.newSingleThreadExecutor { Thread(it, "Kodosi terminal frames") }
 
         private const val ECHO_MILLIS = 300L
         private const val OUTPUT_MILLIS = 333L
-        private const val MODIFIER_META = KeyEvent.META_CTRL_MASK or KeyEvent.META_ALT_MASK
-        private const val FONT_SIZE_DP = 12f
         private const val MAX_DELETE = 64
     }
 }

@@ -26,7 +26,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.material3.Text
-import androidx.compose.material3.adaptive.currentWindowAdaptiveInfoV2
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -42,8 +41,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -55,7 +52,6 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.window.core.layout.WindowSizeClass
 import com.kodosi.mobile.AppModel
 import com.kodosi.mobile.R
 import com.kodosi.mobile.canvas.CanvasArrival
@@ -116,11 +112,13 @@ import com.kodosi.mobile.ui.ProgressCaption
 import com.kodosi.mobile.ui.Radius
 import com.kodosi.mobile.ui.Unfolding
 import com.kodosi.mobile.ui.compactIme
+import com.kodosi.mobile.ui.compactWindow
 import com.kodosi.mobile.ui.fade
 import com.kodosi.mobile.ui.moving
 import com.kodosi.mobile.ui.notificationSettingsIntent
 import com.kodosi.mobile.ui.raised
 import com.kodosi.mobile.ui.rememberEndFollowing
+import com.kodosi.mobile.ui.rememberHideKeyboard
 import com.kodosi.mobile.ui.rememberRuntimePermission
 import com.kodosi.mobile.ui.rememberWork
 import com.kodosi.mobile.ui.snappy
@@ -191,11 +189,8 @@ fun DosiScreen(
             if (!talking) startTalk()
         }
     }
-    val focus = LocalFocusManager.current
-    val keyboard = LocalSoftwareKeyboardController.current
-    val compact = !currentWindowAdaptiveInfoV2()
-        .windowSizeClass
-        .isWidthAtLeastBreakpoint(WindowSizeClass.WIDTH_DP_MEDIUM_LOWER_BOUND)
+    val hideKeyboard = rememberHideKeyboard()
+    val compact = compactWindow()
     val screen = LocalView.current
     val activity = LocalActivity.current
     DisposableEffect(talk) {
@@ -260,8 +255,7 @@ fun DosiScreen(
         }
         ChatFind(find) {
             finding = false
-            focus.clearFocus()
-            keyboard?.hide()
+            hideKeyboard()
         }
         Box(Modifier.weight(1f)) {
             shown?.let { session -> CanvasArrival(model.canvas, session) { canvas(session, it) } }
@@ -480,10 +474,7 @@ fun DosiScreen(
                     send = {
                         if (!model.lock.locked.value && model.dosi.draft === draft) {
                             model.dosi.submit(model.account.state.value)
-                            if (compact) {
-                                focus.clearFocus()
-                                keyboard?.hide()
-                            }
+                            if (compact) hideKeyboard()
                         }
                     },
                     attachments = attachments.composer(
@@ -492,8 +483,7 @@ fun DosiScreen(
                         ready = attachments.preparing == 0 && model.dosi.canSubmit(account)
                     ),
                     talk = {
-                        focus.clearFocus()
-                        keyboard?.hide()
+                        hideKeyboard()
                         startTalk()
                     }.takeIf { canTalk }
                 )

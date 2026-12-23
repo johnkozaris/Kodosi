@@ -38,7 +38,6 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.keepScreenOn
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -75,6 +74,7 @@ import com.kodosi.mobile.ui.TextEntryDialog
 import com.kodosi.mobile.ui.colors
 import com.kodosi.mobile.ui.compactIme
 import com.kodosi.mobile.ui.dropSent
+import com.kodosi.mobile.ui.rememberHideKeyboard
 import com.kodosi.mobile.ui.rememberWakeGate
 import com.kodosi.mobile.ui.terminalTile
 import java.io.File
@@ -161,7 +161,7 @@ fun SessionScreen(
     val context = LocalContext.current
     val links = com.kodosi.mobile.ui.LocalLinkOpener.current
     val keyboard = LocalSoftwareKeyboardController.current
-    val focus = LocalFocusManager.current
+    val hideKeyboard = rememberHideKeyboard()
     val composerFocus = remember { FocusRequester() }
     DisposableEffect(connection) { onDispose { model.visits.leave(connection) } }
     SideEffect(session) { connection.refresh() }
@@ -239,8 +239,7 @@ fun SessionScreen(
                 if (session.face != null || chatting) {
                     FaceSwitch(chatting) { shown ->
                         composerOpen = false
-                        focus.clearFocus()
-                        keyboard?.hide()
+                        hideKeyboard()
                         model.sessions.pick(if (shown) SessionFace.CHAT else SessionFace.TERMINAL, sessionId)
                     }
                 }
@@ -355,8 +354,7 @@ fun SessionScreen(
                                     val sent = view?.submit(text) == true && draft.dropSent(text)
                                     if (sent && composing && draft.text.isEmpty()) {
                                         composerOpen = false
-                                        focus.clearFocus()
-                                        keyboard?.hide()
+                                        hideKeyboard()
                                     }
                                 } finally {
                                     submitting = false

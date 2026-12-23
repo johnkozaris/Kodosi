@@ -28,6 +28,7 @@ import com.kodosi.mobile.ui.KodosiTextButton
 import com.kodosi.mobile.ui.KodosiTheme
 import com.kodosi.mobile.ui.LocalLinkOpener
 import com.kodosi.mobile.ui.ViewHost
+import com.kodosi.mobile.ui.words
 import java.util.Base64
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
@@ -286,20 +287,7 @@ internal class DocumentPage(
         }
     }
 
-    suspend fun selected(): String? = kotlinx.coroutines.suspendCancellableCoroutine { continuation ->
-        if (!ready || closed) {
-            continuation.resumeWith(Result.success(null))
-        } else {
-            web.evaluateJavascript("documentHost.selection()") { answer ->
-                if (continuation.isActive) {
-                    val value = runCatching {
-                        com.kodosi.mobile.runtime.RuntimeJson.decodeFromString<String?>(answer)
-                    }.getOrNull()
-                    continuation.resumeWith(Result.success(value?.takeIf { it.isNotBlank() }))
-                }
-            }
-        }
-    }
+    suspend fun selected(): String? = if (ready && !closed) web.words("documentHost.selection()", writing) else null
 
     override fun close() {
         if (closed) return

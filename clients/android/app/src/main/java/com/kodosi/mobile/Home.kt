@@ -7,7 +7,6 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
-import androidx.compose.material3.adaptive.currentWindowAdaptiveInfoV2
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteType
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -32,7 +31,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.scene.Scene
 import androidx.navigation3.ui.NavDisplay
-import androidx.window.core.layout.WindowSizeClass
 import com.kodosi.mobile.canvas.CanvasScreen
 import com.kodosi.mobile.dosi.DosiScreen
 import com.kodosi.mobile.dosi.DosiTarget
@@ -59,6 +57,7 @@ import com.kodosi.mobile.sharing.SharingQuestion
 import com.kodosi.mobile.ui.LocalLinkOpener
 import com.kodosi.mobile.ui.NavigationItem
 import com.kodosi.mobile.ui.PlacesFrame
+import com.kodosi.mobile.ui.compactWindow
 import com.kodosi.mobile.ui.fade
 import com.kodosi.mobile.ui.notificationSettingsIntent
 import com.kodosi.mobile.ui.rememberLocalNetworkGate
@@ -70,9 +69,7 @@ import kotlinx.coroutines.flow.mapNotNull
 /** The app of a person who is signed in: its places, and what lies over them. */
 @Composable
 internal fun Home(model: AppModel) {
-    val compact = !currentWindowAdaptiveInfoV2()
-        .windowSizeClass
-        .isWidthAtLeastBreakpoint(WindowSizeClass.WIDTH_DP_MEDIUM_LOWER_BOUND)
+    val compact = compactWindow()
     val account by model.account.state.collectAsStateWithLifecycle()
     val projects by model.projects.state.collectAsStateWithLifecycle()
     val people by model.people.state.collectAsStateWithLifecycle()

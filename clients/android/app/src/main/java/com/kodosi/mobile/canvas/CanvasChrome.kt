@@ -2,8 +2,6 @@ package com.kodosi.mobile.canvas
 
 import android.graphics.Bitmap
 import android.graphics.ImageDecoder
-import android.graphics.pdf.PdfRenderer
-import android.os.ParcelFileDescriptor
 import android.text.Html
 import android.view.accessibility.AccessibilityManager
 import androidx.annotation.StringRes
@@ -75,7 +73,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
-import androidx.core.graphics.createBitmap
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kodosi.mobile.R
 import com.kodosi.mobile.scale
@@ -385,24 +382,7 @@ private fun shelfPreview(content: ByteArray, kind: String, directory: File): She
             val file = File.createTempFile("canvas-preview-", ".pdf", directory)
             try {
                 file.writeBytes(content)
-                ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).use { descriptor ->
-                    PdfRenderer(descriptor).use { pdf ->
-                        if (pdf.pageCount == 0) {
-                            null
-                        } else {
-                            pdf.openPage(0).use { page ->
-                                val scale = 360f / maxOf(page.width, page.height).coerceAtLeast(1)
-                                val bitmap = createBitmap(
-                                    (page.width * scale).toInt().coerceAtLeast(1),
-                                    (page.height * scale).toInt().coerceAtLeast(1)
-                                )
-                                bitmap.eraseColor(android.graphics.Color.WHITE)
-                                page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-                                ShelfPreview.Picture(bitmap)
-                            }
-                        }
-                    }
-                }
+                pdfPage(file, 0, side = 360f)?.let { (picture) -> ShelfPreview.Picture(picture) }
             } finally {
                 file.delete()
             }

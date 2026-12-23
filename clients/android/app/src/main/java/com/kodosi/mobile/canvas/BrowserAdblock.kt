@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
@@ -27,14 +26,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.BlendMode
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.CompositingStrategy
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -48,7 +39,6 @@ import androidx.compose.ui.unit.sp
 import com.kodosi.mobile.R
 import com.kodosi.mobile.ui.AppIcon
 import com.kodosi.mobile.ui.AppSymbol
-import com.kodosi.mobile.ui.KodosiColors
 import com.kodosi.mobile.ui.KodosiMenu
 import com.kodosi.mobile.ui.KodosiSwitch
 import com.kodosi.mobile.ui.KodosiTheme
@@ -107,45 +97,20 @@ internal fun BrowserAdblockKey(
                 Modifier.size(faceWidth, 32.dp).sinking(touch.pressed, to = 0.9f)
                     .then(if (open) Modifier.raised(colors, shape, fill = colors.lifted) else Modifier)
             ) {
-                Box(
-                    Modifier.fillMaxSize().graphicsLayer {
-                        compositingStrategy = CompositingStrategy.Offscreen
-                    }
-                ) {
-                    AppIcon(
-                        if (blocking) AppSymbol.SHIELD else AppSymbol.SHIELD_OFF,
-                        Modifier.align(Alignment.Center)
-                            .offset(x = if (badge != null) (-3).dp else 0.dp)
-                            .size(18.dp),
-                        tint = iconTint,
-                        solid = open
-                    )
-                    if (badge != null) {
-                        Box(
-                            Modifier.align(Alignment.BottomEnd)
-                                .padding(end = 1.dp, bottom = 1.dp)
-                                .drawWithContent {
-                                    val gap = 1.5.dp.toPx()
-                                    val radius = 3.5.dp.toPx() + gap
-                                    drawRoundRect(
-                                        Color.Black,
-                                        topLeft = Offset(-gap, -gap),
-                                        size = Size(size.width + gap * 2, size.height + gap * 2),
-                                        cornerRadius = CornerRadius(radius, radius),
-                                        blendMode = BlendMode.DstOut
-                                    )
-                                }
-                        ) {
-                            AdblockBadge(badge, open, colors, Modifier.alpha(0f))
-                        }
-                    }
-                }
+                AppIcon(
+                    if (blocking) AppSymbol.SHIELD else AppSymbol.SHIELD_OFF,
+                    Modifier.align(Alignment.Center).offset(x = if (badge != null) (-3).dp else 0.dp).size(18.dp),
+                    tint = iconTint,
+                    solid = open
+                )
                 if (badge != null) {
+                    // A ring in the color of the ground sets the badge off from the shield.
+                    val ground = if (open) colors.lifted else colors.surface
                     AdblockBadge(
                         badge,
                         open,
-                        colors,
-                        Modifier.align(Alignment.BottomEnd).padding(end = 1.dp, bottom = 1.dp)
+                        Modifier.align(Alignment.BottomEnd).offset(x = 0.5.dp, y = 0.5.dp)
+                            .background(ground, RoundedCornerShape(5.dp)).padding(1.5.dp)
                     )
                 }
             }
@@ -252,7 +217,8 @@ internal fun BrowserAdblockKey(
 }
 
 @Composable
-private fun AdblockBadge(text: String, open: Boolean, colors: KodosiColors, modifier: Modifier = Modifier) {
+private fun AdblockBadge(text: String, open: Boolean, modifier: Modifier) {
+    val colors = KodosiTheme.colors
     val shape = RoundedCornerShape(3.5.dp)
     Box(
         modifier.defaultMinSize(minWidth = 13.dp, minHeight = 13.dp)
