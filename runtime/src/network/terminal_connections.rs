@@ -125,6 +125,8 @@ impl Publication {
 #[cfg(feature = "host")]
 const MOST_PIPES: usize = 16;
 
+/// What a view asks of a session on another computer. It is a list and not steps, because the view
+/// holds requests back while too much input is unconfirmed, and looks through them when it ends.
 pub(crate) enum RemoteRequest {
     Control {
         control: TerminalControl,

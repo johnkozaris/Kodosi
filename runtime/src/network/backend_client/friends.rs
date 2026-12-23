@@ -1,8 +1,8 @@
 use serde::Deserialize;
 
 use super::{
-    BTreeSet, BackendClient, Credentials, Error, IdentityBundle, Method, Result, Value,
-    VerifiedIdentity, invalid, json, path_segment, untrusted, wire,
+    BTreeSet, BackendClient, Credentials, Error, EventBody, IdentityBundle, Method, Result, Uuid,
+    VerifiedIdentity, invalid, json, path_segment, untrusted,
 };
 use crate::hex::hex;
 use crate::identity::{
@@ -10,6 +10,7 @@ use crate::identity::{
     pins::Root,
     recovery::is_recovery_device,
 };
+use crate::protocol::{FriendEntry, FriendIdentityState, FriendRequestEntry};
 
 mod changes;
 
@@ -186,21 +187,18 @@ impl BackendClient {
 
     pub(super) async fn relist_friends(&self, credentials: &Credentials) -> Result<()> {
         let (friends, requests) = friend_directory(credentials).await?;
+        let friends = friends
+            .into_iter()
+            .map(|friend| (friend.user_id, friend.handle));
+        let asked = requests.outgoing.into_iter();
         let people = friends
-            .iter()
-            .chain(requests["outgoing"].as_array().into_iter().flatten())
-            .map(|person| {
-                Ok((
-                    wire::text(person, "userId")?.to_owned(),
-                    wire::text(person, "handle")?.to_ascii_lowercase(),
-                ))
-            })
-            .collect::<Result<Vec<_>>>()?;
+            .chain(asked.map(|person| (person.user_id, person.handle)))
+            .collect::<Vec<_>>();
         self.change_friends(credentials, |list| {
             let before = list.friends.len();
             for (user, handle) in &people {
                 list.friends.entry(user.clone()).or_insert_with(|| Friend {
-                    handle: handle.clone(),
+                    handle: handle.to_ascii_lowercase(),
                     root: None,
                     verified: false,
                 });
@@ -450,12 +448,15 @@ impl BackendClient {
         Ok((list, changed))
     }
 
-    pub(super) async fn friend_event(&self) -> Result<Value> {
+    pub(super) async fn friend_event(&self) -> Result<EventBody> {
         let credentials = self.credentials()?;
         if !credentials.enrolled {
-            return Ok(
-                json!({"type":"friends.snapshot","friends":[],"incoming":[],"outgoing":[],"blocked":[]}),
-            );
+            return Ok(EventBody::FriendsSnapshot {
+                friends: Vec::new(),
+                incoming: Vec::new(),
+                outgoing: Vec::new(),
+                blocked: Vec::new(),
+            });
         }
         if self.relist_pending(&credentials).await?
             && let Err(error) = self.relist_friends(&credentials).await
@@ -463,17 +464,17 @@ impl BackendClient {
             tracing::warn!(%error, "the friends were not listed again after starting fresh");
         }
         let (friends, requests) = friend_directory(&credentials).await?;
-        let blocked: Value = credentials.device().get("api/friends/blocked").await?;
+        let blocked = credentials.device().get("api/friends/blocked").await?;
         let (list, _) = self.sync_friends(&credentials).await?;
         let unfixed = {
             let pins = self.inner.pins.lock().map_err(|_| Error::Closed)?;
             friends
                 .iter()
                 .filter_map(|friend| {
-                    let user = friend.get("userId").and_then(Value::as_str)?;
+                    let user = &friend.user_id;
                     let root = list.friends.get(user)?.root();
                     (root.is_none() || pins.root(user).is_some_and(|pinned| Some(pinned) != root))
-                        .then(|| user.to_owned())
+                        .then(|| user.clone())
                 })
                 .collect::<Vec<_>>()
         };
@@ -494,11 +495,8 @@ impl BackendClient {
             friends
                 .iter()
                 .filter_map(|friend| {
-                    let user = friend.get("userId").and_then(Value::as_str)?;
-                    let pinned = pins.incarnation(user)?.to_string();
-                    (friend.get("identityIncarnationId").and_then(Value::as_str)
-                        != Some(pinned.as_str()))
-                    .then(|| user.to_owned())
+                    let pinned = pins.incarnation(&friend.user_id)?;
+                    (friend.identity_incarnation_id != Some(pinned)).then(|| friend.user_id.clone())
                 })
                 .collect::<Vec<_>>()
         };
@@ -507,30 +505,49 @@ impl BackendClient {
             changed.extend(replaced);
             changed.clone()
         };
-        let friends = friends
-            .iter()
-            .map(|friend| {
-                let user = wire::text(friend, "userId")?;
-                let record = list.friends.get(user);
-                let changed = record.is_none() || changed_friends.contains(user);
-                Ok(json!({
-                    "userId": user,
-                    "handle": record.map_or(wire::text(friend, "handle")?, |record| record.handle.as_str()),
-                    "displayName": friend["displayName"],
-                    "verified": !changed && record.is_some_and(|record| record.verified),
-                    "identityState": if changed { "changed" } else { "fixed" },
-                    "inviteNeeded": changed && record.is_none_or(|record| record.verified),
-                }))
-            })
-            .collect::<Result<Vec<_>>>()?;
-        Ok(
-            json!({"type":"friends.snapshot","friends":friends,"incoming":requests["incoming"],"outgoing":requests["outgoing"],"blocked":blocked}),
-        )
+        let friends = friends.into_iter().map(|friend| {
+            let record = list.friends.get(&friend.user_id);
+            let changed = record.is_none() || changed_friends.contains(&friend.user_id);
+            FriendEntry {
+                handle: record.map_or(friend.handle, |record| record.handle.clone()),
+                display_name: friend.display_name,
+                verified: !changed && record.is_some_and(|record| record.verified),
+                identity_state: if changed {
+                    FriendIdentityState::Changed
+                } else {
+                    FriendIdentityState::Fixed
+                },
+                invite_needed: changed && record.is_none_or(|record| record.verified),
+                user_id: friend.user_id,
+            }
+        });
+        Ok(EventBody::FriendsSnapshot {
+            friends: friends.collect(),
+            incoming: requests.incoming,
+            outgoing: requests.outgoing,
+            blocked,
+        })
     }
 }
 
+/// A friend as the server lists them.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Listed {
+    user_id: String,
+    handle: String,
+    display_name: String,
+    identity_incarnation_id: Option<Uuid>,
+}
+
+#[derive(Deserialize)]
+struct Requests {
+    incoming: Vec<FriendRequestEntry>,
+    outgoing: Vec<FriendRequestEntry>,
+}
+
 /// The friends of this person, and the requests between them and others.
-async fn friend_directory(credentials: &Credentials) -> Result<(Vec<Value>, Value)> {
+async fn friend_directory(credentials: &Credentials) -> Result<(Vec<Listed>, Requests)> {
     let device = credentials.device();
     let friends = device.get("api/friends").await?;
     Ok((friends, device.get("api/friends/requests").await?))

@@ -1,26 +1,29 @@
 //! What the apps ask, and what they hear of it.
 
 use super::*;
+use crate::{
+    network::Answered,
+    protocol::{AuthRequiredReason, DeviceLinkOutcome},
+};
 
-/// What a command did: news for the apps, and what its answer says besides that it worked.
-/// Without an answer an event answers later.
+/// What a command did: news for the apps, and its answer.
 pub(super) struct Done {
     pub(super) events: Vec<NetworkEvent>,
-    pub(super) answer: Option<Value>,
+    pub(super) answer: Answered,
 }
 
 impl Done {
-    pub(super) fn with(answer: Value) -> Self {
+    pub(super) const fn with(reply: Reply) -> Self {
         Self {
             events: Vec::new(),
-            answer: Some(answer),
+            answer: Answered::With(reply),
         }
     }
 
-    pub(super) fn later(event: Value) -> Self {
+    pub(super) fn later(event: EventBody) -> Self {
         Self {
             events: vec![event.into()],
-            answer: None,
+            answer: Answered::Later,
         }
     }
 }
@@ -29,7 +32,7 @@ impl From<Vec<NetworkEvent>> for Done {
     fn from(events: Vec<NetworkEvent>) -> Self {
         Self {
             events,
-            answer: Some(Value::Null),
+            answer: Answered::Done,
         }
     }
 }
@@ -37,6 +40,12 @@ impl From<Vec<NetworkEvent>> for Done {
 impl From<NetworkEvent> for Done {
     fn from(event: NetworkEvent) -> Self {
         vec![event].into()
+    }
+}
+
+impl From<EventBody> for Done {
+    fn from(event: EventBody) -> Self {
+        NetworkEvent::from(event).into()
     }
 }
 
@@ -139,11 +148,11 @@ impl BackendClient {
             Command::Logout { .. } => {
                 self.unregister_push_before_sign_out().await;
                 self.logout().await?;
-                sign_in::signed_out("signedOut").into()
+                sign_in::signed_out(AuthRequiredReason::SignedOut).into()
             }
             Command::CancelLogin { .. } => {
                 self.logout().await?;
-                sign_in::signed_out("cancelled").into()
+                sign_in::signed_out(AuthRequiredReason::Cancelled).into()
             }
             Command::DeleteAccount { request_id } => self.delete_account(request_id).await?,
             Command::CancelDeleteAccount { .. } => {
@@ -168,27 +177,28 @@ impl BackendClient {
             Command::LinkDevice { code, .. } => self.start_link(code.as_deref()).await?,
             Command::CancelDeviceLink { .. } => {
                 self.cancel_link().await?;
-                let resolved = json!({"type":"devices.link.selfResolved","outcome":"cancelled"});
-                NetworkEvent::from(resolved).into()
+                let outcome = DeviceLinkOutcome::Cancelled;
+                EventBody::DeviceLinkSelfResolved { outcome }.into()
             }
             Command::OfferDevice { .. } => {
-                let link = self.offer_link()?;
-                Done::with(json!({"qr":qr_code::rows(&link),"text":link}))
+                let text = self.offer_link()?;
+                let qr = qr_code::rows(&text);
+                Done::with(Reply::DeviceOffer { text, qr })
             }
             Command::CancelDeviceOffer { .. } => {
                 self.account().state().offer = None;
-                let resolved = json!({"type":"devices.link.offerResolved","outcome":"cancelled"});
-                NetworkEvent::from(resolved).into()
+                enrollment::offer_resolved(DeviceLinkOutcome::Cancelled, None, None).into()
             }
             Command::CheckDevice { code, .. } => {
-                Done::with(json!({"deviceLabel":self.link_label(code).await?}))
+                let device_label = self.link_label(code).await?;
+                Done::with(Reply::DeviceLabel { device_label })
             }
             Command::ApproveDevice { code, .. } => {
-                let label = self.approve_link(code).await?;
-                let mut events = vec![
-                    json!({"type":"devices.link.resolved","deviceLabel":label,"outcome":"approved"})
-                        .into(),
-                ];
+                let approved = EventBody::DeviceLinkResolved {
+                    device_label: self.approve_link(code).await?,
+                    outcome: DeviceLinkOutcome::Approved,
+                };
+                let mut events = vec![approved.into()];
                 events.extend(self.device_events_after_change().await);
                 events.into()
             }
@@ -200,7 +210,7 @@ impl BackendClient {
                 let key = self.create_recovery_key().await?;
                 Done {
                     events: self.device_events_after_change().await,
-                    answer: Some(json!({ "key": key })),
+                    answer: Answered::With(Reply::RecoveryKey { key }),
                 }
             }
             Command::UseRecoveryKey { key, .. } => self.use_recovery_key(key).await?.into(),
@@ -218,7 +228,7 @@ impl BackendClient {
             }
             Command::UnregisterPush { .. } => self.unregister_push().await?.into(),
 
-            Command::RefreshFriends { .. } => NetworkEvent::from(self.friend_event().await?).into(),
+            Command::RefreshFriends { .. } => self.friend_event().await?.into(),
             Command::FriendInvite { .. } => Done::with(self.friend_invite().await?),
             Command::ReportFriend { username, note, .. } => {
                 self.report_friend(username, note).await?.into()
@@ -257,7 +267,7 @@ impl BackendClient {
             | Command::RenameSession { .. }
             | Command::AttachSession { .. } => self.change_session(command).await?,
 
-            Command::ListProjects { .. } => NetworkEvent::from(self.project_list().await?).into(),
+            Command::ListProjects { .. } => self.project_list().await?.event().into(),
             Command::OpenProject { project_id, .. } => {
                 Done::with(self.open_project(named(project_id)?).await?)
             }
@@ -279,7 +289,7 @@ impl BackendClient {
             | Command::RemoveProjectMember { .. }
             | Command::LeaveProject { .. } => {
                 self.change_project(command).await?;
-                NetworkEvent::from(self.project_list().await?).into()
+                self.project_list().await?.event().into()
             }
             _ => return Err(unsupported()),
         })

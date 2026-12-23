@@ -200,14 +200,6 @@ impl BackendClient {
         Err(Error::Busy)
     }
 
-    pub(in super::super) fn listed_projects(catalog: &Value) -> Result<(BTreeSet<Uuid>, bool)> {
-        let mut listed = BTreeSet::new();
-        for project in catalog["projects"].as_array().into_iter().flatten() {
-            listed.insert(wire::id(project, "id")?);
-        }
-        Ok((listed, catalog["projectsTruncated"] != true))
-    }
-
     pub(in super::super) async fn refresh_project(
         &self,
         credentials: &Credentials,
@@ -351,7 +343,7 @@ impl BackendClient {
 }
 
 /// The news that shows a project as it is now.
-pub(super) async fn project_shown(credentials: &Credentials, project: Uuid) -> Result<Value> {
+pub(super) async fn project_shown(credentials: &Credentials, project: Uuid) -> Result<EventBody> {
     let content = credentials.projects().await?.show(project)?;
-    Ok(json!({"type":"project.snapshot","content":content}))
+    Ok(EventBody::ProjectSnapshot { content })
 }

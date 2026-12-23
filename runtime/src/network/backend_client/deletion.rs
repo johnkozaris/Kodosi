@@ -1,6 +1,7 @@
 //! Deleting the account, on the page of the sign-in service when it has one.
 
 use super::{sign_in::signed_out, *};
+use crate::protocol::AuthRequiredReason;
 
 #[cfg(not(test))]
 const DELETION_POLL: Duration = Duration::from_secs(3);
@@ -18,13 +19,14 @@ impl BackendClient {
                 .tell(Method::DELETE, "api/me", Value::Null)
                 .await?;
             self.forget_deleted_account().await?;
-            return Ok(signed_out("accountDeleted").into());
+            return Ok(signed_out(AuthRequiredReason::AccountDeleted).into());
         };
         let page = self.deletion_page(page)?;
         self.watch_deletion(credentials, request.to_owned());
-        Ok(Done::later(
-            json!({"type":"auth.deletion_pending","requestId":request,"confirmationUri":page}),
-        ))
+        Ok(Done::later(EventBody::AuthDeletionPending {
+            request_id: request.to_owned(),
+            confirmation_uri: page,
+        }))
     }
 
     fn deletion_page(&self, page: &str) -> Result<String> {
@@ -78,11 +80,11 @@ impl BackendClient {
             if this.inner.shutdown.is_cancelled() {
                 return;
             }
-            let kind = if outcome.is_ok() { "result" } else { "error" };
-            let mut answer = json!({"type":format!("auth.{kind}"),"requestId":request,"operation":"auth.deleteAccount"});
-            if let Err(message) = outcome {
-                answer["message"] = json!(message);
-            }
+            let operation = "auth.deleteAccount";
+            let answer = match outcome {
+                Ok(()) => EventBody::done(&request, operation),
+                Err(message) => EventBody::failed(&request, operation, message, None),
+            };
             this.emit_now(answer);
         });
     }

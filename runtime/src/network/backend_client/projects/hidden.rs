@@ -1,8 +1,8 @@
 use std::{collections::BTreeMap, path::PathBuf};
 
 use super::{
-    BackendClient, CachedProject, Credentials, Error, Item, Lookups, Method, NetworkEvent, Payload,
-    ProjectCache, Result, Uuid, Value, invalid, json,
+    BackendClient, CachedProject, Catalog, Credentials, Error, Item, Lookups, Method, NetworkEvent,
+    Payload, ProjectCache, Result, Uuid, invalid, json,
 };
 
 const PINS_LIMIT: usize = 64 * 1024;
@@ -62,6 +62,16 @@ impl Hidden {
             Self::Dosi => Error::Text(text!("Dosi's conversation is missing.")),
             Self::Notes => invalid("The server has your notes but does not list them."),
             Self::Speech => invalid("The server has your speech settings but does not list them."),
+        }
+    }
+}
+
+impl Catalog {
+    const fn hidden(&self, hidden: Hidden) -> Option<Uuid> {
+        match hidden {
+            Hidden::Dosi => self.dosi,
+            Hidden::Notes => self.notes,
+            Hidden::Speech => self.speech,
         }
     }
 }
@@ -144,13 +154,8 @@ impl BackendClient {
         credentials: &Credentials,
         hidden: Hidden,
     ) -> Result<Option<Uuid>> {
-        let list: Value = credentials.device().get("api/projects").await?;
-        list.get(hidden.field())
-            .and_then(Value::as_str)
-            .map(|project| {
-                Uuid::parse_str(project).map_err(|_| invalid("Invalid project identity."))
-            })
-            .transpose()
+        let catalog: Catalog = credentials.device().get("api/projects").await?;
+        Ok(catalog.hidden(hidden))
     }
 
     async fn hidden_project(&self, credentials: &Credentials, hidden: Hidden) -> Result<Uuid> {
@@ -297,41 +302,22 @@ impl BackendClient {
     pub(in super::super) async fn learn_hidden(
         &self,
         credentials: &Credentials,
-        catalog: &mut Value,
+        catalog: &mut Catalog,
     ) {
-        let mut found = Vec::new();
+        let mut found = BTreeMap::new();
         for hidden in Hidden::ALL {
-            let listed = catalog
-                .as_object_mut()
-                .and_then(|fields| fields.remove(hidden.field()))
-                .and_then(|project| {
-                    project
-                        .as_str()
-                        .and_then(|project| Uuid::parse_str(project).ok())
-                });
             match self.pinned_hidden(credentials, hidden) {
-                Ok(pinned) => found.extend(pinned.or(listed).map(|project| (hidden, project))),
+                Ok(pinned) => {
+                    let project = pinned.or_else(|| catalog.hidden(hidden));
+                    found.extend(project.map(|project| (hidden, project)));
+                }
                 Err(error) => {
                     tracing::warn!(%error, of = hidden.whose(), "the hidden project that this device keeps was not read");
                 }
             }
         }
-        let pinned_speech = found
-            .iter()
-            .find_map(|(kind, id)| (*kind == Hidden::Speech).then_some(*id));
-        if let Some(speech_id) = pinned_speech
-            && let Some(projects) = catalog
-                .as_object_mut()
-                .and_then(|fields| fields.get_mut("projects"))
-                .and_then(Value::as_array_mut)
-        {
-            projects.retain(|entry| {
-                entry
-                    .get("id")
-                    .and_then(Value::as_str)
-                    .and_then(|id| Uuid::parse_str(id).ok())
-                    != Some(speech_id)
-            });
+        if let Some(speech) = found.get(&Hidden::Speech) {
+            catalog.projects.retain(|project| project.id != *speech);
         }
         if let Ok(mut cache) = credentials.projects().await {
             cache.hidden.extend(found);

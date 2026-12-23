@@ -1,7 +1,10 @@
 //! What a person does in a project.
 
 use super::*;
-use crate::projects::{Issue, Repository, Task, TaskChange, providers};
+use crate::{
+    network::Answered,
+    projects::{Issue, Repository, Task, TaskChange, providers},
+};
 
 /// The item that an action is about, and the place of what it wrote.
 #[derive(Default)]
@@ -19,7 +22,6 @@ impl BackendClient {
         action: Action,
     ) -> Result<Done> {
         let credentials = self.credentials()?;
-        let mut answer = json!({"action":serde_json::to_value(&action)?["type"]});
         self.refresh_project_keys(&credentials, project, None)
             .await?;
         let loaded = credentials.projects().await?.sequence(project).is_some();
@@ -167,10 +169,12 @@ impl BackendClient {
             }
             Action::Issues { repository_id } => {
                 let repository = repository(&seen, &repository_id)?;
-                let issues = providers::issues(client, repository, None).await?;
-                answer["issues"] = serde_json::to_value(issues)?;
-                answer["repositoryId"] = json!(repository_id);
-                return Ok(Done::with(answer));
+                let issues = Some(providers::issues(client, repository, None).await?);
+                return Ok(Done::with(Reply::Acted {
+                    item_id: None,
+                    issues,
+                    content: None,
+                }));
             }
             Action::ImportIssue {
                 repository_id,
@@ -203,7 +207,6 @@ impl BackendClient {
             self.sync_project(&credentials, project, acted.written)
                 .await?;
         }
-        answer["itemId"] = json!(acted.item);
         // A slow history read can overlap another sync or a departure. Build the
         // live snapshot from the current cache only once that read has settled.
         let page = match before {
@@ -219,13 +222,17 @@ impl BackendClient {
                 events.push(shown.into());
             }
         }
-        if let Some(page) = page {
-            answer["content"] = serde_json::to_value(page?)?;
-        }
-        Ok(Done {
-            events,
-            answer: Some(answer),
-        })
+        let content = page.transpose()?;
+        let answer = if acted.item.is_none() && content.is_none() {
+            Answered::Done
+        } else {
+            Answered::With(Reply::Acted {
+                item_id: acted.item,
+                issues: None,
+                content,
+            })
+        };
+        Ok(Done { events, answer })
     }
 }
 

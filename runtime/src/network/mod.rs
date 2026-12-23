@@ -1,9 +1,10 @@
-use std::path::PathBuf;
+use std::{collections::BTreeSet, path::PathBuf};
 
 #[cfg(feature = "host")]
 use bytes::Bytes;
 use reqwest::Url;
 use serde::{Deserialize, Serialize};
+#[cfg(feature = "host")]
 use serde_json::Value;
 #[cfg(feature = "host")]
 use tokio::sync::oneshot;
@@ -11,6 +12,7 @@ use uuid::Uuid;
 
 #[cfg(feature = "host")]
 use crate::text::Text;
+use crate::{EventBody, protocol::Reply};
 
 mod backend_client;
 pub(crate) mod crypto;
@@ -31,7 +33,8 @@ pub(crate) use backend_client::BackendClient;
 pub(crate) use backend_client::device_label;
 pub(crate) use backend_client::host_label;
 pub(crate) use backend_client::{
-    DELETION_LIFE, Marked, NoteWrite, NotesPage, ProjectMember, SIGN_IN_LIFE, SignIn, shareable,
+    DELETION_LIFE, Marked, NoteWrite, NotesPage, ProjectMember, SIGN_IN_LIFE, SavedSignIn, SignIn,
+    shareable,
 };
 pub use error::Error;
 pub(crate) use error::{Result, invalid, untrusted};
@@ -71,7 +74,12 @@ pub(crate) struct BackendEvent {
 #[derive(Debug, Clone)]
 pub(crate) enum NetworkEvent {
     /// The apps get it as it is.
-    App(Value),
+    App(EventBody),
+    /// The projects, and which of them the server marks as unread.
+    Projects {
+        list: EventBody,
+        marked: BTreeSet<String>,
+    },
     Sessions(Vec<RemoteSession>),
     #[cfg(feature = "host")]
     Sharing(SessionSharing),
@@ -85,8 +93,8 @@ pub(crate) enum NetworkEvent {
     Speech,
 }
 
-impl From<Value> for NetworkEvent {
-    fn from(event: Value) -> Self {
+impl From<EventBody> for NetworkEvent {
+    fn from(event: EventBody) -> Self {
         Self::App(event)
     }
 }
@@ -107,8 +115,16 @@ pub(crate) struct BackendReply {
     pub generation: u64,
     pub user_id: Option<String>,
     pub events: Vec<NetworkEvent>,
-    /// What the answer says besides that the command worked. Without it an event answers later.
-    pub answer: Option<Value>,
+    pub answer: Answered,
+}
+
+/// How a command that worked is answered.
+#[derive(Debug)]
+pub(crate) enum Answered {
+    /// With an event that comes later.
+    Later,
+    Done,
+    With(Reply),
 }
 
 #[cfg(feature = "host")]
@@ -260,6 +276,8 @@ pub struct CheckpointCut {
     pub next_sequence: u64,
 }
 
+/// What the server and the people who view a session ask of it. It is a list and not steps, because
+/// a terminal and Dosi's canvas both take it, and each refuses some kinds.
 #[cfg(feature = "host")]
 pub(crate) enum HostRequest {
     ResetPresence {

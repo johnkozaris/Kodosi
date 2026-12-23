@@ -1,8 +1,11 @@
 //! What a person changes between them and another one.
 
 use super::{super::*, *};
-use crate::identity::friends::{invite, parse_invite};
-use crate::protocol::Befriended;
+use crate::{
+    identity::friends::{invite, parse_invite},
+    network::Answered,
+    protocol::Befriended,
+};
 
 impl BackendClient {
     async fn parting_user(
@@ -34,19 +37,13 @@ impl BackendClient {
 
     async fn known_user(&self, credentials: &Credentials, handle: &str) -> Result<Option<String>> {
         let (friends, requests) = friend_directory(credentials).await?;
-        let listed = |people: Option<&Vec<Value>>| {
-            people.into_iter().flatten().find_map(|person| {
-                person
-                    .get("handle")
-                    .and_then(Value::as_str)
-                    .filter(|listed| listed.eq_ignore_ascii_case(handle))
-                    .and_then(|_| person.get("userId").and_then(Value::as_str))
-                    .map(str::to_owned)
-            })
-        };
-        Ok(listed(Some(&friends))
-            .or_else(|| listed(requests["outgoing"].as_array()))
-            .or_else(|| listed(requests["incoming"].as_array())))
+        let friends = friends
+            .into_iter()
+            .map(|friend| (friend.user_id, friend.handle));
+        let asked = requests.outgoing.into_iter().chain(requests.incoming);
+        let mut known = friends.chain(asked.map(|person| (person.user_id, person.handle)));
+        let known = known.find(|(_, listed)| listed.eq_ignore_ascii_case(handle));
+        Ok(known.map(|(user, _)| user))
     }
 
     pub(crate) async fn check_friend_request(&self, handle: &str) -> Result<String> {
@@ -63,7 +60,7 @@ impl BackendClient {
     }
 
     /// An invite for others that names this person's identity.
-    pub(in super::super) async fn friend_invite(&self) -> Result<Value> {
+    pub(in super::super) async fn friend_invite(&self) -> Result<Reply> {
         let credentials = self.credentials()?;
         if !credentials.enrolled {
             return Err(Error::EnrollmentRequired);
@@ -73,7 +70,8 @@ impl BackendClient {
             .fetch_identity_with(&credentials, &credentials.user_id)
             .await?;
         let text = invite(wire::text(&profile, "handle")?, &own.root);
-        Ok(json!({"qr":qr_code::rows(&text),"text":text}))
+        let qr = qr_code::rows(&text);
+        Ok(Reply::Invite { text, qr })
     }
 
     pub(in super::super) async fn report_friend(&self, username: &str, note: &str) -> Result<()> {
@@ -92,12 +90,12 @@ impl BackendClient {
         person: Option<&str>,
     ) -> Result<Done> {
         let credentials = self.credentials()?;
-        let mut answer = Value::Null;
+        let mut answer = Answered::Done;
         match command {
             Command::Befriend { username, .. } => {
                 let user = person.ok_or_else(unsupported)?;
                 let befriended = self.befriend(&credentials, username, user).await?;
-                answer = json!({ "befriended": befriended });
+                answer = Answered::With(Reply::Befriended { befriended });
             }
             Command::AcceptFriend { username, .. } => {
                 let user = self.friend_user(&credentials, username).await?;
@@ -162,7 +160,7 @@ impl BackendClient {
             }
             _ => return Err(unsupported()),
         }
-        let event = NetworkEvent::from(self.friend_event().await?);
+        let event = self.friend_event().await?;
         #[cfg(feature = "host")]
         if matches!(
             command,
@@ -174,8 +172,8 @@ impl BackendClient {
             credentials.account.review_access();
         }
         Ok(Done {
-            events: vec![event],
-            answer: Some(answer),
+            events: vec![event.into()],
+            answer,
         })
     }
 
@@ -244,16 +242,11 @@ impl BackendClient {
             )));
         }
         let (_, requests) = friend_directory(credentials).await?;
-        let asked = requests["incoming"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .find(|person| person.get("userId").and_then(Value::as_str) == Some(user))
-            .map(|person| wire::text(person, "handle"))
-            .transpose()?;
-        if let Some(asked) = asked {
-            self.keep_friend(credentials, user, asked, root).await?;
-            friend_request(credentials, "accept", asked).await?;
+        let mut asked = requests.incoming.iter();
+        if let Some(asked) = asked.find(|person| person.user_id == user) {
+            self.keep_friend(credentials, user, &asked.handle, root)
+                .await?;
+            friend_request(credentials, "accept", &asked.handle).await?;
             return Ok(Befriended::Accepted);
         }
         credentials

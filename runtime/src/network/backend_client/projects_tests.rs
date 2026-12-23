@@ -5,7 +5,10 @@ use super::*;
 #[cfg(feature = "host")]
 use crate::dosi::{DosiFile, WorkspaceEdit, WorkspaceResult, WorkspaceWrite};
 use crate::{
-    network::fake_backend::{Script, admits, client, serve},
+    network::{
+        Answered,
+        fake_backend::{Script, admits, client, serve},
+    },
     projects::crypto_tests::{after, first_state, judged, person, wrapped},
 };
 
@@ -612,11 +615,18 @@ async fn a_post_keeps_its_own_item_and_reads_only_what_others_wrote_in_between()
     assert_eq!(texts(&shown), ["before", "mine", "theirs", "again"]);
 }
 
+fn shown(event: &NetworkEvent) -> Snapshot {
+    let NetworkEvent::App(EventBody::ProjectSnapshot { content }) = event else {
+        panic!("this event shows no project");
+    };
+    content.clone()
+}
+
 async fn act(network: &BackendClient, project: Uuid, action: Value) -> Snapshot {
     let action = serde_json::from_value(action).unwrap();
     let request = Uuid::now_v7().to_string();
     let done = network.act_in_project(project, &request, action).await;
-    serde_json::from_value(done.unwrap().events[0]["content"].clone()).unwrap()
+    shown(&done.unwrap().events[0])
 }
 
 fn kept(snapshot: &Snapshot) -> Vec<(u64, &str, bool, Option<&str>)> {
@@ -654,9 +664,15 @@ async fn reading_older_messages_also_delivers_new_posts_consumed_by_the_sync() {
         done.unwrap()
     };
     let done = read().await;
-    let live: Snapshot = serde_json::from_value(done.events[0]["content"].clone()).unwrap();
+    let live = shown(&done.events[0]);
     assert_eq!(live.messages.last().unwrap().text, "just arrived");
-    let page: Snapshot = serde_json::from_value(done.answer.unwrap()["content"].clone()).unwrap();
+    let Answered::With(Reply::Acted {
+        content: Some(page),
+        ..
+    }) = done.answer
+    else {
+        panic!("no older messages");
+    };
     assert_eq!(kept(&page), [(1, "earlier", false, None)]);
     assert!(
         !network
@@ -1116,7 +1132,10 @@ async fn dosi_keeps_its_records_and_instructions_in_its_own_project() {
     fake.items.lock().unwrap().truncate(1);
     assert!(network.dosi_read(user, 5).await.unwrap().reset);
 
-    let mut listed = json!({"dosi": Uuid::now_v7()});
+    let mut listed = Catalog {
+        dosi: Some(Uuid::now_v7()),
+        ..Catalog::default()
+    };
     network.learn_hidden(&credentials, &mut listed).await;
     assert_eq!(
         credentials.projects().await.unwrap().hidden[&Hidden::Dosi],
@@ -1167,12 +1186,14 @@ async fn a_project_that_this_device_cannot_read_stops_a_parting_only_when_the_ot
     let (without, with) = (Uuid::now_v7(), Uuid::now_v7());
     let other = Uuid::now_v7().to_string();
     let missing = (404, json!({"error": "Project keys are missing."}));
-    let own = |id| json!({"id": id, "ownerUserId": user});
+    let own = |id| json!({"id": id, "name": "Launch", "ownerUserId": user});
+    let theirs = json!({"id": Uuid::now_v7(), "name": "Theirs", "ownerUserId": "someone"});
+    let invited = json!({"id": Uuid::now_v7(), "projectId": Uuid::now_v7(), "projectName": "Garden",
+        "inviterUserId": "someone", "inviterName": "Someone", "createdAt": "2026-10-01T00:00:00Z"});
     server.answers([
         (
             200,
-            json!({"projects": [own(without), {"id": Uuid::now_v7(), "ownerUserId": "someone"}, own(with)],
-                "invitations": [{"id": Uuid::now_v7(), "projectId": Uuid::now_v7(), "inviterUserId": "someone"}]}),
+            json!({"projects": [own(without), theirs, own(with)], "invitations": [invited]}),
         ),
         missing.clone(),
         (200, json!({"members": [{"userId": user}]})),

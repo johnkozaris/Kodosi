@@ -393,10 +393,10 @@ async fn speech_is_not_a_note_and_removed_keys_cannot_be_replayed() {
             .unwrap()
             .contains("not-a-real-speech-credential")
     );
-    let listed = second.project_list().await.unwrap();
-    assert!(listed.get("speech").is_none());
+    let listed = second.project_list().await.unwrap().ids();
     let credentials = second.credentials().unwrap();
     let project = server.kept.state().project.unwrap();
+    assert!(!listed.contains(&project), "no app lists it");
     second
         .refresh_project(&credentials, project, None, Some(&mut Lookups::default()))
         .await
@@ -528,8 +528,11 @@ async fn the_notes_project_is_made_once_and_no_app_lists_it() {
     }
 
     let credentials = first.credentials().unwrap();
-    let listed = first.project_list().await.unwrap();
-    let Ok(crate::EventBody::ProjectsSnapshot { projects, .. }) = serde_json::from_value(listed)
+    let listed = first.project_list().await.unwrap().event();
+    let crate::network::NetworkEvent::Projects {
+        list: crate::EventBody::ProjectsSnapshot { projects, .. },
+        ..
+    } = listed
     else {
         panic!("the list of projects is not one that an app reads");
     };

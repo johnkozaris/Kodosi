@@ -2,11 +2,7 @@
 
 use uuid::Uuid;
 
-use super::{
-    Runtime, Scope,
-    backend::{Publications, typed},
-    dosi, speech, unread,
-};
+use super::{Runtime, Scope, backend::Publications, dosi, speech, unread};
 use crate::{
     Error, EventBody, Result,
     protocol::{AuthRequiredReason, AuthRestoringReason},
@@ -71,20 +67,17 @@ impl Runtime {
         if let Some(event) = &self.latest_auth {
             return event.clone();
         }
-        let event = match self.network.identity() {
+        match self.network.identity() {
             Some(identity) if self.scope.user.as_ref() == Some(&identity.user_id) => {
-                typed(self.network.ready_event(&identity))
+                self.network.ready_event(&identity)
             }
             None if !self.initializing => {
-                let signed_out = EventBody::AuthRequired {
-                    reason: AuthRequiredReason::SignedOut,
-                };
+                let reason = AuthRequiredReason::SignedOut;
                 let restoring = self.network.restoring_event();
-                restoring.map_or(Some(signed_out), typed)
+                restoring.unwrap_or(EventBody::AuthRequired { reason })
             }
-            _ => None,
-        };
-        event.unwrap_or(EventBody::AuthFinalizing {})
+            _ => EventBody::AuthFinalizing {},
+        }
     }
 
     pub(super) const fn connection_event(&self) -> EventBody {

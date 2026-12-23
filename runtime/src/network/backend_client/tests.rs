@@ -5,7 +5,10 @@ use super::*;
 use crate::network::fake_backend::{listed, publication};
 use crate::{
     identity::friends::{Friend, FriendList, Head, SignedFriendList},
-    network::fake_backend::{Script, admits, client, serve},
+    network::{
+        Answered,
+        fake_backend::{Script, admits, client, serve},
+    },
 };
 
 const REQUEST: &str = "11111111-1111-4111-8111-111111111111";
@@ -243,9 +246,9 @@ async fn approved_at(
     (root, network, credentials, bundle)
 }
 
-fn received(events: &mut broadcast::Receiver<BackendEvent>) -> Vec<NetworkEvent> {
+fn received(events: &mut broadcast::Receiver<BackendEvent>) -> Vec<Value> {
     std::iter::from_fn(|| events.try_recv().ok())
-        .map(|event| event.event)
+        .map(|event| event.event.told())
         .collect()
 }
 
@@ -287,9 +290,10 @@ async fn an_offer_approves_the_device_that_scanned_its_code_after_it_showed_its_
         .command("devices.link.offer", json!({}))
         .await
         .unwrap();
-    let offered = offered.answer.unwrap();
-    let link = offered["text"].as_str().unwrap().to_owned();
-    assert_eq!(offered["qr"], json!(qr_code::rows(&link)));
+    let Answered::With(Reply::DeviceOffer { text: link, qr }) = offered.answer else {
+        panic!("no code to show");
+    };
+    assert_eq!(qr, qr_code::rows(&link));
     let secret = scanned_link(&link).unwrap().secret;
 
     let (phone, laptop) = (
@@ -382,8 +386,7 @@ async fn a_new_recovery_key_reaches_the_person_also_when_reading_the_devices_aft
         .await
         .unwrap();
 
-    let answer = reply.answer.unwrap();
-    assert!(answer["key"].as_str().is_some_and(|key| !key.is_empty()));
+    assert!(matches!(reply.answer, Answered::With(Reply::RecoveryKey { key }) if !key.is_empty()));
     assert_eq!(server.asked().len(), 3);
 }
 
@@ -540,18 +543,18 @@ async fn a_deletion_confirmed_in_the_browser_ends_the_account_on_this_computer()
         .await
         .unwrap();
     assert_eq!(
-        reply.events,
-        vec![json!({"type":"auth.deletion_pending","requestId":REQUEST,"confirmationUri":page})]
+        reply.events[0].told(),
+        json!({"type":"auth.deletion_pending","requestId":REQUEST,"confirmationUri":page})
     );
-    assert!(reply.answer.is_none(), "an event answers later");
+    assert!(matches!(reply.answer, Answered::Later));
     assert!(device_key_kept(&network, &user).await);
     let (ended, answer) = tokio::time::timeout(Duration::from_secs(15), async {
         let mut ended = None;
         loop {
-            let event = events.recv().await.unwrap().event;
+            let event = events.recv().await.unwrap().event.told();
             match event["type"].as_str() {
                 Some("auth.required") => ended = Some(event),
-                Some("auth.result") => return (ended, event),
+                Some("command.done") => return (ended, event),
                 _ => {}
             }
         }
@@ -564,7 +567,7 @@ async fn a_deletion_confirmed_in_the_browser_ends_the_account_on_this_computer()
     );
     assert_eq!(
         answer,
-        json!({"type":"auth.result","requestId":REQUEST,"operation":"auth.deleteAccount"})
+        json!({"type":"command.done","requestId":REQUEST,"operation":"auth.deleteAccount"})
     );
     assert!(!device_key_kept(&network, &user).await);
     assert!(network.identity().is_none());
@@ -624,7 +627,7 @@ async fn cancel_during_redemption_drops_the_outstanding_request() {
     assert!(futures_util::poll!(&mut login).is_pending());
     cancel.cancel();
     assert!(futures_util::poll!(&mut login).is_ready());
-    assert_eq!(events.try_recv().unwrap().event["type"], "auth.error");
+    assert_eq!(received(&mut events)[0]["type"], "command.error");
     assert!(network.identity().is_none());
 }
 
@@ -644,8 +647,10 @@ async fn an_app_sign_in_takes_only_the_answer_of_its_own_page() {
         .command("auth.login.start", json!({"browser":"app"}))
         .await
         .unwrap();
-    assert_eq!(reply.events[0]["type"], "auth.browser");
-    let page = reqwest::Url::parse(reply.events[0]["url"].as_str().unwrap()).unwrap();
+    let NetworkEvent::App(EventBody::AuthBrowser { url, .. }) = &reply.events[0] else {
+        panic!("no page to show");
+    };
+    let page = reqwest::Url::parse(url).unwrap();
     assert!(page.as_str().starts_with(&format!("{address}/auth?")));
     let value = |name: &str| {
         page.query_pairs()
@@ -707,13 +712,11 @@ async fn a_sign_in_that_the_owner_did_not_allow_ends_without_an_error_to_show() 
         ))))
         .unwrap();
     login.await.unwrap();
-    let NetworkEvent::App(mut answer) = events.recv().await.unwrap().event else {
-        panic!("the app got no answer");
-    };
+    let mut answer = events.recv().await.unwrap().event.told();
     crate::text::render(&mut answer, crate::text::Language::English);
     assert_eq!(
         answer,
-        json!({"type":"auth.error","requestId":REQUEST,"operation":"auth.login.start",
+        json!({"type":"command.error","requestId":REQUEST,"operation":"auth.login.start",
             "message":"You did not allow this in Kodosi.","cause":"declined"})
     );
     assert!(network.identity().is_none(), "the account never signed in");

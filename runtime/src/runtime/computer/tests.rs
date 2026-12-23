@@ -248,7 +248,7 @@ async fn the_browser_uses_the_owners_sign_ins_only_while_the_session_is_private(
             generation,
             user_id: runtime.network.identity().map(|identity| identity.user_id),
             events: Vec::new(),
-            answer: Some(serde_json::Value::Null),
+            answer: crate::network::Answered::Done,
         };
         runtime.network_completed(&scope, &command, true, generation, Ok(reply));
         assert_eq!(runtime.here.local[&id].entry.project_id, project_id);

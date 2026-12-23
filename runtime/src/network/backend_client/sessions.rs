@@ -1,7 +1,7 @@
 //! The sessions of the server as this device lists and changes them.
 
 use super::*;
-use crate::network::RemoteSession;
+use crate::network::{Answered, RemoteSession};
 
 impl BackendClient {
     /// Changes a session that the person saw. Its answer can say more than that it worked.
@@ -15,7 +15,7 @@ impl BackendClient {
         if current.incarnation_id != named(run.unwrap_or_default())? {
             return Err(Error::Stale);
         }
-        let mut answer = Value::Null;
+        let mut answer = Answered::Done;
         let mut body = json!({"incarnationId":current.incarnation_id,"expectedRevision":current.authorization_revision});
         let (method, path) = match command {
             Command::LeaveSession { .. } => (Method::DELETE, "/members/me"),
@@ -29,7 +29,7 @@ impl BackendClient {
                         "{} is offline. The session closes when it is back.",
                         current.host_name
                     );
-                    answer = json!({ "text": text });
+                    answer = Answered::With(Reply::Closes { text });
                 }
                 body = Self::close_request(&credentials, &current)?;
                 (Method::PUT, "/close-request")
@@ -68,7 +68,7 @@ impl BackendClient {
             .await?;
         Ok(Done {
             events: vec![self.session_event().await?],
-            answer: Some(answer),
+            answer,
         })
     }
 

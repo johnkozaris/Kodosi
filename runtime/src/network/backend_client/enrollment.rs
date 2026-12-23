@@ -3,13 +3,16 @@
 use serde::Deserialize;
 
 use super::*;
-use crate::identity::{ML_DSA_65_PUBLIC_KEY_LEN, pins::decode};
+use crate::{
+    identity::{ML_DSA_65_PUBLIC_KEY_LEN, pins::decode},
+    protocol::{DeviceEntry, DeviceLinkRequest, DeviceReset},
+};
 
 mod linking;
 
 #[cfg(test)]
 pub(super) use linking::{LinkRequest, request_with_secret};
-pub(super) use linking::{PendingLink, PendingOffer};
+pub(super) use linking::{PendingLink, PendingOffer, offer_resolved};
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -37,12 +40,21 @@ impl BackendClient {
                 .fetch_identity_with(&credentials, &credentials.user_id)
                 .await
             {
-                Ok(verified) => verified.devices.values().map(|cert|json!({"deviceId":cert.device_id,"label":cert.device_label,"certIssuedAtMs":cert.issued_at_ms,"recoveryKey":identity::recovery::is_recovery_device(&cert.device_id)})).collect(),
-                Err(Error::Invalid { .. } | Error::Trust(_) | Error::Backend { status: 404, .. })
-                    if !credentials.enrolled =>
-                {
-                    Vec::new()
-                }
+                Ok(verified) => verified
+                    .devices
+                    .values()
+                    .map(|certificate| DeviceEntry {
+                        device_id: certificate.device_id.clone(),
+                        label: certificate.device_label.clone(),
+                        cert_issued_at_ms: certificate.issued_at_ms.cast_signed(),
+                        recovery_key: identity::recovery::is_recovery_device(
+                            &certificate.device_id,
+                        ),
+                    })
+                    .collect(),
+                Err(
+                    Error::Invalid { .. } | Error::Trust(_) | Error::Backend { status: 404, .. },
+                ) if !credentials.enrolled => Vec::new(),
                 Err(Error::Trust(reason)) => {
                     if self.settle_enrollment().await? {
                         return Err(Error::Trust(reason));
@@ -54,18 +66,31 @@ impl BackendClient {
         } else {
             Vec::new()
         };
-        let reset = self.pending_reset(&credentials).await?.map(|reset| json!({"resetId":reset.request_id,"deviceLabel":reset.device_label,"thisDevice":reset.device_id == credentials.keys.device_id,"readyAtMs":reset.ready_at_ms}));
-        let mut result = vec![
-            json!({"type":"devices.list","selfDeviceId":credentials.keys.device_id,"localDeviceEnrolled":credentials.enrolled,"notice":credentials.notice,"devices":devices,"reset":reset}).into(),
-        ];
+        let reset = self.pending_reset(&credentials).await?;
+        let list = EventBody::DevicesList {
+            self_device_id: credentials.keys.device_id.clone(),
+            local_device_enrolled: credentials.enrolled,
+            notice: credentials.notice.clone(),
+            devices,
+            reset: reset.map(|reset| DeviceReset {
+                reset_id: reset.request_id,
+                device_label: reset.device_label,
+                this_device: reset.device_id == credentials.keys.device_id,
+                ready_at_ms: reset.ready_at_ms,
+            }),
+        };
+        let mut result = vec![list.into()];
         if credentials.enrolled {
             let requests = self
                 .link_requests(&credentials)
                 .await?
                 .into_iter()
-                .map(|request| json!({"requestId":request.request_id,"deviceLabel":request.device_label}))
-                .collect::<Vec<_>>();
-            result.push(json!({"type":"devices.link.snapshot","requests":requests}).into());
+                .map(|request| DeviceLinkRequest {
+                    request_id: request.request_id.to_string(),
+                    device_label: request.device_label,
+                })
+                .collect();
+            result.push(EventBody::DeviceLinksSnapshot { requests }.into());
         }
         Ok(result)
     }

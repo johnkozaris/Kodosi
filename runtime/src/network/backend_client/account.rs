@@ -46,7 +46,7 @@ pub(super) struct AccountState {
 
 /// The sign-in that this device saved.
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) enum SavedSignIn {
+pub(crate) enum SavedSignIn {
     /// It is in use, or there is none.
     Settled,
     Waits(Option<AuthRestoringReason>),

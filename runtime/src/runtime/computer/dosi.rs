@@ -109,7 +109,8 @@ impl Runtime {
         account: Option<(Uuid, String)>,
         new_scope: bool,
     ) {
-        if new_scope || account.is_some() || self.network.restoring_event().is_none() {
+        let settled = self.network.saved_sign_in() == network::SavedSignIn::Settled;
+        if new_scope || account.is_some() || settled {
             self.dosi.share(account, network::host_label);
         }
     }

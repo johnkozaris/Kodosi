@@ -366,13 +366,10 @@ impl BackendClient {
         let listed = {
             let _operation = self.inner.operations.read().await;
             admitted.check()?;
-            self.project_list().await.and_then(|catalog| {
-                let listed = Self::listed_projects(&catalog)?;
-                Ok((catalog, listed))
-            })
+            self.project_list().await
         };
-        let (catalog, (listed, complete)) = match listed {
-            Ok(listed) => listed,
+        let catalog = match listed {
+            Ok(catalog) => catalog,
             Err(error) => {
                 if retried(&error) {
                     waiting.projects = Some(scope);
@@ -381,7 +378,8 @@ impl BackendClient {
             }
         };
         let emit = |event: NetworkEvent| self.emit_as(admitted, event);
-        emit(catalog.into());
+        let (listed, complete) = (catalog.ids(), catalog.is_whole());
+        emit(catalog.event());
         let whole = scope == Scope::All;
         let scope = match scope {
             Scope::All => None,

@@ -6,7 +6,7 @@ use super::{
     account::{Account, KeptTokens, SavedSignIn},
     *,
 };
-use crate::protocol::{AuthRestoringReason, SignInBrowser};
+use crate::protocol::{AuthRequiredReason, AuthRestoringReason, ErrorCause, SignInBrowser};
 
 pub(crate) const SIGN_IN_LIFE: Duration = Duration::from_mins(15);
 
@@ -79,7 +79,7 @@ impl BackendClient {
         };
         let Some(saved) = saved else {
             account.state().saved = SavedSignIn::Settled;
-            self.emit_now(signed_out("signedOut"));
+            self.emit_now(signed_out(AuthRequiredReason::SignedOut));
             return Ok(());
         };
         let restored = async {
@@ -114,20 +114,26 @@ impl BackendClient {
         }
     }
 
-    fn restoring_notice(&self, reason: AuthRestoringReason) -> Value {
-        let mut event = json!({"type":"auth.restoring","reason":reason});
-        self.credential_fields(&mut event);
-        event
+    fn restoring_notice(&self, reason: AuthRestoringReason) -> EventBody {
+        let (credential_store, credential_folder) = self.credential_place();
+        EventBody::AuthRestoring {
+            reason,
+            credential_store,
+            credential_folder,
+        }
     }
 
-    pub(crate) fn restoring_event(&self) -> Option<Value> {
-        let SavedSignIn::Waits(reason) = self.account().state().saved else {
+    pub(crate) fn saved_sign_in(&self) -> SavedSignIn {
+        self.account().state().saved
+    }
+
+    pub(crate) fn restoring_event(&self) -> Option<EventBody> {
+        let SavedSignIn::Waits(reason) = self.saved_sign_in() else {
             return None;
         };
-        Some(reason.map_or_else(
-            || json!({"type":"auth.finalizing"}),
-            |reason| self.restoring_notice(reason),
-        ))
+        Some(reason.map_or(EventBody::AuthFinalizing {}, |reason| {
+            self.restoring_notice(reason)
+        }))
     }
 
     async fn finish_login(
@@ -195,7 +201,7 @@ impl BackendClient {
             self.may_sign_in(&tokens, &request).await?;
             let _operation = self.inner.operations.write().await;
             self.still(&account)?;
-            self.emit_now(json!({"type":"auth.finalizing"}));
+            self.emit_now(EventBody::AuthFinalizing {});
             self.finish_login(&account, tokens, &cancel).await
         };
         let result = tokio::select! {
@@ -207,18 +213,16 @@ impl BackendClient {
         if self.inner.shutdown.is_cancelled() || matches!(result, Err(Error::Closed)) {
             return;
         }
-        let kind = if result.is_ok() { "result" } else { "error" };
-        let mut answer = json!({"type":format!("auth.{kind}"),"requestId":request,"operation":"auth.login.start"});
-        match result {
-            Ok(()) => {}
+        let operation = "auth.login.start";
+        let answer = match result {
+            Ok(()) => EventBody::done(&request, operation),
             Err(error) if error.user_facing() && !cancel.is_cancelled() => {
-                answer["message"] = json!(error.text());
-                if matches!(error, Error::NotAllowed(_)) {
-                    answer["cause"] = json!(crate::protocol::ErrorCause::Declined);
-                }
+                let declined = matches!(error, Error::NotAllowed(_));
+                let cause = declined.then_some(ErrorCause::Declined);
+                EventBody::failed(&request, operation, error.text(), cause)
             }
-            Err(_) => answer["message"] = json!(sign_in_cancelled()),
-        }
+            Err(_) => EventBody::failed(&request, operation, sign_in_cancelled(), None),
+        };
         self.emit_now(answer);
     }
 
@@ -290,7 +294,7 @@ impl BackendClient {
         language: Option<&str>,
         request: &str,
         cancel: CancellationToken,
-    ) -> Result<Option<Value>> {
+    ) -> Result<Option<EventBody>> {
         let before = self.account();
         if before.state().saved != SavedSignIn::Settled {
             let restored = cancel
@@ -308,7 +312,11 @@ impl BackendClient {
         let listener = match browser {
             None => {
                 let (login, account) = self.challenge(&cancel, oidc.start()).await?;
-                let event = json!({"type":"auth.device_code","requestId":request,"userCode":login.user_code,"verificationUri":login.code_page()});
+                let event = EventBody::AuthDeviceCode {
+                    request_id: request.clone(),
+                    user_code: login.user_code.clone(),
+                    verification_uri: login.code_page(),
+                };
                 tokio::spawn(async move {
                     let tokens = this.inner.oidc.poll(login);
                     this.complete_login(account, tokens, cancel, request).await;
@@ -325,7 +333,10 @@ impl BackendClient {
         let (login, account) = self
             .challenge(&cancel, oidc.browser(redirect, language))
             .await?;
-        let event = json!({"type":"auth.browser","requestId":request,"url":login.page});
+        let event = EventBody::AuthBrowser {
+            request_id: request.clone(),
+            url: login.page.clone(),
+        };
         if let Some(listener) = listener {
             tokio::spawn(async move {
                 let tokens = async {
@@ -381,14 +392,16 @@ impl BackendClient {
     /// Signs out when an answer of the server says that the sign-in is over.
     pub(super) async fn sign_in_kept(&self, result: Result<()>) -> Result<()> {
         let reason = match result {
-            Err(Error::AccountDeleted) => "accountDeleted",
-            Err(Error::AccountBanned) => "accountBanned",
-            Err(Error::SignedOut) if self.deletion_confirmed().await => "accountDeleted",
-            Err(Error::SignedOut) => "expired",
+            Err(Error::AccountDeleted) => AuthRequiredReason::AccountDeleted,
+            Err(Error::AccountBanned) => AuthRequiredReason::AccountBanned,
+            Err(Error::SignedOut) if self.deletion_confirmed().await => {
+                AuthRequiredReason::AccountDeleted
+            }
+            Err(Error::SignedOut) => AuthRequiredReason::Expired,
             result => return result,
         };
-        tracing::warn!(reason, "the sign-in ended");
-        if reason == "accountDeleted" {
+        tracing::warn!(?reason, "the sign-in ended");
+        if matches!(reason, AuthRequiredReason::AccountDeleted) {
             self.forget_deleted_account().await?;
         } else {
             self.logout().await?;
@@ -414,8 +427,8 @@ const fn waits_for(error: &Error) -> Option<AuthRestoringReason> {
     })
 }
 
-pub(super) fn signed_out(reason: &str) -> NetworkEvent {
-    json!({"type":"auth.required","reason":reason}).into()
+pub(super) const fn signed_out(reason: AuthRequiredReason) -> EventBody {
+    EventBody::AuthRequired { reason }
 }
 
 pub(super) fn sign_in_cancelled() -> crate::text::Text {

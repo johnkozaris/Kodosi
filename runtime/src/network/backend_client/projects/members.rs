@@ -10,21 +10,17 @@ impl BackendClient {
         other: &str,
     ) -> Result<()> {
         let list = self.project_list().await?;
-        let own = credentials.user_id.as_str();
-        for project in list["projects"].as_array().into_iter().flatten() {
-            let (id, owner) = (
-                wire::id(project, "id")?,
-                wire::text(project, "ownerUserId")?,
-            );
+        for project in list.projects {
+            let (id, owner) = (project.id, project.owner_user_id);
             if owner == other {
                 self.leave_project(credentials, id).await?;
-            } else if owner == own && self.shares(credentials, id, other).await? {
+            } else if owner == credentials.user_id && self.shares(credentials, id, other).await? {
                 self.remove_member(credentials, id, other).await?;
             }
         }
-        for invitation in list["invitations"].as_array().into_iter().flatten() {
-            if wire::text(invitation, "inviterUserId")? == other {
-                self.reject_invitation(credentials, wire::id(invitation, "id")?)
+        for invitation in list.invitations {
+            if invitation.inviter_user_id == other {
+                self.reject_invitation(credentials, named(&invitation.id)?)
                     .await?;
             }
         }

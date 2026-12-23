@@ -22,7 +22,6 @@ use super::{
     invalid, terminal_connections, untrusted,
     wire::{self, SessionDto},
 };
-use crate::Command;
 use crate::identity::{
     self,
     device_cert::{build_cert_for, build_self_cert},
@@ -34,6 +33,10 @@ use crate::identity::{
     qr_code,
     signed_device_list::{DeviceListEntry, build_bootstrap_list, build_replacement_list},
     storage::Secrets,
+};
+use crate::{
+    Command, EventBody,
+    protocol::{CredentialStore, Reply},
 };
 
 #[derive(Clone)]
@@ -175,22 +178,24 @@ impl BackendClient {
         self.inner.peers.lock().ok()?.clone()
     }
 
-    pub(crate) fn ready_event(&self, person: &Identity) -> Value {
-        let mut event = json!({
-            "type":"auth.ready", "userId":person.user_id, "displayName":person.display_name,
-            "enrolled":person.enrolled,
-        });
-        self.credential_fields(&mut event);
-        event
+    pub(crate) fn ready_event(&self, person: &Identity) -> EventBody {
+        let (credential_store, credential_folder) = self.credential_place();
+        EventBody::AuthReady {
+            user_id: person.user_id.clone(),
+            display_name: Some(person.display_name.clone()),
+            enrolled: Some(person.enrolled),
+            credential_store,
+            credential_folder,
+        }
     }
 
-    fn credential_fields(&self, event: &mut Value) {
-        if let Some((store, folder)) = self.inner.secrets.location() {
-            event["credentialStore"] = json!(store);
-            if let Some(folder) = folder {
-                event["credentialFolder"] = json!(folder.display().to_string());
-            }
-        }
+    /// Where this device keeps its keys.
+    fn credential_place(&self) -> (Option<CredentialStore>, Option<String>) {
+        let (store, folder) = self.inner.secrets.location().unzip();
+        (
+            store,
+            folder.flatten().map(|folder| folder.display().to_string()),
+        )
     }
 
     pub(crate) fn deleted_account(&self) -> Option<String> {
@@ -271,7 +276,7 @@ impl BackendClient {
 
     pub(crate) fn update_required(&self) {
         if !self.inner.update_required.swap(true, Ordering::AcqRel) {
-            self.emit_now(json!({"type":"system.updateRequired"}));
+            self.emit_now(EventBody::SystemUpdateRequired {});
         }
     }
 
@@ -332,11 +337,7 @@ impl BackendClient {
     }
 
     /// Has another computer of this person do something. Gives its answer.
-    pub(crate) async fn ask_computer(
-        &self,
-        device: &str,
-        command: &crate::Command,
-    ) -> Result<crate::EventBody> {
+    pub(crate) async fn ask_computer(&self, device: &str, command: &Command) -> Result<EventBody> {
         let request = serde_json::to_value(command)?;
         let answer = terminal_connections::ask_computer(self, device, request).await?;
         serde_json::from_value(answer).map_err(|_| Error::Text(crate::protocol::other_version()))
@@ -420,7 +421,7 @@ pub(crate) enum Marked {
 }
 
 mod account;
-pub(crate) use account::Account;
+pub(crate) use account::{Account, SavedSignIn};
 mod commands;
 use commands::Done;
 mod deletion;

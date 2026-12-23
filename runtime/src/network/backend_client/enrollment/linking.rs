@@ -7,6 +7,8 @@ use crate::identity::link_code::{
     LinkIdentity, LinkKey, LinkSecret, NONCE_LEN, PROOF_LEN, ScannedLink, new_code, scanned_link,
     typed_code,
 };
+use crate::protocol::DeviceLinkOutcome;
+use crate::text::Text;
 
 const LINK_REQUESTS: usize = 5;
 pub(in super::super) const LINK_LIFE: Duration = Duration::from_mins(10);
@@ -92,6 +94,18 @@ impl Account {
     }
 }
 
+pub(in super::super) const fn offer_resolved(
+    outcome: DeviceLinkOutcome,
+    device_label: Option<String>,
+    message: Option<Text>,
+) -> EventBody {
+    EventBody::DeviceLinkOfferResolved {
+        outcome,
+        device_label,
+        message,
+    }
+}
+
 fn another_account() -> Error {
     Error::Text(text!(
         "This code is from another account. Sign in to the same account on both devices."
@@ -123,10 +137,11 @@ impl BackendClient {
         };
         let (shown, pace) = match &secret {
             LinkSecret::Typed(code) => {
-                let link = secret.link(&credentials.user_id);
-                (json!({"qr":qr_code::rows(&link),"code":code}), LINK_POLL)
+                let qr = qr_code::rows(&secret.link(&credentials.user_id));
+                let code = code.clone();
+                (Done::with(Reply::LinkCode { code, qr }), LINK_POLL)
             }
-            LinkSecret::Scanned(_) => (Value::Null, LINK_POLL / 2),
+            LinkSecret::Scanned(_) => (().into(), LINK_POLL / 2),
         };
         let label = host_label();
         let mut nonce = [0; NONCE_LEN];
@@ -170,7 +185,7 @@ impl BackendClient {
             let link = link.filter(|link| link.device_code == device_code);
             async move { Some(network.poll_link(link?).await) }
         });
-        Ok(Done::with(shown))
+        Ok(shown)
     }
 
     /// Looks again and again, while no command runs, until there is nothing left to look for.
@@ -222,16 +237,13 @@ impl BackendClient {
 
     async fn poll_link(&self, link: PendingLink) -> Result<()> {
         let credentials = self.credentials()?;
-        let resolved = |outcome: &str| {
+        let resolved = |outcome| {
             credentials.account.state().link = None;
-            self.emit_as(
-                &credentials,
-                json!({"type":"devices.link.selfResolved","outcome":outcome}),
-            );
+            self.emit_as(&credentials, EventBody::DeviceLinkSelfResolved { outcome });
         };
         if !link.accepted {
             if link.started.elapsed() >= LINK_LIFE {
-                resolved("expired");
+                resolved(DeviceLinkOutcome::Expired);
                 return Ok(());
             }
             let result: Value = credentials
@@ -247,7 +259,7 @@ impl BackendClient {
                 "approved" => {
                     if let Err(error) = self.accept_approval(&credentials, &link, &result).await {
                         if !error.unanswered() {
-                            resolved("cancelled");
+                            resolved(DeviceLinkOutcome::Cancelled);
                         }
                         return Err(error);
                     }
@@ -255,8 +267,12 @@ impl BackendClient {
                         link.accepted = true;
                     }
                 }
-                state @ ("expired" | "cancelled") => {
-                    resolved(state);
+                "expired" => {
+                    resolved(DeviceLinkOutcome::Expired);
+                    return Ok(());
+                }
+                "cancelled" => {
+                    resolved(DeviceLinkOutcome::Cancelled);
                     return Ok(());
                 }
                 _ => return Err(invalid("Unsupported device approval result.")),
@@ -271,10 +287,10 @@ impl BackendClient {
             }),
         };
         if let Err(error) = settled {
-            resolved("cancelled");
+            resolved(DeviceLinkOutcome::Cancelled);
             return Err(error);
         }
-        resolved("approved");
+        resolved(DeviceLinkOutcome::Approved);
         let ready = self.ready_event(&self.credentials()?.identity());
         self.emit_as(&credentials, ready);
         for event in self.device_events().await? {
@@ -386,7 +402,7 @@ impl BackendClient {
         let credentials = self.credentials()?;
         let events = if offer.started.elapsed() >= LINK_LIFE {
             credentials.account.end_offer(offer);
-            vec![json!({"type":"devices.link.offerResolved","outcome":"expired"}).into()]
+            vec![offer_resolved(DeviceLinkOutcome::Expired, None, None).into()]
         } else if self
             .link_requests(&credentials)
             .await?
@@ -431,18 +447,11 @@ impl BackendClient {
                 return;
             }
         };
-        let mut outcome = json!({"type":"devices.link.offerResolved"});
-        match self.approve(credentials, pending).await {
-            Ok(label) => {
-                outcome["outcome"] = json!("approved");
-                outcome["deviceLabel"] = json!(label);
-            }
+        let outcome = match self.approve(credentials, pending).await {
+            Ok(label) => offer_resolved(DeviceLinkOutcome::Approved, Some(label), None),
             Err(error) if error.unanswered() || !error.user_facing() => return,
-            Err(error) => {
-                outcome["outcome"] = json!("cancelled");
-                outcome["message"] = json!(error.text());
-            }
-        }
+            Err(error) => offer_resolved(DeviceLinkOutcome::Cancelled, None, Some(error.text())),
+        };
         account.end_offer(&offer);
         self.emit_as(credentials, outcome);
     }

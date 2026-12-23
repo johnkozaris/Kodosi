@@ -6,6 +6,7 @@ use crate::projects::{
     self, Action, Payload, Snapshot,
     crypto::{self as project_crypto, Secret, SignedState, State as KeyState, VerifiedState},
 };
+use crate::protocol::ProjectInvitationEntry;
 use serde::{Deserialize, Serialize};
 
 const MEMBER_CHECK: Duration = Duration::from_mins(5);
@@ -96,6 +97,27 @@ pub(crate) struct ProjectMember {
     pub(crate) user_id: String,
     #[serde(default)]
     pub(crate) handle: String,
+}
+/// The projects of a person and their invitations, as the server lists them.
+#[derive(Default, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub(super) struct Catalog {
+    projects: Vec<Listed>,
+    invitations: Vec<ProjectInvitationEntry>,
+    projects_truncated: bool,
+    invitations_truncated: bool,
+    dosi: Option<Uuid>,
+    notes: Option<Uuid>,
+    speech: Option<Uuid>,
+}
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Listed {
+    id: Uuid,
+    name: String,
+    owner_user_id: String,
+    #[serde(default)]
+    marked_unread: bool,
 }
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 struct Head {

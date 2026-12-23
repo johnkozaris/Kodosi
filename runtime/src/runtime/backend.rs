@@ -2,13 +2,12 @@
 
 use std::collections::BTreeSet;
 
-use serde_json::{Value, json};
 use uuid::Uuid;
 
 use super::{Runtime, Scope};
 use crate::{
     Command, Error, EventBody, Result,
-    network::{BackendEvent, BackendReply, NetworkEvent},
+    network::{Answered, BackendEvent, BackendReply, NetworkEvent},
     protocol::{AuthRequiredReason, DeviceEntry},
 };
 
@@ -19,37 +18,6 @@ pub(super) struct Publications {
     pub(super) retiring: BTreeSet<Uuid>,
     pub(super) unpublishing: BTreeSet<Uuid>,
     pub(super) administering: BTreeSet<Uuid>,
-}
-
-/// An event that the network still builds as loose data.
-pub(super) fn typed(mut event: Value) -> Option<EventBody> {
-    let kind = event["type"].as_str().unwrap_or_default();
-    match kind.rsplit_once('.') {
-        Some((_, "error")) => event["type"] = json!("command.error"),
-        Some((_, "result")) => {
-            event["type"] = json!("command.result");
-            // A command that brought nothing back has no reply of its own.
-            if serde_json::from_value::<EventBody>(event.clone()).is_err() {
-                let field = |name: &str| event[name].as_str().unwrap_or_default();
-                return Some(EventBody::done(field("requestId"), field("operation")));
-            }
-        }
-        _ => {}
-    }
-    serde_json::from_value(event)
-        .inspect_err(|error| tracing::error!(%error, "invalid event of the network"))
-        .ok()
-}
-
-/// Takes the projects that the server marks as unread out of its list.
-fn marked_projects(list: &mut Value) -> BTreeSet<String> {
-    let projects = list["projects"].as_array_mut().into_iter().flatten();
-    projects
-        .filter_map(|project| {
-            let marked = project.as_object_mut()?.remove("markedUnread")? == true;
-            marked.then(|| project["id"].as_str().map(str::to_owned))?
-        })
-        .collect()
 }
 
 impl Runtime {
@@ -66,25 +34,21 @@ impl Runtime {
     }
 
     pub(super) fn network_event(&mut self, reported: BackendEvent) {
-        let mut event = match reported.event {
-            NetworkEvent::App(answer) if answer.get("requestId").is_some() => {
-                let Some(answer) = typed(answer) else {
-                    return;
-                };
-                let ends_sign_in = matches!(
-                    &answer,
-                    EventBody::CommandDone { operation, .. }
-                        | EventBody::CommandError { operation, .. }
-                        if operation.starts_with("auth.")
-                ) && self.latest_auth.take().is_some();
-                self.emit(answer);
-                if ends_sign_in {
-                    self.emit(self.auth_event());
-                }
-                return;
+        if let NetworkEvent::App(answer) = &reported.event
+            && answer.request_id().is_some()
+        {
+            let ends_sign_in = matches!(
+                answer,
+                EventBody::CommandDone { operation, .. }
+                    | EventBody::CommandError { operation, .. }
+                    if operation.starts_with("auth.")
+            ) && self.latest_auth.take().is_some();
+            self.emit(answer.clone());
+            if ends_sign_in {
+                self.emit(self.auth_event());
             }
-            event => event,
-        };
+            return;
+        }
         if reported.generation != self.network.generation()
             || reported.user_id != self.network.identity().map(|identity| identity.user_id)
         {
@@ -93,28 +57,17 @@ impl Runtime {
         if self.synchronize_account().is_err() {
             return;
         }
-        let mut marked = BTreeSet::new();
-        let for_apps = match &mut event {
-            NetworkEvent::App(event) => {
-                marked = marked_projects(event);
-                typed(event.take())
-            }
-            _ => None,
-        };
-        if let Some(EventBody::AuthRequired {
+        if let NetworkEvent::App(EventBody::AuthRequired {
             reason: AuthRequiredReason::AccountDeleted,
-        }) = for_apps
+        }) = reported.event
         {
             self.notes_orphan();
         }
         self.dosi_account(false);
         self.notes_account();
-        match event {
-            NetworkEvent::App(_) => {
-                if let Some(event) = for_apps {
-                    self.app_event(event, marked);
-                }
-            }
+        match reported.event {
+            NetworkEvent::App(event) => self.app_event(event),
+            NetworkEvent::Projects { list, marked } => self.hear_projects(list, marked),
             NetworkEvent::Sessions(remotes) => self.replace_remotes(remotes),
             #[cfg(feature = "host")]
             NetworkEvent::Sharing(sharing) => self.sharing_changed(sharing),
@@ -131,8 +84,21 @@ impl Runtime {
         }
     }
 
-    fn app_event(&mut self, mut event: EventBody, marked: BTreeSet<String>) {
-        match &mut event {
+    fn hear_projects(&mut self, list: EventBody, marked: BTreeSet<String>) {
+        if let EventBody::ProjectsSnapshot {
+            projects,
+            projects_truncated,
+            ..
+        } = &list
+        {
+            self.take_project_marks(projects, *projects_truncated, marked);
+        }
+        self.keep_list(list);
+        self.publish_projects();
+    }
+
+    fn app_event(&mut self, event: EventBody) {
+        match &event {
             EventBody::AuthFinalizing {} | EventBody::AuthRestoring { .. } => {
                 self.latest_auth = Some(event.clone());
             }
@@ -150,14 +116,6 @@ impl Runtime {
                 self.latest_auth = None;
                 self.person.clone_from(display_name);
             }
-            EventBody::ProjectsSnapshot {
-                projects,
-                projects_truncated,
-                ..
-            } => {
-                self.take_project_marks(projects, *projects_truncated, marked);
-                self.mark_unread(projects);
-            }
             _ => {}
         }
         if matches!(
@@ -165,7 +123,6 @@ impl Runtime {
             EventBody::FriendsSnapshot { .. }
                 | EventBody::DevicesList { .. }
                 | EventBody::DeviceLinksSnapshot { .. }
-                | EventBody::ProjectsSnapshot { .. }
                 | EventBody::SystemUpdateRequired {}
         ) {
             self.keep_list(event.clone());
@@ -186,20 +143,7 @@ impl Runtime {
         }
     }
 
-    /// Answers with what the network brought back, which it still builds as loose data.
-    fn finish_with(&mut self, command: &Command, fields: Value) {
-        let Value::Object(mut answer) = fields else {
-            return self.finish(command);
-        };
-        answer.insert("type".to_owned(), json!("command.result"));
-        answer.insert("requestId".to_owned(), json!(command.request_id()));
-        answer.insert("operation".to_owned(), json!(command.operation()));
-        if let Some(answer) = typed(Value::Object(answer)) {
-            self.emit(answer);
-        }
-    }
-
-    fn network_reply(&mut self, reply: BackendReply) {
+    fn network_reply(&mut self, reply: BackendReply) -> Answered {
         for event in reply.events {
             self.network_event(BackendEvent {
                 generation: reply.generation,
@@ -207,6 +151,7 @@ impl Runtime {
                 event,
             });
         }
+        reply.answer
     }
 }
 
@@ -283,21 +228,22 @@ impl Runtime {
             self.publications.administering.remove(&id);
         }
         match result {
-            Ok(mut reply)
+            Ok(reply)
                 if reply.generation == self.network.generation()
                     && reply.user_id
                         == self.network.identity().map(|identity| identity.user_id) =>
             {
                 self.apply_metadata(command);
-                let answer = reply.answer.take();
-                self.network_reply(reply);
+                let answer = self.network_reply(reply);
                 if matches!(command, Command::RefreshDevices { .. })
                     && let Some(hosts) = self.lists.get("devices.hosts").cloned()
                 {
                     self.emit(hosts);
                 }
-                if let Some(fields) = answer {
-                    self.finish_with(command, fields);
+                match answer {
+                    Answered::Later => {}
+                    Answered::Done => self.finish(command, None),
+                    Answered::With(reply) => self.finish(command, Some(reply)),
                 }
             }
             Ok(_) => self.error(command, &Error::Stale),

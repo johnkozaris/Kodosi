@@ -1,35 +1,86 @@
 //! Changes of who is in a project and what it is called.
 
 use super::*;
+use crate::protocol::{ProjectEntry, ProjectMemberEntry};
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Detail {
+    project: ProjectEntry,
+    members: Vec<ProjectMemberEntry>,
+    #[serde(default)]
+    friend_only: Vec<FriendOnly>,
+}
+
+/// The sessions that a member shares with this person only as a friend.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct FriendOnly {
+    user_id: String,
+    terminals: u32,
+}
+
+impl Catalog {
+    pub(in super::super) fn event(self) -> NetworkEvent {
+        let mut marked = BTreeSet::new();
+        let projects = self.projects.into_iter().map(|project| {
+            let id = project.id.to_string();
+            if project.marked_unread {
+                marked.insert(id.clone());
+            }
+            ProjectEntry {
+                id,
+                name: project.name,
+                owner_user_id: project.owner_user_id,
+                unread: false,
+            }
+        });
+        NetworkEvent::Projects {
+            list: EventBody::ProjectsSnapshot {
+                projects: projects.collect(),
+                invitations: self.invitations,
+                projects_truncated: self.projects_truncated,
+                invitations_truncated: self.invitations_truncated,
+            },
+            marked,
+        }
+    }
+
+    /// Whether the list names all projects.
+    pub(in super::super) const fn is_whole(&self) -> bool {
+        !self.projects_truncated
+    }
+
+    pub(in super::super) fn ids(&self) -> BTreeSet<Uuid> {
+        self.projects.iter().map(|project| project.id).collect()
+    }
+}
 
 impl BackendClient {
-    pub(in super::super) async fn project_list(&self) -> Result<Value> {
+    pub(in super::super) async fn project_list(&self) -> Result<Catalog> {
         let credentials = self.credentials()?;
         if !credentials.enrolled {
-            return Ok(json!({"type":"projects.snapshot","projects":[],"invitations":[]}));
+            return Ok(Catalog::default());
         }
-        let mut projects: Value = credentials.device().get("api/projects").await?;
-        self.learn_hidden(&credentials, &mut projects).await;
-        projects["type"] = json!("projects.snapshot");
-        Ok(projects)
+        let mut catalog: Catalog = credentials.device().get("api/projects").await?;
+        self.learn_hidden(&credentials, &mut catalog).await;
+        Ok(catalog)
     }
 
     /// What the settings of a project show.
-    pub(in super::super) async fn open_project(&self, project: Uuid) -> Result<Value> {
+    pub(in super::super) async fn open_project(&self, project: Uuid) -> Result<Reply> {
         let path = format!("api/projects/{project}");
-        let detail: Value = self.credentials()?.device().get(&path).await?;
-        let mut members = detail["members"].clone();
-        for member in members.as_array_mut().into_iter().flatten() {
-            let sessions = detail["friendOnly"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .find(|entry| entry["userId"] == member["userId"])
-                .and_then(|entry| entry["terminals"].as_u64())
-                .unwrap_or(0);
-            member["friendOnlyTerminals"] = json!(sessions);
+        let detail: Detail = self.credentials()?.device().get(&path).await?;
+        let mut members = detail.members;
+        for alone in detail.friend_only {
+            for member in &mut members {
+                if member.user_id == alone.user_id {
+                    member.friend_only_terminals = alone.terminals;
+                }
+            }
         }
-        Ok(json!({"project":detail["project"],"members":members}))
+        let project = detail.project;
+        Ok(Reply::Project { project, members })
     }
 
     pub(in super::super) async fn change_project(&self, command: &Command) -> Result<()> {
@@ -126,12 +177,11 @@ impl BackendClient {
         credentials: &Credentials,
         invitation: Uuid,
     ) -> Result<()> {
-        let list = self.project_list().await?;
-        let mut invitations = list["invitations"].as_array().into_iter().flatten();
+        let mut invitations = self.project_list().await?.invitations.into_iter();
         let project = invitations
-            .find(|listed| wire::id(listed, "id").is_ok_and(|id| id == invitation))
+            .find(|listed| named(&listed.id).is_ok_and(|id| id == invitation))
             .ok_or_else(|| Error::Text(text!("This invitation is unavailable.")))?;
-        let project = wire::id(project, "projectId")?;
+        let project = named(&project.project_id)?;
         let path = format!("api/projects/invitations/{invitation}/reject");
         let user = &credentials.user_id;
         self.end_membership(credentials, project, user, Method::POST, &path)
