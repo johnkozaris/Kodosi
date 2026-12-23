@@ -44,12 +44,7 @@ async fn send_message(
         pictures: vec![picture.to_owned()],
         files: Vec::new(),
     };
-    runtime.command(
-        &as_client(runtime, send),
-        chat.consumer,
-        chat.lifetime.clone(),
-        Origin::App,
-    );
+    runtime.command(&as_client(runtime, send), chat.client.clone());
     complete_next_job(runtime).await;
     let mut frame = Vec::new();
     loop {
@@ -95,7 +90,7 @@ async fn a_saved_prompt_is_bound_to_the_chosen_session_incarnation() {
     let mut chat = open_chat(&mut runtime).await;
     let recipient = runtime
         .remotes
-        .values()
+        .all()
         .next()
         .unwrap()
         .listed
@@ -262,12 +257,7 @@ async fn a_dosi_upload_only_uses_the_chosen_owners_canvas_and_wont_join_a_replac
     remote.dosi = true;
     runtime.replace_remotes(vec![remote.clone()]);
     let mut events = runtime.clients.listen();
-    runtime.command(
-        &as_client(&runtime, send.clone()),
-        Uuid::now_v7(),
-        CancellationToken::new(),
-        Origin::App,
-    );
+    runtime.command(&as_client(&runtime, send.clone()), Client::new(Origin::App));
     let (file, reply) = timeout(Duration::from_secs(5), async {
         loop {
             if let crate::network::TestRemoteRequest::File {
@@ -332,12 +322,7 @@ async fn pasted_files_go_to_a_session_of_another_computer_one_after_the_other_a_
         pictures: vec![],
         text: "Read these".into(),
     };
-    runtime.command(
-        &as_client(&runtime, paste),
-        Uuid::now_v7(),
-        CancellationToken::new(),
-        Origin::App,
-    );
+    runtime.command(&as_client(&runtime, paste), Client::new(Origin::App));
     for (name, bytes) in files {
         let (file, to, reply) = loop {
             if let crate::network::TestRemoteRequest::File { file, to, reply } =
@@ -402,12 +387,7 @@ async fn a_message_sent_again_while_it_waits_goes_once_and_its_last_request_hear
         pictures: vec![photo],
         files: Vec::new(),
     };
-    runtime.command(
-        &as_client(&runtime, send),
-        chat.consumer,
-        chat.lifetime.clone(),
-        Origin::App,
-    );
+    runtime.command(&as_client(&runtime, send), chat.client.clone());
     assert!(runtime.jobs.len() == 0 && requests.try_recv().is_err());
     frames
         .send(sent(&id, &Uuid::now_v7().to_string(), None))
@@ -464,19 +444,17 @@ async fn an_unsent_message_comes_before_its_conversation_and_only_to_the_app() {
             key: first.clone(),
             text: text.to_owned(),
         };
-        let (app, live) = joined(&mut runtime, Origin::App);
+        let app = joined(&mut runtime, Origin::App);
         for command in [save(&first, "/review\n  later"), append("Last words")] {
-            runtime.command(
-                &as_client(&runtime, command),
-                app,
-                live.clone(),
-                Origin::App,
-            );
+            runtime.command(&as_client(&runtime, command), app.clone());
         }
         if origin != Origin::App {
             for command in [save(&first, "changed"), append("from outside")] {
-                let (consumer, lifetime) = (chat.consumer, chat.lifetime.clone());
-                runtime.command(&as_client(&runtime, command), consumer, lifetime, origin);
+                let outside = Client {
+                    origin,
+                    ..chat.client.clone()
+                };
+                runtime.command(&as_client(&runtime, command), outside);
             }
             while let Ok(event) = chat.events.try_recv() {
                 assert_eq!(event.event.kind(), "command.error");

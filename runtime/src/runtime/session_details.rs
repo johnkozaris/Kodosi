@@ -71,8 +71,7 @@ impl Runtime {
     }
 
     pub(super) fn on_screen(&self) -> bool {
-        !self.network.inner.link.in_background()
-            && self.views.shown().any(|(_, shown)| shown.on_screen)
+        !self.network.link().in_background() && self.views.shown().any(|(_, shown)| shown.on_screen)
     }
 
     fn detailed_computers(&self) -> Option<BTreeSet<String>> {
@@ -82,11 +81,12 @@ impl Runtime {
             .filter(|identity| identity.enrolled)?;
         Some(
             self.remotes
-                .iter()
-                .filter(|(id, remote)| {
-                    self.owns(&remote.listed) && remote.listed.online && !self.views.streams(**id)
+                .all()
+                .map(|remote| &remote.listed)
+                .filter(|listed| {
+                    self.owns(listed) && listed.online && !self.views.streams(listed.id)
                 })
-                .map(|(_, remote)| remote.listed.host_device_id.clone())
+                .map(|listed| listed.host_device_id.clone())
                 .filter(|host| *host != identity.device_id)
                 .collect(),
         )
@@ -135,18 +135,19 @@ impl Runtime {
             .collect::<HashMap<_, _>>();
         let ids = self
             .remotes
-            .iter()
-            .filter(|(id, remote)| {
-                self.owns(&remote.listed)
-                    && remote.listed.host_device_id == device
-                    && !self.views.streams(**id)
+            .all()
+            .map(|remote| &remote.listed)
+            .filter(|listed| {
+                self.owns(listed)
+                    && listed.host_device_id == device
+                    && !self.views.streams(listed.id)
             })
-            .map(|(id, _)| *id)
+            .map(|listed| listed.id)
             .collect::<Vec<_>>();
         for id in ids {
             let viewed = self.views.session(id).is_some();
             let detail = told.remove(&id);
-            let Some(remote) = self.remotes.get_mut(&id) else {
+            let Some(remote) = self.remotes.get_mut(id) else {
                 continue;
             };
             let record = &mut remote.record;

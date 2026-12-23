@@ -6,7 +6,7 @@ use std::{
 use tokio::sync::{broadcast, mpsc, watch};
 use uuid::Uuid;
 
-use super::{Runtime, saver::Saver};
+use super::{Here, Runtime, saver::Saver};
 use crate::{
     canvas::{Canvas, CanvasHandle, Place, SavedCanvas},
     network::{HostRequest, LocalPublication, PublishedFrame, PublishedStatus},
@@ -114,6 +114,20 @@ impl DosiCanvas {
     }
 }
 
+impl Here {
+    pub(super) fn stop_dosi_canvas(&self) -> impl Future<Output = ()> + use<> {
+        let closing = self
+            .dosi_canvas
+            .as_ref()
+            .map(|canvas| canvas.place.close(false));
+        async move {
+            if let Some(closing) = closing {
+                closing.await;
+            }
+        }
+    }
+}
+
 impl Runtime {
     pub(in crate::runtime) fn keep_dosi_canvas(&mut self) {
         match (self.dosi.is_on(), self.here.dosi_canvas.is_some()) {
@@ -162,19 +176,6 @@ impl Runtime {
             self.publications.retiring.insert(canvas.id);
         }
         self.tell_dosi_canvases();
-    }
-
-    pub(super) fn stop_dosi_canvas(&self) -> impl Future<Output = ()> + use<> {
-        let closing = self
-            .here
-            .dosi_canvas
-            .as_ref()
-            .map(|canvas| canvas.place.close(false));
-        async move {
-            if let Some(closing) = closing {
-                closing.await;
-            }
-        }
     }
 
     pub(super) fn sync_dosi_canvas(&mut self, id: Uuid) -> bool {

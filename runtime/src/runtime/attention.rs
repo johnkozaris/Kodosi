@@ -422,7 +422,7 @@ impl Runtime {
 
     pub(super) fn attend(&mut self) {
         if let Some(presence) = self.attention.changed_presence() {
-            self.network.inner.link.present(presence);
+            self.network.link().present(presence);
         }
         self.person_changed();
         let watched = self.watched();

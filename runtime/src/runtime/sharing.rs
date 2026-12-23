@@ -6,10 +6,9 @@ use std::{
 };
 
 use tokio::time::Instant;
-use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
-use super::Runtime;
+use super::{Client, Runtime};
 use crate::{
     Command, Error, EventBody, Result, network,
     protocol::{APPROVAL_WAIT, ClientKind, SessionEntry, answer_time},
@@ -46,25 +45,19 @@ impl From<ClientKind> for Origin {
     }
 }
 
-pub(super) struct Requester {
-    pub(super) consumer: Uuid,
-    pub(super) lifetime: CancellationToken,
-    pub(super) origin: Origin,
-}
-
 pub(super) struct Held {
     command: Command,
     computer: Option<String>,
-    requester: Requester,
+    asker: Client,
     account: Option<String>,
 }
 
 impl Held {
-    pub(super) fn new(command: &Command, computer: Option<&str>, requester: Requester) -> Self {
+    pub(super) fn new(command: &Command, computer: Option<&str>, asker: Client) -> Self {
         Self {
             command: command.clone(),
             computer: computer.map(str::to_owned),
-            requester,
+            asker,
             account: None,
         }
     }
@@ -77,8 +70,13 @@ pub(super) struct Sharing {
     approvals: BTreeMap<Uuid, Approval>,
 }
 
-#[cfg(test)]
 impl Sharing {
+    pub(super) fn due(&self) -> Option<Instant> {
+        let answers = self.approvals.values().map(|approval| approval.until);
+        answers.chain(self.lane.due()).min()
+    }
+
+    #[cfg(test)]
     pub(super) fn asks(&self) -> bool {
         !self.approvals.is_empty()
     }
@@ -89,19 +87,19 @@ impl Runtime {
         &mut self,
         command: &Command,
         computer: Option<&str>,
-        requester: Requester,
+        asker: Client,
     ) -> Result<()> {
         if let Command::AnswerSharing {
             approval_id, allow, ..
         } = command
         {
-            return self.answer_sharing(command, approval_id, *allow, requester.origin);
+            return self.answer_sharing(command, approval_id, *allow, asker.origin);
         }
-        self.note_sign_in(command, requester.origin);
-        if requester.origin == Origin::Device || !guarded(command, requester.origin) {
-            return self.carry_out(command, computer, requester, None);
+        self.here.note_sign_in(command, asker.origin);
+        if asker.origin == Origin::Device || !guarded(command, asker.origin) {
+            return self.carry_out(command, computer, asker, None);
         }
-        let held = Held::new(command, computer, requester);
+        let held = Held::new(command, computer, asker);
         if !changes_access(command) {
             return self.decide(held);
         }
@@ -143,7 +141,7 @@ impl Runtime {
             return Err(network::Error::SignedOut.into());
         }
         self.precheck(&held)?;
-        match self.needs(&held.command, held.requester.origin)? {
+        match self.needs(&held.command, held.asker.origin)? {
             None => self.ask_first(held, &Facts::default()),
             Some(needs) => {
                 self.job_capacity()?;
@@ -158,11 +156,8 @@ impl Runtime {
     }
 
     fn precheck(&mut self, held: &Held) -> Result<()> {
-        let elsewhere = self.destination(
-            &held.command,
-            held.computer.as_deref(),
-            held.requester.origin,
-        )?;
+        let elsewhere =
+            self.destination(&held.command, held.computer.as_deref(), held.asker.origin)?;
         match (&held.command, elsewhere) {
             (Command::ShareSession { .. } | Command::AttachSession { .. }, None) => {
                 self.membership_checks(&held.command).map(drop)
@@ -182,7 +177,7 @@ impl Runtime {
 
     pub(super) fn checked(&mut self, held: Held, facts: &Facts, current: bool) {
         let command = held.command.clone();
-        let outcome = if !current || held.requester.lifetime.is_cancelled() {
+        let outcome = if !current || held.asker.is_gone() {
             Err(Error::Stale)
         } else if changes_access(&command) && !self.sharing.lane.runs(command.request_id()) {
             Err(Error::Busy)
@@ -197,7 +192,7 @@ impl Runtime {
 
     fn ask_first(&mut self, mut held: Held, facts: &Facts) -> Result<()> {
         held.account = facts.account.clone().and_then(std::result::Result::ok);
-        match self.gate(&held.command, held.requester.origin, facts)? {
+        match self.gate(&held.command, held.asker.origin, facts)? {
             Gate::Open => self.run_held(held),
             Gate::Ask(question) => self.ask_about(held, &question),
         }
@@ -207,30 +202,25 @@ impl Runtime {
         let Held {
             command,
             computer,
-            requester,
+            asker,
             account,
         } = held;
         let until = Instant::now() + answer_time(command.operation());
         self.sharing.lane.hold(command.request_id(), until);
-        self.carry_out(&command, computer.as_deref(), requester, account)
+        self.carry_out(&command, computer.as_deref(), asker, account)
     }
 
     fn carry_out(
         &mut self,
         command: &Command,
         computer: Option<&str>,
-        requester: Requester,
+        asker: Client,
         account: Option<String>,
     ) -> Result<()> {
-        match (
-            self.destination(command, computer, requester.origin)?,
-            account,
-        ) {
+        match (self.destination(command, computer, asker.origin)?, account) {
             (Some(computer), _) => self.ask_computer(command, computer),
             (None, Some(account)) => self.befriend(command.clone(), account),
-            (None, None) => {
-                self.apply_for_consumer(command, requester.consumer, requester.lifetime)
-            }
+            (None, None) => self.apply_for(command, &asker),
         }
     }
 
@@ -251,7 +241,7 @@ impl Runtime {
             return Ok(None);
         }
         let id = self.command_session(command)?;
-        let Some(remote) = self.remotes.get(&id) else {
+        let Some(remote) = self.remotes.get(id) else {
             return Ok(None);
         };
         let listed = &remote.listed;

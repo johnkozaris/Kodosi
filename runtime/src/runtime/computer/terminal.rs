@@ -7,7 +7,7 @@ use std::{
 
 use uuid::Uuid;
 
-use super::{MAX_SESSIONS, Runtime, target::Target};
+use super::{Here, MAX_SESSIONS, Runtime, target::Target};
 use crate::{
     EventBody,
     canvas::{CanvasAnswer, CanvasHandle, CanvasRequest, PipeEnds},
@@ -16,6 +16,22 @@ use crate::{
     protocol::{SessionDetail, SessionEntry, SessionKind},
     terminal::{Answer, Board, ProgramState, Said, SentFile, TerminalMetadata},
 };
+
+impl Here {
+    pub(super) fn note_details(&self, details: &[SessionDetail]) -> u64 {
+        let mut hasher = DefaultHasher::new();
+        details.hash(&mut hasher);
+        let version = hasher.finish();
+        self.details
+            .send_if_modified(|current| std::mem::replace(current, version) != version);
+        version
+    }
+
+    pub(in crate::runtime) fn target(&self, id: Uuid) -> Option<Target> {
+        let local = self.local.get(&id)?;
+        Some(Arc::new(local.terminal.clone()))
+    }
+}
 
 impl Runtime {
     /// Takes over what a terminal here says about itself, and does what follows from it.
@@ -70,7 +86,7 @@ impl Runtime {
                 self.emit(EventBody::TerminalBell {
                     session_id: key.clone(),
                 });
-                if self.hosts(&id) && !self.attention.signed(&key) && unwatched(self) {
+                if self.here.hosts(&id) && !self.attention.signed(&key) && unwatched(self) {
                     self.attention.mark_here(&key);
                     self.publish_catalog();
                 }
@@ -118,21 +134,6 @@ impl Runtime {
                 new
             });
         }
-    }
-
-    pub(super) fn note_details(&self, details: &[SessionDetail]) -> u64 {
-        let mut hasher = DefaultHasher::new();
-        details.hash(&mut hasher);
-        let version = hasher.finish();
-        self.here
-            .details
-            .send_if_modified(|current| std::mem::replace(current, version) != version);
-        version
-    }
-
-    pub(in crate::runtime) fn target_here(&self, id: Uuid) -> Option<Target> {
-        let local = self.here.local.get(&id)?;
-        Some(Arc::new(local.terminal.clone()))
     }
 
     pub(in crate::runtime) fn board_here(&self, id: Uuid) -> Option<Arc<dyn Board>> {

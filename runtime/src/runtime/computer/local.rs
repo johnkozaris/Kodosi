@@ -330,7 +330,7 @@ impl Runtime {
             let returning = local.comes_back();
             self.here
                 .cleanup
-                .spawn(local.stop(returning, !returning && self.unused_branch(id, local)));
+                .spawn(local.stop(returning, !returning && self.here.unused_branch(id, local)));
         }
         self.here.cleanup.close();
         self.here.cleanup.wait().await;
@@ -344,7 +344,7 @@ impl Runtime {
         if let Some(local) = self.here.local.remove(&id) {
             self.here
                 .cleanup
-                .spawn(local.stop(false, self.unused_branch(id, &local)));
+                .spawn(local.stop(false, self.here.unused_branch(id, &local)));
             if local.published || self.publications.publishing.contains(&id) {
                 self.publications.retiring.insert(id);
             }

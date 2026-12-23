@@ -105,14 +105,14 @@ impl Listing {
 
 impl Runtime {
     pub(super) fn session_entries(&self) -> impl Iterator<Item = SessionEntry> {
-        let remotes = self.remotes.values().filter(|remote| !remote.listed.dosi);
+        let remotes = self.remotes.all().filter(|remote| !remote.listed.dosi);
         remotes
             .map(|remote| self.remote_entry(remote))
             .chain(self.local_entries())
     }
 
     pub(super) fn entry(&self, id: Uuid) -> Option<SessionEntry> {
-        let remote = || Some(self.remote_entry(self.remotes.get(&id)?));
+        let remote = || Some(self.remote_entry(self.remotes.get(id)?));
         self.local_entry(id).or_else(remote)
     }
 

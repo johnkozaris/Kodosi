@@ -41,7 +41,7 @@ use crate::{
 
 #[derive(Clone)]
 pub(crate) struct BackendClient {
-    pub(crate) inner: Arc<Inner>,
+    pub(super) inner: Arc<Inner>,
 }
 
 pub(crate) struct Inner {
@@ -80,6 +80,20 @@ struct Kept {
 const PAUSE_WAIT: Duration = Duration::from_secs(1);
 
 impl BackendClient {
+    /// The connection of this device to the server.
+    pub(crate) fn link(&self) -> &Arc<terminal_connections::Link> {
+        &self.inner.link
+    }
+
+    /// What this device uses to reach other services.
+    pub(crate) fn web(&self) -> &reqwest::Client {
+        &self.inner.http.client
+    }
+
+    pub(crate) fn websocket_tls(&self) -> &Arc<rustls::ClientConfig> {
+        &self.inner.http.websocket_tls
+    }
+
     pub(crate) fn new(config: BackendConfig) -> Result<Self> {
         let http = Arc::new(Http::new(config.api_url.clone())?);
         let oidc = Oidc::new(

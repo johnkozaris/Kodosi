@@ -4,7 +4,7 @@ use std::{path::PathBuf, sync::Arc};
 
 use uuid::Uuid;
 
-use super::{Runtime, terminal};
+use super::{Here, Runtime, terminal};
 use crate::{
     Command, Error, Result,
     agents::AgentStart,
@@ -12,21 +12,43 @@ use crate::{
     runtime::commands::run_on_host,
 };
 
+impl Here {
+    fn runs_here(&self, session: &str) -> bool {
+        parse_id(session).is_ok_and(|id| self.hosts(&id))
+    }
+
+    /// Where the pictures of a session's chat are on this computer.
+    pub(in crate::runtime) fn picture_folders(&self, id: Uuid) -> Vec<PathBuf> {
+        self.local.get(&id).map_or_else(Vec::new, |local| {
+            let pictures = crate::terminal::pictures_root(&self.config.data_root);
+            vec![local.files.1.clone(), pictures.join(id.to_string())]
+        })
+    }
+
+    pub(in crate::runtime) fn started_by(&self, request: &str) -> bool {
+        self.local
+            .values()
+            .map(|local| &local.creation)
+            .chain(self.creating.values())
+            .any(|command| command.request_id() == request)
+    }
+}
+
 impl Runtime {
     pub(in crate::runtime) fn on_host(&mut self, command: &Command) -> Option<Result<()>> {
         Some(match command {
             Command::CreateSession { .. } => self.create(command.clone()),
             Command::ChangeAgent {
                 session_id, change, ..
-            } if self.runs_here(session_id) => self
+            } if self.here.runs_here(session_id) => self
                 .command_session(command)
                 .and_then(|id| self.change_agent_here(id, change))
                 .map(|()| self.result(command)),
-            Command::ShowChanges { session_id, .. } if self.runs_here(session_id) => self
+            Command::ShowChanges { session_id, .. } if self.here.runs_here(session_id) => self
                 .command_session(command)
                 .and_then(|id| {
                     self.job_capacity()?;
-                    self.changes_shown(id)
+                    self.here.changes_shown(id)
                 })
                 .map(|shown| self.terminal_job(command, shown)),
             Command::RenameSession {
@@ -38,7 +60,7 @@ impl Runtime {
             }),
             Command::ListSessionDetails { after, .. } => {
                 let details = terminal::details(&self.local_entries().collect::<Vec<_>>());
-                let details_version = self.note_details(&details);
+                let details_version = self.here.note_details(&details);
                 let news = *after != Some(details_version);
                 let reply = Reply::Details {
                     details_version,
@@ -124,10 +146,6 @@ impl Runtime {
         })
     }
 
-    fn runs_here(&self, session: &str) -> bool {
-        parse_id(session).is_ok_and(|id| self.hosts(&id))
-    }
-
     /// Whether a session runs here that the server does not know, also not in a moment.
     fn is_unlisted(&self, session: &str) -> bool {
         parse_id(session).is_ok_and(|id| {
@@ -139,18 +157,10 @@ impl Runtime {
         })
     }
 
-    /// Where the pictures of a session's chat are on this computer.
-    pub(in crate::runtime) fn picture_folders(&self, id: Uuid) -> Vec<PathBuf> {
-        self.here.local.get(&id).map_or_else(Vec::new, |local| {
-            let pictures = crate::terminal::pictures_root(&self.here.config.data_root);
-            vec![local.files.1.clone(), pictures.join(id.to_string())]
-        })
-    }
-
     fn list_repositories(&mut self, command: &Command, project: Option<&str>) -> Result<()> {
         self.job_capacity()?;
-        let folders = self.repository_folders(project);
-        let client = self.network.inner.http.client.clone();
+        let folders = self.here.repository_folders(project);
+        let client = self.network.web().clone();
         let reading = async move {
             let choices = crate::projects::providers::choices(&client, folders).await;
             choices.map_err(Error::from)
@@ -166,7 +176,7 @@ impl Runtime {
         self.job_capacity()?;
         let home = self.here.config.home.clone();
         let recent = if path.is_none() {
-            self.here.recent.with(self.running_folders())
+            self.here.recent.with(self.here.running_folders())
         } else {
             Vec::new()
         };
@@ -222,14 +232,5 @@ impl Runtime {
             Ok(())
         });
         Ok(())
-    }
-
-    pub(in crate::runtime) fn started_by(&self, request: &str) -> bool {
-        self.here
-            .local
-            .values()
-            .map(|local| &local.creation)
-            .chain(self.here.creating.values())
-            .any(|command| command.request_id() == request)
     }
 }

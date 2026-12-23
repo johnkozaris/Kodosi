@@ -246,7 +246,7 @@ impl Runtime {
     }
 
     fn create_gate(&self, me: &str, project: &str, request: &str, facts: &Facts) -> Result<Gate> {
-        if self.started_by(request) {
+        if self.here.started_by(request) {
             return Ok(Gate::Open);
         }
         let label = self.project_label(project);

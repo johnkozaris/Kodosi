@@ -13,7 +13,7 @@ use tokio::task::JoinSet;
 use uuid::Uuid;
 
 use super::{
-    MAX_JOBS, MAX_SESSIONS, Runtime,
+    Here, MAX_JOBS, MAX_SESSIONS, Runtime,
     local::Local,
     restart,
     saver::{SaveState, Saver, read_json},
@@ -341,10 +341,10 @@ pub(super) fn nearest_folder(folder: Option<&str>) -> Option<String> {
         .map(str::to_owned)
 }
 
-impl Runtime {
+impl Here {
     pub(super) async fn agent_lines(&self) -> HashMap<Uuid, AgentLine> {
         let mut asking = JoinSet::new();
-        for (&id, local) in &self.here.local {
+        for (&id, local) in &self.local {
             if local.comes_back()
                 && let Some(line) = self.line_of(local)
             {
@@ -366,31 +366,10 @@ impl Runtime {
         lines
     }
 
-    pub(super) fn remember_conversations(&mut self) {
-        let now = tokio::time::Instant::now();
-        let due = self.here.local.iter_mut().filter_map(|(id, local)| {
-            let has = local.agent().is_some_and(Agent::comes_back);
-            (has && local.comes_back() && local.conversation.ask(now)).then_some(*id)
-        });
-        for id in due.collect::<Vec<_>>() {
-            let local = &self.here.local[&id];
-            let program = local.record.program.clone();
-            let Some(line) = self.line_of(local) else {
-                continue;
-            };
-            self.spawn(line, move |runtime, line, _| {
-                if let Some(local) = runtime.here.local.get_mut(&id) {
-                    let current = local.record.program == program;
-                    local.conversation.found(line.filter(|_| current));
-                }
-            });
-        }
-    }
-
     /// The line that starts the agent of a session again, once its terminal tells what runs there.
     fn line_of(&self, local: &Local) -> Option<impl Future<Output = Option<AgentLine>> + use<>> {
         let agent = local.agent()?;
-        let launcher = Arc::clone(&self.here.launcher);
+        let launcher = Arc::clone(&self.launcher);
         let terminal = local.terminal.clone();
         let folder = local.record.directory.clone().map(PathBuf::from);
         let changed = local.program.changed.clone();
@@ -413,7 +392,7 @@ impl Runtime {
 
     pub(super) async fn save_screens(&self) {
         let mut asking = JoinSet::new();
-        for (id, local) in &self.here.local {
+        for (id, local) in &self.local {
             if local.comes_back() {
                 let (id, history) = (*id, local.terminal.primary_history());
                 asking.spawn(async move { (id, history.await) });
@@ -425,7 +404,30 @@ impl Runtime {
                 screens.push((id, screen));
             }
         }
-        self.here.restore.keep_screens(screens);
+        self.restore.keep_screens(screens);
+    }
+}
+
+impl Runtime {
+    pub(super) fn remember_conversations(&mut self) {
+        let now = tokio::time::Instant::now();
+        let due = self.here.local.iter_mut().filter_map(|(id, local)| {
+            let has = local.agent().is_some_and(Agent::comes_back);
+            (has && local.comes_back() && local.conversation.ask(now)).then_some(*id)
+        });
+        for id in due.collect::<Vec<_>>() {
+            let local = &self.here.local[&id];
+            let program = local.record.program.clone();
+            let Some(line) = self.here.line_of(local) else {
+                continue;
+            };
+            self.spawn(line, move |runtime, line, _| {
+                if let Some(local) = runtime.here.local.get_mut(&id) {
+                    let current = local.record.program == program;
+                    local.conversation.found(line.filter(|_| current));
+                }
+            });
+        }
     }
 
     pub(super) fn save_terminals(&mut self, mut lines: HashMap<Uuid, AgentLine>) {

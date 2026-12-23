@@ -230,11 +230,11 @@ impl Runtime {
         match command {
             Command::LeaveSession { session_id, .. } | Command::CloseSession { session_id, .. } => {
                 self.drafts.forget(session_id);
-                self.remotes.remove(&id);
+                self.remotes.forget(id);
                 self.forget_view(id);
             }
             Command::HideSession { .. } => {
-                if let Some(remote) = self.remotes.get_mut(&id) {
+                if let Some(remote) = self.remotes.get_mut(id) {
                     remote.listed.hidden = true;
                 }
             }

@@ -7,7 +7,7 @@ use std::{
 
 use uuid::Uuid;
 
-use super::{Runtime, creation::shell};
+use super::{Here, Runtime, creation::shell};
 use crate::{
     Command, Error, Result,
     agents::{Agent, AgentSettings, AgentTaskKind, Launcher, decisions::Account},
@@ -33,6 +33,90 @@ fn folder_word(folder: &Path, home: Option<&Path>) -> String {
         || folder.display().to_string(),
         |name| name.to_string_lossy().into_owned(),
     )
+}
+
+impl Here {
+    pub(super) fn tell_peers(&self, entries: &[SessionEntry]) {
+        let home = kodosi_os::fs::home_dir().ok();
+        let mut peers = entries
+            .iter()
+            .filter(|entry| !entry.hidden && entry.status == SessionStatus::Running)
+            .filter_map(|entry| {
+                let agent = Agent::named(entry.program.as_deref()?)?;
+                let here = Uuid::parse_str(&entry.id).is_ok_and(|id| self.local.contains_key(&id));
+                let place = if here {
+                    entry
+                        .working_dir
+                        .as_deref()
+                        .map_or_else(String::new, |folder| {
+                            folder_word(Path::new(folder), home.as_deref())
+                        })
+                } else {
+                    entry.host_name.clone().unwrap_or_default()
+                };
+                let shown = crate::chat::ChatPeer {
+                    terminal: entry.id.clone(),
+                    name: entry.name.clone(),
+                    agent: agent.name().to_owned(),
+                    place,
+                };
+                Some((!here, crate::chat::Peer::new(shown, agent)))
+            })
+            .collect::<Vec<_>>();
+        peers.sort_by_cached_key(|(away, peer)| (*away, peer.shown.name.to_lowercase()));
+        self.links
+            .reach(peers.into_iter().map(|(_, peer)| peer).collect());
+    }
+
+    pub(super) fn repository_folders(&self, project_id: Option<&str>) -> Vec<String> {
+        let mut terminals = self
+            .local
+            .values()
+            .filter_map(|local| {
+                Some((
+                    local.access.project.as_deref() != project_id,
+                    local.record.directory.clone()?,
+                ))
+            })
+            .collect::<Vec<_>>();
+        terminals.sort_by_key(|(other, _)| *other);
+        let mut folders: Vec<String> = Vec::new();
+        for folder in terminals
+            .into_iter()
+            .map(|(_, folder)| folder)
+            .chain(self.recent.with([]))
+        {
+            if !folders.contains(&folder) {
+                folders.push(folder);
+            }
+        }
+        folders
+    }
+
+    pub(super) fn running_folders(&self) -> Vec<String> {
+        let mut running = self
+            .local
+            .iter()
+            .filter_map(|(id, local)| Some((*id, local.record.directory.clone()?)))
+            .collect::<Vec<_>>();
+        running.sort_by_key(|(id, _)| std::cmp::Reverse(*id));
+        running.into_iter().map(|(_, folder)| folder).collect()
+    }
+
+    fn plans_shown(&self) -> Vec<crate::agents::PlanReading> {
+        let mut plans = Vec::new();
+        for local in self.local.values() {
+            let chat = &local.terminal.chat;
+            plans.extend(chat.app_plan());
+            plans.extend(
+                chat.linked()
+                    .borrow()
+                    .as_ref()
+                    .and_then(|agent| agent.plan.as_ref().map(|plan| plan.reading())),
+            );
+        }
+        plans
+    }
 }
 
 impl Runtime {
@@ -109,40 +193,6 @@ impl Runtime {
         local.program.note = found.note.filter(|_| local.record.face.is_none());
         self.hear_terminal(id);
         self.publish_catalog();
-    }
-
-    pub(super) fn tell_peers(&self, entries: &[SessionEntry]) {
-        let home = kodosi_os::fs::home_dir().ok();
-        let mut peers = entries
-            .iter()
-            .filter(|entry| !entry.hidden && entry.status == SessionStatus::Running)
-            .filter_map(|entry| {
-                let agent = Agent::named(entry.program.as_deref()?)?;
-                let here =
-                    Uuid::parse_str(&entry.id).is_ok_and(|id| self.here.local.contains_key(&id));
-                let place = if here {
-                    entry
-                        .working_dir
-                        .as_deref()
-                        .map_or_else(String::new, |folder| {
-                            folder_word(Path::new(folder), home.as_deref())
-                        })
-                } else {
-                    entry.host_name.clone().unwrap_or_default()
-                };
-                let shown = crate::chat::ChatPeer {
-                    terminal: entry.id.clone(),
-                    name: entry.name.clone(),
-                    agent: agent.name().to_owned(),
-                    place,
-                };
-                Some((!here, crate::chat::Peer::new(shown, agent)))
-            })
-            .collect::<Vec<_>>();
-        peers.sort_by_cached_key(|(away, peer)| (*away, peer.shown.name.to_lowercase()));
-        self.here
-            .links
-            .reach(peers.into_iter().map(|(_, peer)| peer).collect());
     }
 }
 
@@ -249,43 +299,6 @@ async fn provider_reply(
 }
 
 impl Runtime {
-    pub(super) fn repository_folders(&self, project_id: Option<&str>) -> Vec<String> {
-        let mut terminals = self
-            .here
-            .local
-            .values()
-            .filter_map(|local| {
-                Some((
-                    local.access.project.as_deref() != project_id,
-                    local.record.directory.clone()?,
-                ))
-            })
-            .collect::<Vec<_>>();
-        terminals.sort_by_key(|(other, _)| *other);
-        let mut folders: Vec<String> = Vec::new();
-        for folder in terminals
-            .into_iter()
-            .map(|(_, folder)| folder)
-            .chain(self.here.recent.with([]))
-        {
-            if !folders.contains(&folder) {
-                folders.push(folder);
-            }
-        }
-        folders
-    }
-
-    pub(super) fn running_folders(&self) -> Vec<String> {
-        let mut running = self
-            .here
-            .local
-            .iter()
-            .filter_map(|(id, local)| Some((*id, local.record.directory.clone()?)))
-            .collect::<Vec<_>>();
-        running.sort_by_key(|(id, _)| std::cmp::Reverse(*id));
-        running.into_iter().map(|(_, folder)| folder).collect()
-    }
-
     pub(super) fn provider(&mut self, command: &Command) -> Result<()> {
         self.job_capacity()?;
         if matches!(
@@ -300,14 +313,14 @@ impl Runtime {
         let launcher = Arc::clone(&self.here.launcher);
         let asked = command.clone();
         let (home, shell) = (self.here.config.home.clone(), shell(&self.here.config));
-        let shown = self.plans_shown();
+        let shown = self.here.plans_shown();
         let reply = async move { provider_reply(&home, &shell, &launcher, &asked, &shown).await };
         self.spawn_for(command, reply, |runtime, command, reply| {
             if matches!(
                 command,
                 Command::InstallAgent { .. } | Command::UpdateAgent { .. }
             ) {
-                runtime.follow_installs();
+                runtime.here.follow_installs();
             }
             if let Reply::Agents { result } = &reply {
                 runtime.dosi.learn(result);
@@ -316,20 +329,5 @@ impl Runtime {
             Ok(())
         });
         Ok(())
-    }
-
-    fn plans_shown(&self) -> Vec<crate::agents::PlanReading> {
-        let mut plans = Vec::new();
-        for local in self.here.local.values() {
-            let chat = &local.terminal.chat;
-            plans.extend(chat.app_plan());
-            plans.extend(
-                chat.linked()
-                    .borrow()
-                    .as_ref()
-                    .and_then(|agent| agent.plan.as_ref().map(|plan| plan.reading())),
-            );
-        }
-        plans
     }
 }

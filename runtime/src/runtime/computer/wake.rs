@@ -1,6 +1,6 @@
 //! How this computer sleeps, and what it does to wake others.
 
-use super::Runtime;
+use super::{Here, Runtime};
 use crate::{
     Command, Error, Result,
     protocol::{ComputerPower, ComputerSystem, KeepAwake, Reply, WakeDetails, WakeTest},
@@ -8,6 +8,12 @@ use crate::{
     text::Text,
     wake::{self, OwnNetwork},
 };
+
+impl Here {
+    pub(in crate::runtime) fn keeps_awake(&self) -> Option<KeepAwake> {
+        Some(self.power.keeps_awake())
+    }
+}
 
 impl Runtime {
     pub(super) fn describe_wake(&mut self, command: &Command) -> Result<()> {
@@ -52,10 +58,6 @@ impl Runtime {
         Ok(())
     }
 
-    pub(in crate::runtime) fn keeps_awake_here(&self) -> Option<KeepAwake> {
-        Some(self.here.power.keeps_awake())
-    }
-
     /// This computer in the list of the person's computers, once it knows its own network.
     pub(in crate::runtime) fn own_power(&self, device: &str) -> Option<ComputerPower> {
         self.wakes.own_read?;
@@ -83,7 +85,7 @@ impl Runtime {
 
     pub(in crate::runtime) fn desktop_computers(&self) {
         let online = self.wakes.hosts.borrow();
-        let labels = self.device_labels();
+        let labels = self.lists.device_names();
         self.here
             .services
             .desktop

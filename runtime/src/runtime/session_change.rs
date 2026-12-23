@@ -46,7 +46,7 @@ impl Runtime {
         match told {
             Told::Metadata(record) => {
                 let looked_on = self.view_heard(id);
-                if let Some(remote) = self.remotes.get_mut(&id)
+                if let Some(remote) = self.remotes.get_mut(id)
                     && remote.record != record
                 {
                     let (before, now) = (&remote.record.connected_users, &record.connected_users);
@@ -82,7 +82,7 @@ impl Runtime {
             Told::Closed(loss) => self.remote_lost(id, loss, false),
             Told::Ended => {
                 self.forget_view(id);
-                self.remotes.remove(&id);
+                self.remotes.forget(id);
                 self.publish_catalog();
             }
         }

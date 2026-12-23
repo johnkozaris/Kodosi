@@ -5,10 +5,9 @@ use std::{sync::Arc, time::Duration};
 use bytes::Bytes;
 use serde_json::Value;
 use tokio::sync::{Semaphore, broadcast, mpsc, oneshot, watch};
-use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
-use super::{Ending, Origin, Runtime};
+use super::{Ending, Runtime, clients::Client};
 #[cfg(feature = "phone")]
 use super::{TalkInput, TalkLine};
 use crate::{
@@ -26,30 +25,17 @@ pub struct RuntimeHandle {
     pub(super) stopped: watch::Receiver<bool>,
     pub(super) clients: watch::Receiver<usize>,
     pub(super) input_budget: Arc<Semaphore>,
-    pub(super) consumer: Arc<Consumer>,
+    pub(super) client: Arc<Lease>,
     #[cfg(feature = "phone")]
     pub(super) talk: Arc<TalkLine>,
 }
 
-pub(super) struct Consumer {
-    pub(super) id: Uuid,
-    pub(super) lifetime: CancellationToken,
-    pub(super) origin: Origin,
-}
+/// The client that a handle belongs to. It leaves with the last copy of its handle.
+pub(super) struct Lease(pub(super) Client);
 
-impl Consumer {
-    pub(super) fn new(origin: Origin) -> Self {
-        Self {
-            id: Uuid::now_v7(),
-            lifetime: CancellationToken::new(),
-            origin,
-        }
-    }
-}
-
-impl Drop for Consumer {
+impl Drop for Lease {
     fn drop(&mut self) {
-        self.lifetime.cancel();
+        self.0.lifetime.cancel();
     }
 }
 
@@ -74,13 +60,11 @@ impl RuntimeHandle {
                 "terminal control requires a current subscription".to_owned(),
             ));
         }
-        let consumer = self.consumer.id;
-        let lifetime = self.consumer.lifetime.clone();
-        let origin = self.consumer.origin;
+        let client = self.client.0.clone();
         self.step(move |runtime| {
-            if !lifetime.is_cancelled() {
-                runtime.clients.know(consumer, origin, &lifetime);
-                runtime.command(&command, consumer, lifetime, origin);
+            if !client.is_gone() {
+                runtime.clients.know(&client);
+                runtime.command(&command, client);
             }
         })
     }
@@ -121,8 +105,8 @@ impl RuntimeHandle {
         }
     }
 
-    pub fn consumer(&self) -> Uuid {
-        self.consumer.id
+    pub fn client(&self) -> Uuid {
+        self.client.0.id
     }
 
     pub fn subscribe_events(&self) -> broadcast::Receiver<Event> {
@@ -134,18 +118,16 @@ impl RuntimeHandle {
     }
 
     pub async fn observe(&self) -> Result<Observation> {
-        let consumer = self.consumer.id;
+        let client = self.client();
         self.ask_in_turn(move |runtime, reply| {
-            drop(reply.send(runtime.observation(consumer)));
+            drop(reply.send(runtime.observation(client)));
         })
         .await
     }
 
     pub async fn direct(&self) -> Result<mpsc::Receiver<Event>> {
-        let consumer = self.consumer.id;
-        let lifetime = self.consumer.lifetime.clone();
-        let origin = self.consumer.origin;
-        self.ask_in_turn(move |runtime, reply| runtime.join(consumer, &lifetime, origin, reply))
+        let client = self.client.0.clone();
+        self.ask_in_turn(move |runtime, reply| runtime.join(&client, reply))
             .await
     }
 
@@ -301,29 +283,23 @@ impl Runtime {
         }
     }
 
-    pub(super) fn observation(&mut self, consumer: Uuid) -> Observation {
+    pub(super) fn observation(&mut self, client: Uuid) -> Observation {
         self.send_waiting_list();
         let receiver = self.clients.listen();
         let mut events = self.snapshot_events();
-        events.extend(self.open_questions(consumer));
+        events.extend(self.open_questions(client));
         (events, receiver)
     }
 
-    pub(super) fn join(
-        &mut self,
-        consumer: Uuid,
-        lifetime: &CancellationToken,
-        origin: Origin,
-        reply: oneshot::Sender<mpsc::Receiver<Event>>,
-    ) {
-        drop(reply.send(self.clients.listen_directly(consumer)));
-        if !lifetime.is_cancelled() {
-            self.clients.know(consumer, origin, lifetime);
-            self.show_approvals(consumer);
+    pub(super) fn join(&mut self, client: &Client, reply: oneshot::Sender<mpsc::Receiver<Event>>) {
+        drop(reply.send(self.clients.listen_directly(client.id)));
+        if !client.is_gone() {
+            self.clients.know(client);
+            self.show_approvals(client.id);
         }
     }
 
-    pub(super) fn consumer_left(&mut self) {
+    pub(super) fn client_left(&mut self) {
         self.views_lost_clients();
         self.clients.forget_left();
         self.meeting_app_left();

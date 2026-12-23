@@ -9,7 +9,7 @@ use tokio::sync::mpsc;
 use uuid::Uuid;
 
 use super::{
-    MAX_SESSIONS, Runtime,
+    Here, MAX_SESSIONS, Runtime,
     local::{Access, Local, Program, StartedSession},
     restore::Unfinished,
 };
@@ -253,6 +253,22 @@ async fn create_session(
     Ok(started)
 }
 
+impl Here {
+    fn running_agent(&self, terminal: &str) -> Result<Option<RunningAgent>> {
+        let local = self
+            .local
+            .get(&parse_id(terminal)?)
+            .filter(|local| local.comes_back())
+            .ok_or(Error::NotFound)?;
+        Ok(local.agent().map(|agent| RunningAgent {
+            agent,
+            account_folder: local.program.account_folder.clone(),
+            settings: local.record.settings.as_deref().cloned(),
+            pending: local.record.pending.as_deref().cloned(),
+        }))
+    }
+}
+
 impl Runtime {
     fn answer_created(&mut self, command: &Command, id: Uuid) {
         let session_id = id.to_string();
@@ -289,7 +305,7 @@ impl Runtime {
                 return Err(Error::Refused(text!("This provider conversation is already running in Kodosi.")));
             }
         let like = match like {
-            Some(terminal) => self.running_agent(terminal)?,
+            Some(terminal) => self.here.running_agent(terminal)?,
             None => None,
         };
         self.room_for_terminal()?;
@@ -301,21 +317,6 @@ impl Runtime {
             return Err(Error::Busy);
         }
         self.job_capacity()
-    }
-
-    fn running_agent(&self, terminal: &str) -> Result<Option<RunningAgent>> {
-        let local = self
-            .here
-            .local
-            .get(&parse_id(terminal)?)
-            .filter(|local| local.comes_back())
-            .ok_or(Error::NotFound)?;
-        Ok(local.agent().map(|agent| RunningAgent {
-            agent,
-            account_folder: local.program.account_folder.clone(),
-            settings: local.record.settings.as_deref().cloned(),
-            pending: local.record.pending.as_deref().cloned(),
-        }))
     }
 
     pub(super) fn begin_creation(
@@ -465,7 +466,7 @@ impl Runtime {
         self.here.local.insert(id, local);
         match resumes {
             Some(token) => self.here.restart.continue_when_ready(id, token),
-            None if unfinished.is_some() => self.offer_continue(id),
+            None if unfinished.is_some() => self.here.offer_continue(id),
             None => {}
         }
         self.count_branch(id);

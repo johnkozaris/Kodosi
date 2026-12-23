@@ -1,7 +1,6 @@
-use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
-use super::{Runtime, local::Local, target::type_with};
+use super::{Client, Here, Runtime, local::Local, target::type_with};
 use crate::{
     Command, Error, EventBody, Result,
     canvas::{CanvasHandle, Show},
@@ -32,10 +31,9 @@ fn save_error(error: std::io::Error) -> Error {
     ))
 }
 
-impl Runtime {
+impl Here {
     fn meeting_session(&self, target: &MeetingTarget) -> Result<&Local> {
-        self.here
-            .local
+        self.local
             .get(&parse_id(&target.session_id)?)
             .filter(|local| {
                 local.comes_back()
@@ -45,11 +43,31 @@ impl Runtime {
             .ok_or(Error::Stale)
     }
 
+    pub(in crate::runtime) fn is_meeting_app(&self, app: Uuid, call: &str) -> bool {
+        self.meeting
+            .as_ref()
+            .is_some_and(|active| active.app == app && active.listening.is(call))
+    }
+
+    pub(in crate::runtime) fn meeting_incomplete(&mut self, call: &str) {
+        if let Some(active) = self.meeting.as_mut().filter(|a| a.listening.is(call)) {
+            active.incomplete = true;
+        }
+    }
+
+    pub(super) fn meeting_state(&self) -> EventBody {
+        let active = self.meeting.as_ref();
+        EventBody::MeetingState {
+            call: active.map(|active| active.listening.id().to_string()),
+        }
+    }
+}
+
+impl Runtime {
     pub(in crate::runtime) fn meeting_command(
         &mut self,
         command: &Command,
-        consumer: Uuid,
-        lifetime: CancellationToken,
+        client: &Client,
     ) -> Result<()> {
         match command {
             Command::MeetingControl {
@@ -61,7 +79,7 @@ impl Runtime {
                     return Err(Error::Invalid("Record meetings in the Mac app.".into()));
                 }
                 if let Some(target) = target {
-                    self.meeting_session(target)?;
+                    self.here.meeting_session(target)?;
                 }
                 let app = self
                     .here
@@ -80,7 +98,7 @@ impl Runtime {
                 return Ok(());
             }
             Command::MeetingReply { ticket, report, .. } => {
-                if self.clients.recorder(ticket) != Some(consumer) {
+                if self.clients.recorder(ticket) != Some(client.id) {
                     return Err(Error::Stale);
                 }
                 self.meeting_reply(ticket, report);
@@ -97,7 +115,7 @@ impl Runtime {
                     return Err(Error::Busy);
                 }
                 let (folder, canvas, session) = if let Some(target) = target {
-                    let local = self.meeting_session(target)?;
+                    let local = self.here.meeting_session(target)?;
                     (
                         self.here.config.data_root.clone(),
                         local.terminal.canvas.clone(),
@@ -120,7 +138,7 @@ impl Runtime {
                     *utc_offset_minutes,
                     *notes,
                     *room,
-                    lifetime,
+                    client.lifetime.clone(),
                 )?;
                 let meeting = listening.state();
                 let show = Show {
@@ -142,7 +160,7 @@ impl Runtime {
                     }
                 });
                 self.here.meeting = Some(Active {
-                    app: consumer,
+                    app: client.id,
                     target: target.clone(),
                     canvas,
                     shown,
@@ -160,7 +178,7 @@ impl Runtime {
                 until,
                 ..
             } => {
-                self.hear_meeting(consumer, call, *side, words.clone(), *until)?;
+                self.hear_meeting(client.id, call, *side, words.clone(), *until)?;
             }
             Command::MeetingStop {
                 call, incomplete, ..
@@ -169,10 +187,10 @@ impl Runtime {
                     .here
                     .meeting
                     .as_ref()
-                    .is_some_and(|active| active.app == consumer && active.listening.is(call))
+                    .is_some_and(|active| active.app == client.id && active.listening.is(call))
                 {
                     if *incomplete {
-                        self.meeting_incomplete(call);
+                        self.here.meeting_incomplete(call);
                     }
                     self.stop_meeting(true)?;
                 }
@@ -181,19 +199,6 @@ impl Runtime {
         }
         self.result(command);
         Ok(())
-    }
-
-    pub(in crate::runtime) fn is_meeting_app(&self, app: Uuid, call: &str) -> bool {
-        self.here
-            .meeting
-            .as_ref()
-            .is_some_and(|active| active.app == app && active.listening.is(call))
-    }
-
-    pub(in crate::runtime) fn meeting_incomplete(&mut self, call: &str) {
-        if let Some(active) = self.here.meeting.as_mut().filter(|a| a.listening.is(call)) {
-            active.incomplete = true;
-        }
     }
 
     pub(in crate::runtime) fn hear_meeting(
@@ -234,15 +239,8 @@ impl Runtime {
         });
     }
 
-    pub(super) fn meeting_state(&self) -> EventBody {
-        let active = self.here.meeting.as_ref();
-        EventBody::MeetingState {
-            call: active.map(|active| active.listening.id().to_string()),
-        }
-    }
-
     fn meeting_changed(&mut self, dosi: bool) {
-        self.emit(self.meeting_state());
+        self.emit(self.here.meeting_state());
         if dosi {
             self.dosi_chat_mut().show_again();
         }
@@ -277,7 +275,7 @@ impl Runtime {
     pub(super) fn check_meeting_target(&mut self) {
         if let Some(active) = &self.here.meeting {
             let gone = match &active.target {
-                Some(target) => self.meeting_session(target).is_err(),
+                Some(target) => self.here.meeting_session(target).is_err(),
                 None => self.dosi.transcript.is_none(),
             };
             if gone {
@@ -386,7 +384,7 @@ impl Runtime {
             return self.dosi.send(&request, Vec::new(), None, None, None);
         };
         self.job_capacity()?;
-        let local = self.meeting_session(target)?;
+        let local = self.here.meeting_session(target)?;
         if local.record.face.is_some() {
             let chat = local.terminal.chat.clone();
             let agent = target.agent;

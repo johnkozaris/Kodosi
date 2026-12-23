@@ -45,6 +45,19 @@ impl Lists {
         }
     }
 
+    pub(super) fn project_name(&self, id: &str) -> Option<String> {
+        let project = self.projects().iter().find(|project| project.id == id)?;
+        Some(project.name.clone())
+    }
+
+    /// The names of the person's devices, without their recovery keys.
+    pub(super) fn device_names(&self) -> BTreeMap<String, String> {
+        let devices = self.devices().iter().filter(|device| !device.recovery_key);
+        devices
+            .map(|device| (device.device_id.clone(), device.label.clone()))
+            .collect()
+    }
+
     /// Changes the projects in their list, and gives the list back as the apps get it.
     pub(super) fn change_projects(
         &mut self,

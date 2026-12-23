@@ -197,7 +197,7 @@ impl Runtime {
             .map(|(terminal, local)| (Some(*terminal), local.name.as_str()))
             .chain(
                 self.remotes
-                    .values()
+                    .all()
                     .map(|remote| &remote.listed)
                     .filter(|listed| listed.project_id == Some(project))
                     .map(|listed| (None, listed.name.as_str())),
@@ -237,7 +237,7 @@ impl Runtime {
                     project: access
                         .project_name
                         .clone()
-                        .or_else(|| self.project_name(id))
+                        .or_else(|| self.lists.project_name(id))
                         .unwrap_or_else(|| "project".to_owned()),
                     project_id: project,
                     from: sender.clone(),

@@ -258,15 +258,10 @@ async fn a_wider_cli_share_waits_for_the_owner_app() {
         mut events,
         ..
     } = sharing_fixture();
-    let (app, app_life) = joined(&mut runtime, Origin::App);
-    let (command, command_life) = joined(&mut runtime, Origin::Command);
+    let app = joined(&mut runtime, Origin::App);
+    let command = joined(&mut runtime, Origin::Command);
     let widening = share(&terminal, &[&ana, &ben]);
-    runtime.command(
-        &as_client(&runtime, widening.clone()),
-        command,
-        command_life.clone(),
-        Origin::Command,
-    );
+    runtime.command(&as_client(&runtime, widening.clone()), command.clone());
     assert_eq!(
         heard_by(&mut events),
         [],
@@ -276,7 +271,7 @@ async fn a_wider_cli_share_waits_for_the_owner_app() {
     let asked = heard_by(&mut events);
     assert_eq!(asked.len(), 2, "{asked:?}");
     let (question, waiting) = (&asked[0], &asked[1]);
-    assert_eq!(question.0, Some(app), "only the app hears the question");
+    assert_eq!(question.0, Some(app.id), "only the app hears the question");
     let event = &question.1;
     assert_eq!(event["type"], "sharing.approval");
     assert_eq!(event["operation"], "session.share");
@@ -292,7 +287,7 @@ async fn a_wider_cli_share_waits_for_the_owner_app() {
     includes(event["consent"].as_str().unwrap(), &["@ben"]);
     assert!(!event["title"].as_str().unwrap().contains("Okafor"));
     assert_eq!(event["confirm"], "Share");
-    assert_eq!(waiting.0, Some(command));
+    assert_eq!(waiting.0, Some(command.id));
     assert_eq!(waiting.1["type"], "sharing.waiting");
     assert!(
         waiting.1["message"]
@@ -301,46 +296,39 @@ async fn a_wider_cli_share_waits_for_the_owner_app() {
     );
     assert!(runtime.jobs.len() == 0, "nothing runs before the answer");
 
-    let (later, later_life) = (Uuid::now_v7(), CancellationToken::new());
-    runtime.join(later, &later_life, Origin::App, oneshot::channel().0);
+    let later = Client::new(Origin::App);
+    runtime.join(&later, oneshot::channel().0);
     let shown = heard_by(&mut events);
     assert_eq!(
         (shown[0].0, &shown[0].1["approvalId"]),
-        (Some(later), &question.1["approvalId"]),
+        (Some(later.id), &question.1["approvalId"]),
         "an app that joins later shows the question too"
     );
 
     runtime.command(
         &as_client(&runtime, allow(&question.1, true)),
-        command,
-        command_life,
-        Origin::Command,
+        command.clone(),
     );
     let refused = heard_by(&mut events);
     assert_eq!(
         (refused[0].0, refused[0].1["message"].as_str()),
         (
-            Some(command),
+            Some(command.id),
             Some("Only the Kodosi app can allow sharing.")
         )
     );
     assert!(runtime.jobs.len() == 0);
 
-    runtime.command(
-        &as_client(&runtime, allow(&question.1, true)),
-        app,
-        app_life,
-        Origin::App,
-    );
+    runtime.command(&as_client(&runtime, allow(&question.1, true)), app.clone());
     let mut answered = heard_by(&mut events)
         .into_iter()
         .map(|(to, event)| (to, event["type"].as_str().unwrap().to_owned()))
         .collect::<Vec<_>>();
     answered.sort();
     let mut expected = vec![
-        (Some(app), "sharing.approvalEnded".to_owned()),
-        (Some(later), "sharing.approvalEnded".to_owned()),
-        (Some(app), "command.done".to_owned()),
+        (Some(app.id), "sharing.approvalEnded".to_owned()),
+        (Some(later.id), "sharing.approvalEnded".to_owned()),
+        (Some(app.id), "command.done".to_owned()),
     ];
     expected.sort();
     assert_eq!(answered, expected);
@@ -368,14 +356,12 @@ async fn a_question_that_the_app_refuses_that_waits_too_long_or_that_another_acc
         mut events,
         ..
     } = sharing_fixture();
-    let (app, app_life) = joined(&mut runtime, Origin::App);
-    let (command, command_life) = joined(&mut runtime, Origin::Command);
+    let app = joined(&mut runtime, Origin::App);
+    let command = joined(&mut runtime, Origin::Command);
     let ask = async |runtime: &mut Runtime, events: &mut broadcast::Receiver<Event>| {
         runtime.command(
             &as_client(runtime, share(&terminal, &[&ana, &ben])),
-            command,
-            command_life.clone(),
-            Origin::Command,
+            command.clone(),
         );
         complete_next_job(runtime).await;
         heard_by(events).swap_remove(0).1
@@ -384,22 +370,17 @@ async fn a_question_that_the_app_refuses_that_waits_too_long_or_that_another_acc
         let heard = heard_by(events);
         let outcome = heard
             .iter()
-            .find(|(to, event)| *to == Some(app) && event["type"] == "sharing.approvalEnded")
+            .find(|(to, event)| *to == Some(app.id) && event["type"] == "sharing.approvalEnded")
             .map(|(_, event)| event["outcome"].clone());
         let error = heard
             .iter()
-            .find(|(to, event)| *to == Some(command) && event["type"] == "command.error")
+            .find(|(to, event)| *to == Some(command.id) && event["type"] == "command.error")
             .map(|(_, event)| (event["message"].clone(), event.get("cause").cloned()));
         (outcome, error)
     };
 
     let question = ask(&mut runtime, &mut events).await;
-    runtime.command(
-        &as_client(&runtime, allow(&question, false)),
-        app,
-        app_life.clone(),
-        Origin::App,
-    );
+    runtime.command(&as_client(&runtime, allow(&question, false)), app.clone());
     assert_eq!(
         ended(&mut events),
         (
@@ -434,12 +415,7 @@ async fn a_question_that_the_app_refuses_that_waits_too_long_or_that_another_acc
 
     let late = ask(&mut runtime, &mut events).await;
     tokio::time::advance(crate::protocol::APPROVAL_WAIT).await;
-    runtime.command(
-        &as_client(&runtime, allow(&late, true)),
-        app,
-        app_life,
-        Origin::App,
-    );
+    runtime.command(&as_client(&runtime, allow(&late, true)), app.clone());
     assert_eq!(ended(&mut events).0, Some(json!("expired")));
     assert!(runtime.jobs.len() == 0);
 
@@ -472,13 +448,14 @@ async fn with_no_app_a_widening_is_refused_and_narrowing_or_another_device_asks_
         mut events,
         ..
     } = sharing_fixture();
-    let (command, command_life) = joined(&mut runtime, Origin::Command);
+    let command = joined(&mut runtime, Origin::Command);
     let mut sent = async |runtime: &mut Runtime, users: &[&str], origin: Origin| {
         runtime.command(
             &as_client(runtime, share(&terminal, users)),
-            command,
-            command_life.clone(),
-            origin,
+            Client {
+                origin,
+                ..command.clone()
+            },
         );
         if origin == Origin::Command && users.len() > 1 {
             complete_next_job(runtime).await;
@@ -491,7 +468,7 @@ async fn with_no_app_a_widening_is_refused_and_narrowing_or_another_device_asks_
     assert_eq!(
         sent(&mut runtime, &[&ana, &ben], Origin::Command).await,
         [(
-            Some(command),
+            Some(command.id),
             json!("command.error"),
             json!(
                 "Open Kodosi on this computer to approve, or start the action in Kodosi on another of your devices."
@@ -502,7 +479,7 @@ async fn with_no_app_a_widening_is_refused_and_narrowing_or_another_device_asks_
     assert_eq!(
         sent(&mut runtime, &[&ana, &ben], Origin::Device).await,
         [(
-            Some(command),
+            Some(command.id),
             json!("command.error"),
             json!("Only the computer that hosts this session can change it.")
         )],
@@ -836,13 +813,8 @@ async fn cli_device_enrollment_requires_owner_approval() {
         "an approval never runs without the question, also when its device was not read"
     );
     let mut events = runtime.clients.listen();
-    let (agent, agent_life) = joined(&mut runtime, Origin::Command);
-    runtime.command(
-        &as_client(&runtime, approve.clone()),
-        agent,
-        agent_life,
-        Origin::Command,
-    );
+    let agent = joined(&mut runtime, Origin::Command);
+    runtime.command(&as_client(&runtime, approve.clone()), agent.clone());
     assert_eq!(
         (runtime.jobs.len(), heard_by(&mut events).len()),
         (1, 0),
@@ -1017,22 +989,15 @@ async fn requests_that_change_who_has_access_decide_one_after_another() {
         mut events,
         ..
     } = sharing_fixture();
-    let (app, _app_life) = joined(&mut runtime, Origin::App);
-    let (first, first_life) = joined(&mut runtime, Origin::Command);
-    let (second, second_life) = joined(&mut runtime, Origin::Command);
+    let app = joined(&mut runtime, Origin::App);
+    let first = joined(&mut runtime, Origin::Command);
+    let second = joined(&mut runtime, Origin::Command);
     runtime.command(
         &as_client(&runtime, share(&terminal, &[&ana, &ben])),
-        first,
-        first_life.clone(),
-        Origin::Command,
+        first.clone(),
     );
     let accept = befriend("eve", true);
-    runtime.command(
-        &as_client(&runtime, accept.clone()),
-        second,
-        second_life,
-        Origin::Command,
-    );
+    runtime.command(&as_client(&runtime, accept.clone()), second.clone());
     let waits = heard_by(&mut events);
     assert_eq!(
         waits
@@ -1040,7 +1005,7 @@ async fn requests_that_change_who_has_access_decide_one_after_another() {
             .map(|(to, event)| (*to, event["type"].as_str(), event["message"].as_str()))
             .collect::<Vec<_>>(),
         [(
-            Some(second),
+            Some(second.id),
             Some("sharing.waiting"),
             Some("Waiting for an earlier request to end.")
         )]
@@ -1051,7 +1016,7 @@ async fn requests_that_change_who_has_access_decide_one_after_another() {
     assert_eq!(asked[0].1["operation"], "session.share");
     assert!(runtime.jobs.len() == 0, "the second request still waits");
 
-    first_life.cancel();
+    first.lifetime.cancel();
     runtime.expire_approvals();
     runtime.advance_lane();
     assert_eq!(
@@ -1063,7 +1028,7 @@ async fn requests_that_change_who_has_access_decide_one_after_another() {
     let asked = heard_by(&mut events);
     let question = asked
         .iter()
-        .find(|(to, event)| *to == Some(app) && event["type"] == "sharing.approval")
+        .find(|(to, event)| *to == Some(app.id) && event["type"] == "sharing.approval")
         .unwrap();
     assert_eq!(question.1["operation"], "friends.request.accept");
 }
@@ -1078,13 +1043,11 @@ async fn a_request_of_an_account_that_left_while_this_device_read_for_its_questi
         mut events,
         ..
     } = sharing_fixture();
-    let (_app, _app_life) = joined(&mut runtime, Origin::App);
-    let (agent, agent_life) = joined(&mut runtime, Origin::Command);
+    let _app = joined(&mut runtime, Origin::App);
+    let agent = joined(&mut runtime, Origin::Command);
     runtime.command(
         &as_client(&runtime, share(&terminal, &[&ana, &ben])),
-        agent,
-        agent_life,
-        Origin::Command,
+        agent.clone(),
     );
     complete_next_job_for_an_account_that_left(&mut runtime).await;
     assert_eq!(
@@ -1092,7 +1055,7 @@ async fn a_request_of_an_account_that_left_while_this_device_read_for_its_questi
             .iter()
             .map(|(to, event)| (*to, event["type"].as_str()))
             .collect::<Vec<_>>(),
-        [(Some(agent), Some("command.error"))]
+        [(Some(agent.id), Some("command.error"))]
     );
     assert!(!runtime.sharing.asks());
 }
@@ -1107,8 +1070,8 @@ async fn a_project_choice_asks_when_its_people_cannot_be_verified_and_counts_onl
         mut events,
         ..
     } = sharing_fixture();
-    let (app, app_life) = joined(&mut runtime, Origin::App);
-    let (command, command_life) = joined(&mut runtime, Origin::Command);
+    let app = joined(&mut runtime, Origin::App);
+    let command = joined(&mut runtime, Origin::Command);
     let team = Uuid::now_v7();
     runtime.lists.keep(event(
         json!({"type":"projects.snapshot","invitations":[],"projects":[
@@ -1116,14 +1079,12 @@ async fn a_project_choice_asks_when_its_people_cannot_be_verified_and_counts_onl
     ));
     runtime.command(
         &as_client(&runtime, attach(&terminal, team)),
-        command,
-        command_life.clone(),
-        Origin::Command,
+        command.clone(),
     );
     assert_eq!(heard_by(&mut events), []);
     complete_next_job(&mut runtime).await;
     let unverified = heard_by(&mut events);
-    assert_eq!(unverified[0].0, Some(app));
+    assert_eq!(unverified[0].0, Some(app.id));
     includes(
         unverified[0].1["message"].as_str().unwrap(),
         &["Team", "friends", "full control"],
@@ -1132,24 +1093,13 @@ async fn a_project_choice_asks_when_its_people_cannot_be_verified_and_counts_onl
 
     runtime.command(
         &as_client(&runtime, allow(&unverified[0].1, false)),
-        app,
-        app_life,
-        Origin::App,
+        app.clone(),
     );
     let hidden = attach(&terminal, team);
-    runtime.command(
-        &as_client(&runtime, hidden.clone()),
-        command,
-        command_life.clone(),
-        Origin::Command,
-    );
+    runtime.command(&as_client(&runtime, hidden.clone()), command.clone());
     runtime.jobs.shutdown().await;
     heard_by(&mut events);
-    let requester = sharing::Requester {
-        consumer: command,
-        lifetime: command_life,
-        origin: Origin::Command,
-    };
+    let requester = command.clone();
     let eve = Uuid::now_v7().to_string();
     know_friends(
         &mut runtime,
@@ -1169,7 +1119,7 @@ async fn a_project_choice_asks_when_its_people_cannot_be_verified_and_counts_onl
     let held = sharing::Held::new(&hidden, None, requester);
     runtime.checked(held, &facts(&["owner", &ben, &eve]), true);
     let asked = heard_by(&mut events);
-    assert_eq!(asked[0].0, Some(app));
+    assert_eq!(asked[0].0, Some(app.id));
     assert_eq!(asked[0].1["operation"], "session.attachProject");
     let warning = asked[0].1["message"].as_str().unwrap();
     includes(
@@ -1272,15 +1222,13 @@ async fn a_friend_request_asks_the_owner_only_about_a_user_name_that_can_get_it(
     let (address, sent) = friend_server(&carl, false).await;
     let storage = tempfile::tempdir().unwrap();
     reaching(&mut runtime, &address, &storage);
-    let (app, app_life) = joined(&mut runtime, Origin::App);
-    let (command, command_life) = joined(&mut runtime, Origin::Command);
+    let app = joined(&mut runtime, Origin::App);
+    let command = joined(&mut runtime, Origin::Command);
     let ask =
         async |runtime: &mut Runtime, events: &mut broadcast::Receiver<Event>, username: &str| {
             runtime.command(
                 &as_client(runtime, befriend(username, false)),
-                command,
-                command_life.clone(),
-                Origin::Command,
+                command.clone(),
             );
             complete_next_job(runtime).await;
             heard_by(events)
@@ -1298,7 +1246,7 @@ async fn a_friend_request_asks_the_owner_only_about_a_user_name_that_can_get_it(
             ))
             .collect::<Vec<_>>(),
         [(
-            Some(command),
+            Some(command.id),
             Some("command.error"),
             Some("No Kodosi account has this user name."),
             None
@@ -1309,16 +1257,11 @@ async fn a_friend_request_asks_the_owner_only_about_a_user_name_that_can_get_it(
     let stranger = ask(&mut runtime, &mut events, "carl").await;
     let question = stranger
         .iter()
-        .find(|(to, event)| *to == Some(app) && event["type"] == "sharing.approval")
+        .find(|(to, event)| *to == Some(app.id) && event["type"] == "sharing.approval")
         .map(|(_, question)| question.clone())
         .unwrap();
     assert_eq!(question["title"], "Add @carl as a friend?");
-    runtime.command(
-        &as_client(&runtime, allow(&question, true)),
-        app,
-        app_life,
-        Origin::App,
-    );
+    runtime.command(&as_client(&runtime, allow(&question, true)), app.clone());
     complete_next_job(&mut runtime).await;
     heard_by(&mut events);
     assert_eq!(
@@ -1335,7 +1278,7 @@ async fn a_friend_request_asks_the_owner_only_about_a_user_name_that_can_get_it(
     assert!(
         known
             .iter()
-            .any(|(to, event)| *to == Some(app) && event["type"] == "sharing.approval"),
+            .any(|(to, event)| *to == Some(app.id) && event["type"] == "sharing.approval"),
         "{known:?}"
     );
     assert_eq!(
@@ -1386,33 +1329,26 @@ pub(in crate::runtime) async fn befriend_carl(
     let (address, sent) = friend_server(carl, asked).await;
     let storage = tempfile::tempdir().unwrap();
     reaching(&mut runtime, &address, &storage);
-    let (app, app_life) = joined(&mut runtime, Origin::App);
-    let (command, command_life) = joined(&mut runtime, Origin::Command);
+    let app = joined(&mut runtime, Origin::App);
+    let command = joined(&mut runtime, Origin::Command);
     runtime.command(
         &as_client(&runtime, befriend(username, false)),
-        command,
-        command_life,
-        Origin::Command,
+        command.clone(),
     );
     complete_next_job(&mut runtime).await;
     let question = heard_by(&mut events)
         .into_iter()
-        .find(|(to, event)| *to == Some(app) && event["type"] == "sharing.approval")
+        .find(|(to, event)| *to == Some(app.id) && event["type"] == "sharing.approval")
         .map(|(_, question)| question)
         .unwrap();
-    runtime.command(
-        &as_client(&runtime, allow(&question, allowed)),
-        app,
-        app_life,
-        Origin::App,
-    );
+    runtime.command(&as_client(&runtime, allow(&question, allowed)), app.clone());
     if allowed {
         complete_next_job(&mut runtime).await;
     }
     let answer = heard_by(&mut events)
         .into_iter()
         .find(|(to, event)| {
-            *to == Some(command)
+            *to == Some(command.id)
                 && crate::protocol::is_final(event["type"].as_str().unwrap_or_default())
         })
         .map(|(_, answer)| answer)
@@ -1557,7 +1493,7 @@ pub(in crate::runtime) async fn running_here(runtime: &mut Runtime) -> Uuid {
     };
     runtime
         .clients
-        .expect_answer(start.request_id(), Uuid::now_v7(), CancellationToken::new())
+        .expect_answer(start.request_id(), &Client::new(Origin::App))
         .unwrap();
     runtime.apply(&start).unwrap();
     timeout(Duration::from_secs(20), async {

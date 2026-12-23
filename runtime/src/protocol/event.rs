@@ -330,7 +330,7 @@ impl Event {
         }
     }
 
-    pub fn reaches(&self, consumer: Uuid) -> bool {
-        self.recipient.is_none_or(|recipient| recipient == consumer)
+    pub fn reaches(&self, client: Uuid) -> bool {
+        self.recipient.is_none_or(|recipient| recipient == client)
     }
 }

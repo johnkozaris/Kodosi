@@ -95,13 +95,13 @@ impl Runtime {
         }
     }
 
-    pub(super) fn refuse(&mut self, command: &Command, consumer: Uuid, error: &Error) {
-        self.tell(consumer, failed(command, error));
+    pub(super) fn refuse(&mut self, command: &Command, client: Uuid, error: &Error) {
+        self.tell(client, failed(command, error));
     }
 
-    pub(super) fn tell(&mut self, consumer: Uuid, event: EventBody) {
+    pub(super) fn tell(&mut self, client: Uuid, event: EventBody) {
         let mut event = self.event(event);
-        event.recipient = Some(consumer);
+        event.recipient = Some(client);
         self.send_event(event);
     }
 

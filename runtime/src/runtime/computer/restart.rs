@@ -5,7 +5,7 @@ use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
-use super::{Runtime, target::type_with};
+use super::{Here, Runtime, target::type_with};
 use crate::protocol::{SessionEntry, SessionStatus};
 use crate::terminal::{ProgramState, Waiting};
 use crate::{Error, EventBody, HostKind, Result};
@@ -82,6 +82,16 @@ fn cost<'a>(entries: impl IntoIterator<Item = &'a SessionEntry>, me: Option<&str
         })
 }
 
+impl Here {
+    pub(super) fn offer_continue(&self, id: Uuid) {
+        if let Some(local) = self.local.get(&id)
+            && local.terminal.offer_continue().is_err()
+        {
+            tracing::debug!("a terminal closed before it offered to go on");
+        }
+    }
+}
+
 impl Runtime {
     pub(super) fn continue_restored(&mut self) {
         let now = Instant::now();
@@ -109,7 +119,7 @@ impl Runtime {
             }
         });
         for id in offered {
-            self.offer_continue(id);
+            self.here.offer_continue(id);
         }
         for (id, token) in going_on {
             let terminal = self.here.local[&id].terminal.clone();
@@ -124,17 +134,9 @@ impl Runtime {
                     && !token.is_cancelled()
                 {
                     tracing::debug!(%error, "an agent waits for someone to let it go on");
-                    runtime.offer_continue(id);
+                    runtime.here.offer_continue(id);
                 }
             });
-        }
-    }
-
-    pub(super) fn offer_continue(&self, id: Uuid) {
-        if let Some(local) = self.here.local.get(&id)
-            && local.terminal.offer_continue().is_err()
-        {
-            tracing::debug!("a terminal closed before it offered to go on");
         }
     }
 

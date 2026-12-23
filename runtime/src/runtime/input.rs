@@ -125,7 +125,7 @@ impl Runtime {
     }
 
     fn admit_input(&self, session: Uuid) -> Result<()> {
-        let remote = !self.hosts(&session);
+        let remote = !self.here.hosts(&session);
         let admitted = self.job_capacity().and_then(|()| {
             if remote
                 && self
@@ -165,7 +165,7 @@ impl Runtime {
             Ok(target) => {
                 self.inputs.sent += 1;
                 let number = self.inputs.sent;
-                if !self.hosts(&session) {
+                if !self.here.hosts(&session) {
                     *self.inputs.waiting.entry(session).or_default() += 1;
                 }
                 // Clearing an earlier warning requires a host receipt. Normal typing stays pipelined.
@@ -258,7 +258,7 @@ impl Runtime {
         let id = self.command_session(command)?;
         self.reachable(id)?;
         self.job_capacity()?;
-        if !self.hosts(&id) && pictures.len() + files.len() > MOST_PASTED_FILES {
+        if !self.here.hosts(&id) && pictures.len() + files.len() > MOST_PASTED_FILES {
             return Err(Error::Refused(text!(
                 "Kodosi sends up to {most} files at a time to a session of another computer.",
                 most = MOST_PASTED_FILES

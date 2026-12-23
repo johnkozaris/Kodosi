@@ -121,7 +121,7 @@ impl Runtime {
                 ..
             } => {
                 needs.friends = true;
-                needs.terminals = !self.hosts(&self.command_session(command)?);
+                needs.terminals = !self.here.hosts(&self.command_session(command)?);
                 needs.projects.insert(parse_id(project)?);
             }
             Command::CreateSession {
@@ -206,7 +206,7 @@ impl Runtime {
             .terminals
             .as_ref()?
             .iter()
-            .filter(|terminal| !self.hosts(&terminal.id))
+            .filter(|terminal| !self.here.hosts(&terminal.id))
             .map(listed_spot);
         let here = self.local_entries().map(|entry| local_spot(&entry));
         Some(others.chain(here).collect())
@@ -242,7 +242,8 @@ impl Runtime {
     }
 
     pub(super) fn project_label(&self, id: &str) -> String {
-        self.project_name(id)
+        self.lists
+            .project_name(id)
             .map_or_else(|| short_id(id).to_owned(), |name| shown(&name))
     }
 }

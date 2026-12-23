@@ -9,8 +9,8 @@ fn restart_cost_counts_each_stopped_process_and_any_busy_or_shared_session() {
     let idle = kept(json!({"program": "claude", "programStatus": {"state": "idle"}}));
     let process = kept(json!({"program": "sleep"}));
     let blockers = [
-        json!({"program": "claude", "programStatus": {"state": "working"}}),
-        json!({"program": "claude", "programStatus": {"state": "blocked", "kind": "permission"}}),
+        json!({"program": "claude", "working": true}),
+        json!({"program": "claude", "waiting": "blocked"}),
         json!({"program": "claude", "programStatus": {"state": "idle"}, "helpers": 1}),
         json!({"prompt": true, "connectedUsers": ["ana", "ben"]}),
     ]

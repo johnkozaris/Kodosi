@@ -2,7 +2,7 @@
 
 use uuid::Uuid;
 
-use super::{Runtime, Scope, backend::Publications, dosi, lists, speech, unread};
+use super::{Remotes, Runtime, Scope, backend::Publications, dosi, lists, speech, unread};
 use crate::{
     Error, EventBody, Result,
     protocol::{AuthRequiredReason, AuthRestoringReason},
@@ -113,10 +113,9 @@ impl Runtime {
         self.dosi_watch = dosi::Watch::default();
         self.speech = speech::Speech::default();
         self.wakes.forget_account();
-        self.remotes.clear();
+        self.remotes = Remotes::default();
         self.inputs.retain(|_| false);
         self.pipes.reopen(&self.scope);
-        self.starting.clear();
         self.faces.forget_transitions();
         self.lists = lists::Lists::default();
         self.projects.forget_account();
@@ -176,8 +175,7 @@ impl Runtime {
         let online = !restoring
             && self
                 .network
-                .inner
-                .link
+                .link()
                 .down_since()
                 .is_none_or(|since| since.elapsed() < crate::network::RECONNECT_WAIT);
         if online != self.online {

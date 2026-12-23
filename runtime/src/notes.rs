@@ -519,7 +519,7 @@ impl Trade {
             return;
         };
         self.heard = heard;
-        let link = Arc::clone(&self.network.inner.link);
+        let link = Arc::clone(self.network.link());
         let mut backoff = Backoff::new();
         let mut failure = Repeats::new();
         let mut read = true;

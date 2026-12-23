@@ -10,7 +10,7 @@ use std::{
 use tokio::sync::{oneshot, watch};
 use uuid::Uuid;
 
-use super::{MAX_JOBS, MAX_SESSIONS, Origin, Runtime, RuntimeHandle, entry, saver, target};
+use super::{Client, MAX_JOBS, MAX_SESSIONS, Origin, Runtime, RuntimeHandle, entry, saver, target};
 use crate::{
     Command, Config, Error, EventBody, Result,
     dosi::Chat,
@@ -205,6 +205,62 @@ pub(super) async fn open(
     Ok((here, dosi, door))
 }
 
+impl Here {
+    pub(super) fn hosts(&self, id: &Uuid) -> bool {
+        self.local.contains_key(id)
+    }
+
+    pub(super) fn serves(&self, id: &Uuid) -> bool {
+        let dosi = self.dosi_canvas.as_ref();
+        self.hosts(id) || dosi.is_some_and(|dosi| dosi.id == *id)
+    }
+
+    /// The run of a session here.
+    pub(super) fn run(&self, id: Uuid) -> Option<Uuid> {
+        let local = self.local.get(&id)?;
+        Some(local.terminal.incarnation_id)
+    }
+
+    /// The names of the sessions that run or start here.
+    pub(super) fn names(&self) -> impl Iterator<Item = &str> {
+        let start = self.creating.values();
+        let starting = start.filter_map(|command| match command {
+            Command::CreateSession { name, .. } => Some(name.as_str()),
+            _ => None,
+        });
+        let run = self.local.values().map(|local| local.name.as_str());
+        run.chain(starting)
+    }
+
+    pub(super) fn projects_listed(&mut self, present: &BTreeSet<String>) {
+        self.mentions.retain_projects(present);
+    }
+
+    pub(super) fn closing(&mut self, id: Uuid) {
+        if let Some(local) = self.local.get_mut(&id) {
+            local.closing = true;
+        }
+    }
+
+    pub(super) fn note_sign_in(&mut self, command: &Command, origin: Origin) {
+        if matches!(command, Command::Login { .. } | Command::FinishLogin { .. }) {
+            self.sign_in_origin = Some(origin);
+        }
+    }
+
+    /// How many sessions here would go to another account.
+    pub(super) fn taken_by(&self, user: &str) -> usize {
+        let owner = self.terminals_owner.as_deref();
+        if self.sign_in_origin != Some(Origin::Command) || owner.is_none_or(|owner| owner == user) {
+            return 0;
+        }
+        self.local
+            .values()
+            .filter(|local| local.comes_back())
+            .count()
+    }
+}
+
 impl Runtime {
     /// Looks after everything here that no event announces.
     pub(super) fn tend_here(&mut self) {
@@ -219,7 +275,7 @@ impl Runtime {
         self.type_agent_changes();
         self.continue_restored();
         self.count_branches();
-        self.follow_installs();
+        self.here.follow_installs();
         self.tell_restart();
     }
 
@@ -244,11 +300,11 @@ impl Runtime {
     pub(super) async fn close_here(&mut self, for_update: bool) {
         self.finish_meeting(false);
         self.dosi.shutdown();
-        self.save_terminals(self.agent_lines().await);
-        self.save_screens().await;
+        self.save_terminals(self.here.agent_lines().await);
+        self.here.save_screens().await;
         self.stop_locals().await;
         self.here.links.shutdown().await;
-        self.stop_dosi_canvas().await;
+        self.here.stop_dosi_canvas().await;
         self.here.launcher.clear_up().await;
         self.here.services.close().await;
         let config = &self.here.config;
@@ -308,21 +364,6 @@ impl Runtime {
         self.apply_wanted();
     }
 
-    pub(super) fn hosts(&self, id: &Uuid) -> bool {
-        self.here.local.contains_key(id)
-    }
-
-    pub(super) fn serves(&self, id: &Uuid) -> bool {
-        let dosi = self.here.dosi_canvas.as_ref();
-        self.hosts(id) || dosi.is_some_and(|dosi| dosi.id == *id)
-    }
-
-    /// The run of a session here.
-    pub(super) fn run_here(&self, id: Uuid) -> Option<Uuid> {
-        let local = self.here.local.get(&id)?;
-        Some(local.terminal.incarnation_id)
-    }
-
     pub(super) fn local_entry(&self, id: Uuid) -> Option<SessionEntry> {
         let device = self.network.identity().map(|identity| identity.device_id);
         let local = self.here.local.get(&id)?;
@@ -336,17 +377,6 @@ impl Runtime {
         locals.map(move |(id, local)| local.entry(*id, owner, device.as_deref()))
     }
 
-    /// The names of the sessions that run or start here.
-    pub(super) fn names_here(&self) -> impl Iterator<Item = &str> {
-        let start = self.here.creating.values();
-        let starting = start.filter_map(|command| match command {
-            Command::CreateSession { name, .. } => Some(name.as_str()),
-            _ => None,
-        });
-        let run = self.here.local.values().map(|local| local.name.as_str());
-        run.chain(starting)
-    }
-
     pub(super) fn before_listing(&mut self) {
         self.check_meeting_target();
         self.prune_mentions();
@@ -358,10 +388,10 @@ impl Runtime {
             local.tell_canvas_who_shares();
         }
         self.share_statuses();
-        self.follow_agents(entries);
+        self.here.follow_agents(entries);
         self.sessions_changed_for_restart();
-        self.tell_peers(entries);
-        self.note_details(&terminal::details(entries));
+        self.here.tell_peers(entries);
+        self.here.note_details(&terminal::details(entries));
     }
 
     /// Takes over what the server lists of the sessions here.
@@ -399,44 +429,13 @@ impl Runtime {
         }
     }
 
-    pub(super) fn projects_listed(&mut self, present: &BTreeSet<String>) {
-        self.here.mentions.retain_projects(present);
-    }
-
-    pub(super) fn closing_here(&mut self, id: Uuid) {
-        if let Some(local) = self.here.local.get_mut(&id) {
-            local.closing = true;
-        }
-    }
-
     /// Events that only a computer adds to the state that an app starts with.
     pub(super) fn events_here(&self) -> impl Iterator<Item = EventBody> {
-        std::iter::once(self.meeting_state())
-    }
-
-    pub(super) fn note_sign_in(&mut self, command: &Command, origin: Origin) {
-        if matches!(command, Command::Login { .. } | Command::FinishLogin { .. }) {
-            self.here.sign_in_origin = Some(origin);
-        }
-    }
-
-    /// How many sessions here would go to another account.
-    pub(super) fn taken_by(&self, user: &str) -> usize {
-        let owner = self.here.terminals_owner.as_deref();
-        if self.here.sign_in_origin != Some(Origin::Command)
-            || owner.is_none_or(|owner| owner == user)
-        {
-            return 0;
-        }
-        self.here
-            .local
-            .values()
-            .filter(|local| local.comes_back())
-            .count()
+        std::iter::once(self.here.meeting_state())
     }
 
     pub(super) fn may_start(&self, command: &Command) -> Result<()> {
-        if self.started_by(command.request_id()) {
+        if self.here.started_by(command.request_id()) {
             Ok(())
         } else {
             self.can_start(command).map(drop)

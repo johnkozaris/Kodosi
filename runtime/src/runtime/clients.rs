@@ -13,15 +13,32 @@ use crate::{Error, Event, EventBody, Result};
 const DIRECT_QUEUE: usize = 256;
 pub(super) const MAX_ANSWERS: usize = 256;
 
-struct Client {
-    origin: Origin,
-    lifetime: CancellationToken,
+/// Who uses the runtime: an app, a command, or another device of this person.
+#[derive(Clone)]
+pub(super) struct Client {
+    pub(super) id: Uuid,
+    pub(super) origin: Origin,
+    /// Ends when the client leaves.
+    pub(super) lifetime: CancellationToken,
+}
+
+impl Client {
+    pub(super) fn new(origin: Origin) -> Self {
+        Self {
+            id: Uuid::now_v7(),
+            origin,
+            lifetime: CancellationToken::new(),
+        }
+    }
+
+    pub(super) fn is_gone(&self) -> bool {
+        self.lifetime.is_cancelled()
+    }
 }
 
 /// Who waits for the answer to a request.
 struct Asker {
-    client: Uuid,
-    lifetime: CancellationToken,
+    client: Client,
     /// The app that records the meeting, when it has to give the answer.
     #[cfg(feature = "host")]
     recorder: Option<Uuid>,
@@ -48,13 +65,10 @@ impl Clients {
         }
     }
 
-    pub(super) fn know(&mut self, id: Uuid, origin: Origin, lifetime: &CancellationToken) {
-        if let Entry::Vacant(new) = self.known.entry(id) {
-            new.insert(Client {
-                origin,
-                lifetime: lifetime.clone(),
-            });
-            self.leaving.push(lifetime.clone().cancelled_owned());
+    pub(super) fn know(&mut self, client: &Client) {
+        if let Entry::Vacant(new) = self.known.entry(client.id) {
+            new.insert(client.clone());
+            self.leaving.push(client.lifetime.clone().cancelled_owned());
         }
     }
 
@@ -66,8 +80,7 @@ impl Clients {
     }
 
     pub(super) fn forget_left(&mut self) {
-        self.known
-            .retain(|_, client| !client.lifetime.is_cancelled());
+        self.known.retain(|_, client| !client.is_gone());
     }
 
     #[cfg(feature = "host")]
@@ -84,7 +97,7 @@ impl Clients {
     pub(super) fn apps(&self) -> impl Iterator<Item = Uuid> + '_ {
         self.known
             .iter()
-            .filter(|(_, client)| client.origin == Origin::App && !client.lifetime.is_cancelled())
+            .filter(|(_, client)| client.origin == Origin::App && !client.is_gone())
             .map(|(id, _)| *id)
     }
 
@@ -122,26 +135,20 @@ impl Clients {
         }
     }
 
-    pub(super) fn expect_answer(
-        &mut self,
-        request: &str,
-        client: Uuid,
-        lifetime: CancellationToken,
-    ) -> Result<()> {
+    pub(super) fn expect_answer(&mut self, request: &str, client: &Client) -> Result<()> {
         if self.askers.contains_key(request) {
             return Err(Error::Invalid(
                 "That request is already in progress.".to_owned(),
             ));
         }
-        let asked = self.askers.values().filter(|asker| asker.client == client);
-        if asked.count() >= MAX_ANSWERS {
+        let asked = self.askers.values();
+        if asked.filter(|asker| asker.client.id == client.id).count() >= MAX_ANSWERS {
             return Err(Error::Busy);
         }
         self.askers.insert(
             request.to_owned(),
             Asker {
-                client,
-                lifetime,
+                client: client.clone(),
                 #[cfg(feature = "host")]
                 recorder: None,
             },
@@ -155,7 +162,7 @@ impl Clients {
 
     /// Who hears this about a request. The last answer ends the wait.
     pub(super) fn asker(&mut self, request: &str, last: bool) -> Option<Uuid> {
-        let client = self.askers.get(request).map(|asker| asker.client);
+        let client = self.askers.get(request).map(|asker| asker.client.id);
         if last {
             self.askers.remove(request);
         }
@@ -163,8 +170,7 @@ impl Clients {
     }
 
     pub(super) fn forget_askers(&mut self) {
-        self.askers
-            .retain(|_, asker| !asker.lifetime.is_cancelled());
+        self.askers.retain(|_, asker| !asker.client.is_gone());
     }
 
     #[cfg(feature = "host")]

@@ -1,9 +1,6 @@
 //! How a view gets the connection to its session, keeps it and tries again.
 
-use super::{
-    super::{Runtime, remotes::Remote},
-    *,
-};
+use super::{super::Runtime, *};
 use crate::network::{RemoteConnection, RemoteLoss, STABLE_CONNECTION};
 
 const MAX_WAITING: usize = 32;
@@ -14,15 +11,14 @@ impl Runtime {
         &mut self,
         id: Uuid,
         command: &Command,
-        client: Uuid,
-        lifetime: CancellationToken,
+        client: &Client,
     ) -> Result<()> {
-        if self.serves(&id) {
+        if self.here.serves(&id) {
             self.result(command);
             return Ok(());
         }
-        let run = self.listed_run(id);
-        let fresh = self.views.join(id, run, client, lifetime)?;
+        let run = self.remotes.run(id);
+        let fresh = self.views.join(id, run, client)?;
         let known = self
             .views
             .get(id)
@@ -31,17 +27,11 @@ impl Runtime {
             self.result(command);
         } else if let Err(error) = self.start_open(id, Some(command)) {
             if fresh {
-                self.release_view(id, client);
+                self.release_view(id, client.id);
             }
             return Err(error);
         }
         Ok(())
-    }
-
-    fn listed_run(&self, id: Uuid) -> Option<Uuid> {
-        self.remotes
-            .get(&id)
-            .map(|remote| remote.listed.incarnation_id)
     }
 
     pub(in crate::runtime) fn release_view(&mut self, id: Uuid, client: Uuid) {
@@ -146,10 +136,10 @@ impl Runtime {
                 return Ok(());
             }
         }
-        if !self.host_online(id) {
+        if !self.remotes.is_online(id) {
             if let Some(command) = command {
                 if !matches!(command, Command::OpenRemote { .. }) {
-                    return Err(self.offline(id));
+                    return Err(self.remotes.offline(id));
                 }
                 self.result(command);
             }
@@ -163,7 +153,7 @@ impl Runtime {
         self.job_capacity()?;
         let attempt = Uuid::now_v7();
         let cancellation = CancellationToken::new();
-        let run = self.listed_run(id);
+        let run = self.remotes.run(id);
         let view = self.views.reserve(id, run)?;
         view.phase = Phase::Opening(Opening {
             attempt,
@@ -232,10 +222,7 @@ impl Runtime {
             }
             return;
         }
-        // A link can open a session before the server listed it.
-        self.remotes
-            .entry(id)
-            .or_insert_with(|| Remote::new(connection.session.clone(), None));
+        self.remotes.meet(&connection.session);
         view.session = Some(RemoteTerminal::spawn(connection, self.changes.clone()));
         view.linked(Link::Open);
         self.opened(id);
@@ -286,7 +273,7 @@ impl Runtime {
             view.failed();
         }
         let kept = view.session().is_some();
-        let online = self.host_online(id);
+        let online = self.remotes.is_online(id);
         if !kept && let Some(view) = self.views.open.get_mut(&id) {
             view.problem = (blocked || online).then(|| error.text());
         }
@@ -294,7 +281,7 @@ impl Runtime {
         let error = if blocked || online {
             error
         } else {
-            self.offline(id)
+            self.remotes.offline(id)
         };
         for command in commands {
             if !blocked && !online && matches!(command, Command::OpenRemote { .. }) {
@@ -342,7 +329,7 @@ impl Runtime {
             view.wait();
         }
         let kept = view.session().is_some();
-        let online = self.host_online(id);
+        let online = self.remotes.is_online(id);
         if let Some(view) = self.views.open.get_mut(&id) {
             view.problem = (!kept && online).then_some(reason);
         }
@@ -367,7 +354,7 @@ impl Runtime {
         if now < self.views.next_reconnects {
             return;
         }
-        let connects = self.network.inner.link.connects();
+        let connects = self.network.link().connects();
         self.views.server_connected(connects);
         let ids = self
             .waiting_views()
@@ -384,7 +371,7 @@ impl Runtime {
     }
 
     pub(in crate::runtime) fn reconnect_due(&self) -> Option<Instant> {
-        if self.network.inner.link.connects() != self.views.link_connects {
+        if self.network.link().connects() != self.views.link_connects {
             return Some(self.views.next_reconnects);
         }
         self.waiting_views()
@@ -394,8 +381,8 @@ impl Runtime {
     }
 
     fn waiting_views(&self) -> impl Iterator<Item = (Uuid, Instant)> {
-        let background = self.network.inner.link.in_background();
+        let background = self.network.link().in_background();
         self.views
-            .waiting(move |id| !background && self.host_online(id))
+            .waiting(move |id| !background && self.remotes.is_online(id))
     }
 }

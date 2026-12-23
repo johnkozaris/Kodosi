@@ -171,16 +171,11 @@ async fn a_sign_in_of_the_kodosi_command_asks_before_another_account_takes_the_t
         "a computer without the app refuses while the sessions run"
     );
 
-    let (app, app_life) = joined(&mut runtime, Origin::App);
+    let app = joined(&mut runtime, Origin::App);
     let (sign_in, mut refused) = signing("intruder");
     runtime.sign_in_asked(sign_in);
     let asked = heard_by(&mut events);
-    runtime.command(
-        &as_client(&runtime, allow(&asked[0].1, false)),
-        app,
-        app_life.clone(),
-        Origin::App,
-    );
+    runtime.command(&as_client(&runtime, allow(&asked[0].1, false)), app.clone());
     assert_eq!(
         refused
             .try_recv()
@@ -193,7 +188,7 @@ async fn a_sign_in_of_the_kodosi_command_asks_before_another_account_takes_the_t
     let (sign_in, mut answer) = signing("intruder");
     runtime.sign_in_asked(sign_in);
     let asked = heard_by(&mut events);
-    assert_eq!(asked[0].0, Some(app));
+    assert_eq!(asked[0].0, Some(app.id));
     assert_eq!(asked[0].1["operation"], "auth.login.start");
     includes(asked[0].1["title"].as_str().unwrap(), &["intruder"]);
     includes(
@@ -204,12 +199,7 @@ async fn a_sign_in_of_the_kodosi_command_asks_before_another_account_takes_the_t
         answer.try_recv().is_err(),
         "the sign-in waits for the owner"
     );
-    runtime.command(
-        &as_client(&runtime, allow(&asked[0].1, true)),
-        app,
-        app_life,
-        Origin::App,
-    );
+    runtime.command(&as_client(&runtime, allow(&asked[0].1, true)), app.clone());
     assert!(matches!(answer.try_recv(), Ok(Ok(()))));
     let terminal = runtime.here.local.remove(&id).unwrap().terminal;
     terminal.close().await.unwrap();

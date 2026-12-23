@@ -7,7 +7,6 @@ use tokio::{
     sync::broadcast,
     time::{Duration, Instant, timeout},
 };
-use tokio_util::sync::CancellationToken;
 
 use super::*;
 use crate::{

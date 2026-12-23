@@ -86,7 +86,7 @@ async fn notes_can_only_pick_a_current_picture_from_the_owners_canvas() {
     std::fs::write(&sketch, "<svg>different revision</svg>").unwrap();
     show(&mut runtime).await;
     assert_eq!(ask(&mut runtime, Some(item)).await["data"], Value::Null);
-    runtime.stop_dosi_canvas().await;
+    runtime.here.stop_dosi_canvas().await;
     runtime.notes.shutdown().await;
 }
 
@@ -95,9 +95,8 @@ async fn the_notebook_of_a_computer_is_open_whatever_the_sign_in_does_and_each_a
 {
     let (mut runtime, _root) = registry_fixture();
     let mut events = runtime.clients.listen();
-    let client = Uuid::now_v7();
     let send = |runtime: &mut Runtime, envelope: CommandEnvelope| {
-        runtime.command(&envelope, client, CancellationToken::new(), Origin::App);
+        runtime.command(&envelope, Client::new(Origin::App));
     };
     let said = |runtime: &Runtime, message: &Value| {
         as_client(runtime, notes_send(runtime.notes.state().unwrap(), message))

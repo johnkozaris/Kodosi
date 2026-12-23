@@ -5,7 +5,7 @@ use tokio::time::{Duration, Instant};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
-use super::{MAX_SESSIONS, attention::Shown};
+use super::{Client, MAX_SESSIONS, attention::Shown};
 use crate::{
     Command, Error, Result, protocol::ConnectionState, terminal::RemoteTerminal, text::Text,
 };
@@ -103,19 +103,14 @@ impl Views {
     }
 
     /// A client opens a view. Says whether it did not have it open before.
-    fn join(
-        &mut self,
-        id: Uuid,
-        incarnation: Option<Uuid>,
-        client: Uuid,
-        lifetime: CancellationToken,
-    ) -> Result<bool> {
+    fn join(&mut self, id: Uuid, incarnation: Option<Uuid>, client: &Client) -> Result<bool> {
         let view = self.reserve(id, incarnation)?;
         view.clients.retain(|_, token| !token.is_cancelled());
-        if view.clients.len() >= MAX_CLIENTS && !view.clients.contains_key(&client) {
+        if view.clients.len() >= MAX_CLIENTS && !view.clients.contains_key(&client.id) {
             return Err(Error::Busy);
         }
-        let fresh = view.clients.insert(client, lifetime).is_none();
+        let lifetime = client.lifetime.clone();
+        let fresh = view.clients.insert(client.id, lifetime).is_none();
         self.tell_shown(id);
         Ok(fresh)
     }

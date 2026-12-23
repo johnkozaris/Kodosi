@@ -97,7 +97,7 @@ async fn a_stale_epoch_creates_nothing_and_hears_why() {
             let event = events.recv().await.unwrap();
             if event.event.kind() == "command.error" {
                 assert_eq!(event.event.request_id(), Some(stale.as_str()));
-                assert_eq!(event.recipient, Some(runtime.handle.consumer()));
+                assert_eq!(event.recipient, Some(runtime.handle.client()));
                 refused = true;
             }
             if event.event.kind() == "sessions.snapshot" {
@@ -172,7 +172,7 @@ pub(in crate::runtime) fn changes_of(runtime: &mut Runtime) -> mpsc::Receiver<Se
 async fn an_app_that_fell_behind_gets_the_whole_state_again_also_after_an_account_change() {
     let (mut runtime, _root) = registry_fixture();
     let mut events = runtime.clients.listen();
-    let (consumer, lifetime) = (Uuid::now_v7(), CancellationToken::new());
+    let app = Client::new(Origin::App);
     let resync = CommandEnvelope {
         account_user_id: Some("an account that went away".to_owned()),
         account_epoch: runtime.scope.epoch + 1,
@@ -181,15 +181,15 @@ async fn an_app_that_fell_behind_gets_the_whole_state_again_also_after_an_accoun
             request_id: Uuid::now_v7().to_string(),
         },
     };
-    runtime.command(&resync, consumer, lifetime, Origin::App);
+    runtime.command(&resync, app.clone());
     let heard: Vec<_> = std::iter::from_fn(|| events.try_recv().ok())
         .map(|event| (event.event.kind(), event.recipient, event.account_epoch))
         .collect();
     let snapshot: Vec<_> = runtime
         .snapshot_events()
         .iter()
-        .map(|event| (event.event.kind(), Some(consumer), runtime.scope.epoch))
-        .chain([("command.done", Some(consumer), runtime.scope.epoch)])
+        .map(|event| (event.event.kind(), Some(app.id), runtime.scope.epoch))
+        .chain([("command.done", Some(app.id), runtime.scope.epoch)])
         .collect();
     assert_eq!(heard, snapshot);
     assert!(heard.iter().any(|(kind, ..)| *kind == "sessions.snapshot"));
@@ -197,8 +197,7 @@ async fn an_app_that_fell_behind_gets_the_whole_state_again_also_after_an_accoun
 
 pub(in crate::runtime) struct OpenDocument {
     pipe: Uuid,
-    consumer: Uuid,
-    lifetime: CancellationToken,
+    client: Client,
     events: mpsc::Receiver<Event>,
 }
 
@@ -225,8 +224,8 @@ pub(in crate::runtime) fn open_pipe_as(
     key: &str,
     origin: Origin,
 ) -> OpenDocument {
-    let (consumer, lifetime) = joined(runtime, origin);
-    let events = runtime.clients.listen_directly(consumer);
+    let client = joined(runtime, origin);
+    let events = runtime.clients.listen_directly(client.id);
     let pipe = Uuid::now_v7();
     let open = Command::DocumentOpen {
         request_id: Uuid::now_v7().to_string(),
@@ -234,16 +233,10 @@ pub(in crate::runtime) fn open_pipe_as(
         pipe: pipe.to_string(),
         key: key.to_owned(),
     };
-    runtime.command(
-        &as_client(runtime, open),
-        consumer,
-        lifetime.clone(),
-        origin,
-    );
+    runtime.command(&as_client(runtime, open), client.clone());
     OpenDocument {
         pipe,
-        consumer,
-        lifetime,
+        client,
         events,
     }
 }
@@ -318,7 +311,7 @@ pub(in crate::runtime) fn remote_state(runtime: &Runtime, id: Uuid) -> RemoteSta
 pub(in crate::runtime) fn install_remote(runtime: &mut Runtime, link: RemoteConnection) {
     let id = link.session.id;
     runtime
-        .apply_for_consumer(&open_remote(id), Uuid::now_v7(), CancellationToken::new())
+        .apply_for(&open_remote(id), &Client::new(Origin::App))
         .unwrap();
     connected(runtime, id, Ok(link));
 }
@@ -343,13 +336,12 @@ pub(in crate::runtime) async fn open_view(
     let id = remote.id;
     runtime.replace_remotes(vec![remote.clone()]);
     runtime
-        .apply_for_consumer(
+        .apply_for(
             &Command::OpenRemote {
                 request_id: Uuid::now_v7().to_string(),
                 session_id: id.to_string(),
             },
-            Uuid::now_v7(),
-            CancellationToken::new(),
+            &Client::new(Origin::App),
         )
         .unwrap();
     let (connection, mut requests, updates) =
@@ -398,13 +390,10 @@ pub(in crate::runtime) fn my_terminal(computer: &str) -> RemoteSession {
     }
 }
 
-pub(in crate::runtime) fn joined(
-    runtime: &mut Runtime,
-    origin: Origin,
-) -> (Uuid, CancellationToken) {
-    let (consumer, lifetime) = (Uuid::now_v7(), CancellationToken::new());
-    runtime.clients.know(consumer, origin, &lifetime);
-    (consumer, lifetime)
+pub(in crate::runtime) fn joined(runtime: &mut Runtime, origin: Origin) -> Client {
+    let client = Client::new(origin);
+    runtime.clients.know(&client);
+    client
 }
 
 pub(in crate::runtime) fn heard_by(
@@ -420,16 +409,11 @@ pub(in crate::runtime) fn heard_by(
         .collect()
 }
 
-pub(in crate::runtime) fn show(
-    runtime: &mut Runtime,
-    consumer: Uuid,
-    lifetime: &CancellationToken,
-    ids: &[Uuid],
-) {
+pub(in crate::runtime) fn show(runtime: &mut Runtime, client: &Client, ids: &[Uuid]) {
     runtime.see(
-        consumer,
+        client.id,
         attention::Shown {
-            lifetime: lifetime.clone(),
+            lifetime: client.lifetime.clone(),
             ids: ids.iter().map(ToString::to_string).collect(),
             watching: true,
             on_screen: false,

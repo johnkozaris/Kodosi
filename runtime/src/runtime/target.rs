@@ -8,7 +8,6 @@ use super::Runtime;
 use crate::{
     Error, Result,
     terminal::{Answer, Board, Terminal},
-    text::Text,
 };
 
 const ENTER_PAUSE: Duration = Duration::from_millis(500);
@@ -60,7 +59,7 @@ fn waits_for_a_person(error: &Error) -> bool {
 impl Runtime {
     pub(super) fn target(&self, id: Uuid) -> Result<Target> {
         let remote = || Some(Arc::new(self.views.session(id)?.clone()) as Target);
-        self.target_here(id).or_else(remote).ok_or(Error::NotFound)
+        self.here.target(id).or_else(remote).ok_or(Error::NotFound)
     }
 
     pub(super) fn canvas_target(&self, id: Uuid) -> Result<Arc<dyn Board>> {
@@ -69,33 +68,17 @@ impl Runtime {
     }
 
     pub(super) fn listed(&self, id: &Uuid) -> bool {
-        self.serves(id) || self.remotes.contains_key(id)
+        self.here.serves(id) || self.remotes.has(*id)
     }
 
     pub(super) fn check_incarnation(&self, id: Uuid, incarnation: Uuid) -> Result<()> {
-        let there = || Some(self.remotes.get(&id)?.listed.incarnation_id);
-        let expected = self.run_here(id).or_else(there);
+        let expected = self.here.run(id).or_else(|| self.remotes.run(id));
         (expected.ok_or(Error::NotFound)? == incarnation).ok_or(Error::Stale)
     }
 
     pub(super) fn reachable(&self, id: Uuid) -> Result<()> {
-        self.host_online(id).ok_or_else(|| self.offline(id))
-    }
-
-    pub(super) fn offline(&self, id: Uuid) -> Error {
-        Error::Text(self.computer_is(id, false))
-    }
-
-    pub(super) fn computer_is(&self, id: Uuid, online: bool) -> Text {
-        let host = self
-            .remotes
-            .get(&id)
-            .map(|remote| remote.listed.host_name.as_str());
-        match (host, online) {
-            (Some(host), true) => text!("{computer} is online.", computer = host),
-            (Some(host), false) => text!("{computer} is offline.", computer = host),
-            (None, true) => text!("Its computer is online."),
-            (None, false) => text!("Its computer is offline."),
-        }
+        self.remotes
+            .is_online(id)
+            .ok_or_else(|| self.remotes.offline(id))
     }
 }

@@ -340,7 +340,7 @@ async fn serve_commands(
                 }
             }
             event=events.recv()=>match event {
-                Ok(event) if event.reaches(runtime.consumer())=>client.hear(&event).await?,
+                Ok(event) if event.reaches(runtime.client())=>client.hear(&event).await?,
                 Ok(_)=>{}
                 Err(broadcast::error::RecvError::Lagged(skipped))=>{
                     tracing::warn!(skipped, "a client fell behind the host's events, so it starts again from a snapshot");

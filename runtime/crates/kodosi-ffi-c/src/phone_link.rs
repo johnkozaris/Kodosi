@@ -155,7 +155,7 @@ impl Runner {
                 tokio::select! {
                     () = state.cancel.cancelled() => break,
                     event = events.recv() => match event {
-                        Ok(event) if event.reaches(runtime.consumer()) => deliver(&event),
+                        Ok(event) if event.reaches(runtime.client()) => deliver(&event),
                         Ok(_) => {}
                         Err(broadcast::error::RecvError::Lagged(skipped)) => {
                             tracing::warn!(skipped, "the app fell behind the runtime's events, so it starts again from a snapshot");

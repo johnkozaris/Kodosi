@@ -9,7 +9,7 @@ use tokio::{sync::Mutex, time::Instant};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
-use super::{Runtime, local::canvas_folder};
+use super::{Here, Runtime, local::canvas_folder};
 use crate::worktree::{Worktree, WorktreeChanges};
 use crate::{Error, Result};
 
@@ -117,7 +117,7 @@ fn write_diff(file: &Path, diff: &str) -> Result<()> {
     Ok(())
 }
 
-impl Runtime {
+impl Here {
     pub(super) fn unused_branch(&self, id: Uuid, local: &super::local::Local) -> bool {
         let Some(branch) = &local.branch else {
             return false;
@@ -127,11 +127,26 @@ impl Runtime {
                 .as_deref()
                 .is_some_and(|dir| Path::new(dir).starts_with(&branch.tree.path))
         };
-        !self.here.creating.values().any(|command| {
+        !self.creating.values().any(|command| {
             matches!(command, crate::Command::CreateSession { working_dir, .. } if inside(working_dir))
-        }) && !self.here.local.iter().any(|(other, local)| *other != id && inside(&local.record.directory))
+        }) && !self.local.iter().any(|(other, local)| *other != id && inside(&local.record.directory))
     }
 
+    pub(super) fn changes_shown(
+        &self,
+        id: Uuid,
+    ) -> Result<impl Future<Output = Result<()>> + Send + use<>> {
+        let local = self.local.get(&id).ok_or(Error::NotFound)?;
+        let branch = local
+            .branch
+            .as_ref()
+            .ok_or_else(|| Error::Refused(text!("This session has no branch of its own.")))?;
+        let refresh = branch.refresh(local.terminal.canvas.clone(), Some(local.name.clone()));
+        Ok(async move { refresh.await.map(drop) })
+    }
+}
+
+impl Runtime {
     pub(super) fn count_branch(&mut self, id: Uuid) {
         if let Some(local) = self.here.local.get_mut(&id)
             && let Some(branch) = &mut local.branch
@@ -198,24 +213,11 @@ impl Runtime {
         self.hear_terminal(id);
     }
 
-    pub(super) fn changes_shown(
-        &self,
-        id: Uuid,
-    ) -> Result<impl Future<Output = Result<()>> + Send + use<>> {
-        let local = self.here.local.get(&id).ok_or(Error::NotFound)?;
-        let branch = local
-            .branch
-            .as_ref()
-            .ok_or_else(|| Error::Refused(text!("This session has no branch of its own.")))?;
-        let refresh = branch.refresh(local.terminal.canvas.clone(), Some(local.name.clone()));
-        Ok(async move { refresh.await.map(drop) })
-    }
-
     pub(super) fn show_changes_here(&mut self, id: Uuid) {
         if self.job_capacity().is_err() {
             return;
         }
-        match self.changes_shown(id) {
+        match self.here.changes_shown(id) {
             Ok(shown) => self.spawn(shown, |_, result, _| {
                 if let Err(error) = result {
                     tracing::debug!(%error, "the diff of a terminal was not shown");

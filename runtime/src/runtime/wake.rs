@@ -211,29 +211,17 @@ fn nobody_there() -> Text {
 impl Runtime {
     pub(super) fn power_event(&self) -> EventBody {
         EventBody::PowerState {
-            keep_awake: self.keeps_awake_here(),
+            keep_awake: self.here.keeps_awake(),
             computers: self.computers(),
         }
     }
 
     pub(super) fn publish_power(&mut self) {
-        let told = (self.keeps_awake_here(), self.computers());
+        let told = (self.here.keeps_awake(), self.computers());
         if self.wakes.told.as_ref() != Some(&told) {
             self.wakes.told = Some(told);
             self.emit(self.power_event());
         }
-    }
-
-    /// The names of the person's devices, without their recovery keys.
-    pub(super) fn device_labels(&self) -> BTreeMap<String, String> {
-        let devices = self
-            .lists
-            .devices()
-            .iter()
-            .filter(|device| !device.recovery_key);
-        devices
-            .map(|device| (device.device_id.clone(), device.label.clone()))
-            .collect()
     }
 
     /// How the computers of this account wake.
@@ -267,7 +255,7 @@ impl Runtime {
     }
 
     fn wake_connected(&self) -> bool {
-        let link = &self.network.inner.link;
+        let link = self.network.link();
         self.online
             && self.wakes.hosts.borrow().heard
             && link.down_since().is_none()
@@ -278,7 +266,7 @@ impl Runtime {
         let Some(identity) = self.network.identity().filter(|identity| identity.enrolled) else {
             return Vec::new();
         };
-        let labels = self.device_labels();
+        let labels = self.lists.device_names();
         let connected = self.wake_connected();
         let mut computers = Vec::from_iter(self.own_power(&identity.device_id));
         for (device, known) in self.known_computers().into_iter().flatten() {
@@ -342,7 +330,7 @@ impl Runtime {
     pub(super) fn devices_listed(&mut self) {
         self.desktop_computers();
         if self.lists.has_every_device() {
-            let labels = self.device_labels();
+            let labels = self.lists.device_names();
             let wakes = &mut self.wakes;
             wakes.asks.retain(|device, _| labels.contains_key(device));
             wakes.busy.retain(|device, _| labels.contains_key(device));
@@ -368,7 +356,7 @@ impl Runtime {
         if online.is_empty() {
             return;
         }
-        let labels = self.device_labels();
+        let labels = self.lists.device_names();
         for device in online {
             if !labels.contains_key(&device) || device == identity.device_id {
                 continue;
@@ -451,7 +439,7 @@ impl Runtime {
     }
 
     fn read_own(&mut self) {
-        let connects = self.network.inner.link.connects();
+        let connects = self.network.link().connects();
         if !self.online
             || self.wakes.reading_own.is_some()
             || (self.wakes.own_read == Some(connects)
@@ -486,7 +474,7 @@ impl Runtime {
             return;
         }
         self.wakes.reading_own = None;
-        if connects != self.network.inner.link.connects() {
+        if connects != self.network.link().connects() {
             self.read_own();
             return;
         }
@@ -538,7 +526,7 @@ impl Runtime {
             .identity()
             .filter(|identity| identity.enrolled)
             .ok_or_else(|| Error::Refused(text!("This device is not approved.")))?;
-        let computer = self.device_labels().remove(device).ok_or_else(|| {
+        let computer = self.lists.device_names().remove(device).ok_or_else(|| {
             Error::Refused(text!("That computer is not an approved device of yours."))
         })?;
         let Some(known) = self.known(device) else {
@@ -617,7 +605,7 @@ impl Runtime {
                 "It did not wake. Check the network connection and Kodosi's Local Network access on this device."
             )
         } else {
-            let labels = self.device_labels();
+            let labels = self.lists.device_names();
             let helper = roused.check_network_on.as_ref();
             let helper = helper.and_then(|helper| labels.get(helper));
             did_not_wake(roused, details, helper.map(String::as_str))
@@ -704,7 +692,7 @@ mod tests {
     fn computers() -> (Runtime, tempfile::TempDir) {
         let (mut runtime, root) = registry_fixture();
         sign_in(&mut runtime, true);
-        runtime.wakes.own_read = Some(runtime.network.inner.link.connects());
+        runtime.wakes.own_read = Some(runtime.network.link().connects());
         let mut devices = Vec::new();
         for (id, octet) in [("desk", 1), ("helper", 2)] {
             devices.push(DeviceEntry {

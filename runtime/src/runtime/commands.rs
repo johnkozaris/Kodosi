@@ -2,10 +2,9 @@
 
 use std::{borrow::Cow, collections::HashSet, path::PathBuf, time::Duration};
 
-use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
-use super::{Origin, Runtime, sharing, target::type_line};
+use super::{Client, Origin, Runtime, target::type_line};
 use crate::{
     Command, CommandEnvelope, Error, EventBody, Result,
     network::TerminalControl,
@@ -21,15 +20,11 @@ pub(super) fn run_on_host() -> crate::text::Text {
 }
 
 impl Runtime {
-    pub(super) fn apply_for_consumer(
-        &mut self,
-        command: &Command,
-        consumer: Uuid,
-        lifetime: CancellationToken,
-    ) -> Result<()> {
+    /// Carries out a command, also one that is about the client itself.
+    pub(super) fn apply_for(&mut self, command: &Command, client: &Client) -> Result<()> {
         match command {
             Command::OpenRemote { session_id, .. } => {
-                self.open_view(parse_id(session_id)?, command, consumer, lifetime)
+                self.open_view(parse_id(session_id)?, command, client)
             }
             Command::DocumentOpen {
                 session_id,
@@ -37,27 +32,21 @@ impl Runtime {
                 key,
                 ..
             } => {
-                self.open_document(
-                    parse_id(session_id)?,
-                    parse_id(pipe)?,
-                    key,
-                    consumer,
-                    lifetime,
-                )?;
+                self.open_document(parse_id(session_id)?, parse_id(pipe)?, key, client)?;
                 self.result(command);
                 self.keep_pipes();
                 Ok(())
             }
             Command::SpeechOpen { .. }
             | Command::SpeechSave { .. }
-            | Command::SpeechFeed { .. } => self.speech_command(command, consumer, lifetime),
+            | Command::SpeechFeed { .. } => self.speech_command(command, client),
             Command::MeetingStart { .. }
             | Command::MeetingHeard { .. }
             | Command::MeetingStop { .. }
             | Command::MeetingControl { .. }
-            | Command::MeetingReply { .. } => self.meeting_command(command, consumer, lifetime),
+            | Command::MeetingReply { .. } => self.meeting_command(command, client),
             Command::DisconnectRemote { session_id, .. } => {
-                self.release_view(parse_id(session_id)?, consumer);
+                self.release_view(parse_id(session_id)?, client.id);
                 self.result(command);
                 Ok(())
             }
@@ -68,9 +57,9 @@ impl Runtime {
                 ..
             } => {
                 self.see(
-                    consumer,
+                    client.id,
                     super::attention::Shown {
-                        lifetime,
+                        lifetime: client.lifetime.clone(),
                         ids: session_ids.iter().cloned().collect(),
                         watching: *watching,
                         on_screen: *on_screen,
@@ -81,17 +70,18 @@ impl Runtime {
             }
             Command::Presence { state, .. } => {
                 self.freshen_dosi();
-                self.attention.present(consumer, *state, lifetime);
+                self.attention
+                    .present(client.id, *state, client.lifetime.clone());
                 self.attend();
                 self.result(command);
                 Ok(())
             }
             Command::Resync { .. } => {
                 for mut event in self.snapshot_events() {
-                    event.recipient = Some(consumer);
+                    event.recipient = Some(client.id);
                     self.send_event(event);
                 }
-                self.show_approvals(consumer);
+                self.show_approvals(client.id);
                 self.result(command);
                 Ok(())
             }
@@ -319,7 +309,7 @@ impl Runtime {
     fn go_to_background(&mut self, command: &Command) {
         self.drafts.flush();
         self.notes.hurry();
-        let pausing = CancellationToken::new();
+        let pausing = tokio_util::sync::CancellationToken::new();
         if let Some(earlier) = self.pausing.replace(pausing.clone()) {
             earlier.cancel();
         }
@@ -356,11 +346,8 @@ impl Runtime {
     }
 
     fn session_names(&self) -> HashSet<&str> {
-        let there = self
-            .remotes
-            .values()
-            .map(|remote| remote.listed.name.as_str());
-        there.chain(self.names_here()).collect()
+        let there = self.remotes.all().map(|remote| remote.listed.name.as_str());
+        there.chain(self.here.names()).collect()
     }
 
     fn read(&mut self, command: &Command, history: bool, conversation: bool) -> Result<()> {
@@ -369,7 +356,7 @@ impl Runtime {
         self.job_capacity()?;
         let target = self.target(id)?;
         let read: Answer<String> = if conversation {
-            let folders = self.picture_folders(id);
+            let folders = self.here.picture_folders(id);
             let chat = self.canvas_target(id)?.open(
                 Uuid::now_v7(),
                 Uuid::now_v7(),
@@ -425,17 +412,17 @@ impl Runtime {
             && command
                 .session_id()
                 .and_then(|id| Uuid::parse_str(id).ok())
-                .is_some_and(|id| !self.hosts(&id) && !self.remotes.contains_key(&id))
+                .is_some_and(|id| !self.here.hosts(&id) && !self.remotes.has(id))
     }
 
     fn end_session(&mut self, command: &Command) -> Result<()> {
         let id = self.command_session(command)?;
         let closing = matches!(command, Command::CloseSession { .. });
-        if closing && !self.hosts(&id) && !self.host_online(id) {
+        if closing && !self.here.hosts(&id) && !self.remotes.is_online(id) {
             return self.administer(id, command.clone());
         }
         self.reachable(id)?;
-        if !self.hosts(&id) && self.views.session(id).is_none() {
+        if !self.here.hosts(&id) && self.views.session(id).is_none() {
             return self.open_for_action(id, command);
         }
         self.job_capacity()?;
@@ -451,7 +438,7 @@ impl Runtime {
             if chat {
                 self.faces.close_chat(&key);
             }
-            self.closing_here(id);
+            self.here.closing(id);
             self.publish_catalog();
         }
         self.terminal_job(command, response);
@@ -461,7 +448,7 @@ impl Runtime {
     fn continue_session(&mut self, command: &Command) -> Result<()> {
         let id = self.command_session(command)?;
         self.reachable(id)?;
-        if !self.hosts(&id) && self.views.session(id).is_none() {
+        if !self.here.hosts(&id) && self.views.session(id).is_none() {
             return self.open_for_action(id, command);
         }
         self.job_capacity()?;
@@ -477,7 +464,7 @@ impl Runtime {
             let looked = self.watched().contains(key);
             self.unread.marking(key, looked);
         } else {
-            if self.attention.reported_marked(key) && self.host_online(id) {
+            if self.attention.reported_marked(key) && self.remotes.is_online(id) {
                 let Some(terminal) = self.views.session(id) else {
                     return self.open_for_action(id, command);
                 };
@@ -524,7 +511,7 @@ impl Runtime {
             Command::ShareSession {
                 expected_user_ids, ..
             } => {
-                if !self.hosts(&id) {
+                if !self.here.hosts(&id) {
                     return Err(Error::Refused(hosted_elsewhere()));
                 }
                 let session = self.require_owner(id)?;
@@ -560,11 +547,11 @@ impl Runtime {
             Command::LeaveSession { .. } if self.owned_terminal(id).is_some() => {
                 return Err(Error::Refused(text!("You cannot leave your own session.")));
             }
-            Command::HideSession { .. } if self.hosts(&id) => {
+            Command::HideSession { .. } if self.here.hosts(&id) => {
                 return Err(Error::Refused(text!("This session runs on this computer.")));
             }
-            Command::HideSession { .. } if self.host_online(id) => {
-                return Err(Error::Text(self.computer_is(id, true)));
+            Command::HideSession { .. } if self.remotes.is_online(id) => {
+                return Err(Error::Text(self.remotes.computer_is(id, true)));
             }
             _ => {}
         }
@@ -626,13 +613,7 @@ impl Runtime {
         envelope.account_epoch != self.scope.epoch || envelope.account_user_id != self.scope.user
     }
 
-    pub(super) fn command(
-        &mut self,
-        envelope: &CommandEnvelope,
-        consumer: Uuid,
-        lifetime: CancellationToken,
-        origin: Origin,
-    ) {
+    pub(super) fn command(&mut self, envelope: &CommandEnvelope, client: Client) {
         let command = self.named(&envelope.command);
         let command = command.as_ref();
         let rejected = |error: Error| match command {
@@ -642,28 +623,19 @@ impl Runtime {
             _ => error,
         };
         let answered = crate::protocol::answers(command.operation());
-        if answered
-            && let Err(error) =
-                self.clients
-                    .expect_answer(command.request_id(), consumer, lifetime.clone())
-        {
-            self.refuse(command, consumer, &rejected(error));
+        if answered && let Err(error) = self.clients.expect_answer(command.request_id(), &client) {
+            self.refuse(command, client.id, &rejected(error));
             return;
         }
         let app_only = command
             .only_from_the_app()
-            .filter(|_| origin != Origin::App);
+            .filter(|_| client.origin != Origin::App);
         let outcome = if self.is_stale(envelope) && !command.is_about_the_client() {
             Err(Error::Stale)
         } else if let Some(reason) = app_only {
             Err(Error::Invalid(reason.to_owned()))
         } else {
-            let requester = sharing::Requester {
-                consumer,
-                lifetime,
-                origin,
-            };
-            self.admit(command, envelope.computer.as_deref(), requester)
+            self.admit(command, envelope.computer.as_deref(), client)
         };
         if let Err(error) = outcome {
             if answered {

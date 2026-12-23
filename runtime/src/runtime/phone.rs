@@ -9,10 +9,11 @@
 use std::{collections::BTreeSet, path::PathBuf};
 
 use tokio::sync::watch;
-use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
-use super::{Origin, Runtime, RuntimeHandle, commands::run_on_host, dosi::Keep, target::Target};
+use super::{
+    Client, Origin, Runtime, RuntimeHandle, commands::run_on_host, dosi::Keep, target::Target,
+};
 use crate::{
     Command, Config, Error, EventBody, Result,
     dosi::{Account, Chat, Output},
@@ -74,6 +75,54 @@ pub(super) fn own_name() -> Option<String> {
     None
 }
 
+/// What the rest of the runtime asks of a computer, and what a phone answers.
+impl Here {
+    pub(super) fn projects_listed(&mut self, _present: &BTreeSet<String>) {}
+    pub(super) fn closing(&mut self, _id: Uuid) {}
+    pub(super) fn note_sign_in(&mut self, _command: &Command, _origin: Origin) {}
+    pub(super) fn meeting_incomplete(&mut self, _call: &str) {}
+
+    pub(super) fn hosts(&self, _id: &Uuid) -> bool {
+        false
+    }
+
+    pub(super) fn serves(&self, _id: &Uuid) -> bool {
+        false
+    }
+
+    pub(super) fn run(&self, _id: Uuid) -> Option<Uuid> {
+        None
+    }
+
+    pub(super) fn names(&self) -> impl Iterator<Item = &str> {
+        std::iter::empty()
+    }
+
+    pub(super) fn taken_by(&self, _user: &str) -> usize {
+        0
+    }
+
+    pub(super) fn picture_folders(&self, _id: Uuid) -> Vec<PathBuf> {
+        Vec::new()
+    }
+
+    pub(super) fn started_by(&self, _request: &str) -> bool {
+        false
+    }
+
+    pub(super) fn is_meeting_app(&self, _app: Uuid, _call: &str) -> bool {
+        false
+    }
+
+    pub(super) fn target(&self, _id: Uuid) -> Option<Target> {
+        None
+    }
+
+    pub(super) fn keeps_awake(&self) -> Option<KeepAwake> {
+        None
+    }
+}
+
 /// What the talk does with what happens.
 impl Runtime {
     pub(super) fn catch_up_here(&mut self) {
@@ -122,41 +171,21 @@ impl Runtime {
     pub(super) fn listed_here(&mut self, _entries: &[SessionEntry]) {}
     pub(super) fn server_listed(&mut self, _remotes: &[RemoteSession]) {}
     pub(super) fn changed_here(&mut self, _id: Uuid, _command: &Command) {}
-    pub(super) fn closing_here(&mut self, _id: Uuid) {}
     pub(super) fn hear_terminal(&mut self, _id: Uuid) {}
-    pub(super) fn projects_listed(&mut self, _present: &BTreeSet<String>) {}
     pub(super) fn note_mentions(&mut self, _content: &Snapshot) {}
-    pub(super) fn note_sign_in(&mut self, _command: &Command, _origin: Origin) {}
     pub(super) fn desktop_computers(&self) {}
     pub(super) fn meeting_app_left(&mut self) {}
-    pub(super) fn meeting_incomplete(&mut self, _call: &str) {}
     pub(super) fn save_dosi_files(&mut self, _user: Uuid, _generation: u64) {}
 }
 
 /// What a computer has, and a phone does not.
 impl Runtime {
-    pub(super) fn hosts(&self, _id: &Uuid) -> bool {
-        false
-    }
-
-    pub(super) fn serves(&self, _id: &Uuid) -> bool {
-        false
-    }
-
-    pub(super) fn run_here(&self, _id: Uuid) -> Option<Uuid> {
-        None
-    }
-
     pub(super) fn local_entry(&self, _id: Uuid) -> Option<SessionEntry> {
         None
     }
 
     pub(super) fn local_entries(&self) -> impl Iterator<Item = SessionEntry> {
         std::iter::empty()
-    }
-
-    pub(super) fn target_here(&self, _id: Uuid) -> Option<Target> {
-        None
     }
 
     pub(super) fn board_here(&self, _id: Uuid) -> Option<std::sync::Arc<dyn Board>> {
@@ -167,28 +196,8 @@ impl Runtime {
         None
     }
 
-    pub(super) fn names_here(&self) -> impl Iterator<Item = &str> {
-        std::iter::empty()
-    }
-
-    pub(super) fn picture_folders(&self, _id: Uuid) -> Vec<PathBuf> {
-        Vec::new()
-    }
-
-    pub(super) fn keeps_awake_here(&self) -> Option<KeepAwake> {
-        None
-    }
-
     pub(super) fn own_power(&self, _device: &str) -> Option<ComputerPower> {
         None
-    }
-
-    pub(super) fn taken_by(&self, _user: &str) -> usize {
-        0
-    }
-
-    pub(super) fn started_by(&self, _request: &str) -> bool {
-        false
     }
 
     pub(super) fn may_start(&self, _command: &Command) -> Result<()> {
@@ -197,10 +206,6 @@ impl Runtime {
 
     pub(super) fn require_publication(&mut self, _id: Uuid) -> Result<()> {
         Ok(())
-    }
-
-    pub(super) fn is_meeting_app(&self, _app: Uuid, _call: &str) -> bool {
-        false
     }
 
     pub(super) fn hear_meeting(
@@ -214,12 +219,7 @@ impl Runtime {
         Err(Error::Stale)
     }
 
-    pub(super) fn meeting_command(
-        &mut self,
-        _command: &Command,
-        _consumer: Uuid,
-        _lifetime: CancellationToken,
-    ) -> Result<()> {
+    pub(super) fn meeting_command(&mut self, _command: &Command, _client: &Client) -> Result<()> {
         Err(Error::Invalid("Meetings require the Mac app.".to_owned()))
     }
 

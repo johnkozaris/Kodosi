@@ -4,10 +4,9 @@ use std::{collections::HashMap, path::Path, time::Duration};
 
 use tokio::sync::{mpsc, oneshot};
 use tokio::time::Instant;
-use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
-use super::{Runtime, Scope};
+use super::{Client, Runtime, Scope};
 use crate::{
     Error, Result,
     canvas::PipeEnds,
@@ -56,7 +55,7 @@ impl Pipes {
     }
 
     fn forget_left(&mut self) {
-        self.open.retain(|_, kept| !kept.lifetime.is_cancelled());
+        self.open.retain(|_, kept| !kept.client.is_gone());
     }
 
     fn carries(&self, pipe: Uuid, attempt: Uuid) -> bool {
@@ -155,8 +154,7 @@ impl Pipes {
 struct Kept {
     session: Uuid,
     key: String,
-    consumer: Uuid,
-    lifetime: CancellationToken,
+    client: Client,
     news: mpsc::UnboundedSender<News>,
     close: oneshot::Sender<Scope>,
     state: State,
@@ -248,8 +246,7 @@ impl Runtime {
         session: Uuid,
         pipe: Uuid,
         key: &str,
-        consumer: Uuid,
-        lifetime: CancellationToken,
+        client: &Client,
     ) -> Result<()> {
         if !self.listed(&session) {
             return Err(Error::NotFound);
@@ -271,13 +268,13 @@ impl Runtime {
             Delivery {
                 pipe,
                 chat: (key == crate::chat::CHAT_PIPE).then(|| {
-                    if self.clients.is_app(consumer) {
+                    if self.clients.is_app(client.id) {
                         ChatReader::App(None)
                     } else {
                         ChatReader::Other
                     }
                 }),
-                carrier: self.clients.carrier(consumer),
+                carrier: self.clients.carrier(client.id),
                 scope: self.scope.clone(),
                 news: heard,
                 ended: self.changes.clone(),
@@ -296,8 +293,7 @@ impl Runtime {
             Kept {
                 session,
                 key: key.to_owned(),
-                consumer,
-                lifetime,
+                client: client.clone(),
                 news,
                 close,
                 state: State::Waiting {
@@ -333,8 +329,8 @@ impl Runtime {
                 continue;
             }
             let runs = self.runs(session);
-            let reason =
-                (!runs && !self.host_online(session)).then(|| self.offline(session).text());
+            let reason = (!runs && !self.remotes.is_online(session))
+                .then(|| self.remotes.offline(session).text());
             let Some(kept) = self.pipes.open.get_mut(&pipe) else {
                 continue;
             };
@@ -358,8 +354,8 @@ impl Runtime {
 
     fn runs(&self, id: Uuid) -> bool {
         self.canvas_target(id).is_ok()
-            && (self.serves(&id)
-                || self.remote_status(id, self.host_online(id)) == SessionStatus::Running)
+            && (self.here.serves(&id)
+                || self.remote_status(id, self.remotes.is_online(id)) == SessionStatus::Running)
     }
 
     fn open_kept(&mut self, pipe: Uuid) {
@@ -379,7 +375,7 @@ impl Runtime {
                 } else {
                     self.sign_in.shown_name()
                 };
-                let opening = target.open(attempt, kept.consumer, kept.key.clone(), name);
+                let opening = target.open(attempt, kept.client.id, kept.key.clone(), name);
                 (attempt, opening)
             });
         let Some(kept) = self.pipes.open.get_mut(&pipe) else {

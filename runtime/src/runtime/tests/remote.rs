@@ -19,19 +19,13 @@ async fn reconnect_preserves_unconfirmed_typing_until_new_input_is_acknowledged(
     runtime.change(changes.recv().await.unwrap());
     let notice = runtime.entries()[0].message.clone().unwrap();
     assert!(notice.to_string().contains("unconfirmed"));
-    let consumer = Uuid::now_v7();
-    let lifetime = CancellationToken::new();
+    let app = Client::new(Origin::App);
     let open = open_remote(remote.id);
-    runtime.command(
-        &as_client(&runtime, open.clone()),
-        consumer,
-        lifetime.clone(),
-        Origin::App,
-    );
+    runtime.command(&as_client(&runtime, open.clone()), app.clone());
     let (connection, mut requests, updates) =
         crate::network::test_remote_connection(remote.clone());
     connected(&mut runtime, remote.id, Ok(connection));
-    show(&mut runtime, consumer, &lifetime, &[remote.id]);
+    show(&mut runtime, &app, &[remote.id]);
     assert!(runtime.clients.awaits_answer(open.request_id()));
     runtime.change(changes.recv().await.unwrap());
     assert!(!runtime.clients.awaits_answer(open.request_id()));
@@ -86,18 +80,13 @@ async fn a_late_explicit_open_cannot_restore_an_old_terminal() {
     let command = open_remote(id);
     runtime.command(
         &as_client(&runtime, command.clone()),
-        Uuid::now_v7(),
-        CancellationToken::new(),
-        Origin::App,
+        Client::new(Origin::App),
     );
     let (attempt, _) = runtime.views.get(id).unwrap().attempt().unwrap();
     runtime.replace_remotes(vec![replacement.clone()]);
     let (late, _requests, _updates) = crate::network::test_remote_connection(old);
     runtime.connected(id, attempt, Ok(late));
-    assert_eq!(
-        runtime.remotes[&id].listed.incarnation_id,
-        replacement.incarnation_id
-    );
+    assert_eq!(runtime.remotes.run(id).unwrap(), replacement.incarnation_id);
     assert!(runtime.views.session(id).is_none());
     assert!(!runtime.clients.awaits_answer(command.request_id()));
 }

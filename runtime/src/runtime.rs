@@ -2,7 +2,7 @@
 //! server and finished work reach it in turn, and only it changes that state. The modules below
 //! each hold one part of it.
 
-use std::{collections::HashMap, path::Path, sync::Arc, time::Duration};
+use std::{path::Path, sync::Arc, time::Duration};
 
 #[cfg(feature = "host")]
 use tokio::sync::oneshot;
@@ -17,10 +17,10 @@ use crate::{
     terminal::SessionChange,
 };
 use backend::Publications;
-use clients::Clients;
-use handle::{COMMAND_CAPACITY, Consumer};
+use clients::{Client, Clients};
+use handle::{COMMAND_CAPACITY, Lease};
 use input::Inputs;
-use remotes::{Remote, Starting};
+use remotes::Remotes;
 
 // What a device has for itself: the sessions of a computer, or the talk of a phone.
 #[cfg(feature = "host")]
@@ -96,8 +96,7 @@ struct Runtime {
     scope: Scope,
     sign_in: account::SignIn,
     pipes: pipes::Pipes,
-    remotes: HashMap<Uuid, Remote>,
-    starting: HashMap<Uuid, Starting>,
+    remotes: Remotes,
     views: views::Views,
     attention: attention::Attention,
     unread: unread::UnreadMarks,
@@ -167,7 +166,7 @@ pub async fn start(config: Config) -> Result<RuntimeHandle> {
         stopped: stopped_rx,
         clients,
         input_budget: Arc::new(Semaphore::new(crate::terminal::MOST_WAITING_INPUT)),
-        consumer: Arc::new(Consumer::new(Origin::App)),
+        client: Arc::new(Lease(Client::new(Origin::App))),
         #[cfg(feature = "phone")]
         talk: Arc::default(),
     };
@@ -206,8 +205,7 @@ impl Runtime {
             },
             network: parts.network,
             clients: Clients::new(parts.events),
-            remotes: HashMap::new(),
-            starting: HashMap::new(),
+            remotes: Remotes::default(),
             views: views::Views::new(),
             attention: attention::Attention::default(),
             unread: unread::UnreadMarks::default(),
@@ -323,7 +321,7 @@ impl Runtime {
     }
 
     fn next_deadline(&self) -> Option<tokio::time::Instant> {
-        let link = &self.network.inner.link;
+        let link = self.network.link();
         let offline = link
             .down_since()
             .filter(|_| self.online)
@@ -342,7 +340,7 @@ impl Runtime {
             self.catalog.due(),
             self.faces.due(),
             self.drafts.due,
-            self.approvals_due(),
+            self.sharing.due(),
             self.details_due(),
             self.dosi_due(),
             self.dosi.due(),
@@ -370,7 +368,7 @@ impl Runtime {
             async move { network.initialize().await.map_err(Error::from) },
             move |runtime, result, _| runtime.initialized(result, generation),
         );
-        let mut link = self.network.inner.link.ups_and_downs();
+        let mut link = self.network.link().ups_and_downs();
         let timer = tokio::time::sleep_until(tokio::time::Instant::now());
         tokio::pin!(timer);
         let mut retry = tokio::time::interval(Duration::from_secs(5));
@@ -396,7 +394,7 @@ impl Runtime {
             }
             self.catch_up();
             let due = self.next_deadline();
-            let background = self.network.inner.link.in_background();
+            let background = self.network.link().in_background();
             if let Some(at) = due
                 && timer.deadline() != at
             {
@@ -427,7 +425,7 @@ impl Runtime {
                     }
                 }
                 step = self.jobs.next() => step(&mut self),
-                () = self.clients.left() => self.consumer_left(),
+                () = self.clients.left() => self.client_left(),
                 Some(sign_in) = sign_ins.recv() => self.sign_in_asked(sign_in),
                 Ok(()) = link.changed() => {}
                 () = &mut timer, if due.is_some() => {}

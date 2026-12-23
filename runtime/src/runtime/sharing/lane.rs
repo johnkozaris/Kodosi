@@ -73,7 +73,7 @@ impl Lane {
         let mut overdue = Vec::new();
         self.queued.retain(|queued| {
             let waits = queued.until > now;
-            if !waits && !queued.held.requester.lifetime.is_cancelled() {
+            if !waits && !queued.held.asker.is_gone() {
                 overdue.push(queued.held.command.clone());
             }
             waits
@@ -96,7 +96,7 @@ impl Lane {
         }
         loop {
             let Queued { held, .. } = self.queued.pop_front()?;
-            if !held.requester.lifetime.is_cancelled() {
+            if !held.asker.is_gone() {
                 return Some(held);
             }
         }

@@ -4,11 +4,16 @@ use super::*;
 async fn only_the_recording_app_writes_the_meeting_and_its_exit_ends_the_call() {
     let (mut runtime, _root) = registry_fixture();
     let mut events = runtime.clients.listen();
-    let app = CancellationToken::new();
-    let owner = Uuid::now_v7();
+    let owner = Client::new(Origin::App);
     let mut answer = |runtime: &mut Runtime, command: Command, origin: Origin| {
         let command = as_client(runtime, command);
-        runtime.command(&command, owner, app.clone(), origin);
+        runtime.command(
+            &command,
+            Client {
+                origin,
+                ..owner.clone()
+            },
+        );
         std::iter::from_fn(|| events.try_recv().ok())
             .map(|event| serde_json::to_value(event).unwrap())
             .find(|event| {
@@ -32,7 +37,7 @@ async fn only_the_recording_app_writes_the_meeting_and_its_exit_ends_the_call() 
     );
     let started = answer(&mut runtime, start(), Origin::App);
     let listen = &started["meeting"];
-    assert_eq!(json!(runtime.meeting_state())["call"], listen["call"]);
+    assert_eq!(json!(runtime.here.meeting_state())["call"], listen["call"]);
     assert!(runtime.dosi.works());
     assert_eq!(listen["source"], "Zoom");
     assert!(listen["since"].is_i64());
@@ -75,8 +80,8 @@ async fn only_the_recording_app_writes_the_meeting_and_its_exit_ends_the_call() 
     let silent = Path::new(started["meeting"]["file"].as_str().unwrap());
     assert_ne!(file, silent);
     assert!(silent.exists());
-    app.cancel();
-    runtime.consumer_left();
+    owner.lifetime.cancel();
+    runtime.client_left();
     assert!(runtime.here.meeting.is_none());
     assert!(!runtime.dosi.works());
     assert!(!silent.exists());
@@ -88,15 +93,10 @@ async fn a_failed_meeting_stop_keeps_the_last_line_and_waits_to_ask_for_notes() 
     use crate::protocol::{ListenSide, ListenWord, MeetingTarget};
     let (mut runtime, root) = registry_fixture();
     let (id, terminal, _) = shared_agent(&mut runtime, root.path()).await;
-    let (owner, app) = joined(&mut runtime, Origin::App);
+    let owner = joined(&mut runtime, Origin::App);
     let mut events = runtime.clients.listen();
     let mut command = |runtime: &mut Runtime, command| {
-        runtime.command(
-            &as_client(runtime, command),
-            owner,
-            app.clone(),
-            Origin::App,
-        );
+        runtime.command(&as_client(runtime, command), owner.clone());
         heard_by(&mut events)
             .into_iter()
             .map(|(_, event)| event)
@@ -160,7 +160,7 @@ async fn a_failed_meeting_stop_keeps_the_last_line_and_waits_to_ask_for_notes() 
     }
     for _ in 0..2 {
         assert_eq!(command(&mut runtime, stop())["type"], "command.error");
-        assert_eq!(json!(runtime.meeting_state())["call"], call);
+        assert_eq!(json!(runtime.here.meeting_state())["call"], call);
         assert!(runtime.jobs.len() == 0);
     }
     std::fs::remove_dir(file).unwrap();
@@ -190,8 +190,8 @@ async fn a_shared_agent_meeting_without_dosi_cannot_follow_a_replacement_or_anot
     let (mut runtime, root) = registry_fixture();
     runtime.dosi.turn_on(false);
     let (id, terminal, _) = shared_agent(&mut runtime, root.path()).await;
-    let (owner, app) = joined(&mut runtime, Origin::App);
-    let (other, other_app) = joined(&mut runtime, Origin::App);
+    let owner = joined(&mut runtime, Origin::App);
+    let other = joined(&mut runtime, Origin::App);
     let mut events = runtime.clients.listen();
     let start = Command::MeetingStart {
         request_id: Uuid::now_v7().to_string(),
@@ -205,12 +205,7 @@ async fn a_shared_agent_meeting_without_dosi_cannot_follow_a_replacement_or_anot
         notes: true,
         room: true,
     };
-    runtime.command(
-        &as_client(&runtime, start.clone()),
-        owner,
-        app.clone(),
-        Origin::App,
-    );
+    runtime.command(&as_client(&runtime, start.clone()), owner.clone());
     let (_, reply) = heard_by(&mut events)
         .into_iter()
         .find(|(_, event)| event["type"] == "command.result")
@@ -231,18 +226,8 @@ async fn a_shared_agent_meeting_without_dosi_cannot_follow_a_replacement_or_anot
         }],
         until: 3000,
     };
-    runtime.command(
-        &as_client(&runtime, heard("not ours")),
-        other,
-        other_app,
-        Origin::App,
-    );
-    runtime.command(
-        &as_client(&runtime, heard("Friday works.")),
-        owner,
-        app.clone(),
-        Origin::App,
-    );
+    runtime.command(&as_client(&runtime, heard("not ours")), other.clone());
+    runtime.command(&as_client(&runtime, heard("Friday works.")), owner.clone());
     let saved = std::fs::read_to_string(file).unwrap();
     assert!(saved.contains("Speaker 1:** Friday works.") && !saved.contains("not ours"));
 
@@ -259,13 +244,8 @@ async fn a_shared_agent_meeting_without_dosi_cannot_follow_a_replacement_or_anot
         runtime.jobs.len() == 0,
         "no request for notes goes to a replacement"
     );
-    runtime.command(
-        &as_client(&runtime, heard("late")),
-        owner,
-        app.clone(),
-        Origin::App,
-    );
+    runtime.command(&as_client(&runtime, heard("late")), owner.clone());
     assert_eq!(std::fs::read_to_string(file).unwrap(), saved);
-    assert!(runtime.meeting_command(&start, owner, app).is_err());
+    assert!(runtime.meeting_command(&start, &owner).is_err());
     terminal.close().await.unwrap();
 }

@@ -3,7 +3,7 @@ use std::{io, path::Path, sync::Arc, time::Duration};
 use serde::{Deserialize, Serialize};
 use tokio::{sync::watch, time::Instant};
 
-use super::{Runtime, saver::Saver};
+use super::{Here, Runtime, saver::Saver};
 use crate::{
     Command, Error, Result,
     network::Moment,
@@ -160,15 +160,17 @@ fn agent_works(entry: &SessionEntry) -> bool {
         && (entry.working || entry.helpers > 0)
 }
 
-impl Runtime {
+impl Here {
     pub(super) fn follow_agents(&mut self, entries: &[SessionEntry]) {
-        self.here.power.agents_work(entries.iter().any(agent_works));
+        self.power.agents_work(entries.iter().any(agent_works));
     }
 
     pub(super) fn follow_installs(&mut self) {
-        self.here.power.installs(self.here.launcher.installs());
+        self.power.installs(self.launcher.installs());
     }
+}
 
+impl Runtime {
     pub(super) fn keep_awake(&mut self, command: &Command, keep_awake: KeepAwake) {
         if self.here.power.keep_awake(keep_awake) {
             self.publish_power();

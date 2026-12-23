@@ -1,13 +1,13 @@
 //! The streams of the speech service that the apps have open, and the person's settings for it.
 
-use std::{collections::HashMap, task::Poll};
+use std::{collections::HashMap, sync::Arc, task::Poll};
 
 use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64};
 use tokio::sync::mpsc;
 use tokio_util::sync::{CancellationToken, DropGuard};
 use uuid::Uuid;
 
-use super::Runtime;
+use super::{Client, Runtime};
 use crate::{
     Command, Error, EventBody, Result,
     protocol::ListenSide,
@@ -15,7 +15,7 @@ use crate::{
 };
 
 pub(super) struct Stream {
-    consumer: Uuid,
+    client: Uuid,
     input: mpsc::Sender<Input>,
     frames: mpsc::Receiver<Frame>,
     _cancel: DropGuard,
@@ -68,7 +68,7 @@ impl Runtime {
         }
         self.speech
             .settings
-            .client(self.network.inner.http.websocket_tls.clone())
+            .client(Arc::clone(self.network.websocket_tls()))
     }
 
     pub(super) fn speech_refresh(&mut self) {
@@ -151,12 +151,7 @@ impl Runtime {
         }
     }
 
-    pub(super) fn speech_command(
-        &mut self,
-        command: &Command,
-        consumer: Uuid,
-        lifetime: CancellationToken,
-    ) -> Result<()> {
+    pub(super) fn speech_command(&mut self, command: &Command, asker: &Client) -> Result<()> {
         match command {
             Command::SpeechSave {
                 revision,
@@ -195,7 +190,7 @@ impl Runtime {
                 };
                 settings.validate()?;
                 let client = if settings.enabled {
-                    Some(settings.client(self.network.inner.http.websocket_tls.clone())?)
+                    Some(settings.client(Arc::clone(self.network.websocket_tls()))?)
                 } else {
                     self.speech_disable();
                     None
@@ -229,7 +224,7 @@ impl Runtime {
                     return Err(Error::Busy);
                 }
                 let meeting = if let Source::Meeting { call, side, .. } = source {
-                    if !self.is_meeting_app(consumer, call) {
+                    if !self.here.is_meeting_app(asker.id, call) {
                         return Err(Error::Stale);
                     }
                     Some((call.clone(), *side))
@@ -238,11 +233,11 @@ impl Runtime {
                 };
                 let (input, audio) = mpsc::channel(128);
                 let (tell, frames) = mpsc::channel(64);
-                let cancel = lifetime.child_token();
+                let cancel = asker.lifetime.child_token();
                 self.speech.streams.insert(
                     stream.clone(),
                     Stream {
-                        consumer,
+                        client: asker.id,
                         input,
                         frames,
                         _cancel: cancel.clone().drop_guard(),
@@ -263,7 +258,7 @@ impl Runtime {
                     .speech
                     .streams
                     .get(stream)
-                    .filter(|s| s.consumer == consumer)
+                    .filter(|s| s.client == asker.id)
                 else {
                     return Ok(());
                 };
@@ -293,12 +288,12 @@ impl Runtime {
         if error.is_some()
             && let Some((call, _)) = &owner.meeting
         {
-            self.meeting_incomplete(call);
+            self.here.meeting_incomplete(call);
         }
         let frame = Frame::Closed {
             problem: error.map(|error| error.text()),
         };
-        self.tell(owner.consumer, EventBody::SpeechFrame { stream, frame });
+        self.tell(owner.client, EventBody::SpeechFrame { stream, frame });
     }
 
     fn speech_end(&mut self, stream: &str, error: Option<Error>) {
@@ -311,17 +306,17 @@ impl Runtime {
         let Some(owner) = self.speech.streams.get(&stream) else {
             return;
         };
-        let (consumer, meeting) = (owner.consumer, owner.meeting.clone());
+        let (client, meeting) = (owner.client, owner.meeting.clone());
         match frame {
             Frame::Closed { problem } => self.speech_end(&stream, problem.map(Error::Text)),
             Frame::Heard { words, until } => {
                 if let Some((call, side)) = meeting
-                    && let Err(error) = self.hear_meeting(consumer, &call, side, words, until)
+                    && let Err(error) = self.hear_meeting(client, &call, side, words, until)
                 {
                     self.speech_end(&stream, Some(error));
                 }
             }
-            frame => self.tell(consumer, EventBody::SpeechFrame { stream, frame }),
+            frame => self.tell(client, EventBody::SpeechFrame { stream, frame }),
         }
     }
 }
@@ -396,7 +391,7 @@ mod tests {
         runtime.speech.streams.insert(
             Uuid::now_v7().to_string(),
             Stream {
-                consumer: Uuid::now_v7(),
+                client: Uuid::now_v7(),
                 input,
                 frames,
                 _cancel: active.clone().drop_guard(),

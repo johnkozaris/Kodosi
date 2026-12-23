@@ -13,6 +13,7 @@ use crate::{
     network::{RemoteSession, TerminalNotice, TerminalStatus},
     protocol::{Joined, Reply, SessionEntry, SessionKind, SessionStatus},
     terminal::TerminalMetadata,
+    text::Text,
 };
 
 const STARTING: Duration = Duration::from_secs(20);
@@ -39,10 +40,74 @@ impl Remote {
     }
 }
 
-pub(super) struct Starting {
-    pub(super) answer: EventBody,
-    pub(super) until: tokio::time::Instant,
-    pub(super) opens_chat: bool,
+/// The sessions of other computers.
+#[derive(Default)]
+pub(super) struct Remotes {
+    known: HashMap<Uuid, Remote>,
+    /// The ones that start there for somebody here, until the server lists them.
+    starting: HashMap<Uuid, Starting>,
+}
+
+impl Remotes {
+    pub(super) fn get(&self, id: Uuid) -> Option<&Remote> {
+        self.known.get(&id)
+    }
+
+    pub(super) fn get_mut(&mut self, id: Uuid) -> Option<&mut Remote> {
+        self.known.get_mut(&id)
+    }
+
+    pub(super) fn all(&self) -> impl Iterator<Item = &Remote> {
+        self.known.values()
+    }
+
+    pub(super) fn has(&self, id: Uuid) -> bool {
+        self.known.contains_key(&id)
+    }
+
+    /// Keeps a session that a link opened before the server listed it.
+    pub(super) fn meet(&mut self, session: &RemoteSession) {
+        if !self.has(session.id) {
+            self.know(Remote::new(session.clone(), None));
+        }
+    }
+
+    pub(super) fn know(&mut self, remote: Remote) {
+        self.known.insert(remote.listed.id, remote);
+    }
+
+    pub(super) fn forget(&mut self, id: Uuid) {
+        self.known.remove(&id);
+    }
+
+    /// The run of a session, as the server lists it.
+    pub(super) fn run(&self, id: Uuid) -> Option<Uuid> {
+        Some(self.get(id)?.listed.incarnation_id)
+    }
+
+    pub(super) fn is_online(&self, id: Uuid) -> bool {
+        self.get(id).is_none_or(|remote| remote.listed.online)
+    }
+
+    pub(super) fn offline(&self, id: Uuid) -> Error {
+        Error::Text(self.computer_is(id, false))
+    }
+
+    pub(super) fn computer_is(&self, id: Uuid, online: bool) -> Text {
+        let host = self.get(id).map(|remote| remote.listed.host_name.as_str());
+        match (host, online) {
+            (Some(host), true) => text!("{computer} is online.", computer = host),
+            (Some(host), false) => text!("{computer} is offline.", computer = host),
+            (None, true) => text!("Its computer is online."),
+            (None, false) => text!("Its computer is offline."),
+        }
+    }
+}
+
+struct Starting {
+    answer: EventBody,
+    until: tokio::time::Instant,
+    opens_chat: bool,
 }
 
 impl Runtime {
@@ -55,11 +120,11 @@ impl Runtime {
             .collect::<HashMap<_, _>>();
         let returned = remotes
             .iter()
-            .filter(|remote| remote.online && !self.host_online(remote.id))
+            .filter(|remote| remote.online && !self.remotes.is_online(remote.id))
             .map(|remote| remote.id)
             .collect::<Vec<_>>();
         self.forget_outdated_views(&desired);
-        let known = &self.remotes;
+        let known = &self.remotes.known;
         self.inputs.retain(|id| {
             known
                 .get(id)
@@ -70,7 +135,7 @@ impl Runtime {
             .filter(|remote| remote.marked_unread)
             .map(|remote| remote.id.to_string())
             .collect();
-        let live = self.attention.listed(self.network.inner.link.connects());
+        let live = self.attention.listed(self.network.link().connects());
         let looked = if live {
             self.watched()
         } else {
@@ -79,7 +144,7 @@ impl Runtime {
         self.unread.listed(marked, &looked);
         let remotes = remotes
             .into_iter()
-            .filter(|entry| !self.serves(&entry.id))
+            .filter(|entry| !self.here.serves(&entry.id))
             .collect::<Vec<_>>();
         for remote in remotes
             .iter()
@@ -90,8 +155,8 @@ impl Runtime {
                     .report(&remote.id.to_string(), remote.status.as_ref(), live);
             }
         }
-        let mut known = std::mem::take(&mut self.remotes);
-        self.remotes = remotes
+        let mut known = std::mem::take(&mut self.remotes.known);
+        self.remotes.known = remotes
             .into_iter()
             .map(|listed| (listed.id, known.remove(&listed.id), listed))
             .map(|(id, before, listed)| (id, Remote::new(listed, before)))
@@ -106,19 +171,20 @@ impl Runtime {
     pub(super) fn started_remotes(&mut self) {
         let now = tokio::time::Instant::now();
         let shown = self
+            .remotes
             .starting
             .iter()
             .filter(|(id, starting)| {
                 starting.until <= now
                     || self
                         .remotes
-                        .get(id)
+                        .get(**id)
                         .is_some_and(|remote| remote.listed.online)
             })
             .map(|(id, _)| *id)
             .collect::<Vec<_>>();
         for id in shown {
-            if let Some(starting) = self.starting.remove(&id) {
+            if let Some(starting) = self.remotes.starting.remove(&id) {
                 if starting.opens_chat {
                     self.faces.start_chat(&id.to_string());
                     self.publish_catalog();
@@ -132,7 +198,7 @@ impl Runtime {
         let id = notice.session;
         let Some(listed) = self
             .remotes
-            .get_mut(&id)
+            .get_mut(id)
             .map(|remote| &mut remote.listed)
             .filter(|listed| listed.incarnation_id == notice.incarnation)
         else {
@@ -143,9 +209,7 @@ impl Runtime {
         listed.status = notice.status;
         listed.hidden &= !notice.online;
         if notice.online && self.scope.user.as_ref() == Some(&listed.owner_user_id) {
-            let live = self
-                .attention
-                .hears_live(self.network.inner.link.connects());
+            let live = self.attention.hears_live(self.network.link().connects());
             self.attention
                 .report(&id.to_string(), listed.status.as_ref(), live);
         }
@@ -158,11 +222,6 @@ impl Runtime {
 
     pub(super) fn owns(&self, listed: &RemoteSession) -> bool {
         self.scope.user.as_ref() == Some(&listed.owner_user_id)
-    }
-
-    pub(super) fn host_online(&self, id: Uuid) -> bool {
-        let remote = self.remotes.get(&id);
-        remote.is_none_or(|remote| remote.listed.online)
     }
 
     pub(super) fn remote_status(&self, id: Uuid, online: bool) -> SessionStatus {
@@ -180,7 +239,7 @@ impl Runtime {
             return remotes;
         };
         let (orphaned, remotes): (Vec<_>, Vec<_>) = remotes.into_iter().partition(|remote| {
-            remote.host_device_id == identity.device_id && !self.serves(&remote.id)
+            remote.host_device_id == identity.device_id && !self.here.serves(&remote.id)
         });
         for remote in orphaned {
             if remote.owner_user_id != identity.user_id
@@ -321,7 +380,7 @@ impl Runtime {
         };
         match started {
             Some(id) => {
-                self.starting.insert(
+                self.remotes.starting.insert(
                     id,
                     Starting {
                         answer,

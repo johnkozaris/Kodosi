@@ -256,7 +256,7 @@ mod tests {
         };
         let remote = Remote::new(listed, None);
         let entry = runtime.remote_entry(&remote);
-        runtime.remotes.insert(id, remote);
+        runtime.remotes.know(remote);
         entry
     }
 
@@ -327,7 +327,7 @@ mod tests {
         runtime.drafts.put(key, &draft, None);
         list(&mut runtime, now, Some(Uuid::now_v7()));
         let unsent = |runtime: &mut Runtime, host: &str, conversation: &str| {
-            let remote = runtime.remotes.get_mut(&now).unwrap();
+            let remote = runtime.remotes.get_mut(now).unwrap();
             remote.listed.host_device_id = host.into();
             runtime.unsent_in(&now.to_string(), conversation)
         };
@@ -336,7 +336,7 @@ mod tests {
             None,
             "its session is there"
         );
-        runtime.remotes.remove(&old);
+        runtime.remotes.forget(old);
         assert_eq!(unsent(&mut runtime, "elsewhere", "one"), None);
         assert_eq!(unsent(&mut runtime, "studio", "two"), None);
         assert_eq!(unsent(&mut runtime, "studio", "one"), Some(draft));

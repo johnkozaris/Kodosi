@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use kodosi_os::process::Identity;
 use uuid::Uuid;
 
-use super::super::Runtime;
+use super::{super::Runtime, Here};
 use crate::{
     Command, Error, Result,
     canvas::{CanvasAnswer, CanvasHandle, Show},
@@ -14,19 +14,14 @@ use crate::{
     text::Text,
 };
 
-impl Runtime {
+impl Here {
     /// The canvas of a session on this computer, with the names of the session and its agent.
-    fn own_canvas(&self, id: Uuid) -> Result<(CanvasHandle, String, Option<String>)> {
-        if let Some(dosi) = self
-            .here
-            .dosi_canvas
-            .as_ref()
-            .filter(|canvas| canvas.id == id)
-        {
+    fn canvas(&self, id: Uuid) -> Result<(CanvasHandle, String, Option<String>)> {
+        if let Some(dosi) = self.dosi_canvas.as_ref().filter(|canvas| canvas.id == id) {
             let name = super::dosi_canvas::NAME.to_owned();
             return Ok((dosi.place.canvas.clone(), name.clone(), Some(name)));
         }
-        let local = self.here.local.get(&id).ok_or_else(|| {
+        let local = self.local.get(&id).ok_or_else(|| {
             Error::Invalid("Use the canvas of a session on this computer.".to_owned())
         })?;
         Ok((
@@ -35,10 +30,12 @@ impl Runtime {
             local.agent().map(|agent| agent.label().to_owned()),
         ))
     }
+}
 
+impl Runtime {
     pub(in crate::runtime) fn use_canvas(&mut self, command: &Command) -> Result<()> {
         let id = parse_id(command.session_id().unwrap_or_default())?;
-        let (canvas, session, agent) = self.own_canvas(id)?;
+        let (canvas, session, agent) = self.here.canvas(id)?;
         self.canvas_capacity(false)?;
         match command {
             Command::CanvasShow {
@@ -109,7 +106,7 @@ impl Runtime {
     ) -> Result<()> {
         self.postpone_restart();
         let id = parse_id(session)?;
-        let (canvas, ..) = self.own_canvas(id)?;
+        let (canvas, ..) = self.here.canvas(id)?;
         let incarnation = parse_id(incarnation)?;
         let root = self
             .here

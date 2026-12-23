@@ -7,7 +7,7 @@ use tokio::sync::{broadcast, oneshot, watch};
 use uuid::Uuid;
 
 use super::{
-    super::{Ending, handle::Consumer},
+    super::{Ending, clients::Client, handle::Lease},
     Here, Origin, RuntimeHandle,
 };
 use crate::{Command, CommandEnvelope, Error, Event, EventBody, Result};
@@ -81,7 +81,7 @@ impl Desk {
             loop {
                 match receiver.recv().await {
                     Ok(event)
-                        if event.recipient == Some(self.handle.consumer.id)
+                        if event.recipient == Some(self.handle.client())
                             && event.event.request_id() == Some(own)
                             && event.event.is_answer() =>
                     {
@@ -111,7 +111,7 @@ impl RuntimeHandle {
 
     pub(crate) fn command_client(&self, origin: Origin) -> Self {
         Self {
-            consumer: Arc::new(Consumer::new(origin)),
+            client: Arc::new(Lease(Client::new(origin))),
             ..self.clone()
         }
     }

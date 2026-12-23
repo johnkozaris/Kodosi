@@ -25,7 +25,7 @@ async fn a_busy_restore_waits_for_capacity_and_a_failed_start_keeps_the_session(
     assert_eq!(std::fs::read(&screen).unwrap(), b"Build output");
 
     runtime.jobs.shutdown().await;
-    let (app, _lifetime) = joined(&mut runtime, Origin::App);
+    let app = joined(&mut runtime, Origin::App);
     let mut events = runtime.clients.listen();
     runtime.here.config.initial_shell = Some(
         runtime
@@ -42,7 +42,7 @@ async fn a_busy_restore_waits_for_capacity_and_a_failed_start_keeps_the_session(
     runtime.catch_up();
     assert!(runtime.here.creating.is_empty() && runtime.here.local.is_empty());
     assert!(heard_by(&mut events).iter().any(|(recipient, event)| {
-        *recipient == Some(app) && event["type"] == "session.notice"
+        *recipient == Some(app.id) && event["type"] == "session.notice"
     }));
     runtime.save_terminals(HashMap::new());
     runtime.here.restore.keep_screens(Vec::new());

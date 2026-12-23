@@ -92,12 +92,6 @@ impl Projects {
 }
 
 impl Runtime {
-    pub(super) fn project_name(&self, id: &str) -> Option<String> {
-        let mut projects = self.lists.projects().iter();
-        let project = projects.find(|project| project.id == id)?;
-        Some(project.name.clone())
-    }
-
     pub(super) fn take_back_projects(&mut self, now: tokio::time::Instant) {
         for id in self.projects.unread.look(&self.projects.looked, now) {
             if let Ok(id) = Uuid::parse_str(&id) {
@@ -117,7 +111,7 @@ impl Runtime {
             self.projects.unread.keep_unlisted(&present, &mut marked);
         } else {
             self.projects.latest.retain(|id, _| present.contains(id));
-            self.projects_listed(&present);
+            self.here.projects_listed(&present);
         }
         self.projects.unread.listed(marked, &BTreeSet::new());
         let marks = &self.projects.unread;

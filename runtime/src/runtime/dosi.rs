@@ -47,7 +47,7 @@ pub(super) struct Watch {
 
 impl Runtime {
     pub(super) fn dosi_canvases(&self) -> Vec<SessionEntry> {
-        let there = self.remotes.values().filter(|remote| remote.listed.dosi);
+        let there = self.remotes.all().filter(|remote| remote.listed.dosi);
         let mut canvases = there
             .map(|remote| self.remote_entry(remote))
             .chain(self.own_dosi_canvas())
@@ -86,7 +86,7 @@ impl Runtime {
         let device = device.ok_or_else(unreachable)?;
         let id = self
             .remotes
-            .values()
+            .all()
             .map(|remote| &remote.listed)
             .find(|listed| listed.dosi && self.owns(listed) && listed.host_device_id == device)
             .map(|listed| listed.id)
@@ -337,7 +337,7 @@ impl Runtime {
         let project = context
             .project
             .as_ref()
-            .and_then(|id| self.project_name(id))
+            .and_then(|id| self.lists.project_name(id))
             .map(|name| format!("the project \"{name}\""));
         match (terminal, project) {
             (Some(terminal), Some(project)) => Some(format!(

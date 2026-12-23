@@ -29,7 +29,7 @@ enum Asked {
 impl Asked {
     fn gone(&self) -> bool {
         match self {
-            Self::Command(held) => held.requester.lifetime.is_cancelled(),
+            Self::Command(held) => held.asker.is_gone(),
             Self::SignIn(sign_in) => sign_in.reply.is_closed(),
         }
     }
@@ -49,7 +49,7 @@ impl Asked {
 pub(super) struct Approval {
     asked: Asked,
     question: EventBody,
-    until: Instant,
+    pub(super) until: Instant,
 }
 
 impl Runtime {
@@ -57,7 +57,7 @@ impl Runtime {
         self.can_ask()?;
         let operation = held.command.operation();
         let request = held.command.request_id().to_owned();
-        let origin = held.requester.origin;
+        let origin = held.asker.origin;
         let until = self.ask_owner(
             Asked::Command(Box::new(held)),
             question,
@@ -210,35 +210,26 @@ impl Runtime {
         }
     }
 
-    pub(in crate::runtime) fn approvals_due(&self) -> Option<Instant> {
-        self.sharing
-            .approvals
-            .values()
-            .map(|approval| approval.until)
-            .chain(self.sharing.lane.due())
-            .min()
-    }
-
-    pub(in crate::runtime) fn open_questions(&self, consumer: Uuid) -> Vec<Event> {
-        if !self.clients.is_app(consumer) {
+    pub(in crate::runtime) fn open_questions(&self, client: Uuid) -> Vec<Event> {
+        if !self.clients.is_app(client) {
             return Vec::new();
         }
         let questions = self.sharing.approvals.values().map(|approval| {
             let mut event = self.event(approval.question.clone());
-            event.recipient = Some(consumer);
+            event.recipient = Some(client);
             event
         });
         questions.collect()
     }
 
-    pub(in crate::runtime) fn show_approvals(&mut self, consumer: Uuid) {
-        for event in self.open_questions(consumer) {
+    pub(in crate::runtime) fn show_approvals(&mut self, client: Uuid) {
+        for event in self.open_questions(client) {
             self.send_event(event);
         }
     }
 
     pub(in crate::runtime) fn sign_in_asked(&mut self, sign_in: network::SignIn) {
-        let running = self.taken_by(&sign_in.user_id);
+        let running = self.here.taken_by(&sign_in.user_id);
         if running == 0 {
             drop(sign_in.reply.send(Ok(())));
             return;
