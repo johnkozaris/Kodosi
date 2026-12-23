@@ -928,7 +928,7 @@ impl Copilot {
             }
         } else if let Some(at) = self.changes.iter().position(|change| Some(*change) == n) {
             self.changes.remove(at);
-        } else {
+        } else if n.is_some() {
             self.sent_message(chat, n, error, event);
             return;
         }
