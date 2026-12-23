@@ -26,7 +26,7 @@ public struct SessionChatView<ModelKey: View, BarKey: View>: View {
         @State private var focused = false
         @State private var focusRequest = ComposerTextField.FocusRequest()
     #else
-        @FocusState private var focused: Bool
+        @BoxFocus private var box
     #endif
     @State private var wantsNextTurn = false
     @State private var opened: ChatPictureOpening?
@@ -91,7 +91,7 @@ public struct SessionChatView<ModelKey: View, BarKey: View>: View {
             })
             return MessageFocus(focused, request: $focusRequest)
         #else
-            return MessageFocus($focused)
+            return box
         #endif
     }
 
@@ -180,7 +180,7 @@ public struct SessionChatView<ModelKey: View, BarKey: View>: View {
 
     private func openPicture(_ picture: ChatPicture) {
         guard opened == nil, !picture.name.isEmpty else { return }
-        refocus = focused
+        refocus = focus.isFocused
         focus.leave()
         withTransaction(\.disablesAnimations, true) { opened = ChatPictureOpening(name: picture.name) }
     }

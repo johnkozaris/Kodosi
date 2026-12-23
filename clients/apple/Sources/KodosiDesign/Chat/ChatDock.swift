@@ -34,7 +34,6 @@ struct ChatDock<ModelKey: View, BarKey: View>: View {
     #endif
     let sent: () -> Void
     @State private var sends = 0
-    @State private var continues = false
     @State private var picked: String?
     @State private var modelOpen = false
     @State private var usageOpen = false
@@ -159,17 +158,8 @@ struct ChatDock<ModelKey: View, BarKey: View>: View {
         .animation(theme.motion.snappy, value: chat.attachments.preparing)
         .onChange(of: chat.draft) { _, _ in picked = nil }
         .onChange(of: chat.drafted) {
-            #if os(macOS)
-                continueDraft()
-                takeKeys()
-            #else
-                if focus.isFocused {
-                    continueDraft()
-                } else {
-                    continues = true
-                    takeKeys()
-                }
-            #endif
+            continueDraft()
+            takeKeys()
         }
         #if !os(macOS)
         .onChange(of: takesKeys) { _, allowed in
@@ -177,13 +167,6 @@ struct ChatDock<ModelKey: View, BarKey: View>: View {
         }
         .onChange(of: chat.draftsRestored) {
             if chat.question == nil { continueDraft() }
-        }
-        .onChange(of: focus.isFocused) { _, active in
-            guard active, continues else { return }
-            continues = false
-            Task {
-                if focus.isFocused { continueDraft() }
-            }
         }
         #endif
         .talking(talk, in: chat)

@@ -50,7 +50,7 @@ private struct DosiScreen: View {
     @Environment(AppModel.self) private var model
     @Environment(\.theme) private var theme
     @Environment(\.scenePhase) private var scenePhase
-    @FocusState private var composing: Bool
+    @BoxFocus private var focus
     @Binding var openCanvas: String?
     @State private var shown = false
     @State private var finding = false
@@ -60,12 +60,12 @@ private struct DosiScreen: View {
 
     var body: some View {
         let canvas = model.dosiCanvas
-        DosiThread(listening: composing || model.dosiTalk.shown?.phase == .listening, finding: $finding)
+        DosiThread(listening: focus.isFocused || model.dosiTalk.shown?.phase == .listening, finding: $finding)
             .contentMargins(.horizontal, max(0, (width - 760) / 2), for: .scrollContent)
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
             .scrollDismissesKeyboard(.interactively)
             .safeAreaInset(edge: .bottom, spacing: 0) {
-                DosiComposer(focused: $composing).background(theme.colors.ground)
+                DosiComposer(focus: focus).background(theme.colors.ground)
             }
             .background(theme.colors.ground)
             .tabPage("Dosi", inline: true)
@@ -141,7 +141,7 @@ private struct DosiScreen: View {
                 if open != nil {
                     arrival = nil
                 } else if !model.dosi.draft.isEmpty {
-                    composing = true
+                    focus.take()
                 }
             }
     }

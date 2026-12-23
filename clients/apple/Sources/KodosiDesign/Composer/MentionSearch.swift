@@ -8,6 +8,7 @@ public struct MentionSearch {
         private(set) var caretRequest: (utf16: Int, token: Int)?
     #else
         var selection: TextSelection?
+        private var wanted: String.Index?
     #endif
     private var dismissed: String?
     private var highlighted = 0
@@ -70,13 +71,23 @@ public struct MentionSearch {
             caretRequest = (place, (caretRequest?.token ?? 0) + 1)
         #else
             selection = TextSelection(insertionPoint: index)
+            wanted = index
         #endif
     }
+
+    #if !os(macOS)
+        /// The system reports a caret behind the first letter when a box gets the keyboard and no finger tapped a place.
+        mutating func focusChanged(asked: Bool, in text: String) {
+            if asked { moveCaret(to: wanted.flatMap { Self.safeIndex($0, in: text) } ?? text.endIndex, in: text) }
+            wanted = nil
+        }
+    #endif
 
     /// The message went out.
     public mutating func reset() {
         #if !os(macOS)
             selection = nil
+            wanted = nil
         #endif
         dismissed = nil
         highlighted = 0

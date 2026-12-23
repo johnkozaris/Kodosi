@@ -6,7 +6,7 @@ struct DosiComposer: View {
     @Environment(AppModel.self) private var model
     @Environment(\.theme) private var theme
     @Environment(\.horizontalSizeClass) private var width
-    var focused: FocusState<Bool>.Binding
+    let focus: MessageFocus
     @State private var sent = 0
 
     private var stops: Bool {
@@ -76,7 +76,7 @@ struct DosiComposer: View {
         .animation(theme.motion.spring, value: dosi.queued.map(\.id))
         .animation(theme.motion.snappy, value: canSend)
         .animation(theme.motion.snappy, value: talks)
-        .animation(theme.motion.hover, value: focused.wrappedValue)
+        .animation(theme.motion.hover, value: focus.isFocused)
         .animation(theme.motion.fade, value: connected)
         .animation(theme.motion.fade, value: computer == nil)
         .animation(theme.motion.snappy, value: chooses)
@@ -90,9 +90,9 @@ struct DosiComposer: View {
     private func field(connected: Bool, computer: DosiComputer?) -> some View {
         @Bindable var dosi = model.dosi
         return HStack(alignment: .bottom, spacing: 4) {
-            DosiFace(mood: dosi.mood(listening: focused.wrappedValue), size: 24)
+            DosiFace(mood: dosi.mood(listening: focus.isFocused), size: 24)
                 .frame(width: 34, height: 34)
-            DosiInput(String(localized: "Ask Dosi"), text: $dosi.draft, focus: MessageFocus(focused), enabled: connected, submit: send)
+            DosiInput(String(localized: "Ask Dosi"), text: $dosi.draft, focus: focus, enabled: connected, submit: send)
             ChatAttachKey(dosi.attachments, enabled: connected && !dosi.sending, identifier: "dosi.attach")
                 .id(ObjectIdentifier(dosi.attachments))
             if model.dosiTalk.available, computer != nil, !model.talkingToWindow {
@@ -112,14 +112,14 @@ struct DosiComposer: View {
                     .transition(AnyTransition.pop)
             }
         }
-        .composerField(focused: focused.wrappedValue)
+        .composerField(focused: focus.isFocused)
     }
 
     private func send() {
         guard canSend else { return }
         model.sendToDosi { sent += 1 }
         if width == .compact {
-            focused.wrappedValue = false
+            focus.leave()
         }
     }
 }

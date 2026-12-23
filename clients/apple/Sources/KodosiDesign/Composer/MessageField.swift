@@ -12,10 +12,8 @@ public struct MessageFocus {
         }
     #else
         let focused: FocusState<Bool>.Binding
-
-        public init(_ focused: FocusState<Bool>.Binding) {
-            self.focused = focused
-        }
+        /// Kodosi gives the box the keyboard, so no finger says where the caret goes.
+        let asked: Binding<Bool>
     #endif
 
     public var isFocused: Bool {
@@ -34,6 +32,7 @@ public struct MessageFocus {
         #if os(macOS)
             request.wrappedValue.request(take)
         #else
+            asked.wrappedValue = take && !isFocused
             focused.wrappedValue = take
         #endif
     }
@@ -51,9 +50,10 @@ public struct BoxFocus: DynamicProperty {
         }
     #else
         @FocusState private var focused: Bool
+        @State private var asked = false
 
         public var wrappedValue: MessageFocus {
-            MessageFocus($focused)
+            MessageFocus(focused: $focused, asked: $asked)
         }
     #endif
 
@@ -138,6 +138,10 @@ public struct MessageField: View {
                 .onKeyPress(.downArrow) { move(by: 1) ? .handled : .ignored }
                 .onKeyPress(.escape) { escape() ? .handled : .ignored }
                 .accessibilityIdentifier(identifier)
+                .onChange(of: focus.isFocused) { _, active in
+                    mentions.focusChanged(asked: active && focus.asked.wrappedValue, in: text)
+                    focus.asked.wrappedValue = false
+                }
         #endif
     }
 
