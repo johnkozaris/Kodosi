@@ -1,8 +1,12 @@
-use super::{
-    super::channel::tests::{Pipe, pair, stand_in_snapshot},
-    *,
+use super::*;
+use crate::{
+    identity::keys::DeviceKeys,
+    network::{
+        terminal_connections::channel::tests::{Pipe, pair, stand_in_snapshot},
+        wire::FILE_PART,
+    },
+    terminal::Checkpoint,
 };
-use crate::{identity::keys::DeviceKeys, terminal::Checkpoint};
 
 struct View {
     host: Channel<Pipe>,
@@ -28,7 +32,7 @@ async fn view_of(terminal: bool, room: usize) -> View {
             channel,
             requests,
             updates_tx,
-            Finder::relay(),
+            Finder::idle(),
             (
                 watch::channel(false).1,
                 watch::channel(Path::Relay).1,

@@ -221,6 +221,21 @@ pub(crate) enum Payload {
     },
 }
 
+impl Payload {
+    /// How the server files it.
+    pub(crate) const fn kind(&self) -> &'static str {
+        match self {
+            Self::Message { .. } | Self::DeletedMessage { .. } | Self::Dosi { .. } => "message",
+            Self::Task { .. }
+            | Self::DosiInstructions { .. }
+            | Self::DosiMemory { .. }
+            | Self::Speech { .. }
+            | Self::Note { .. } => "task",
+            Self::Repository { .. } => "repository",
+        }
+    }
+}
+
 impl Action {
     pub(crate) fn validate(&self) -> crate::Result<()> {
         let text = |value: &str, maximum: usize| {

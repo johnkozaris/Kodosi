@@ -5,13 +5,22 @@ use super::*;
 use crate::network::fake_backend::{listed, publication};
 use crate::{
     identity::friends::{Friend, FriendList, Head, SignedFriendList},
-    network::fake_backend::{Script, admits, client, serve},
+    network::{
+        Answered,
+        fake_backend::{Script, admits, client, serve},
+    },
 };
 
 const REQUEST: &str = "11111111-1111-4111-8111-111111111111";
 
-fn request() -> Value {
-    json!({ "requestId": REQUEST })
+impl BackendClient {
+    /// Does a command as an app sends it.
+    async fn command(&self, kind: &str, mut fields: Value) -> Result<BackendReply> {
+        fields["type"] = json!(kind);
+        fields["requestId"] = json!(REQUEST);
+        self.execute(&serde_json::from_value(fields).unwrap(), None)
+            .await
+    }
 }
 
 pub(super) fn fixture() -> (tempfile::TempDir, BackendClient) {
@@ -22,10 +31,10 @@ pub(super) fn fixture() -> (tempfile::TempDir, BackendClient) {
 async fn queued_command_never_becomes_a_new_account_request() {
     let (_root, network) = fixture();
     let guard = network.inner.operations.write().await;
-    let operation = network.execute("friends.refresh", request());
+    let operation = network.command("friends.refresh", json!({}));
     tokio::pin!(operation);
     assert!(futures_util::poll!(&mut operation).is_pending());
-    network.inner.generation.fetch_add(1, Ordering::AcqRel);
+    network.logout().await.unwrap();
     drop(guard);
     assert!(matches!(operation.await, Err(Error::Stale)));
 }
@@ -36,11 +45,11 @@ async fn a_sign_in_without_a_network_keeps_the_saved_sign_in() {
     let saved = r#"{"access_token":"access","refresh_token":"refresh","expires_at":0}"#;
     network.inner.secrets.store("tokens", saved).unwrap();
     let error = network
-        .execute("auth.login.start", request())
+        .command("auth.login.start", json!({}))
         .await
         .unwrap_err();
     assert!(error.unanswered(), "{error}");
-    assert!(network.inner.restore_pending.load(Ordering::Acquire));
+    assert!(network.restoring_event().is_some());
     assert_eq!(
         network
             .inner
@@ -78,7 +87,7 @@ async fn quit_retains_saved_signin_but_logout_removes_it() {
         .secrets
         .store("tokens", "saved-token")
         .unwrap();
-    network.execute("auth.logout", request()).await.unwrap();
+    network.command("auth.logout", json!({})).await.unwrap();
     assert!(network.inner.secrets.load("tokens").unwrap().is_none());
 }
 
@@ -89,19 +98,14 @@ async fn logout_cancels_credentials_without_deleting_device_identity() {
     let keys = DeviceKeys::load_or_create(&network.inner.secrets, &user).unwrap();
     let credentials = network.sign_in_as(&user, keys);
     let device = credentials.keys.device_id.clone();
-    network.execute("auth.logout", request()).await.unwrap();
-    assert!(credentials.cancel.is_cancelled());
-    assert!(network.check_credentials(&credentials).is_err());
-    let late = Tokens {
-        access_token: "unused".into(),
-        refresh_token: None,
-        expires_at: u64::MAX,
-    };
+    network.command("auth.logout", json!({})).await.unwrap();
+    assert!(matches!(credentials.check(), Err(Error::Stale)));
+    let late = Zeroizing::new("late".to_owned());
     assert!(matches!(
-        network.keep_renewed(&credentials, late).await,
+        network.update_credentials(&credentials.account, |current| current.token = late),
         Err(Error::Stale)
     ));
-    assert!(network.inner.state.lock().await.tokens.is_none());
+    assert!(network.person().is_none());
     let restored = DeviceKeys::load_or_create(&network.inner.secrets, &user).unwrap();
     assert_eq!(restored.device_id, device);
 }
@@ -116,7 +120,7 @@ async fn explicit_pending_device_removal_survives_restart_without_clearing_pins(
     assert!(
         restored
             .inner
-            .state
+            .kept
             .lock()
             .await
             .blocked_devices
@@ -135,12 +139,8 @@ async fn missing_publication_discards_pending_grants_before_reconciliation() {
     let publication = Arc::new(publication);
     let id = publication.sharing.read().await.local.session_id;
     *publication.pending_revocations.lock().await = true;
-    network
-        .inner
-        .publications
-        .lock()
-        .await
-        .insert(id, Arc::clone(&publication));
+    let kept = Arc::clone(&publication);
+    network.account().state().publications.insert(id, kept);
     publication.clear_sharing().await;
     network.reconcile_shares().await.unwrap();
     let info = &publication.sharing.read().await.local;
@@ -246,9 +246,9 @@ async fn approved_at(
     (root, network, credentials, bundle)
 }
 
-fn received(events: &mut broadcast::Receiver<BackendEvent>) -> Vec<NetworkEvent> {
+fn received(events: &mut broadcast::Receiver<BackendEvent>) -> Vec<Value> {
     std::iter::from_fn(|| events.try_recv().ok())
-        .map(|event| event.event)
+        .map(|event| event.event.told())
         .collect()
 }
 
@@ -287,11 +287,13 @@ async fn an_offer_approves_the_device_that_scanned_its_code_after_it_showed_its_
     let (_root, network, _, bundle) = approved_at(&server.address).await;
     let user = bundle.user_id.clone();
     let offered = network
-        .execute("devices.link.offer", request())
+        .command("devices.link.offer", json!({}))
         .await
         .unwrap();
-    let link = offered.events[0]["text"].as_str().unwrap().to_owned();
-    assert_eq!(offered.events[0]["qr"], json!(qr_code::rows(&link)));
+    let Answered::With(Reply::DeviceOffer { text: link, qr }) = offered.answer else {
+        panic!("no code to show");
+    };
+    assert_eq!(qr, qr_code::rows(&link));
     let secret = scanned_link(&link).unwrap().secret;
 
     let (phone, laptop) = (
@@ -322,18 +324,18 @@ async fn an_offer_approves_the_device_that_scanned_its_code_after_it_showed_its_
         (200, json!([other])),
     ]);
     let mut events = network.events();
-    let offer = || async { network.inner.state.lock().await.offer.clone() };
+    let offer = || network.account().state().offer.clone();
 
-    network.poll_offer(&offer().await.unwrap()).await.unwrap();
-    network.poll_offer(&offer().await.unwrap()).await.unwrap();
+    network.poll_offer(&offer().unwrap()).await.unwrap();
+    network.poll_offer(&offer().unwrap()).await.unwrap();
     assert!(
         received(&mut events)
             .iter()
             .all(|event| event["type"] != "devices.link.offerResolved")
     );
 
-    network.poll_offer(&offer().await.unwrap()).await.unwrap();
-    assert!(offer().await.is_none());
+    network.poll_offer(&offer().unwrap()).await.unwrap();
+    assert!(offer().is_none());
     let after = received(&mut events);
     let resolved = after
         .iter()
@@ -380,18 +382,11 @@ async fn a_new_recovery_key_reaches_the_person_also_when_reading_the_devices_aft
     ]);
 
     let reply = network
-        .execute("devices.recovery.create", request())
+        .command("devices.recovery.create", json!({}))
         .await
         .unwrap();
 
-    assert!(
-        reply
-            .events
-            .iter()
-            .any(|event| event["type"] == "devices.result"
-                && event["operation"] == "devices.recovery.create"
-                && event["key"].as_str().is_some_and(|key| !key.is_empty()))
-    );
+    assert!(matches!(reply.answer, Answered::With(Reply::RecoveryKey { key }) if !key.is_empty()));
     assert_eq!(server.asked().len(), 3);
 }
 
@@ -427,7 +422,7 @@ async fn friends_kept_at(
     let (second, _) = list.sign(&head, device, key).unwrap();
     network
         .inner
-        .state
+        .kept
         .lock()
         .await
         .friend_lists
@@ -444,14 +439,14 @@ async fn a_phone_gives_its_push_token_and_takes_it_back_before_it_signs_out() {
     let (_root, network, _user) = signed_in_at(&server.address).await;
     let token = "0f".repeat(32);
     network
-        .execute(
+        .command(
             "push.register",
-            json!({"requestId": REQUEST, "platform": "apns", "token": token, "environment": "production"}),
+            json!({"platform": "apns", "token": token, "environment": "production"}),
         )
         .await
         .unwrap();
-    network.execute("push.unregister", request()).await.unwrap();
-    network.execute("auth.logout", request()).await.unwrap();
+    network.command("push.unregister", json!({})).await.unwrap();
+    network.command("auth.logout", json!({})).await.unwrap();
     let requests = server.asked();
     let registered = requests[0].strip_prefix("PUT /api/me/push-token ").unwrap();
     assert_eq!(
@@ -496,9 +491,9 @@ async fn a_device_refuses_a_friend_list_that_does_not_continue_its_own_or_that_a
             Err(Error::Trust(_))
         ));
         assert!(!server.asked().iter().any(|line| line.starts_with("PUT")));
-        let state = network.inner.state.lock().await;
+        let on_disk = network.inner.kept.lock().await;
         assert_eq!(
-            state.friend_lists.signed(&credentials.user_id).as_ref(),
+            on_disk.friend_lists.signed(&credentials.user_id).as_ref(),
             Some(&kept)
         );
     }
@@ -514,7 +509,7 @@ async fn an_app_below_the_server_range_asks_once_for_an_update() {
     let mut events = network.events();
     for _ in 0..2 {
         assert!(matches!(
-            network.execute("friends.refresh", request()).await,
+            network.command("friends.refresh", json!({})).await,
             Err(Error::UpdateRequired)
         ));
     }
@@ -544,22 +539,22 @@ async fn a_deletion_confirmed_in_the_browser_ends_the_account_on_this_computer()
     let (_root, network, user) = signed_in_at(&server.address).await;
     let mut events = network.events();
     let reply = network
-        .execute("auth.deleteAccount", request())
+        .command("auth.deleteAccount", json!({}))
         .await
         .unwrap();
     assert_eq!(
-        reply.events,
-        vec![json!({"type":"auth.deletion_pending","requestId":REQUEST,"confirmationUri":page})]
+        reply.events[0].told(),
+        json!({"type":"auth.deletion_pending","requestId":REQUEST,"confirmationUri":page})
     );
-    assert!(reply.answered_later);
+    assert!(matches!(reply.answer, Answered::Later));
     assert!(device_key_kept(&network, &user).await);
     let (ended, answer) = tokio::time::timeout(Duration::from_secs(15), async {
         let mut ended = None;
         loop {
-            let event = events.recv().await.unwrap().event;
+            let event = events.recv().await.unwrap().event.told();
             match event["type"].as_str() {
                 Some("auth.required") => ended = Some(event),
-                Some("auth.result") => return (ended, event),
+                Some("command.done") => return (ended, event),
                 _ => {}
             }
         }
@@ -572,7 +567,7 @@ async fn a_deletion_confirmed_in_the_browser_ends_the_account_on_this_computer()
     );
     assert_eq!(
         answer,
-        json!({"type":"auth.result","requestId":REQUEST,"operation":"auth.deleteAccount"})
+        json!({"type":"command.done","requestId":REQUEST,"operation":"auth.deleteAccount"})
     );
     assert!(!device_key_kept(&network, &user).await);
     assert!(network.identity().is_none());
@@ -588,7 +583,7 @@ async fn a_deletion_page_outside_the_sign_in_service_is_refused() {
     server.answers([(200, json!({"id": "account", "deletionUri": elsewhere}))]);
     let (_root, network, user) = signed_in_at(&server.address).await;
     let error = network
-        .execute("auth.deleteAccount", request())
+        .command("auth.deleteAccount", json!({}))
         .await
         .unwrap_err();
     assert!(matches!(error, Error::Invalid { .. }), "{error}");
@@ -600,16 +595,13 @@ async fn a_deletion_page_outside_the_sign_in_service_is_refused() {
 async fn cancel_during_discovery_cannot_leave_a_new_login_running() {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let (_root, network) = client(&format!("http://{}", listener.local_addr().unwrap()));
-    let start = network.execute(
-        "auth.login.start",
-        json!({"requestId":REQUEST,"browser":"app"}),
-    );
+    let start = network.command("auth.login.start", json!({"browser":"app"}));
     tokio::pin!(start);
     let (_socket, _) = tokio::select! {
         result = &mut start => panic!("unexpected discovery result: {result:?}"),
         accepted = listener.accept() => accepted.unwrap(),
     };
-    let cancel = network.execute("auth.login.cancel", request());
+    let cancel = network.command("auth.login.cancel", json!({}));
     tokio::pin!(cancel);
     assert!(futures_util::poll!(&mut cancel).is_pending());
     let std::task::Poll::Ready(Err(answer)) = futures_util::poll!(&mut start) else {
@@ -617,7 +609,7 @@ async fn cancel_during_discovery_cannot_leave_a_new_login_running() {
     };
     assert_eq!(answer.to_string(), "The sign-in was cancelled.");
     cancel.await.unwrap();
-    assert!(network.inner.signing_in.lock().unwrap().page.is_none());
+    assert!(network.signing_in().page.is_none());
 }
 
 #[tokio::test]
@@ -626,16 +618,16 @@ async fn cancel_during_redemption_drops_the_outstanding_request() {
     let cancel = CancellationToken::new();
     let mut events = network.events();
     let login = network.complete_login(
+        network.account(),
         std::future::pending(),
         cancel.clone(),
-        network.generation(),
         REQUEST.to_owned(),
     );
     tokio::pin!(login);
     assert!(futures_util::poll!(&mut login).is_pending());
     cancel.cancel();
     assert!(futures_util::poll!(&mut login).is_ready());
-    assert_eq!(events.try_recv().unwrap().event["type"], "auth.error");
+    assert_eq!(received(&mut events)[0]["type"], "command.error");
     assert!(network.identity().is_none());
 }
 
@@ -652,14 +644,13 @@ async fn an_app_sign_in_takes_only_the_answer_of_its_own_page() {
     server.answers([(200, discovery)]);
     let (_root, network) = client(address);
     let reply = network
-        .execute(
-            "auth.login.start",
-            json!({"type":"auth.login.start","requestId":REQUEST,"browser":"app"}),
-        )
+        .command("auth.login.start", json!({"browser":"app"}))
         .await
         .unwrap();
-    assert_eq!(reply.events[0]["type"], "auth.browser");
-    let page = reqwest::Url::parse(reply.events[0]["url"].as_str().unwrap()).unwrap();
+    let NetworkEvent::App(EventBody::AuthBrowser { url, .. }) = &reply.events[0] else {
+        panic!("no page to show");
+    };
+    let page = reqwest::Url::parse(url).unwrap();
     assert!(page.as_str().starts_with(&format!("{address}/auth?")));
     let value = |name: &str| {
         page.query_pairs()
@@ -669,19 +660,14 @@ async fn an_app_sign_in_takes_only_the_answer_of_its_own_page() {
             .into_owned()
     };
     assert_eq!(value("redirect_uri"), APP_REDIRECT);
-    let finish = |answer: String| {
-        network.execute(
-            "auth.login.finish",
-            json!({"type":"auth.login.finish","requestId":REQUEST,"url":answer}),
-        )
-    };
+    let finish = |answer: String| network.command("auth.login.finish", json!({ "url": answer }));
     assert!(
         finish(format!("{APP_REDIRECT}?state=other&code=c"))
             .await
             .is_err()
     );
     network
-        .execute("auth.login.cancel", request())
+        .command("auth.login.cancel", json!({}))
         .await
         .unwrap();
     let right = format!("{APP_REDIRECT}?state={}&code=c", value("state"));
@@ -704,12 +690,11 @@ async fn a_sign_in_that_the_owner_did_not_allow_ends_without_an_error_to_show() 
     let login = tokio::spawn({
         let network = network.clone();
         async move {
-            let generation = network.generation();
             network
                 .complete_login(
+                    network.account(),
                     std::future::ready(Ok(tokens)),
                     CancellationToken::new(),
-                    generation,
                     REQUEST.to_owned(),
                 )
                 .await;
@@ -727,13 +712,11 @@ async fn a_sign_in_that_the_owner_did_not_allow_ends_without_an_error_to_show() 
         ))))
         .unwrap();
     login.await.unwrap();
-    let NetworkEvent::App(mut answer) = events.recv().await.unwrap().event else {
-        panic!("the app got no answer");
-    };
+    let mut answer = events.recv().await.unwrap().event.told();
     crate::text::render(&mut answer, crate::text::Language::English);
     assert_eq!(
         answer,
-        json!({"type":"auth.error","requestId":REQUEST,"operation":"auth.login.start",
+        json!({"type":"command.error","requestId":REQUEST,"operation":"auth.login.start",
             "message":"You did not allow this in Kodosi.","cause":"declined"})
     );
     assert!(network.identity().is_none(), "the account never signed in");
@@ -765,8 +748,11 @@ async fn a_friend_list_that_cannot_be_read_lets_no_friend_request_out() {
         "carl".to_owned(),
         format!("kodosi:carl:{}", "ab".repeat(32)),
     ] {
-        let args = json!({"requestId":REQUEST,"username":username,"userId":carl});
-        assert!(network.execute("friends.befriend", args).await.is_err());
+        let befriend = Command::Befriend {
+            username,
+            request_id: REQUEST.to_owned(),
+        };
+        assert!(network.execute(&befriend, Some(&carl)).await.is_err());
     }
     assert_eq!(*sent.lock().unwrap(), Vec::<String>::new());
 }

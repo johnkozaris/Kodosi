@@ -41,12 +41,10 @@ async fn only_a_signed_device_of_this_person_can_call_this_computer() {
     let credentials = network.sign_in_as(&user, DeviceKeys::generate().unwrap());
     let laptop = Uuid::now_v7().to_string();
     let key = [1; 32];
-    network.keep_identity(
-        &credentials,
-        &user,
-        &devices(&user, &laptop, &key),
-        "tag".into(),
-    );
+    let trusted = devices(&user, &laptop, &key);
+    credentials
+        .account
+        .keep_identity(&user, &trusted, "tag".into());
 
     let friend = Uuid::now_v7().to_string();
     let refused = admit(&network, &credentials, (&friend, &laptop), &key)

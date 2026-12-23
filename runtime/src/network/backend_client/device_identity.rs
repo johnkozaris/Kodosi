@@ -54,7 +54,7 @@ impl BackendClient {
     /// What the server says about this account's devices. Nothing is checked yet except whose they are.
     pub(super) async fn own_bundle(&self, credentials: &Credentials) -> Result<IdentityBundle> {
         let bundle: IdentityBundle = credentials.person().get("api/me/identity").await?;
-        self.check_credentials(credentials)?;
+        credentials.check()?;
         if bundle.user_id != credentials.user_id {
             return Err(untrusted(
                 "The server sent the trusted devices of another account.",
@@ -94,15 +94,13 @@ impl BackendClient {
     }
 
     pub(super) async fn ensure_enrolled(&self) -> Result<()> {
+        let account = self.account();
         if self.settle_enrollment().await? {
             self.start_notifications().await?;
-        } else {
-            let notifications = self.inner.notifications.lock().await.take();
-            if let Some(cancel) = notifications {
-                cancel.cancel();
-            }
+        } else if let Some(notices) = account.state().notices.take() {
+            notices.cancel();
         }
-        self.inner.identity_settled.store(true, Ordering::Release);
+        account.state().settled = true;
         Ok(())
     }
 
@@ -140,7 +138,8 @@ impl BackendClient {
             }
             Err(error) => return Err(error),
         };
-        let (was_enrolled, enrolled) = self.update_credentials(&started, |current| {
+        let account = &started.account;
+        let (was_enrolled, enrolled) = self.update_credentials(account, |current| {
             let enrolled = verified
                 .as_ref()
                 .is_some_and(|verified| device_enrolled(verified, current));
@@ -149,12 +148,10 @@ impl BackendClient {
             (was_enrolled, enrolled)
         })?;
         if was_enrolled && !enrolled {
-            self.suspend_transports().await;
+            account.suspend_transports();
         } else if !was_enrolled && enrolled {
             #[cfg(feature = "host")]
-            for publication in self.inner.publications.lock().await.values() {
-                publication.refresh.notify_one();
-            }
+            account.review_access();
         }
         #[cfg(feature = "host")]
         self.name_owner(&started.user_id)?;
@@ -230,9 +227,8 @@ impl BackendClient {
             pins.forget(&credentials.user_id)?;
         }
         {
-            let mut state = self.inner.state.lock().await;
-            state.link = None;
-            state.offer = None;
+            let mut state = credentials.account.state();
+            (state.link, state.offer) = (None, None);
         }
         Ok((self.replace_local_keys(credentials).await?, true))
     }
@@ -291,11 +287,11 @@ impl BackendClient {
         credentials: &Credentials,
         user_id: &str,
     ) -> Result<VerifiedIdentity> {
-        self.check_credentials(credentials)?;
+        credentials.check()?;
         if user_id != credentials.user_id {
             return self.friend_identity(credentials, user_id).await;
         }
-        let kept = self.kept_identity(credentials, user_id);
+        let kept = credentials.account.kept_identity(user_id);
         let fresh: Option<(IdentityBundle, String)> = credentials
             .person()
             .changed(
@@ -303,10 +299,12 @@ impl BackendClient {
                 kept.as_ref().map(|kept| kept.tag.as_str()),
             )
             .await?;
-        self.check_credentials(credentials)?;
+        credentials.check()?;
         let verified = match (fresh, kept) {
             (None, Some(kept)) => {
-                self.keep_identity(credentials, user_id, &kept.identity, kept.tag);
+                credentials
+                    .account
+                    .keep_identity(user_id, &kept.identity, kept.tag);
                 kept.identity
             }
             (None, None) => return Err(invalid("The server sent no device identity.")),
@@ -328,7 +326,7 @@ impl BackendClient {
                     )));
                 }
                 let verified = self.verify_bundle(&bundle, None).await?;
-                self.keep_identity(credentials, user_id, &verified, tag);
+                credentials.account.keep_identity(user_id, &verified, tag);
                 verified
             }
         };
@@ -340,16 +338,11 @@ impl BackendClient {
         credentials: &Credentials,
         user_id: &str,
     ) -> Result<VerifiedIdentity> {
-        let kept = self
-            .kept_identity(credentials, user_id)
+        let kept = credentials
+            .account
+            .kept_identity(user_id)
             .filter(|kept| kept.checked.elapsed() < KEPT_IDENTITY);
-        let changed = self
-            .inner
-            .state
-            .lock()
-            .await
-            .changed_friends
-            .contains(user_id);
+        let changed = credentials.account.identity_changed(user_id);
         match kept {
             Some(kept) if !changed => self.without_blocked_devices(user_id, kept.identity).await,
             _ => self.fetch_identity_with(credentials, user_id).await,
@@ -394,70 +387,13 @@ impl BackendClient {
         Ok(key(current))
     }
 
-    pub(super) fn kept_identity(
-        &self,
-        credentials: &Credentials,
-        user_id: &str,
-    ) -> Option<KeptIdentity> {
-        let now = identity::now_ms();
-        self.inner
-            .identities
-            .lock()
-            .ok()?
-            .get(user_id)
-            .filter(|kept| {
-                kept.generation == credentials.generation
-                    && kept
-                        .identity
-                        .list
-                        .expires_at_ms
-                        .is_none_or(|expiry| now < expiry)
-                    && kept
-                        .identity
-                        .devices
-                        .values()
-                        .all(|certificate| certificate.is_valid_at(now))
-            })
-            .cloned()
-    }
-
-    pub(in crate::network) fn keep_identity(
-        &self,
-        credentials: &Credentials,
-        user_id: &str,
-        identity: &VerifiedIdentity,
-        tag: String,
-    ) {
-        if tag.is_empty() {
-            return;
-        }
-        if let Ok(mut kept) = self.inner.identities.lock() {
-            kept.retain(|_, kept| kept.generation == credentials.generation);
-            kept.insert(
-                user_id.to_owned(),
-                KeptIdentity {
-                    generation: credentials.generation,
-                    identity: identity.clone(),
-                    tag,
-                    checked: tokio::time::Instant::now(),
-                },
-            );
-        }
-    }
-
-    pub(super) fn forget_identity(&self, user_id: &str) {
-        if let Ok(mut kept) = self.inner.identities.lock() {
-            kept.remove(user_id);
-        }
-    }
-
     pub(super) async fn without_blocked_devices(
         &self,
         user_id: &str,
         mut verified: VerifiedIdentity,
     ) -> Result<VerifiedIdentity> {
-        let mut state = self.inner.state.lock().await;
-        let mut pending = state.blocked_devices.clone();
+        let mut kept = self.inner.kept.lock().await;
+        let mut pending = kept.blocked_devices.clone();
         pending.retain(|(user, device)| {
             user != user_id
                 || verified
@@ -466,32 +402,32 @@ impl BackendClient {
                     .iter()
                     .any(|entry| &entry.device_id == device)
         });
-        if pending != state.blocked_devices {
-            self.keep_blocked(&mut state, pending)?;
+        if pending != kept.blocked_devices {
+            self.keep_blocked(&mut kept, pending)?;
         }
         verified.devices.retain(|device, _| {
-            !state
+            !kept
                 .blocked_devices
                 .contains(&(user_id.to_owned(), device.clone()))
         });
-        drop(state);
+        drop(kept);
         Ok(verified)
     }
 
     pub(super) async fn block_device(&self, user_id: &str, device_id: &str) -> Result<()> {
-        let mut state = self.inner.state.lock().await;
-        let mut pending = state.blocked_devices.clone();
+        let mut kept = self.inner.kept.lock().await;
+        let mut pending = kept.blocked_devices.clone();
         if pending.len() >= 256 && !pending.contains(&(user_id.to_owned(), device_id.to_owned())) {
             return Err(Error::Busy);
         }
         pending.insert((user_id.to_owned(), device_id.to_owned()));
-        self.keep_blocked(&mut state, pending)
+        self.keep_blocked(&mut kept, pending)
     }
 
-    fn keep_blocked(&self, state: &mut State, pending: BTreeSet<(String, String)>) -> Result<()> {
+    fn keep_blocked(&self, kept: &mut Kept, pending: BTreeSet<(String, String)>) -> Result<()> {
         let file = self.inner.config.data_root.join(BLOCKED_DEVICES);
         kodosi_os::fs::write_private(&file, &serde_json::to_vec(&pending)?)?;
-        state.blocked_devices = pending;
+        kept.blocked_devices = pending;
         Ok(())
     }
 }
@@ -587,10 +523,44 @@ pub(super) fn device_enrolled(verified: &VerifiedIdentity, credentials: &Credent
 
 const KEPT_IDENTITY: Duration = Duration::from_mins(10);
 
+/// The devices of a person as this device last verified them, and the server's tag of that answer.
 #[derive(Clone)]
-pub(crate) struct KeptIdentity {
-    generation: u64,
+pub(super) struct KeptIdentity {
     pub(super) identity: VerifiedIdentity,
     pub(super) tag: String,
     checked: tokio::time::Instant,
+}
+
+impl Account {
+    pub(super) fn kept_identity(&self, user_id: &str) -> Option<KeptIdentity> {
+        let kept = self.state().identities.get(user_id).cloned()?;
+        let now = identity::now_ms();
+        let list_ends = kept.identity.list.expires_at_ms;
+        let mut devices = kept.identity.devices.values();
+        (list_ends.is_none_or(|end| now < end)
+            && devices.all(|certificate| certificate.is_valid_at(now)))
+        .then_some(kept)
+    }
+
+    pub(in crate::network) fn keep_identity(
+        &self,
+        user_id: &str,
+        identity: &VerifiedIdentity,
+        tag: String,
+    ) {
+        if tag.is_empty() {
+            return;
+        }
+        let kept = KeptIdentity {
+            identity: identity.clone(),
+            tag,
+            checked: tokio::time::Instant::now(),
+        };
+        self.state().identities.insert(user_id.to_owned(), kept);
+    }
+
+    /// A friend has another identity than the one that this person trusts.
+    pub(super) fn identity_changed(&self, user_id: &str) -> bool {
+        self.state().changed_friends.contains(user_id)
+    }
 }

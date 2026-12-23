@@ -2,7 +2,7 @@ use std::sync::atomic::AtomicBool;
 
 use super::*;
 #[cfg(feature = "host")]
-use crate::identity::keys::DeviceKeys;
+use crate::{identity::keys::DeviceKeys, network::wire::Frame};
 
 struct Relay {
     to_peer: mpsc::UnboundedSender<Result<Vec<u8>>>,
@@ -365,13 +365,13 @@ async fn two_finders_take_a_view_straight_and_its_channel_goes_on_over_the_lane(
     let (mut hosted, mut view) = (accepted.unwrap(), connected.unwrap());
     let pipe = Uuid::now_v7();
     let mut viewer_finder = Finder::viewer(
-        Some(Peers::on_loopback(viewing)),
+        Peers::on_loopback(viewing),
         viewer_paths.clone(),
         (host_keys.signing_public().to_vec(), pipe, true),
         Arc::new(Link::default()),
     );
     let mut host_finder = Finder::host(
-        Some(Peers::on_loopback(hosting)),
+        Peers::on_loopback(hosting),
         host_paths,
         (viewer_keys.signing_public().to_vec(), pipe, true),
     );
@@ -432,16 +432,16 @@ async fn the_devices_of_two_people_meet_only_through_the_relay_and_trade_no_addr
     let (mut hosted, mut view) = (accepted.unwrap(), connected.unwrap());
     let pipe = Uuid::now_v7();
     let (host_peers, viewer_peers) = (Peers::on_loopback(hosting), Peers::on_loopback(viewing));
-    granted(&host_peers, &viewer_peers, relay_for_tests().await, pipe);
+    let _places = granted(&host_peers, &viewer_peers, relay_for_tests().await, pipe);
     let host_address = listening(&host_peers).await;
     let mut viewer_finder = Finder::viewer(
-        Some(viewer_peers),
+        viewer_peers,
         viewer_paths.clone(),
         (host_keys.signing_public().to_vec(), pipe, false),
         Arc::new(Link::default()),
     );
     let mut host_finder = Finder::host(
-        Some(host_peers),
+        host_peers,
         host_paths,
         (viewer_keys.signing_public().to_vec(), pipe, false),
     );

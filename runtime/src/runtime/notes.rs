@@ -7,6 +7,7 @@ use super::{Runtime, entry::reachable};
 use crate::{
     EventBody,
     canvas::{CanvasAnswer, CanvasItem, CanvasKind, CanvasRequest},
+    network::SavedSignIn,
 };
 
 const MOST_CHOICES: usize = 24;
@@ -47,16 +48,11 @@ impl Runtime {
             Some((_, false)) => Reach::Approval,
             Some(_) if self.online => Reach::Synced,
             Some(_) => Reach::Offline,
-            None => self
-                .network
-                .restoring_event()
-                .map_or(Reach::SignIn, |restoring| {
-                    if restoring["reason"].is_string() {
-                        Reach::Offline
-                    } else {
-                        Reach::Synced
-                    }
-                }),
+            None => match self.network.saved_sign_in() {
+                SavedSignIn::Settled => Reach::SignIn,
+                SavedSignIn::Waits(None) => Reach::Synced,
+                SavedSignIn::Waits(Some(_)) => Reach::Offline,
+            },
         };
         (signed.map(|(user, _)| user), reach)
     }

@@ -179,10 +179,13 @@ impl Runtime {
         });
     }
 
-    pub(super) fn finish(&mut self, command: &Command) {
+    pub(super) fn finish(&mut self, command: &Command, reply: Option<Reply>) {
         self.lane.ended(command.request_id());
         if self.answers.contains_key(command.request_id()) {
-            self.result(command);
+            match reply {
+                Some(reply) => self.reply(command, reply),
+                None => self.result(command),
+            }
         }
     }
 

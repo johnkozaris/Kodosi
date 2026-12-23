@@ -41,16 +41,11 @@ fn note_item(project: Uuid, unit: &str) -> Result<Uuid> {
 }
 
 impl ProjectCache {
-    fn note_units(
-        &self,
-        credentials: &Credentials,
-        project: Uuid,
-        items: &[Item],
-    ) -> Result<Vec<NoteUnit>> {
-        let cached = self.alone(credentials, project, Hidden::Notes)?;
+    fn note_units(&self, project: Uuid, items: &[Item]) -> Result<Vec<NoteUnit>> {
+        let cached = self.alone(project, Hidden::Notes)?;
         let mut units = Vec::new();
         for item in items {
-            if item.user_id != credentials.user_id || item.kind != "task" {
+            if item.user_id != self.user || item.kind != "task" {
                 continue;
             }
             if let Some(Payload::Note { unit, data }) =
@@ -94,11 +89,7 @@ impl BackendClient {
         project: Uuid,
         after: u64,
     ) -> Result<NotesPage> {
-        self.inner
-            .projects
-            .lock()
-            .await
-            .writing_key(credentials, project)?;
+        credentials.projects().await?.writing_key(project)?;
         let page = self
             .read_page(
                 credentials,
@@ -115,12 +106,8 @@ impl BackendClient {
                 lost: true,
             });
         }
-        let units =
-            self.inner
-                .projects
-                .lock()
-                .await
-                .note_units(credentials, project, &page.items)?;
+        let cache = credentials.projects().await?;
+        let units = cache.note_units(project, &page.items)?;
         Ok(NotesPage {
             project,
             sequence: page.read_through(after)?,
@@ -151,7 +138,7 @@ impl BackendClient {
         };
         let item = note_item(project, unit)?;
         match self
-            .project_write(&credentials, project, item, "task", expected, &payload)
+            .project_write(&credentials, project, item, expected, &payload)
             .await
         {
             Ok(sequence) => Ok(NoteWrite::Taken(sequence)),

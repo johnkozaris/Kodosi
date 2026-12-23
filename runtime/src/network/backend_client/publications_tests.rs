@@ -76,25 +76,18 @@ async fn hosted(
     let id = sharing.local.session_id;
     drop(sharing);
     server.lock().unwrap().sessions.insert(id.to_string(), row);
-    network
-        .inner
-        .publications
-        .lock()
-        .await
-        .insert(id, Arc::clone(&publication));
+    let kept = Arc::clone(&publication);
+    credentials.account.state().publications.insert(id, kept);
     publication
 }
 
-async fn change(publication: &Publication, fields: Value) -> Value {
+async fn change(publication: &Publication, kind: &str, mut fields: Value) -> Command {
     let info = &publication.sharing.read().await.local;
-    let mut args = json!({
-        "requestId":Uuid::now_v7(),"sessionId":info.session_id,
-        "expectedRuntimeIncarnationId":info.incarnation_id
-    });
-    args.as_object_mut()
-        .unwrap()
-        .extend(fields.as_object().unwrap().clone());
-    args
+    fields["type"] = json!(kind);
+    fields["requestId"] = json!(Uuid::now_v7());
+    fields["sessionId"] = json!(info.session_id);
+    fields["expectedRuntimeIncarnationId"] = json!(info.incarnation_id);
+    serde_json::from_value(fields).unwrap()
 }
 
 #[tokio::test]
@@ -103,16 +96,26 @@ async fn a_removal_that_the_server_did_not_hear_shows_at_once_and_can_be_repeate
     let session = hosted(&network, &server, (None, &["ben"]), &["ben"]).await;
     server.lock().unwrap().silent = true;
     let mut events = network.events();
-    let remove = change(&session, json!({"userIds":[],"expectedUserIds":["ben"]})).await;
-    assert!(network.execute("session.share", remove).await.is_err());
+    let remove = change(
+        &session,
+        "session.share",
+        json!({"userIds":[],"expectedUserIds":["ben"]}),
+    )
+    .await;
+    assert!(network.execute(&remove, None).await.is_err());
     let NetworkEvent::Sharing(told) = events.try_recv().unwrap().event else {
         panic!("the runtime did not hear whom the session is shared with");
     };
     assert!(told.shared_with.is_empty());
 
     server.lock().unwrap().silent = false;
-    let again = change(&session, json!({"userIds":[],"expectedUserIds":[]})).await;
-    network.execute("session.share", again).await.unwrap();
+    let again = change(
+        &session,
+        "session.share",
+        json!({"userIds":[],"expectedUserIds":[]}),
+    )
+    .await;
+    network.execute(&again, None).await.unwrap();
     assert!(!*session.pending_revocations.lock().await);
     let server = server.lock().unwrap();
     assert_eq!(
@@ -129,7 +132,7 @@ async fn a_session_that_the_server_refuses_does_not_hold_back_the_removals_of_th
     for publication in [&first, &second] {
         *publication.pending_revocations.lock().await = true;
     }
-    let refused = network.publications().await[0]
+    let refused = network.account().publications()[0]
         .sharing
         .read()
         .await
@@ -155,19 +158,13 @@ async fn a_computer_that_did_not_take_a_project_still_moves_its_session() {
     let claimed = Uuid::now_v7();
     let session = hosted(&network, &server, (Some(claimed), &["ben"]), &[]).await;
     let leave = |expected: Option<Uuid>| json!({"projectId":null,"expectedProjectId":expected,"expectedUserIds":[]});
-    let shown_elsewhere = change(&session, leave(Some(claimed))).await;
+    let shown_elsewhere = change(&session, "session.attachProject", leave(Some(claimed))).await;
     assert!(
-        network
-            .execute("session.attachProject", shown_elsewhere)
-            .await
-            .is_err(),
+        network.execute(&shown_elsewhere, None).await.is_err(),
         "this computer shows the session in no project"
     );
-    let shown_here = change(&session, leave(None)).await;
-    network
-        .execute("session.attachProject", shown_here)
-        .await
-        .unwrap();
+    let shown_here = change(&session, "session.attachProject", leave(None)).await;
+    network.execute(&shown_here, None).await.unwrap();
     let server = server.lock().unwrap();
     assert_eq!(
         server.sessions.values().next().unwrap()["projectId"],
