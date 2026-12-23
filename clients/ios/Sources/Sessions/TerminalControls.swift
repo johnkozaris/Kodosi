@@ -3,7 +3,7 @@ import KodosiDesign
 import KodosiTerminalSessions
 import SwiftUI
 
-struct TerminalInputActions {
+private struct TerminalInputActions {
     let type: () -> Void
     let compose: () -> Void
     let hide: () -> Void
@@ -16,9 +16,26 @@ struct TerminalControls: View {
     let input: TerminalInput
     let compact: Bool
     var composing: FocusState<Bool>.Binding
-    let actions: TerminalInputActions
-    let goOn: () -> Void
-    let menu: SessionMenu?
+
+    /// The bar over the session has its menu, as long as it shows.
+    private var menu: SessionMenu? {
+        input.showsHeader(compact: compact) ? nil : SessionMenu(controller: controller, session: session, capped: true)
+    }
+
+    private var actions: TerminalInputActions {
+        TerminalInputActions(
+            type: {
+                controller.keyboard.type()
+                composing.wrappedValue = false
+            },
+            compose: { controller.keyboard.compose() },
+            hide: {
+                controller.keyboard.hide()
+                composing.wrappedValue = false
+                UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+            },
+        )
+    }
 
     private var note: String? {
         controller.inputNote ?? controller.live?.inputError
@@ -40,7 +57,7 @@ struct TerminalControls: View {
         let margin: CGFloat = compact ? 8 : 12
         TerminalControlsColumn(shown: parts, spacing: 8) {
             if parts.contains(.ask) {
-                TerminalAsk(session: session, answers: controller.canType, press: controller.press, goOn: goOn)
+                TerminalAsk(session: session, answers: controller.canType, press: controller.press, goOn: controller.goOn)
                     .padding(.horizontal, margin)
                     .layoutValue(key: TerminalControlPart.self, value: .ask)
                     .transition(.move(edge: .bottom).combined(with: .opacity))

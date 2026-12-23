@@ -30,20 +30,6 @@ extension AppModel {
         dosi.canvas(on: dosiComputer?.device)
     }
 
-    func view(dosiCanvas id: String?, insteadOf old: String?) {
-        if let old {
-            visits.watch(old, false)
-            sessions.disconnect(old)
-        }
-        guard let id else { return }
-        visits.watch(id, true)
-        let epoch = accountEpoch
-        Task {
-            guard inFront, accountEpoch == epoch, visits.watchingSessionId == id else { return }
-            try? await sessions.open(id)
-        }
-    }
-
     func dosiAway(_ computer: DosiComputer) -> Bool {
         !account.onlineHosts.contains(computer.device)
     }
@@ -55,7 +41,7 @@ extension AppModel {
 
     func dosiTakesFiles(on computer: DosiComputer) -> Bool {
         guard let canvas = dosi.canvas(on: computer.device) else { return false }
-        return canvas.isOwner && canvas.isConnected && visits.watchingSessionId == canvas.id
+        return canvas.isOwner && canvas.isConnected && viewedDosiCanvas == canvas.id
     }
 
     func talkWithDosi() {

@@ -17,7 +17,6 @@ final class AppDependencies: AppCore {
     let dosiDictation: ChatTalk
     let listener: CallListener
     @ObservationIgnored var projectWorkspaces: [String: ProjectWorkspace] = [:]
-    @ObservationIgnored var dosiCanvasViewed: String?
     var systemDark = false
     var themePreference = ThemePreference.defaultValue
     @ObservationIgnored var reportedLook: TerminalLook?
@@ -25,22 +24,11 @@ final class AppDependencies: AppCore {
     @ObservationIgnored var defaultsWatch: any NSObjectProtocol?
     var restoreAsked = false
     var hostForeground = false
-    var isFront: () -> Bool = { NSApp?.isActive == true }
-    var windowShown: () -> Bool = { AppWindow.main.window?.occlusionState.contains(.visible) == true }
-    var notesFront = false {
-        didSet {
-            guard notesFront != oldValue else { return }
-            reportScreen()
-        }
-    }
-
-    var question: AppWindow?
+    let windows = AppWindows()
     var dosiTouches: [String: DosiTouch] = [:]
     var dosiTouched: Set<String> = []
     var signInPresented = false
     var openExternalURL: (URL) -> Void = { ExternalOpen.open($0) }
-    var bringToFront: () -> Void = { AppWindow.main.bringToFront() }
-    var askAttention: () -> Void = { _ = NSApp.requestUserAttention(.informationalRequest) }
     let updater: AppUpdater
     var restartStops = 0
     var commandLink: String?
@@ -49,9 +37,6 @@ final class AppDependencies: AppCore {
     }
 
     @ObservationIgnored var notified: (session: String, until: ContinuousClock.Instant)?
-    @ObservationIgnored var openMainWindow: () -> Void = {}
-    @ObservationIgnored var showNotesWindow: () -> Void = {}
-    @ObservationIgnored var closeNotesWindow: () -> Void = {}
 
     @ObservationIgnored private(set) lazy var dosiPlace = DosiPlace(
         dosi: dosi,
@@ -140,12 +125,28 @@ final class AppDependencies: AppCore {
         }
     }
 
-    override var inFront: Bool { isFront() && !notesFront }
+    override var inFront: Bool { windows.inFront }
 
     override var screen: ScreenReport {
-        let shown = windowShown()
+        let shown = windows.mainShown
         return ScreenReport(sessionIds: shownSessionIds, dosi: showsDosi, project: shown ? projects.reading : nil,
                             watching: inFront, onScreen: shown)
+    }
+
+    override var viewedDosiCanvas: String? {
+        guard showsDosi, let shown = dosiCanvas, shown.kind == .remote, shown.canOpen else { return nil }
+        return shown.id
+    }
+
+    override func followed() -> [Follower] {
+        super.followed() + [
+            Follower { [weak self] in self?.windows.active } act: { [weak self] active in
+                self?.presence.update()
+                if active == true { self?.lookAgain() }
+            },
+            Follower { [weak self] in self?.frontCanvas } act: { [weak self] in self?.follow($0) },
+            Follower { [weak self] in self?.dosiCanvasSight } act: { [weak self] in self?.follow(dosi: $0) },
+        ]
     }
 
     override func start() {
@@ -219,7 +220,6 @@ final class AppDependencies: AppCore {
         dosiTouches.removeAll()
         dosiTouched.removeAll()
         super.resetStores(userId: userId)
-        dosiCanvasViewed = nil
     }
 
     override func shutdown(completion: @escaping @MainActor () -> Void = {}) {
@@ -248,8 +248,6 @@ final class AppDependencies: AppCore {
         presence.connected(awaySeconds: TimeInterval(awaySeconds))
         reportedLook = nil
         reportLook()
-        dosiCanvasViewed = nil
-        viewDosiCanvas()
     }
 
     override func signInChanged(from before: AccountState) {
@@ -258,7 +256,7 @@ final class AppDependencies: AppCore {
         if state.isUntrusted, before.isUnderWay, !before.isUntrusted { signInPresented = true }
         if signInPresented, state.page != before.page, let page = account.signInPage { openExternalURL(page) }
         if state.deletion?.page != before.deletion?.page, let page = account.deletionPage { openExternalURL(page) }
-        if before.step == .browser, state.step == .finishing { bringToFront() }
+        if before.step == .browser, state.step == .finishing { windows.bringToFront() }
         if state.deviceId != nil {
             leaveWhatNeedsAccount()
             consumeDeepLink()
@@ -314,7 +312,6 @@ final class AppDependencies: AppCore {
         if let projectId, stage.staged.contains(id) {
             projectWorkspace(projectId).selectedTerminal = id
         }
-        reportScreen()
     }
 
     var stageFullMessage: String {

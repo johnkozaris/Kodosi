@@ -54,7 +54,7 @@ struct NotesWindowView: View {
                 }
             }
             .frame(maxHeight: .infinity, alignment: .top)
-            if deps.question == .notes {
+            if deps.windows.question == .notes {
                 theme.dim
                     .accessibilityHidden(true)
                     .transition(.opacity)
@@ -64,7 +64,7 @@ struct NotesWindowView: View {
         .kodosiPopoverLayer()
         .titleBarDrag()
         .frame(minWidth: 380, minHeight: 460)
-        .animation(theme.motion.fade, value: deps.question == .notes)
+        .animation(theme.motion.fade, value: deps.windows.question == .notes)
         .onChange(of: pinned, initial: true) { _, pinned in
             guard let window = AppWindow.notes.window else { return }
             window.level = pinned ? .floating : .normal
@@ -88,7 +88,7 @@ struct NotesWindowView: View {
             }
             if let picture, !deps.dosi.attachments.add(picture) { return false }
             deps.askDosi(about: text)
-            deps.showWindow()
+            deps.windows.showMain()
             return true
         }
         guard let session = NotesTarget.session(for: targetId, in: deps.sessions.entries) else { return false }
@@ -99,7 +99,7 @@ struct NotesWindowView: View {
         guard deps.activateSession(session.id, inProject: session.projectId) else { return false }
         if let picture, !chat.attachments.add(picture) { return false }
         chat.write(text)
-        deps.showWindow()
+        deps.windows.showMain()
         return true
     }
 

@@ -1,7 +1,6 @@
 import GameController
 import KodosiBridge
 import KodosiDesign
-import KodosiTerminal
 import KodosiTerminalSessions
 import SwiftUI
 
@@ -10,18 +9,20 @@ struct SessionScreen: View {
     let sessionId: String
 
     var body: some View {
-        SessionScreenContent(visits: model.visits, lock: model.lock, sessionId: sessionId)
+        SessionScreenContent(sessionId: sessionId, in: model)
             .id(sessionId)
             .onDisappear { model.push.askOnce() }
     }
 }
 
-private struct TerminalLiveKey: Equatable {
+/// What the terminal of a session has to hear of when it changes.
+private struct TerminalTerms: Equatable {
     let connected: Bool
     let canControl: Bool
     let incarnation: String?
     let rendered: Bool
     let chatting: Bool
+    let locked: Bool
     let replacement: String?
 }
 
@@ -30,109 +31,90 @@ private struct SessionScreenContent: View {
     @Environment(\.theme) private var theme
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.openRoute) private var openRoute
+    @Environment(\.takesKeys) private var takesKeys
     @Environment(\.verticalSizeClass) private var verticalSizeClass
     @State private var controller: SessionController
-    @State private var prompt: SessionPrompt?
-    @State private var showsSharing = false
-    @State private var canvasOpen = false
-    @State private var arrival: CanvasShown?
-    @State private var addingFile = false
-    @State private var finding = false
-    @State private var keyboard = TerminalKeyboard(hardware: GCKeyboard.coalesced != nil)
     @FocusState private var composing: Bool
 
-    init(visits: SessionVisits, lock: AppLock, sessionId: String) {
-        _controller = State(initialValue: SessionController(sessionId: sessionId, visits: visits, lock: lock))
+    init(sessionId: String, in model: AppModel) {
+        _controller = State(initialValue: SessionController(sessionId: sessionId, visits: model.visits, lock: model.lock, account: model.account))
     }
 
     private var compact: Bool {
         verticalSizeClass == .compact
     }
 
-    private var keyboardAllowed: Bool {
-        controller.allowsKeyboard && !canvasOpen && !model.reviewingShares
-    }
-
-    private var input: TerminalInput {
-        keyboard.input(composing: composing)
-    }
-
-    private var inputActions: TerminalInputActions {
-        TerminalInputActions(
-            type: {
-                keyboard.type()
-                composing = false
-            },
-            compose: {
-                keyboard.compose()
-            },
-            hide: {
-                keyboard.hide()
-                composing = false
-                UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
-            },
-        )
-    }
-
-    private var chatting: Bool {
-        controller.session?.shownFace == .chat
-    }
-
     /// Nothing covers the session, and a hardware keyboard or the person's tap says that they type here.
     private var wantsKeys: Bool {
-        keyboard.focusesTerminal(composing: composing) && controller.watching && !model.lock.locked && !canvasOpen
-            && !model.reviewingShares && !showsSharing && prompt == nil
+        takesKeys && controller.watching && !controller.covered && !model.lock.locked
+            && controller.keyboard.focusesTerminal(composing: composing)
     }
 
-    private var takesKeys: Bool {
-        chatting ? model.sessions.chats.chat(controller.sessionId).canWrite : controller.canType
-    }
-
-    private var chatKeys: Int? {
-        wantsKeys && controller.session?.canControl == true && controller.typeAhead.session == nil ? 0 : nil
-    }
-
-    private var face: Binding<SessionFace> {
-        Binding {
-            chatting ? .chat : .terminal
-        } set: { face in
-            model.sessions.pick(face, of: controller.sessionId)
-        }
-    }
-
-    private var liveKey: TerminalLiveKey {
+    private var terms: TerminalTerms {
         let session = controller.session
-        return TerminalLiveKey(
+        return TerminalTerms(
             connected: session?.isConnected == true,
             canControl: session?.canControl == true,
             incarnation: session?.incarnationId,
             rendered: controller.live?.state == .rendered,
-            chatting: chatting,
+            chatting: controller.chatting,
+            locked: model.lock.locked,
             replacement: controller.replacement?.id,
         )
     }
 
     var body: some View {
-        let session = controller.session
-        let header = input.showsHeader(compact: compact) || chatting
-        VStack(spacing: 0) {
-            stage(session)
-                .padding(.horizontal, chatting ? 0 : compact ? 6 : 10)
-                .padding(.top, header ? 6 : 2)
-                .padding(.bottom, session == nil || chatting ? 10 : 0)
-            if let session, session.hasDesktopRun {
-                DesktopStrip(DesktopTools(session, store: model.sessions.canvas)).padding(.horizontal, 8)
+        screen
+            .onAppear {
+                controller.appear(active: scenePhase == .active)
+                if wantsKeys, !controller.takesKeys { controller.typeAhead.hold(for: controller.sessionId) }
+                ScreenAwake.sessionShown()
             }
-            if let session, !chatting {
-                TerminalControls(
-                    controller: controller, session: session, input: input, compact: compact, composing: $composing,
-                    actions: inputActions, goOn: { model.sessions.continueTask(session) },
-                    menu: input.showsHeader(compact: compact)
-                        ? nil
-                        : menu(session, capped: true),
-                )
-                .terminalScope(session.terminalLook)
+            .onDisappear {
+                controller.disappear()
+                ScreenAwake.sessionGone()
+            }
+            .onChange(of: scenePhase) { _, phase in controller.setActive(phase == .active) }
+            .onChange(of: terms) { controller.refresh() }
+            .onChange(of: model.lock.locked) { _, locked in
+                if !locked, !controller.canvasOpen, controller.keyboard.input(composing: false) == .composing { composing = true }
+            }
+            .onChange(of: composing) { _, focused in
+                if !focused { controller.keyboard.composerClosed(locked: model.lock.locked) }
+            }
+            .onChange(of: wantsKeys) { _, wants in
+                if !wants { controller.typeAhead.drop() }
+            }
+            .onChange(of: controller.takesKeys) { _, takes in
+                if takes { controller.takeHeldKeys() }
+            }
+            .onChange(of: controller.session?.hidden != false) { _, gone in
+                if gone, controller.ending { dismiss() }
+            }
+            .onReceive(NotificationCenter.default.publisher(for: .GCKeyboardDidConnect)) { _ in controller.keyboard.hardwareChanged(true) }
+            .onReceive(NotificationCenter.default.publisher(for: .GCKeyboardDidDisconnect)) { _ in
+                controller.keyboard.hardwareChanged(GCKeyboard.coalesced != nil)
+            }
+            .sensoryFeedback(.selection, trigger: controller.presses)
+            .sensoryFeedback(.impact(flexibility: .solid), trigger: controller.sent)
+            .sensoryFeedback(.warning, trigger: controller.session?.needsUser == true) { old, new in !old && new }
+    }
+
+    private var screen: some View {
+        let session = controller.session
+        let input = controller.keyboard.input(composing: composing)
+        let header = input.showsHeader(compact: compact) || controller.chatting
+        return VStack(spacing: 0) {
+            SessionStage(controller: controller, wantsKeys: wantsKeys)
+                .padding(.horizontal, controller.chatting ? 0 : compact ? 6 : 10)
+                .padding(.top, header ? 6 : 2)
+                .padding(.bottom, session == nil || controller.chatting ? 10 : 0)
+            if let session, session.hasDesktopRun {
+                DesktopStrip(DesktopTools(session, store: model.canvas)).padding(.horizontal, 8)
+            }
+            if let session, !controller.chatting {
+                TerminalControls(controller: controller, session: session, input: input, compact: compact, composing: $composing)
+                    .terminalScope(session.terminalLook)
             }
         }
         .background(theme.colors.surface)
@@ -144,308 +126,19 @@ private struct SessionScreenContent: View {
         .toolbar(header ? .visible : .hidden, for: .navigationBar)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            ToolbarItem(placement: .principal) {
-                if let session {
-                    SessionTitle(
-                        session: session, system: model.power.system(of: session.hostDeviceId), sign: session.sign,
-                        rename: session.isOwner ? { prompt = .rename(session) } : nil,
-                        showChanges: {
-                            model.sessions.canvas.open(session, at: .files)
-                            canvasOpen = true
-                            model.sessions.showChanges(session)
-                        },
-                    )
-                }
-            }
-            .sharedBackgroundVisibility(.hidden)
             if let session {
-                ToolbarItemGroup(placement: .topBarTrailing) {
-                    if session.face != nil || chatting {
-                        SessionFaceSwitch(face: face, identifier: "terminal.face")
-                    }
-                    let viewers = model.viewers(of: session)
-                    if !viewers.isEmpty {
-                        AvatarStack(people: viewers, size: 22, limit: 3)
-                            .accessibilityElement(children: .combine)
-                            .accessibilityLabel(Text("Here now: \(viewers.map(\.name).joined(separator: ", "))"))
-                    }
-                    if session.canvas != nil {
-                        CanvasKey(session: session, canvas: model.sessions.canvas, identifier: "terminal.canvas") {
-                            model.sessions.canvas.open(session)
-                            canvasOpen = true
-                        }
-                    }
-                    menu(session, find: showsChat(for: session) && !session.showsChatProgress ? { finding = true } : nil)
-                }
-                .sharedBackgroundVisibility(.hidden)
+                SessionBar(controller: controller, session: session, system: model.power.system(of: session.hostDeviceId),
+                           viewers: model.viewers(of: session), canvas: model.canvas)
             }
         }
         .toolbarVisibility(.hidden, for: .tabBar)
-        .modifier(CanvasFilePicker(isPresented: $addingFile, session: session) { canvasOpen = true })
-        .onAppear {
-            controller.appear(active: scenePhase == .active)
-            if wantsKeys, !takesKeys { controller.typeAhead.hold(for: controller.sessionId) }
-            followCanvas()
-            ScreenAwake.sessionShown()
-        }
-        .onDisappear {
-            controller.disappear()
-            ScreenAwake.sessionGone()
-        }
-        .onChange(of: scenePhase) { _, phase in
-            controller.setActive(phase == .active)
-            followCanvas()
-        }
-        .onChange(of: model.lock.locked) { _, locked in
-            controller.refresh()
-            followCanvas()
-            if !locked, !canvasOpen, keyboard.input(composing: false) == .composing {
-                composing = true
-            }
-        }
-        .onChange(of: session?.canvas?.open) { _, _ in followCanvas() }
-        .onChange(of: session?.canvas?.change) { _, _ in followCanvas() }
-        .onChange(of: session.map { model.sessions.canvas.watchingWindow($0) } ?? false) { _, watching in
-            if watching { canvasOpen = true }
-        }
-        .onChange(of: canvasOpen) { _, open in
-            if open {
-                arrival = nil
-            }
-        }
-        .onChange(of: liveKey) { _, _ in controller.refresh() }
-        .onChange(of: wantsKeys) { _, wants in
-            if !wants { controller.typeAhead.drop() }
-        }
-        .onChange(of: takesKeys) { _, takes in
-            if takes { controller.takeHeldKeys() }
-        }
-        .onChange(of: controller.sessionId) { _, _ in prompt = nil }
-        .onChange(of: composing) { _, focused in
-            if !focused {
-                keyboard.composerClosed(locked: model.lock.locked)
-            }
-        }
-        .onChange(of: session == nil || session?.hidden == true) { _, gone in
-            if gone, controller.ending {
-                dismiss()
-            }
-        }
-        .onReceive(NotificationCenter.default.publisher(for: .GCKeyboardDidConnect)) { _ in keyboard.hardwareChanged(true) }
-        .onReceive(NotificationCenter.default.publisher(for: .GCKeyboardDidDisconnect)) { _ in
-            keyboard.hardwareChanged(GCKeyboard.coalesced != nil)
-        }
-        .sessionPrompts($prompt) { controller.noteEnding() }
-        .sheet(isPresented: $showsSharing) {
+        .modifier(CanvasFilePicker(isPresented: $controller.addingFile, session: session) { controller.canvasOpen = true })
+        .sessionPrompts($controller.prompt) { controller.noteEnding() }
+        .sheet(isPresented: $controller.sharing) {
             SessionSharingSheet(sessionId: controller.sessionId)
         }
-        .fullScreenCover(isPresented: $canvasOpen) {
+        .fullScreenCover(isPresented: $controller.canvasOpen) {
             CanvasScreen(sessionId: controller.sessionId)
-        }
-        .sensoryFeedback(.selection, trigger: controller.presses)
-        .sensoryFeedback(.impact(flexibility: .solid), trigger: controller.sent)
-        .sensoryFeedback(.warning, trigger: session?.needsUser == true) { old, new in !old && new }
-    }
-
-    private func open(_ id: String) {
-        if model.sessions.session(id) != nil {
-            openRoute(SessionRoute(sessionId: id))
-        } else {
-            model.show(String(localized: "This session is not available."))
-        }
-    }
-
-    private func followCanvas() {
-        if let arrived = controller.canvasArrival(open: canvasOpen) {
-            arrival = arrived
-        }
-    }
-
-    private func openCanvas(at shown: CanvasShown, in session: RuntimeSession) {
-        model.sessions.canvas.open(shown, in: session)
-        canvasOpen = true
-    }
-
-    private func menu(_ session: RuntimeSession, capped: Bool = false, find: (() -> Void)? = nil) -> SessionMenu {
-        SessionMenu(session: session, prompt: $prompt, showsSharing: $showsSharing, capped: capped, find: find, interrupt: controller.interrupt) {
-            model.openBrowser(of: session)
-            canvasOpen = true
-        } openScreen: {
-            model.openScreen(of: session)
-            canvasOpen = true
-        } addFile: {
-            addingFile = true
-        }
-    }
-
-    private func showsChat(for session: RuntimeSession) -> Bool {
-        guard chatting else { return false }
-        if session.isConnected {
-            return true
-        }
-        return model.sessions.chats.chat(session.id).loaded
-            && !session.hostOffline
-            && session.connectionState != .blocked
-            && !session.unreachable(online: model.account.online)
-            && controller.openFailure == nil
-    }
-
-    private func stage(_ session: RuntimeSession?) -> some View {
-        let showingChat = session.map(showsChat(for:)) ?? false
-        return stageContent(session)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .sessionTile(shown: !showingChat && !(session == nil && controller.ending))
-            .overlay(alignment: .top) {
-                VStack(spacing: 8) {
-                    if let session, session.isConnected, session.unreachable(online: model.account.online) {
-                        HStack(spacing: 10) {
-                            Text("Offline").appTextStyle(.footnote).foregroundStyle(theme.colors.caution)
-                            Button("Try again", action: model.account.retryConnection)
-                                .buttonStyle(.kodosi(.tinted, size: .small))
-                                .accessibilityIdentifier("terminal.header.retry")
-                        }
-                        .padding(.leading, 14).padding(.trailing, 6).padding(.vertical, 6)
-                        .raisedCapsule(fill: theme.colors.lifted, elevation: .floating)
-                    } else if waitsForConnection(session) {
-                        ReconnectingNotice(identifier: "terminal.reconnecting")
-                    }
-                    if let note = controller.live?.sizeNote, session?.isConnected == true, !chatting {
-                        TerminalSizeNote(note: note, resize: controller.resizeHere)
-                            .transition(.move(edge: .top).combined(with: .opacity))
-                    }
-                    CanvasBanner(session: session, arrival: $arrival) { canvasOpen = true }
-                }
-                .padding(8)
-                .animation(theme.motion.spring, value: waitsForConnection(session))
-                .animation(theme.motion.soft, value: controller.live?.sizeNote)
-            }
-            .overlay(alignment: .bottomTrailing) {
-                ZStack {
-                    if let file = controller.live?.file, let computer = session?.otherComputer {
-                        FileNotice(name: file.name, computer: computer, fraction: file.fraction, arrived: file.arrived)
-                            .padding(10)
-                            .transition(.opacity.combined(with: .offset(y: 8)))
-                            .allowsHitTesting(false)
-                    }
-                }
-                .animation(theme.motion.spring, value: controller.live?.file == nil)
-            }
-            .terminalScope(look(of: session))
-    }
-
-    private func look(of session: RuntimeSession?) -> TerminalLook {
-        guard let session, !showsChat(for: session) else {
-            return theme.isDark ? .dark : .light
-        }
-        return session.terminalLook
-    }
-
-    private func waitsForConnection(_ session: RuntimeSession?) -> Bool {
-        guard let session else { return false }
-        if showsChat(for: session), !session.isConnected {
-            return true
-        }
-        return session.waitsForConnection && controller.live?.state == .rendered
-    }
-
-    @ContentBuilder
-    private func stageContent(_ session: RuntimeSession?) -> some View {
-        if let session {
-            let chat = model.sessions.chats.chat(session.id)
-            let showingChat = showsChat(for: session)
-            let terminal = chatting ? nil : controller.terminal
-            let cover = showingChat ? nil
-                : SessionCover.of(session, in: model, opening: controller.opening, failure: controller.openFailure, render: terminal?.state)
-            let showOnCanvas: (CanvasShown) -> Void = { openCanvas(at: $0, in: session) }
-            ZStack {
-                if showingChat, session.showsChatProgress {
-                    ProgressCaption(text: session.startingChat == true ? String(localized: "Starting…") : session.statusLabel)
-                } else if showingChat {
-                    SessionChatView(chat: chat, agent: session.agent, me: model.account.userId,
-                                    otherComputer: session.otherComputer, canvas: session.canvas, openCanvas: showOnCanvas,
-                                    names: [session.name, session.projectName, session.folderName].compactMap(\.self),
-                                    keys: chatKeys, canChangeModel: session.changesAgent, openSession: open,
-                                    goOn: session.offersContinue ? { model.sessions.continueTask(session) } : nil,
-                                    finding: $finding)
-                    {
-                        model.sessions.pick(.terminal, of: session.id)
-                    } modelKey: { name, effort, open in
-                        ChatModelMenu(session: session, name: name, effort: effort, open: open)
-                    }
-                    .transformEnvironment(\.takesKeys) { $0 = $0 && !canvasOpen && !showsSharing && prompt == nil }
-                    .onChange(of: session.isConnected) { _, connected in
-                        if connected {
-                            chat.reopenIfNeeded()
-                        }
-                    }
-                    .transition(.identity)
-                }
-                if let terminal {
-                    TerminalRowsFrame(renderer: terminal.renderer, rows: terminal.reflow.rows) { viewportHeight in
-                        TerminalRendererView(
-                            session: terminal.renderer,
-                            viewportHeight: viewportHeight,
-                            sessionName: session.name,
-                            accessibilityIdentifier: "terminal.surface",
-                            shouldFocus: keyboard.focusesTerminal(composing: composing) && controller.canType && keyboardAllowed
-                                && controller.typeAhead.session == nil,
-                            allowsFocus: keyboardAllowed,
-                            allowsInput: controller.canType,
-                            asksBeforeClipboardRead: !session.isOwner,
-                            otherComputer: session.otherComputer,
-                            isSurfaceVisible: controller.watching && terminal.state == .rendered,
-                            onFocusChange: { focused in
-                                keyboard.terminalFocused(focused, allowed: keyboardAllowed)
-                                if focused {
-                                    controller.focusTerminal()
-                                }
-                            },
-                            onTap: controller.tapped,
-                        )
-                    }
-                    .onDisappear { keyboard.terminalGone() }
-                    .padding(5)
-                    .id(terminal.connection.subscription)
-                    .transition(.identity)
-                }
-                if let cover {
-                    SessionCoverCard(cover, of: session, identifier: "terminal", connect: controller.open, retry: controller.retry)
-                        .clipShape(RoundedRectangle(cornerRadius: Radius.tile, style: .continuous))
-                        .transition(.opacity)
-                }
-            }
-            .animation(theme.motion.fade, value: cover)
-        } else if !controller.ending {
-            SessionEnded { dismiss() }
-        }
-    }
-}
-
-private struct ChatModelMenu: View {
-    @Environment(AppModel.self) private var model
-    let session: RuntimeSession
-    let name: String
-    let effort: String?
-    @Binding var open: Bool
-
-    var body: some View {
-        let launcher = model.launcher(of: session)
-        let face = ChatModelFace(models: launcher?.agent(session.agent.rawValue)?.models, model: name, effort: effort, opens: session.changesAgent)
-        if let controls = AgentControls(session, launcher: launcher) {
-            Button { open = true } label: { face }
-                .buttonStyle(.factKey(open: open))
-                .loadsAgentModels(of: session)
-                .factSheet(Text("Model"), isPresented: $open, detents: [.medium, .large], identifier: "chat.model") {
-                    Form {
-                        AgentMenuSection(controls: controls)
-                    }
-                    .scrollContentBackground(.hidden)
-                }
-                .accessibilityLabel(Text("Model"))
-                .accessibilityValue(Text(verbatim: face.title))
-                .accessibilityIdentifier("terminal.chat.model")
-        } else {
-            face.factKey()
         }
     }
 }

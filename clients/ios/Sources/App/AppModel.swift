@@ -66,7 +66,6 @@ final class AppModel: AppCore {
             visits.settle()
             push.remember(sessions.entries)
         }
-        visits.changed = { [weak self] in self?.reportScreen() }
         // An old list says nothing about the notifications.
         sessions.completed = { [push] in push.settle($0) }
         dosiTalk.notify = { [weak self] in self?.show($0) }
@@ -95,7 +94,13 @@ final class AppModel: AppCore {
     override var locked: Bool { lock.locked }
 
     override var screen: ScreenReport {
-        ScreenReport(sessionIds: [visits.watchingSessionId].compactMap(\.self), dosi: visits.showsDosi, project: projects.reading, watching: inFront)
+        ScreenReport(sessionIds: [visits.watchingSessionId, viewedDosiCanvas].compactMap(\.self),
+                     dosi: visits.onDosi && inFront && visits.openDosiCanvas == nil, project: projects.reading, watching: inFront)
+    }
+
+    override var viewedDosiCanvas: String? {
+        guard visits.onDosi, inFront else { return nil }
+        return visits.openDosiCanvas ?? dosiCanvas.flatMap { $0.canOpen ? $0.id : nil }
     }
 
     func sceneChanged(to scenePhase: ScenePhase) {
@@ -109,7 +114,6 @@ final class AppModel: AppCore {
         }
         reportPresence()
         reportLifecycle()
-        reportScreen()
         if scenePhase == .active, dosiTalk.phase == .off {
             DosiTalkPresence.end()
         }

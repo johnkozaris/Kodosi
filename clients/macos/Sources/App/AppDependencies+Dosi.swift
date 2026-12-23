@@ -56,7 +56,7 @@ extension AppDependencies {
 
     /// The conversation with Dosi is on the screen.
     var showsDosi: Bool {
-        workbench.sidebar.showsDosi && windowShown()
+        workbench.sidebar.showsDosi && windows.mainShown
     }
 
     var dosiCanvas: RuntimeSession? {
@@ -71,11 +71,6 @@ extension AppDependencies {
         dosi.canvases.contains(where: canvas.hasNews)
     }
 
-    var viewedDosiCanvas: String? {
-        guard showsDosi, let shown = dosiCanvas, shown.kind == .remote, shown.canOpen else { return nil }
-        return shown.id
-    }
-
     func toggleDosiCanvas() {
         if showsDosiCanvas {
             workbench.dosiCanvasShown = false
@@ -84,25 +79,15 @@ extension AppDependencies {
         }
     }
 
-    func followDosiCanvas() {
-        guard showsDosi, let shown = dosiCanvas else { return }
-        let opens = settings.opensCanvas && workbench.keyboard.writing == .dosi
-        if canvas.follow(shown, open: workbench.dosiCanvasShown, opens: opens).revealed {
-            workbench.showDosiCanvas()
-        }
+    var dosiCanvasSight: CanvasSight? {
+        guard showsDosi, let shown = dosiCanvas else { return nil }
+        return CanvasSight(session: shown.id, canvas: shown.canvas, open: workbench.dosiCanvasShown,
+                           opens: settings.opensCanvas && workbench.keyboard.writing == .dosi)
     }
 
-    func viewDosiCanvas() {
-        let wanted = viewedDosiCanvas
-        guard wanted != dosiCanvasViewed else { return }
-        if let old = dosiCanvasViewed {
-            sessions.disconnect(old)
-        }
-        dosiCanvasViewed = wanted
-        reportScreen()
-        guard let wanted else { return }
-        Task {
-            try? await sessions.open(wanted)
+    func follow(dosi sight: CanvasSight?) {
+        if let sight, news(in: sight).revealed {
+            workbench.showDosiCanvas()
         }
     }
 

@@ -38,7 +38,7 @@ struct SidebarView: View {
     private var shouldEndDictation: Bool {
         let phase = deps.dosiDictation.phase
         guard phase != .off else { return false }
-        return !deps.workbench.sidebar.showsDosi || !onScreen || deps.notesFront
+        return !deps.workbench.sidebar.showsDosi || !onScreen || deps.windows.notesFront
             || scenePhase == .background || (scenePhase == .inactive && phase == .listening)
     }
 
@@ -335,7 +335,7 @@ private struct NotificationOffer: View {
     @State private var status: UNAuthorizationStatus?
 
     private var fits: Bool {
-        guard scenePhase == .active, !deps.notesFront, let session = deps.frontSessionId.flatMap(deps.session) else { return false }
+        guard scenePhase == .active, !deps.windows.notesFront, let session = deps.frontSessionId.flatMap(deps.session) else { return false }
         return session.agent.isAgent && (session.working || session.waiting != nil)
     }
 

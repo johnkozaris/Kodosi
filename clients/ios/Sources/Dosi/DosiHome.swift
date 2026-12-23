@@ -7,10 +7,10 @@ struct DosiHome: View {
     @Environment(\.openRoute) private var openRoute
     @Environment(\.openURL) private var openURL
     let showTab: (MainTab) -> Void
-    @State private var openCanvas: String?
 
     var body: some View {
-        DosiScreen(openCanvas: $openCanvas)
+        @Bindable var visits = model.visits
+        DosiScreen(openCanvas: $visits.openDosiCanvas)
             .environment(place)
             .navigationDestination(for: SessionRoute.self) { SessionScreen(sessionId: $0.sessionId) }
             .navigationDestination(for: ProjectRoute.self) { ProjectScreen(projectId: $0.projectId) }
@@ -27,7 +27,7 @@ struct DosiHome: View {
             open: open,
             show: { session, item in
                 model.sessions.canvas.open(item, in: session)
-                openCanvas = session.id
+                model.visits.openDosiCanvas = session.id
             },
             send: { model.sendToDosi($0) },
             canSend: { model.dosi.status.takesMessages && model.dosiComputer != nil },
@@ -49,14 +49,10 @@ struct DosiHome: View {
 private struct DosiScreen: View {
     @Environment(AppModel.self) private var model
     @Environment(\.theme) private var theme
-    @Environment(\.scenePhase) private var scenePhase
     @BoxFocus private var focus
     @Binding var openCanvas: String?
-    @State private var shown = false
     @State private var finding = false
     @State private var width: CGFloat = 0
-    @State private var viewing: String?
-    @State private var arrival: CanvasShown?
 
     var body: some View {
         let canvas = model.dosiCanvas
@@ -95,7 +91,10 @@ private struct DosiScreen: View {
                 }
             }
             .overlay(alignment: .top) {
-                CanvasBanner(session: canvas, arrival: $arrival) { openCanvas = canvas?.id }.padding(8)
+                CanvasBanner(session: canvas, seen: model.visits.onDosi && model.inFront, open: Binding {
+                    openCanvas != nil && openCanvas == canvas?.id
+                } set: { openCanvas = $0 ? canvas?.id : nil })
+                    .padding(8)
             }
             .fullScreenCover(isPresented: Binding { openCanvas != nil } set: { open in
                 if !open {
@@ -106,64 +105,14 @@ private struct DosiScreen: View {
                     CanvasScreen(sessionId: openCanvas)
                 }
             }
-            .onAppear {
-                shown = true
-                see()
-                view(canvas, while: true)
-                follow(canvas)
-            }
+            .onAppear { model.visits.onDosi = true }
             .onDisappear {
-                shown = false
-                see()
-                view(canvas, while: false)
+                model.visits.onDosi = false
                 model.endDosiTalk()
             }
-            .onChange(of: scenePhase) { _, _ in
-                see()
-                view(canvas, while: shown)
-                follow(canvas)
-            }
-            .onChange(of: model.lock.locked) { _, _ in
-                see()
-                view(canvas, while: shown)
-                follow(canvas)
-            }
-            .onChange(of: canvas?.id) { _, _ in view(canvas, while: shown) }
-            .onChange(of: canvas?.canOpen) { _, _ in view(canvas, while: shown) }
-            .onChange(of: canvas?.canvas?.open) { _, _ in follow(canvas) }
-            .onChange(of: canvas?.canvas?.change) { _, _ in follow(canvas) }
-            .onChange(of: canvas.map { model.sessions.canvas.watchingWindow($0) }) { _, watching in
-                if watching == true { openCanvas = canvas?.id }
-            }
             .onChange(of: openCanvas) { _, open in
-                see()
-                view(canvas, while: shown)
-                if open != nil {
-                    arrival = nil
-                } else if !model.dosi.draft.isEmpty {
-                    focus.take()
-                }
+                if open == nil, !model.dosi.draft.isEmpty { focus.take() }
             }
-    }
-
-    private func view(_ canvas: RuntimeSession?, while shown: Bool) {
-        let active = shown && scenePhase == .active && !model.lock.locked
-        let wanted = active ? openCanvas ?? canvas.flatMap { $0.canOpen ? $0.id : nil } : nil
-        guard wanted != viewing else { return }
-        model.view(dosiCanvas: wanted, insteadOf: viewing)
-        viewing = wanted
-    }
-
-    private func follow(_ canvas: RuntimeSession?) {
-        guard shown, scenePhase == .active, !model.lock.locked, let canvas else { return }
-        if let arrived = model.sessions.canvas.follow(canvas, open: openCanvas == canvas.id, opens: false).arrived {
-            arrival = arrived
-        }
-    }
-
-    /// The conversation is before the person, and not only the canvas over it.
-    private func see() {
-        model.visits.showsDosi = shown && scenePhase == .active && !model.lock.locked && openCanvas == nil
     }
 }
 

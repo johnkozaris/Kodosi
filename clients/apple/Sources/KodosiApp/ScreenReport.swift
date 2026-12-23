@@ -1,5 +1,5 @@
 /// What an app has on its screen, as the runtime hears it.
-public struct ScreenReport: Equatable {
+public struct ScreenReport: Equatable, Sendable {
     public var sessionIds: [String]
     /// The conversation with Dosi.
     public var dosi: Bool

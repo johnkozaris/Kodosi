@@ -55,7 +55,7 @@ extension AppDependencies {
     func canPerform(_ action: AppShortcut) -> Bool {
         // A sheet in front keeps the window. Only the launcher gives way, and its words wait in its draft.
         guard accountKnown, !action.opensOver || [nil, .opened(.launcher)].contains(sheet) else { return false }
-        if notesFront {
+        if windows.notesFront {
             return switch action {
             case .notes, .close, .newTerminal, .sameAgent, .quickTerminal, .resume, .goTo, .settings: true
             default: false
@@ -85,15 +85,15 @@ extension AppDependencies {
     }
 
     func perform(_ action: AppShortcut, number: Int? = nil) {
-        if notesFront, action != .notes, action != .close {
-            showWindow()
+        if windows.notesFront, action != .notes, action != .close {
+            windows.showMain()
         }
         switch action {
         case .newTerminal: openLauncher()
         case .sameAgent: openQuickTerminal(like: selectedAgentTerminal)
         case .quickTerminal: openQuickTerminal()
         case .resume: workbench.overlay = .history
-        case .close where notesFront: closeNotesWindow()
+        case .close where windows.notesFront: windows.closeNotes()
         case .close where showsDosiCanvas: workbench.dosiCanvasShown = false
         case .close: closeSelected()
         case .goTo: workbench.overlay = workbench.overlay == .palette ? nil : .palette
@@ -121,13 +121,13 @@ extension AppDependencies {
 
     func openNotes() {
         if notes.notebook != nil {
-            showNotesWindow()
+            windows.openNotes()
         }
     }
 
     private func toggleNotes() {
-        if notesFront {
-            closeNotesWindow()
+        if windows.notesFront {
+            windows.closeNotes()
         } else {
             openNotes()
         }

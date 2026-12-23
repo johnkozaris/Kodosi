@@ -77,7 +77,7 @@ private struct MenuBarMenu: View {
     let dependencies: AppDependencies
 
     var body: some View {
-        Button("Open Kodosi") { dependencies.showWindow() }
+        Button("Open Kodosi") { dependencies.windows.showMain() }
         if dependencies.listener.busy {
             Button("Stop listening") { dependencies.listener.stop() }
                 .disabled(dependencies.listener.phase == .stopping)
@@ -161,12 +161,12 @@ struct RootView: View {
         .background { GroundBackdrop() }
         .titleBarDrag()
         .onAppear {
-            deps.openMainWindow = { [openWindow] in openWindow(id: AppWindow.main.rawValue) }
-            deps.showNotesWindow = { [openWindow] in
+            deps.windows.openMain = { [openWindow] in openWindow(id: AppWindow.main.rawValue) }
+            deps.windows.openNotes = { [openWindow] in
                 openWindow(id: AppWindow.notes.rawValue)
                 AppWindow.notes.bringToFront()
             }
-            deps.closeNotesWindow = { [dismissWindow] in
+            deps.windows.closeNotes = { [dismissWindow] in
                 if AppWindow.notes.window?.isVisible == true {
                     dismissWindow(id: AppWindow.notes.rawValue)
                 }

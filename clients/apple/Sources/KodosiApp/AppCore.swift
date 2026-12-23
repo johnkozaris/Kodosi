@@ -35,7 +35,10 @@ open class AppCore {
     @ObservationIgnored private var launchers: [String?: LauncherState] = [:]
     @ObservationIgnored private var network: NetworkWatch?
     @ObservationIgnored private var routeChanged = false
-    @ObservationIgnored private var reportedScreen: ScreenReport?
+    @ObservationIgnored private var followers: [Follower] = []
+    /// Counts the connections to the runtime. A new one knows nothing of the screen.
+    private var connection = 0
+    @ObservationIgnored private var connectedCanvas: String?
 
     public init(commands: CommandSink, runtime: RuntimeHandle, sessions: SessionStore, dosi: DosiStore, browser: String) {
         self.commands = commands
@@ -50,7 +53,6 @@ open class AppCore {
         notes = MyNotes(commands: commands)
         firstWords = UnsentWords(commands: commands)
         commands.onFailure = { [weak self] message in self?.show(message) }
-        projects.readingChanged = { [weak self] in self?.reportScreen() }
     }
 
     open var inFront: Bool { true }
@@ -58,15 +60,44 @@ open class AppCore {
     /// What this app has on its screen now.
     open var screen: ScreenReport { ScreenReport() }
 
-    /// Tells the runtime what is on the screen, when that changed. From it the runtime knows what the person sees.
-    public final func reportScreen() {
-        let screen = screen
-        guard accountKnown, screen != reportedScreen, commands.transport != nil else { return }
-        reportedScreen = screen
+    /// Dosi's canvas on another computer, while this app shows it.
+    open var viewedDosiCanvas: String? { nil }
+
+    /// What the app does by itself when something that it reads becomes another one. Each app adds its own.
+    open func followed() -> [Follower] {
+        [
+            Follower { [weak self] in self?.told { $0.screen } } act: { [weak self] in self?.report($0) },
+            Follower { [weak self] in self?.told { $0.viewedDosiCanvas } } act: { [weak self] in self?.connect($0) },
+        ]
+    }
+
+    /// A value for the runtime, which has to hear it again on each connection and for each account.
+    private struct Told<Value: Equatable & Sendable>: Equatable, Sendable {
+        let value: Value
+        let connection: Int
+        let epoch: UInt64
+    }
+
+    private func told<Value>(_ value: (AppCore) -> Value) -> Told<Value>? {
+        accountKnown ? Told(value: value(self), connection: connection, epoch: accountEpoch) : nil
+    }
+
+    /// From what is on the screen the runtime knows what the person sees.
+    private func report(_ told: Told<ScreenReport>?) {
+        guard let screen = told?.value, commands.transport != nil else { return }
         commands.perform("app.shows", [
             "sessionIds": .strings(screen.sessionIds), "dosi": .bool(screen.dosi), "projectId": screen.project.map(JSONValue.string),
             "watching": .bool(screen.watching), "onScreen": .bool(screen.onScreen),
         ])
+    }
+
+    /// The app is connected to a canvas of Dosi for as long as it shows it.
+    private func connect(_ told: Told<String?>?) {
+        let next = told?.value
+        if let old = connectedCanvas, old != next { sessions.disconnect(old) }
+        connectedCanvas = next
+        guard let next else { return }
+        Task { try? await sessions.open(next) }
     }
 
     /// The app waits for its owner, and shows nothing of a computer until then.
@@ -109,6 +140,7 @@ open class AppCore {
             self?.routeChanged = true
             self?.reportNetwork()
         }
+        followers = followed()
         runtime.start(commandSink: commands, receive: { [weak self] in try self?.receive($0) }) { [weak self] outcome in
             self?.finishStart(outcome)
         }
@@ -153,6 +185,7 @@ open class AppCore {
     }
 
     open func shutdown(completion: @escaping @MainActor () -> Void = {}) {
+        followers = []
         network = nil
         resetStores(userId: nil)
         notes.release()
@@ -178,7 +211,7 @@ open class AppCore {
         dosi.reset()
         sessions.reset()
         firstWords.forget()
-        reportedScreen = nil
+        connectedCanvas = nil
     }
 
     private func acceptAccount(_ event: RuntimeEvent) -> Bool {
@@ -296,9 +329,8 @@ open class AppCore {
         notes.renewAfterLoss()
         approvals.reset()
         phase = .ready
-        reportedScreen = nil
+        connection += 1
         try becameReady(event)
-        reportScreen()
         reportNetwork()
         lookAgain()
     }

@@ -76,14 +76,14 @@ struct AppShell: View {
         .environment(\.meetingUsesMicrophone, deps.listener.busy)
         .kodosiPopoverLayer()
         .overlay {
-            if deps.question == .main {
+            if deps.windows.question == .main {
                 theme.dim
                     .ignoresSafeArea()
                     .accessibilityHidden(true)
                     .transition(.opacity)
             }
         }
-        .animation(theme.motion.fade, value: deps.question == .main)
+        .animation(theme.motion.fade, value: deps.windows.question == .main)
         .buttonStyle(.kodosi(.secondary))
         .textFieldStyle(WellTextFieldStyle()).toggleStyle(KodosiSwitchStyle())
         .environment(\.allowScreen, AllowScreenAction { [theme] grant in
@@ -91,7 +91,6 @@ struct AppShell: View {
         })
         .asksBeforeBlocking($workbench.blocking)
         .environment(\.personActions, PersonActions(block: { workbench.blocking = $0 }, report: { workbench.overlay = .report($0) }))
-        .background(VisibleReporter())
         .onChange(of: terminalsInteractive, initial: true) { _, open in workbench.keyboard.stageTakesKeys = open }
     }
 
@@ -224,21 +223,5 @@ private extension DeviceNotice {
         case .approvalNeeded: "Open Settings"
         case .approvalWaiting: "Show code"
         }
-    }
-}
-
-private struct VisibleReporter: View {
-    @Environment(AppDependencies.self) private var deps
-
-    var body: some View {
-        Color.clear
-            .onChange(of: deps.shownSessionIds, initial: true) { _, _ in
-                Task { @MainActor in deps.reportScreen() }
-            }
-            .onChange(of: deps.showsDosi) { _, _ in deps.reportScreen() }
-            .onChange(of: deps.frontSessionId) { _, _ in deps.followCanvas() }
-            .onChange(of: deps.viewedDosiCanvas, initial: true) { _, _ in deps.viewDosiCanvas() }
-            .onChange(of: deps.dosi.canvases) { _, _ in deps.followDosiCanvas() }
-            .onChange(of: deps.workbench.keyboard.writing) { _, _ in deps.followDosiCanvas() }
     }
 }

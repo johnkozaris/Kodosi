@@ -1,4 +1,5 @@
 import Foundation
+import GameController
 import KodosiBridge
 import KodosiTerminal
 import KodosiTerminalSessions
@@ -20,11 +21,21 @@ enum TerminalMessage {
     }
 }
 
+/// One session on the screen of the phone: whether the person sees it, what lies over it, and where their keys go.
 @Observable
 final class SessionController {
     private(set) var sessionId: String
     let surfaceId = UUID()
     var draft = ""
+    var keyboard = TerminalKeyboard(hardware: GCKeyboard.coalesced != nil)
+    /// The search in the chat.
+    var finding = false
+
+    var prompt: SessionPrompt?
+    var sharing = false
+    var addingFile = false
+    var canvasOpen = false
+
     private(set) var visible = false
     private(set) var active = false
     private(set) var opening = false
@@ -39,16 +50,18 @@ final class SessionController {
     @ObservationIgnored let visits: SessionVisits
     @ObservationIgnored let store: SessionStore
     @ObservationIgnored let lock: AppLock
+    @ObservationIgnored private let account: AccountStore
     @ObservationIgnored private var openTask: Task<Void, Never>?
     @ObservationIgnored private var listed: RuntimeSession?
     /// The person came here or did something here, and the terminal does not know it yet.
     @ObservationIgnored private var acted = false
 
-    init(sessionId: String, visits: SessionVisits, lock: AppLock) {
+    init(sessionId: String, visits: SessionVisits, lock: AppLock, account: AccountStore) {
         self.sessionId = sessionId
         self.visits = visits
         store = visits.sessions
         self.lock = lock
+        self.account = account
         opening = store.session(sessionId).map { $0.canOpen && !$0.isConnected } ?? false
     }
 
@@ -74,6 +87,32 @@ final class SessionController {
 
     var watching: Bool {
         visible && active
+    }
+
+    var face: SessionFace {
+        get { chatting ? .chat : .terminal }
+        set { store.pick(newValue, of: sessionId) }
+    }
+
+    var chatting: Bool {
+        session?.shownFace == .chat
+    }
+
+    /// The chat stays to read while the connection is away.
+    var showsChat: Bool {
+        guard chatting, let session else { return false }
+        if session.isConnected { return true }
+        return store.chats.chat(sessionId).loaded && !session.hostOffline && session.connectionState != .blocked
+            && !session.unreachable(online: account.online) && openFailure == nil
+    }
+
+    var covered: Bool {
+        canvasOpen || sharing || prompt != nil
+    }
+
+    /// The chat or the terminal can take what the person types.
+    var takesKeys: Bool {
+        chatting ? store.chats.chat(sessionId).canWrite : canType
     }
 
     var rendered: Bool {
@@ -143,12 +182,6 @@ final class SessionController {
         live?.unfocus(by: surfaceId)
         focusTerminal()
         live?.takeSize()
-    }
-
-    /// What arrived on the canvas for the person to open. It is taken once, while they are looking.
-    func canvasArrival(open: Bool) -> CanvasShown? {
-        guard active, !lock.locked, let session else { return nil }
-        return store.canvas.follow(session, open: open, opens: false).arrived
     }
 
     func open() {
@@ -221,6 +254,24 @@ final class SessionController {
         }
     }
 
+    func openCanvas(at section: CanvasSection? = nil) {
+        guard let session else { return }
+        store.canvas.open(session, at: section)
+        canvasOpen = true
+    }
+
+    func openCanvas(on shown: CanvasShown) {
+        guard let session else { return }
+        store.canvas.open(shown, in: session)
+        canvasOpen = true
+    }
+
+    func showChanges() {
+        guard let session else { return }
+        openCanvas(at: .files)
+        store.showChanges(session)
+    }
+
     func dismissInputNotes() {
         inputNote = nil
         live?.inputError = nil
@@ -229,6 +280,11 @@ final class SessionController {
     func interrupt() {
         guard let session else { return }
         store.interrupt(session)
+    }
+
+    func goOn() {
+        guard let session else { return }
+        store.continueTask(session)
     }
 
     func noteEnding() {
@@ -247,6 +303,7 @@ final class SessionController {
         visits.forget(sessionId, from: surfaceId)
         typeAhead.follow(sessionId, to: next.id)
         sessionId = next.id
+        prompt = nil
         if visible {
             visits.show(sessionId, on: surfaceId)
         }

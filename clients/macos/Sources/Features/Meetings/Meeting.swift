@@ -135,7 +135,7 @@ extension AppDependencies {
             guard listener.busy else {
                 return failure(listener.downloadError?.message ?? String(localized: "This session is not available"))
             }
-            if !inFront { askAttention() }
+            if !inFront { windows.askAttention() }
         case .stop:
             if listener.target == target { listener.stop() }
         case .status:

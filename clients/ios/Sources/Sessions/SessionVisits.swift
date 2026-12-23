@@ -11,23 +11,15 @@ import UIKit
 final class SessionVisits {
     private static let leftOpenFor: Duration = .seconds(60)
 
-    private var watching: (id: String, surface: UUID?)? {
-        didSet {
-            if watching?.id != oldValue?.id { changed() }
-        }
-    }
-
+    private var watching: (id: String, surface: UUID?)?
     var watchingSessionId: String? { watching?.id }
 
-    /// The person has the conversation with Dosi before them.
-    var showsDosi = false {
-        didSet {
-            if showsDosi != oldValue { changed() }
-        }
-    }
+    /// The page of Dosi is up.
+    var onDosi = false
+    /// The canvas of Dosi that the person opened over it.
+    var openDosiCanvas: String?
 
     @ObservationIgnored let sessions: SessionStore
-    @ObservationIgnored var changed: () -> Void = {}
     @ObservationIgnored private var left: (id: String, closing: Task<Void, Never>)?
     @ObservationIgnored private var shown: [String: Set<UUID>] = [:]
     @ObservationIgnored private var memoryWarning: any NSObjectProtocol?
@@ -55,6 +47,7 @@ final class SessionVisits {
         left = nil
         shown.removeAll()
         watching = nil
+        openDosiCanvas = nil
     }
 
     func watch(_ sessionId: String, _ visible: Bool, on surface: UUID? = nil) {

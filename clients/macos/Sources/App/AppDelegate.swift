@@ -22,7 +22,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     private let desktopPointer = LocalDesktopPointer()
     private lazy var sharingQuestions = SharingQuestions(
         approvals: dependencies.approvals, defaults: storageBootstrap.defaults,
-    ) { [dependencies] window in dependencies.question = AppWindow(window) }
+    ) { [dependencies] window in dependencies.windows.question = AppWindow(window) }
 
     override init() {
         TerminalFonts.load()
@@ -52,9 +52,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         sharingQuestions.start()
         desktopPointer.follow(dependencies)
         dependencies.watchAppearance()
-        for name in [NSWindow.didBecomeKeyNotification, NSWindow.didResignKeyNotification] {
-            NotificationCenter.default.addObserver(self, selector: #selector(keyWindowChanged), name: name, object: nil)
-        }
+        dependencies.windows.watch()
         dependencies.start()
         if !storageBootstrap.isIsolated {
             if dependencies.updater.configured {
@@ -69,14 +67,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         Logger.app.info("App launched. Runtime running: \(isRunning)")
 
         configureMainWindow()
-        Task { [dependencies] in
-            for await _ in NotificationCenter.default.notifications(named: NSWindow.didChangeOcclusionStateNotification) {
-                dependencies.reportScreen()
-                dependencies.followCanvas()
-                dependencies.viewDosiCanvas()
-                dependencies.followDosiCanvas()
-            }
-        }
         let stopped = storageBootstrap.defaults.double(forKey: Self.reopensQuietly)
         let quietly = stopped > 0 && abs(Date().timeIntervalSince1970 - stopped) < Self.quietReopenWithin
         storageBootstrap.defaults.removeObject(forKey: Self.reopensQuietly)
@@ -113,15 +103,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         }
     }
 
-    @objc private func keyWindowChanged(_ change: Notification) {
-        let window = AppWindow(change.object as? NSWindow)
-        if change.name == NSWindow.didBecomeKeyNotification {
-            dependencies.notesFront = window == .notes
-        } else if window == .notes {
-            dependencies.notesFront = false
-        }
-    }
-
     private func configureMainWindow() {
         dependencies.paintMainWindow()
         AppWindow.main.window?.isOpaque = true
@@ -137,17 +118,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         guard corrected != window.frame else { return }
         window.setFrame(corrected, display: true, animate: false)
         window.makeKeyAndOrderFront(nil)
-    }
-
-    func applicationDidBecomeActive(_: Notification) {
-        dependencies.lookAgain()
-        dependencies.presence.update()
-        dependencies.reportScreen()
-    }
-
-    func applicationDidResignActive(_: Notification) {
-        dependencies.presence.update()
-        dependencies.reportScreen()
     }
 
     func applicationShouldTerminate(_ application: NSApplication) -> NSApplication.TerminateReply {
@@ -302,7 +272,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
 
     func applicationShouldHandleReopen(_: NSApplication, hasVisibleWindows _: Bool) -> Bool {
         if AppWindow.main.window?.isVisible != true {
-            dependencies.showWindow()
+            dependencies.windows.showMain()
         }
         return true
     }
@@ -354,7 +324,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
                 continue
             }
             dependencies.pendingDeepLink = destination
-            dependencies.showWindow()
+            dependencies.windows.showMain()
         }
     }
 
@@ -374,7 +344,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         didReceive response: UNNotificationResponse,
     ) async {
         guard response.actionIdentifier == UNNotificationDefaultActionIdentifier else { return }
-        dependencies.showWindow()
+        dependencies.windows.showMain()
         if let session = response.notification.request.content.userInfo[SessionNotifications.terminalKey] as? String {
             dependencies.openNotification(of: session)
         }

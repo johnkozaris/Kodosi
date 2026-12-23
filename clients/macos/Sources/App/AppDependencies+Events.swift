@@ -84,16 +84,11 @@ extension AppDependencies {
         }
     }
 
-    func showWindow() {
-        openMainWindow()
-        bringToFront()
-    }
-
     private func showAsked() {
         if inFront {
-            showWindow()
+            windows.showMain()
         } else {
-            askAttention()
+            windows.askAttention()
         }
     }
 
@@ -147,21 +142,18 @@ extension AppDependencies {
         for value in received where value.hidden && shown.contains(value.id) {
             dismissSession(value.id)
         }
-        let restored = workbench.followSessions()
-        reportScreen()
-        restored.forEach(openStaged)
-        followCanvas()
+        workbench.followSessions().forEach(openStaged)
         consumeDeepLink()
         showNotifiedSession()
     }
 
     var shownSessionIds: [String] {
-        guard windowShown() else { return [] }
+        guard windows.mainShown else { return [] }
         return (stage.staged.filter { session($0) != nil && isShown($0) } + [viewedDosiCanvas].compactMap(\.self)).sorted()
     }
 
     var frontSessionId: String? {
-        guard windowShown() else { return nil }
+        guard windows.mainShown else { return nil }
         let staged = stage.staged
         switch workbench.section {
         case .sessions:
@@ -179,10 +171,15 @@ extension AppDependencies {
         }
     }
 
-    func followCanvas() {
-        guard let id = frontSessionId, let session = session(id) else { return }
-        if canvas.follow(session, open: canvasOpen(id), opens: settings.opensCanvas).revealed {
-            showCanvas(id)
+    /// The canvas beside the session in front.
+    var frontCanvas: CanvasSight? {
+        guard let id = frontSessionId, let session = session(id) else { return nil }
+        return CanvasSight(session: id, canvas: session.canvas, open: canvasOpen(id), opens: settings.opensCanvas)
+    }
+
+    func follow(_ sight: CanvasSight?) {
+        if let sight, news(in: sight).revealed {
+            showCanvas(sight.session)
         }
     }
 

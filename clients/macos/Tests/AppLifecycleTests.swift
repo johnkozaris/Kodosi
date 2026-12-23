@@ -190,7 +190,6 @@ private func `a late remote open cannot take the stage back from a newer choice`
         sent.filter { $0["type"] == "session.restore" }
     }
     app.finishStart(.started)
-    app.reportScreen()
     #expect(app.phase == .launching && sent.isEmpty)
     try app.receive(runtimeReady(epoch: 100, userId: nil))
     try app.receive(runtimeEvent("account.state", epoch: 100, userId: nil, fields: ["step": "signedOut", "done": .uint(0)]))
@@ -229,10 +228,10 @@ private func `a late remote open cannot take the stage back from a newer choice`
     app.commands.transport = { _ in 0 }
     var shown = (main: 0, notes: 0)
     var closedNotes = 0
-    app.openMainWindow = { shown.main += 1 }
-    app.bringToFront = {}
-    app.showNotesWindow = { shown.notes += 1 }
-    app.closeNotesWindow = { closedNotes += 1 }
+    app.windows.openMain = { shown.main += 1 }
+    app.windows.bringToFront = {}
+    app.windows.openNotes = { shown.notes += 1 }
+    app.windows.closeNotes = { closedNotes += 1 }
     try app.receive(runtimeEvent("account.state", fields: ["step": "ready", "done": .uint(3), "deviceId": "this"]))
     try app.receive(runtimeEvent("devices.list", fields: [
         "devices": [],
@@ -245,7 +244,7 @@ private func `a late remote open cannot take the stage back from a newer choice`
 
     app.perform(.notes)
     #expect(shown.notes == 1)
-    app.notesFront = true
+    app.windows.notesFront = true
     for action in [AppShortcut.minimize, .zoom, .details, .previousTerminal, .sidebar, .fullScreen] {
         #expect(!app.canPerform(action))
     }

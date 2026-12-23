@@ -34,14 +34,22 @@ struct CanvasKey: View {
 }
 
 /// What just arrived on a canvas that is not in view, as itself: its sheet and its name on a lifted capsule,
-/// under the canvas key it came from. A press opens the canvas on it and a swipe sends it away.
+/// under the canvas key it came from. A press opens the canvas on it and a swipe sends it away. A computer's window
+/// opens the canvas by itself.
 struct CanvasBanner: View {
     @Environment(AppModel.self) private var model
     @Environment(\.theme) private var theme
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
     let session: RuntimeSession?
-    @Binding var arrival: CanvasShown?
-    let open: () -> Void
+    /// The person sees the page that the canvas belongs to.
+    let seen: Bool
+    @Binding var open: Bool
+    @State private var arrival: CanvasShown?
+
+    private var sight: CanvasSight? {
+        guard seen, let session else { return nil }
+        return CanvasSight(session: session.id, canvas: session.canvas, open: open)
+    }
 
     var body: some View {
         ZStack {
@@ -55,6 +63,15 @@ struct CanvasBanner: View {
             try? await Task.sleep(for: .seconds(6))
             if !Task.isCancelled { arrival = nil }
         }
+        .onChange(of: sight, initial: true) { _, sight in
+            if let sight, let arrived = model.news(in: sight).arrived { arrival = arrived }
+        }
+        .onChange(of: session.map(model.canvas.watchingWindow) ?? false) { _, watching in
+            if watching { open = true }
+        }
+        .onChange(of: open) { _, open in
+            if open { arrival = nil }
+        }
     }
 
     private func dismiss(from session: RuntimeSession) {
@@ -65,7 +82,7 @@ struct CanvasBanner: View {
     private func banner(_ shown: CanvasShown, in session: RuntimeSession) -> some View {
         Button {
             model.canvas.open(shown, in: session)
-            open()
+            open = true
         } label: {
             HStack(spacing: 8) {
                 if case let .item(item) = shown {

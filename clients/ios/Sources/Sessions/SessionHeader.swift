@@ -2,6 +2,39 @@ import KodosiBridge
 import KodosiDesign
 import SwiftUI
 
+/// The bar over a session: its name, its chat or its terminal, who is here, its canvas and its actions.
+struct SessionBar: ToolbarContent {
+    @Bindable var controller: SessionController
+    let session: RuntimeSession
+    let system: ComputerPower.System?
+    let viewers: [AvatarStack.Person]
+    let canvas: CanvasStore
+
+    var body: some ToolbarContent {
+        ToolbarItem(placement: .principal) {
+            SessionTitle(session: session, system: system, sign: session.sign,
+                         rename: session.isOwner ? { controller.prompt = .rename(session) } : nil,
+                         showChanges: controller.showChanges)
+        }
+        .sharedBackgroundVisibility(.hidden)
+        ToolbarItemGroup(placement: .topBarTrailing) {
+            if session.face != nil || controller.chatting {
+                SessionFaceSwitch(face: $controller.face, identifier: "terminal.face")
+            }
+            if !viewers.isEmpty {
+                AvatarStack(people: viewers, size: 22, limit: 3)
+                    .accessibilityElement(children: .combine)
+                    .accessibilityLabel(Text("Here now: \(viewers.map(\.name).joined(separator: ", "))"))
+            }
+            if session.canvas != nil {
+                CanvasKey(session: session, canvas: canvas, identifier: "terminal.canvas") { controller.openCanvas() }
+            }
+            SessionMenu(controller: controller, session: session)
+        }
+        .sharedBackgroundVisibility(.hidden)
+    }
+}
+
 struct SessionTitle: View {
     @Environment(\.theme) private var theme
     let session: RuntimeSession
@@ -124,15 +157,14 @@ struct SessionTitle: View {
 
 struct SessionMenu: View {
     @Environment(\.theme) private var theme
+    @Bindable var controller: SessionController
     let session: RuntimeSession
-    @Binding var prompt: SessionPrompt?
-    @Binding var showsSharing: Bool
+    /// It is a key among those of the terminal.
     var capped = false
-    var find: (() -> Void)?
-    let interrupt: () -> Void
-    let openBrowser: () -> Void
-    let openScreen: () -> Void
-    let addFile: () -> Void
+
+    var actions: SessionActions {
+        SessionActions(controller: controller, session: session, finds: !capped)
+    }
 
     var body: some View {
         Menu { actions } label: {
@@ -150,41 +182,54 @@ struct SessionMenu: View {
         .accessibilityLabel(Text("Session actions"))
         .accessibilityIdentifier("terminal.menu")
     }
+}
 
-    @ContentBuilder var actions: some View {
-        if let find {
-            Button("Find in chat", icon: .search, action: find)
+struct SessionActions: View {
+    @Environment(AppModel.self) private var model
+    @Bindable var controller: SessionController
+    let session: RuntimeSession
+    let finds: Bool
+
+    var body: some View {
+        if finds, controller.showsChat, !session.showsChatProgress {
+            Button("Find in chat", icon: .search) { controller.finding = true }
                 .accessibilityIdentifier("terminal.menu.find")
         }
         if session.canControl {
             Section {
-                Button("Open Browser", icon: .browserA, action: openBrowser)
-                    .accessibilityIdentifier("terminal.menu.browser")
-                if session.showsScreen == true {
-                    Button("Open Screen", icon: CanvasSymbol.screen, action: openScreen)
-                        .accessibilityIdentifier("terminal.menu.screen")
+                Button("Open Browser", icon: .browserA) {
+                    model.openBrowser(of: session)
+                    controller.canvasOpen = true
                 }
-                Button("Add a File…", icon: CanvasSymbol.addFile, action: addFile)
+                .accessibilityIdentifier("terminal.menu.browser")
+                if session.showsScreen == true {
+                    Button("Open Screen", icon: CanvasSymbol.screen) {
+                        model.openScreen(of: session)
+                        controller.canvasOpen = true
+                    }
+                    .accessibilityIdentifier("terminal.menu.screen")
+                }
+                Button("Add a File…", icon: CanvasSymbol.addFile) { controller.addingFile = true }
                     .accessibilityIdentifier("terminal.menu.addFile")
             }
         }
         Section {
             if session.isOwner {
-                Button("Rename", icon: .edit) { prompt = .rename(session) }
+                Button("Rename", icon: .edit) { controller.prompt = .rename(session) }
                     .accessibilityIdentifier("terminal.menu.rename")
-                Button("Share…", icon: .share) { showsSharing = true }
+                Button("Share…", icon: .share) { controller.sharing = true }
                     .accessibilityIdentifier("terminal.menu.sharing")
             } else {
-                Button("Sharing", icon: .shared) { showsSharing = true }
+                Button("Sharing", icon: .shared) { controller.sharing = true }
                     .accessibilityIdentifier("terminal.menu.sharing")
             }
             if session.canControl {
-                Button("Interrupt", icon: .stop.fill, action: interrupt)
+                Button("Interrupt", icon: .stop.fill, action: controller.interrupt)
                     .accessibilityIdentifier("terminal.menu.interrupt")
             }
         }
         if session.canLeave || session.canClose { Divider() }
-        SessionEndKeys(session: session, prompt: $prompt)
+        SessionEndKeys(session: session, prompt: $controller.prompt)
     }
 }
 

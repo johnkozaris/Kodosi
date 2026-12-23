@@ -17,7 +17,6 @@ public final class ProjectStore {
     /// The project whose conversation shows down to its end.
     public private(set) var reading: String?
 
-    @ObservationIgnored public var readingChanged: () -> Void = {}
     /// Tells of projects that the person is no longer in.
     @ObservationIgnored public var onDeparture: (Set<String>) -> Void = { _ in }
     @ObservationIgnored public let commands: CommandSink
@@ -118,7 +117,6 @@ public final class ProjectStore {
         } else if reading == projectId {
             reading = nil
         }
-        readingChanged()
     }
 
     public func receive(_ event: RuntimeEvent) throws {
