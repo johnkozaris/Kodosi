@@ -15,19 +15,6 @@ enum HeldKey {
     }
 }
 
-extension [HeldKey] {
-    /// The keys as words for a message. A Return does not send it, because the person has not seen the chat yet.
-    var words: String {
-        reduce(into: "") { words, key in
-            switch key {
-            case let .text(text): words += text
-            case .press(.keyboardDeleteOrBackspace, _): _ = words.popLast()
-            case .press: break
-            }
-        }
-    }
-}
-
 /// Has the hardware keyboard from the moment a person opens a session until the session can take their keys.
 struct KeyHolder: UIViewRepresentable {
     let typeAhead: TypeAhead<HeldKey>
