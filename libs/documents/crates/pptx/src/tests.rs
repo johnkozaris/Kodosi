@@ -215,6 +215,57 @@ fn an_outside_write_brings_what_a_later_edit_needs_to_save() {
     );
 }
 
+#[test]
+fn an_outside_write_and_an_edit_from_here_both_stay_unless_they_meet() {
+    let file = deck();
+    let slide = part(&file, SLIDE);
+    let written = |from: &str, to: &str| with(&file, &[(SLIDE, &slide.replace(from, to))]);
+    let reworded = written(">First<", ">Theirs<");
+    let moved = written(r#"<a:off x="3" y="3"/>"#, r#"<a:off x="9" y="9"/>"#);
+    let on_box = |op: &str, more: Value| {
+        let mut op = json!({ "op": op, "slide": "256", "shape": "3" });
+        op.as_object_mut()
+            .unwrap()
+            .extend(more.as_object().unwrap().clone());
+        ops(json!([op]))
+    };
+    let typing = title(json!([typed(
+        json!({ "type": "text", "text": "The very " })
+    )]));
+    let moving = on_box("moveShape", json!({ "x": 1.0, "y": 2.0 }));
+    for (here, there, meet) in [
+        (typing.clone(), &reworded, true),
+        (typing, &moved, false),
+        (moving.clone(), &reworded, false),
+        (moving, &moved, true),
+        (
+            on_box("setFill", json!({ "color": "00FF00" })),
+            &moved,
+            false,
+        ),
+        (on_box("removeShape", json!({})), &moved, true),
+        (
+            ops(json!([{ "op": "removeSlide", "slide": "256" }])),
+            &reworded,
+            true,
+        ),
+        (
+            ops(json!([{ "op": "moveSlide", "slide": "257" }])),
+            &reworded,
+            false,
+        ),
+    ] {
+        let mut open = Open::<Pptx>::new(&file);
+        open.edit(here.clone());
+        assert_eq!(open.outside(there), !meet, "{here}");
+        // As if the edit had been made in the written file, or as if nothing had been written.
+        let mut expected = Open::<Pptx>::new(if meet { &file } else { there });
+        expected.edit(here);
+        let apart = Pptx::compare(open.model(), expected.model());
+        assert!(apart.is_empty(), "{apart:?}");
+    }
+}
+
 fn box_of(id: &str) -> Value {
     json!({
         "id": id,

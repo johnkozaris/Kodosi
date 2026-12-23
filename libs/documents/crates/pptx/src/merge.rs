@@ -1,3 +1,4 @@
+use document::Ordered;
 use package::Pieces;
 use serde_json::{Value, json};
 use text::Step;
@@ -145,4 +146,49 @@ pub(crate) fn compare(from: &Model, to: &Model) -> Vec<Change> {
         }
     }
     changes
+}
+
+/// The slide that a change is about, and the shape on it. The order of the slides is about none.
+fn place_of(change: &Change) -> Option<(&str, Option<&str>)> {
+    match change {
+        Change::Shape { slide, shape, .. }
+        | Change::Text { slide, shape, .. }
+        | Change::RemoveShape { slide, shape } => Some((slide, Some(shape))),
+        Change::AddShape { slide, shape, .. } => Some((slide, Some(&shape.id))),
+        Change::AddSlide { slide, .. } | Change::RemoveSlide { slide } => Some((slide, None)),
+        Change::MoveSlide { .. } | Change::Ops { .. } | Change::Group { .. } => None,
+    }
+}
+
+fn set_the_same(one: &ShapeFields, other: &ShapeFields) -> bool {
+    let (one, other) = (json!(one), json!(other));
+    let fields = one.as_object().zip(other.as_object());
+    fields.is_some_and(|(one, other)| one.keys().any(|name| other.contains_key(name)))
+}
+
+fn meet(written: &Change, here: &Change) -> bool {
+    if let Change::Group { changes } = here {
+        return changes.iter().any(|here| meet(written, here));
+    }
+    let (Some((slide, shape)), Some((own_slide, own_shape))) = (place_of(written), place_of(here))
+    else {
+        return false;
+    };
+    let same_shape = shape.is_none() || own_shape.is_none() || shape == own_shape;
+    slide == own_slide
+        && same_shape
+        && match (written, here) {
+            (Change::Shape { fields, .. }, Change::Shape { fields: own, .. }) => {
+                set_the_same(fields, own)
+            }
+            (Change::Shape { .. }, Change::Text { .. })
+            | (Change::Text { .. }, Change::Shape { .. }) => false,
+            _ => true,
+        }
+}
+
+/// Whether another program changed only what nobody changed here since it read the file.
+pub(crate) fn can_merge(written: &[Change], since: &[Ordered<Change>]) -> bool {
+    let mut here = since.iter().filter(|ordered| !ordered.from_file());
+    !here.any(|ordered| written.iter().any(|change| meet(change, &ordered.change)))
 }

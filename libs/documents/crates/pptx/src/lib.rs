@@ -58,6 +58,16 @@ impl Format for Pptx {
         merge::compare(from, to)
     }
 
+    fn can_merge(
+        _base: &Model,
+        _live: &Model,
+        _outside: &Model,
+        changes: &[Change],
+        since: &[Ordered<Change>],
+    ) -> bool {
+        merge::can_merge(changes, since)
+    }
+
     fn write(
         model: &Model,
         file: &[u8],
