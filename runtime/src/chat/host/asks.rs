@@ -7,7 +7,7 @@ use tokio::sync::oneshot;
 use super::{
     AskAlways, AskBody, ChatAnswer, ChatAsk, ChatPerson, ChatTool, MOST_ASKS, MOST_OUTPUT,
     ToolDetail, ToolKind, ToolState,
-    agent::{person, refusal_words},
+    agent::{ask_name, person, refusal_words},
     state::Chat,
 };
 
@@ -48,6 +48,8 @@ pub(super) struct Ask {
     pub(super) call: String,
     /// The step that shows this call.
     pub(super) item: Option<String>,
+    /// The agent's name for the helper that asks.
+    pub(super) helper: String,
     pub(super) body: AskBody,
     pub(super) yes: Vec<(ChatAnswer, Reply)>,
     pub(super) fields: Option<Box<dyn Fields>>,
@@ -87,6 +89,7 @@ impl Ask {
             id: id.to_owned(),
             call: call.to_owned(),
             item,
+            helper: String::new(),
             body,
             yes: Vec::new(),
             fields: None,
@@ -155,6 +158,11 @@ impl Asks {
         !id.is_empty() && (known || self.open.len() < MOST_ASKS)
     }
 
+    /// The name for a request of the agent, if the question has room.
+    pub(super) fn name(&self, request: &Value) -> Option<String> {
+        ask_name(request).filter(|name| self.has_room(name))
+    }
+
     pub(super) fn iter(&self) -> impl Iterator<Item = &Ask> {
         self.open.iter().map(|open| &open.ask)
     }
@@ -204,10 +212,7 @@ impl Chat {
                 tool.state = ToolState::Asking;
                 match &ask.body {
                     AskBody::Question { questions } => {
-                        tool.detail = Some(ToolDetail::Question {
-                            questions: questions.clone(),
-                            answers: Vec::new(),
-                        });
+                        tool.detail = Some(ToolDetail::questions(questions.clone()));
                     }
                     AskBody::Plan { text, .. } => {
                         tool.detail = Some(ToolDetail::Plan { text: text.clone() });
@@ -337,11 +342,7 @@ impl AskBody {
             }
             tool.kind = ToolKind::Command;
             tool.target.clear();
-            tool.detail = Some(ToolDetail::Command {
-                command: command.to_owned(),
-                output: String::new(),
-                background: false,
-            });
+            tool.detail = Some(ToolDetail::command(command));
         }
         tool.state = ToolState::Asking;
         Some(Self::Permission {

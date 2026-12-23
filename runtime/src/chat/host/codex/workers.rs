@@ -41,7 +41,7 @@ impl Codex {
 
     pub(super) fn activity(&mut self, chat: &mut Chat, item: &Value, at: u64) {
         let id = text(item, "agentThreadId");
-        if id.is_empty() || id.len() > MOST_TARGET {
+        if !is_name(id) {
             return;
         }
         let state = match text(item, "kind") {
@@ -69,11 +69,10 @@ impl Codex {
         if launch {
             let tool = ChatTool {
                 target: shown.name.clone(),
-                detail: Some(delegation(String::new(), vec![shown])),
+                detail: Some(delegation("", vec![shown])),
                 ..ChatTool::new("subAgentActivity", ToolKind::Agent, ToolState::Done)
             };
-            let row = chat.push(at, tool);
-            remember(&mut self.items, chat, text(item, "id"), row);
+            self.items.show(chat, text(item, "id"), at, tool);
         } else {
             refresh_children(chat, &[shown]);
         }
@@ -132,7 +131,7 @@ impl Codex {
             )
             .chain(previous.iter().map(|child| child.id.as_str()))
         {
-            if id.is_empty() || id.len() > MOST_TARGET || ids.contains(&id) {
+            if !is_name(id) || ids.contains(&id) {
                 continue;
             }
             ids.push(id);
@@ -163,18 +162,16 @@ impl Codex {
             }
         }
         refresh_children(chat, &children);
-        delegation(words(item, "tool").unwrap_or_default(), children)
+        delegation(text(item, "tool"), children)
     }
 }
 
-fn delegation(name: String, children: Vec<ChatChild>) -> ToolDetail {
-    ToolDetail::Agent {
-        name,
-        steps: 0,
-        doing: None,
-        said: String::new(),
-        children,
+fn delegation(name: &str, latest: Vec<ChatChild>) -> ToolDetail {
+    let mut detail = ToolDetail::helper(name);
+    if let ToolDetail::Agent { children, .. } = &mut detail {
+        *children = latest;
     }
+    detail
 }
 
 pub(super) fn refresh_children(chat: &mut Chat, latest: &[ChatChild]) {

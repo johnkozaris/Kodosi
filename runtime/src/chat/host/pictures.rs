@@ -71,6 +71,21 @@ fn take_in(value: &mut Value, folder: &Path) {
     }
 }
 
+/// The pictures that are for the person, and those that the agent looked at.
+pub(super) fn split(
+    pictures: impl Iterator<Item = (bool, ChatPicture)>,
+) -> (Vec<ChatPicture>, Vec<ChatPicture>) {
+    let (mut for_person, mut looked_at) = (Vec::new(), Vec::new());
+    for (alone, picture) in pictures {
+        if alone {
+            for_person.push(picture);
+        } else {
+            looked_at.push(picture);
+        }
+    }
+    (for_person, looked_at)
+}
+
 pub(super) fn carries(value: &Value) -> bool {
     match value {
         Value::Object(fields) => {
@@ -153,6 +168,17 @@ pub(super) fn of(value: &Value) -> Option<ChatPicture> {
         width: side("width"),
         height: side("height"),
     })
+}
+
+/// The pictures of these parts. One that was not kept has no name.
+pub(super) fn all<'a>(parts: impl Iterator<Item = &'a Value>) -> Vec<ChatPicture> {
+    parts.map(|part| of(part).unwrap_or_default()).collect()
+}
+
+/// The picture of a file that a person sent. Its name shows it when it was not kept.
+pub(super) fn sent(part: &Value) -> ChatPicture {
+    let kept = of(part).filter(|kept| !kept.name.is_empty());
+    kept.unwrap_or_else(|| named(part["path"].as_str().unwrap_or_default()))
 }
 
 #[cfg(test)]

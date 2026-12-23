@@ -20,11 +20,7 @@ pub(super) fn described(data: &Value, places: &Places) -> ChatTool {
             (
                 ToolKind::Command,
                 command.to_owned(),
-                Some(ToolDetail::Command {
-                    command: start_of(command, MOST_OUTPUT).to_owned(),
-                    output: String::new(),
-                    background: false,
-                }),
+                Some(ToolDetail::command(command)),
             )
         }
         "view" => (ToolKind::Read, file(), None),
@@ -68,30 +64,19 @@ pub(super) fn described(data: &Value, places: &Places) -> ChatTool {
             words(arguments, "description")
                 .or_else(|| words(arguments, "prompt"))
                 .unwrap_or_default(),
-            Some(ToolDetail::Agent {
-                name: start_of(text(arguments, "agent_type"), MOST_TARGET).to_owned(),
-                steps: 0,
-                doing: None,
-                said: String::new(),
-                children: Vec::new(),
-            }),
+            Some(ToolDetail::helper(text(arguments, "agent_type"))),
         ),
         "ask_user" => (
             ToolKind::Question,
             text(arguments, "message").to_owned(),
-            Form::copilot(arguments).map(|(questions, _)| ToolDetail::Question {
-                questions,
-                answers: Vec::new(),
-            }),
+            Form::copilot(arguments).map(|(questions, _)| ToolDetail::questions(questions)),
         ),
         "exit_plan_mode" => (
             ToolKind::Plan,
             String::new(),
             Some(text(arguments, "summary"))
                 .filter(|summary| !summary.trim().is_empty())
-                .map(|summary| ToolDetail::Plan {
-                    text: start_of(summary, MOST_TEXT).to_owned(),
-                }),
+                .map(ToolDetail::plan),
         ),
         "sql" => (
             ToolKind::Other,

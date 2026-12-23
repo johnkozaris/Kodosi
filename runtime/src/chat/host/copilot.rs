@@ -5,19 +5,18 @@ use std::collections::{HashMap, VecDeque};
 use serde_json::{Value, json};
 
 use super::{
-    AskAlways, AskBody, ChatAnswer, ChatBody, ChatCommand, ChatContext, ChatControl, ChatCredits,
-    ChatFacts, ChatGiven, ChatMode, ChatNote, ChatNow, ChatPerson, ChatStep, ChatTask, ChatTool,
-    MOST_OUTPUT, MOST_STEPS, MOST_TARGET, MOST_TEXT, PlanChoice, TaskState, ToolDetail, ToolKind,
-    ToolState, TurnEnd,
+    AskAlways, AskBody, ChatAnswer, ChatBody, ChatContext, ChatCredits, ChatFacts, ChatGiven,
+    ChatMode, ChatNote, ChatNow, ChatPerson, ChatTool, MOST_OUTPUT, MOST_STEPS, MOST_TARGET,
+    MOST_TEXT, PlanChoice, ToolDetail, ToolKind, ToolState, TurnEnd,
     agent::{
-        Agent, Places, Route, answer, failed_note, is_command, list, mcp, mcp_text, native_command,
-        number, pictured, plan_command, reasoning, remember, retract, sources, text, words,
-        writing,
+        Agent, Items, Route, answer, failed_note, is_command, list, mcp, mcp_text, native_command,
+        number, offered, pictured, plan_command, reasoning, sources, tasks, text, words, writing,
     },
     asks::{Ask, Reply},
     diff,
     form::Form,
     pictures,
+    places::Places,
     state::{Chat, Doing, ends_of, start_of},
 };
 use tools::{DRAWS, change, described, is_picture, saved_pictures};
@@ -25,7 +24,6 @@ use tools::{DRAWS, change, described, is_picture, saved_pictures};
 pub(crate) const HISTORY: &str = include_str!("../../../links/copilot-history.mjs");
 pub(crate) const EXTENSION: &str = include_str!("../../../links/copilot.mjs");
 const MOST_HELPERS: usize = 256;
-const MOST_SAID: usize = 400;
 const MOST_REQUESTS: usize = 8;
 const MOST_CHANGES: usize = 16;
 
@@ -39,10 +37,10 @@ pub(super) struct Copilot {
     stopping: bool,
     turn: Option<Turn>,
     compacting: Option<String>,
-    items: HashMap<String, String>,
-    people: HashMap<String, String>,
-    picture_rows: HashMap<String, String>,
-    thoughts: HashMap<String, String>,
+    items: Items,
+    people: Items,
+    picture_rows: Items,
+    thoughts: Items,
     helpers: HashMap<String, Helper>,
     /// The requests of forms and plans, each with the call that waits for it.
     requests: VecDeque<(String, String)>,
@@ -86,12 +84,7 @@ impl Copilot {
 
     fn hello(&mut self, chat: &mut Chat, event: &Value) {
         let session = words(event, "session");
-        chat.queue.lose();
-        if session.is_none() || session != self.session {
-            chat.return_messages();
-        }
-        chat.reset();
-        chat.linked = true;
+        let same = session.is_some() && session == self.session;
         *self = Self {
             session,
             planning: text(event, "mode") == "plan",
@@ -99,21 +92,17 @@ impl Copilot {
             tier: words(event, "contextTier"),
             ..Self::default()
         };
-        chat.change_facts(|facts| {
-            *facts = ChatFacts {
-                agent: Some(Self::NAME.to_owned()),
-                draft_key: self
-                    .session
-                    .as_deref()
-                    .and_then(|id| super::draft_key(Self::NAME, id)),
-                model: words(event, "model"),
-                effort: words(event, "effort"),
-                mode: self.mode(),
-                folder: words(event, "cwd"),
-                context: context(&event["context"]),
-                ..ChatFacts::default()
-            };
-        });
+        let facts = ChatFacts {
+            agent: Some(Self::NAME.to_owned()),
+            draft_key: super::draft_key(Self::NAME, self.session.as_deref()),
+            model: words(event, "model"),
+            effort: words(event, "effort"),
+            mode: self.mode(),
+            folder: words(event, "cwd"),
+            context: context(&event["context"]),
+            ..ChatFacts::default()
+        };
+        chat.greeted(same, facts);
         chat.set_commands(["compact", "plan"].map(native_command));
     }
 
@@ -202,7 +191,7 @@ impl Copilot {
                 // A history event can be redelivered after the extension hands
                 // over to live input. Identical words with a fresh ID are new.
                 let id = text(event, "id");
-                if self.people.contains_key(id) {
+                if self.people.knows(id) {
                     return;
                 }
                 self.turn.get_or_insert_with(|| Turn {
@@ -251,28 +240,16 @@ impl Copilot {
                     }
                 }
             }
-            "assistant.message_start" if !self.items.contains_key(text(data, "messageId")) => {
+            "assistant.message_start" if !self.items.knows(text(data, "messageId")) => {
                 self.now = Some(ChatNow::Writing);
             }
             "assistant.reasoning_delta" => self.thought(chat, data, at, false),
             "assistant.reasoning" => self.thought(chat, data, at, true),
             "assistant.message_delta" => {
-                let id = text(data, "messageId");
-                let more = text(data, "deltaContent");
-                match self.items.get(id) {
-                    Some(item)
-                        if matches!(chat.body(item), Some(ChatBody::Text { live: true, .. })) =>
-                    {
-                        chat.grow(item, more)
-                    }
-                    Some(_) => return,
-                    None if !id.is_empty() && !more.is_empty() => {
-                        let item = chat.push(at, answer(more, true));
-                        remember(&mut self.items, chat, id, item);
-                    }
-                    None => {}
+                let (id, more) = (text(data, "messageId"), text(data, "deltaContent"));
+                if !more.is_empty() && self.items.grow(chat, id, at, more, answer) {
+                    self.now = Some(ChatNow::Writing);
                 }
-                self.now = Some(ChatNow::Writing);
             }
             "assistant.message" => self.message(chat, data, at),
             "tool.execution_start" => self.tool(chat, data, at),
@@ -387,9 +364,7 @@ impl Copilot {
         if matches!(now, Some(ChatNow::Tool { item: shown }) if shown == item) {
             *now = None;
         }
-        if chat.tool(item).is_some_and(|tool| tool.state.is_open()) {
-            chat.change_tool(item, |tool| tool.state = state);
-        }
+        chat.go_on(item, state);
     }
 
     fn end_searches(&mut self, chat: &mut Chat) {
@@ -403,10 +378,10 @@ impl Copilot {
     fn retrying(&mut self, chat: &mut Chat, data: &Value) {
         self.end_searches(chat);
         for id in list(data, "discardedMessageIds").filter_map(Value::as_str) {
-            retract(&mut self.items, chat, id);
+            self.items.retract(chat, id);
         }
         for id in list(data, "discardedReasoningIds").filter_map(Value::as_str) {
-            retract(&mut self.thoughts, chat, id);
+            self.thoughts.retract(chat, id);
         }
         self.now = Some(ChatNow::Retrying);
     }
@@ -473,41 +448,29 @@ impl Copilot {
                 } else {
                     return;
                 }
-                chat.change_tool(&helper.item, |tool| {
-                    if let Some(ToolDetail::Agent { steps, doing, .. }) = &mut tool.detail {
-                        *steps = steps.saturating_add(u32::from(started));
-                        *doing = helper.calls.last().map(|(_, next)| ChatStep {
-                            kind: next.kind,
-                            target: next.target.clone(),
-                        });
-                    }
+                chat.change_helper(&helper.item, |steps, doing, _| {
+                    *steps = steps.saturating_add(u32::from(started));
+                    *doing = helper.calls.last().map(|(_, next)| next.doing());
                 });
             }
             "assistant.message" => {
                 let content = text(data, "content");
                 if !content.is_empty() {
-                    chat.change_tool(&helper.item, |tool| {
-                        if let Some(ToolDetail::Agent { said, .. }) = &mut tool.detail {
-                            start_of(content, MOST_SAID).clone_into(said);
-                        }
+                    chat.change_helper(&helper.item, |_, _, said| {
+                        start_of(content, MOST_TARGET).clone_into(said);
                     });
                 }
             }
             "subagent.completed" | "subagent.failed" if call.is_empty() || call == helper.call => {
-                chat.change_tool(&helper.item, |tool| {
-                    if tool.state.is_open() {
-                        tool.state = if data["cancelled"] == true {
-                            ToolState::Stopped
-                        } else if kind == "subagent.failed" {
-                            ToolState::Failed
-                        } else {
-                            ToolState::Done
-                        };
-                    }
-                    if let Some(ToolDetail::Agent { doing, .. }) = &mut tool.detail {
-                        *doing = None;
-                    }
-                });
+                let state = if data["cancelled"] == true {
+                    ToolState::Stopped
+                } else if kind == "subagent.failed" {
+                    ToolState::Failed
+                } else {
+                    ToolState::Done
+                };
+                chat.go_on(&helper.item, state);
+                chat.change_helper(&helper.item, |_, doing, _| *doing = None);
                 self.helpers.remove(id);
             }
             _ => {}
@@ -518,11 +481,7 @@ impl Copilot {
         let said = text(data, "content");
         let pictures = list(data, "attachments")
             .filter(|attached| is_picture(attached))
-            .map(|attached| {
-                pictures::of(attached)
-                    .filter(|got| !got.name.is_empty())
-                    .unwrap_or_else(|| pictures::named(text(attached, "path")))
-            })
+            .map(pictures::sent)
             .collect::<Vec<_>>();
         if said.is_empty() && pictures.is_empty() {
             return;
@@ -534,9 +493,7 @@ impl Copilot {
             chat.queue.rests = false;
             chat.push(at, pictured(said, self.senders.remove(id), pictures))
         };
-        if !id.is_empty() && id.len() <= MOST_TARGET {
-            remember(&mut self.people, chat, id, row);
-        }
+        self.people.remember(chat, id, row);
     }
 
     fn message(&mut self, chat: &mut Chat, data: &Value, at: u64) {
@@ -555,10 +512,9 @@ impl Copilot {
                 chat.finish_text(item);
             }
         } else if empty {
-            retract(&mut self.items, chat, id);
+            self.items.retract(chat, id);
         } else {
-            let item = chat.push(at, answer(said, false));
-            remember(&mut self.items, chat, id, item);
+            self.items.show(chat, id, at, answer(said, false));
         }
         if let Some(item) = self.items.get(id) {
             chat.set_sources(item, at, sources(list(data, "sources")));
@@ -570,42 +526,26 @@ impl Copilot {
 
     fn thought(&mut self, chat: &mut Chat, data: &Value, at: u64, done: bool) {
         let id = text(data, "reasoningId");
-        if id.is_empty() || id.len() > MOST_TARGET {
+        if done {
+            let whole = text(data, "content");
+            self.thoughts.finish(chat, id, at, whole, reasoning);
+            self.now.take_if(|now| *now == ChatNow::Thinking);
             return;
         }
-        let shown = text(data, if done { "content" } else { "deltaContent" });
-        match self.thoughts.get(id) {
-            Some(item) if done && shown.is_empty() => chat.finish_text(item),
-            Some(item) if done => chat.put(item, reasoning(shown, false)),
-            Some(item)
-                if matches!(
-                    chat.body(item),
-                    Some(ChatBody::Reasoning { live: true, .. })
-                ) =>
-            {
-                chat.grow(item, shown)
-            }
-            None if !shown.is_empty() => {
-                let item = chat.push(at, reasoning(shown, !done));
-                remember(&mut self.thoughts, chat, id, item);
-            }
-            _ => return,
-        }
-        if !done {
+        let more = text(data, "deltaContent");
+        if !more.is_empty() && self.thoughts.grow(chat, id, at, more, reasoning) {
             self.now = Some(ChatNow::Thinking);
-        } else if self.now == Some(ChatNow::Thinking) {
-            self.now = None;
         }
     }
 
     fn tool(&mut self, chat: &mut Chat, data: &Value, at: u64) {
         let call = text(data, "toolCallId");
-        if call.is_empty() || self.items.contains_key(call) {
+        if call.is_empty() || self.items.knows(call) {
             return;
         }
-        let item = chat.push(at, described(data, &Places::of(chat)));
-        self.now = Some(ChatNow::Tool { item: item.clone() });
-        remember(&mut self.items, chat, call, item);
+        let tool = described(data, &Places::of(chat));
+        let item = self.items.show(chat, call, at, tool);
+        self.now = Some(ChatNow::Tool { item });
     }
 
     fn complete(&mut self, chat: &mut Chat, data: &Value, at: u64) {
@@ -625,12 +565,10 @@ impl Copilot {
         };
         let drew = tool.name == DRAWS && !matches!(tool.detail, Some(ToolDetail::Mcp { .. }));
         let file_step = matches!(tool.kind, ToolKind::Read | ToolKind::Write | ToolKind::Edit);
-        let (for_person, looked_at): (Vec<_>, Vec<_>) = list(data, "pictures")
-            .map(|got| {
-                let picture = pictures::of(got).unwrap_or_default();
-                (drew || (!file_step && got["shown"] == true), picture)
-            })
-            .partition(|(for_person, _)| *for_person);
+        let (for_person, looked_at) = pictures::split(list(data, "pictures").map(|got| {
+            let picture = pictures::of(got).unwrap_or_default();
+            (drew || (!file_step && got["shown"] == true), picture)
+        }));
         let prompt = if drew {
             tool.target.clone()
         } else {
@@ -681,7 +619,7 @@ impl Copilot {
                 }
                 _ => {}
             }
-            tool.pictures = looked_at.into_iter().map(|(_, picture)| picture).collect();
+            tool.pictures = looked_at;
             if success
                 && (file_step || drew && for_person.is_empty())
                 && let Some(files) = saved_pictures(data, drew)
@@ -693,22 +631,17 @@ impl Copilot {
                 if drew {
                     tool.kind = ToolKind::Write;
                     if !prompt.is_empty() {
-                        tool.detail = Some(ToolDetail::Output {
-                            text: prompt.clone(),
-                        });
+                        tool.detail = Some(ToolDetail::output(&prompt));
                     }
                 }
             }
         });
         if !for_person.is_empty() {
-            let row = chat.push(
-                at,
-                ChatBody::Pictures {
-                    pictures: for_person.into_iter().map(|(_, picture)| picture).collect(),
-                    text: prompt,
-                },
-            );
-            remember(&mut self.picture_rows, chat, call, row);
+            let shown = ChatBody::Pictures {
+                pictures: for_person,
+                text: prompt,
+            };
+            self.picture_rows.show(chat, call, at, shown);
         }
         self.close_finished(chat, Some(call))
     }
@@ -750,7 +683,7 @@ impl Copilot {
                 }
                 _ => None,
             })?;
-        let (call, _) = self.items.iter().find(|(_, shown)| *shown == item)?;
+        let call = self.items.name_of(item)?;
         let asks = chat.asks.iter().any(|ask| ask.call == *call);
         (!asks).then(|| (call.clone(), item.clone()))
     }
@@ -892,11 +825,7 @@ impl Copilot {
             ToolState::Denied
         };
         if let Some(item) = self.items.get(call) {
-            chat.change_tool(item, |tool| {
-                if tool.state.is_open() {
-                    tool.state = state;
-                }
-            });
+            chat.go_on(item, state);
         }
         chat.close_asks(|ask| ask.is_permission() && ask.call == call);
     }
@@ -949,19 +878,15 @@ impl Copilot {
         if !self.stopping {
             self.retire_handed(chat);
         }
-        chat.push(
-            at,
-            ChatBody::Turn {
-                end: if turn.stopped {
-                    TurnEnd::Stopped
-                } else if turn.failed {
-                    TurnEnd::Failed
-                } else {
-                    TurnEnd::Done
-                },
-                ms: at.saturating_sub(turn.began),
-            },
-        );
+        let end = if turn.stopped {
+            TurnEnd::Stopped
+        } else if turn.failed {
+            TurnEnd::Failed
+        } else {
+            TurnEnd::Done
+        };
+        let ms = at.saturating_sub(turn.began);
+        chat.push(at, ChatBody::Turn { end, ms });
         self.requests.clear();
         chat.close_asks(|ask| helper_call(&self.helpers, &ask.call).is_none());
     }
@@ -1003,7 +928,7 @@ impl Copilot {
             }
         } else if let Some(at) = self.changes.iter().position(|change| Some(*change) == n) {
             self.changes.remove(at);
-        } else {
+        } else if n.is_some() {
             self.sent_message(chat, n, error, event);
             return;
         }
@@ -1073,33 +998,9 @@ impl Agent for Copilot {
             "ask" if event.get("form").is_some() => self.form(chat, event),
             "ask" if event.get("plan").is_some() => self.plan(chat, event),
             "ask" => self.ask(chat, event),
-            "tasks" => {
-                chat.set_tasks(list(event, "rows").map(|row| ChatTask {
-                    text: text(row, "title").to_owned(),
-                    state: match text(row, "status") {
-                        "done" | "completed" => TaskState::Done,
-                        "in_progress" => TaskState::Working,
-                        _ => TaskState::Pending,
-                    },
-                }));
-            }
+            "tasks" => chat.tasks = tasks(list(event, "rows"), "title"),
             "commands" => {
-                let offered = list(event, "commands").filter_map(|row| {
-                    let name = words(row, "name")?;
-                    let opens = match name.as_str() {
-                        "model" | "effort" => Some(ChatControl::Model),
-                        "usage" | "context" => Some(ChatControl::Usage),
-                        _ => None,
-                    };
-                    Some(ChatCommand {
-                        name,
-                        opens,
-                        description: start_of(text(row, "description"), MOST_TARGET).to_owned(),
-                        origin: words(row, "origin").unwrap_or_default(),
-                        hint: words(row, "hint").unwrap_or_default(),
-                        terminal: false,
-                    })
-                });
+                let offered = list(event, "commands").filter_map(offered);
                 chat.set_commands(offered.chain(["compact", "plan"].map(native_command)));
             }
             "did" => self.did(chat, event),

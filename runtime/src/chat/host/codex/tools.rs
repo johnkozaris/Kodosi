@@ -86,11 +86,7 @@ pub(super) fn command(item: &Value, places: &Places) -> ChatTool {
     };
     ChatTool {
         target: start_of(&target, MOST_TARGET).to_owned(),
-        detail: Some(ToolDetail::Command {
-            command: start_of(command, MOST_OUTPUT).to_owned(),
-            output: String::new(),
-            background: false,
-        }),
+        detail: Some(ToolDetail::command(command)),
         ..ChatTool::new("shell", kind, ToolState::Running)
     }
 }
@@ -142,9 +138,7 @@ pub(super) fn plan(words: &str, done: bool) -> ChatTool {
         ToolState::Running
     };
     ChatTool {
-        detail: Some(ToolDetail::Plan {
-            text: start_of(words, MOST_TEXT).to_owned(),
-        }),
+        detail: Some(ToolDetail::plan(words)),
         ..ChatTool::new("plan", ToolKind::Plan, state)
     }
 }
@@ -186,24 +180,13 @@ pub(super) fn pictures_of(kind: &str, item: &Value) -> (Vec<ChatPicture>, Vec<Ch
         "imageView" => (pictures::of(item).into_iter().collect(), Vec::new()),
         "imageGeneration" => (Vec::new(), pictures::of(item).into_iter().collect()),
         "mcpToolCall" => {
-            let (for_person, looked_at): (Vec<_>, Vec<_>) = list(&item["result"], "content")
-                .filter(|block| text(block, "type") == "image")
-                .filter_map(|block| Some((for_person(block), pictures::of(block)?)))
-                .partition(|(for_person, _)| *for_person);
-            let pictures = |shown: Vec<(bool, ChatPicture)>| {
-                shown.into_iter().map(|(_, picture)| picture).collect()
-            };
-            (pictures(looked_at), pictures(for_person))
+            let shown = parts(&item["result"], "content", "image");
+            let shown = shown.filter_map(|block| Some((for_person(block), pictures::of(block)?)));
+            let (for_person, looked_at) = pictures::split(shown);
+            (looked_at, for_person)
         }
         _ => (Vec::new(), Vec::new()),
     }
-}
-
-fn for_person(block: &Value) -> bool {
-    let audience = list(&block["annotations"], "audience")
-        .filter_map(Value::as_str)
-        .collect::<Vec<_>>();
-    audience.contains(&"user") && !audience.contains(&"assistant")
 }
 
 pub(crate) fn take_pictures(event: &mut Value, folder: &Path) {
@@ -277,9 +260,7 @@ pub(crate) fn has_pictures(event: &Value) -> bool {
     match event {
         Value::Object(fields) => match text(event, "type") {
             "reasoning" => false,
-            "mcpToolCall" => list(&event["result"], "content")
-                .filter(|block| text(block, "type") == "image")
-                .any(has_pictures),
+            "mcpToolCall" => parts(&event["result"], "content", "image").any(has_pictures),
             "localImage" | "imageView" | "imageGeneration" | "image" => {
                 !fields.contains_key(pictures::KEY)
             }

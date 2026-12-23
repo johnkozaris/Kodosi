@@ -15,6 +15,7 @@ mod link;
 mod mention;
 mod message;
 mod pictures;
+mod places;
 mod queue;
 pub(crate) mod relay;
 mod room;
@@ -22,8 +23,8 @@ mod rows;
 mod state;
 #[cfg(test)]
 mod tests;
+mod tool;
 mod viewer;
-mod words;
 
 #[cfg(unix)]
 pub(crate) use acp::{Choices as AcpChoices, run as run_acp};

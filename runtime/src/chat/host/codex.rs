@@ -13,17 +13,17 @@ use serde_json::{Map, Value, json};
 
 use super::{
     AskAlways, AskBody, ChatAnswer, ChatBody, ChatChild, ChatContext, ChatControl, ChatFacts,
-    ChatGiven, ChatMode, ChatNote, ChatNow, ChatPerson, ChatPicture, ChatTask, ChatTool,
-    MOST_OUTPUT, MOST_QUESTIONS, MOST_TARGET, MOST_TEXT, PlanChoice, TaskState, ToolDetail,
-    ToolKind, ToolState, TurnEnd,
+    ChatGiven, ChatMode, ChatNote, ChatNow, ChatPerson, ChatPicture, ChatTool, MOST_OUTPUT,
+    MOST_QUESTIONS, MOST_TARGET, MOST_TEXT, PlanChoice, ToolDetail, ToolKind, ToolState, TurnEnd,
     agent::{
-        Agent, Places, Route, answer, answers_all, ask_name, failed_note, list, mcp, mcp_text,
-        native_command, number, pictured, question, reasoning, refusal_words, remember, retract,
-        slash, sources, text, visible_content, words, writing,
+        Agent, Items, Route, answer, answers_all, ask_name, failed_note, for_person, is_name, list,
+        mcp, mcp_text, native_command, number, parts, pictured, question, reasoning, refusal_words,
+        said_in, slash, sources, tasks, text, visible_content, words, writing,
     },
     asks::{Ask, Fields, Filled, Reply},
     calls::{Calls, outcome},
     diff, pictures,
+    places::Places,
     state::{Chat, Doing, ends_of, joined, start_of},
 };
 use history::HISTORY;
@@ -48,7 +48,7 @@ pub(super) struct Codex {
     turn: Option<Turn>,
     last_ended: Option<String>,
     reverted_turns: VecDeque<String>,
-    items: HashMap<String, String>,
+    items: Items,
     reverted_by: HashMap<String, ChatPerson>,
     summary_part: Option<(String, u64)>,
     children: VecDeque<(String, Child)>,
@@ -210,25 +210,18 @@ impl Codex {
     pub(super) const NAME: &'static str = "codex";
 
     fn hello(&mut self, chat: &mut Chat) {
-        chat.queue.lose();
-        chat.reset();
-        chat.linked = true;
         *self = Self {
             loading_modes: true,
             previous_thread: self.thread.take().or_else(|| self.previous_thread.take()),
             ..Self::default()
         };
-        chat.change_facts(|facts| {
-            *facts = ChatFacts {
-                agent: Some(Self::NAME.to_owned()),
-                // Codex usually still has the same thread open. Another one brings its own key.
-                draft_key: self
-                    .previous_thread
-                    .as_deref()
-                    .and_then(|id| super::draft_key(Self::NAME, id)),
-                ..ChatFacts::default()
-            };
-        });
+        // Codex usually still has the same thread open. Another one brings its own key.
+        let facts = ChatFacts {
+            agent: Some(Self::NAME.to_owned()),
+            draft_key: super::draft_key(Self::NAME, self.previous_thread.as_deref()),
+            ..ChatFacts::default()
+        };
+        chat.greeted(true, facts);
         let mut model = native_command("model");
         model.opens = Some(ChatControl::Model);
         let mut review = native_command("review");
@@ -578,16 +571,7 @@ impl Codex {
                 }
                 self.offer_plan(chat, turn);
             }
-            "turn/plan/updated" if current => {
-                chat.set_tasks(list(params, "plan").map(|step| ChatTask {
-                    text: text(step, "step").to_owned(),
-                    state: match text(step, "status") {
-                        "completed" => TaskState::Done,
-                        "inProgress" => TaskState::Working,
-                        _ => TaskState::Pending,
-                    },
-                }))
-            }
+            "turn/plan/updated" if current => chat.tasks = tasks(list(params, "plan"), "step"),
             "item/started" | "item/completed"
                 if text(&params["item"], "type") == "enteredReviewMode" =>
             {
@@ -621,7 +605,7 @@ impl Codex {
             "item/reasoning/summaryTextDelta" if current => self.summary_delta(chat, params, at),
             "item/fileChange/patchUpdated" if current => {
                 let id = text(params, "itemId");
-                if id.is_empty() || id.len() > MOST_TARGET {
+                if !is_name(id) {
                     return;
                 }
                 let known = self.items.get(id);
@@ -635,8 +619,7 @@ impl Codex {
                     if let Some(row) = known {
                         chat.put(row, tool);
                     } else {
-                        let row = chat.push(at, tool);
-                        remember(&mut self.items, chat, id, row);
+                        self.items.show(chat, id, at, tool);
                     }
                 }
             }
@@ -699,24 +682,13 @@ impl Codex {
             "" => moderation["moderated"] != true,
             _ => false,
         };
+        let words = text(item, "text");
         if !visible || (done && item["text"] == "") {
-            retract(&mut self.items, chat, id);
-        } else if let Some(shown) = self.items.get(id) {
-            if !done || !matches!(chat.body(shown), Some(ChatBody::Text { live: true, .. })) {
-                return;
-            }
-            if let Some(words) = item["text"].as_str() {
-                chat.put(shown, answer(words, false));
-            } else {
-                chat.finish_text(shown);
-            }
-        } else {
-            let words = text(item, "text");
-            if words.is_empty() {
-                return;
-            }
-            let shown = chat.push(at, answer(words, !done));
-            remember(&mut self.items, chat, id, shown);
+            self.items.retract(chat, id);
+        } else if done {
+            self.items.finish(chat, id, at, words, answer);
+        } else if !words.is_empty() && !self.items.knows(id) {
+            self.items.show(chat, id, at, answer(words, true));
         }
         if done && self.now == Some(ChatNow::Writing) && !writing(chat) {
             self.now = None;
@@ -735,31 +707,25 @@ impl Codex {
     fn piece(&mut self, chat: &mut Chat, method: &str, params: &Value, at: u64) {
         let id = text(params, "itemId");
         let more = text(params, "delta");
-        if id.is_empty() || id.len() > MOST_TARGET || more.is_empty() {
+        if !is_name(id) || more.is_empty() {
             return;
         }
-        let item = self.items.get(id);
-        match (method, item) {
-            ("item/agentMessage/delta", Some(shown))
-                if matches!(chat.body(shown), Some(ChatBody::Text { live: true, .. })) =>
-            {
-                chat.grow(shown, more);
-                self.now = Some(ChatNow::Writing);
+        let known = self.items.get(id);
+        if known.is_none() && self.turn.is_none() {
+            return;
+        }
+        match (method, known) {
+            ("item/agentMessage/delta", _) => {
+                if self.items.grow(chat, id, at, more, answer) {
+                    self.identify_stream(params);
+                    self.now = Some(ChatNow::Writing);
+                }
             }
-            ("item/plan/delta" | "item/commandExecution/outputDelta", Some(item)) => {
-                chat.grow(item, more)
-            }
-            ("item/agentMessage/delta", None) if self.turn.is_some() => {
+            (_, Some(item)) => chat.grow(item, more),
+            ("item/plan/delta", None) => {
                 self.identify_stream(params);
-                let shown = chat.push(at, answer(more, true));
-                remember(&mut self.items, chat, id, shown);
-                self.now = Some(ChatNow::Writing);
-            }
-            ("item/plan/delta", None) if self.turn.is_some() => {
-                self.identify_stream(params);
-                let shown = chat.push(at, plan(more, false));
-                remember(&mut self.items, chat, id, shown.clone());
-                self.now = Some(ChatNow::Tool { item: shown });
+                let item = self.items.show(chat, id, at, plan(more, false));
+                self.now = Some(ChatNow::Tool { item });
             }
             _ => {}
         }
@@ -768,37 +734,24 @@ impl Codex {
     fn summary_delta(&mut self, chat: &mut Chat, params: &Value, at: u64) {
         let id = text(params, "itemId");
         let more = text(params, "delta");
-        if id.is_empty() || id.len() > MOST_TARGET || more.is_empty() {
+        if !is_name(id) || more.is_empty() {
             return;
         }
         let index = number(params, "summaryIndex");
-        if let Some(shown) = self.items.get(id) {
-            if !matches!(
-                chat.body(shown),
-                Some(ChatBody::Reasoning { live: true, .. })
-            ) {
-                return;
-            }
-            if self
-                .summary_part
-                .as_ref()
-                .is_some_and(|(last, part)| last == id && *part != index)
-            {
-                chat.grow(shown, "\n\n");
-            }
-            chat.grow(shown, more);
-        } else {
-            self.identify_stream(params);
-            let shown = chat.push(at, reasoning(more, true));
-            remember(&mut self.items, chat, id, shown);
+        let part = self.summary_part.as_ref();
+        let next = part.is_some_and(|(last, part)| last == id && *part != index);
+        let more = if next { &format!("\n\n{more}") } else { more };
+        if !self.items.grow(chat, id, at, more, reasoning) {
+            return;
         }
+        self.identify_stream(params);
         self.summary_part = Some((id.to_owned(), index));
         self.now = Some(ChatNow::Thinking);
     }
 
     fn summary(&mut self, chat: &mut Chat, item: &Value, at: u64, done: bool) {
         let id = text(item, "id");
-        if id.is_empty() || id.len() > MOST_TARGET {
+        if !is_name(id) {
             return;
         }
         // `content` and textDelta are model-private; only the separate summary is displayable.
@@ -807,15 +760,10 @@ impl Codex {
             "\n\n",
             MOST_TEXT,
         );
-        match self.items.get(id) {
-            Some(shown) if !matches!(chat.body(shown), Some(ChatBody::Reasoning { .. })) => return,
-            Some(shown) if done && summary.is_empty() => chat.finish_text(shown),
-            Some(shown) if done => chat.put(shown, reasoning(&summary, false)),
-            None if !summary.is_empty() => {
-                let shown = chat.push(at, reasoning(&summary, !done));
-                remember(&mut self.items, chat, id, shown);
-            }
-            _ => {}
+        if done {
+            self.items.finish(chat, id, at, &summary, reasoning);
+        } else if !summary.is_empty() && !self.items.knows(id) {
+            self.items.show(chat, id, at, reasoning(&summary, true));
         }
         if !done {
             self.summary_part = item["summary"]
@@ -830,7 +778,7 @@ impl Codex {
 
     fn item(&mut self, chat: &mut Chat, item: &Value, at: u64, done: bool) {
         let id = text(item, "id");
-        if id.is_empty() || id.len() > MOST_TARGET {
+        if !is_name(id) {
             return;
         }
         let kind = text(item, "type");
@@ -843,7 +791,7 @@ impl Codex {
             return;
         }
         if kind == "subAgentActivity" {
-            if done && !self.items.contains_key(id) {
+            if done && !self.items.knows(id) {
                 self.activity(chat, item, at);
             }
             return;
@@ -892,12 +840,11 @@ impl Codex {
                 if previous.is_some_and(|old| old.state == ToolState::Stopped) {
                     tool.state = ToolState::Stopped;
                 }
-                let body = tool;
                 if let Some(shown) = known {
-                    chat.put(&shown, body);
+                    chat.put(&shown, tool);
                     None
                 } else {
-                    Some(chat.push(at, body))
+                    Some(chat.push(at, tool))
                 }
             }
             (kind, None) => other(kind, item, places, done).map(|mut tool| {
@@ -936,7 +883,7 @@ impl Codex {
                     item: shown.clone(),
                 });
             }
-            remember(&mut self.items, chat, id, shown);
+            self.items.remember(chat, id, shown);
         }
         if done && text(item, "type") == "plan" {
             self.plan = self.items.get(id).cloned();
@@ -950,18 +897,10 @@ impl Codex {
     }
 
     fn said_by_person(&mut self, chat: &mut Chat, item: &Value, at: u64) -> Option<String> {
-        let said = list(item, "content")
-            .filter(|part| text(part, "type") == "text")
-            .map(|part| text(part, "text"))
-            .collect::<Vec<_>>()
-            .join("\n");
+        let said = said_in(item, "content");
         let pictures = list(item, "content")
             .filter_map(|part| match text(part, "type") {
-                "localImage" => Some(
-                    pictures::of(part)
-                        .filter(|kept| !kept.name.is_empty())
-                        .unwrap_or_else(|| pictures::named(text(part, "path"))),
-                ),
+                "localImage" => Some(pictures::sent(part)),
                 "image" => Some(pictures::of(part).unwrap_or_default()),
                 _ => None,
             })
@@ -1017,13 +956,8 @@ impl Codex {
             let error = turn.pointer("/error/message").and_then(Value::as_str);
             chat.push(at, failed_note("", error.unwrap_or_default()));
         }
-        chat.push(
-            at,
-            ChatBody::Turn {
-                end,
-                ms: number(turn, "durationMs"),
-            },
-        );
+        let ms = number(turn, "durationMs");
+        chat.push(at, ChatBody::Turn { end, ms });
         chat.close_asks(|_| true);
     }
 

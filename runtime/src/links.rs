@@ -1,9 +1,13 @@
+mod place;
+
 use std::path::{Component, Path, PathBuf};
 
 use percent_encoding::percent_decode_str;
 use serde::Serialize;
 use unicode_properties::{GeneralCategory, UnicodeGeneralCategory as _};
 use url::Url;
+
+pub(crate) use place::Place;
 
 const MOST_CHARACTERS: usize = 8_192;
 
@@ -110,16 +114,7 @@ pub fn on_canvas(link: &str, home: &str, files: &[&str], tabs: &[&str]) -> Optio
             .any(|tab| page(&tab) == page(&address));
         return shown.then(|| crate::canvas::BROWSER_PIPE.to_owned());
     }
-    let path = if link == "~" || link.starts_with("~/") {
-        if home.is_empty() {
-            return None;
-        }
-        format!(
-            "{}/{}",
-            home.trim_end_matches(['/', '\\']),
-            link[1..].trim_start_matches('/')
-        )
-    } else if let Ok(address) = Url::parse(link)
+    let path = if let Ok(address) = Url::parse(link)
         && address.scheme() == "file"
     {
         if address
@@ -128,58 +123,18 @@ pub fn on_canvas(link: &str, home: &str, files: &[&str], tabs: &[&str]) -> Optio
         {
             return None;
         }
-        percent_decode_str(address.path())
-            .decode_utf8()
-            .ok()?
-            .into_owned()
+        let path = percent_decode_str(address.path()).decode_utf8().ok()?;
+        let on_drive = path.strip_prefix('/').filter(|path| has_drive(path));
+        on_drive.unwrap_or(&path).to_owned()
     } else {
         link.to_owned()
     };
-    let path = spelled(&path)?;
-    files
-        .iter()
-        .find(|file| spelled(file).as_ref() == Some(&path))
-        .map(|file| (*file).to_owned())
-}
-
-fn spelled(path: &str) -> Option<String> {
-    let path = path.replace('\\', "/");
-    let path = path
-        .strip_prefix('/')
-        .filter(|rest| is_drive(rest))
-        .unwrap_or(&path);
-    let (root, rest) = if is_drive(path) {
-        path.split_at(2)
-    } else {
-        path.split_at(usize::from(path.starts_with('/')))
+    let place = Place::named(&path, Place::rooted(home).as_ref(), None)?;
+    let is_there = |file: &&&str| {
+        let file = Place::rooted(file);
+        file.is_some_and(|file| place.within(&file).is_some_and(<[_]>::is_empty))
     };
-    if root.is_empty() {
-        return None;
-    }
-    let mut names = Vec::new();
-    for name in rest.split('/') {
-        match name {
-            "" | "." => {}
-            ".." => {
-                names.pop();
-            }
-            name => names.push(name),
-        }
-    }
-    let spelled = format!("{}/{}", root.trim_end_matches('/'), names.join("/"));
-    Some(if is_drive(&spelled) {
-        spelled.to_lowercase()
-    } else {
-        spelled
-    })
-}
-
-fn is_drive(path: &str) -> bool {
-    let bytes = path.as_bytes();
-    bytes.len() >= 2
-        && bytes[0].is_ascii_alphabetic()
-        && bytes[1] == b':'
-        && bytes.get(2).is_none_or(|next| *next == b'/')
+    files.iter().find(is_there).map(|file| (*file).to_owned())
 }
 
 fn file_decision(url: &Url, target: &str, other: Option<&str>) -> LinkDecision {
@@ -229,7 +184,7 @@ fn local_target(value: &str) -> String {
     let path = if value == "~" || value.starts_with("~/") {
         kodosi_os::fs::home_dir()
             .map(|home| home.join(value.trim_start_matches('~').trim_start_matches('/')))
-    } else if Url::parse(value).is_err() || is_drive_path(value) {
+    } else if Url::parse(value).is_err() || cfg!(windows) && has_drive(value) {
         Ok(PathBuf::from(value))
     } else {
         return value.to_owned();
@@ -240,10 +195,9 @@ fn local_target(value: &str) -> String {
         .map_or_else(|| value.to_owned(), Into::into)
 }
 
-fn is_drive_path(value: &str) -> bool {
-    let bytes = value.as_bytes();
-    cfg!(windows)
-        && bytes.len() > 2
+fn has_drive(path: &str) -> bool {
+    let bytes = path.as_bytes();
+    bytes.len() > 2
         && bytes[0].is_ascii_alphabetic()
         && bytes[1] == b':'
         && matches!(bytes[2], b'\\' | b'/')

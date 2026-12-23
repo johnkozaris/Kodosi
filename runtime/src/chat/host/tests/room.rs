@@ -140,26 +140,15 @@ impl Room {
 
 #[tokio::test]
 async fn an_agent_reaches_the_chat_of_its_session_at_the_addresses_that_the_session_names() {
-    use tokio::io::{AsyncRead, AsyncReadExt as _, AsyncWrite, AsyncWriteExt as _};
+    use tokio::io::{AsyncRead, AsyncWrite};
 
-    async fn greets(
-        mut stream: impl AsyncRead + AsyncWrite + Unpin,
-        session: uuid::Uuid,
-    ) -> String {
+    async fn greets(mut stream: impl AsyncRead + AsyncWrite + Unpin, session: uuid::Uuid) -> u16 {
         let body = json!({
             "v": super::super::claude::VERSION, "terminal": session.to_string(), "link": "greeting",
             "batch": 1, "events": hello("claude", "first"),
-        })
-        .to_string();
-        let request = format!(
-            "POST /v1/events HTTP/1.1\r\nhost: kodosi\r\ncontent-length: {}\r\n\r\n{body}",
-            body.len()
-        );
-        stream.write_all(request.as_bytes()).await.unwrap();
-        let mut answer = vec![0; 256];
-        let read = stream.read(&mut answer).await.unwrap();
-        let answer = String::from_utf8_lossy(&answer[..read]);
-        answer.lines().next().unwrap_or_default().to_owned()
+        });
+        let answer = super::super::http::ask(&mut stream, "/v1/events", &body).await;
+        answer.expect("an answer").0
     }
 
     let root = tempfile::tempdir().unwrap();
@@ -172,15 +161,9 @@ async fn an_agent_reaches_the_chat_of_its_session_at_the_addresses_that_the_sess
     };
     let file = std::path::Path::new(address(LINK_VARIABLE).expect("a socket file"));
     let stream = || async { kodosi_os::ipc::connect_file(file).await.unwrap() };
-    assert_eq!(
-        greets(stream().await, uuid::Uuid::now_v7()).await,
-        "HTTP/1.1 404 Not Found"
-    );
+    assert_eq!(greets(stream().await, uuid::Uuid::now_v7()).await, 404);
     assert!(chat.handle.linked().borrow().is_none());
-    assert_eq!(
-        greets(stream().await, session).await,
-        "HTTP/1.1 204 No Content"
-    );
+    assert_eq!(greets(stream().await, session).await, 204);
     let mut linked = chat.handle.linked();
     linked
         .wait_for(Option::is_some)
@@ -191,7 +174,7 @@ async fn an_agent_reaches_the_chat_of_its_session_at_the_addresses_that_the_sess
     {
         let pipe = tokio::net::windows::named_pipe::ClientOptions::new();
         let pipe = pipe.open(address(PIPE_VARIABLE).unwrap()).unwrap();
-        assert_eq!(greets(pipe, session).await, "HTTP/1.1 204 No Content");
+        assert_eq!(greets(pipe, session).await, 204);
     }
     links.shutdown().await;
 }
