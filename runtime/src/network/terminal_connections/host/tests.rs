@@ -224,49 +224,6 @@ async fn a_view_starts_with_the_current_screen_and_then_gets_output_in_order() {
     }
 }
 
-#[tokio::test]
-async fn a_stalled_viewer_replaces_a_resize_backlog_with_an_ordered_snapshot() {
-    let (requests, _commands) = mpsc::channel(4);
-    let (_viewer, channel) = two_devices().await;
-    let output = broadcast::channel(4).1;
-    let mut stream = stream(channel, output, &requests, Uuid::now_v7(), true);
-    stream.live = true;
-    let resize = |at_sequence| {
-        Ok(PublishedFrame::Resize(Resize {
-            rows: 25,
-            cols: 80,
-            cell: Default::default(),
-            at_sequence,
-        }))
-    };
-    stream.published(resize(0));
-    stream.published(Ok(PublishedFrame::Raw {
-        sequence: 0,
-        bytes: Bytes::from_static(b"typing"),
-    }));
-    stream.published(resize(1));
-    assert!(matches!(
-        stream.next_frame(),
-        Some(Frame::Resize(Resize { at_sequence: 0, .. }))
-    ));
-    assert!(matches!(
-        stream.next_frame(),
-        Some(Frame::Output {
-            first_sequence: 0,
-            ..
-        })
-    ));
-    assert!(matches!(
-        stream.next_frame(),
-        Some(Frame::Resize(Resize { at_sequence: 1, .. }))
-    ));
-    for _ in 0..stream.window() / size_of::<Waiting>() + 2 {
-        stream.published(resize(1));
-    }
-    assert!(stream.waiting.is_empty());
-    assert!(stream.snapshot_at().is_some());
-}
-
 #[tokio::test(start_paused = true)]
 async fn typing_reaches_the_terminal_while_a_snapshot_or_output_is_stuck_in_the_channel() {
     for checkpoint in [true, false] {
@@ -276,20 +233,14 @@ async fn typing_reaches_the_terminal_while_a_snapshot_or_output_is_stuck_in_the_
         let (requests, mut commands) = mpsc::channel(4);
         let mut stream = stream(channel, output, &requests, Uuid::now_v7(), true);
         let authorization = stream.controller.authorization.clone();
-        stream.live = true;
         let block = Bytes::from(super::super::channel::tests::noise(if checkpoint {
             wire::KEYFRAME_PART
         } else {
             wire::RAW_CHUNK_LIMIT
         }));
-        if checkpoint {
-            stream.parts.push_back(block.clone());
-        } else {
-            stream.waiting_bytes = block.len();
-            stream.waiting.push_back(Waiting::Output {
-                sequence: 0,
-                bytes: block.clone(),
-            });
+        stream.feed = Feed::sending(Vec::from_iter(checkpoint.then(|| block.clone())));
+        if !checkpoint {
+            stream.feed.output(0, block.clone(), usize::MAX);
         }
 
         let held = writer

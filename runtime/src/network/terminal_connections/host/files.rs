@@ -3,8 +3,7 @@
 use super::*;
 use crate::terminal::{MOST_FILE_BYTES, SentFile};
 
-pub(super) type FileAnswer =
-    std::pin::Pin<Box<dyn Future<Output = (FileOffer, std::result::Result<Taken, Text>)> + Send>>;
+type Answer = (FileOffer, std::result::Result<Taken, Text>);
 
 type FileMemory = tokio::sync::SemaphorePermit<'static>;
 
@@ -25,11 +24,40 @@ impl Taken {
     }
 }
 
-pub(super) struct Receiving {
+struct Receiving {
     offer: FileOffer,
     bytes: Vec<u8>,
-    asked: tokio::time::Instant,
+    asked: Instant,
     memory: FileMemory,
+}
+
+/// The one file that a view sends at a time.
+#[derive(Default)]
+pub(super) struct Files {
+    receiving: Option<Receiving>,
+    /// What the session says about it.
+    answer: Option<BoxFuture<'static, Answer>>,
+    /// What the view hears of it next.
+    arrival: Option<FileArrival>,
+}
+
+pub(super) enum FileNews {
+    Arrival(FileArrival),
+    Answer(Answer),
+}
+
+impl Files {
+    pub(super) async fn next(&mut self) -> FileNews {
+        if let Some(arrival) = self.arrival.take() {
+            return FileNews::Arrival(arrival);
+        }
+        let Some(answer) = &mut self.answer else {
+            return std::future::pending().await;
+        };
+        let answer = answer.await;
+        self.answer = None;
+        FileNews::Answer(answer)
+    }
 }
 
 impl<T: Transport> Stream<'_, T> {
@@ -39,10 +67,8 @@ impl<T: Transport> Stream<'_, T> {
                 offer.size <= MOST_FILE_BYTES as u64 && crate::terminal::is_file_name(&offer.name)
             })
             .ok_or_else(|| invalid("The file offer is not valid."))?;
-        self.file = None;
-        self.file_answer = None;
-        self.file_arrival = None;
-        if offer.to == FileUse::Dosi && self.terminal {
+        self.files = Files::default();
+        if offer.to == FileUse::Dosi && self.feed.has_terminal() {
             return self
                 .file_answered((offer, Err(Text::plain("Not a Dosi session."))))
                 .await;
@@ -59,10 +85,10 @@ impl<T: Transport> Stream<'_, T> {
     }
 
     pub(super) async fn part(&mut self, id: Uuid, offset: u64, bytes: &[u8]) -> Result<()> {
-        let Some(receiving) = self
-            .file
-            .as_mut()
-            .filter(|receiving| receiving.offer.id == id && offset == receiving.bytes.len() as u64)
+        let Some(receiving) =
+            self.files.receiving.as_mut().filter(|receiving| {
+                receiving.offer.id == id && offset == receiving.bytes.len() as u64
+            })
         else {
             return Err(invalid("A file part arrived out of order."));
         };
@@ -71,7 +97,7 @@ impl<T: Transport> Stream<'_, T> {
         }
         receiving.bytes.extend_from_slice(bytes);
         let received = receiving.bytes.len() as u64;
-        self.file_arrival = Some(FileArrival {
+        self.files.arrival = Some(FileArrival {
             id,
             received,
             at: u64::try_from(receiving.asked.elapsed().as_micros()).unwrap_or(u64::MAX),
@@ -80,7 +106,7 @@ impl<T: Transport> Stream<'_, T> {
             key: None,
         });
         if received == receiving.offer.size
-            && let Some(receiving) = self.file.take()
+            && let Some(receiving) = self.files.receiving.take()
         {
             self.arrived(receiving).await?;
         }
@@ -99,7 +125,7 @@ impl<T: Transport> Stream<'_, T> {
             .filter(|file| file.sha256() == offer.sha256);
         let Some(file) = file else {
             let damaged = Err(text!("The file arrived damaged. Send it again."));
-            self.file_answer = Some(Box::pin(std::future::ready((offer, damaged))));
+            self.files.answer = Some(Box::pin(std::future::ready((offer, damaged))));
             return Ok(());
         };
         self.hand_in(HostFile::Whole(file), offer, Some(memory))
@@ -122,7 +148,7 @@ impl<T: Transport> Stream<'_, T> {
             reply,
         })
         .await?;
-        self.file_answer = Some(Box::pin(async move {
+        self.files.answer = Some(Box::pin(async move {
             let taken = match tokio::time::timeout(CONTROL_TIMEOUT, answer).await {
                 Ok(Ok(Ok(answer))) => match Taken::of(&answer) {
                     Taken::Missing if whole => Err(not_taken()),
@@ -137,10 +163,7 @@ impl<T: Transport> Stream<'_, T> {
         Ok(())
     }
 
-    pub(super) async fn file_answered(
-        &mut self,
-        (offer, answer): (FileOffer, std::result::Result<Taken, Text>),
-    ) -> Result<()> {
+    pub(super) async fn file_answered(&mut self, (offer, answer): Answer) -> Result<()> {
         let (id, size) = (offer.id, offer.size);
         let arrival = move |step, message: Option<Text>, key: Option<String>| FileArrival {
             id,
@@ -159,16 +182,16 @@ impl<T: Transport> Stream<'_, T> {
                     .and_then(|size| FILE_MEMORY.try_acquire_many(size).ok());
                 match memory {
                     Some(memory) => {
-                        self.file = Some(Receiving {
+                        self.files.receiving = Some(Receiving {
                             bytes: Vec::with_capacity(
                                 usize::try_from(offer.size).unwrap_or_default(),
                             ),
                             offer,
-                            asked: tokio::time::Instant::now(),
+                            asked: Instant::now(),
                             memory,
                         });
                         if size == 0
-                            && let Some(receiving) = self.file.take()
+                            && let Some(receiving) = self.files.receiving.take()
                         {
                             return self.arrived(receiving).await;
                         }
@@ -184,7 +207,7 @@ impl<T: Transport> Stream<'_, T> {
                 }
             }
         };
-        self.file_arrival = Some(receipt);
+        self.files.arrival = Some(receipt);
         Ok(())
     }
 }
