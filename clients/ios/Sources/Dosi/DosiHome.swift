@@ -50,7 +50,6 @@ private struct DosiScreen: View {
     @Environment(AppModel.self) private var model
     @Environment(\.theme) private var theme
     @Environment(\.scenePhase) private var scenePhase
-    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
     @FocusState private var composing: Bool
     @Binding var openCanvas: String?
     @State private var shown = false
@@ -96,18 +95,8 @@ private struct DosiScreen: View {
                 }
             }
             .overlay(alignment: .top) {
-                if let arrival, let canvas, canvas.canvas?.shown(arrival.key) != nil {
-                    CanvasBanner(shown: arrival) {
-                        model.sessions.canvas.open(arrival, in: canvas)
-                        openCanvas = canvas.id
-                    } dismiss: {
-                        model.sessions.canvas.closeCanvas(canvas.id)
-                        self.arrival = nil
-                    }
-                    .padding(8)
-                }
+                CanvasBanner(session: canvas, arrival: $arrival) { openCanvas = canvas?.id }.padding(8)
             }
-            .animation(theme.motion.spring, value: arrival)
             .fullScreenCover(isPresented: Binding { openCanvas != nil } set: { open in
                 if !open {
                     openCanvas = nil
@@ -150,13 +139,6 @@ private struct DosiScreen: View {
                     arrival = nil
                 } else if !model.dosi.draft.isEmpty {
                     composing = true
-                }
-            }
-            .task(id: arrival) {
-                guard arrival != nil, !voiceOver else { return }
-                try? await Task.sleep(for: CanvasBanner.stay)
-                if !Task.isCancelled {
-                    arrival = nil
                 }
             }
     }

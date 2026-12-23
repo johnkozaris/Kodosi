@@ -32,7 +32,6 @@ private struct SessionScreenContent: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openRoute) private var openRoute
     @Environment(\.verticalSizeClass) private var verticalSizeClass
-    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
     @State private var controller: SessionController
     @State private var prompt: SessionPrompt?
     @State private var showsSharing = false
@@ -122,15 +121,7 @@ private struct SessionScreenContent: View {
                     actions: inputActions, goOn: { model.sessions.continueTask(session) },
                     menu: input.showsHeader(compact: compact)
                         ? nil
-                        : SessionMenu(session: session, prompt: $prompt, showsSharing: $showsSharing, capped: true,
-                                      interrupt: controller.interrupt)
-                        {
-                            openBrowser(of: session)
-                        } openScreen: {
-                            openScreen(of: session)
-                        } addFile: {
-                            addingFile = true
-                        },
+                        : menu(session, capped: true),
                 )
                 .terminalScope(session.terminalLook)
             }
@@ -170,16 +161,7 @@ private struct SessionScreenContent: View {
                             canvasOpen = true
                         }
                     }
-                    SessionMenu(session: session, prompt: $prompt, showsSharing: $showsSharing,
-                                find: showsChat(for: session) && !session.showsChatProgress ? { finding = true } : nil,
-                                interrupt: controller.interrupt)
-                    {
-                        openBrowser(of: session)
-                    } openScreen: {
-                        openScreen(of: session)
-                    } addFile: {
-                        addingFile = true
-                    }
+                    menu(session, find: showsChat(for: session) && !session.showsChatProgress ? { finding = true } : nil)
                 }
                 .sharedBackgroundVisibility(.hidden)
             }
@@ -213,13 +195,6 @@ private struct SessionScreenContent: View {
         }
         .onChange(of: canvasOpen) { _, open in
             if open {
-                arrival = nil
-            }
-        }
-        .task(id: arrival) {
-            guard arrival != nil, !voiceOver else { return }
-            try? await Task.sleep(for: CanvasBanner.stay)
-            if !Task.isCancelled {
                 arrival = nil
             }
         }
@@ -270,19 +245,16 @@ private struct SessionScreenContent: View {
         canvasOpen = true
     }
 
-    private func dismissArrival(in session: RuntimeSession) {
-        model.sessions.canvas.closeCanvas(session.id)
-        arrival = nil
-    }
-
-    private func openBrowser(of session: RuntimeSession) {
-        model.openBrowser(of: session)
-        canvasOpen = true
-    }
-
-    private func openScreen(of session: RuntimeSession) {
-        model.openScreen(of: session)
-        canvasOpen = true
+    private func menu(_ session: RuntimeSession, capped: Bool = false, find: (() -> Void)? = nil) -> SessionMenu {
+        SessionMenu(session: session, prompt: $prompt, showsSharing: $showsSharing, capped: capped, find: find, interrupt: controller.interrupt) {
+            model.openBrowser(of: session)
+            canvasOpen = true
+        } openScreen: {
+            model.openScreen(of: session)
+            canvasOpen = true
+        } addFile: {
+            addingFile = true
+        }
     }
 
     private func showsChat(for session: RuntimeSession) -> Bool {
@@ -320,18 +292,11 @@ private struct SessionScreenContent: View {
                         TerminalSizeNote(note: note, resize: controller.resizeHere)
                             .transition(.move(edge: .top).combined(with: .opacity))
                     }
-                    if let arrival, let session, session.canvas?.shown(arrival.key) != nil {
-                        CanvasBanner(shown: arrival) {
-                            openCanvas(at: arrival, in: session)
-                        } dismiss: {
-                            dismissArrival(in: session)
-                        }
-                    }
+                    CanvasBanner(session: session, arrival: $arrival) { canvasOpen = true }
                 }
                 .padding(8)
                 .animation(theme.motion.spring, value: waitsForConnection(session))
                 .animation(theme.motion.soft, value: controller.live?.sizeNote)
-                .animation(theme.motion.spring, value: arrival)
             }
             .overlay(alignment: .bottomTrailing) {
                 ZStack {
@@ -369,9 +334,7 @@ private struct SessionScreenContent: View {
             let showingChat = showsChat(for: session)
             let terminal = chatting ? nil : controller.terminal
             let cover = showingChat ? nil
-                : SessionCover.of(session, unreachable: session.unreachable(online: model.account.online), opening: controller.opening,
-                                  failure: controller.openFailure, power: session.hostDeviceId.flatMap { model.power.computers[$0] },
-                                  render: terminal?.state)
+                : SessionCover.of(session, in: model, opening: controller.opening, failure: controller.openFailure, render: terminal?.state)
             let showOnCanvas: (CanvasShown) -> Void = { openCanvas(at: $0, in: session) }
             ZStack {
                 if showingChat, session.showsChatProgress {
@@ -424,11 +387,7 @@ private struct SessionScreenContent: View {
                     .transition(.identity)
                 }
                 if let cover {
-                    SessionCoverCard(cover: cover, connect: controller.open, reconnect: model.account.retryConnection, retry: controller.retry) {
-                        if let host = session.hostDeviceId {
-                            model.power.wake(host)
-                        }
-                    }
+                    SessionCoverCard(cover, of: session, identifier: "terminal", connect: controller.open, retry: controller.retry)
                     .clipShape(RoundedRectangle(cornerRadius: Radius.tile, style: .continuous))
                     .transition(.opacity)
                 }

@@ -44,10 +44,9 @@ extension ScreenFeed: InputTarget {
         guard canPaste else { return }
         if let text = Pasteboard.text() {
             paste(text)
-        } else if let key = ViewerKeys.key(macKeyCode: 9) {
+        } else {
             // Without words to send, the other computer pastes what it copied itself, such as a picture.
-            press(key, typed: "v", down: true, modifiers: .meta)
-            press(key, typed: "v", down: false, modifiers: .meta)
+            strike("KeyV", typed: "v", modifiers: .meta)
         }
     }
 }
@@ -71,62 +70,28 @@ extension InputTarget {
     func press(_ key: ViewerKeys.Key, typed: String?, down: Bool, modifiers: ViewerInput.Modifiers) {
         send(.key(key, typed: typed, down: down, modifiers: modifiers))
     }
-}
 
-extension ViewerKeys {
-    static func key(character: Character) -> Key? {
-        guard let ascii = character.asciiValue else { return nil }
-        switch character {
-        case "a" ... "z", "A" ... "Z":
-            let upper = Character(character.uppercased())
-            return Key(code: "Key\(upper)", named: nil, windows: Int(upper.asciiValue ?? ascii))
-        case "0" ... "9":
-            return Key(code: "Digit\(character)", named: nil, windows: Int(ascii))
-        case " ":
-            return Key(code: "Space", named: " ", windows: 32)
-        default:
-            return nil
-        }
+    /// Presses a key and lets it go.
+    func strike(_ code: String, typed: String? = nil, modifiers: ViewerInput.Modifiers = []) {
+        guard let key = ViewerKeys.key(code: code) else { return }
+        press(key, typed: typed, down: true, modifiers: modifiers)
+        press(key, typed: typed, down: false, modifiers: modifiers)
     }
 }
 
-#if os(macOS)
-    extension ViewerInput.Modifiers {
-        init(_ flags: NSEvent.ModifierFlags) {
-            self = []
-            if flags.contains(.option) {
-                insert(.alt)
-            }
-            if flags.contains(.control) {
-                insert(.control)
-            }
-            if flags.contains(.command) {
-                insert(.meta)
-            }
-            if flags.contains(.shift) {
-                insert(.shift)
-            }
-        }
+extension ViewerInput.Modifiers {
+    #if os(macOS)
+        typealias Flags = NSEvent.ModifierFlags
+        private static let names: [(Flags, Self)] = [(.option, .alt), (.control, .control), (.command, .meta), (.shift, .shift)]
+    #else
+        typealias Flags = UIKeyModifierFlags
+        private static let names: [(Flags, Self)] = [(.alternate, .alt), (.control, .control), (.command, .meta), (.shift, .shift)]
+    #endif
+
+    init(_ flags: Flags) {
+        self = Self(Self.names.compactMap { flags.contains($0) ? $1 : nil })
     }
-#else
-    extension ViewerInput.Modifiers {
-        init(_ flags: UIKeyModifierFlags) {
-            self = []
-            if flags.contains(.alternate) {
-                insert(.alt)
-            }
-            if flags.contains(.control) {
-                insert(.control)
-            }
-            if flags.contains(.command) {
-                insert(.meta)
-            }
-            if flags.contains(.shift) {
-                insert(.shift)
-            }
-        }
-    }
-#endif
+}
 
 @MainActor
 public enum Pasteboard {

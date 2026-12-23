@@ -152,18 +152,15 @@
         }
 
         func insertText(_ text: String) {
-            if text == "\n", let enter = ViewerKeys.key(hidUsage: 0x28) {
-                target.press(enter, typed: nil, down: true, modifiers: [])
-                target.press(enter, typed: nil, down: false, modifiers: [])
+            if text == "\n" {
+                target.strike("Enter")
             } else {
                 target.type(text)
             }
         }
 
         func deleteBackward() {
-            guard let backspace = ViewerKeys.key(hidUsage: 0x2A) else { return }
-            target.press(backspace, typed: nil, down: true, modifiers: [])
-            target.press(backspace, typed: nil, down: false, modifiers: [])
+            target.strike("Backspace")
         }
 
         override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {

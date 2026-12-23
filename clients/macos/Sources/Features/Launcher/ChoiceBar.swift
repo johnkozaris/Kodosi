@@ -92,13 +92,7 @@ struct ChoiceBar<Value: Hashable>: View {
             .contentShape(Capsule())
         }
         .buttonStyle(PressScaleStyle(scale: option.enabled ? 0.95 : 1))
-        .onHover { inside in
-            if inside {
-                hovered = option.id
-            } else if hovered == option.id {
-                hovered = nil
-            }
-        }
+        .points($hovered, at: option.id)
         .accessibilityLabel(Text(verbatim: option.label))
         .accessibilityHint(Text(verbatim: option.detail))
         .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)

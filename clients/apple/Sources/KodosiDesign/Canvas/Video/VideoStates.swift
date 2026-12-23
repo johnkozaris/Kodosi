@@ -15,12 +15,10 @@ struct VideoCover: View {
     var body: some View {
         switch showing {
         case let .away(away):
-            SessionStateCard(symbol: away.symbol, title: away.line(on: computer), message: nil, working: false) {
-                EmptyView()
-            }
-            .accessibilityIdentifier("\(identifier).away")
+            SessionStateCard(symbol: away.symbol, title: away.line(on: computer))
+                .accessibilityIdentifier("\(identifier).away")
         case .failed:
-            SessionStateCard(symbol: .warning, title: failed, message: nil, working: false) {
+            SessionStateCard(symbol: .warning, title: failed) {
                 Button(action: retry) { Text("Try again", bundle: .module) }
                     .buttonStyle(.kodosi(.secondary))
                     .accessibilityHint(Text(verbatim: failure ?? ""))

@@ -27,6 +27,19 @@ enum ViewerKeys {
         byUsage[hidUsage]
     }
 
+    static func key(code: String) -> Key? {
+        byCode[code]
+    }
+
+    static func key(character: Character) -> Key? {
+        switch character {
+        case "a" ... "z", "A" ... "Z": byCode["Key\(character.uppercased())"]
+        case "0" ... "9": byCode["Digit\(character)"]
+        case " ": byCode["Space"]
+        default: nil
+        }
+    }
+
     private static let entries: [Entry] = {
         let letters: [UInt16] = [0, 11, 8, 2, 14, 3, 5, 4, 34, 38, 40, 37, 46, 45, 31, 35, 12, 15, 1, 17, 32, 9, 13, 7, 16, 6]
         let digits: [UInt16] = [29, 18, 19, 20, 21, 23, 22, 26, 28, 25]
@@ -74,6 +87,7 @@ enum ViewerKeys {
 
     private static let byMac = Dictionary(entries.map { ($0.mac, $0.key) }, uniquingKeysWith: { first, _ in first })
     private static let byUsage = Dictionary(entries.map { ($0.usage, $0.key) }, uniquingKeysWith: { first, _ in first })
+    private static let byCode = Dictionary(entries.map { ($0.key.code, $0.key) }, uniquingKeysWith: { first, _ in first })
 }
 
 extension ViewerInput {

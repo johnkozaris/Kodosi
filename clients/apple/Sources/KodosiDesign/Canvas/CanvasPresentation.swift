@@ -3,19 +3,11 @@ import SwiftUI
 
 public extension CanvasShown {
     var title: String {
-        switch self {
-        case let .item(item): item.name
-        case .browser: String(localized: "Browser", bundle: .module)
-        case .screen: String(localized: "Screen", bundle: .module)
-        }
+        if case let .item(item) = self { item.name } else { section.title }
     }
 
     var symbol: KodosiIcon {
-        switch self {
-        case let .item(item): item.kind.symbol
-        case .browser: .browserA
-        case .screen: CanvasSymbol.screen
-        }
+        if case let .item(item) = self { item.kind.symbol } else { section.symbol }
     }
 }
 

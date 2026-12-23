@@ -142,12 +142,7 @@ struct SessionsHome: View {
         if session.canControl {
             Button("Interrupt", icon: .stop.fill) { store.interrupt(session) }
         }
-        if session.canLeave {
-            Button("Leave", icon: .leave, role: .destructive) { prompt = .leave(session) }
-        }
-        if session.canClose {
-            Button("Close session", icon: .close, role: .destructive) { prompt = .closing(session) }
-        }
+        SessionEndKeys(session: session, prompt: $prompt)
     }
 
     private enum Placeholder: Equatable {

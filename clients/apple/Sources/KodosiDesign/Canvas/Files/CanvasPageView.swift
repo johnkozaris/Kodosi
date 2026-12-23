@@ -51,11 +51,7 @@ public struct CanvasPageView: View {
     public var body: some View {
         ZStack {
             if frame?.state == .failed(revision), content != nil {
-                SessionStateCard(symbol: .warning, title: String(localized: "This did not load", bundle: .module), message: nil, working: false) {
-                    Button(action: load) { Text("Try again", bundle: .module) }
-                        .buttonStyle(.kodosi(.secondary))
-                        .accessibilityIdentifier("canvas.page.retry")
-                }
+                CanvasFailure(retry: load)
             } else if let frame {
                 WebView(frame.page)
                     .webViewLinkPreviews(.disabled)

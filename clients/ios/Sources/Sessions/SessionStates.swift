@@ -1,102 +1,11 @@
-import KodosiBridge
 import KodosiDesign
-import KodosiTerminalSessions
 import SwiftUI
-
-struct SessionCover: Equatable {
-    enum Action: Equatable {
-        case connect, reconnect, retry, wake, waking
-    }
-
-    let symbol: KodosiIcon?
-    let title: String
-    let message: String?
-    let working: Bool
-    let action: Action?
-    let identifier: String
-
-    static let connecting = SessionCover(symbol: nil, title: String(localized: "Connecting"), message: nil, working: true, action: nil,
-                                         identifier: "terminal.state.connecting")
-
-    static func of(
-        _ session: RuntimeSession, unreachable: Bool, opening: Bool, failure: String?, power: ComputerPower?, render: LiveTerminal.State?,
-    ) -> SessionCover? {
-        switch session.connectionState {
-        case .blocked:
-            SessionCover(symbol: .lock, title: session.statusLabel, message: session.message, working: false, action: nil,
-                         identifier: "terminal.state.blocked")
-        case .connecting where unreachable, .offline where unreachable:
-            SessionCover(symbol: .offline, title: String(localized: "Offline"),
-                         message: String(localized: "The session opens when the connection is back."), working: false, action: .reconnect,
-                         identifier: "terminal.state.unreachable")
-        case .offline where session.status == .offline:
-            SessionCover(symbol: .offline, title: session.statusLabel,
-                         message: power?.problem ?? String(localized: "The session opens when its computer is back."),
-                         working: power?.busy == .waking, action: power?.busy == .waking ? .waking : power?.canWake == true ? .wake : nil,
-                         identifier: "terminal.state.away")
-        case .offline where !opening:
-            SessionCover(symbol: .offline, title: session.statusLabel, message: failure ?? session.message, working: false,
-                         action: session.canOpen ? .connect : nil, identifier: "terminal.state.offline")
-        case .local, .connected:
-            switch render {
-            case .rendered: nil
-            case let .closed(message): unavailable(message ?? String(localized: "The session closed."))
-            case let .failed(message): unavailable(message)
-            case .connecting, nil: connecting
-            }
-        case .connecting, .offline:
-            connecting
-        }
-    }
-
-    private static func unavailable(_ message: String) -> SessionCover {
-        SessionCover(symbol: .boltOff, title: String(localized: "This session is not available"), message: message, working: false,
-                     action: .retry, identifier: "terminal.state.failed")
-    }
-}
-
-struct SessionCoverCard: View {
-    @Environment(\.theme) private var theme
-    let cover: SessionCover
-    let connect: () -> Void
-    let reconnect: () -> Void
-    let retry: () -> Void
-    let wake: () -> Void
-
-    var body: some View {
-        SessionStateCard(symbol: cover.symbol, title: cover.title, message: cover.message, working: cover.working) {
-            switch cover.action {
-            case .wake, .waking:
-                Button(cover.action == .wake ? "Wake" : "Waking…", action: wake)
-                    .buttonStyle(.kodosi(.primary))
-                    .disabled(cover.action == .waking)
-                    .accessibilityIdentifier("terminal.wake")
-            case .connect:
-                Button("Connect", action: connect)
-                    .buttonStyle(.kodosi(.primary))
-                    .accessibilityIdentifier("terminal.connect")
-            case .reconnect:
-                Button("Try again", action: reconnect)
-                    .buttonStyle(.kodosi(.primary))
-                    .accessibilityIdentifier("terminal.unreachable.retry")
-            case .retry:
-                Button("Try again", action: retry)
-                    .buttonStyle(.kodosi(.primary))
-                    .accessibilityIdentifier("terminal.retry")
-            case nil:
-                EmptyView()
-            }
-        }
-        .background(theme.colors.terminal)
-        .accessibilityIdentifier(cover.identifier)
-    }
-}
 
 struct SessionEnded: View {
     let back: () -> Void
 
     var body: some View {
-        SessionStateCard(symbol: .boltOff, title: String(localized: "This session has ended."), message: nil, working: false) {
+        SessionStateCard(symbol: .boltOff, title: String(localized: "This session has ended.")) {
             Button("Back to sessions", action: back)
                 .buttonStyle(.kodosi(.secondary))
                 .accessibilityIdentifier("terminal.ended.back")

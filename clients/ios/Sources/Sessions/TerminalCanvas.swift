@@ -36,15 +36,37 @@ struct CanvasKey: View {
 /// What just arrived on a canvas that is not in view, as itself: its sheet and its name on a lifted capsule,
 /// under the canvas key it came from. A press opens the canvas on it and a swipe sends it away.
 struct CanvasBanner: View {
-    static let stay = Duration.seconds(6)
-
+    @Environment(AppModel.self) private var model
     @Environment(\.theme) private var theme
-    let shown: CanvasShown
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
+    let session: RuntimeSession?
+    @Binding var arrival: CanvasShown?
     let open: () -> Void
-    let dismiss: () -> Void
 
     var body: some View {
-        Button(action: open) {
+        ZStack {
+            if let arrival, let session, session.canvas?.shown(arrival.key) != nil {
+                banner(arrival, in: session)
+            }
+        }
+        .animation(theme.motion.spring, value: arrival)
+        .task(id: arrival) {
+            guard arrival != nil, !voiceOver else { return }
+            try? await Task.sleep(for: .seconds(6))
+            if !Task.isCancelled { arrival = nil }
+        }
+    }
+
+    private func dismiss(from session: RuntimeSession) {
+        model.canvas.closeCanvas(session.id)
+        arrival = nil
+    }
+
+    private func banner(_ shown: CanvasShown, in session: RuntimeSession) -> some View {
+        Button {
+            model.canvas.open(shown, in: session)
+            open()
+        } label: {
             HStack(spacing: 8) {
                 if case let .item(item) = shown {
                     FileIcon(name: item.name, kind: item.kind, size: 20, missing: item.missing)
@@ -62,8 +84,8 @@ struct CanvasBanner: View {
             .touchTarget(Capsule())
         }
         .buttonStyle(PressScaleStyle())
-        .simultaneousGesture(DragGesture(minimumDistance: 12).onEnded { _ in dismiss() })
-        .accessibilityAction(named: Text("Close"), dismiss)
+        .simultaneousGesture(DragGesture(minimumDistance: 12).onEnded { _ in dismiss(from: session) })
+        .accessibilityAction(named: Text("Close")) { dismiss(from: session) }
         .accessibilityIdentifier("terminal.canvasBanner")
         .frame(maxWidth: .infinity, alignment: .trailing)
         .transition(.scale(scale: 0.6, anchor: .topTrailing).combined(with: .opacity))

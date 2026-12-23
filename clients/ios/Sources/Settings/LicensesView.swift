@@ -12,8 +12,6 @@ struct LicensesView: View {
                     if files.isEmpty {
                         EmptyState(title: "No notices in this copy", message: "This copy of Kodosi has no license files.") {
                             IconTile(symbol: .doc, tint: TileTint.graphite, size: 52)
-                        } actions: {
-                            EmptyView()
                         }
                         .accessibilityIdentifier("settings.licenses.empty")
                     } else {

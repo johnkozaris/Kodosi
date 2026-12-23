@@ -75,8 +75,6 @@ struct NewSessionSheet: View {
                 } else {
                     EmptyState(title: "No computer is online", message: "Open Kodosi on one of your computers to start a session on it.") {
                         IconTile(symbol: .machines, tint: TileTint.graphite, size: 56)
-                    } actions: {
-                        EmptyView()
                     }
                     .accessibilityIdentifier("terminals.new.offline")
                 }

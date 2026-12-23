@@ -116,41 +116,8 @@ struct SessionTileView: View, Equatable {
 
     @ContentBuilder
     private var terminal: some View {
-        if !session.isConnected, session.unreachable(online: deps.account.online) {
-            SessionStateCard(
-                symbol: .offline, title: String(localized: "Offline"),
-                message: String(localized: "The session opens when the connection is back."), working: false,
-            ) {
-                Button("Try again") { deps.account.retryConnection() }
-                    .buttonStyle(.kodosi(.primary))
-                    .accessibilityIdentifier("\(AccessibilityIdentifier.stageSession(session.id)).unreachable.retry")
-            }
-        } else if !session.isConnected {
-            let away = session.status == .offline && session.connectionState != .blocked
-            let power = away ? session.hostDeviceId.flatMap { deps.power.computers[$0] } : nil
-            SessionStateCard(
-                symbol: session.connectionState == .blocked ? .lock : .offline,
-                title: session.statusLabel,
-                message: away ? power?.problem ?? String(localized: "The session opens when its computer is back.") : session.message,
-                working: session.connectionState == .connecting || power?.busy == .waking,
-            ) {
-                if session.connectionState == .offline, !away {
-                    Button("Connect") { deps.activateSession(session.id) }
-                        .buttonStyle(.kodosi(.primary))
-                        .accessibilityIdentifier("\(AccessibilityIdentifier.stageSession(session.id)).connect")
-                } else if session.connectionState == .blocked {
-                    Button("Open devices") { deps.workbench.showAccount() }
-                } else if let power, power.away == .asleep {
-                    if power.checkLocalNetwork == true {
-                        Button("Open System Settings") { Privacy.open(.localNetwork) }
-                            .accessibilityIdentifier("\(AccessibilityIdentifier.stageSession(session.id)).localNetwork")
-                    }
-                    Button(power.canWake ? "Wake" : "Waking…") { deps.power.wake(power.deviceId) }
-                        .buttonStyle(.kodosi(.primary))
-                        .disabled(!power.canWake)
-                        .accessibilityIdentifier("\(AccessibilityIdentifier.stageSession(session.id)).wake")
-                }
-            }
+        if !session.isConnected, let cover = SessionCover.of(session, in: deps) {
+            card(cover)
         } else {
             let live = deps.sessions.live.terminal(of: session.id)
             let chatting = showsChat
@@ -272,10 +239,8 @@ struct SessionTileView: View, Equatable {
                     TerminalPlaceholder()
                 }
             case .connecting: ConnectingCard()
-            case let .closed(message):
-                failure(message ?? String(localized: "The session closed."))
-            case let .failed(message):
-                failure(message)
+            case let .closed(message): card(.unavailable(message))
+            case let .failed(message): card(.unavailable(message))
             }
         }
         .overlay(alignment: .top) {
@@ -303,13 +268,10 @@ struct SessionTileView: View, Equatable {
         }
     }
 
-    private func failure(_ message: String) -> some View {
-        SessionStateCard(symbol: .boltOff, title: String(localized: "This session is not available"), message: message, working: false) {
-            Button("Try again") { deps.sessions.live.restart(session.id) }
-                .buttonStyle(.kodosi(.primary))
-                .accessibilityIdentifier("\(AccessibilityIdentifier.stageSession(session.id)).terminal.retry")
-        }
-        .background(theme.colors.terminal)
+    private func card(_ cover: SessionCover) -> some View {
+        SessionCoverCard(cover, of: session, identifier: AccessibilityIdentifier.stageSession(session.id),
+                         connect: { deps.activateSession(session.id) }, retry: { deps.sessions.live.restart(session.id) },
+                         openSettings: { Privacy.open(.localNetwork) }, openDevices: { deps.workbench.showAccount() })
     }
 
     private func select() {
@@ -349,7 +311,7 @@ private struct ConnectingCard: View {
     var body: some View {
         ZStack {
             if late {
-                SessionStateCard(symbol: nil, title: String(localized: "Connecting"), message: nil, working: true) { EmptyView() }
+                SessionStateCard(symbol: nil, title: String(localized: "Connecting"), working: true)
                     .accessibilityLabel(Text("Connecting to the session"))
                     .background(theme.colors.terminal)
             } else {

@@ -14,9 +14,7 @@ struct SessionSharingSheet: View {
             if let session = model.sessions.session(sessionId) {
                 content(session)
             } else {
-                SessionStateCard(symbol: .boltOff, title: String(localized: "This session has ended."), message: nil, working: false) {
-                    EmptyView()
-                }
+                SessionStateCard(symbol: .boltOff, title: String(localized: "This session has ended."))
             }
         }
         .sheetPage(Text("Sharing"), detents: [.medium, .large], leave: .close("terminal.sharing.done"))

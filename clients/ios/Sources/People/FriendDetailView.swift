@@ -20,8 +20,6 @@ struct FriendDetailView: View {
             } else {
                 EmptyState(title: "Not a friend anymore") {
                     IconTile(symbol: .personRemove, tint: TileTint.graphite, size: 52)
-                } actions: {
-                    EmptyView()
                 }
                 .background(theme.colors.surface)
             }

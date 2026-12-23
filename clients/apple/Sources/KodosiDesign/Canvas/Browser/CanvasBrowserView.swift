@@ -108,8 +108,7 @@ public struct CanvasBrowserView: View {
                         .transition(.opacity)
                 } else if !onScreen, !showing.speaks {
                     if !pictured {
-                        SessionStateCard(symbol: .eyeOff, title: String(localized: "Viewing paused", bundle: .module),
-                                         message: nil, working: false) { EmptyView() }
+                        SessionStateCard(symbol: .eyeOff, title: String(localized: "Viewing paused", bundle: .module))
                             .accessibilityIdentifier("canvas.browser.paused")
                     }
                 } else if !showing.speaks, browser.state == .starting, let getting = browser.getting {
@@ -264,54 +263,31 @@ public struct CanvasBrowserView: View {
 
     private var tabStrip: some View {
         let tabs = tabs
-        let active = tabs.first(where: \.active)?.id
-        let plus = IconButton(title: "New tab", bundle: .module, symbol: .add, identifier: "canvas.browser.newTab", size: control) {
-            feed.send(.newTab)
-            nameNewTab()
-        }
-        return ViewThatFits(in: .horizontal) {
-            HStack(spacing: 4) {
-                tabKeys(tabs)
-                plus
-                Spacer(minLength: 0)
-            }
-            HStack(spacing: 4) {
-                ScrollViewReader { reader in
-                    SteadyScrollView(.horizontal) {
-                        tabKeys(tabs, scrolling: true)
-                    }
-                    .scrollIndicators(.never)
-                    .touchRoom(height: control)
-                    .onChange(of: active, initial: true) { _, active in
-                        if let active {
-                            withAnimation(theme.motion.snappy) { reader.scrollTo(active) }
+        let active = activeTab?.id
+        return CanvasTabs(chosen: active, height: control) { reveal in
+            HStack(spacing: 2) {
+                ForEach(tabs) { tab in
+                    Group {
+                        if reveal != nil, width == .compact {
+                            tabKey(tab).containerRelativeFrame(.horizontal) { available, _ in min(available, 200) }
+                        } else {
+                            tabKey(tab)
                         }
                     }
+                    .id(tab.id)
+                    .transition(.scale(scale: 0.9).combined(with: .opacity))
                 }
-                plus
+            }
+            .padding(.vertical, 1)
+            .animation(theme.motion.snappy, value: tabs.map(\.id))
+            .animation(theme.motion.snappy, value: active)
+        } after: {
+            IconButton(title: "New tab", bundle: .module, symbol: .add, identifier: "canvas.browser.newTab", size: control) {
+                feed.send(.newTab)
+                nameNewTab()
             }
         }
         .padding(.horizontal, 6).padding(.top, 4)
-    }
-
-    private func tabKeys(_ tabs: [BrowserWindow.Tab], scrolling: Bool = false) -> some View {
-        let active = tabs.first(where: \.active)?.id
-        return HStack(spacing: 2) {
-            ForEach(tabs) { tab in
-                Group {
-                    if scrolling, width == .compact {
-                        tabKey(tab).containerRelativeFrame(.horizontal) { available, _ in min(available, 200) }
-                    } else {
-                        tabKey(tab)
-                    }
-                }
-                .id(tab.id)
-                .transition(.scale(scale: 0.9).combined(with: .opacity))
-            }
-        }
-        .padding(.vertical, 1)
-        .animation(theme.motion.snappy, value: tabs.map(\.id))
-        .animation(theme.motion.snappy, value: active)
     }
 
     private func tabKey(_ tab: BrowserWindow.Tab) -> some View {
@@ -348,15 +324,7 @@ public struct CanvasBrowserView: View {
             #endif
         }
         #if os(macOS)
-        .onHover { inside in
-            withAnimation(theme.motion.hover) {
-                if inside {
-                    pointedTab = tab.id
-                } else if pointedTab == tab.id {
-                    pointedTab = nil
-                }
-            }
-        }
+        .points($pointedTab.animation(theme.motion.hover), at: tab.id)
         #endif
     }
 

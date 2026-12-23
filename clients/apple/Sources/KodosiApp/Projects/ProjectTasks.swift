@@ -55,8 +55,6 @@ public struct ProjectTasks<Header: View>: View {
         if lanes.tasks.isEmpty {
             EmptyState(title: "No tasks yet", message: "Write one above. People and agents can pick it up.") {
                 ProgressRing(value: 0, size: 44, lineWidth: 5)
-            } actions: {
-                EmptyView()
             }
             .frame(minHeight: 240)
             .listed()
@@ -500,8 +498,6 @@ public struct ProjectTaskFilter: View {
                 } else {
                     EmptyState(title: "This task is not here anymore") {
                         IconTile(symbol: .tasks, tint: TileTint.graphite, size: 52)
-                    } actions: {
-                        EmptyView()
                     }
                 }
             }

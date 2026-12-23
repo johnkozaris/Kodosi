@@ -184,13 +184,6 @@ struct SessionMenu: View {
             }
         }
         if session.canLeave || session.canClose { Divider() }
-        if session.canLeave {
-            Button("Leave", icon: .leave, role: .destructive) { prompt = .leave(session) }
-                .accessibilityIdentifier("terminal.menu.leave")
-        }
-        if session.canClose {
-            Button("Close session", icon: .close, role: .destructive) { prompt = .closing(session) }
-                .accessibilityIdentifier("terminal.menu.close")
-        }
+        SessionEndKeys(session: session, prompt: $prompt)
     }
 }

@@ -44,13 +44,24 @@ struct BrowserPartsLayer: View {
         private func list(_ menu: BrowserWindow.Menu) -> some View {
             SteadyScrollView {
                 VStack(alignment: .leading, spacing: 1) {
-                    if let context = menu.context {
-                        contextRows(menu, context)
-                    } else {
-                        ForEach(menu.items.enumerated(), id: \.offset) { index, item in
-                            row(MenuRow(title: item.label, selected: item.chosen), enabled: item.enabled) {
-                                feed.send(.choose(menu: menu.id, choice: index))
+                    ForEach(feed.rows(of: menu, ask: ask, notes: notes).enumerated(), id: \.offset) { _, row in
+                        switch row {
+                        case let .item(title, icon, enabled, chosen, run):
+                            Button(action: run) { MenuRow(title: title, symbol: icon, selected: chosen) }
+                                .buttonStyle(.plain)
+                                .disabled(!enabled)
+                        case .paste:
+                            PasteButton(payloadType: String.self) { [feed] words in
+                                Task { @MainActor in feed.paste(words.first, from: menu) }
                             }
+                            .labelStyle(.titleAndIcon)
+                            .buttonBorderShape(.roundedRectangle(radius: Radius.sm))
+                            .tint(theme.colors.accent)
+                            .padding(.horizontal, 4)
+                            .frame(minHeight: 32)
+                            .accessibilityIdentifier("canvas.browser.paste")
+                        case .gap:
+                            EmptyView()
                         }
                     }
                 }
@@ -60,47 +71,6 @@ struct BrowserPartsLayer: View {
             .background(RaisedBackground(shape: RoundedRectangle(cornerRadius: Radius.md, style: .continuous), fill: theme.colors.lifted, elevation: .lifted))
             .transition(.scale(scale: 0.96, anchor: .topLeading).combined(with: .opacity))
             .accessibilityIdentifier("canvas.browser.menu")
-        }
-
-        @ContentBuilder
-        private func contextRows(_ menu: BrowserWindow.Menu, _ context: BrowserWindow.MenuContext) -> some View {
-            row(MenuRow(title: String(localized: "Copy", bundle: .module), symbol: .copy), enabled: !context.selection.isEmpty) {
-                feed.send(.choose(menu: menu.id, choice: BrowserWindow.MenuContext.copySelection))
-            }
-            if context.link != nil {
-                row(MenuRow(title: String(localized: "Copy Link", bundle: .module), symbol: .link)) {
-                    feed.send(.choose(menu: menu.id, choice: BrowserWindow.MenuContext.copyLink))
-                }
-            }
-            PasteButton(payloadType: String.self) { [feed] words in
-                Task { @MainActor in feed.paste(words.first, from: menu) }
-            }
-            .labelStyle(.titleAndIcon)
-            .buttonBorderShape(.roundedRectangle(radius: Radius.sm))
-            .tint(theme.colors.accent)
-            .padding(.horizontal, 4)
-            .frame(minHeight: 32)
-            .accessibilityIdentifier("canvas.browser.paste")
-            if let ask {
-                row(MenuRow(title: ask.title, symbol: .messageAgent)) {
-                    feed.send(.choose(menu: menu.id, choice: nil))
-                    ask.send(context.words)
-                }
-            }
-            if let notes, notes.notebook != nil {
-                row(MenuRow(title: String(localized: "Save to Notes", bundle: .module), symbol: .notes),
-                    enabled: !context.selection.isEmpty)
-                {
-                    feed.send(.choose(menu: menu.id, choice: nil))
-                    notes.add(context.selection)
-                }
-            }
-        }
-
-        private func row(_ label: MenuRow, enabled: Bool = true, action: @escaping () -> Void) -> some View {
-            Button(action: action) { label }
-                .buttonStyle(.plain)
-                .disabled(!enabled)
         }
     #endif
 }
