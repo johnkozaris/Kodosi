@@ -3,9 +3,10 @@
 use std::collections::VecDeque;
 
 use super::*;
-use crate::network::wire::FILE_PART;
+use crate::network::wire::{FILE_PART, FileArrival, FileStep};
 
 const FILE_TRANSIT_SECONDS: f64 = 0.5;
+const PROGRESS_SPACING: Duration = Duration::from_millis(100);
 
 pub(super) fn file_not_confirmed() -> Text {
     text!("The other computer did not confirm the file. Send it again.")
@@ -13,17 +14,17 @@ pub(super) fn file_not_confirmed() -> Text {
 
 pub(super) struct Upload {
     pub(super) id: Uuid,
-    pub(super) file: crate::terminal::SentFile,
+    file: crate::terminal::SentFile,
     pub(super) reply: oneshot::Sender<Result<Option<String>>>,
-    pub(super) asked: bool,
+    asked: bool,
     sent: u64,
     received: u64,
-    parts: VecDeque<(u64, tokio::time::Instant)>,
+    parts: VecDeque<(u64, Instant)>,
     arrivals: VecDeque<(u64, u64)>,
     round_trip: Duration,
     speed: f64,
-    pub(super) told: tokio::time::Instant,
-    pub(super) deadline: tokio::time::Instant,
+    told: Instant,
+    pub(super) deadline: Instant,
 }
 
 impl Upload {
@@ -31,7 +32,7 @@ impl Upload {
         id: Uuid,
         file: crate::terminal::SentFile,
         reply: oneshot::Sender<Result<Option<String>>>,
-        now: tokio::time::Instant,
+        now: Instant,
     ) -> Self {
         Self {
             id,
@@ -57,7 +58,7 @@ impl Upload {
                 || ((self.sent - self.received) as f64) < self.speed * transit)
     }
 
-    pub(super) fn part(&mut self, now: tokio::time::Instant) -> Result<Frame> {
+    pub(super) fn part(&mut self, now: Instant) -> Result<Frame> {
         let start = usize::try_from(self.sent).map_err(|_| Error::Text(file_not_confirmed()))?;
         let end = self.file.bytes.len().min(start + FILE_PART);
         let frame = Frame::FilePart {
@@ -70,12 +71,34 @@ impl Upload {
         Ok(frame)
     }
 
-    pub(super) fn received(
+    /// The other computer has this much of the file. Returns what the person hears of it.
+    pub(super) fn goes_on(
         &mut self,
         received: u64,
         at: u64,
-        now: tokio::time::Instant,
-    ) -> Result<()> {
+        now: Instant,
+    ) -> Result<Option<(u64, u64)>> {
+        self.received(received, at, now)?;
+        self.asked = true;
+        self.deadline = now + CONTROL_TIMEOUT;
+        let total = self.file.bytes.len() as u64;
+        let tells = self.told + PROGRESS_SPACING <= now || received == total;
+        if tells {
+            self.told = now;
+        }
+        Ok(tells.then_some((received, total)))
+    }
+
+    pub(super) fn ends(self, arrival: FileArrival) {
+        let refused = || text!("The other computer refused the file.");
+        drop(self.reply.send(if arrival.step == FileStep::Done {
+            Ok(arrival.key)
+        } else {
+            Err(Error::Text(arrival.message.unwrap_or_else(refused)))
+        }));
+    }
+
+    fn received(&mut self, received: u64, at: u64, now: Instant) -> Result<()> {
         if received < self.received || received > self.sent {
             return Err(invalid(
                 "The host confirmed bytes of the file that were not sent.",

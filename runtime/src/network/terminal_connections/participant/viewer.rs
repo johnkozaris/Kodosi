@@ -1,12 +1,13 @@
 //! A view of a session of another computer, for as long as it runs.
 
-use std::collections::VecDeque;
-
 use tokio::sync::watch;
 use tokio_util::{sync::DropGuard, task::AbortOnDropHandle};
 
 use super::{
     super::{channel::Transport, media, peers::Media, route::Path},
+    answers::{Answers, Reply},
+    screen::{Keyframe, Receipts},
+    typed::Typed,
     upload::{Upload, file_not_confirmed},
     *,
 };
@@ -14,20 +15,6 @@ use crate::network::{
     RemoteLoss,
     wire::{ControlResult, FileArrival, FileOffer, FileStep, FileUse},
 };
-
-const ACKNOWLEDGE_BYTES: u64 = 4 * 1024;
-const ACKNOWLEDGE_DELAY: Duration = Duration::from_millis(20);
-const UNCONFIRMED_INPUT: u64 = 64 * 1024;
-const PROGRESS_SPACING: Duration = Duration::from_millis(100);
-
-type ControlReply = oneshot::Sender<Result<Value>>;
-
-struct Pending {
-    reply: ControlReply,
-    deadline: tokio::time::Instant,
-    closes: bool,
-    read: Option<Vec<u8>>,
-}
 
 struct ViewerPipe {
     incoming: pipe::Incoming,
@@ -68,19 +55,15 @@ pub(super) struct Viewer<T> {
     commands: mpsc::Receiver<RemoteRequest>,
     updates: mpsc::Sender<RemoteUpdate>,
     closing: mpsc::OwnedPermit<RemoteUpdate>,
-    pending: BTreeMap<Uuid, Pending>,
-    snapshot: Vec<u8>,
-    snapshot_sequence: Option<u64>,
+    heard: Instant,
+    heartbeat: u32,
+    /// The session has shown its screen, or it has none.
     started: bool,
     ended: bool,
-    received: u64,
-    acknowledged: u64,
-    acknowledge_at: Option<tokio::time::Instant>,
-    heartbeat: u32,
-    heard: tokio::time::Instant,
-    input_sent: u64,
-    input_confirmed: u64,
-    deliveries: VecDeque<(u64, oneshot::Sender<()>)>,
+    keyframe: Keyframe,
+    receipts: Receipts,
+    typed: Typed,
+    answers: Answers,
     late: watch::Receiver<bool>,
     stalled: bool,
     path: watch::Receiver<Path>,
@@ -114,19 +97,14 @@ impl<T: Transport> Viewer<T> {
             commands,
             updates,
             closing,
-            pending: BTreeMap::new(),
-            snapshot: Vec::new(),
-            snapshot_sequence: None,
+            heard: Instant::now(),
+            heartbeat: 0,
             started: !terminal,
             ended: false,
-            received: 0,
-            acknowledged: 0,
-            acknowledge_at: None,
-            heartbeat: 0,
-            heard: tokio::time::Instant::now(),
-            input_sent: 0,
-            input_confirmed: 0,
-            deliveries: VecDeque::new(),
+            keyframe: Keyframe::default(),
+            receipts: Receipts::default(),
+            typed: Typed::default(),
+            answers: Answers::default(),
             late,
             stalled: false,
             path,
@@ -139,8 +117,9 @@ impl<T: Transport> Viewer<T> {
     }
 
     pub(super) async fn finish(mut self, result: &Result<()>, cancel: &CancellationToken) {
-        if let Err(error) = result {
-            self.settle(error);
+        let gone = |error: &Error| matches!(error, Error::Backend { status: 404, .. });
+        if self.ended || result.as_ref().is_err_and(gone) {
+            self.answers.closed();
         }
         if !cancel.is_cancelled() {
             let reason = result.as_ref().err().map_or_else(
@@ -149,22 +128,11 @@ impl<T: Transport> Viewer<T> {
             );
             drop(self.closing.send(RemoteUpdate::Closed(RemoteLoss {
                 reason,
-                input_unconfirmed: self.input_sent != self.input_confirmed,
+                input_unconfirmed: self.typed.is_unconfirmed(),
             })));
         }
         cancel.cancel();
         self.channel.close().await;
-    }
-
-    fn settle(&mut self, error: &Error) {
-        if !self.ended && !matches!(error, Error::Backend { status: 404, .. }) {
-            return;
-        }
-        for (_, pending) in std::mem::take(&mut self.pending) {
-            if pending.closes {
-                drop(pending.reply.send(Ok(Value::Null)));
-            }
-        }
     }
 
     pub(super) async fn run(
@@ -174,7 +142,7 @@ impl<T: Transport> Viewer<T> {
         dto: &SessionDto,
         public: &[u8],
     ) -> Result<()> {
-        let timer = tokio::time::sleep_until(tokio::time::Instant::now());
+        let timer = tokio::time::sleep_until(Instant::now());
         tokio::pin!(timer);
         let mut trust = tokio::time::interval(TRUST_CHECK);
         trust.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
@@ -203,7 +171,7 @@ impl<T: Transport> Viewer<T> {
         if due < timer.deadline() || timer.is_elapsed() {
             timer.as_mut().reset(due);
         }
-        let acknowledge = self.acknowledge_at;
+        let receipt = self.receipts.due;
         tokio::select! {
             _ = trust.tick() => return Ok(true),
             () = timer => self.expire()?,
@@ -217,10 +185,10 @@ impl<T: Transport> Viewer<T> {
                 }
             }
             () = std::future::ready(()), if self.upload.as_ref().is_some_and(Upload::wants_part) => self.send_part().await?,
-            () = async { tokio::time::sleep_until(acknowledge.unwrap_or_else(tokio::time::Instant::now)).await }, if acknowledge.is_some() => {
+            () = async { tokio::time::sleep_until(receipt.unwrap_or_else(Instant::now)).await }, if receipt.is_some() => {
                 self.acknowledge().await?;
             }
-            request = self.commands.recv(), if self.input_sent - self.input_confirmed < UNCONFIRMED_INPUT => match request {
+            request = self.commands.recv(), if self.typed.has_room() => match request {
                 Some(request) => self.request(request).await?,
                 None => return Err(Error::Closed),
             },
@@ -237,32 +205,20 @@ impl<T: Transport> Viewer<T> {
         Ok(false)
     }
 
-    fn due(&self) -> tokio::time::Instant {
-        let pending = self.pending.values().map(|pending| pending.deadline);
+    fn due(&self) -> Instant {
         let upload = self.upload.as_ref().map(|upload| upload.deadline);
-        pending
-            .chain(upload)
+        [self.answers.next_deadline(), upload]
+            .into_iter()
+            .flatten()
             .fold(self.heard + CHANNEL_SILENCE, std::cmp::min)
     }
 
     fn expire(&mut self) -> Result<()> {
-        let now = tokio::time::Instant::now();
+        let now = Instant::now();
         if self.heard.elapsed() >= CHANNEL_SILENCE {
             return Err(Error::Text(text!("The session's computer did not answer.")));
         }
-        let expired = self
-            .pending
-            .iter()
-            .filter(|(_, pending)| pending.deadline <= now)
-            .map(|(id, _)| *id)
-            .collect::<Vec<_>>();
-        for id in expired {
-            if let Some(pending) = self.pending.remove(&id) {
-                drop(pending.reply.send(Err(Error::Text(text!(
-                    "The session's computer did not confirm the operation, and Kodosi did not send it again."
-                )))));
-            }
-        }
+        self.answers.expire(now);
         if let Some(upload) = self.upload.take_if(|upload| upload.deadline <= now) {
             drop(upload.reply.send(Err(Error::Text(file_not_confirmed()))));
         }
@@ -270,23 +226,13 @@ impl<T: Transport> Viewer<T> {
     }
 
     async fn acknowledge(&mut self) -> Result<()> {
-        self.acknowledge_at = None;
-        if self.received != self.acknowledged {
-            self.acknowledged = self.received;
-            self.channel
-                .send(&Frame::Ack {
-                    received: self.received,
-                })
-                .await?;
+        if let Some(receipt) = self.receipts.unsent() {
+            self.channel.send(&receipt).await?;
         }
         Ok(())
     }
 
-    async fn send_request(
-        &mut self,
-        frame: Frame,
-        reply: ControlReply,
-    ) -> Result<Option<ControlReply>> {
+    async fn send_request(&mut self, frame: Frame, reply: Reply) -> Result<Option<Reply>> {
         let encoded = match frame.encode() {
             Ok(encoded) => encoded,
             Err(error) => {
@@ -325,20 +271,17 @@ impl<T: Transport> Viewer<T> {
                 }
                 let length = bytes.len() as u64;
                 let frame = Frame::Input {
-                    offset: self.input_sent,
+                    offset: self.typed.offset(),
                     heartbeat: self.heartbeat,
                     bytes: bytes.into(),
                 };
                 if let Some(reply) = self.send_request(frame, reply).await? {
-                    self.input_sent += length;
+                    self.typed.sent(length);
                     drop(reply.send(Ok(Value::Null)));
                 }
             }
             RemoteRequest::File { file, to, reply } => self.offer(file, to, reply).await?,
-            RemoteRequest::Delivered { reply } => {
-                self.deliveries.push_back((self.input_sent, reply));
-                self.confirm_deliveries();
-            }
+            RemoteRequest::Delivered { reply } => self.typed.when_delivered(reply),
             RemoteRequest::Control { control, reply } => {
                 let read = matches!(
                     control,
@@ -353,7 +296,7 @@ impl<T: Transport> Viewer<T> {
                     )))));
                     return Ok(());
                 }
-                if self.pending.len() >= 128 {
+                if !self.answers.has_room() {
                     drop(reply.send(Err(Error::Busy)));
                     return Ok(());
                 }
@@ -366,15 +309,7 @@ impl<T: Transport> Viewer<T> {
                 let Some(reply) = self.send_request(frame, reply).await? else {
                     return Ok(());
                 };
-                self.pending.insert(
-                    request_id,
-                    Pending {
-                        reply,
-                        deadline: tokio::time::Instant::now() + CONTROL_TIMEOUT,
-                        closes,
-                        read: read.then(Vec::new),
-                    },
-                );
+                self.answers.wait(request_id, reply, closes, read);
             }
             RemoteRequest::PipeOpen {
                 pipe,
@@ -423,14 +358,11 @@ impl<T: Transport> Viewer<T> {
     }
 
     async fn frame(&mut self, frame: Frame, size: u64) -> Result<()> {
-        self.heard = tokio::time::Instant::now();
-        if frame.carries_output() {
-            self.received += size;
-            if self.received - self.acknowledged >= ACKNOWLEDGE_BYTES {
-                self.acknowledge().await?;
-            } else if self.acknowledge_at.is_none() {
-                self.acknowledge_at = Some(tokio::time::Instant::now() + ACKNOWLEDGE_DELAY);
-            }
+        self.heard = Instant::now();
+        if frame.carries_output()
+            && let Some(receipt) = self.receipts.got(size)
+        {
+            self.channel.send(&receipt).await?;
         }
         match frame {
             Frame::Keyframe {
@@ -438,19 +370,9 @@ impl<T: Transport> Viewer<T> {
                 more,
                 part,
             } => {
-                if self.snapshot_sequence != Some(next_sequence) {
-                    self.snapshot.clear();
-                    self.snapshot_sequence = Some(next_sequence);
-                }
-                if self.snapshot.len() + part.len() > wire::PACKED_SNAPSHOT_LIMIT {
-                    return Err(invalid("The terminal snapshot exceeds its bound."));
-                }
-                self.snapshot.extend_from_slice(&part);
-                if more {
+                let Some(checkpoint) = self.keyframe.take(next_sequence, more, &part)? else {
                     return Ok(());
-                }
-                let checkpoint = wire::snapshot(&std::mem::take(&mut self.snapshot))?;
-                self.snapshot_sequence = None;
+                };
                 self.acknowledge().await?;
                 if std::mem::replace(&mut self.started, true) {
                     self.update(RemoteUpdate::Resync).await?;
@@ -473,32 +395,21 @@ impl<T: Transport> Viewer<T> {
             Frame::Metadata(metadata) => self.update(RemoteUpdate::Metadata(metadata)).await?,
             Frame::Heartbeat { number, .. } => {
                 self.heartbeat = number;
-                self.acknowledge_at = None;
-                self.acknowledged = self.received;
-                self.channel
-                    .send(&Frame::Ack {
-                        received: self.received,
-                    })
-                    .await?;
+                self.channel.send(&self.receipts.receipt()).await?;
             }
             Frame::End(end) => {
                 self.ended = true;
-                self.input_confirmed = self.input_sent;
+                self.typed.confirm_all();
                 while let Ok(request) = self.commands.try_recv() {
                     if let RemoteRequest::Delivered { reply } = request {
-                        self.deliveries.push_back((self.input_sent, reply));
+                        self.typed.when_delivered(reply);
                     }
                 }
-                self.confirm_deliveries();
                 self.update(RemoteUpdate::Ended(end)).await?;
                 return Err(Error::Closed);
             }
             Frame::InputAck { offset } => {
-                if offset < self.input_confirmed || offset > self.input_sent {
-                    return Err(invalid("The host confirmed input that was not sent."));
-                }
-                self.input_confirmed = offset;
-                self.confirm_deliveries();
+                self.typed.confirm(offset)?;
                 self.tell_stalled().await?;
             }
             Frame::ControlResult(ControlResult {
@@ -506,48 +417,19 @@ impl<T: Transport> Viewer<T> {
                 accepted,
                 message,
             }) => {
-                if let Some(pending) = self.pending.remove(&request_id) {
-                    drop(pending.reply.send(if accepted {
-                        Ok(Value::Null)
-                    } else {
-                        Err(message.map_or_else(
-                            || Error::Text(text!("The session's computer refused the request.")),
-                            Error::Text,
-                        ))
-                    }));
-                }
+                let refused = || text!("The session's computer refused the request.");
+                let result = accepted.then_some(Value::Null);
+                self.answers.done(
+                    request_id,
+                    result.ok_or_else(|| Error::Text(message.unwrap_or_else(refused))),
+                );
             }
-            Frame::ControlValue { request_id, value } => {
-                if let Some(pending) = self.pending.remove(&request_id) {
-                    if pending.read.is_some() {
-                        return Err(invalid("A canvas read requires a complete stream."));
-                    }
-                    drop(pending.reply.send(Ok(value)));
-                }
-            }
+            Frame::ControlValue { request_id, value } => self.answers.value(request_id, value)?,
             Frame::CanvasPart {
                 request_id,
                 more,
                 part,
-            } => {
-                if let std::collections::btree_map::Entry::Occupied(mut entry) =
-                    self.pending.entry(request_id)
-                {
-                    let read = entry
-                        .get_mut()
-                        .read
-                        .as_mut()
-                        .ok_or_else(|| invalid("Unexpected canvas answer part."))?;
-                    if part.len() > wire::CALL_ANSWER - read.len() {
-                        return Err(invalid("A canvas answer exceeds its bound."));
-                    }
-                    read.extend_from_slice(&part);
-                    if !more {
-                        let value = wire::unpack_canvas_read(read)?;
-                        drop(entry.remove().reply.send(Ok(value)));
-                    }
-                }
-            }
+            } => self.answers.part(request_id, more, &part)?,
             Frame::PipeData { pipe, more, part } => self.pipe_part(pipe, more, part).await?,
             Frame::PipeClose { pipe } => {
                 self.pipes.remove(&pipe);
@@ -594,7 +476,7 @@ impl<T: Transport> Viewer<T> {
                 to,
             }))
             .await?;
-        self.upload = Some(Upload::new(id, file, reply, tokio::time::Instant::now()));
+        self.upload = Some(Upload::new(id, file, reply, Instant::now()));
         Ok(())
     }
 
@@ -602,62 +484,28 @@ impl<T: Transport> Viewer<T> {
         let Some(upload) = self.upload.as_mut() else {
             return Ok(());
         };
-        let frame = upload.part(tokio::time::Instant::now())?;
+        let frame = upload.part(Instant::now())?;
         self.channel.send(&frame).await.map(|_| ())
     }
 
     async fn file_arrival(&mut self, arrival: FileArrival) -> Result<()> {
-        let Some(upload) = self
-            .upload
-            .as_mut()
-            .filter(|upload| upload.id == arrival.id)
-        else {
+        let Some(mut upload) = self.upload.take_if(|upload| upload.id == arrival.id) else {
             return Ok(());
         };
-        let now = tokio::time::Instant::now();
-        let total = upload.file.bytes.len() as u64;
-        match arrival.step {
-            FileStep::Receiving => {
-                upload.received(arrival.received, arrival.at, now)?;
-                upload.asked = true;
-                upload.deadline = now + CONTROL_TIMEOUT;
-                if upload.told + PROGRESS_SPACING <= now || arrival.received == total {
-                    upload.told = now;
-                    self.update(RemoteUpdate::File {
-                        sent: arrival.received,
-                        total,
-                    })
-                    .await?;
-                }
-            }
-            FileStep::Done => {
-                if let Some(upload) = self.upload.take() {
-                    drop(upload.reply.send(Ok(arrival.key)));
-                }
-            }
-            FileStep::Refused => {
-                if let Some(upload) = self.upload.take() {
-                    drop(upload.reply.send(Err(arrival.message.map_or_else(
-                        || Error::Text(text!("The other computer refused the file.")),
-                        Error::Text,
-                    ))));
-                }
-            }
+        if arrival.step != FileStep::Receiving {
+            upload.ends(arrival);
+            return Ok(());
+        }
+        let progress = upload.goes_on(arrival.received, arrival.at, Instant::now())?;
+        self.upload = Some(upload);
+        if let Some((sent, total)) = progress {
+            self.update(RemoteUpdate::File { sent, total }).await?;
         }
         Ok(())
     }
 
-    fn confirm_deliveries(&mut self) {
-        while let Some((_, reply)) = self
-            .deliveries
-            .pop_front_if(|(end, _)| *end <= self.input_confirmed)
-        {
-            let _told = reply.send(());
-        }
-    }
-
     async fn tell_stalled(&mut self) -> Result<()> {
-        let waits = self.input_sent > self.input_confirmed || !self.pending.is_empty();
+        let waits = self.typed.is_unconfirmed() || !self.answers.is_empty();
         let stalled = waits && *self.late.borrow();
         if stalled == self.stalled {
             return Ok(());
