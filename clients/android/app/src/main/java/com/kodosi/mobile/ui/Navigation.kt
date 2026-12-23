@@ -311,11 +311,11 @@ private fun PlaceMark(item: NavigationItem, selected: Boolean, modifier: Modifie
 }
 
 @Composable
-fun CountBadge(count: Int, modifier: Modifier = Modifier) {
+fun CountBadge(count: Int) {
     val colors = KodosiTheme.colors
     Text(
         if (count > 99) "99+" else count.toString(),
-        modifier.background(colors.accent, RoundedCornerShape(50)).defaultMinSize(17.dp, 17.dp)
+        Modifier.background(colors.accent, RoundedCornerShape(50)).defaultMinSize(17.dp, 17.dp)
             .padding(horizontal = 5.dp),
         style = KodosiType.caption,
         color = colors.onAccent,

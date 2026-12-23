@@ -80,8 +80,8 @@ private val READS = setOf(
     DosiBody.Action.FETCH
 )
 
-fun DosiState.computers(account: AccountState, selectedDevice: String? = device): List<DosiComputer> {
-    val selected = account.otherDevice(selectedDevice)
+fun DosiState.computers(account: AccountState): List<DosiComputer> {
+    val selected = account.otherDevice(device)
     val last = account.otherDevice(snapshot?.last?.device)
     return (account.computers + listOfNotNull(selected, last))
         .distinctBy(Device::deviceId)
@@ -96,9 +96,9 @@ internal fun DosiState.talkComputer(account: AccountState): DosiComputer? {
 internal fun DosiState.mayContinueTalk(account: AccountState, computer: DosiComputer): Boolean =
     account.isReady && connected && account.otherDevice(computer.device) != null
 
-fun DosiState.computer(account: AccountState, selectedDevice: String? = device): DosiComputer? {
-    val computers = computers(account, selectedDevice)
-    if (selectedDevice != null) return computers.firstOrNull { it.device == selectedDevice }
+fun DosiState.computer(account: AccountState): DosiComputer? {
+    val computers = computers(account)
+    if (device != null) return computers.firstOrNull { it.device == device }
     return computers.firstOrNull { it.device == snapshot?.last?.device } ?: computers.firstOrNull()
 }
 

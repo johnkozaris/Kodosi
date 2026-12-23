@@ -100,10 +100,10 @@ fun AgentMark(
 }
 
 @Composable
-fun HelperMarks(kind: AgentKind, count: Int, modifier: Modifier = Modifier, account: Int? = null) {
+fun HelperMarks(kind: AgentKind, count: Int, account: Int? = null) {
     val tint = kind.tint(account)
     val words = pluralStringResource(R.plurals.chat_helpers, count, count)
-    Row(modifier.semantics { contentDescription = words }, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+    Row(Modifier.semantics { contentDescription = words }, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
         repeat(minOf(count, 3)) { Box(Modifier.size(6.dp).background(tint, RoundedCornerShape(2.dp))) }
     }
 }

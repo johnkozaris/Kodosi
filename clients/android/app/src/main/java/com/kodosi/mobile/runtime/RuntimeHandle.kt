@@ -2,7 +2,7 @@ package com.kodosi.mobile.runtime
 
 import android.content.Context
 import com.kodosi.mobile.canvas.VideoPipes
-import com.kodosi.mobile.dosi.DosiTalkSound
+import com.kodosi.mobile.dosi.TalkPlayback
 import com.kodosi.mobile.sessions.detail
 import java.nio.ByteBuffer
 import java.util.concurrent.ConcurrentHashMap
@@ -54,7 +54,7 @@ class RuntimeHandle(private val video: VideoPipes) : TerminalRuntime {
     private var handle = 0L
 
     @Volatile
-    internal var talkSpeaker: DosiTalkSound? = null
+    internal var talkSpeaker: TalkPlayback? = null
     private val links = ConcurrentHashMap<String, TerminalLink>()
 
     fun start(context: Context, language: String): Start {
@@ -178,9 +178,5 @@ class RuntimeHandle(private val video: VideoPipes) : TerminalRuntime {
             Ffi.TALK_SENTENCE_END -> speaker.ended(wave, sentence)
             Ffi.TALK_HUSH -> speaker.hush(wave)
         }
-    }
-
-    companion object {
-        fun setLanguage(language: String) = NativeRuntime.setLanguage(language)
     }
 }

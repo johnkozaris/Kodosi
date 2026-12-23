@@ -51,16 +51,11 @@ import androidx.compose.ui.unit.dp
 import com.kodosi.mobile.R
 
 @Composable
-fun ListGroup(
-    modifier: Modifier = Modifier,
-    title: String? = null,
-    footer: String? = null,
-    content: @Composable () -> Unit
-) {
+fun ListGroup(title: String? = null, footer: String? = null, content: @Composable () -> Unit) {
     val colors = KodosiTheme.colors
     val shape = RoundedCornerShape(Radius.xl)
     val separators = remember { mutableStateListOf<Int>() }
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         title?.let {
             Text(
                 it,
@@ -115,7 +110,6 @@ fun ListGroup(
 @Composable
 fun ListLine(
     title: String,
-    modifier: Modifier = Modifier,
     subtitle: String? = null,
     monoSubtitle: Boolean = false,
     titleColor: Color = Color.Unspecified,
@@ -126,7 +120,7 @@ fun ListLine(
     val stacked = LocalDensity.current.fontScale >= 1.5f
     val hasSubtitle = !subtitle.isNullOrBlank()
     Layout(
-        modifier = modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp),
         content = {
             Box(contentAlignment = Alignment.Center) { leading?.invoke() }
             Text(

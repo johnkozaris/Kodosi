@@ -39,7 +39,6 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
@@ -53,6 +52,7 @@ import com.kodosi.mobile.ui.KodosiSpinner
 import com.kodosi.mobile.ui.KodosiTheme
 import com.kodosi.mobile.ui.KodosiType
 import com.kodosi.mobile.ui.LocalPowerSaving
+import com.kodosi.mobile.ui.OneLine
 import com.kodosi.mobile.ui.Popping
 import com.kodosi.mobile.ui.Radius
 import com.kodosi.mobile.ui.SpacedRow
@@ -132,31 +132,25 @@ internal fun WorkingLabel(words: String, modifier: Modifier = Modifier) {
 }
 
 @Composable
-internal fun RollingText(
-    text: String,
-    style: TextStyle,
-    color: Color,
-    modifier: Modifier = Modifier,
-    maxLines: Int = 1
-) {
+internal fun RollingText(text: String, style: TextStyle, color: Color) {
     val sliding = snappy<IntOffset>()
     val fading = fade<Float>()
     val sizing = snappy<IntSize>()
     AnimatedContent(
         text,
-        modifier.clipToBounds(),
+        Modifier.clipToBounds(),
         transitionSpec = {
             (slideInVertically(sliding) { it } + fadeIn(fading)) togetherWith
                 (slideOutVertically(sliding) { -it } + fadeOut(fading)) using
                 SizeTransform(clip = true) { _, _ -> sizing }
         },
         label = "rolling text"
-    ) { shown -> Text(shown, style = style, color = color, maxLines = maxLines, overflow = TextOverflow.Ellipsis) }
+    ) { shown -> OneLine(shown, style, color) }
 }
 
 @Composable
-internal fun PoppingSign(form: StatusForm?, size: Dp, modifier: Modifier = Modifier) =
-    Popping(form, modifier) { shown -> if (shown != null) StatusSign(shown, size) }
+internal fun PoppingSign(form: StatusForm?, size: Dp) =
+    Popping(form) { shown -> if (shown != null) StatusSign(shown, size) }
 
 @Composable
 internal fun TypingCursor(modifier: Modifier = Modifier) {
@@ -178,7 +172,7 @@ internal fun TypingCursor(modifier: Modifier = Modifier) {
 }
 
 @Composable
-internal fun WavingHand(cue: Any, size: Dp, modifier: Modifier = Modifier) {
+internal fun WavingHand(cue: Any, size: Dp) {
     val reduced = reducedMotion()
     val turn = remember { Animatable(0f) }
     LaunchedEffect(cue, reduced) {
@@ -198,7 +192,7 @@ internal fun WavingHand(cue: Any, size: Dp, modifier: Modifier = Modifier) {
     StatusSign(
         StatusForm.HAND,
         size,
-        modifier.graphicsLayer {
+        Modifier.graphicsLayer {
             rotationZ = turn.value
             transformOrigin = TransformOrigin(0.5f, 0.9f)
         }

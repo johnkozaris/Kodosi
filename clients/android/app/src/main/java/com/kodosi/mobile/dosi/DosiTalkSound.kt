@@ -65,7 +65,7 @@ internal class DosiTalkSound(
         private set
 
     private val audio = context.getSystemService(AudioManager::class.java)
-    private val playback = TalkPlayback()
+    val playback = TalkPlayback()
     private val voice = AudioAttributes.Builder()
         .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
         .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
@@ -270,12 +270,6 @@ internal class DosiTalkSound(
     fun lower(low: Boolean) {
         loudspeaker?.setVolume(if (low) LOW_VOLUME else 1f)
     }
-
-    fun sound(wave: Long, sentence: Long, samples: FloatArray) = playback.sound(wave, sentence, samples)
-
-    fun ended(wave: Long, sentence: Long) = playback.ended(wave, sentence)
-
-    fun hush(wave: Long) = playback.hush(wave)
 
     private fun route(requireHeadset: Boolean = false): Boolean {
         val devices = audio.availableCommunicationDevices

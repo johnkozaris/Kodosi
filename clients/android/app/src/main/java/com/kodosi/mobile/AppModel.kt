@@ -30,6 +30,7 @@ import com.kodosi.mobile.notifications.PushRegistration
 import com.kodosi.mobile.people.PeopleStore
 import com.kodosi.mobile.projects.ProjectStore
 import com.kodosi.mobile.runtime.CommandSink
+import com.kodosi.mobile.runtime.NativeRuntime
 import com.kodosi.mobile.runtime.NetworkWatch
 import com.kodosi.mobile.runtime.RuntimeEnvironment
 import com.kodosi.mobile.runtime.RuntimeEvent
@@ -144,7 +145,6 @@ class AppModel(
         scope.launch { notifications.follow(sessions.state, account.state) }
         commands.onFailure = ::notify
         account.notify = ::notify
-        chats.unreadableChatFrame = RuntimeEventFaults::unreadableChatFrame
         scope.launch {
             combine(deviceJoin, account.state) { code, state -> code?.let { it to state.stage } }
                 .filterNotNull()
@@ -174,7 +174,7 @@ class AppModel(
             }
             when (outcome) {
                 RuntimeHandle.Start.Started -> {
-                    if (language != spoken) RuntimeHandle.setLanguage(language)
+                    if (language != spoken) NativeRuntime.setLanguage(language)
                     commands.transport = handle::send
                     video.runtime = handle
                     visits.runtime = handle
@@ -296,7 +296,7 @@ class AppModel(
         if (current != language) {
             language = current
             // A handle exists before the native library has finished loading on the IO thread.
-            if (commands.transport != null) RuntimeHandle.setLanguage(current)
+            if (commands.transport != null) NativeRuntime.setLanguage(current)
             notifications.ensureChannels()
             DosiTalkService.ensureChannel(application)
         }

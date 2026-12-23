@@ -69,11 +69,11 @@ private class OutlinePainter(private val shape: Path) : Painter() {
 private const val GRID = 24f
 
 @Composable
-fun Wordmark(height: Dp, modifier: Modifier = Modifier) {
+fun Wordmark(height: Dp) {
     Image(
         painterResource(R.drawable.kodosi_wordmark),
         contentDescription = stringResource(R.string.app_name),
-        modifier = modifier.height(height * 1.2f).width(height * 1.2f * WORDMARK_ASPECT)
+        modifier = Modifier.height(height * 1.2f).width(height * 1.2f * WORDMARK_ASPECT)
     )
 }
 

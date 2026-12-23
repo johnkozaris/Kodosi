@@ -320,9 +320,9 @@ private fun RowScope.ModelFace(name: String, effort: String?, levels: List<Strin
 }
 
 @Composable
-internal fun ChatModeLabel(mode: ChatMode, named: Boolean, style: TextStyle, modifier: Modifier = Modifier) {
+internal fun ChatModeLabel(mode: ChatMode, named: Boolean, style: TextStyle) {
     val words = ChatWords.mode(mode)
-    SpacedRow(4.dp, modifier.clearAndSetSemantics { contentDescription = words }) {
+    SpacedRow(4.dp, Modifier.clearAndSetSemantics { contentDescription = words }) {
         AppIcon(ChatWords.modeSymbol(mode), Modifier.size(14.dp), tint = LocalContentColor.current)
         if (named) Text(words, style = style, maxLines = 1)
     }

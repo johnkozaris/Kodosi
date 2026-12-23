@@ -238,9 +238,9 @@ internal fun LineCounts(added: Int, removed: Int) {
 }
 
 @Composable
-internal fun ChangeLines(lines: List<ChangeLine>, modifier: Modifier = Modifier) {
+internal fun ChangeLines(lines: List<ChangeLine>) {
     val colors = KodosiTheme.colors
-    CodeWell(modifier.fillMaxWidth()) {
+    CodeWell(Modifier.fillMaxWidth()) {
         SelectionContainer {
             Column {
                 lines.take(SHOWN_CHANGE_LINES).forEach { line ->

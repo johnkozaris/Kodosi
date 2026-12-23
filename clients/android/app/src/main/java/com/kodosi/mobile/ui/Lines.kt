@@ -40,7 +40,7 @@ fun OneLine(
 }
 
 @Composable
-fun SelectableWords(text: String, modifier: Modifier = Modifier) {
+fun SelectableWords(text: String) {
     val links = LocalLinkOpener.current
     val colors = KodosiTheme.colors
     val content = remember(text, colors.accent, links) {
@@ -52,7 +52,7 @@ fun SelectableWords(text: String, modifier: Modifier = Modifier) {
         }
     }
     SelectionContainer {
-        Text(content, style = KodosiType.body, color = KodosiTheme.colors.ink, modifier = modifier)
+        Text(content, style = KodosiType.body, color = KodosiTheme.colors.ink)
     }
 }
 

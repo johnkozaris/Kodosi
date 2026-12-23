@@ -3,7 +3,6 @@ package com.kodosi.mobile.chat
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import com.kodosi.mobile.canvas.DocumentLink
 import com.kodosi.mobile.canvas.DocumentLinks
 import com.kodosi.mobile.runtime.CommandSink
 import com.kodosi.mobile.runtime.RuntimeFailure
@@ -29,12 +28,9 @@ class ChatStore(
         private set
     private val pictureRequests = Semaphore(PICTURE_REQUESTS)
 
-    var unreadableChatFrame: (String) -> Unit = {}
-
     internal val unavailable get() = words.unavailable
 
-    fun chat(session: String): SessionChat =
-        chats.getOrPut(session) { SessionChat(this, session, scope) { unreadableChatFrame(it) } }
+    fun chat(session: String): SessionChat = chats.getOrPut(session) { SessionChat(this, session, scope) }
 
     /** Forgets the chats of sessions that are no longer listed. */
     fun keep(sessions: Set<String>) {
@@ -47,8 +43,6 @@ class ChatStore(
         pictures = ChatPictureCache()
         prose = ChatProseCache()
     }
-
-    internal fun link(session: String, key: String): DocumentLink = links.link(session, key)
 
     internal fun releaseIdleHistory() {
         chats.values.forEach(SessionChat::releaseIdleHistory)

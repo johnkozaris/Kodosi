@@ -219,7 +219,7 @@ internal class DosiTalk(
                 val routed = device.routed()
                 if (sound !== device) return@launch
                 if (!routed) return@launch fail(TalkNote.FAILED)
-                runtime.talkSpeaker = device
+                runtime.talkSpeaker = device.playback
                 asked = true
                 commands.request(
                     "talk.start",
