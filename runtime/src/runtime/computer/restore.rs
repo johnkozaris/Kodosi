@@ -21,9 +21,7 @@ use crate::{Command, agents::Agent, text::Text, worktree::Worktree};
 
 mod lines;
 
-pub(super) use lines::{
-    AgentLine, Conversation, agent_line, chosen_line, resume_words, usual_line,
-};
+pub(super) use lines::{AgentLine, Conversation, agent_line, resume_words, usual_line};
 #[cfg(test)]
 pub(super) use lines::{restart_command, resume_line};
 
@@ -456,20 +454,14 @@ impl Runtime {
             .into_iter()
             .map(|id| {
                 let local = &self.here.local[&id];
-                let line = chosen_line(lines.remove(&id), &local.conversation, now).or_else(|| {
-                    local
-                        .entry
-                        .program
-                        .as_deref()
-                        .and_then(|program| usual_line(program, &notes))
-                });
-                let quiet_settings = line.as_ref().and_then(|_| {
-                    if local.entry.program.as_deref() == Some(Agent::Copilot.name()) {
-                        self.here.launcher.quiet.held_by(id)
-                    } else {
-                        local.conversation.quiet_settings(now)
+                let back = local.conversation.line_back(lines.remove(&id), now);
+                let (line, quiet_settings) = match back {
+                    Some(back) => (Some(back.line), back.quiet_settings),
+                    None => {
+                        let program = local.entry.program.as_deref();
+                        (program.and_then(|own| usual_line(own, &notes)), None)
                     }
-                });
+                };
                 let chat = line
                     .as_ref()
                     .filter(|_| local.entry.face == Some(crate::terminal::TerminalFace::Chat))

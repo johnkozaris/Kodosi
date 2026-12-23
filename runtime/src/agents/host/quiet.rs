@@ -1,5 +1,5 @@
-//! Copilot CLI has no words that make it quiet, only its settings. Kodosi changes them while one of
-//! its terminals holds them, and puts back what it changed when the last one lets go.
+//! Copilot CLI has no words that make it quiet, only its settings. Kodosi changes them while somebody
+//! holds them, and puts back what it changed when the last one lets go.
 
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -52,7 +52,8 @@ pub(crate) struct QuietSettings {
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Record {
-    terminals: BTreeSet<Uuid>,
+    #[serde(rename = "terminals")]
+    holds: BTreeSet<Uuid>,
     keys: BTreeMap<String, Replaced>,
     #[serde(default)]
     created: bool,
@@ -62,6 +63,19 @@ struct Record {
 struct Replaced {
     original: Option<Value>,
     written: Value,
+}
+
+/// These settings stay quiet until it is dropped. It goes with the line that starts the agent.
+pub(crate) struct QuietHold {
+    quiet: Arc<QuietSettings>,
+    pub(crate) settings: PathBuf,
+    id: Uuid,
+}
+
+impl Drop for QuietHold {
+    fn drop(&mut self) {
+        drop(self.quiet.let_go(Some(self.id)));
+    }
 }
 
 impl QuietSettings {
@@ -74,52 +88,37 @@ impl QuietSettings {
             records: Mutex::new(records.unwrap_or_default()),
             writing: Mutex::new(()),
         });
-        for settings in quiet.leave(everyone) {
+        for settings in quiet.leave(None) {
             quiet.follow(&settings);
         }
         quiet
     }
 
-    pub(crate) fn held_by(&self, terminal: Uuid) -> Option<PathBuf> {
-        let records = lock(&self.records);
-        let held = records
-            .iter()
-            .find(|(_, record)| record.terminals.contains(&terminal));
-        held.map(|(settings, _)| settings.clone())
-    }
-
-    /// Makes the settings quiet for this terminal. Says no when it holds them already.
-    pub(crate) async fn hold(self: &Arc<Self>, terminal: Uuid, settings: PathBuf) -> bool {
-        let joined = {
-            let mut records = lock(&self.records);
-            let record = records.entry(settings.clone()).or_default();
-            record.terminals.insert(terminal)
+    /// Makes these settings quiet, when there are any.
+    pub(crate) async fn hold(self: &Arc<Self>, settings: Option<PathBuf>) -> Option<QuietHold> {
+        let settings = settings?;
+        let hold = QuietHold {
+            quiet: Arc::clone(self),
+            settings: settings.clone(),
+            id: Uuid::now_v7(),
         };
-        if joined {
-            let quiet = Arc::clone(self);
-            drop(spawn_blocking(move || quiet.follow(&settings)).await);
-        }
-        joined
-    }
-
-    pub(crate) fn release(self: &Arc<Self>, terminal: Uuid) {
-        drop(self.let_go(|_, terminals| terminals.remove(&terminal)));
-    }
-
-    pub(crate) fn release_hold(self: &Arc<Self>, terminal: Uuid, settings: &Path) {
-        drop(self.let_go(|held, terminals| held == settings && terminals.remove(&terminal)));
+        lock(&self.records)
+            .entry(settings.clone())
+            .or_default()
+            .holds
+            .insert(hold.id);
+        let quiet = Arc::clone(self);
+        drop(spawn_blocking(move || quiet.follow(&settings)).await);
+        Some(hold)
     }
 
     pub(crate) async fn release_all(self: &Arc<Self>) {
-        self.let_go(everyone).await;
+        self.let_go(None).await;
     }
 
-    /// The settings follow beside the caller, who may wait for it.
-    fn let_go<F: Fn(&Path, &mut BTreeSet<Uuid>) -> bool>(
-        self: &Arc<Self>,
-        leaves: F,
-    ) -> impl Future<Output = ()> + use<F> {
-        let free = self.leave(leaves);
+    /// One lets go, or everybody. The settings follow beside the caller, who may wait for it.
+    fn let_go(self: &Arc<Self>, hold: Option<Uuid>) -> impl Future<Output = ()> + use<> {
+        let free = self.leave(hold);
         let following = (!free.is_empty()).then(|| {
             let quiet = Arc::clone(self);
             spawn_blocking(move || free.iter().for_each(|settings| quiet.follow(settings)))
@@ -132,11 +131,17 @@ impl QuietSettings {
     }
 
     /// The settings that nobody holds after this.
-    fn leave(&self, leaves: impl Fn(&Path, &mut BTreeSet<Uuid>) -> bool) -> Vec<PathBuf> {
+    fn leave(&self, hold: Option<Uuid>) -> Vec<PathBuf> {
         let mut records = lock(&self.records);
         let free = records.iter_mut().filter_map(|(settings, record)| {
-            let left = leaves(settings, &mut record.terminals);
-            (left && record.terminals.is_empty()).then(|| settings.clone())
+            let left = match hold {
+                Some(hold) => record.holds.remove(&hold),
+                None => {
+                    record.holds.clear();
+                    true
+                }
+            };
+            (left && record.holds.is_empty()).then(|| settings.clone())
         });
         free.collect()
     }
@@ -147,7 +152,7 @@ impl QuietSettings {
         let Some(record) = lock(&self.records).get(settings).cloned() else {
             return;
         };
-        if !record.terminals.is_empty() {
+        if !record.holds.is_empty() {
             if let Err(error) = self.apply(settings) {
                 tracing::warn!(%error, settings = %settings.display(), "Copilot CLI starts without its quiet settings");
             }
@@ -158,9 +163,9 @@ impl QuietSettings {
         } else {
             let mut records = lock(&self.records);
             let record = records.remove(settings).unwrap_or_default();
-            if !record.terminals.is_empty() {
+            if !record.holds.is_empty() {
                 let joined = Record {
-                    terminals: record.terminals,
+                    holds: record.holds,
                     ..Record::default()
                 };
                 records.insert(settings.to_owned(), joined);
@@ -207,11 +212,6 @@ impl QuietSettings {
         let bytes = serde_json::to_vec(&*lock(&self.records))?;
         kodosi_os::fs::write_private(&self.file, &bytes)
     }
-}
-
-fn everyone(_: &Path, terminals: &mut BTreeSet<Uuid>) -> bool {
-    terminals.clear();
-    true
 }
 
 fn restore(settings: &Path, record: &Record) -> io::Result<()> {

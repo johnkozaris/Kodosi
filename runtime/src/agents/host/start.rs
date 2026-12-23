@@ -9,13 +9,14 @@ use serde_json::{Map, Value};
 
 use super::{
     Agent, AgentAccount, AgentInfo, AgentModels, AgentPick, AgentSettings, AgentStart, Launcher,
-    Output, Permissions, accounts, as_shell_word, quiet,
+    Output, Permissions, QuietHold, accounts, as_shell_word, quiet,
 };
 
 pub(crate) struct Launch {
     pub(crate) line: String,
     pub(crate) chat: bool,
-    pub(crate) quiet_settings: Option<PathBuf>,
+    /// Its settings stay quiet while the program of the line runs.
+    pub(crate) quiet: Option<QuietHold>,
     pub(crate) copilot_home: Option<PathBuf>,
     pub(crate) opens_in: Option<Agent>,
 }
@@ -131,7 +132,7 @@ impl Launcher {
         Ok(Launch {
             line: agent.with_context(&line, &self.notes()),
             chat: served,
-            quiet_settings,
+            quiet: self.quiet.hold(quiet_settings).await,
             copilot_home,
             opens_in: (info.chat && in_chat).then_some(agent),
         })

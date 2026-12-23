@@ -75,17 +75,21 @@ async fn start_line(
     agent: Option<&AgentStart>,
     prompt: Option<&String>,
     name: &str,
+    quiet_settings: Option<PathBuf>,
 ) -> Result<Option<Launch>> {
     let quoted = prompt.map(|prompt| crate::agents::quote(&shell(config), prompt.trim()));
     let Some(agent) = agent else {
-        return Ok(command.map(|line| Launch {
+        let Some(line) = command else {
+            return Ok(None);
+        };
+        return Ok(Some(Launch {
             line: [Some(line.clone()), quoted]
                 .into_iter()
                 .flatten()
                 .collect::<Vec<_>>()
                 .join(" "),
             chat: false,
-            quiet_settings: None,
+            quiet: launcher.quiet.hold(quiet_settings).await,
             copilot_home: None,
             opens_in: None,
         }));
@@ -106,20 +110,14 @@ async fn start_line(
         }
         _ => {
             let flag = agent.agent.known().prompt_flag.map(str::to_owned);
-            [Some(launch.line), quoted.as_ref().and(flag), quoted]
+            [Some(launch.line.clone()), quoted.as_ref().and(flag), quoted]
                 .into_iter()
                 .flatten()
                 .collect::<Vec<_>>()
                 .join(" ")
         }
     };
-    Ok(Some(Launch {
-        line,
-        chat: launch.chat,
-        quiet_settings: launch.quiet_settings,
-        copilot_home: launch.copilot_home,
-        opens_in: launch.opens_in,
-    }))
+    Ok(Some(Launch { line, ..launch }))
 }
 
 async fn start_folder(
@@ -237,6 +235,7 @@ async fn create_session(
             agent.as_ref(),
             prompt.as_ref(),
             name,
+            quiet_settings,
         )
         .await
     };
@@ -307,20 +306,11 @@ async fn create_session(
         chat_handle.opens_in(Some(agent.name())).await;
     }
     if let Some(start) = start {
-        let held_quiet = start.quiet_settings.or(quiet_settings);
-        if let Some(settings) = held_quiet.clone() {
-            launcher.quiet.hold(id, settings).await;
-        }
         if let Some(home) = start.copilot_home {
             allow_copilot_link(home, started.directory.clone()).await;
         }
         let terminal = started.terminal.as_ref().ok_or(Error::Stopped)?;
-        if let Err(error) = terminal.start(start.line) {
-            if let Some(settings) = held_quiet {
-                launcher.quiet.release_hold(id, &settings);
-            }
-            return Err(error);
-        }
+        terminal.start(start.line, start.quiet)?;
     }
     started.opens_chat = opens_chat.is_some();
     Ok(started)
@@ -475,7 +465,6 @@ impl Runtime {
             if let Some(message) = self.here.restore.failed(id) {
                 self.tell_apps(&EventBody::SessionNotice { message });
             }
-            self.here.launcher.quiet.release(id);
         }
     }
 

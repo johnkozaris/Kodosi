@@ -209,42 +209,32 @@ impl Runtime {
             )
         });
         self.terminal_job(command, async move {
-            {
-                let (line, quiet_settings, opens) = match (line, agent) {
-                    (Some(line), None) => (line, None, None),
-                    (None, Some(agent)) => {
-                        if agent.agent == crate::agents::Agent::Antigravity
-                            && let Some((home, notes)) = antigravity_mount
-                        {
-                            mount_antigravity_plugin(home, notes).await;
-                        }
-                        let launch = launcher.line(&agent, &name).await.map_err(Error::Invalid)?;
-                        if let (Some(home), Some(folder)) = (launch.copilot_home, folder) {
-                            allow_copilot_link(home, folder).await;
-                        }
-                        let opens = launch.opens_in.map(crate::agents::Agent::name);
-                        (launch.line, launch.quiet_settings, Some(opens))
+            let (line, quiet, opens) = match (line, agent) {
+                (Some(line), None) => (line, None, None),
+                (None, Some(agent)) => {
+                    if agent.agent == crate::agents::Agent::Antigravity
+                        && let Some((home, notes)) = antigravity_mount
+                    {
+                        mount_antigravity_plugin(home, notes).await;
                     }
-                    _ => {
-                        return Err(Error::Invalid(
-                            "Run either a command or an agent.".to_owned(),
-                        ));
+                    let launch = launcher.line(&agent, &name).await.map_err(Error::Invalid)?;
+                    if let (Some(home), Some(folder)) = (launch.copilot_home, folder) {
+                        allow_copilot_link(home, folder).await;
                     }
-                };
-                let held = match quiet_settings.clone() {
-                    Some(settings) => launcher.quiet.hold(id, settings).await,
-                    None => false,
-                };
-                let ran = terminal.run(line).await;
-                if ran.is_ok() {
-                    if let Some(opens) = opens {
-                        terminal.chat.opens_in(opens).await;
-                    }
-                } else if held && let Some(settings) = quiet_settings {
-                    launcher.quiet.release_hold(id, &settings);
+                    let opens = launch.opens_in.map(crate::agents::Agent::name);
+                    (launch.line, launch.quiet, Some(opens))
                 }
-                ran
+                _ => {
+                    return Err(Error::Invalid(
+                        "Run either a command or an agent.".to_owned(),
+                    ));
+                }
+            };
+            terminal.run(line, quiet).await?;
+            if let Some(opens) = opens {
+                terminal.chat.opens_in(opens).await;
             }
+            Ok(())
         });
         Ok(())
     }

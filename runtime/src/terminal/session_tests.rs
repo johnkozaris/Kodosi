@@ -566,17 +566,20 @@ async fn a_command_runs_only_while_the_shell_is_at_its_prompt() {
         )
         .expect("input");
     session
-        .run("printf '\\033]7501;state=done:msg=UmFu\\007'".to_owned())
+        .run(
+            "printf '\\033]7501;state=done:msg=UmFu\\007'".to_owned(),
+            None,
+        )
         .await
         .expect("run at the prompt");
     assert_eq!(status(&session).await.message, Some("Ran".to_owned()));
 
     session
-        .run("sleep 30".to_owned())
+        .run("sleep 30".to_owned(), None)
         .await
         .expect("start a program");
     at_prompt(&session, false).await;
-    assert!(session.run("printf no".to_owned()).await.is_err());
+    assert!(session.run("printf no".to_owned(), None).await.is_err());
     session.close().await.expect("close");
     drop(session);
 }

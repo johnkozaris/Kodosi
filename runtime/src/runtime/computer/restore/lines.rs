@@ -20,9 +20,9 @@ const ASK_AGAIN_KNOWN: Duration = Duration::from_secs(30);
 
 #[derive(Debug, Default)]
 pub(in crate::runtime) struct Conversation {
-    line: Option<String>,
-    listing: Option<String>,
-    quiet_settings: Option<PathBuf>,
+    /// The last line that named a conversation, also for a moment after its agent ended.
+    line: Option<AgentLine>,
+    listing: Option<AgentLine>,
     ended: Option<Instant>,
     asking: bool,
     asked: Option<Instant>,
@@ -50,11 +50,11 @@ impl Conversation {
     pub(in crate::runtime) fn found(&mut self, line: Option<AgentLine>) {
         self.asking = false;
         match line {
-            Some(AgentLine { line, named: true }) => {
+            Some(line) if line.named => {
                 self.line = Some(line);
                 self.ended = None;
             }
-            Some(AgentLine { line, named: false }) => self.listing = Some(line),
+            Some(line) => self.listing = Some(line),
             None => {}
         }
     }
@@ -63,40 +63,41 @@ impl Conversation {
         self.asked = None;
     }
 
-    pub(in crate::runtime) fn program_changed(
-        &mut self,
-        ended: bool,
-        now: Instant,
-        quiet_settings: Option<PathBuf>,
-    ) {
+    pub(in crate::runtime) fn program_changed(&mut self, ended: bool, now: Instant) {
         self.asked = None;
         self.listing = None;
         if ended && self.line.is_some() {
             self.ended.get_or_insert(now);
-            self.quiet_settings = quiet_settings;
         } else {
             self.line = None;
-            self.quiet_settings = None;
             self.ended = None;
         }
     }
 
-    fn line(&self, now: Instant) -> Option<&str> {
-        self.line.as_deref().filter(|_| {
-            self.ended
-                .is_none_or(|ended| now.duration_since(ended) < ENDED_GRACE)
-        })
-    }
-
-    pub(in crate::runtime) fn quiet_settings(&self, now: Instant) -> Option<PathBuf> {
-        self.line(now).and_then(|_| self.quiet_settings.clone())
+    /// The line that brings the agent back: the one that it has now, if that names a conversation.
+    pub(in crate::runtime) fn line_back(
+        &self,
+        fresh: Option<AgentLine>,
+        now: Instant,
+    ) -> Option<AgentLine> {
+        let is_past = |ended| now.duration_since(ended) >= ENDED_GRACE;
+        let known = self
+            .line
+            .as_ref()
+            .filter(|_| !self.ended.is_some_and(is_past));
+        match fresh {
+            Some(fresh) if fresh.named => Some(fresh),
+            fresh => known.cloned().or(fresh).or_else(|| self.listing.clone()),
+        }
     }
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub(in crate::runtime) struct AgentLine {
     pub(in crate::runtime) line: String,
+    /// It names a conversation. Another one lets the person choose.
     pub(in crate::runtime) named: bool,
+    pub(in crate::runtime) quiet_settings: Option<PathBuf>,
 }
 
 pub(in crate::runtime) async fn agent_line(
@@ -115,6 +116,7 @@ pub(in crate::runtime) async fn agent_line(
         };
     };
     let foreground = terminal.foreground(variable).await.unwrap_or_default();
+    let quiet_settings = terminal.quiet_settings().await.unwrap_or_default();
     let account = agent.account_folder(&home, account_variable(foreground.variable, variable))?;
     let attached = |session: &str| {
         Some(AgentLine {
@@ -123,6 +125,7 @@ pub(in crate::runtime) async fn agent_line(
                 session,
             ),
             named: true,
+            quiet_settings: None,
         })
     };
     if agent == Agent::Claude
@@ -161,6 +164,7 @@ pub(in crate::runtime) async fn agent_line(
     resume_line(agent, &command, conversation.as_deref()).map(|line| AgentLine {
         line,
         named: conversation.is_some(),
+        quiet_settings,
     })
 }
 
@@ -180,7 +184,11 @@ async fn app_line(
         .await
         .ok()?;
     let line = resumed_app_line(&foreground.arguments, changed, &conversation, &notes.shell)?;
-    Some(AgentLine { line, named: true })
+    Some(AgentLine {
+        line,
+        named: true,
+        quiet_settings: None,
+    })
 }
 
 pub(in crate::runtime) fn resumed_app_line(
@@ -232,7 +240,11 @@ async fn server_line(
         .await
         .ok()?;
     let line = resumed_server_line(&foreground.arguments, changed, &conversation, &notes.shell)?;
-    Some(AgentLine { line, named: true })
+    Some(AgentLine {
+        line,
+        named: true,
+        quiet_settings: None,
+    })
 }
 
 pub(in crate::runtime) fn resumed_server_line(
@@ -309,21 +321,6 @@ fn without(words: &[String], valued: &[&str], bare: &[&str]) -> Vec<String> {
         }
     }
     kept
-}
-
-pub(in crate::runtime) fn chosen_line(
-    fresh: Option<AgentLine>,
-    known: &Conversation,
-    now: Instant,
-) -> Option<String> {
-    match fresh {
-        Some(fresh) if fresh.named => Some(fresh.line),
-        fresh => known
-            .line(now)
-            .map(str::to_owned)
-            .or_else(|| fresh.map(|fresh| fresh.line))
-            .or_else(|| known.listing.clone()),
-    }
 }
 
 pub(in crate::runtime) fn account_variable(shown: Option<String>, name: &str) -> Option<String> {

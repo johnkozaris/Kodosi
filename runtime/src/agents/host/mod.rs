@@ -28,6 +28,7 @@ pub(crate) use known::{
 };
 pub use launch::Launcher;
 pub(crate) use mount::{mount_antigravity_plugin, unmount_antigravity_plugin};
+pub(crate) use quiet::QuietHold;
 pub(crate) use runner::{Runner, runner};
 pub(crate) use running::{NO_RUNNING_AGENT, asks};
 pub(crate) use shell::{executable, path_with_installed_agents};

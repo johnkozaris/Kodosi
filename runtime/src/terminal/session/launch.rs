@@ -173,7 +173,7 @@ impl LocalActor {
             clear_line,
             shell,
             start: None,
-            typed_line: None,
+            quiet: None,
             output_at: None,
             viewers: crate::canvas::Viewers::of(canvas.clone()),
             observed_directory: None,

@@ -168,7 +168,6 @@ pub(crate) enum Said {
         title: String,
         body: String,
     },
-    LineEnded,
     ShowChanges,
     Ended(crate::text::Text),
 }

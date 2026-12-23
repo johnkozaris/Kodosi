@@ -30,7 +30,7 @@ use super::{
 };
 use crate::{
     Error, Result,
-    agents::Agent,
+    agents::{Agent, QuietHold},
     canvas::{Canvas, CanvasHandle, screen::ScreenState},
     chat::{ChatHandle, SessionChat},
     network::{FileUse, HostFile, HostRequest, PublishedFrame, TerminalControl},
@@ -45,7 +45,7 @@ mod size;
 
 pub(crate) use launch::NewSession;
 
-use input::{Done, Line, PendingWrite, StartLine, TypedLine};
+use input::{Done, Line, PendingWrite, QuietAgent, StartLine};
 use size::Controller;
 
 const HOST_REQUESTS: usize = 64;
@@ -212,15 +212,17 @@ impl TerminalSession {
         self.ask(|actor| Box::pin(actor.emulator.ask(SessionTerminal::primary_history)))
     }
 
-    pub(crate) fn run(&self, command: String) -> Answer<()> {
-        self.ask(move |actor| Box::pin(ready(actor.run_line(&command))))
+    /// Types this line at the prompt. The settings of its agent stay quiet until that ends.
+    pub(crate) fn run(&self, line: String, quiet: Option<QuietHold>) -> Answer<()> {
+        self.ask(move |actor| Box::pin(ready(actor.run_line(&line, quiet))))
     }
 
     /// Types this line as soon as the new shell waits at its prompt.
-    pub(crate) fn start(&self, line: String) -> Result<()> {
+    pub(crate) fn start(&self, line: String, quiet: Option<QuietHold>) -> Result<()> {
         self.step(|actor| {
             actor.start = Some(StartLine {
                 line,
+                quiet,
                 since: tokio::time::Instant::now(),
                 early: VecDeque::new(),
             });
@@ -238,6 +240,14 @@ impl TerminalSession {
 
     pub(crate) fn foreground(&self, variable: &'static str) -> Answer<Foreground> {
         self.ask(|actor| Box::pin(ready(Ok(actor.pty.foreground(variable)))))
+    }
+
+    /// The settings that stay quiet for the agent in front.
+    pub(crate) fn quiet_settings(&self) -> Answer<Option<PathBuf>> {
+        self.ask(|actor| {
+            let quiet = actor.quiet.as_ref();
+            Box::pin(ready(Ok(quiet.map(|quiet| quiet.hold.settings.clone()))))
+        })
     }
 
     pub(crate) fn close(&self) -> impl Future<Output = Result<()>> + Send + use<> {
@@ -373,7 +383,7 @@ struct LocalActor {
     clear_line: &'static str,
     shell: String,
     start: Option<StartLine>,
-    typed_line: Option<TypedLine>,
+    quiet: Option<QuietAgent>,
     output_at: Option<tokio::time::Instant>,
     viewers: crate::canvas::Viewers,
     observed_directory: Option<PathBuf>,
