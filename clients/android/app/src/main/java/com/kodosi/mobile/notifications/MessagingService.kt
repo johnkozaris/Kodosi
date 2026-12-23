@@ -1,12 +1,16 @@
 package com.kodosi.mobile.notifications
 
 import android.annotation.SuppressLint
+import android.content.Context
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
+import com.google.firebase.FirebaseApp
+import com.google.firebase.FirebaseOptions
 import com.google.firebase.messaging.FirebaseMessaging
 import com.google.firebase.messaging.FirebaseMessagingService
 import com.google.firebase.messaging.RemoteMessage
+import com.kodosi.mobile.BuildConfig
 import com.kodosi.mobile.KodosiApplication
 import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CompletableDeferred
@@ -73,5 +77,22 @@ class MessagingService : FirebaseMessagingService() {
             messaging.isAutoInitEnabled = false
             messaging.unregister().await()
         }
+    }
+}
+
+object FirebaseConfiguration {
+    val available: Boolean get() = BuildConfig.FIREBASE_APPLICATION_ID.isNotEmpty()
+
+    fun initialize(context: Context) {
+        if (!available) return
+        FirebaseApp.initializeApp(
+            context,
+            FirebaseOptions.Builder()
+                .setApplicationId(BuildConfig.FIREBASE_APPLICATION_ID)
+                .setApiKey(BuildConfig.FIREBASE_API_KEY)
+                .setProjectId(BuildConfig.FIREBASE_PROJECT_ID)
+                .setGcmSenderId(BuildConfig.FIREBASE_SENDER_ID)
+                .build()
+        )
     }
 }

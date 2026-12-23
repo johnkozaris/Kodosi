@@ -25,6 +25,7 @@ import com.kodosi.mobile.ui.appPreferences
 import com.kodosi.mobile.ui.rememberRuntimePermission
 
 private const val PAUSE_MILLIS = 6_000L
+
 private const val IDLE_MILLIS = 30_000L
 
 // A recognizer still holds the last words when someone is done.
@@ -211,5 +212,76 @@ internal fun rememberTalkStart(denied: () -> Unit, start: () -> Unit): TalkStart
     val microphone = rememberRuntimePermission(Manifest.permission.RECORD_AUDIO, preferences)
     return TalkStart(microphone) {
         microphone.request { granted -> if (granted) start() else denied() }
+    }
+}
+
+internal data class HeardWords(val settled: String = "", val tentative: String = "") {
+    val message: String get() = joinedWords(settled, tentative)
+
+    val isEmpty: Boolean get() = message.isBlank()
+
+    val spoken: String get() = spokenOf(message)
+
+    fun hearing(words: String): HeardWords = copy(tentative = opening(words))
+
+    fun settling(words: String, requireFinal: Boolean = false): HeardWords {
+        val heard = opening(words).takeIf { spokenOf(it).isNotEmpty() } ?: if (requireFinal) "" else tentative
+        return copy(settled = joinedWords(settled, heard), tentative = "")
+    }
+
+    private fun opening(words: String): String {
+        val trimmed = words.trim()
+        if (settled.isNotEmpty()) return trimmed
+        return trimmed.trimStart { it.isWhitespace() || it.code.isClosingPunctuation() }
+    }
+}
+
+private fun spokenOf(words: String): String = buildString {
+    words.lowercase().codePoints().forEach { if (Character.isLetterOrDigit(it)) appendCodePoint(it) }
+}
+
+internal fun joinedWords(before: String, after: String): String {
+    if (before.isEmpty()) return after
+    if (after.isEmpty()) return before
+    val last = before.codePointBefore(before.length)
+    val first = after.codePointAt(0)
+    val close = Character.isWhitespace(last) || Character.isWhitespace(first) || first.isClosingPunctuation() ||
+        last.writesWithoutSpaces() || first.writesWithoutSpaces()
+    return if (close) before + after else "$before $after"
+}
+
+private fun Int.writesWithoutSpaces(): Boolean = this in 0x3000..0x30FF || this in 0x31F0..0x31FF ||
+    this in 0x3400..0x4DBF || this in 0x4E00..0x9FFF || this in 0xF900..0xFAFF || this in 0xFF00..0xFFEF ||
+    this in 0x20000..0x2FA1F
+
+private fun Int.isClosingPunctuation(): Boolean = when (Character.getType(this).toByte()) {
+    Character.CONNECTOR_PUNCTUATION, Character.DASH_PUNCTUATION, Character.END_PUNCTUATION,
+    Character.FINAL_QUOTE_PUNCTUATION -> true
+
+    Character.OTHER_PUNCTUATION -> this != '¿'.code && this != '¡'.code
+
+    else -> false
+}
+
+internal class TalkVoice {
+    private var floor: Double? = null
+    private var lastSound: Long? = null
+
+    fun hears(decibels: Double, atMillis: Long): Boolean {
+        val elapsed = lastSound?.let { (atMillis - it) / 1000.0 } ?: 0.0
+        lastSound = atMillis
+        val steady = floor
+        if (steady == null) {
+            floor = decibels
+            return false
+        }
+        floor = minOf(decibels, steady + RISE * elapsed)
+        return decibels > maxOf(steady, QUIETEST) + MARGIN
+    }
+
+    private companion object {
+        const val RISE = 3.0
+        const val MARGIN = 12.0
+        const val QUIETEST = -60.0
     }
 }

@@ -22,7 +22,9 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.setValue
 import com.kodosi.mobile.runtime.Ffi
 import com.kodosi.mobile.runtime.RuntimeHandle
+import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.thread
+import kotlin.concurrent.withLock
 import kotlin.coroutines.resume
 import kotlin.math.log10
 import kotlin.math.sqrt
@@ -40,7 +42,9 @@ private const val TAG = "Kodosi"
 private const val HEARD_SAMPLES = Ffi.TALK_MICROPHONE_RATE / 50
 
 private const val PLAYING_MILLIS = 5L
+
 private const val LOW_VOLUME = 0.25f
+
 private const val NANOS_IN_SECOND = 1_000_000_000L
 
 private const val AWAKE_MILLIS = 4 * 60 * 60 * 1_000L
@@ -48,6 +52,7 @@ private const val AWAKE_MILLIS = 4 * 60 * 60 * 1_000L
 private const val FRESH_NANOS = NANOS_IN_SECOND / 2
 
 private const val ROUTE_MILLIS = 3_000L
+
 private const val JOIN_MILLIS = 500L
 
 internal class DosiTalkSound(
@@ -409,5 +414,98 @@ internal class DosiTalkSound(
             AudioDeviceInfo.TYPE_WIRED_HEADPHONES,
             AudioDeviceInfo.TYPE_USB_HEADSET
         )
+    }
+}
+
+internal class TalkPlayback {
+    data class Sounded(val sentence: Long, val ended: Boolean)
+
+    private class Sentence(val id: Long, val from: Long) {
+        var to: Long? = null
+        var started = false
+    }
+
+    private val lock = ReentrantLock()
+    private val work = lock.newCondition()
+    private var wave = 0L
+    private var hushed = false
+    private var closed = false
+    private val waiting = ArrayDeque<FloatArray>()
+    private val sentences = ArrayDeque<Sentence>()
+
+    private var given = 0L
+
+    fun sound(wave: Long, sentence: Long, samples: FloatArray) {
+        lock.withLock {
+            if (closed || wave != this.wave || samples.isEmpty()) return
+            val last = sentences.lastOrNull()
+            if (last == null || last.id != sentence || last.to != null) sentences.addLast(Sentence(sentence, given))
+            waiting.addLast(samples)
+            given += samples.size
+            work.signal()
+        }
+    }
+
+    fun ended(wave: Long, sentence: Long) {
+        lock.withLock {
+            if (closed || wave != this.wave) return
+            val last = sentences.lastOrNull()
+            if (last == null || last.id != sentence || last.to != null) sentences.addLast(Sentence(sentence, given))
+            sentences.last().to = given
+            work.signal()
+        }
+    }
+
+    fun hush(wave: Long) {
+        lock.withLock {
+            if (closed || wave <= this.wave) return
+            this.wave = wave
+            hushed = true
+            clear()
+        }
+    }
+
+    fun close() {
+        lock.withLock {
+            closed = true
+            hushed = false
+            clear()
+        }
+    }
+
+    private fun clear() {
+        waiting.clear()
+        sentences.clear()
+        given = 0
+        work.signal()
+    }
+
+    fun awaitWork() {
+        lock.withLock {
+            while (!closed && !hushed && waiting.isEmpty() && sentences.isEmpty()) work.await()
+        }
+    }
+
+    fun takeHush(): Boolean = lock.withLock { hushed.also { hushed = false } }
+
+    fun next(): FloatArray? = lock.withLock { if (hushed) null else waiting.removeFirstOrNull() }
+
+    fun played(samples: Long): List<Sounded> {
+        lock.withLock {
+            if (hushed || sentences.isEmpty()) return emptyList()
+            val sounded = mutableListOf<Sounded>()
+            while (true) {
+                val sentence = sentences.firstOrNull() ?: break
+                val to = sentence.to
+                if (!sentence.started && (samples > sentence.from || (to != null && samples >= to))) {
+                    sentence.started = true
+                    sounded += Sounded(sentence.id, ended = false)
+                }
+                if (!sentence.started || to == null || samples < to) break
+                sounded += Sounded(sentence.id, ended = true)
+                sentences.removeFirst()
+            }
+            return sounded
+        }
     }
 }

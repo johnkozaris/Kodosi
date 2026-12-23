@@ -65,6 +65,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
@@ -320,4 +321,43 @@ fun CountBadge(count: Int, modifier: Modifier = Modifier) {
         color = colors.onAccent,
         textAlign = TextAlign.Center
     )
+}
+
+@Composable
+fun PageHeader(
+    title: String,
+    back: (() -> Unit)? = null,
+    titleContent: (@Composable () -> Unit)? = null,
+    actions: @Composable () -> Unit = {}
+) {
+    val colors = KodosiTheme.colors
+    if (back == null) {
+        Row(
+            Modifier.fillMaxWidth().statusBarsPadding().padding(start = 16.dp, end = 12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            OneLine(
+                title,
+                KodosiType.large,
+                colors.ink,
+                Modifier.weight(1f).padding(top = 24.dp, bottom = 14.dp).semantics { heading() }
+            )
+            actions()
+        }
+        return
+    }
+    Row(
+        Modifier.fillMaxWidth().statusBarsPadding().defaultMinSize(minHeight = 56.dp).padding(horizontal = 12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        ActionIcon(AppSymbol.BACK, R.string.back, back)
+        Box(Modifier.weight(1f).padding(start = 12.dp)) {
+            if (titleContent != null) {
+                titleContent()
+            } else {
+                OneLine(title, KodosiType.headline, colors.ink, Modifier.semantics { heading() })
+            }
+        }
+        actions()
+    }
 }
