@@ -286,6 +286,8 @@ export function linked(address: string, words: string): Edit {
     const link = linkAt(state);
     const { from, to, empty } = state.selection;
     const transaction = state.tr;
+    // The same address again leaves the link with everything that the file says of it.
+    if (link?.href === address) return null;
     if (link) return transaction.addMark(link.from, link.to, mark);
     if (!empty) return transaction.addMark(from, to, mark);
     const end = from + words.length;
