@@ -40,103 +40,82 @@ RowLayout {
         background: Raised { radius: KodosiTheme.radiusXs; visible: root.shelf }
         onClicked: Models.Canvas.showShelf(root.sessionId, !root.shelf)
     }
-    Flickable {
-        id: tabsArea
+    TabStrip {
+        id: strip
 
         Layout.fillWidth: true
         Layout.minimumWidth: 0
-        Layout.preferredWidth: contentWidth
         Layout.maximumWidth: contentWidth
-        Layout.preferredHeight: 26
-        contentWidth: tabs.implicitWidth
-        clip: true
-        boundsBehavior: Flickable.StopAtBounds
 
-        WheelHandler {
-            onWheel: event => {
-                const step = event.pixelDelta.x || event.pixelDelta.y || (event.angleDelta.x || event.angleDelta.y) / 2;
-                tabsArea.contentX = Math.max(0, Math.min(tabsArea.contentWidth - tabsArea.width, tabsArea.contentX - step));
-            }
-        }
-        Row {
-            id: tabs
+        Repeater {
+            model: root.files.slice().reverse()
 
-            anchors.verticalCenter: parent.verticalCenter
-            spacing: 2
+            KKey {
+                id: tab
 
-            Repeater {
-                model: root.files.slice().reverse()
+                required property var modelData
+                readonly property bool selected: !root.shelf && modelData.key === root.currentKey
+                readonly property bool fresh: !selected
+                    && ((Models.Canvas.views[root.sessionId] || ({})).new || []).includes(modelData.key)
+                readonly property bool closing: selected || hovered || activeFocus || removeKey.activeFocus
 
-                KKey {
-                    id: tab
+                function keepInView(): void {
+                    if (selected || activeFocus)
+                        strip.keepInView(tab);
+                }
 
-                    required property var modelData
-                    readonly property bool selected: !root.shelf && modelData.key === root.currentKey
-                    readonly property bool fresh: !selected
-                        && ((Models.Canvas.views[root.sessionId] || ({})).new || []).includes(modelData.key)
-                    readonly property bool closing: selected || hovered || activeFocus || removeKey.activeFocus
+                height: 24
+                implicitWidth: Math.min(220, tabRow.implicitWidth + 34)
+                tip: modelData.missing === true ? qsTr("%1 is missing").arg(modelData.key) : modelData.key
+                Accessible.name: modelData.name
+                Accessible.role: Accessible.PageTab
+                Accessible.selected: selected
 
-                    function keepInView(): void {
-                        if (selected || activeFocus)
-                            Qt.callLater(() => {
-                                tabs.forceLayout();
-                                tabsArea.positionViewAtChild(tab, Flickable.Contain);
-                            });
-                    }
+                contentItem: Item {
+                    RowLayout {
+                        id: tabRow
 
-                    height: 24
-                    implicitWidth: Math.min(220, tabRow.implicitWidth + 34)
-                    tip: modelData.missing === true ? qsTr("%1 is missing").arg(modelData.key) : modelData.key
-                    Accessible.name: modelData.name
-                    Accessible.role: Accessible.PageTab
-                    Accessible.selected: selected
+                        x: 7
+                        width: Math.min(implicitWidth, tab.width - 34)
+                        anchors.verticalCenter: parent.verticalCenter
+                        spacing: 5
 
-                    contentItem: Item {
-                        RowLayout {
-                            id: tabRow
-
-                            x: 7
-                            width: Math.min(implicitWidth, tab.width - 34)
-                            anchors.verticalCenter: parent.verticalCenter
-                            spacing: 5
-
-                            KIcon {
-                                size: KodosiTheme.scaled(12)
-                                name: FileKinds.glyph(tab.modelData.kind)
-                                solid: tab.selected
-                                color: tab.selected ? KodosiTheme.accentStrong : KodosiTheme.inkFaint
-                            }
-                            Footnote {
-                                Layout.fillWidth: true
-                                text: tab.modelData.name
-                                color: tab.modelData.missing === true ? KodosiTheme.inkFaint
-                                    : tab.selected || tab.hovered ? KodosiTheme.ink : KodosiTheme.inkMuted
-                                font.weight: Font.Medium
-                                elide: Text.ElideMiddle
-                            }
+                        KIcon {
+                            size: KodosiTheme.scaled(12)
+                            name: FileKinds.glyph(tab.modelData.kind)
+                            solid: tab.selected
+                            color: tab.selected ? KodosiTheme.accentStrong : KodosiTheme.inkFaint
+                        }
+                        Footnote {
+                            Layout.fillWidth: true
+                            text: tab.modelData.name
+                            color: tab.modelData.missing === true ? KodosiTheme.inkFaint
+                                : tab.selected || tab.hovered ? KodosiTheme.ink : KodosiTheme.inkMuted
+                            font.weight: Font.Medium
+                            elide: Text.ElideMiddle
                         }
                     }
-                    background: Item {
-                        Raised { anchors.fill: parent; radius: KodosiTheme.radiusXs; visible: tab.selected }
-                        BreathingDot { x: 2; y: 2; size: 6; color: KodosiTheme.glowOrange; visible: tab.fresh }
-                    }
-                    onClicked: Models.Canvas.pick(root.sessionId, modelData.key)
-                    T.ContextMenu.onRequested: position => root.menuRequested(tab.modelData, tab, position)
-                    onSelectedChanged: keepInView()
-                    onActiveFocusChanged: keepInView()
-                    Component.onCompleted: keepInView()
+                }
+                background: Item {
+                    Raised { anchors.fill: parent; radius: KodosiTheme.radiusXs; visible: tab.selected }
+                    BreathingDot { x: 2; y: 2; size: 6; color: KodosiTheme.glowOrange; visible: tab.fresh }
+                }
+                onClicked: Models.Canvas.pick(root.sessionId, modelData.key)
+                T.ContextMenu.onRequested: position => root.menuRequested(tab.modelData, tab, position)
+                onSelectedChanged: keepInView()
+                onActiveFocusChanged: keepInView()
+                Component.onCompleted: keepInView()
 
-                    RemoveKey {
-                        id: removeKey
+                RemoveKey {
+                    id: removeKey
 
-                        z: 2
-                        anchors.right: parent.right
-                        anchors.rightMargin: 5
-                        anchors.verticalCenter: parent.verticalCenter
-                        size: 16
-                        visible: tab.closing
-                        onClicked: Models.Canvas.remove(root.sessionId, tab.modelData.key)
-                    }
+                    z: 2
+                    anchors.right: parent.right
+                    anchors.rightMargin: 5
+                    anchors.verticalCenter: parent.verticalCenter
+                    size: 16
+                    visible: tab.closing
+                    onClicked: Models.Canvas.remove(root.sessionId, tab.modelData.key)
                 }
             }
         }
