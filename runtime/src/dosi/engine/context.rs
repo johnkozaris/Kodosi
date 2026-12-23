@@ -81,31 +81,14 @@ fn line(item: &DosiItem, now: i64) -> Option<String> {
 }
 
 fn age(now: i64, at: i64) -> String {
-    const MINUTE_MS: u64 = 60_000;
-    const HOUR_MS: u64 = 60 * MINUTE_MS;
-    const DAY_MS: u64 = 24 * HOUR_MS;
-    let elapsed = u64::try_from(now.saturating_sub(at)).unwrap_or_default();
-    if elapsed < MINUTE_MS {
-        return "just now".to_owned();
-    }
-    if elapsed < HOUR_MS {
-        return format!("{}m ago", elapsed / MINUTE_MS);
-    }
-    if elapsed < DAY_MS {
-        let hours = elapsed / HOUR_MS;
-        let minutes = (elapsed % HOUR_MS) / MINUTE_MS;
-        return if minutes == 0 {
-            format!("{hours}h ago")
-        } else {
-            format!("{hours}h {minutes}m ago")
-        };
-    }
-    let days = elapsed / DAY_MS;
-    let hours = (elapsed % DAY_MS) / HOUR_MS;
-    if hours == 0 {
-        format!("{days}d ago")
-    } else {
-        format!("{days}d {hours}h ago")
+    let minutes = u64::try_from(now.saturating_sub(at)).unwrap_or_default() / 60_000;
+    match (minutes / 60 / 24, minutes / 60 % 24, minutes % 60) {
+        (0, 0, 0) => "just now".to_owned(),
+        (0, 0, minutes) => format!("{minutes}m ago"),
+        (0, hours, 0) => format!("{hours}h ago"),
+        (0, hours, minutes) => format!("{hours}h {minutes}m ago"),
+        (days, 0, _) => format!("{days}d ago"),
+        (days, hours, _) => format!("{days}d {hours}h ago"),
     }
 }
 

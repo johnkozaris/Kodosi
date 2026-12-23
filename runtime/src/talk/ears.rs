@@ -58,29 +58,9 @@ pub(crate) struct Microphone {
 }
 
 impl Microphone {
-    pub(crate) fn hear(&self, samples: &[f32]) {
-        if let Some(stream) = &self.stream
-            && !samples.is_empty()
-        {
-            stream.send(samples);
-        }
-        let Ok(slot) = self.sound.try_reserve() else {
-            return;
-        };
-        slot.send(Sound {
-            new_words: self.new_words.swap(false, Ordering::AcqRel),
-            samples: samples.to_vec(),
-        });
-    }
-}
-
-pub(super) struct Ears {
-    microphone: Microphone,
-}
-
-impl Ears {
-    /// With a `stream` to a speech service, that one says when the person is done.
-    pub(super) fn start(
+    /// Listens from now on. With a `stream` to a speech service, that one says when the person is
+    /// done.
+    pub(super) fn open(
         models: &Path,
         stream: Option<Mic>,
         messages: UnboundedSender<Message>,
@@ -99,22 +79,31 @@ impl Ears {
             drop(messages.send(Message::broken(error)));
         }
         Self {
-            microphone: Microphone {
-                sound,
-                new_words: Arc::default(),
-                stream,
-            },
+            sound,
+            new_words: Arc::default(),
+            stream,
         }
     }
 
-    pub(super) fn microphone(&self) -> Microphone {
-        self.microphone.clone()
+    pub(crate) fn hear(&self, samples: &[f32]) {
+        if let Some(stream) = &self.stream
+            && !samples.is_empty()
+        {
+            stream.send(samples);
+        }
+        let Ok(slot) = self.sound.try_reserve() else {
+            return;
+        };
+        slot.send(Sound {
+            new_words: self.new_words.swap(false, Ordering::AcqRel),
+            samples: samples.to_vec(),
+        });
     }
 
     /// What comes now belongs to the next message.
     pub(super) fn new_words(&self) {
-        self.microphone.new_words.store(true, Ordering::Release);
-        self.microphone.hear(&[]);
+        self.new_words.store(true, Ordering::Release);
+        self.hear(&[]);
     }
 }
 

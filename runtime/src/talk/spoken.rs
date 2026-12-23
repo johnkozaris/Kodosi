@@ -1,3 +1,5 @@
+//! What of an answer is spoken, and in which sentences: no code blocks, no tables.
+
 use super::aloud::{self, Piece};
 use crate::prose::{self, Body, Run};
 
@@ -257,19 +259,22 @@ impl Sentences {
         self.release(true)
     }
 
+    fn sentence(&self, signs: &[char]) -> Sentence {
+        let mut before = signs.iter().take_while(|sign| sign.is_whitespace());
+        Sentence {
+            text: signs.iter().collect::<String>().trim().to_owned(),
+            starts_line: self.starts_line || before.any(|sign| *sign == '\n'),
+        }
+    }
+
     fn end(&mut self) -> Vec<Sentence> {
         let rest = std::mem::take(&mut self.waiting);
-        let starts_line = self.starts_line || begins_with_line_break(rest.chars());
+        let last = self.sentence(&rest.chars().collect::<Vec<_>>());
         self.starts_line = true;
-        let text = rest.trim();
-        if text.is_empty() {
-            Vec::new()
-        } else {
-            vec![Sentence {
-                text: text.to_owned(),
-                starts_line,
-            }]
-        }
+        Some(last)
+            .filter(|last| !last.text.is_empty())
+            .into_iter()
+            .collect()
     }
 
     fn first_clause(&mut self, shortest: usize) -> Option<Sentence> {
@@ -283,15 +288,11 @@ impl Sentences {
                         .and_then(|before| signs.get(before))
                         .is_some_and(char::is_ascii_digit)
         })?;
-        let text: String = signs[..=at].iter().collect();
-        let starts_line = self.starts_line || begins_with_line_break(text.chars());
+        let clause = self.sentence(&signs[..=at]);
         self.starts_line = false;
         let rest: String = signs[at + 1..].iter().collect();
         rest.trim_start().clone_into(&mut self.waiting);
-        Some(Sentence {
-            text: text.trim().to_owned(),
-            starts_line,
-        })
+        Some(clause)
     }
 
     fn release(&mut self, paused: bool) -> Vec<Sentence> {
@@ -301,12 +302,7 @@ impl Sentences {
         while at < signs.len() {
             let sign = signs[at];
             if sign == '\n' && signs[start..at].iter().any(|sign| sign.is_alphanumeric()) {
-                let text: String = signs[start..at].iter().collect();
-                sentences.push(Sentence {
-                    text: text.trim().to_owned(),
-                    starts_line: self.starts_line
-                        || begins_with_line_break(signs[start..at].iter().copied()),
-                });
+                sentences.push(self.sentence(&signs[start..at]));
                 self.starts_line = true;
                 at += 1;
                 while signs.get(at).is_some_and(|sign| sign.is_whitespace()) {
@@ -344,12 +340,7 @@ impl Sentences {
                 at += 1;
                 continue;
             }
-            let text: String = signs[start..=end].iter().collect();
-            sentences.push(Sentence {
-                text: text.trim().to_owned(),
-                starts_line: self.starts_line
-                    || begins_with_line_break(signs[start..=end].iter().copied()),
-            });
+            sentences.push(self.sentence(&signs[start..=end]));
             at = end + 1;
             self.starts_line = false;
             while signs.get(at).is_some_and(|sign| sign.is_whitespace()) {
@@ -409,13 +400,6 @@ fn boundary_after(rest: &[char], multilingual: bool) -> Boundary {
         }
         _ => Boundary::None,
     }
-}
-
-fn begins_with_line_break(mut signs: impl Iterator<Item = char>) -> bool {
-    signs
-        .by_ref()
-        .take_while(|sign| sign.is_whitespace())
-        .any(|sign| sign == '\n')
 }
 
 fn ends_with_short_form(segment: &str) -> bool {

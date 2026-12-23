@@ -36,7 +36,6 @@ use crate::{
 use answers::Answers;
 use clock::Clock;
 use cue::Cue;
-use ears::Ears;
 use fillers::{FAREWELL, NOT_SENT};
 use floor::{Action, Floor};
 use pause::{Pause, Step};
@@ -114,7 +113,7 @@ pub(crate) enum Do {
 pub(crate) struct Talk {
     floor: Floor,
     pause: Pause,
-    ears: Ears,
+    microphone: Microphone,
     voice: Voice,
     answers: Answers,
     does: VecDeque<Do>,
@@ -134,8 +133,8 @@ impl Talk {
         messages: &mpsc::UnboundedSender<Message>,
     ) -> Self {
         let voice = Voice::start(models, speaker, messages.clone());
-        let ears = Ears::start(models, None, messages.clone());
-        Self::new(voice, ears, None)
+        let microphone = Microphone::open(models, None, messages.clone());
+        Self::new(voice, microphone, None)
     }
 
     pub(crate) fn soniox(
@@ -147,15 +146,15 @@ impl Talk {
     ) -> Self {
         let (mic, listening) = cloud::Listening::start(client.clone(), languages, messages);
         let voice = Voice::soniox(speaker, client, listening.input.clone(), messages.clone());
-        let ears = Ears::start(models, Some(mic), messages.clone());
-        Self::new(voice, ears, Some(listening))
+        let microphone = Microphone::open(models, Some(mic), messages.clone());
+        Self::new(voice, microphone, Some(listening))
     }
 
-    fn new(voice: Voice, ears: Ears, cloud: Option<cloud::Listening>) -> Self {
+    fn new(voice: Voice, microphone: Microphone, cloud: Option<cloud::Listening>) -> Self {
         Self {
             floor: Floor::new(cloud.is_some()),
             pause: Pause::default(),
-            ears,
+            microphone,
             voice,
             answers: Answers::default(),
             does: VecDeque::new(),
@@ -177,7 +176,7 @@ impl Talk {
     }
 
     pub(crate) fn microphone(&self) -> Microphone {
-        self.ears.microphone()
+        self.microphone.clone()
     }
 
     pub(crate) const fn shown(&self) -> &Shown {
@@ -414,7 +413,7 @@ impl Talk {
         match step {
             Some(Step::Finish { last }) => self.does.push_back(Do::Finish { last }),
             Some(Step::End) => {
-                self.ears.new_words();
+                self.microphone.new_words();
                 self.floor.utterance_end(now);
             }
             None => {}

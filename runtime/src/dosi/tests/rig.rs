@@ -137,13 +137,13 @@ struct Stub {
 }
 
 impl Runners for Stub {
-    fn installed(&self) -> Answer<Option<Vec<DosiAgent>>> {
+    fn installed(&self) -> Answer<Vec<DosiAgent>> {
         let here = self.agent;
         let known = AGENTS.map(|agent| DosiAgent {
             agent,
             installed: agent == here,
         });
-        Box::pin(async move { Some(known.to_vec()) })
+        Box::pin(async move { known.to_vec() })
     }
 
     fn runner(&self, _: Agent, _: String) -> Answer<Result<Runner, String>> {
