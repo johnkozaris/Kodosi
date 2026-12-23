@@ -58,11 +58,15 @@ internal fun rememberAgentModels(model: AppModel, session: RuntimeSession, load:
 
 @Composable
 internal fun rememberAgentModels(launcher: Launcher?, agent: String?): ModelPicker = key(launcher, agent) {
-    if (launcher == null || agent == null) return@key ModelPicker(null, null, false, {}, null)
+    if (launcher == null || agent == null) ModelPicker(null, null, false, {}, null) else modelsOf(launcher, agent)
+}
+
+@Composable
+private fun modelsOf(launcher: Launcher, agent: String): ModelPicker {
     // Asking may open the agent's own sign-in, so only the open picker does. What loads by itself never asks.
     var ask by remember { mutableStateOf(false) }
     val models = rememberLoading(ask) { launcher.models(agent, ask) }
-    ModelPicker(
+    return ModelPicker(
         models.value,
         models.failure,
         models.busy,
