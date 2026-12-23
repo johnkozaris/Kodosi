@@ -84,7 +84,7 @@ fn old_subscription_completion_cannot_remove_a_replacement() {
     lock(&state.subscriptions)
         .entries
         .insert(session, Arc::clone(&current));
-    state.remove(session, &old);
+    state.ended(session, &old);
     assert!(Arc::ptr_eq(
         lock(&state.subscriptions).entries.get(&session).unwrap(),
         &current

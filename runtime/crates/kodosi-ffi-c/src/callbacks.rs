@@ -121,9 +121,13 @@ impl State {
             .cloned()
             .ok_or(KODOSI_FFI_STALE_SUBSCRIPTION)
     }
-    pub(super) fn remove(&self, session: Uuid, token: &Arc<SubscriptionState>) {
-        lock(&self.subscriptions).remove_if(session, |entry| Arc::ptr_eq(entry, token));
+
+    /// Lets go of this view. A newer one of the same session stays.
+    pub(super) fn ended(&self, session: Uuid, view: &Arc<SubscriptionState>) {
+        view.retire();
+        lock(&self.subscriptions).remove_if(session, |entry| Arc::ptr_eq(entry, view));
     }
+
     pub(super) fn callback<R>(
         &self,
         subscription: Option<&SubscriptionState>,

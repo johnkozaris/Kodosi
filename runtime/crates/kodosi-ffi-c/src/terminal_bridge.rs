@@ -71,8 +71,7 @@ pub unsafe extern "C" fn kodosi_terminal_connect(
             .link
             .connect_terminal(instance, session, Arc::clone(&view));
         if connecting.is_err() {
-            view.retire();
-            state.remove(session, &view);
+            state.ended(session, &view);
         }
         connecting
     })
