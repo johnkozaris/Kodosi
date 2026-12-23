@@ -12,7 +12,6 @@ use super::{
     workbook::Tab,
 };
 use crate::{
-    apply::sheet_of,
     formula::{SheetEdits, Shift, edit_sheets, parse_range, range_name, shift_formula},
     model::{Change, Model},
 };
@@ -124,7 +123,7 @@ impl<'a> Moves<'a> {
             }
             return;
         }
-        let sheet = sheet_of(change).and_then(|id| model.sheet(id));
+        let sheet = change.sheet().and_then(|id| model.sheet(id));
         let tab = sheet.and_then(|sheet| self.tabs.iter().find(|tab| tab.number == sheet.number));
         let Some(tab) = tab else {
             return;

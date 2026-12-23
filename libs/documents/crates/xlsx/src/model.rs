@@ -356,6 +356,39 @@ impl Change {
         };
         Some((sheet, Shift { rows, at, count }))
     }
+
+    pub(crate) fn moves_lines(&self, sheet: &str) -> bool {
+        match self {
+            Self::Group { changes } => changes.iter().any(|change| change.moves_lines(sheet)),
+            _ => self.shift().is_some_and(|(moved, _)| moved == sheet),
+        }
+    }
+
+    pub(crate) fn is_tab_edit(&self) -> bool {
+        matches!(
+            self,
+            Self::AddSheet { .. } | Self::RenameSheet { .. } | Self::RemoveSheet { .. }
+        )
+    }
+
+    pub(crate) fn sheet(&self) -> Option<&str> {
+        match self {
+            Self::Cells { sheet, .. }
+            | Self::Clear { sheet, .. }
+            | Self::Format { sheet, .. }
+            | Self::ColumnStyle { sheet, .. }
+            | Self::Rows { sheet, .. }
+            | Self::Columns { sheet, .. }
+            | Self::RenameSheet { sheet, .. }
+            | Self::RemoveSheet { sheet }
+            | Self::Size { sheet, .. }
+            | Self::Merges { sheet, .. }
+            | Self::Hidden { sheet, .. }
+            | Self::Freeze { sheet, .. } => Some(sheet),
+            Self::AddSheet { id, .. } => Some(id),
+            _ => None,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

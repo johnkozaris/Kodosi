@@ -22,7 +22,6 @@ use workbook::{
 };
 
 use crate::{
-    apply::moves_lines,
     calculate::{calculated, without_results},
     model::{Cell, Change, Model, Sheet, Value},
     read::{self, Words, without_prefix},
@@ -37,7 +36,7 @@ fn failed(error: impl std::fmt::Display) -> Unwritable {
 /// Whether lines of a sheet moved since the file was written.
 fn has_moved(sheet: &Sheet, since: &[Ordered<Change>]) -> bool {
     let mut edits = since.iter().filter(|ordered| !ordered.from_file());
-    edits.any(|ordered| moves_lines(&ordered.change, &sheet.id))
+    edits.any(|ordered| ordered.change.moves_lines(&sheet.id))
 }
 
 fn write_sheet(

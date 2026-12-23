@@ -1,56 +1,26 @@
-use std::collections::{BTreeMap, HashMap, HashSet};
+mod check;
+mod lines;
 
+use std::collections::{BTreeMap, HashMap};
+
+pub(crate) use check::submission;
+use check::{check_ranges, no_sheet, not_there, sheet_with_cells, whole_columns, within};
 use document::{Ordered, Refused};
+use lines::move_lines;
 
 use crate::{
-    formula::{MOST_COLUMNS, MOST_ROWS, SheetEdits, Shift, edit_sheets, shift_formula},
+    formula::{MOST_COLUMNS, MOST_ROWS, SheetEdits, edit_sheets},
     model::{CellChange, Change, Frozen, Look, Model, Sheet},
     ops,
 };
 
-fn no_sheet(id: &str) -> Refused {
-    Refused::Invalid(format!("There is no sheet {id}."))
-}
-
-fn not_there() -> Refused {
-    Refused::Invalid("Those rows or columns are not there.".to_owned())
-}
-
-fn within(lines: impl IntoIterator<Item = u32>, rows: bool) -> Result<(), Refused> {
-    let most = if rows { MOST_ROWS } else { MOST_COLUMNS };
-    if lines.into_iter().any(|line| line >= most) {
-        return Err(not_there());
-    }
-    Ok(())
-}
-
-fn sheet_with_cells<'m>(sheets: &'m mut [Sheet], id: &str) -> Result<&'m mut Sheet, Refused> {
-    let sheet = sheets
-        .iter_mut()
-        .find(|sheet| sheet.id == id)
-        .ok_or_else(|| no_sheet(id))?;
-    if sheet.chart {
-        return Err(Refused::Invalid(format!(
-            "The sheet {} is a chart and has no cells.",
-            sheet.name
-        )));
-    }
-    Ok(sheet)
-}
-
-pub(crate) fn moves_lines(change: &Change, sheet: &str) -> bool {
-    match change {
-        Change::Group { changes } => changes.iter().any(|change| moves_lines(change, sheet)),
-        _ => change.shift().is_some_and(|(moved, _)| moved == sheet),
-    }
-}
-
 fn is_behind(change: &Change, since: &[Ordered<Change>]) -> bool {
     match change {
         Change::Group { changes } => changes.iter().any(|change| is_behind(change, since)),
-        _ if is_tab_edit(change) => false,
-        _ => sheet_of(change)
-            .is_some_and(|sheet| since.iter().any(|entry| moves_lines(&entry.change, sheet))),
+        _ if change.is_tab_edit() => false,
+        _ => change
+            .sheet()
+            .is_some_and(|sheet| since.iter().any(|entry| entry.change.moves_lines(sheet))),
     }
 }
 
@@ -62,75 +32,6 @@ fn refers_to_style(change: &Change) -> bool {
         Change::Group { changes } => changes.iter().any(refers_to_style),
         _ => false,
     }
-}
-
-pub(crate) fn submission(model: &Model, change: &Change) -> Result<(), String> {
-    let mut edited = BTreeMap::new();
-    tab_edits(change, &mut edited)?;
-    if edited.is_empty() {
-        return Ok(());
-    }
-    let mut taken: HashSet<_> = model
-        .sheets
-        .iter()
-        .filter(|s| !edited.contains_key(s.id.as_str()))
-        .map(|s| s.name.to_uppercase())
-        .collect();
-    for name in edited.into_values().flatten() {
-        if !taken.insert(name.to_uppercase()) {
-            return Err(format!("The sheet {name} is there already."));
-        }
-    }
-    Ok(())
-}
-
-fn tab_edits<'a>(
-    change: &'a Change,
-    names: &mut BTreeMap<&'a str, Option<&'a str>>,
-) -> Result<(), String> {
-    match change {
-        Change::Workbook { .. } | Change::DateSystem { .. } | Change::Styles { .. } => {
-            return Err(
-                "Only the workbook can replace its tab order, names, date system or styles.".into(),
-            );
-        }
-        Change::Cells { cells, .. } if cells.iter().any(|cell| cell.iso_date) => {
-            return Err("Only the workbook can supply an ISO date cell.".into());
-        }
-        Change::AddSheet {
-            source: Some(_), ..
-        } => {
-            return Err("Only the workbook can supply a worksheet part.".into());
-        }
-        Change::AddSheet { id, name, .. } | Change::RenameSheet { sheet: id, name } => {
-            valid_name(name)?;
-            names.insert(id, Some(name));
-        }
-        Change::RemoveSheet { sheet } => {
-            names.insert(sheet, None);
-        }
-        Change::Group { changes } => {
-            for change in changes {
-                tab_edits(change, names)?;
-            }
-        }
-        _ => {}
-    }
-    Ok(())
-}
-
-fn valid_name(name: &str) -> Result<(), String> {
-    if name.trim().is_empty()
-        || name.encode_utf16().count() > 31
-        || name.starts_with('\'')
-        || name.ends_with('\'')
-        || name.contains([':', '/', '\\', '?', '*', '[', ']'])
-        || name.chars().any(char::is_control)
-        || name.eq_ignore_ascii_case("History")
-    {
-        return Err("Choose a valid Excel sheet name of up to 31 characters.".into());
-    }
-    Ok(())
 }
 
 fn sheet_edits(model: &Model, change: &Change, names: &mut SheetEdits) {
@@ -217,61 +118,6 @@ pub(crate) fn apply(
     }
     update_references(model, &names);
     Ok(change)
-}
-
-fn whole_columns([top, _, bottom, _]: [u32; 4]) -> bool {
-    top == 0 && bottom == MOST_ROWS - 1
-}
-
-fn check_range([top, left, bottom, right]: [u32; 4]) -> Result<(), Refused> {
-    if top > bottom || left > right || bottom >= MOST_ROWS || right >= MOST_COLUMNS {
-        return Err(not_there());
-    }
-    Ok(())
-}
-
-fn check_ranges(change: &Change, remaining: &mut u32, styles: usize) -> Result<(), Refused> {
-    match change {
-        Change::Cells { cells, .. }
-            if cells.iter().any(|cell| {
-                cell.look.is_none() && cell.style.flatten().is_some_and(|id| id as usize >= styles)
-            }) =>
-        {
-            return Err(Refused::Invalid(
-                "The cell refers to a missing style.".into(),
-            ));
-        }
-        Change::Size {
-            widths, heights, ..
-        } => {
-            within(widths.keys().copied(), false)?;
-            within(heights.keys().copied(), true)?;
-        }
-        Change::Merges { add, remove, .. } => {
-            for range in add.iter().chain(remove) {
-                check_range(*range)?;
-            }
-        }
-        Change::Clear { range, .. } | Change::Format { range, .. } => {
-            check_range(*range)?;
-            let [top, left, bottom, right] = *range;
-            if matches!(change, Change::Format { .. }) && !whole_columns(*range) {
-                *remaining = (bottom - top + 1)
-                    .checked_mul(right - left + 1)
-                    .and_then(|area| remaining.checked_sub(area))
-                    .ok_or_else(|| {
-                        Refused::Invalid(format!("Format whole columns or at most {MOST_ROWS} individual cells at a time."))
-                    })?;
-            }
-        }
-        Change::Group { changes } => {
-            for inner in changes {
-                check_ranges(inner, remaining, styles)?;
-            }
-        }
-        _ => {}
-    }
-    Ok(())
 }
 
 fn validate_cell_batch(model: &mut Model, changes: &[Change]) -> Result<bool, Refused> {
@@ -594,118 +440,5 @@ fn set_cell(sheet: &mut Sheet, change: &CellChange) {
     }
     if cell.is_empty() {
         sheet.cells.remove(&key);
-    }
-}
-
-/// Whether something that a sheet holds would fall off its end.
-fn would_overflow(sheet: &Sheet, shift: Shift) -> bool {
-    let falls = |row: u32, column: u32| {
-        let line = if shift.rows { row } else { column };
-        shift.count > 0 && shift.line(line).is_none()
-    };
-    sheet.cells.keys().any(|&(row, column)| falls(row, column))
-        || sheet
-            .merges
-            .iter()
-            .any(|&[_, _, bottom, right]| falls(bottom, right))
-}
-
-fn move_lines(model: &mut Model, id: &str, shift: Shift) -> Result<(), Refused> {
-    let limit = if shift.rows { MOST_ROWS } else { MOST_COLUMNS };
-    if shift.count == 0 || shift.at.saturating_add(shift.count.unsigned_abs()) > limit {
-        return Err(not_there());
-    }
-    let target = sheet_with_cells(&mut model.sheets, id)?;
-    if would_overflow(target, shift) {
-        return Err(not_there());
-    }
-    let frozen = target.frozen.moved(shift);
-    within([frozen.top.saturating_add(frozen.rows)], true)?;
-    within([frozen.left.saturating_add(frozen.columns)], false)?;
-    let name = target.name.clone();
-    for defined in &mut model.names {
-        defined.text = shift_formula(&defined.text, false, &name, shift);
-    }
-    for sheet in &mut model.sheets {
-        let own = sheet.id == id;
-        for cell in sheet.cells.values_mut() {
-            if let Some(formula) = &mut cell.formula {
-                *formula = shift_formula(formula, own, &name, shift);
-            }
-        }
-    }
-    let sheet = model.sheet_mut(id).ok_or_else(|| no_sheet(id))?;
-    let cells = std::mem::take(&mut sheet.cells);
-    sheet.cells = cells
-        .into_iter()
-        .filter_map(|((row, column), cell)| {
-            let key = if shift.rows {
-                (shift.line(row)?, column)
-            } else {
-                (row, shift.line(column)?)
-            };
-            Some((key, cell))
-        })
-        .collect();
-    sheet.merges = std::mem::take(&mut sheet.merges)
-        .into_iter()
-        .filter_map(|merge| shift.range(merge))
-        .filter(|[top, left, bottom, right]| (top, left) != (bottom, right))
-        .collect();
-    let (sizes, looks, hidden) = if shift.rows {
-        (
-            &mut sheet.heights,
-            &mut sheet.row_looks,
-            &mut sheet.hidden_rows,
-        )
-    } else {
-        sheet.column_styles = moved_keys(&sheet.column_styles, shift);
-        (
-            &mut sheet.widths,
-            &mut sheet.column_looks,
-            &mut sheet.hidden_columns,
-        )
-    };
-    *sizes = moved_keys(sizes, shift);
-    *looks = moved_keys(looks, shift);
-    *hidden = hidden.iter().filter_map(|line| shift.line(*line)).collect();
-    sheet.frozen = frozen;
-    for (ranges, _) in &mut sheet.links {
-        *ranges = shift.ranges(ranges);
-    }
-    sheet.links.retain(|(ranges, _)| !ranges.is_empty());
-    Ok(())
-}
-
-fn moved_keys<Value: Clone>(lines: &BTreeMap<u32, Value>, shift: Shift) -> BTreeMap<u32, Value> {
-    lines
-        .iter()
-        .filter_map(|(line, value)| Some((shift.line(*line)?, value.clone())))
-        .collect()
-}
-
-pub(crate) fn is_tab_edit(change: &Change) -> bool {
-    matches!(
-        change,
-        Change::AddSheet { .. } | Change::RenameSheet { .. } | Change::RemoveSheet { .. }
-    )
-}
-
-pub(crate) fn sheet_of(change: &Change) -> Option<&str> {
-    match change {
-        Change::Cells { sheet, .. }
-        | Change::Clear { sheet, .. }
-        | Change::Format { sheet, .. }
-        | Change::ColumnStyle { sheet, .. }
-        | Change::Rows { sheet, .. }
-        | Change::Columns { sheet, .. }
-        | Change::RenameSheet { sheet, .. }
-        | Change::RemoveSheet { sheet }
-        | Change::Size { sheet, .. }
-        | Change::Merges { sheet, .. }
-        | Change::Hidden { sheet, .. }
-        | Change::Freeze { sheet, .. } => Some(sheet),
-        Change::AddSheet { id, .. } => Some(id),
-        _ => None,
     }
 }

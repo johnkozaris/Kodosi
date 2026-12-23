@@ -3,7 +3,6 @@ use std::collections::{BTreeMap, BTreeSet, HashSet};
 use document::Ordered;
 
 use crate::{
-    apply::{is_tab_edit, sheet_of},
     model::{Cell, CellChange, Change, Frozen, Model, Sheet, SheetSource, Value},
     ops,
 };
@@ -93,13 +92,13 @@ impl<'a> LocalEdits<'a> {
             changes.iter().for_each(|inner| self.add(inner));
             return;
         }
-        self.has_tab_edit |= is_tab_edit(change);
+        self.has_tab_edit |= change.is_tab_edit();
         self.has_formula |= has_formula(change);
         self.has_number |= matches!(change, Change::Cells { cells, .. }
             if cells.iter().any(|cell| matches!(cell.value, Some(Some(Value::Number(_))))));
-        self.sheets.extend(sheet_of(change));
+        self.sheets.extend(change.sheet());
         if change.shift().is_some() || changes_tab(change) {
-            self.moved.extend(sheet_of(change));
+            self.moved.extend(change.sheet());
         }
         self.layout.extend(layout_of(change));
         self.targets.add(change, true);
@@ -110,8 +109,8 @@ impl<'a> LocalEdits<'a> {
             return changes.iter().any(|inner| self.conflicts(inner));
         }
         let within =
-            |sheets: &HashSet<&str>| sheet_of(change).is_some_and(|sheet| sheets.contains(sheet));
-        if (is_tab_edit(change) && self.has_tab_edit)
+            |sheets: &HashSet<&str>| change.sheet().is_some_and(|sheet| sheets.contains(sheet));
+        if (change.is_tab_edit() && self.has_tab_edit)
             || (changes_tab(change) && (self.has_formula || within(&self.sheets)))
             || (has_formula(change) && !self.moved.is_empty())
             || within(&self.moved)
