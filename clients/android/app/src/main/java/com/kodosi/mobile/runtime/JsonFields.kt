@@ -42,10 +42,6 @@ fun JsonObject.decimal(key: String): Double? = (get(key) as? JsonPrimitive)?.tak
 
 fun JsonObject.flag(key: String): Boolean = (get(key) as? JsonPrimitive)?.booleanOrNull == true
 
-fun JsonObject.objects(key: String): List<JsonObject> = (get(key) as? JsonArray)?.mapNotNull {
-    it as? JsonObject
-}.orEmpty()
-
 fun JsonObject.strings(key: String): List<String> =
     (get(key) as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }.orEmpty()
 
