@@ -1,6 +1,8 @@
+//! What a program on the system's or the session's bus says, within a few seconds.
+
 use std::{sync::mpsc, thread, time::Duration};
 
-use zbus::{Connection, connection::Builder};
+use zbus::{Connection, OwnedVariant, Proxy, connection::Builder};
 
 const LIMIT: Duration = Duration::from_secs(3);
 
@@ -21,6 +23,17 @@ pub(crate) fn ask_on<T: Send + 'static>(
     question: impl AsyncFnOnce(&Connection) -> Option<T> + Send + 'static,
 ) -> Option<T> {
     within(LIMIT, async move || question(&connection).await)
+}
+
+/// A property of an object, as it is now.
+pub(crate) async fn property<T: TryFrom<OwnedVariant>>(
+    bus: &Connection,
+    (service, path, interface): (&str, &str, &str),
+    name: &str,
+) -> Option<T> {
+    let object = Proxy::new(bus, service, path, "org.freedesktop.DBus.Properties").await;
+    let value: OwnedVariant = object.ok()?.call("Get", &(interface, name)).await.ok()?;
+    T::try_from(value).ok()
 }
 
 fn ask<T: Send + 'static>(

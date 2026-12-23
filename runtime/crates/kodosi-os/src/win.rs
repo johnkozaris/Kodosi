@@ -5,25 +5,28 @@ use std::{
     io,
     os::windows::{
         ffi::OsStrExt as _,
-        io::{FromRawHandle as _, OwnedHandle},
+        io::{AsRawHandle as _, FromRawHandle as _, OwnedHandle},
     },
     ptr,
     sync::OnceLock,
 };
 
-use windows_sys::Win32::{
-    Foundation::{HANDLE, LocalFree},
-    Security::{
-        ACL,
-        Authorization::{
-            ConvertSidToStringSidW, ConvertStringSecurityDescriptorToSecurityDescriptorW,
-            GetSecurityInfo, SDDL_REVISION_1, SE_OBJECT_TYPE,
+use windows_sys::{
+    Win32::{
+        Foundation::{HANDLE, INVALID_HANDLE_VALUE, LocalFree},
+        Security::{
+            ACL,
+            Authorization::{
+                ConvertSidToStringSidW, ConvertStringSecurityDescriptorToSecurityDescriptorW,
+                GetSecurityInfo, SDDL_REVISION_1, SE_OBJECT_TYPE,
+            },
+            GetSecurityDescriptorDacl, GetTokenInformation, IsWellKnownSid,
+            OWNER_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR, PSID, SECURITY_ATTRIBUTES,
+            TOKEN_ACCESS_MASK, TOKEN_QUERY, TOKEN_USER, TokenUser, WinBuiltinAdministratorsSid,
         },
-        GetSecurityDescriptorDacl, GetTokenInformation, IsWellKnownSid, OWNER_SECURITY_INFORMATION,
-        PSECURITY_DESCRIPTOR, PSID, SECURITY_ATTRIBUTES, TOKEN_QUERY, TOKEN_USER, TokenUser,
-        WinBuiltinAdministratorsSid,
+        System::Threading::{GetCurrentProcess, OpenProcessToken},
     },
-    System::Threading::{GetCurrentProcess, OpenProcessToken},
+    core::BOOL,
 };
 
 pub(crate) fn wide(value: impl AsRef<OsStr>) -> Vec<u16> {
@@ -36,6 +39,26 @@ pub(crate) fn wide(value: impl AsRef<OsStr>) -> Vec<u16> {
 
 pub(crate) fn win32_error(code: u32) -> io::Error {
     io::Error::from_raw_os_error(code.cast_signed())
+}
+
+/// Whether a call worked, or the reason that Windows keeps for it.
+pub(crate) fn worked(result: BOOL) -> io::Result<()> {
+    (result != 0).ok_or_else(io::Error::last_os_error)
+}
+
+/// The handle that a call gave. It closes at the end.
+pub(crate) fn owned(handle: HANDLE) -> io::Result<OwnedHandle> {
+    if handle.is_null() || handle == INVALID_HANDLE_VALUE {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(unsafe { OwnedHandle::from_raw_handle(handle) })
+}
+
+/// The token of this program, for these uses.
+pub(crate) fn own_token(uses: TOKEN_ACCESS_MASK) -> io::Result<OwnedHandle> {
+    let mut token: HANDLE = ptr::null_mut();
+    worked(unsafe { OpenProcessToken(GetCurrentProcess(), uses, &raw mut token) })?;
+    owned(token)
 }
 
 pub(crate) struct Local(pub(crate) *mut c_void);
@@ -54,36 +77,20 @@ pub(crate) fn user_sid() -> io::Result<&'static str> {
 }
 
 fn query_user_sid() -> io::Result<String> {
-    let mut token: HANDLE = ptr::null_mut();
-    if unsafe { OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &raw mut token) } == 0 {
-        return Err(io::Error::last_os_error());
-    }
-    let token = unsafe { OwnedHandle::from_raw_handle(token) };
-    let handle = std::os::windows::io::AsRawHandle::as_raw_handle(&token);
+    let token = own_token(TOKEN_QUERY)?;
+    let handle = token.as_raw_handle();
     let mut length = 0u32;
     unsafe { GetTokenInformation(handle, TokenUser, ptr::null_mut(), 0, &raw mut length) };
     let mut buffer = vec![0u64; (length as usize).div_ceil(8)];
-    if unsafe {
-        GetTokenInformation(
-            handle,
-            TokenUser,
-            buffer.as_mut_ptr().cast(),
-            length,
-            &raw mut length,
-        )
-    } == 0
-    {
-        return Err(io::Error::last_os_error());
-    }
+    let into = buffer.as_mut_ptr().cast();
+    worked(unsafe { GetTokenInformation(handle, TokenUser, into, length, &raw mut length) })?;
     let user = unsafe { &*buffer.as_ptr().cast::<TOKEN_USER>() };
     sid_string(user.User.Sid)
 }
 
 fn sid_string(sid: PSID) -> io::Result<String> {
     let mut text: windows_sys::core::PWSTR = ptr::null_mut();
-    if unsafe { ConvertSidToStringSidW(sid, &raw mut text) } == 0 {
-        return Err(io::Error::last_os_error());
-    }
+    worked(unsafe { ConvertSidToStringSidW(sid, &raw mut text) })?;
     let _owned = Local(text.cast());
     let mut length = 0;
     while unsafe { *text.add(length) } != 0 {
@@ -144,17 +151,14 @@ impl Descriptor {
 
     fn parse(sddl: &str) -> io::Result<Self> {
         let mut descriptor: PSECURITY_DESCRIPTOR = ptr::null_mut();
-        if unsafe {
+        worked(unsafe {
             ConvertStringSecurityDescriptorToSecurityDescriptorW(
                 wide(sddl).as_ptr(),
                 SDDL_REVISION_1,
                 &raw mut descriptor,
                 ptr::null_mut(),
             )
-        } == 0
-        {
-            return Err(io::Error::last_os_error());
-        }
+        })?;
         Ok(Self(Local(descriptor)))
     }
 
@@ -170,17 +174,14 @@ impl Descriptor {
         let mut present = 0;
         let mut defaulted = 0;
         let mut dacl: *mut ACL = ptr::null_mut();
-        if unsafe {
+        worked(unsafe {
             GetSecurityDescriptorDacl(
                 self.0.0,
                 &raw mut present,
                 &raw mut dacl,
                 &raw mut defaulted,
             )
-        } == 0
-        {
-            return Err(io::Error::last_os_error());
-        }
+        })?;
         Ok(dacl.cast_const())
     }
 }

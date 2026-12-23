@@ -2,12 +2,12 @@
 
 use std::{
     io,
-    os::windows::io::{AsRawHandle as _, FromRawHandle as _, OwnedHandle},
+    os::windows::io::{AsRawHandle as _, OwnedHandle},
     ptr,
 };
 
 use windows_sys::Win32::{
-    Foundation::{HANDLE, INVALID_HANDLE_VALUE, LUID},
+    Foundation::LUID,
     Security::{
         AdjustTokenPrivileges, LUID_AND_ATTRIBUTES, LookupPrivilegeValueW, SE_PRIVILEGE_ENABLED,
         SE_SHUTDOWN_NAME, TOKEN_ADJUST_PRIVILEGES, TOKEN_PRIVILEGES, TOKEN_QUERY,
@@ -18,10 +18,7 @@ use windows_sys::Win32::{
             PowerCreateRequest, PowerRequestSystemRequired, PowerSetRequest,
             SYSTEM_POWER_CAPABILITIES, SYSTEM_POWER_STATUS, SetSuspendState,
         },
-        Threading::{
-            GetCurrentProcess, OpenProcessToken, POWER_REQUEST_CONTEXT_SIMPLE_STRING,
-            REASON_CONTEXT, REASON_CONTEXT_0,
-        },
+        Threading::{POWER_REQUEST_CONTEXT_SIMPLE_STRING, REASON_CONTEXT, REASON_CONTEXT_0},
     },
     UI::WindowsAndMessaging::{
         HWND_BROADCAST, SC_MONITORPOWER, SMTO_ABORTIFHUNG, SendMessageTimeoutW, WM_SYSCOMMAND,
@@ -46,14 +43,9 @@ impl Awake {
                 SimpleReasonString: reason.as_mut_ptr(),
             },
         };
-        let request = unsafe { PowerCreateRequest(&raw const context) };
-        if request.is_null() || request == INVALID_HANDLE_VALUE {
-            return Err(io::Error::last_os_error());
-        }
-        let request = unsafe { OwnedHandle::from_raw_handle(request) };
-        if unsafe { PowerSetRequest(request.as_raw_handle(), PowerRequestSystemRequired) } == 0 {
-            return Err(io::Error::last_os_error());
-        }
+        let request = win::owned(unsafe { PowerCreateRequest(&raw const context) })?;
+        let kind = PowerRequestSystemRequired;
+        win::worked(unsafe { PowerSetRequest(request.as_raw_handle(), kind) })?;
         Ok(Self(request))
     }
 }
@@ -89,11 +81,8 @@ pub fn can_sleep() -> io::Result<()> {
 pub fn sleep() -> io::Result<super::Sleep> {
     if unsafe { IsPwrSuspendAllowed() } != 0 {
         allow_shutdown()?;
-        if unsafe { SetSuspendState(0, 0, 0) } != 0 {
-            Ok(super::Sleep::Ended)
-        } else {
-            Err(io::Error::last_os_error())
-        }
+        let ended = unsafe { SetSuspendState(0, 0, 0) };
+        win::worked(ended.into()).map(|()| super::Sleep::Ended)
     } else if sleeps_with_its_screen() {
         let mut result = 0;
         unsafe {
@@ -114,22 +103,11 @@ pub fn sleep() -> io::Result<super::Sleep> {
 }
 
 fn allow_shutdown() -> io::Result<()> {
-    let mut token: HANDLE = ptr::null_mut();
-    if unsafe {
-        OpenProcessToken(
-            GetCurrentProcess(),
-            TOKEN_ADJUST_PRIVILEGES | TOKEN_QUERY,
-            &raw mut token,
-        )
-    } == 0
-    {
-        return Err(io::Error::last_os_error());
-    }
-    let token = unsafe { OwnedHandle::from_raw_handle(token) };
+    let token = win::own_token(TOKEN_ADJUST_PRIVILEGES | TOKEN_QUERY)?;
     let mut privilege = LUID::default();
-    if unsafe { LookupPrivilegeValueW(ptr::null(), SE_SHUTDOWN_NAME, &raw mut privilege) } == 0 {
-        return Err(io::Error::last_os_error());
-    }
+    win::worked(unsafe {
+        LookupPrivilegeValueW(ptr::null(), SE_SHUTDOWN_NAME, &raw mut privilege)
+    })?;
     let wanted = TOKEN_PRIVILEGES {
         PrivilegeCount: 1,
         Privileges: [LUID_AND_ATTRIBUTES {
@@ -137,7 +115,7 @@ fn allow_shutdown() -> io::Result<()> {
             Attributes: SE_PRIVILEGE_ENABLED,
         }],
     };
-    if unsafe {
+    win::worked(unsafe {
         AdjustTokenPrivileges(
             token.as_raw_handle(),
             0,
@@ -146,9 +124,5 @@ fn allow_shutdown() -> io::Result<()> {
             ptr::null_mut(),
             ptr::null_mut(),
         )
-    } == 0
-    {
-        return Err(io::Error::last_os_error());
-    }
-    Ok(())
+    })
 }
