@@ -19,12 +19,19 @@ const auto replacements = u"replacements"_s;
 const auto pendingPost = u"pendingPost"_s;
 const auto returnedPost = u"returnedPost"_s;
 const auto draftMessage = u"message"_s;
+/// Where someone reads in the chat. Without it the chat shows its end.
+const auto reading = u"reading"_s;
 const auto taskRevision = u"taskRevision"_s;
 const auto taskDraft = QStringList { u"taskTitle"_s, u"taskDescription"_s, u"taskRepositories"_s, u"taskIssueRepository"_s };
 
 quint64 number(const QVariant& entry, const QString& field)
 {
     return entry.toMap().value(field).toULongLong();
+}
+
+bool showsLatest(const QVariantMap& view)
+{
+    return view.value(u"conversation"_s, true).toBool() && view.value(reading).toMap().isEmpty();
 }
 
 quint64 lastPosition(const QVariantMap& content)
@@ -178,7 +185,7 @@ void ProjectsModel::post(const QString& text)
     auto& view = m_presentations[m_selectedId];
     view.remove(draftMessage);
     view.remove(u"unread"_s);
-    view.insert(u"followLatest"_s, true);
+    view.remove(reading);
     view.insert(pendingPost, QVariantMap { { u"id"_s, id }, { u"authorId"_s, m_account.userId() },
         { u"authorName"_s, m_account.displayName() }, { u"text"_s, text },
         { u"createdAt"_s, QDateTime::currentDateTimeUtc().toString(Qt::ISODateWithMs) }, { u"pending"_s, true } });
@@ -233,10 +240,10 @@ void ProjectsModel::setPresentation(const QString& key, const QVariant& value)
         return;
     auto& view = m_presentations[m_selectedId];
     view.insert(key, value);
-    const bool reads = key == "conversation"_L1 || key == "followLatest"_L1;
+    const bool reads = key == "conversation"_L1 || key == reading;
     if (taskDraft.contains(key))
         view.insert(taskRevision, view.value(taskRevision).toULongLong() + 1);
-    if (reads && value.toBool())
+    if (reads && showsLatest(view))
         view.remove(u"unread"_s);
     emit presentationChanged();
     if (reads)
@@ -286,9 +293,7 @@ void ProjectsModel::applyContent(const QVariantMap& content, bool earlier)
     if (!previous.isEmpty()) {
         if (number(next, clearedPosition) > number(previous, clearedPosition))
             view.remove(u"unread"_s);
-        const bool following = projectId == m_selectedId && onScreen() && view.value(u"conversation"_s, true).toBool()
-            && view.value(u"followLatest"_s, true).toBool();
-        if (!earlier && !following)
+        if (!earlier && !(projectId == m_selectedId && onScreen() && showsLatest(view)))
             countUnread(view, previous, content);
         auto fresh = view.value(u"fresh"_s).toList();
         const auto mark = [&](const QString& field, int section) {
@@ -344,9 +349,7 @@ bool ProjectsModel::onScreen() const
 
 bool ProjectsModel::watching(const QString& projectId) const
 {
-    const auto view = m_presentations.value(projectId);
-    return !projectId.isEmpty() && projectId == m_selectedId && onScreen() && view.value(u"conversation"_s, true).toBool()
-        && view.value(u"followLatest"_s, true).toBool() && isFront();
+    return !projectId.isEmpty() && projectId == m_selectedId && onScreen() && showsLatest(m_presentations.value(projectId)) && isFront();
 }
 
 void ProjectsModel::readWatched()
