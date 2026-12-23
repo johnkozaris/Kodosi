@@ -102,6 +102,7 @@
   "Purple": "紫色",
   "Read only": "只读",
   "Redact": "涂黑",
+  "Redacting also removes the files attached to this PDF.": "涂黑时也会移除此 PDF 的附件。",
   "Redo": "重做",
   "Reject": "拒绝",
   "Reject all": "全部拒绝",

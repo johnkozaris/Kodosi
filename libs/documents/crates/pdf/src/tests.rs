@@ -265,7 +265,7 @@ fn a_change_that_the_file_cannot_hold_or_only_the_host_makes_is_refused_as_a_who
         ops(json!([redact(1, json!([[300, 590, 60, 625]]))])),
         ops(json!([{ "op": "setField", "name": "missing", "value": "x" }])),
         ops(json!([field(json!("x")), moved(3)])),
-        json!({ "kind": "group", "changes": [{ "kind": "base", "asset": asset, "pages": pages }] }),
+        json!({ "kind": "group", "changes": [{ "kind": "base", "asset": asset, "pages": pages, "attached": false }] }),
     ] {
         assert_eq!(open.refused(0, change), RefusedReason::Invalid);
     }
@@ -488,9 +488,71 @@ fn a_redaction_takes_notes_values_and_earlier_files_with_it() {
     assert!(assets.get(&hash_from_hex(&model.asset).unwrap()).is_some());
 }
 
+fn in_catalog(document: &mut Document, name: &str, entry: impl Into<Object>) {
+    document.catalog_mut().unwrap().set(name, entry);
+}
+
 fn on_page(document: &mut Document, number: u32) -> &mut Dictionary {
     let page = document.get_pages()[&number];
     document.get_dictionary_mut(page).unwrap()
+}
+
+#[test]
+fn a_redaction_takes_every_attached_file_and_the_page_knows_before() {
+    let ways: [(&str, fn(&mut Document, Object)); 6] = [
+        ("list of files", |document, file| {
+            let files = dictionary! { "Names" => vec![Object::string_literal("a"), file] };
+            in_catalog(document, "Names", dictionary! { "EmbeddedFiles" => files });
+            in_catalog(document, "Collection", dictionary! { "View" => "T" });
+        }),
+        ("document", |document, file| {
+            in_catalog(document, "AF", vec![file]);
+        }),
+        ("page", |document, file| {
+            on_page(document, 2).set("AF", vec![file]);
+        }),
+        ("drawing", |document, file| {
+            let form = Stream::new(dictionary! { "AF" => vec![file] }, Vec::new());
+            let form = document.add_object(form);
+            on_page(document, 2).set(
+                "Resources",
+                dictionary! {
+                    "XObject" => dictionary! { "Form" => form },
+                },
+            );
+        }),
+        ("note", |document, file| {
+            let note = document.new_object_id();
+            let popup = document.add_object(dictionary! { "Subtype" => "Popup", "Parent" => note });
+            let held =
+                dictionary! { "Subtype" => "FileAttachment", "FS" => file, "Popup" => popup };
+            document.objects.insert(note, held.into());
+            on_page(document, 2).set("Annots", vec![note.into(), popup.into()]);
+        }),
+        ("LibreOffice", |document, file| {
+            let list = vec!["application".into(), file];
+            document.trailer.set("AdditionalStreams", list);
+        }),
+    ];
+    for (way, attach) in ways {
+        let mut document = pdf_of(&[&text("secret", 260, 600), &text("second page", 72, 700)]);
+        let letter = Stream::new(Dictionary::new(), b"whole letter".to_vec());
+        let letter = document.add_object(letter);
+        let file = document.add_object(dictionary! {
+            "Type" => "Filespec", "F" => Object::string_literal("letter.txt"),
+            "EF" => dictionary! { "F" => letter },
+        });
+        attach(&mut document, file.into());
+        let file = bytes(document);
+        let mut open = Open::<Pdf>::new(&file);
+        assert_eq!(Pdf::snapshot(open.model())["attached"], true, "{way}");
+        open.edit(redaction());
+        assert_eq!(Pdf::snapshot(open.model())["attached"], false, "{way}");
+        let new = open.save(&file);
+        for words in ["whole letter", "letter.txt", "/Collection"] {
+            assert_eq!(count(&new, words), 0, "{way}: {words}");
+        }
+    }
 }
 
 #[test]

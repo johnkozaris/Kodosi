@@ -228,6 +228,22 @@ pub(super) fn remove_notes(
     Ok(Some(gone))
 }
 
+/// The dictionary that this entry of another one is or points at.
+pub(super) fn held_by<'d>(
+    document: &'d mut Document,
+    holder: impl Fn(&mut Document) -> Option<&mut Dictionary>,
+    name: &[u8],
+) -> Option<&'d mut Dictionary> {
+    match holder(document)?.get(name).ok()?.as_reference() {
+        Ok(id) => document.get_dictionary_mut(id).ok(),
+        Err(_) => holder(document)?.get_mut(name).ok()?.as_dict_mut().ok(),
+    }
+}
+
+pub(super) fn catalog(document: &mut Document) -> Option<&mut Dictionary> {
+    document.catalog_mut().ok()
+}
+
 pub(super) fn strip_redacted_metadata(document: &mut Document, removed_annots: &HashSet<ObjectId>) {
     let Ok(catalog_id) = document.trailer.get(b"Root").and_then(Object::as_reference) else {
         return;

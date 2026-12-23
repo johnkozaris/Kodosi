@@ -11,6 +11,8 @@ interface Does {
   sheetOf(page: string): Sheet | undefined;
   /** Someone pressed on this page, with whatever tool. */
   pressed(page: string): void;
+  /** There is another tool in the hand now. */
+  picked(): void;
   note(page: string, at: Point): void;
   redact(page: string, rect: Rect): void;
 }
@@ -43,6 +45,7 @@ export class Tools {
     this.tool = tool;
     this.area.dataset.tool = tool;
     if (tool !== "redact") this.stop();
+    this.does.picked();
   }
 
   private stop(): void {

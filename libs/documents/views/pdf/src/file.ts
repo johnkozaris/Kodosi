@@ -20,6 +20,8 @@ export interface Note {
 export interface Snapshot {
   asset: string;
   pages: Page[];
+  /** Files are attached, which a redaction removes. */
+  attached: boolean;
   notes: Record<string, Note>;
   fields: Record<string, string>;
 }
@@ -40,8 +42,8 @@ export type Change =
   | { kind: "note"; id: string; note: Note | null }
   | { kind: "field"; name: string; value: string | null }
   | { kind: "work"; work: PageWork }
-  | { kind: "worked"; work: PageWork; asset: string; pages: Page[] }
-  | { kind: "base"; asset: string; pages: Page[] };
+  | { kind: "worked"; work: PageWork; asset: string; pages: Page[]; attached: boolean }
+  | { kind: "base"; asset: string; pages: Page[]; attached: boolean };
 
 /** Puts a change in the file as this page knows it. Says whether it gave the file other bytes. */
 export function changeFile(file: Snapshot, change: Change): boolean {
@@ -57,6 +59,7 @@ export function changeFile(file: Snapshot, change: Change): boolean {
     case "base":
       file.asset = change.asset;
       file.pages = change.pages;
+      file.attached = change.attached;
       return true;
     case "work":
       return false;

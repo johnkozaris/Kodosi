@@ -64,10 +64,12 @@ pub enum Change {
         work: PageWork,
         asset: String,
         pages: Vec<Page>,
+        attached: bool,
     },
     Base {
         asset: String,
         pages: Vec<Page>,
+        attached: bool,
     },
     Ops {
         ops: Vec<Op>,
@@ -89,6 +91,8 @@ pub struct Model {
     pub(crate) file: Arc<Vec<u8>>,
     pub(crate) asset: String,
     pub(crate) pages: Vec<Page>,
+    /// Files are attached, which a redaction removes.
+    pub(crate) attached: bool,
     pub(crate) notes: BTreeMap<String, Note>,
     pub(crate) fields: BTreeMap<String, String>,
     pub(crate) file_notes: BTreeMap<String, Note>,
@@ -101,6 +105,7 @@ impl Model {
         json!({
             "asset": self.asset,
             "pages": self.pages,
+            "attached": self.attached,
             "notes": self.notes,
             "fields": self.fields,
         })
