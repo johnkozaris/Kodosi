@@ -164,11 +164,16 @@ internal fun DosiThread(
                     }
                     row.items.forEach { item ->
                         state.snapshot?.asks?.firstOrNull { it.item == item.id }?.let { ask ->
-                            Row {
+                            Row(
+                                Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.End,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
                                 Text(
                                     ask.cancellation ?: stringResource(R.string.queued_message),
                                     style = KodosiType.footnote,
-                                    modifier = Modifier.weight(1f)
+                                    color = KodosiTheme.colors.inkMuted,
+                                    modifier = Modifier.weight(1f, fill = false)
                                 )
                                 if (ask.cancellation == null) {
                                     KodosiTextButton(stringResource(R.string.take_back)) {

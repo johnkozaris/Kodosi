@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -82,17 +83,10 @@ internal fun LatestKey(behind: () -> Boolean, modifier: Modifier = Modifier, new
             kind = if (new > 0) ButtonKind.PRIMARY else ButtonKind.SECONDARY,
             size = ButtonSize.SMALL
         ) {
-            AppIcon(AppSymbol.ARROW_DOWN, Modifier.size(11.dp))
+            val count = if (new > 0) pluralStringResource(R.plurals.new_count, new, new) else null
+            AppIcon(AppSymbol.ARROW_DOWN, Modifier.size(11.dp), tint = LocalContentColor.current)
             Spacer(Modifier.width(6.dp))
-            Text(
-                if (new >
-                    0
-                ) {
-                    pluralStringResource(R.plurals.new_count, new, new)
-                } else {
-                    stringResource(R.string.chat_latest)
-                }
-            )
+            Text(count ?: stringResource(R.string.chat_latest))
         }
     }
 }
