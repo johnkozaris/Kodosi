@@ -9,15 +9,7 @@ import { Avatar } from "../parts/person";
 import { QuietButton, QuietLink } from "../parts/text";
 import { Apps, Details, LinkedAccounts, SignedIn, SignIn } from "./groups";
 import type { KcContext } from "./KcContext";
-import {
-  type Account,
-  type Device,
-  type Linked,
-  openAccount,
-  type Person,
-  type Program,
-  type Way,
-} from "./keycloak";
+import type { Account, Device, Linked, Person, Program, Way } from "./keycloak";
 import { useProfile } from "./profile";
 import { named, say } from "./words";
 
@@ -37,17 +29,10 @@ const reload = () => location.reload();
 const languageName = (tag: string) =>
   new Intl.DisplayNames([tag], { type: "language" }).of(tag) ?? tag;
 
-export default function KcPage({
-  kcContext,
-  open = openAccount,
-}: {
-  kcContext: KcContext;
-  open?: typeof openAccount;
-}) {
+export default function KcPage({ kcContext, account }: { kcContext: KcContext; account: Account }) {
   const { realm, referrer_uri } = kcContext;
   const first = useRef<HTMLDivElement>(null);
   const title = useRef<HTMLHeadingElement>(null);
-  const [account] = useState(() => open(kcContext));
   const [facts, setFacts] = useState<Awaited<ReturnType<typeof gather>>>();
   const [, load] = useTransition();
   // React takes an error in here to the boundary that says that the account did not open.
@@ -58,11 +43,18 @@ export default function KcPage({
   const profile = useProfile(account, facts?.person);
   const [leaving, setLeaving] = useLeaving({ shell: first, waits: !facts, onReturn: reload });
 
-  const act = (action: string) => {
+  // A press takes the focus from a field, which saves it. The page stays until Keycloak has that.
+  const leave = async (go: () => void) => {
     if (leaving) return;
     setLeaving(true);
-    account.act(action);
+    try {
+      await profile.saving();
+      go();
+    } catch {
+      setLeaving(false);
+    }
   };
+  const act = (action: string) => void leave(() => account.act(action));
 
   const { firstName, lastName, username, email } = profile.person;
   const fullName = [firstName?.trim(), lastName?.trim()].filter(Boolean).join(" ");
@@ -126,11 +118,25 @@ export default function KcPage({
             <Details profile={profile} act={act} order={2} />
             <div className="rise mt-9 flex flex-wrap items-center justify-center gap-x-6 gap-y-2 [animation-delay:210ms]">
               {referrer_uri && (
-                <QuietLink href={referrer_uri}>
+                <QuietLink
+                  href={referrer_uri}
+                  onClick={(event) => {
+                    const link = event.currentTarget;
+                    const saving = profile.saving();
+                    if (!saving) return;
+                    event.preventDefault();
+                    saving.then(
+                      () => link.click(),
+                      () => {},
+                    );
+                  }}
+                >
                   {say("kdsBackTo", named(kcContext.referrerName ?? "") || "Kodosi")}
                 </QuietLink>
               )}
-              <QuietButton onClick={account.signOut}>{say("kdsSignOut")}</QuietButton>
+              <QuietButton onClick={() => void leave(account.signOut)}>
+                {say("kdsSignOut")}
+              </QuietButton>
             </div>
             {kcContext.deleteAccountAllowed && (
               <div className="rise mt-10 flex justify-center [animation-delay:280ms]">

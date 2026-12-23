@@ -276,7 +276,7 @@ function scene() {
   return (
     <>
       {pageId === "account" ? (
-        startAccount(sampleContext(language), () => sampleAccount(shown, next))
+        startAccount(sampleContext(language), sampleAccount(shown, next))
       ) : (
         <KcPage kcContext={sample(pageId, sent)} />
       )}

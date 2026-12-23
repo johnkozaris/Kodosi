@@ -37,7 +37,8 @@ export function useProfile(account: Account, loaded: Person = {}) {
     /** The fields that say for a moment that they are saved. */
     saved: string[];
   }>({ taken: {}, drafts: {}, saved: [] });
-  const lastSave = useRef<Promise<unknown>>(Promise.resolve());
+  /** The save that runs. The next one waits for it. */
+  const running = useRef<Promise<void>>(undefined);
 
   useEffect(() => {
     if (!saved.length) return;
@@ -56,12 +57,18 @@ export function useProfile(account: Account, loaded: Person = {}) {
   );
 
   const save = async (values: Values) => {
-    const mine = lastSave.current.then(async () => {
+    const before = running.current;
+    const mine = (async () => {
+      await before?.catch(() => {});
       const newest = await account.call<Person>("/?userProfileMetadata=false");
       await account.call("/", "POST", withValues(newest, values));
-    });
-    lastSave.current = mine.catch(() => {});
-    await mine;
+    })();
+    running.current = mine;
+    try {
+      await mine;
+    } finally {
+      if (running.current === mine) running.current = undefined;
+    }
     setEdit((now) => ({
       taken: { ...now.taken, ...values },
       drafts: Object.fromEntries(
@@ -110,6 +117,8 @@ export function useProfile(account: Account, loaded: Person = {}) {
         );
       }
     },
+    /** Ends with the save that runs, if there is one, and fails if Keycloak refuses it. */
+    saving: () => running.current,
     /** Keycloak speaks the language of the profile. */
     chooseLanguage: async (tag: string) => {
       try {
