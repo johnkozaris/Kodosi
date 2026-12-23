@@ -119,6 +119,10 @@ impl Record {
         self.published.has_changed().unwrap_or(false)
     }
 
+    pub(super) const fn is_unheard(&self) -> bool {
+        self.unheard
+    }
+
     /// Tells the host that the record has news. A full queue hears it after a later turn.
     pub(super) fn ring(&mut self) {
         if self.unheard {

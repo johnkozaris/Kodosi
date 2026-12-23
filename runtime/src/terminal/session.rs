@@ -69,7 +69,6 @@ const PROMPT_QUIET: Duration = Duration::from_millis(300);
 const PROGRAM_STARTS: Duration = Duration::from_millis(200);
 const PROGRAM_CHECK: Duration = Duration::from_secs(1);
 const BUSY_UPKEEP: Duration = Duration::from_millis(20);
-const IDLE_UPKEEP: Duration = Duration::from_millis(250);
 
 type Completion = Option<std::result::Result<(), Text>>;
 
@@ -376,8 +375,9 @@ struct LocalActor {
 }
 
 impl LocalActor {
+    /// Whether something waits that no event brings.
     fn busy(&self) -> bool {
-        !self.typing.is_empty() || self.screen.views.behind()
+        !self.typing.is_empty() || self.screen.views.behind() || self.record.is_unheard()
     }
 
     async fn maintain(&mut self) {
@@ -491,6 +491,7 @@ impl LocalActor {
                 Some(_) = self.saving.join_next(), if !self.saving.is_empty() => false,
                 () = self.screen.views.stirred() => false,
                 Ok(()) = self.canvas_state.changed() => { self.canvas_due = true; self.publish_view(); false }
+                Ok(()) = self.screen_state.changed() => false,
                 Ok(()) = self.chat_linked.changed() => { self.publish_view(); false }
                 Ok(()) = self.host_look.changed() => { self.follow_look().await; false }
                 () = self.record.changed() => false,
@@ -514,7 +515,7 @@ impl LocalActor {
             } else if self.busy() {
                 now + BUSY_UPKEEP
             } else {
-                now + IDLE_UPKEEP
+                self.next_program_check
             };
         };
         self.cancellation.cancel();
