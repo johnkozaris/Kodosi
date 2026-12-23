@@ -218,6 +218,20 @@ svg {
   user-select: text;
 }
 
+/* A bar that comes and goes. */
+.format-bar,
+.tools,
+.rail-search-row {
+  transition:
+    opacity 140ms var(--out),
+    transform 140ms var(--out);
+
+  @starting-style {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.98);
+  }
+}
+
 [hidden] {
   display: none !important;
 }

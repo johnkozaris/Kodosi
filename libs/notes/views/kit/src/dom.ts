@@ -199,6 +199,12 @@ export function dropZone(
   });
 }
 
+/** Ends what a person types in an element. A word that is being composed is there before this is over. */
+export function leave(root: Node): void {
+  const active = document.activeElement;
+  if (active instanceof HTMLElement && root.contains(active)) active.blur();
+}
+
 export function pickerHeading(menu: HTMLElement): HTMLElement {
   const row = make("div", "picker-heading");
   const close = iconButton("tool", "close", say("Close"));

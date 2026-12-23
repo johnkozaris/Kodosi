@@ -3,7 +3,7 @@ import { say } from "@notes/words";
 import { Book } from "./book";
 import { type ContextAction, ContextMenu } from "./contextmenu";
 import { dayOf, formatFullDateTime, formatShortTime } from "./dates";
-import { button, composingKey, dropZone, isOpen, make } from "./dom";
+import { button, composingKey, dropZone, isOpen, leave, make } from "./dom";
 import { Editor } from "./editor";
 import { Gallery } from "./gallery";
 import { Handover, type InkHost } from "./handover";
@@ -361,8 +361,7 @@ export class Sheet {
     this.contextMenu.hide();
     this.openPicker?.hidePopover();
     this.editor.finish();
-    // A name that is being written ends here too.
-    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+    leave(document.body);
     this.sweep(this.leaf);
     this.book.close();
     this.shell.inert = true;

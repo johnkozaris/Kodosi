@@ -177,7 +177,7 @@ export function sameSketch(a: Ink["sketch"], b: Ink["sketch"]): boolean {
   });
 }
 
-export function sameInk(mine: Ink, theirs: Ink): boolean {
+function sameInk(mine: Ink, theirs: Ink): boolean {
   return (
     mine === theirs ||
     (mine.height === theirs.height &&

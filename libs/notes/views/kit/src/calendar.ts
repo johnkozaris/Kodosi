@@ -28,13 +28,13 @@ export function dayRow(
 ): HTMLElement {
   const leaf = `day:${day}`;
   const { weekdayShort, number, month } = formatDayHeading(day);
-  const row = make("div", "note-row cal-entry-row");
+  const row = make("div", "note-row");
   row.classList.toggle("selected", leaf === place.leaf);
   row.addEventListener("contextmenu", (event) => {
     event.preventDefault();
     hooks.contextMenu(leaf, event.clientX, event.clientY);
   });
-  const main = button("note-row-main cal-entry-main");
+  const main = button("note-row-main");
   main.addEventListener("click", () => hooks.picked(leaf));
   const top = make("div", "note-row-top");
   top.append(

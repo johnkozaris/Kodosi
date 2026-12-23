@@ -94,7 +94,7 @@ function parseSingleLine(raw: string, tasks: boolean): Line {
   return prefixed(raw, tasks, false) ?? { kind: "text", text: raw };
 }
 
-export function printSingleLine(line: Line): string {
+function printSingleLine(line: Line): string {
   const pad = line.indent ? "  ".repeat(line.indent) : "";
   switch (line.kind) {
     case "open":
