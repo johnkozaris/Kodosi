@@ -388,8 +388,8 @@ private struct SessionScreenContent: View {
                 }
                 if let cover {
                     SessionCoverCard(cover, of: session, identifier: "terminal", connect: controller.open, retry: controller.retry)
-                    .clipShape(RoundedRectangle(cornerRadius: Radius.tile, style: .continuous))
-                    .transition(.opacity)
+                        .clipShape(RoundedRectangle(cornerRadius: Radius.tile, style: .continuous))
+                        .transition(.opacity)
                 }
             }
             .animation(theme.motion.fade, value: cover)

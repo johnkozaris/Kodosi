@@ -103,14 +103,16 @@ struct RootView: View {
             }
         }
         .background {
-            LockWindow(covers: (screen == .main || model.notes.raised) && model.lock.covers(scenePhase), locked: model.lock.locked) {
+            WindowAbove(level: .alert + 1, shows: (screen == .main || model.notes.raised) && model.lock.covers(scenePhase),
+                        takesKeys: model.lock.locked)
+            {
                 LockCover().environment(model).kodosiTheme()
             }
         }
         .background {
-            SharingQuestionWindow(
-                approvals: model.approvals, lock: model.lock, asking: model.approvals.current?.id, locked: model.lock.locked,
-            )
+            WindowAbove(level: .alert, shows: model.approvals.current != nil, takesKeys: !model.lock.locked, leaving: .milliseconds(400)) {
+                SharingQuestionLayer(approvals: model.approvals, lock: model.lock).kodosiTheme(ground: false)
+            }
         }
         .onChange(of: model.lock.locked) { _, locked in
             model.resolveShares()
