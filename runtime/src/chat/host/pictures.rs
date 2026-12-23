@@ -4,7 +4,7 @@ use base64::Engine as _;
 use bytes::Bytes;
 use serde_json::{Map, Value, json};
 
-use super::{ChatPicture, MOST_TARGET, state::start_of};
+use super::{ChatPicture, MOST_TARGET, cut::start_of};
 use crate::terminal::{Picture, read_picture, save_picture};
 
 pub(super) const KEY: &str = "picture";

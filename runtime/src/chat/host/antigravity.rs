@@ -1,3 +1,5 @@
+mod asks;
+mod items;
 mod settings;
 mod tools;
 
@@ -11,23 +13,26 @@ use super::{
     ChatGiven, ChatMode, ChatNote, ChatNow, ChatPicture, ChatTool, MOST_OPTIONS, MOST_OUTPUT,
     MOST_TARGET, MOST_TEXT, ToolDetail, ToolKind, ToolState, TurnEnd,
     agent::{
-        Agent, Items, Route, answer, failed_note, for_person, list, native_command, number,
-        offered, parts, pictured, reasoning, slash, tasks, text, visible_content, words,
+        Agent, Route, answer, failed_note, for_person, list, native_command, number, offered,
+        parts, pictured, reasoning, slash, tasks, text, visible_content, words,
     },
     asks::{Ask, Reply},
     calls::{Calls, outcome},
+    cut::{ends_of, start_of},
     diff,
     form::Form,
+    items::Items,
     mention::{picture, with_pictures},
     pictures,
     places::Places,
-    state::{Chat, Doing, ends_of, start_of},
+    state::{Chat, Doing},
 };
 use crate::{
     agents::GroupedPlan,
     terminal::{Picture, TerminalFace},
     text::Text,
 };
+pub(super) use asks::unanswered;
 use settings::{changes, invalid_choice};
 use tools::{ASK_QUESTION, command_line, content_text, described, news, pictures_of};
 
@@ -290,226 +295,6 @@ impl Antigravity {
         }
     }
 
-    fn told(&mut self, chat: &mut Chat, update: &Value, at: u64) {
-        if self.turn.is_some() {
-            return;
-        }
-        let content = &update["content"];
-        let (more, image) = match text(content, "type") {
-            "text" => (text(content, "text"), None),
-            "image" => ("", Some(pictures::of(content).unwrap_or_default())),
-            _ => return,
-        };
-        self.finish_writing(chat);
-        if let Some(item) = self.told.clone()
-            && let Some(ChatBody::Person { text, pictures, .. }) = chat.body(&item)
-        {
-            let words = format!("{text}{more}");
-            let pictures = pictures.iter().cloned().chain(image).collect();
-            chat.put(&item, pictured(&words, None, pictures));
-        } else {
-            self.told = Some(chat.push(at, pictured(more, None, image.into_iter().collect())));
-        }
-    }
-
-    fn write(&mut self, chat: &mut Chat, update: &Value, at: u64, thought: bool) {
-        let content = &update["content"];
-        if thought && !visible_content(content) {
-            return;
-        }
-        if !thought && text(content, "type") == "image" {
-            self.told = None;
-            self.finish_writing(chat);
-            self.show_pictures(chat, at, vec![pictures::of(content).unwrap_or_default()]);
-            return;
-        }
-        let Some(more) = content_text(update).filter(|more| !more.is_empty()) else {
-            return;
-        };
-        self.told = None;
-        if self.turn.is_some() {
-            self.now = Some(if thought {
-                ChatNow::Thinking
-            } else {
-                ChatNow::Writing
-            });
-        }
-        if let Some(item) = &self.writing
-            && chat
-                .body(item)
-                .is_some_and(|body| matches!(body, ChatBody::Reasoning { .. }) == thought)
-        {
-            chat.grow(item, more);
-        } else {
-            self.finish_writing(chat);
-            let body = if thought {
-                reasoning(more, self.turn.is_some())
-            } else {
-                answer(more, self.turn.is_some())
-            };
-            self.writing = Some(chat.push(at, body));
-        }
-    }
-
-    fn finish_writing(&mut self, chat: &mut Chat) {
-        if let Some(item) = self.writing.take() {
-            chat.finish_text(&item);
-        }
-    }
-
-    fn show_pictures(&mut self, chat: &mut Chat, at: u64, pictures: Vec<ChatPicture>) {
-        if self.shown.len() >= MOST_SHOWN {
-            self.shown.clear();
-        }
-        let new = pictures
-            .into_iter()
-            .filter(|picture| picture.name.is_empty() || self.shown.insert(picture.name.clone()));
-        let (pictures, text) = (new.collect::<Vec<_>>(), String::new());
-        if !pictures.is_empty() {
-            chat.push(at, ChatBody::Pictures { pictures, text });
-        }
-    }
-
-    fn tool(&mut self, chat: &mut Chat, update: &Value, at: u64) {
-        let Some(id) = words(update, "toolCallId") else {
-            return;
-        };
-        let item = self.item_of(chat, &id, update, at);
-        let (looked_at, for_person) = pictures_of(update);
-        self.show_pictures(chat, at, for_person);
-        let stopped = self.turn.as_ref().is_some_and(|turn| turn.stopped);
-        let asking = chat.asks.iter().any(|ask| ask.item.as_ref() == Some(&item));
-        let places = Places::of(chat);
-        chat.change_tool(&item, |tool| {
-            news(tool, update, &places);
-            if let Some(looked_at) = looked_at {
-                tool.pictures = looked_at;
-            }
-            if stopped
-                && (tool.state.is_open() || tool.state == ToolState::Failed)
-                && !tool.in_background()
-            {
-                tool.state = ToolState::Stopped;
-            } else if asking && tool.state.is_open() {
-                tool.state = ToolState::Asking;
-            }
-        });
-        let Some(tool) = chat.tool(&item) else {
-            return;
-        };
-        if self.turn.is_some() && !stopped && !tool.in_background() {
-            if tool.state.is_open() && self.writing.is_none() {
-                self.now = Some(ChatNow::Tool { item });
-            } else if matches!(&self.now, Some(ChatNow::Tool { item: active }) if active == &item) {
-                self.now = Some(ChatNow::Thinking);
-            }
-        }
-    }
-
-    fn item_of(&mut self, chat: &mut Chat, id: &str, update: &Value, at: u64) -> String {
-        if let Some(item) = self.items.get(id) {
-            return item.clone();
-        }
-        self.told = None;
-        self.finish_writing(chat);
-        self.items.show(chat, id, at, described(update))
-    }
-
-    fn request(&mut self, chat: &mut Chat, event: &Value, at: u64) {
-        let Some(ask) = chat.asks.name(&event["id"]) else {
-            return;
-        };
-        let params = &event["p"];
-        let form = text(event, "m") == FORM;
-        // ACP scopes permissions to a session. MCP elicitation can omit
-        // the session ID, but still belongs to the active turn only.
-        if self.turn.as_ref().is_none_or(|turn| turn.stopped)
-            || match params.get("sessionId") {
-                Some(id) => id.as_str() != self.conversation.as_deref(),
-                None => !form,
-            }
-        {
-            return;
-        }
-        self.begin(chat, at);
-        self.finish_writing(chat);
-        if form {
-            self.form(chat, &ask, params, at);
-        } else {
-            self.permission(chat, &ask, params, at);
-        }
-    }
-
-    fn permission(&mut self, chat: &mut Chat, ask: &str, params: &Value, at: u64) {
-        let call = &params["toolCall"];
-        let options = list(params, "options")
-            .take(MOST_OPTIONS)
-            .collect::<Vec<_>>();
-        let item = self.item_of(chat, text(call, "toolCallId"), call, at);
-        let places = Places::of(chat);
-        chat.change_tool(&item, |tool| {
-            news(tool, call, &places);
-        });
-        let Some(tool) = chat.tool(&item).cloned() else {
-            return;
-        };
-        let hears = |kind: &str| {
-            let option = options.iter().find(|option| text(option, "kind") == kind)?;
-            let chosen = json!({"outcome": "selected", "optionId": option.get("optionId")?});
-            Some(json!({"outcome": chosen}))
-        };
-        let always = hears("allow_always").zip(AskAlways::rule(tool.target.clone(), false));
-        let (hears_always, always) = always.unzip();
-        let yes = [
-            (ChatAnswer::Allow, hears("allow_once")),
-            (ChatAnswer::Always, hears_always),
-        ];
-        let yes = yes
-            .into_iter()
-            .filter_map(|(answer, hears)| Some((answer, Reply::Hears(hears?))));
-        let Some(body) = AskBody::permission(tool, command_line(call), always, String::new())
-        else {
-            // ACP cancels a request when the link has no decision for it.
-            chat.change_tool(&item, |tool| tool.state = ToolState::Denied);
-            return;
-        };
-        let stop = unanswered("session/request_permission");
-        chat.ask(Ask {
-            yes: yes.collect(),
-            no: Some(hears("reject_once").unwrap_or_else(|| stop.clone())),
-            stop: Some(stop),
-            ..Ask::new(ask, "", Some(item), body)
-        });
-    }
-
-    fn form(&self, chat: &mut Chat, ask: &str, params: &Value, at: u64) {
-        let Some((questions, form)) = Form::antigravity(params) else {
-            return;
-        };
-        let item = self
-            .items
-            .get(text(params, "toolCallId"))
-            .cloned()
-            .unwrap_or_else(|| {
-                chat.push(
-                    at,
-                    ChatTool::new(ASK_QUESTION, ToolKind::Question, ToolState::Asking),
-                )
-            });
-        chat.change_tool(&item, |tool| {
-            tool.kind = ToolKind::Question;
-            tool.target.clone_from(&questions[0].question);
-        });
-        let body = AskBody::Question { questions };
-        chat.ask(Ask {
-            fields: Some(Box::new(form)),
-            no: Some(json!({"action": "decline"})),
-            stop: Some(unanswered(FORM)),
-            then: [ToolState::Running, ToolState::Stopped],
-            ..Ask::new(ask, "", Some(item), body)
-        });
-    }
-
     /// The agent has answered this message.
     fn end_turn(&mut self, chat: &mut Chat, prompt: &str, result: Result<&Value, &Value>, at: u64) {
         if self.turn.as_ref().is_none_or(|turn| turn.prompt != prompt) {
@@ -731,14 +516,6 @@ fn failed(chat: &mut Chat, error: &Value, at: u64) {
     let detail = error.pointer("/data/message").unwrap_or(&error["data"]);
     let note = failed_note(text(error, "message"), detail.as_str().unwrap_or_default());
     chat.push(at, note);
-}
-
-pub(super) fn unanswered(method: &str) -> Value {
-    if method == FORM {
-        json!({"action": "cancel"})
-    } else {
-        json!({"outcome": {"outcome": "cancelled"}})
-    }
 }
 
 fn image(file: &str) -> Option<Value> {

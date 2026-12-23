@@ -1,3 +1,6 @@
+mod asks;
+mod messages;
+mod steps;
 mod tools;
 
 use std::collections::{HashMap, VecDeque};
@@ -9,16 +12,20 @@ use super::{
     ChatMode, ChatNote, ChatNow, ChatPerson, ChatTool, MOST_OUTPUT, MOST_STEPS, MOST_TARGET,
     MOST_TEXT, PlanChoice, ToolDetail, ToolKind, ToolState, TurnEnd,
     agent::{
-        Agent, Items, Route, answer, failed_note, is_command, list, mcp, mcp_text, native_command,
-        number, offered, pictured, plan_command, reasoning, sources, tasks, text, words, writing,
+        Agent, Route, answer, failed_note, is_command, list, mcp, mcp_text, native_command, number,
+        offered, pictured, plan_command, reasoning, sources, tasks, text, words, writing,
     },
     asks::{Ask, Reply},
+    cut::{ends_of, start_of},
     diff,
     form::Form,
+    items::Items,
     pictures,
     places::Places,
-    state::{Chat, Doing, ends_of, start_of},
+    state::{Chat, Doing},
 };
+use asks::helper_call;
+pub(crate) use steps::tool_succeeded;
 use tools::{DRAWS, change, described, is_picture, saved_pictures};
 
 pub(crate) const HISTORY: &str = include_str!("../../../links/copilot-history.mjs");
@@ -331,50 +338,6 @@ impl Copilot {
         self.turn.as_ref().and_then(|turn| turn.id.as_deref()) == Some(text(data, "turnId"))
     }
 
-    fn search(&mut self, chat: &mut Chat, data: &Value, at: u64) {
-        let (Some(turn), Some(index)) = (&mut self.turn, data["outputIndex"].as_u64()) else {
-            return;
-        };
-        if turn.id.is_none() || text(data, "kind") != "web_search" {
-            return;
-        }
-        let state = match text(data, "status") {
-            "in_progress" | "searching" => ToolState::Running,
-            "completed" => ToolState::Done,
-            _ => return,
-        };
-        if let Some(item) = turn.searches.get(&index) {
-            if state == ToolState::Done {
-                Self::finish_search(chat, &mut self.now, item, state);
-            }
-            return;
-        }
-        if turn.searches.len() >= MOST_STEPS {
-            return;
-        }
-        let tool = ChatTool::new("web_search", ToolKind::Web, state);
-        let item = chat.push(at, tool);
-        if state == ToolState::Running {
-            self.now = Some(ChatNow::Tool { item: item.clone() });
-        }
-        turn.searches.insert(index, item);
-    }
-
-    fn finish_search(chat: &mut Chat, now: &mut Option<ChatNow>, item: &str, state: ToolState) {
-        if matches!(now, Some(ChatNow::Tool { item: shown }) if shown == item) {
-            *now = None;
-        }
-        chat.go_on(item, state);
-    }
-
-    fn end_searches(&mut self, chat: &mut Chat) {
-        if let Some(turn) = &mut self.turn {
-            for (_, item) in turn.searches.drain() {
-                Self::finish_search(chat, &mut self.now, &item, ToolState::Stopped);
-            }
-        }
-    }
-
     fn retrying(&mut self, chat: &mut Chat, data: &Value) {
         self.end_searches(chat);
         for id in list(data, "discardedMessageIds").filter_map(Value::as_str) {
@@ -384,116 +347,6 @@ impl Copilot {
             self.thoughts.retract(chat, id);
         }
         self.now = Some(ChatNow::Retrying);
-    }
-
-    fn helper_event(&mut self, chat: &mut Chat, id: &str, event: &Value) {
-        let data = &event["data"];
-        let kind = text(event, "type");
-        let call = text(data, "toolCallId");
-        if kind == "subagent.started" {
-            let Some(item) = self.items.get(call) else {
-                return;
-            };
-            if self.helpers.contains_key(id)
-                || self.helpers.len() >= MOST_HELPERS
-                || !chat
-                    .tool(item)
-                    .is_some_and(|tool| tool.kind == ToolKind::Agent)
-            {
-                return;
-            }
-            self.helpers.insert(
-                id.to_owned(),
-                Helper {
-                    item: item.clone(),
-                    call: call.to_owned(),
-                    background: text(data, "executionMode") == "background",
-                    calls: Vec::new(),
-                },
-            );
-            chat.change_tool(item, |tool| {
-                if let Some(ToolDetail::Agent { name, .. }) = &mut tool.detail
-                    && let Some(label) =
-                        words(data, "agentDisplayName").or_else(|| words(data, "agentName"))
-                {
-                    *name = label;
-                }
-            });
-            return;
-        }
-        if kind == "tool.execution_start"
-            && self.helpers.values().map(|h| h.calls.len()).sum::<usize>() >= MOST_STEPS
-        {
-            return;
-        }
-        let Some(helper) = self.helpers.get_mut(id) else {
-            return;
-        };
-        match kind {
-            "tool.execution_start" | "tool.execution_complete" => {
-                let started = kind == "tool.execution_start";
-                let known = helper.calls.iter().position(|(key, _)| key == call);
-                if started {
-                    if call.is_empty() || known.is_some() {
-                        return;
-                    }
-                    helper
-                        .calls
-                        .push((call.to_owned(), described(data, &Places::of(chat))));
-                } else if let Some(index) = known {
-                    helper.calls.remove(index);
-                    if index < helper.calls.len() {
-                        return;
-                    }
-                } else {
-                    return;
-                }
-                chat.change_helper(&helper.item, |steps, doing, _| {
-                    *steps = steps.saturating_add(u32::from(started));
-                    *doing = helper.calls.last().map(|(_, next)| next.doing());
-                });
-            }
-            "assistant.message" => {
-                let content = text(data, "content");
-                if !content.is_empty() {
-                    chat.change_helper(&helper.item, |_, _, said| {
-                        start_of(content, MOST_TARGET).clone_into(said);
-                    });
-                }
-            }
-            "subagent.completed" | "subagent.failed" if call.is_empty() || call == helper.call => {
-                let state = if data["cancelled"] == true {
-                    ToolState::Stopped
-                } else if kind == "subagent.failed" {
-                    ToolState::Failed
-                } else {
-                    ToolState::Done
-                };
-                chat.go_on(&helper.item, state);
-                chat.change_helper(&helper.item, |_, doing, _| *doing = None);
-                self.helpers.remove(id);
-            }
-            _ => {}
-        }
-    }
-
-    fn said_by_person(&mut self, chat: &mut Chat, id: &str, data: &Value, at: u64) {
-        let said = text(data, "content");
-        let pictures = list(data, "attachments")
-            .filter(|attached| is_picture(attached))
-            .map(pictures::sent)
-            .collect::<Vec<_>>();
-        if said.is_empty() && pictures.is_empty() {
-            return;
-        }
-        let row = if let Some(handed) = self.handed.take_if(|handed| handed.text == said) {
-            chat.read(&handed.queued, at, |by| pictured(said, by, pictures));
-            handed.queued
-        } else {
-            chat.queue.rests = false;
-            chat.push(at, pictured(said, self.senders.remove(id), pictures))
-        };
-        self.people.remember(chat, id, row);
     }
 
     fn message(&mut self, chat: &mut Chat, data: &Value, at: u64) {
@@ -538,322 +391,6 @@ impl Copilot {
         }
     }
 
-    fn tool(&mut self, chat: &mut Chat, data: &Value, at: u64) {
-        let call = text(data, "toolCallId");
-        if call.is_empty() || self.items.knows(call) {
-            return;
-        }
-        let tool = described(data, &Places::of(chat));
-        let item = self.items.show(chat, call, at, tool);
-        self.now = Some(ChatNow::Tool { item });
-    }
-
-    fn complete(&mut self, chat: &mut Chat, data: &Value, at: u64) {
-        let call = text(data, "toolCallId");
-        let Some(item) = self.items.get(call).cloned() else {
-            return;
-        };
-        if matches!(&self.now, Some(ChatNow::Tool { item: shown }) if *shown == item) {
-            self.now = None;
-        }
-        let result = &data["result"];
-        let shown = Some(text(result, "detailedContent"))
-            .filter(|shown| !shown.is_empty())
-            .unwrap_or_else(|| text(result, "content"));
-        let Some(tool) = chat.tool(&item) else {
-            return self.close_finished(chat, Some(call));
-        };
-        let drew = tool.name == DRAWS && !matches!(tool.detail, Some(ToolDetail::Mcp { .. }));
-        let file_step = matches!(tool.kind, ToolKind::Read | ToolKind::Write | ToolKind::Edit);
-        let (for_person, looked_at) = pictures::split(list(data, "pictures").map(|got| {
-            let picture = pictures::of(got).unwrap_or_default();
-            (drew || (!file_step && got["shown"] == true), picture)
-        }));
-        let prompt = if drew {
-            tool.target.clone()
-        } else {
-            String::new()
-        };
-        let elapsed = chat
-            .items()
-            .iter()
-            .rev()
-            .find(|shown| shown.id == item)
-            .filter(|shown| shown.at != 0)
-            .and_then(|shown| at.checked_sub(shown.at));
-        let success = tool_succeeded(data);
-        if !success {
-            self.helpers.retain(|_, helper| helper.item != item);
-        }
-        chat.change_tool(&item, |tool| {
-            if tool.kind == ToolKind::Agent
-                && self.helpers.values().any(|helper| helper.item == item)
-            {
-                return;
-            }
-            if tool.state.is_open() {
-                tool.state = if success {
-                    ToolState::Done
-                } else {
-                    ToolState::Failed
-                };
-            }
-            match &mut tool.detail {
-                Some(ToolDetail::Mcp {
-                    output, error, ms, ..
-                }) => {
-                    *output = mcp_text(shown).to_owned();
-                    *error = mcp_text(text(&data["error"], "message")).to_owned();
-                    *ms = elapsed;
-                }
-                Some(ToolDetail::Command {
-                    output, background, ..
-                }) => {
-                    *background = false;
-                    if output.is_empty() {
-                        *output = ends_of(shown, MOST_OUTPUT);
-                    }
-                }
-                None if matches!(tool.kind, ToolKind::Edit | ToolKind::Write) => {
-                    tool.detail = change(shown, "");
-                }
-                _ => {}
-            }
-            tool.pictures = looked_at;
-            if success
-                && (file_step || drew && for_person.is_empty())
-                && let Some(files) = saved_pictures(data, drew)
-            {
-                if drew || tool.target.is_empty() {
-                    tool.target.clone_from(&files);
-                }
-                tool.picture_target = files;
-                if drew {
-                    tool.kind = ToolKind::Write;
-                    if !prompt.is_empty() {
-                        tool.detail = Some(ToolDetail::output(&prompt));
-                    }
-                }
-            }
-        });
-        if !for_person.is_empty() {
-            let shown = ChatBody::Pictures {
-                pictures: for_person,
-                text: prompt,
-            };
-            self.picture_rows.show(chat, call, at, shown);
-        }
-        self.close_finished(chat, Some(call))
-    }
-
-    fn picture(&self, chat: &mut Chat, event: &Value) {
-        let Some(picture) = pictures::of(event).filter(|picture| !picture.name.is_empty()) else {
-            return;
-        };
-        for slot in list(event, "slots").take(MOST_STEPS) {
-            let call = text(slot, "call");
-            if let Some(item) = self.picture_rows.get(call).or_else(|| self.items.get(call))
-                && let Some(index) = slot["index"].as_u64().and_then(|n| usize::try_from(n).ok())
-            {
-                chat.fill_picture(item, index, &picture);
-            }
-        }
-    }
-
-    fn close_finished(&self, chat: &mut Chat, completed: Option<&str>) {
-        chat.close_asks(|ask| {
-            let of_helper = ask.is_permission() && ask.item.is_none();
-            completed == Some(ask.call.as_str())
-                || of_helper && helper_call(&self.helpers, &ask.call).is_none()
-        });
-    }
-
-    fn waiting(&self, chat: &Chat, name: &str) -> Option<(String, String)> {
-        let item = chat
-            .items()
-            .iter()
-            .rev()
-            .find_map(|item| match &item.body {
-                ChatBody::Tool { tool }
-                    if tool.name == name
-                        && tool.state.is_open()
-                        && !matches!(tool.detail, Some(ToolDetail::Mcp { .. })) =>
-                {
-                    Some(&item.id)
-                }
-                _ => None,
-            })?;
-        let call = self.items.name_of(item)?;
-        let asks = chat.asks.iter().any(|ask| ask.call == *call);
-        (!asks).then(|| (call.clone(), item.clone()))
-    }
-
-    fn ask(&mut self, chat: &mut Chat, event: &Value) {
-        let ask = text(event, "ask");
-        let request = &event["request"];
-        let call = text(request, "toolCallId");
-        if !chat.asks.has_room(ask) || call.is_empty() {
-            return;
-        }
-        let given = change(text(request, "diff"), text(request, "fileName"));
-        let (item, mut tool, helper) = if let Some(item) = self.items.get(call).cloned() {
-            let Some(tool) = chat.tool(&item).cloned() else {
-                return;
-            };
-            (Some(item), tool, String::new())
-        } else if let Some((helper, pending)) = helper_call(&self.helpers, call) {
-            let task = chat
-                .tool(&helper.item)
-                .map_or_default(|task| task.target.clone());
-            (None, pending.clone(), task)
-        } else {
-            return;
-        };
-        if given.is_some() {
-            tool.detail.clone_from(&given);
-        }
-        let shell = text(request, "kind") == "shell";
-        let offered = shell && request["canOfferSessionApproval"] == true;
-        let commands = list(request, "commands")
-            .map(|command| text(command, "identifier"))
-            .filter(|id| offered && !id.is_empty())
-            .collect::<Vec<_>>();
-        let always = AskAlways::rule(commands.join(", "), true);
-        let mut yes = vec![(
-            ChatAnswer::Allow,
-            Reply::Hears(json!({"kind": "approve-once"})),
-        )];
-        if always.is_some() {
-            let hears = json!({
-                "kind": "approve-for-session",
-                "approval": {"kind": "commands", "commandIdentifiers": commands},
-            });
-            yes.push((ChatAnswer::Always, Reply::Hears(hears)));
-        }
-        let command = request["fullCommandText"].as_str().filter(|_| shell);
-        let Some(body) = AskBody::permission(tool, command, always, helper) else {
-            // Copilot handles requests the extension leaves unanswered.
-            return;
-        };
-        if let (Some(item), Some(_)) = (&item, &given) {
-            chat.change_tool(item, |tool| tool.detail = given);
-        }
-        chat.ask(Ask {
-            yes,
-            no: Some(json!({"kind": "reject"})),
-            no_because: Some(|words| json!({"kind": "reject", "feedback": words})),
-            stop: Some(json!({"kind": "reject"})),
-            ..Ask::new(ask, call, item, body)
-        });
-    }
-
-    fn form(&self, chat: &mut Chat, event: &Value) {
-        let ask = text(event, "ask");
-        let Some((questions, form)) = Form::copilot(&event["form"]) else {
-            return;
-        };
-        if !chat.asks.has_room(ask) {
-            return;
-        }
-        let (call, item) = self.waiting(chat, "ask_user").unzip();
-        let body = AskBody::Question { questions };
-        chat.ask(Ask {
-            fields: Some(Box::new(form)),
-            no: Some(json!({"action": "decline"})),
-            stop: Some(json!({"action": "cancel"})),
-            ..Ask::new(ask, &call.unwrap_or_default(), item, body)
-        });
-    }
-
-    fn waits_for(&mut self, request: &str, call: &str) {
-        if request.is_empty() {
-            return;
-        }
-        if self.requests.len() >= MOST_REQUESTS {
-            self.requests.pop_front();
-        }
-        self.requests
-            .push_back((request.to_owned(), call.to_owned()));
-    }
-
-    fn plan(&mut self, chat: &mut Chat, event: &Value) {
-        let ask = text(event, "ask");
-        let plan = &event["plan"];
-        let shown = Some(text(plan, "planContent"))
-            .filter(|shown| !shown.trim().is_empty())
-            .unwrap_or_else(|| text(plan, "summary"));
-        if !chat.asks.has_room(ask) || shown.trim().is_empty() {
-            return;
-        }
-        let recommended = text(plan, "recommendedAction");
-        let mut actions = list(plan, "actions")
-            .filter_map(Value::as_str)
-            .filter_map(|action| Some((plan_choice(action)?, action.to_owned())))
-            .collect::<Vec<_>>();
-        actions.sort_by_key(|(_, action)| *action != recommended);
-        let (call, item) = self.waiting(chat, "exit_plan_mode").unzip();
-        let body = AskBody::Plan {
-            text: start_of(shown, MOST_TEXT).to_owned(),
-            choices: actions.iter().map(|(choice, _)| *choice).collect(),
-        };
-        let call = call.unwrap_or_default();
-        self.waits_for(text(plan, "requestId"), &call);
-        let yes = actions.into_iter().map(|(choice, action)| {
-            let mut hears = json!({"approved": true, "selectedAction": action});
-            if matches!(choice, PlanChoice::Alone | PlanChoice::Helpers) {
-                hears["autoApproveEdits"] = true.into();
-            }
-            (ChatAnswer::Plan { choice }, Reply::Hears(hears))
-        });
-        chat.ask(Ask {
-            yes: yes.collect(),
-            no: Some(json!({"approved": false})),
-            no_because: Some(|words| json!({"approved": false, "feedback": words})),
-            stop: Some(json!({"approved": false})),
-            ..Ask::new(ask, &call, item, body)
-        });
-    }
-
-    fn decided(&self, chat: &mut Chat, data: &Value) {
-        let call = text(data, "toolCallId");
-        let result = text(&data["result"], "kind");
-        let state = if result.starts_with("approved") {
-            ToolState::Running
-        } else if result == "cancelled" {
-            ToolState::Stopped
-        } else {
-            ToolState::Denied
-        };
-        if let Some(item) = self.items.get(call) {
-            chat.go_on(item, state);
-        }
-        chat.close_asks(|ask| ask.is_permission() && ask.call == call);
-    }
-
-    /// The person answered a form or a plan in the terminal, or there and here.
-    fn settled(&mut self, chat: &mut Chat, data: &Value) {
-        let request = text(data, "requestId");
-        let mut requests = self.requests.iter();
-        let Some(at) = requests.position(|(known, _)| known == request) else {
-            return;
-        };
-        let Some((_, call)) = self.requests.remove(at) else {
-            return;
-        };
-        let refused =
-            data["approved"] == false || matches!(text(data, "action"), "decline" | "cancel");
-        chat.end_ask(
-            |ask| !ask.is_permission() && ask.call == call,
-            |_| {
-                if refused {
-                    (ToolState::Denied, None)
-                } else {
-                    (ToolState::Running, Some(data.clone()))
-                }
-            },
-        );
-    }
-
     fn end_turn(&mut self, chat: &mut Chat, at: u64, assistant_idle: bool) {
         self.now = None;
         self.compacting = None;
@@ -889,86 +426,6 @@ impl Copilot {
         chat.push(at, ChatBody::Turn { end, ms });
         self.requests.clear();
         chat.close_asks(|ask| helper_call(&self.helpers, &ask.call).is_none());
-    }
-
-    fn retire_handed(&mut self, chat: &mut Chat) {
-        if let Some(handed) = self.handed.take() {
-            if handed.uncertain {
-                chat.queue.unconfirm(&handed.queued);
-            } else {
-                chat.queue.remove(&handed.queued);
-            }
-        }
-    }
-
-    fn did(&mut self, chat: &mut Chat, event: &Value) {
-        let n = event["n"].as_u64();
-        let error = if event["timedOut"] == true {
-            Some(
-                text!("No answer arrived in time, and Kodosi did not send the request again.")
-                    .to_string(),
-            )
-        } else {
-            words(event, "error")
-        };
-        if event["stop"] == true {
-            self.stopping = false;
-            if let Some(handed) = &mut self.handed {
-                handed.uncertain |= error.is_some();
-            }
-            if let Some(turn) = &mut self.turn {
-                if error.is_some() {
-                    turn.stopped = false;
-                }
-            } else {
-                if error.is_none() {
-                    self.compacting = None;
-                }
-                self.retire_handed(chat);
-            }
-        } else if let Some(at) = self.changes.iter().position(|change| Some(*change) == n) {
-            self.changes.remove(at);
-        } else if n.is_some() {
-            self.sent_message(chat, n, error, event);
-            return;
-        }
-        if let Some(error) = error {
-            chat.push(crate::identity::now_ms(), failed_note(&error, ""));
-        }
-    }
-
-    fn sent_message(
-        &mut self,
-        chat: &mut Chat,
-        n: Option<u64>,
-        error: Option<String>,
-        event: &Value,
-    ) {
-        let Some(handed) = self.handed.take_if(|handed| Some(handed.n) == n) else {
-            return;
-        };
-        if let Some(error) = error {
-            if handed.into_turn {
-                if let Some(turn) = &mut self.turn {
-                    turn.refuses_messages = true;
-                }
-                chat.queue.take_back(&handed.queued);
-            } else {
-                chat.queue.refuse(&handed.queued, error);
-            }
-        } else if event["back"] == true {
-            chat.queue.take_back(&handed.queued);
-        } else if event["terminal"] == true {
-            chat.queue.take_back(&handed.queued);
-            chat.queue.in_terminal(&handed.queued);
-        } else if !handed.expects_echo {
-            chat.queue.remove(&handed.queued);
-        } else {
-            if handed.into_turn {
-                chat.give(&handed.queued, ChatGiven::Step);
-            }
-            self.handed = Some(handed);
-        }
     }
 }
 
@@ -1134,26 +591,6 @@ impl Agent for Copilot {
     }
 }
 
-fn helper_call<'a>(
-    helpers: &'a HashMap<String, Helper>,
-    call: &str,
-) -> Option<(&'a Helper, &'a ChatTool)> {
-    helpers.values().find_map(|helper| {
-        helper
-            .calls
-            .iter()
-            .find(|(key, _)| key == call)
-            .map(|(_, tool)| (helper, tool))
-    })
-}
-
-pub(crate) fn tool_succeeded(data: &Value) -> bool {
-    data["success"] == true
-        && data["shellExecution"]["exitCode"]
-            .as_i64()
-            .is_none_or(|code| code == 0)
-}
-
 fn credits(event: &Value) -> Option<ChatCredits> {
     let amount = |key: &str| {
         event
@@ -1165,16 +602,6 @@ fn credits(event: &Value) -> Option<ChatCredits> {
         amount("used")?,
         amount("limit").filter(|limit| *limit > 0.0),
     ))
-}
-
-fn plan_choice(action: &str) -> Option<PlanChoice> {
-    match action {
-        "interactive" => Some(PlanChoice::Go),
-        "autopilot" => Some(PlanChoice::Alone),
-        "autopilot_fleet" => Some(PlanChoice::Helpers),
-        "exit_only" => Some(PlanChoice::Leave),
-        _ => None,
-    }
 }
 
 fn permissions(mode: &str) -> Option<ChatMode> {
