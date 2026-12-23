@@ -29,16 +29,7 @@ set(KODOSI_GHOSTTY_VT_ARCHIVE_NAME "libghostty-vt.a")
 set(KODOSI_RUNTIME_SYSTEM_LIBRARIES Threads::Threads ${CMAKE_DL_LIBS} util rt m)
 set(KODOSI_RUNTIME_LINK_OPTIONS "")
 set(KODOSI_COMPILE_OPTIONS -Wall -Wextra -Wpedantic -Werror)
-set(KODOSI_PLATFORM_SOURCES
-    platform/linux/FreedesktopNotificationDriver.cpp
-    platform/linux/FreedesktopNotificationDriver.hpp
-    platform/linux/IdleWatch.hpp
-    platform/linux/LinuxPresenceSource.cpp
-    platform/linux/LinuxPresenceSource.hpp
-    platform/linux/PackageUpdate.cpp
-    platform/linux/PackageUpdate.hpp
-    platform/linux/X11IdleWatch.cpp
-)
+set(KODOSI_PLATFORM linux)
 set(KODOSI_PLATFORM_LIBRARIES Qt6::DBus Qt6::WaylandClient X11::X11 X11::Xext)
 set(KODOSI_QT_SBOM_MODULES qtbase qtdeclarative qtsvg qtwayland qtpositioning qtwebchannel qtmultimedia)
 set(KODOSI_PROVIDER_ICON_LICENSE_DIR share/licenses/kodosi-qt/provider-icons)
