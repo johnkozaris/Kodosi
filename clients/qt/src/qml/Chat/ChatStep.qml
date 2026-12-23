@@ -240,7 +240,7 @@ Column {
                                     text: field.modelData.words
                                     color: root.look.danger
                                     font.pixelSize: KodosiTheme.fontFootnote
-                                    selectionColor: root.look.accent
+                                    look: root.look
                                 }
                             }
                             Component {
@@ -279,16 +279,15 @@ Column {
                             text: pair.modelData.question
                             color: root.look.inkMuted
                             font.pixelSize: KodosiTheme.fontFootnote
-                            selectionColor: root.look.accent
+                            look: root.look
                         }
                         KReadOnlyText {
                             width: parent.width
                             visible: text.length > 0
                             text: pair.modelData.answer
-                            color: root.look.ink
                             font.pixelSize: KodosiTheme.fontFootnote
                             font.weight: Font.DemiBold
-                            selectionColor: root.look.accent
+                            look: root.look
                         }
                     }
                 }
@@ -400,7 +399,7 @@ Column {
                             text: child.modelData.text || ""
                             color: root.look.inkMuted
                             font.pixelSize: KodosiTheme.fontCaption
-                            selectionColor: root.look.accent
+                            look: root.look
                         }
                     }
                 }

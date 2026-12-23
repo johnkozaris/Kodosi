@@ -73,20 +73,12 @@ Item {
                         spacing: 8
 
                         KIcon { size: KodosiTheme.scaled(14); name: "person-add"; color: KodosiTheme.inkFaint }
-                        TextInput {
+                        LineInput {
                             id: handle
                             Layout.fillWidth: true
-                            color: KodosiTheme.ink
-                            font.family: KodosiTheme.fontFamily
-                            font.pixelSize: KodosiTheme.fontBody
-                            selectionColor: KodosiTheme.accent
-                            selectedTextColor: KodosiTheme.accentInk
-                            clip: true
+                            placeholderText: qsTr("Add a friend by username or invite")
                             Accessible.name: qsTr("Username or invite")
-                            Accessible.role: Accessible.EditableText
                             onAccepted: root.add()
-
-                            PlainLabel { visible: handle.text.length === 0; text: qsTr("Add a friend by username or invite"); color: KodosiTheme.inkFaint }
                         }
                         KButton {
                             compact: true

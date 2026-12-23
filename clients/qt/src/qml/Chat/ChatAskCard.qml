@@ -305,8 +305,7 @@ Item {
                             KReadOnlyText {
                                 width: parent.width
                                 text: asked.label
-                                color: root.look.ink
-                                selectionColor: root.look.accent
+                                look: root.look
                             }
                             Loader {
                                 width: parent.width

@@ -282,17 +282,11 @@ Item {
                         id: field
 
                         placeholderText: qsTr("Ask Dosi")
-                        placeholderTextColor: KodosiTheme.inkFaint
-                        color: KodosiTheme.ink
-                        selectionColor: KodosiTheme.accent
-                        selectedTextColor: KodosiTheme.accentInk
-                        font.family: KodosiTheme.fontFamily
                         font.pixelSize: KodosiTheme.fontCallout
                         topPadding: 6
                         bottomPadding: 6
                         leftPadding: 2
                         enabled: Models.Dosi.state !== "unavailable"
-                        Accessible.name: qsTr("Ask Dosi")
                         draft: Models.Dosi.draft
                         onEdited: words => Models.Dosi.draft = words
                         Keys.onPressed: event => {

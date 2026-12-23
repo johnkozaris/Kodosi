@@ -264,17 +264,10 @@ Item {
                         draft: root.presentation.message || ""
                         onEdited: words => Models.Projects.setPresentation("message", words)
                         placeholderText: qsTr("Message the project")
-                        color: KodosiTheme.ink
-                        placeholderTextColor: KodosiTheme.inkFaint
-                        selectionColor: KodosiTheme.accent
-                        selectedTextColor: KodosiTheme.accentInk
-                        selectByMouse: true
-                        font.family: KodosiTheme.fontFamily
                         font.pixelSize: KodosiTheme.fontCallout
                         topPadding: 6
                         bottomPadding: 6
                         leftPadding: 2
-                        Accessible.name: qsTr("Message the project")
                         onSubmitted: {
                             if (!names.complete() && root.canSend)
                                 root.send();

@@ -50,21 +50,14 @@ KSheet {
                 Layout.fillWidth: true
                 spacing: 1
 
-                TextInput {
+                LineInput {
                     id: name
                     Layout.fillWidth: true
                     text: root.session.name || ""
-                    color: KodosiTheme.ink
-                    font.family: KodosiTheme.fontFamily
                     font.pixelSize: KodosiTheme.fontTitle
                     font.weight: Font.DemiBold
-                    selectionColor: KodosiTheme.accent
-                    selectedTextColor: KodosiTheme.accentInk
-                    selectByMouse: true
-                    clip: true
                     readOnly: root.session.isOwner !== true
                     Accessible.name: qsTr("Session name")
-                    Accessible.role: readOnly ? Accessible.StaticText : Accessible.EditableText
                     onEditingFinished: {
                         if (!readOnly && text.trim().length > 0 && text.trim() !== root.session.name)
                             Models.SessionActions.rename(root.sessionId, text);

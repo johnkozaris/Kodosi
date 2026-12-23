@@ -308,8 +308,7 @@ ChatEntry {
                 text: root.line.text || ""
                 color: root.look.inkMuted
                 font.pixelSize: KodosiTheme.fontFootnote
-                selectionColor: root.look.accent
-                selectedTextColor: root.look.accentInk
+                look: root.look
                 Accessible.ignored: true
             }
         }
@@ -348,7 +347,7 @@ ChatEntry {
                     color: notice.recap ? root.look.inkMuted : root.look.ink
                     font.pixelSize: KodosiTheme.fontFootnote
                     font.weight: Font.DemiBold
-                    selectionColor: root.look.accent
+                    look: root.look
                 }
                 KReadOnlyText {
                     width: parent.width
@@ -356,7 +355,7 @@ ChatEntry {
                     text: root.line.note === "signedOut" ? qsTr("Sign in with its own steps in the terminal.") : root.line.text || ""
                     color: root.look.inkMuted
                     font.pixelSize: KodosiTheme.fontFootnote
-                    selectionColor: root.look.accent
+                    look: root.look
                 }
             }
         }

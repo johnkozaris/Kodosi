@@ -7,7 +7,6 @@ ComposerInput {
     id: root
 
     required property bool command
-    property Look look: KodosiTheme.terminalLook
     property string hint: ""
     property bool clearsOnEscape: true
     property bool holds: true
@@ -25,15 +24,13 @@ ComposerInput {
             blink.stop()
     }
 
-    color: root.look.ink
+    look: KodosiTheme.terminalLook
     selectionColor: KodosiTheme.alpha(root.look.accent, 0.35)
     selectedTextColor: root.look.ink
     font.family: "monospace"
-    font.pixelSize: KodosiTheme.fontBody
     font.weight: Font.Medium
     multiline: !command
     wrapMode: command ? TextEdit.WrapAnywhere : TextEdit.Wrap
-    selectByMouse: true
     cursorVisible: true
     topPadding: Math.max(0, (KodosiTheme.scaled(26) - lineMetrics.height) / 2)
     bottomPadding: topPadding

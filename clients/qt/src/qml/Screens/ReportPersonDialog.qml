@@ -98,21 +98,10 @@ KDialog {
                 anchors.fill: parent
                 editor: note
 
-                TextArea {
+                KTextArea {
                     id: note
                     enabled: !Models.People.reporting
-                    wrapMode: TextEdit.Wrap
-                    rightPadding: 10
-                    selectByMouse: true
                     placeholderText: qsTr("What happened (optional)")
-                    color: KodosiTheme.ink
-                    placeholderTextColor: KodosiTheme.inkFaint
-                    selectionColor: KodosiTheme.accent
-                    selectedTextColor: KodosiTheme.accentInk
-                    font.family: KodosiTheme.fontFamily
-                    font.pixelSize: KodosiTheme.fontBody
-                    background: null
-                    Accessible.name: qsTr("What happened (optional)")
                     KeyNavigation.priority: KeyNavigation.BeforeItem
                     KeyNavigation.tab: sendReport
                     onTextChanged: {
