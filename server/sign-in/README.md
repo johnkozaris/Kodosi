@@ -46,7 +46,8 @@ container and caches dependencies in the main checkout's `.tools/maven/`.
 
 - `bun run dev` previews the pages with sample data at `http://localhost:3184`.
   Select a page with `?scene=<name>`, a contact sheet with `?sheet=0,12` or a language with
-  `?lang=de`. Use Keycloak language tags, including `zh-CN` for Simplified Chinese.
+  `?lang=de`. Use Keycloak language tags, including `zh-CN` for Simplified Chinese. Sending a form
+  opens the next page of `src/dev/gallery.tsx`.
 - `./keycloak.sh` starts a disposable Keycloak and mailbox and prints their URLs.
   Use `./keycloak.sh code` for a CLI device login, `./keycloak.sh check pass|block|ask|refuse|off`
   for CAPTCHA responses and `./keycloak.sh down` to stop both services. For a second instance,
@@ -59,6 +60,8 @@ container and caches dependencies in the main checkout's `.tools/maven/`.
 - Never leak whether an account exists in UI copy or the email-code flow: existing addresses see
   the same screens and receive an informational email instead of a verification code.
 - Escape apostrophes by doubling them (`''`) in `src/email/messages/` (Java `MessageFormat` syntax).
+- Write an email once, in `src/email/html/`. Its file in `src/email/text/` includes it and only
+  changes the layout.
 - Keycloak caches email images for 30 days, so give updated images a new filename.
 - When upgrading Keycloak, update the version and image digest in `keycloak.sh` plus the versions
   in `extension/pom.xml` and `tools/keycloak-account-ui/package.json` (written `MMmmpp.0.0`), then
