@@ -429,7 +429,7 @@ WRITTEN(link_decision, kodosi_link_decision(IN(0), IN(1), out, capacity))
 WRITTEN(canvas_link, kodosi_canvas_link(IN(0), IN(1), IN(2), IN(3), out, capacity))
 WRITTEN(canvas_step, kodosi_canvas_step(IN(0), IN(1), out, capacity))
 WRITTEN(canvas_question, kodosi_canvas_question(IN(0), IN(1), IN(2), out, capacity))
-WRITTEN(dosi_rows, kodosi_dosi_rows(IN(0), number != 0, out, capacity))
+WRITTEN(dosi_rows, kodosi_dosi_rows(IN(0), out, capacity))
 WRITTEN(draft_step, kodosi_draft_step(IN(0), IN(1), out, capacity))
 WRITTEN(joined_words, kodosi_joined_words(IN(0), IN(1), out, capacity))
 WRITTEN(prose, kodosi_prose(IN(0), IN(1), IN(2), out, capacity))
@@ -484,8 +484,8 @@ NATIVE(jbyteArray, canvasQuestion, jbyteArray key, jbyteArray address, jbyteArra
     return call_written(env, canvas_question, 0, ARRAYS(key, address, words));
 }
 
-NATIVE(jbyteArray, dosiRows, jbyteArray items, jboolean busy) {
-    return call_written(env, dosi_rows, busy, ARRAYS(items));
+NATIVE(jbyteArray, dosiRows, jbyteArray thread) {
+    return call_written(env, dosi_rows, 0, ARRAYS(thread));
 }
 
 NATIVE(jbyteArray, draftStep, jbyteArray draft, jbyteArray action) {

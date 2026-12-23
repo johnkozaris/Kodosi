@@ -1,6 +1,12 @@
 import Foundation
 import KodosiKit
 
+private struct Outline: Encodable {
+    /// The turn that runs.
+    let turn: String?
+    let items: [Entry]
+}
+
 /// The runtime needs only item metadata and the identity of a file this device can open.
 private struct Entry: Encodable {
     let turn: String
@@ -77,10 +83,10 @@ public struct DosiRowPlan: Decodable, Sendable {
         let entries = items.enumerated().map { index, item in
             Entry(item, store: store, name: &names[index])
         }
-        guard let input = try? JSONEncoder().encode(entries),
+        guard let input = try? JSONEncoder().encode(Outline(turn: store.status.turn, items: entries)),
               let output = input.withUnsafeBytes({ bytes in
                   runtimeAnswer(first: max(4096, input.count)) { out, capacity in
-                      kodosi_dosi_rows(bytes.bindMemory(to: UInt8.self).baseAddress, UInt(bytes.count), store.busy, out, capacity)
+                      kodosi_dosi_rows(bytes.bindMemory(to: UInt8.self).baseAddress, UInt(bytes.count), out, capacity)
                   }
               }),
               var rows = try? JSONDecoder().decode([Self].self, from: output)

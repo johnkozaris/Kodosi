@@ -144,7 +144,7 @@ Item {
                 id: face
                 DosiFace {
                     size: plane.width
-                    mood: Models.Dosi.mood
+                    mood: Models.Dosi.status.mood
                     still: true
                 }
             }

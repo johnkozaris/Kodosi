@@ -321,7 +321,7 @@
       "session.show": {"requestId":"string","sessionId":"string"},
       "session.suggestBranch": {"requestId":"string"},
       "session.unread": {"requestId":"string","sessionId":"string","unread":"boolean"},
-      "session.visible": {"onScreen":"boolean","requestId":"string","sessionIds":"[string]","watching":"boolean"},
+      "session.visible": {"dosi":"boolean","onScreen":"boolean","requestId":"string","sessionIds":"[string]","watching":"boolean"},
       "sharing.answer": {"allow":"boolean","approvalId":"string","requestId":"string"},
       "speech.feed": {"feed":"Feed","requestId":"string","stream":"string"},
       "speech.open": {"requestId":"string","revision":"u64","source":"Source","stream":"string"},
@@ -431,6 +431,7 @@
       "dosi.canvases": {"canvases":"[SessionEntry]"},
       "dosi.item": {"item":"DosiItem"},
       "dosi.snapshot": {"dosi":"DosiSnapshot"},
+      "dosi.status": {"dosi":"DosiStatus"},
       "friends.snapshot": {
         "blocked": "[BlockedEntry]",
         "friends": "[FriendEntry]",
@@ -489,7 +490,7 @@
   "everyCommand": {"accountEpoch":"u64","accountUserId":"string | null","computer?":"string | null"},
   "everyEvent": {"accountEpoch":"u64","accountUserId":"string | null"},
   "ffiAbiVersion": 19,
-  "protocolVersion": 164,
+  "protocolVersion": 165,
   "terminal": {"rawInputMaxBytes":1048576},
   "types": {
     "AccountDeletion": {"page?":"string | null"},
@@ -1083,9 +1084,9 @@
     "DosiItem": {"at":"i64","body":"DosiBody","computer?":"string | null","id":"string","turn":"string"},
     "DosiLive": {"items":"[DosiLiveItem]","turn":"string"},
     "DosiLiveItem": {"from?":"u32 | null","item":"DosiItem"},
+    "DosiMood": "'off' | 'resting' | 'asking' | 'stuck' | 'stopping' | 'thinking' | 'talking' | 'reading' | 'working'",
     "DosiPage": {"earlier":"boolean","items":"[DosiItem]"},
     "DosiQueued": {"attachments?":"[DosiAttachment]","id":"string","text":"string","voice?":"DosiVoice | null"},
-    "DosiRemote": {"computer":"string"},
     "DosiSnapshot": {
       "agents": "[DosiAgent]",
       "asks": "[DosiAsk]",
@@ -1099,14 +1100,22 @@
       "memoryEdited": "boolean",
       "memoryProblem?": "string | null",
       "queued": "[DosiQueued]",
-      "remote": "DosiRemote | null",
       "setup": "AgentChoice",
       "shared": "boolean",
-      "state": "DosiState",
-      "syncProblem?": "string | null",
-      "workingHere": "boolean"
+      "syncProblem?": "string | null"
     },
     "DosiState": "'idle' | 'working' | 'stopping' | 'connecting' | 'unavailable' | 'off'",
+    "DosiStatus": {
+      "line": "string",
+      "mood": "DosiMood",
+      "news": "boolean",
+      "pending": "boolean",
+      "questions": "u32",
+      "state": "DosiState",
+      "takesMessages": "boolean",
+      "turn?": "string | null",
+      "workingOn?": "string | null"
+    },
     "DosiTarget": {"canvas?":"CanvasTarget | null","kind":"DosiTargetKind","value":"string"},
     "DosiTargetKind": "'terminal' | 'terminals' | 'project' | 'projects' | 'agent' | 'file' | 'url' | 'query' | 'command' | 'tool'",
     "DosiTone": "'stopped' | 'failed' | 'signIn' | 'fresh' | 'unsent'",

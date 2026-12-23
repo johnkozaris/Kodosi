@@ -8,11 +8,12 @@ use uuid::Uuid;
 
 use super::{
     DosiAsk, DosiBody, DosiComputer, DosiConversation, DosiEntry, DosiItem, DosiLive, DosiLog,
-    DosiPage, DosiRecord, DosiRemote, DosiSnapshot, DosiState, DosiVoice,
+    DosiPage, DosiRecord, DosiSnapshot, DosiState, DosiVoice,
     conversation::{self, Ask, Asked, Conversation, Delivery},
     live,
     outbox::Failed,
     shared::Shared,
+    status::Work,
     store::{Book, Marks, Store},
 };
 use crate::{Error, Result, network};
@@ -351,6 +352,38 @@ impl Chat {
             .filter(|remote| remote.left().is_some())
     }
 
+    /// What Dosi works on at another computer.
+    pub(super) fn work_elsewhere(&self) -> Work<'_> {
+        self.remote().map_or_default(|remote| Work {
+            turn: Some(&remote.turn),
+            computer: Some(&remote.computer),
+            step: remote.unfinished.last(),
+        })
+    }
+
+    pub(super) fn state(&self) -> DosiState {
+        match self.remote() {
+            Some(remote) if remote.stopping() => DosiState::Stopping,
+            Some(_) => DosiState::Working,
+            None if !self.ready() => DosiState::Connecting,
+            None => DosiState::Idle,
+        }
+    }
+
+    /// The person waits for Dosi on the device where they spoke last.
+    pub(super) fn person_spoke(&mut self, here: bool) {
+        self.marks.wait(here);
+    }
+
+    pub(super) const fn awaited(&self) -> bool {
+        self.marks.awaited()
+    }
+
+    /// The person sees all that Dosi said.
+    pub(crate) fn person_looks(&mut self) {
+        self.marks.wait(false);
+    }
+
     #[cfg(feature = "phone")]
     pub(crate) fn works_on(&self, turn: &str) -> bool {
         self.remote().is_some_and(|remote| remote.turn == turn)
@@ -395,16 +428,8 @@ impl Chat {
     }
 
     pub(crate) fn snapshot(&self) -> DosiSnapshot {
-        let state = match self.remote() {
-            Some(remote) if remote.stopping() => DosiState::Stopping,
-            Some(_) => DosiState::Working,
-            None if !self.ready() => DosiState::Connecting,
-            None => DosiState::Idle,
-        };
         let (conversation, items, earlier) = self.conversation_snapshot();
         DosiSnapshot {
-            state,
-            working_here: false,
             setup: crate::agents::AgentChoice::default(),
             agents: Vec::new(),
             instructions_edited: false,
@@ -414,9 +439,6 @@ impl Chat {
             folder: String::new(),
             shared: self.shared.is_some(),
             sync_problem: self.sync_problem(),
-            remote: self.remote().map(|remote| DosiRemote {
-                computer: remote.computer.clone(),
-            }),
             conversation,
             items,
             earlier,

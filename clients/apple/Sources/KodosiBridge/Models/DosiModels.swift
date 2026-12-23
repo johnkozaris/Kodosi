@@ -1,12 +1,6 @@
 import Foundation
 
 public struct DosiSnapshot: Decodable, Equatable, Sendable {
-    public enum State: String, Decodable, Sendable {
-        case idle, working, stopping, connecting, unavailable, off
-    }
-
-    public var state: State
-    public var workingHere: Bool
     public var setup: AgentChoice
     public var agents: [DosiAgent]
     public var instructionsEdited: Bool
@@ -16,7 +10,6 @@ public struct DosiSnapshot: Decodable, Equatable, Sendable {
     public var folder: String
     public var shared: Bool
     public var syncProblem: String?
-    public var remote: DosiRemote?
     public var conversation: DosiConversation?
     public var items: [DosiItem]
     public var earlier: Bool
@@ -52,10 +45,6 @@ public struct DosiAgent: Decodable, Equatable, Sendable, Identifiable {
     public var id: String {
         agent
     }
-}
-
-public struct DosiRemote: Decodable, Equatable, Sendable {
-    public let computer: String
 }
 
 public struct DosiConversation: Decodable, Equatable, Sendable {

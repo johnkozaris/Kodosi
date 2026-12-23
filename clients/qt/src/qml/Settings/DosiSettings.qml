@@ -15,16 +15,8 @@ ColumnLayout {
     readonly property var setup: (choice.picks || []).find(entry => entry.agent === agent) || ({})
     readonly property var info: Models.Launcher.agents.find(entry => entry.agent === agent) || null
     readonly property var modelSet: info?.models ?? null
-    readonly property var efforts: effortsFor(setup.model)
+    readonly property var efforts: modelSet ? Models.Launcher.efforts(modelSet, setup.model || "") : []
     property bool saved: false
-
-    function effortsFor(id: var): var {
-        return modelSet ? Models.Launcher.efforts(modelSet, id || "") : []
-    }
-    function chooseModel(id: string): void {
-        const kept = effortsFor(id).includes(setup.effort)
-        choose({ model: id, effort: (kept || !modelSet) ? setup.effort || "" : "" })
-    }
 
     function choose(next: var): void {
         Models.Dosi.choose(Object.assign({ type: "pick", agent: agent, account: setup.account || "", model: setup.model || "", effort: setup.effort || "" }, next))
@@ -57,7 +49,7 @@ ColumnLayout {
 
         DosiFace {
             size: 52
-            mood: Models.DesktopState.dosiOn ? Models.Dosi.mood : "off"
+            mood: Models.Dosi.status.mood
         }
         ColumnLayout {
             Layout.fillWidth: true
@@ -74,7 +66,7 @@ ColumnLayout {
             }
         }
         SegmentedPill {
-            visible: Models.DesktopState.dosiOn && root.installed.length > 1
+            visible: Models.Dosi.on && root.installed.length > 1
             compact: true
             options: root.installed.map(entry => ({ value: entry, label: Models.Agents.label(entry) }))
             currentValue: root.agent
@@ -87,13 +79,13 @@ ColumnLayout {
         SwitchRow {
             title: qsTr("Use Dosi")
             subtitle: qsTr("On this computer")
-            on: Models.DesktopState.dosiOn
+            on: Models.Dosi.on
             onSwitched: wanted => Models.Dosi.use(wanted)
         }
     }
     ColumnLayout {
         Layout.fillWidth: true
-        visible: Models.DesktopState.dosiOn && root.agent.length > 0
+        visible: Models.Dosi.on && root.agent.length > 0
         spacing: 8
 
         ListGroup {
@@ -119,7 +111,7 @@ ColumnLayout {
                     values: [{ value: "", label: qsTr("The agent's choice") }].concat((root.modelSet ? root.modelSet.models : [])
                         .map(entry => ({ value: entry.id, label: entry.label })))
                     current: root.setup.model || ""
-                    onPicked: value => root.chooseModel(value)
+                    onPicked: value => root.choose({ model: value })
                 }
             }
             ListRow {
@@ -168,7 +160,7 @@ ColumnLayout {
     }
     ListGroup {
         Layout.fillWidth: true
-        visible: Models.DesktopState.dosiOn && root.agent.length === 0
+        visible: Models.Dosi.on && root.agent.length === 0
         footer: qsTr("Dosi runs on Claude Code, Codex, or Copilot CLI.")
 
         Repeater {
@@ -197,7 +189,7 @@ ColumnLayout {
         }
     }
     Repeater {
-        model: Models.DesktopState.dosiOn && root.agent.length === 0
+        model: Models.Dosi.on && root.agent.length === 0
             ? Models.Launcher.agents.filter(entry => entry.dosi === true && !!entry.task?.failure) : []
 
         PlainLabel {
@@ -227,7 +219,7 @@ ColumnLayout {
         Component.onCompleted: editing = file.dirty
 
         Layout.fillWidth: true
-        visible: Models.DesktopState.dosiOn
+        visible: Models.Dosi.on
         spacing: 8
 
         ListGroup {
@@ -336,7 +328,7 @@ ColumnLayout {
     FileEditor { file: Models.Dosi.memory }
     ListGroup {
         Layout.fillWidth: true
-        visible: Models.DesktopState.dosiOn
+        visible: Models.Dosi.on
 
         ListRow {
             title: qsTr("Dosi's folder")

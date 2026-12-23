@@ -269,6 +269,11 @@ A viewer resolves files on its own available canvases and passes only item metad
 grouping function. The result refers to the original items by position, so search, live text and
 file actions keep their identities. Date labels, menus and other presentation stay native.
 
+Beside the conversation the runtime tells how Dosi is, in one small value
+([status.rs](../runtime/src/dosi/status.rs)): the turn that runs, the face, the line beside it, the
+open questions, the mark for news and whether a message can go now. The apps only draw it. The mark
+shows on the device where the person spoke last, until they look at the conversation there.
+
 Dosi attachments travel on the selected computer's owner-only encrypted canvas channel. The
 computer keeps the file under the owner's attachment directory and acknowledges its content hash.
 Pictures lose their photo metadata, as in chat; other files keep their bytes. Only the name and

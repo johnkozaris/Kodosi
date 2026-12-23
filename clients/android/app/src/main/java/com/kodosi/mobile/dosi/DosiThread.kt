@@ -118,8 +118,7 @@ internal fun DosiThread(
             LinksOf(first?.computer) {
                 Column(Modifier.moving(this).matchMark(hit != null)) {
                     if (row.startsTurn && said == null && first != null) {
-                        val live = state.busy && first.turn == state.items.lastOrNull()?.turn
-                        TurnHead(if (live) state.mood() else DosiMood.RESTING, first.at)
+                        TurnHead(if (first.turn == state.status.turn) state.mood() else DosiMood.RESTING, first.at)
                     }
                     // A web page whose browser is gone opens as a link.
                     val open: (DosiItem) -> Unit = { item ->
@@ -182,7 +181,7 @@ internal fun DosiThread(
                 }
             }
         }
-        if (state.thinks) {
+        if (state.status.pending) {
             item(key = "thinking") {
                 WorkingLabel(stringResource(R.string.thinking), Modifier.moving(this))
             }

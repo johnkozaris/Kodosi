@@ -18,7 +18,7 @@ enum Kind {
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct Item {
+struct Item {
     turn: String,
     computer: Option<String>,
     kind: Kind,
@@ -35,6 +35,14 @@ pub struct Item {
     status: Option<Status>,
     action: Option<DosiAction>,
     target: Option<(Target, String)>,
+}
+
+/// The items of the conversation, and the turn among them that runs.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Thread {
+    turn: Option<String>,
+    items: Vec<Item>,
 }
 
 #[derive(Serialize, PartialEq, Eq)]
@@ -234,9 +242,8 @@ impl Conversation {
     }
 }
 
-pub fn plan(items: &[Item], busy: bool) -> Vec<Row> {
-    // Synced items from another computer can interrupt an active turn.
-    let live_turn = items.last().filter(|_| busy).map(|item| &item.turn);
+pub fn plan(thread: &Thread) -> Vec<Row> {
+    let items = &thread.items;
     let mut conversation = Conversation::default();
     let mut start = 0;
     while let Some(first) = items.get(start) {
@@ -250,7 +257,8 @@ pub fn plan(items: &[Item], busy: bool) -> Vec<Row> {
                 end += 1;
             }
         }
-        conversation.turn(start, &items[start..end], live_turn == Some(&first.turn));
+        let live = thread.turn.as_ref() == Some(&first.turn);
+        conversation.turn(start, &items[start..end], live);
         start = end;
     }
     for row in &mut conversation.rows {

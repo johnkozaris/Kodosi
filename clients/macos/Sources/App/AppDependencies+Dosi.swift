@@ -16,26 +16,8 @@ extension AppDependencies {
         }
     }
 
-    var dosiLine: String {
-        switch dosi.state {
-        case .unavailable: return String(localized: "Set up Dosi")
-        case .stopping: return String(localized: "Dosi is stopping")
-        case .working:
-            if let remote = dosi.snapshot?.remote {
-                return String(localized: "Dosi is working on \(remote.computer)")
-            }
-            return String(localized: "Dosi is working")
-        case .connecting: return String(localized: "Connecting")
-        case .idle, .off:
-            if !dosi.openQuestions.isEmpty {
-                return String(localized: "Dosi has a question")
-            }
-            return dosi.unseen ? String(localized: "Dosi answered") : String(localized: "Ask Dosi")
-        }
-    }
-
     func openDosi() {
-        if dosi.state == .unavailable {
+        if dosi.status.state == .unavailable {
             workbench.showDosiSettings()
         } else {
             workbench.askDosi()
@@ -43,15 +25,11 @@ extension AppDependencies {
     }
 
     func toggleDosi() {
-        if dosi.state == .unavailable {
+        if dosi.status.state == .unavailable {
             workbench.showDosiSettings()
         } else {
             workbench.toggleDosi()
         }
-    }
-
-    var canAskDosi: Bool {
-        workbench.dosiOn && dosi.canSend
     }
 
     /// Dosi listens to a call, not one of the sessions.
@@ -60,7 +38,7 @@ extension AppDependencies {
     }
 
     func dictateToDosi() {
-        guard canAskDosi, dosiDictation.available, !listener.busy, !talkingToWindow else { return }
+        guard dosi.status.takesMessages, dosiDictation.available, !listener.busy, !talkingToWindow else { return }
         workbench.openDosi()
         let names = ["Dosi"] + listedSessions.map(\.name) + projects.entries.map(\.name)
         dosiDictation.dictate(names: names) { [weak dosi] in dosi?.write($0) }
@@ -76,12 +54,17 @@ extension AppDependencies {
         }
     }
 
+    /// The conversation with Dosi is on the screen.
+    var showsDosi: Bool {
+        workbench.showsDosi && windowShown()
+    }
+
     var dosiCanvas: RuntimeSession? {
         dosi.canvas(on: workbench.dosiCanvasComputer ?? dosi.snapshot?.last?.device) ?? dosi.canvases.first
     }
 
     var showsDosiCanvas: Bool {
-        workbench.dosiOpen && workbench.dosiCanvasShown && !workbench.sidebarCollapsed && dosiCanvas != nil
+        workbench.showsDosi && workbench.dosiCanvasShown && dosiCanvas != nil
     }
 
     var dosiCanvasNews: Bool {
@@ -89,8 +72,7 @@ extension AppDependencies {
     }
 
     var viewedDosiCanvas: String? {
-        guard workbench.dosiOpen, !workbench.sidebarCollapsed, let shown = dosiCanvas, shown.kind == .remote, shown.canOpen,
-              windowShown() else { return nil }
+        guard showsDosi, let shown = dosiCanvas, shown.kind == .remote, shown.canOpen else { return nil }
         return shown.id
     }
 
@@ -103,7 +85,7 @@ extension AppDependencies {
     }
 
     func followDosiCanvas() {
-        guard windowShown(), workbench.dosiOpen, !workbench.sidebarCollapsed, let shown = dosiCanvas else { return }
+        guard showsDosi, let shown = dosiCanvas else { return }
         let opens = settings.opensCanvas && workbench.keyboard.writing == .dosi
         if canvas.follow(shown, open: workbench.dosiCanvasShown, opens: opens).revealed {
             workbench.showDosiCanvas()

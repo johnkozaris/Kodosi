@@ -10,7 +10,7 @@ KPopover {
     id: confirm
 
     readonly property string actionText: qsTr("New chat")
-    readonly property bool available: !Models.Dosi.empty && (Models.Dosi.busy || Models.Dosi.state === "idle")
+    readonly property bool available: !Models.Dosi.empty
 
     x: parent.width - width
     y: parent.height + 8

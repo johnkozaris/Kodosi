@@ -102,7 +102,7 @@ extension AppModel {
         switch target {
         case let .dosi(computer):
             guard computer.device == dosiComputer?.device, trustedDosiComputer(computer.device) != nil else { return changed }
-            guard dosiConnected, canChooseDosi(computer) else { return connecting }
+            guard dosi.status.takesMessages, canChooseDosi(computer) else { return connecting }
             if !dosi.openQuestions.isEmpty { return waiting }
             if files, !dosiTakesFiles(on: computer) {
                 return dosiAway(computer) ? .unavailable(String(localized: "\(computer.name) is offline")) : connecting

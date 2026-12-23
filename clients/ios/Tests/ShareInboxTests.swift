@@ -49,8 +49,11 @@ struct ShareInboxTests {
         try give(model, "devices.list", "first", 1, [
             "devices": [["deviceId": "mac", "label": "Mac", "certIssuedAtMs": 1, "recoveryKey": false]],
         ])
+        try give(model, "dosi.status", "first", 1, ["dosi": [
+            "state": "idle", "mood": "resting", "line": "", "pending": false, "questions": 0, "news": false, "takesMessages": true,
+        ]])
         try give(model, "dosi.snapshot", "first", 1, ["dosi": [
-            "state": "idle", "shared": true, "last": ["device": "mac", "name": "Mac"], "workingHere": false,
+            "shared": true, "last": ["device": "mac", "name": "Mac"],
             "setup": ["picks": []], "agents": [], "instructionsEdited": false, "memoryEdited": false,
             "folder": "", "items": [], "earlier": false, "queued": [], "asks": [],
         ]])

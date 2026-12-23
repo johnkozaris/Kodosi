@@ -31,14 +31,12 @@ struct DosiPanel: View {
         .animation(theme.motion.spring, value: deps.listener.busy)
         .animation(theme.motion.spring, value: deps.listener.audioIssue)
         .environment(deps.dosiPlace)
-        .onAppear { deps.dosi.see() }
-        .onChange(of: deps.dosi.items.last?.id) { _, _ in deps.dosi.see() }
         .onChange(of: deps.workbench.dosiAsked, initial: true) { _, asked in
             guard asked else { return }
             deps.workbench.dosiAsked = false
             focus.take()
         }
-        .keepsKeys(.dosi, words: deps.dosi.draft, focused: composing || inThread == true, enabled: deps.canAskDosi) {
+        .keepsKeys(.dosi, words: deps.dosi.draft, focused: composing || inThread == true, enabled: deps.dosi.status.takesMessages) {
             if !finding { focus.take() }
         }
     }
@@ -51,7 +49,7 @@ private extension FocusedValues {
 
 extension DosiStore {
     var touched: [DosiTarget] {
-        guard busy, let turn = items.last?.turn else { return [] }
+        guard let turn = status.turn else { return [] }
         var targets: [DosiTarget] = []
         for item in items.reversed() where item.turn == turn {
             guard case let .tool(tool) = item.body, let target = tool.target, [.terminal, .project].contains(target.kind),

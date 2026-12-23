@@ -10,7 +10,7 @@ Row {
 
     required property string sessionId
     required property real room
-    readonly property var question: Models.DesktopState.dosiOn ? Models.Dosi.terminalQuestions[sessionId] || null : null
+    readonly property var question: Models.Dosi.on ? Models.Dosi.terminalQuestions[sessionId] || null : null
     readonly property bool brief: !!question && question.multiple !== true && question.options.length <= 3
         && question.options.every(option => option.length <= 12)
     readonly property real optionsWidth: face.implicitWidth + spacing + options.implicitWidth

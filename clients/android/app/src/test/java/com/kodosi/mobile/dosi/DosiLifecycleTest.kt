@@ -29,7 +29,7 @@ class DosiLifecycleTest {
         val second = """{"id":"b","turn":"second","body":{"kind":"person","text":"Keep"}}"""
         val pending = """{"item":"a","computer":{"device":"mac","name":"Mac"},"cancellation":"Pending"}"""
         fun show(items: String, asks: String) {
-            val snapshot = """{"state":"idle","shared":true,"items":[$items],"asks":[$asks],"earlier":false}"""
+            val snapshot = """{"shared":true,"items":[$items],"asks":[$asks],"earlier":false}"""
             dosi.receive(event("dosi.snapshot", """"dosi":$snapshot"""))
         }
         show("$first,$second", pending)
@@ -57,7 +57,7 @@ class DosiLifecycleTest {
         )
         deliver("devices.hosts", """"deviceIds":["mac"]""")
         val problem = "Can't load this chat. Trying again…"
-        deliver("dosi.snapshot", """"dosi":{"state":"connecting","shared":true,"syncProblem":"$problem"}""")
+        deliver("dosi.snapshot", """"dosi":{"shared":true,"syncProblem":"$problem"}""")
         assertTrue(app.dosiTalk.wanted)
         assertEquals(problem, app.dosi.state.value.snapshot?.syncProblem)
         app.dosi.draft.words.edit { append("hi") }
@@ -66,7 +66,8 @@ class DosiLifecycleTest {
         assertFalse("dosi.send" in sent.types)
         assertNull(app.dosi.state.value.talkComputer(app.account.state.value))
 
-        deliver("dosi.snapshot", """"dosi":{"state":"idle","shared":true}""")
+        deliver("dosi.status", """"dosi":{"state":"idle","takesMessages":true}""")
+        deliver("dosi.snapshot", """"dosi":{"shared":true}""")
         assertNull(app.dosi.state.value.snapshot?.syncProblem)
         assertEquals("mac", app.dosi.state.value.talkComputer(app.account.state.value)?.device)
         repeat(2) { app.dosi.submit(app.account.state.value) }
@@ -103,9 +104,10 @@ class DosiLifecycleTest {
                 Device("recovery", "Key", recoveryKey = true)
             )
         )
-        val ready = DosiSnapshot(DosiSnapshot.State.IDLE, shared = true, last = mac)
+        val ready = DosiStatus(DosiStatus.State.IDLE, takesMessages = true)
+        val said = DosiSnapshot(shared = true, last = mac)
         for (selected in listOf(null, "mac")) {
-            val state = DosiState(snapshot = ready, device = selected)
+            val state = DosiState(ready, said, device = selected)
             assertEquals(mac, state.talkComputer(account))
             for (offline in listOf(account.copy(online = false), account.copy(onlineHosts = setOf("other")))) {
                 assertNull(state.talkComputer(offline))
@@ -124,15 +126,9 @@ class DosiLifecycleTest {
                     assertNull(state.computer(lost))
                 }
             }
-            for (phase in listOf(
-                DosiSnapshot.State.CONNECTING,
-                DosiSnapshot.State.OFF,
-                DosiSnapshot.State.UNAVAILABLE
-            )) {
-                val disconnected = state.copy(snapshot = ready.copy(state = phase))
-                assertNull(disconnected.talkComputer(account))
-                assertFalse(disconnected.mayContinueTalk(account, mac))
-            }
+            val disconnected = state.copy(status = DosiStatus(DosiStatus.State.CONNECTING))
+            assertNull(disconnected.talkComputer(account))
+            assertFalse(disconnected.mayContinueTalk(account, mac))
         }
     }
 }

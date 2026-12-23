@@ -128,6 +128,7 @@ struct Runtime {
     speech: speech::Speech,
     dosi: here::Dosi,
     dosi_watch: dosi::Watch,
+    dosi_told: dosi::Told,
 
     // How it rests and ends.
     pausing: Option<CancellationToken>,
@@ -239,6 +240,7 @@ impl Runtime {
             speech: speech::Speech::default(),
             dosi: parts.dosi,
             dosi_watch: dosi::Watch::default(),
+            dosi_told: dosi::Told::default(),
             pausing: None,
             ending: None,
         }

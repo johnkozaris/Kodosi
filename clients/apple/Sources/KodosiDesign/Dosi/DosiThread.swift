@@ -140,7 +140,7 @@ public struct DosiThread: View {
     public var body: some View {
         let items = place.dosi.items
         let welcome = items.isEmpty && place.dosi.snapshot != nil
-        let live = place.dosi.busy ? items.last?.turn : nil
+        let live = place.dosi.status.turn
         let rows = DosiRow.visible(in: place.dosi)
         let hits = finding && !query.isEmpty ? rows.flatMap { $0.matches(query, in: onScreen ? place.dosi : nil) } : []
         let hit = ChatFindSelection(hits, query: query, keeping: match)?.hit
@@ -218,18 +218,18 @@ public struct DosiThread: View {
                                     }
                                     .id(row.id).transition(Self.row)
                             }
-                            if thinking, place.dosi.pending {
+                            if thinking, place.dosi.status.pending {
                                 DosiTurnRow(turn: "", starts: starts, live: "") { DosiThinking() }
                                     .transition(.asymmetric(insertion: Self.row, removal: .opacity))
                             }
-                            if let remote = place.dosi.snapshot?.remote, place.dosi.state == .working {
-                                DosiAway(computer: remote.computer).padding(.top, 12).transition(AnyTransition.rise)
+                            if place.dosi.status.workingOn != nil {
+                                DosiAway(line: place.dosi.status.line).padding(.top, 12).transition(AnyTransition.rise)
                             }
                         }
                         .scrollTargetLayout()
                         .padding(.horizontal, 14).padding(.top, welcome ? 0 : 10).padding(.bottom, welcome ? 0 : 8)
                         .animation(theme.motion.spring, value: rows.last?.id)
-                        .animation(theme.motion.spring, value: place.dosi.pending)
+                        .animation(theme.motion.spring, value: place.dosi.status.pending)
                         Color.clear.frame(height: 1).id("latest")
                     }
                     .animation(theme.motion.fade, value: welcome)
@@ -255,8 +255,8 @@ public struct DosiThread: View {
                 }
                 .scrollIndicators(.automatic)
                 .scrollDismissesKeyboard(.interactively)
-                .task(id: place.dosi.pending) {
-                    guard place.dosi.pending else {
+                .task(id: place.dosi.status.pending) {
+                    guard place.dosi.status.pending else {
                         thinking = false
                         return
                     }

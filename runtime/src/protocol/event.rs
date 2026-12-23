@@ -179,6 +179,8 @@ pub enum EventBody {
     },
     #[serde(rename = "project.show")]
     ProjectShow { project_id: String },
+    #[serde(rename = "dosi.status")]
+    DosiStatus { dosi: crate::dosi::DosiStatus },
     #[serde(rename = "dosi.snapshot")]
     DosiSnapshot { dosi: crate::dosi::DosiSnapshot },
     #[serde(rename = "dosi.item")]

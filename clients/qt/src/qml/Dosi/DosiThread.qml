@@ -11,7 +11,7 @@ ThreadView {
     property bool listening: false
     property bool thinking: false
     readonly property var details: Models.Dosi.details
-    readonly property bool thinkingStarts: Models.Dosi.pending && (thread.count === 0 || thread.value(thread.count - 1)?.kind === "person")
+    readonly property bool thinkingStarts: Models.Dosi.status.pending && (thread.count === 0 || thread.value(thread.count - 1)?.kind === "person")
 
     signal composerRequested
 
@@ -41,7 +41,7 @@ ThreadView {
     }
 
     function think(): void {
-        if (!Models.Dosi.pending) {
+        if (!Models.Dosi.status.pending) {
             thinkingDelay.stop()
             thinking = false
         } else if (!thinking && !thinkingDelay.running) {
@@ -54,7 +54,7 @@ ThreadView {
     thread: Models.Dosi.thread
     hitsOf: rowHits
     reveal: revealHit
-    draftable: !Models.Dosi.asking && ["idle", "working"].includes(Models.Dosi.state)
+    draftable: Models.Dosi.status.questions === 0 && Models.Dosi.status.takesMessages
     draft: Models.Dosi.draft
     Accessible.name: qsTr("Conversation with Dosi")
     onDraftWritten: words => {
@@ -76,7 +76,7 @@ ThreadView {
     Timer {
         id: thinkingDelay
         interval: 600
-        onTriggered: root.thinking = Models.Dosi.pending
+        onTriggered: root.thinking = Models.Dosi.status.pending
     }
 
     list.topMargin: 10
@@ -112,7 +112,7 @@ ThreadView {
 
             width: parent.width
             height: visible ? gap + 18 : 0
-            visible: root.thinking && Models.Dosi.pending
+            visible: root.thinking && Models.Dosi.status.pending
             opacity: thinkingArrive.progress
             transform: Arrive { id: thinkingArrive; rise: 8 }
             onVisibleChanged: {
@@ -124,7 +124,7 @@ ThreadView {
                 y: parent.gap
                 visible: root.thinkingStarts
                 size: 20
-                mood: Models.Dosi.mood
+                mood: Models.Dosi.status.mood
                 still: true
             }
             WorkingLabel {
@@ -143,7 +143,7 @@ ThreadView {
                 x: 28
                 anchors.verticalCenter: parent.verticalCenter
                 spacing: 7
-                visible: (root.details.remote || "").length > 0 && Models.Dosi.state === "working"
+                visible: Models.Dosi.status.workingOn !== undefined
 
                 KIcon {
                     anchors.verticalCenter: parent.verticalCenter
@@ -153,7 +153,7 @@ ThreadView {
                 }
                 ShimmerText {
                     anchors.verticalCenter: parent.verticalCenter
-                    text: qsTr("Working on %1").arg(root.details.remote || "")
+                    text: Models.Dosi.status.line
                     color: KodosiTheme.inkFaint
                     font.pixelSize: KodosiTheme.fontCaption
                 }
@@ -180,7 +180,7 @@ ThreadView {
         DosiFace {
             anchors.horizontalCenter: parent.horizontalCenter
             size: 58
-            mood: Models.Dosi.mood === "resting" && root.listening ? "listening" : Models.Dosi.mood
+            mood: Models.Dosi.status.mood === "resting" && root.listening ? "listening" : Models.Dosi.status.mood
         }
         PlainLabel {
             anchors.horizontalCenter: parent.horizontalCenter
@@ -204,7 +204,7 @@ ThreadView {
                     anchors.horizontalCenter: parent.horizontalCenter
                     compact: true
                     text: modelData
-                    enabled: Models.Dosi.state !== "unavailable"
+                    enabled: Models.Dosi.status.takesMessages
                     opacity: askArrive.progress
                     transform: Arrive { id: askArrive; delay: 200 + ask.index * 60; rise: 6 }
                     onVisibleChanged: {

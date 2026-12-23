@@ -48,12 +48,8 @@ extension AppModel {
         !account.onlineHosts.contains(computer.device)
     }
 
-    var dosiConnected: Bool {
-        account.isReady && dosi.snapshot?.shared == true && dosi.canSend
-    }
-
     var dosiTalkComputer: DosiComputer? {
-        guard dosiConnected, account.online, let computer = dosiComputer, !dosiAway(computer) else { return nil }
+        guard dosi.status.takesMessages, account.online, let computer = dosiComputer, !dosiAway(computer) else { return nil }
         return computer
     }
 

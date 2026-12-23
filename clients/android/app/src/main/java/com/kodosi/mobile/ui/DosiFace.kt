@@ -28,7 +28,10 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import com.kodosi.mobile.R
+import kotlinx.serialization.Serializable
 
+/** What Dosi's face shows. An app itself says when Dosi listens, while the person writes or speaks. */
+@Serializable
 enum class DosiMood { RESTING, LISTENING, THINKING, TALKING, READING, WORKING, ASKING, STUCK, STOPPING, OFF }
 
 private class Pose(val x: Float, val y: Float, val left: Float, val right: Float, val tilt: Float, val shown: Float)

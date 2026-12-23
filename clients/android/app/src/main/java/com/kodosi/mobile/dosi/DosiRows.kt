@@ -127,11 +127,6 @@ data class DosiWorkPlan(
 @Serializable
 private data class Row(val kind: String, val items: List<Int>, val start: Int? = null, val work: DosiWorkPlan? = null)
 
-/** Dosi works, and nothing of what it says or does shows yet. */
-internal val DosiState.thinks: Boolean
-    get() = snapshot?.state == DosiSnapshot.State.WORKING && questions.isEmpty() &&
-        items.asReversed().takeWhile { it.turn == items.last().turn }.none { it.body.live }
-
 /** The row that has the keys of the last answer. */
 internal fun DosiState.keysAt(rows: List<DosiRow>): String? {
     val reply = items.lastOrNull { it.body is DosiBody.Text && !it.body.live }?.id
@@ -143,8 +138,9 @@ internal fun DosiState.keysAt(rows: List<DosiRow>): String? {
 fun DosiState.rows(): List<DosiRow> {
     if (items.isEmpty()) return emptyList()
     val targets = items.map { canvasShowing(it) }
-    val data = JsonArray(items.mapIndexed { index, item -> item.outline(targets[index]) }).toString()
-    val answer = NativeRuntime.dosiRows(data.encodeToByteArray(), busy) ?: return emptyList()
+    val outlines = JsonArray(items.mapIndexed { index, item -> item.outline(targets[index]) })
+    val thread = fields("turn" to status.turn, "items" to outlines).toString()
+    val answer = NativeRuntime.dosiRows(thread.encodeToByteArray()) ?: return emptyList()
     return RuntimeJson.decodeFromString<List<Row>>(answer.decodeToString()).mapNotNull { row ->
         val first = row.items.first()
         val members = row.items.map(items::get)

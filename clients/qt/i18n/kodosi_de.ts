@@ -2039,13 +2039,6 @@
     </message>
 </context>
 <context>
-    <name>DosiRow</name>
-    <message>
-        <source>Dosi has a question</source>
-        <translation>Dosi hat eine Frage</translation>
-    </message>
-</context>
-<context>
     <name>DosiSettings</name>
     <message>
         <source>Your personal assistant in Kodosi</source>
@@ -2200,10 +2193,6 @@
     <message>
         <source>thinking</source>
         <translation>denkt nach</translation>
-    </message>
-    <message>
-        <source>Working on %1</source>
-        <translation>Arbeitet an %1</translation>
     </message>
     <message>
         <source>Your personal assistant in Kodosi</source>
@@ -5712,34 +5701,6 @@
 </context>
 <context>
     <name>kodosi::DosiModel</name>
-    <message>
-        <source>Set up Dosi</source>
-        <translation>Dosi einrichten</translation>
-    </message>
-    <message>
-        <source>Dosi is stopping</source>
-        <translation>Dosi stoppt</translation>
-    </message>
-    <message>
-        <source>Dosi is working</source>
-        <translation>Dosi arbeitet</translation>
-    </message>
-    <message>
-        <source>Dosi is working on %1</source>
-        <translation>Dosi arbeitet an %1</translation>
-    </message>
-    <message>
-        <source>Dosi has a question</source>
-        <translation>Dosi hat eine Frage</translation>
-    </message>
-    <message>
-        <source>Dosi answered</source>
-        <translation>Dosi hat geantwortet</translation>
-    </message>
-    <message>
-        <source>Ask Dosi</source>
-        <translation>Dosi fragen</translation>
-    </message>
     <message>
         <source>on all your computers</source>
         <translation>auf all deinen Computern</translation>

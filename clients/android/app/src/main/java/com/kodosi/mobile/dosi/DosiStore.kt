@@ -27,59 +27,20 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 data class DosiState(
+    val status: DosiStatus = DosiStatus(),
     val snapshot: DosiSnapshot? = null,
     val items: List<DosiItem> = emptyList(),
     val earlier: Boolean = false,
-    val seenTurn: String? = null,
     val canvases: List<RuntimeSession> = emptyList(),
     val device: String? = null,
     val asked: String? = null
 ) {
-    val busy: Boolean get() = snapshot?.busy == true
-    val connected: Boolean
-        get() = snapshot?.shared == true && (snapshot.state == DosiSnapshot.State.IDLE || snapshot.busy)
-
     /** The questions that wait for an answer. */
     val questions: List<DosiItem> get() = items.filter { it.body is DosiBody.Question && it.body.answer == null }
-    val badge: Int get() {
-        val last = items.lastOrNull()
-        val news = !busy && last != null && last.turn != seenTurn && last.body !is DosiBody.Person
-        return questions.size.takeIf { it > 0 } ?: if (news) 1 else 0
-    }
+
+    fun mood(listening: Boolean = false): DosiMood =
+        if (listening && status.mood == DosiMood.RESTING) DosiMood.LISTENING else status.mood
 }
-
-fun DosiState.mood(listening: Boolean = false): DosiMood {
-    val last = items.lastOrNull()?.body
-    return when (snapshot?.state) {
-        null, DosiSnapshot.State.OFF -> DosiMood.OFF
-
-        DosiSnapshot.State.STOPPING -> DosiMood.STOPPING
-
-        DosiSnapshot.State.IDLE -> when {
-            questions.isNotEmpty() -> DosiMood.ASKING
-            last is DosiBody.Notice && last.tone != DosiBody.Tone.STOPPED -> DosiMood.STUCK
-            listening -> DosiMood.LISTENING
-            else -> DosiMood.RESTING
-        }
-
-        DosiSnapshot.State.WORKING -> when (last) {
-            is DosiBody.Text if last.live -> DosiMood.TALKING
-            is DosiBody.Question -> DosiMood.ASKING
-            is DosiBody.Tool if last.live -> if (last.action in READS) DosiMood.READING else DosiMood.WORKING
-            else -> DosiMood.THINKING
-        }
-
-        DosiSnapshot.State.CONNECTING, DosiSnapshot.State.UNAVAILABLE -> DosiMood.RESTING
-    }
-}
-
-private val READS = setOf(
-    DosiBody.Action.LOOK,
-    DosiBody.Action.READ,
-    DosiBody.Action.WAIT,
-    DosiBody.Action.SEARCH,
-    DosiBody.Action.FETCH
-)
 
 fun DosiState.computers(account: AccountState): List<DosiComputer> {
     val selected = account.otherDevice(device)
@@ -90,12 +51,12 @@ fun DosiState.computers(account: AccountState): List<DosiComputer> {
 }
 
 internal fun DosiState.talkComputer(account: AccountState): DosiComputer? {
-    if (!account.isReady || !account.online || !connected) return null
+    if (!account.isReady || !account.online || !status.takesMessages) return null
     return computer(account)?.takeIf { it.device in account.onlineHosts }
 }
 
 internal fun DosiState.mayContinueTalk(account: AccountState, computer: DosiComputer): Boolean =
-    account.isReady && connected && account.otherDevice(computer.device) != null
+    account.isReady && status.takesMessages && account.otherDevice(computer.device) != null
 
 fun DosiState.computer(account: AccountState): DosiComputer? {
     val computers = computers(account)
@@ -174,6 +135,11 @@ class DosiStore(private val commands: CommandSink, private val scope: CoroutineS
 
     fun receive(event: RuntimeEvent) {
         when (event.type) {
+            "dosi.status" -> {
+                val status = event.value<DosiStatus>("dosi")
+                state.update { it.copy(status = status) }
+            }
+
             "dosi.canvases" -> {
                 val canvases = event.value<List<RuntimeSession>>("canvases")
                 state.update { it.copy(canvases = canvases) }
@@ -188,18 +154,8 @@ class DosiStore(private val commands: CommandSink, private val scope: CoroutineS
                 val start = if (!replaced && next.earlier) previous.items.indexOfFirst { it.id == first } else -1
                 val items = if (start > 0) current().take(start) + next.items else next.items
                 if (replaced) writings.clear()
-                show(
-                    previous.copy(
-                        snapshot = next,
-                        items = items,
-                        earlier = if (start >= 0) previous.earlier else next.earlier,
-                        seenTurn = if (previous.snapshot == null && !next.busy) {
-                            next.items.lastOrNull()?.turn
-                        } else {
-                            previous.seenTurn
-                        }
-                    )
-                )
+                val earlier = if (start >= 0) previous.earlier else next.earlier
+                show(previous.copy(snapshot = next, items = items, earlier = earlier))
             }
 
             "dosi.item" -> {
@@ -213,11 +169,9 @@ class DosiStore(private val commands: CommandSink, private val scope: CoroutineS
         }
     }
 
-    fun see() = state.update { it.copy(seenTurn = it.items.lastOrNull()?.turn) }
-
     internal fun canSubmit(account: AccountState, hasFiles: Boolean = draft.attachments.items.isNotEmpty()): Boolean {
         val current = state.value
-        if (!account.isReady || !account.online || !current.connected || current.computer(account) == null) return false
+        if (!current.status.takesMessages || current.computer(account) == null) return false
         if (!hasFiles) return true
         val canvas = current.canvas(account) ?: return false
         return canvas.isConnected && canvas.hostDeviceId in account.onlineHosts

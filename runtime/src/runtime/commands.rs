@@ -52,6 +52,7 @@ impl Runtime {
             }
             Command::Visible {
                 session_ids,
+                dosi,
                 watching,
                 on_screen,
                 ..
@@ -61,6 +62,7 @@ impl Runtime {
                     super::attention::Shown {
                         lifetime: client.lifetime.clone(),
                         ids: session_ids.iter().cloned().collect(),
+                        dosi: *dosi,
                         watching: *watching,
                         on_screen: *on_screen,
                     },
@@ -183,7 +185,7 @@ impl Runtime {
                 self.network.retry_now();
                 self.views.retry_all_now();
                 self.dosi.retry_now();
-                self.emit(self.dosi_snapshot());
+                self.dosi_chat_mut().show_again();
                 self.result(command);
             }
             Command::Lifecycle {

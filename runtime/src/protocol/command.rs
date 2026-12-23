@@ -346,6 +346,8 @@ pub enum Command {
         request_id: String,
         #[check(at_most(256), id)]
         session_ids: Vec<String>,
+        /// Whether the conversation with Dosi shows too.
+        dosi: bool,
         watching: bool,
         on_screen: bool,
     },

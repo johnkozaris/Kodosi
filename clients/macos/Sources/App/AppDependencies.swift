@@ -67,7 +67,7 @@ final class AppDependencies: AppCore {
             self?.workbench.showDosiCanvas(on: session.hostDeviceId)
         },
         send: { [weak self] in self?.sendToDosi($0) },
-        canSend: { [weak self] in self?.canAskDosi == true },
+        canSend: { [weak self] in self?.dosi.status.takesMessages == true },
         openSettings: { [weak self] in self?.workbench.showDosiSettings() },
     )
     @ObservationIgnored private var outdatedHostRestarted = false
@@ -120,7 +120,7 @@ final class AppDependencies: AppCore {
         let listener = CallListener(commands: commands, folder: storageBootstrap.root.appending(path: "listen-models"), defaults: defaults)
         self.listener = listener
         updater = AppUpdater(driver: updateDriver) {
-            presence.quietForRestart && !listener.busy && !listener.recordingOnHost && !dosi.workingHere
+            presence.quietForRestart && !listener.busy && !listener.recordingOnHost && !dosi.status.worksHere
                 && NSApp?.modalWindow == nil && NSApp?.windows.contains(where: { $0.attachedSheet != nil }) != true
         }
         super.init(commands: commands, runtime: runtime, sessions: sessions, dosi: dosi, browser: "system")
@@ -379,10 +379,6 @@ final class AppDependencies: AppCore {
         case .people, .settings:
             return DosiContext()
         }
-    }
-
-    override func reachesDosi(on _: DosiComputer?, withFiles _: Bool) -> Bool {
-        canAskDosi
     }
 
     override func start(_ session: SessionStart) async throws -> String? {

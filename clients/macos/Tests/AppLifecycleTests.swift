@@ -286,25 +286,6 @@ private func `a late remote open cannot take the stage back from a newer choice`
     #expect(sent.allSatisfy { $0["accountUserId"] == "owner" })
 }
 
-@Test func `a Mac keeps the draft for Dosi until it is in sync`() throws {
-    let app = try testApp(prefix: "DosiDraft")
-    defer { app.shutdown() }
-    app.commands.transport = { _ in 0 }
-    func show(_ state: JSONValue) throws {
-        try app.receive(runtimeEvent("dosi.snapshot", fields: ["dosi": [
-            "state": state, "workingHere": false, "setup": ["picks": []], "agents": [], "instructionsEdited": false,
-            "memoryEdited": false, "folder": "/tmp/dosi", "shared": true, "items": [], "earlier": false, "queued": [], "asks": [],
-        ]]))
-    }
-    try app.receive(runtimeEvent("account.state", fields: ["step": "ready", "done": .uint(3), "deviceId": "this"]))
-    try show("idle")
-    app.dosi.draft = "hi"
-    try show("connecting")
-    #expect(!app.canAskDosi)
-    try show("working")
-    #expect(app.canAskDosi && app.dosi.draft == "hi")
-}
-
 @Test func `quitting asks first whenever it would stop work on this Mac`() {
     func asks(stopsHost: Bool, sessions: Int = 0, dosi: Bool = false, recording: Bool = false) -> Bool {
         AppDelegate.quitWarning(

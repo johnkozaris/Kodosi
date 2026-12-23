@@ -158,6 +158,17 @@ impl Conversation {
             .map(|entry| &entry.item)
     }
 
+    /// The newest item that the person sees.
+    pub(super) fn last(&self) -> Option<&DosiItem> {
+        self.shown().next_back().map(|entry| &entry.item)
+    }
+
+    pub(super) fn open_questions(&self) -> usize {
+        let open =
+            |entry: &&Entry| matches!(entry.item.body, DosiBody::Question { answer: None, .. });
+        self.entries.iter().filter(open).count()
+    }
+
     /// The requests that no computer opened yet.
     pub(super) fn asks(&self) -> impl Iterator<Item = (&DosiItem, &Ask)> {
         self.entries

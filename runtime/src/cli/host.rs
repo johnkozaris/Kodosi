@@ -34,7 +34,7 @@ impl IdleWatch {
                     .iter()
                     .any(|session| session.kind == SessionKind::Local);
             }
-            EventBody::DosiSnapshot { dosi } => self.dosi_working = dosi.working_here,
+            EventBody::DosiStatus { dosi } => self.dosi_working = dosi.works_here(),
             _ => {}
         }
     }

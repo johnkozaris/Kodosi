@@ -38,7 +38,7 @@ struct SidebarView: View {
     private var shouldEndDictation: Bool {
         let phase = deps.dosiDictation.phase
         guard phase != .off else { return false }
-        return !deps.workbench.dosiOpen || deps.workbench.sidebarCollapsed || !onScreen || deps.notesFront
+        return !deps.workbench.showsDosi || !onScreen || deps.notesFront
             || scenePhase == .background || (scenePhase == .inactive && phase == .listening)
     }
 
@@ -159,7 +159,7 @@ struct SidebarView: View {
             }
             .scrollIndicators(.never)
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(FoldFrames.space)) } action: { frames.views[.row] = $0 }
-            if deps.workbench.dosiOn {
+            if deps.dosi.status.on {
                 SidebarDosiRow().padding(.horizontal, 8).padding(.top, 6)
             }
             footer

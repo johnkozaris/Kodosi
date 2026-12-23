@@ -231,7 +231,7 @@ open class AppCore {
 
     /// A message for Dosi can go out now.
     open func reachesDosi(on _: DosiComputer?, withFiles _: Bool) -> Bool {
-        dosi.canSend
+        dosi.status.takesMessages
     }
 
     public final func receive(_ event: RuntimeEvent) throws {

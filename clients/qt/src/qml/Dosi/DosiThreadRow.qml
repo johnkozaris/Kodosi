@@ -101,7 +101,7 @@ ChatEntry {
             DosiFace {
                 visible: root.row.starts === true
                 size: 20
-                mood: root.row.turn === Models.Dosi.liveTurn ? Models.Dosi.mood : "resting"
+                mood: root.row.turn === Models.Dosi.status.turn ? Models.Dosi.status.mood : "resting"
                 still: true
             }
             Loader {

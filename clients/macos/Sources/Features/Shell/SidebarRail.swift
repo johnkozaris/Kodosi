@@ -68,7 +68,7 @@ struct SidebarRail: View {
             }
             .scrollIndicators(.never)
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(FoldFrames.space)) } action: { frames?.views[.rail] = $0 }
-            if deps.workbench.dosiOn {
+            if deps.dosi.status.on {
                 RailDosiIsland()
             }
             VStack(spacing: 6) {

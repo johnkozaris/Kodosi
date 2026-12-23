@@ -190,7 +190,7 @@ final class AppModel: AppCore {
     }
 
     override func reachesDosi(on computer: DosiComputer?, withFiles: Bool) -> Bool {
-        guard let computer, !lock.locked, dosiConnected, trustedDosiComputer(computer.device) != nil else { return false }
+        guard let computer, !lock.locked, dosi.status.takesMessages, trustedDosiComputer(computer.device) != nil else { return false }
         return !withFiles || dosiTakesFiles(on: computer)
     }
 
@@ -241,7 +241,7 @@ final class AppModel: AppCore {
         switch event.type {
         case "devices.list", "devices.hosts":
             checkDosiTalkAccess()
-        case "dosi.snapshot" where !dosiConnected:
+        case "dosi.status" where !dosi.status.takesMessages:
             dosiTalk.end()
         case let type where type.hasPrefix("talk."):
             try dosiTalk.receive(event)

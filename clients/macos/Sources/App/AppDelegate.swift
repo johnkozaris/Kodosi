@@ -191,7 +191,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
                stopsHost: stopsHost,
                restartStops: stops,
                localSessions: local,
-               dosiWorkingHere: dependencies.dosi.workingHere,
+               dosiWorkingHere: dependencies.dosi.status.worksHere,
                recording: listening,
            )
         {
@@ -330,7 +330,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             String(localized: "Your sessions keep running, and Kodosi stays in the menu bar."),
             String(localized: "If Kodosi quits, your sessions stop, and start again when it opens."),
         ]
-        if let note = Self.workQuitNote(stopsHost: stopsHost, workingHere: dependencies.dosi.workingHere, recording: listening) {
+        if let note = Self.workQuitNote(stopsHost: stopsHost, workingHere: dependencies.dosi.status.worksHere, recording: listening) {
             lines.append(note)
         }
         lines.append(String(localized: "You can change it later in Settings."))

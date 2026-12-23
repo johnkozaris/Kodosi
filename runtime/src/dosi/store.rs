@@ -24,6 +24,9 @@ pub(super) struct Marks {
     settled: Done,
     withdrawn: VecDeque<String>,
     answered: Done,
+    /// The person spoke last on this device, and did not see yet what Dosi made of it.
+    #[serde(default)]
+    awaited: bool,
     #[serde(skip)]
     unsaved: bool,
 }
@@ -123,6 +126,14 @@ impl Marks {
 
     pub(super) fn answer(&mut self, item: &str) {
         self.unsaved |= self.answered.add(item);
+    }
+
+    pub(super) const fn awaited(&self) -> bool {
+        self.awaited
+    }
+
+    pub(super) fn wait(&mut self, awaited: bool) {
+        self.unsaved |= std::mem::replace(&mut self.awaited, awaited) != awaited;
     }
 
     /// Whether they changed since the last time that this was asked.

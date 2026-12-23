@@ -5,7 +5,7 @@ use uuid::Uuid;
 use super::{MAX_JOBS, Runtime, asking::Question};
 use crate::{
     Command, Error, EventBody, Result,
-    dosi::{DosiComputer, DosiContext, DosiLive},
+    dosi::{DosiComputer, DosiContext, DosiLive, DosiStatus},
     network,
     protocol::{Reply, SessionEntry, SessionKind},
 };
@@ -41,8 +41,13 @@ pub(super) struct Watch {
     turn: Option<String>,
     version: Option<u64>,
     question: Question,
-    /// What the apps last heard of the canvases of Dosi.
-    pub(super) canvases_told: Option<Vec<SessionEntry>>,
+}
+
+/// What the apps last heard of Dosi.
+#[derive(Default)]
+pub(super) struct Told {
+    status: Option<DosiStatus>,
+    canvases: Option<Vec<SessionEntry>>,
 }
 
 impl Runtime {
@@ -64,8 +69,8 @@ impl Runtime {
 
     pub(super) fn tell_dosi_canvases(&mut self) {
         let canvases = self.dosi_canvases();
-        if self.dosi_watch.canvases_told.as_ref() != Some(&canvases) {
-            self.dosi_watch.canvases_told = Some(canvases.clone());
+        if self.dosi_told.canvases.as_ref() != Some(&canvases) {
+            self.dosi_told.canvases = Some(canvases.clone());
             self.emit(EventBody::DosiCanvases { canvases });
         }
     }
@@ -239,10 +244,29 @@ impl Runtime {
         EventBody::DosiSnapshot { dosi }
     }
 
+    /// Tells the apps how Dosi is. What the person has before them is no news.
+    fn tell_dosi_status(&mut self, changed: bool) {
+        let told = self.dosi_told.status.as_ref();
+        let news = told.is_some_and(|told| told.news);
+        if !changed && !(news && self.looks_at_dosi()) {
+            return;
+        }
+        let mut status = self.dosi.status();
+        if status.news && self.looks_at_dosi() {
+            self.dosi_chat_mut().person_looks();
+            status = self.dosi.status();
+        }
+        if self.dosi_told.status.as_ref() != Some(&status) {
+            self.dosi_told.status = Some(status.clone());
+            self.emit(EventBody::DosiStatus { dosi: status });
+        }
+    }
+
     /// Lets Dosi go on, and does what follows from it: tells the apps, writes to the log, reads it.
     pub(super) fn tend_dosi(&mut self) {
         self.dosi_goes_on();
         let out = self.dosi_chat_mut().take();
+        self.tell_dosi_status(out.snapshot || !out.items.is_empty());
         for item in &out.items {
             let item = item.clone().shown();
             self.emit(EventBody::DosiItem { item });

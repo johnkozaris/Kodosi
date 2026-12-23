@@ -22,11 +22,11 @@ struct DosiComposer: View {
     }
 
     private var canSend: Bool {
-        deps.dosi.complete && deps.canAskDosi
+        deps.dosi.complete && deps.dosi.status.takesMessages
     }
 
     private var stops: Bool {
-        deps.dosi.busy && deps.dosiDictation.phase == .off && !typed
+        deps.dosi.status.busy && deps.dosiDictation.phase == .off && !typed
     }
 
     var body: some View {
@@ -42,7 +42,7 @@ struct DosiComposer: View {
                         if watching { deps.workbench.showDosiCanvas(on: session.hostDeviceId) }
                     }
             }
-            DosiConnectionNote(dosi, account: deps.account, connecting: dosi.state == .connecting ? String(localized: "Connecting") : nil)
+            DosiConnectionNote(dosi, account: deps.account)
             DraftAttachmentError(dosi.attachments)
             if !dosi.attachments.isEmpty {
                 ChatDraftFiles(dosi.attachments, identifier: "dosi").disabled(dosi.sending)
@@ -70,10 +70,10 @@ struct DosiComposer: View {
                 .padding(.horizontal, 5)
             }
             HStack(alignment: .bottom, spacing: 4) {
-                LookingDosiFace(mood: dosi.mood(listening: focused), follows: !dosi.busy && !focused)
+                LookingDosiFace(mood: dosi.mood(listening: focused), follows: !dosi.status.busy && !focused)
                     .fold(FoldPart.face)
                     .frame(width: 30, height: 30)
-                DosiInput(String(localized: "Ask Dosi"), text: draft, focus: focus, enabled: deps.canAskDosi, submit: send) {
+                DosiInput(String(localized: "Ask Dosi"), text: draft, focus: focus, enabled: deps.dosi.status.takesMessages, submit: send) {
                     if talk.phase == .off {
                         deps.workbench.closeDosi()
                     } else {
@@ -82,9 +82,9 @@ struct DosiComposer: View {
                     return true
                 }
                 .arrive(delay: talk.phase == .off ? 0.12 : 0, rise: 0)
-                ChatAttachKey(dosi.attachments, enabled: deps.canAskDosi && !dosi.sending, identifier: "dosi.attach")
+                ChatAttachKey(dosi.attachments, enabled: deps.dosi.status.takesMessages && !dosi.sending, identifier: "dosi.attach")
                     .id(ObjectIdentifier(dosi.attachments))
-                if deps.canAskDosi || deps.callForDosi {
+                if deps.dosi.status.takesMessages || deps.callForDosi {
                     MeetingKey(face: .square(30))
                 }
                 if let session = deps.dosiCanvas, session.kind == .local, session.hasPrivateDesktop, !deps.canvas.watchingWindow(session) {
@@ -92,7 +92,7 @@ struct DosiComposer: View {
                 }
                 action
             }
-            .takesFiles(dosi.attachments, enabled: deps.canAskDosi && !dosi.sending)
+            .takesFiles(dosi.attachments, enabled: deps.dosi.status.takesMessages && !dosi.sending)
             .padding(5)
             .background {
                 RaisedBackground(shape: shape, fill: theme.colors.lifted, elevation: focused ? .lifted : .resting)
@@ -139,7 +139,7 @@ struct DosiComposer: View {
                     .tip(deps.settings.shortcuts.keys(for: .stopDosi).first.map { Text("Stop (\($0.label))") } ?? Text("Stop"))
                     .accessibilityIdentifier("dosi.stop")
                     .transition(AnyTransition.pop)
-            } else if typed || !deps.dosiDictation.available || !deps.canAskDosi {
+            } else if typed || !deps.dosiDictation.available || !deps.dosi.status.takesMessages {
                 SendKey(enabled: canSend, working: deps.dosi.sending, action: send)
                     .tip("Send").accessibilityLabel(Text("Send")).accessibilityIdentifier("dosi.send")
                     .transition(AnyTransition.pop)
@@ -166,7 +166,7 @@ private struct DictationKey: View {
             .tip("Stop dictation")
             .accessibilityIdentifier("dosi.dictate.stop")
             .transition(AnyTransition.pop)
-        } else if talk.available, deps.canAskDosi, !deps.talkingToWindow {
+        } else if talk.available, deps.dosi.status.takesMessages, !deps.talkingToWindow {
             IconButton(title: "Dictate message", symbol: .mic, identifier: "dosi.dictate", size: 30, action: deps.dictateToDosi)
                 .accessibilityAddTraits(.startsMediaSession)
                 .disabled(deps.listener.busy)
@@ -179,7 +179,7 @@ struct DosiVoiceKeys: View {
     @Environment(AppDependencies.self) private var deps
 
     var body: some View {
-        if deps.canAskDosi || deps.callForDosi {
+        if deps.dosi.status.takesMessages || deps.callForDosi {
             HStack(spacing: 2) {
                 MeetingKey()
                 DictationKey { deps.workbench.askDosi() }

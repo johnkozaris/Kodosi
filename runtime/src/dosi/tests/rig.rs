@@ -211,7 +211,7 @@ impl Rig {
             _root: root,
         };
         let tab = AgentChoiceChange::Tab { agent: Some(agent) };
-        rig.engine.configure(&tab).unwrap();
+        rig.engine.configure(tab).unwrap();
         rig
     }
 
@@ -388,7 +388,7 @@ impl Rig {
     }
 
     pub(super) fn state(&self) -> DosiState {
-        self.engine.snapshot().state
+        self.engine.status().state
     }
 
     pub(super) fn queued(&self) -> usize {

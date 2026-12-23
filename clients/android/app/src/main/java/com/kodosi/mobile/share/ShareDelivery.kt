@@ -45,7 +45,7 @@ internal suspend fun deliverShare(model: AppModel, context: Context, share: Inco
             throw RuntimeFailure(model.words.accountChanged)
         }
         val offline = context.getString(R.string.not_connected)
-        if (!model.inFront || model.lock.locked.value || !account.online) throw RuntimeFailure(offline)
+        if (!model.inFront || model.lock.locked.value) throw RuntimeFailure(offline)
         when (action) {
             is ShareAction.Dosi -> {
                 val current = model.dosi.state.value
@@ -63,6 +63,7 @@ internal suspend fun deliverShare(model: AppModel, context: Context, share: Inco
             is ShareAction.Session -> {
                 val chosen = action.session
                 val session = model.sessions.session(chosen.id)
+                if (!account.online) throw RuntimeFailure(offline)
                 if (session == null || !session.readyForShare() || model.sessions.watching != chosen.id ||
                     session.incarnationId != chosen.incarnationId || session.program != chosen.program ||
                     session.shownFace != chosen.shownFace || session.hostDeviceId != chosen.hostDeviceId ||

@@ -73,7 +73,7 @@ extension AppDependencies {
         if let target {
             guard session(target.sessionId).flatMap(MeetingTarget.init) == target else { return }
         } else {
-            guard canAskDosi else { return }
+            guard dosi.status.takesMessages else { return }
             workbench.openDosi()
         }
         dosiDictation.end()

@@ -135,7 +135,7 @@ ApplicationWindow {
             face: session.canSwitchFace === true,
             findInChat: front.length > 0 || window.findsInDosi(),
             newProject: window.accountReady,
-            dosi: desktop.dosiOn,
+            dosi: Models.Dosi.on,
             stopDosi: Models.Dosi.busy && desktop.dosiOpen && desktop.sidebarOpen,
             notes: notes.offered
         };
@@ -173,7 +173,7 @@ ApplicationWindow {
             goTo: () => (commandPalette.made() as CommandPalette).open(),
             newProject: () => window.openNewProject(),
             sidebar: () => desktop.sidebarOpen = !desktop.sidebarOpen,
-            dosi: () => Models.Dosi.state === "unavailable" ? desktop.showSettings(Models.DesktopState.Dosi) : desktop.toggleDosi(),
+            dosi: () => Models.Dosi.status.state === "unavailable" ? desktop.showSettings(Models.DesktopState.Dosi) : desktop.toggleDosi(),
             stopDosi: () => Models.Dosi.stop(),
             notes: () => notes.open(),
             machines: () => (machinesSheet.made() as MachinesSheet).openAt(""),

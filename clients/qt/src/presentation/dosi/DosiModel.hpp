@@ -25,17 +25,14 @@ class SessionCatalogModel;
 /// The conversation with Dosi, and what Dosi does with the sessions and the projects of the person.
 class DosiModel final : public QObject {
     Q_OBJECT
-    Q_PROPERTY(QString state READ state NOTIFY changed FINAL)
-    Q_PROPERTY(bool busy READ busy NOTIFY changed FINAL)
-    Q_PROPERTY(bool workingHere READ workingHere NOTIFY changed FINAL)
-    Q_PROPERTY(QString mood READ mood NOTIFY changed FINAL)
-    Q_PROPERTY(QString line READ line NOTIFY changed FINAL)
-    Q_PROPERTY(bool unseen READ unseen NOTIFY changed FINAL)
-    Q_PROPERTY(bool asking READ asking NOTIFY changed FINAL)
+    /// How Dosi is, as the runtime tells it: `state`, `turn`, `workingOn`, `mood`, `line`, `pending`,
+    /// `questions`, `news` and `takesMessages`.
+    Q_PROPERTY(QVariantMap status MEMBER m_status NOTIFY statusChanged FINAL)
+    Q_PROPERTY(bool on READ on NOTIFY statusChanged FINAL)
+    Q_PROPERTY(bool busy READ busy NOTIFY statusChanged FINAL)
+    Q_PROPERTY(bool worksHere READ worksHere NOTIFY statusChanged FINAL)
     Q_PROPERTY(QVariantList touched READ touched NOTIFY changed FINAL)
     Q_PROPERTY(bool empty READ empty NOTIFY changed FINAL)
-    Q_PROPERTY(QString liveTurn READ liveTurn NOTIFY changed FINAL)
-    Q_PROPERTY(bool pending READ pending NOTIFY changed FINAL)
     Q_PROPERTY(kodosi::ChatTranscript* thread READ thread CONSTANT FINAL)
     Q_PROPERTY(QVariantMap terminalQuestions MEMBER m_terminalQuestions NOTIFY changed FINAL)
     /// What Dosi last did in each session.
@@ -52,17 +49,11 @@ public:
     DosiModel(CommandSink& commands, SessionCatalogModel& sessions, CanvasModel& canvas, DesktopStateModel& desktop,
         ProjectsModel& projects, SessionActionsModel& actions);
 
-    [[nodiscard]] QString state() const;
+    [[nodiscard]] bool on() const;
     [[nodiscard]] bool busy() const;
-    [[nodiscard]] bool workingHere() const;
-    [[nodiscard]] QString mood() const;
-    [[nodiscard]] QString line() const;
-    [[nodiscard]] bool unseen() const;
-    [[nodiscard]] bool asking() const;
+    [[nodiscard]] bool worksHere() const;
     [[nodiscard]] QVariantList touched() const;
     [[nodiscard]] bool empty() const { return m_items.isEmpty(); }
-    [[nodiscard]] QString liveTurn() const;
-    [[nodiscard]] bool pending() const;
     [[nodiscard]] ChatTranscript* thread() { return &m_thread; }
     Q_INVOKABLE [[nodiscard]] kodosi::KeyedListModel* prose(const QString& id) const { return m_thread.prose(id); }
     [[nodiscard]] QVariantMap details() const;
@@ -93,6 +84,7 @@ public:
 
 signals:
     void changed();
+    void statusChanged();
     void touchesChanged();
     void draftChanged();
     void canvasChanged();
@@ -111,6 +103,7 @@ private:
     DesktopStateModel& m_desktop;
     ProjectsModel& m_projects;
     SessionActionsModel& m_actions;
+    QVariantMap m_status;
     QJsonObject m_snapshot;
     QList<QJsonObject> m_items;
     ChatTranscript m_thread;
@@ -119,21 +112,18 @@ private:
     QSet<QString> m_touched;
     DosiFile m_instructions;
     DosiFile m_memory;
-    QString m_seenTurn;
     UnsentWords m_unsent;
     DraftAttachments m_attachments;
-    bool m_primed = false;
     bool m_earlier = false;
 
     /// The one session or project that a step names by its ID, the end of its ID, or its name.
     [[nodiscard]] Named named(const QString& kind, const QString& reference) const;
+    void setStatus(const QVariantMap& status);
     void receive(const QJsonObject& snapshot);
     void upsert(const QJsonObject& item);
     void touch(const QJsonObject& item);
     void prepend(const QJsonObject& page);
     [[nodiscard]] QJsonObject context() const;
-    [[nodiscard]] bool shown() const;
-    void refreshSeen();
 
     void rebuild(bool alwaysNotify = true);
     [[nodiscard]] bool grow(const QJsonObject& item);

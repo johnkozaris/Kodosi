@@ -36,6 +36,13 @@ QString conversationOf(const QJsonObject& snapshot)
     return snapshot["conversation"_L1]["id"_L1].toString();
 }
 
+/// Before the runtime says how Dosi is.
+QVariantMap unknownStatus()
+{
+    return { { u"state"_s, u"connecting"_s }, { u"mood"_s, u"resting"_s }, { u"line"_s, QString {} }, { u"pending"_s, false },
+        { u"questions"_s, 0 }, { u"news"_s, false }, { u"takesMessages"_s, false } };
+}
+
 /// Whether the next state of an item only adds words to the known one.
 bool grows(QJsonObject known, QJsonObject next)
 {
@@ -63,15 +70,15 @@ DosiModel::DosiModel(CommandSink& commands, SessionCatalogModel& sessions, Canva
     , m_actions(actions)
     , m_instructions(commands, u"instructions"_s)
     , m_memory(commands, u"memory"_s)
+    , m_status(unknownStatus())
     , m_unsent(commands)
 {
     connect(&m_unsent, &UnsentWords::changed, this, &DosiModel::draftChanged);
+    commands.hear("dosi.status"_L1, this, [this](const QJsonObject& event) { setStatus(event["dosi"_L1].toObject().toVariantMap()); });
     commands.hear("dosi.snapshot"_L1, this, [this](const QJsonObject& event) { receive(event["dosi"_L1].toObject()); });
     commands.hear("dosi.item"_L1, this, [this](const QJsonObject& event) { upsert(event["item"_L1].toObject()); });
     connect(&sessions, &SessionCatalogModel::dosiCanvasesChanged, this, &DosiModel::canvasChanged);
     connect(&desktop, &DesktopStateModel::dosiCanvasChanged, this, &DosiModel::canvasChanged);
-    connect(&desktop, &DesktopStateModel::dosiOpenChanged, this, &DosiModel::refreshSeen);
-    connect(&desktop, &DesktopStateModel::sidebarOpenChanged, this, &DosiModel::refreshSeen);
     // The rows name sessions, projects and files on Dosi's canvas.
     const auto refresh = [this] {
         if (!m_items.isEmpty())
@@ -86,79 +93,39 @@ DosiModel::DosiModel(CommandSink& commands, SessionCatalogModel& sessions, Canva
     });
 }
 
-QString DosiModel::state() const
+bool DosiModel::on() const
 {
-    return m_snapshot["state"_L1].toString(u"unavailable"_s);
+    return m_status.value(u"state"_s) != u"off"_s;
 }
 
 bool DosiModel::busy() const
 {
-    const auto value = state();
-    return value == "working"_L1 || value == "stopping"_L1;
+    const auto state = m_status.value(u"state"_s);
+    return state == u"working"_s || state == u"stopping"_s;
 }
 
-bool DosiModel::workingHere() const
+bool DosiModel::worksHere() const
 {
-    return m_snapshot["workingHere"_L1].toBool();
+    return busy() && !m_status.contains(u"workingOn"_s);
 }
 
-QString DosiModel::mood() const
+void DosiModel::setStatus(const QVariantMap& status)
 {
-    const auto value = state();
-    if (value == "unavailable"_L1 || value == "off"_L1)
-        return u"off"_s;
-    if (value == "stopping"_L1)
-        return value;
-    const auto last = m_items.isEmpty() ? QJsonObject {} : body(m_items.last());
-    const auto kind = text(last, "kind");
-    if (value != "working"_L1) {
-        if (value == "idle"_L1 && asking())
-            return u"asking"_s;
-        return value == "idle"_L1 && kind == "notice"_L1 && text(last, "tone") != "stopped"_L1 ? u"stuck"_s : u"resting"_s;
-    }
-    if (kind == "text"_L1 && last["live"_L1].toBool())
-        return u"talking"_s;
-    if (kind == "question"_L1)
-        return u"asking"_s;
-    if (kind == "tool"_L1 && text(last, "status") == "running"_L1) {
-        static const QStringList reads { u"look"_s, u"read"_s, u"wait"_s, u"search"_s, u"fetch"_s };
-        return reads.contains(text(last, "action")) ? u"reading"_s : u"working"_s;
-    }
-    return u"thinking"_s;
-}
-
-QString DosiModel::line() const
-{
-    const auto value = state();
-    if (value == "unavailable"_L1)
-        return tr("Set up Dosi");
-    if (value == "stopping"_L1)
-        return tr("Dosi is stopping");
-    if (value == "working"_L1) {
-        const auto computer = m_snapshot["remote"_L1]["computer"_L1].toString();
-        return computer.isEmpty() ? tr("Dosi is working") : tr("Dosi is working on %1").arg(computer);
-    }
-    if (asking())
-        return tr("Dosi has a question");
-    return unseen() ? tr("Dosi answered") : tr("Ask Dosi");
-}
-
-bool DosiModel::unseen() const
-{
-    return !busy() && !m_items.isEmpty() && turnOf(m_items.last()) != m_seenTurn && kindOf(m_items.last()) != "person"_L1;
-}
-
-bool DosiModel::asking() const
-{
-    return std::ranges::any_of(m_items, openQuestion, body);
+    const auto turn = m_status.value(u"turn"_s);
+    m_status = status;
+    if (!on())
+        m_desktop.setDosiOpen(false);
+    emit statusChanged();
+    if (m_status.value(u"turn"_s) != turn)
+        rebuild();
 }
 
 QVariantList DosiModel::touched() const
 {
     QVariantList result;
-    if (!busy() || m_items.isEmpty())
+    const auto turn = m_status.value(u"turn"_s).toString();
+    if (turn.isEmpty())
         return result;
-    const auto turn = turnOf(m_items.last());
     QStringList keys;
     for (const auto& item : m_items | std::views::reverse) {
         if (result.size() == 3)
@@ -178,22 +145,6 @@ QVariantList DosiModel::touched() const
     return result;
 }
 
-QString DosiModel::liveTurn() const
-{
-    return busy() && !m_items.isEmpty() ? turnOf(m_items.last()) : QString {};
-}
-
-bool DosiModel::pending() const
-{
-    if (state() != "working"_L1 || !m_snapshot["remote"_L1].toObject().isEmpty())
-        return false;
-    return std::ranges::none_of(m_items, [turn = liveTurn()](const QJsonObject& item) {
-        const auto content = body(item);
-        return turnOf(item) == turn
-            && (content["live"_L1].toBool() || openQuestion(content) || text(content, "status") == "running"_L1);
-    });
-}
-
 QVariantMap DosiModel::details() const
 {
     QStringList agents;
@@ -208,7 +159,7 @@ QVariantMap DosiModel::details() const
     const auto since = started.isDouble()
         ? tr("Started %1, %2").arg(QLocale().toString(QDateTime::fromMSecsSinceEpoch(started.toInteger()), QLocale::ShortFormat), place)
         : place;
-    return { { u"remote"_s, m_snapshot["remote"_L1]["computer"_L1].toString() }, { u"earlier"_s, m_earlier },
+    return { { u"earlier"_s, m_earlier },
         { u"loadingEarlier"_s, m_commands.asks(this, "dosi.history"_L1) },
         { u"queued"_s, m_snapshot["queued"_L1].toArray().toVariantList() }, { u"shared"_s, shared },
         { u"syncProblem"_s, text(m_snapshot, "syncProblem") }, { u"folder"_s, text(m_snapshot, "folder") },
@@ -284,7 +235,7 @@ void DosiModel::send(const QString& words)
 {
     const bool own = words.isEmpty();
     const auto said = (own ? draft() : words).trimmed();
-    if (state() == "unavailable"_L1 || (said.isEmpty() && (!own || m_attachments.empty())))
+    if (!m_status.value(u"takesMessages"_s).toBool() || (said.isEmpty() && (!own || m_attachments.empty())))
         return;
     QJsonObject message { { u"text"_s, said } };
     if (const auto where = context(); !where.isEmpty())
@@ -324,7 +275,6 @@ void DosiModel::unqueue(const QString& id)
 
 void DosiModel::use(bool on)
 {
-    m_desktop.setDosiOn(on);
     m_commands.perform("dosi.use"_L1, { { u"on"_s, on } });
 }
 
@@ -429,7 +379,6 @@ void DosiModel::receive(const QJsonObject& snapshot)
     m_instructions.setProblem(text(snapshot, "instructionsProblem"));
     if (moved)
         emit canvasChanged();
-    m_desktop.setDosiOn(state() != "off"_L1);
     const auto items = itemsOf(snapshot);
     const bool earlier = snapshot["earlier"_L1].toBool();
     // The earlier items that the person already loaded stay above the ones of the snapshot.
@@ -439,11 +388,6 @@ void DosiModel::receive(const QJsonObject& snapshot)
         m_earlier = earlier;
     } else {
         m_items = m_items.first(start - m_items.begin()) + items;
-    }
-    if (!m_primed && !conversation.isEmpty()) {
-        m_primed = true;
-        if (!busy() && !m_items.isEmpty())
-            m_seenTurn = turnOf(m_items.last());
     }
     rebuild();
 }
@@ -489,21 +433,11 @@ void DosiModel::touch(const QJsonObject& item)
     emit touchesChanged();
 }
 
-bool DosiModel::shown() const
-{
-    return m_desktop.dosiOpen() && m_desktop.sidebarOpen();
-}
-
-void DosiModel::refreshSeen()
-{
-    if (shown() && !m_items.isEmpty() && std::exchange(m_seenTurn, turnOf(m_items.last())) != m_seenTurn)
-        emit changed();
-}
-
 void DosiModel::reset()
 {
     m_attachments.clear();
     m_unsent.forget();
+    m_status = unknownStatus();
     m_snapshot = {};
     m_items.clear();
     showRows({});
@@ -512,10 +446,9 @@ void DosiModel::reset()
     m_touched.clear();
     m_instructions.reset();
     m_memory.reset();
-    m_seenTurn.clear();
-    m_primed = false;
     m_earlier = false;
     emit draftChanged();
+    emit statusChanged();
     emit changed();
     emit touchesChanged();
 }

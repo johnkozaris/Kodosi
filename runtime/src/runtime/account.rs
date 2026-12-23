@@ -29,6 +29,7 @@ impl Runtime {
         self.forget_views();
         self.details.watches.clear();
         self.dosi_watch = dosi::Watch::default();
+        self.dosi_told = dosi::Told::default();
         self.speech = speech::Speech::default();
         self.wakes.forget_account();
         self.remotes = Remotes::default();

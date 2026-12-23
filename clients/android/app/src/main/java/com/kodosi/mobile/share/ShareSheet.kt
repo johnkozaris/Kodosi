@@ -166,7 +166,7 @@ internal fun ShareSheet(model: AppModel, share: IncomingShare, visible: String?,
                 }
                 item {
                     when {
-                        !account.online || (hasFiles && target.device !in account.onlineHosts) -> Note(R.string.offline)
+                        hasFiles && (!account.online || target.device !in account.onlineHosts) -> Note(R.string.offline)
 
                         dosi.questions.isNotEmpty() -> Note(R.string.share_answer_first)
 

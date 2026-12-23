@@ -165,12 +165,12 @@ struct DosiNoticeView: View {
 
 struct DosiAway: View {
     @Environment(\.theme) private var theme
-    let computer: String
+    let line: String
 
     var body: some View {
         HStack(spacing: 7) {
             Image(icon: .machines).font(mac: 10, ios: .caption2, weight: .medium)
-            Text("Working on \(computer)", bundle: .module)
+            Text(verbatim: line)
         }
         .appTextStyle(.caption).foregroundStyle(theme.colors.inkFaint)
         .padding(.leading, 28)

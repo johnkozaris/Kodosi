@@ -29,7 +29,7 @@ struct AppShell: View {
                         destination.frame(maxWidth: .infinity, maxHeight: .infinity)
                             .environment(\.terminalInteractionEnabled, terminalsInteractive)
                             .environment(\.takesKeys, workbench.keyboard.writing == nil)
-                        if deps.listener.target != nil || !workbench.dosiOpen || workbench.sidebarCollapsed,
+                        if deps.listener.target != nil || !workbench.showsDosi,
                            deps.listener.busy || deps.listener.audioIssue != nil
                         {
                             MeetingStatus().padding(.vertical, 8)
@@ -235,6 +235,7 @@ private struct VisibleReporter: View {
             .onChange(of: deps.shownSessionIds, initial: true) { _, _ in
                 Task { @MainActor in deps.reportVisible() }
             }
+            .onChange(of: deps.showsDosi) { _, _ in deps.reportVisible() }
             .onChange(of: deps.frontSessionId) { _, _ in deps.followCanvas() }
             .onChange(of: deps.viewedDosiCanvas, initial: true) { _, _ in deps.viewDosiCanvas() }
             .onChange(of: deps.dosi.canvases) { _, _ in deps.followDosiCanvas() }

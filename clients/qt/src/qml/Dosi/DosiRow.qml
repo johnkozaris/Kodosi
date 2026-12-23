@@ -23,8 +23,8 @@ Item {
         give: 0.98
         underlined: true
         Accessible.name: "Dosi"
-        Accessible.description: Models.Dosi.line
-        onClicked: Models.Dosi.state === "unavailable" ? Models.DesktopState.showSettings(Models.DesktopState.Dosi) : Models.DesktopState.openDosi()
+        Accessible.description: Models.Dosi.status.line
+        onClicked: Models.Dosi.status.state === "unavailable" ? Models.DesktopState.showSettings(Models.DesktopState.Dosi) : Models.DesktopState.openDosi()
 
         background: Rectangle {
             radius: KodosiTheme.radiusMd
@@ -63,8 +63,8 @@ Item {
 
                 RollingText {
                     Layout.fillWidth: true
-                    text: Models.Dosi.line
-                    color: face.asking || face.unseen || head.hovered ? KodosiTheme.ink : KodosiTheme.inkMuted
+                    text: Models.Dosi.status.line
+                    color: face.questions > 0 || face.news || head.hovered ? KodosiTheme.ink : KodosiTheme.inkMuted
                     font.family: "monospace"
                     font.pixelSize: KodosiTheme.fontFootnote
                     elide: Text.ElideRight
@@ -110,11 +110,11 @@ Item {
                     }
                 }
                 StatusSign {
-                    visible: face.asking
-                    session: ({ sign: "question", signLabel: qsTr("Dosi has a question") })
+                    visible: face.questions > 0
+                    session: ({ sign: "question", signLabel: Models.Dosi.status.line })
                 }
                 NewDot {
-                    visible: !face.asking && face.unseen
+                    visible: face.news
                 }
             }
         }

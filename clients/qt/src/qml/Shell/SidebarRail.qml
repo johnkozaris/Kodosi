@@ -200,7 +200,7 @@ Item {
         }
         DosiIsland {
             Layout.alignment: Qt.AlignHCenter
-            visible: Models.DesktopState.dosiOn
+            visible: Models.Dosi.on
         }
         Column {
             Layout.alignment: Qt.AlignHCenter

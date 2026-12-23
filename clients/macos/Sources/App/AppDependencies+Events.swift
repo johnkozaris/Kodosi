@@ -6,6 +6,7 @@ import KodosiTerminalSessions
 
 struct VisibleReport: Equatable {
     var sessionIds: [String]
+    var dosi: Bool
     var watching: Bool
     var onScreen: Bool
 }
@@ -51,14 +52,10 @@ extension AppDependencies {
             updater.quiet = quiet && stops == 0 && !hostForeground
         case "dosi.item":
             try touch(by: event.value("item"))
-        case "dosi.snapshot":
-            if conversation != dosi.snapshot?.conversation?.id {
-                dosiDictation.end(keepingWords: false)
-            } else if !canAskDosi {
-                dosiDictation.end()
-            }
-            workbench.dosiOn = dosi.state != .off
-            if dosi.state == .off, listener.busy, listener.target == nil { listener.drop() }
+        case "dosi.snapshot" where conversation != dosi.snapshot?.conversation?.id:
+            dosiDictation.end(keepingWords: false)
+        case "dosi.status":
+            followDosi()
         case let type where type.hasPrefix("devices."):
             leaveWhatNeedsAccount()
         case let type where type.hasPrefix("meeting."):
@@ -66,6 +63,15 @@ extension AppDependencies {
         default:
             break
         }
+    }
+
+    private func followDosi() {
+        if !dosi.status.takesMessages {
+            dosiDictation.end()
+        }
+        guard !dosi.status.on else { return }
+        workbench.closeDosi()
+        if listener.busy, listener.target == nil { listener.drop() }
     }
 
     func leaveWhatNeedsAccount() {
@@ -158,12 +164,12 @@ extension AppDependencies {
     }
 
     func reportVisible() {
-        let report = VisibleReport(sessionIds: shownSessionIds, watching: inFront, onScreen: windowShown())
+        let report = VisibleReport(sessionIds: shownSessionIds, dosi: showsDosi, watching: inFront, onScreen: windowShown())
         guard accountKnown, report != reportedVisible, commands.transport != nil else { return }
         reportedVisible = report
         commands.perform("session.visible", [
-            "sessionIds": .strings(report.sessionIds), "watching": .bool(report.watching),
-            "onScreen": .bool(report.onScreen),
+            "sessionIds": .strings(report.sessionIds), "dosi": .bool(report.dosi),
+            "watching": .bool(report.watching), "onScreen": .bool(report.onScreen),
         ])
     }
 

@@ -19,6 +19,13 @@ final class SessionVisits {
 
     var watchingSessionId: String? { watching?.id }
 
+    /// The person has the conversation with Dosi before them.
+    var showsDosi = false {
+        didSet {
+            if showsDosi != oldValue { reportVisible() }
+        }
+    }
+
     @ObservationIgnored let sessions: SessionStore
     @ObservationIgnored private var left: (id: String, closing: Task<Void, Never>)?
     @ObservationIgnored private var shown: [String: Set<UUID>] = [:]
@@ -52,7 +59,7 @@ final class SessionVisits {
     func reportVisible() {
         let visible = watchingSessionId.map { [JSONValue.string($0)] } ?? []
         sessions.commands.perform("session.visible", [
-            "sessionIds": .array(visible), "watching": .bool(watchingSessionId != nil), "onScreen": true,
+            "sessionIds": .array(visible), "dosi": .bool(showsDosi), "watching": .bool(showsDosi || !visible.isEmpty), "onScreen": true,
         ])
     }
 

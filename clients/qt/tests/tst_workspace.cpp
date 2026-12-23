@@ -28,6 +28,10 @@ struct Fixture {
     Fixture() { commands.signIn(ana); }
 
     void sayDosi(const QJsonObject& state) { commands.say(u"dosi.snapshot"_s, { { u"dosi"_s, state } }); }
+    void dosiTakesMessages()
+    {
+        commands.say(u"dosi.status"_s, { { u"dosi"_s, QJsonObject { { u"state"_s, u"idle"_s }, { u"takesMessages"_s, true } } } });
+    }
     void sayItem(const QString& id, const QString& computer, const QJsonObject& body)
     {
         commands.say(u"dosi.item"_s, { { u"item"_s, QJsonObject { { u"id"_s, id }, { u"turn"_s, u"turn"_s }, { u"at"_s, 1000 },
@@ -119,10 +123,11 @@ private slots:
         QFile file(f.dir.filePath(u"plan.txt"_s));
         QVERIFY(file.open(QIODevice::WriteOnly) && file.write("plan") == 4);
         file.close();
-        f.sayDosi({ { u"state"_s, u"idle"_s }, { u"conversation"_s, QJsonObject { { u"id"_s, u"one"_s } } } });
+        f.dosiTakesMessages();
+        f.sayDosi({ { u"conversation"_s, QJsonObject { { u"id"_s, u"one"_s } } } });
         dosi.attachments()->addFiles({ QUrl::fromLocalFile(file.fileName()) });
         dosi.setDraft(u"Compare this"_s);
-        f.sayDosi({ { u"state"_s, u"idle"_s }, { u"conversation"_s, QJsonObject { { u"id"_s, u"two"_s } } } });
+        f.sayDosi({ { u"conversation"_s, QJsonObject { { u"id"_s, u"two"_s } } } });
         dosi.send();
         dosi.send();
         QCOMPARE(f.commands.count(u"dosi.send"_s), 1);
@@ -140,7 +145,7 @@ private slots:
     void aPictureOfADraftGoesOnlyWithThatDraft()
     {
         Fixture f;
-        f.sayDosi({ { u"state"_s, u"idle"_s } });
+        f.dosiTakesMessages();
         auto& dosi = f.workspace.dosi();
         QImage line(64, 16, QImage::Format_RGB32);
         line.fill(Qt::blue);

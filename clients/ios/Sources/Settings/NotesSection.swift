@@ -50,8 +50,8 @@ struct NotesHostView: View {
             notes: model.notes,
             targets: NotesTarget.list(
                 model.sessions.entries,
-                dosiLine: model.dosiConnected ? model.dosiComputer?.name : nil,
-                dosiWorking: model.dosi.state == .working,
+                dosiLine: model.dosi.status.takesMessages ? model.dosiComputer?.name : nil,
+                dosiWorking: model.dosi.status.state == .working,
                 startedChat: startedChat,
             ),
             onSend: send,
@@ -79,7 +79,7 @@ struct NotesHostView: View {
     private func send(to targetId: String, text: String, immediate: Bool, picture: ChatDraftPicture?) async -> Bool {
         guard model.account.isReady, model.notes.raised else { return false }
         if targetId == NotesTarget.dosi {
-            guard model.dosiConnected, let computer = model.dosiComputer else { return false }
+            guard model.dosi.status.takesMessages, let computer = model.dosiComputer else { return false }
             if immediate {
                 return await sends { try await model.dosi.send(text, context: DosiContext(), to: computer) }
             }

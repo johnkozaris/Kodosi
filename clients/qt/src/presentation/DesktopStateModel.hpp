@@ -36,7 +36,6 @@ class DesktopStateModel final : public QObject {
     Q_PROPERTY(bool dosiCanvasShown READ dosiCanvasShown WRITE setDosiCanvasShown NOTIFY dosiCanvasChanged FINAL)
     Q_PROPERTY(QString dosiCanvasComputer READ dosiCanvasComputer WRITE setDosiCanvasComputer NOTIFY dosiCanvasChanged FINAL)
     Q_PROPERTY(bool dosiTakesKeys READ dosiTakesKeys MEMBER m_dosiTakesKeys NOTIFY dosiTakesKeysChanged FINAL)
-    Q_PROPERTY(bool dosiOn MEMBER m_dosiOn WRITE setDosiOn NOTIFY dosiOnChanged FINAL)
     Q_PROPERTY(QString selectedSessionId READ selectedSessionId NOTIFY selectedSessionIdChanged FINAL)
     Q_PROPERTY(QStringList stagedSessionIds READ stagedSessionIds NOTIFY stagedSessionIdsChanged FINAL)
     Q_PROPERTY(StageLayoutMode stageLayoutMode READ stageLayoutMode NOTIFY stageChanged FINAL)
@@ -78,13 +77,14 @@ public:
     void setGroupUnreads(bool value);
 
     [[nodiscard]] bool dosiOpen() const { return m_dosiOpen; }
+    /// The sidebar shows the conversation with Dosi in place of the sessions.
+    [[nodiscard]] bool showsDosi() const { return m_dosiOpen && m_sidebarOpen; }
     void setDosiOpen(bool value);
     [[nodiscard]] bool dosiCanvasShown() const { return m_dosiCanvasShown; }
     void setDosiCanvasShown(bool value);
     [[nodiscard]] QString dosiCanvasComputer() const { return m_dosiCanvasComputer; }
     void setDosiCanvasComputer(const QString& value);
     [[nodiscard]] bool dosiTakesKeys() const { return m_dosiTakesKeys; }
-    void setDosiOn(bool value);
     Q_INVOKABLE void openDosi();
     Q_INVOKABLE void toggleDosi();
 
@@ -143,7 +143,6 @@ signals:
     void dosiOpenChanged();
     void dosiCanvasChanged();
     void dosiTakesKeysChanged();
-    void dosiOnChanged();
     void sidebarWidthChanged();
     void stageChanged();
     void selectedSessionIdChanged();
@@ -205,7 +204,6 @@ private:
     bool m_groupUnreads = false;
     qreal m_listWidth = 252;
     qreal m_dosiWidth = 420;
-    bool m_dosiOn = true;
     bool m_dosiOpen = false;
     bool m_dosiTakesKeys = false;
     bool m_dosiCanvasShown = false;

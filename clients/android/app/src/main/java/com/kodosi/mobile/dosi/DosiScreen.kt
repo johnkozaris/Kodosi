@@ -119,8 +119,11 @@ fun DosiScreen(
     var visible by remember { mutableStateOf(false) }
     LifecycleResumeEffect(Unit) {
         visible = true
-        model.dosi.see()
         onPauseOrDispose { visible = false }
+    }
+    DisposableEffect(visible) {
+        model.sessions.showsDosi = visible
+        onDispose { model.sessions.showsDosi = false }
     }
     val talking = talk.phase != DosiTalk.Phase.OFF
     val canTalk = talk.available && state.talkComputer(account) != null
@@ -150,8 +153,8 @@ fun DosiScreen(
         onDispose { screen.keepScreenOn = false }
     }
     val sizing = snappy<IntSize>()
-    val rows = remember(state.items, state.canvases, state.busy) { state.rows() }
-    val end = rows.size + if (state.thinks) 2 else 1
+    val rows = remember(state.items, state.canvases, state.status.turn) { state.rows() }
+    val end = rows.size + if (state.status.pending) 2 else 1
     val following = rememberEndFollowing(scroll, end)
     var finding by rememberSaveable { mutableStateOf(false) }
     val before = if (state.earlier) 1 else 0
@@ -166,18 +169,15 @@ fun DosiScreen(
             }
             composer.requestFocus()
         }
-    }.takeIf { !talking && !draft.sending && computer != null && state.connected }
-    LaunchedEffect(state.items.lastOrNull()?.id, state.busy, visible) {
-        if (visible) model.dosi.see()
-    }
+    }.takeIf { !talking && !draft.sending && computer != null && state.status.takesMessages }
     Column(Modifier.fillMaxSize().imePadding()) {
         if (!compactIme()) {
             PageHeader(stringResource(R.string.dosi), back, actions = {
                 if (shown?.canvas?.isEmpty == false) {
                     CanvasKey(model.canvas, shown.id) { canvas(shown, null) }
                 }
-                ActionIcon(AppSymbol.COMPOSE, R.string.new_chat, { renewing = true }, enabled = state.connected)
                 if (rows.isNotEmpty()) {
+                    ActionIcon(AppSymbol.COMPOSE, R.string.new_chat, { renewing = true })
                     MenuKey(AppSymbol.MENU, R.string.more) {
                         Item(stringResource(R.string.chat_find)) { finding = true }
                     }
@@ -227,14 +227,13 @@ fun DosiScreen(
                 color = KodosiTheme.colors.inkMuted
             )
 
-            state.snapshot?.state == DosiSnapshot.State.CONNECTING ->
-                ProgressCaption(stringResource(R.string.connecting), connection)
+            state.status.state == DosiStatus.State.CONNECTING -> ProgressCaption(state.status.line, connection)
         }
         Unfolding(attachments.refusal ?: draft.failure) { ErrorNote(it, Modifier.padding(horizontal = 12.dp)) }
         TalkNoteLine(talk.note, startTalk) { talk.note = null }
         TalkNotificationNote(model, talking)
-        if (composing && !talking && !finding && !draft.sending && computer != null && state.connected &&
-            state.questions.isEmpty()
+        if (composing && !talking && !finding && !draft.sending && computer != null && state.status.takesMessages &&
+            state.status.questions == 0
         ) {
             DosiMentions(model, draft.words)
         }
@@ -253,7 +252,7 @@ fun DosiScreen(
                     draft.sending,
                     focusRequester = composer,
                     placeholder = stringResource(R.string.ask_dosi),
-                    stop = (model.dosi::stop).takeIf { state.busy },
+                    stop = (model.dosi::stop).takeIf { state.status.busy },
                     interaction = typing,
                     leading = {
                         Box(Modifier.size(44.dp), Alignment.Center) {

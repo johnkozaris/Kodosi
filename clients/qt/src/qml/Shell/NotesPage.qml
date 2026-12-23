@@ -13,9 +13,9 @@ EditorWebView {
     signal newSessionRequested
     readonly property var targets: {
         const list = [];
-        if (Models.Dosi.state !== "unavailable" && Models.Dosi.state !== "off")
-            list.push({ id: "dosi", name: "Dosi", subtitle: Models.Dosi.line, kind: "dosi",
-                state: Models.Dosi.state === "working" ? "working" : "idle" });
+        if (Models.Dosi.status.takesMessages)
+            list.push({ id: "dosi", name: "Dosi", subtitle: Models.Dosi.status.line, kind: "dosi",
+                state: Models.Dosi.status.state === "working" ? "working" : "idle" });
         for (const session of Models.Sessions.listedSessions) {
             const id = root.target(session);
             if (id.length === 0)

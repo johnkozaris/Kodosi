@@ -47,12 +47,13 @@ Workspace::Workspace(CommandSink& commands, SessionCatalogModel& sessions, Canva
 
     connect(&sessions, &SessionCatalogModel::visibleChanged, this, &Workspace::reportVisible);
     connect(&desktop, &DesktopStateModel::watchingChanged, this, &Workspace::reportVisible);
-    connect(&desktop, &DesktopStateModel::onScreenChanged, this, &Workspace::reportVisible);
 
     connect(&m_dosi, &DosiModel::canvasChanged, this, &Workspace::viewDosiCanvas);
     for (const auto signal : { &DesktopStateModel::dosiOpenChanged, &DesktopStateModel::sidebarOpenChanged,
-             &DesktopStateModel::onScreenChanged })
+             &DesktopStateModel::onScreenChanged }) {
+        connect(&desktop, signal, this, &Workspace::reportVisible);
         connect(&desktop, signal, this, &Workspace::viewDosiCanvas);
+    }
 
     // One act changes several of these. The canvas follows the place where it ends.
     connect(&sessions, &SessionCatalogModel::received, this, &Workspace::followCanvas, Qt::QueuedConnection);
@@ -129,12 +130,13 @@ void Workspace::restoreSessions()
 
 void Workspace::reportVisible()
 {
-    const auto visible = std::tuple { m_sessions.visible(), m_desktop.watching(), m_desktop.onScreen() };
+    const bool onScreen = m_desktop.onScreen();
+    const Visible visible { m_sessions.visible(), m_desktop.showsDosi() && onScreen, m_desktop.watching(), onScreen };
     if (!m_told || m_told->visible == visible)
         return;
-    const auto& [sessionIds, watching, onScreen] = visible;
     if (m_commands.perform("session.visible"_L1,
-            { { u"sessionIds"_s, QJsonArray::fromStringList(sessionIds) }, { u"watching"_s, watching }, { u"onScreen"_s, onScreen } }))
+            { { u"sessionIds"_s, QJsonArray::fromStringList(visible.sessionIds) }, { u"dosi"_s, visible.dosi },
+                { u"watching"_s, visible.watching }, { u"onScreen"_s, visible.onScreen } }))
         m_told->visible = visible;
 }
 
@@ -211,7 +213,7 @@ void Workspace::followCanvas()
 void Workspace::viewDosiCanvas()
 {
     const auto canvas = m_dosi.canvas();
-    const bool shown = m_desktop.dosiOpen() && m_desktop.sidebarOpen() && m_desktop.onScreen();
+    const bool shown = m_desktop.showsDosi() && m_desktop.onScreen();
     const auto id = shown && canvas.value(u"kind"_s) == u"remote"_s ? canvas.value(u"id"_s).toString() : QString {};
     if (id == m_viewedDosiCanvas)
         return;
@@ -228,7 +230,7 @@ void Workspace::viewDosiCanvas()
 void Workspace::followDosiCanvas()
 {
     const auto id = m_dosi.canvas().value(u"id"_s).toString();
-    if (id.isEmpty() || !m_desktop.dosiOpen() || !m_desktop.sidebarOpen() || !m_desktop.onScreen())
+    if (id.isEmpty() || !m_desktop.showsDosi() || !m_desktop.onScreen())
         return;
     if (m_canvas.follow(id, m_desktop.dosiCanvasShown(), m_settings.opensCanvas() && m_desktop.dosiTakesKeys()))
         m_desktop.setDosiCanvasShown(true);

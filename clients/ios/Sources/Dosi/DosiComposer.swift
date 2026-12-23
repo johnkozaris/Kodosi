@@ -10,7 +10,7 @@ struct DosiComposer: View {
     @State private var sent = 0
 
     private var stops: Bool {
-        model.dosi.busy && !model.dosi.typed
+        model.dosi.status.busy && !model.dosi.typed
     }
 
     private var canSend: Bool {
@@ -21,7 +21,7 @@ struct DosiComposer: View {
         @Bindable var dosi = model.dosi
         let talk = model.dosiTalk
         let talks = talk.phase != .off
-        let connected = model.dosiConnected
+        let connected = dosi.status.takesMessages
         let computer = model.dosiComputer
         let chooses = computer.map { model.dosiComputers.count > 1 || model.dosiAway($0) } ?? true
         VStack(alignment: .leading, spacing: 8) {
@@ -29,7 +29,7 @@ struct DosiComposer: View {
             if let session = model.dosiCanvas, session.hasDesktopRun {
                 DesktopStrip(DesktopTools(session, store: model.sessions.canvas))
             }
-            DosiConnectionNote(dosi, account: model.account, connecting: connected ? nil : String(localized: "Connecting…"))
+            DosiConnectionNote(dosi, account: model.account)
                 .transition(.opacity)
             if connected, chooses {
                 ZStack(alignment: .leading) {
@@ -103,7 +103,7 @@ struct DosiComposer: View {
             if stops {
                 StopKey(size: 34) { model.dosi.stop() }
                     .accessibilityIdentifier("dosi.stop")
-                    .disabled(dosi.state == .stopping)
+                    .disabled(dosi.status.state == .stopping)
                     .transition(AnyTransition.pop)
             } else if dosi.typed || !model.dosiTalk.available || computer == nil {
                 SendKey(enabled: canSend, working: dosi.sending, size: 34, action: send)

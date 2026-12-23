@@ -30,7 +30,7 @@ struct DosiHome: View {
                 openCanvas = session.id
             },
             send: { model.sendToDosi($0) },
-            canSend: { model.dosiConnected && model.dosiComputer != nil },
+            canSend: { model.dosi.status.takesMessages && model.dosiComputer != nil },
         )
     }
 
@@ -114,15 +114,17 @@ private struct DosiScreen: View {
             }
             .onDisappear {
                 shown = false
+                see()
                 view(canvas, while: false)
                 model.endDosiTalk()
             }
-            .onChange(of: model.dosi.items.last?.id) { see() }
             .onChange(of: scenePhase) { _, _ in
+                see()
                 view(canvas, while: shown)
                 follow(canvas)
             }
             .onChange(of: model.lock.locked) { _, _ in
+                see()
                 view(canvas, while: shown)
                 follow(canvas)
             }
@@ -134,6 +136,7 @@ private struct DosiScreen: View {
                 if watching == true { openCanvas = canvas?.id }
             }
             .onChange(of: openCanvas) { _, open in
+                see()
                 view(canvas, while: shown)
                 if open != nil {
                     arrival = nil
@@ -158,12 +161,9 @@ private struct DosiScreen: View {
         }
     }
 
+    /// The conversation is before the person, and not only the canvas over it.
     private func see() {
-        guard shown, let last = model.dosi.items.last else { return }
-        if case .person = last.body {
-            return
-        }
-        model.dosi.see()
+        model.visits.showsDosi = shown && scenePhase == .active && !model.lock.locked && openCanvas == nil
     }
 }
 
@@ -173,7 +173,6 @@ private struct DosiNewChat: View {
 
     var body: some View {
         IconButton(title: "New chat", symbol: .compose, identifier: "dosi.new", size: 32) { asking = true }
-            .disabled(!model.dosiConnected)
             .confirmationDialog("Start a new chat?", isPresented: $asking, titleVisibility: .visible) {
                 Button("Start new chat", role: .destructive) { model.dosi.renew() }
                     .accessibilityIdentifier("dosi.new.start")

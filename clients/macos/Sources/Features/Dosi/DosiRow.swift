@@ -10,21 +10,21 @@ struct SidebarDosiRow: View {
     @State private var rings = 0
 
     var body: some View {
-        let line = deps.dosiLine
-        let calls = !deps.dosi.openQuestions.isEmpty || deps.dosi.unseen
+        let status = deps.dosi.status
+        let calls = status.questions > 0 || status.news
         VStack(alignment: .leading, spacing: 0) {
             Rectangle().fill(theme.colors.hairline.mix(with: theme.colors.ground, by: 0.4)).frame(height: 1)
                 .padding(.horizontal, 8).padding(.bottom, 6)
             HStack(spacing: 2) {
                 Button { deps.openDosi() } label: {
                     HStack(spacing: 9) {
-                        LookingDosiFace(mood: deps.dosi.mood(), follows: !deps.dosi.busy, reacts: reacts)
+                        LookingDosiFace(mood: deps.dosi.mood(), follows: !deps.dosi.status.busy, reacts: reacts)
                             .ring(trigger: rings, color: theme.colors.accent, outline: DosiHead())
                             .fold(FoldPart.face)
-                        Text(line)
+                        Text(verbatim: status.line)
                             .font(scaled: 12, design: .monospaced)
                             .foregroundStyle(calls || hovered ? theme.colors.ink : theme.colors.inkMuted)
-                            .lineLimit(1).truncationMode(.tail)
+                            .lineLimit(1).minimumScaleFactor(0.8)
                         Spacer(minLength: 4)
                         DosiTouched()
                         DosiSign()
@@ -38,7 +38,7 @@ struct SidebarDosiRow: View {
                 DosiVoiceKeys()
             }
         }
-        .dosiCues(deps.dosi, reacts: $reacts, rings: $rings)
+        .dosiCues(deps.dosi.status, reacts: $reacts, rings: $rings)
         .onHover { hovered = $0 }
         .animation(theme.motion.hover, value: hovered)
     }
@@ -52,7 +52,7 @@ struct RailDosiIsland: View {
 
     var body: some View {
         Button { deps.openDosi() } label: {
-            LookingDosiFace(mood: deps.dosi.mood(), follows: !deps.dosi.busy, reacts: reacts)
+            LookingDosiFace(mood: deps.dosi.mood(), follows: !deps.dosi.status.busy, reacts: reacts)
                 .ring(trigger: rings, color: theme.colors.accent, outline: DosiHead())
                 .fold(FoldPart.face)
                 .overlay(alignment: .topTrailing) {
@@ -63,9 +63,9 @@ struct RailDosiIsland: View {
                 .hoverRow(radius: Radius.lg)
         }
         .buttonStyle(PressScaleStyle())
-        .dosiCues(deps.dosi, reacts: $reacts, rings: $rings)
-        .tip(verbatim: deps.dosiLine)
-        .accessibilityLabel(Text(verbatim: "Dosi")).accessibilityValue(Text(deps.dosiLine))
+        .dosiCues(deps.dosi.status, reacts: $reacts, rings: $rings)
+        .tip(verbatim: deps.dosi.status.line)
+        .accessibilityLabel(Text(verbatim: "Dosi")).accessibilityValue(Text(verbatim: deps.dosi.status.line))
         .accessibilityIdentifier("sidebar.dosi")
     }
 }
@@ -126,19 +126,20 @@ private struct DosiSign: View {
     var size: CGFloat = 10
 
     var body: some View {
+        let status = deps.dosi.status
         ZStack {
-            if !deps.dosi.openQuestions.isEmpty {
+            if status.questions > 0 {
                 StatusSign(form: .question, size: size).transition(AnyTransition.pop)
             } else if deps.listener.phase == .listening, deps.listener.target == nil {
                 BreathingDot(color: theme.colors.danger, size: size * 0.7).transition(AnyTransition.pop)
                     .accessibilityLabel(Text("Dosi listens to a call"))
-            } else if deps.dosi.unseen {
+            } else if status.news {
                 NewDot().transition(AnyTransition.pop)
             }
         }
-        .animation(theme.motion.snappy, value: deps.dosi.openQuestions.isEmpty)
+        .animation(theme.motion.snappy, value: status.questions > 0)
         .animation(theme.motion.snappy, value: deps.listener.phase == .listening)
-        .animation(theme.motion.snappy, value: deps.dosi.unseen)
+        .animation(theme.motion.snappy, value: status.news)
     }
 }
 
@@ -188,7 +189,6 @@ struct DosiNewChatButton: View {
 
     var body: some View {
         IconButton(title: "New chat", symbol: .compose, identifier: "dosi.new", open: asking) { asking = true }
-            .disabled(!deps.dosi.canSend)
             .kodosiPopover(isPresented: $asking, arrowEdge: .bottom, alignment: .trailing) {
                 VStack(alignment: .leading, spacing: 10) {
                     Text("Start a new chat?").appTextStyle(.headline).foregroundStyle(theme.colors.ink)
@@ -204,7 +204,6 @@ struct DosiNewChatButton: View {
                             deps.dosi.renew()
                         }
                         .buttonStyle(.kodosi(.danger, size: .small))
-                        .disabled(!deps.dosi.canSend)
                         .accessibilityIdentifier("dosi.new.start")
                     }
                 }
@@ -213,17 +212,12 @@ struct DosiNewChatButton: View {
     }
 }
 
-private struct DosiCue: Equatable {
-    let unseen: Bool
-    let questions: Int
-}
-
 private extension View {
-    func dosiCues(_ dosi: DosiStore, reacts: Binding<Int>, rings: Binding<Int>) -> some View {
-        onChange(of: DosiCue(unseen: dosi.unseen, questions: dosi.openQuestions.count)) { old, new in
+    func dosiCues(_ status: DosiStatus, reacts: Binding<Int>, rings: Binding<Int>) -> some View {
+        onChange(of: status) { old, new in
             if new.questions > old.questions {
                 rings.wrappedValue += 1
-            } else if new.unseen, !old.unseen, new.questions == 0 {
+            } else if new.news, !old.news {
                 reacts.wrappedValue += 1
             }
         }

@@ -5,7 +5,9 @@ use uuid::Uuid;
 
 use super::{Chat, Command, Error, Result, Runtime};
 use crate::{
-    EventBody, dosi, network,
+    EventBody,
+    agents::AgentChoiceChange,
+    dosi, network,
     protocol::{Reply, SessionEntry},
     runtime::dosi::Keep,
 };
@@ -61,7 +63,13 @@ impl Runtime {
                 return Ok(None);
             }
             Command::DosiConfigure { change, .. } => {
-                self.dosi.configure(change)?;
+                self.dosi.configure(match change.clone() {
+                    // Another model can lack the effort that was chosen.
+                    AgentChoiceChange::Pick(pick) => {
+                        AgentChoiceChange::Pick(self.here.launcher.settled(pick))
+                    }
+                    change => change,
+                })?;
                 return Ok(None);
             }
             Command::DosiReadFile { file, .. } => Reply::DosiFile {

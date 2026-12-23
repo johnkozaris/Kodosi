@@ -2025,13 +2025,6 @@
     </message>
 </context>
 <context>
-    <name>DosiRow</name>
-    <message>
-        <source>Dosi has a question</source>
-        <translation>Dosi가 물어볼 게 있어요</translation>
-    </message>
-</context>
-<context>
     <name>DosiSettings</name>
     <message>
         <source>Your personal assistant in Kodosi</source>
@@ -2186,10 +2179,6 @@
     <message>
         <source>thinking</source>
         <translation>생각 중</translation>
-    </message>
-    <message>
-        <source>Working on %1</source>
-        <translation>%1에서 작업 중</translation>
     </message>
     <message>
         <source>Your personal assistant in Kodosi</source>
@@ -5678,34 +5667,6 @@
 </context>
 <context>
     <name>kodosi::DosiModel</name>
-    <message>
-        <source>Set up Dosi</source>
-        <translation>Dosi 설정</translation>
-    </message>
-    <message>
-        <source>Dosi is stopping</source>
-        <translation>Dosi가 멈추는 중이에요</translation>
-    </message>
-    <message>
-        <source>Dosi is working</source>
-        <translation>Dosi가 작업 중이에요</translation>
-    </message>
-    <message>
-        <source>Dosi is working on %1</source>
-        <translation>Dosi가 %1에서 작업 중이에요</translation>
-    </message>
-    <message>
-        <source>Dosi has a question</source>
-        <translation>Dosi가 물어볼 게 있어요</translation>
-    </message>
-    <message>
-        <source>Dosi answered</source>
-        <translation>Dosi가 답했어요</translation>
-    </message>
-    <message>
-        <source>Ask Dosi</source>
-        <translation>Dosi에게 묻기</translation>
-    </message>
     <message>
         <source>on all your computers</source>
         <translation>모든 컴퓨터에서</translation>

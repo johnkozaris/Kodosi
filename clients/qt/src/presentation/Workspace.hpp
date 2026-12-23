@@ -74,9 +74,17 @@ private:
     QString m_error;
     QString m_terminalLook;
     QString m_viewedDosiCanvas;
+    /// What the person has before them.
+    struct Visible {
+        QStringList sessionIds;
+        bool dosi = false;
+        bool watching = false;
+        bool onScreen = false;
+        bool operator==(const Visible&) const = default;
+    };
     /// What this host knows of the window. It is gone with the host.
     struct Told {
-        std::optional<std::tuple<QStringList, bool, bool>> visible;
+        std::optional<Visible> visible;
         QString look;
         bool restored = false;
     };

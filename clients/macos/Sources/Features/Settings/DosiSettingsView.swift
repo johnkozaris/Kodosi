@@ -26,13 +26,13 @@ struct DosiSettingsView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 22) {
             HStack(spacing: 14) {
-                DosiFace(mood: deps.workbench.dosiOn ? deps.dosi.mood() : .off, size: 52)
+                DosiFace(mood: deps.dosi.mood(), size: 52)
                 VStack(alignment: .leading, spacing: 4) {
                     Text(verbatim: "Dosi").appTextStyle(.title).foregroundStyle(theme.colors.ink)
                     Text("Your personal assistant in Kodosi").appTextStyle(.footnote).foregroundStyle(theme.colors.inkMuted)
                 }
                 Spacer()
-                if deps.workbench.dosiOn, installed.count > 1, let agent {
+                if deps.dosi.status.on, installed.count > 1, let agent {
                     SegmentedPill(selection: Binding(get: { agent }, set: { choose(.tab($0)) }),
                                   options: installed.map { SegmentOption(value: $0.agent, title: AgentKind(program: $0.agent).label) },
                                   compact: true, identifier: "settings.dosi.agent")
@@ -41,14 +41,14 @@ struct DosiSettingsView: View {
             }
             ListGroup {
                 SwitchRow(String(localized: "Use Dosi"), subtitle: String(localized: "On this computer"),
-                          isOn: Binding(get: { deps.workbench.dosiOn }, set: turn))
+                          isOn: Binding(get: { deps.dosi.status.on }, set: deps.dosi.use))
                     .accessibilityIdentifier("settings.dosi.on")
             }
-            if deps.workbench.dosiOn {
+            if deps.dosi.status.on {
                 details
             }
         }
-        .animation(theme.motion.spring, value: deps.workbench.dosiOn)
+        .animation(theme.motion.spring, value: deps.dosi.status.on)
         .confirmationDialog("Start a new chat?", isPresented: $renewing, titleVisibility: .visible) {
             Button("Start new chat", role: .destructive) { deps.dosi.renew() }
             Button("Cancel", role: .cancel) {}
@@ -103,16 +103,11 @@ struct DosiSettingsView: View {
             }
             ListRow(String(localized: "Chat"), subtitle: conversationLine) {
                 Button("New chat") { renewing = true }
-                    .buttonStyle(.kodosi(.secondary, size: .small)).disabled(!deps.dosi.canSend || !deps.dosi.hasItems)
+                    .buttonStyle(.kodosi(.secondary, size: .small)).disabled(!deps.dosi.hasItems)
                     .accessibilityIdentifier("settings.dosi.renew")
             }
             ListRow(String(localized: "Full access"), subtitle: String(localized: "Dosi uses all its agent's tools without asking."))
         }
-    }
-
-    private func turn(_ on: Bool) {
-        deps.workbench.dosiOn = on
-        deps.dosi.use(on)
     }
 
     private var conversationLine: String {
@@ -174,10 +169,6 @@ struct DosiSettingsView: View {
         guard let agent else { return }
         var next = choice.pick(agent)
         change(&next)
-        // Another model can lack the effort that was chosen.
-        if let efforts = deps.launcher.agent(agent)?.models?.efforts(for: next.model), !efforts.contains(where: { $0.id == next.effort }) {
-            next.effort = nil
-        }
         choose(.pick(next))
     }
 

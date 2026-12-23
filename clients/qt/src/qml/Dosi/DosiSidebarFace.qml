@@ -8,30 +8,20 @@ DosiFace {
     id: root
 
     required property string place
-    readonly property bool unseen: Models.Dosi.unseen
-    readonly property bool asking: Models.Dosi.asking
-    property bool cuedUnseen: false
-    property bool cuedAsking: false
+    readonly property int questions: Models.Dosi.status.questions
+    readonly property bool news: Models.Dosi.status.news
+    property int cuedQuestions: questions
 
-    function cueUp(): void {
-        if (asking && !cuedAsking)
+    onQuestionsChanged: {
+        if (questions > cuedQuestions)
             faceCue.rings += 1
-        else if (unseen && !cuedUnseen && !asking)
-            reacts += 1
-        cuedAsking = asking
-        cuedUnseen = unseen
+        cuedQuestions = questions
     }
-
-    Component.onCompleted: {
-        cuedAsking = asking
-        cuedUnseen = unseen
-    }
-    onUnseenChanged: Qt.callLater(cueUp)
-    onAskingChanged: Qt.callLater(cueUp)
+    onNewsChanged: if (news) reacts += 1
 
     readonly property point look: Fold.look(root, !Models.Dosi.busy)
     size: 20
-    mood: Models.Dosi.mood
+    mood: Models.Dosi.status.mood
     lookX: look.x
     lookY: look.y
     opacity: faceSpot.hidden ? 0 : 1

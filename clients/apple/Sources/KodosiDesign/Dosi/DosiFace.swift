@@ -8,24 +8,7 @@ import SwiftUI
 #endif
 
 public struct DosiFace: View {
-    public enum Mood: Hashable, Sendable {
-        case resting, listening, thinking, reading, working, talking, asking, stuck, stopping, off
-
-        public var label: String {
-            switch self {
-            case .resting: String(localized: "Ready", bundle: .module)
-            case .listening: String(localized: "Listening", bundle: .module)
-            case .thinking: String(localized: "Thinking", bundle: .module)
-            case .reading: String(localized: "Reading", bundle: .module)
-            case .working: String(localized: "Working", bundle: .module)
-            case .talking: String(localized: "Writing", bundle: .module)
-            case .asking: String(localized: "Asking you", bundle: .module)
-            case .stuck: String(localized: "Stuck", bundle: .module)
-            case .stopping: String(localized: "Stopping", bundle: .module)
-            case .off: String(localized: "Off", bundle: .module)
-            }
-        }
-    }
+    public typealias Mood = DosiMood
 
     @Environment(\.theme) private var theme
     public let mood: Mood
@@ -486,35 +469,25 @@ private final class FaceRig {
     }
 #endif
 
+public extension DosiMood {
+    var label: String {
+        switch self {
+        case .resting: String(localized: "Ready", bundle: .module)
+        case .listening: String(localized: "Listening", bundle: .module)
+        case .thinking: String(localized: "Thinking", bundle: .module)
+        case .reading: String(localized: "Reading", bundle: .module)
+        case .working: String(localized: "Working", bundle: .module)
+        case .talking: String(localized: "Writing", bundle: .module)
+        case .asking: String(localized: "Asking you", bundle: .module)
+        case .stuck: String(localized: "Stuck", bundle: .module)
+        case .stopping: String(localized: "Stopping", bundle: .module)
+        case .off: String(localized: "Off", bundle: .module)
+        }
+    }
+}
+
 public extension DosiStore {
     func mood(listening: Bool = false) -> DosiFace.Mood {
-        switch state {
-        case .unavailable, .off: .off
-        case .stopping: .stopping
-        case .connecting: .resting
-        case .idle: idleMood(listening: listening)
-        case .working: workingMood
-        }
-    }
-
-    private func idleMood(listening: Bool) -> DosiFace.Mood {
-        if !openQuestions.isEmpty {
-            return .asking
-        }
-        if case let .notice(notice)? = items.last?.body, notice.tone != .stopped {
-            return .stuck
-        }
-        return listening ? .listening : .resting
-    }
-
-    private var workingMood: DosiFace.Mood {
-        switch items.last?.body {
-        case .reasoning(_, true, _)?: .thinking
-        case .text(_, true)?: .talking
-        case .question?: .asking
-        case let .tool(tool)? where tool.status == .running:
-            [.look, .read, .wait, .search, .fetch].contains(tool.action) ? .reading : .working
-        default: .thinking
-        }
+        listening && status.mood == .resting ? .listening : status.mood
     }
 }

@@ -25,7 +25,7 @@ async fn a_lost_provider_conversation_starts_over_with_the_whole_history() {
         chat: false,
     };
     let change = AgentChoiceChange::Pick(pick);
-    rig.engine.configure(&change).unwrap();
+    rig.engine.configure(change).unwrap();
     std::fs::write(rig.base.join("missing"), "").unwrap();
     rig.send("hello again");
     rig.idle().await;

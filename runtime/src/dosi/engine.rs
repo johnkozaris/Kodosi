@@ -13,10 +13,11 @@ use uuid::Uuid;
 
 use super::{
     AGENTS, DosiAgent, DosiAttachment, DosiBody, DosiComputer, DosiFile, DosiFound, DosiItem,
-    DosiLive, DosiLiveItem, DosiQueued, DosiSnapshot, DosiState, DosiTone, DosiVoice, PerFile,
-    attachments,
+    DosiLive, DosiLiveItem, DosiQueued, DosiSnapshot, DosiState, DosiStatus, DosiTone, DosiVoice,
+    PerFile, attachments,
     chat::{Account, Chat, Heard},
     conversation::{self, Conversation},
+    status::Work,
 };
 use crate::{
     Error, Result,
@@ -250,20 +251,37 @@ impl Engine {
             .unwrap_or_else(|| "default".to_owned())
     }
 
-    pub(crate) fn snapshot(&self) -> DosiSnapshot {
-        let chat = self.chat.snapshot();
-        let state = match &self.turn {
+    fn state(&self) -> DosiState {
+        match &self.turn {
             _ if !self.saved.on => DosiState::Off,
             Some(turn) if turn.stopping => DosiState::Stopping,
             Some(_) => DosiState::Working,
             None if self.checks() => DosiState::Working,
-            None if chat.remote.is_none() && self.agent().is_none() => DosiState::Unavailable,
-            None => chat.state,
-        };
+            None if self.chat.remote().is_none() && self.agent().is_none() => {
+                DosiState::Unavailable
+            }
+            None => self.chat.state(),
+        }
+    }
+
+    pub(crate) fn status(&self) -> DosiStatus {
+        let work = self.unfinished().map_or_else(
+            || self.chat.work_elsewhere(),
+            |(turn, steps)| Work {
+                turn: Some(turn),
+                computer: None,
+                step: steps.last().copied(),
+            },
+        );
+        DosiStatus {
+            takes_messages: self.saved.on && self.agent().is_some(),
+            ..self.chat.status_in(self.state(), &work)
+        }
+    }
+
+    pub(crate) fn snapshot(&self) -> DosiSnapshot {
         let queued = self.queue.iter().map(|(message, _)| message.clone());
         DosiSnapshot {
-            state,
-            working_here: self.works(),
             setup: AgentChoice {
                 agent: self.agent(),
                 picks: AGENTS.map(|agent| self.saved.setup.pick(agent)).to_vec(),
@@ -275,7 +293,7 @@ impl Engine {
             memory_problem: self.file_problem(DosiFile::Memory),
             folder: self.folder.to_string_lossy().into_owned(),
             queued: queued.collect(),
-            ..chat
+            ..self.chat.snapshot()
         }
     }
 
@@ -371,6 +389,7 @@ impl Engine {
             },
             context,
         ));
+        self.chat.person_spoke(true);
         self.chat.out.snapshot = true;
         Ok(())
     }
@@ -537,8 +556,8 @@ impl Engine {
         self.chat.out.snapshot = true;
     }
 
-    pub(crate) fn configure(&mut self, change: &AgentChoiceChange) -> Result<()> {
-        let agent = match change {
+    pub(crate) fn configure(&mut self, change: AgentChoiceChange) -> Result<()> {
+        let agent = match &change {
             AgentChoiceChange::Tab { agent } => *agent,
             AgentChoiceChange::Pick(pick) => Some(pick.agent),
             AgentChoiceChange::View { .. } => {
@@ -550,7 +569,7 @@ impl Engine {
         }
         let used = |engine: &Self| engine.agent().map(|agent| engine.saved.setup.pick(agent));
         let before = used(self);
-        self.saved.setup.apply(change);
+        self.saved.setup.apply(&change);
         if used(self) != before {
             self.renew_agent();
         }

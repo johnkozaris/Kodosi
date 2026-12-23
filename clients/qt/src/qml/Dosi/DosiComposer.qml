@@ -21,7 +21,7 @@ Item {
             && session.status === "running" && !session.noAccess
             && Models.Agents.knows(session.program || "")).map(session => ({ id: session.id,
                 name: session.name, detail: session.hostLabel, program: session.program, kind: "terminal" }))
-        offers: root.focused && !Models.Dosi.asking
+        offers: root.focused && Models.Dosi.status.questions === 0
     }
 
     function focusField(): void {
@@ -171,7 +171,7 @@ Item {
             readonly property string problem: Models.Dosi.details.syncProblem || ""
 
             width: parent.width
-            visible: offline || problem.length > 0 || Models.Dosi.state === "connecting"
+            visible: offline || problem.length > 0 || Models.Dosi.status.state === "connecting"
             spacing: 8
             BreathingDot {
                 visible: !connection.offline && !connection.problem
@@ -188,7 +188,7 @@ Item {
             }
             Footnote {
                 text: connection.offline ? qsTranslate("SessionTile", "Offline")
-                    : connection.problem || qsTranslate("SessionTile", "Connecting")
+                    : connection.problem || Models.Dosi.status.line
                 wraps: true
             }
             KButton {
@@ -253,7 +253,7 @@ Item {
 
                         anchors.centerIn: parent
                         size: 20
-                        mood: Models.Dosi.mood === "resting" && root.focused ? "listening" : Models.Dosi.mood
+                        mood: Models.Dosi.status.mood === "resting" && root.focused ? "listening" : Models.Dosi.status.mood
                         lookX: look.x
                         lookY: look.y
                         opacity: faceSpot.hidden ? 0 : 1
@@ -286,7 +286,7 @@ Item {
                         topPadding: 6
                         bottomPadding: 6
                         leftPadding: 2
-                        enabled: Models.Dosi.state !== "unavailable"
+                        enabled: Models.Dosi.status.takesMessages
                         draft: Models.Dosi.draft
                         onEdited: words => Models.Dosi.draft = words
                         Keys.onPressed: event => {
@@ -311,13 +311,13 @@ Item {
                     glyph: "add"
                     size: 30
                     Accessible.name: qsTr("Attach files")
-                    enabled: !Models.Dosi.sending && Models.Dosi.state !== "off" && Models.Dosi.state !== "unavailable"
+                    enabled: Models.Dosi.status.takesMessages && !Models.Dosi.sending
                     onClicked: Models.DesktopFiles.requestDosiFiles(Models.Dosi.attachments.version)
                 }
                 ComposerActions {
                     Layout.alignment: Qt.AlignBottom
                     stops: root.stops
-                    ready: root.typed && !Models.Dosi.sending && Models.Dosi.attachments.preparing === 0
+                    ready: root.typed && Models.Dosi.status.takesMessages && !Models.Dosi.sending && Models.Dosi.attachments.preparing === 0
                     busy: Models.Dosi.sending
                     stopHint: Models.Shortcuts.hints.stopDosi ? qsTr("Stop (%1)").arg(Models.Shortcuts.hints.stopDosi) : ""
                     onStop: Models.Dosi.stop()

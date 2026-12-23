@@ -289,7 +289,7 @@ Item {
             Layout.leftMargin: 8
             Layout.rightMargin: 8
             Layout.topMargin: 6
-            visible: !root.dosi && Models.DesktopState.dosiOn
+            visible: !root.dosi && Models.Dosi.on
         }
         Column {
             Layout.fillWidth: true

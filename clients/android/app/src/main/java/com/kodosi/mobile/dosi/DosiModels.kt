@@ -3,6 +3,7 @@
 package com.kodosi.mobile.dosi
 
 import com.kodosi.mobile.chat.ChatFile
+import com.kodosi.mobile.ui.DosiMood
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -10,7 +11,6 @@ import kotlinx.serialization.json.JsonClassDiscriminator
 
 @Serializable
 data class DosiSnapshot(
-    val state: State,
     val shared: Boolean,
     val syncProblem: String? = null,
     val items: List<DosiItem> = emptyList(),
@@ -18,6 +18,24 @@ data class DosiSnapshot(
     val asks: List<DosiAsk> = emptyList(),
     val last: DosiComputer? = null,
     val conversation: DosiConversation? = null
+)
+
+/** How Dosi is, as the runtime tells it. */
+@Serializable
+data class DosiStatus(
+    val state: State = State.CONNECTING,
+    /** The turn that runs. */
+    val turn: String? = null,
+    val mood: DosiMood = DosiMood.RESTING,
+    /** A few words for the place beside Dosi's face or name. */
+    val line: String = "",
+    /** Dosi works, and nothing of what it says or does shows yet. */
+    val pending: Boolean = false,
+    /** How many questions wait for the person. */
+    val questions: Int = 0,
+    /** What the person asked for on this device is there, and they did not look yet. */
+    val news: Boolean = false,
+    val takesMessages: Boolean = false
 ) {
     @Serializable
     enum class State { IDLE, WORKING, STOPPING, CONNECTING, UNAVAILABLE, OFF }

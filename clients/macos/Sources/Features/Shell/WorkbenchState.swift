@@ -149,14 +149,6 @@ final class WorkbenchState {
     /// The keyboard is to go to Dosi's box, which can still be about to open.
     var dosiAsked = false
 
-    var dosiOn = true {
-        didSet {
-            if !dosiOn {
-                dosiOpen = false
-            }
-        }
-    }
-
     private(set) var sidebarWidth: CGFloat = Metrics.sidebarWidth
     private(set) var dosiWidth: CGFloat = Metrics.dosiWidth
 
@@ -530,8 +522,12 @@ extension WorkbenchState {
 }
 
 extension WorkbenchState {
+    /// The sidebar shows the conversation with Dosi in place of the sessions.
+    var showsDosi: Bool {
+        dosiOpen && !sidebarCollapsed
+    }
+
     func openDosi() {
-        guard dosiOn else { return }
         sidebarCollapsed = false
         dosiOpen = true
     }
@@ -541,7 +537,7 @@ extension WorkbenchState {
     }
 
     func toggleDosi() {
-        if dosiOpen, !sidebarCollapsed {
+        if showsDosi {
             closeDosi()
         } else {
             askDosi()
@@ -554,7 +550,6 @@ extension WorkbenchState {
     }
 
     func showDosiCanvas(on computer: String? = nil) {
-        guard dosiOn else { return }
         openDosi()
         if let computer {
             dosiCanvasComputer = computer
@@ -564,7 +559,6 @@ extension WorkbenchState {
 
     func askDosi() {
         openDosi()
-        guard dosiOpen else { return }
         keyboard.write(in: .dosi)
         dosiAsked = true
     }

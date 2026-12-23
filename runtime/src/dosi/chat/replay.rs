@@ -22,6 +22,9 @@ impl Chat {
             mine: entry.mine,
             restoring,
         };
+        if !seen.mine && !seen.restoring && entry.record.from_person() {
+            self.person_spoke(false);
+        }
         match entry.record {
             DosiRecord::Begin { conversation } => {
                 let newer = self

@@ -11,6 +11,7 @@ mod outbox;
 pub(crate) mod receipt;
 pub mod rows;
 mod shared;
+mod status;
 mod store;
 #[cfg(all(test, feature = "host"))]
 mod tests;
@@ -29,6 +30,7 @@ pub use files::{
     DosiFile, DosiFileText, MAX_INSTRUCTIONS_BYTES, MAX_MEMORY_BYTES, MAX_MEMORY_LINES,
     MemoryUsage, PerFile, SharedText, memory_usage,
 };
+pub use status::{DosiMood, DosiState, DosiStatus};
 
 use serde::{Deserialize, Serialize};
 
@@ -52,22 +54,9 @@ pub struct DosiContext {
     pub project: Option<String>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
-#[serde(rename_all = "camelCase")]
-pub enum DosiState {
-    Idle,
-    Working,
-    Stopping,
-    Connecting,
-    Unavailable,
-    Off,
-}
-
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct DosiSnapshot {
-    pub state: DosiState,
-    pub working_here: bool,
     pub setup: AgentChoice,
     pub agents: Vec<DosiAgent>,
     pub instructions_edited: bool,
@@ -80,7 +69,6 @@ pub struct DosiSnapshot {
     pub shared: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sync_problem: Option<crate::text::Text>,
-    pub remote: Option<DosiRemote>,
     pub conversation: Option<DosiConversation>,
     pub items: Vec<DosiItem>,
     pub earlier: bool,
@@ -103,12 +91,6 @@ pub struct DosiAsk {
     pub computer: DosiComputer,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub cancellation: Option<crate::text::Text>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct DosiRemote {
-    pub computer: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
@@ -375,6 +357,23 @@ pub enum DosiRecord {
         voice: Option<DosiVoice>,
         item: DosiItem,
     },
+}
+
+impl DosiRecord {
+    /// Whether it has words of the person: a message, or an answer to a question.
+    fn from_person(&self) -> bool {
+        match self {
+            Self::Ask { .. } => true,
+            Self::Item { item, .. } => match &item.body {
+                DosiBody::Person { .. } => true,
+                DosiBody::Question { answer, .. } => {
+                    answer.as_ref().is_some_and(|answer| !answer.is_empty())
+                }
+                _ => false,
+            },
+            _ => false,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

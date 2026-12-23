@@ -134,7 +134,7 @@ async fn say(cli: &mut Cli, text: &str, files: &[PathBuf], seconds: u64) -> Resu
                         writeln!(io::stdout().lock(), "{line}")?;
                     }
                 }
-                Some("dosi.snapshot") if answered(&event["dosi"], text) => return Ok(()),
+                Some("dosi.snapshot") if answered(&cli.context, text) => return Ok(()),
                 _ => {}
             }
         }
@@ -149,8 +149,8 @@ async fn say(cli: &mut Cli, text: &str, files: &[PathBuf], seconds: u64) -> Resu
 
 async fn show(cli: &mut Cli) -> Result<()> {
     let connecting = |context: &Context| {
-        let dosi = &context.latest("dosi.snapshot")["dosi"];
-        dosi.is_null() || dosi["state"] == "connecting"
+        let state = &context.latest("dosi.status")["dosi"]["state"];
+        state.is_null() || state == "connecting"
     };
     let connected = async {
         while connecting(&cli.context) {
@@ -174,8 +174,11 @@ async fn show(cli: &mut Cli) -> Result<()> {
     print_text(&lines.join("\n"))
 }
 
-fn answered(snapshot: &Value, text: &str) -> bool {
-    matches!(snapshot["state"].as_str(), Some("idle" | "unavailable"))
+/// Whether Dosi is done with the message. The host tells the state before the conversation.
+fn answered(told: &Context, text: &str) -> bool {
+    let state = &told.latest("dosi.status")["dosi"]["state"];
+    let snapshot = &told.latest("dosi.snapshot")["dosi"];
+    matches!(state.as_str(), Some("idle" | "unavailable"))
         && !rows(snapshot, "queued").any(|waiting| waiting["text"] == text)
 }
 

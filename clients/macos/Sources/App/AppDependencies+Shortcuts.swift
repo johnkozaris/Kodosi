@@ -77,8 +77,8 @@ extension AppDependencies {
         case .layout: shown
         case .close: workbench.keyboard.stageTakesKeys
         case .newProject: account.isReady
-        case .dosi: workbench.dosiOn
-        case .stopDosi: dosi.busy && workbench.dosiOpen
+        case .dosi: dosi.status.on
+        case .stopDosi: dosi.status.busy && workbench.dosiOpen
         case .notes: notes.notebook != nil
         default: true
         }
@@ -155,7 +155,7 @@ extension AppDependencies {
     /// Dosi takes Find while the keyboard is in its panel or no session is in front. Otherwise the chat of that session does.
     private var findTarget: WorkbenchState.FindTarget? {
         let session = sessionInFront
-        if workbench.dosiOpen, !workbench.sidebarCollapsed, !dosi.items.isEmpty, workbench.keyboard.writing == .dosi || session == nil {
+        if workbench.showsDosi, !dosi.items.isEmpty, workbench.keyboard.writing == .dosi || session == nil {
             return .dosi
         }
         guard let session, workbench.showsChat(session), !session.showsChatProgress else { return nil }

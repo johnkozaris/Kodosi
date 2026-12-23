@@ -52,16 +52,19 @@ struct AppModelTests {
         try deliver("account.state", ["step": "ready", "done": .uint(3), "deviceId": "iphone"])
         try deliver("devices.list", trusted)
         try deliver("devices.hosts", ["deviceIds": ["mac"]])
-        func show(_ state: String) throws {
-            try deliver("dosi.snapshot", ["dosi": [
-                "state": state, "shared": true, "last": ["device": "mac", "name": "Mac"], "workingHere": false,
-                "setup": ["picks": []], "agents": [], "instructionsEdited": false,
-                "memoryEdited": false, "folder": "", "items": [], "earlier": false, "queued": [], "asks": [],
+        try deliver("dosi.snapshot", ["dosi": [
+            "shared": true, "last": ["device": "mac", "name": "Mac"], "setup": ["picks": []], "agents": [],
+            "instructionsEdited": false, "memoryEdited": false, "folder": "", "items": [], "earlier": false, "queued": [], "asks": [],
+        ]])
+        func show(_ state: String, takesMessages: Bool) throws {
+            try deliver("dosi.status", ["dosi": [
+                "state": state, "mood": "resting", "line": "", "pending": false, "questions": 0, "news": false,
+                "takesMessages": takesMessages,
             ]])
         }
-        try show("connecting")
+        try show("connecting", takesMessages: false)
         #expect(model.talkWanted && model.dosiTalkComputer == nil)
-        try show("idle")
+        try show("idle", takesMessages: true)
         #expect(model.dosiTalkComputer?.device == "mac")
         try deliver("connection.state", ["online": false])
         #expect(model.dosiTalkComputer == nil)

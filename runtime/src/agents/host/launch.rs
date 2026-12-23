@@ -256,22 +256,27 @@ impl Launcher {
         self.saver.saved().await;
     }
 
+    /// The pick without what its agent does not have, as far as its models are known.
+    pub(crate) fn settled(&self, mut pick: AgentPick) -> AgentPick {
+        if let Some(models) = self.said_models(pick.agent) {
+            ([pick.model, pick.effort, pick.context], _) = settle(&models, &pick, [None; 3]);
+        }
+        pick
+    }
+
     /// What the person chose last, as far as the agents still have it.
     pub(crate) fn choice(&self) -> AgentChoice {
         let saved = self.chosen();
         let catalog = self.last_catalog().unwrap_or_default();
         let picks = Agent::ALL.into_iter().map(|agent| {
             let known = agent.known();
-            let mut pick = saved.choice.pick(agent);
+            let mut pick = self.settled(saved.choice.pick(agent));
             pick.permissions = Some(known.permissions_of(&pick));
             pick.output = Some(known.output_of(&pick));
             pick.fast = known.fast_of(&pick);
             if let Some(here) = catalog.get(agent) {
                 let account = here.usual_account(&pick);
                 pick.account = account.map(|account| account.name.clone());
-            }
-            if let Some(models) = self.said_models(agent) {
-                ([pick.model, pick.effort, pick.context], _) = settle(&models, &pick, [None; 3]);
             }
             pick
         });

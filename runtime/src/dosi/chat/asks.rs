@@ -115,7 +115,7 @@ impl Chat {
         }
     }
 
-    pub(super) fn waiting(&self) -> impl Iterator<Item = (&DosiItem, &Ask)> {
+    pub(in crate::dosi) fn waiting(&self) -> impl Iterator<Item = (&DosiItem, &Ask)> {
         self.asks().filter(|(_, ask)| ask.waits())
     }
 
@@ -186,6 +186,7 @@ impl Chat {
             state: Asked::Waiting,
         };
         self.record_ask(item, ask, None);
+        self.person_spoke(true);
         Ok(turn)
     }
 
@@ -225,6 +226,7 @@ impl Chat {
             return Err(Error::Busy);
         }
         self.retry_now();
+        self.person_spoke(true);
         let conversation = self
             .conversation
             .as_mut()

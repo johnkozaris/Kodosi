@@ -121,7 +121,7 @@ struct SessionTileHeader: View {
                     .sessionHeaderHandle(session, draggable: draggable, select: select)
                     .layoutPriority(-1)
             }
-            if deps.workbench.dosiOn, let (item, question) = deps.dosi.question(forTerminal: session) {
+            if deps.dosi.status.on, let (item, question) = deps.dosi.question(forTerminal: session) {
                 DosiKeys(sessionId: session.id, item: item, question: question).layoutPriority(2).transition(AnyTransition.pop)
             }
             if session.offersContinue {

@@ -151,11 +151,11 @@ private fun NotesPageView(model: AppModel, page: NotesPage, openDraft: ((String?
         accountState.isReady,
         startedChat,
         sessionsState.sessions,
-        dosiState.busy,
+        dosiState.status.busy,
         computer
     ) {
         if (openDraft == null || !accountState.isReady) return@remember "[]"
-        buildTargetsJson(context, sessionsState.sessions, dosiState.busy, computer?.name, startedChat)
+        buildTargetsJson(context, sessionsState.sessions, dosiState.status.busy, computer?.name, startedChat)
     }
 
     val picker = remember(page) { NotesPicker<FileRequest>() }
@@ -250,13 +250,7 @@ private fun NotesPageView(model: AppModel, page: NotesPage, openDraft: ((String?
     }
 }
 
-private fun DosiState.notesComputer(account: AccountState) = if (connected &&
-    account.online
-) {
-    computer(account)
-} else {
-    null
-}
+private fun DosiState.notesComputer(account: AccountState) = if (status.takesMessages) computer(account) else null
 
 private fun RuntimeSession.notesTarget(startedChat: String?): String? {
     if (!isOwner || hidden || dosi || !agent.isAgent || !canOpen || status != RuntimeSession.Status.RUNNING) return null

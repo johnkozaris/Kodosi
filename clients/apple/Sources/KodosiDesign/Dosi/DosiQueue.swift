@@ -69,17 +69,16 @@ public struct DosiConnectionNote: View {
     @Environment(\.theme) private var theme
     let dosi: DosiStore
     let account: AccountStore
-    let connecting: String?
 
-    public init(_ dosi: DosiStore, account: AccountStore, connecting: String?) {
+    public init(_ dosi: DosiStore, account: AccountStore) {
         self.dosi = dosi
         self.account = account
-        self.connecting = connecting
     }
 
     public var body: some View {
+        let connecting = dosi.status.state == .connecting
         Group {
-            if !account.online, dosi.snapshot?.shared == true || connecting != nil {
+            if !account.online, dosi.snapshot?.shared == true || connecting {
                 HStack(spacing: 8) {
                     Label { Text("Offline", bundle: .module) } icon: { Image(icon: .offline) }
                     Spacer(minLength: 0)
@@ -96,8 +95,8 @@ public struct DosiConnectionNote: View {
                     CautionDot()
                     Text(verbatim: problem).fixedSize(horizontal: false, vertical: true)
                 }
-            } else if let connecting {
-                ProgressCaption(text: connecting)
+            } else if connecting {
+                ProgressCaption(text: dosi.status.line)
             }
         }
         .padding(.leading, 6)

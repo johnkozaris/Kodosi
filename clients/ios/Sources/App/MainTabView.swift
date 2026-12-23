@@ -261,16 +261,15 @@ extension AppModel {
     func calls(_ place: MainTab) -> Int {
         switch place {
         case .sessions:
-            return sessions.entries.count(where: \.needsYou)
+            sessions.entries.count(where: \.needsYou)
         case .projects:
-            return projects.invitations.count + projects.entries.count(where: \.unread)
+            projects.invitations.count + projects.entries.count(where: \.unread)
         case .dosi:
-            let questions = dosi.openQuestions.count
-            return questions > 0 ? questions : dosi.unseen ? 1 : 0
+            dosi.status.questions + (dosi.status.news ? 1 : 0)
         case .machines:
-            return 0
+            0
         case .settings:
-            return people.incoming.count + account.deviceRequests.count + (account.otherDeviceReset == nil ? 0 : 1)
+            people.incoming.count + account.deviceRequests.count + (account.otherDeviceReset == nil ? 0 : 1)
         }
     }
 }

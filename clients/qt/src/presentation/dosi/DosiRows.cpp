@@ -190,10 +190,11 @@ QVariantList DosiModel::rows() const
         }
         entries.append(entry);
     }
-    const auto input = QJsonDocument(entries).toJson(QJsonDocument::Compact);
+    const auto thread = QJsonObject { { u"turn"_s, m_status.value(u"turn"_s).toJsonValue() }, { u"items"_s, entries } };
+    const auto input = QJsonDocument(thread).toJson(QJsonDocument::Compact);
     const auto answer = runtimeAnswer(
         [&](std::uint8_t* out, std::uintptr_t capacity) {
-            return kodosi_dosi_rows(runtimeBytes(input), runtimeSize(input), busy(), out, capacity);
+            return kodosi_dosi_rows(runtimeBytes(input), runtimeSize(input), out, capacity);
         },
         input.size());
     if (!answer)
@@ -249,12 +250,10 @@ void DosiModel::rebuild(bool alwaysNotify)
             questions.insert(session, QVariantMap { { u"item"_s, idOf(item) }, { u"question"_s, text(content, "question") },
                 { u"options"_s, content["options"_L1].toVariant().toStringList() }, { u"multiple"_s, content["multiple"_L1].toBool() } });
     }
-    const auto seen = shown() && !m_items.isEmpty() ? turnOf(m_items.last()) : m_seenTurn;
-    if (!alwaysNotify && next == m_thread.values() && questions == m_terminalQuestions && seen == m_seenTurn)
+    if (!alwaysNotify && next == m_thread.values() && questions == m_terminalQuestions)
         return;
     showRows(next);
     m_terminalQuestions = questions;
-    m_seenTurn = seen;
     emit changed();
 }
 

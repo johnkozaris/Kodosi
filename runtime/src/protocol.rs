@@ -30,7 +30,7 @@ pub(crate) fn same_participants(current: &[String], expected: &[String]) -> bool
     current.len() == expected.len() && expected.iter().all(|person| current.contains(person))
 }
 
-pub const VERSION: u32 = 164;
+pub const VERSION: u32 = 165;
 include!(concat!(env!("OUT_DIR"), "/protocol_contract.rs"));
 pub const MAX_COMMAND_BYTES: usize = 2 * 1024 * 1024;
 pub const APPROVAL_WAIT: std::time::Duration = std::time::Duration::from_mins(5);

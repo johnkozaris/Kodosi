@@ -2039,13 +2039,6 @@
     </message>
 </context>
 <context>
-    <name>DosiRow</name>
-    <message>
-        <source>Dosi has a question</source>
-        <translation>Το Dosi έχει μια ερώτηση</translation>
-    </message>
-</context>
-<context>
     <name>DosiSettings</name>
     <message>
         <source>Your personal assistant in Kodosi</source>
@@ -2200,10 +2193,6 @@
     <message>
         <source>thinking</source>
         <translation>σκέφτεται</translation>
-    </message>
-    <message>
-        <source>Working on %1</source>
-        <translation>Δουλεύει στο %1</translation>
     </message>
     <message>
         <source>Your personal assistant in Kodosi</source>
@@ -5712,34 +5701,6 @@
 </context>
 <context>
     <name>kodosi::DosiModel</name>
-    <message>
-        <source>Set up Dosi</source>
-        <translation>Ρύθμιση του Dosi</translation>
-    </message>
-    <message>
-        <source>Dosi is stopping</source>
-        <translation>Το Dosi σταματά</translation>
-    </message>
-    <message>
-        <source>Dosi is working</source>
-        <translation>Το Dosi δουλεύει</translation>
-    </message>
-    <message>
-        <source>Dosi is working on %1</source>
-        <translation>Το Dosi δουλεύει στο %1</translation>
-    </message>
-    <message>
-        <source>Dosi has a question</source>
-        <translation>Το Dosi έχει μια ερώτηση</translation>
-    </message>
-    <message>
-        <source>Dosi answered</source>
-        <translation>Το Dosi απάντησε</translation>
-    </message>
-    <message>
-        <source>Ask Dosi</source>
-        <translation>Ρωτήστε το Dosi</translation>
-    </message>
     <message>
         <source>on all your computers</source>
         <translation>σε όλους τους υπολογιστές σας</translation>

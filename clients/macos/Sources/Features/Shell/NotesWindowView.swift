@@ -38,8 +38,8 @@ struct NotesWindowView: View {
                         notes: deps.notes,
                         targets: NotesTarget.list(
                             deps.sessions.entries,
-                            dosiLine: deps.canAskDosi ? deps.dosiLine : nil,
-                            dosiWorking: deps.dosi.state == .working,
+                            dosiLine: deps.dosi.status.takesMessages ? deps.dosi.status.line : nil,
+                            dosiWorking: deps.dosi.status.state == .working,
                         ),
                         onSend: send,
                         onNewSession: {
@@ -82,7 +82,7 @@ struct NotesWindowView: View {
     private func send(to targetId: String, text: String, immediate: Bool, picture: ChatDraftPicture?) async -> Bool {
         guard deps.notes.raised else { return false }
         if targetId == NotesTarget.dosi {
-            guard deps.canAskDosi else { return false }
+            guard deps.dosi.status.takesMessages else { return false }
             if immediate {
                 return await sends { try await deps.dosi.send(text, context: deps.dosiContext) }
             }

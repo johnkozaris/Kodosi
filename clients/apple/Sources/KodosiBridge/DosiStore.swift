@@ -4,11 +4,11 @@ import Observation
 @MainActor
 @Observable
 public final class DosiStore {
+    public private(set) var status = DosiStatus()
     public private(set) var snapshot: DosiSnapshot?
     public private(set) var canvases: [RuntimeSession] = []
     public private(set) var earlier = false
     public private(set) var loadingEarlier = false
-    public private(set) var seenTurn: String?
     private let unsent: UnsentWords
     public private(set) var attachments = DraftAttachments()
     public private(set) var sending = false
@@ -16,7 +16,6 @@ public final class DosiStore {
     public private(set) var hasItems = false
 
     @ObservationIgnored private let commands: CommandSink
-    @ObservationIgnored private var primed = false
     @ObservationIgnored private var kept: [DosiItem] = []
     @ObservationIgnored private var plan: [DosiRowPlan]?
     @ObservationIgnored private var writings: [String: ChatWriting] = [:]
@@ -53,18 +52,6 @@ public final class DosiStore {
         writings[item]
     }
 
-    public var state: DosiSnapshot.State {
-        snapshot?.state ?? .unavailable
-    }
-
-    public var canSend: Bool {
-        state == .idle || busy
-    }
-
-    public var busy: Bool {
-        state == .working || state == .stopping
-    }
-
     /// There is something in the box.
     public var typed: Bool {
         !unsent.isBlank || !attachments.isEmpty
@@ -75,10 +62,6 @@ public final class DosiStore {
         typed && !sending && attachments.preparing == 0
     }
 
-    public var workingHere: Bool {
-        snapshot?.workingHere == true
-    }
-
     public var queued: [DosiQueued] {
         snapshot?.queued ?? []
     }
@@ -87,45 +70,26 @@ public final class DosiStore {
         snapshot?.asks.first { $0.item == item.id }
     }
 
-    public var unseen: Bool {
-        guard !busy, let last = items.last, last.turn != seenTurn else { return false }
-        if case .person = last.body {
-            return false
-        }
-        return true
-    }
-
-    public var pending: Bool {
-        guard state == .working, snapshot?.remote == nil,
-              !canvases.contains(where: { $0.kind == .local && $0.canvas?.desktopRevision != nil }) else { return false }
-        switch items.last?.body {
-        case let .question(question)?: return !question.open
-        case let body?: return !body.live
-        case nil: return true
-        }
-    }
-
     public func reset() {
         invalidateRows()
+        status = DosiStatus()
         snapshot = nil
         canvases = []
         show([])
         earlier = false
         loadingEarlier = false
-        seenTurn = nil
-        primed = false
         unsent.forget()
         attachments.discard()
         attachments = DraftAttachments()
         sending = false
     }
 
-    public func see() {
-        seenTurn = items.last?.turn
-    }
-
     public func receive(_ event: RuntimeEvent) throws {
         switch event.type {
+        case "dosi.status":
+            let next: DosiStatus = try event.value("dosi")
+            if next.turn != status.turn { invalidateRows() }
+            if status != next { status = next }
         case "dosi.snapshot": try apply(event.value("dosi"))
         case "dosi.item": try upsert(event.value("item"))
         case "dosi.canvases":
@@ -177,21 +141,13 @@ public final class DosiStore {
 
     private func apply(_ next: DosiSnapshot) {
         let replaced = next.conversation?.id != snapshot?.conversation?.id
-        let wasBusy = busy
         snapshot = next
         unsent.open(.dosi)
-        if wasBusy != busy { invalidateRows() }
         if !replaced, next.earlier, let first = next.items.first, let start = kept.firstIndex(where: { $0.id == first.id }) {
             show(Array(kept[..<start]) + next.items)
         } else {
             show(next.items)
             earlier = next.earlier
-        }
-        if !primed, next.conversation != nil {
-            primed = true
-            if !busy {
-                seenTurn = items.last?.turn
-            }
         }
     }
 

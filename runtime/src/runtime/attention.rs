@@ -367,6 +367,7 @@ impl Attention {
 pub(super) struct Shown {
     pub(super) lifetime: CancellationToken,
     pub(super) ids: BTreeSet<String>,
+    pub(super) dosi: bool,
     pub(super) watching: bool,
     pub(super) on_screen: bool,
 }
@@ -402,12 +403,22 @@ impl Runtime {
         }
     }
 
-    pub(super) fn watched(&self) -> BTreeSet<String> {
+    /// What the person has before them.
+    fn looked_at(&self) -> impl Iterator<Item = &Shown> {
         self.views
             .shown()
             .filter(|(client, shown)| shown.watching && self.attention.looks(client))
-            .flat_map(|(_, shown)| shown.ids.iter().cloned())
+            .map(|(_, shown)| shown)
+    }
+
+    pub(super) fn watched(&self) -> BTreeSet<String> {
+        self.looked_at()
+            .flat_map(|shown| shown.ids.iter().cloned())
             .collect()
+    }
+
+    pub(super) fn looks_at_dosi(&self) -> bool {
+        self.looked_at().any(|shown| shown.dosi)
     }
 
     pub(super) fn attend(&mut self) {

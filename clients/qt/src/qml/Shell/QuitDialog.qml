@@ -12,7 +12,7 @@ Question {
     function request(restarting: bool): void {
         restart = restarting;
         terminals = restarting ? Models.ApplicationLifecycle.restartStops : Models.Sessions.sessions.filter(session => session.kind === "local").length;
-        dosiWorking = Models.Dosi.workingHere;
+        dosiWorking = Models.Dosi.worksHere;
         if ((terminals === 0 && !dosiWorking) || Models.ApplicationLifecycle.hostForeground)
             finish();
         else

@@ -195,26 +195,15 @@ void DesktopStateModel::setDosiCanvasComputer(const QString& value)
         emit dosiCanvasChanged();
 }
 
-void DesktopStateModel::setDosiOn(bool value)
-{
-    if (std::exchange(m_dosiOn, value) == value)
-        return;
-    if (!value)
-        setDosiOpen(false);
-    emit dosiOnChanged();
-}
-
 void DesktopStateModel::openDosi()
 {
-    if (!m_dosiOn)
-        return;
     setSidebarOpen(true);
     setDosiOpen(true);
 }
 
 void DesktopStateModel::toggleDosi()
 {
-    if (m_dosiOpen && m_sidebarOpen)
+    if (showsDosi())
         setDosiOpen(false);
     else
         openDosi();

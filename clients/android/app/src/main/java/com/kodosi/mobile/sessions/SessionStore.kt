@@ -67,10 +67,23 @@ class SessionStore(private val commands: CommandSink) {
         reportVisible()
     }
 
+    /** The person has the conversation with Dosi before them. */
+    var showsDosi = false
+        set(value) {
+            if (field == value) return
+            field = value
+            reportVisible()
+        }
+
     fun reportVisible() {
         commands.perform(
             "session.visible",
-            fields("sessionIds" to listOfNotNull(watching), "watching" to (watching != null), "onScreen" to true)
+            fields(
+                "sessionIds" to listOfNotNull(watching),
+                "dosi" to showsDosi,
+                "watching" to (showsDosi || watching != null),
+                "onScreen" to true
+            )
         )
     }
 

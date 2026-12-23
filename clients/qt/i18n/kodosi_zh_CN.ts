@@ -2025,13 +2025,6 @@
     </message>
 </context>
 <context>
-    <name>DosiRow</name>
-    <message>
-        <source>Dosi has a question</source>
-        <translation>Dosi 有个问题</translation>
-    </message>
-</context>
-<context>
     <name>DosiSettings</name>
     <message>
         <source>Your personal assistant in Kodosi</source>
@@ -2186,10 +2179,6 @@
     <message>
         <source>thinking</source>
         <translation>思考中</translation>
-    </message>
-    <message>
-        <source>Working on %1</source>
-        <translation>正在处理 %1</translation>
     </message>
     <message>
         <source>Your personal assistant in Kodosi</source>
@@ -5678,34 +5667,6 @@
 </context>
 <context>
     <name>kodosi::DosiModel</name>
-    <message>
-        <source>Set up Dosi</source>
-        <translation>设置 Dosi</translation>
-    </message>
-    <message>
-        <source>Dosi is stopping</source>
-        <translation>Dosi 正在停止</translation>
-    </message>
-    <message>
-        <source>Dosi is working</source>
-        <translation>Dosi 正在工作</translation>
-    </message>
-    <message>
-        <source>Dosi is working on %1</source>
-        <translation>Dosi 正在处理 %1</translation>
-    </message>
-    <message>
-        <source>Dosi has a question</source>
-        <translation>Dosi 有个问题</translation>
-    </message>
-    <message>
-        <source>Dosi answered</source>
-        <translation>Dosi 已回复</translation>
-    </message>
-    <message>
-        <source>Ask Dosi</source>
-        <translation>问 Dosi</translation>
-    </message>
     <message>
         <source>on all your computers</source>
         <translation>在你的所有电脑上</translation>

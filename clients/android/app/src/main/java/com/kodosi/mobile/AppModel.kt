@@ -406,7 +406,7 @@ class AppModel(
             "dosi" -> {
                 dosi.receive(event)
                 if (event.type == "dosi.canvases") observeCanvases()
-                if (event.type == "dosi.snapshot") checkDosiTalkAccess()
+                if (event.type == "dosi.status") checkDosiTalkAccess()
             }
 
             "talk" -> dosiTalk.receive(event)
