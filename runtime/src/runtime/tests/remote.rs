@@ -1,5 +1,30 @@
 use super::*;
 
+#[tokio::test(start_paused = true)]
+async fn the_apps_let_a_person_type_on_through_a_short_loss_of_the_connection() {
+    use crate::network::{LATE, RECONNECT_WAIT, RemoteUpdate};
+
+    let (mut runtime, _root) = registry_fixture();
+    let mut changes = changes_of(&mut runtime);
+    let remote = remote_session(Uuid::now_v7(), Uuid::now_v7());
+    let (_view, _old, updates) = open_view(&mut runtime, &remote).await;
+    let lost = crate::text::Text::plain("connection ended");
+    updates.send(RemoteUpdate::Closed(lost)).await.unwrap();
+    runtime.change(changes.recv().await.unwrap());
+    let seen = |runtime: &Runtime| {
+        let entry = runtime.entries().remove(0);
+        (entry.status, entry.stalled)
+    };
+    assert!(!runtime.views.losses_turned());
+    assert_eq!(seen(&runtime), (SessionStatus::Running, false));
+    tokio::time::advance(LATE).await;
+    assert!(runtime.views.losses_turned());
+    assert_eq!(seen(&runtime), (SessionStatus::Running, true));
+    tokio::time::advance(RECONNECT_WAIT).await;
+    assert!(runtime.views.losses_turned());
+    assert_eq!(seen(&runtime), (SessionStatus::Reconnecting, false));
+}
+
 #[tokio::test]
 async fn a_lost_connection_is_no_news_and_only_words_that_nobody_can_find_show_until_new_ones_arrive()
  {

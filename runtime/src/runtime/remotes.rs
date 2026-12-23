@@ -7,7 +7,11 @@ use std::{
 
 use uuid::Uuid;
 
-use super::{Runtime, entry::describe, views::View};
+use super::{
+    Runtime,
+    entry::describe,
+    views::{Loss, View},
+};
 use crate::{
     Command, Error, EventBody, Result,
     network::{RemoteSession, TerminalNotice, TerminalStatus},
@@ -224,13 +228,13 @@ impl Runtime {
         self.scope.user.as_ref() == Some(&listed.owner_user_id)
     }
 
-    pub(super) fn remote_status(&self, id: Uuid, online: bool) -> SessionStatus {
-        if !online {
-            SessionStatus::Offline
-        } else if self.views.recovers(id) {
-            SessionStatus::Reconnecting
-        } else {
-            SessionStatus::Running
+    /// A short loss of the connection is no news, whichever side it comes from.
+    fn remote_status(&self, id: Uuid, online: bool) -> SessionStatus {
+        match self.views.loss(id) {
+            Some(Loss::Brief | Loss::Felt) => SessionStatus::Running,
+            _ if !online => SessionStatus::Offline,
+            Some(Loss::Long) => SessionStatus::Reconnecting,
+            None => SessionStatus::Running,
         }
     }
 
@@ -289,7 +293,7 @@ impl Runtime {
             is_owner: self.owns(listed),
             status: self.remote_status(listed.id, listed.online),
             connection_state: self.views.state(listed.id),
-            stalled: streaming.is_some_and(|view| view.stalled),
+            stalled: self.views.waits(listed.id),
             direct: streaming.is_some_and(|view| view.direct),
             hidden: listed.hidden && !listed.online,
             message: view.and_then(View::problem),

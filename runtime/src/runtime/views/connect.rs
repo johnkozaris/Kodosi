@@ -308,7 +308,7 @@ impl Runtime {
         let Some(view) = self.views.open.get_mut(&id) else {
             return;
         };
-        view.linked(Link::Lost);
+        view.linked(Link::Lost(Instant::now()));
         if !interrupted || view.clients.is_empty() {
             view.disconnect();
             // The actor reports interruptions in order. A lost transport before

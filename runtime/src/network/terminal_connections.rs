@@ -54,6 +54,8 @@ pub(crate) use typing::{Carried, TypingLine};
 
 pub(crate) const STABLE_CONNECTION: Duration = Duration::from_mins(1);
 pub(crate) const CONTROL_TIMEOUT: Duration = Duration::from_secs(12);
+/// How long the other side may be silent before the person sees that it is.
+pub(crate) const LATE: Duration = Duration::from_secs(1);
 pub(crate) const RECONNECT_WAIT: Duration = Duration::from_secs(10);
 const TRUST_CHECK: Duration = Duration::from_mins(5);
 const CHANNEL_SILENCE: Duration = Duration::from_secs(45);

@@ -10,8 +10,11 @@ use uuid::Uuid;
 
 use super::{Client, MAX_SESSIONS, attention::Shown};
 use crate::{
-    Command, Error, Result, network::TypingLine, protocol::ConnectionState,
-    terminal::RemoteTerminal, text::Text,
+    Command, Error, Result,
+    network::{LATE, RECONNECT_WAIT, TypingLine},
+    protocol::ConnectionState,
+    terminal::RemoteTerminal,
+    text::Text,
 };
 
 mod connect;
@@ -25,6 +28,19 @@ pub(super) struct Views {
     /// The connections to the server so far. After a new one, every view that shows tries at once.
     link_connects: u64,
     next_reconnects: Instant,
+    /// When a loss of a connection turns into the next kind.
+    loss_turns: Option<Instant>,
+}
+
+/// How long a connection is gone, as far as the person notices it.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Loss {
+    /// Most losses are over before anybody sees them.
+    Brief,
+    /// The session waits. What is typed goes in when the connection is back.
+    Felt,
+    /// What is typed now would come too late.
+    Long,
 }
 
 impl Views {
@@ -34,6 +50,7 @@ impl Views {
             shown: HashMap::new(),
             link_connects: 0,
             next_reconnects: Instant::now(),
+            loss_turns: None,
         }
     }
 
@@ -64,16 +81,35 @@ impl Views {
         }
     }
 
-    /// Whether a session that shows gets its connection back.
-    pub(super) fn recovers(&self, id: Uuid) -> bool {
-        self.get(id).is_some_and(|view| {
-            view.session().is_some()
-                && match view.link {
-                    Link::Open => false,
-                    Link::Lost => true,
-                    Link::Paused => view.opening().is_none(),
-                }
-        }) && self.shows(id)
+    /// How long the connection of a session that shows is gone, while it can come back.
+    pub(super) fn loss(&self, id: Uuid) -> Option<Loss> {
+        let view = self.get(id).filter(|view| view.session().is_some())?;
+        let loss = match view.link {
+            Link::Open => None,
+            Link::Lost(since) if since.elapsed() < LATE => Some(Loss::Brief),
+            Link::Lost(since) if since.elapsed() < RECONNECT_WAIT => Some(Loss::Felt),
+            Link::Lost(_) => Some(Loss::Long),
+            Link::Paused => view.opening().is_none().then_some(Loss::Long),
+        };
+        loss.filter(|_| self.shows(id))
+    }
+
+    /// Whether a session waits for its connection, or for an answer over it.
+    pub(super) fn waits(&self, id: Uuid) -> bool {
+        self.get(id).is_some_and(|view| view.stalled) || self.loss(id) == Some(Loss::Felt)
+    }
+
+    /// Whether a loss turned into the next kind since the last time.
+    pub(super) fn losses_turned(&mut self) -> bool {
+        let now = Instant::now();
+        let turned = self.loss_turns.is_some_and(|at| at <= now);
+        let views = self.open.values();
+        self.loss_turns = views.filter_map(|view| view.loss_turns_after(now)).min();
+        turned
+    }
+
+    pub(super) const fn loss_due(&self) -> Option<Instant> {
+        self.loss_turns
     }
 
     /// What each client shows now.
@@ -250,6 +286,7 @@ pub(super) struct View {
     link: Link,
     /// Whether its session told about itself over this connection.
     heard: bool,
+    /// An answer over its connection is late.
     pub(super) stalled: bool,
     pub(super) direct: bool,
     phase: Phase,
@@ -265,7 +302,7 @@ pub(super) struct View {
 enum Link {
     #[default]
     Open,
-    Lost,
+    Lost(Instant),
     /// Nobody looked, so the session let it go.
     Paused,
 }
@@ -320,6 +357,14 @@ impl View {
     /// Its session tells about itself. Says whether it did so before over this connection.
     pub(super) fn hears_again(&mut self) -> bool {
         std::mem::replace(&mut self.heard, true)
+    }
+
+    fn loss_turns_after(&self, now: Instant) -> Option<Instant> {
+        let Link::Lost(since) = self.link else {
+            return None;
+        };
+        let turns = [LATE, RECONNECT_WAIT].map(|loss| since + loss);
+        turns.into_iter().find(|at| *at > now)
     }
 
     fn linked(&mut self, link: Link) {

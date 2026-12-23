@@ -10,7 +10,6 @@ use super::{Client, Runtime, Scope};
 use crate::{
     Error, Result,
     canvas::PipeEnds,
-    protocol::SessionStatus,
     text::Text,
     video::{SHOWN_QUEUE, TOOK_QUEUE, VideoWatch},
 };
@@ -353,9 +352,8 @@ impl Runtime {
     }
 
     fn runs(&self, id: Uuid) -> bool {
-        self.canvas_target(id).is_ok()
-            && (self.here.serves(&id)
-                || self.remote_status(id, self.remotes.is_online(id)) == SessionStatus::Running)
+        let connected = || self.remotes.is_online(id) && self.views.loss(id).is_none();
+        self.canvas_target(id).is_ok() && (self.here.serves(&id) || connected())
     }
 
     fn open_kept(&mut self, pipe: Uuid) {

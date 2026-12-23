@@ -323,6 +323,9 @@ impl Runtime {
         self.keep_pipes();
         self.expire_messages();
         self.expire_pictures();
+        if self.views.losses_turned() {
+            self.publish_catalog();
+        }
         self.reconnect_views();
         self.publish_connection();
         self.attend();
@@ -345,6 +348,7 @@ impl Runtime {
             .due(&watched, |id| self.streaming(id).is_some());
         [
             self.reconnect_due(),
+            self.views.loss_due(),
             offline,
             attention,
             self.unread.due(&watched),

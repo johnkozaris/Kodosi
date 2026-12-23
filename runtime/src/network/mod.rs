@@ -349,7 +349,7 @@ pub(crate) use backend_client::NotesServer;
 #[cfg(test)]
 pub(crate) use terminal_connections::RemoteRequest as TestRemoteRequest;
 pub(crate) use terminal_connections::{
-    CONTROL_TIMEOUT, Carried, RECONNECT_WAIT, STABLE_CONNECTION, TypingLine,
+    CONTROL_TIMEOUT, Carried, LATE, RECONNECT_WAIT, STABLE_CONNECTION, TypingLine,
 };
 pub(crate) use wire::FileUse;
 pub(crate) use wire::{Elsewhere, End as TerminalEnd, TerminalNotice};

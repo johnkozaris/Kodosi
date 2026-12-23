@@ -28,7 +28,6 @@ const ACK_AFTER: Duration = Duration::from_millis(200);
 const ACK_COUNT: u64 = 32;
 const RACE_AFTER: Duration = ACK_AFTER.saturating_mul(2);
 const STALL: Duration = Duration::from_secs(3);
-const LATE: Duration = Duration::from_secs(1);
 const RESUME_WAIT: Duration = Duration::from_secs(10);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

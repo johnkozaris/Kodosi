@@ -173,7 +173,7 @@ class TerminalConnection(
             dropScreen()
             if (session == null || !session.canOpen || commands.accountEpoch != accountEpoch) return
         }
-        if (!session.canControl || session.waitsForConnection) endTyping()
+        if (!session.canControl) endTyping()
         if (!keepsScreenOf(session)) dropScreen()
         if (link == null && shown && session.isConnected) connect(session)
         if (shown && acceptsFocus && session.canControl && restored && focus == null && !focused) requestFocus()
@@ -254,7 +254,7 @@ class TerminalConnection(
     }
 
     private fun endTyping() {
-        // A stall or a change of focus can end this run of keys without replacing the link.
+        // A long loss or a change of focus can end this run of keys without replacing the link.
         visit++
         // An in-flight key might already have reached the host. Stop the suffix, but never offer that key again.
         if (lastKey.getAndSet(null) != null) pauseTyping()
@@ -282,7 +282,7 @@ class TerminalConnection(
         val status = state.value
         val session = store.session(sessionId) ?: return null
         if ((status != State.Connecting && status != State.Rendered) || !shown || !current.active ||
-            showsKeptScreen.value || !session.canControl || session.waitsForConnection || !sameTerminal(session)
+            showsKeptScreen.value || !session.canControl || !sameTerminal(session)
         ) {
             return null
         }
