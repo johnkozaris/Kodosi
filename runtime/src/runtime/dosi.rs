@@ -141,6 +141,29 @@ impl Runtime {
         conversation: Option<&str>,
         result: Result<Vec<crate::dosi::DosiAttachment>>,
     ) {
+        let sent = result.and_then(|attachments| {
+            let Command::DosiSend { device, .. } = command else {
+                return Err(Error::NotFound);
+            };
+            if self.dosi_chat().conversation_id() != conversation
+                || self.dosi_files(device.as_deref())?.0 != canvas
+            {
+                return Err(Error::Stale);
+            }
+            self.send_to_dosi(command, attachments)
+        });
+        self.tend_dosi();
+        match sent {
+            Ok(()) => self.result(command),
+            Err(error) => self.error(command, &error.before_send()),
+        }
+    }
+
+    fn send_to_dosi(
+        &mut self,
+        command: &Command,
+        attachments: Vec<crate::dosi::DosiAttachment>,
+    ) -> Result<()> {
         let Command::DosiSend {
             text,
             context,
@@ -148,25 +171,14 @@ impl Runtime {
             ..
         } = command
         else {
-            return;
+            return Err(Error::NotFound);
         };
-        let sent = result.and_then(|attachments| {
-            if self.dosi_chat().conversation_id() != conversation
-                || self.dosi_files(device.as_deref())?.0 != canvas
-            {
-                return Err(Error::Stale);
-            }
-            let context = context
-                .as_ref()
-                .and_then(|context| self.dosi_context(context));
-            let computer = device.as_deref().map(|device| self.dosi_computer(device));
-            self.dosi.send(text, attachments, context, computer, None)
-        });
-        self.tend_dosi();
-        match sent {
-            Ok(_) => self.result(command),
-            Err(error) => self.error(command, &error.before_send()),
-        }
+        let context = context
+            .as_ref()
+            .and_then(|context| self.dosi_context(context));
+        let computer = device.as_deref().map(|device| self.dosi_computer(device));
+        self.dosi.send(text, attachments, context, computer, None)?;
+        Ok(())
     }
 
     pub(super) fn dosi_command(&mut self, command: &Command) -> Result<()> {
@@ -177,18 +189,7 @@ impl Runtime {
             } if !pictures.is_empty() || !files.is_empty() => {
                 return self.prepare_dosi_files(command);
             }
-            Command::DosiSend {
-                text,
-                context,
-                device,
-                ..
-            } => {
-                let context = context
-                    .as_ref()
-                    .and_then(|context| self.dosi_context(context));
-                let computer = device.as_deref().map(|device| self.dosi_computer(device));
-                self.dosi.send(text, Vec::new(), context, computer, None)?;
-            }
+            Command::DosiSend { .. } => self.send_to_dosi(command, Vec::new())?,
             Command::DosiStop { .. } => self.dosi.stop(),
             Command::DosiUnqueue { queued_id, .. } => self.dosi.unqueue(queued_id)?,
             Command::DosiAnswer {
