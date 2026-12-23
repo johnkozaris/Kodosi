@@ -78,6 +78,7 @@ qt_add_library(kodosi-application STATIC
     presentation/LaunchDraft.hpp
     presentation/Notes.cpp
     presentation/Notes.hpp
+    presentation/ProjectContent.cpp
     presentation/ProjectsModel.cpp
     presentation/ProjectsModel.hpp
     presentation/PeopleModel.cpp

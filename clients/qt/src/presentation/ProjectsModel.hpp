@@ -121,6 +121,11 @@ private:
     QHash<QString, QVariantMap> m_presentations;
     QString m_reading;
 
+    [[nodiscard]] static QString idOf(const QVariant& entry);
+    /// What someone does in a project, for a command that says so.
+    [[nodiscard]] static QString kindOf(const QJsonObject& fields);
+    /// Two states of a project as one. A page of earlier messages never replaces what is newer.
+    [[nodiscard]] static QVariantMap merged(const QVariantMap& previous, QVariantMap next, bool earlier);
     QString ask(QLatin1StringView type, QJsonObject fields, CommandSink::Answered answered);
     /// Changes the project that is open.
     void change(QLatin1StringView type, QJsonObject fields = {}, std::function<void(const QString& projectId)> done = {});
