@@ -18,11 +18,12 @@ Item {
     property bool named: false
     /// The width the switch may take.
     property real room: Infinity
-    property string identifier: "canvas.key"
     property Look look: KodosiTheme.lookNamed(session.look)
     readonly property string sessionId: session.id || ""
     readonly property var canvas: session.canvas || null
     readonly property var files: canvas ? canvas.items || [] : []
+    /// The keys that are new to the person.
+    readonly property var fresh: (Models.Canvas.views[sessionId] || ({})).new || []
     /// The keys that show: the kinds the canvas holds, and in the named form the ones it can open.
     readonly property var shown: {
         const keys = [];
@@ -78,7 +79,7 @@ Item {
     }
     Component.onCompleted: {
         ready = true;
-        if (newest && Models.Canvas.isNew(sessionId, newest.key))
+        if (newest && fresh.includes(newest.key))
             tell("files", newest.name);
     }
 
@@ -92,9 +93,8 @@ Item {
         readonly property bool offered: kind === "files" || (kind === "screen" ? root.session.showsScreen === true : root.session.canControl === true)
         readonly property bool listed: there || root.named && offered
         readonly property bool selected: kind === root.chosen
-        readonly property bool news: !selected && Models.Canvas.revision >= 0
-            && ((kind === "browser" && Models.Canvas.isNew(root.sessionId, "browser"))
-                || (kind === "files" && root.files.some(item => Models.Canvas.isNew(root.sessionId, item.key))))
+        readonly property bool news: !selected && (kind === "browser" ? root.fresh.includes("browser")
+            : kind === "files" && root.files.some(item => root.fresh.includes(item.key)))
         readonly property string told: !selected && root.toldSection === kind ? root.toldWords : ""
         readonly property string words: told.length > 0 ? told : root.named && (root.wordy || selected) ? root.title(kind) : ""
         readonly property int count: kind === "files" ? root.files.length : 0
@@ -110,7 +110,6 @@ Item {
         visible: listed
         opacity: there || selected ? 1 : 0.5
         tip: (!there || words.length === 0) ? Accessible.name : ""
-        objectName: root.identifier + "." + kind
         Accessible.name: there ? root.title(kind) : root.opening(kind)
         Accessible.description: counted ? number.text : ""
         Accessible.role: Accessible.PageTab
@@ -133,24 +132,22 @@ Item {
                     solid: key.selected
                     color: key.selected ? root.look.accentStrong : root.look.inkMuted
                 }
-                PlainLabel {
+                Footnote {
                     anchors.verticalCenter: parent.verticalCenter
                     visible: key.words.length > 0
                     width: Math.min(implicitWidth, 160)
                     text: key.words
                     color: key.selected ? root.look.ink : root.look.inkMuted
-                    font.pixelSize: KodosiTheme.fontFootnote
                     font.weight: Font.Medium
                     elide: Text.ElideMiddle
                 }
-                PlainLabel {
+                Caption {
                     id: number
 
                     anchors.verticalCenter: parent.verticalCenter
                     visible: key.counted
                     text: String(key.count)
                     color: root.look.inkFaint
-                    font.pixelSize: KodosiTheme.fontCaption
                 }
             }
             PlainLabel {

@@ -1,80 +1,50 @@
+#include "SessionFixture.hpp"
 #include "platform/SessionNotifications.hpp"
 
-#include <QByteArray>
-#include <QJsonArray>
-#include <QJsonDocument>
-#include "SessionFixture.hpp"
 #include <QtTest/QTest>
 
-class FakeNotificationDriver final
-    : public kodosi::DesktopNotificationDriver {
+using namespace Qt::StringLiterals;
+
+namespace {
+class Driver final : public kodosi::DesktopNotificationDriver {
 public:
-    using DesktopNotificationDriver::DesktopNotificationDriver;
+    QStringList posted;
+    QStringList withdrawn;
 
-    QVector<kodosi::DesktopNotification> posted;
-    QVector<QString> withdrawn;
-
-    void post(const kodosi::DesktopNotification& notification) override
-    {
-        posted.push_back(notification);
-    }
-
-    void withdraw(const QString& key) override
-    {
-        withdrawn.push_back(key);
-    }
+    void post(const kodosi::DesktopNotification& notification) override { posted.append(notification.sessionId); }
+    void withdraw(const QString& sessionId) override { withdrawn.append(sessionId); }
 };
+}
 
 class SessionNotificationsTest final : public QObject {
     Q_OBJECT
 
 private slots:
-    void ignoresRemoteOrStaleProgramNotifications();
+    void aProgramSpeaksOnlyForItsOwnRunOnThisComputer()
+    {
+        test::Commands commands;
+        kodosi::SessionCatalogModel sessions(commands);
+        Driver driver;
+        kodosi::SessionNotifications notifications(commands, sessions, driver);
+        const auto list = [&](bool remote, int incarnation) {
+            commands.list({ test::session(1, remote, { { u"attention"_s, true }, { u"incarnationId"_s, test::id(incarnation) } }) });
+        };
+        const auto notify = [&](int incarnation) {
+            commands.say(u"term.notification"_s,
+                { { u"sessionId"_s, test::id(1) }, { u"runtimeIncarnationId"_s, test::id(incarnation) }, { u"title"_s, u"Build"_s },
+                    { u"body"_s, u"Done"_s }, { u"cue"_s, u"list"_s } });
+        };
+        list(true, 101);
+        notify(101);
+        list(false, 101);
+        notify(100);
+        QVERIFY(driver.posted.isEmpty());
+        notify(101);
+        QCOMPARE(driver.posted.size(), 1);
+        list(false, 102);
+        QCOMPARE(driver.withdrawn, driver.posted);
+    }
 };
-
-namespace {
-
-QJsonObject marked(QJsonObject entry)
-{
-    entry.insert(QStringLiteral("attention"), true);
-    return entry;
-}
-
-QJsonObject programNotification(const QString& incarnation, const QString& body)
-{
-    return { { QStringLiteral("type"), QStringLiteral("term.notification") },
-        { QStringLiteral("sessionId"), test::id(1) }, { QStringLiteral("runtimeIncarnationId"), incarnation },
-        { QStringLiteral("title"), QStringLiteral("Build") }, { QStringLiteral("body"), body },
-        { QStringLiteral("cue"), QStringLiteral("list") } };
-}
-
-struct Fixture {
-    kodosi::SessionCatalogModel sessions;
-    FakeNotificationDriver driver;
-    kodosi::SessionNotifications notifications { sessions, driver };
-};
-
-}
-
-void SessionNotificationsTest::ignoresRemoteOrStaleProgramNotifications()
-{
-    Fixture fixture;
-    fixture.sessions.apply(test::snapshot({ marked(test::session(1, true)) }));
-    fixture.notifications.apply(programNotification(test::id(101), QStringLiteral("Remote")));
-    QVERIFY(fixture.driver.posted.isEmpty());
-
-    fixture.sessions.apply(test::snapshot({ marked(test::session(1)) }));
-    fixture.notifications.apply(programNotification(QStringLiteral("stale"), QStringLiteral("Old")));
-    QVERIFY(fixture.driver.posted.isEmpty());
-    fixture.notifications.apply(programNotification(test::id(101), QStringLiteral("Current")));
-    QCOMPARE(fixture.driver.posted.size(), 1);
-
-    auto restarted = marked(test::session(1));
-    restarted.insert(QStringLiteral("incarnationId"), test::id(102));
-    fixture.sessions.apply(test::snapshot({ restarted }));
-    QCOMPARE(fixture.driver.withdrawn, QVector<QString> { fixture.driver.posted.constFirst().key });
-}
 
 QTEST_GUILESS_MAIN(SessionNotificationsTest)
-
 #include "tst_session_notifications.moc"

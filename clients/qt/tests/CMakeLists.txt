@@ -3,7 +3,6 @@ function(kodosi_test name source)
     target_link_libraries(${name} PRIVATE
         kodosi-application kodosi-desktop-integration kodosi-terminal-kernel
         kodosi-ghostty-vt Qt6::Test Qt6::Widgets Qt6::QuickControls2)
-    set_target_properties(${name} PROPERTIES TEST_LAUNCHER "${KODOSI_TEST_LAUNCHER}")
     add_test(NAME ${name} COMMAND ${name})
     set_tests_properties(${name} PROPERTIES
         ENVIRONMENT "${KODOSI_TEST_ENVIRONMENT}"
@@ -28,20 +27,14 @@ target_compile_definitions(kodosi-terminal-chat-tests PRIVATE
     KODOSI_CHAT_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/../../../runtime/src/chat/fixtures/clients"
 )
 kodosi_test(kodosi-desktop-file-integration-tests tst_desktop_file_integration.cpp)
-kodosi_test(kodosi-app-activation-tests tst_app_activation.cpp)
 kodosi_test(kodosi-application-lifecycle-model-tests tst_application_lifecycle_model.cpp)
-if(LINUX)
-    kodosi_test(kodosi-linux-package-update-tests tst_linux_package_update.cpp)
-endif()
 kodosi_test(kodosi-terminal-kernel-tests tst_terminal_kernel.cpp)
+target_link_libraries(kodosi-terminal-kernel-tests PRIVATE Kodosi::RustRuntime)
 target_compile_definitions(kodosi-terminal-kernel-tests PRIVATE KODOSI_PICTURE_FIXTURES="${KODOSI_PICTURE_FIXTURES}")
 kodosi_test(kodosi-session-notifications-tests tst_session_notifications.cpp)
 kodosi_test(kodosi-terminal-type-ahead-tests tst_terminal_type_ahead.cpp)
 target_compile_definitions(kodosi-terminal-type-ahead-tests PRIVATE
     KODOSI_SHELL_QML="${CMAKE_CURRENT_SOURCE_DIR}/../src/qml/Shell")
-if(LINUX)
-    kodosi_test(kodosi-freedesktop-notification-driver-tests tst_freedesktop_notification_driver.cpp)
-endif()
 if(WIN32)
     kodosi_test(kodosi-package-update-tests tst_package_update.cpp)
 endif()

@@ -57,15 +57,13 @@ Item {
                 text: root.title
                 color: root.titleColor
                 font.weight: Font.Medium
-                elide: Text.ElideRight
             }
-            PlainLabel {
+            Caption {
                 Layout.fillWidth: true
                 visible: root.subtitle.length > 0
                 text: root.subtitle
                 color: KodosiTheme.inkMuted
                 font.family: root.monoSubtitle ? "monospace" : KodosiTheme.fontFamily
-                font.pixelSize: KodosiTheme.fontCaption
                 elide: root.wholeSubtitle ? Text.ElideNone : Text.ElideMiddle
                 wrapMode: root.wholeSubtitle ? Text.WordWrap : Text.NoWrap
             }

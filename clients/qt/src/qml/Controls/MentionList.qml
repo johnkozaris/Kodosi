@@ -11,7 +11,6 @@ Item {
     property var suggestions: []
     property int highlighted: 0
     property Look look: KodosiTheme.look
-    property string identifier: ""
 
     signal picked(var target)
     signal menuRequested(var target, Item row, point position)
@@ -37,7 +36,6 @@ Item {
             width: list.width
             height: 32
             focusPolicy: Qt.NoFocus
-            objectName: root.identifier + "." + modelData.id
             Accessible.name: modelData.name
             contentItem: RowLayout {
                 spacing: 9
@@ -49,7 +47,7 @@ Item {
                     AgentMark { visible: suggestion.modelData.kind === "terminal"; program: suggestion.modelData.program; size: 22 }
                 }
                 PlainLabel { text: suggestion.modelData.name; color: root.look.ink; font.weight: Font.Medium }
-                PlainLabel { Layout.fillWidth: true; text: suggestion.modelData.detail; color: root.look.inkFaint; font.pixelSize: KodosiTheme.fontCaption; elide: Text.ElideRight }
+                Caption { Layout.fillWidth: true; text: suggestion.modelData.detail; color: root.look.inkFaint }
             }
             background: Item {
                 Bezel {

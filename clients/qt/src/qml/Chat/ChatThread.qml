@@ -145,7 +145,6 @@ Item {
         }
     }
 
-    objectName: "chat.thread"
     Accessible.role: Accessible.List
     Accessible.name: agent
     onChatChanged: {
@@ -240,7 +239,6 @@ Item {
             shown: foot.showKeys
             message: foot.line.text || ""
             terminalLook: root.look
-            objectName: "chat.message.copy." + foot.line.id
         }
         Raised {
             anchors.verticalCenter: parent.verticalCenter
@@ -251,23 +249,21 @@ Item {
             look: root.look
             fill: root.look.raised
 
-            PlainLabel {
+            Caption {
                 id: endTag
 
                 anchors.centerIn: parent
                 text: foot.line.end === "stopped" ? qsTr("Stopped") : foot.line.end === "failed" ? qsTr("Failed")
                     : foot.line.end === "refused" ? qsTr("Refused") : ""
                 color: root.look.inkMuted
-                font.pixelSize: KodosiTheme.fontCaption
                 font.weight: Font.Medium
             }
         }
-        PlainLabel {
+        Caption {
             anchors.verticalCenter: parent.verticalCenter
             visible: text.length > 0
             text: foot.line.worked || ""
             color: root.look.inkFaint
-            font.pixelSize: KodosiTheme.fontCaption
         }
     }
 
@@ -410,7 +406,6 @@ Item {
                         message: entry.line.text || ""
                         shown: hover.hovered
                         terminalLook: root.look
-                        objectName: "chat.message.copy." + entry.line.id
                     }
                 }
             }
@@ -429,12 +424,11 @@ Item {
             Component {
                 id: revertedView
 
-                PlainLabel {
+                Caption {
                     text: qsTr("Chat rewound. File changes remain.")
-                    wrapMode: Text.Wrap
+                    wraps: true
                     horizontalAlignment: Text.AlignHCenter
                     color: root.look.inkMuted
-                    font.pixelSize: KodosiTheme.fontCaption
                 }
             }
             Component {
@@ -451,13 +445,12 @@ Item {
                         look: root.look
                         fill: root.look.raised
 
-                        PlainLabel {
+                        Caption {
                             id: compacted
 
                             anchors.centerIn: parent
                             text: qsTr("compacted")
                             color: root.look.inkFaint
-                            font.pixelSize: KodosiTheme.fontCaption
                             font.weight: Font.Medium
                         }
                     }
@@ -555,10 +548,9 @@ Item {
                             name: "tasks"
                             color: root.look.inkMuted
                         }
-                        PlainLabel {
+                        Caption {
                             text: qsTr("Plan")
                             color: root.look.inkMuted
-                            font.pixelSize: KodosiTheme.fontCaption
                             font.weight: Font.Medium
                         }
                     }
@@ -731,7 +723,6 @@ Item {
                         height: KodosiTheme.scaled(20)
                         text: entry.line.words || ""
                         color: root.look.accentStrong
-                        objectName: "chat.live"
                     }
                 }
             }
@@ -751,7 +742,6 @@ Item {
     LatestKey {
         shown: !root.following && !list.atYEnd
         terminalLook: root.look
-        objectName: "chat.latest"
         onClicked: root.toEnd(true)
     }
 }

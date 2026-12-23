@@ -4,48 +4,14 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <limits>
 
 namespace kodosi {
 
-[[nodiscard]] constexpr std::size_t terminalScrollbackByteBudget(
-    const std::size_t lines) noexcept
+[[nodiscard]] constexpr std::size_t terminalScrollbackByteBudget(std::size_t lines)
 {
-    constexpr std::size_t bytesPerLine = 2'400;
-    constexpr std::size_t pageBytes = 512 * 1'024;
-    constexpr std::size_t minimumBytes = 2 * pageBytes;
-    constexpr std::size_t maximumBytes = 256 * 1'024 * 1'024;
-    const auto estimated = lines > std::numeric_limits<std::size_t>::max()
-            / bytesPerLine
-        ? maximumBytes
-        : lines * bytesPerLine;
-    const auto bounded =
-        estimated < minimumBytes
-        ? minimumBytes
-        : estimated > maximumBytes ? maximumBytes : estimated;
-    return std::min(
-        ((bounded + pageBytes - 1) / pageBytes) * pageBytes,
-        maximumBytes);
+    constexpr std::size_t page = 512 * 1'024;
+    return std::max<std::size_t>((lines * 2'400 + page - 1) / page, 2) * page;
 }
-
-template <typename Value>
-struct TerminalRange {
-    Value lowest;
-    Value highest;
-
-    [[nodiscard]] constexpr Value clamp(const Value value) const noexcept
-    {
-        return std::clamp(value, lowest, highest);
-    }
-    [[nodiscard]] constexpr bool holds(const Value value) const noexcept
-    {
-        return value >= lowest && value <= highest;
-    }
-};
-
-inline constexpr TerminalRange<int> terminalFontPixels {8, 32};
-inline constexpr TerminalRange<double> terminalLineHeights {0.8, 2.0};
-inline constexpr TerminalRange<int> terminalScrollbackLines {100, 100'000};
 
 enum class TerminalCursorStyle {
     Bar,

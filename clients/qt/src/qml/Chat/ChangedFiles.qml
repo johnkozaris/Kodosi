@@ -54,11 +54,10 @@ Column {
             Row {
                 spacing: 6
 
-                PlainLabel {
+                Caption {
                     text: single.file.path || ""
                     color: root.look.inkMuted
                     font.family: "monospace"
-                    font.pixelSize: KodosiTheme.fontCaption
                     elide: Text.ElideMiddle
                 }
                 ChangeCount {
@@ -144,11 +143,10 @@ Column {
                                         look: root.look
                                         fill: root.look.raised
                                     }
-                                    contentItem: PlainLabel {
+                                    contentItem: Caption {
                                         verticalAlignment: Text.AlignVCenter
                                         text: place.text
                                         color: place.active ? root.look.ink : root.look.inkFaint
-                                        font.pixelSize: KodosiTheme.fontCaption
                                     }
                                 }
                             }
@@ -199,19 +197,15 @@ Column {
                                 root.held()
                                 root.openPath = row.expanded ? "" : row.key
                             }
-                            background: Rectangle {
-                                radius: KodosiTheme.radiusXs
-                                color: row.expanded || rowKey.hovered ? root.look.raised : "transparent"
-                            }
+                            fill: row.expanded || rowKey.hovered ? root.look.raised : "transparent"
                             contentItem: RowLayout {
                                 spacing: 6
 
-                                PlainLabel {
+                                Caption {
                                     Layout.fillWidth: true
                                     text: rowKey.text
                                     color: root.look.ink
                                     font.family: "monospace"
-                                    font.pixelSize: KodosiTheme.fontCaption
                                     elide: Text.ElideLeft
                                 }
                                 ChangeCount {

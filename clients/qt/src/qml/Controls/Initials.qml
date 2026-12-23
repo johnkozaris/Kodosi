@@ -2,8 +2,6 @@ import QtQuick
 import Kodosi.Models 1.0 as Models
 
 Text {
-    id: root
-
     required property real circle
     readonly property real capitals: 0.7
 

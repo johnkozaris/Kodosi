@@ -71,7 +71,6 @@ Item {
         latest.restart()
     }
 
-    objectName: "dosi.thread"
     Accessible.role: Accessible.List
     Accessible.name: qsTr("Conversation with Dosi")
 
@@ -176,7 +175,6 @@ Item {
                 iconName: "arrow-up"
                 text: qsTr("Earlier")
                 enabled: root.details.loadingEarlier !== true
-                objectName: "dosi.earlier"
                 onClicked: {
                     root.following = false
                     Models.Dosi.loadEarlier()
@@ -211,7 +209,6 @@ Item {
                     y: parent.gap
                     height: KodosiTheme.scaled(18)
                     text: qsTr("thinking")
-                    objectName: "dosi.thinking"
                 }
             }
             Item {
@@ -350,17 +347,15 @@ Item {
                             name: "clock"
                             color: KodosiTheme.inkFaint
                         }
-                        PlainLabel {
+                        Footnote {
                             anchors.verticalCenter: parent.verticalCenter
                             text: entry.row.cancellation || qsTr("Waiting for %1").arg(entry.row.waiting || "")
                             color: KodosiTheme.inkFaint
-                            font.pixelSize: KodosiTheme.fontFootnote
                         }
                         KIconButton {
                             anchors.verticalCenter: parent.verticalCenter
                             glyph: "close"
                             size: 20
-                            objectName: "dosi.waiting.remove"
                             visible: !entry.row.cancellation
                             Accessible.name: qsTr("Do not send")
                             onClicked: Models.Dosi.unqueue(entry.row.id)
@@ -488,15 +483,14 @@ Item {
                                     solid: true
                                     color: KodosiTheme.caution
                                 }
-                                PlainLabel {
+                                Footnote {
                                     anchors.verticalCenter: parent.verticalCenter
                                     // An unsent message has no other title than its reason.
                                     width: Math.min(implicitWidth, cardColumn.width - x)
                                     text: card.unsent ? entry.row.text || "" : entry.row.tone === "signIn" ? qsTr("Dosi needs you to sign in")
                                         : qsTr("Dosi stopped")
-                                    wrapMode: Text.Wrap
+                                    wraps: true
                                     color: KodosiTheme.ink
-                                    font.pixelSize: KodosiTheme.fontFootnote
                                     font.weight: Font.DemiBold
                                 }
                             }
@@ -573,12 +567,10 @@ Item {
     }
     LatestKey {
         shown: !root.following
-        objectName: "dosi.latest"
         onClicked: root.showLatest()
     }
     LinkDialog {
         id: linkReview
-        objectName: "dosi.linkReview"
 
         onCopyRequested: target => Models.DesktopFiles.copyText(target)
     }

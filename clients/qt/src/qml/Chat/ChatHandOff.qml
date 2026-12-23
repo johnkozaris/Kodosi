@@ -34,7 +34,7 @@ Item {
         textFormat: Text.RichText
         color: root.look.ink
         font.pixelSize: root.pixelSize
-        wrapMode: Text.Wrap
+        wraps: true
         Accessible.ignored: true
     }
 }

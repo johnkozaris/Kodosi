@@ -68,14 +68,13 @@ Item {
                     program: root.session ? root.session.program || "" : ""
                     session: root.session
                 }
-                PlainLabel {
+                Footnote {
                     width: parent.width - (mark.visible ? 26 : 0)
                     anchors.verticalCenter: parent.verticalCenter
                     text: root.row.question || ""
                     color: KodosiTheme.ink
-                    font.pixelSize: KodosiTheme.fontFootnote
                     font.weight: Font.DemiBold
-                    wrapMode: Text.WordWrap
+                    wraps: true
                 }
             }
             Flow {
@@ -91,7 +90,6 @@ Item {
                         compact: true
                         text: modelData
                         variant: root.row.multiple && root.picked.indexOf(modelData) >= 0 ? KButton.Tinted : KButton.Secondary
-                        objectName: "dosi.answer." + modelData
                         onClicked: root.choose(modelData)
                     }
                 }
@@ -106,7 +104,6 @@ Item {
                     compact: true
                     width: parent.width - (send.shown ? send.width + parent.spacing : 0)
                     placeholderText: qsTr("Something else")
-                    objectName: "dosi.answer.own"
                     Accessible.name: placeholderText
                     onAccepted: root.send()
 
@@ -124,7 +121,6 @@ Item {
                     variant: KButton.Primary
                     text: qsTr("Send")
                     enabled: root.choices.length > 0
-                    objectName: "dosi.answer.send"
                     onClicked: root.send()
 
                     Behavior on opacity { NumberAnimation { duration: KodosiTheme.motionSnappy } }

@@ -15,7 +15,6 @@ SearchField {
     palette.highlightedText: KodosiTheme.accentInk
     palette.button: "transparent"
     palette.dark: KodosiTheme.inkFaint
-    Accessible.id: objectName
     Accessible.name: placeholderText
     onClearButtonPressed: contentItem.forceActiveFocus()
 

@@ -20,7 +20,7 @@ EditorWebView {
             const id = root.target(session);
             if (id.length === 0)
                 continue;
-            const where = [Models.DesktopSettings.agentLabel(session.program), session.hostLabel].filter(part => part.length > 0);
+            const where = [Models.Agents.label(session.program), session.hostLabel].filter(part => part.length > 0);
             list.push({ id: id, name: session.name, subtitle: where.join(" · "), kind: "session",
                 state: session.working ? "working" : session.asks ? "waiting" : session.sign === "done" ? "done" : "idle" });
         }
@@ -71,7 +71,7 @@ EditorWebView {
     function target(session: var): string {
         const program = session.program || "";
         return session.canControl && session.isOwner && !session.dosi && session.shownFace === "chat"
-            && (session.face || "").length > 0 && Models.DesktopSettings.agentOf(program) !== "shell"
+            && (session.face || "").length > 0 && Models.Agents.knows(program)
             ? `chat:${session.id}:${session.incarnationId}:${program}` : "";
     }
 

@@ -47,8 +47,6 @@ Item {
         selfId: Models.Account.userId
     }
 
-    objectName: "project.conversation"
-    Accessible.id: objectName
     onVisibleChanged: {
         if (visible && root.presentation.followLatest !== false) {
             Qt.callLater(function() {
@@ -75,7 +73,6 @@ Item {
                 iconName: root.copied ? "check" : "agent"
                 text: root.copied ? qsTr("Copied") : qsTr("Bring an agent")
                 Accessible.name: qsTr("Copy agent instructions")
-                objectName: "project.agent.instructions"
                 tip: qsTr("Copy the instructions. Paste them into your agent.")
                 onClicked: { Models.Projects.copyAgentInstructions(); root.copied = true; copiedTimer.restart(); }
             }
@@ -85,7 +82,6 @@ Item {
                 size: 26
                 open: chatOptions.visible
                 Accessible.name: qsTr("Chat options")
-                objectName: "project.conversation.options"
                 onClicked: chatOptions.visible ? chatOptions.close() : chatOptions.open()
 
                 KMenu {
@@ -99,7 +95,6 @@ Item {
                         iconName: "erase"
                         destructive: true
                         enabled: root.confirmed.length > 0
-                        objectName: "project.conversation.clear"
                         onTriggered: clearChat.open()
                     }
                 }
@@ -125,11 +120,10 @@ Item {
                 spacing: 16
 
                 PlainLabel {
-                    Layout.fillWidth: true
                     text: qsTr("This is %1").arg(Models.Projects.selectedProject.name || "")
                     font.pixelSize: KodosiTheme.fontHeadline
                     font.weight: Font.DemiBold
-                    wrapMode: Text.WordWrap
+                    wraps: true
                 }
                 Repeater {
                     model: [
@@ -143,7 +137,7 @@ Item {
                         Layout.fillWidth: true
                         spacing: 11
                         IconTile { iconName: step.modelData.icon; tint: step.modelData.tint; size: 26 }
-                        PlainLabel { Layout.fillWidth: true; text: step.modelData.text; color: KodosiTheme.inkMuted; wrapMode: Text.WordWrap }
+                        PlainLabel { text: step.modelData.text; color: KodosiTheme.inkMuted; wraps: true }
                     }
                 }
             }
@@ -187,22 +181,19 @@ Item {
                         iconName: "arrow-up"
                         text: qsTr("Earlier")
                         Accessible.name: qsTr("Earlier messages")
-                        objectName: "project.messages.earlier"
                         onClicked: {
                             root.rememberPosition();
                             Models.Projects.setPresentation("followLatest", false);
                             Models.Projects.act({ type: "read", before: root.confirmed[0].position });
                         }
                     }
-                    PlainLabel {
+                    Caption {
                         anchors.centerIn: parent
                         width: parent.width - 24
                         visible: parent.trimmed
                         horizontalAlignment: Text.AlignHCenter
-                        wrapMode: Text.WordWrap
+                        wraps: true
                         text: qsTr("Kodosi removed the oldest messages to make space for new ones.")
-                        color: KodosiTheme.inkFaint
-                        font.pixelSize: KodosiTheme.fontCaption
                     }
                 }
                 footer: Item { width: 1; height: 8 }
@@ -234,7 +225,7 @@ Item {
                         visible: entry.newDay
                         date: entry.sent
                     }
-                    PlainLabel {
+                    Footnote {
                         width: parent.width
                         visible: entry.deleted
                         leftPadding: entry.own ? 0 : 38
@@ -242,7 +233,6 @@ Item {
                         horizontalAlignment: entry.own ? Text.AlignRight : Text.AlignLeft
                         text: qsTr("Message deleted")
                         color: KodosiTheme.inkFaint
-                        font.pixelSize: KodosiTheme.fontFootnote
                         font.italic: true
                     }
                     Item {
@@ -272,7 +262,7 @@ Item {
                                 Layout.preferredHeight: entry.grouped ? 1 : 28
                                 visible: !entry.own
 
-                                AgentMark { visible: entry.isAgent && !entry.grouped; kind: Models.DesktopSettings.agentNamed(entry.modelData.agent || ""); size: 28 }
+                                AgentMark { visible: entry.isAgent && !entry.grouped; kind: Models.Agents.kindNamed(entry.modelData.agent || ""); size: 28 }
                                 PersonAvatar { visible: !entry.isAgent && !entry.grouped; name: entry.modelData.authorName; key: entry.modelData.authorId; size: 28 }
                             }
                             Item {
@@ -287,7 +277,7 @@ Item {
                                     name: "clock"
                                     color: KodosiTheme.inkFaint
                                     Accessible.role: Accessible.StaticText
-                                    Accessible.name: qsTranslate("kodosi::SessionChat", "waiting")
+                                    Accessible.name: qsTranslate("ChatWords", "waiting")
                                 }
                             }
                             ColumnLayout {
@@ -299,14 +289,12 @@ Item {
                                     visible: !entry.own && !entry.grouped
                                     spacing: 6
                                     PlainLabel { text: entry.isAgent ? entry.modelData.agent : entry.modelData.authorName; font.weight: Font.DemiBold }
-                                    PlainLabel {
+                                    Caption {
                                         readonly property var author: Models.Projects.members.find(member => member.userId === entry.modelData.authorId)
                                         visible: !entry.isAgent && !!author
                                         text: author ? "@" + author.handle : ""
-                                        color: KodosiTheme.inkFaint
-                                        font.pixelSize: KodosiTheme.fontCaption
                                     }
-                                    PlainLabel { visible: entry.isAgent; text: qsTr("for %1").arg(entry.modelData.authorName); color: KodosiTheme.inkFaint; font.pixelSize: KodosiTheme.fontCaption }
+                                    Caption { visible: entry.isAgent; text: qsTr("for %1").arg(entry.modelData.authorName) }
                                     KKey {
                                         id: chip
                                         visible: entry.terminal !== null
@@ -323,7 +311,7 @@ Item {
                                             horizontalAlignment: Text.AlignHCenter
                                             verticalAlignment: Text.AlignVCenter
                                         }
-                                        background: Rectangle { radius: 9; color: chip.hovered ? KodosiTheme.mix(KodosiTheme.accentSoft, KodosiTheme.accent, 0.2) : KodosiTheme.accentSoft }
+                                        fill: chip.hovered ? KodosiTheme.mix(KodosiTheme.accentSoft, KodosiTheme.accent, 0.2) : KodosiTheme.accentSoft
                                         onClicked: root.terminalRequested(entry.modelData.terminalId)
                                     }
                                     PlainLabel { text: Qt.formatTime(entry.sent, "hh:mm"); color: KodosiTheme.inkFaint; font.pixelSize: KodosiTheme.fontCaption2 }
@@ -455,7 +443,6 @@ Item {
                 variant: unread > 0 ? KButton.Primary : KButton.Secondary
                 text: unread > 0 ? qsTr("%n new", "", unread) : qsTr("Latest")
                 iconName: "arrow-down"
-                objectName: "project.messages.latest"
                 onClicked: { transcript.positionViewAtEnd(); Models.Projects.setPresentation("followLatest", true); }
             }
         }
@@ -466,25 +453,18 @@ Item {
             Layout.rightMargin: 12
             spacing: 4
             PlainLabel {
-                Layout.fillWidth: true
                 text: root.returned?.text || ""
-                wrapMode: Text.Wrap
+                wraps: true
                 maximumLineCount: 2
-                elide: Text.ElideRight
             }
             RowLayout {
                 KIcon { name: "warning"; color: KodosiTheme.caution }
-                PlainLabel {
-                    Layout.fillWidth: true
+                Footnote {
                     text: root.returned?.reason || ""
-                    font.pixelSize: KodosiTheme.fontFootnote
-                    color: KodosiTheme.inkMuted
-                    wrapMode: Text.Wrap
+                    wraps: true
                     maximumLineCount: 3
-                    elide: Text.ElideRight
                 }
                 KButton {
-                    objectName: "project.message.restore"
                     text: qsTr("Add to draft")
                     variant: KButton.Tinted
                     compact: true
@@ -495,7 +475,6 @@ Item {
                     }
                 }
                 KIconButton {
-                    objectName: "project.message.remove"
                     Accessible.name: qsTranslate("ChatDock", "Remove")
                     glyph: "close"
                     size: 24
@@ -511,7 +490,6 @@ Item {
             visible: names.list.length > 0
             suggestions: names.list
             highlighted: names.highlighted
-            identifier: "project.mention"
             onPicked: target => names.pick(target)
         }
         Item {
@@ -533,7 +511,6 @@ Item {
                     size: 30
                     glyph: "at"
                     Accessible.name: qsTr("Mention someone or a session")
-                    objectName: "project.message.mention"
                     onClicked: names.begin()
                 }
                 KScrollView {
@@ -556,7 +533,6 @@ Item {
                         topPadding: 6
                         bottomPadding: 6
                         leftPadding: 2
-                        objectName: "project.message.input"
                         Accessible.name: qsTr("Message the project")
                         onSubmitted: {
                             if (!names.complete() && root.canSend)
@@ -570,7 +546,6 @@ Item {
                 }
                 ComposerActions {
                     Layout.alignment: Qt.AlignBottom
-                    identifier: "project.message"
                     ready: root.canSend
                     busy: Models.Projects.busy
                     sendLabel: qsTr("Send message")
@@ -598,7 +573,7 @@ Item {
         PlainLabel {
             width: 340
             color: KodosiTheme.inkMuted
-            wrapMode: Text.WordWrap
+            wraps: true
             text: qsTr("Everyone in the project sees that a message was deleted.")
         }
     }
@@ -613,13 +588,12 @@ Item {
         PlainLabel {
             width: 340
             color: KodosiTheme.inkMuted
-            wrapMode: Text.WordWrap
+            wraps: true
             text: qsTr("The messages up to now disappear from all your devices. Everyone else keeps them.")
         }
     }
     LinkDialog {
         id: linkReview
-        objectName: "project.linkReview"
 
         onCopyRequested: target => Models.DesktopFiles.copyText(target)
     }

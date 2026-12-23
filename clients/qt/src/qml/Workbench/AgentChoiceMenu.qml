@@ -25,14 +25,13 @@ KMenu {
             hint: modelData.detail || ""
             current: modelData.id === root.current
             enabled: modelData.enabled !== false
-            objectName: root.objectName + "." + modelData.id
             onTriggered: {
                 if (modelData.id !== root.current)
                     root.picked(modelData.id)
             }
         }
     }
-    PlainLabel {
+    Footnote {
         visible: root.note.length > 0
         width: root.availableWidth
         height: visible ? implicitHeight : 0
@@ -41,8 +40,6 @@ KMenu {
         topPadding: 6
         bottomPadding: 4
         text: root.note
-        wrapMode: Text.WordWrap
-        color: KodosiTheme.inkMuted
-        font.pixelSize: KodosiTheme.fontFootnote
+        wraps: true
     }
 }

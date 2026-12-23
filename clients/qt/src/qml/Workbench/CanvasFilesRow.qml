@@ -27,7 +27,6 @@ RowLayout {
         Layout.preferredHeight: 24
         implicitWidth: 26
         tip: Accessible.name
-        objectName: "canvas.files.all"
         Accessible.name: qsTr("All files")
         Accessible.selected: root.shelf
         contentItem: Item {
@@ -73,8 +72,8 @@ RowLayout {
 
                     required property var modelData
                     readonly property bool selected: !root.shelf && modelData.key === root.currentKey
-                    readonly property bool fresh: !selected && Models.Canvas.revision >= 0
-                        && Models.Canvas.isNew(root.sessionId, modelData.key)
+                    readonly property bool fresh: !selected
+                        && ((Models.Canvas.views[root.sessionId] || ({})).new || []).includes(modelData.key)
                     readonly property bool closing: selected || hovered || activeFocus || removeKey.activeFocus
 
                     function keepInView(): void {
@@ -88,7 +87,6 @@ RowLayout {
                     height: 24
                     implicitWidth: Math.min(220, tabRow.implicitWidth + 34)
                     tip: modelData.missing === true ? qsTr("%1 is missing").arg(modelData.key) : modelData.key
-                    objectName: "canvas.file." + modelData.key
                     Accessible.name: modelData.name
                     Accessible.role: Accessible.PageTab
                     Accessible.selected: selected
@@ -108,12 +106,11 @@ RowLayout {
                                 solid: tab.selected
                                 color: tab.selected ? KodosiTheme.accentStrong : KodosiTheme.inkFaint
                             }
-                            PlainLabel {
+                            Footnote {
                                 Layout.fillWidth: true
                                 text: tab.modelData.name
                                 color: tab.modelData.missing === true ? KodosiTheme.inkFaint
                                     : tab.selected || tab.hovered ? KodosiTheme.ink : KodosiTheme.inkMuted
-                                font.pixelSize: KodosiTheme.fontFootnote
                                 font.weight: Font.Medium
                                 elide: Text.ElideMiddle
                             }
@@ -138,7 +135,6 @@ RowLayout {
                         anchors.verticalCenter: parent.verticalCenter
                         size: 16
                         visible: tab.closing
-                        objectName: "canvas.remove." + tab.modelData.key
                         onClicked: Models.Canvas.remove(root.sessionId, tab.modelData.key)
                     }
                 }
@@ -149,7 +145,6 @@ RowLayout {
         visible: root.canControl
         glyph: "add"
         size: 26
-        objectName: "canvas.files.add"
         Accessible.name: qsTr("Add a file…")
         onClicked: Models.DesktopFiles.requestFiles(root.sessionId)
     }
