@@ -91,7 +91,7 @@ struct GeneralSettingsView: View {
                     .accessibilityIdentifier("settings.opensCanvas")
             }
             if deps.account.isReady {
-                SpeechSettings().id(deps.accountEpoch)
+                SpeechSettings()
             }
             ThisMacSettings()
             ListGroup(title: "About") {

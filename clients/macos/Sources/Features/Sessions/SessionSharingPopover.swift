@@ -15,7 +15,6 @@ struct SessionSharingPopover: View {
         }
         .padding(20)
         .popoverSheet(width: 360)
-        .onChange(of: deps.accountEpoch) { _, _ in dismiss() }
         .onChange(of: current?.id, initial: true) { if current == nil { dismiss() } }
     }
 

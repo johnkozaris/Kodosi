@@ -67,18 +67,44 @@ struct MainTabView: View {
         layout.endsWithSettings ? .place(.settings) : .more
     }
 
-    private var pendingAlert: PushNotifications.Opening? {
-        model.inFront && model.account.isReady ? model.push.opened : nil
+    /// The page for what the person asked.
+    private enum Arrival: Equatable {
+        case session(String), sessions, dosi, people
     }
 
-    private var alertTarget: String? {
-        pendingAlert.flatMap { model.sessions.entries.notificationTarget($0.session)?.id }
+    private var asked: Asked? {
+        model.inFront ? model.asked : nil
     }
 
-    private func openAlert(_ target: String?) {
-        model.push.opened = nil
-        screens.close()
-        show(.sessions, pages: target.map { [SessionRoute(sessionId: $0)] } ?? [])
+    /// Nil while nobody knows whether the session of a notification still runs.
+    private var arrival: Arrival? {
+        switch asked {
+        case let .session(id):
+            if let target = model.sessions.entries.notificationTarget(id) { return .session(target.id) }
+            return model.sessions.complete ? .sessions : nil
+        case let .place(.session(id)): return .session(id)
+        case .place(.dosi), .talk: return .dosi
+        case .invite: return .people
+        case .join, .shares, nil: return nil
+        }
+    }
+
+    private func go(to arrival: Arrival) {
+        if !model.shares.reviewing { screens.close() }
+        switch arrival {
+        case let .session(id):
+            model.asked = nil
+            show(.sessions, pages: [SessionRoute(sessionId: id)])
+        case .sessions:
+            model.asked = nil
+            show(.sessions, pages: [SessionRoute]())
+        case .dosi:
+            if model.asked != .talk { model.asked = nil }
+            show(.dosi)
+            if keyed(.dosi) { paths[.place(.dosi)] = nil }
+        case .people:
+            show(.settings, pages: [PeopleRoute()])
+        }
     }
 
     var body: some View {
@@ -92,48 +118,21 @@ struct MainTabView: View {
         .background(screens)
         .onChange(of: model.notes.raised) { _, raised in
             if raised {
-                model.push.opened = nil
+                model.asked = nil
             } else if key == .notes {
                 show(.sessions)
             }
         }
         .onChange(of: narrow) { _, _ in settle() }
         .onChange(of: layout) { _, _ in settle() }
-        .onChange(of: alertTarget, initial: true) { _, target in
-            if let target, target == alertTarget { openAlert(target) }
+        .onChange(of: arrival, initial: true) { _, arrival in
+            if let arrival { go(to: arrival) }
         }
-        .onChange(of: pendingAlert != nil && model.sessions.complete, initial: true) { _, known in
-            // A session that is not in a complete list has ended.
-            if known, pendingAlert != nil { openAlert(alertTarget) }
-        }
-        .task(id: pendingAlert) {
-            // Without a connection nobody knows whether the session still runs.
-            guard let opened = pendingAlert, alertTarget == nil else { return }
+        .task(id: asked) {
+            // Without a connection the list says enough after a while.
+            guard case .session = asked else { return }
             try? await Task.sleep(for: .seconds(10))
-            guard !Task.isCancelled, pendingAlert == opened else { return }
-            openAlert(alertTarget)
-        }
-        .onChange(of: model.openedInvite != nil, initial: true) { _, opened in
-            guard opened else { return }
-            show(.settings, pages: [PeopleRoute()])
-        }
-        .onChange(of: model.talkWanted, initial: true) { _, wanted in
-            guard wanted else { return }
-            screens.close()
-            show(.dosi)
-            if keyed(.dosi) { paths[.place(.dosi)] = nil }
-        }
-        .onChange(of: model.inFront ? model.shareRoute : nil, initial: true) { _, route in
-            guard let route else { return }
-            model.shareRoute = nil
-            if !model.reviewingShares { screens.close() }
-            switch route {
-            case .dosi:
-                show(.dosi)
-                if keyed(.dosi) { paths[.place(.dosi)] = nil }
-            case let .session(id):
-                show(.sessions, pages: [SessionRoute(sessionId: id)])
-            }
+            if !Task.isCancelled { go(to: .sessions) }
         }
     }
 
@@ -141,7 +140,7 @@ struct MainTabView: View {
         Binding(
             get: { key },
             set: { next in
-                model.push.opened = nil
+                model.asked = nil
                 if next != key {
                     UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
                 }
@@ -197,7 +196,7 @@ struct MainTabView: View {
 
     private func stack(_ key: BarKey, @ContentBuilder first: () -> some View) -> some View {
         let navigation = Binding(get: { paths[key] ?? NavigationPath() }, set: { next in
-            if next != paths[key] ?? NavigationPath() { model.push.opened = nil }
+            if next != paths[key] ?? NavigationPath() { model.asked = nil }
             paths[key] = next
         })
         return NavigationStack(path: navigation) {

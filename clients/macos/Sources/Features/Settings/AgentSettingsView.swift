@@ -86,7 +86,7 @@ struct AgentSettingsView: View {
         }
         .animation(theme.motion.spring, value: configuration?.files.map(\.id))
         .task { await launcher.look() }
-        .task(id: "\(agent):\(directory ?? ""):\(deps.accountEpoch)") { await inspect() }
+        .task(id: "\(agent):\(directory ?? "")") { await inspect() }
     }
 
     private var files: some View {

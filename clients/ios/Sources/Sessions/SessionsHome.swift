@@ -72,7 +72,7 @@ struct SessionsHome: View {
         .modifier(SessionsFeedback(store: store))
         .accessibilityIdentifier("terminals.home")
         .safeAreaInset(edge: .top, spacing: 0) {
-            if !model.pendingShares.isEmpty {
+            if !model.shares.items.isEmpty {
                 PendingSharesButton()
             }
         }

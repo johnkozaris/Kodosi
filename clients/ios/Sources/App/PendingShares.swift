@@ -11,7 +11,7 @@ struct PendingSharesButton: View {
             HStack(spacing: 10) {
                 Image(icon: .clock).foregroundStyle(theme.colors.accentStrong)
                 Text("Pending shares", tableName: "Share").appTextStyle(.subhead)
-                Text(model.pendingShares.count, format: .number).appTextStyle(.footnote).monospacedDigit()
+                Text(model.shares.items.count, format: .number).appTextStyle(.footnote).monospacedDigit()
                     .foregroundStyle(theme.colors.inkMuted)
                 Spacer()
                 Image(icon: .chevronRight).foregroundStyle(theme.colors.inkMuted)
@@ -37,7 +37,7 @@ struct PendingShares: View {
     @State private var detent = PresentationDetent.large
 
     private var current: ShareInbox.Item? {
-        model.pendingShares.first { $0.id == selected } ?? model.pendingShares.last { !$0.reviewed } ?? model.pendingShares.last
+        model.shares.items.first { $0.id == selected } ?? model.shares.items.last { !$0.reviewed } ?? model.shares.items.last
     }
 
     var body: some View {
@@ -52,10 +52,10 @@ struct PendingShares: View {
                         ToolbarItem(placement: .cancellationAction) {
                             IconButton(title: "Close", symbol: .close, identifier: "share.close", size: 32) { dismiss() }
                         }
-                        if model.pendingShares.count > 1 {
+                        if model.shares.items.count > 1 {
                             ToolbarItem(placement: .principal) {
                                 Menu {
-                                    ForEach(model.pendingShares.reversed()) { item in
+                                    ForEach(model.shares.items.reversed()) { item in
                                         Button {
                                             selected = item.id
                                             detent = .large
@@ -72,7 +72,7 @@ struct PendingShares: View {
                                 } label: {
                                     HStack(spacing: 5) {
                                         Text("Pending shares", tableName: "Share")
-                                        Text(model.pendingShares.count, format: .number)
+                                        Text(model.shares.items.count, format: .number)
                                         Image(icon: .chevrons)
                                     }
                                     .appTextStyle(.subhead)
@@ -88,7 +88,7 @@ struct PendingShares: View {
                             .accessibilityIdentifier("share.discard")
                             .confirmationDialog(Text("Discard this share?", tableName: "Share"), isPresented: $discarding, titleVisibility: .visible) {
                                 Button(role: .destructive) {
-                                    do { try model.discardShare(current) } catch { model.commands.report(error) }
+                                    do { try model.shares.discard(current) } catch { model.commands.report(error) }
                                 } label: { Text("Discard", tableName: "Share") }
                             } message: {
                                 Text("Only the copy saved in Kodosi will be removed.", tableName: "Share")
@@ -97,8 +97,8 @@ struct PendingShares: View {
                     }
             }
         }
-        .disabled(model.sendingShare != nil)
-        .interactiveDismissDisabled(model.sendingShare != nil)
+        .disabled(model.shares.sending != nil)
+        .interactiveDismissDisabled(model.shares.sending != nil)
         .presentationDetents([.medium, .large], selection: $detent)
         .kodosiSheet()
     }
@@ -133,7 +133,7 @@ private struct ShareReview: View {
             VStack(alignment: .leading, spacing: 16) {
                 payload
                 if let failure { ErrorNote(message: failure) }
-                if let attempted = item.attempted, model.sendingShare == nil {
+                if let attempted = item.attempted, model.shares.sending == nil {
                     Label {
                         Text("Check \(attempted) before trying again. It may have arrived.", tableName: "Share")
                     } icon: { Image(icon: .warning).foregroundStyle(theme.colors.caution) }
@@ -168,7 +168,7 @@ private struct ShareReview: View {
     }
 
     @ContentBuilder private var payload: some View {
-        if let inbox = model.shareInbox {
+        if let inbox = model.shares.inbox {
             ForEach(inbox.files(of: item), id: \.self) { file in
                 ShareLink(item: file) {
                     HStack(spacing: 10) {
@@ -295,7 +295,7 @@ private struct ShareReview: View {
             .accessibilityLabel(Text("Change destination", tableName: "Share"))
             .accessibilityValue(Text(verbatim: place.title))
             .accessibilityIdentifier("share.destination")
-            if model.sendingShare != nil {
+            if model.shares.sending != nil {
                 HStack {
                     Spinner(size: 16)
                     Text("Sending…", tableName: "Share")
@@ -325,7 +325,7 @@ private struct ShareReview: View {
     }
 
     private func prepare() async {
-        guard !item.damaged, let inbox = model.shareInbox else {
+        guard !item.damaged, let inbox = model.shares.inbox else {
             failure = ShareInbox.Failure.unreadable.localizedDescription
             return
         }
@@ -344,12 +344,12 @@ private struct ShareReview: View {
     }
 
     @discardableResult private func save() -> ShareInbox.Item? {
-        guard valid, model.sendingShare == nil, var saved = model.pendingShares.first(where: { $0.id == item.id }) else { return nil }
+        guard valid, model.shares.sending == nil, var saved = model.shares.items.first(where: { $0.id == item.id }) else { return nil }
         guard !saved.reviewed || saved.text != text else { return saved }
         saved.reviewed = true
         saved.text = text
         do {
-            try model.saveShare(saved)
+            try model.shares.save(saved)
             return saved
         } catch {
             failure = ShareInbox.Failure.unreadable.localizedDescription

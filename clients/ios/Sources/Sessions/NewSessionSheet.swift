@@ -21,7 +21,7 @@ private struct NewSessionPresenter: ViewModifier {
             }
             .onChange(of: draft?.id) { _, next in
                 if next != nil {
-                    model.push.opened = nil
+                    model.asked = nil
                     started = nil
                 }
             }

@@ -82,7 +82,6 @@ struct SessionDetailsView: View {
                 name = value
             }
         }
-        .onChange(of: deps.accountEpoch) { _, _ in dismiss() }
         .confirmationDialog("Leave this session?", isPresented: $confirmingLeave, titleVisibility: .visible) {
             Button("Leave", role: .destructive) { leave() }
         } message: {

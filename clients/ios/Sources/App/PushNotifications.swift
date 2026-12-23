@@ -27,13 +27,8 @@ final class PushNotifications: NSObject, UNUserNotificationCenterDelegate {
         }
     }
 
-    struct Opening: Equatable {
-        let session: String
-        let id = UUID()
-    }
-
-    var opened: Opening?
-    var openedShare = false
+    /// Runs when the person chose a notification.
+    @ObservationIgnored var chosen: (Asked) -> Void = { _ in }
 
     var shareReminders: Bool {
         enabled && permission == .allowed
@@ -90,7 +85,6 @@ final class PushNotifications: NSObject, UNUserNotificationCenterDelegate {
     }
 
     func forgetDelivered() {
-        openedShare = false
         lastSettled = nil
         let center = UNUserNotificationCenter.current()
         center.removeAllDeliveredNotifications()
@@ -187,13 +181,10 @@ final class PushNotifications: NSObject, UNUserNotificationCenterDelegate {
 
     func userNotificationCenter(_: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
         if response.notification.request.identifier == ShareInbox.reminder {
-            opened = nil
-            openedShare = true
-            return
+            chosen(.shares)
+        } else if let session = SessionAlert(response.notification.request.content.userInfo)?.session {
+            chosen(.session(session))
         }
-        guard let session = SessionAlert(response.notification.request.content.userInfo)?.session else { return }
-        openedShare = false
-        opened = Opening(session: session)
     }
 
     private static var environment: String {

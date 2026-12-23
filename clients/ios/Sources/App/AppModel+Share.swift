@@ -23,63 +23,49 @@ enum ShareAction: Equatable {
     case unavailable(String)
 }
 
+/// For whom the shares are, and whether the person can see them.
+nonisolated struct ShareTerms: Equatable {
+    let account: String?
+    let reminders: Bool
+    let unlocked: Bool
+    let asked: Bool
+}
+
 extension AppModel {
-    func resetShares() {
-        shareOwner = nil
-        sendingShare = nil
-        pendingShares = []
-        reviewingShares = false
-        shareRoute = nil
+    /// Nil until it is known who is signed in.
+    var shareTerms: ShareTerms? {
+        guard account.heard, !account.signingIn else { return nil }
+        return ShareTerms(account: account.isReady ? account.userId : nil, reminders: push.shareReminders, unlocked: inFront, asked: asked == .shares)
     }
 
+    /// Looks for shares, and shows new ones unless the person does something else.
     func resolveShares(review: Bool = false) {
-        guard account.heard, !account.signingIn, let shareInbox else { return }
+        if locked { shares.reviewing = false }
+        guard let terms = shareTerms else { return }
         do {
-            let owner = try shareInbox.bind(to: account.isReady ? account.userId : nil, reminders: push.shareReminders)
-            if owner?.generation != shareOwner?.generation { resetShares() }
-            shareOwner = owner
-            guard inFront || owner == nil else { return }
-            let items = try owner.map { try shareInbox.items(for: $0) } ?? []
-            let incoming = items.contains { item in !item.reviewed && !pendingShares.contains { $0.id == item.id } }
-            if pendingShares != items { pendingShares = items }
-            if items.isEmpty {
-                reviewingShares = false
-            } else if review || push.openedShare || incoming && push.opened == nil && !talkWanted && !notes.raised {
+            let arrived = try shares.read(for: terms.account, reminders: terms.reminders, unlocked: terms.unlocked)
+            guard terms.unlocked || terms.account == nil else { return }
+            if !shares.items.isEmpty, review || terms.asked || arrived && asked == nil && !notes.raised {
                 notes.lower()
-                reviewingShares = true
+                shares.reviewing = true
             }
-            push.openedShare = false
+            if terms.asked { asked = nil }
             UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: [ShareInbox.reminder])
         } catch {
-            if shareOwner?.account != account.userId { resetShares() }
+            if shares.owner?.account != account.userId { shares.reset() }
             if inFront { show(ShareInbox.Failure.unreadable.localizedDescription) }
         }
     }
 
-    func saveShare(_ item: ShareInbox.Item) throws {
-        guard let owner = shareOwner, owner.account == account.userId, owner.generation == item.generation,
-              let shareInbox, let index = pendingShares.firstIndex(where: { $0.id == item.id })
-        else { throw RuntimeError.accountChanged }
-        try shareInbox.publish(item, for: owner)
-        pendingShares[index] = item
-    }
-
-    func discardShare(_ item: ShareInbox.Item) throws {
-        guard let shareInbox, item.generation == shareOwner?.generation else { throw RuntimeError.accountChanged }
-        try shareInbox.remove(item)
-        pendingShares.removeAll { $0.id == item.id }
-        if pendingShares.isEmpty { reviewingShares = false }
-    }
-
     func chooseShareTarget(_ target: ShareTarget) {
-        guard inFront, sendingShare == nil else { return }
+        guard inFront, shares.sending == nil else { return }
         switch target {
         case let .session(session, _):
-            shareRoute = .session(session.id)
+            asked = .place(.session(session.id))
         case let .dosi(computer):
             guard canChooseDosi(computer) else { return }
             dosiDevice = computer.device
-            shareRoute = .dosi
+            asked = .place(.dosi)
         }
     }
 
@@ -127,18 +113,17 @@ extension AppModel {
     }
 
     func sendShare(_ item: ShareInbox.Item, attachments: DraftAttachments, to target: ShareTarget, action: ShareAction) async throws {
-        guard sendingShare == nil, reviewingShares, inFront, !item.damaged, attachments.preparing == 0,
+        guard shares.sending == nil, shares.reviewing, inFront, !item.damaged, attachments.preparing == 0,
               attachments.pictures.count + attachments.files.count == item.names.count,
-              let shareInbox, let owner = shareOwner, try shareInbox.items(for: owner).contains(item),
-              shareAction(for: target, files: !item.names.isEmpty) == action
+              try shares.holds(item), shareAction(for: target, files: !item.names.isEmpty) == action
         else { throw RuntimeError.unavailable }
         let epoch = accountEpoch
-        sendingShare = item.id
-        defer { if accountEpoch == epoch { sendingShare = nil } }
+        shares.sending = item.id
+        defer { if accountEpoch == epoch { shares.sending = nil } }
         // A crash after submission must leave the original and a warning, never an automatic retry.
         var marked = item
         marked.attempted = target.title
-        try saveShare(marked)
+        try shares.save(marked)
         let text = item.text.trimmingCharacters(in: .whitespacesAndNewlines)
         // Writing pictures to disk can suspend after the user has reviewed who will receive them.
         @MainActor func stillCurrent() -> Bool {
@@ -164,15 +149,15 @@ extension AppModel {
         } catch {
             if accountEpoch == epoch {
                 switch error {
-                case RuntimeError.notSent, RuntimeError.rejected, RuntimeError.unavailable: try saveShare(item)
+                case RuntimeError.notSent, RuntimeError.rejected, RuntimeError.unavailable: try shares.save(item)
                 default: break
                 }
             }
             throw error
         }
         guard accountEpoch == epoch else { return }
-        try discardShare(marked)
-        reviewingShares = false
+        try shares.discard(marked)
+        shares.reviewing = false
         guard inFront else { return }
         if case .paste = action {
             confirm(String(localized: "Pasted without Return", table: "Share"))

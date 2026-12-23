@@ -44,12 +44,12 @@ struct RootView: View {
     private var sheet: Binding<Sheet?> {
         Binding(
             get: {
-                if model.reviewingShares { return .shares }
+                if model.shares.reviewing { return .shares }
                 return notesPresented && model.notes.raised ? .notes : nil
             },
             set: { shown in
                 guard shown == nil else { return }
-                if model.reviewingShares { model.reviewingShares = false } else { model.notes.lower() }
+                if model.shares.reviewing { model.shares.reviewing = false } else { model.notes.lower() }
             },
         )
     }
@@ -69,8 +69,8 @@ struct RootView: View {
             case .main:
                 MainTabView()
                     .environment(\.onScreen, onScreen && !model.lock.locked)
-                    .disabled(model.reviewingShares)
-                    .environment(\.takesKeys, !model.reviewingShares)
+                    .disabled(model.shares.reviewing)
+                    .environment(\.takesKeys, !model.shares.reviewing)
                     .transition(.opacity)
             }
         }
@@ -111,14 +111,6 @@ struct RootView: View {
             WindowAbove(level: .alert, shows: model.approvals.current != nil, takesKeys: !model.lock.locked, leaving: .milliseconds(400)) {
                 SharingQuestionLayer(approvals: model.approvals, lock: model.lock).kodosiTheme(ground: false)
             }
-        }
-        .onChange(of: model.lock.locked) { _, locked in
-            model.resolveShares()
-            if locked { model.reviewingShares = false }
-        }
-        .onChange(of: model.push.shareReminders) { model.resolveShares() }
-        .onChange(of: model.push.openedShare, initial: true) { _, opened in
-            if opened { model.resolveShares() }
         }
     }
 

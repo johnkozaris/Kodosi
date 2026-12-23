@@ -31,16 +31,16 @@ struct AppModelTests {
     }
 
     @Test func `a notification tap survives cold account restoration but not a different sign-in`() throws {
-        model.push.opened = .init(session: "s1")
+        model.asked = .session("s1")
         try deliver("system.ready", userId: nil, epoch: 0, ["protocolVersion": RuntimeHandle.expectedProtocolVersion])
         try deliver("account.state", ["step": "ready", "done": 3, "deviceId": "iphone"])
         try deliver("sessions.snapshot", ["sessions": [], "computers": [], "complete": true])
-        #expect(model.push.opened?.session == "s1")
+        #expect(model.asked == .session("s1"))
         try deliver("account.state", userId: "user-2", epoch: 2, ["step": "ready", "done": 3, "deviceId": "iphone"])
-        #expect(model.push.opened == nil)
-        model.push.opened = .init(session: "s2")
+        #expect(model.asked == nil)
+        model.asked = .session("s2")
         try deliver("account.state", userId: nil, epoch: 3, ["step": "signedOut", "done": 0])
-        #expect(model.push.opened == nil)
+        #expect(model.asked == nil)
     }
 
     @Test func `a talk goes only to a live computer that this account trusts`() throws {
@@ -63,7 +63,7 @@ struct AppModelTests {
             ]])
         }
         try show("connecting", takesMessages: false)
-        #expect(model.talkWanted && model.dosiTalkComputer == nil)
+        #expect(model.asked == .talk && model.dosiTalkComputer == nil)
         try show("idle", takesMessages: true)
         #expect(model.dosiTalkComputer?.device == "mac")
         try deliver("connection.state", ["online": false])
@@ -78,7 +78,7 @@ struct AppModelTests {
         #expect(model.dosiTalk.phase == .off && model.dosiTalk.computer == nil)
         #expect(sent.types.contains("talk.stop"))
         try deliver("account.state", userId: "user-2", epoch: 2, ["step": "ready", "done": 3, "deviceId": "iphone"])
-        #expect(!model.talkWanted && model.dosi.snapshot == nil)
+        #expect(model.asked == nil && model.dosi.snapshot == nil)
     }
 
     @Test func `sign in opens only secure pages and gives the answer back`() throws {

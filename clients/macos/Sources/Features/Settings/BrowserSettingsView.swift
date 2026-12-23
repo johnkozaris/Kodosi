@@ -117,10 +117,7 @@ struct BrowserSettingsView: View {
         .confirmationDialog("Remove all browsing data?", isPresented: $clearing, titleVisibility: .visible) {
             Button("Remove All", role: .destructive) { clear() }
         } message: { Text("Sites forget you in your private sessions on this Mac, and open pages reload.") }
-        .task(id: deps.accountEpoch) {
-            clearing = false
-            await look()
-        }
+        .task { await look() }
         .task(id: getting) {
             while getting {
                 try? await Task.sleep(for: .milliseconds(400))

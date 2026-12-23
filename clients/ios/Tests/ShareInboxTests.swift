@@ -34,11 +34,11 @@ struct ShareInboxTests {
         model.resolveShares()
         #expect(try inbox.items(for: owner) == [saved])
         try give(model, "account.state", "first", 3, ready)
-        #expect(lock.locked && model.pendingShares.isEmpty && !model.reviewingShares)
+        #expect(lock.locked && model.shares.items.isEmpty && !model.shares.reviewing)
         lock.unlock()
         await lock.authentication?.value
         model.resolveShares()
-        #expect(!lock.locked && model.pendingShares == [saved] && model.shareRoute == nil)
+        #expect(!lock.locked && model.shares.items == [saved] && model.asked == nil)
     }
 
     @Test func `one share sends once and only its receipt consumes the private copy`() async throws {
@@ -58,7 +58,8 @@ struct ShareInboxTests {
             "folder": "", "items": [], "earlier": false, "queued": [], "asks": [],
         ]])
         model.dosi.draft = "Unsent draft"
-        let owner = try #require(model.shareOwner)
+        model.resolveShares()
+        let owner = try #require(model.shares.owner)
         let start = Date(timeIntervalSince1970: Date.now.timeIntervalSince1970.rounded(.down))
         var previous = try inbox.begin(for: owner, now: start)
         previous.text = "Keep this share"
@@ -67,7 +68,7 @@ struct ShareInboxTests {
         item.text = "Shared caption"
         try inbox.publish(item, for: owner)
         model.resolveShares(review: true)
-        #expect(previous.created < item.created && model.pendingShares == [previous, item])
+        #expect(previous.created < item.created && model.shares.items == [previous, item])
 
         var requests: [String] = []
         model.commands.transport { data in
@@ -88,7 +89,7 @@ struct ShareInboxTests {
         }
 
         let first = Task.immediate { try await send() }
-        try #require(model.sendingShare == item.id)
+        try #require(model.shares.sending == item.id)
         await #expect(throws: RuntimeError.unavailable) { try await send() }
         try #require(requests.count == 1)
         try give(model, "command.error", "first", 1, ["requestId": requests[0], "operation": "dosi.send", "cause": "notSent", "message": "Offline"])
@@ -101,7 +102,7 @@ struct ShareInboxTests {
         try give(model, "command.done", "first", 1, ["requestId": requests[1], "operation": "dosi.send"])
         try await retry.value
         #expect(try inbox.items(for: owner) == [previous])
-        #expect(model.dosi.draft == "Unsent draft" && !model.reviewingShares)
+        #expect(model.dosi.draft == "Unsent draft" && !model.shares.reviewing)
     }
 
     @Test func `an open extension cannot publish into another sign-in`() throws {

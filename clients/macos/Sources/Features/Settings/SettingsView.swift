@@ -16,7 +16,7 @@ struct SettingsView: View {
                         case .general: GeneralSettingsView()
                         case .terminal: TerminalSettingsView()
                         case .agents: AgentSettingsView()
-                        case .dosi: DosiSettingsView().id(deps.accountEpoch)
+                        case .dosi: DosiSettingsView()
                         case .browser: BrowserSettingsView()
                         case .documents: DocumentSettings()
                         case .account: AccountSettingsView()
@@ -24,6 +24,7 @@ struct SettingsView: View {
                         }
                     }
                     .id(workbench.settingsSection)
+                    .id(deps.accountEpoch)
                 }
                 .padding(.horizontal, room.size.width < 480 ? 14 : 36)
                 .padding(.top, 54).padding(.bottom, 90)

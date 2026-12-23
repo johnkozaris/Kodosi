@@ -31,7 +31,6 @@ struct HistoryView: View {
             opened.load()
         }
         .onDisappear { browser?.cancel() }
-        .onChange(of: deps.accountEpoch) { _, _ in dismiss() }
     }
 
     private func content(_ browser: ConversationBrowser) -> some View {

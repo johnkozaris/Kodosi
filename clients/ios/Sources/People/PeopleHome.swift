@@ -49,9 +49,9 @@ struct PeopleHome: View {
             case .invite: InviteCodeSheet()
             }
         }
-        .onChange(of: model.openedInvite, initial: true) { _, invite in
-            guard let invite else { return }
-            model.openedInvite = nil
+        .onChange(of: model.asked, initial: true) { _, asked in
+            guard case let .invite(invite) = asked else { return }
+            model.asked = nil
             sheet = PeopleSheet(kind: .add(invite))
         }
         .asksAboutPeople()

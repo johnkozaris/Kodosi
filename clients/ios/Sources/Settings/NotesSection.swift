@@ -88,7 +88,7 @@ struct NotesHostView: View {
             if inSheet {
                 model.notes.lower()
             }
-            model.shareRoute = .dosi
+            model.asked = .place(.dosi)
             return true
         }
         guard let session = NotesTarget.session(for: targetId, in: model.sessions.entries, startedChat: startedChat),
@@ -103,7 +103,7 @@ struct NotesHostView: View {
         if inSheet {
             model.notes.lower()
         }
-        model.shareRoute = .session(session.id)
+        model.asked = .place(.session(session.id))
         return true
     }
 

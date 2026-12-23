@@ -71,7 +71,6 @@ struct MachinesSheet: View {
             .frame(height: listed ? 600 : 540, alignment: .top)
         }
         .frame(idealWidth: listed ? 760 : 520, maxWidth: listed ? 760 : 520)
-        .onChange(of: deps.accountEpoch) { _, _ in dismiss() }
     }
 }
 
