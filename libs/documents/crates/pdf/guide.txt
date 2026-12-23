@@ -25,7 +25,7 @@ rotatePage: Turns a page
 removePage: Removes a page
   {"op": "removePage", "page": …}
   page (page number, required): From 1, counted after the ops before it
-redact: Removes what a page shows in these places, for good. The files attached to the PDF go too
+redact: Removes what a page shows in these places, for good. The files attached to the PDF go too. The table of contents loses what the pages no longer show
   {"op": "redact", "page": …, "rects": …}
   page (page number, required): From 1, counted after the ops before it
   rects (rectangles, required): Each one as left, bottom, right, top, in points

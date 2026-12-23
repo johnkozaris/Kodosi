@@ -1,9 +1,11 @@
+mod contents;
 mod files;
 mod forget;
 mod place;
 
 use std::collections::HashSet;
 
+use contents::{forget_names, forget_titles};
 pub(crate) use files::take_files;
 use forget::{forget_copies, forget_undrawn, forget_words, remove_notes, strip_redacted_metadata};
 use lopdf::{
@@ -388,6 +390,8 @@ pub(crate) fn redact(file: &[u8], page: ObjectId, rects: &[[f64; 4]]) -> Result<
     let notes = remove_notes(&mut document, page, covered).map_err(failed)?;
     strip_redacted_metadata(&mut document, &notes.unwrap_or_default());
     take_files(&mut document).map_err(failed)?;
+    forget_names(&mut document);
+    forget_titles(&mut document, page);
     document.prune_objects();
     forget_undrawn(&mut document, &replaced)?;
     let mut bytes = Vec::with_capacity(file.len());
