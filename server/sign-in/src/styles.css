@@ -21,7 +21,6 @@
   --radius-sm: 8px;
   --radius-md: 10px;
   --radius-lg: 14px;
-  --radius-xl: 18px;
   --radius-sheet: 22px;
 
   --shadow-well: var(--e-well);
@@ -39,7 +38,6 @@
   --color-ink-faint: var(--ink-faint);
   --color-accent: var(--accent);
   --color-accent-hover: var(--accent-hover);
-  --color-accent-fill: var(--accent-fill);
   --color-accent-strong: var(--accent-strong);
   --color-on-accent: var(--on-accent);
   --color-ready: var(--ready);
@@ -66,7 +64,6 @@
   --accent-hover: #a34b1b;
   --accent-strong: #9a4516;
   --on-accent: #fffaf3;
-  --accent-fill: var(--accent);
   --glow-amber: #f2c14e;
   --glow-orange: #e8793a;
   --glow-rose: #dd5f6d;
@@ -115,7 +112,6 @@
     --accent-hover: #e69b74;
     --accent-strong: #eaa47e;
     --on-accent: #160e0a;
-    --accent-fill: var(--accent);
     --glow-amber: #f2bc55;
     --glow-orange: #f08a4b;
     --glow-rose: #e8707a;
@@ -345,31 +341,29 @@
     background-position: -200% 0;
   }
 }
-@media (prefers-reduced-motion: no-preference) {
-  #cursor[data-blinks] {
-    animation: cursor-blink 0.62s ease-in-out infinite alternate;
-  }
-  #cursor[data-works] {
-    background-image: linear-gradient(
-      100deg,
-      var(--glow-amber),
-      var(--glow-orange),
-      var(--glow-rose),
-      var(--glow-orange),
-      var(--glow-amber)
-    );
-    background-size: 200% 100%;
-    animation: cursor-works 1.1s linear infinite;
-  }
+#cursor[data-blinks] {
+  animation: cursor-blink 0.62s ease-in-out infinite alternate;
+}
+#cursor[data-works] {
+  background-image: linear-gradient(
+    100deg,
+    var(--glow-amber),
+    var(--glow-orange),
+    var(--glow-rose),
+    var(--glow-orange),
+    var(--glow-amber)
+  );
+  background-size: 200% 100%;
+  animation: cursor-works 1.1s linear infinite;
+}
 
-  .arrive .logo-word {
-    animation: roll-in 0.62s var(--ease-glide) both;
-    animation-delay: calc(0s - var(--arrived, 0s));
-  }
-  .arrive #cursor {
-    animation: cursor-in 0.34s var(--ease-out) both;
-    animation-delay: calc(0.52s - var(--arrived, 0s));
-  }
+.arrive .logo-word {
+  animation: roll-in 0.62s var(--ease-glide) both;
+  animation-delay: calc(0s - var(--arrived, 0s));
+}
+.arrive #cursor {
+  animation: cursor-in 0.34s var(--ease-out) both;
+  animation-delay: calc(0.52s - var(--arrived, 0s));
 }
 @keyframes roll-in {
   from {
@@ -383,17 +377,20 @@
   }
 }
 
-.row-input {
-  width: 100%;
-  height: 100%;
-  padding: 23px 18px 7px;
+.row-input,
+.handle-input {
   border: 0;
   outline: none;
   background: transparent;
   color: var(--ink);
   font-family: var(--font-mono);
-  font-size: 15px;
   font-variant-ligatures: none;
+}
+.row-input {
+  width: 100%;
+  height: 100%;
+  padding: 23px 18px 7px;
+  font-size: 15px;
   line-height: 24px;
 }
 .row-label {
@@ -475,14 +472,8 @@ form:has(.row-input:autofill) .go {
 .handle-input {
   min-width: 0;
   flex: 1;
-  border: 0;
-  outline: none;
-  background: transparent;
-  color: var(--ink);
-  font-family: var(--font-mono);
   font-size: 21px;
   font-weight: 500;
-  font-variant-ligatures: none;
   line-height: 30px;
 }
 .handle-input::placeholder {
@@ -507,14 +498,10 @@ form:has(.row-input:autofill) .go {
   border-radius: 1.5px;
   background-color: var(--accent);
   opacity: 0.9;
+  animation: cursor-blink 0.62s ease-in-out infinite alternate;
 }
 [data-cursor-host]:has(.code-input[data-block]) .cell-slot {
   visibility: hidden;
-}
-@media (prefers-reduced-motion: no-preference) {
-  .cell-slot {
-    animation: cursor-blink 0.62s ease-in-out infinite alternate;
-  }
 }
 
 @keyframes rise {
@@ -550,7 +537,6 @@ form:has(.row-input:autofill) .go {
 
 .roll {
   position: relative;
-  display: block;
   overflow: clip;
   overflow-clip-margin: 2px;
 }
@@ -564,19 +550,10 @@ form:has(.row-input:autofill) .go {
   width: max-content;
   translate: -50% 0;
   white-space: nowrap;
+  animation: roll-out 0.45s var(--ease-glide) both;
 }
-@media (prefers-reduced-motion: no-preference) {
-  .roll > .roll-in {
-    animation: roll-in 0.56s var(--ease-glide) both;
-  }
-  .roll > .roll-out {
-    animation: roll-out 0.45s var(--ease-glide) both;
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .roll > .roll-out {
-    display: none;
-  }
+.roll > .roll-in {
+  animation: roll-in 0.56s var(--ease-glide) both;
 }
 @keyframes roll-out {
   to {
@@ -590,12 +567,7 @@ form:has(.row-input:autofill) .go {
   stroke-linecap: round;
   stroke-linejoin: round;
   stroke-dasharray: 1;
-  stroke-dashoffset: 0;
-}
-@media (prefers-reduced-motion: no-preference) {
-  .check-draw {
-    animation: check-draw 0.32s 0.12s ease-out both;
-  }
+  animation: check-draw 0.32s 0.12s ease-out both;
 }
 @keyframes check-draw {
   from {
@@ -613,15 +585,13 @@ form:has(.row-input:autofill) .go {
     scale: 2.4;
   }
 }
-@media (prefers-reduced-motion: no-preference) {
-  .breathe::after {
-    content: "";
-    position: absolute;
-    inset: 0;
-    border: 1.5px solid currentColor;
-    border-radius: inherit;
-    animation: breathe 1.6s ease-out infinite;
-  }
+.breathe::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border: 1.5px solid currentColor;
+  border-radius: inherit;
+  animation: breathe 1.6s ease-out infinite;
 }
 
 @keyframes sweep {
@@ -641,22 +611,21 @@ form:has(.row-input:autofill) .go {
     )
     var(--well);
   background-size: 220% 100%;
-}
-@media (prefers-reduced-motion: no-preference) {
-  .skeleton {
-    animation: sweep 1.6s ease-in-out infinite;
-  }
+  animation: sweep 1.6s ease-in-out infinite;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .rise,
-  .resolve,
-  .pop {
+  *,
+  ::before,
+  ::after {
     animation: none !important;
   }
-  .working-rim::before,
-  .working-glow::before {
-    animation: none;
+  #cursor {
+    background-image: none !important;
+  }
+  .roll > .roll-out,
+  .breathe::after {
+    display: none;
   }
 }
 
@@ -671,7 +640,8 @@ form:has(.row-input:autofill) .go {
   font-size: 15.5px;
   font-weight: 600;
 }
-.prose-terms :is(ul, ol) {
+.prose-terms :is(ul, ol),
+.plain-page :is(ul, ol) {
   padding-left: 1.2em;
   list-style: disc;
 }
@@ -681,11 +651,6 @@ form:has(.row-input:autofill) .go {
   text-underline-offset: 3px;
 }
 
-.plain-page {
-  color: var(--ink);
-  font-size: 14.5px;
-  line-height: 22px;
-}
 .plain-page :is(p, ul, ol, form, div) + :is(p, ul, ol, form, div) {
   margin-top: 12px;
 }
@@ -756,26 +721,24 @@ form:has(.row-input:autofill) .go {
   text-decoration: underline;
   text-underline-offset: 3px;
 }
-.plain-page :is(ul, ol) {
-  padding-left: 1.2em;
-  list-style: disc;
-}
 .plain-page h2 {
   font-size: 17px;
   font-weight: 600;
   line-height: 24px;
 }
 
-:root:is(:lang(ja), :lang(ko), :lang(zh)),
-:root:is(:lang(ja), :lang(ko), :lang(zh)) * {
-  letter-spacing: 0;
+:root:is(:lang(ja), :lang(ko), :lang(zh)) {
+  &,
+  * {
+    letter-spacing: 0;
+  }
+  h1.font-mono {
+    font-family: var(--font-sans);
+  }
 }
 :root:lang(ko) {
   word-break: keep-all;
 }
 :root:lang(ja) {
   word-break: auto-phrase;
-}
-:is(:lang(ja), :lang(ko), :lang(zh)) h1.font-mono {
-  font-family: var(--font-sans);
 }
