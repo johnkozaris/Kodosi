@@ -42,7 +42,8 @@ public:
     void setStartSize(std::function<QJsonObject()> startSize) { m_startSize = std::move(startSize); }
 
     Q_INVOKABLE bool activate(const QString& sessionId);
-    Q_INVOKABLE bool activateInProject(const QString& sessionId);
+    /// Without a project, the open one shows it.
+    Q_INVOKABLE bool activateInProject(const QString& sessionId, const QString& projectId = {});
     Q_INVOKABLE bool minimize(const QString& sessionId);
     /// Opens the session of a notification, also when the list that names it is still on its way.
     void openNotified(const QString& sessionId, const QString& activationToken);
@@ -122,7 +123,6 @@ private:
 
     [[nodiscard]] bool opening(const QString& sessionId) const;
     bool show(const QString& sessionId, bool inProject);
-    void showInProject(const QString& sessionId, const QString& projectId);
     void dropRemote(const QString& sessionId);
     void showNotified();
 };

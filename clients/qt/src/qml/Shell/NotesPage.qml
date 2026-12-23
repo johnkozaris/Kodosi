@@ -149,22 +149,9 @@ EditorWebView {
                 bridge.sendAnswered(request, false);
                 return;
             }
-            const projectId = session.projectId || "";
-            if (projectId.length > 0) {
-                if (!Models.SessionActions.activateInProject(session.id)) {
-                    bridge.sendAnswered(request, false);
-                    return;
-                }
-                Models.Projects.open(projectId);
-                Models.DesktopState.activeView = Models.DesktopState.Projects;
-            } else {
-                if (!Models.DesktopState.selectSession(session.id)) {
-                    bridge.sendAnswered(request, false);
-                    return;
-                }
-                Models.DesktopState.activeView = Models.DesktopState.Sessions;
-            }
-            if (ink.length && !chat.attachments.addInk(ink)) {
+            const shown = session.projectId ? Models.SessionActions.activateInProject(session.id, session.projectId)
+                : Models.SessionActions.activate(session.id);
+            if (!shown || (ink.length && !chat.attachments.addInk(ink))) {
                 bridge.sendAnswered(request, false);
                 return;
             }

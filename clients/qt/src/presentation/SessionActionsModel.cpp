@@ -122,7 +122,7 @@ void SessionActionsModel::showAwaited()
             continue;
         // Someone who types ahead for it waits for it. Otherwise it leaves the keyboard where the person writes.
         if (const auto projectId = m_awaited.take(id); !projectId.isEmpty())
-            showInProject(id, projectId);
+            activateInProject(id, projectId);
         else if (m_typeAhead.holdsFor(id))
             activate(id);
         else
@@ -158,21 +158,17 @@ void SessionActionsModel::showNotified()
     m_desktop.setSidebarOpen(true);
 }
 
-bool SessionActionsModel::activateInProject(const QString& id)
+bool SessionActionsModel::activateInProject(const QString& id, const QString& projectId)
 {
     if (!show(id, true))
         return false;
+    if (!projectId.isEmpty() && projectId != m_projects.selectedProjectId())
+        m_projects.open(projectId);
     m_projects.setPresentation(u"terminal"_s, id);
     m_projects.setPresentation(u"section"_s, 0);
     m_desktop.setActiveView(DesktopStateModel::Projects);
+    emit activated(id);
     return true;
-}
-
-void SessionActionsModel::showInProject(const QString& id, const QString& projectId)
-{
-    if (m_projects.selectedProjectId() != projectId)
-        m_projects.open(projectId);
-    activateInProject(id);
 }
 
 bool SessionActionsModel::minimize(const QString& id)
@@ -440,7 +436,7 @@ bool SessionActionsModel::dropOnProject(const QString& id, const QString& projec
         return false;
     return attach(id, projectId, [this, id, projectId](const CommandSink::Answer& answer) {
         if (answer)
-            showInProject(id, projectId);
+            activateInProject(id, projectId);
         else
             m_commands.report(answer.error());
     });
