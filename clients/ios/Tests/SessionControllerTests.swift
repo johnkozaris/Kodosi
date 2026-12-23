@@ -13,7 +13,7 @@ struct SessionControllerTests {
             RuntimeContract.verify(data)
             return Int32(KODOSI_FFI_OK)
         }
-        try deliver("account.state", ["step": "ready", "done": .uint(3), "deviceId": "iphone"])
+        try deliver("account.state", ["step": "ready", "done": 3, "deviceId": "iphone"])
         try deliver("sessions.snapshot", ["sessions": [sessionEntry("s1")], "computers": [], "complete": true])
     }
 
