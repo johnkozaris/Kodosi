@@ -74,6 +74,13 @@ def newest_texts(roots: list[Path], project: str, target: str) -> list[Path]:
     return max(builds)[1] if builds else []
 
 
+def remove_stale(catalog: Path) -> None:
+    """The sync only marks a text that is gone, once it is translated."""
+    content = json.loads(catalog.read_text())
+    content["strings"] = {key: text for key, text in content["strings"].items() if text.get("extractionState") != "stale"}
+    catalog.write_text(json.dumps(content, ensure_ascii=False, indent=2, separators=(",", " : ")))
+
+
 def main() -> int:
     args = sys.argv[1:]
     remove_gone = "--remove-gone" in args
@@ -113,6 +120,8 @@ def main() -> int:
                 shutil.copyfile(catalog, target)
             command = ["xcrun", "xcstringstool", "sync", str(target), "--stringsdata", *map(str, texts)]
             subprocess.run(command if remove_gone else [*command, "--skip-marking-strings-stale"], check=True)
+            if remove_gone:
+                remove_stale(target)
             if check and json.loads(target.read_text()) != json.loads(catalog.read_text()):
                 behind.append(catalog)
         if not check:
