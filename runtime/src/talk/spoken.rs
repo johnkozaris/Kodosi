@@ -1,4 +1,4 @@
-use super::ear::{self, Piece};
+use super::aloud::{self, Piece};
 use crate::prose::{self, Body, Run};
 
 const FIRST_CLAUSE: usize = 40;
@@ -112,7 +112,7 @@ fn line(sentence: &Sentence, multilingual: bool) -> Option<Line> {
     let said = if multilingual {
         written.clone()
     } else {
-        ear::say(&pieces)
+        aloud::say(&pieces)
     };
     said.chars()
         .any(char::is_alphanumeric)
