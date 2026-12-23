@@ -1,3 +1,6 @@
+//! Dosi on a computer where it runs. It works on one turn of the conversation at a time, with an
+//! agent whose process can outlive the turn.
+
 use std::{
     collections::VecDeque,
     path::{Path, PathBuf},
@@ -5,32 +8,36 @@ use std::{
     time::Duration,
 };
 
-use serde_json::{Value, json};
-use tokio::sync::mpsc;
+use tokio::time::Instant;
 use uuid::Uuid;
 
 use super::{
-    AGENTS, DosiAgent, DosiBody, DosiComputer, DosiFile, DosiFound, DosiItem, DosiLive,
-    DosiLiveItem, DosiQueued, DosiRecord, DosiSnapshot, DosiState, DosiTone, DosiVoice, PerFile,
-    SharedText, WorkspaceEdit,
-    adapters::Adapter,
-    chat::{Account, Chat, Heard, Message, Output},
-    conversation, expression, folder, live,
-    process::Child,
+    AGENTS, DosiAgent, DosiAttachment, DosiBody, DosiComputer, DosiFile, DosiFound, DosiItem,
+    DosiLive, DosiLiveItem, DosiQueued, DosiSnapshot, DosiState, DosiTone, DosiVoice, PerFile,
+    adapters::per_turn,
+    attachments,
+    chat::{Account, Chat, Heard},
+    conversation::{self, Conversation},
+    expression, folder, live,
 };
 use crate::{
     Error, Result,
     agents::{self, Agent, AgentChoice, AgentChoiceChange, Launcher},
+    steps::{Jobs, Step},
+    text::Text,
 };
 
 mod provider;
 mod saved;
 mod turn;
 mod workspace;
+mod writing;
 
+use provider::{Key, Process};
 pub(super) use saved::TurnTime;
 use saved::{ProviderConversation, Saved};
-use turn::effective_effort;
+use turn::{Check, Turn, effective_effort};
+pub(super) use writing::Writing;
 
 const IDLE_LIFE: Duration = Duration::from_mins(10);
 const SETUP_WAIT: Duration = Duration::from_secs(30);
@@ -40,42 +47,7 @@ const BEAT: Duration = Duration::from_mins(3);
 const MAX_QUEUED: usize = super::chat::MAX_WAITING;
 const MAX_CONVERSATIONS: usize = 8;
 
-pub(crate) enum Run {
-    Attachments {
-        id: String,
-        result: Result<String>,
-    },
-    Prepared {
-        process: u64,
-        result: std::result::Result<agents::Runner, String>,
-    },
-    Line {
-        process: u64,
-        line: String,
-    },
-    Exited {
-        process: u64,
-        error: Option<String>,
-    },
-    SetupExpired {
-        process: u64,
-    },
-    Idle {
-        process: u64,
-        turns: u64,
-    },
-    Late {
-        process: u64,
-        turns: u64,
-    },
-    Flush,
-    Agents(Vec<DosiAgent>),
-    Beat {
-        generation: u64,
-        turns: u64,
-    },
-}
-
+/// Keys for a terminal, from an answer of the person.
 pub(crate) struct Typing {
     pub session: String,
     pub text: String,
@@ -102,7 +74,7 @@ impl Runners for Installed {
     fn installed(&self) -> Answer<Option<Vec<DosiAgent>>> {
         let launcher = Arc::clone(&self.launcher);
         Box::pin(async move {
-            let catalog = launcher.catalog().await.ok()?;
+            let catalog = launcher.catalog().await;
             Some(installed(&catalog))
         })
     }
@@ -118,6 +90,10 @@ impl Runners for Installed {
     }
 }
 
+pub(crate) fn off_here() -> Text {
+    text!("Dosi is off on this computer. Turn it on in Settings.")
+}
+
 fn installed(catalog: &agents::AgentCatalog) -> Vec<DosiAgent> {
     AGENTS
         .into_iter()
@@ -131,78 +107,77 @@ fn installed(catalog: &agents::AgentCatalog) -> Vec<DosiAgent> {
         .collect()
 }
 
-#[derive(Clone, Copy, Default, PartialEq, Eq)]
-enum Phase {
-    #[default]
-    Idle,
-    Working,
-    Stopping,
-}
-
-/// The work at hand. A new chat or another account starts without it.
-#[derive(Default)]
-struct Doing {
-    phase: Phase,
-    /// The message whose files are looked at.
-    checking: Option<String>,
-    preparing: Option<(u64, Key, Option<String>, String)>,
-    /// What the agent hears with its next message, or at once with `wake`.
-    notes: Vec<String>,
-    wake: bool,
-    /// The process ends after the turn, because its prompt changed.
-    restart: bool,
-    ran_tool: bool,
-    /// Items with words that no app got yet.
-    dirty: Vec<String>,
-}
-
-#[derive(Clone, PartialEq, Eq)]
-struct Key {
-    conversation: String,
-    agent: Agent,
-    account: String,
-    effort: Option<String>,
-}
-
-impl Key {
-    fn record<'a>(&self, saved: &'a mut Saved) -> Option<&'a mut ProviderConversation> {
-        saved.conversations.iter_mut().find(|row| self.matches(row))
-    }
-
-    fn matches(&self, saved: &ProviderConversation) -> bool {
-        saved.conversation == self.conversation
-            && saved.agent == self.agent
-            && saved.account == self.account
-    }
-}
-
-struct Running {
-    child: Child,
-    adapter: Adapter,
-    key: Key,
-    text: String,
-    resuming: bool,
-}
-
 pub(crate) struct Engine {
     runners: Arc<dyn Runners>,
     pub(crate) chat: Chat,
     folder: PathBuf,
     saved: Saved,
     agents: Vec<DosiAgent>,
-    doing: Doing,
-    turns: u64,
+    /// Messages from this computer that wait for the turns before them, with what belongs to them.
     queue: VecDeque<(DosiQueued, Option<String>)>,
-    process: Option<Running>,
-    processes: u64,
+    check: Option<Check>,
+    turn: Option<Turn>,
+    process: Option<Process>,
+    /// What the agent hears with its next message, or at once with `wake`.
+    notes: Vec<String>,
+    wake: bool,
     token: String,
-    files: PerFile<workspace::FileState>,
+    files: PerFile<workspace::File>,
     skills_text: Option<String>,
     told: live::Book,
+    jobs: Jobs<Self>,
+    pub(crate) typing: Vec<Typing>,
     pub(crate) transcript: Option<String>,
 }
 
 impl Engine {
+    pub(crate) fn load(data_root: &Path, home: &Path, runners: Arc<dyn Runners>) -> Self {
+        let chat = Chat::load(data_root);
+        let mut engine = Self {
+            runners,
+            folder: folder::path(home),
+            saved: chat.store.load(),
+            agents: Vec::new(),
+            queue: VecDeque::new(),
+            check: None,
+            turn: None,
+            process: None,
+            notes: Vec::new(),
+            wake: false,
+            token: Uuid::now_v7().to_string(),
+            files: PerFile::default(),
+            skills_text: None,
+            told: live::Book::default(),
+            jobs: Jobs::default(),
+            typing: Vec::new(),
+            transcript: None,
+            chat,
+        };
+        engine.open_files(false);
+        engine
+    }
+
+    /// What follows from the work that ends next, or from what the agent says.
+    pub(crate) async fn next(&mut self) -> Step<Self> {
+        let agent = async {
+            match &mut self.process {
+                Some(process) => process.next().await,
+                None => std::future::pending().await,
+            }
+        };
+        tokio::select! {
+            step = self.jobs.next() => step,
+            step = agent => step,
+        }
+    }
+
+    /// When time alone changes something here.
+    pub(crate) fn due(&self) -> Option<Instant> {
+        let turn = self.turn.as_ref().and_then(Turn::due);
+        let process = self.process.as_ref().and_then(Process::over_at);
+        [turn, process, self.chat.due()].into_iter().flatten().min()
+    }
+
     pub(crate) fn desktop_decisions(&self) -> Option<agents::decisions::Account> {
         (self.saved.on && self.agent() == Some(Agent::Copilot)).then(|| {
             agents::decisions::Account::Dosi(self.saved.setup.pick(Agent::Copilot).account)
@@ -210,45 +185,14 @@ impl Engine {
     }
 
     pub(crate) fn desktop_process(&self) -> Option<kodosi_os::process::Identity> {
-        self.process
-            .as_ref()
-            .filter(|_| self.doing.phase == Phase::Working)?
-            .child
-            .identity
-    }
-
-    pub(crate) fn load(
-        data_root: &Path,
-        home: &Path,
-        runners: Arc<dyn Runners>,
-    ) -> (Self, mpsc::Receiver<Message>) {
-        let (chat, receiver) = Chat::load(data_root);
-        let mut engine = Self {
-            runners,
-            folder: folder::path(home),
-            saved: chat.store.load(),
-            agents: Vec::new(),
-            doing: Doing::default(),
-            turns: 0,
-            queue: VecDeque::new(),
-            process: None,
-            processes: 0,
-            token: Uuid::now_v7().to_string(),
-            files: PerFile::default(),
-            skills_text: None,
-            told: live::Book::default(),
-            transcript: None,
-            chat,
-        };
-        engine.open_files(false);
-        (engine, receiver)
+        self.turn.as_ref().filter(|turn| !turn.stopping)?;
+        self.process.as_ref()?.child()?.identity
     }
 
     pub(crate) fn share(
         &mut self,
         account: Option<(Uuid, String)>,
         computer: impl FnOnce() -> String,
-        out: &mut Output,
     ) {
         let account = account.map(|(user, device)| Account {
             user,
@@ -267,20 +211,20 @@ impl Engine {
         let joining =
             self.chat.book_user().is_none() && user.is_some() && self.saved.mirrored_user.is_none();
         if joining && self.folder.exists() {
-            self.sync_local_files(out);
+            self.sync_local_files();
         }
         let account = account.map(|account| Account {
             computer: computer(),
             ..account
         });
-        self.chat.switch_account(account, out);
+        self.chat.switch_account(account);
         if self.agents.is_empty() {
-            self.refresh_agents();
+            self.look_for_agents();
         }
         self.open_files(joining);
         if self.folder.exists() {
             if !switching {
-                self.sync_local_files(out);
+                self.sync_local_files();
             }
             let replace: &[DosiFile] = if switching { &DosiFile::ALL } else { &[] };
             if let Err(error) = self.prepare_folder(replace) {
@@ -293,34 +237,37 @@ impl Engine {
             self.saved.mirrored_user = user;
             self.save();
         }
-        self.chat.resume_workspace(out);
     }
 
+    /// Drops the work at hand. Another chat starts without it.
     fn quiet(&mut self) {
-        self.end_process();
-        self.doing = Doing::default();
+        self.process = None;
+        self.turn = None;
+        self.check = None;
+        self.notes.clear();
+        self.wake = false;
         self.skills_text = None;
         for file in DosiFile::ALL {
             self.files[file].unusable = false;
         }
     }
 
-    pub(crate) fn learn(&mut self, catalog: &agents::AgentCatalog, out: &mut Output) {
-        self.run(Run::Agents(installed(catalog)), out);
+    pub(crate) fn learn(&mut self, catalog: &agents::AgentCatalog) {
+        self.know_agents(installed(catalog));
     }
 
-    fn refresh_agents(&self) {
+    fn know_agents(&mut self, agents: Vec<DosiAgent>) {
+        self.chat.out.snapshot |= agents != self.agents;
+        self.agents = agents;
+    }
+
+    fn look_for_agents(&mut self) {
         let installed = self.runners.installed();
-        let messages = self.chat.sender();
-        tokio::spawn(async move {
-            if let Some(agents) = installed.await {
-                drop(messages.send(Message::Run(Run::Agents(agents))).await);
+        self.jobs.start(installed, |engine: &mut Self, agents| {
+            if let Some(agents) = agents {
+                engine.know_agents(agents);
             }
         });
-    }
-
-    fn later(&self, delay: Duration, run: Run) {
-        self.chat.later(delay, Message::Run(run));
     }
 
     fn agent(&self) -> Option<Agent> {
@@ -346,26 +293,18 @@ impl Engine {
             .unwrap_or_else(|| "default".to_owned())
     }
 
-    fn free(&self) -> bool {
-        self.doing.phase == Phase::Idle
-            && self.doing.checking.is_none()
-            && self.chat.remote().is_none()
-            && self.chat.ready()
-    }
-
-    pub(crate) fn snapshot(&self) -> Value {
-        let chat = self.chat.details();
-        let state = match self.doing.phase {
+    pub(crate) fn snapshot(&self) -> DosiSnapshot {
+        let chat = self.chat.snapshot();
+        let state = match &self.turn {
             _ if !self.saved.on => DosiState::Off,
-            Phase::Stopping => DosiState::Stopping,
-            _ if self.doing.checking.is_some() => DosiState::Working,
-            Phase::Working => DosiState::Working,
-            Phase::Idle if chat.remote.is_none() && self.agent().is_none() => {
-                DosiState::Unavailable
-            }
-            Phase::Idle => chat.state,
+            Some(turn) if turn.stopping => DosiState::Stopping,
+            Some(_) => DosiState::Working,
+            None if self.checks() => DosiState::Working,
+            None if chat.remote.is_none() && self.agent().is_none() => DosiState::Unavailable,
+            None => chat.state,
         };
-        let snapshot = DosiSnapshot {
+        let queued = self.queue.iter().map(|(message, _)| message.clone());
+        DosiSnapshot {
             state,
             working_here: self.works(),
             setup: AgentChoice {
@@ -373,26 +312,22 @@ impl Engine {
                 picks: AGENTS.map(|agent| self.saved.setup.pick(agent)).to_vec(),
             },
             agents: self.agents.clone(),
-            instructions_edited: self.files.instructions.edited,
-            memory_edited: self.files.memory.edited,
+            instructions_edited: self.files.instructions.text.is_some(),
+            memory_edited: self.files.memory.text.is_some(),
             instructions_problem: self.file_problem(DosiFile::Instructions),
             memory_problem: self.file_problem(DosiFile::Memory),
             folder: self.folder.to_string_lossy().into_owned(),
-            queued: self
-                .queue
-                .iter()
-                .map(|(message, _)| message.clone())
-                .collect(),
+            queued: queued.collect(),
             ..chat
-        };
-        json!({"type":"dosi.snapshot","dosi":snapshot})
+        }
     }
 
     fn unfinished(&self) -> Option<(&str, Vec<&DosiItem>)> {
-        self.chat
-            .conversation()
-            .filter(|_| self.doing.phase != Phase::Idle)?
-            .unfinished()
+        let writing = &self.turn.as_ref()?.writing;
+        Some((
+            writing.turn(),
+            writing.unfinished(self.chat.conversation()?),
+        ))
     }
 
     pub(crate) fn live_version(&self) -> u64 {
@@ -431,9 +366,7 @@ impl Engine {
     }
 
     pub(crate) fn works(&self) -> bool {
-        self.doing.phase != Phase::Idle
-            || self.doing.checking.is_some()
-            || self.transcript.is_some()
+        self.turn.is_some() || self.checks() || self.transcript.is_some()
     }
 
     pub(crate) fn folder(&mut self) -> std::io::Result<PathBuf> {
@@ -441,240 +374,143 @@ impl Engine {
         Ok(self.folder.clone())
     }
 
+    /// The agent that works here. Without one it says why, with `off` if Dosi is turned off.
+    fn agent_here(&self, off: Text) -> Result<Agent> {
+        if !self.saved.on {
+            return Err(Error::Refused(off));
+        }
+        self.agent().ok_or_else(|| {
+            Error::Refused(text!(
+                "Install Claude Code, Codex, or Copilot CLI, then choose it for Dosi in Settings."
+            ))
+        })
+    }
+
     pub(crate) fn send(
         &mut self,
         text: &str,
-        attachments: Vec<super::DosiAttachment>,
+        attachments: Vec<DosiAttachment>,
         context: Option<String>,
         computer: Option<DosiComputer>,
         voice: Option<DosiVoice>,
-        out: &mut Output,
     ) -> Result<()> {
-        let text = text.trim();
-        if let Some(computer) = computer.filter(|computer| computer.device != self.chat.device()) {
-            return self
-                .chat
-                .ask(text, attachments, context, computer, voice, out);
+        if computer
+            .as_ref()
+            .is_some_and(|computer| computer.device != self.chat.device())
+        {
+            let sent = self.chat.send(text, attachments, context, computer, voice);
+            return sent.map(drop);
         }
-        if !self.saved.on {
-            return Err(Error::Refused(text!(
-                "Dosi is off on this computer. Turn it on in Settings."
-            )));
-        }
-        if self.agent().is_none() {
-            return Err(Error::Refused(text!(
-                "Install Claude Code, Codex, or Copilot CLI, then choose it for Dosi in Settings."
-            )));
-        }
+        self.agent_here(off_here())?;
         if self.queue.len() >= MAX_QUEUED {
             return Err(Error::Busy);
         }
         self.queue.push_back((
             DosiQueued {
                 id: Uuid::now_v7().to_string(),
-                text: text.to_owned(),
+                text: text.trim().to_owned(),
                 attachments,
                 voice,
             },
             context,
         ));
-        out.snapshot = true;
-        self.advance(out);
+        self.chat.out.snapshot = true;
         Ok(())
     }
 
     pub(crate) fn input_folder(&self) -> PathBuf {
-        super::attachments::folder(&self.folder, self.chat.book_user())
+        attachments::folder(&self.folder, self.chat.book_user())
     }
 
-    pub(crate) fn warm(&mut self, conversation: &str, out: &mut Output) {
-        if !self.free() || self.check_fresh() || self.doing.preparing.is_some() {
+    /// Starts the agent before a talk, so that its first answer comes sooner.
+    pub(crate) fn warm(&mut self, conversation: &str) {
+        if !self.is_free() || self.check_fresh() {
             return;
         }
         let Some(agent) = self.agent().filter(|_| self.saved.on) else {
             return;
         };
-        let effort = effective_effort(self.saved.setup.pick(agent).effort.as_deref(), true);
         let key = Key {
             conversation: conversation.to_owned(),
             agent,
             account: self.account(agent),
-            effort,
+            effort: effective_effort(self.saved.setup.pick(agent).effort.as_deref(), true),
         };
-        let keeps = Adapter::new(agent).is_some_and(|adapter| !adapter.per_turn());
-        let known = self.chat.conversation().is_some_and(|open| {
-            open.id == conversation
-                && self.saved.conversations.iter().any(|saved| {
-                    key.matches(saved) && saved.native_conversation_id.is_some() && !saved.retired
-                })
+        let continues = self.saved.conversations.iter().any(|saved| {
+            key.matches(saved) && saved.native_conversation_id.is_some() && !saved.retired
         });
-        let waits = self
-            .process
-            .as_ref()
-            .is_some_and(|running| running.key == key);
-        if keeps && known && !waits {
-            self.end_process();
-            self.launch(key, None, String::new(), out);
+        if !per_turn(agent)
+            && self.chat.conversation_id() == Some(conversation)
+            && continues
+            && self
+                .process
+                .as_ref()
+                .is_none_or(|process| process.key != key)
+        {
+            self.process = None;
+            self.sync_local_files();
+            self.launch(key);
         }
     }
 
-    pub(crate) fn handle(&mut self, message: Message, out: &mut Output) {
-        match message {
-            Message::Written { generation, result } => self.chat.written(generation, result, out),
-            Message::Synced { generation, result } => {
-                let Some(mut synced) = self.chat.synced(generation, result, out) else {
-                    return;
-                };
-                self.heard(synced.heard, out);
-                for file in DosiFile::ALL {
-                    if let Some(SharedText { text }) = synced.files[file].take()
-                        && let Err(error) = self.adopt(&WorkspaceEdit { file, text }, &[], out)
-                    {
-                        tracing::warn!(%error, file = file.name(), "Dosi's file from another computer was not kept");
-                    }
-                }
-                self.advance(out);
-            }
-            Message::Saved {
-                generation,
-                edit,
-                result,
-            } => self.chat.saved(generation, &edit, result, out),
-            Message::Retry { generation } => self.chat.retry(generation, out),
-            Message::Gone { generation, turn } => {
-                if self.chat.gone(generation, &turn, out) {
-                    self.advance(out);
-                }
-            }
-            Message::Run(run) => self.run(run, out),
-        }
-    }
-
-    fn heard(&mut self, heard: Vec<Heard>, out: &mut Output) {
+    fn heard(&mut self, heard: Vec<Heard>) {
         for heard in heard {
             match heard {
-                Heard::RecordsLost => self.quiet(),
-                Heard::Missing(file) => self.offer(file, out),
-                Heard::ConversationReplaced => self.replaced(out),
                 Heard::Stopped(turn) => {
-                    let running = self
-                        .chat
-                        .conversation()
-                        .and_then(conversation::Conversation::turn)
-                        == Some(turn.as_str());
-                    if running && self.doing.phase == Phase::Working {
-                        self.stop(out);
+                    let running = self.turn.as_ref().map(|running| running.writing.turn());
+                    if running == Some(turn.as_str()) {
+                        self.stop();
                     }
                 }
-                Heard::Answered(item) => self.go_on(item, out),
+                Heard::Answered(item) => self.go_on(item),
             }
         }
     }
 
-    fn run(&mut self, run: Run, out: &mut Output) {
-        match run {
-            Run::Attachments { id, result } => {
-                if self.doing.checking.as_ref() == Some(&id) {
-                    self.doing.checking = None;
-                    self.dispatch(Some((id, result)), out);
-                }
-            }
-            Run::Agents(agents) => {
-                if agents != self.agents {
-                    self.agents = agents;
-                    out.snapshot = true;
-                }
-            }
-            Run::Prepared { process, result } => self.prepared(process, result, out),
-            Run::Line { process, line } => self.line(process, &line, out),
-            Run::Exited { process, error } => self.exited(process, error, out),
-            Run::SetupExpired { process } => {
-                if self.process.as_ref().is_some_and(|running| {
-                    running.child.id == process && running.adapter.setting_up()
-                }) {
-                    self.finish(true, None, out);
-                }
-            }
-            Run::Idle { process, turns } => {
-                if self.doing.phase == Phase::Idle && self.current(process) && self.turns == turns {
-                    self.end_process();
-                }
-            }
-            Run::Late { process, turns } => {
-                if self.doing.phase == Phase::Stopping
-                    && self.current(process)
-                    && self.turns == turns
-                    && let Some(running) = self.process.as_mut()
-                {
-                    running.child.end();
-                }
-            }
-            Run::Flush => self.flush(out),
-            Run::Beat { generation, turns } => self.beat(generation, turns, out),
-        }
-    }
-
-    pub(crate) fn stop(&mut self, out: &mut Output) {
-        if let Some(id) = self.doing.checking.take() {
-            let stopped =
-                Error::Refused(text!("You stopped this message before Dosi received it."));
-            self.dispatch(Some((id, Err(stopped))), out);
-            out.snapshot = true;
+    pub(crate) fn stop(&mut self) {
+        if let Some(check) = self.check.as_mut().filter(|check| check.files.is_none()) {
+            check.files = Some(Err(Error::Refused(text!(
+                "You stopped this message before Dosi received it."
+            ))));
             return;
         }
-        if self.doing.phase == Phase::Idle {
-            self.chat.stop_remote(out);
-            return;
-        }
-        if self.doing.phase != Phase::Working {
-            return;
-        }
-        self.doing.phase = Phase::Stopping;
-        out.snapshot = true;
-        if self.doing.preparing.take().is_some() {
-            self.finish(false, None, out);
-            return;
-        }
-        let turns = self.turns;
-        let Some(running) = self.process.as_mut() else {
-            self.finish(false, None, out);
+        let Some(turn) = &mut self.turn else {
+            self.chat.stop();
             return;
         };
-        let asked = running
-            .adapter
-            .interrupt()
-            .is_some_and(|line| running.child.write(line));
-        if asked {
-            let process = running.child.id;
-            self.later(STOP_GRACE, Run::Late { process, turns });
+        if std::mem::replace(&mut turn.stopping, true) {
+            return;
+        }
+        self.chat.out.snapshot = true;
+        if self.process.as_mut().is_some_and(Process::interrupt) {
+            turn.ends_at = Some(Instant::now() + STOP_GRACE);
+        } else if let Some(child) = self.process.as_ref().and_then(Process::child) {
+            child.end();
         } else {
-            running.child.end();
+            // The agent got nothing yet.
+            self.process = None;
+            self.finish(false, None);
         }
     }
 
-    pub(crate) fn unqueue(&mut self, id: &str, out: &mut Output) -> Result<()> {
+    pub(crate) fn unqueue(&mut self, id: &str) -> Result<()> {
         let before = self.queue.len();
         self.queue.retain(|(queued, _)| queued.id != id);
         if self.queue.len() < before {
-            out.snapshot = true;
+            self.chat.out.snapshot = true;
             return Ok(());
         }
-        self.chat.take_back(id, out)
+        self.chat.unqueue(id)
     }
 
-    pub(crate) fn answer(
-        &mut self,
-        item: &str,
-        choices: Vec<String>,
-        out: &mut Output,
-    ) -> Result<()> {
-        if let Some(answered) = self.chat.submit_answer(item, choices, out)? {
-            self.go_on(answered, out);
-            self.advance(out);
+    pub(crate) fn answer(&mut self, item: &str, choices: Vec<String>) -> Result<()> {
+        if let Some(answered) = self.chat.answer(item, choices)? {
+            self.go_on(answered);
         }
         Ok(())
     }
 
+    /// The agent asks the person with buttons. The token proves that it is the agent of this turn.
     pub(crate) fn ask(
         &mut self,
         token: &str,
@@ -683,48 +519,49 @@ impl Engine {
         keys: Vec<String>,
         multiple: bool,
         session: Option<String>,
-        out: &mut Output,
     ) -> Result<()> {
-        if token != self.token || self.doing.phase != Phase::Working {
-            return Err(Error::Invalid(
+        let turn = self.turn.as_ref().filter(|turn| !turn.stopping);
+        let turn = turn.filter(|_| token == self.token).ok_or_else(|| {
+            Error::Invalid(
                 "Only Dosi in the Kodosi app asks with buttons. Ask in your answer.".to_owned(),
-            ));
-        }
+            )
+        })?;
         let conversation = self
             .chat
             .conversation_mut()
             .ok_or_else(|| Error::Refused(text!("Dosi has no conversation.")))?;
-        let item = conversation.push(DosiBody::Question {
+        let question = DosiBody::Question {
             question,
             options,
             keys,
             multiple,
             terminal: session,
             answer: None,
-        });
-        out.item(&item);
-        self.chat.write(item, out);
+        };
+        let item = turn.writing.push(conversation, question);
+        self.chat.out.item(&item);
+        self.chat.write(item);
         Ok(())
     }
 
-    pub(crate) fn renew(&mut self, out: &mut Output) -> Result<()> {
-        self.chat.renew(out)?;
-        self.replaced(out);
+    pub(crate) fn renew(&mut self) -> Result<()> {
+        self.chat.renew()?;
+        self.replaced();
         Ok(())
     }
 
-    fn replaced(&mut self, out: &mut Output) {
+    fn replaced(&mut self) {
         self.quiet();
         let reason = text!("This message was not sent to the new conversation.");
-        self.fail_queued(&reason, out);
+        self.fail_queued(&reason);
     }
 
-    fn fail_queued(&mut self, reason: &crate::text::Text, out: &mut Output) {
+    fn fail_queued(&mut self, reason: &Text) {
         let queued = self.queue.drain(..).map(|(message, _)| message);
-        self.chat.fail_queued(queued, reason, out);
+        self.chat.fail_queued(queued, reason);
     }
 
-    pub(crate) fn turn(&mut self, on: bool, out: &mut Output) {
+    pub(crate) fn turn_on(&mut self, on: bool) {
         if self.saved.on == on {
             return;
         }
@@ -732,20 +569,18 @@ impl Engine {
         self.save();
         if !on {
             self.transcript = None;
-            let reason = text!("Dosi is off on this computer. Turn it on in Settings.");
-            self.fail_queued(&reason, out);
-            self.doing.notes.clear();
-            self.doing.wake = false;
-            if self.doing.phase == Phase::Working {
-                self.stop(out);
+            self.fail_queued(&off_here());
+            self.notes.clear();
+            self.wake = false;
+            if self.turn.is_some() {
+                self.stop();
             }
-            self.chat.close_own_questions(out);
+            self.chat.close_own_questions();
         }
-        out.snapshot = true;
-        self.advance(out);
+        self.chat.out.snapshot = true;
     }
 
-    pub(crate) fn configure(&mut self, change: &AgentChoiceChange, out: &mut Output) -> Result<()> {
+    pub(crate) fn configure(&mut self, change: &AgentChoiceChange) -> Result<()> {
         let agent = match change {
             AgentChoiceChange::Tab { agent } => *agent,
             AgentChoiceChange::Pick(pick) => Some(pick.agent),
@@ -760,33 +595,24 @@ impl Engine {
         let before = used(self);
         self.saved.setup.apply(change);
         if used(self) != before {
-            self.restart_process();
+            self.renew_agent();
         }
         self.save();
-        self.refresh_agents();
-        out.snapshot = true;
+        self.look_for_agents();
+        self.chat.out.snapshot = true;
         Ok(())
     }
 
-    fn restart_process(&mut self) {
-        if self.doing.phase == Phase::Idle {
-            self.end_process();
-        } else {
-            self.doing.restart = true;
+    /// The agent learns its instructions and settings only when it starts.
+    fn renew_agent(&mut self) {
+        match &mut self.process {
+            Some(process) if self.turn.is_some() => process.outdated = true,
+            _ => self.process = None,
         }
     }
 
     pub(crate) fn meeting_folder(&mut self) -> Result<PathBuf> {
-        if !self.saved.on {
-            return Err(Error::Refused(text!(
-                "Dosi is off on this computer. Turn it on in Settings."
-            )));
-        }
-        if self.agent().is_none() {
-            return Err(Error::Refused(text!(
-                "Install Claude Code, Codex, or Copilot CLI, then choose it for Dosi in Settings."
-            )));
-        }
+        self.agent_here(off_here())?;
         self.folder().map_err(Error::Io)
     }
 
@@ -805,59 +631,44 @@ impl Engine {
             })
     }
 
-    pub(crate) fn retry_now(&mut self, out: &mut Output) {
+    pub(crate) fn retry_now(&mut self) {
         self.check_fresh();
-        self.chat.retry_now(out);
+        self.chat.retry_now();
     }
 
     pub(crate) fn check_fresh(&mut self) -> bool {
         self.retire_at(conversation::now())
     }
 
+    /// After a night or a long silence the next turn starts a new conversation of the agent.
     fn retire_at(&mut self, now: i64) -> bool {
-        if self.doing.phase != Phase::Idle || !self.saved.on || self.chat.remote().is_some() {
+        if self.turn.is_some() || !self.saved.on || self.chat.remote().is_some() {
             return false;
         }
-        let Some(chat) = self.chat.conversation() else {
+        let Some(chat) = self.chat.conversation_id() else {
             return false;
         };
-        let already_retired = self
-            .saved
-            .conversations
-            .iter()
-            .any(|s| s.conversation == chat.id && s.retired);
-        if !already_retired {
-            let Some(work) = self.saved.last_turn(&chat.id) else {
-                return false;
-            };
-            if !work.expired(now) {
+        let mut saved = self.saved.conversations.iter();
+        if !saved.any(|saved| saved.conversation == chat && saved.retired) {
+            let work = self.saved.last_turn(chat);
+            if work.is_none_or(|work| !work.expired(now)) {
                 return false;
             }
-            for saved in self
-                .saved
-                .conversations
-                .iter_mut()
-                .filter(|s| s.conversation == chat.id)
-            {
-                saved.last_turn = None;
-                saved.retired = true;
+            for saved in &mut self.saved.conversations {
+                if saved.conversation == chat {
+                    saved.last_turn = None;
+                    saved.retired = true;
+                }
             }
             self.save();
         }
-        self.doing.preparing = None;
-        self.end_process();
+        self.process = None;
         true
     }
 
-    fn end_process(&mut self) {
-        if let Some(mut running) = self.process.take() {
-            running.child.end();
-        }
-    }
-
     pub(crate) fn shutdown(&mut self) {
-        if let Some(running) = self.process.take() {
-            running.child.end_now();
+        if let Some(child) = self.process.take().as_ref().and_then(Process::child) {
+            child.end_now();
         }
     }
 }
@@ -878,10 +689,10 @@ async fn prepare(
             .ok_or_else(|| format!("{} is not installed on this computer.", agent.label()))?;
         info.account_named(account).cloned()
     };
-    let catalog = launcher.known_catalog(false).await?;
+    let catalog = launcher.known_catalog(false).await;
     let account = match find(&catalog) {
         Ok(account) => account,
-        Err(_) => find(&launcher.known_catalog(true).await?)?,
+        Err(_) => find(&launcher.known_catalog(true).await)?,
     };
     agents::runner(shell, home, agent, &account)
         .await

@@ -1,8 +1,8 @@
-use std::{
-    collections::{BTreeMap, VecDeque},
-    io,
-    path::PathBuf,
-};
+//! What this device still has to write to the shared log, in order. One record is on its way at a
+//! time. What a person typed is on disk before it goes, so that it is never lost and never sent
+//! again after a computer may have acted on it.
+
+use std::{collections::VecDeque, io, path::PathBuf};
 
 use serde::{Deserialize, Serialize};
 
@@ -13,27 +13,7 @@ const MAX_PENDING: usize = 512;
 const EXTRA_REPLY_BYTES: usize = 4 * 1024 * 1024;
 const MAX_BYTES: usize = 1024 * 1024;
 
-// Spoken turns belong to a live talk. Replaying them after a restart could run an
-// interrupted command, and saving them would put a disk flush before the first reply.
-// An answer in `answers` goes to another computer and is saved there as words for review.
-// Any other answers a question of this computer, which acts on it as soon as it is saved.
-fn durable(record: &DosiRecord, answers: &BTreeMap<String, Failed>) -> bool {
-    typed_turn(record).is_some()
-        || matches!(record, DosiRecord::Stop { .. })
-        || record
-            .answer_id()
-            .is_some_and(|id| !answers.contains_key(id))
-}
-
-fn typed_turn(record: &DosiRecord) -> Option<&str> {
-    match record {
-        DosiRecord::Ask {
-            item, voice: None, ..
-        } => Some(&item.turn),
-        _ => None,
-    }
-}
-
+/// Words that came back to the person, with the reason.
 #[derive(Clone, Serialize, Deserialize)]
 pub(super) struct Failed {
     pub conversation: String,
@@ -41,46 +21,88 @@ pub(super) struct Failed {
     pub notice: DosiItem,
 }
 
+/// What cannot go any more because another chat began.
 pub(super) struct Retired {
     /// What came back before.
     pub earlier: VecDeque<Failed>,
     /// Answers without a receipt.
-    pub answers: BTreeMap<String, Failed>,
+    pub answers: Vec<Failed>,
     /// Typed messages, with whether they may have arrived.
     pub typed: Vec<(DosiItem, bool)>,
 }
 
 #[derive(Default, Serialize, Deserialize)]
-struct Saved<Failures = VecDeque<Failed>, Requests = VecDeque<DosiRecord>> {
+struct Saved<Failures = VecDeque<Failed>, Requests = Vec<DosiRecord>> {
     failed: Failures,
     attempted: Option<String>,
     requests: Requests,
 }
 
-enum Change<'a> {
-    Dispatch,
-    Withdraw(&'a str),
-    Checkpoint,
+#[derive(Clone)]
+struct Outgoing {
+    record: DosiRecord,
+    /// The server may have it.
+    attempted: bool,
+    /// The words of an answer for another computer. Only they are on disk: the answer can be
+    /// terminal input, which must never go again without the person's explicit choice.
+    review: Option<Failed>,
 }
 
-#[derive(Default, PartialEq, Eq)]
-enum Head {
-    #[default]
-    Ready,
-    Writing,
-    Retry,
-    Retired,
+impl Outgoing {
+    const fn new(record: DosiRecord) -> Self {
+        Self {
+            record,
+            attempted: false,
+            review: None,
+        }
+    }
+
+    fn typed_turn(&self) -> Option<&str> {
+        match &self.record {
+            DosiRecord::Ask {
+                item, voice: None, ..
+            } => Some(&item.turn),
+            _ => None,
+        }
+    }
+
+    /// Whether it goes again after a restart. Spoken turns belong to a live talk: a replay could
+    /// run an interrupted command, and saving them would delay the first reply.
+    fn lasts(&self) -> bool {
+        self.typed_turn().is_some()
+            || matches!(self.record, DosiRecord::Stop { .. })
+            || self.record.answer_id().is_some() && self.review.is_none()
+    }
+
+    fn is_on_disk(&self) -> bool {
+        self.lasts() || self.review.is_some()
+    }
+
+    fn asks(&self, turn: &str) -> bool {
+        matches!(&self.record, DosiRecord::Ask { item, .. } if item.turn == turn)
+    }
+
+    fn stops(&self, turn: &str) -> bool {
+        matches!(&self.record, DosiRecord::Stop { turn: stopped } if stopped == turn)
+    }
+
+    fn answers(&self, question: &str) -> bool {
+        self.review.is_some() && self.record.answer_id() == Some(question)
+    }
 }
 
 pub(super) struct Outbox {
     path: PathBuf,
     failed: VecDeque<Failed>,
-    answers: BTreeMap<String, Failed>,
-    pending: VecDeque<DosiRecord>,
-    head: Head,
+    /// Whether the server has yet to say what became of a record.
+    writing: bool,
+    /// That record, unless it was withdrawn meanwhile.
+    sending: Option<Outgoing>,
+    waiting: VecDeque<Outgoing>,
+    /// Nothing goes before the log tells what of an earlier run arrived.
     recovering: bool,
-    attempted: Option<String>,
-    checkpoint_due: bool,
+    /// The last change is not on disk.
+    unsaved: bool,
 }
 
 impl Outbox {
@@ -91,35 +113,66 @@ impl Outbox {
             .and_then(|_| kodosi_os::fs::read_private(&path).ok().flatten())
             .and_then(|bytes| serde_json::from_slice::<Saved>(&bytes).ok())
             .unwrap_or_default();
-        let answers = BTreeMap::new();
-        let pending = saved
+        let waiting = saved
             .requests
             .into_iter()
-            .filter(|record| durable(record, &answers))
+            .map(|record| {
+                let mut outgoing = Outgoing::new(record);
+                outgoing.attempted = saved.attempted.is_some()
+                    && outgoing.typed_turn() == saved.attempted.as_deref();
+                outgoing
+            })
+            .filter(Outgoing::lasts)
             .take(MAX_PENDING)
             .collect::<VecDeque<_>>();
         Self {
             path,
-            recovering: !pending.is_empty() || !saved.failed.is_empty(),
+            recovering: !waiting.is_empty() || !saved.failed.is_empty(),
             failed: saved.failed,
-            answers,
-            pending,
-            attempted: saved.attempted,
-            checkpoint_due: false,
-            head: Head::Ready,
+            writing: false,
+            sending: None,
+            waiting,
+            unsaved: false,
         }
+    }
+
+    fn pending(&self) -> impl Iterator<Item = &Outgoing> {
+        self.sending.iter().chain(&self.waiting)
     }
 
     pub(super) fn failures(&self) -> impl Iterator<Item = &Failed> {
         self.failed.iter()
     }
 
+    pub(super) fn requests(&self) -> impl Iterator<Item = &DosiRecord> {
+        self.pending()
+            .filter(|outgoing| outgoing.lasts())
+            .map(|outgoing| &outgoing.record)
+    }
+
+    pub(super) const fn recovering(&self) -> bool {
+        self.recovering
+    }
+
+    pub(super) const fn writing(&self) -> bool {
+        self.writing
+    }
+
+    pub(super) fn sending_answer(&self) -> bool {
+        self.pending().any(|outgoing| outgoing.review.is_some())
+    }
+
+    pub(super) fn stopping(&self, turn: &str) -> bool {
+        self.pending().any(|outgoing| outgoing.stops(turn))
+    }
+
+    /// The words came back to the person, instead of the requests of `turns`.
     pub(super) fn fail(&mut self, turns: &[String], failures: Vec<Failed>) {
-        let mut save = !failures.is_empty() || self.checkpoint_due;
+        let mut changed = !failures.is_empty() || self.unsaved;
         for turn in turns {
-            save |= self.forget(turn);
+            changed |= self.remove(|outgoing| outgoing.asks(turn));
         }
-        if save {
+        if changed {
             self.failed
                 .retain(|old| !failures.iter().any(|new| new.item.turn == old.item.turn));
             self.failed.extend(failures);
@@ -128,370 +181,295 @@ impl Outbox {
         }
     }
 
-    pub(super) fn requests(&self) -> impl Iterator<Item = &DosiRecord> {
-        self.pending
-            .iter()
-            .skip(usize::from(self.head == Head::Retired))
-            .filter(|record| durable(record, &self.answers))
-    }
-
-    pub(super) fn retrying(&self) -> bool {
-        self.head == Head::Retry
-    }
-
-    pub(super) fn recovering(&self) -> bool {
-        self.recovering
-    }
-
-    pub(super) fn reset(&mut self) {
-        if self.head == Head::Retired {
-            self.pending.pop_front();
-        }
-        self.pending.retain(|record| durable(record, &self.answers));
-        self.failed
-            .extend(std::mem::take(&mut self.answers).into_values());
-        self.head = Head::Ready;
-        // Even an empty outbox can receive a withdrawal while the old chat is on screen.
-        self.recovering = true;
-    }
-
-    pub(super) fn writing(&self) -> bool {
-        matches!(self.head, Head::Writing | Head::Retired)
-    }
-
-    fn room(&self, count: usize) -> bool {
-        self.pending.len() + count <= MAX_PENDING
-    }
-
-    pub(super) fn begin_with(
-        &mut self,
-        conversation: String,
-        request: DosiRecord,
-    ) -> Result<Option<DosiRecord>> {
-        if !self.room(2) {
+    /// Queues the records, or none of them if they cannot be saved.
+    fn add<const COUNT: usize>(&mut self, mut records: [Outgoing; COUNT]) -> Result<()> {
+        if self.pending().count() + COUNT > MAX_PENDING {
             return Err(Error::Busy);
         }
-        self.pending.push_back(DosiRecord::Begin { conversation });
-        let result = self.push(request);
-        if result.is_err() {
-            self.pending.pop_back();
-        }
-        result
-    }
-
-    // Only the words go to disk. A recovered answer may represent terminal input
-    // and must never be dispatched again without the person's explicit choice.
-    pub(super) fn answer(&mut self, item: DosiItem, review: Failed) -> Result<Option<DosiRecord>> {
-        if !self.room(1) || self.answers.contains_key(&item.id) || self.answers.len() >= MAX_WAITING
-        {
-            return Err(Error::Busy);
-        }
-        let conversation = review.conversation.clone();
-        let prior = self
-            .failed
-            .iter()
-            .position(|f| f.item.turn == item.id)
-            .and_then(|i| self.failed.remove(i));
-        self.answers.insert(item.id.clone(), review);
-        if let Err(error) = self.save(Change::Checkpoint) {
-            self.answers.remove(&item.id);
-            self.failed.extend(prior);
+        // One that goes at once is saved as one that may arrive, so that one save is enough.
+        records[0].attempted = !self.writing && !self.recovering && self.waiting.is_empty();
+        let save = records.iter().any(Outgoing::is_on_disk);
+        let before = self.waiting.len();
+        self.waiting.extend(records);
+        if save && let Err(error) = self.save() {
+            self.waiting.truncate(before);
             return Err(error.into());
         }
-        self.pending
-            .push_back(DosiRecord::Item { conversation, item });
-        Ok(self.next())
+        Ok(())
     }
 
-    pub(super) fn sending_answer(&self) -> bool {
-        !self.answers.is_empty()
-    }
-
-    pub(super) fn push(&mut self, mut record: DosiRecord) -> Result<Option<DosiRecord>> {
-        if !self.room(1) {
-            return Err(Error::Busy);
-        }
+    pub(super) fn push(&mut self, mut record: DosiRecord) -> Result<()> {
         let extra = record.extra_reply_bytes();
         if extra > 0 {
-            let queued: usize = self.pending.iter().map(DosiRecord::extra_reply_bytes).sum();
+            let queued = self
+                .pending()
+                .map(|outgoing| outgoing.record.extra_reply_bytes())
+                .sum::<usize>();
             if queued + extra > EXTRA_REPLY_BYTES {
                 record.shorten_reply();
             }
         }
-        let save = durable(&record, &self.answers);
-        self.pending.push_back(record);
-        if save && let Err(error) = self.save(Change::Dispatch) {
-            self.pending.pop_back();
-            return Err(error.into());
-        }
-        Ok(self.next())
+        self.add([Outgoing::new(record)])
     }
 
-    fn save(&mut self, change: Change<'_>) -> io::Result<()> {
-        let requests = self
-            .requests()
-            .filter(|record| !matches!(change, Change::Withdraw(turn) if typed_turn(record) == Some(turn)))
-            .collect::<Vec<_>>();
-        if requests.is_empty()
-            && self.failed.is_empty()
-            && self.answers.is_empty()
-            && !matches!(change, Change::Withdraw(_))
+    pub(super) fn begin_with(&mut self, conversation: String, request: DosiRecord) -> Result<()> {
+        self.add([
+            Outgoing::new(DosiRecord::Begin { conversation }),
+            Outgoing::new(request),
+        ])
+    }
+
+    pub(super) fn answer(&mut self, item: DosiItem, review: Failed) -> Result<()> {
+        let answers = self.pending().filter(|outgoing| outgoing.review.is_some());
+        if answers.count() >= MAX_WAITING
+            || self.pending().any(|outgoing| outgoing.answers(&item.id))
         {
-            match std::fs::remove_file(&self.path) {
-                Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-                result => result?,
-            }
-            self.attempted = None;
-            self.checkpoint_due = false;
-            return Ok(());
+            return Err(Error::Busy);
         }
-        let attempted = match change {
-            Change::Dispatch if !self.recovering && !self.writing() => {
-                self.pending.front().and_then(typed_turn)
-            }
-            _ => self.attempted.as_deref().filter(|turn| {
-                requests.first().and_then(|record| typed_turn(record)) == Some(*turn)
-            }),
-        };
-        let saved = Saved {
-            failed: self
-                .failed
-                .iter()
-                .chain(self.answers.values())
-                .collect::<Vec<_>>(),
-            attempted: attempted.map(str::to_owned),
-            requests,
-        };
-        let bytes = serde_json::to_vec(&saved)?;
+        let before = self.failed.clone();
+        self.failed.retain(|failed| failed.item.turn != item.id);
+        let conversation = review.conversation.clone();
+        let added = self.add([Outgoing {
+            review: Some(review),
+            ..Outgoing::new(DosiRecord::Item { conversation, item })
+        }]);
+        if added.is_err() {
+            self.failed = before;
+        }
+        added
+    }
+
+    fn save(&mut self) -> io::Result<()> {
+        let reviews = self.pending().filter_map(|sent| sent.review.as_ref());
+        let bytes = serde_json::to_vec(&Saved {
+            failed: self.failed.iter().chain(reviews).collect::<Vec<_>>(),
+            attempted: self
+                .pending()
+                .filter(|sent| sent.attempted)
+                .find_map(Outgoing::typed_turn)
+                .map(str::to_owned),
+            requests: self.requests().collect::<Vec<_>>(),
+        })?;
         if bytes.len() > MAX_BYTES {
             return Err(io::Error::from(io::ErrorKind::FileTooLarge));
         }
         kodosi_os::fs::write_private_queue(&self.path, &bytes)?;
-        self.attempted = saved.attempted;
-        self.checkpoint_due = false;
+        self.unsaved = false;
         Ok(())
     }
 
+    /// Saves what is known by now anyway. If that fails, it is saved before the next record goes.
     fn checkpoint(&mut self) {
-        if let Err(error) = self.save(Change::Checkpoint) {
-            self.checkpoint_due = true;
+        let saved = if self.failed.is_empty() && !self.pending().any(Outgoing::is_on_disk) {
+            match std::fs::remove_file(&self.path) {
+                Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
+                _ => Ok(()),
+            }
+        } else {
+            self.save()
+        };
+        self.unsaved = saved.is_err();
+        if let Err(error) = saved {
             tracing::warn!(%error, "Dosi could not update its outgoing messages");
         }
     }
 
-    pub(super) fn next(&mut self) -> Option<DosiRecord> {
-        if self.writing() || self.recovering {
-            return None;
+    /// The record to write now. An error says that it cannot be marked as one that may arrive.
+    pub(super) fn next(&mut self) -> io::Result<Option<DosiRecord>> {
+        if self.writing || self.recovering {
+            return Ok(None);
         }
-        let unmarked = self
-            .pending
-            .front()
-            .and_then(typed_turn)
-            .is_some_and(|turn| self.attempted.as_deref() != Some(turn));
-        if (unmarked || self.checkpoint_due)
-            && let Err(error) = self.save(Change::Dispatch)
+        let first = self.waiting.front_mut();
+        let marked = first.is_none_or(|first| std::mem::replace(&mut first.attempted, true));
+        let marks = !marked && self.waiting[0].typed_turn().is_some();
+        if (marks || self.unsaved)
+            && let Err(error) = self.save()
         {
-            tracing::warn!(%error, "Dosi could not mark an outgoing message for delivery");
-            self.head = Head::Retry;
-            return None;
+            if let Some(first) = self.waiting.front_mut() {
+                first.attempted = marked;
+            }
+            return Err(error);
         }
-        let Some(record) = self.pending.front().cloned() else {
-            self.head = Head::Ready;
-            return None;
-        };
-        self.head = Head::Writing;
-        Some(record)
+        self.sending = self.waiting.pop_front();
+        self.writing = self.sending.is_some();
+        Ok(self.sending.as_ref().map(|sending| sending.record.clone()))
     }
 
-    pub(super) fn rejected(&mut self, retry: bool) -> Option<DosiRecord> {
-        if self.head == Head::Writing {
-            // The asking computer takes an answer only once, so a second try cannot type its keys again.
-            if retry {
-                self.head = Head::Retry;
-                return None;
-            }
-            if let Some(review) = self
-                .pending
-                .front()
-                .and_then(DosiRecord::answer_id)
-                .and_then(|id| self.answers.remove(id))
-            {
-                self.failed.push_back(review);
-                if self.failed.len() > MAX_WAITING {
-                    self.failed.retain_back(MAX_WAITING);
-                    self.checkpoint();
-                }
-            }
-            if matches!(self.pending.front(), Some(DosiRecord::Ask { .. })) {
-                self.head = Head::Ready;
-                return self.pending.front().cloned();
-            }
-        }
-        self.complete()
-    }
-
-    pub(super) fn complete(&mut self) -> Option<DosiRecord> {
-        let head = std::mem::take(&mut self.head);
-        let record = self.pending.pop_front()?;
-        if durable(&record, &self.answers) && self.pending.front().and_then(typed_turn).is_none() {
+    /// The server has the record. Returns it, unless it was withdrawn meanwhile.
+    pub(super) fn written(&mut self) -> Option<DosiRecord> {
+        self.writing = false;
+        let sent = self.sending.take()?;
+        let next_saves = |next: &Outgoing| next.typed_turn().is_some() && !next.attempted;
+        if sent.is_on_disk() && !self.waiting.front().is_some_and(next_saves) {
             self.checkpoint();
         }
-        (head != Head::Retired).then_some(record)
+        Some(sent.record)
     }
 
+    /// The server did not take the record. It waits for another try, or is returned for good. The
+    /// caller saves what the person gets back of a request with `fail`.
+    pub(super) fn refused(&mut self, retry: bool) -> Option<DosiRecord> {
+        self.writing = false;
+        let mut refused = self.sending.take()?;
+        if retry {
+            // The asking computer takes an answer only once, so a second try cannot type its keys again.
+            self.waiting.push_front(refused);
+            return None;
+        }
+        if let Some(review) = refused.review.take() {
+            self.failed.push_back(review);
+            self.failed.retain_back(MAX_WAITING);
+            self.checkpoint();
+        }
+        Some(refused.record)
+    }
+
+    fn take(&mut self, wanted: impl Fn(&Outgoing) -> bool) -> Option<Outgoing> {
+        self.sending.take_if(|sending| wanted(sending)).or_else(|| {
+            let at = self.waiting.iter().position(wanted)?;
+            self.waiting.remove(at)
+        })
+    }
+
+    /// Says whether that changes what is on disk.
+    fn remove(&mut self, wanted: impl Fn(&Outgoing) -> bool) -> bool {
+        self.take(wanted)
+            .is_some_and(|removed| removed.is_on_disk())
+    }
+
+    /// The log has the request. Says whether it had come back to the person.
     pub(super) fn confirmed(&mut self, turn: &str) -> bool {
-        let count = self.failed.len();
+        let before = self.failed.len();
         self.failed.retain(|failed| failed.item.turn != turn);
-        let restored = self.failed.len() != count;
-        if self.forget(turn) || restored {
+        let restored = self.failed.len() != before;
+        if self.remove(|outgoing| outgoing.asks(turn)) || restored {
             self.checkpoint();
         }
         restored
     }
 
+    /// The log has an answer. Says whether it was on its way from here, or had come back.
     pub(super) fn confirm_answer(&mut self, conversation: &str, question: &str) -> bool {
-        let matches = |f: &Failed| f.conversation == conversation && f.item.turn == question;
-        if self.answers.get(question).is_some_and(matches) {
-            self.answers.remove(question);
-            // A sync can carry the receipt before the original write returns.
-            if let Some(i) = self
-                .pending
-                .iter()
-                .position(|r| r.answer_id() == Some(question))
-            {
-                self.remove(i);
+        // A read can carry the receipt before the write itself returns.
+        let before = self.failed.len();
+        if !self.remove(|outgoing| outgoing.answers(question)) {
+            self.failed.retain(|failed| {
+                failed.conversation != conversation || failed.item.turn != question
+            });
+            if self.failed.len() == before {
+                return false;
             }
-        } else if let Some(i) = self.failed.iter().position(matches) {
-            self.failed.remove(i);
-        } else {
-            return false;
         }
         self.checkpoint();
         true
     }
 
-    fn index(&self, turn: &str) -> Option<usize> {
-        self.pending
-            .iter()
-            .position(|record| matches!(record, DosiRecord::Ask { item, .. } if item.turn == turn))
-    }
-
-    pub(super) fn stopping(&self, turn: &str) -> bool {
-        self.requests()
-            .any(|record| matches!(record, DosiRecord::Stop { turn: id } if id == turn))
-    }
-
+    /// The log has the withdrawal.
     pub(super) fn stopped(&mut self, turn: &str) {
-        if let Some(index) = self
-            .pending
-            .iter()
-            .position(|record| matches!(record, DosiRecord::Stop { turn: id } if id == turn))
-        {
-            self.remove(index);
+        if self.remove(|outgoing| outgoing.stops(turn)) {
             self.checkpoint();
         }
-    }
-
-    // A dispatched request and its withdrawal must never both be absent on disk.
-    pub(super) fn cancel(&mut self, turn: &str) -> Result<bool> {
-        let index = self.index(turn);
-        let is_typed = index.is_some_and(|index| typed_turn(&self.pending[index]).is_some());
-        let sent = match index {
-            None => true,
-            Some(_) if is_typed => self.attempted.as_deref() == Some(turn),
-            Some(index) => index == 0 && self.head != Head::Ready,
-        };
-        let slot = usize::from(self.writing());
-        if sent {
-            if !self.room(1) {
-                return Err(Error::Busy);
-            }
-            self.pending.insert(
-                slot,
-                DosiRecord::Stop {
-                    turn: turn.to_owned(),
-                },
-            );
-        }
-        if (sent || is_typed)
-            && let Err(error) = self.save(Change::Withdraw(turn))
-        {
-            if sent {
-                self.pending.remove(slot);
-            }
-            return Err(error.into());
-        }
-        self.forget(turn);
-        Ok(sent)
     }
 
     pub(super) fn retract(&mut self, turn: &str) {
-        if self.forget(turn) {
+        if self.remove(|outgoing| outgoing.asks(turn)) {
             self.checkpoint();
         }
     }
 
-    fn forget(&mut self, turn: &str) -> bool {
-        let Some(index) = self.index(turn) else {
-            return false;
-        };
-        let save = typed_turn(&self.pending[index]).is_some();
-        self.remove(index);
-        save
-    }
-
-    fn remove(&mut self, index: usize) {
-        if index == 0 && self.writing() {
-            self.head = Head::Retired;
+    /// Takes a request back. Says whether it may have arrived, so that a withdrawal follows it.
+    pub(super) fn cancel(&mut self, turn: &str) -> Result<bool> {
+        let before = (self.sending.clone(), self.waiting.clone());
+        let request = self.take(|outgoing| outgoing.asks(turn));
+        let sent = request.as_ref().is_none_or(|request| request.attempted);
+        if sent {
+            self.waiting.push_front(Outgoing::new(DosiRecord::Stop {
+                turn: turn.to_owned(),
+            }));
+        }
+        // On disk, a request that may have arrived and its withdrawal must never both be missing,
+        // and one that did not go must not come back.
+        let saved = if self.pending().count() > MAX_PENDING {
+            Err(Error::Busy)
+        } else if sent || request.is_some_and(|request| request.lasts()) {
+            self.save().map_err(Error::from)
         } else {
-            self.pending.remove(index);
-            if index == 0 {
-                self.head = Head::Ready;
-            }
+            Ok(())
+        };
+        if let Err(error) = saved {
+            (self.sending, self.waiting) = before;
+            return Err(error);
         }
+        Ok(sent)
     }
 
-    /// Nothing goes to a chat before `id` any more. The caller saves what it keeps of the rest with `fail`.
+    /// Nothing goes to a chat before `id` any more. The caller saves what it keeps with `fail`.
     pub(super) fn retire(&mut self, id: &str) -> Retired {
-        let mut typed = Vec::new();
-        let skip = usize::from(self.head == Head::Retired);
-        for i in (skip..self.pending.len()).rev() {
-            let record = &self.pending[i];
-            match record {
-                DosiRecord::Ask {
-                    conversation, item, ..
-                } if conversation.as_str() < id => {
-                    if typed_turn(record).is_some() {
-                        typed.push((item.clone(), self.attempted.as_ref() == Some(&item.turn)));
-                    }
-                }
-                DosiRecord::Item { conversation, item }
-                    if conversation.as_str() < id && self.answers.contains_key(&item.id) => {}
-                _ => continue,
+        let is_old = |outgoing: &Outgoing| match &outgoing.record {
+            DosiRecord::Ask { conversation, .. } => conversation.as_str() < id,
+            DosiRecord::Item { conversation, .. } => {
+                outgoing.review.is_some() && conversation.as_str() < id
             }
-            self.remove(i);
-        }
-        typed.reverse();
-        let retired = Retired {
-            earlier: std::mem::take(&mut self.failed),
-            answers: std::mem::take(&mut self.answers),
-            typed,
+            _ => false,
         };
-        self.checkpoint_due |=
+        let sending = self.sending.take_if(|sending| is_old(sending));
+        let (old, waiting): (VecDeque<_>, _) = std::mem::take(&mut self.waiting)
+            .into_iter()
+            .partition(is_old);
+        self.waiting = waiting;
+        let mut retired = Retired {
+            earlier: std::mem::take(&mut self.failed),
+            answers: Vec::new(),
+            typed: Vec::new(),
+        };
+        for old in sending.into_iter().chain(old) {
+            if let Some(review) = old.review {
+                retired.answers.push(review);
+            } else if let DosiRecord::Ask {
+                item, voice: None, ..
+            } = old.record
+            {
+                retired.typed.push((item, old.attempted));
+            }
+        }
+        self.unsaved |=
             !retired.earlier.is_empty() || !retired.answers.is_empty() || !retired.typed.is_empty();
         retired
     }
 
-    pub(super) fn recovered(&mut self, begin: Option<String>) -> Option<String> {
-        if !std::mem::take(&mut self.recovering) {
-            return None;
+    /// The server lost its records. What lasts goes again after the new log was read.
+    pub(super) fn reset(&mut self) {
+        self.writing = false;
+        for outgoing in self
+            .sending
+            .take()
+            .into_iter()
+            .chain(std::mem::take(&mut self.waiting))
+        {
+            if outgoing.lasts() {
+                self.waiting.push_back(outgoing);
+            } else if let Some(review) = outgoing.review {
+                self.failed.push_back(review);
+            }
         }
-        let uncertain = self.attempted.clone().filter(|turn| {
-            matches!(self.pending.front(), Some(DosiRecord::Ask { item, .. }) if item.turn == *turn)
-        });
+        // Even an empty outbox can receive a withdrawal while the old chat is on screen.
+        self.recovering = true;
+    }
+
+    /// The log was read, so the rest can go. Returns the request that may have arrived although
+    /// the log does not have it.
+    pub(super) fn recovered(&mut self, begin: Option<String>) -> Option<String> {
+        self.recovering = false;
+        let uncertain = self
+            .waiting
+            .iter()
+            .find(|outgoing| outgoing.attempted)
+            .and_then(Outgoing::typed_turn)
+            .map(str::to_owned);
         // Without it, the other devices drop everything that is written to this chat.
         if let Some(conversation) = begin {
-            self.pending.push_front(DosiRecord::Begin { conversation });
+            self.waiting
+                .push_front(Outgoing::new(DosiRecord::Begin { conversation }));
         }
         uncertain
     }

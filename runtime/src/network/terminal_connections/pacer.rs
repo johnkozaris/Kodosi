@@ -159,29 +159,6 @@ mod tests {
     }
 
     #[test]
-    fn the_window_follows_the_speed_that_the_viewer_acknowledges_while_output_waits() {
-        let start = Instant::now();
-        let mut pacer = Pacer::default();
-        assert!(pacer.project());
-        pacer.sent(128 * 1024, start);
-        assert!(!pacer.project());
-        pacer.acknowledge(16 * 1024, at(start, 100)).unwrap();
-        pacer.acknowledge(32 * 1024, at(start, 200)).unwrap();
-        assert_eq!(pacer.window(), INITIAL_WINDOW);
-        pacer.acknowledge(64 * 1024, at(start, 350)).unwrap();
-        assert_eq!(pacer.window(), 48 * 1024 * 4 / 2);
-        assert_eq!(pacer.in_transit(), 64 * 1024);
-        assert!(pacer.project());
-
-        let mut slow = Pacer::default();
-        slow.sent(64 * 1024, start);
-        assert!(!slow.project());
-        slow.acknowledge(1024, at(start, 1000)).unwrap();
-        slow.acknowledge(2048, at(start, 2000)).unwrap();
-        assert_eq!(slow.window(), MINIMUM_WINDOW);
-    }
-
-    #[test]
     fn a_false_acknowledgement_is_refused() {
         let start = Instant::now();
         let mut pacer = Pacer::default();

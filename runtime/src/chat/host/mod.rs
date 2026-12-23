@@ -12,6 +12,7 @@ mod form;
 mod http;
 mod link;
 mod mention;
+mod message;
 mod pictures;
 pub(crate) mod relay;
 mod room;
@@ -19,6 +20,7 @@ mod rows;
 mod state;
 #[cfg(test)]
 mod tests;
+mod viewer;
 mod words;
 
 #[cfg(unix)]

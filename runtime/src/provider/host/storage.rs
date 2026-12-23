@@ -71,7 +71,8 @@ pub(super) fn encoded_claude_directory(directory: &Path) -> Result<String, Strin
 fn provider_home(provider: Provider) -> Result<(&'static str, &'static str), String> {
     provider
         .agent()
-        .home()
+        .known()
+        .home
         .ok_or_else(|| "This agent keeps no conversations".to_owned())
 }
 

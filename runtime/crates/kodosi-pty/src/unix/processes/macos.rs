@@ -2,7 +2,7 @@ use std::{io, path::PathBuf};
 
 use super::{MAX_OPEN_FILES, process_belongs_to_session};
 
-pub(super) fn session_processes(session: u32) -> io::Result<Vec<i32>> {
+pub(crate) fn session_processes(session: u32) -> io::Result<Vec<i32>> {
     let count = unsafe { libc::proc_listallpids(std::ptr::null_mut(), 0) };
     if count < 0 {
         return Err(io::Error::last_os_error());
@@ -51,7 +51,7 @@ pub(super) fn session_processes(session: u32) -> io::Result<Vec<i32>> {
     Ok(processes)
 }
 
-pub(super) fn process_directory(pid: u32) -> Option<PathBuf> {
+pub(crate) fn process_directory(pid: u32) -> Option<PathBuf> {
     let mut info = libc::proc_vnodepathinfo::default();
     let size = i32::try_from(std::mem::size_of_val(&info)).ok()?;
     let result = unsafe {
@@ -146,11 +146,11 @@ fn process_files(pid: i32) -> Vec<PathBuf> {
         .collect()
 }
 
-pub(super) fn process_arguments(pid: u32) -> Option<Vec<String>> {
+pub(crate) fn process_arguments(pid: u32) -> Option<Vec<String>> {
     process_strings(pid, false).map(|(arguments, _)| arguments)
 }
 
-pub(super) fn process_details(pid: u32) -> Option<(Vec<String>, Vec<String>)> {
+pub(crate) fn process_details(pid: u32) -> Option<(Vec<String>, Vec<String>)> {
     process_strings(pid, true)
 }
 

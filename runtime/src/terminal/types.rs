@@ -182,9 +182,10 @@ pub enum TerminalLook {
     Light,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "lowercase")]
 pub enum TerminalFace {
+    #[default]
     Terminal,
     Chat,
 }

@@ -240,9 +240,26 @@ impl Drafts {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::runtime::tests::{registry_fixture, session};
-    use serde_json::json;
-    use uuid::Uuid;
+    use crate::{
+        network::RemoteSession,
+        runtime::{
+            remotes::Remote,
+            tests::{registry_fixture, remote_session},
+        },
+    };
+
+    fn list(runtime: &mut Runtime, id: Uuid, before: Option<Uuid>) -> SessionEntry {
+        let listed = RemoteSession {
+            owner_user_id: "ana".into(),
+            host_device_id: "studio".into(),
+            restored_from: before,
+            ..remote_session(id, Uuid::now_v7())
+        };
+        let remote = Remote::new(listed, None);
+        let entry = runtime.remote_entry(&remote);
+        runtime.remotes.insert(id, remote);
+        entry
+    }
 
     #[tokio::test]
     async fn only_the_same_conversation_on_a_verified_restart_recovers_unsent_text() {
@@ -250,8 +267,7 @@ mod tests {
         let data = root.path().join("core");
         let id = Uuid::now_v7();
         let next = Uuid::now_v7();
-        let first = session(&id.to_string(), json!({}));
-        runtime.remotes.insert(id, first);
+        list(&mut runtime, id, None);
         let key = runtime.draft_key(&id.to_string(), "one").unwrap();
         let mut draft = ChatDraft {
             text: "/review\n  keep this\n".into(),
@@ -261,8 +277,7 @@ mod tests {
         runtime.drafts.put(key, &draft, None);
         runtime.drafts.saved().await;
         let mut again = Drafts::load(&data);
-        let mut restart = session(&next.to_string(), json!({"restoredFrom":id}));
-        runtime.remotes.insert(next, restart.clone());
+        let mut restart = list(&mut runtime, next, Some(id));
         let key = runtime.draft_key(&next.to_string(), "one").unwrap();
         again.follow(Some("other"), std::slice::from_ref(&restart));
         restart.host_device_id = Some("elsewhere".into());
@@ -308,15 +323,13 @@ mod tests {
             literal: false,
             quote: None,
         };
-        runtime
-            .remotes
-            .insert(old, session(&old.to_string(), json!({})));
+        list(&mut runtime, old, None);
         let key = runtime.draft_key(&old.to_string(), "one").unwrap();
         runtime.drafts.put(key, &draft, None);
-        let restarted = session(&now.to_string(), json!({"restoredFrom":Uuid::now_v7()}));
-        runtime.remotes.insert(now, restarted);
+        list(&mut runtime, now, Some(Uuid::now_v7()));
         let unsent = |runtime: &mut Runtime, host: &str, conversation: &str| {
-            runtime.remotes.get_mut(&now).unwrap().host_device_id = Some(host.into());
+            let remote = runtime.remotes.get_mut(&now).unwrap();
+            remote.listed.host_device_id = host.into();
             runtime.unsent_in(&now.to_string(), conversation)
         };
         assert_eq!(

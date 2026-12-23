@@ -376,19 +376,51 @@ fn choices(variants: &[Value], names: &Names) -> Value {
     let first = variants[0]["properties"].as_object().into_iter().flatten();
     let tag = first.map(|(name, _)| name.as_str()).find(|tag| {
         let mut seen = BTreeSet::new();
-        variants.iter().all(|variant| {
-            let word = variant["properties"][tag]["const"].as_str();
-            word.is_some_and(|word| seen.insert(word))
-        })
+        variants
+            .iter()
+            .all(|variant| word(variant, tag).is_some_and(|word| seen.insert(word)))
     });
     let Some(tag) = tag else {
         return json!({"oneOf":variants.iter().map(|variant| brief(variant, names)).collect::<Vec<_>>()});
     };
     let by_word = variants.iter().filter_map(|variant| {
-        let word = variant["properties"][tag]["const"].as_str()?;
-        Some((word.to_owned(), fields_of(variant, Some(tag), names)))
+        let fields = match variant["oneOf"].as_array() {
+            Some(parts) => split(parts, tag, names),
+            None => fields_of(variant, Some(tag), names),
+        };
+        Some((word(variant, tag)?.to_owned(), fields))
     });
     json!({format!("by {tag}"):by_word.collect::<Map<_, _>>()})
+}
+
+/// The word of a variant under its tag. One that splits further has the same word in each part.
+fn word<'a>(variant: &'a Value, tag: &str) -> Option<&'a str> {
+    let Some(parts) = variant["oneOf"].as_array() else {
+        return variant["properties"][tag]["const"].as_str();
+    };
+    let first = word(parts.first()?, tag);
+    first.filter(|_| parts.iter().all(|part| word(part, tag) == first))
+}
+
+/// A variant that splits further: what all its parts have, once, and then each part.
+fn split(parts: &[Value], tag: &str, names: &Names) -> Value {
+    let mut parts = parts.to_vec();
+    let first = parts[0]["properties"].as_object().cloned();
+    let mut common = Map::new();
+    for (name, field) in first.into_iter().flatten().filter(|(name, _)| name != tag) {
+        if parts.iter().all(|part| part["properties"][&name] == field) {
+            common.insert(name, brief(&field, names));
+        }
+    }
+    for part in &mut parts {
+        if let Some(fields) = part["properties"].as_object_mut() {
+            fields.retain(|name, _| name != tag && !common.contains_key(name));
+        }
+    }
+    if let Value::Object(each) = choices(&parts, names) {
+        common.extend(each);
+    }
+    common.into()
 }
 
 fn fields_of(shape: &Value, tag: Option<&str>, names: &Names) -> Value {
@@ -457,10 +489,12 @@ fn rendered() -> Result<String> {
     let commands = part(schema::<protocol::Command>(Direction::Input, &names))?;
     let requests = part(schema::<chat::ChatRequest>(Direction::Input, &names))?;
     let named = names.borrow().values().cloned().collect::<Vec<_>>();
-    let types = named
+    let mut types = named
         .iter()
         .filter_map(|(name, shape)| Some((name.clone()?, shown(shape, &names))))
         .collect::<Map<_, _>>();
+    // The parts of a flattened type stand where it is used, so nothing names it.
+    types.remove("Reply");
     let value = json!({
         "protocolVersion":protocol::VERSION,
         "ffiAbiVersion":19,

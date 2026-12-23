@@ -227,39 +227,29 @@ async fn next(subscription: &mut Subscription) -> String {
 }
 
 #[tokio::test]
-async fn resizes_and_close_stay_at_their_output_boundaries_across_a_refresh() {
-    let screen = checkpoint();
+async fn resizes_and_close_stay_at_their_output_boundaries() {
     for mask in 0..1_u32 << 5 {
-        for cut in 0..=4 {
-            let mut subscribers = Subscribers::default();
-            let mut view = subscribers
-                .subscribe(Uuid::now_v7(), screen.clone(), 0)
-                .unwrap();
-            let mut expected = Vec::new();
-            view.refresh(CheckpointCut {
-                checkpoint: screen.clone(),
-                next_sequence: cut,
-            });
-            for sequence in 0..=4 {
-                if sequence == cut {
-                    expected.push(format!("snapshot {sequence}"));
-                }
-                if mask & (1 << sequence) != 0 {
-                    resize(&mut subscribers, sequence);
-                    expected.push(format!("resize {sequence}"));
-                }
-                if sequence < 4 {
-                    output(&mut subscribers, sequence);
-                    expected.push(format!("data {sequence}"));
-                }
+        let mut subscribers = Subscribers::default();
+        let mut view = subscribers
+            .subscribe(Uuid::now_v7(), checkpoint(), 0)
+            .unwrap();
+        let mut expected = Vec::new();
+        for sequence in 0..=4 {
+            if mask & (1 << sequence) != 0 {
+                resize(&mut subscribers, sequence);
+                expected.push(format!("resize {sequence}"));
             }
-            subscribers.close(&crate::text::Text::plain("ended"), 4);
-            expected.push("closed 4 ended".to_owned());
-            for frame in expected {
-                assert_eq!(next(&mut view).await, frame, "mask {mask:b}, cut {cut}");
+            if sequence < 4 {
+                output(&mut subscribers, sequence);
+                expected.push(format!("data {sequence}"));
             }
-            assert_eq!(next(&mut view).await, "ended");
         }
+        subscribers.close(&crate::text::Text::plain("ended"), 4);
+        expected.push("closed 4 ended".to_owned());
+        for frame in expected {
+            assert_eq!(next(&mut view).await, frame, "mask {mask:b}");
+        }
+        assert_eq!(next(&mut view).await, "ended");
     }
 }
 
@@ -283,32 +273,21 @@ async fn a_snapshot_replaces_older_output_and_waiting_resizes() {
 }
 
 #[tokio::test]
-async fn a_refreshed_snapshot_waits_for_the_output_before_it() {
+async fn a_view_that_starts_over_gets_the_screen_after_the_output_it_already_has() {
     let mut subscribers = Subscribers::default();
     let mut view = subscribers
         .subscribe(Uuid::now_v7(), checkpoint(), 0)
         .expect("view");
-    assert!(view.can_refresh());
-    view.refresh(CheckpointCut {
-        checkpoint: checkpoint(),
-        next_sequence: 2,
-    });
-    assert!(!view.can_refresh());
+    output(&mut subscribers, 0);
+    view.start_over();
+    output(&mut subscribers, 1);
     resize(&mut subscribers, 2);
-    for sequence in 0..3 {
-        output(&mut subscribers, sequence);
-    }
-    for expected in ["data 0", "data 1", "snapshot 2", "resize 2", "data 2"] {
-        assert_eq!(next(&mut view).await, expected);
-    }
-    view.refresh(CheckpointCut {
-        checkpoint: checkpoint(),
-        next_sequence: 1,
-    });
-    assert_eq!(
-        next(&mut view).await,
-        "failed terminal refresh snapshot regressed"
-    );
+    subscribers.refresh(&checkpoint(), 2);
+    assert_eq!(next(&mut view).await, "data 0");
+    subscribers.refresh(&checkpoint(), 2);
+    output(&mut subscribers, 2);
+    assert_eq!(next(&mut view).await, "snapshot 2");
+    assert_eq!(next(&mut view).await, "data 2");
 }
 
 #[tokio::test]
@@ -366,6 +345,6 @@ async fn a_view_fails_on_lost_output_and_reports_a_close_before_its_last_output(
     let mut view = subscribers
         .subscribe(Uuid::now_v7(), checkpoint(), 0)
         .expect("view");
-    subscribers.remove(view.connection_id);
+    drop(subscribers);
     assert_eq!(next(&mut view).await, "ended");
 }

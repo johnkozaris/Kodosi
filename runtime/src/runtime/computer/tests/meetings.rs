@@ -11,7 +11,11 @@ async fn only_the_recording_app_writes_the_meeting_and_its_exit_ends_the_call() 
         runtime.command(&command, owner, app.clone(), origin);
         std::iter::from_fn(|| events.try_recv().ok())
             .map(|event| serde_json::to_value(event).unwrap())
-            .find(|event| event["type"] == "meeting.result" || event["type"] == "meeting.error")
+            .find(|event| {
+                event["type"]
+                    .as_str()
+                    .is_some_and(crate::protocol::is_final)
+            })
             .expect("the command gets its answer")
     };
     let start = || Command::MeetingStart {
@@ -24,11 +28,11 @@ async fn only_the_recording_app_writes_the_meeting_and_its_exit_ends_the_call() 
     };
     assert_eq!(
         answer(&mut runtime, start(), Origin::Command)["type"],
-        "meeting.error"
+        "command.error"
     );
     let started = answer(&mut runtime, start(), Origin::App);
     let listen = &started["meeting"];
-    assert_eq!(runtime.meeting_state()["call"], listen["call"]);
+    assert_eq!(json!(runtime.meeting_state())["call"], listen["call"]);
     assert!(runtime.dosi.works());
     assert_eq!(listen["source"], "Zoom");
     assert!(listen["since"].is_i64());
@@ -50,7 +54,7 @@ async fn only_the_recording_app_writes_the_meeting_and_its_exit_ends_the_call() 
         },
         Origin::App,
     );
-    assert_eq!(heard["type"], "meeting.result");
+    assert_eq!(heard["type"], "command.done");
     let stopped = answer(
         &mut runtime,
         Command::MeetingStop {
@@ -60,7 +64,7 @@ async fn only_the_recording_app_writes_the_meeting_and_its_exit_ends_the_call() 
         },
         Origin::App,
     );
-    assert_eq!(stopped["type"], "meeting.result");
+    assert_eq!(stopped["type"], "command.done");
     assert!(
         std::fs::read_to_string(file)
             .unwrap()
@@ -96,7 +100,11 @@ async fn a_failed_meeting_stop_keeps_the_last_line_and_waits_to_ask_for_notes() 
         heard_by(&mut events)
             .into_iter()
             .map(|(_, event)| event)
-            .find(|event| event["type"] == "meeting.result" || event["type"] == "meeting.error")
+            .find(|event| {
+                event["type"]
+                    .as_str()
+                    .is_some_and(crate::protocol::is_final)
+            })
             .unwrap()
     };
     let started = command(
@@ -151,13 +159,13 @@ async fn a_failed_meeting_stop_keeps_the_last_line_and_waits_to_ask_for_notes() 
         std::fs::write(backup, "Previous recovery").unwrap();
     }
     for _ in 0..2 {
-        assert_eq!(command(&mut runtime, stop())["type"], "meeting.error");
-        assert_eq!(runtime.meeting_state()["call"], call);
+        assert_eq!(command(&mut runtime, stop())["type"], "command.error");
+        assert_eq!(json!(runtime.meeting_state())["call"], call);
         assert!(runtime.jobs.len() == 0);
     }
     std::fs::remove_dir(file).unwrap();
     std::fs::rename(saved, file).unwrap();
-    assert_eq!(command(&mut runtime, stop())["type"], "meeting.result");
+    assert_eq!(command(&mut runtime, stop())["type"], "command.done");
     assert!(runtime.here.meeting.is_none());
     for backup in backups {
         assert_eq!(
@@ -180,9 +188,7 @@ async fn a_failed_meeting_stop_keeps_the_last_line_and_waits_to_ask_for_notes() 
 async fn a_shared_agent_meeting_without_dosi_cannot_follow_a_replacement_or_another_recorder() {
     use crate::protocol::{ListenSide, ListenWord, MeetingTarget};
     let (mut runtime, root) = registry_fixture();
-    runtime
-        .dosi
-        .turn(false, &mut crate::dosi::Output::default());
+    runtime.dosi.turn_on(false);
     let (id, terminal, _) = shared_agent(&mut runtime, root.path()).await;
     let (owner, app) = joined(&mut runtime, Origin::App);
     let (other, other_app) = joined(&mut runtime, Origin::App);
@@ -207,7 +213,7 @@ async fn a_shared_agent_meeting_without_dosi_cannot_follow_a_replacement_or_anot
     );
     let (_, reply) = heard_by(&mut events)
         .into_iter()
-        .find(|(_, event)| event["type"] == "meeting.result")
+        .find(|(_, event)| event["type"] == "command.result")
         .unwrap();
     let call = reply["meeting"]["call"].as_str().unwrap().to_owned();
     let file = Path::new(reply["meeting"]["file"].as_str().unwrap());

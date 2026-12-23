@@ -332,7 +332,6 @@
 "The sign-ins could not be read: {error}": "サインイン情報を読み取れませんでした: {error}",
 "The task's repository is unavailable.": "このタスクのリポジトリは利用できません。",
 "The terminal could not apply its new size.": "ターミナルは新しいサイズを適用できませんでした。",
-"The terminal could not apply the control.": "ターミナルは制御を適用できませんでした。",
 "The terminal did not accept input from this connection.": "ターミナルはこの接続からの入力を受け付けませんでした。",
 "The text is empty or too long.": "テキストが空か、長すぎます。",
 "The {count} sessions that run on this computer move to that account, which gets full control of them.": "このコンピュータで動いている {count} 件のセッションはそのアカウントに移り、そのアカウントがフル操作できるようになります。",

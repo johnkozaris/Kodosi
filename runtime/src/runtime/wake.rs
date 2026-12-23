@@ -5,7 +5,6 @@ use std::{
 };
 
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
 use tokio::{sync::watch, time::Instant};
 use tokio_util::sync::{CancellationToken, DropGuard};
 use uuid::Uuid;
@@ -14,7 +13,7 @@ use super::{MAX_JOBS, Runtime, asking::Question, saver::Saver};
 use crate::{
     Command, Error, EventBody, Result,
     protocol::{
-        Away, ComputerPower, ComputerSystem, KeepAwake, PowerBusy, WakeDetails, WakeProof,
+        Away, ComputerPower, ComputerSystem, KeepAwake, PowerBusy, Reply, WakeDetails, WakeProof,
         WakeTest, check::Checked as _,
     },
     text::Text,
@@ -24,7 +23,7 @@ use crate::{
 const REFRESH: Duration = Duration::from_mins(10);
 const RETRY: Duration = Duration::from_mins(2);
 
-#[derive(Clone, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Known {
     details: WakeDetails,
@@ -68,7 +67,7 @@ pub(super) struct Wakes {
     pub(super) own_read: Option<u64>,
     reading_own: Option<Uuid>,
     refresh_own: Option<Instant>,
-    published: Option<Value>,
+    told: Option<(Option<KeepAwake>, Vec<ComputerPower>)>,
 }
 
 impl Wakes {
@@ -88,7 +87,7 @@ impl Wakes {
             own_read: None,
             reading_own: None,
             refresh_own: None,
-            published: None,
+            told: None,
         }
     }
 
@@ -112,7 +111,7 @@ impl Wakes {
         self.hosts.send_replace(Hosts::default());
         self.busy.clear();
         self.failed.clear();
-        self.published = None;
+        self.told = None;
     }
 
     fn is_online(&self, device: &str) -> bool {
@@ -120,18 +119,12 @@ impl Wakes {
     }
 }
 
-fn details_of(answer: Value) -> Result<WakeDetails> {
-    match serde_json::from_value(answer) {
-        Ok(EventBody::PowerResult {
-            wake: Some(details),
-            ..
-        }) => {
-            details.check()?;
-            Ok(details)
-        }
-        Ok(EventBody::PowerError { message, .. }) => Err(Error::Refused(message)),
-        _ => Err(Error::Text(crate::protocol::other_version())),
-    }
+fn details_of(reply: Option<Reply>) -> Result<WakeDetails> {
+    let Some(Reply::Wakes { wake } | Reply::WakesNow { wake }) = reply else {
+        return Err(Error::Text(crate::protocol::other_version()));
+    };
+    wake.check()?;
+    Ok(wake)
 }
 
 pub(super) fn expectation(ability: WakeAbility) -> Option<Text> {
@@ -209,43 +202,41 @@ fn nobody_there() -> Text {
 }
 
 impl Runtime {
-    pub(super) fn power_event(&self) -> Value {
-        let mut event = json!({"type":"power.state", "computers":self.computers()});
-        if let Some(setting) = self.keeps_awake_here() {
-            event["keepAwake"] = json!(setting);
+    pub(super) fn power_event(&self) -> EventBody {
+        EventBody::PowerState {
+            keep_awake: self.keeps_awake_here(),
+            computers: self.computers(),
         }
-        event
     }
 
     pub(super) fn publish_power(&mut self) {
-        let event = self.power_event();
-        if self.wakes.published.as_ref() != Some(&event) {
-            self.wakes.published = Some(event.clone());
-            self.emit(event);
+        let told = (self.keeps_awake_here(), self.computers());
+        if self.wakes.told.as_ref() != Some(&told) {
+            self.wakes.told = Some(told);
+            self.emit(self.power_event());
         }
     }
 
+    /// The names of the person's devices, without their recovery keys.
     pub(super) fn device_labels(&self) -> BTreeMap<String, String> {
-        self.cached_events
-            .get("devices.list")
-            .and_then(|list| list["devices"].as_array())
-            .into_iter()
-            .flatten()
-            .filter(|device| device["recoveryKey"] != true)
-            .filter_map(|device| {
-                Some((
-                    device["deviceId"].as_str()?.to_owned(),
-                    device["label"].as_str()?.to_owned(),
-                ))
-            })
+        let devices = self.devices().iter().filter(|device| !device.recovery_key);
+        devices
+            .map(|device| (device.device_id.clone(), device.label.clone()))
             .collect()
     }
 
+    /// How the computers of this account wake.
+    fn known_computers(&self) -> Option<&BTreeMap<String, Known>> {
+        self.wakes.accounts.get(self.scope.user.as_ref()?)
+    }
+
     fn known(&self, device: &str) -> Option<&Known> {
-        self.wakes
-            .accounts
-            .get(self.scope.user.as_ref()?)?
-            .get(device)
+        self.known_computers()?.get(device)
+    }
+
+    fn known_mut(&mut self, device: &str) -> Option<&mut Known> {
+        let known = self.wakes.accounts.get_mut(self.scope.user.as_ref()?)?;
+        known.get_mut(device)
     }
 
     fn sender_for(&self, sleeper: &str, details: &WakeDetails) -> bool {
@@ -253,12 +244,7 @@ impl Runtime {
             return true;
         }
         let hosts = self.wakes.hosts.borrow();
-        let Some(known) = self
-            .scope
-            .user
-            .as_ref()
-            .and_then(|user| self.wakes.accounts.get(user))
-        else {
+        let Some(known) = self.known_computers() else {
             return false;
         };
         hosts
@@ -284,12 +270,7 @@ impl Runtime {
         let labels = self.device_labels();
         let connected = self.wake_connected();
         let mut computers = Vec::from_iter(self.own_power(&identity.device_id));
-        let known = self
-            .scope
-            .user
-            .as_ref()
-            .and_then(|user| self.wakes.accounts.get(user));
-        for (device, known) in known.into_iter().flatten() {
+        for (device, known) in self.known_computers().into_iter().flatten() {
             if !labels.contains_key(device) || *device == identity.device_id {
                 continue;
             }
@@ -333,9 +314,10 @@ impl Runtime {
             heard: online.is_some(),
             online: online.unwrap_or_default().into_iter().collect(),
         };
-        let event = json!({"type":"devices.hosts", "deviceIds":hosts.online});
-        self.cached_events
-            .insert("devices.hosts".to_owned(), event.clone());
+        let event = EventBody::DevicesHosts {
+            device_ids: hosts.online.iter().cloned().collect(),
+        };
+        self.keep_list(event.clone());
         let before = self.wakes.hosts.send_replace(hosts);
         self.desktop_computers();
         for device in before
@@ -352,21 +334,16 @@ impl Runtime {
 
     pub(super) fn devices_listed(&mut self) {
         self.desktop_computers();
-        if self
-            .cached_events
-            .get("devices.list")
-            .is_some_and(|list| list["localDeviceEnrolled"] == true)
+        if let Some(EventBody::DevicesList {
+            local_device_enrolled: true,
+            ..
+        }) = self.lists.get("devices.list")
         {
             let labels = self.device_labels();
-            self.wakes
-                .asks
-                .retain(|device, _| labels.contains_key(device));
-            self.wakes
-                .busy
-                .retain(|device, _| labels.contains_key(device));
-            self.wakes
-                .failed
-                .retain(|device, _| labels.contains_key(device));
+            let wakes = &mut self.wakes;
+            wakes.asks.retain(|device, _| labels.contains_key(device));
+            wakes.busy.retain(|device, _| labels.contains_key(device));
+            wakes.failed.retain(|device, _| labels.contains_key(device));
             if let Some(user) = &self.scope.user
                 && let Some(known) = self.wakes.accounts.get_mut(user)
                 && known.keys().any(|device| !labels.contains_key(device))
@@ -440,10 +417,7 @@ impl Runtime {
                     details,
                     unreported,
                 };
-                let changed = known.get(device).is_none_or(|known| {
-                    known.details != fresh.details || known.unreported != fresh.unreported
-                });
-                if changed {
+                if known.get(device) != Some(&fresh) {
                     let first_missing_router = fresh.needs_public_address()
                         && !known.values().any(Known::needs_public_address);
                     known.insert(device.to_owned(), fresh);
@@ -460,11 +434,7 @@ impl Runtime {
                 tracing::debug!(%error, "a computer did not say how it wakes");
                 if let Error::Refused(reason) = error
                     && let Some(reported) = reported.filter(|reported| reported.woke)
-                    && let Some(known) = self
-                        .wakes
-                        .accounts
-                        .get_mut(&user)
-                        .and_then(|known| known.get_mut(device))
+                    && let Some(known) = self.known_mut(device)
                     && known.unreported.as_ref() == Some(reported)
                 {
                     known.unreported = None;
@@ -491,10 +461,7 @@ impl Runtime {
             return;
         }
         let missing_router = self
-            .scope
-            .user
-            .as_ref()
-            .and_then(|user| self.wakes.accounts.get(user))
+            .known_computers()
             .is_some_and(|known| known.values().any(Known::needs_public_address));
         let number = Uuid::now_v7();
         self.wakes.reading_own = Some(number);
@@ -624,131 +591,111 @@ impl Runtime {
     }
 
     pub(super) fn kept_awake(&mut self, device: &str, keep_awake: KeepAwake) {
-        let Some(user) = self.scope.user.clone() else {
+        let Some(known) = self.known_mut(device) else {
             return;
         };
-        let Some(known) = self
-            .wakes
-            .accounts
-            .get_mut(&user)
-            .and_then(|known| known.get_mut(device))
-        else {
-            return;
-        };
-        self.wakes.asks.remove(device);
         known.details.keep_awake = keep_awake;
+        self.wakes.asks.remove(device);
         self.wakes.save();
         self.publish_power();
     }
 
+    /// Says why the computer still sleeps, unless it woke by itself meanwhile.
     fn roused(&mut self, device: &str, details: &WakeDetails, roused: &Roused) {
-        let labels = self.device_labels();
-        if !roused.woke && !self.wakes.is_online(device) && labels.contains_key(device) {
-            let helper = roused
-                .check_network_on
-                .as_ref()
-                .and_then(|helper| labels.get(helper));
-            let own_device = self.network.identity().map(|identity| identity.device_id);
-            let check_local_network = !roused.signaled
-                && roused.check_network_on.is_some()
-                && roused.check_network_on == own_device;
-            let message = if check_local_network {
-                text!(
-                    "It did not wake. Check the network connection and Kodosi's Local Network access on this device."
-                )
-            } else {
-                did_not_wake(roused, details, helper.map(String::as_str))
-            };
-            self.wakes.failed.insert(
-                device.to_owned(),
-                FailedWake {
-                    message,
-                    check_local_network,
-                },
-            );
+        if roused.woke || self.wakes.is_online(device) {
+            return;
         }
-        self.publish_power();
+        let own_device = self.network.identity().map(|identity| identity.device_id);
+        let check_local_network = !roused.signaled
+            && roused.check_network_on.is_some()
+            && roused.check_network_on == own_device;
+        let message = if check_local_network {
+            text!(
+                "It did not wake. Check the network connection and Kodosi's Local Network access on this device."
+            )
+        } else {
+            let labels = self.device_labels();
+            let helper = roused.check_network_on.as_ref();
+            let helper = helper.and_then(|helper| labels.get(helper));
+            did_not_wake(roused, details, helper.map(String::as_str))
+        };
+        let failed = FailedWake {
+            message,
+            check_local_network,
+        };
+        self.wakes.failed.insert(device.to_owned(), failed);
     }
 
     fn wake_finished(&mut self, device: &str, details: &WakeDetails, tested: Tested) {
+        // An attempt for a computer that is gone from the account is gone too.
         let Some(attempt) = self.wakes.busy.remove(device) else {
             return;
         };
-        if attempt.kind == PowerBusy::Waking
-            && let Tested::Roused(roused) = &tested
-        {
-            self.roused(device, details, roused);
-            return;
-        }
-        let roused = match tested {
-            Tested::Roused(roused) => roused,
-            Tested::Refused(reason) => {
-                self.wakes
-                    .failed
-                    .insert(device.to_owned(), FailedWake::text(reason));
-                self.publish_power();
-                return;
-            }
-            Tested::StayedAwake => {
-                if self.device_labels().contains_key(device) {
-                    self.wakes
-                        .failed
-                        .insert(device.to_owned(), FailedWake::text(did_not_stay_asleep()));
-                }
-                self.publish_power();
-                return;
-            }
-            Tested::Recorded(fresh) => {
+        let problem = match tested {
+            Tested::Refused(reason) => Some(reason),
+            Tested::StayedAwake => Some(did_not_stay_asleep()),
+            Tested::Recorded(details) => {
                 self.wakes.asks.remove(device);
-                if let Some(user) = self.scope.user.clone() {
-                    let known = Known {
-                        details: fresh,
+                if let Some(known) = self.known_mut(device) {
+                    *known = Known {
+                        details,
                         unreported: None,
                     };
-                    self.wakes
-                        .accounts
-                        .entry(user)
-                        .or_default()
-                        .insert(device.to_owned(), known);
                     self.wakes.save();
                 }
-                self.publish_power();
-                return;
+                None
+            }
+            Tested::Roused(roused) if attempt.kind == PowerBusy::Testing => {
+                if roused.signaled
+                    && let Some(hardware) = wake::tested_card(details)
+                    && let Some(known) = self.known_mut(device)
+                {
+                    known.unreported = Some(WakeTest {
+                        hardware: hardware.to_owned(),
+                        woke: roused.woke,
+                    });
+                    self.wakes.save();
+                }
+                self.roused(device, details, &roused);
+                self.wakes.asks.remove(device);
+                self.ask_wakes();
+                (roused.woke && !roused.signaled).then(did_not_stay_asleep)
+            }
+            Tested::Roused(roused) => {
+                self.roused(device, details, &roused);
+                None
             }
         };
-        if roused.woke && !roused.signaled && self.device_labels().contains_key(device) {
-            self.wakes
-                .failed
-                .insert(device.to_owned(), FailedWake::text(did_not_stay_asleep()));
+        if let Some(problem) = problem {
+            let failed = FailedWake::text(problem);
+            self.wakes.failed.insert(device.to_owned(), failed);
         }
-        if roused.signaled
-            && let Some(user) = self.scope.user.clone()
-            && let Some(hardware) = wake::tested_card(details)
-            && let Some(known) = self
-                .wakes
-                .accounts
-                .get_mut(&user)
-                .and_then(|known| known.get_mut(device))
-        {
-            known.unreported = Some(WakeTest {
-                hardware: hardware.to_owned(),
-                woke: roused.woke,
-            });
-            self.wakes.save();
-        }
-        self.roused(device, details, &roused);
-        self.wakes.asks.remove(device);
-        self.ask_wakes();
+        self.publish_power();
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use serde_json::json;
+
     use super::*;
-    use crate::runtime::tests::{complete_next_job, registry_fixture, sign_in};
+    use crate::{
+        protocol::DeviceEntry,
+        runtime::tests::{complete_next_job, registry_fixture, sign_in},
+    };
 
     fn ids(ids: &[&str]) -> Option<Vec<String>> {
         Some(ids.iter().map(|id| (*id).to_owned()).collect())
+    }
+
+    fn devices_list(devices: Vec<DeviceEntry>) -> EventBody {
+        EventBody::DevicesList {
+            self_device_id: "own".into(),
+            local_device_enrolled: true,
+            notice: None,
+            devices,
+            reset: None,
+        }
     }
 
     fn computers() -> (Runtime, tempfile::TempDir) {
@@ -757,7 +704,12 @@ mod tests {
         runtime.wakes.own_read = Some(runtime.network.inner.link.connects());
         let mut devices = Vec::new();
         for (id, octet) in [("desk", 1), ("helper", 2)] {
-            devices.push(json!({"deviceId":id,"label":id}));
+            devices.push(DeviceEntry {
+                device_id: id.into(),
+                label: id.into(),
+                cert_issued_at_ms: 0,
+                recovery_key: false,
+            });
             let details = serde_json::from_value(json!({
                 "system":"mac", "links":[{"hardware":format!("02:00:00:00:00:{octet:02}"),
                 "medium":"cable","address":format!("192.0.2.{octet}"),"prefix":24,"wakes":"on"}]
@@ -776,10 +728,7 @@ mod tests {
                     },
                 );
         }
-        runtime.cached_events.insert(
-            "devices.list".into(),
-            json!({"localDeviceEnrolled":true,"devices":devices}),
-        );
+        runtime.keep_list(devices_list(devices));
         runtime.hosts_heard(ids(&["helper"]));
         (runtime, root)
     }
@@ -797,7 +746,7 @@ mod tests {
                 .start_wake(&command, "desk", PowerBusy::Waking)
                 .unwrap();
             if removed {
-                runtime.cached_events.get_mut("devices.list").unwrap()["devices"] = json!([]);
+                runtime.keep_list(devices_list(Vec::new()));
                 runtime.devices_listed();
                 assert!(runtime.known("desk").is_none());
             } else {

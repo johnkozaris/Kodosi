@@ -214,7 +214,7 @@ impl Runner {
                 // another copy of the old host while the desktop is quitting.
                 return;
             }
-            link.pending.fail_all(state, &json!(lost()));
+            link.pending.fail_all(state, &lost());
             client = reconnect(&link.root).await;
             let (sender, receiver) = mpsc::channel(COMMAND_QUEUE);
             *lock(&link.queue) = sender;
@@ -258,7 +258,7 @@ async fn serve(
                 match commands.command(command).await {
                     Ok(()) => {}
                     Err(Error::Invalid(message)) => {
-                        pending.fail(state, &request, &json!(Text::plain(message)));
+                        pending.fail(state, &request, Text::plain(message));
                     }
                     Err(error) => {
                         tracing::warn!(%error, "could not write to the Kodosi host; reconnecting");
@@ -301,7 +301,7 @@ fn receive(said: FromHost, pending: &Pending, state: &State) {
             request_id: Some(request),
             message,
             ..
-        } => pending.fail(state, &request, &json!(message)),
+        } => pending.fail(state, &request, message),
         FromHost::Resync => {
             tracing::warn!(
                 "the app fell behind the host's events, so answers in between may come late"

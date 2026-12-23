@@ -1,8 +1,10 @@
+//! The messages of one conversation with Dosi, in the order of the log.
+
 use std::collections::{HashSet, VecDeque};
 
 use uuid::Uuid;
 
-use super::{DosiBody, DosiItem, DosiPage};
+use super::{DosiBody, DosiComputer, DosiItem, DosiPage, DosiVoice};
 
 #[cfg(feature = "host")]
 mod reading;
@@ -25,12 +27,57 @@ struct Entry {
     delivery: Delivery,
 }
 
-// The person sees queued and failed messages, but the agent can read only delivered ones.
-#[derive(Clone, Copy, PartialEq, Eq)]
+/// How far an item got. The agent reads only what was sent.
 pub(super) enum Delivery {
-    Waiting,
+    /// A request to a computer that did not open it yet.
+    Asked(Ask),
+    /// Words that came back to the person.
     Failed,
     Sent,
+}
+
+/// What belongs to a request beside its words.
+pub(super) struct Ask {
+    pub computer: DosiComputer,
+    pub from: String,
+    #[cfg_attr(
+        feature = "phone",
+        expect(dead_code, reason = "only a computer answers")
+    )]
+    pub context: Option<String>,
+    pub voice: Option<DosiVoice>,
+    pub state: Asked,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Asked {
+    Waiting,
+    /// The person took it back, but the server has not said that it knows.
+    Withdrawing,
+    /// Nobody sees it any more.
+    Withdrawn,
+    /// A computer took it in an earlier run, and the log has yet to tell of the turn.
+    Taken,
+}
+
+impl Ask {
+    pub(super) const fn waits(&self) -> bool {
+        matches!(self.state, Asked::Waiting | Asked::Withdrawing)
+    }
+}
+
+impl Entry {
+    const fn ask(&self) -> Option<&Ask> {
+        match &self.delivery {
+            Delivery::Asked(ask) => Some(ask),
+            _ => None,
+        }
+    }
+
+    /// The log has it at `sequence`.
+    fn number(&mut self, sequence: u64) {
+        self.sequence = self.sequence.max(Some(sequence));
+    }
 }
 
 fn blank_reply(item: &DosiItem) -> bool {
@@ -42,10 +89,7 @@ pub(super) struct Conversation {
     pub started_at: i64,
     pub confirmed: bool,
     entries: VecDeque<Entry>,
-    withdrawn: HashSet<String>,
     writers: VecDeque<(String, String)>,
-    #[cfg(feature = "host")]
-    running: turn::Running,
 }
 
 pub(super) fn now() -> i64 {
@@ -97,23 +141,37 @@ impl Conversation {
             started_at,
             confirmed: false,
             entries: VecDeque::new(),
-            withdrawn: HashSet::new(),
             writers: VecDeque::new(),
-            #[cfg(feature = "host")]
-            running: turn::Running::default(),
         }
     }
 
     fn shown(&self) -> impl DoubleEndedIterator<Item = &Entry> {
+        let withdrawn = |ask: &Ask| ask.state == Asked::Withdrawn;
         self.entries
             .iter()
-            .filter(|entry| !self.withdrawn.contains(&entry.item.turn) && !blank_reply(&entry.item))
+            .filter(move |entry| !entry.ask().is_some_and(withdrawn) && !blank_reply(&entry.item))
     }
 
     pub(super) fn items(&self) -> impl DoubleEndedIterator<Item = &DosiItem> {
         self.shown()
-            .filter(|entry| entry.delivery == Delivery::Sent)
+            .filter(|entry| matches!(entry.delivery, Delivery::Sent))
             .map(|entry| &entry.item)
+    }
+
+    /// The requests that no computer opened yet.
+    pub(super) fn asks(&self) -> impl Iterator<Item = (&DosiItem, &Ask)> {
+        self.entries
+            .iter()
+            .filter_map(|entry| Some((&entry.item, entry.ask()?)))
+    }
+
+    pub(super) fn ask_mut(&mut self, turn: &str) -> Option<(&DosiItem, &mut Ask)> {
+        self.entries
+            .iter_mut()
+            .find_map(|entry| match &mut entry.delivery {
+                Delivery::Asked(ask) if entry.item.turn == turn => Some((&entry.item, ask)),
+                _ => None,
+            })
     }
 
     pub(super) fn item(&self, id: &str) -> Option<&DosiItem> {
@@ -142,17 +200,9 @@ impl Conversation {
         })
     }
 
-    pub(super) fn withdraw(&mut self, turn: &str) {
-        self.withdrawn.insert(turn.to_owned());
-    }
-
-    pub(super) fn reveal(&mut self, turn: &str) {
-        self.withdrawn.remove(turn);
-    }
-
     pub(super) fn clear_failure(&mut self, turn: &str) {
         self.entries
-            .retain(|entry| entry.delivery != Delivery::Failed || entry.item.turn != turn);
+            .retain(|entry| !matches!(entry.delivery, Delivery::Failed) || entry.item.turn != turn);
     }
 
     pub(super) fn show_failure(&mut self, item: DosiItem, notice: DosiItem) {
@@ -197,11 +247,11 @@ impl Conversation {
     }
 
     pub(super) fn opened(&mut self, turn: &str, sequence: Option<u64>) {
-        if let Some(entry) = self
+        let mut asked = self
             .entries
             .iter_mut()
-            .find(|e| e.item.turn == turn && e.delivery == Delivery::Waiting)
-        {
+            .filter(|entry| entry.ask().is_some());
+        if let Some(entry) = asked.find(|entry| entry.item.turn == turn) {
             entry.delivery = Delivery::Sent;
             // Another computer can start this turn after a provider has caught up
             // past the original request. Include it once at the opening sequence.
@@ -225,6 +275,14 @@ impl Conversation {
         }
     }
 
+    /// The log has an item from here.
+    pub(super) fn saved(&mut self, id: &str, sequence: u64) {
+        let mut entries = self.entries.iter_mut();
+        if let Some(entry) = entries.find(|entry| entry.item.id == id) {
+            entry.number(sequence);
+        }
+    }
+
     pub(super) fn upsert(
         &mut self,
         mut item: DosiItem,
@@ -244,7 +302,7 @@ impl Conversation {
             .iter_mut()
             .find(|entry| entry.item.id == item.id)
         {
-            entry.sequence = Some(entry.sequence.map_or(sequence, |known| known.max(sequence)));
+            entry.number(sequence);
             if (mine && !restoring) || entry.item == item {
                 return false;
             }
@@ -270,11 +328,16 @@ impl Conversation {
         true
     }
 
+    /// Forgets the oldest items, but as long as possible no request that waits.
     fn bound(&mut self) {
-        self.entries.retain_back(MAX_ITEMS);
+        while self.entries.len() > MAX_ITEMS {
+            let mut entries = self.entries.iter();
+            let done = entries.position(|entry| !entry.ask().is_some_and(Ask::waits));
+            self.entries.remove(done.unwrap_or_default());
+        }
     }
 
-    fn find(&mut self, id: &str) -> Option<&mut DosiItem> {
+    pub(super) fn item_mut(&mut self, id: &str) -> Option<&mut DosiItem> {
         self.entries
             .iter_mut()
             .rev()
@@ -288,7 +351,7 @@ impl Conversation {
         choices: Vec<String>,
     ) -> Result<DosiItem, crate::text::Text> {
         let item = self
-            .find(id)
+            .item_mut(id)
             .ok_or_else(|| text!("This question is closed."))?;
         Self::set_answer(item, choices)?;
         Ok(item.clone())
@@ -336,7 +399,7 @@ impl Conversation {
     }
 
     pub(super) fn close(&mut self, id: &str) -> Option<DosiItem> {
-        let item = self.find(id)?;
+        let item = self.item_mut(id)?;
         let DosiBody::Question { answer, .. } = &mut item.body else {
             return None;
         };

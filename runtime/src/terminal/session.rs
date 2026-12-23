@@ -33,7 +33,7 @@ use crate::{
     agents::Agent,
     canvas::{Canvas, CanvasHandle, screen::ScreenState},
     chat::{ChatHandle, SessionChat},
-    network::{CheckpointCut, FileUse, HostFile, HostRequest, PublishedFrame, TerminalControl},
+    network::{FileUse, HostFile, HostRequest, PublishedFrame, TerminalControl},
     text::Text,
 };
 
@@ -276,18 +276,6 @@ impl Terminal for TerminalSession {
         })
     }
 
-    fn unsubscribe(&self, connection: Uuid) {
-        drop(self.step(move |actor| {
-            actor.subscribers.remove(connection);
-            actor.tell_presence();
-            Box::pin(actor.release(Controller::Local(connection)))
-        }));
-    }
-
-    fn checkpoint(&self, connection: Uuid) -> Answer<CheckpointCut> {
-        self.ask(move |actor| Box::pin(actor.capture_for(connection)))
-    }
-
     fn focus(&self, connection: Uuid, focused: bool, returning: bool) -> Answer<()> {
         self.ask(move |actor| {
             Box::pin(async move {
@@ -520,18 +508,6 @@ impl LocalActor {
             .await
     }
 
-    async fn capture_for(&mut self, connection: Uuid) -> Result<CheckpointCut> {
-        let authorization = self.subscribers.authorization(connection)?;
-        let checkpoint = self.checkpoint().await?;
-        if authorization.is_cancelled() {
-            return Err(Error::Stale);
-        }
-        Ok(CheckpointCut {
-            checkpoint: self.metadata_checkpoint(checkpoint),
-            next_sequence: self.sequence,
-        })
-    }
-
     async fn terminate(&mut self, buffer: &mut [u8]) -> std::result::Result<(), Text> {
         let mut readable = true;
         for (stage, grace) in [
@@ -588,6 +564,7 @@ impl LocalActor {
                     false
                 },
                 Some(_) = self.saving.join_next(), if !self.saving.is_empty() => false,
+                () = self.subscribers.stirred() => false,
                 Ok(()) = self.canvas_state.changed() => { self.canvas_due = true; self.publish_view(); false }
                 Ok(()) = self.chat_linked.changed() => { self.publish_view(); false }
                 Ok(()) = self.host_look.changed() => { self.follow_look().await; false }

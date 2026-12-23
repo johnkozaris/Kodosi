@@ -1,7 +1,5 @@
 //! What the system knows of the programs that run.
 
-use std::path::PathBuf;
-
 use nix::unistd::{self, Pid};
 
 use crate::ProcessStart;

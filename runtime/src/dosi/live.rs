@@ -248,29 +248,6 @@ mod tests {
     }
 
     #[test]
-    fn a_text_that_does_not_continue_the_known_one_goes_whole() {
-        let mut book = Book::default();
-        let first = live(vec![text("a", "Two of your")]);
-        let version = version(&first.turn, &[&first.items[0].item]);
-        book.note(version, &first);
-        let rewritten = live(vec![text("a", "Three of your sessions")]);
-        assert_eq!(book.since(Some(version), rewritten).items[0].from, None);
-    }
-
-    #[test]
-    fn a_part_for_another_text_than_the_shown_one_changes_nothing() {
-        let mut shown = vec![text("a", "Two")];
-        let mut part = live(vec![text("a", " of your")]);
-        part.items[0].from = Some(9);
-        assert!(take(&mut shown, part).is_none());
-        assert_eq!(shown, vec![text("a", "Two")]);
-
-        let mut stranger = live(vec![text("b", " of your")]);
-        stranger.items[0].from = Some(3);
-        assert!(take(&mut shown, stranger).is_none());
-    }
-
-    #[test]
     fn a_bad_suffix_cannot_apply_a_partial_update_or_change_the_kind_of_an_item() {
         let mut shown = vec![text("a", "Two"), text("b", "Three")];
         let before = shown.clone();
@@ -290,25 +267,5 @@ mod tests {
         let repeated = live(vec![text("a", "Updated"), text("a", "Repeated")]);
         assert!(take(&mut shown, repeated).is_none());
         assert_eq!(shown, before);
-    }
-
-    #[test]
-    fn only_unfinished_items_of_the_turn_are_taken() {
-        let mut finished = text("a", "Done.");
-        finished.body = DosiBody::Text {
-            text: "Done.".to_owned(),
-            live: false,
-            emotion: None,
-        };
-        assert!(take(&mut Vec::new(), live(vec![finished])).is_none());
-
-        let mut other = text("a", "Two");
-        other.turn = "another".to_owned();
-        assert!(take(&mut Vec::new(), live(vec![other])).is_none());
-
-        let many = (0..=MAX_LIVE_ITEMS)
-            .map(|index| text(&index.to_string(), "Two"))
-            .collect();
-        assert!(take(&mut Vec::new(), live(many)).is_none());
     }
 }

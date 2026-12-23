@@ -1,104 +1,54 @@
+//! The agents of this computer: what is installed, what each of them has, and what the person
+//! chose last.
+
 use std::{
-    collections::HashMap,
     path::{Path, PathBuf},
-    sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError},
+    sync::{Arc, Mutex, OnceLock},
     time::{Duration, Instant},
 };
 
 use serde::{Deserialize, Serialize};
-use tokio::sync::{Mutex as AsyncMutex, OnceCell};
-use uuid::Uuid;
+use tokio::sync::watch;
 
 use super::{
-    Agent, AgentAccount, AgentCatalog, AgentChoice, AgentChoiceChange, AgentInfo, AgentModel,
-    AgentModels, AgentModelsReply, AgentOption, AgentPick, AgentSettings, AgentStart,
-    AgentTaskKind, AgentTasksReply, AgentUpdatesReply, AgentUsageReply, Installed, ModelContext,
-    Notes, Output, Permissions, as_shell_word,
-    manage::AgentManager,
-    quiet::{self, QuietSettings},
-    shell_word, usage,
+    AccountUsage, Agent, AgentAccount, AgentCatalog, AgentChoice, AgentChoiceChange, AgentModels,
+    AgentModelsReply, AgentPick, Installed, Notes, accounts,
+    kept::{Kept, KeptBy, lock},
+    manage::{Current, Program, Tasks, major_of},
+    models,
+    quiet::QuietSettings,
+    shell,
+    start::settle,
 };
-use crate::runtime::saver::Saver;
+use crate::{runtime::saver::Saver, text::Text};
 
 const FILE: &str = "launcher.json";
 const CATALOG_LIFE: Duration = Duration::from_secs(30);
 
+/// Asks the agents and the shell, and keeps what they said.
 pub struct Launcher {
-    home: PathBuf,
-    shell: PathBuf,
+    pub(super) home: PathBuf,
+    pub(super) shell: PathBuf,
     notes: PathBuf,
-    state: Mutex<State>,
+    saved: Mutex<Saved>,
     saver: Saver,
-    discovering: Arc<AsyncMutex<()>>,
-    usage: usage::Readings,
-    quiet: QuietSettings,
+    pub(super) catalog: Kept<(AgentCatalog, Installed)>,
+    pub(super) models: KeptBy<Agent, AgentModels>,
+    pub(super) plans: KeptBy<(Agent, AgentAccount), Option<AccountUsage>>,
+    /// What each program printed for an argument.
+    pub(super) answers: KeptBy<(Agent, &'static str), (Program, Option<String>)>,
+    /// The version that comes after the installed one.
+    pub(super) newest: KeptBy<Agent, (Current, Option<String>)>,
+    pub(super) tasks: watch::Sender<Tasks>,
+    pub(crate) quiet: Arc<QuietSettings>,
     codex_servers: OnceLock<String>,
-    pub(super) manager: AgentManager,
 }
 
-pub(crate) struct Launch {
-    pub(crate) line: String,
-    pub(crate) chat: bool,
-    pub(crate) quiet_settings: Option<PathBuf>,
-    pub(crate) copilot_home: Option<PathBuf>,
-    pub(crate) opens_in: Option<Agent>,
-}
-
-pub(crate) struct RunningAgent {
-    pub(crate) agent: Agent,
-    pub(crate) account_folder: Option<PathBuf>,
-    pub(crate) settings: Option<AgentSettings>,
-    pub(crate) pending: Option<AgentSettings>,
-}
-
-impl RunningAgent {
-    pub(super) fn start(self, accounts: &[AgentAccount], home: &Path) -> AgentStart {
-        let pending = self.pending.unwrap_or_default();
-        let known = self.settings.is_some();
-        let settings = self.settings.unwrap_or_default();
-        let known_or_own = |value: Option<String>| known.then(|| value.unwrap_or_default());
-        let model_changes = pending.model.is_some();
-        let of_model = |pending: Option<String>, own: Option<String>| {
-            if model_changes {
-                Some(pending.unwrap_or_default())
-            } else {
-                pending.or_else(|| known_or_own(own))
-            }
-        };
-        let effort = of_model(pending.effort, settings.effort);
-        let context = of_model(pending.context, settings.context);
-        AgentStart {
-            agent: self.agent,
-            account: self
-                .account_folder
-                .and_then(|folder| accounts.get(super::accounts::place(accounts, home, &folder)))
-                .map(|account| account.name.clone()),
-            model: pending.model.or_else(|| known_or_own(settings.model)),
-            effort,
-            context,
-            permissions: pending.permissions.or(settings.permissions),
-            output: pending.output.or(settings.output),
-            fast: pending
-                .fast
-                .or_else(|| known.then(|| settings.fast.unwrap_or_default())),
-            chat: None,
-        }
-    }
-}
-
-#[derive(Default)]
-struct State {
-    saved: Saved,
-    catalog: Option<(Instant, AgentCatalog)>,
-    installed: Installed,
-    models: HashMap<Agent, Arc<OnceCell<AgentModels>>>,
-}
-
-#[derive(Default, Serialize, Deserialize)]
+#[derive(Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct Saved {
+pub(super) struct Saved {
     #[serde(flatten)]
-    choice: AgentChoice,
+    pub choice: AgentChoice,
     plain_terminal: bool,
 }
 
@@ -112,26 +62,22 @@ impl Saved {
 }
 
 impl Launcher {
-    pub(super) fn provider_paths(&self) -> (&Path, &Path) {
-        (&self.shell, &self.home)
-    }
-
     pub fn load(data_root: &Path, home: &Path, shell: &Path) -> Self {
         let (saved, saver) = Saver::load(data_root.join(FILE), "the launch choice");
         Self {
             home: home.to_owned(),
             shell: shell.to_owned(),
             notes: super::notes_folder(data_root),
-            state: Mutex::new(State {
-                saved,
-                ..State::default()
-            }),
+            saved: Mutex::new(saved),
             saver,
-            discovering: Arc::default(),
-            usage: usage::Readings::default(),
+            catalog: Kept::default(),
+            models: KeptBy::default(),
+            plans: KeptBy::default(),
+            answers: KeptBy::default(),
+            newest: KeptBy::default(),
+            tasks: watch::Sender::default(),
             quiet: QuietSettings::load(data_root),
             codex_servers: OnceLock::new(),
-            manager: AgentManager::default(),
         }
     }
 
@@ -139,387 +85,215 @@ impl Launcher {
         drop(self.codex_servers.set(servers));
     }
 
-    fn state(&self) -> MutexGuard<'_, State> {
-        self.state.lock().unwrap_or_else(PoisonError::into_inner)
-    }
-
     pub(crate) fn notes(&self) -> Notes {
         Notes {
             shell: self.shell.clone(),
             folder: self.notes.clone(),
-            installed: self.state().installed,
+            installed: self.catalog.last().map_or_default(|(_, (_, has))| has),
             codex_servers: self.codex_servers.get().cloned(),
         }
     }
 
-    pub async fn catalog(&self) -> Result<AgentCatalog, String> {
-        let requested = Instant::now();
-        let _discovery = self.discovering.lock().await;
-        {
-            let state = self.state();
-            if let Some((at, catalog)) = &state.catalog
-                && *at >= requested
-            {
-                return Ok(AgentCatalog {
-                    choice: state.resolved(),
-                    ..catalog.clone()
-                });
+    /// What is installed now.
+    pub async fn catalog(&self) -> AgentCatalog {
+        let asked = Instant::now();
+        let reading = self.catalog.get(|at, _| at >= asked, self.discover());
+        let (catalog, _) = reading.await;
+        AgentCatalog {
+            choice: self.choice(),
+            ..catalog
+        }
+    }
+
+    /// What was installed lately. An older answer is good for now, and a newer one follows beside.
+    pub(crate) async fn known_catalog(self: &Arc<Self>, refresh: bool) -> AgentCatalog {
+        let Some((at, (catalog, _))) = self.catalog.last().filter(|_| !refresh) else {
+            return self.catalog().await;
+        };
+        if at.elapsed() >= CATALOG_LIFE {
+            let launcher = Arc::clone(self);
+            tokio::spawn(async move {
+                let fresh = |at: Instant, _: &_| at.elapsed() < CATALOG_LIFE;
+                launcher.catalog.get(fresh, launcher.discover()).await;
+            });
+        }
+        catalog
+    }
+
+    pub(super) async fn discover(&self) -> (AgentCatalog, Installed) {
+        let facts = shell::facts(&self.shell, true).await;
+        let (home, found) = (self.home.clone(), facts.clone());
+        let (catalog, cursor, opencode) = tokio::join!(
+            tokio::task::spawn_blocking(move || accounts::catalog(&home, &found)),
+            self.answer(&facts, Agent::Cursor, "--help"),
+            self.installed_version(&facts, Agent::Opencode),
+        );
+        let catalog = catalog.unwrap_or_else(|error| {
+            tracing::error!(%error, "the agents of this computer were not read");
+            self.catalog.last().map_or_default(|(_, (last, _))| last)
+        });
+        let installed = Installed {
+            cursor_plugins: cursor.is_some_and(|help| help.contains("--plugin-dir")),
+            opencode_version: major_of(opencode.as_deref()),
+        };
+        (catalog, installed)
+    }
+
+    pub async fn add_account(&self, agent: Agent, name: &str) -> Result<AgentAccount, Text> {
+        let catalog = self.catalog().await;
+        let accounts = catalog.info(agent).map_or(&[][..], |info| &info.accounts);
+        let taken: Vec<_> = accounts.iter().map(|own| own.name.clone()).collect();
+        let (home, name) = (self.home.clone(), name.to_owned());
+        let adding =
+            tokio::task::spawn_blocking(move || accounts::add(&home, agent, &name, &taken));
+        let added = adding.await;
+        self.catalog.forget().await;
+        added.map_err(|error| Text::plain(format!("Kodosi could not make the account: {error}")))?
+    }
+
+    /// The place of the account with this folder in the list of the agent's accounts.
+    pub(crate) async fn account_of(self: &Arc<Self>, agent: Agent, folder: &Path) -> Option<u8> {
+        let mut place = None;
+        for refresh in [false, true] {
+            let catalog = self.known_catalog(refresh).await;
+            let accounts = &catalog.info(agent)?.accounts;
+            let found = accounts::place(accounts, &self.home, folder);
+            place = Some(u8::try_from(found).unwrap_or(u8::MAX));
+            if found < accounts.len() {
+                break;
             }
         }
-        self.discover().await
-    }
-
-    async fn discover(&self) -> Result<AgentCatalog, String> {
-        let facts = super::shell::facts(&self.shell, true).await;
-        let (catalog, installed) =
-            super::catalog_from_facts(&self.home, &facts, &self.manager).await?;
-        let mut state = self.state();
-        state.catalog = Some((Instant::now(), catalog.clone()));
-        state.installed = installed;
-        Ok(AgentCatalog {
-            choice: state.resolved(),
-            ..catalog
-        })
-    }
-
-    pub(super) async fn after_install(&self, agent: Agent) {
-        let _discovery = self.discovering.lock().await;
-        {
-            let mut state = self.state();
-            state.catalog = None;
-            state.models.remove(&agent);
-        }
-        drop(self.discover().await);
-    }
-
-    pub async fn add_account(
-        &self,
-        agent: Agent,
-        name: &str,
-    ) -> Result<AgentAccount, crate::text::Text> {
-        let _discovery = self.discovering.lock().await;
-        let catalog = self.discover().await.map_err(crate::text::Text::plain)?;
-        let taken = agent_info(&catalog, agent).map_or_default(|info| {
-            info.accounts
-                .iter()
-                .map(|account| account.name.clone())
-                .collect()
-        });
-        let account = super::add_account(&self.home, agent, name, taken).await;
-        self.state().catalog = None;
-        account
+        place
     }
 
     pub async fn models(&self, agent: Agent, ask: bool) -> AgentModelsReply {
         // Antigravity CLI opens the browser to sign in when it runs without a sign-in, so it runs
-        // for its models only when the person asks, and only a list that it gave is kept.
+        // for its models only when the person asks, and only a list that it gave counts.
         let explicit = agent == Agent::Antigravity;
-        let models = if explicit && !ask {
-            self.state()
-                .models
-                .get(&agent)
-                .and_then(|list| list.get().cloned())
-        } else {
-            Some(
-                self.read_models(agent, |known| !explicit || known.models.is_empty())
-                    .await,
-            )
+        if ask || !explicit {
+            let asked = Instant::now();
+            self.read_models(agent, |at, known| {
+                if explicit {
+                    !known.models.is_empty()
+                } else {
+                    at >= asked
+                }
+            })
+            .await;
         }
-        .filter(|known| !explicit || !known.models.is_empty());
-        let listed = models.is_some();
-        let models = models.unwrap_or(AgentModels {
-            models: Vec::new(),
-            efforts: Vec::new(),
-        });
-        let state = self.state();
+        let said = self.said_models(agent);
+        let listed = said.is_some();
+        let AgentModels { models, efforts } = said.unwrap_or_default();
         AgentModelsReply {
-            models: models.models,
-            efforts: models.efforts,
-            choice: state.resolved(),
+            models,
+            efforts,
+            choice: self.choice(),
             listed,
         }
     }
 
-    pub fn choice(&self) -> AgentChoice {
-        self.state().resolved()
-    }
-
-    pub(crate) async fn usage(
-        self: &Arc<Self>,
-        reported: &[usage::PlanReading],
-    ) -> Result<AgentUsageReply, String> {
-        let catalog = self.known_catalog(false).await?;
-        Ok(self
-            .usage
-            .refresh(&catalog, &self.shell, &self.home, reported)
-            .await)
-    }
-
-    pub async fn agent_updates(&self, asked: bool) -> AgentUpdatesReply {
-        self.manager
-            .check_updates(&self.home, &self.shell, asked)
+    /// The models that the agent named last, read again when `named` is not among them.
+    pub(super) async fn known_models(&self, agent: Agent, named: Option<&str>) -> AgentModels {
+        let asked = Instant::now();
+        let is_listed = |known: &AgentModels| {
+            named.is_none_or(|id| id.is_empty() || known.models.iter().any(|own| own.id == id))
+        };
+        self.read_models(agent, |at, known| at >= asked || is_listed(known))
             .await
     }
 
-    pub fn install_agent(self: &Arc<Self>, agent: Agent) -> AgentTasksReply {
-        AgentManager::start_task(self, agent, AgentTaskKind::Install)
+    async fn read_models(
+        &self,
+        agent: Agent,
+        good: impl FnOnce(Instant, &AgentModels) -> bool,
+    ) -> AgentModels {
+        let reading = async {
+            let facts = shell::facts(&self.shell, false).await;
+            models::models(&facts, &self.home, agent).await
+        };
+        self.models.of(agent).get(good, reading).await
     }
 
-    pub fn update_agent(self: &Arc<Self>, agent: Agent) -> AgentTasksReply {
-        AgentManager::start_task(self, agent, AgentTaskKind::Update)
-    }
-
-    pub async fn agent_tasks(&self, after: Option<u64>) -> AgentTasksReply {
-        self.manager.wait_tasks(after).await
-    }
-
-    pub fn installs(&self) -> bool {
-        self.manager.works()
+    fn said_models(&self, agent: Agent) -> Option<AgentModels> {
+        let (_, said) = self.models.of(agent).last()?;
+        (agent != Agent::Antigravity || !said.models.is_empty()).then_some(said)
     }
 
     pub fn choose(&self, change: &AgentChoiceChange) {
-        let mut state = self.state();
-        state.saved.apply(change);
-        self.saver.save_json(&state.saved);
+        let mut saved = lock(&self.saved);
+        saved.apply(change);
+        self.saver.save_json(&*saved);
+    }
+
+    pub(super) fn chosen(&self) -> Saved {
+        lock(&self.saved).clone()
+    }
+
+    /// Keeps what a start picked. What the person chose since `before` stays.
+    pub(super) fn keep(&self, before: &Saved, pick: AgentPick) {
+        let mut saved = lock(&self.saved);
+        let agent = pick.agent;
+        let tab = |saved: &Saved| (saved.choice.agent, saved.plain_terminal);
+        if tab(&saved) == tab(before) {
+            saved.apply(&AgentChoiceChange::Tab { agent: Some(agent) });
+        }
+        if saved.choice.pick(agent) == before.choice.pick(agent) {
+            saved.apply(&AgentChoiceChange::Pick(pick));
+        }
+        self.saver.save_json(&*saved);
     }
 
     pub(crate) async fn saved(&self) {
         self.saver.saved().await;
     }
 
-    pub(crate) async fn start_like(self: &Arc<Self>, running: RunningAgent) -> AgentStart {
-        let catalog = self.known_catalog(false).await.ok();
-        let accounts = catalog
-            .as_ref()
-            .and_then(|catalog| agent_info(catalog, running.agent))
-            .map_or(&[][..], |info| info.accounts.as_slice());
-        let mut start = running.start(accounts, &self.home);
-        let models = self.known_models(start.agent, start.model.as_deref()).await;
-        let listed = |id: &str| models.models.iter().find(|model| model.id == id);
-        if start
-            .model
-            .as_deref()
-            .is_some_and(|id| !id.is_empty() && listed(id).is_none())
-        {
-            start.model = None;
-        }
-        let model = match start.model.as_deref() {
-            Some(id) => listed(id),
-            None => self
-                .state()
-                .saved
+    /// What the person chose last, as far as the agents still have it.
+    pub fn choice(&self) -> AgentChoice {
+        let saved = self.chosen();
+        let catalog = self.catalog.last().map(|(_, (catalog, _))| catalog);
+        let info = |agent| catalog.as_ref().and_then(|catalog| catalog.info(agent));
+        let first = Agent::ALL
+            .into_iter()
+            .find(|agent| info(*agent).is_some_and(|info| info.installed));
+        let picks = Agent::ALL.into_iter().map(|agent| {
+            let known = agent.known();
+            let mut pick = saved.choice.pick(agent);
+            pick.permissions = Some(known.permissions_of(&pick));
+            pick.output = Some(known.output_of(&pick));
+            pick.fast = known.fast_of(&pick);
+            if let Some(info) = info(agent) {
+                let account = info.usual_account(&pick);
+                pick.account = account.map(|account| account.name.clone());
+            }
+            if let Some(models) = self.said_models(agent) {
+                ([pick.model, pick.effort, pick.context], _) = settle(&models, &pick, [None; 3]);
+            }
+            pick
+        });
+        AgentChoice {
+            picks: picks.collect(),
+            agent: saved
                 .choice
-                .pick(start.agent)
-                .model
-                .as_deref()
-                .and_then(listed),
-        };
-        if start.effort.as_deref().is_some_and(|id| {
-            !id.is_empty() && !efforts(&models, model).any(|effort| effort.id == id)
-        }) {
-            start.effort = None;
+                .agent
+                .or(first.filter(|_| !saved.plain_terminal)),
         }
-        if start
-            .context
-            .as_deref()
-            .is_some_and(|id| !id.is_empty() && !contexts(model).any(|context| context.id == id))
-        {
-            start.context = None;
-        }
-        start
-    }
-
-    pub(crate) async fn line(
-        self: &Arc<Self>,
-        start: &AgentStart,
-        name: &str,
-    ) -> Result<Launch, String> {
-        let mut catalog = self.known_catalog(false).await?;
-        let fresh = |catalog: &AgentCatalog| {
-            agent_info(catalog, start.agent).is_some_and(|info| {
-                info.installed
-                    && start.account.as_ref().is_none_or(|name| {
-                        info.accounts.iter().any(|account| &account.name == name)
-                    })
-            })
-        };
-        if !fresh(&catalog) {
-            catalog = self.known_catalog(true).await?;
-        }
-        let info = agent_info(&catalog, start.agent)
-            .ok_or_else(|| format!("{} is not known.", start.agent.label()))?;
-        if !info.installed {
-            return Err(format!(
-                "{} is not installed. Install it with: {}",
-                start.agent.label(),
-                info.install
-            ));
-        }
-        let saved = self.state().saved.choice.pick(start.agent);
-        let wanted = |explicit: &Option<String>, saved: &Option<String>| {
-            explicit
-                .as_ref()
-                .map_or_else(|| saved.is_some(), |value| !value.is_empty())
-        };
-        let models = if wanted(&start.model, &saved.model)
-            || wanted(&start.effort, &saved.effort)
-            || wanted(&start.context, &saved.context)
-        {
-            Some(self.known_models(start.agent, start.model.as_deref()).await)
-        } else {
-            None
-        };
-        let (line, pick) = plan(info, models.as_ref(), &saved, start, name, &self.shell)?;
-        let in_chat = pick.chat;
-        let account = info
-            .accounts
-            .iter()
-            .find(|account| pick.account.as_ref() == Some(&account.name))
-            .and_then(|account| account.folder_in(&self.home));
-        let quiet_settings = account
-            .clone()
-            .zip(pick.output)
-            .and_then(|(folder, output)| quiet::settings_file(start.agent, output, &folder));
-        let copilot_home = account.filter(|_| start.agent == Agent::Copilot);
-        let opens_in = (info.chat && in_chat).then_some(start.agent);
-        {
-            let mut state = self.state();
-            let opens_in_chat = state.saved.choice.pick(start.agent).chat;
-            state.saved.apply(&AgentChoiceChange::Tab {
-                agent: Some(start.agent),
-            });
-            state.saved.apply(&AgentChoiceChange::Pick(AgentPick {
-                chat: opens_in_chat,
-                ..pick
-            }));
-            self.saver.save_json(&state.saved);
-        }
-        self.saved().await;
-        Ok(Launch {
-            line: start.agent.with_context(&line, &self.notes()),
-            chat: in_chat && start.agent.runs_in_chat(),
-            quiet_settings,
-            copilot_home,
-            opens_in,
-        })
-    }
-
-    pub(crate) fn quiet_settings_of(&self, terminal: Uuid) -> Option<PathBuf> {
-        self.quiet.held_by(terminal)
-    }
-
-    pub(crate) async fn hold_quiet(self: &Arc<Self>, terminal: Uuid, settings: PathBuf) -> bool {
-        let launcher = Arc::clone(self);
-        tokio::task::spawn_blocking(move || launcher.quiet.hold(terminal, &settings))
-            .await
-            .unwrap_or(false)
-    }
-
-    pub(crate) async fn release_quiet_hold(self: &Arc<Self>, terminal: Uuid, settings: PathBuf) {
-        let launcher = Arc::clone(self);
-        drop(
-            tokio::task::spawn_blocking(move || launcher.quiet.release_hold(terminal, &settings))
-                .await,
-        );
-    }
-
-    pub(crate) fn release_quiet(self: &Arc<Self>, terminal: Uuid) {
-        if self.quiet.held_by(terminal).is_some() {
-            let launcher = Arc::clone(self);
-            drop(tokio::task::spawn_blocking(move || {
-                launcher.quiet.release(terminal);
-            }));
-        }
-    }
-
-    pub(crate) async fn release_all_quiet(self: &Arc<Self>) {
-        let launcher = Arc::clone(self);
-        drop(tokio::task::spawn_blocking(move || launcher.quiet.release_all()).await);
-    }
-
-    pub(crate) async fn account_of(self: &Arc<Self>, agent: Agent, folder: &Path) -> Option<u8> {
-        let mut place = None;
-        for refresh in [false, true] {
-            let catalog = self.known_catalog(refresh).await.ok()?;
-            let accounts = &agent_info(&catalog, agent)?.accounts;
-            place = Some(super::accounts::place(accounts, &self.home, folder));
-            if place.is_some_and(|place| place < accounts.len()) {
-                break;
-            }
-        }
-        place.map(|place| u8::try_from(place).unwrap_or(u8::MAX))
-    }
-
-    pub(crate) async fn known_catalog(
-        self: &Arc<Self>,
-        refresh: bool,
-    ) -> Result<AgentCatalog, String> {
-        let known = if refresh {
-            None
-        } else {
-            self.state().catalog.clone()
-        };
-        let Some((at, catalog)) = known else {
-            return self.catalog().await;
-        };
-        if at.elapsed() >= CATALOG_LIFE
-            && let Ok(discovery) = Arc::clone(&self.discovering).try_lock_owned()
-        {
-            let launcher = Arc::clone(self);
-            tokio::spawn(async move {
-                let _discovery = discovery;
-                drop(launcher.discover().await);
-            });
-        }
-        Ok(catalog)
-    }
-
-    async fn known_models(&self, agent: Agent, model: Option<&str>) -> AgentModels {
-        self.read_models(agent, |known| {
-            model.is_some_and(|id| !id.is_empty() && !known.models.iter().any(|m| m.id == id))
-        })
-        .await
-    }
-
-    async fn read_models(
-        &self,
-        agent: Agent,
-        refresh: impl FnOnce(&AgentModels) -> bool,
-    ) -> AgentModels {
-        let list = {
-            let mut state = self.state();
-            let slot = state.models.entry(agent).or_default();
-            if slot.get().is_some_and(refresh) {
-                *slot = Arc::default();
-            }
-            Arc::clone(slot)
-        };
-        list.get_or_init(|| async {
-            let facts = super::shell::facts(&self.shell, false).await;
-            super::models::models(&facts, &self.home, agent).await
-        })
-        .await
-        .clone()
     }
 }
 
 impl AgentChoice {
     pub(crate) fn pick(&self, agent: Agent) -> AgentPick {
-        self.picks
-            .iter()
-            .find(|pick| pick.agent == agent)
-            .cloned()
-            .unwrap_or(AgentPick {
-                agent,
-                account: None,
-                model: None,
-                effort: None,
-                context: None,
-                permissions: None,
-                output: None,
-                fast: false,
-                chat: agent.has_chat(),
-            })
+        let saved = self.picks.iter().find(|pick| pick.agent == agent);
+        saved.cloned().unwrap_or(AgentPick {
+            agent,
+            account: None,
+            model: None,
+            effort: None,
+            context: None,
+            permissions: None,
+            output: None,
+            fast: false,
+            chat: agent.has_chat(),
+        })
     }
 
     pub(crate) fn apply(&mut self, change: &AgentChoiceChange) {
@@ -537,354 +311,10 @@ impl AgentChoice {
     }
 
     fn set(&mut self, pick: AgentPick) {
-        match self
-            .picks
-            .iter_mut()
-            .find(|saved| saved.agent == pick.agent)
-        {
+        let saved = self.picks.iter_mut().find(|own| own.agent == pick.agent);
+        match saved {
             Some(saved) => *saved = pick,
             None => self.picks.push(pick),
         }
     }
 }
-
-impl State {
-    fn resolved(&self) -> AgentChoice {
-        AgentChoice {
-            agent: self.saved.choice.agent.or_else(|| self.first_agent()),
-            picks: Agent::ALL
-                .into_iter()
-                .map(|agent| self.resolved_pick(agent))
-                .collect(),
-        }
-    }
-
-    fn first_agent(&self) -> Option<Agent> {
-        let (_, catalog) = self
-            .catalog
-            .as_ref()
-            .filter(|_| !self.saved.plain_terminal)?;
-        Agent::ALL
-            .into_iter()
-            .find(|agent| agent_info(catalog, *agent).is_some_and(|info| info.installed))
-    }
-
-    fn resolved_pick(&self, agent: Agent) -> AgentPick {
-        let mut saved = self.saved.choice.pick(agent);
-        saved.permissions = Some(permissions_of(agent, saved.permissions));
-        saved.output = Some(output_of(agent, saved.output));
-        saved.fast = fast_of(agent, saved.fast);
-        let account = match self
-            .catalog
-            .as_ref()
-            .and_then(|(_, catalog)| agent_info(catalog, agent))
-        {
-            Some(info) => saved
-                .account
-                .as_ref()
-                .and_then(|name| info.accounts.iter().find(|account| &account.name == name))
-                .or_else(|| info.accounts.first())
-                .map(|account| account.name.clone()),
-            None => saved.account.clone(),
-        };
-        let Some(models) = self
-            .models
-            .get(&agent)
-            .and_then(|list| list.get())
-            .filter(|known| agent != Agent::Antigravity || !known.models.is_empty())
-        else {
-            return AgentPick { account, ..saved };
-        };
-        let model = saved
-            .model
-            .as_deref()
-            .and_then(|id| models.models.iter().find(|model| model.id == id));
-        let effort = saved
-            .effort
-            .as_deref()
-            .and_then(|id| efforts(models, model).find(|effort| effort.id == id));
-        let context = saved
-            .context
-            .as_deref()
-            .and_then(|id| contexts(model).find(|context| context.id == id));
-        AgentPick {
-            agent,
-            account,
-            model: model.map(|model| model.id.clone()),
-            effort: effort.map(|effort| effort.id.clone()),
-            context: context.map(|context| context.id.clone()),
-            ..saved
-        }
-    }
-}
-
-fn permissions_of(agent: Agent, saved: Option<Permissions>) -> Permissions {
-    saved
-        .filter(|permissions| agent.permission_words(*permissions).is_some())
-        .unwrap_or_else(|| agent.default_permissions())
-}
-
-fn output_of(agent: Agent, saved: Option<Output>) -> Output {
-    saved
-        .filter(|output| agent.output_words(*output).is_some())
-        .unwrap_or_else(|| agent.default_output())
-}
-
-const fn fast_of(agent: Agent, saved: bool) -> bool {
-    saved && agent.has_fast()
-}
-
-fn agent_info(catalog: &AgentCatalog, agent: Agent) -> Option<&AgentInfo> {
-    catalog.agents.iter().find(|info| info.agent == agent)
-}
-
-fn efforts<'a>(
-    models: &'a AgentModels,
-    model: Option<&'a AgentModel>,
-) -> impl Iterator<Item = &'a AgentOption> {
-    models
-        .efforts
-        .iter()
-        .filter(move |effort| model.is_none_or(|model| model.efforts.contains(&effort.id)))
-}
-
-fn contexts(model: Option<&AgentModel>) -> impl Iterator<Item = &ModelContext> {
-    model.into_iter().flat_map(|model| &model.contexts)
-}
-
-fn listed<'a>(items: impl Iterator<Item = &'a str>) -> String {
-    let names = items.collect::<Vec<_>>();
-    if names.is_empty() {
-        "none".to_owned()
-    } else {
-        names.join(", ")
-    }
-}
-
-impl AgentInfo {
-    pub(crate) fn account_named(&self, name: &str) -> Result<&AgentAccount, String> {
-        self.accounts
-            .iter()
-            .find(|account| account.name == name)
-            .ok_or_else(|| {
-                format!(
-                    "{} has no account named {name}. Accounts: {}.",
-                    self.agent.label(),
-                    listed(self.accounts.iter().map(|account| account.name.as_str()))
-                )
-            })
-    }
-}
-
-pub(super) fn plan(
-    info: &AgentInfo,
-    models: Option<&AgentModels>,
-    saved: &AgentPick,
-    start: &AgentStart,
-    name: &str,
-    shell: &Path,
-) -> Result<(String, AgentPick), String> {
-    let label = info.agent.label();
-    let account = match start.account.as_deref() {
-        Some(name) => info.account_named(name)?,
-        None => saved
-            .account
-            .as_deref()
-            .and_then(|name| info.accounts.iter().find(|account| account.name == name))
-            .or_else(|| info.accounts.first())
-            .ok_or_else(|| format!("{label} has no account."))?,
-    };
-    let empty = AgentModels {
-        models: Vec::new(),
-        efforts: Vec::new(),
-    };
-    let models = models.unwrap_or(&empty);
-    let model = match start.model.as_deref() {
-        Some("") => None,
-        Some(id) => Some(
-            models
-                .models
-                .iter()
-                .find(|model| model.id == id)
-                .ok_or_else(|| {
-                    format!(
-                        "{label} has no model {id}. Models: {}.",
-                        listed(models.models.iter().map(|model| model.id.as_str()))
-                    )
-                })?,
-        ),
-        None => saved
-            .model
-            .as_deref()
-            .and_then(|id| models.models.iter().find(|model| model.id == id)),
-    };
-    let effort = match start.effort.as_deref() {
-        Some("") => None,
-        Some(id) => Some(
-            efforts(models, model)
-                .find(|effort| effort.id == id)
-                .ok_or_else(|| {
-                    format!(
-                        "{label} has no effort {id} here. Efforts: {}.",
-                        listed(efforts(models, model).map(|effort| effort.id.as_str()))
-                    )
-                })?,
-        ),
-        None => saved
-            .effort
-            .as_deref()
-            .and_then(|id| efforts(models, model).find(|effort| effort.id == id)),
-    };
-    let context = match start.context.as_deref() {
-        Some("") => None,
-        Some(id) => Some(
-            contexts(model)
-                .find(|context| context.id == id)
-                .ok_or_else(|| {
-                    format!(
-                        "{label} has no context window {id} here. Context windows: {}.",
-                        listed(contexts(model).map(|context| context.id.as_str()))
-                    )
-                })?,
-        ),
-        None => saved
-            .context
-            .as_deref()
-            .and_then(|id| contexts(model).find(|context| context.id == id)),
-    };
-    let chose = modes(info.agent, saved, start)?;
-    let in_chat = start.chat.unwrap_or(saved.chat);
-    let chosen = [
-        model.map(|model| model.argument.clone()),
-        effort.map(|effort| effort.argument.clone()),
-        context
-            .zip(info.agent.context_flag())
-            .and_then(|(context, flag)| Some(format!("{flag} {}", shell_word(&context.id)?))),
-        info.agent
-            .name_flag()
-            .zip(info.agent.conversation_name(name))
-            .filter(|_| !crate::names::is_generated(name))
-            .map(|(flag, name)| format!("{flag} {}", as_shell_word(shell, name))),
-    ]
-    .into_iter()
-    .flatten()
-    .collect::<Vec<_>>();
-    Ok((
-        start_line(
-            info.agent,
-            &account.command,
-            chosen,
-            &chose,
-            in_chat && info.agent.runs_in_chat(),
-            shell,
-        ),
-        AgentPick {
-            agent: info.agent,
-            account: Some(account.name.clone()),
-            model: model.map(|model| model.id.clone()),
-            effort: effort.map(|effort| effort.id.clone()),
-            context: context.map(|context| context.id.clone()),
-            permissions: Some(chose.permissions),
-            output: Some(chose.output),
-            fast: false,
-            chat: in_chat,
-        },
-    ))
-}
-
-fn start_line(
-    agent: Agent,
-    command: &str,
-    chosen: Vec<String>,
-    chose: &Modes,
-    chat: bool,
-    shell: &Path,
-) -> String {
-    let quoted = |words: &[&str]| {
-        words
-            .iter()
-            .map(|word| as_shell_word(shell, word))
-            .collect::<Vec<_>>()
-    };
-    let words = if chat {
-        let (session, server): (&[&str], &[&str]) = match chose.permissions {
-            Permissions::Ask => (&["--mode="], &[]),
-            Permissions::Auto => (&["--mode", "auto"], &[]),
-            Permissions::Unrestricted => (&[], chose.permission_words),
-        };
-        std::iter::once("kodosi acp".to_owned())
-            .chain(chosen)
-            .chain(quoted(session))
-            .chain(["--".to_owned(), command.to_owned(), "acp".to_owned()])
-            .chain(quoted(server))
-            .collect::<Vec<_>>()
-    } else {
-        let mut modes = chose
-            .permission_words
-            .iter()
-            .chain(chose.output_words)
-            .chain(chose.fast_words)
-            .map(|word| (*word).to_owned())
-            .collect::<Vec<_>>();
-        let modes = if agent == Agent::Antigravity {
-            modes.extend(["--settings".to_owned(), super::ANTIGRAVITY_TITLE.to_owned()]);
-            super::one_settings(modes)
-        } else {
-            modes
-        };
-        std::iter::once(command.to_owned())
-            .chain(chosen)
-            .chain(modes.iter().map(|word| as_shell_word(shell, word)))
-            .collect::<Vec<_>>()
-    };
-    words.join(" ")
-}
-
-struct Modes {
-    permissions: Permissions,
-    output: Output,
-    permission_words: &'static [&'static str],
-    output_words: &'static [&'static str],
-    fast_words: &'static [&'static str],
-}
-
-fn modes(agent: Agent, saved: &AgentPick, start: &AgentStart) -> Result<Modes, String> {
-    let label = agent.label();
-    let permissions = start
-        .permissions
-        .unwrap_or_else(|| permissions_of(agent, saved.permissions));
-    let permission_words = agent.permission_words(permissions).ok_or_else(|| {
-        format!(
-            "{label} has no permissions {}. Permissions: {}.",
-            permissions.name(),
-            listed(agent.permissions().into_iter().map(Permissions::name))
-        )
-    })?;
-    let output = start
-        .output
-        .unwrap_or_else(|| output_of(agent, saved.output));
-    let output_words = agent.output_words(output).ok_or_else(|| {
-        format!(
-            "{label} has no output {}. Outputs: {}.",
-            output.name(),
-            listed(agent.outputs().into_iter().map(Output::name))
-        )
-    })?;
-    let fast = start.fast.unwrap_or_else(|| fast_of(agent, saved.fast));
-    let fast_words = match agent.fast_words(fast) {
-        Some(words) => words,
-        None if fast => return Err(format!("{label} has no fast mode.")),
-        None => &[],
-    };
-    Ok(Modes {
-        permissions,
-        output,
-        permission_words,
-        output_words,
-        fast_words,
-    })
-}
-
-#[cfg(test)]
-#[path = "launch_tests.rs"]
-mod tests;

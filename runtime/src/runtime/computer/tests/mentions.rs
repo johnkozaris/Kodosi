@@ -1,5 +1,36 @@
 use super::*;
-use crate::chat::relay;
+use crate::{
+    chat::relay,
+    projects::{Message, Snapshot},
+};
+
+fn post(position: u64, author: &str, text: &str) -> Message {
+    Message {
+        id: position.to_string(),
+        position,
+        author_id: author.to_owned(),
+        author_name: author[..1].to_uppercase() + &author[1..],
+        agent: None,
+        terminal_id: None,
+        text: text.to_owned(),
+        deleted: false,
+        created_at: String::new(),
+    }
+}
+
+fn page(project: &str, messages: Vec<Message>) -> Snapshot {
+    Snapshot {
+        project_id: project.to_owned(),
+        messages,
+        replacements: Vec::new(),
+        cleared_position: 0,
+        tasks: Vec::new(),
+        repositories: Vec::new(),
+        sequence: 0,
+        has_older: false,
+        history_trimmed: false,
+    }
+}
 
 proptest::proptest! {
     #[test]
@@ -34,17 +65,17 @@ proptest::proptest! {
         let projects = [Uuid::now_v7(), Uuid::now_v7()];
         let mut delivered = std::collections::HashSet::new();
         for project in projects {
-            assert!(mentions.observe(project, &json!({"messages":[]})).is_empty());
+            assert!(mentions.observe(project, &page("", Vec::new())).is_empty());
         }
         for (index, end, deleted) in pages {
             let project = projects[index];
-            let page = (1..=end).map(|position| json!({
-                "position":position, "deleted": deleted && position == end, "text":"@Build",
-            })).collect::<Vec<_>>();
-            let snapshot = json!({"messages":page});
-            let fresh = mentions.observe(project, &snapshot);
-            let expected = page.iter().filter(|post| {
-                delivered.insert((project, post["position"].as_u64().unwrap())) && post["deleted"] != true
+            let shown = page("", (1..=end).map(|position| Message {
+                deleted: deleted && position == end,
+                ..post(position, "ana", "@Build")
+            }).collect());
+            let fresh = mentions.observe(project, &shown);
+            let expected = shown.messages.iter().filter(|post| {
+                delivered.insert((project, post.position)) && !post.deleted
             }).collect::<Vec<_>>();
             assert_eq!(fresh, expected);
         }
@@ -57,15 +88,16 @@ async fn a_working_agent_gets_the_project_message_that_names_its_terminal_unless
     use crate::terminal::{ProgramState, ProgramStatus};
     let (mut runtime, storage) = registry_fixture();
     let (id, terminal, project) = shared_agent(&mut runtime, storage.path()).await;
-    let snapshot = |messages: Value| json!({"projectId": project, "messages": messages});
-    runtime.note_mentions(&snapshot(
-        json!([{"position": 1, "text": "hello", "authorId": "ana", "authorName": "Ana"}]),
-    ));
-    runtime.note_mentions(&snapshot(json!([
-        {"position": 2, "text": "@Build please print came-through", "authorId": "ana", "authorName": "Ana"},
-        {"position": 3, "text": "@Build from itself", "authorId": "ana", "authorName": "Ana", "terminalId": id},
-        {"position": 4, "text": "@Build from someone who is not a friend", "authorId": "bo", "authorName": "Bo"},
-    ])));
+    let snapshot = |messages: Vec<Message>| page(&project, messages);
+    runtime.note_mentions(&snapshot(vec![post(1, "ana", "hello")]));
+    runtime.note_mentions(&snapshot(vec![
+        post(2, "ana", "@Build please print came-through"),
+        Message {
+            terminal_id: Some(id.to_string()),
+            ..post(3, "ana", "@Build from itself")
+        },
+        post(4, "bo", "@Build from someone who is not a friend"),
+    ]));
     assert!(
         runtime.here.mentions.waiting.is_empty(),
         "a mention waits for the signed records of its author"
@@ -91,14 +123,14 @@ async fn a_working_agent_gets_the_project_message_that_names_its_terminal_unless
             .checked(check, &HashMap::from([(ana, Some(true))]));
         runtime.tell_mentions();
     };
-    runtime.note_mentions(&snapshot(json!([
-        {"position": 5, "text": "@Build before unsharing", "authorId": "ana", "authorName": "Ana"}
-    ])));
+    runtime.note_mentions(&snapshot(vec![post(5, "ana", "@Build before unsharing")]));
     approve(&mut runtime).await;
     assert_eq!(runtime.here.mentions.waiting[&id].len(), 1);
-    runtime.note_mentions(&snapshot(json!([
-        {"position": 6, "text": "@Build checking during unsharing", "authorId": "ana", "authorName": "Ana"}
-    ])));
+    runtime.note_mentions(&snapshot(vec![post(
+        6,
+        "ana",
+        "@Build checking during unsharing",
+    )]));
     // Revoking only this author must retire both an approved, blocked
     // message and an outstanding check, even if the person joins again.
     for users in [vec![], vec!["ana".to_owned()]] {
@@ -113,9 +145,11 @@ async fn a_working_agent_gets_the_project_message_that_names_its_terminal_unless
     approve(&mut runtime).await;
     assert!(runtime.here.mentions.waiting.is_empty());
 
-    runtime.note_mentions(&snapshot(json!([
-        {"position": 7, "text": "@Build checking during move", "authorId": "ana", "authorName": "Ana"}
-    ])));
+    runtime.note_mentions(&snapshot(vec![post(
+        7,
+        "ana",
+        "@Build checking during move",
+    )]));
     let local = runtime.here.local.get_mut(&id).unwrap();
     local.set_project(
         id,
@@ -129,39 +163,52 @@ async fn a_working_agent_gets_the_project_message_that_names_its_terminal_unless
         "rejoining does not revive earlier work"
     );
 
-    runtime.note_mentions(&snapshot(json!([
-        {"position": 8, "text": "@Build cleared while checking", "authorId": "ana", "authorName": "Ana"}
-    ])));
-    runtime.note_mentions(&json!({"projectId":project, "clearedPosition":8, "messages":[]}));
+    runtime.note_mentions(&snapshot(vec![post(
+        8,
+        "ana",
+        "@Build cleared while checking",
+    )]));
+    runtime.note_mentions(&Snapshot {
+        cleared_position: 8,
+        ..snapshot(Vec::new())
+    });
     approve(&mut runtime).await;
     assert!(
         runtime.here.mentions.waiting.is_empty(),
         "clearing the chat must retire a mention awaiting approval"
     );
 
-    runtime.note_mentions(&snapshot(json!([
-        {"position": 9, "text": "@Build before leaving the project", "authorId": "ana", "authorName": "Ana"}
-    ])));
+    runtime.note_mentions(&snapshot(vec![post(
+        9,
+        "ana",
+        "@Build before leaving the project",
+    )]));
     approve(&mut runtime).await;
-    runtime.take_project_marks(json!({"projects":[],"projectsTruncated":true}));
+    runtime.take_project_marks(&[], true, BTreeSet::new());
     assert_eq!(runtime.here.mentions.waiting[&id].len(), 1);
-    runtime.take_project_marks(json!({"projects":[]}));
+    runtime.take_project_marks(&[], false, BTreeSet::new());
     assert!(runtime.here.mentions.waiting.is_empty());
-    runtime.note_mentions(&snapshot(json!([
-        {"position": 9, "text": "@Build before leaving the project", "authorId": "ana", "authorName": "Ana"}
-    ])));
+    runtime.note_mentions(&snapshot(vec![post(
+        9,
+        "ana",
+        "@Build before leaving the project",
+    )]));
     assert!(
         runtime.jobs.len() == 0,
         "rejoining does not forward history"
     );
 
-    runtime.note_mentions(&snapshot(json!([
-        {"position": 10, "text": "@Build deleted before approval", "authorId": "ana", "authorName": "Ana"},
-        {"position": 11, "text": "@Build please print came-through", "authorId": "ana", "authorName": "Ana"}
-    ])));
-    runtime.note_mentions(
-        &json!({"projectId":project, "replacements":[{"position":10, "deleted":true}]}),
-    );
+    runtime.note_mentions(&snapshot(vec![
+        post(10, "ana", "@Build deleted before approval"),
+        post(11, "ana", "@Build please print came-through"),
+    ]));
+    runtime.note_mentions(&Snapshot {
+        replacements: vec![Message {
+            deleted: true,
+            ..post(10, "ana", "")
+        }],
+        ..snapshot(Vec::new())
+    });
     approve(&mut runtime).await;
     assert_eq!(runtime.here.mentions.waiting[&id].len(), 1);
     assert_eq!(runtime.here.mentions.waiting[&id][0].position, 11);

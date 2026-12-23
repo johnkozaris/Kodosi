@@ -153,27 +153,24 @@ impl Pending {
         state: &State,
         request: &str,
         operation: &str,
-        message: &Value,
-        expired: bool,
+        message: text::Text,
+        cause: Option<protocol::ErrorCause>,
     ) {
-        let mut event = protocol::refusal(request, operation, message);
-        if expired && matches!(operation, "app.lifecycle" | "app.presence") {
-            event["timedOut"] = Value::Bool(true);
-        }
-        state.event(self.scoped(event));
+        let event = EventBody::failed(request, operation, message, cause);
+        state.event(self.scoped(json!(event)));
     }
     #[cfg(feature = "host")]
-    pub(super) fn fail(&self, state: &State, request: &str, message: &Value) {
+    pub(super) fn fail(&self, state: &State, request: &str, message: text::Text) {
         let entry = lock(&self.requests).remove(request);
         if let Some(entry) = entry {
-            self.refuse(state, request, entry.operation, message, false);
+            self.refuse(state, request, entry.operation, message, None);
         }
     }
     #[cfg(feature = "host")]
-    pub(super) fn fail_all(&self, state: &State, message: &Value) {
+    pub(super) fn fail_all(&self, state: &State, message: &text::Text) {
         let requests: Vec<_> = lock(&self.requests).drain().collect();
         for (request, entry) in requests {
-            self.refuse(state, &request, entry.operation, message, false);
+            self.refuse(state, &request, entry.operation, message.clone(), None);
         }
     }
     fn expire(&self, state: &State, now: Instant) {
@@ -181,7 +178,8 @@ impl Pending {
             .extract_if(|_, entry| entry.deadline <= now)
             .collect();
         for (request, entry) in due {
-            self.refuse(state, &request, entry.operation, &json!(late()), true);
+            let cause = Some(protocol::ErrorCause::TimedOut);
+            self.refuse(state, &request, entry.operation, late(), cause);
         }
     }
 }
@@ -247,10 +245,10 @@ mod tests {
         );
         pending.deliver(
             &state,
-            json!({"type":"friends.result","requestId":lost,"accountUserId":"me","accountEpoch":7}),
+            json!({"type":"command.done","requestId":lost,"accountUserId":"me","accountEpoch":7}),
         );
         for request in [behind, share, share] {
-            pending.deliver(&state, json!({"type":"session.result","requestId":request,"accountUserId":"me","accountEpoch":7}));
+            pending.deliver(&state, json!({"type":"command.done","requestId":request,"accountUserId":"me","accountEpoch":7}));
         }
         let heard = lock(&events);
         let types: Vec<_> = heard.iter().map(|event| event["type"].as_str()).collect();
@@ -258,9 +256,9 @@ mod tests {
             types,
             [
                 Some("sharing.approval"),
-                Some("friends.error"),
-                Some("session.result"),
-                Some("session.result")
+                Some("command.error"),
+                Some("command.done"),
+                Some("command.done")
             ],
             "the wait is not the app's to hear, and no answer comes twice"
         );

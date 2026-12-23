@@ -12,7 +12,8 @@ use std::{
 
 use bytes::Bytes;
 use kodosi_runtime::{
-    CommandEnvelope, Config, Error, HostKind, diagnostics, dosi, protocol, terminal, text,
+    CommandEnvelope, Config, Error, EventBody, HostKind, diagnostics, dosi, protocol, terminal,
+    text,
 };
 use serde_json::{Value, json};
 use tokio::{runtime::Runtime as Executor, task::JoinSet, time::Instant};
@@ -427,7 +428,8 @@ fn refusal(command: &Value, message: &str) -> Option<Value> {
     if !protocol::answers(operation) {
         return None;
     }
-    let mut refusal = protocol::refusal(request, operation, &message);
+    let message = text::Text::plain(message.to_owned());
+    let mut refusal = json!(EventBody::failed(request, operation, message, None));
     for scope in ["accountUserId", "accountEpoch"] {
         refusal[scope] = command[scope].clone();
     }

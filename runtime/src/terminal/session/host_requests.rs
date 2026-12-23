@@ -3,6 +3,7 @@
 use serde_json::{Value, json};
 
 use super::*;
+use crate::network::CheckpointCut;
 
 type Reply<T> = oneshot::Sender<std::result::Result<T, Text>>;
 

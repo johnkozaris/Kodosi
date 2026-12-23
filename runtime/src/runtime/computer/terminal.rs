@@ -5,17 +5,17 @@ use std::{
     sync::Arc,
 };
 
-use serde_json::json;
 use uuid::Uuid;
 
 use super::{MAX_SESSIONS, Runtime, entry, target::Target};
 use crate::{
+    EventBody,
     agents::{Agent, AgentSettings},
     canvas::{CanvasAnswer, CanvasHandle, CanvasRequest, PipeEnds},
     chat::ChatHandle,
     network::TerminalStatus,
     protocol::SessionDetail,
-    runtime::session_change::apply,
+    runtime::session_change::{apply, newcomer},
     terminal::{Answer, Board, ProgramState, ProgramStatus, Said, SentFile},
 };
 
@@ -34,13 +34,17 @@ impl Runtime {
         record.canvas = local.terminal.canvas.current().map(Box::new);
         record.look = self.here.look.now();
         apply(&mut local.entry, record);
-        local.entry.repository = local.entry.repository_dir.is_some();
-        local.entry.prompt = *local.terminal.prompt.borrow();
         let entry = &mut local.entry;
+        entry.repository = entry.repository_dir.is_some();
+        entry.prompt = *local.terminal.prompt.borrow();
+        let (then, now) = (&before.connected_users, &entry.connected_users);
+        if let joined @ Some(_) = newcomer(then, now, self.scope.user.as_deref()) {
+            entry.joined = joined;
+        }
         let other_program = entry.program != before.program;
         if other_program {
             let ended_quiet = (before.program.as_deref() == Some(Agent::Copilot.name()))
-                .then(|| self.here.launcher.quiet_settings_of(id))
+                .then(|| self.here.launcher.quiet.held_by(id))
                 .flatten();
             local.conversation.program_changed(
                 entry.program.is_none(),
@@ -48,7 +52,7 @@ impl Runtime {
                 ended_quiet.clone(),
             );
             if ended_quiet.is_some() {
-                self.here.launcher.release_quiet(id);
+                self.here.launcher.quiet.release(id);
             }
             local.terminal.chat.forget_app_plan();
             local
@@ -102,11 +106,13 @@ impl Runtime {
             Said::LineEnded => {
                 let program = self.local_entry(id).map(|entry| entry.program.as_deref());
                 if program.is_some_and(|program| program != Some(Agent::Copilot.name())) {
-                    self.here.launcher.release_quiet(id);
+                    self.here.launcher.quiet.release(id);
                 }
             }
             Said::Bell => {
-                self.emit(json!({"type":"term.bell", "sessionId":id}));
+                self.emit(EventBody::TerminalBell {
+                    session_id: key.clone(),
+                });
                 if self.local_entry(id).is_some_and(entry::calls)
                     && !self.attention.signed(&key)
                     && unwatched(self)
@@ -132,9 +138,13 @@ impl Runtime {
                 self.attention.mark_here(&key);
                 self.publish_catalog();
                 if let Some(cue) = self.attention.notification_cue(tokio::time::Instant::now()) {
-                    self.emit(json!({"type":"term.notification", "sessionId":id,
-                        "runtimeIncarnationId":incarnation, "title":title, "body":body,
-                        "cue":cue}));
+                    self.emit(EventBody::TerminalNotification {
+                        session_id: key,
+                        runtime_incarnation_id: incarnation.to_string(),
+                        title,
+                        body,
+                        cue,
+                    });
                 }
             }
             Said::Ended(reason) => {

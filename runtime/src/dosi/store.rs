@@ -24,6 +24,8 @@ pub(super) struct Marks {
     settled: Done,
     withdrawn: VecDeque<String>,
     answered: Done,
+    #[serde(skip)]
+    unsaved: bool,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -92,6 +94,7 @@ impl Marks {
             return false;
         }
         self.floor = Some(conversation.to_owned());
+        self.unsaved = true;
         true
     }
 
@@ -99,24 +102,32 @@ impl Marks {
         self.settled.has(turn)
     }
 
-    pub(super) fn settle(&mut self, turn: &str) -> bool {
-        self.settled.add(turn)
+    pub(super) fn settle(&mut self, turn: &str) {
+        self.unsaved |= self.settled.add(turn);
     }
 
     pub(super) fn withdrawn(&self, turn: &str) -> bool {
         self.withdrawn.iter().any(|known| known == turn)
     }
 
-    pub(super) fn withdraw(&mut self, turn: &str) -> bool {
-        remember(&mut self.withdrawn, turn)
+    pub(super) fn withdraw(&mut self, turn: &str) {
+        if !self.withdrawn(turn) {
+            self.withdrawn.push_back(turn.to_owned());
+            self.unsaved = true;
+        }
     }
 
     pub(super) fn answered(&self, item: &str) -> bool {
         self.answered.has(item)
     }
 
-    pub(super) fn answer(&mut self, item: &str) -> bool {
-        self.answered.add(item)
+    pub(super) fn answer(&mut self, item: &str) {
+        self.unsaved |= self.answered.add(item);
+    }
+
+    /// Whether they changed since the last time that this was asked.
+    pub(super) fn take_change(&mut self) -> bool {
+        std::mem::take(&mut self.unsaved)
     }
 
     pub(super) fn trim(&mut self, waiting: Option<&str>) {
@@ -124,14 +135,6 @@ impl Marks {
         self.answered.trim(None);
         self.withdrawn.retain_back(MAX_MARKS);
     }
-}
-
-fn remember(known: &mut VecDeque<String>, id: &str) -> bool {
-    if known.iter().any(|kept| kept == id) {
-        return false;
-    }
-    known.push_back(id.to_owned());
-    true
 }
 
 #[derive(Clone, Copy)]

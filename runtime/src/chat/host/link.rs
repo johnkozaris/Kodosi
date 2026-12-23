@@ -8,7 +8,7 @@ use std::{
 use serde_json::{Value, json};
 use tokio::{
     io::{AsyncReadExt as _, AsyncWriteExt as _},
-    sync::{Semaphore, mpsc, oneshot, watch},
+    sync::{Semaphore, oneshot, watch},
 };
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
@@ -17,7 +17,7 @@ use super::{
     claude, http,
     mention::{Peer, Peers},
     pictures::Cache,
-    room::{Asked, ChatHandle, Job},
+    room::{ChatHandle, WeakChat},
 };
 
 const ROLE: &str = "agents";
@@ -31,7 +31,7 @@ type Rooms = Arc<Mutex<HashMap<Uuid, Registration>>>;
 type Variables = Vec<(&'static str, String)>;
 
 struct Registration {
-    jobs: mpsc::WeakSender<Job>,
+    chat: WeakChat,
     pictures: Option<Arc<Cache>>,
     _stop: tokio_util::sync::DropGuard,
 }
@@ -132,7 +132,7 @@ impl Links {
         );
         let stop = self.stop.child_token();
         let registration = Registration {
-            jobs: handle.jobs(),
+            chat: handle.downgrade(),
             pictures: pictures.clone(),
             _stop: stop.clone().drop_guard(),
         };
@@ -201,8 +201,7 @@ impl CodexAddresses {
                 #[cfg(target_os = "macos")]
                 packages: Arc::clone(&self.packages),
             },
-            chat.jobs(),
-            chat.linked(),
+            chat.downgrade(),
             stop,
             pictures,
         ));
@@ -358,7 +357,7 @@ async fn respond(
     let room = session.and_then(|session| {
         let rooms = rooms.lock().unwrap_or_else(PoisonError::into_inner);
         let entry = rooms.get(&session)?;
-        Some((entry.jobs.upgrade()?, entry.pictures.clone()))
+        Some((entry.chat.upgrade()?, entry.pictures.clone()))
     });
     let (Some((room, pictures)), Some(link)) = (room, name("link")) else {
         return Some((404, None));
@@ -382,70 +381,43 @@ async fn respond(
                 .await
                 .unwrap_or_default();
             }
-            let (reply, heard) = oneshot::channel();
-            let job = Job::Events {
-                link,
-                batch: body
-                    .get("batch")
-                    .and_then(Value::as_u64)
-                    .unwrap_or_default(),
-                events,
-                process_session: peer.and_then(process_session_of),
-                reply,
-            };
-            if room.send(job).await.is_ok() && heard.await == Ok(true) {
+            let batch = body["batch"].as_u64().unwrap_or_default();
+            let process_session = peer.and_then(process_session_of);
+            if room.hear(link, batch, events, process_session).await {
                 (204, None)
             } else {
                 (410, None)
             }
         }
         "/v1/conversation" => {
+            let status = body.get("status");
+            let plan = status.and_then(|status| {
+                crate::agents::antigravity_status(status, crate::identity::now_ms())
+            });
             let process_session = peer.and_then(process_session_of);
-            let shows = Job::AppShows {
-                conversation: name("conversation"),
-                process_session,
-            };
-            let plan = Job::AppPlan {
-                plan: body.get("status").and_then(|status| {
-                    crate::agents::antigravity_status(status, crate::identity::now_ms())
-                }),
-                process_session,
-            };
-            if room.send(shows).await.is_ok() && room.send(plan).await.is_ok() {
-                (204, None)
-            } else {
-                (404, None)
-            }
+            room.shows(name("conversation"), plan, process_session)
+                .await;
+            (204, None)
         }
         "/v1/ask" => {
             let Some(ask) = name("ask") else {
                 return Some((400, None));
             };
-            let (reply, asked) = oneshot::channel();
-            if room.send(Job::Ask { link, ask, reply }).await.is_err() {
-                return Some((404, None));
-            }
-            match wait(stream, kept, asked).await? {
-                Some(Asked::Decision(decision)) => (200, Some(json!({"decision": decision}))),
-                Some(Asked::Closed) => (200, Some(json!({"closed": true}))),
-                None => (204, None),
+            let decision = room.decision(link, ask).await;
+            match wait(stream, kept, decision).await? {
+                Waited::Given(decision) => (200, Some(json!({"decision": decision}))),
+                Waited::Closed => (200, Some(json!({"closed": true}))),
+                Waited::Later => (204, None),
             }
         }
         "/v1/next" => {
-            let (reply, next) = oneshot::channel();
-            let job = Job::Next {
-                link: link.clone(),
-                reply,
-            };
-            if room.send(job).await.is_err() {
-                return Some((404, None));
-            }
-            match wait(stream, kept, next).await {
-                Some(Some(Some(commands))) => (200, Some(json!({"commands": commands}))),
-                Some(Some(None)) => (410, None),
-                Some(None) => (204, None),
+            let commands = room.next(link.clone()).await;
+            match wait(stream, kept, commands).await {
+                Some(Waited::Given(commands)) => (200, Some(json!({"commands": commands}))),
+                Some(Waited::Closed) => (410, None),
+                Some(Waited::Later) => (204, None),
                 None => {
-                    drop(room.send(Job::Gone { link }).await);
+                    room.gone(link).await;
                     return None;
                 }
             }
@@ -502,18 +474,32 @@ fn started_with(events: &mut [Value], peer: Option<u32>) {
     }
 }
 
+/// What came of a request that the chat holds until it has something to say.
+enum Waited<T> {
+    Given(T),
+    /// The chat has nothing more to say to it.
+    Closed,
+    /// The agent asks again.
+    Later,
+}
+
+/// `None` when the agent does not wait any more.
 async fn wait<T>(
     stream: &mut kodosi_os::ipc::Stream,
     kept: &mut Vec<u8>,
     mut answer: oneshot::Receiver<T>,
-) -> Option<Option<T>> {
+) -> Option<Waited<T>> {
     let hold = tokio::time::sleep(HOLD);
     tokio::pin!(hold);
     loop {
         tokio::select! {
             biased;
-            answer = &mut answer => return Some(answer.ok()),
-            () = &mut hold => return Some(answer.try_recv().ok()),
+            answer = &mut answer => return Some(answer.map_or(Waited::Closed, Waited::Given)),
+            () = &mut hold => {
+                // From here on the chat keeps what it has for the next request.
+                answer.close();
+                return Some(answer.try_recv().map_or(Waited::Later, Waited::Given));
+            }
             read = stream.read_buf(kept) => match read {
                 Ok(more) if more > 0 && kept.len() <= MOST_KEPT => {}
                 _ => return None,

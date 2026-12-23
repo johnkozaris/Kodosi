@@ -1,8 +1,11 @@
+//! Lets npm and pnpm run the install script of the agent that is asked for, and of nothing else.
+
 use std::path::Path;
 
 use tokio::io::AsyncReadExt as _;
 
-use super::{Agent, Facts, InstallRoute, Text, major_of, models};
+use super::{Agent, Facts, Route, major_of};
+use crate::text::Text;
 
 const MAX_WORKSPACE_BYTES: u64 = 64 * 1024;
 
@@ -15,15 +18,15 @@ pub(super) fn blocked(tool: &str, agent: Agent) -> Text {
 }
 
 pub(super) async fn option(
-    route: InstallRoute,
+    route: Route,
     program: &Path,
     package: &str,
     facts: &Facts,
     agent: Agent,
 ) -> Result<Option<String>, Text> {
-    let run = |args| models::run(facts, Some(program), args);
+    let run = |args| facts.run(program, args);
     match route {
-        InstallRoute::Npm => {
+        Route::Npm => {
             let settings = run(&[
                 "config",
                 "get",
@@ -35,7 +38,7 @@ pub(super) async fn option(
             .await;
             npm(settings.as_deref().unwrap_or_default(), package, agent)
         }
-        InstallRoute::Pnpm => {
+        Route::Pnpm => {
             let (version, ignore) = tokio::join!(
                 run(&["--version"]),
                 run(&["config", "get", "ignore-scripts"])

@@ -57,12 +57,7 @@ impl Link {
         instance.spawn(async move {
             connect_terminal(&runtime, &state, session, &subscription).await;
             subscription.retire();
-            let connected = lock(&subscription.connected).take();
-            if let Some(connected) = connected {
-                runtime
-                    .unsubscribe_terminal(session, connected.connection)
-                    .await;
-            }
+            lock(&subscription.connected).take();
             state.remove(session, &subscription);
         })
     }
@@ -206,9 +201,6 @@ async fn connect_terminal(
     };
     if !state.checkpoint(token, &subscriber.checkpoint, subscriber.next_sequence) {
         state.result(token, KODOSI_FFI_TERMINAL_CHECKPOINT_REJECTED);
-        runtime
-            .unsubscribe_terminal(session, subscriber.connection_id)
-            .await;
         return;
     }
     *lock(&token.connected) = Some(Connected {
@@ -216,30 +208,19 @@ async fn connect_terminal(
         connection: subscriber.connection_id,
     });
     state.result(token, KODOSI_FFI_OK);
-    stream_terminal(runtime, state, session, token, subscriber).await;
+    stream_terminal(state, token, subscriber).await;
 }
 
 async fn stream_terminal(
-    runtime: &RuntimeHandle,
     state: &State,
-    session: Uuid,
     token: &SubscriptionState,
     mut subscriber: terminal::Subscription,
 ) {
-    let mut refreshes = terminal::RefreshRetry::default();
     loop {
         tokio::select! {
             biased;
             () = token.cancel.cancelled() => break,
-            () = token.refresh.notified(), if subscriber.can_refresh() => {
-                let fresh = tokio::select! {
-                    biased;
-                    () = token.cancel.cancelled() => break,
-                    result = runtime.terminal_checkpoint(session, subscriber.connection_id) => result,
-                };
-                refreshes.answered(session, &mut subscriber, fresh);
-            }
-            () = refreshes.due() => token.refresh.notify_one(),
+            () = token.refresh.notified() => subscriber.start_over(),
             frame = subscriber.recv() => {
                 let (reason, final_sequence) = match frame {
                     Ok(Some(terminal::Frame::Data(frame))) => {
@@ -253,7 +234,6 @@ async fn stream_terminal(
                     }
                     Ok(Some(terminal::Frame::Control(terminal::ControlFrame::Snapshot { checkpoint, next_sequence }))) => {
                         if state.checkpoint(token, &checkpoint, next_sequence) {
-                            refreshes.worked();
                             continue;
                         }
                         (text::Text::plain("the terminal snapshot could not be restored"), subscriber.next_sequence)

@@ -384,28 +384,18 @@ mod tests {
         let store = Secrets::new(folder.path().to_owned(), "test", true);
         let user = Uuid::now_v7().to_string();
         let keys = DeviceKeys::load_or_create(&store, &user).unwrap();
-        let kept = ProjectKeyPair::generate().unwrap();
-        let public = kept.public().to_vec();
-        assert!(
-            DeviceKeys::set_recovery(&store, &user, "other", Some(("recovery".into(), kept)))
-                .is_err()
-        );
-        let kept =
-            ProjectKeyPair::from_bytes(&ProjectKeyPair::generate().unwrap().to_bytes()).unwrap();
-        let public_kept = kept.public().to_vec();
-        assert_ne!(public, public_kept);
-        DeviceKeys::set_recovery(
-            &store,
-            &user,
-            &keys.device_id,
-            Some(("recovery".into(), kept)),
-        )
-        .unwrap();
+        let of_recovery = ProjectKeyPair::generate().unwrap();
+        let keep = |device: &str| {
+            let copy = ProjectKeyPair::from_bytes(&of_recovery.to_bytes()).unwrap();
+            DeviceKeys::set_recovery(&store, &user, device, Some(("recovery".into(), copy)))
+        };
+        assert!(keep("other").is_err());
+        keep(&keys.device_id).unwrap();
         let loaded = DeviceKeys::load_or_create(&store, &user).unwrap();
         let (device, project) = loaded.recovery().unwrap();
         assert_eq!(
             (device, project.public()),
-            ("recovery", public_kept.as_slice())
+            ("recovery", of_recovery.public())
         );
         assert_eq!(loaded.project_public(), keys.project_public());
         DeviceKeys::set_recovery(&store, &user, &keys.device_id, None).unwrap();

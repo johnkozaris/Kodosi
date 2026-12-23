@@ -1,7 +1,7 @@
 use crate::{Error, Result, agents::Agent, text::Text};
 use kodosi_protocol_derive::Checked;
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
+use serde_json::Value;
 use uuid::Uuid;
 
 pub(crate) mod check;
@@ -10,15 +10,17 @@ mod event;
 mod meetings;
 mod people;
 mod power;
+mod reply;
 #[cfg(test)]
-pub(crate) mod tests;
+mod tests;
 mod validate;
 
 pub use command::{Command, CommandEnvelope};
-pub use event::{ErrorCause, Event, EventBody, control_answer};
+pub use event::{Event, EventBody, control_answer};
 pub use meetings::*;
 pub use people::*;
 pub use power::*;
+pub use reply::{ErrorCause, Reply, SharedScreen};
 pub(crate) use validate::MAX_LISTEN_TIME;
 
 // Membership is a set. Reordering it during a refresh must not invalidate an owner's review.
@@ -114,12 +116,14 @@ pub struct ResizeIdentity {
     pub cell_height_pixels: u32,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, specta::Type)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct SessionEntry {
     pub attention: bool,
     pub unread: bool,
     pub connected_users: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub joined: Option<Joined>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub program: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -138,8 +142,6 @@ pub struct SessionEntry {
     pub repository: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
-    #[serde(skip)]
-    pub title_program: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub program_status: Option<crate::terminal::ProgramStatus>,
     pub working: bool,
@@ -202,6 +204,14 @@ pub struct SessionEntry {
     pub dosi: bool,
 }
 
+/// Who came to look at a session last, while this device looked on.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct Joined {
+    pub user_id: String,
+    pub at: u64,
+}
+
 #[cfg(feature = "host")]
 impl SessionEntry {
     pub(crate) fn started(
@@ -213,56 +223,14 @@ impl SessionEntry {
         look: crate::terminal::TerminalLook,
     ) -> Self {
         Self {
-            attention: false,
-            unread: false,
-            connected_users: vec![],
-            program: None,
-            program_account: None,
-            program_outside: false,
-            program_note: None,
-            program_settings: None,
-            program_live: None,
-            program_pending: None,
-            prompt: false,
-            repository: false,
-            title: None,
-            title_program: None,
-            program_status: None,
-            working: false,
-            waiting: None,
-            activity: None,
-            context: None,
-            canvas: None,
-            face: None,
-            shown_face: crate::terminal::TerminalFace::Terminal,
-            starting_chat: false,
-            helpers: 0,
             look,
             id: id.to_string(),
             incarnation_id: incarnation.to_string(),
-            kind: SessionKind::Local,
             name,
             working_dir: Some(folder.to_string_lossy().into_owned()),
-            repository_dir: None,
             owner_user_id: owner,
-            owner_name: None,
-            host_device_id: None,
-            host_name: None,
             is_owner: true,
-            status: SessionStatus::Running,
-            connection_state: ConnectionState::Local,
-            stalled: false,
-            direct: false,
-            shows_screen: false,
-            hidden: false,
-            message: None,
-            project_id: None,
-            project_name: None,
-            shared_with: vec![],
-            restored_from: None,
-            stopped: false,
-            changes: None,
-            dosi: false,
+            ..Self::default()
         }
     }
 }
@@ -296,23 +264,26 @@ pub enum AppLifecycle {
     Background,
 }
 
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, specta::Type)]
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq, specta::Type)]
 #[serde(rename_all = "lowercase")]
 pub enum SessionKind {
+    #[default]
     Local,
     Remote,
 }
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, specta::Type)]
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq, specta::Type)]
 #[serde(rename_all = "lowercase")]
 pub enum SessionStatus {
+    #[default]
     Running,
     Reconnecting,
     Offline,
     Closing,
 }
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, specta::Type)]
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq, specta::Type)]
 #[serde(rename_all = "lowercase")]
 pub enum ConnectionState {
+    #[default]
     Local,
     Connecting,
     Connected,
@@ -320,7 +291,7 @@ pub enum ConnectionState {
     Blocked,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Talk {
     pub phase: TalkPhase,
@@ -330,9 +301,10 @@ pub struct Talk {
     pub low: bool,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub enum TalkPhase {
+    #[default]
     Listening,
     Thinking,
     Speaking,
@@ -352,35 +324,6 @@ pub enum FileState {
     Sending,
     Sent,
     Failed,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
-#[serde(tag = "operation", content = "result", deny_unknown_fields)]
-pub enum ProviderReply {
-    #[serde(rename = "provider.discoverConversations")]
-    Conversations(crate::provider::ConversationListPage),
-    #[serde(rename = "provider.readConversation")]
-    Conversation(crate::provider::ConversationPage),
-    #[serde(rename = "provider.inspect")]
-    Inspect(crate::provider::ProviderInfo),
-    #[serde(rename = "provider.agents")]
-    Agents(crate::agents::AgentCatalog),
-    #[serde(rename = "provider.agentModels")]
-    AgentModels(crate::agents::AgentModelsReply),
-    #[serde(rename = "provider.usage")]
-    Usage(crate::agents::AgentUsageReply),
-    #[serde(rename = "provider.agentUpdates")]
-    AgentUpdates(crate::agents::AgentUpdatesReply),
-    #[serde(rename = "provider.installAgent")]
-    InstallAgent(crate::agents::AgentTasksReply),
-    #[serde(rename = "provider.updateAgent")]
-    UpdateAgent(crate::agents::AgentTasksReply),
-    #[serde(rename = "provider.agentTasks")]
-    AgentTasks(crate::agents::AgentTasksReply),
-    #[serde(rename = "provider.addAccount")]
-    AddAccount(crate::agents::AgentAccount),
-    #[serde(rename = "provider.choose")]
-    Choice(crate::agents::AgentChoice),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
@@ -535,38 +478,30 @@ pub fn answers(operation: &str) -> bool {
     )
 }
 
-/// The first word of an operation. Its answers start with it too.
-pub fn area(operation: &str) -> &str {
+/// The first word of an operation.
+pub(crate) fn area(operation: &str) -> &str {
     operation.split('.').next().unwrap_or(operation)
 }
 
-/// The answer that says why an operation did not happen.
-pub fn refusal(request: &str, operation: &str, message: &impl Serialize) -> Value {
-    json!({"type":format!("{}.error", area(operation)), "requestId":request, "operation":operation, "message":message})
-}
-
+/// Whether an event of this kind answers a command.
 pub fn is_final(kind: &str) -> bool {
-    matches!(kind.rsplit_once('.'), Some((_, "result" | "error")))
+    kind.starts_with("command.")
 }
 
+/// What an event says to the one who asked, if it answers this request.
 pub fn answer(event: &Value, request: &str) -> Option<std::result::Result<Value, String>> {
-    if event.get("requestId").and_then(Value::as_str) != Some(request) {
+    if event["requestId"] != request {
         return None;
     }
-    match event
-        .get("type")
-        .and_then(Value::as_str)?
-        .rsplit_once('.')?
-        .1
-    {
-        "result" => Some(Ok(event.clone())),
-        "error" => Some(Err(event
-            .get("message")
-            .and_then(|message| serde_json::from_value::<Text>(message.clone()).ok())
-            .map_or_else(
-                || text!("That did not work.").to_string(),
-                |text| text.to_string(),
-            ))),
+    match event["type"].as_str()? {
+        "command.done" | "command.result" => Some(Ok(event.clone())),
+        "command.error" => Some(Err(serde_json::from_value::<Text>(
+            event["message"].clone(),
+        )
+        .map_or_else(
+            |_| text!("That did not work.").to_string(),
+            |text| text.to_string(),
+        ))),
         _ => None,
     }
 }

@@ -16,8 +16,9 @@ async fn reconnect_preserves_unconfirmed_typing_until_new_input_is_acknowledged(
         }))
         .await
         .unwrap();
-    // The transport can be replaced while its interruption is still in the actor mailbox.
-    let loss = changes.recv().await.unwrap();
+    runtime.change(changes.recv().await.unwrap());
+    let notice = runtime.entries()[0].message.clone().unwrap();
+    assert!(notice.to_string().contains("unconfirmed"));
     let consumer = Uuid::now_v7();
     let lifetime = CancellationToken::new();
     let open = open_remote(remote.id);
@@ -30,13 +31,10 @@ async fn reconnect_preserves_unconfirmed_typing_until_new_input_is_acknowledged(
     let (connection, mut requests, updates) =
         crate::network::test_remote_connection(remote.clone());
     connected(&mut runtime, remote.id, Ok(connection));
-    runtime.change(loss);
-    let notice = runtime.entries()[0].message.clone().unwrap();
-    assert!(notice.to_string().contains("unconfirmed"));
     show(&mut runtime, consumer, &lifetime, &[remote.id]);
-    assert!(runtime.answers().contains_key(open.request_id()));
+    assert!(runtime.answers.contains_key(open.request_id()));
     runtime.change(changes.recv().await.unwrap());
-    assert!(!runtime.answers().contains_key(open.request_id()));
+    assert!(!runtime.answers.contains_key(open.request_id()));
     assert!(runtime.reconnect_due().is_none());
     assert_eq!(remote_state(&runtime, remote.id).1, SessionStatus::Running);
     updates.send(first_snapshot()).await.unwrap();
@@ -97,11 +95,11 @@ async fn a_late_explicit_open_cannot_restore_an_old_terminal() {
     let (late, _requests, _updates) = crate::network::test_remote_connection(old);
     runtime.connected(id, attempt, Ok(late));
     assert_eq!(
-        runtime.remotes[&id].incarnation_id,
-        replacement.incarnation_id.to_string()
+        runtime.remotes[&id].listed.incarnation_id,
+        replacement.incarnation_id
     );
     assert!(runtime.remote(id).is_none());
-    assert!(!runtime.answers().contains_key(command.request_id()));
+    assert!(!runtime.answers.contains_key(command.request_id()));
 }
 
 #[tokio::test]
@@ -133,13 +131,13 @@ async fn only_the_owners_devices_offer_the_screen_and_only_of_a_computer_that_ca
     );
     runtime.replace_remotes(terminals);
     runtime.jobs.shutdown().await;
-    assert!(runtime.remotes[&desktop.id].shows_screen);
+    assert!(runtime.entry(desktop.id).unwrap().shows_screen);
     assert!(
-        !runtime.remotes[&server.id].shows_screen,
+        !runtime.entry(server.id).unwrap().shows_screen,
         "a computer that cannot share its screen, such as a server without a desktop"
     );
     assert!(
-        !runtime.remotes[&friends.id].shows_screen,
+        !runtime.entry(friends.id).unwrap().shows_screen,
         "the computer of a friend"
     );
 }

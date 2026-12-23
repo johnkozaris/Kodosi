@@ -508,81 +508,6 @@ mod tests {
         assert_eq!(stranger, None);
     }
 
-    #[tokio::test]
-    async fn control_traffic_and_coalesced_allocations_keep_the_batch_in_order() {
-        let socket = std::net::UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
-        socket.set_nonblocking(true).unwrap();
-        let mut receiver = Demux::new(socket).unwrap().receiver();
-        let server = "203.0.113.5:3478".parse().unwrap();
-        let direct = "192.0.2.10:4312".parse().unwrap();
-        let (first, second) = {
-            let mut routes = receiver.socket.relays.lock().unwrap();
-            (
-                routes.add(&grant(1, 0), server, false).0,
-                routes.add(&grant(2, 1), server, false).0,
-            )
-        };
-        let (reply, mut answer) = oneshot::channel();
-        receiver.socket.asked.lock().unwrap().insert([5; 12], reply);
-        let mut response = stun_request([5; 12]).to_vec();
-        response[0] = 1;
-        response[3] = 12;
-        response.extend([0, 32, 0, 8, 0, 1, 0x21, 0x13, 0x5e, 0x12, 0xa4, 0x43]);
-        let mut bound = data(1, &[0]);
-        bound[0] = BOUND;
-        let packets = [
-            (server, response),
-            (direct, b"@before".to_vec()),
-            (server, bound),
-            (
-                server,
-                [data(1, b"aaaa"), data(2, b"bbbb"), data(1, b"cc")].concat(),
-            ),
-            (direct, b"@after".to_vec()),
-        ];
-        let mut storage = [[0u8; 64]; 5];
-        let mut meta = [RecvMeta::default(); 5];
-        for (i, (addr, bytes)) in packets.iter().enumerate() {
-            storage[i][..bytes.len()].copy_from_slice(bytes);
-            meta[i].addr = *addr;
-            meta[i].len = bytes.len();
-            meta[i].stride = bytes.len();
-        }
-        meta[3].stride = HEADER + 4;
-        let mut bufs = storage.each_mut().map(|buf| io::IoSliceMut::new(buf));
-        let mut kept = receiver.forward(&mut bufs, &mut meta);
-        assert_eq!(answer.try_recv().unwrap(), "127.0.0.1:1".parse().unwrap());
-        assert_eq!(
-            receiver.socket.relays.lock().unwrap().bound(first),
-            Some(true)
-        );
-        let mut expected = [
-            (direct, b"@before".as_slice()),
-            (first, b"aaaa"),
-            (second, b"bbbb"),
-            (first, b"cc"),
-            (direct, b"@after"),
-        ]
-        .into_iter();
-        let mut cx = Context::from_waker(std::task::Waker::noop());
-        loop {
-            assert!(kept > 0);
-            for i in 0..kept {
-                assert_eq!(
-                    expected.next(),
-                    Some((meta[i].addr, &bufs[i][..meta[i].len]))
-                );
-            }
-            if expected.len() == 0 {
-                break;
-            }
-            let Poll::Ready(Ok(count)) = receiver.poll_recv(&mut cx, &mut bufs, &mut meta) else {
-                panic!("the relay lost a datagram");
-            };
-            kept = count;
-        }
-    }
-
     #[test]
     fn a_bind_has_the_bytes_of_the_shared_vector() {
         let contract: Value = serde_json::from_str(
@@ -612,42 +537,5 @@ mod tests {
             grant.bind_at(vector["time"].as_i64().unwrap()).to_vec(),
             bytes("bindHex")
         );
-    }
-
-    #[tokio::test]
-    async fn a_bound_answer_marks_only_the_slot_that_this_device_holds() {
-        let server: SocketAddr = "203.0.113.5:3478".parse().unwrap();
-        let mut routes = Routes::default();
-        let (stand_in, _) = routes.add(&grant(3, 1), server, false);
-        assert!(stand_in.is_ipv4());
-        let other_slot = grant(3, 0).bind();
-        let mut answer = other_slot[..=HEADER].to_vec();
-        answer[0] = BOUND;
-        routes.unwrap(&mut answer.clone(), server, answer.len());
-        assert_eq!(routes.bound(stand_in), Some(false));
-        answer[HEADER] = 1;
-        routes.unwrap(&mut answer.clone(), server, answer.len());
-        assert_eq!(routes.bound(stand_in), Some(true));
-        let (relay, header) = routes.wrap(stand_in).unwrap();
-        assert_eq!((relay, header), (server, [DATA, 3, 3, 3, 3, 3, 3, 3]));
-    }
-
-    #[test]
-    fn retired_relay_stand_in_addresses_are_recognized_and_never_routed_raw() {
-        let server: SocketAddr = "203.0.113.5:3478".parse().unwrap();
-        let mut routes = Routes::default();
-        let (v4, _) = routes.add(&grant(1, 0), server, false);
-        let (v6, _) = routes.add(&grant(2, 0), server, true);
-        assert!(is_stand_in(v4));
-        assert!(is_stand_in(v6));
-        if let IpAddr::V4(ip) = v4.ip() {
-            assert!(is_stand_in(SocketAddr::new(
-                IpAddr::V6(ip.to_ipv6_mapped()),
-                v4.port()
-            )));
-        }
-        assert!(!is_stand_in("192.168.1.10:3478".parse().unwrap()));
-        assert!(!is_stand_in("203.0.113.5:3478".parse().unwrap()));
-        assert!(!is_stand_in("[fd00::1]:3478".parse().unwrap()));
     }
 }

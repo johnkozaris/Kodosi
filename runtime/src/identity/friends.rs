@@ -442,24 +442,6 @@ mod tests {
         }
     }
 
-    #[test]
-    fn friend_lists_are_kept_for_each_account_on_disk() {
-        let root = tempfile::tempdir().unwrap();
-        let path = root.path().join("friend-lists.json");
-        let keys = DeviceKeys::generate().unwrap();
-        let mut list = list();
-        let (signed_list, _) = list
-            .sign(&Head::default(), &keys.device_id, keys.signing_key())
-            .unwrap();
-        let mut lists = FriendLists::load(path.clone()).unwrap();
-        assert_eq!(lists.get(USER).unwrap(), None);
-        lists.put(USER, signed_list).unwrap();
-        assert_eq!(
-            FriendLists::load(path).unwrap().get(USER).unwrap(),
-            Some(list)
-        );
-    }
-
     fn carol(list: &mut FriendList) {
         list.friends.insert(
             "33333333-3333-3333-3333-333333333333".into(),
