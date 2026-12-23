@@ -391,7 +391,7 @@ impl Chat {
         let Some(changed) = live::take(&mut remote.unfinished, live) else {
             return false;
         };
-        self.out.items.extend(changed.cloned());
+        self.out.items.extend(changed);
         true
     }
 

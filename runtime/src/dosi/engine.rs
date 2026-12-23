@@ -17,7 +17,6 @@ use super::{
     attachments,
     chat::{Account, Chat, Heard},
     conversation::{self, Conversation},
-    live,
 };
 use crate::{
     Error, Result,
@@ -34,6 +33,7 @@ pub(super) mod process;
 mod provider;
 mod saved;
 mod saves;
+mod told;
 mod turn;
 mod workspace;
 mod writing;
@@ -44,6 +44,7 @@ use provider::{Key, Process};
 pub(super) use saved::TurnTime;
 use saved::{ProviderConversation, Saved};
 pub(crate) use saves::{WorkspaceEdit, WorkspaceResult, WorkspaceWrite};
+use told::Told;
 use turn::{Check, Turn, effective_effort};
 pub(super) use writing::Writing;
 
@@ -132,7 +133,7 @@ pub(crate) struct Engine {
     token: String,
     files: PerFile<workspace::File>,
     skills_text: Option<String>,
-    told: live::Book,
+    told: Told,
     jobs: Jobs<Self>,
     pub(crate) typing: Vec<Typing>,
     pub(crate) transcript: Option<String>,
@@ -155,7 +156,7 @@ impl Engine {
             token: Uuid::now_v7().to_string(),
             files: PerFile::default(),
             skills_text: None,
-            told: live::Book::default(),
+            told: Told::default(),
             jobs: Jobs::default(),
             typing: Vec::new(),
             transcript: None,
@@ -340,14 +341,14 @@ impl Engine {
 
     pub(crate) fn live_version(&self) -> u64 {
         self.unfinished()
-            .map_or(0, |(turn, items)| live::version(turn, &items))
+            .map_or(0, |(turn, items)| told::version(turn, &items))
     }
 
     pub(crate) fn live_since(&mut self, after: Option<u64>) -> (u64, Option<DosiLive>) {
         let Some((turn, items)) = self.unfinished() else {
             return (0, None);
         };
-        let version = live::version(turn, &items);
+        let version = told::version(turn, &items);
         if after == Some(version) {
             return (version, None);
         }
