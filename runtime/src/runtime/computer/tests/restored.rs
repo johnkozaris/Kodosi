@@ -174,28 +174,29 @@ async fn a_restored_terminal_rejoins_its_project_for_its_account_and_leaves_a_re
 fn a_restored_agent_continues_its_conversation_or_lists_them() {
     use crate::agents::Agent;
     let id = "0198f0c4-5e6f-7a8b-9c0d-1e2f3a4b5c6d";
-    let line = |agent, command, conversation| restore::resume_line(agent, command, conversation);
+    let line =
+        |agent, command, conversation| crate::agents::resume_line(agent, command, conversation);
     let zsh = crate::agents::Notes {
         shell: "/bin/zsh".into(),
         ..crate::agents::Notes::default()
     };
     let zsh = &zsh;
     assert_eq!(
-        restore::usual_line("copilot", zsh).unwrap(),
+        crate::agents::usual_line("copilot", zsh).unwrap(),
         "copilot --resume"
     );
     assert_eq!(
-        restore::usual_line("claude", zsh).unwrap(),
+        crate::agents::usual_line("claude", zsh).unwrap(),
         "claude --resume"
     );
-    assert_eq!(restore::usual_line("vim", zsh), None);
+    assert_eq!(crate::agents::usual_line("vim", zsh), None);
     let home = Path::new("/home/ana");
     let restart = |agent, account: &str, arguments: &[&str]| {
         let arguments = arguments
             .iter()
             .map(|argument| (*argument).to_owned())
             .collect::<Vec<_>>();
-        restore::restart_command(
+        crate::agents::restart_command(
             agent,
             home,
             &home.join(account),
@@ -240,7 +241,7 @@ fn a_codex_that_comes_back_through_its_server_keeps_the_permissions_of_its_conve
         codex_servers: Some("unix:///tmp/kodosi-501-a/codex-".to_owned()),
         ..crate::agents::Notes::default()
     };
-    let command = restore::restart_command(
+    let command = crate::agents::restart_command(
         Agent::Codex,
         home,
         &home.join(".codex"),
@@ -261,7 +262,7 @@ fn a_codex_that_comes_back_through_its_server_keeps_the_permissions_of_its_conve
         &served,
     );
     assert_eq!(
-        restore::resume_line(Agent::Codex, &command, Some(id)).unwrap(),
+        crate::agents::resume_line(Agent::Codex, &command, Some(id)).unwrap(),
         format!("codex -m gpt-5.6-sol --remote \"$KODOSI_CODEX_SERVER\" resume {id}")
     );
 }

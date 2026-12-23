@@ -51,7 +51,7 @@ async fn session_program(
     let executable = crate::agents::executable(&shell(config), resume.provider.executable())
         .await
         .ok_or_else(|| Error::Refused(text!("The provider CLI is not installed.")))?;
-    let resume_words = super::restore::resume_words(
+    let resume_words = crate::agents::resume_words(
         resume.provider.agent(),
         Some(&resume.native_conversation_id),
     )

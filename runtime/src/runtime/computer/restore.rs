@@ -17,13 +17,17 @@ use super::{
     restart,
     saver::{SaveState, Saver, read_json},
 };
-use crate::{Command, agents::Agent, text::Text, worktree::Worktree};
+use crate::{
+    Command,
+    agents::{Agent, AgentLine, usual_line},
+    text::Text,
+    worktree::Worktree,
+};
 
-mod lines;
+mod conversation;
 
-pub(super) use lines::{AgentLine, Conversation, agent_line, resume_words, usual_line};
-#[cfg(test)]
-pub(super) use lines::{restart_command, resume_line};
+pub(super) use conversation::Conversation;
+use conversation::agent_line;
 
 const FILE: &str = "terminals.json";
 const UPDATING: &str = "updating.json";
@@ -601,7 +605,7 @@ mod tests {
         restored.updated_at = Some(0);
         assert_eq!(restored.unfinished(&session), Some(Unfinished::Offer));
         let attached = Saved {
-            line: Some(lines::attach_line(
+            line: Some(crate::agents::attach_line(
                 "env 'CLAUDE_CONFIG_DIR=/accounts/work tree' claude",
                 "90e54ff0-6148-45ac-8631-db0debe78ccd",
             )),

@@ -12,6 +12,7 @@ mod mount;
 mod plugins;
 mod quiet;
 mod quote;
+mod resume;
 mod runner;
 mod running;
 pub(crate) mod server;
@@ -29,6 +30,10 @@ pub(crate) use known::{
 pub use launch::Launcher;
 pub(crate) use mount::{mount_antigravity_plugin, unmount_antigravity_plugin};
 pub(crate) use quiet::QuietHold;
+pub(crate) use resume::{
+    AgentLine, account_variable, attach_line, restart_command, resume_line, resume_words,
+    resumed_app_line, resumed_server_line, usual_line,
+};
 pub(crate) use runner::{Runner, runner};
 pub(crate) use running::{NO_RUNNING_AGENT, asks};
 pub(crate) use shell::{executable, path_with_installed_agents};
