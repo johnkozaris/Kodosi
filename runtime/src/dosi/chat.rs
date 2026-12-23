@@ -1,6 +1,5 @@
-//! The conversation with Dosi as every device of the person has it. Inputs change it, `tick` does
-//! what time brings, and `take` says what to tell the apps and what to write to the log or read
-//! of it now.
+//! The conversation with Dosi as every device of the person has it. Inputs change it, and `take`
+//! says what to tell the apps, what to write to the log and whether to read it now.
 
 use std::{collections::BTreeSet, path::Path, time::Duration};
 
@@ -211,7 +210,7 @@ impl Chat {
         };
     }
 
-    /// Does what time brings.
+    /// A turn elsewhere that nobody heard of for long is over.
     fn forget_silent_turn(&mut self) {
         if self
             .remote

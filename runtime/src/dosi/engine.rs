@@ -65,7 +65,7 @@ pub(crate) struct Typing {
 pub(crate) type Answer<T> = futures_util::future::BoxFuture<'static, T>;
 
 pub(crate) trait Runners: Send + Sync {
-    fn installed(&self) -> Answer<Option<Vec<DosiAgent>>>;
+    fn installed(&self) -> Answer<Vec<DosiAgent>>;
     fn runner(
         &self,
         agent: Agent,
@@ -80,12 +80,9 @@ pub(crate) struct Installed {
 }
 
 impl Runners for Installed {
-    fn installed(&self) -> Answer<Option<Vec<DosiAgent>>> {
+    fn installed(&self) -> Answer<Vec<DosiAgent>> {
         let launcher = Arc::clone(&self.launcher);
-        Box::pin(async move {
-            let catalog = launcher.catalog().await;
-            Some(installed(&catalog))
-        })
+        Box::pin(async move { installed(&launcher.catalog().await) })
     }
 
     fn runner(
@@ -272,11 +269,7 @@ impl Engine {
 
     fn look_for_agents(&mut self) {
         let installed = self.runners.installed();
-        self.jobs.start(installed, |engine: &mut Self, agents| {
-            if let Some(agents) = agents {
-                engine.know_agents(agents);
-            }
-        });
+        self.jobs.start(installed, Self::know_agents);
     }
 
     fn agent(&self) -> Option<Agent> {

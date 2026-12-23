@@ -19,104 +19,56 @@ pub(crate) enum Shown {
 }
 
 pub(super) fn of(folder: &Path, name: &str, input: &Value) -> Shown {
-    let field = |key: &str| input.get(key).and_then(Value::as_str).map(str::to_owned);
-    let receipt = |action, kind, value: Option<String>, text: Option<String>| {
-        Shown::Receipt(Receipt {
-            action,
-            target: value.map(|value| target(kind, &value)),
-            text: text.map(|text| short(&text)),
-        })
-    };
-    match name {
-        "Bash" | "shell" | "bash" | "powershell" => field("command").map_or_else(
-            || receipt(DosiAction::Run, DosiTargetKind::Command, None, None),
-            |command| command_receipt(folder, &command, field("description")),
-        ),
-        "Read" | "view" => receipt(
-            DosiAction::Read,
-            DosiTargetKind::File,
-            field("file_path").or_else(|| field("path")),
-            None,
-        ),
-        "Write" | "create" => receipt(
-            DosiAction::Write,
-            DosiTargetKind::File,
-            field("file_path").or_else(|| field("path")),
-            None,
-        ),
-        "Edit" | "MultiEdit" => receipt(
-            DosiAction::Edit,
-            DosiTargetKind::File,
-            field("file_path"),
-            None,
-        ),
-        "NotebookEdit" => receipt(
-            DosiAction::Edit,
-            DosiTargetKind::File,
-            field("notebook_path"),
-            None,
-        ),
-        "edit" => receipt(
-            DosiAction::Edit,
-            DosiTargetKind::File,
-            input
-                .get("changes")
-                .and_then(Value::as_array)
-                .and_then(|changes| changes.first())
-                .and_then(|change| change.get("path"))
-                .and_then(Value::as_str)
-                .map(str::to_owned)
-                .or_else(|| field("path")),
-            None,
-        ),
+    use DosiAction as Action;
+    use DosiTargetKind as Kind;
+    let field = |key: &str| input[key].as_str().map(str::to_owned);
+    let path = || field("file_path").or_else(|| field("path"));
+    let mut text = None;
+    let (action, kind, value) = match name {
+        "Bash" | "shell" | "bash" | "powershell" => match field("command") {
+            Some(command) => return command_receipt(folder, &command, field("description")),
+            None => (Action::Run, Kind::Command, None),
+        },
+        "Read" | "view" => (Action::Read, Kind::File, path()),
+        "Write" | "create" => (Action::Write, Kind::File, path()),
+        "Edit" | "MultiEdit" => (Action::Edit, Kind::File, field("file_path")),
+        "NotebookEdit" => (Action::Edit, Kind::File, field("notebook_path")),
+        "edit" => {
+            let changed = input["changes"][0]["path"].as_str().map(str::to_owned);
+            (Action::Edit, Kind::File, changed.or_else(path))
+        }
         "apply_patch" => {
             let patch = input.as_str().unwrap_or_default();
             let action = if patch.contains("*** Add File:") {
-                DosiAction::Write
+                Action::Write
             } else {
-                DosiAction::Edit
+                Action::Edit
             };
-            let path = patch
-                .lines()
-                .find_map(|line| {
-                    line.strip_prefix("*** Update File: ")
-                        .or_else(|| line.strip_prefix("*** Add File: "))
-                        .or_else(|| line.strip_prefix("*** Delete File: "))
-                })
-                .map(str::trim)
-                .filter(|path| !path.is_empty())
-                .map(str::to_owned);
-            receipt(action, DosiTargetKind::File, path, None)
+            let headers = ["*** Update File: ", "*** Add File: ", "*** Delete File: "];
+            let file = |line: &str| {
+                let mut headers = headers.iter();
+                headers.find_map(|header| line.strip_prefix(header).map(str::to_owned))
+            };
+            let path = patch.lines().find_map(file);
+            let path = path.map(|path| path.trim().to_owned());
+            (action, Kind::File, path.filter(|path| !path.is_empty()))
         }
-        "Glob" | "Grep" | "glob" | "grep" | "rg" => receipt(
-            DosiAction::Look,
-            DosiTargetKind::Query,
-            field("pattern"),
-            None,
-        ),
-        "WebSearch" | "web_search" => receipt(
-            DosiAction::Search,
-            DosiTargetKind::Query,
-            field("query"),
-            None,
-        ),
-        "WebFetch" | "web_fetch" => {
-            receipt(DosiAction::Fetch, DosiTargetKind::Url, field("url"), None)
+        "Glob" | "Grep" | "glob" | "grep" | "rg" => (Action::Look, Kind::Query, field("pattern")),
+        "WebSearch" | "web_search" => (Action::Search, Kind::Query, field("query")),
+        "WebFetch" | "web_fetch" => (Action::Fetch, Kind::Url, field("url")),
+        "Task" | "Agent" | "task" => {
+            text = field("description");
+            let agent = field("subagent_type").or_else(|| field("agent_type"));
+            (Action::Delegate, Kind::Agent, agent)
         }
-        "Task" | "Agent" | "task" => receipt(
-            DosiAction::Delegate,
-            DosiTargetKind::Agent,
-            field("subagent_type").or_else(|| field("agent_type")),
-            field("description"),
-        ),
-        "TodoWrite" | "plan" => receipt(DosiAction::Plan, DosiTargetKind::Tool, None, None),
-        other => receipt(
-            DosiAction::Other,
-            DosiTargetKind::Tool,
-            Some(tool_name(other)),
-            None,
-        ),
-    }
+        "TodoWrite" | "plan" => (Action::Plan, Kind::Tool, None),
+        other => (Action::Other, Kind::Tool, Some(tool_name(other))),
+    };
+    Shown::Receipt(Receipt {
+        action,
+        target: value.map(|value| target(kind, &value)),
+        text: text.map(|text| short(&text)),
+    })
 }
 
 fn tool_name(name: &str) -> String {
