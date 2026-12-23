@@ -10,6 +10,7 @@ enum HeldKey {
     fileprivate var endsLine: Bool {
         switch self {
         case .press(.keyboardReturnOrEnter, _), .press(.keyboardEscape, _): true
+        case let .press(.keyboardC, modifiers): modifiers.contains(.control)
         default: false
         }
     }

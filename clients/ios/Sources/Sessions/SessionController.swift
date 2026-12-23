@@ -191,16 +191,17 @@ final class SessionController {
         presses += 1
     }
 
-    /// Types what waited for the session.
+    /// Types what waited for the session. Words that were typed blindly never answer a question.
     func takeHeldKeys() {
-        type(typeAhead.arrive(at: sessionId))
+        let takes = session?.shownFace != .chat || store.chats.chat(sessionId).canWriteMessage
+        type(typeAhead.arrive(at: sessionId, takes: takes))
     }
 
     func type(_ keys: [HeldKey]) {
         guard let session, !keys.isEmpty else { return }
         if session.shownFace == .chat {
             let chat = store.chats.chat(sessionId)
-            for key in keys where chat.canWriteMessage {
+            for key in keys where chat.canCompose {
                 switch key {
                 case let .text(text): chat.draft += text
                 case .press(.keyboardDeleteOrBackspace, _): _ = chat.draft.popLast()
