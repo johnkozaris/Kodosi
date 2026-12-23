@@ -1,9 +1,8 @@
 import Kodosi 1.0
 import QtQuick
-import QtQuick.Controls.Basic
 import Kodosi.Models 1.0 as Models
 
-KDialog {
+Question {
     property string sessionId: ""
     property string sessionName: ""
 
@@ -22,17 +21,11 @@ KDialog {
     }
 
     destructive: true
-    standardButtons: Dialog.Ok | Dialog.Cancel
     title: qsTr("Close %1?").arg(sessionName)
-    onOpened: standardButton(Dialog.Ok).text = qsTr("Close")
+    message: qsTr("Its programs stop.")
+    action: qsTr("Close")
     onAccepted: Models.SessionActions.close(sessionId)
 
-    PlainLabel {
-        width: 340
-        text: qsTr("Its programs stop.")
-        color: KodosiTheme.inkMuted
-        wraps: true
-    }
     OfflineSessionDialog {
         id: offline
     }

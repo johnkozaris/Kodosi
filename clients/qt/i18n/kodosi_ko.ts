@@ -1441,6 +1441,50 @@
         <translation>규칙</translation>
     </message>
     <message>
+        <source>writing</source>
+        <translation>작성 중</translation>
+    </message>
+    <message>
+        <source>retrying</source>
+        <translation>다시 시도 중</translation>
+    </message>
+    <message>
+        <source>compacting</source>
+        <translation>대화 압축 중</translation>
+    </message>
+    <message>
+        <source>thinking</source>
+        <translation>생각 중</translation>
+    </message>
+    <message>
+        <source>Approve</source>
+        <translation>승인</translation>
+    </message>
+    <message>
+        <source>Approve, and ask before each change</source>
+        <translation>승인하고 변경마다 묻기</translation>
+    </message>
+    <message>
+        <source>Approve, and allow its edits</source>
+        <translation>승인하고 변경 허용</translation>
+    </message>
+    <message>
+        <source>Approve, and use the safety check</source>
+        <translation>승인하고 안전 검사 사용</translation>
+    </message>
+    <message>
+        <source>Approve, and ask nothing</source>
+        <translation>승인하고 묻지 않기</translation>
+    </message>
+    <message>
+        <source>Approve, and let helpers work alone</source>
+        <translation>승인하고 서브에이전트에 맡기기</translation>
+    </message>
+    <message>
+        <source>Leave plan mode</source>
+        <translation>계획 모드 나가기</translation>
+    </message>
+    <message>
         <source>Thought</source>
         <translation>생각</translation>
     </message>
@@ -1472,6 +1516,10 @@
         <translation>%1 %2</translation>
     </message>
     <message>
+        <source>%1 of %2 tokens</source>
+        <translation>%2 토큰 중 %1</translation>
+    </message>
+    <message>
         <source>$</source>
         <comment>the sign of US dollars</comment>
         <translation>US$</translation>
@@ -1481,6 +1529,14 @@
         <translation>
             <numerusform>결정 %n건</numerusform>
         </translation>
+    </message>
+    <message>
+        <source>waiting</source>
+        <translation>대기 중</translation>
+    </message>
+    <message>
+        <source>worked for %1</source>
+        <translation>%1 동안 작업함</translation>
     </message>
 </context>
 <context>
@@ -1657,29 +1713,6 @@
     <message>
         <source>d MMMM</source>
         <translation>M월 d일</translation>
-    </message>
-</context>
-<context>
-    <name>DeepLinkRouter</name>
-    <message>
-        <source>The link is too long to open safely.</source>
-        <translation>링크가 너무 길어서 안전하게 열 수 없어요.</translation>
-    </message>
-    <message>
-        <source>The link contains unsafe text.</source>
-        <translation>링크에 안전하지 않은 텍스트가 있어요.</translation>
-    </message>
-    <message>
-        <source>The link contains unsupported parameters.</source>
-        <translation>링크에 지원하지 않는 매개변수가 있어요.</translation>
-    </message>
-    <message>
-        <source>This Kodosi link is invalid or unsupported.</source>
-        <translation>이 Kodosi 링크는 올바르지 않거나 지원되지 않아요.</translation>
-    </message>
-    <message>
-        <source>Kodosi could not open this link.</source>
-        <translation>Kodosi가 이 링크를 열지 못했어요.</translation>
     </message>
 </context>
 <context>
@@ -2778,10 +2811,6 @@
     <message>
         <source>Machines</source>
         <translation>컴퓨터</translation>
-    </message>
-    <message>
-        <source>Close</source>
-        <translation>닫기</translation>
     </message>
     <message>
         <source>Waking…</source>
@@ -5134,10 +5163,6 @@
         <translation>%1: %2% 사용</translation>
     </message>
     <message>
-        <source>Could not open the folder.</source>
-        <translation>폴더를 열 수 없습니다.</translation>
-    </message>
-    <message>
         <source>Default</source>
         <translation>기본값</translation>
     </message>
@@ -5185,14 +5210,6 @@
         <source>%1, resets in %2</source>
         <translation>%1, %2 후 초기화</translation>
     </message>
-    <message>
-        <source>Kodosi could not ask for a new account.</source>
-        <translation>Kodosi가 새 계정을 요청하지 못했어요.</translation>
-    </message>
-    <message>
-        <source>Kodosi could not reach this computer.</source>
-        <translation>Kodosi가 이 컴퓨터에 연결하지 못했습니다.</translation>
-    </message>
 </context>
 <context>
     <name>kodosi::AgentPictures</name>
@@ -5206,30 +5223,54 @@
     </message>
 </context>
 <context>
-    <name>kodosi::AppearanceModel</name>
+    <name>kodosi::Agents</name>
     <message>
-        <source>Appearance was not saved because the selected preference is invalid.</source>
-        <translation>선택한 설정이 올바르지 않아서 모양을 저장하지 않았어요.</translation>
+        <source>Shell</source>
+        <translation>셸</translation>
     </message>
     <message>
-        <source>Motion settings could not be written. The previous choice remains active.</source>
-        <translation>동작 설정을 저장하지 못했어요. 이전 선택이 그대로 적용돼요.</translation>
+        <source>None</source>
+        <translation>없음</translation>
     </message>
     <message>
-        <source>Text size settings could not be written. The previous choice remains active.</source>
-        <translation>텍스트 크기 설정을 저장하지 못했어요. 이전 선택이 그대로 적용돼요.</translation>
+        <source>Minimal</source>
+        <translation>최소</translation>
     </message>
     <message>
-        <source>App font settings could not be written. The previous choice remains active.</source>
-        <translation>앱 글꼴 설정을 저장하지 못했어요. 이전 선택이 그대로 적용돼요.</translation>
+        <source>Low</source>
+        <translation>낮음</translation>
     </message>
     <message>
-        <source>Title settings could not be written. The previous choice remains active.</source>
-        <translation>제목 설정을 저장하지 못했어요. 이전 선택이 그대로 적용돼요.</translation>
+        <source>Medium</source>
+        <translation>보통</translation>
     </message>
     <message>
-        <source>Appearance settings could not be written. The previous preference remains active.</source>
-        <translation>모양 설정을 저장하지 못했어요. 이전 설정이 그대로 적용돼요.</translation>
+        <source>High</source>
+        <translation>높음</translation>
+    </message>
+    <message>
+        <source>Extra high</source>
+        <translation>매우 높음</translation>
+    </message>
+    <message>
+        <source>Max</source>
+        <translation>최대</translation>
+    </message>
+    <message>
+        <source>Works in the chat, in a separate conversation.</source>
+        <translation>채팅에서 별도의 대화로 작업해요.</translation>
+    </message>
+    <message>
+        <source>Its own app runs in the terminal.</source>
+        <translation>자체 앱이 터미널에서 실행됩니다.</translation>
+    </message>
+    <message>
+        <source>You can switch to the terminal at any time.</source>
+        <translation>언제든 터미널로 바꿀 수 있어요.</translation>
+    </message>
+    <message>
+        <source>You can switch to the chat at any time.</source>
+        <translation>언제든 채팅으로 바꿀 수 있어요.</translation>
     </message>
 </context>
 <context>
@@ -5256,10 +5297,6 @@
             <numerusform>이전 버전의 Kodosi가 백그라운드에서 세션 %n개를 실행 중이에요. 업데이트를 쓰려면 다시 시작하세요. 해당 세션은 종료돼요.</numerusform>
         </translation>
     </message>
-    <message>
-        <source>Kodosi could not start.</source>
-        <translation>Kodosi를 시작하지 못했어요.</translation>
-    </message>
 </context>
 <context>
     <name>kodosi::BrowserSettingsModel</name>
@@ -5279,7 +5316,7 @@
     </message>
 </context>
 <context>
-    <name>kodosi::CanvasModel</name>
+    <name>kodosi::CanvasFiles</name>
     <message>
         <source>This item kept changing while Kodosi read it.</source>
         <translation>Kodosi가 읽는 동안 이 항목이 계속 바뀌었어요.</translation>
@@ -5290,22 +5327,33 @@
     </message>
 </context>
 <context>
+    <name>kodosi::CommandSink</name>
+    <message>
+        <source>Command</source>
+        <translation>명령어</translation>
+    </message>
+    <message>
+        <source>Kodosi is not ready.</source>
+        <translation>Kodosi가 아직 준비되지 않았어요.</translation>
+    </message>
+    <message>
+        <source>The command is too large.</source>
+        <translation>명령이 너무 커요.</translation>
+    </message>
+    <message>
+        <source>Wait for the current operations to finish.</source>
+        <translation>진행 중인 작업이 끝날 때까지 기다려 주세요.</translation>
+    </message>
+    <message>
+        <source>%1 failed (%2).</source>
+        <translation>%1 실패(%2).</translation>
+    </message>
+</context>
+<context>
     <name>kodosi::ConversationHistoryModel</name>
-    <message>
-        <source>Choose a conversation from this folder.</source>
-        <translation>이 폴더의 대화를 고르세요.</translation>
-    </message>
-    <message>
-        <source>The provider returned an unexpected response.</source>
-        <translation>제공자가 예상치 못한 응답을 보냈어요.</translation>
-    </message>
     <message>
         <source>The conversation list reached its display limit.</source>
         <translation>대화 목록이 표시 한도에 도달했어요.</translation>
-    </message>
-    <message>
-        <source>A conversation did not match this folder.</source>
-        <translation>이 대화는 이 폴더의 대화가 아니에요.</translation>
     </message>
 </context>
 <context>
@@ -5365,58 +5413,6 @@
 </context>
 <context>
     <name>kodosi::DesktopSettings</name>
-    <message>
-        <source>Shell</source>
-        <translation>셸</translation>
-    </message>
-    <message>
-        <source>None</source>
-        <translation>없음</translation>
-    </message>
-    <message>
-        <source>Minimal</source>
-        <translation>최소</translation>
-    </message>
-    <message>
-        <source>Low</source>
-        <translation>낮음</translation>
-    </message>
-    <message>
-        <source>Medium</source>
-        <translation>보통</translation>
-    </message>
-    <message>
-        <source>High</source>
-        <translation>높음</translation>
-    </message>
-    <message>
-        <source>Extra high</source>
-        <translation>매우 높음</translation>
-    </message>
-    <message>
-        <source>Max</source>
-        <translation>최대</translation>
-    </message>
-    <message>
-        <source>Works in the chat, in a separate conversation.</source>
-        <translation>채팅에서 별도의 대화로 작업해요.</translation>
-    </message>
-    <message>
-        <source>Its own app runs in the terminal.</source>
-        <translation>자체 앱이 터미널에서 실행됩니다.</translation>
-    </message>
-    <message>
-        <source>You can switch to the terminal at any time.</source>
-        <translation>언제든 터미널로 바꿀 수 있어요.</translation>
-    </message>
-    <message>
-        <source>You can switch to the chat at any time.</source>
-        <translation>언제든 채팅으로 바꿀 수 있어요.</translation>
-    </message>
-    <message>
-        <source>Choose valid terminal settings.</source>
-        <translation>올바른 터미널 설정을 고르세요.</translation>
-    </message>
     <message>
         <source>Kodosi could not save its settings.</source>
         <translation>Kodosi가 설정을 저장하지 못했어요.</translation>
@@ -5541,17 +5537,6 @@
         <source>Use a name of 1 to 128 UTF-8 bytes.</source>
         <translation>이름은 1~128바이트(UTF-8)로 정하세요.</translation>
     </message>
-    <message>
-        <source>Kodosi could not ask for the repositories.</source>
-        <translation>Kodosi가 저장소 목록을 가져오지 못했어요.</translation>
-    </message>
-</context>
-<context>
-    <name>kodosi::ProviderFilesModel</name>
-    <message>
-        <source>The provider returned an unexpected response.</source>
-        <translation>제공자가 예상치 못한 응답을 보냈어요.</translation>
-    </message>
 </context>
 <context>
     <name>kodosi::RuntimeBridge</name>
@@ -5562,14 +5547,6 @@
     <message>
         <source>Kodosi is still starting.</source>
         <translation>Kodosi가 아직 시작 중이에요.</translation>
-    </message>
-    <message>
-        <source>The command is too large.</source>
-        <translation>명령이 너무 커요.</translation>
-    </message>
-    <message>
-        <source>Command</source>
-        <translation>명령어</translation>
     </message>
     <message>
         <source>Terminal connection</source>
@@ -5584,28 +5561,12 @@
         <translation>터미널 연결 해제</translation>
     </message>
     <message>
-        <source>The session subscription is invalid.</source>
-        <translation>세션 구독이 올바르지 않아요.</translation>
-    </message>
-    <message>
-        <source>The terminal input target is invalid.</source>
-        <translation>터미널 입력 대상이 올바르지 않아요.</translation>
-    </message>
-    <message>
         <source>Terminal input</source>
         <translation>터미널 입력</translation>
     </message>
     <message>
-        <source>Kodosi is not ready.</source>
-        <translation>Kodosi가 아직 준비되지 않았어요.</translation>
-    </message>
-    <message>
         <source>Kodosi could not start.</source>
         <translation>Kodosi를 시작하지 못했어요.</translation>
-    </message>
-    <message>
-        <source>%1 failed (%2).</source>
-        <translation>%1 실패(%2).</translation>
     </message>
     <message>
         <source>Kodosi cannot tell if that worked. Check before you try again.</source>
@@ -5615,10 +5576,6 @@
 <context>
     <name>kodosi::SessionActionsModel</name>
     <message>
-        <source>The session link is invalid.</source>
-        <translation>세션 링크가 올바르지 않아요.</translation>
-    </message>
-    <message>
         <source>This session is no longer available.</source>
         <translation>이 세션은 더 이상 사용할 수 없어요.</translation>
     </message>
@@ -5627,24 +5584,12 @@
         <translation>이름은 1~128바이트(UTF-8)로 정하세요.</translation>
     </message>
     <message>
-        <source>Choose a supported provider.</source>
-        <translation>지원되는 제공자를 고르세요.</translation>
-    </message>
-    <message>
         <source>You cannot do this in the selected session.</source>
         <translation>선택한 세션에서는 이 작업을 할 수 없어요.</translation>
     </message>
     <message>
         <source>Sign in before you share a session.</source>
         <translation>세션을 공유하기 전에 로그인하세요.</translation>
-    </message>
-    <message>
-        <source>Too many session links wait to open.</source>
-        <translation>열기를 기다리는 세션 링크가 너무 많아요.</translation>
-    </message>
-    <message>
-        <source>Sign in to open the linked session.</source>
-        <translation>링크된 세션을 열려면 로그인하세요.</translation>
     </message>
 </context>
 <context>
@@ -5704,65 +5649,6 @@
     <message>
         <source>%1 is offline</source>
         <translation>%1 오프라인</translation>
-    </message>
-</context>
-<context>
-    <name>kodosi::SessionChat</name>
-    <message>
-        <source>Approve</source>
-        <translation>승인</translation>
-    </message>
-    <message>
-        <source>Approve, and ask before each change</source>
-        <translation>승인하고 변경마다 묻기</translation>
-    </message>
-    <message>
-        <source>Approve, and allow its edits</source>
-        <translation>승인하고 변경 허용</translation>
-    </message>
-    <message>
-        <source>Approve, and use the safety check</source>
-        <translation>승인하고 안전 검사 사용</translation>
-    </message>
-    <message>
-        <source>Approve, and ask nothing</source>
-        <translation>승인하고 묻지 않기</translation>
-    </message>
-    <message>
-        <source>Approve, and let helpers work alone</source>
-        <translation>승인하고 서브에이전트에 맡기기</translation>
-    </message>
-    <message>
-        <source>Leave plan mode</source>
-        <translation>계획 모드 나가기</translation>
-    </message>
-    <message>
-        <source>writing</source>
-        <translation>작성 중</translation>
-    </message>
-    <message>
-        <source>waiting</source>
-        <translation>대기 중</translation>
-    </message>
-    <message>
-        <source>retrying</source>
-        <translation>다시 시도 중</translation>
-    </message>
-    <message>
-        <source>compacting</source>
-        <translation>대화 압축 중</translation>
-    </message>
-    <message>
-        <source>thinking</source>
-        <translation>생각 중</translation>
-    </message>
-    <message>
-        <source>%1 of %2 tokens</source>
-        <translation>%2 토큰 중 %1</translation>
-    </message>
-    <message>
-        <source>worked for %1</source>
-        <translation>%1 동안 작업함</translation>
     </message>
 </context>
 <context>
@@ -5926,10 +5812,6 @@
 <context>
     <name>kodosi::TerminalView</name>
     <message>
-        <source>Terminal</source>
-        <translation>터미널</translation>
-    </message>
-    <message>
         <source>Terminal updates exceeded their limit. Reconnect this view.</source>
         <translation>터미널 업데이트가 한도를 넘었어요. 이 화면을 다시 연결하세요.</translation>
     </message>
@@ -5948,10 +5830,6 @@
 </context>
 <context>
     <name>kodosi::Workspace</name>
-    <message>
-        <source>Wait for the current operations to finish.</source>
-        <translation>진행 중인 작업이 끝날 때까지 기다려 주세요.</translation>
-    </message>
     <message>
         <source>This version of Kodosi is too old for the server. Update Kodosi.</source>
         <translation>이 Kodosi 버전이 너무 오래돼서 서버에 연결할 수 없어요. Kodosi를 업데이트하세요.</translation>

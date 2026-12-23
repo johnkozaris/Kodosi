@@ -318,37 +318,23 @@ ColumnLayout {
             }
         }
     }
-    KDialog {
+    Question {
         visible: root.visible && Models.Devices.checkedLabel.length > 0
-        standardButtons: Dialog.Ok | Dialog.Cancel
         title: qsTr("Approve %1?").arg(Models.Devices.checkedLabel)
+        message: qsTr("It gets all your sessions, projects and friends. Approve it only if you have that device with you.")
 
         onAccepted: Models.Devices.confirmApproval()
         onRejected: Models.Devices.dropApproval()
-        onOpened: standardButton(Dialog.Ok).text = qsTr("Approve")
-
-        PlainLabel {
-            color: KodosiTheme.inkMuted
-            text: qsTr("It gets all your sessions, projects and friends. Approve it only if you have that device with you.")
-            width: 380
-            wraps: true
-        }
+        action: qsTr("Approve")
     }
-    KDialog {
+    Question {
         id: replaceRecoveryKey
 
-        standardButtons: Dialog.Ok | Dialog.Cancel
         title: qsTr("Make a new recovery key?")
+        message: qsTr("The recovery key that you have now stops working.")
 
         onAccepted: Models.Devices.makeRecoveryKey()
-        onOpened: standardButton(Dialog.Ok).text = qsTr("Make a new key")
-
-        PlainLabel {
-            color: KodosiTheme.inkMuted
-            text: qsTr("The recovery key that you have now stops working.")
-            width: 340
-            wraps: true
-        }
+        action: qsTr("Make a new key")
     }
     KDialog {
         id: newRecoveryKey
@@ -358,7 +344,7 @@ ColumnLayout {
         title: qsTr("Your recovery key")
 
         onClosed: Models.Devices.forgetNewRecoveryKey()
-        onOpened: standardButton(Dialog.Ok).text = qsTr("I saved it")
+        action: qsTr("I saved it")
 
         ColumnLayout {
             spacing: 14
@@ -392,7 +378,7 @@ ColumnLayout {
             }
         }
     }
-    KDialog {
+    Question {
         id: revoke
 
         property string deviceId: ""
@@ -400,19 +386,12 @@ ColumnLayout {
         property bool removesRecoveryKey: false
 
         destructive: true
-        standardButtons: Dialog.Ok | Dialog.Cancel
         title: qsTr("Remove %1?").arg(label)
-        onOpened: standardButton(Dialog.Ok).text = qsTr("Remove")
+        message: revoke.removesRecoveryKey ? qsTr("The recovery key stops working. You can make a new one.")
+            : Models.Devices.hasRecoveryKey ? qsTr("It loses access until you approve it again. Kodosi does not undo what it already did. If it was lost or stolen, also make a new recovery key.")
+            : qsTr("It loses access until you approve it again. Kodosi does not undo what it already did.")
+        action: qsTr("Remove")
 
         onAccepted: Models.Devices.revoke(deviceId)
-
-        PlainLabel {
-            width: 340
-            color: KodosiTheme.inkMuted
-            text: revoke.removesRecoveryKey ? qsTr("The recovery key stops working. You can make a new one.")
-                : Models.Devices.hasRecoveryKey ? qsTr("It loses access until you approve it again. Kodosi does not undo what it already did. If it was lost or stolen, also make a new recovery key.")
-                : qsTr("It loses access until you approve it again. Kodosi does not undo what it already did.")
-            wraps: true
-        }
     }
 }

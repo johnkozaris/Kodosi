@@ -11,10 +11,8 @@ KDialog {
     standardButtons: Dialog.Ok | Dialog.Discard
     title: qsTr("Keep Kodosi running when you close the window?")
 
-    onAboutToShow: {
-        standardButton(Dialog.Ok).text = qsTr("Keep running");
-        standardButton(Dialog.Discard).text = qsTr("Quit Kodosi");
-    }
+    action: qsTr("Keep running")
+    onAboutToShow: standardButton(Dialog.Discard).text = qsTr("Quit Kodosi")
     onAccepted: {
         Models.DesktopSettings.keepRunning = true;
         root.kept();

@@ -1,9 +1,8 @@
 import Kodosi 1.0
 import QtQuick
-import QtQuick.Controls.Basic
 import Kodosi.Models 1.0 as Models
 
-KDialog {
+Question {
     id: root
 
     property bool restart: false
@@ -27,22 +26,15 @@ KDialog {
     }
 
     destructive: true
-    standardButtons: Dialog.Ok | Dialog.Cancel
     title: restart ? qsTr("Restart Kodosi?") : qsTr("Quit Kodosi?")
+    message: {
+        const sessions = root.terminals === 0 ? "" : root.restart
+            ? qsTr("%n running programs stop.", "", root.terminals)
+            : qsTr("%n sessions on this computer stop. They start again when Kodosi opens.", "", root.terminals);
+        const dosi = root.dosiWorking ? qsTr("Dosi's work on this computer stops.") : "";
+        return sessions.length > 0 && dosi.length > 0 ? sessions + " " + dosi : sessions + dosi;
+    }
 
     onAccepted: finish()
-    onAboutToShow: standardButton(Dialog.Ok).text = restart ? qsTr("Restart") : qsTr("Quit")
-
-    PlainLabel {
-        color: KodosiTheme.inkMuted
-        text: {
-            const sessions = root.terminals === 0 ? "" : root.restart
-                ? qsTr("%n running programs stop.", "", root.terminals)
-                : qsTr("%n sessions on this computer stop. They start again when Kodosi opens.", "", root.terminals);
-            const dosi = root.dosiWorking ? qsTr("Dosi's work on this computer stops.") : "";
-            return sessions.length > 0 && dosi.length > 0 ? sessions + " " + dosi : sessions + dosi;
-        }
-        width: 340
-        wraps: true
-    }
+    action: restart ? qsTr("Restart") : qsTr("Quit")
 }

@@ -15,10 +15,8 @@ KDialog {
 
     standardButtons: Dialog.Ok | Dialog.Discard | Dialog.Cancel
     title: qsTr("%1 is offline").arg(host)
-    onAboutToShow: {
-        standardButton(Dialog.Ok).text = qsTr("Hide until it's back");
-        standardButton(Dialog.Discard).text = qsTr("Close forever");
-    }
+    action: qsTr("Hide until it's back")
+    onAboutToShow: standardButton(Dialog.Discard).text = qsTr("Close forever")
     onAccepted: sessionIds.forEach(id => Models.SessionActions.hide(id))
     onDiscarded: {
         sessionIds.forEach(id => Models.SessionActions.close(id));

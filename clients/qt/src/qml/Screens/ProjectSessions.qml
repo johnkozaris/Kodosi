@@ -2,7 +2,6 @@ pragma ComponentBehavior: Bound
 pragma Translator: "ProjectContent"
 
 import QtQuick
-import QtQuick.Controls.Basic
 import QtQuick.Layouts
 import QtQuick.Templates as T
 import Kodosi 1.0
@@ -119,94 +118,88 @@ ColumnLayout {
             implicitHeight: 34
 
             Well { anchors.fill: parent; radius: 17 }
-            Flickable {
+            TabStrip {
+                id: tabs
+
                 anchors.fill: parent
                 anchors.margins: 3
-                contentWidth: tabs.implicitWidth
-                clip: true
-                boundsBehavior: Flickable.StopAtBounds
 
-                Row {
-                    id: tabs
-                    spacing: 2
+                Repeater {
+                    id: tabList
 
-                    Repeater {
-                        id: tabList
+                    model: root.sessionIds.length
 
-                        model: root.sessionIds.length
+                    KKey {
+                        id: tab
 
-                        KKey {
-                            id: tab
+                        required property int index
+                        readonly property string sessionId: root.sessionIds[index] || ""
+                        readonly property var session: Models.Sessions.sessions.find(item => item.id === sessionId) || ({})
+                        readonly property bool selected: root.shownTerminal === sessionId && terminal.active
+                        readonly property var viewers: Identity.viewers(session)
+                        readonly property Look look: KodosiTheme.lookNamed(session.look)
 
-                            required property int index
-                            readonly property string sessionId: root.sessionIds[index] || ""
-                            readonly property var session: Models.Sessions.sessions.find(item => item.id === sessionId) || ({})
-                            readonly property bool selected: root.shownTerminal === sessionId && terminal.active
-                            readonly property var viewers: Identity.viewers(session)
-                            readonly property Look look: KodosiTheme.lookNamed(session.look)
+                        height: 28
+                        implicitWidth: tabRow.implicitWidth + 20
+                        radius: height / 2
+                        focusInk: look.accentStrong
+                        tip: session.folderName ? qsTr("%1 on %2").arg(session.folderName, session.hostLabel || "") : session.hostLabel || ""
+                        Accessible.name: session.name || qsTr("Session")
+                        Accessible.role: Accessible.PageTab
+                        Accessible.selected: selected
 
-                            height: 28
-                            implicitWidth: tabRow.implicitWidth + 20
-                            radius: height / 2
-                            focusInk: look.accentStrong
-                            tip: session.folderName ? qsTr("%1 on %2").arg(session.folderName, session.hostLabel || "") : session.hostLabel || ""
-                            Accessible.name: session.name || qsTr("Session")
-                            Accessible.role: Accessible.PageTab
-                            Accessible.selected: selected
+                        contentItem: Item {
+                            RowLayout {
+                                id: tabRow
+                                x: 6
+                                anchors.verticalCenter: parent.verticalCenter
+                                spacing: 7
 
-                            contentItem: Item {
-                                RowLayout {
-                                    id: tabRow
-                                    x: 6
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    spacing: 7
-
-                                    AgentMark { program: tab.session.program || ""; size: 18; asleep: !tab.selected; session: tab.session }
-                                    Footnote {
-                                        text: tab.session.name || qsTr("Session")
-                                        color: tab.selected ? tab.look.ink : tab.hovered ? KodosiTheme.ink : KodosiTheme.inkMuted
-                                        font.weight: Font.Medium
-                                    }
-                                    AvatarStack { visible: tab.viewers.length > 0; userIds: tab.viewers; size: 16; limit: 2; look: tab.selected ? tab.look : KodosiTheme.look; ring: tab.selected ? tab.look.bandSelected : KodosiTheme.well }
-                                    HelperMarks { session: tab.session }
-                                    StatusSign { session: tab.session; look: tab.selected ? tab.look : KodosiTheme.look; unseen: Models.Sessions.unseen.indexOf(tab.sessionId) >= 0 && !tab.selected; size: 12 }
+                                AgentMark { program: tab.session.program || ""; size: 18; asleep: !tab.selected; session: tab.session }
+                                Footnote {
+                                    text: tab.session.name || qsTr("Session")
+                                    color: tab.selected ? tab.look.ink : tab.hovered ? KodosiTheme.ink : KodosiTheme.inkMuted
+                                    font.weight: Font.Medium
                                 }
+                                AvatarStack { visible: tab.viewers.length > 0; userIds: tab.viewers; size: 16; limit: 2; look: tab.selected ? tab.look : KodosiTheme.look; ring: tab.selected ? tab.look.bandSelected : KodosiTheme.well }
+                                HelperMarks { session: tab.session }
+                                StatusSign { session: tab.session; look: tab.selected ? tab.look : KodosiTheme.look; unseen: Models.Sessions.unseen.indexOf(tab.sessionId) >= 0 && !tab.selected; size: 12 }
                             }
-                            background: Rectangle {
-                                radius: height / 2
-                                color: tab.look.bandSelected
-                                visible: tab.selected
-                            }
-                            onClicked: Models.SessionActions.activateInProject(sessionId)
-                            T.ContextMenu.onRequested: position => {
-                                if (tab.session.isOwner === true)
-                                    root.openTerminalMenu(tab.sessionId, tab, position)
-                            }
+                        }
+                        background: Rectangle {
+                            radius: height / 2
+                            color: tab.look.bandSelected
+                            visible: tab.selected
+                        }
+                        onClicked: Models.SessionActions.activateInProject(sessionId)
+                        T.ContextMenu.onRequested: position => {
+                            if (tab.session.isOwner === true)
+                                root.openTerminalMenu(tab.sessionId, tab, position)
                         }
                     }
-                    KIconButton {
-                        id: addButton
-                        glyph: "add"
-                        size: 28
-                        Accessible.name: qsTr("Add session")
-                        open: addMenu.visible
-                        onClicked: addMenu.popup(addButton, 0, addButton.height + 4)
+                }
+                KIconButton {
+                    id: addButton
+                    glyph: "add"
+                    size: 28
+                    Accessible.name: qsTr("Add session")
+                    open: addMenu.visible
+                    onClicked: addMenu.popup(addButton, 0, addButton.height + 4)
 
-                        KMenu {
-                            id: addMenu
-                            KMenuItem { text: qsTr("New session"); iconName: "add"; onTriggered: root.newTerminal() }
-                            KMenuSeparator { visible: root.mine.length > 0 }
-                            Caption {
-                                visible: root.mine.length > 0
-                                height: visible ? implicitHeight : 0
-                                leftPadding: 10
-                                topPadding: 4
-                                bottomPadding: 2
-                                text: qsTr("Share one of mine")
-                                font.weight: Font.Medium
-                            }
-                            MySessions { menu: addMenu; after: 3 }
+                    KMenu {
+                        id: addMenu
+                        KMenuItem { text: qsTr("New session"); iconName: "add"; onTriggered: root.newTerminal() }
+                        KMenuSeparator { visible: root.mine.length > 0 }
+                        Caption {
+                            visible: root.mine.length > 0
+                            height: visible ? implicitHeight : 0
+                            leftPadding: 10
+                            topPadding: 4
+                            bottomPadding: 2
+                            text: qsTr("Share one of mine")
+                            font.weight: Font.Medium
                         }
+                        MySessions { menu: addMenu; after: 3 }
                     }
                 }
             }

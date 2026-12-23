@@ -41,19 +41,10 @@ KSheet {
     contentItem: ColumnLayout {
         spacing: 0
 
-        RowLayout {
-            Layout.fillWidth: true
-            Layout.preferredHeight: 60
-            Layout.leftMargin: 22
-            Layout.rightMargin: 14
-            spacing: 10
+        SheetHead {
+            title: qsTr("Resume a conversation")
+            onCloseRequested: root.close()
 
-            PlainLabel {
-                Layout.fillWidth: true
-                font.pixelSize: KodosiTheme.fontTitle
-                font.weight: Font.DemiBold
-                text: qsTr("Resume a conversation")
-            }
             SegmentedPill {
                 compact: true
                 options: AgentOptions.historyProviders
@@ -73,12 +64,6 @@ KSheet {
                 size: 24
                 visible: root.history.directory.length > 0
                 onClicked: Models.ConversationHistory.open(root.history.provider, "")
-            }
-            KIconButton {
-                Accessible.name: qsTr("Close")
-                glyph: "close"
-
-                onClicked: root.close()
             }
         }
         RowLayout {

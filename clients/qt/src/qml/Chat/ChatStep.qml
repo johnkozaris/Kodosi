@@ -296,22 +296,11 @@ Column {
         Component {
             id: plan
 
-            Item {
-                implicitHeight: planProse.implicitHeight + 30
+            Column {
+                bottomPadding: 6
 
-                Raised {
+                ChatPlan {
                     width: parent.width
-                    height: parent.height - 6
-                    radius: KodosiTheme.radiusLg
-                    look: root.look
-                    fill: root.look.raised
-                }
-                AgentProse {
-                    id: planProse
-
-                    x: 12
-                    y: 12
-                    width: parent.width - 24
                     blocks: root.detail.blocks || []
                     look: root.look
                     onLinkActivated: link => root.linkActivated(link)
@@ -360,18 +349,10 @@ Column {
                         elide: Text.ElideMiddle
                     }
                 }
-                Text {
+                HelperWords {
                     width: parent.width
-                    visible: (root.detail.said || "").length > 0
-                    text: Prose.styled(root.detail.said || "", root.look)
-                    textFormat: Text.RichText
-                    wrapMode: Text.Wrap
-                    maximumLineCount: 6
-                    elide: Text.ElideRight
-                    color: root.look.inkMuted
-                    linkColor: root.look.accentStrong
-                    font.family: KodosiTheme.fontFamily
-                    font.pixelSize: KodosiTheme.fontFootnote
+                    said: root.detail.said || ""
+                    look: root.look
                     onLinkActivated: link => root.linkActivated(link)
                 }
                 Repeater {

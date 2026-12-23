@@ -98,9 +98,14 @@ void CanvasModel::observe()
 QJsonObject CanvasModel::step(const QString& sessionId, const QJsonObject& action)
 {
     auto& canvas = m_canvases[sessionId];
-    const auto next = runtimeStep(kodosi_canvas_step, canvas.view, action);
+    auto next = runtimeStep(kodosi_canvas_step, canvas.view, action);
     if (next.isEmpty())
         return {};
+    if (const auto current = next.value("drawn"_L1)["current"_L1]; m_watched.value(sessionId) > 0 && current.isString()) {
+        const auto seen = runtimeStep(kodosi_canvas_step, next["view"_L1].toObject(), { { u"type"_s, u"saw"_s }, { u"key"_s, current } });
+        for (const auto part : { "view"_L1, "drawn"_L1 })
+            next.insert(part, seen[part]);
+    }
     canvas.view = next["view"_L1].toObject();
     const auto drawn = next["drawn"_L1].toObject().toVariantMap();
     if (m_views.value(sessionId) != drawn) {
@@ -151,9 +156,11 @@ void CanvasModel::showShelf(const QString& sessionId, bool shown)
     step(sessionId, { { u"type"_s, u"shelf"_s }, { u"shown"_s, shown } });
 }
 
-void CanvasModel::saw(const QString& sessionId, const QString& key)
+void CanvasModel::watch(const QString& sessionId, bool shown)
 {
-    step(sessionId, { { u"type"_s, u"saw"_s }, { u"key"_s, key } });
+    m_watched[sessionId] += shown ? 1 : -1;
+    if (const auto current = m_views.value(sessionId).toMap().value(u"current"_s).toString(); shown && !current.isEmpty())
+        step(sessionId, { { u"type"_s, u"saw"_s }, { u"key"_s, current } });
 }
 
 void CanvasModel::reveal(const QString& sessionId, const QString& key)

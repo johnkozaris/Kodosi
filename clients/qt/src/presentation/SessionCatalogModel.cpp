@@ -4,6 +4,7 @@
 #include "runtime/CommandSink.hpp"
 
 #include <QCollator>
+#include <QCoreApplication>
 #include <QJsonArray>
 #include <QSet>
 #include <QTimer>
@@ -85,7 +86,7 @@ QString Session::computer() const
 {
     if (!hostName.isEmpty())
         return hostName;
-    return !ownerName.isEmpty() ? ownerName : SessionCatalogModel::tr("Remote computer");
+    return !ownerName.isEmpty() ? ownerName : QCoreApplication::translate("kodosi::SessionCatalogModel", "Remote computer");
 }
 
 SessionCatalogModel::SessionCatalogModel(CommandSink& commands, QObject* parent)

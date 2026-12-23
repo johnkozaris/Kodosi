@@ -1,13 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-qt=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
-cd "$qt"
-
-./scripts/build/install-tools.sh
-
-cmake="$qt/.tools/cmake/bin/cmake"
-ctest="$qt/.tools/cmake/bin/ctest"
+source "$(dirname "${BASH_SOURCE[0]}")/tools.sh"
 
 "$cmake" --preset dev
 "$cmake" --build --preset dev
