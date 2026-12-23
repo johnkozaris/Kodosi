@@ -41,38 +41,38 @@ struct TilingStage: View {
     private func tiles(_ ids: [String], alone: Bool) -> some View {
         SessionTilesLayout {
             ForEach(ids, id: \.self) { id in
-                if let session = deps.session(id) {
-                    let visible = stage.focused == nil || stage.focused == id
+                let visible = stage.focused == nil || stage.focused == id
+                OneSession(id) { session in
                     SessionTileView(session: session, isFocused: stage.focused == id)
                         .equatable()
-                        .disabled(!visible)
-                        .layoutValue(key: SessionTileID.self, value: id)
-                        .layoutValue(key: SessionTileVisibility.self, value: visible)
-                        .opacity(visible ? 1 : 0).allowsHitTesting(visible).accessibilityHidden(!visible)
-                        .transaction(value: visible) { transaction in
-                            transaction.animation = nil
-                            transaction.disablesAnimations = true
-                        }
-                        .environment(\.terminalTileVisible, visible)
-                        .environment(\.terminalAlone, alone)
-                        .environment(\.chatTileCount, alone ? 1 : ids.count)
                         .terminalScope(session.terminalLook)
-                        .overlay {
-                            RoundedRectangle(cornerRadius: Radius.tile, style: .continuous)
-                                .strokeBorder(theme.colors.accent, lineWidth: 2)
-                                .opacity(dropTarget == id ? 1 : 0)
-                                .allowsHitTesting(false)
-                        }
-                        .dropDestination(for: SessionDrag.self) { items, _ in
-                            guard let dragged = items.first?.sessionId else { return false }
-                            return deps.place(dragged, at: id)
-                        } isTargeted: { targeted in
-                            if targeted {
-                                dropTarget = id
-                            } else if dropTarget == id {
-                                dropTarget = nil
-                            }
-                        }
+                }
+                .disabled(!visible)
+                .layoutValue(key: SessionTileID.self, value: id)
+                .layoutValue(key: SessionTileVisibility.self, value: visible)
+                .opacity(visible ? 1 : 0).allowsHitTesting(visible).accessibilityHidden(!visible)
+                .transaction(value: visible) { transaction in
+                    transaction.animation = nil
+                    transaction.disablesAnimations = true
+                }
+                .environment(\.terminalTileVisible, visible)
+                .environment(\.terminalAlone, alone)
+                .environment(\.chatTileCount, alone ? 1 : ids.count)
+                .overlay {
+                    RoundedRectangle(cornerRadius: Radius.tile, style: .continuous)
+                        .strokeBorder(theme.colors.accent, lineWidth: 2)
+                        .opacity(dropTarget == id ? 1 : 0)
+                        .allowsHitTesting(false)
+                }
+                .dropDestination(for: SessionDrag.self) { items, _ in
+                    guard let dragged = items.first?.sessionId else { return false }
+                    return deps.place(dragged, at: id)
+                } isTargeted: { targeted in
+                    if targeted {
+                        dropTarget = id
+                    } else if dropTarget == id {
+                        dropTarget = nil
+                    }
                 }
             }
         }

@@ -126,9 +126,7 @@ struct AgentSettingsView: View {
         loading = provider != nil
         guard let provider else { return }
         do {
-            let found: ProviderConfiguration = try await deps.commands.request("provider.inspect", [
-                "provider": .string(provider.rawValue), "workingDirectory": directory.map(JSONValue.string),
-            ]).value("result")
+            let found = try await deps.commands.configuration(of: provider, in: directory)
             guard !Task.isCancelled else { return }
             configuration = found
         } catch {

@@ -183,6 +183,11 @@ public final class SessionStore {
         try await commands.request("session.create", session.json).string("sessionId")
     }
 
+    /// A name for the branch of a new session.
+    public func suggestedBranch() async -> String? {
+        try? await commands.request("session.suggestBranch").string("branch")
+    }
+
     public func open(_ id: String) async throws {
         _ = try await commands.request("session.openRemote", ["sessionId": .string(id)])
     }
