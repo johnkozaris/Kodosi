@@ -106,11 +106,11 @@ record goes to viewers on other devices. The terminal only says that the record 
 ### Remote host calls
 
 A device can open the same kind of encrypted channel to the host of another computer of the same
-person: to list, install, and update its agents, list its folders, start sessions, change sharing, follow what its Dosi writes
-while it answers, and put the computer to sleep. The host accepts these calls only from the person's
-own approved devices. A wake signal must come from the sleeping computer's own network, so each
-computer learns while awake how it wakes, and the person's devices ask one of their awake computers
-on that network to send it.
+person: to list, install, and update its agents, list its folders, start sessions, change sharing,
+follow what its Dosi writes while it answers, and put the computer to sleep. The host accepts these
+calls only from the person's own approved devices. A wake signal must come from the sleeping
+computer's own network, so each computer learns while awake how it wakes, and the person's devices
+ask one of their awake computers on that network to send it.
 
 ## Agents and chat
 
@@ -141,16 +141,12 @@ conversation. A message waits in one queue until the agent has read it. If the a
 between, the message returns to its sender as unconfirmed and does not go out again. The host knows
 what the viewers have, and derives each update from that and from the chat as it is.
 
-Each provider reads its own history and live events. The host turns both into an ordered view.
-Dialogue and step previews have separate limits. When previews fill their byte allowance,
-the host releases old optional output before removing steps. An empty preview costs no bytes.
-The step count has its own limit. References stay with their parent. A provider can supply
-less history than the view holds.
-Only the newest history page can recover an active turn. Older pages belong to the same live
-destination and cannot reopen an approval or send input.
-
-The host decides which items belong together, where each answer ends and which steps need attention. The layout refers to items in the same revision. As a reply grows, the
-host sends just the new words, not the steps that came before it. A gap requires a fresh snapshot.
+The host turns an agent's history and its live events into one ordered view, and decides which items
+belong together, where each answer ends and which steps need attention. Dialogue and the previews of
+steps have separate limits: when the previews fill theirs, the host lets go of old output before it
+removes a step. Only the newest page of the history can recover an active turn. Older pages cannot
+reopen an approval or send input. As a reply grows, the host sends just the new words. After a gap
+the viewer takes a fresh snapshot.
 
 Each client owns its scroll position, expanded details and editor. A provider question has a
 separate reply, not a replacement for the message draft. If the question is still open after
@@ -165,7 +161,7 @@ leaves the previous saved copy in place. These limits apply to recovery on that 
 Words from agents and people can come from anyone, so the runtime reads them into the blocks and
 runs that clients draw, finds links, paths, and mentions in them, and bounds what a client gets.
 
-## Talking with Dosi
+## Dosi
 
 Dosi's chat ([chat.rs](../runtime/src/dosi/chat.rs)) and a talk
 ([talk/mod.rs](../runtime/src/talk/mod.rs)) have no task of their own. What happens changes them,
@@ -175,7 +171,25 @@ knows how far it got. On a computer the engine ([engine.rs](../runtime/src/dosi/
 chat, the one turn that runs and the one agent that works on it. Their deadlines are theirs, so
 nothing that was replaced can end or answer what came after it.
 
-The runtime groups Dosi’s work, replies, unanswered questions and canvas files for all viewers.
+Dosi's conversation, `SOUL.md` and `MEMORY.md` sync through an encrypted, owner-only project.
+The backend cannot read them. The runtime rejects memory from devices that have left the
+account and limits memory to 200 lines and 12 KB. It supplies both files and the skill index
+to the agent at startup.
+
+Only the server retires a Dosi project left by a previous identity. A failed verification
+on a client never authorizes replacing it. When the server reports that a pinned project
+is gone, the device looks up the current destination once more and verifies it as usual.
+
+When the destination changes or its history moves backwards, the device keeps one previous
+private log for that account. It remains readable while the new history loads, even across
+a restart. Only the new log can supply context to a new turn. A cached conversation doesn't
+hide a sync failure or prevent the person from queuing a message offline.
+
+Each host starts a fresh provider conversation on the next turn after eight hours without
+provider work or after 4 a.m. local time. It carries over memory and recent messages. An
+answer in progress finishes first. Sleeping through several nights causes a single restart.
+
+The runtime groups Dosi's work, replies, unanswered questions and canvas files for all viewers.
 A viewer resolves files on its own available canvases and passes only item metadata to the
 grouping function. The result refers to the original items by position, so search, live text and
 file actions keep their identities. Date labels, menus and other presentation stay native.
@@ -183,15 +197,16 @@ file actions keep their identities. Date labels, menus and other presentation st
 Dosi attachments travel on the selected computer's owner-only encrypted canvas channel. The
 computer keeps the file under the owner's attachment directory and acknowledges its content hash.
 Pictures lose their photo metadata, as in chat; other files keep their bytes. Only the name and
-hash enter the conversation log; the receiving computer resolves
-its own path when it starts the turn. No sender-side path or attachment bytes are replayed from
-the synced log.
+hash enter the conversation log, never a path of the sender or the bytes. The receiving computer
+finds its own path when it starts the turn.
 
 The sending device keeps typed requests for another computer in a private outbox for the
 current account. On restart it checks the shared conversation and the current devices before
 sending queued messages. If a request might already have reached the computer, Dosi keeps the
 text visible for review until it can confirm delivery. Failed messages stay out of the agent's
 context. Spoken requests belong to the live talk and are never replayed on restart.
+
+### A talk
 
 On a phone or tablet, a person can talk with Dosi, their own agent on one of their computers. The
 device's runtime runs the whole talk, so that every app takes turns, lets the person cut in, and
@@ -206,10 +221,11 @@ carries and [TalkModels.lock](../clients/assets/talk/TalkModels.lock) pins. The 
 runtime microphone audio and the system recognizer's words, then plays the sound it gets back
 with system echo cancellation.
 
-With on-device speech no audio leaves the device. The person's words go to Dosi as messages, like the ones that they type,
-with a mark that makes the host start Dosi's agent with low effort (unless already lower) and point
-it to the part of its instructions on answers for the ear. A talk needs no look at the screen: sounds
-and spoken lines say what the screen shows, and the app keeps the talk going with the screen off.
+With on-device speech no audio leaves the device. The person's words go to Dosi as messages, like
+the ones that they type, with a mark that makes the host start Dosi's agent with low effort (unless
+already lower) and point it to the part of its instructions on answers for the ear. A talk needs no
+look at the screen: sounds and spoken lines say what the screen shows, and the app keeps the talk
+going with the screen off.
 
 ### Optional Soniox speech
 
@@ -234,20 +250,22 @@ audio immediately. The runtime cancels the synthesis stream and waits for
 
 ### Listening to a call
 
-The Mac app's engine
-([Listen](../clients/macos/Listen)) hears the call: a Core Audio tap takes the sound that one app,
-or every app but Kodosi, plays, and the microphone is the person's own side. A recognizer on each
-side turns the sound into words with their times, between the pauses of the speech, and a speaker
-model follows the voices of the other people on the Neural Engine and gives each of their words a
-number. In a meeting of one room, the microphone hears everyone, so it is the only side, the other
-people's, and the speaker model numbers every voice on it. Both sides count the time of the call from one moment, and silence fills a time in which a
-device gave no sound, as while it changes, so that the words of both sides agree in time. The models
-are a download at fixed versions, from Hugging Face, into Kodosi's folder, which starts when the
-person opens Listen; for languages that they write badly, the engine takes the system's own
-recognizer, whose speech assets the same download installs. A Soniox meeting skips these downloads.
-The same capture and clock feed a single diarized stream in a room or separate microphone and call
-streams. Only the call side needs speaker labels. Final words and the confirmed audio position go
-to the same ordered transcript writer. A failed stream suppresses automatic notes.
+The Mac app's engine ([Listen](../clients/macos/Listen)) hears a call on two sides. A Core Audio tap
+takes the sound that one app, or every app but Kodosi, plays. The microphone is the person's own
+side. In a meeting of one room the microphone hears everyone, so it is the only side. Both sides
+count the time of the call from one moment, and silence fills a time in which a device gave no
+sound, as while it changes, so their words agree in time.
+
+A recognizer on each side turns the sound into words with their times, between the pauses of the
+speech. On the side with the other people, a speaker model follows the voices on the Neural Engine
+and gives each word the number of its speaker. The models are a download at fixed versions, from
+Hugging Face, into Kodosi's folder, which starts when the person opens Listen. For languages that
+they write badly, the engine takes the system's own recognizer, whose speech assets the same
+download installs.
+
+A Soniox meeting skips these downloads. The same capture and clock feed one stream per side, and
+only the side with the other people asks for speaker labels. Final words and the confirmed audio
+position go to the same ordered transcript writer. A failed stream suppresses automatic notes.
 
 The runtime routes meeting controls from a local agent to the Mac app. Only the recording app
 feeds words into its transcript. The runtime interleaves speakers by timestamp, removes speaker
@@ -273,24 +291,6 @@ conversation. The backend excludes it from sharing, projects and the session cou
 [One task](../runtime/src/canvas/host/task.rs) owns the files, the mark on the screen and the browser's
 state. What takes longer, such as an agent's browser command, runs in the future of who asked, with
 the window that the task gave out for it.
-
-Dosi's conversation, `SOUL.md` and `MEMORY.md` sync through an encrypted, owner-only project.
-The backend cannot read them. The runtime rejects memory from devices that have left the
-account and limits memory to 200 lines and 12 KB. It supplies both files and the skill index
-to the agent at startup.
-
-Only the server retires a Dosi project left by a previous identity. A failed verification
-on a client never authorizes replacing it. When the server reports that a pinned project
-is gone, the device looks up the current destination once more and verifies it as usual.
-
-When the destination changes or its history moves backwards, the device keeps one previous
-private log for that account. It remains readable while the new history loads, even across
-a restart. Only the new log can supply context to a new turn. A cached conversation doesn't
-hide a sync failure or prevent the person from queuing a message offline.
-
-Each host starts a fresh provider conversation on the next turn after eight hours without
-provider work or after 4 a.m. local time. It carries over memory and recent messages. An
-answer in progress finishes first. Sleeping through several nights causes a single restart.
 
 ### Live documents
 

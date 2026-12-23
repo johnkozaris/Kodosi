@@ -511,7 +511,7 @@
   "everyEvent": {"accountEpoch":"u64","accountUserId":"string | null"},
   "ffiAbiVersion": 19,
   "protocolVersion": 161,
-  "terminal": {"checkpointMaxBytes":281018368,"checkpointSchema":6,"imageStorageMaxBytes":67108864,"rawInputMaxBytes":1048576},
+  "terminal": {"rawInputMaxBytes":1048576},
   "types": {
     "AccountUsage": {"account":"string","agent":"Agent","limits":"[UsageLimit]","readAtMs":"u64"},
     "Action": {

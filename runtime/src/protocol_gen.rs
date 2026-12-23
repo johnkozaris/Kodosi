@@ -505,7 +505,7 @@ fn rendered() -> Result<String> {
         "events":shown(&events, &names),
         "chat":{"pipe":chat::CHAT_PIPE,"frames":shown(&frames, &names),"requests":shown(&requests, &names)},
         "video":video(),
-        "terminal":{"checkpointSchema":terminal::TERMINAL_CHECKPOINT_SCHEMA_VERSION,"checkpointMaxBytes":terminal::TERMINAL_SNAPSHOT_MAX_BYTES,"imageStorageMaxBytes":terminal::TERMINAL_IMAGE_STORAGE_MAX_BYTES,"rawInputMaxBytes":terminal::TERMINAL_INPUT_MAX_BYTES},
+        "terminal":{"rawInputMaxBytes":terminal::TERMINAL_INPUT_MAX_BYTES},
     });
     let mut out = String::new();
     write(&value, 0, &mut out);
