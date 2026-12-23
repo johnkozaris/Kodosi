@@ -86,6 +86,7 @@ impl BackendClient {
     }
 
     /// What this device uses to reach other services.
+    #[cfg(feature = "host")]
     pub(crate) fn web(&self) -> &reqwest::Client {
         &self.inner.http.client
     }

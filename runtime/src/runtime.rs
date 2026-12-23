@@ -85,38 +85,51 @@ struct Scope {
     network_generation: u64,
 }
 
+/// Each part keeps its own data and its own rules. The runtime connects them: it takes what comes
+/// in, lets the parts change, and tells who has to know.
 struct Runtime {
-    host: Option<crate::HostKind>,
-    here: here::Here,
-    dosi: here::Dosi,
-    notes: crate::notes::Notebook,
-    speech: speech::Speech,
+    // The connections that all of it stands on.
     network: BackendClient,
+    jobs: Jobs<Self>,
+    changes: mpsc::Sender<SessionChange>,
+
+    // Who uses it, and what they have open.
+    host: Option<crate::HostKind>,
     clients: Clients,
-    scope: Scope,
-    sign_in: account::SignIn,
+    sharing: sharing::Sharing,
     pipes: pipes::Pipes,
+    lists: lists::Lists,
+
+    // The sessions of this computer and of others.
+    here: here::Here,
     remotes: Remotes,
     views: views::Views,
-    attention: attention::Attention,
-    unread: unread::UnreadMarks,
-    projects: project_seen::Projects,
+    publications: Publications,
+    details: session_details::Details,
+    inputs: Inputs,
+
+    // How the sessions stand in the list, and what in them calls for the person.
+    catalog: catalog::Catalog,
+    order: order::Order,
     faces: faces::Faces,
     drafts: drafts::Drafts,
-    order: order::Order,
-    wakes: wake::Wakes,
-    inputs: Inputs,
-    details: session_details::Details,
-    dosi_watch: dosi::Watch,
-    pausing: Option<CancellationToken>,
+    attention: attention::Attention,
+    unread: unread::UnreadMarks,
+
+    // The person who is signed in, and what is theirs.
+    scope: Scope,
+    sign_in: account::SignIn,
     online: bool,
-    sharing: sharing::Sharing,
-    publications: Publications,
-    jobs: Jobs<Self>,
+    wakes: wake::Wakes,
+    projects: project_seen::Projects,
+    notes: crate::notes::Notebook,
+    speech: speech::Speech,
+    dosi: here::Dosi,
+    dosi_watch: dosi::Watch,
+
+    // How it rests and ends.
+    pausing: Option<CancellationToken>,
     ending: Option<Ending>,
-    changes: mpsc::Sender<SessionChange>,
-    lists: lists::Lists,
-    catalog: catalog::Catalog,
 }
 
 /// How the runtime ends after the step that it is in.
@@ -191,41 +204,41 @@ pub async fn start(config: Config) -> Result<RuntimeHandle> {
 impl Runtime {
     fn new(root: &Path, host: crate::HostKind, parts: Parts) -> Self {
         Self {
-            host: cfg!(feature = "host").then_some(host),
-            here: parts.here,
-            dosi: parts.dosi,
-            sign_in: account::SignIn::starting(),
-            pipes: pipes::Pipes::new(root),
-            notes: crate::notes::Notebook::load(root, cfg!(feature = "host")),
-            speech: speech::Speech::default(),
             scope: Scope {
                 user: None,
                 epoch: crate::identity::now_ms(),
                 network_generation: parts.network.generation(),
             },
             network: parts.network,
+            jobs: Jobs::default(),
+            changes: parts.changes,
+            host: cfg!(feature = "host").then_some(host),
             clients: Clients::new(parts.events),
+            sharing: sharing::Sharing::default(),
+            pipes: pipes::Pipes::new(root),
+            lists: lists::Lists::default(),
+            here: parts.here,
             remotes: Remotes::default(),
             views: views::Views::new(),
-            attention: attention::Attention::default(),
-            unread: unread::UnreadMarks::default(),
-            projects: project_seen::Projects::load(root),
+            publications: Publications::default(),
+            details: session_details::Details::default(),
+            inputs: Inputs::default(),
+            catalog: catalog::Catalog::default(),
+            order: order::Order::load(root),
             faces: faces::Faces::load(root),
             drafts: drafts::Drafts::load(root),
-            order: order::Order::load(root),
+            attention: attention::Attention::default(),
+            unread: unread::UnreadMarks::default(),
+            sign_in: account::SignIn::starting(),
+            online: true,
             wakes: wake::Wakes::load(root),
-            inputs: Inputs::default(),
-            details: session_details::Details::default(),
+            projects: project_seen::Projects::load(root),
+            notes: crate::notes::Notebook::load(root, cfg!(feature = "host")),
+            speech: speech::Speech::default(),
+            dosi: parts.dosi,
             dosi_watch: dosi::Watch::default(),
             pausing: None,
-            online: true,
-            sharing: sharing::Sharing::default(),
-            publications: Publications::default(),
-            jobs: Jobs::default(),
             ending: None,
-            changes: parts.changes,
-            lists: lists::Lists::default(),
-            catalog: catalog::Catalog::default(),
         }
     }
 
