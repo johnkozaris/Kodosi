@@ -16,13 +16,9 @@
 
 .text {
   margin-inline-start: calc(var(--margin) + var(--gap));
-  outline: none;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-  caret-color: var(--accent);
   cursor: text;
-  -webkit-user-select: text;
-  user-select: text;
 }
 
 .ln {

@@ -63,13 +63,3 @@
     0 0 0 0.5px var(--edge);
   color: var(--ink);
 }
-
-@media (hover: hover) and (pointer: fine) {
-  .copy:hover {
-    background: var(--raised);
-    box-shadow:
-      inset 1px 1px 0 var(--glint),
-      0 0 0 0.5px var(--edge);
-    color: var(--ink);
-  }
-}

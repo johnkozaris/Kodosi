@@ -80,7 +80,7 @@
   fill: var(--ink);
 }
 
-.ln[data-kind="ink"]:focus,
+.ln:is([data-kind="ink"], [data-kind="file"], [data-kind="hr"]):focus,
 .ln.armed {
   outline: 1.5px solid color-mix(in srgb, var(--accent) 60%, transparent);
 }

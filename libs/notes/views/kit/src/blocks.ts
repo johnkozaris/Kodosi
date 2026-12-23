@@ -93,17 +93,17 @@ export class Blocks {
     const path = meta.localPath;
     const showFile = this.hooks.showFile;
     if (!image && path && showFile) {
-      const show = iconButton("file-btn", "folder", say("Show in folder"));
+      const show = iconButton("sign file-btn", "folder", say("Show in folder"));
       show.addEventListener("click", () => showFile(path));
       actions.append(show);
     }
     if (loaded?.data) {
-      const save = iconButton("file-btn", "save", say("Save file"));
+      const save = iconButton("sign file-btn", "save", say("Save file"));
       save.addEventListener("click", () => this.hooks.saveFile(id, meta));
       actions.append(save);
     }
     if (this.editor.writable) {
-      const remove = iconButton("file-btn danger", "trash", say("Remove"));
+      const remove = iconButton("sign file-btn danger", "trash", say("Remove"));
       remove.addEventListener("click", () => this.editor.remove(wrap));
       actions.append(remove);
     }
@@ -149,7 +149,7 @@ export class Blocks {
       });
       const overlay = make("div", "file-img-bar");
       overlay.append(
-        make("span", "file-img-name", `${meta.name} · ${formatBytes(meta.size)}`),
+        make("span", "file-img-name clip", `${meta.name} · ${formatBytes(meta.size)}`),
         actions,
       );
       wrap.append(img, overlay);
@@ -159,9 +159,9 @@ export class Blocks {
     const card = make("div", "file-card");
     const badge = make("span", "file-badge", fileBadge(meta.mime, meta.name));
     const info = make("div", "file-info");
-    info.append(make("span", "file-name", meta.name));
+    info.append(make("span", "file-name clip", meta.name));
     const details = path ? `${formatBytes(meta.size)} · ${path}` : formatBytes(meta.size);
-    info.append(make("span", "file-meta", details));
+    info.append(make("span", "file-meta clip", details));
     card.append(badge, info, actions);
     wrap.append(card);
     return wrap;
@@ -216,7 +216,7 @@ export class Blocks {
     block.setAttribute("role", "separator");
     block.append(document.createElement("hr"));
     if (this.editor.writable) {
-      const remove = iconButton("hr-del", "close", say("Remove"));
+      const remove = iconButton("sign hr-del", "close", say("Remove"));
       remove.addEventListener("pointerdown", (event) => event.preventDefault());
       remove.addEventListener("click", (event) => {
         event.stopPropagation();
@@ -246,11 +246,11 @@ export class Blocks {
     name.addEventListener("input", write);
 
     const actions = make("div", "code-actions");
-    const copy = iconButton("code-btn", "copy", say("Copy code"));
+    const copy = iconButton("sign code-btn", "copy", say("Copy code"));
     copy.addEventListener("click", () => this.hooks.copied(this.editor.lineOf(wrap)));
     actions.append(copy);
     if (this.editor.writable) {
-      const remove = iconButton("code-btn danger", "trash", say("Remove"));
+      const remove = iconButton("sign code-btn danger", "trash", say("Remove"));
       remove.addEventListener("click", () => this.editor.remove(wrap));
       actions.append(remove);
     }

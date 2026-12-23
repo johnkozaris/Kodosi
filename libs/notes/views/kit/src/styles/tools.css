@@ -9,10 +9,7 @@
   padding: 0.1875rem;
   border: 1px solid transparent;
   border-radius: 99px;
-  background:
-    linear-gradient(var(--raised), var(--raised)) padding-box,
-    var(--bevel) border-box,
-    var(--raised);
+  background: var(--raised-plate);
   box-shadow: var(--shade-low);
   opacity: 1;
   transform: none;
@@ -94,10 +91,7 @@
 
 .preset-nib[aria-pressed="true"] {
   border: 1px solid transparent;
-  background:
-    linear-gradient(var(--lifted), var(--lifted)) padding-box,
-    var(--bevel) border-box,
-    var(--lifted);
+  background: var(--lifted-plate);
   box-shadow: var(--shade-low);
 }
 
@@ -161,30 +155,6 @@
   outline: 1.5px solid var(--accent);
 }
 
-@media (hover: hover) and (pointer: fine) {
-  .paper-choice:hover .paper-sample {
-    border-color: var(--accent);
-  }
-}
-
-@supports (position-area: block-end) {
-  .shape-popover {
-    position-anchor: --shape;
-    position-area: block-end;
-    position-try-fallbacks: flip-block;
-    inset: auto;
-    margin: 0.375rem 0;
-  }
-
-  .paper-popover {
-    position-anchor: --paper;
-    position-area: block-end;
-    position-try-fallbacks: flip-block;
-    inset: auto;
-    margin: 0.375rem 0;
-  }
-}
-
 .tool,
 .nib {
   display: grid;
@@ -193,18 +163,13 @@
   block-size: var(--key);
   border-radius: 99px;
   color: var(--ink-soft);
-  transition:
-    color 120ms ease,
-    background-color 120ms ease;
+  transition: var(--lit);
 }
 
 .tool[aria-pressed="true"],
 .gallery-btn[aria-expanded="true"] {
   border: 1px solid transparent;
-  background:
-    linear-gradient(var(--lifted), var(--lifted)) padding-box,
-    var(--bevel) border-box,
-    var(--lifted);
+  background: var(--lifted-plate);
   box-shadow: var(--shade-low);
   color: var(--accent);
 }
@@ -219,12 +184,6 @@
   block-size: var(--diameter);
   border: 2px solid currentColor;
   border-radius: 50%;
-}
-
-@media (hover: hover) and (pointer: fine) {
-  .tool:not(:disabled, [aria-pressed="true"]):hover {
-    color: var(--ink);
-  }
 }
 
 .tools .sep {

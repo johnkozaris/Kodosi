@@ -15,16 +15,9 @@
 }
 
 .step {
-  flex: none;
-  display: grid;
-  place-items: center;
-  inline-size: 1.875rem;
-  block-size: 1.875rem;
-  border-radius: 0.5rem;
-  color: var(--ink-soft);
-  transition:
-    color 120ms ease,
-    background-color 120ms ease;
+  --side: 1.875rem;
+  --round: 0.5rem;
+  transition: var(--lit);
 }
 
 .day {
@@ -57,10 +50,7 @@
 
 .day[aria-current] {
   color: var(--ink);
-  background:
-    linear-gradient(var(--raised), var(--raised)) padding-box,
-    var(--bevel) border-box,
-    var(--raised);
+  background: var(--raised-plate);
   box-shadow: var(--shade-low);
 }
 
@@ -105,13 +95,6 @@
     flex-direction: row;
     block-size: var(--tap);
     gap: 0.25rem;
-  }
-}
-
-@media (hover: hover) and (pointer: fine) {
-  .day:hover,
-  .step:hover {
-    color: var(--ink);
   }
 }
 

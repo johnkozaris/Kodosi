@@ -14,8 +14,8 @@ interface Mark {
 
 export class Week {
   readonly root = make("nav", "week");
-  private readonly before = iconButton("step", "before", say("The week before"));
-  private readonly after = iconButton("step", "after", say("The week after"));
+  private readonly before = iconButton("sign step", "before", say("The week before"));
+  private readonly after = iconButton("sign step", "after", say("The week after"));
   private readonly marks: readonly Mark[] = Array.from({ length: 7 }, () => {
     const mark = {
       key: button("day"),

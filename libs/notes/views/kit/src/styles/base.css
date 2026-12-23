@@ -49,6 +49,22 @@
     inset 0 1px 2px light-dark(rgb(46 31 15 / 0.12), rgb(0 0 0 / 0.48)),
     inset 0 0 0 1px light-dark(rgb(46 31 15 / 0.07), rgb(255 241 220 / 0.05));
 
+  /* What lies on the page has a thin bright edge. */
+  --raised-plate:
+    linear-gradient(var(--raised), var(--raised)) padding-box, var(--bevel) border-box,
+    var(--raised);
+  --lifted-plate:
+    linear-gradient(var(--lifted), var(--lifted)) padding-box, var(--bevel) border-box,
+    var(--lifted);
+  --accent-plate:
+    linear-gradient(var(--accent), var(--accent)) padding-box,
+    linear-gradient(135deg, rgb(255 255 255 / 0.28), transparent 45% 60%, rgb(0 0 0 / 0.24))
+    border-box,
+    var(--accent);
+  --rim: inset 0 0 0 1px var(--edge), inset 0 1px 0 var(--glint);
+  --float: 0 0 0 0.5px var(--edge), var(--shade-high);
+
+  --lit: color 120ms ease, background-color 120ms ease;
   --out: cubic-bezier(0.23, 1, 0.32, 1);
   --system: system-ui, -apple-system, "Segoe UI", "Inter", sans-serif;
   --sans: var(--system);
@@ -171,6 +187,35 @@ svg {
 
 [data-icon="toolsBottom"] {
   scale: 1 -1;
+}
+
+/* One line that ends in dots. */
+.clip {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* A key that shows only a sign. */
+.sign {
+  flex: none;
+  display: grid;
+  place-items: center;
+  inline-size: var(--side, 1.625rem);
+  block-size: var(--side, 1.625rem);
+  border-radius: var(--round, 0.4375rem);
+  color: var(--ink-soft);
+}
+
+/* Where a person writes. */
+.text,
+.head .name,
+.code-body,
+.md-table :is(th, td) {
+  outline: none;
+  caret-color: var(--accent);
+  -webkit-user-select: text;
+  user-select: text;
 }
 
 [hidden] {

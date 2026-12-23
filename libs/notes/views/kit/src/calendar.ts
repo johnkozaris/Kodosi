@@ -11,6 +11,14 @@ interface Hooks {
   contextMenu(leaf: string, x: number, y: number): void;
 }
 
+/** A day as a leaf of a calendar, also a tiny or a large one. */
+export function leafOf(day: string, size = ""): HTMLElement {
+  const { monthShort, number } = formatDayHeading(day);
+  const leaf = make("span", `cal-leaf ${size}`.trim());
+  leaf.append(make("span", "cal-leaf-month", monthShort), make("span", "cal-leaf-day", number));
+  return leaf;
+}
+
 /** One day in a list of days. The notebook may know of it only that it has the words that are looked for. */
 export function dayRow(
   day: string,
@@ -35,13 +43,13 @@ export function dayRow(
       "cal-entry-date",
       day === place.today ? say("Today") : `${weekdayShort} ${number}`,
     ),
-    make("span", "note-row-title", said?.title || (said?.hasInk ? say("Drawing") : month)),
+    make("span", "note-row-title clip", said?.title || (said?.hasInk ? say("Drawing") : month)),
   );
   if (said?.openTasks) top.append(make("span", "row-task-count", String(said.openTasks)));
   main.append(top);
   if (said) {
     const sub = make("div", "note-row-sub");
-    sub.append(make("span", "note-row-snippet", said.preview || month));
+    sub.append(make("span", "note-row-snippet clip", said.preview || month));
     main.append(sub);
   }
   row.append(main);
@@ -53,7 +61,7 @@ export class Calendar {
   private readonly today = button("cal-today-banner");
   private readonly card = make("div", "cal-card");
   private readonly list = make("div", "note-list");
-  readonly count = make("span", "rail-count");
+  readonly count = make("span", "rail-count clip");
   readonly parts: readonly HTMLElement[];
   /** A day in the month that shows. */
   private month = dayOf(new Date());
@@ -103,19 +111,17 @@ export class Calendar {
 
   private drawToday(): void {
     const { today, leaf } = this.place;
-    const { monthShort, number, weekday, month } = formatDayHeading(today);
+    const { weekday, month } = formatDayHeading(today);
     const said = this.book.summary(`day:${today}`);
     this.today.classList.toggle("selected", !leaf.startsWith("day:") || leaf === `day:${today}`);
-    const sign = make("div", "cal-leaf");
-    sign.append(make("span", "cal-leaf-month", monthShort), make("span", "cal-leaf-day", number));
     const meta = make("div", "cal-today-meta");
     meta.append(
-      make("span", "cal-today-title", `${say("Today")} · ${weekday}`),
-      make("span", "cal-today-sub", said?.title || month),
+      make("span", "cal-today-title clip", `${say("Today")} · ${weekday}`),
+      make("span", "cal-today-sub clip", said?.title || month),
     );
     const right = make("div", "today-right");
     if (said?.openTasks) right.append(make("span", "task-pill", String(said.openTasks)));
-    this.today.replaceChildren(sign, meta, right);
+    this.today.replaceChildren(leafOf(today), meta, right);
   }
 
   private drawMonth(written: ReadonlySet<string>): void {
@@ -124,7 +130,7 @@ export class Calendar {
     const month = dateOf(this.month);
     const head = make("div", "cal-nav");
     const step = (className: "before" | "after", name: string, by: number) => {
-      const key = iconButton("cal-nav-btn", className, name);
+      const key = iconButton("sign cal-nav-btn", className, name);
       key.addEventListener("click", () => {
         this.month = dayOf(new Date(month.getFullYear(), month.getMonth() + by, 1, 12));
         this.draw(this.place);

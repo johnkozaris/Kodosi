@@ -92,17 +92,11 @@
 .target-name {
   color: var(--ink);
   font: 600 0.8125rem / 1.2 var(--sans);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .target-sub {
   color: var(--ink-soft);
   font: 400 0.71875rem / 1.2 var(--sans);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .target-dot {
@@ -125,22 +119,6 @@
 }
 
 .target-now {
-  flex: none;
-  display: grid;
-  place-items: center;
-  inline-size: 1.875rem;
-  block-size: 1.875rem;
-  border-radius: 0.5rem;
-  color: var(--ink-soft);
-}
-
-@media (hover: hover) and (pointer: fine) {
-  .target-main:not(:disabled):hover,
-  .sketch-replace:hover {
-    background: color-mix(in srgb, var(--lifted) 65%, transparent);
-  }
-  .target-now:hover {
-    background: var(--lifted);
-    color: var(--accent);
-  }
+  --side: 1.875rem;
+  --round: 0.5rem;
 }
