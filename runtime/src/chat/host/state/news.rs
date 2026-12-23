@@ -3,7 +3,10 @@
 use std::collections::HashMap;
 
 use super::{Chat, ChatBody, ChatClip, ChatFacts, ChatSnapshot, MOST_OUTPUT};
-use crate::chat::{ChatChange, ChatUpdate, host::rows};
+use crate::chat::{
+    ChatChange, ChatUpdate,
+    host::{cut::units, rows},
+};
 
 /// What is new of an item.
 pub(super) enum News {
@@ -11,10 +14,6 @@ pub(super) enum News {
     Changed,
     /// More words, and how the whole is cut with them.
     Grown(String, Option<ChatClip>),
-}
-
-pub(super) fn units(text: &str) -> u32 {
-    text.encode_utf16().count() as u32
 }
 
 impl News {

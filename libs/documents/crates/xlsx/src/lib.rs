@@ -12,12 +12,10 @@ mod write;
 
 use std::collections::HashSet;
 
-use document::{
-    Answer, Assets, FileIds, Format, Ordered, Refused, Snapshot, Unreadable, Unwritable,
-};
+use document::{Assets, FileIds, Format, Ordered, Refused, Unreadable, Unwritable};
 
 pub use blank::new_file;
-pub use model::{Cell, CellChange, Change, Model, Query, Value, Xlsx};
+pub use model::{Cell, CellChange, Change, Model, Part, Value, Xlsx};
 pub use ops::Op;
 
 /// Each op with its fields, as an agent reads them.
@@ -26,7 +24,7 @@ pub const GUIDE: &str = include_str!("../guide.txt");
 impl Format for Xlsx {
     type Model = Model;
     type Change = Change;
-    type Query = Query;
+    type Part = Part;
 
     fn read(file: &[u8], _assets: &mut Assets) -> Result<Model, Unreadable> {
         read::read(file)
@@ -62,8 +60,8 @@ impl Format for Xlsx {
         }
     }
 
-    fn snapshot(model: &Model) -> Snapshot {
-        Snapshot(model.snapshot())
+    fn snapshot(model: &Model) -> serde_json::Value {
+        model.snapshot()
     }
 
     fn sendable(model: &Model, change: &Change) -> Result<(), String> {
@@ -102,15 +100,8 @@ impl Format for Xlsx {
         write::write(model, file, since, calculate::CALCULATION_TIME)
     }
 
-    fn query_place(model: &Model, query: &Query) -> Option<serde_json::Value> {
-        let Query::Read {
-            sheet,
-            range: Some(range),
-        } = query
-        else {
-            return None;
-        };
-        let sheet = match sheet {
+    fn place_of(model: &Model, part: &Part) -> Option<serde_json::Value> {
+        let sheet = match &part.sheet {
             Some(name) => model.named(name)?,
             None => {
                 let [only] = model.sheets.as_slice() else {
@@ -119,14 +110,18 @@ impl Format for Xlsx {
                 only
             }
         };
-        let [row, column, end_row, end_column] = formula::grid_range(range)?;
+        let [row, column, end_row, end_column] = formula::grid_range(part.range.as_ref()?)?;
         Some(serde_json::json!({
             "sheet": sheet.id, "row": row, "column": column, "endRow": end_row, "endColumn": end_column,
         }))
     }
 
-    fn query(model: &Model, query: Query) -> Answer {
-        Answer(ops::answer(model, &query, calculate::CALCULATION_TIME))
+    fn read_out(model: &Model, part: &Part) -> serde_json::Value {
+        ops::read_out(model, part, calculate::CALCULATION_TIME)
+    }
+
+    fn check(model: &Model) -> serde_json::Value {
+        ops::check(model, calculate::CALCULATION_TIME)
     }
 
     fn map_places<'a>(places: impl Iterator<Item = &'a mut serde_json::Value>, change: &Change) {

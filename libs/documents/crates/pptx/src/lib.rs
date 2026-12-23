@@ -1,16 +1,17 @@
 mod apply;
 mod blank;
+mod merge;
 mod model;
 mod ops;
 mod read;
 mod writable;
 mod write;
 
-use document::{Answer, Assets, Format, Ordered, Refused, Snapshot, Unreadable, Unwritable};
+use document::{Assets, Format, Ordered, Refused, Unreadable, Unwritable};
 use serde_json::{Value, json};
 
 pub use blank::new_file;
-pub use model::{Change, Model, Pptx, Query, Shape, ShapeFields, Slide};
+pub use model::{Change, Model, Part, Pptx, Shape, ShapeFields, Slide};
 pub use ops::Op;
 
 /// Each op with its fields, as an agent reads them.
@@ -19,14 +20,14 @@ pub const GUIDE: &str = include_str!("../guide.txt");
 impl Format for Pptx {
     type Model = Model;
     type Change = Change;
-    type Query = Query;
+    type Part = Part;
 
     fn read(file: &[u8], assets: &mut Assets) -> Result<Model, Unreadable> {
         read::read(file, assets)
     }
 
-    fn snapshot(model: &Model) -> Snapshot {
-        Snapshot(json!(model))
+    fn snapshot(model: &Model) -> Value {
+        json!(model)
     }
 
     fn sendable(_model: &Model, change: &Change) -> Result<(), String> {
@@ -54,7 +55,17 @@ impl Format for Pptx {
     }
 
     fn compare(from: &Model, to: &Model) -> Vec<Change> {
-        apply::compare(from, to)
+        merge::compare(from, to)
+    }
+
+    fn can_merge(
+        _base: &Model,
+        _live: &Model,
+        _outside: &Model,
+        changes: &[Change],
+        since: &[Ordered<Change>],
+    ) -> bool {
+        merge::can_merge(changes, since)
     }
 
     fn write(
@@ -66,11 +77,9 @@ impl Format for Pptx {
         write::write(model, file, assets)
     }
 
-    fn query_place(model: &Model, query: &Query) -> Option<Value> {
-        let Query::Read { slide: Some(id) } = query else {
-            return None;
-        };
-        Some(json!({"slide": model.slide(id)?.id}))
+    fn place_of(model: &Model, part: &Part) -> Option<Value> {
+        let slide = model.slide(part.slide.as_ref()?)?;
+        Some(json!({ "slide": slide.id }))
     }
 
     fn retarget(place: &Value, change: &Change) -> Option<Value> {
@@ -87,8 +96,12 @@ impl Format for Pptx {
         }
     }
 
-    fn query(model: &Model, query: Query) -> Answer {
-        Answer(ops::answer(model, &query))
+    fn read_out(model: &Model, part: &Part) -> Value {
+        ops::read_out(model, part)
+    }
+
+    fn check(model: &Model) -> Value {
+        ops::check(model)
     }
 }
 

@@ -254,6 +254,7 @@ fn run(case: Case, loss: f64, seed: u64, stall: Option<Duration>) -> Outcome {
             let picture = Encoded {
                 codec: Codec::H264,
                 kind: frame.kind,
+                size: [320, 200],
                 mark: frame.mark,
                 region: None,
                 detail: None,

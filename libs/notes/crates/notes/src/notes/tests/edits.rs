@@ -1,5 +1,5 @@
 use super::*;
-use crate::{book::PAGES, notes::leaves::MOST_UNIT_BYTES};
+use crate::{book::PAGES, contract::MOST_PAGES, notes::leaves::MOST_UNIT_BYTES};
 
 #[test]
 fn two_views_that_write_at_once_keep_both_writings_and_double_none() {
@@ -40,6 +40,20 @@ fn what_a_view_says_about_a_state_that_nobody_knows_removes_nothing() {
     device.list("v", 9, &["other"]);
     assert_eq!(device.listed(), ["other", "ideas"]);
     assert_eq!(device.text("page:ideas"), "kept\nalso kept");
+}
+
+#[test]
+fn two_views_that_both_add_the_last_note_that_fits_keep_both() {
+    let mut device = Device::new();
+    let ids: Vec<_> = (1..MOST_PAGES).map(|n| n.to_string()).collect();
+    let ids: Vec<_> = ids.iter().map(String::as_str).collect();
+    device.list("v", 1, &ids);
+    let base = device.notes.past.rev(PAGES);
+    device.list("v", base, &[&["mine"], ids.as_slice()].concat());
+    device.list("w", base, &[&["theirs"], ids.as_slice()].concat());
+    for added in ["mine", "theirs"] {
+        assert!(device.listed().contains(&added));
+    }
 }
 
 #[test]

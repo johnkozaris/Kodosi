@@ -1,5 +1,4 @@
 pragma ComponentBehavior: Bound
-pragma Translator: "ChatThread"
 
 import Kodosi 1.0
 import QtQuick
@@ -226,27 +225,12 @@ ChatEntry {
                     font.weight: Font.Medium
                 }
             }
-            Item {
+            ChatPlan {
                 width: parent.width
-                implicitHeight: planProse.implicitHeight + 24
-
-                Raised {
-                    anchors.fill: parent
-                    radius: KodosiTheme.radiusLg
-                    look: root.look
-                    fill: root.look.raised
-                }
-                AgentProse {
-                    id: planProse
-
-                    x: 12
-                    y: 12
-                    width: parent.width - 24
-                    rows: root.chat.prose(root.line.id)
-                    live: root.line.live === true
-                    look: root.look
-                    onLinkActivated: link => root.linkActivated(link)
-                }
+                rows: root.chat.prose(root.line.id)
+                live: root.line.live === true
+                look: root.look
+                onLinkActivated: link => root.linkActivated(link)
             }
             TurnFoot { visible: root.line.ends === true }
         }

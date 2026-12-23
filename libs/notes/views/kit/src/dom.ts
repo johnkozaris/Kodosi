@@ -78,9 +78,21 @@ export function trackPointer(
   return stop;
 }
 
-export function soon(draw: () => void): () => void {
-  const frame = requestAnimationFrame(draw);
-  return () => cancelAnimationFrame(frame);
+/** Draws at most once for each picture that the screen shows. */
+export function painter(draw: () => void): { ask(): void; stop(): void } {
+  let frame: number | undefined;
+  return {
+    ask() {
+      frame ??= requestAnimationFrame(() => {
+        frame = undefined;
+        draw();
+      });
+    },
+    stop() {
+      if (frame !== undefined) cancelAnimationFrame(frame);
+      frame = undefined;
+    },
+  };
 }
 
 export function make<K extends keyof HTMLElementTagNameMap>(
@@ -185,6 +197,12 @@ export function dropZone(
     event.preventDefault();
     event.stopPropagation();
   });
+}
+
+/** Ends what a person types in an element. A word that is being composed is there before this is over. */
+export function leave(root: Node): void {
+  const active = document.activeElement;
+  if (active instanceof HTMLElement && root.contains(active)) active.blur();
 }
 
 export function pickerHeading(menu: HTMLElement): HTMLElement {

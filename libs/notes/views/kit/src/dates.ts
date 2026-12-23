@@ -76,79 +76,57 @@ export function matchesDateRange(timestamp: number, range: DateRange, todayDay: 
   }
 }
 
-let cachedLang = "";
-let fmtTime: Intl.DateTimeFormat | undefined;
-let fmtWeekday: Intl.DateTimeFormat | undefined;
-let fmtDate: Intl.DateTimeFormat | undefined;
-let fmtFull: Intl.DateTimeFormat | undefined;
+const formats = new Map<string, Intl.DateTimeFormat>();
 
-function dateFormatters() {
-  const lang = language();
-  if (lang !== cachedLang || !fmtTime || !fmtWeekday || !fmtDate || !fmtFull) {
-    cachedLang = lang;
-    fmtTime = new Intl.DateTimeFormat(lang, { hour: "2-digit", minute: "2-digit" });
-    fmtWeekday = new Intl.DateTimeFormat(lang, { weekday: "long" });
-    fmtDate = new Intl.DateTimeFormat(lang, { day: "2-digit", month: "2-digit", year: "numeric" });
-    fmtFull = new Intl.DateTimeFormat(lang, { dateStyle: "long", timeStyle: "short" });
-  }
-  return { fmtTime, fmtWeekday, fmtDate, fmtFull };
+/** A date in the language of the person. */
+export function format(date: Date, options: Intl.DateTimeFormatOptions): string {
+  const key = JSON.stringify([language(), options]);
+  const known = formats.get(key) ?? new Intl.DateTimeFormat(language(), options);
+  formats.set(key, known);
+  return known.format(date);
 }
 
-export function formatShortTime(timestamp: number, todayDay: string, dateOnly = false): string {
+export function formatShortTime(timestamp: number, todayDay: string): string {
   if (timestamp <= 0) return "";
   const date = new Date(timestamp);
   const ago = daysAgo(timestamp, todayDay);
-  const { fmtTime, fmtWeekday, fmtDate } = dateFormatters();
-  if (ago <= 0) {
-    if (dateOnly) return say("Today");
-    return fmtTime.format(date);
-  }
+  if (ago <= 0) return format(date, { hour: "2-digit", minute: "2-digit" });
   if (ago === 1) return say("Yesterday");
-  if (ago > 1 && ago <= 6) {
-    return fmtWeekday.format(date);
-  }
-  return fmtDate.format(date);
+  if (ago <= 6) return format(date, { weekday: "long" });
+  return format(date, { day: "2-digit", month: "2-digit", year: "numeric" });
 }
 
 export function formatFullDateTime(timestamp: number): string {
   if (timestamp <= 0) return "";
-  return dateFormatters().fmtFull.format(new Date(timestamp));
+  return format(new Date(timestamp), { dateStyle: "long", timeStyle: "short" });
 }
 
-export function formatDayHeading(day: string): {
-  number: string;
-  monthShort: string;
-  weekday: string;
-  weekdayShort: string;
-  month: string;
-} {
+export function formatDayHeading(day: string) {
   const date = dateOf(day);
-  const lang = language();
   return {
     number: String(date.getDate()),
-    monthShort: new Intl.DateTimeFormat(lang, { month: "short" })
-      .format(date)
-      .replace(/\.$/, "")
-      .toUpperCase(),
-    weekday: new Intl.DateTimeFormat(lang, { weekday: "long" }).format(date),
-    weekdayShort: new Intl.DateTimeFormat(lang, { weekday: "short" }).format(date),
-    month: new Intl.DateTimeFormat(lang, { month: "long", year: "numeric" }).format(date),
+    monthShort: format(date, { month: "short" }).replace(/\.$/, "").toUpperCase(),
+    weekday: format(date, { weekday: "long" }),
+    weekdayShort: format(date, { weekday: "short" }),
+    month: monthLabel(date),
   };
 }
 
-export interface CalendarCell {
+interface CalendarCell {
   readonly day: string;
   readonly num: number;
   readonly inMonth: boolean;
 }
 
 export function monthLabel(month: Date): string {
-  return new Intl.DateTimeFormat(language(), { month: "long", year: "numeric" }).format(month);
+  return format(month, { month: "long", year: "numeric" });
 }
 
 export function weekdayLetters(): string[] {
-  const fmt = new Intl.DateTimeFormat(language(), { weekday: "narrow" });
-  return Array.from({ length: 7 }, (_, i) => fmt.format(new Date(2024, 0, 1 + i, 12)));
+  const monday = new Date(2024, 0, 1, 12);
+  return Array.from({ length: 7 }, (_, at) =>
+    format(new Date(monday.getTime() + at * 86_400_000), { weekday: "narrow" }),
+  );
 }
 
 /** The whole weeks that a month is in. */

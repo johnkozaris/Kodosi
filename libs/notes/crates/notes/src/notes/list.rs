@@ -63,7 +63,8 @@ impl Notes {
             self.past.list(base)
         };
         let mut merged = merge::list(was.unwrap_or(&EMPTY), &mine, &now);
-        if merged.pages.len() > MOST_PAGES.max(now.pages.len()) {
+        // A view counts only the notes that it knows of, so two of them can go over the limit together.
+        if merged.pages.len() > (2 * MOST_PAGES).max(now.pages.len()) {
             merged.pages.clone_from(&now.pages);
         }
         merged.categories.truncate(most_categories);

@@ -24,7 +24,7 @@ AccountModel::AccountModel(CommandSink& commands)
         emit loginChanged();
         emit signInPageReady(m_signInPage);
     });
-    commands.hear("auth.deletion_pending"_L1, this, [this](const QJsonObject& event) {
+    commands.hear("auth.deletionPending"_L1, this, [this](const QJsonObject& event) {
         m_deleting = true;
         m_deletionUri = event["confirmationUri"_L1].toString();
         emit deletionChanged();

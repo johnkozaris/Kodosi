@@ -6,7 +6,7 @@ use std::{
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-use crate::{body::Body, chunks::Block, date, merge};
+use crate::{block::Block, body::Body, date, merge};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
@@ -105,6 +105,16 @@ impl Unit {
         };
         page.into_iter()
             .chain(week.into_iter().flat_map(BTreeMap::values))
+    }
+
+    pub(crate) fn bodies_mut(&mut self) -> impl Iterator<Item = &mut Body> {
+        let (page, week) = match self {
+            Self::Page { body } => (Some(body), None),
+            Self::Week { days } => (None, Some(days)),
+            _ => (None, None),
+        };
+        page.into_iter()
+            .chain(week.into_iter().flat_map(BTreeMap::values_mut))
     }
 
     /// What two notebooks that never met have in common, as the base for their merge.

@@ -8,7 +8,7 @@ pub(crate) const ANCHOR: u8 = 2;
 const REGION: u8 = 4;
 const DETAIL: u8 = 8;
 const MARKED: u8 = 16;
-const HEADER_MOST: usize = 1 + 1 + 8 + 4 * 4;
+const HEADER_MOST: usize = 1 + 1 + 2 * 2 + 8 + 4 * 4;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FrameKind {
@@ -21,6 +21,8 @@ pub enum FrameKind {
 pub struct Encoded {
     pub codec: Codec,
     pub kind: FrameKind,
+    /// The width and the height of the picture.
+    pub size: [u16; 2],
     pub mark: Option<u64>,
     pub region: Option<Region>,
     pub detail: Option<Update>,
@@ -62,6 +64,9 @@ impl Encoded {
                 | has(self.mark.is_some(), MARKED),
         );
         buffer.put_u8(self.codec.wire());
+        for side in self.size {
+            buffer.put_u16(side);
+        }
         if let Some(mark) = self.mark {
             buffer.put_u64(mark);
         }
@@ -87,6 +92,7 @@ impl Encoded {
         } else {
             FrameKind::Delta
         };
+        let size = [data.try_get_u16().ok()?, data.try_get_u16().ok()?];
         let mark = match flags & MARKED {
             0 => None,
             _ => Some(data.try_get_u64().ok()?),
@@ -102,6 +108,7 @@ impl Encoded {
         let picture = Self {
             codec,
             kind,
+            size,
             mark,
             region,
             detail,

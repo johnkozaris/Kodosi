@@ -1,15 +1,16 @@
 //! The chat of a session. One task owns it. The link of the agent, the people who look at it and
 //! the runtime hand it steps, which run one at a time in the order they arrive.
 
+mod handle;
+mod sending;
+
 use std::{
     collections::{HashMap, VecDeque},
-    future::ready,
     path::PathBuf,
     sync::Arc,
     time::Duration,
 };
 
-use futures_util::future::BoxFuture;
 use serde_json::Value;
 use tokio::{
     sync::{mpsc, oneshot, watch},
@@ -34,283 +35,17 @@ use crate::{
     text::Text,
 };
 
+pub(crate) use handle::ChatHandle;
+use handle::Step;
+pub(super) use handle::WeakChat;
+use sending::Taken;
+
 const STEPS: usize = 256;
 const SILENCE: Duration = Duration::from_secs(45);
 const TEXT_PACE: Duration = Duration::from_millis(66);
 const GRACE: Duration = Duration::from_secs(3);
 const MOST_TAKEN: usize = 64;
 const MOST_RETIRED_LINKS: usize = 16;
-
-/// What the room does with its own state. Only a message waits in it, until its files are kept, so
-/// that the messages after it stay behind it.
-type Step = Box<dyn for<'a> FnOnce(&'a mut Room) -> BoxFuture<'a, ()> + Send>;
-
-#[derive(Clone)]
-pub(crate) struct ChatHandle {
-    steps: mpsc::Sender<Step>,
-    linked: watch::Receiver<Option<ChatAgent>>,
-    plan: watch::Receiver<Option<PlanReading>>,
-}
-
-/// Reaches the chat as long as its session keeps it.
-#[derive(Clone)]
-pub(super) struct WeakChat {
-    steps: mpsc::WeakSender<Step>,
-    linked: watch::Receiver<Option<ChatAgent>>,
-    plan: watch::Receiver<Option<PlanReading>>,
-}
-
-impl WeakChat {
-    pub(super) fn upgrade(&self) -> Option<ChatHandle> {
-        Some(ChatHandle {
-            steps: self.steps.upgrade()?,
-            linked: self.linked.clone(),
-            plan: self.plan.clone(),
-        })
-    }
-
-    pub(super) async fn ended(&self) {
-        drop(self.linked.clone().wait_for(|_| false).await);
-    }
-}
-
-fn now(work: impl FnOnce(&mut Room) + Send + 'static) -> Step {
-    Box::new(|room| {
-        work(room);
-        Box::pin(ready(()))
-    })
-}
-
-/// For the session and the runtime.
-impl ChatHandle {
-    pub(super) fn spawn(
-        id: String,
-        peers: Option<watch::Receiver<Peers>>,
-        files: Option<PathBuf>,
-        pictures: Option<Arc<Cache>>,
-    ) -> Self {
-        let (steps, waiting) = mpsc::channel(STEPS);
-        let (linked, linking) = watch::channel(None);
-        let (plan, planning) = watch::channel(None);
-        let handle = Self {
-            steps,
-            linked: linking,
-            plan: planning,
-        };
-        let home = kodosi_os::fs::home_dir().ok();
-        let mut room = Room {
-            id,
-            peers,
-            files,
-            pictures,
-            handle: handle.downgrade(),
-            linked,
-            plan,
-            chat: Chat::at_home(home.and_then(|home| home.into_os_string().into_string().ok())),
-            agent: None,
-            link: None,
-            retired: VecDeque::new(),
-            process_session: None,
-            opens: None,
-            shown: None,
-            told: Instant::now(),
-            text_due: None,
-            stop: None,
-            viewers: HashMap::new(),
-            made: 0,
-            taken: VecDeque::new(),
-            resume: None,
-        };
-        room.know_peers();
-        tokio::spawn(room.run(waiting));
-        handle
-    }
-
-    pub(super) fn downgrade(&self) -> WeakChat {
-        WeakChat {
-            steps: self.steps.downgrade(),
-            linked: self.linked.clone(),
-            plan: self.plan.clone(),
-        }
-    }
-
-    async fn step(&self, work: impl FnOnce(&mut Room) + Send + 'static) {
-        drop(self.steps.send(now(work)).await);
-    }
-
-    async fn ask<T: Send + 'static>(
-        &self,
-        work: impl FnOnce(&mut Room) -> T + Send + 'static,
-    ) -> Option<T> {
-        let (reply, answer) = oneshot::channel();
-        self.step(move |room| drop(reply.send(work(room)))).await;
-        answer.await.ok()
-    }
-
-    /// Drops the guard as soon as a person writes to the agent.
-    pub(crate) fn await_resume(&self, guard: DropGuard) -> crate::Result<()> {
-        let kept = self
-            .steps
-            .try_send(now(move |room| room.resume = Some(guard)));
-        kept.map_err(|_| Error::Busy)
-    }
-
-    pub(crate) fn linked(&self) -> watch::Receiver<Option<ChatAgent>> {
-        self.linked.clone()
-    }
-
-    pub(crate) fn app_plan(&self) -> Option<PlanReading> {
-        self.plan.borrow().clone()
-    }
-
-    pub(crate) fn forget_app_plan(&self) {
-        drop(self.steps.try_send(now(|room| {
-            room.plan.send_replace(None);
-        })));
-    }
-
-    pub(crate) async fn conversation(&self) -> Option<String> {
-        self.ask(|room| room.linked_agent()?.conversation().map(str::to_owned))
-            .await?
-    }
-
-    /// What `canvas_files` needs to reach the conversation that the chat shows now.
-    pub(crate) async fn canvas_link(&self) -> Option<String> {
-        self.ask(|room| {
-            room.linked_agent()
-                .map(|_| room.chat.destination().to_owned())
-        })
-        .await?
-    }
-
-    pub(crate) async fn canvas_files(&self, link: String, files: Vec<(String, String)>) {
-        self.step(move |room| room.canvas_files(&link, files)).await;
-    }
-
-    pub(crate) async fn app_conversation(&self) -> Option<String> {
-        self.ask(|room| room.shown.clone()).await?
-    }
-
-    /// Hands this agent, and no other, a text that it reads as it is.
-    pub(crate) async fn prompt(
-        &self,
-        agent: crate::agents::Agent,
-        text: String,
-    ) -> crate::Result<()> {
-        let sent = self.ask(move |room| room.prompt(None, &text, agent)).await;
-        sent.ok_or(Error::Stopped)?.map_err(Error::Text)
-    }
-
-    #[cfg(unix)]
-    pub(crate) async fn runs_in(&self, process_session: u32) {
-        self.step(move |room| room.process_session = Some(process_session))
-            .await;
-    }
-
-    pub(crate) async fn opens_in(&self, agent: Option<&'static str>) {
-        self.step(move |room| room.opens = agent).await;
-    }
-
-    /// Has the agent take a command that changes how it works. `false` when only its terminal can.
-    pub(crate) async fn change(&self, line: String) -> bool {
-        self.ask(move |room| room.change(&line)).await == Some(true)
-    }
-
-    pub(crate) async fn attach(&self, id: String, name: String) -> Result<PipeEnds, Text> {
-        self.ask(move |room| room.attach(ChatPerson { id, name }))
-            .await
-            .ok_or_else(|| text!("The session of this chat closed."))
-    }
-}
-
-/// For the people who look at it.
-impl ChatHandle {
-    pub(super) async fn request(
-        &self,
-        viewer: u64,
-        request: ChatRequest,
-        attached: Result<Attached, Text>,
-    ) {
-        let step: Step = match request {
-            ChatRequest::Send { .. } => {
-                Box::new(move |room| Box::pin(room.send(viewer, request, attached)))
-            }
-            _ => now(move |room| room.request(viewer, request)),
-        };
-        drop(self.steps.send(step).await);
-    }
-
-    pub(super) async fn leave(&self, viewer: u64) {
-        self.step(move |room| drop(room.viewers.remove(&viewer)))
-            .await;
-    }
-}
-
-/// For the link of an agent. A link names itself, because the chat follows one at a time.
-impl ChatHandle {
-    /// Takes a batch of events. `false` when the chat does not follow this link.
-    pub(super) async fn hear(
-        &self,
-        link: String,
-        batch: u64,
-        events: Vec<Value>,
-        process_session: Option<u32>,
-    ) -> bool {
-        self.ask(move |room| room.hear(link, batch, &events, process_session))
-            .await
-            == Some(true)
-    }
-
-    /// Gives the commands for the agent once there are some, or drops the sender when another
-    /// link took over.
-    pub(super) async fn next(&self, link: String) -> oneshot::Receiver<Vec<Value>> {
-        let (poll, next) = oneshot::channel();
-        self.step(move |room| {
-            if let Some(link) = room.heard_from(&link) {
-                link.poll = Some(poll);
-            }
-        })
-        .await;
-        next
-    }
-
-    /// Gives what the agent hears to a question, or drops the sender when the question is closed.
-    pub(super) async fn decision(&self, link: String, ask: String) -> oneshot::Receiver<Value> {
-        let (waits, decision) = oneshot::channel();
-        self.step(move |room| {
-            if room.heard_from(&link).is_some() {
-                room.chat.asks.wait(&ask, waits);
-            }
-        })
-        .await;
-        decision
-    }
-
-    pub(super) async fn gone(&self, link: String) {
-        self.step(move |room| {
-            if let Some(link) = room.link.as_mut().filter(|known| known.id == link) {
-                link.gone = Some(Instant::now());
-            }
-        })
-        .await;
-    }
-
-    /// The conversation and the plan that the agent's own app shows in the terminal.
-    pub(super) async fn shows(
-        &self,
-        conversation: Option<String>,
-        plan: Option<PlanReading>,
-        process_session: Option<u32>,
-    ) {
-        self.step(move |room| {
-            if room.from_own_terminal(process_session) {
-                room.shown = conversation;
-                room.plan.send_replace(plan);
-            }
-        })
-        .await;
-    }
-}
 
 /// The link that the chat follows, and what waits for it.
 struct Link {
@@ -322,13 +57,6 @@ struct Link {
     seen: Instant,
     /// Its connection broke.
     gone: Option<Instant>,
-}
-
-/// A message that was taken, for when its sender asks again.
-struct Taken {
-    id: String,
-    destination: String,
-    conversation: u64,
 }
 
 struct Room {
@@ -601,176 +329,6 @@ impl Room {
         }
     }
 
-    /// Takes a message, and tells its sender whether it did. An app that lost its pipe sends it
-    /// again, and then only hears so.
-    async fn send(&mut self, viewer: u64, request: ChatRequest, attached: Result<Attached, Text>) {
-        let ChatRequest::Send {
-            destination,
-            id,
-            text,
-            prompt_for,
-            literal,
-            ..
-        } = request
-        else {
-            return;
-        };
-        let Some(source) = self.viewers.get(&viewer) else {
-            return;
-        };
-        let by = source.person.clone();
-        let Ok(receipt) = source.frames.clone().try_reserve_owned() else {
-            self.viewers.remove(&viewer);
-            return;
-        };
-        let current = destination == self.chat.destination();
-        let known = self.taken.iter().find(|taken| taken.id == id).map(|taken| {
-            taken.destination == destination
-                || current && taken.conversation == self.chat.conversation
-        });
-        let taken = match (known, attached, prompt_for) {
-            (Some(true), ..) => Ok(()),
-            (None, attached, None) if !current => {
-                let attached = attached.unwrap_or_default();
-                self.keep_unsent(by, &text, attached, literal).await;
-                Err(other_conversation())
-            }
-            (known, ..) if known.is_some() || !current => Err(other_conversation()),
-            (_, Err(refusal), _) => Err(refusal),
-            (_, Ok(attached), Some(_)) if has_files(&attached) => Err(no_files()),
-            (_, Ok(_), Some(agent)) => self.prompt(Some(by), &text, agent),
-            (_, Ok(attached), None) => self.message(by, &text, attached, literal).await,
-        };
-        if taken.is_ok() && known.is_none() {
-            if self.taken.len() == MOST_TAKEN {
-                self.taken.pop_front();
-            }
-            self.taken.push_back(Taken {
-                id: id.clone(),
-                destination: destination.clone(),
-                conversation: self.chat.conversation,
-            });
-        }
-        drop(receipt.send(encoded(&ChatFrame::Sent {
-            id,
-            destination,
-            refusal: taken.err(),
-        })));
-    }
-
-    /// How the agent takes this text, unless it takes none now.
-    fn route(
-        &self,
-        text: &str,
-        literal: bool,
-        only: Option<crate::agents::Agent>,
-    ) -> Result<Route, Text> {
-        let agent = self
-            .linked_agent()
-            .filter(|agent| only.is_none_or(|only| only.name() == agent.name()))
-            .ok_or_else(|| {
-                text!("The agent takes no messages now. Send it again once it is back.")
-            })?;
-        if self.chat.queue.is_full() {
-            return Err(full());
-        }
-        agent.route(text, literal)
-    }
-
-    fn prompt(
-        &mut self,
-        by: Option<ChatPerson>,
-        text: &str,
-        agent: crate::agents::Agent,
-    ) -> Result<(), Text> {
-        self.route(text, true, Some(agent))?;
-        if text.trim().is_empty() || text.len() > MOST_MESSAGE {
-            return Err(text!("The text is empty or too long."));
-        }
-        let text = text.to_owned().into();
-        let queued = self.chat.enqueue(text, by, Vec::new(), true);
-        self.resume = None;
-        queued.map(|_| ()).ok_or_else(full)
-    }
-
-    async fn message(
-        &mut self,
-        by: ChatPerson,
-        text: &str,
-        attached: Attached,
-        literal: bool,
-    ) -> Result<(), Text> {
-        let route = self.route(text, literal, None)?;
-        if route != Route::Message && has_files(&attached) {
-            return Err(no_files());
-        }
-        if let Some(id) = self.enqueue(by, text, attached, literal).await? {
-            if route == Route::Terminal {
-                self.chat.queue.in_terminal(&id);
-            }
-            self.resume = None;
-        }
-        Ok(())
-    }
-
-    /// The app has already moved on to the new conversation, so the chat shows the message with
-    /// the others that were waiting when the old one ended.
-    async fn keep_unsent(&mut self, by: ChatPerson, text: &str, attached: Attached, literal: bool) {
-        if self.chat.queue.is_full() {
-            return;
-        }
-        let mut kept = self.enqueue(by.clone(), text, attached, literal).await;
-        if kept.is_err() {
-            // The words still count when their files cannot be kept.
-            kept = self.enqueue(by, text, Attached::default(), literal).await;
-        }
-        if let Ok(Some(id)) = kept {
-            let reason = other_conversation().to_string();
-            self.chat.queue.give_back(&id, reason);
-        }
-    }
-
-    async fn enqueue(
-        &mut self,
-        by: ChatPerson,
-        text: &str,
-        attached: Attached,
-        literal: bool,
-    ) -> Result<Option<String>, Text> {
-        let kept = Kept::new(self.files.clone(), text, attached).await?;
-        if kept.is_empty() {
-            return Ok(None);
-        }
-        for (name, size) in kept.sizes {
-            self.chat.know_size(name, size);
-        }
-        let message = if literal {
-            Message::from(kept.text)
-        } else {
-            Message::naming(kept.text, &self.peers())
-        };
-        self.chat
-            .enqueue(
-                message.with_files(&kept.files),
-                Some(by),
-                kept.pictures,
-                literal,
-            )
-            .map(Some)
-            .ok_or_else(full)
-    }
-
-    fn hand_off(&mut self, by: ChatPerson, terminal: &str) {
-        self.resume = None;
-        let mut peers = self.peers().into_iter();
-        if let Some(peer) = peers.find(|peer| peer.shown.terminal == terminal)
-            && self.chat.linked
-        {
-            let message = Message::handing(&peer);
-            self.chat.enqueue(message, Some(by), Vec::new(), false);
-        }
-    }
-
     fn answer(&mut self, viewer: u64, by: &ChatPerson, ask: String, answer: &ChatAnswer) {
         self.resume = None;
         if self.chat.answer(&ask, answer, by) == Some(false)
@@ -913,19 +471,4 @@ fn runs(agent: &dyn Agent, chat: &Chat) -> Option<AgentRuns> {
         agent,
         settings: agent.running(model, context)?,
     })
-}
-
-fn full() -> Text {
-    text!(
-        "There are {most} messages waiting. Remove one or wait for the agent to read one.",
-        most = MOST_QUEUED,
-    )
-}
-
-fn no_files() -> Text {
-    text!("This command doesn't take attachments. Send them in a separate message.")
-}
-
-fn other_conversation() -> Text {
-    text!("This message was not sent to the new conversation.")
 }

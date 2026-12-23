@@ -6,7 +6,7 @@ use crate::{
         self, Catchup, Changed, ClosedReason, Frame, Hash, Peer, RefusedReason, Rev, Seq, ToClient,
         ToDocument,
     },
-    format::{Format, Ordered, Refused},
+    format::{Format, Ordered, Query, Refused},
     live::{Effect, PipeId},
 };
 
@@ -156,7 +156,7 @@ impl<F: Format> Document<F> {
             .filter(|_| epoch != 0 && epoch == self.epoch && rev >= self.sealed_rev);
         missed.map_or_else(
             || Catchup::Snapshot {
-                snapshot: F::snapshot(&self.model).0,
+                snapshot: F::snapshot(&self.model),
             },
             |at| Catchup::Missed {
                 changes: self.log[at..].iter().map(changed_of).collect(),
@@ -336,8 +336,15 @@ impl<F: Format> Document<F> {
     }
 
     fn query(&mut self, pipe: PipeId, id: u64, body: Value) -> Vec<Effect> {
-        let Ok(query) = serde_json::from_value::<F::Query>(body) else {
+        let Ok(query) = serde_json::from_value::<Query<F::Part>>(body) else {
             return vec![Effect::Drop { pipe }];
+        };
+        let (place, body) = match &query {
+            Query::Read(part) => (
+                F::place_of(&self.model, part),
+                F::read_out(&self.model, part),
+            ),
+            Query::Check => (None, F::check(&self.model)),
         };
         let mut effects = Vec::new();
         if let Some(seat) = self.seats.get(&pipe)
@@ -346,15 +353,10 @@ impl<F: Format> Document<F> {
                 .as_deref()
                 .is_some_and(|id| id.starts_with("agent-"))
         {
-            let place = F::query_place(&self.model, &query).unwrap_or_default();
-            effects = self.place(pipe, self.rev, place);
+            effects = self.place(pipe, self.rev, place.unwrap_or_default());
         }
-        let answer = ToClient::Answer {
-            id,
-            rev: self.rev,
-            body: F::query(&self.model, query).0,
-        };
-        effects.push(send_to(vec![pipe], &answer));
+        let rev = self.rev;
+        effects.push(send_to(vec![pipe], &ToClient::Answer { id, rev, body }));
         effects
     }
 

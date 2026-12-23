@@ -21,7 +21,7 @@ struct Thread {
     written: SystemTime,
 }
 
-pub(super) fn conversation(root: &Path, group: u32, folder: Option<&Path>) -> Option<String> {
+pub(crate) fn shown(root: &Path, group: u32, folder: Option<&Path>) -> Option<String> {
     let root = kodosi_os::fs::canonicalize(root).ok()?;
     let (sessions, locks) = (root.join(SESSIONS), root.join(WRITER_LOCKS));
     let mut held = kodosi_pty::open_files(group).unwrap_or_default();

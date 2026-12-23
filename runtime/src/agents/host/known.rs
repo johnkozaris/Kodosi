@@ -1,20 +1,25 @@
 //! What a computer knows about each agent. A new agent is one more file here, beside its names in
 //! `Agent` and what it lets change while it runs in `AgentLive`.
 
-use std::{future::ready, path::Path};
+use std::{
+    future::ready,
+    io,
+    path::{Path, PathBuf},
+};
 
 use futures_util::future::BoxFuture;
 use reqwest::Client;
 
 use super::{
-    Agent, AgentModels, AgentPick, AgentSettings, CONTEXT_VARIABLE, Notes, Output, Permissions,
-    UsageLimit,
+    Agent, AgentModels, AgentPick, AgentSettings, CONTEXT_VARIABLE, Launcher, Notes, Output,
+    Permissions, UsageLimit, as_shell_word,
     manage::{Current, is_higher, version_in},
     models::Cli,
     running::last_value,
     server::Process,
     shell_word,
 };
+use crate::text::Text;
 
 mod antigravity;
 mod claude;
@@ -52,7 +57,7 @@ pub(crate) struct Known {
     pub(super) version_in: fn(&str) -> Option<String>,
     pub(super) is_newer: fn(&str, &str) -> bool,
 
-    pub prompt_flag: Option<&'static str>,
+    pub(super) prompt_flag: Option<&'static str>,
     pub(super) model_flag: &'static str,
     /// The flag of the effort, and what stands before the effort in the word after it.
     pub(super) effort_flag: Option<(&'static str, &'static str)>,
@@ -67,17 +72,38 @@ pub(crate) struct Known {
     pub(super) always: &'static [&'static str],
     pub(super) model_line: Option<ModelLine>,
 
+    /// What stands before the conversation that it comes back to. After a `=` both are one word.
+    pub(super) resume: Option<&'static str>,
+    /// That word alone lets the person choose one of its conversations.
+    pub(super) lists_conversations: bool,
+    /// The flags with which its words say where it starts: with a value, and alone.
+    pub(super) starts_at: [&'static [&'static str]; 2],
+    /// The conversation that a running one shows, by the folder of its account, its process group and
+    /// the folder that it works in.
+    pub(super) shown: fn(&Path, u32, Option<&Path>) -> Option<String>,
+    pub(super) background: Option<Background>,
+    /// Whether it knows the permissions of a conversation by itself.
+    pub(super) keeps_permissions: fn(&Notes) -> bool,
+
     pub(super) chat: Chat,
+    /// Why its chat cannot open, by the folder of its account.
+    pub chat_note: fn(&Path) -> Option<Text>,
     /// The questions on its screen that a typed line would answer.
     pub questions: &'static [&'static str],
     /// The model of the menu that its chat names so.
     pub(super) model_named: fn(&str) -> Option<&str>,
     /// The variable that tells a running one with Kodosi's note, when it has no account to show.
     pub(super) note_variable: &'static str,
-    /// Its command with the note of Kodosi, when the command has to carry it.
+    /// The words that show it the note of Kodosi.
+    pub(super) note_words: fn(&Notes) -> Vec<String>,
+    /// Its command with that note, when such words are not enough.
     pub(super) noted: fn(&str, &Notes) -> Option<String>,
     /// Whether a running one, by its words and the variable that it shows, lacks that note.
     pub(super) lacks_note: fn(&[String], Option<&str>, &Notes) -> bool,
+    /// Puts into its own folders what it needs, before it starts with this account in this folder.
+    pub(super) prepare: fn(&Launcher, Option<&Path>, Option<&Path>) -> io::Result<()>,
+    /// The settings that make it quiet when its words cannot, by the folder of its account.
+    pub(super) quiet_settings: fn(&Path) -> Option<PathBuf>,
 
     pub(super) models: for<'a> fn(&'a Cli<'a>) -> BoxFuture<'a, AgentModels>,
     pub(super) plan: Option<Plan>,
@@ -111,12 +137,22 @@ const PLAIN: Known = Known {
     fast: Mode::NONE,
     always: &[],
     model_line: None,
+    resume: None,
+    lists_conversations: false,
+    starts_at: [&[], &[]],
+    shown: |_, _, _| None,
+    background: None,
+    keeps_permissions: |_| false,
     chat: Chat::None,
+    chat_note: |_| None,
     questions: &[],
     model_named: |_| None,
     note_variable: CONTEXT_VARIABLE,
+    note_words: |_| Vec::new(),
     noted: |_, _| None,
     lacks_note: |_, _, _| false,
+    prepare: |_, _, _| Ok(()),
+    quiet_settings: |_| None,
     models: |_| Box::pin(ready(AgentModels::default())),
     plan: None,
 };
@@ -135,6 +171,15 @@ pub(super) struct Plan {
     /// It answers requests. Another one says it by itself.
     pub is_asked: bool,
     pub read: for<'a> fn(&'a mut Process) -> BoxFuture<'a, Result<Vec<UsageLimit>, String>>,
+}
+
+/// How an agent shows a conversation that goes on without a terminal.
+pub(super) struct Background {
+    /// The word before the short name of its session.
+    pub word: &'static str,
+    /// The session that goes on with a conversation, by the folder of the account and the folder that
+    /// the agent works in.
+    pub session: fn(&Path, Option<&Path>, &str) -> Option<String>,
 }
 
 #[derive(PartialEq, Eq)]
@@ -339,8 +384,16 @@ impl Agent {
         )
     }
 
-    pub(crate) fn with_context(self, command: &str, notes: &Notes) -> String {
-        (self.known().noted)(command, notes).unwrap_or_else(|| command.to_owned())
+    /// Its command with the note of Kodosi.
+    pub(super) fn with_context(self, command: &str, notes: &Notes) -> String {
+        let known = self.known();
+        (known.noted)(command, notes).unwrap_or_else(|| {
+            let words = (known.note_words)(notes);
+            let words = words.iter().map(|word| as_shell_word(&notes.shell, word));
+            [vec![command.to_owned()], words.collect()]
+                .concat()
+                .join(" ")
+        })
     }
 
     pub(crate) fn started_without_note(

@@ -1,5 +1,5 @@
 import { say } from "@notes/words";
-import { button, icon, label, make } from "./dom";
+import { arrange, button, icon, label, make } from "./dom";
 import type { Editor } from "./editor";
 import { blocks } from "./lines";
 
@@ -8,130 +8,109 @@ interface Hooks {
   copied(text: string, key: HTMLButtonElement): void;
 }
 
-type Sort = "box" | "copy";
-
-interface Wanted {
+/** What stands beside a line: the box of a task, or on a page of prompts a key that copies one. */
+interface Mark {
   readonly line: number;
   readonly name: string;
   readonly done: boolean;
+  readonly text?: string;
 }
 
 export class Margin {
   readonly root = make("div", "gutter");
+  private marks: readonly Mark[] = [];
   private keys: HTMLButtonElement[] = [];
-  private sort: Sort = "box";
-  private texts: string[] = [];
-  private copy = false;
+  private copies = false;
   private queued = false;
-
   private readonly editor: Editor;
-  private readonly hooks: Hooks;
 
   constructor(editor: Editor, hooks: Hooks) {
     this.editor = editor;
-    this.hooks = hooks;
+    const under = ({ target }: Event) => {
+      const key = target instanceof Element ? target.closest("button") : null;
+      const mark = key ? this.marks[this.keys.indexOf(key)] : undefined;
+      return key && mark ? { key, ...mark } : undefined;
+    };
     this.root.addEventListener("click", (event) => {
-      const key =
-        event.target instanceof Element ? event.target.closest<HTMLButtonElement>("button") : null;
-      const at = Number(key?.dataset.line ?? -1);
-      if (!key || at < 0) return;
-      if (key.dataset.sort === "copy")
-        this.hooks.copied(this.texts[this.keys.indexOf(key)] ?? "", key);
-      else this.hooks.toggled(at);
+      const mark = under(event);
+      if (!mark) return;
+      if (mark.text === undefined) hooks.toggled(mark.line);
+      else hooks.copied(mark.text, mark.key);
     });
+    // The caret stays where it is.
     this.root.addEventListener("pointerdown", (event) => {
-      if (event.pointerType === "touch") return;
-      if (event.target instanceof Element && event.target.closest("[data-sort='box']"))
-        event.preventDefault();
+      if (event.pointerType !== "touch" && !this.copies && under(event)) event.preventDefault();
     });
     this.root.addEventListener("dragstart", (event) => {
-      const key =
-        event.target instanceof Element
-          ? event.target.closest<HTMLButtonElement>("[data-sort='copy']")
-          : null;
-      const text = key ? this.texts[this.keys.indexOf(key)] : undefined;
-      if (!key || !text?.trim() || !event.dataTransfer) {
+      const { text, line } = under(event) ?? {};
+      if (!text?.trim() || line === undefined || !event.dataTransfer) {
         event.preventDefault();
         return;
       }
       event.dataTransfer.setData("text/plain", text);
       event.dataTransfer.effectAllowed = "copy";
-      const name = this.editor.lineAt(Number(key.dataset.line));
+      const name = editor.lineAt(line);
       if (name) event.dataTransfer.setDragImage(name, 0, name.offsetHeight / 2);
     });
   }
 
-  draw(copy: boolean): void {
-    this.copy = copy;
+  draw(copies: boolean): void {
+    if (copies !== this.copies) this.keys = [];
+    this.copies = copies;
     if (this.queued) return;
     this.queued = true;
     queueMicrotask(() => {
       this.queued = false;
-      const wanted = this.mark();
-      const tops = wanted.map(({ line }) => `${this.editor.lineAt(line)?.offsetTop ?? 0}px`);
-      this.put(wanted, tops);
+      this.marks = this.wanted();
+      this.put();
     });
   }
 
-  private mark(): Wanted[] {
+  private wanted(): Mark[] {
     const { lines } = this.editor;
-    const wanted: Wanted[] = [];
-    const named = new Set<number>();
-    this.texts = [];
-    if (this.copy) {
-      for (const block of blocks(lines)) {
-        named.add(block.name);
-        this.texts.push(block.text);
-        wanted.push({ line: block.name, name: lines[block.name]?.text ?? "", done: false });
-      }
-    } else {
-      lines.forEach((line, at) => {
-        if (line.kind === "open" || line.kind === "done")
-          wanted.push({ line: at, name: line.text, done: line.kind === "done" });
-      });
-    }
+    const prompts = this.copies ? blocks(lines) : [];
+    const named = new Set(prompts.map(({ name }) => name));
     lines.forEach((_, at) => this.editor.lineAt(at)?.classList.toggle("named", named.has(at)));
-    return wanted;
+    if (this.copies)
+      return prompts.map(({ name, text }) => ({
+        line: name,
+        name: lines[name]?.text ?? "",
+        done: false,
+        text,
+      }));
+    return lines.flatMap(({ kind, text: name }, line) =>
+      kind === "open" || kind === "done" ? { line, name, done: kind === "done" } : [],
+    );
   }
 
-  private put(wanted: readonly Wanted[], tops: readonly string[]): void {
-    const sort: Sort = this.copy ? "copy" : "box";
-    const resorted = sort !== this.sort;
-    if (resorted) this.keys = [];
-    this.sort = sort;
-    const count = this.keys.length;
-    while (this.keys.length < wanted.length) this.keys.push(this.key(sort));
-    this.keys.length = wanted.length;
-    wanted.forEach((want, at) => {
-      const key = this.keys[at];
-      if (!key) return;
-      key.dataset.line = String(want.line);
-      key.style.top = tops[at] ?? "0";
-      const indent = this.editor.lines[want.line]?.indent ?? 0;
-      key.style.transform = indent > 0 ? `translateX(${indent * 1.25}rem)` : "";
-      if (sort === "copy") {
-        label(key, want.name ? say("Copy {name}", { name: want.name }) : say("Copy"));
-      } else {
-        key.setAttribute("aria-checked", String(want.done));
-        key.setAttribute("aria-label", want.name || say("Checklist"));
+  private put(): void {
+    const { marks, editor } = this;
+    const tops = marks.map(({ line }) => `${editor.lineAt(line)?.offsetTop ?? 0}px`);
+    this.keys.length = Math.min(this.keys.length, marks.length);
+    while (this.keys.length < marks.length) this.keys.push(this.key());
+    marks.forEach(({ line, name, done }, at) => {
+      const key = this.keys[at]!;
+      key.style.top = tops[at]!;
+      const { indent } = editor.lines[line]!;
+      key.style.transform = indent ? `translateX(${indent * 1.25}rem)` : "";
+      if (this.copies) label(key, name ? say("Copy {name}", { name }) : say("Copy"));
+      else {
+        key.setAttribute("aria-checked", String(done));
+        key.setAttribute("aria-label", name || say("Checklist"));
       }
     });
-    if (resorted || count !== wanted.length) {
-      this.root.replaceChildren(...this.keys);
-    }
+    arrange(this.root, this.keys);
   }
 
-  private key(sort: Sort): HTMLButtonElement {
-    const key = button(sort);
-    key.dataset.sort = sort;
-    if (sort === "box") {
-      key.setAttribute("role", "checkbox");
-      key.setAttribute("aria-checked", "false");
-      key.tabIndex = -1;
-      key.append(icon("checkbox"), icon("checked"));
-    } else {
+  private key(): HTMLButtonElement {
+    const key = button(this.copies ? "copy" : "box");
+    if (this.copies) {
       key.draggable = true;
       key.append(icon("copy"), icon("check"));
+    } else {
+      key.setAttribute("role", "checkbox");
+      key.tabIndex = -1;
+      key.append(icon("checkbox"), icon("checked"));
     }
     return key;
   }

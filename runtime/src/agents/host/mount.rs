@@ -6,50 +6,49 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use super::{ANTIGRAVITY_PLUGIN, PLUGIN_NAME};
+use super::{ANTIGRAVITY_PLUGIN, Launcher, PLUGIN_NAME};
 
-pub(crate) fn mount_antigravity_plugin(
-    home: &Path,
-    notes: &Path,
-    create_root: bool,
-) -> io::Result<()> {
-    let (source, target) = places(home, notes);
-    let used = create_root || home.join(".gemini").is_dir();
-    if !used || !source.join("plugin.json").is_file() {
-        return Ok(());
-    }
-    if system::is_ours(&source, &target) {
-        return system::update(&source, &target);
-    }
-    match fs::symlink_metadata(&target) {
-        Ok(_) => Ok(()),
-        Err(error) if error.kind() == io::ErrorKind::NotFound => {
-            if let Some(parent) = target.parent() {
-                fs::create_dir_all(parent)?;
-            }
-            match system::make(&source, &target) {
-                Err(error) if error.kind() == io::ErrorKind::AlreadyExists => Ok(()),
-                made => made,
-            }
+impl Launcher {
+    /// Without its own folder nobody uses the agent yet, so only a start makes one.
+    pub(super) fn mount_plugin(&self, starts: bool) -> io::Result<()> {
+        let (source, target) = self.plugin_places();
+        let used = starts || self.home.join(".gemini").is_dir();
+        if !self.manages_home || !used || !source.join("plugin.json").is_file() {
+            return Ok(());
         }
-        Err(error) => Err(error),
+        if system::is_ours(&source, &target) {
+            return system::update(&source, &target);
+        }
+        match fs::symlink_metadata(&target) {
+            Ok(_) => Ok(()),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                if let Some(parent) = target.parent() {
+                    fs::create_dir_all(parent)?;
+                }
+                match system::make(&source, &target) {
+                    Err(error) if error.kind() == io::ErrorKind::AlreadyExists => Ok(()),
+                    made => made,
+                }
+            }
+            Err(error) => Err(error),
+        }
     }
-}
 
-pub(crate) fn unmount_antigravity_plugin(home: &Path, notes: &Path) -> io::Result<()> {
-    let (source, target) = places(home, notes);
-    if system::is_ours(&source, &target) {
-        system::remove(&target)
-    } else {
-        Ok(())
+    pub(super) fn unmount_plugin(&self) -> io::Result<()> {
+        let (source, target) = self.plugin_places();
+        if self.manages_home && system::is_ours(&source, &target) {
+            system::remove(&target)
+        } else {
+            Ok(())
+        }
     }
-}
 
-fn places(home: &Path, notes: &Path) -> (PathBuf, PathBuf) {
-    let source = notes.join(ANTIGRAVITY_PLUGIN);
-    let source = kodosi_os::fs::canonicalize(&source).unwrap_or(source);
-    let plugins = home.join(".gemini").join("config").join("plugins");
-    (source, plugins.join(PLUGIN_NAME))
+    fn plugin_places(&self) -> (PathBuf, PathBuf) {
+        let source = self.notes.join(ANTIGRAVITY_PLUGIN);
+        let source = kodosi_os::fs::canonicalize(&source).unwrap_or(source);
+        let plugins = self.home.join(".gemini").join("config").join("plugins");
+        (source, plugins.join(PLUGIN_NAME))
+    }
 }
 
 /// A link to the plugin.

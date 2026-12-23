@@ -42,6 +42,13 @@ What a person types at a session that they picked, before it can take keys, wait
 whole or not at all, and the end of a line whose start came too early does not go in either, because half a
 command could still run ([TypeAhead.swift](../clients/apple/Sources/KodosiApp/TypeAhead.swift)).
 
+The Linux and Windows app has one line to the runtime, its `CommandSink`. An answer goes to the code
+that asked, once, and a question fails by itself when its answer was lost or the account changed. Each
+event has one model that hears it. The models in `presentation/` keep what the runtime said, and QML
+reads them as `Models.<name>` and keeps only what belongs to a view. `terminal/` draws terminals,
+`canvas/` the pictures of the browser and the screen, and `platform/` holds what Linux and Windows do
+differently. The folders say which files belong to a part of the build.
+
 Clients draw what the runtime decides. Rules that must behave the same in every app, such as the
 layout of the main stage, what a device shows of a session's canvas, the view a session opens in,
 how words read as Markdown, what a step of an agent or Dosi says, how a picture is prepared for an
@@ -99,10 +106,11 @@ Input whose delivery is uncertain is never replayed, and a stale view never cont
 replaced the one it knew. A terminal takes the size of the view that a person used last, a person's
 typing takes priority over the `kodosi` command, and terminal traffic goes ahead of canvas traffic.
 
-The host saves each session's state as it changes, so after a restart sessions come back with their
-screens and the commands that resume their agents. An agent that an update interrupted continues by
-itself; after any other stop it waits for a person. Desktop apps install an update only when the
-host says that a restart would lose nothing.
+The host saves its list of sessions as it changes and their screens when it stops, so after a restart
+sessions come back with their screens and the commands that resume their agents. After a crash they
+come back with empty screens. An agent that an update interrupted continues by itself; after any
+other stop it waits for a person. Desktop apps install an update only when the host says that a
+restart would lose nothing.
 
 ### Status and notifications
 
@@ -133,11 +141,15 @@ agent's own folders while it runs, it restores when it stops.
 
 What a computer knows about an agent stands in one description for each agent
 ([known](../runtime/src/agents/host/known)): how it is installed and updated, the words that start it
-in each mode and how to read them back, the lines that change it while it runs, its models, its plan,
-and how it gets the note. The [launcher](../runtime/src/agents/host/launch.rs) is the only part that
-asks the agents' programs and the shell. It keeps each answer until the answer is old or the program
-changed, and everybody who asks at the same time gets the same one. A new agent is one more
-description, beside its names in `Agent` and what it lets change in `AgentLive`.
+in each mode and how to read them back, the lines that change it while it runs, how it comes back to a
+conversation, its models, its plan, how it gets the note, and what it needs in its own folders before
+it starts. The [launcher](../runtime/src/agents/host/launch.rs) is the only part that asks the agents'
+programs and the shell. It keeps each answer until the answer is old or the program changed, and
+everybody who asks at the same time gets the same one. A new agent is one more description, beside its
+names in `Agent` and what it lets change in `AgentLive`.
+
+Copilot's quiet settings belong to the line that starts it. The task of the terminal keeps them until
+that agent ends, and the last one that lets go restores them.
 
 The chat is a second view of a session. Each supported agent reports structured events through its
 native interface (a plugin, an extension, an app server, or the Agent Client Protocol), and
@@ -451,10 +463,11 @@ notebook, and the runtime syncs it in small units through the backend rather tha
 computer, so a phone syncs while every computer is off. The units are encrypted items of a hidden
 project that only that person belongs to, and a device that loses a race to write one merges and
 tries again, so nothing that either device wrote is lost. The editor is a static page in a
-locked-down web view. On the device it sends changed text ranges, strokes and attachment
-references against a known revision, not the whole page. The notebook saves the edit and its
-receipt together before answering. If it no longer has the revision, it returns the current page
-so the editor can reconcile its draft rather than applying a range to different text.
+locked-down web view. On the device it sends changed text ranges and strokes against a known
+revision, not the whole page, together with the bytes of the attachments that the change brings.
+The notebook saves those first, then the page and the receipt of the edit in one write, and only
+then answers. If it no longer has the revision, it returns the current page and says which edit it
+has seen, so the editor can put its draft on top rather than applying a range to different text.
 
 The pencil module produces a path-only `.ink.svg` preview. When the person picks a drawing from
 their own canvas, the runtime reads that revision and the editor copies its curves and fills into

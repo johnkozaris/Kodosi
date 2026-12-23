@@ -61,22 +61,16 @@ impl PendingWrite {
 
 pub(super) struct StartLine {
     pub(super) line: String,
+    pub(super) quiet: Option<QuietHold>,
     pub(super) since: tokio::time::Instant,
     pub(super) early: VecDeque<PendingWrite>,
 }
 
-pub(super) struct TypedLine {
-    pub(super) at: tokio::time::Instant,
-    pub(super) shell_waited: bool,
-}
-
-impl TypedLine {
-    pub(super) fn now() -> Self {
-        Self {
-            at: tokio::time::Instant::now(),
-            shell_waited: false,
-        }
-    }
+/// An agent that a typed line starts, with settings that stay quiet until it ends.
+pub(super) struct QuietAgent {
+    pub(super) hold: QuietHold,
+    typed_at: tokio::time::Instant,
+    shell_waited: bool,
 }
 
 impl LocalActor {
@@ -182,26 +176,40 @@ impl LocalActor {
         if !prompt && waited < START_LIMIT {
             return;
         }
-        let Some(StartLine { line, early, .. }) = self.start.take() else {
+        let Some(start) = self.start.take() else {
             return;
         };
+        let line = format!("{}\r", start.line);
         if !prompt {
             tracing::info!(id = %self.id, "the start line was dropped because the shell runs another program");
-            self.line_ended();
-        } else if let Err(error) = self.enqueue(Bytes::from(format!("{line}\r")), None) {
+        } else if let Err(error) = self.enqueue(Bytes::from(line), None) {
             tracing::warn!(id = %self.id, %error, "the start line was not typed");
-            self.line_ended();
         } else {
-            self.typed_line = Some(TypedLine::now());
+            self.stay_quiet(start.quiet);
             self.next_program_check = tokio::time::Instant::now() + PROGRAM_STARTS;
         }
-        self.queue.extend(early);
+        self.queue.extend(start.early);
     }
 
-    fn line_ended(&mut self) {
-        if self.send(Said::LineEnded).is_err() {
-            self.typed_line = Some(TypedLine::now());
+    /// The agent of the line that was typed now has quiet settings, if it holds some.
+    fn stay_quiet(&mut self, hold: Option<QuietHold>) {
+        // An agent that ended since the last check lets go of its own settings, not of these.
+        self.see_program(self.pty.foreground_process_group());
+        if let Some(hold) = hold {
+            self.quiet = Some(QuietAgent {
+                hold,
+                typed_at: tokio::time::Instant::now(),
+                shell_waited: false,
+            });
         }
+    }
+
+    /// Lets the settings go when the shell waited twice since the line had time to start its agent.
+    pub(super) fn end_quiet(&mut self, shell_waits: bool) {
+        self.quiet.take_if(|agent| {
+            let waited = std::mem::replace(&mut agent.shell_waited, shell_waits);
+            shell_waits && waited && agent.typed_at.elapsed() >= LINE_STARTS_WITHIN
+        });
     }
 
     /// What a person types in a view, which also brings its size.
@@ -272,13 +280,13 @@ impl LocalActor {
         }
     }
 
-    pub(super) fn run_line(&mut self, line: &str) -> Result<()> {
+    pub(super) fn run_line(&mut self, line: &str, quiet: Option<QuietHold>) -> Result<()> {
         if !self.at_prompt(self.live_program().as_deref()) {
             return Err(Error::Refused(text!("This session runs a program.")));
         }
         self.enqueue(Bytes::from(format!("{}{line}\r", self.clear_line)), None)?;
         self.resume = None;
-        self.typed_line = Some(TypedLine::now());
+        self.stay_quiet(quiet);
         Ok(())
     }
 

@@ -6,15 +6,17 @@ use tokio::time::timeout;
 
 use super::{Chat, Flag, Known, Mode, ModelLine, PLAIN, Package, Plan};
 use crate::agents::host::{
-    Agent, AgentModels, ModelContext, Notes, Output, Permissions, Runner, UsageLimit,
+    Agent, AgentModels, ModelContext, Output, Permissions, Runner, UsageLimit,
     accounts::read_text,
-    as_shell_word, copilot_arguments,
+    allow_copilot_link, copilot_chat_note, copilot_words,
     manage::{Current, newest_release, package_version, page, version_in},
     models::{Cli, MOST_MODELS, every_level, listed_values, model, options},
+    quiet::settings_file,
     server::{COPILOT_SERVER, Process},
     shell::RUN_TIME,
     usage::{limit, moment},
 };
+use crate::provider::copilot_shown;
 
 pub(super) static KNOWN: Known = Known {
     home: Some((".copilot", "COPILOT_HOME")),
@@ -61,9 +63,18 @@ pub(super) static KNOWN: Known = Known {
         ..Mode::NONE
     },
     model_line: Some(ModelLine::Together("--effort=", "--context=")),
+    resume: Some("--resume="),
+    lists_conversations: true,
+    shown: |account, group, _| copilot_shown(account, group),
     chat: Chat::Linked,
+    chat_note: copilot_chat_note,
     model_named: |name| Some(name),
-    noted,
+    note_words: |notes| copilot_words(&notes.folder),
+    prepare: |_, account, folder| match account.zip(folder) {
+        Some((account, folder)) => allow_copilot_link(account, folder),
+        None => Ok(()),
+    },
+    quiet_settings: settings_file,
     models: |cli| Box::pin(models(cli)),
     plan: Some(Plan {
         arguments: COPILOT_SERVER,
@@ -83,12 +94,6 @@ fn identity(_: &Path, folder: &Path) -> Option<String> {
     account["lastLoggedInUser"]["login"]
         .as_str()
         .map(str::to_owned)
-}
-
-fn noted(command: &str, notes: &Notes) -> Option<String> {
-    let [option, plugin, mode] = copilot_arguments(&notes.folder)?;
-    let plugin = as_shell_word(&notes.shell, &plugin);
-    Some(format!("{command} {option} {plugin} {mode}"))
 }
 
 fn takes_prereleases(now: &Current) -> bool {

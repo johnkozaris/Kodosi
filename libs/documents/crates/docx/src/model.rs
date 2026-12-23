@@ -60,16 +60,9 @@ pub enum Change {
     Written(Written),
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(
-    tag = "kind",
-    rename_all = "camelCase",
-    rename_all_fields = "camelCase"
-)]
-pub enum Query {
-    Read {
-        #[serde(default)]
-        block: Option<String>,
-    },
-    Check,
+/// A block by its id, or the whole text.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Part {
+    pub block: Option<String>,
 }

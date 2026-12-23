@@ -95,7 +95,7 @@ struct AppModelTests {
 
         try deliver("auth.ready", epoch: 2, ["userId": "user-1", "enrolled": true])
         model.account.deleteAccount()
-        try deliver("auth.deletion_pending", epoch: 2, ["confirmationUri": "http://auth.kodosi.com/delete"])
+        try deliver("auth.deletionPending", epoch: 2, ["confirmationUri": "http://auth.kodosi.com/delete"])
         #expect(model.account.deletion == .confirming(nil))
         #expect(model.account.deletionPage == nil)
     }

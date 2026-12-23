@@ -177,6 +177,9 @@ pub struct KodosiVideoRegion {
 pub struct KodosiVideoFrame {
     pub codec: u8,
     pub kind: u8,
+    /// The size of the picture.
+    pub width: u16,
+    pub height: u16,
     pub region: *const KodosiVideoRegion,
     pub data: *const u8,
     pub length: usize,

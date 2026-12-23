@@ -19,7 +19,7 @@ use crate::{
     Output, Pace, RETRY, due,
     pixels::{self, Pixels, Shared},
     refine::{Cleanup, Convergence, PASS_EVERY, STILL, frame_budget},
-    retry_after,
+    retry_after, sides,
 };
 
 #[cfg(all(target_os = "linux", target_pointer_width = "64"))]
@@ -431,6 +431,7 @@ impl Worker<'_> {
                 } else {
                     FrameKind::Delta
                 },
+                size: sides(self.planes.width, self.planes.height),
                 mark: None,
                 region: self.region,
                 data: Bytes::from(data),

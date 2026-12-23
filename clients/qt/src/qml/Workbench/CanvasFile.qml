@@ -8,13 +8,15 @@ Item {
     required property string sessionId
     required property var item
     property bool local: false
+    /// The canvas has a view for it, which needs a web page.
+    readonly property bool shows: !FileKinds.isDocument(item.kind) || (item.view ?? "").length > 0
 
     EmptyState {
         anchors.centerIn: parent
         width: Math.min(340, parent.width - 32)
         title: root.item.name
         message: FileKinds.name(root.item.kind, root.item.view) + " · " + FileKinds.size(root.item.bytes || 0)
-            + (FileKinds.isDocument(root.item.kind) ? "" : "\n" + qsTr("This computer does not let Kodosi show pages in a sandbox."))
+            + (root.shows && !Models.CanvasWeb.available ? "\n" + qsTr("This computer does not let Kodosi show pages in a sandbox.") : "")
         art: IconTile {
             iconName: FileKinds.glyph(root.item.kind)
             size: 56

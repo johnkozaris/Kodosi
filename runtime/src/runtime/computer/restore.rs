@@ -4,6 +4,7 @@ use std::{
     collections::{BTreeMap, HashMap, HashSet, VecDeque},
     io::{self, Read as _},
     path::{Path, PathBuf},
+    sync::Arc,
     time::Duration,
 };
 
@@ -17,15 +18,16 @@ use super::{
     restart,
     saver::{SaveState, Saver, read_json},
 };
-use crate::{Command, agents::Agent, text::Text, worktree::Worktree};
-
-mod lines;
-
-pub(super) use lines::{
-    AgentLine, Conversation, agent_line, chosen_line, resume_words, usual_line,
+use crate::{
+    Command,
+    agents::{Agent, AgentLine, Front, only_shows},
+    text::Text,
+    worktree::Worktree,
 };
-#[cfg(test)]
-pub(super) use lines::{restart_command, resume_line};
+
+mod conversation;
+
+pub(super) use conversation::Conversation;
 
 const FILE: &str = "terminals.json";
 const UPDATING: &str = "updating.json";
@@ -200,11 +202,7 @@ impl Restore {
         if !saved.busy {
             return None;
         }
-        let mut tail = saved.line.as_deref()?.rsplit(' ');
-        if matches!(
-            (tail.next(), tail.next(), tail.next()),
-            (Some(id), Some("attach"), Some(name)) if !id.is_empty() && name == Agent::Claude.program()
-        ) {
+        if only_shows(saved.line.as_deref()?) {
             return None;
         }
         Some(
@@ -385,16 +383,9 @@ impl Runtime {
 
     pub(super) fn remember_conversations(&mut self) {
         let now = tokio::time::Instant::now();
-        let has_conversations = |program: &str| {
-            Agent::named(program)
-                .is_some_and(|agent| agent.known().home.is_some() || agent.runs_in_chat())
-        };
         let due = self.here.local.iter_mut().filter_map(|(id, local)| {
-            let has = local
-                .entry
-                .program
-                .as_deref()
-                .is_some_and(has_conversations);
+            let agent = local.entry.program.as_deref().and_then(Agent::named);
+            let has = agent.is_some_and(Agent::comes_back);
             (has && local.comes_back() && local.conversation.ask(now)).then_some(*id)
         });
         for id in due.collect::<Vec<_>>() {
@@ -412,16 +403,28 @@ impl Runtime {
         }
     }
 
-    /// The words that start the agent of a session again, once its terminal tells them.
+    /// The line that starts the agent of a session again, once its terminal tells what runs there.
     fn line_of(&self, local: &Local) -> Option<impl Future<Output = Option<AgentLine>> + use<>> {
-        Some(agent_line(
-            local.terminal.clone(),
-            local.entry.program.clone()?,
-            self.here.config.home.clone(),
-            self.here.launcher.notes(),
-            local.entry.working_dir.clone().map(PathBuf::from),
-            local.changed.clone(),
-        ))
+        let agent = Agent::named(local.entry.program.as_deref()?)?;
+        let launcher = Arc::clone(&self.here.launcher);
+        let terminal = local.terminal.clone();
+        let folder = local.entry.working_dir.clone().map(PathBuf::from);
+        let changed = local.changed.clone();
+        Some(async move {
+            let shown = terminal.foreground(agent.shown_variable()).await;
+            let shown = shown.unwrap_or_default();
+            let front = Front {
+                arguments: shown.arguments,
+                variable: shown.variable,
+                group: shown.group,
+                folder,
+                conversation: terminal.chat.conversation().await,
+                app_conversation: terminal.chat.app_conversation().await,
+                changed,
+                quiet_settings: terminal.quiet_settings().await.unwrap_or_default(),
+            };
+            launcher.line_back(agent, front).await
+        })
     }
 
     pub(super) async fn save_screens(&self) {
@@ -456,20 +459,14 @@ impl Runtime {
             .into_iter()
             .map(|id| {
                 let local = &self.here.local[&id];
-                let line = chosen_line(lines.remove(&id), &local.conversation, now).or_else(|| {
-                    local
-                        .entry
-                        .program
-                        .as_deref()
-                        .and_then(|program| usual_line(program, &notes))
-                });
-                let quiet_settings = line.as_ref().and_then(|_| {
-                    if local.entry.program.as_deref() == Some(Agent::Copilot.name()) {
-                        self.here.launcher.quiet.held_by(id)
-                    } else {
-                        local.conversation.quiet_settings(now)
+                let back = local.conversation.line_back(lines.remove(&id), now);
+                let (line, quiet_settings) = match back {
+                    Some(back) => (Some(back.line), back.quiet_settings),
+                    None => {
+                        let agent = local.entry.program.as_deref().and_then(Agent::named);
+                        (agent.and_then(|agent| agent.usual_line_back(&notes)), None)
                     }
-                });
+                };
                 let chat = line
                     .as_ref()
                     .filter(|_| local.entry.face == Some(crate::terminal::TerminalFace::Chat))
@@ -609,10 +606,9 @@ mod tests {
         restored.updated_at = Some(0);
         assert_eq!(restored.unfinished(&session), Some(Unfinished::Offer));
         let attached = Saved {
-            line: Some(lines::attach_line(
-                "env 'CLAUDE_CONFIG_DIR=/accounts/work tree' claude",
-                "90e54ff0-6148-45ac-8631-db0debe78ccd",
-            )),
+            line: Some(
+                "env 'CLAUDE_CONFIG_DIR=/accounts/work tree' claude attach 90e54ff0".to_owned(),
+            ),
             ..session.clone()
         };
         assert_eq!(restored.unfinished(&attached), None);

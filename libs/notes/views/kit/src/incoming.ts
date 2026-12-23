@@ -19,7 +19,7 @@ import { parseImportedMarkdown } from "./lines";
 import { blankPage } from "./list";
 import { readSketch } from "./pencil";
 
-export interface ImportedMarkdown {
+interface ImportedMarkdown {
   readonly name: string;
   readonly text: string;
 }

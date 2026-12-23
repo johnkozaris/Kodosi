@@ -82,6 +82,7 @@ impl Computer {
         let picture = Encoded {
             codec: Codec::H264,
             kind: FrameKind::Key,
+            size: [320, 200],
             detail: None,
             mark: None,
             region: None,
@@ -315,13 +316,14 @@ async fn a_lock_lets_go_of_everything_and_nothing_from_before_it_comes_later() {
     let current = loop {
         match news(&mut phone, |state| state.get("copied").is_some()).await {
             Ok(state) => break state,
-            Err(frame) => pictures.push(frame.data),
+            Err(frame) => pictures.push(frame.picture.data),
         }
     };
     assert_eq!(current["copied"], "current");
     assert_eq!(current["pointer"]["x"], 2.);
     if pictures.is_empty() {
-        pictures.push(news(&mut phone, |_| false).await.unwrap_err().data);
+        let frame = news(&mut phone, |_| false).await.unwrap_err();
+        pictures.push(frame.picture.data);
     }
     assert_eq!(pictures, [b"new".as_slice()]);
     play(&phone, text("done")).await;

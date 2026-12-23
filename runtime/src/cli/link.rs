@@ -135,12 +135,12 @@ impl Cli {
 /// What a person has to know or do before the answer comes.
 fn meanwhile(event: &Value) -> Option<String> {
     Some(match event["type"].as_str()? {
-        "auth.device_code" => format!(
+        "auth.deviceCode" => format!(
             "Open {} and enter {}",
             text(event, "verificationUri"),
             text(event, "userCode")
         ),
-        "auth.deletion_pending" => format!(
+        "auth.deletionPending" => format!(
             "Open {} and confirm the deletion",
             text(event, "confirmationUri")
         ),

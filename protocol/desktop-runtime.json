@@ -350,8 +350,8 @@
   "events": {
     "by type": {
       "auth.browser": {"requestId":"string","url":"string"},
-      "auth.deletion_pending": {"confirmationUri":"string","requestId":"string"},
-      "auth.device_code": {"requestId":"string","userCode":"string","verificationUri":"string"},
+      "auth.deletionPending": {"confirmationUri":"string","requestId":"string"},
+      "auth.deviceCode": {"requestId":"string","userCode":"string","verificationUri":"string"},
       "auth.finalizing": {},
       "auth.ready": {
         "credentialFolder?": "string | null",

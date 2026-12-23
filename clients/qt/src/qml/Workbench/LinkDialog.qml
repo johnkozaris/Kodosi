@@ -41,12 +41,8 @@ KDialog {
 
     standardButtons: refused ? Dialog.Ok | Dialog.Apply : Dialog.Ok | Dialog.Cancel
     title: refused ? qsTr("Kodosi does not open this link") : qsTr("Open this link in another app?")
-    onOpened: {
-        if (refused)
-            standardButton(Dialog.Apply).text = qsTr("Copy Link");
-        else
-            standardButton(Dialog.Ok).text = qsTr("Open");
-    }
+    action: refused ? "" : qsTr("Open")
+    onAboutToShow: if (refused) standardButton(Dialog.Apply).text = qsTr("Copy Link")
     onAccepted: {
         if (!refused)
             Qt.openUrlExternally(link);

@@ -127,9 +127,7 @@ impl Link {
                 () = subscription.cancel.cancelled() => {}
                 () = stream_terminal(&root, &state, session, &subscription) => {}
             }
-            subscription.retire();
-            lock(&subscription.connected).take();
-            state.remove(session, &subscription);
+            state.ended(session, &subscription);
         })
     }
 

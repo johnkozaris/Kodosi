@@ -369,7 +369,7 @@ impl Worker<'_> {
                 }
             }
         };
-        let size = data.len();
+        let bytes = data.len();
         let taken = crate::detail::emit(
             last.ticket(),
             self.output,
@@ -381,6 +381,7 @@ impl Worker<'_> {
                 } else {
                     FrameKind::Delta
                 },
+                size: crate::sides(size.0, size.1),
                 mark: None,
                 region,
                 data: Bytes::from(data),
@@ -389,7 +390,7 @@ impl Worker<'_> {
         let now = Instant::now();
         self.turn
             .rate
-            .coded(job.choice, if taken { size } else { 0 }, now);
+            .coded(job.choice, if taken { bytes } else { 0 }, now);
         if taken {
             self.turn.taken();
         } else {

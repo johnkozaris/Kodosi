@@ -1,5 +1,4 @@
 pragma ComponentBehavior: Bound
-pragma Translator: "ChatDock"
 
 import Kodosi 1.0
 import QtQuick
@@ -338,19 +337,11 @@ Flickable {
                                         font.features: { "tnum": 1 }
                                     }
                                 }
-                                Text {
+                                HelperWords {
                                     width: parent.width
-                                    visible: helper.says && helper.said.length > 0
                                     topPadding: 2
-                                    text: helper.says ? Prose.styled(helper.said, root.look) : ""
-                                    textFormat: Text.RichText
-                                    wrapMode: Text.Wrap
-                                    maximumLineCount: 6
-                                    elide: Text.ElideRight
-                                    color: root.look.inkMuted
-                                    linkColor: root.look.accentStrong
-                                    font.family: KodosiTheme.fontFamily
-                                    font.pixelSize: KodosiTheme.fontFootnote
+                                    said: helper.says ? helper.said : ""
+                                    look: root.look
                                     onLinkActivated: link => root.linkActivated(link)
                                 }
                             }

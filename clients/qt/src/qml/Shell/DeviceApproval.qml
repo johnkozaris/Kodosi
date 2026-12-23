@@ -1,9 +1,7 @@
 pragma ComponentBehavior: Bound
-pragma Translator: "DeviceSettings"
 
 import Kodosi 1.0
 import QtQuick
-import QtQuick.Controls.Basic
 import QtQuick.Layouts
 import Kodosi.Models 1.0 as Models
 
@@ -16,6 +14,7 @@ ColumnLayout {
     readonly property bool resetWaits: Models.Devices.pendingReset.thisDevice === true
     /// In a narrow place, such as the sign-in sheet, the choices stand one below the other.
     readonly property bool narrow: width < 520
+    readonly property string person: Models.Account.userId
     property bool recovering: false
 
     spacing: 16
@@ -23,6 +22,8 @@ ColumnLayout {
     onVisibleChanged: if (!visible) recovering = false
     onWaitingChanged: if (waiting) recovering = false
     onResetWaitsChanged: if (resetWaits) recovering = false
+    // The key of one account is not for the next.
+    onPersonChanged: recovering = false
 
     EmptyState {
         Layout.fillWidth: true
@@ -124,26 +125,14 @@ ColumnLayout {
         horizontalAlignment: Text.AlignHCenter
         wraps: true
     }
-    Connections {
-        function onAccountDataCleared() { root.recovering = false; }
-
-        target: Models.AppState
-    }
-    KDialog {
+    Question {
         id: startFresh
 
         destructive: true
-        standardButtons: Dialog.Ok | Dialog.Cancel
         title: qsTr("Start fresh on this computer?")
+        message: qsTr("Your other devices lose access until you approve them again from this computer. Friends must trust you again, and you make your projects again. When your account has devices, this computer waits a day. If you have another device or a recovery key, cancel and use it: you keep your friends and projects.")
 
         onAccepted: Models.Devices.startFresh()
-        onOpened: standardButton(Dialog.Ok).text = qsTr("Start fresh")
-
-        PlainLabel {
-            color: KodosiTheme.inkMuted
-            text: qsTr("Your other devices lose access until you approve them again from this computer. Friends must trust you again, and you make your projects again. When your account has devices, this computer waits a day. If you have another device or a recovery key, cancel and use it: you keep your friends and projects.")
-            width: 380
-            wraps: true
-        }
+        action: qsTr("Start fresh")
     }
 }

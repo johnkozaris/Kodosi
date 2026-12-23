@@ -211,18 +211,11 @@ pub enum Change {
     },
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(
-    tag = "kind",
-    rename_all = "camelCase",
-    rename_all_fields = "camelCase"
-)]
-pub enum Query {
-    Read {
-        #[serde(default)]
-        slide: Option<String>,
-    },
-    Check,
+/// A slide by its id, or all of them.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Part {
+    pub slide: Option<String>,
 }
 
 impl Model {

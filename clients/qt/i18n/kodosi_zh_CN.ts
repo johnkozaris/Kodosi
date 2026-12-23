@@ -135,6 +135,47 @@
     </message>
 </context>
 <context>
+    <name>AdblockKey</name>
+    <message>
+        <source>Off everywhere</source>
+        <translation>已全局关闭</translation>
+    </message>
+    <message>
+        <source>Paused on this site</source>
+        <translation>已在此网站暂停</translation>
+    </message>
+    <message numerus="yes">
+        <source>%n blocked</source>
+        <translation>
+            <numerusform>已拦截 %n 个</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Nothing blocked</source>
+        <translation>未拦截任何内容</translation>
+    </message>
+    <message>
+        <source>Ad blocking</source>
+        <translation>广告拦截</translation>
+    </message>
+    <message>
+        <source>Block on this site</source>
+        <translation>在此网站拦截</translation>
+    </message>
+    <message>
+        <source>Block ads and trackers</source>
+        <translation>拦截广告和跟踪器</translation>
+    </message>
+    <message>
+        <source>Turn off everywhere</source>
+        <translation>全局关闭</translation>
+    </message>
+    <message>
+        <source>Reloads page</source>
+        <translation>将重新加载页面</translation>
+    </message>
+</context>
+<context>
     <name>AgentDefaults</name>
     <message>
         <source>Default</source>
@@ -215,76 +256,12 @@
         <translation>输入任务</translation>
     </message>
     <message>
-        <source>Signs in when it starts</source>
-        <translation>启动时登录</translation>
-    </message>
-    <message>
-        <source>Add an account</source>
-        <translation>添加账号</translation>
-    </message>
-    <message>
-        <source>Another subscription with its own sign-in</source>
-        <translation>另一个订阅，单独登录</translation>
-    </message>
-    <message>
-        <source>Waking %1…</source>
-        <translation>正在唤醒 %1…</translation>
-    </message>
-    <message>
-        <source>Wake %1</source>
-        <translation>唤醒 %1</translation>
-    </message>
-    <message>
-        <source>Agents</source>
-        <translation>Agent</translation>
-    </message>
-    <message>
-        <source>Terminal</source>
-        <translation>终端</translation>
-    </message>
-    <message>
-        <source>%1 is not on this computer</source>
-        <translation>这台电脑上没有 %1</translation>
-    </message>
-    <message>
-        <source>Hide agents that are not on this computer</source>
-        <translation>隐藏不在这台电脑上的 Agent</translation>
-    </message>
-    <message>
-        <source>Show %1 more agents</source>
-        <translation>再显示 %1 个 Agent</translation>
-    </message>
-    <message>
-        <source>Computer</source>
-        <translation>电脑</translation>
-    </message>
-    <message>
-        <source>Offline</source>
-        <translation>离线</translation>
-    </message>
-    <message>
-        <source>Try again</source>
-        <translation>重试</translation>
-    </message>
-    <message>
         <source>Close</source>
         <translation>关闭</translation>
     </message>
     <message>
         <source>Folder</source>
         <translation>文件夹</translation>
-    </message>
-    <message>
-        <source>Account</source>
-        <translation>账号</translation>
-    </message>
-    <message>
-        <source>Model</source>
-        <translation>模型</translation>
-    </message>
-    <message>
-        <source>Model and effort</source>
-        <translation>模型与推理强度</translation>
     </message>
     <message>
         <source>First prompt</source>
@@ -309,50 +286,6 @@
     <message>
         <source>Resume a conversation</source>
         <translation>继续对话</translation>
-    </message>
-    <message>
-        <source>work, personal…</source>
-        <translation>工作、个人…</translation>
-    </message>
-    <message>
-        <source>Account name</source>
-        <translation>账号名称</translation>
-    </message>
-    <message>
-        <source>Add</source>
-        <translation>添加</translation>
-    </message>
-    <message>
-        <source>%1 asks you to sign in the first time.</source>
-        <translation>%1 首次使用时会要求你登录。</translation>
-    </message>
-    <message>
-        <source>Opens in</source>
-        <translation>打开位置</translation>
-    </message>
-    <message>
-        <source>Chat</source>
-        <translation>聊天</translation>
-    </message>
-    <message>
-        <source>Permissions</source>
-        <translation>权限</translation>
-    </message>
-    <message>
-        <source>Verbosity</source>
-        <translation>详细程度</translation>
-    </message>
-    <message>
-        <source>More</source>
-        <translation>更多</translation>
-    </message>
-    <message>
-        <source>Fast mode</source>
-        <translation>快速模式</translation>
-    </message>
-    <message>
-        <source>Answers faster and costs more.</source>
-        <translation>回答更快，费用更高。</translation>
     </message>
     <message>
         <source>Project unavailable</source>
@@ -481,6 +414,59 @@
     <message>
         <source>They cannot send you friend requests. If you are friends, you stop sharing sessions with each other, and each of you leaves the projects that the other owns.</source>
         <translation>此人无法再向你发送好友请求。如果你们是好友，你们将不再互相共享会话，并且各自退出对方拥有的项目。</translation>
+    </message>
+</context>
+<context>
+    <name>BranchPopover</name>
+    <message>
+        <source>New branch</source>
+        <translation>新建分支</translation>
+    </message>
+    <message>
+        <source>Branch name</source>
+        <translation>分支名称</translation>
+    </message>
+    <message>
+        <source>The branch gets its own folder, and a session starts there.</source>
+        <translation>该分支会有自己的文件夹，并在其中启动一个会话。</translation>
+    </message>
+    <message>
+        <source>Start</source>
+        <translation>开始</translation>
+    </message>
+</context>
+<context>
+    <name>BrowserMenu</name>
+    <message>
+        <source>Copy</source>
+        <translation>复制</translation>
+    </message>
+    <message>
+        <source>Copy link</source>
+        <translation>复制链接</translation>
+    </message>
+    <message>
+        <source>Paste</source>
+        <translation>粘贴</translation>
+    </message>
+    <message>
+        <source>Save to Notes</source>
+        <translation>保存到笔记</translation>
+    </message>
+</context>
+<context>
+    <name>BrowserPrompt</name>
+    <message>
+        <source>Leave this page? Your changes could be lost.</source>
+        <translation>要离开此页面吗？你的更改可能会丢失。</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>取消</translation>
+    </message>
+    <message>
+        <source>OK</source>
+        <translation>确定</translation>
     </message>
 </context>
 <context>
@@ -629,6 +615,21 @@
     </message>
 </context>
 <context>
+    <name>BrowserTabs</name>
+    <message>
+        <source>New tab</source>
+        <translation>新标签页</translation>
+    </message>
+    <message>
+        <source>Tabs</source>
+        <translation>标签页</translation>
+    </message>
+    <message>
+        <source>Close tab</source>
+        <translation>关闭标签页</translation>
+    </message>
+</context>
+<context>
     <name>CanvasBrowser</name>
     <message>
         <source>Back</source>
@@ -637,10 +638,6 @@
     <message>
         <source>Forward</source>
         <translation>前进</translation>
-    </message>
-    <message>
-        <source>Leave this page? Your changes could be lost.</source>
-        <translation>要离开此页面吗？你的更改可能会丢失。</translation>
     </message>
     <message>
         <source>Reload</source>
@@ -663,18 +660,6 @@
         <translation>无法显示此页面</translation>
     </message>
     <message>
-        <source>New tab</source>
-        <translation>新标签页</translation>
-    </message>
-    <message>
-        <source>Tabs</source>
-        <translation>标签页</translation>
-    </message>
-    <message>
-        <source>Close tab</source>
-        <translation>关闭标签页</translation>
-    </message>
-    <message>
         <source>Search or enter an address</source>
         <translation>搜索或输入网址</translation>
     </message>
@@ -683,70 +668,8 @@
         <translation>共享浏览器</translation>
     </message>
     <message>
-        <source>Copy</source>
-        <translation>复制</translation>
-    </message>
-    <message>
-        <source>Copy link</source>
-        <translation>复制链接</translation>
-    </message>
-    <message>
-        <source>Paste</source>
-        <translation>粘贴</translation>
-    </message>
-    <message>
-        <source>Save to Notes</source>
-        <translation>保存到笔记</translation>
-    </message>
-    <message>
-        <source>Cancel</source>
-        <translation>取消</translation>
-    </message>
-    <message>
-        <source>OK</source>
-        <translation>确定</translation>
-    </message>
-    <message>
         <source>Getting the browser, %1%</source>
         <translation>正在下载浏览器，%1%</translation>
-    </message>
-    <message>
-        <source>Ad blocking</source>
-        <translation>广告拦截</translation>
-    </message>
-    <message>
-        <source>Nothing blocked</source>
-        <translation>未拦截任何内容</translation>
-    </message>
-    <message>
-        <source>Paused on this site</source>
-        <translation>已在此网站暂停</translation>
-    </message>
-    <message>
-        <source>Off everywhere</source>
-        <translation>已全局关闭</translation>
-    </message>
-    <message>
-        <source>Block on this site</source>
-        <translation>在此网站拦截</translation>
-    </message>
-    <message>
-        <source>Block ads and trackers</source>
-        <translation>拦截广告和跟踪器</translation>
-    </message>
-    <message>
-        <source>Turn off everywhere</source>
-        <translation>全局关闭</translation>
-    </message>
-    <message>
-        <source>Reloads page</source>
-        <translation>将重新加载页面</translation>
-    </message>
-    <message numerus="yes">
-        <source>%n blocked</source>
-        <translation>
-            <numerusform>已拦截 %n 个</numerusform>
-        </translation>
     </message>
     <message>
         <source>Turn on sound on this device</source>
@@ -789,6 +712,29 @@
     </message>
 </context>
 <context>
+    <name>CanvasFileMenu</name>
+    <message>
+        <source>Save a copy</source>
+        <translation>保存副本</translation>
+    </message>
+    <message>
+        <source>Show in folder</source>
+        <translation>在文件夹中显示</translation>
+    </message>
+    <message>
+        <source>Remove from canvas</source>
+        <translation>从画布移除</translation>
+    </message>
+    <message>
+        <source>Remove all from canvas</source>
+        <translation>全部从画布移除</translation>
+    </message>
+    <message>
+        <source>Move to trash</source>
+        <translation>移到回收站</translation>
+    </message>
+</context>
+<context>
     <name>CanvasFilesRow</name>
     <message>
         <source>All files</source>
@@ -801,6 +747,37 @@
     <message>
         <source>Add a file…</source>
         <translation>添加文件…</translation>
+    </message>
+</context>
+<context>
+    <name>CanvasItem</name>
+    <message>
+        <source>This computer&apos;s screen</source>
+        <translation>这台电脑的屏幕</translation>
+    </message>
+    <message>
+        <source>Your other devices show it on this canvas.</source>
+        <translation>你的其他设备会在这个画布上显示它。</translation>
+    </message>
+    <message>
+        <source>Sharing is off</source>
+        <translation>共享已关闭</translation>
+    </message>
+    <message>
+        <source>Turn on</source>
+        <translation>打开</translation>
+    </message>
+    <message>
+        <source>The file is missing</source>
+        <translation>文件缺失</translation>
+    </message>
+    <message>
+        <source>This did not load</source>
+        <translation>未能加载</translation>
+    </message>
+    <message>
+        <source>Try again</source>
+        <translation>重试</translation>
     </message>
 </context>
 <context>
@@ -852,54 +829,6 @@
     <message>
         <source>Open Screen</source>
         <translation>打开屏幕</translation>
-    </message>
-    <message>
-        <source>Save a copy</source>
-        <translation>保存副本</translation>
-    </message>
-    <message>
-        <source>Show in folder</source>
-        <translation>在文件夹中显示</translation>
-    </message>
-    <message>
-        <source>Remove from canvas</source>
-        <translation>从画布移除</translation>
-    </message>
-    <message>
-        <source>Remove all from canvas</source>
-        <translation>全部从画布移除</translation>
-    </message>
-    <message>
-        <source>Move to trash</source>
-        <translation>移到回收站</translation>
-    </message>
-    <message>
-        <source>This computer&apos;s screen</source>
-        <translation>这台电脑的屏幕</translation>
-    </message>
-    <message>
-        <source>Your other devices show it on this canvas.</source>
-        <translation>你的其他设备会在这个画布上显示它。</translation>
-    </message>
-    <message>
-        <source>Sharing is off</source>
-        <translation>共享已关闭</translation>
-    </message>
-    <message>
-        <source>Turn on</source>
-        <translation>打开</translation>
-    </message>
-    <message>
-        <source>The file is missing</source>
-        <translation>文件缺失</translation>
-    </message>
-    <message>
-        <source>This did not load</source>
-        <translation>未能加载</translation>
-    </message>
-    <message>
-        <source>Try again</source>
-        <translation>重试</translation>
     </message>
 </context>
 <context>
@@ -987,6 +916,86 @@
     </message>
 </context>
 <context>
+    <name>ChangedFiles</name>
+    <message numerus="yes">
+        <source>Filter %n files</source>
+        <translation>
+            <numerusform>筛选 %n 个文件</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>All %1</source>
+        <translation>全部 %1</translation>
+    </message>
+</context>
+<context>
+    <name>ChatActivity</name>
+    <message>
+        <source>Tasks: %1 of %2 done</source>
+        <translation>任务：已完成 %1/%2</translation>
+    </message>
+    <message>
+        <source>Hide the tasks</source>
+        <translation>隐藏任务</translation>
+    </message>
+    <message>
+        <source>Show the tasks</source>
+        <translation>显示任务</translation>
+    </message>
+    <message>
+        <source>Done</source>
+        <translation>完成</translation>
+    </message>
+    <message numerus="yes">
+        <source>%n helpers work</source>
+        <translation>
+            <numerusform>%n 个助手正在工作</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Hide the helpers</source>
+        <translation>隐藏助手</translation>
+    </message>
+    <message>
+        <source>Show the helpers</source>
+        <translation>显示助手</translation>
+    </message>
+    <message numerus="yes">
+        <source>%n steps</source>
+        <translation>
+            <numerusform>%n 个步骤</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Hide what the helper said</source>
+        <translation>隐藏助手说的话</translation>
+    </message>
+    <message>
+        <source>Show what the helper said</source>
+        <translation>显示助手说的话</translation>
+    </message>
+    <message>
+        <source>Remove</source>
+        <translation>移除</translation>
+    </message>
+    <message>
+        <source>Command needs terminal view</source>
+        <translation>此命令需要终端视图</translation>
+    </message>
+    <message>
+        <source>%1 reads this before its next step.</source>
+        <translation>%1 会在下一步之前读取此消息。</translation>
+    </message>
+    <message>
+        <source>%1 reads this after its turn.</source>
+        <translation>%1 会在这一轮结束后读取此消息。</translation>
+    </message>
+    <message>
+        <source>Waiting for %1</source>
+        <translation>正在等待 %1</translation>
+    </message>
+</context>
+<context>
     <name>ChatAskCard</name>
     <message>
         <source>Plan</source>
@@ -1028,64 +1037,12 @@
         <translation>你的回答尚未确认。请核实后再发送。</translation>
     </message>
     <message>
-        <source>Tasks: %1 of %2 done</source>
-        <translation>任务：已完成 %1/%2</translation>
-    </message>
-    <message>
-        <source>Hide the tasks</source>
-        <translation>隐藏任务</translation>
-    </message>
-    <message>
-        <source>Show the tasks</source>
-        <translation>显示任务</translation>
-    </message>
-    <message>
-        <source>Done</source>
-        <translation>完成</translation>
-    </message>
-    <message>
-        <source>Hide the helpers</source>
-        <translation>隐藏助手</translation>
-    </message>
-    <message>
-        <source>Show the helpers</source>
-        <translation>显示助手</translation>
-    </message>
-    <message numerus="yes">
-        <source>%n helpers work</source>
-        <translation>
-            <numerusform>%n 个助手正在工作</numerusform>
-        </translation>
-    </message>
-    <message numerus="yes">
-        <source>%n steps</source>
-        <translation>
-            <numerusform>%n 个步骤</numerusform>
-        </translation>
-    </message>
-    <message>
-        <source>Hide what the helper said</source>
-        <translation>隐藏助手说的话</translation>
-    </message>
-    <message>
-        <source>Show what the helper said</source>
-        <translation>显示助手说的话</translation>
-    </message>
-    <message>
         <source>Remove</source>
         <translation>移除</translation>
     </message>
     <message>
         <source>Command needs terminal view</source>
         <translation>此命令需要终端视图</translation>
-    </message>
-    <message>
-        <source>%1 reads this before its next step.</source>
-        <translation>%1 会在下一步之前读取此消息。</translation>
-    </message>
-    <message>
-        <source>%1 reads this after its turn.</source>
-        <translation>%1 会在这一轮结束后读取此消息。</translation>
     </message>
     <message>
         <source>Waiting for %1</source>
@@ -1100,10 +1057,6 @@
         <translation>命令</translation>
     </message>
     <message>
-        <source>Picture</source>
-        <translation>图片</translation>
-    </message>
-    <message>
         <source>Or say what to do instead</source>
         <translation>或者说明改做什么</translation>
     </message>
@@ -1114,38 +1067,6 @@
 </context>
 <context>
     <name>ChatFacts</name>
-    <message>
-        <source>Model</source>
-        <translation>模型</translation>
-    </message>
-    <message>
-        <source>Usage</source>
-        <translation>用量</translation>
-    </message>
-    <message>
-        <source>%1%</source>
-        <translation>%1%</translation>
-    </message>
-    <message>
-        <source>Context: %1% used</source>
-        <translation>上下文：已用 %1%</translation>
-    </message>
-    <message>
-        <source>%1% context</source>
-        <translation>上下文 %1%</translation>
-    </message>
-    <message>
-        <source>%1 %2%</source>
-        <translation>%1 %2%</translation>
-    </message>
-    <message>
-        <source>Resets in %1</source>
-        <translation>%1后重置</translation>
-    </message>
-    <message>
-        <source>This conversation</source>
-        <translation>此对话</translation>
-    </message>
     <message numerus="yes">
         <source>%n commands run in the background</source>
         <translation>
@@ -1156,13 +1077,24 @@
         <source>Settings</source>
         <translation>设置</translation>
     </message>
+</context>
+<context>
+    <name>ChatFindBar</name>
     <message>
-        <source>AI credits: %1</source>
-        <translation>AI 积分：%1</translation>
+        <source>Find in chat</source>
+        <translation>在聊天中查找</translation>
     </message>
     <message>
-        <source>Limit for this conversation: %1</source>
-        <translation>此对话的上限：%1</translation>
+        <source>Previous match</source>
+        <translation>上一个匹配项</translation>
+    </message>
+    <message>
+        <source>Next match</source>
+        <translation>下一个匹配项</translation>
+    </message>
+    <message>
+        <source>Close</source>
+        <translation>关闭</translation>
     </message>
 </context>
 <context>
@@ -1170,6 +1102,32 @@
     <message>
         <source>Hand-off from %1</source>
         <translation>来自 %1 的交接</translation>
+    </message>
+</context>
+<context>
+    <name>ChatMessageMenu</name>
+    <message>
+        <source>Copy</source>
+        <translation>复制</translation>
+    </message>
+    <message>
+        <source>Quote in reply</source>
+        <translation>在回复中引用</translation>
+    </message>
+    <message>
+        <source>Use as new draft</source>
+        <translation>用作新草稿</translation>
+    </message>
+    <message>
+        <source>Find in chat</source>
+        <translation>在聊天中查找</translation>
+    </message>
+</context>
+<context>
+    <name>ChatModelKey</name>
+    <message>
+        <source>Model</source>
+        <translation>模型</translation>
     </message>
 </context>
 <context>
@@ -1181,6 +1139,29 @@
     <message>
         <source>Hand off</source>
         <translation>交接</translation>
+    </message>
+</context>
+<context>
+    <name>ChatPeerMessage</name>
+    <message>
+        <source>%1: %2</source>
+        <translation>%1：%2</translation>
+    </message>
+    <message>
+        <source>Sent by</source>
+        <translation>发送者</translation>
+    </message>
+    <message>
+        <source>Sent by %1’s</source>
+        <translation>来自 %1 的</translation>
+    </message>
+    <message>
+        <source>Sent by your</source>
+        <translation>来自你的</translation>
+    </message>
+    <message>
+        <source>%1 messages in %2</source>
+        <translation>%2 中有 %1 条消息</translation>
     </message>
 </context>
 <context>
@@ -1224,6 +1205,45 @@
     <message>
         <source>Picture</source>
         <translation>图片</translation>
+    </message>
+</context>
+<context>
+    <name>ChatRow</name>
+    <message>
+        <source>Stopped</source>
+        <translation>已停止</translation>
+    </message>
+    <message>
+        <source>Failed</source>
+        <translation>失败</translation>
+    </message>
+    <message>
+        <source>Refused</source>
+        <translation>拒绝回答</translation>
+    </message>
+    <message>
+        <source>Chat rewound. File changes remain.</source>
+        <translation>聊天已回退到此处。文件更改已保留。</translation>
+    </message>
+    <message>
+        <source>compacted</source>
+        <translation>已压缩对话</translation>
+    </message>
+    <message>
+        <source>Plan</source>
+        <translation>规划</translation>
+    </message>
+    <message>
+        <source>Recap</source>
+        <translation>回顾</translation>
+    </message>
+    <message>
+        <source>Needs you to sign in</source>
+        <translation>需要你登录</translation>
+    </message>
+    <message>
+        <source>Sign in with its own steps in the terminal.</source>
+        <translation>请在终端中按照它自己的步骤登录。</translation>
     </message>
 </context>
 <context>
@@ -1299,93 +1319,6 @@
     </message>
 </context>
 <context>
-    <name>ChatThread</name>
-    <message>
-        <source>%1: %2</source>
-        <translation>%1：%2</translation>
-    </message>
-    <message>
-        <source>Chat rewound. File changes remain.</source>
-        <translation>聊天已回退到此处。文件更改已保留。</translation>
-    </message>
-    <message>
-        <source>compacted</source>
-        <translation>已压缩对话</translation>
-    </message>
-    <message>
-        <source>Plan</source>
-        <translation>规划</translation>
-    </message>
-    <message>
-        <source>Stopped</source>
-        <translation>已停止</translation>
-    </message>
-    <message>
-        <source>Failed</source>
-        <translation>失败</translation>
-    </message>
-    <message>
-        <source>Refused</source>
-        <translation>拒绝回答</translation>
-    </message>
-    <message>
-        <source>Recap</source>
-        <translation>回顾</translation>
-    </message>
-    <message>
-        <source>Needs you to sign in</source>
-        <translation>需要你登录</translation>
-    </message>
-    <message>
-        <source>Sign in with its own steps in the terminal.</source>
-        <translation>请在终端中按照它自己的步骤登录。</translation>
-    </message>
-    <message>
-        <source>Find in chat</source>
-        <translation>在聊天中查找</translation>
-    </message>
-    <message>
-        <source>Previous match</source>
-        <translation>上一个匹配项</translation>
-    </message>
-    <message>
-        <source>Next match</source>
-        <translation>下一个匹配项</translation>
-    </message>
-    <message>
-        <source>Close</source>
-        <translation>关闭</translation>
-    </message>
-    <message>
-        <source>Copy</source>
-        <translation>复制</translation>
-    </message>
-    <message>
-        <source>Quote in reply</source>
-        <translation>在回复中引用</translation>
-    </message>
-    <message>
-        <source>Use as new draft</source>
-        <translation>用作新草稿</translation>
-    </message>
-    <message>
-        <source>Sent by</source>
-        <translation>发送者</translation>
-    </message>
-    <message>
-        <source>Sent by your</source>
-        <translation>来自你的</translation>
-    </message>
-    <message>
-        <source>Sent by %1’s</source>
-        <translation>来自 %1 的</translation>
-    </message>
-    <message>
-        <source>%1 messages in %2</source>
-        <translation>%2 中有 %1 条消息</translation>
-    </message>
-</context>
-<context>
     <name>ChatTrace</name>
     <message>
         <source>Thinking</source>
@@ -1415,6 +1348,45 @@
     </message>
 </context>
 <context>
+    <name>ChatUsageKey</name>
+    <message>
+        <source>AI credits: %1</source>
+        <translation>AI 积分：%1</translation>
+    </message>
+    <message>
+        <source>Usage</source>
+        <translation>用量</translation>
+    </message>
+    <message>
+        <source>Context: %1% used</source>
+        <translation>上下文：已用 %1%</translation>
+    </message>
+    <message>
+        <source>%1%</source>
+        <translation>%1%</translation>
+    </message>
+    <message>
+        <source>%1% context</source>
+        <translation>上下文 %1%</translation>
+    </message>
+    <message>
+        <source>%1 %2%</source>
+        <translation>%1 %2%</translation>
+    </message>
+    <message>
+        <source>Resets in %1</source>
+        <translation>%1后重置</translation>
+    </message>
+    <message>
+        <source>Limit for this conversation: %1</source>
+        <translation>此对话的上限：%1</translation>
+    </message>
+    <message>
+        <source>This conversation</source>
+        <translation>此对话</translation>
+    </message>
+</context>
+<context>
     <name>ChatWords</name>
     <message>
         <source>Ask</source>
@@ -1439,6 +1411,50 @@
     <message>
         <source>Rules</source>
         <translation>规则</translation>
+    </message>
+    <message>
+        <source>writing</source>
+        <translation>正在写入</translation>
+    </message>
+    <message>
+        <source>retrying</source>
+        <translation>正在重试</translation>
+    </message>
+    <message>
+        <source>compacting</source>
+        <translation>正在压缩对话</translation>
+    </message>
+    <message>
+        <source>thinking</source>
+        <translation>思考中</translation>
+    </message>
+    <message>
+        <source>Approve</source>
+        <translation>批准</translation>
+    </message>
+    <message>
+        <source>Approve, and ask before each change</source>
+        <translation>批准，并在每次更改前询问</translation>
+    </message>
+    <message>
+        <source>Approve, and allow its edits</source>
+        <translation>批准，并允许其更改</translation>
+    </message>
+    <message>
+        <source>Approve, and use the safety check</source>
+        <translation>批准，并使用安全检查</translation>
+    </message>
+    <message>
+        <source>Approve, and ask nothing</source>
+        <translation>批准，并不再询问</translation>
+    </message>
+    <message>
+        <source>Approve, and let helpers work alone</source>
+        <translation>批准，并让助手独立工作</translation>
+    </message>
+    <message>
+        <source>Leave plan mode</source>
+        <translation>退出规划模式</translation>
     </message>
     <message>
         <source>Thought</source>
@@ -1472,6 +1488,10 @@
         <translation>%1%2</translation>
     </message>
     <message>
+        <source>%1 of %2 tokens</source>
+        <translation>%2 个 token 中的 %1</translation>
+    </message>
+    <message>
         <source>$</source>
         <comment>the sign of US dollars</comment>
         <translation>US$</translation>
@@ -1482,39 +1502,25 @@
             <numerusform>%n 项决定</numerusform>
         </translation>
     </message>
+    <message>
+        <source>waiting</source>
+        <translation>正在等待</translation>
+    </message>
+    <message>
+        <source>worked for %1</source>
+        <translation>工作了 %1</translation>
+    </message>
 </context>
 <context>
     <name>ChatWork</name>
     <message>
-        <source>Hide the steps</source>
-        <translation>隐藏步骤</translation>
-    </message>
-    <message>
-        <source>Show the steps</source>
-        <translation>显示步骤</translation>
-    </message>
-    <message>
         <source>Thought</source>
         <translation>思考</translation>
-    </message>
-    <message>
-        <source>Hide steps</source>
-        <translation>隐藏步骤</translation>
-    </message>
-    <message>
-        <source>All %1</source>
-        <translation>全部 %1</translation>
     </message>
     <message numerus="yes">
         <source>%n failed</source>
         <translation>
             <numerusform>%n 项失败</numerusform>
-        </translation>
-    </message>
-    <message numerus="yes">
-        <source>Filter %n files</source>
-        <translation>
-            <numerusform>筛选 %n 个文件</numerusform>
         </translation>
     </message>
     <message numerus="yes">
@@ -1527,12 +1533,6 @@
         <source>%n helpers</source>
         <translation>
             <numerusform>%n 个助手</numerusform>
-        </translation>
-    </message>
-    <message numerus="yes">
-        <source>All %n steps</source>
-        <translation>
-            <numerusform>全部 %n 步</numerusform>
         </translation>
     </message>
 </context>
@@ -1660,29 +1660,6 @@
     </message>
 </context>
 <context>
-    <name>DeepLinkRouter</name>
-    <message>
-        <source>The link is too long to open safely.</source>
-        <translation>链接太长，无法安全打开。</translation>
-    </message>
-    <message>
-        <source>The link contains unsafe text.</source>
-        <translation>链接中包含不安全的文本。</translation>
-    </message>
-    <message>
-        <source>The link contains unsupported parameters.</source>
-        <translation>链接中包含不支持的参数。</translation>
-    </message>
-    <message>
-        <source>This Kodosi link is invalid or unsupported.</source>
-        <translation>此 Kodosi 链接无效或不受支持。</translation>
-    </message>
-    <message>
-        <source>Kodosi could not open this link.</source>
-        <translation>Kodosi 无法打开此链接。</translation>
-    </message>
-</context>
-<context>
     <name>DeleteAction</name>
     <message>
         <source>Delete</source>
@@ -1690,10 +1667,22 @@
     </message>
 </context>
 <context>
-    <name>DeviceSettings</name>
+    <name>DeviceApproval</name>
+    <message>
+        <source>Scan or type this code on one of your devices</source>
+        <translation>在你的某台设备上扫描或输入此代码</translation>
+    </message>
     <message>
         <source>Approve this computer</source>
         <translation>批准这台电脑</translation>
+    </message>
+    <message>
+        <source>On that device, open Settings and choose Add a device.</source>
+        <translation>在那台设备上打开“设置”并选择“添加设备”。</translation>
+    </message>
+    <message>
+        <source>This computer can start fresh after %1. Until then, your other devices can stop it. If you still have one of them, approve this computer with it instead, and keep your friends and projects.</source>
+        <translation>这台电脑可在 %1 之后重新开始。在此之前，你的其他设备可以阻止它。如果你还有其中一台设备，请改用它批准这台电脑，这样可以保留你的好友和项目。</translation>
     </message>
     <message>
         <source>One of your devices must approve this computer once.</source>
@@ -1720,12 +1709,43 @@
         <translation>使用我的恢复密钥</translation>
     </message>
     <message>
+        <source>Start fresh</source>
+        <translation>重新开始</translation>
+    </message>
+    <message>
         <source>Start fresh…</source>
         <translation>重新开始…</translation>
     </message>
     <message>
         <source>Do not start fresh</source>
         <translation>不重新开始</translation>
+    </message>
+    <message>
+        <source>Recovery key</source>
+        <translation>恢复密钥</translation>
+    </message>
+    <message>
+        <source>Approve</source>
+        <translation>批准</translation>
+    </message>
+    <message>
+        <source>Start fresh on this computer?</source>
+        <translation>在这台电脑上重新开始？</translation>
+    </message>
+    <message>
+        <source>Your other devices lose access until you approve them again from this computer. Friends must trust you again, and you make your projects again. When your account has devices, this computer waits a day. If you have another device or a recovery key, cancel and use it: you keep your friends and projects.</source>
+        <translation>在你从这台电脑重新批准之前，你的其他设备将无法访问。好友需要重新信任你，你也需要重新创建项目。如果你的账号有设备，这台电脑需要等待一天。如果你有另一台设备或恢复密钥，请取消并使用它：这样可以保留你的好友和项目。</translation>
+    </message>
+</context>
+<context>
+    <name>DeviceSettings</name>
+    <message>
+        <source>Device approval code</source>
+        <translation>设备批准码</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>取消</translation>
     </message>
     <message>
         <source>Recovery key</source>
@@ -1746,10 +1766,6 @@
     <message>
         <source>Stop it</source>
         <translation>阻止</translation>
-    </message>
-    <message>
-        <source>This computer can start fresh after %1. Until then, your other devices can stop it. If you still have one of them, approve this computer with it instead, and keep your friends and projects.</source>
-        <translation>这台电脑可在 %1 之后重新开始。在此之前，你的其他设备可以阻止它。如果你还有其中一台设备，请改用它批准这台电脑，这样可以保留你的好友和项目。</translation>
     </message>
     <message>
         <source>Your devices</source>
@@ -1884,32 +1900,12 @@
         <translation>复制</translation>
     </message>
     <message>
-        <source>Start fresh on this computer?</source>
-        <translation>在这台电脑上重新开始？</translation>
-    </message>
-    <message>
-        <source>Start fresh</source>
-        <translation>重新开始</translation>
-    </message>
-    <message>
-        <source>Scan or type this code on one of your devices</source>
-        <translation>在你的某台设备上扫描或输入此代码</translation>
-    </message>
-    <message>
-        <source>On that device, open Settings and choose Add a device.</source>
-        <translation>在那台设备上打开“设置”并选择“添加设备”。</translation>
-    </message>
-    <message>
         <source>Add a device</source>
         <translation>添加设备</translation>
     </message>
     <message>
         <source>A new phone scans a code from this computer. For another device, type the code that it shows.</source>
         <translation>新手机扫描这台电脑上的二维码即可加入。其他设备请输入它显示的验证码。</translation>
-    </message>
-    <message>
-        <source>Your other devices lose access until you approve them again from this computer. Friends must trust you again, and you make your projects again. When your account has devices, this computer waits a day. If you have another device or a recovery key, cancel and use it: you keep your friends and projects.</source>
-        <translation>在你从这台电脑重新批准之前，你的其他设备将无法访问。好友需要重新信任你，你也需要重新创建项目。如果你的账号有设备，这台电脑需要等待一天。如果你有另一台设备或恢复密钥，请取消并使用它：这样可以保留你的好友和项目。</translation>
     </message>
     <message>
         <source>Remove %1?</source>
@@ -2220,34 +2216,6 @@
         <translation>正在处理 %1</translation>
     </message>
     <message>
-        <source>Waiting for %1</source>
-        <translation>正在等待 %1</translation>
-    </message>
-    <message>
-        <source>Do not send</source>
-        <translation>不发送</translation>
-    </message>
-    <message>
-        <source>Stopped</source>
-        <translation>已停止</translation>
-    </message>
-    <message>
-        <source>Fresh start</source>
-        <translation>重新开始</translation>
-    </message>
-    <message>
-        <source>Dosi needs you to sign in</source>
-        <translation>Dosi 需要你登录</translation>
-    </message>
-    <message>
-        <source>Dosi stopped</source>
-        <translation>Dosi 已停止</translation>
-    </message>
-    <message>
-        <source>Open Settings</source>
-        <translation>打开设置</translation>
-    </message>
-    <message>
         <source>Your personal assistant in Kodosi</source>
         <translation>你在 Kodosi 中的个人助手</translation>
     </message>
@@ -2266,6 +2234,37 @@
     <message>
         <source>Thought for %1s</source>
         <translation>思考了 %1 秒</translation>
+    </message>
+</context>
+<context>
+    <name>DosiThreadRow</name>
+    <message>
+        <source>Waiting for %1</source>
+        <translation>正在等待 %1</translation>
+    </message>
+    <message>
+        <source>Do not send</source>
+        <translation>不发送</translation>
+    </message>
+    <message>
+        <source>Fresh start</source>
+        <translation>重新开始</translation>
+    </message>
+    <message>
+        <source>Stopped</source>
+        <translation>已停止</translation>
+    </message>
+    <message>
+        <source>Dosi needs you to sign in</source>
+        <translation>Dosi 需要你登录</translation>
+    </message>
+    <message>
+        <source>Dosi stopped</source>
+        <translation>Dosi 已停止</translation>
+    </message>
+    <message>
+        <source>Open Settings</source>
+        <translation>打开设置</translation>
     </message>
 </context>
 <context>
@@ -2329,6 +2328,17 @@
     <message>
         <source>Ready</source>
         <translation>就绪</translation>
+    </message>
+</context>
+<context>
+    <name>DraftTray</name>
+    <message>
+        <source>Remove</source>
+        <translation>移除</translation>
+    </message>
+    <message>
+        <source>Picture</source>
+        <translation>图片</translation>
     </message>
 </context>
 <context>
@@ -2572,10 +2582,6 @@
         <translation>所有文件夹</translation>
     </message>
     <message>
-        <source>Close</source>
-        <translation>关闭</translation>
-    </message>
-    <message>
         <source>Show more</source>
         <translation>展开</translation>
     </message>
@@ -2663,6 +2669,17 @@
     </message>
 </context>
 <context>
+    <name>JoinCard</name>
+    <message>
+        <source>%1 joined</source>
+        <translation>%1 已加入</translation>
+    </message>
+    <message>
+        <source>Full control</source>
+        <translation>完全控制</translation>
+    </message>
+</context>
+<context>
     <name>KeepRunningQuestion</name>
     <message>
         <source>Keep Kodosi running when you close the window?</source>
@@ -2701,6 +2718,68 @@
     </message>
 </context>
 <context>
+    <name>LauncherAccountKey</name>
+    <message>
+        <source>Signs in when it starts</source>
+        <translation>启动时登录</translation>
+    </message>
+    <message>
+        <source>Add an account</source>
+        <translation>添加账号</translation>
+    </message>
+    <message>
+        <source>Another subscription with its own sign-in</source>
+        <translation>另一个订阅，单独登录</translation>
+    </message>
+    <message>
+        <source>Account</source>
+        <translation>账号</translation>
+    </message>
+    <message>
+        <source>work, personal…</source>
+        <translation>工作、个人…</translation>
+    </message>
+    <message>
+        <source>Account name</source>
+        <translation>账号名称</translation>
+    </message>
+    <message>
+        <source>Add</source>
+        <translation>添加</translation>
+    </message>
+    <message>
+        <source>%1 asks you to sign in the first time.</source>
+        <translation>%1 首次使用时会要求你登录。</translation>
+    </message>
+</context>
+<context>
+    <name>LauncherComputer</name>
+    <message>
+        <source>This computer</source>
+        <translation>这台电脑</translation>
+    </message>
+    <message>
+        <source>Waking %1…</source>
+        <translation>正在唤醒 %1…</translation>
+    </message>
+    <message>
+        <source>Wake %1</source>
+        <translation>唤醒 %1</translation>
+    </message>
+    <message>
+        <source>Computer</source>
+        <translation>电脑</translation>
+    </message>
+    <message>
+        <source>Offline</source>
+        <translation>离线</translation>
+    </message>
+    <message>
+        <source>Try again</source>
+        <translation>重试</translation>
+    </message>
+</context>
+<context>
     <name>LauncherFolders</name>
     <message>
         <source>Home</source>
@@ -2721,6 +2800,75 @@
     <message>
         <source>Choose a folder…</source>
         <translation>选择文件夹…</translation>
+    </message>
+</context>
+<context>
+    <name>LauncherModelKey</name>
+    <message>
+        <source>Model</source>
+        <translation>模型</translation>
+    </message>
+    <message>
+        <source>Model and effort</source>
+        <translation>模型与推理强度</translation>
+    </message>
+    <message>
+        <source>Fast mode</source>
+        <translation>快速模式</translation>
+    </message>
+    <message>
+        <source>Answers faster and costs more.</source>
+        <translation>回答更快，费用更高。</translation>
+    </message>
+</context>
+<context>
+    <name>LauncherModesKey</name>
+    <message>
+        <source>More</source>
+        <translation>更多</translation>
+    </message>
+    <message>
+        <source>Chat</source>
+        <translation>聊天</translation>
+    </message>
+    <message>
+        <source>Terminal</source>
+        <translation>终端</translation>
+    </message>
+    <message>
+        <source>Opens in</source>
+        <translation>打开位置</translation>
+    </message>
+    <message>
+        <source>Permissions</source>
+        <translation>权限</translation>
+    </message>
+    <message>
+        <source>Verbosity</source>
+        <translation>详细程度</translation>
+    </message>
+</context>
+<context>
+    <name>LauncherTabs</name>
+    <message>
+        <source>Agents</source>
+        <translation>Agent</translation>
+    </message>
+    <message>
+        <source>Terminal</source>
+        <translation>终端</translation>
+    </message>
+    <message>
+        <source>%1 is not on this computer</source>
+        <translation>这台电脑上没有 %1</translation>
+    </message>
+    <message>
+        <source>Hide agents that are not on this computer</source>
+        <translation>隐藏不在这台电脑上的 Agent</translation>
+    </message>
+    <message>
+        <source>Show %1 more agents</source>
+        <translation>再显示 %1 个 Agent</translation>
     </message>
 </context>
 <context>
@@ -2778,10 +2926,6 @@
     <message>
         <source>Machines</source>
         <translation>电脑</translation>
-    </message>
-    <message>
-        <source>Close</source>
-        <translation>关闭</translation>
     </message>
     <message>
         <source>Waking…</source>
@@ -3165,144 +3309,6 @@
 <context>
     <name>ProjectContent</name>
     <message>
-        <source>Project name</source>
-        <translation>项目名称</translation>
-    </message>
-    <message numerus="yes">
-        <source>%n people</source>
-        <translation>
-            <numerusform>%n 人</numerusform>
-        </translation>
-    </message>
-    <message numerus="yes">
-        <source>%n sessions</source>
-        <translation>
-            <numerusform>%n 个会话</numerusform>
-        </translation>
-    </message>
-    <message>
-        <source>Sessions</source>
-        <translation>会话</translation>
-    </message>
-    <message>
-        <source>Tasks</source>
-        <translation>任务</translation>
-    </message>
-    <message>
-        <source>Repositories</source>
-        <translation>仓库</translation>
-    </message>
-    <message>
-        <source>Project action failed</source>
-        <translation>项目操作失败</translation>
-    </message>
-    <message>
-        <source>Project members</source>
-        <translation>项目成员</translation>
-    </message>
-    <message>
-        <source>In this project</source>
-        <translation>在此项目中</translation>
-    </message>
-    <message>
-        <source>%1 (you)</source>
-        <translation>%1（你）</translation>
-    </message>
-    <message>
-        <source>Owner</source>
-        <translation>所有者</translation>
-    </message>
-    <message>
-        <source>Invite</source>
-        <translation>邀请</translation>
-    </message>
-    <message>
-        <source>Add friends</source>
-        <translation>添加好友</translation>
-    </message>
-    <message>
-        <source>Hide chat</source>
-        <translation>隐藏聊天</translation>
-    </message>
-    <message>
-        <source>Show chat</source>
-        <translation>显示聊天</translation>
-    </message>
-    <message numerus="yes">
-        <source>%n new messages</source>
-        <translation>
-            <numerusform>%n 条新消息</numerusform>
-        </translation>
-    </message>
-    <message>
-        <source>Project options</source>
-        <translation>项目选项</translation>
-    </message>
-    <message>
-        <source>Rename</source>
-        <translation>重命名</translation>
-    </message>
-    <message>
-        <source>Copy agent instructions</source>
-        <translation>复制 Agent 指令</translation>
-    </message>
-    <message>
-        <source>Refresh</source>
-        <translation>刷新</translation>
-    </message>
-    <message>
-        <source>Delete project…</source>
-        <translation>删除项目…</translation>
-    </message>
-    <message>
-        <source>Leave project…</source>
-        <translation>离开项目…</translation>
-    </message>
-    <message>
-        <source>%1 shares sessions here with friends only.</source>
-        <translation>%1 在这里只与好友共享会话。</translation>
-    </message>
-    <message>
-        <source>Request sent</source>
-        <translation>已发送请求</translation>
-    </message>
-    <message>
-        <source>Add friend</source>
-        <translation>添加好友</translation>
-    </message>
-    <message>
-        <source>Session</source>
-        <translation>会话</translation>
-    </message>
-    <message>
-        <source>%1 on %2</source>
-        <translation>%2 上的 %1</translation>
-    </message>
-    <message>
-        <source>Add session</source>
-        <translation>添加会话</translation>
-    </message>
-    <message>
-        <source>New session</source>
-        <translation>新建会话</translation>
-    </message>
-    <message>
-        <source>Share one of mine</source>
-        <translation>共享我的会话</translation>
-    </message>
-    <message>
-        <source>No sessions here yet</source>
-        <translation>这里还没有会话</translation>
-    </message>
-    <message>
-        <source>Add one. Your friends in the project get full control.</source>
-        <translation>添加一个。项目里你的好友都能完全控制它。</translation>
-    </message>
-    <message>
-        <source>Open a session</source>
-        <translation>打开会话</translation>
-    </message>
-    <message>
         <source>The project did not load</source>
         <translation>项目未能加载</translation>
     </message>
@@ -3315,48 +3321,8 @@
         <translation>调整聊天大小</translation>
     </message>
     <message>
-        <source>Remove from project</source>
-        <translation>从项目移除</translation>
-    </message>
-    <message>
-        <source>Options for %1</source>
-        <translation>%1 的选项</translation>
-    </message>
-    <message>
-        <source>Block…</source>
-        <translation>屏蔽…</translation>
-    </message>
-    <message>
-        <source>Report…</source>
-        <translation>举报…</translation>
-    </message>
-    <message>
         <source>Share with project %1</source>
         <translation>与项目“%1”共享</translation>
-    </message>
-    <message>
-        <source>Delete %1?</source>
-        <translation>删除 %1？</translation>
-    </message>
-    <message>
-        <source>Leave %1?</source>
-        <translation>离开 %1？</translation>
-    </message>
-    <message>
-        <source>Delete</source>
-        <translation>删除</translation>
-    </message>
-    <message>
-        <source>Leave</source>
-        <translation>离开</translation>
-    </message>
-    <message>
-        <source>Kodosi deletes the chat and tasks for everyone. The sessions keep running.</source>
-        <translation>Kodosi 会为所有人删除聊天和任务。会话将继续运行。</translation>
-    </message>
-    <message>
-        <source>You lose its sessions, chat and tasks.</source>
-        <translation>你将失去其中的会话、聊天和任务。</translation>
     </message>
 </context>
 <context>
@@ -3425,46 +3391,6 @@
         <source>Kodosi removed the oldest messages to make space for new ones.</source>
         <translation>为了给新消息腾出空间，Kodosi 删除了最早的消息。</translation>
     </message>
-    <message>
-        <source>Message deleted</source>
-        <translation>消息已删除</translation>
-    </message>
-    <message>
-        <source>for %1</source>
-        <translation>给 %1</translation>
-    </message>
-    <message>
-        <source>Open %1</source>
-        <translation>打开 %1</translation>
-    </message>
-    <message>
-        <source>Copy</source>
-        <translation>复制</translation>
-    </message>
-    <message>
-        <source>Make this a task</source>
-        <translation>设为任务</translation>
-    </message>
-    <message>
-        <source>Options for %1</source>
-        <translation>%1 的选项</translation>
-    </message>
-    <message>
-        <source>Block…</source>
-        <translation>屏蔽…</translation>
-    </message>
-    <message>
-        <source>Report…</source>
-        <translation>举报…</translation>
-    </message>
-    <message>
-        <source>Message options</source>
-        <translation>消息选项</translation>
-    </message>
-    <message>
-        <source>Delete message…</source>
-        <translation>删除消息…</translation>
-    </message>
     <message numerus="yes">
         <source>%n new</source>
         <translation>
@@ -3517,6 +3443,193 @@
     </message>
 </context>
 <context>
+    <name>ProjectHeader</name>
+    <message>
+        <source>Project name</source>
+        <translation>项目名称</translation>
+    </message>
+    <message numerus="yes">
+        <source>%n people</source>
+        <translation>
+            <numerusform>%n 人</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%n sessions</source>
+        <translation>
+            <numerusform>%n 个会话</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Sessions</source>
+        <translation>会话</translation>
+    </message>
+    <message>
+        <source>Tasks</source>
+        <translation>任务</translation>
+    </message>
+    <message>
+        <source>Repositories</source>
+        <translation>仓库</translation>
+    </message>
+    <message>
+        <source>Project action failed</source>
+        <translation>项目操作失败</translation>
+    </message>
+    <message>
+        <source>Try again</source>
+        <translation>重试</translation>
+    </message>
+    <message>
+        <source>Hide chat</source>
+        <translation>隐藏聊天</translation>
+    </message>
+    <message>
+        <source>Show chat</source>
+        <translation>显示聊天</translation>
+    </message>
+    <message numerus="yes">
+        <source>%n new messages</source>
+        <translation>
+            <numerusform>%n 条新消息</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Project options</source>
+        <translation>项目选项</translation>
+    </message>
+    <message>
+        <source>Rename</source>
+        <translation>重命名</translation>
+    </message>
+    <message>
+        <source>Copy agent instructions</source>
+        <translation>复制 Agent 指令</translation>
+    </message>
+    <message>
+        <source>Refresh</source>
+        <translation>刷新</translation>
+    </message>
+    <message>
+        <source>Delete project…</source>
+        <translation>删除项目…</translation>
+    </message>
+    <message>
+        <source>Leave project…</source>
+        <translation>离开项目…</translation>
+    </message>
+    <message>
+        <source>Delete %1?</source>
+        <translation>删除 %1？</translation>
+    </message>
+    <message>
+        <source>Leave %1?</source>
+        <translation>离开 %1？</translation>
+    </message>
+    <message>
+        <source>Kodosi deletes the chat and tasks for everyone. The sessions keep running.</source>
+        <translation>Kodosi 会为所有人删除聊天和任务。会话将继续运行。</translation>
+    </message>
+    <message>
+        <source>You lose its sessions, chat and tasks.</source>
+        <translation>你将失去其中的会话、聊天和任务。</translation>
+    </message>
+    <message>
+        <source>Delete</source>
+        <translation>删除</translation>
+    </message>
+    <message>
+        <source>Leave</source>
+        <translation>离开</translation>
+    </message>
+</context>
+<context>
+    <name>ProjectMessageRow</name>
+    <message>
+        <source>Message deleted</source>
+        <translation>消息已删除</translation>
+    </message>
+    <message>
+        <source>for %1</source>
+        <translation>给 %1</translation>
+    </message>
+    <message>
+        <source>Open %1</source>
+        <translation>打开 %1</translation>
+    </message>
+    <message>
+        <source>Copy</source>
+        <translation>复制</translation>
+    </message>
+    <message>
+        <source>Make this a task</source>
+        <translation>设为任务</translation>
+    </message>
+    <message>
+        <source>Options for %1</source>
+        <translation>%1 的选项</translation>
+    </message>
+    <message>
+        <source>Block…</source>
+        <translation>屏蔽…</translation>
+    </message>
+    <message>
+        <source>Report…</source>
+        <translation>举报…</translation>
+    </message>
+    <message>
+        <source>Message options</source>
+        <translation>消息选项</translation>
+    </message>
+    <message>
+        <source>Delete message…</source>
+        <translation>删除消息…</translation>
+    </message>
+</context>
+<context>
+    <name>ProjectPeople</name>
+    <message>
+        <source>Project members</source>
+        <translation>项目成员</translation>
+    </message>
+    <message>
+        <source>In this project</source>
+        <translation>在此项目中</translation>
+    </message>
+    <message>
+        <source>%1 (you)</source>
+        <translation>%1（你）</translation>
+    </message>
+    <message>
+        <source>Owner</source>
+        <translation>所有者</translation>
+    </message>
+    <message>
+        <source>Options for %1</source>
+        <translation>%1 的选项</translation>
+    </message>
+    <message>
+        <source>Remove from project</source>
+        <translation>从项目移除</translation>
+    </message>
+    <message>
+        <source>Block…</source>
+        <translation>屏蔽…</translation>
+    </message>
+    <message>
+        <source>Report…</source>
+        <translation>举报…</translation>
+    </message>
+    <message>
+        <source>Invite</source>
+        <translation>邀请</translation>
+    </message>
+    <message>
+        <source>Add friends</source>
+        <translation>添加好友</translation>
+    </message>
+</context>
+<context>
     <name>ProjectRepositories</name>
     <message>
         <source>Link a repository</source>
@@ -3553,6 +3666,57 @@
     <message>
         <source>Refresh</source>
         <translation>刷新</translation>
+    </message>
+</context>
+<context>
+    <name>ProjectSessions</name>
+    <message>
+        <source>%1 shares sessions here with friends only.</source>
+        <translation>%1 在这里只与好友共享会话。</translation>
+    </message>
+    <message>
+        <source>Request sent</source>
+        <translation>已发送请求</translation>
+    </message>
+    <message>
+        <source>Add friend</source>
+        <translation>添加好友</translation>
+    </message>
+    <message>
+        <source>%1 on %2</source>
+        <translation>%2 上的 %1</translation>
+    </message>
+    <message>
+        <source>Session</source>
+        <translation>会话</translation>
+    </message>
+    <message>
+        <source>Add session</source>
+        <translation>添加会话</translation>
+    </message>
+    <message>
+        <source>New session</source>
+        <translation>新建会话</translation>
+    </message>
+    <message>
+        <source>Share one of mine</source>
+        <translation>共享我的会话</translation>
+    </message>
+    <message>
+        <source>No sessions here yet</source>
+        <translation>这里还没有会话</translation>
+    </message>
+    <message>
+        <source>Add one. Your friends in the project get full control.</source>
+        <translation>添加一个。项目里你的好友都能完全控制它。</translation>
+    </message>
+    <message>
+        <source>Open a session</source>
+        <translation>打开会话</translation>
+    </message>
+    <message>
+        <source>Remove from project</source>
+        <translation>从项目移除</translation>
     </message>
 </context>
 <context>
@@ -3850,6 +4014,29 @@
     </message>
 </context>
 <context>
+    <name>SendingCard</name>
+    <message>
+        <source>%1 sent to %2</source>
+        <translation>%1 已发送到 %2</translation>
+    </message>
+    <message>
+        <source>Sending %1 to %2</source>
+        <translation>正在发送 %1 到 %2</translation>
+    </message>
+    <message>
+        <source>Picture sent to %1</source>
+        <translation>图片已发送到 %1</translation>
+    </message>
+    <message>
+        <source>Sending picture to %1</source>
+        <translation>正在发送图片到 %1</translation>
+    </message>
+    <message>
+        <source>%1%</source>
+        <translation>%1%</translation>
+    </message>
+</context>
+<context>
     <name>SessionActionsMenu</name>
     <message>
         <source>Model</source>
@@ -4084,48 +4271,12 @@
         <translation>%1 会话</translation>
     </message>
     <message>
-        <source>Renames the session</source>
-        <translation>重命名会话</translation>
-    </message>
-    <message>
-        <source>Rename</source>
-        <translation>重命名</translation>
-    </message>
-    <message>
-        <source>Session name</source>
-        <translation>会话名称</translation>
-    </message>
-    <message>
-        <source>%1 on %2</source>
-        <translation>%2 上的 %1</translation>
-    </message>
-    <message>
-        <source>Chat</source>
-        <translation>聊天</translation>
-    </message>
-    <message>
-        <source>Terminal</source>
-        <translation>终端</translation>
-    </message>
-    <message>
         <source>Session action failed</source>
         <translation>会话操作失败</translation>
     </message>
     <message>
         <source>The session closed.</source>
         <translation>会话已关闭。</translation>
-    </message>
-    <message>
-        <source>Picture sent to %1</source>
-        <translation>图片已发送到 %1</translation>
-    </message>
-    <message>
-        <source>Sending picture to %1</source>
-        <translation>正在发送图片到 %1</translation>
-    </message>
-    <message>
-        <source>%1%</source>
-        <translation>%1%</translation>
     </message>
     <message>
         <source>Connecting</source>
@@ -4136,26 +4287,6 @@
         <translation>正在连接会话</translation>
     </message>
     <message>
-        <source>The session opens when its computer is back.</source>
-        <translation>电脑重新上线后，会话就会打开。</translation>
-    </message>
-    <message>
-        <source>Waking…</source>
-        <translation>正在唤醒…</translation>
-    </message>
-    <message>
-        <source>Wake</source>
-        <translation>唤醒</translation>
-    </message>
-    <message>
-        <source>The session opens when the connection is back.</source>
-        <translation>连接恢复后，会话就会打开。</translation>
-    </message>
-    <message>
-        <source>This session is not available</source>
-        <translation>此会话不可用</translation>
-    </message>
-    <message>
         <source>Try again</source>
         <translation>重试</translation>
     </message>
@@ -4164,28 +4295,39 @@
         <translation>会话无法重新连接。</translation>
     </message>
     <message>
-        <source>%1 started by hand doesn&apos;t see Kodosi. Start it from Kodosi next time.</source>
-        <translation>手动启动的 %1 无法识别 Kodosi。下次请从 Kodosi 启动。</translation>
-    </message>
-    <message>
-        <source>%1 joined</source>
-        <translation>%1 已加入</translation>
-    </message>
-    <message>
-        <source>Full control</source>
-        <translation>完全控制</translation>
-    </message>
-    <message>
-        <source>Dismiss</source>
-        <translation>关闭</translation>
-    </message>
-    <message>
         <source>Copy</source>
         <translation>复制</translation>
     </message>
     <message>
         <source>Paste</source>
         <translation>粘贴</translation>
+    </message>
+    <message>
+        <source>Closing</source>
+        <translation>正在关闭</translation>
+    </message>
+</context>
+<context>
+    <name>SessionTileHeader</name>
+    <message>
+        <source>Offline</source>
+        <translation>离线</translation>
+    </message>
+    <message>
+        <source>Rename</source>
+        <translation>重命名</translation>
+    </message>
+    <message>
+        <source>Renames the session</source>
+        <translation>重命名会话</translation>
+    </message>
+    <message>
+        <source>Session name</source>
+        <translation>会话名称</translation>
+    </message>
+    <message>
+        <source>%1 on %2</source>
+        <translation>%2 上的 %1</translation>
     </message>
     <message>
         <source>Lines added: %1. Lines removed: %2.</source>
@@ -4204,20 +4346,36 @@
         <translation>正在关闭</translation>
     </message>
     <message>
+        <source>Waking…</source>
+        <translation>正在唤醒…</translation>
+    </message>
+    <message>
+        <source>Wake</source>
+        <translation>唤醒</translation>
+    </message>
+    <message>
+        <source>Try again</source>
+        <translation>重试</translation>
+    </message>
+    <message>
+        <source>Session action failed</source>
+        <translation>会话操作失败</translation>
+    </message>
+    <message>
         <source>Canvas</source>
         <translation>画布</translation>
     </message>
     <message>
-        <source>Open devices</source>
-        <translation>打开设备列表</translation>
+        <source>Terminal</source>
+        <translation>终端</translation>
     </message>
     <message>
-        <source>Sending %1 to %2</source>
-        <translation>正在发送 %1 到 %2</translation>
+        <source>Chat</source>
+        <translation>聊天</translation>
     </message>
     <message>
-        <source>%1 sent to %2</source>
-        <translation>%1 已发送到 %2</translation>
+        <source>Dismiss</source>
+        <translation>关闭</translation>
     </message>
 </context>
 <context>
@@ -4327,6 +4485,13 @@
     </message>
 </context>
 <context>
+    <name>SheetHead</name>
+    <message>
+        <source>Close</source>
+        <translation>关闭</translation>
+    </message>
+</context>
+<context>
     <name>ShortcutSettings</name>
     <message>
         <source>Press a key. Delete removes this one.</source>
@@ -4372,16 +4537,8 @@
         <translation>项目和会话</translation>
     </message>
     <message>
-        <source>Show sidebar</source>
-        <translation>显示侧边栏</translation>
-    </message>
-    <message>
         <source>New</source>
         <translation>新建</translation>
-    </message>
-    <message>
-        <source>New (%1)</source>
-        <translation>新建 (%1)</translation>
     </message>
     <message>
         <source>Back to sessions and projects</source>
@@ -4408,60 +4565,12 @@
         <translation>隐藏侧边栏</translation>
     </message>
     <message>
-        <source>Projects</source>
-        <translation>项目</translation>
-    </message>
-    <message>
-        <source>New project</source>
-        <translation>新建项目</translation>
-    </message>
-    <message>
-        <source>%1 invited you</source>
-        <translation>%1 邀请了你</translation>
-    </message>
-    <message>
-        <source>Join</source>
-        <translation>加入</translation>
-    </message>
-    <message>
-        <source>Not now</source>
-        <translation>暂不</translation>
-    </message>
-    <message>
-        <source>New messages</source>
-        <translation>新消息</translation>
-    </message>
-    <message>
-        <source>Some projects are not shown.</source>
-        <translation>部分项目未显示。</translation>
-    </message>
-    <message>
-        <source>Unreads</source>
-        <translation>未读</translation>
-    </message>
-    <message>
-        <source>Sessions</source>
-        <translation>会话</translation>
-    </message>
-    <message>
-        <source>%1 is offline</source>
-        <translation>%1 已离线</translation>
-    </message>
-    <message>
         <source>Collapsed</source>
         <translation>已折叠</translation>
     </message>
     <message>
         <source>Expanded</source>
         <translation>已展开</translation>
-    </message>
-    <message>
-        <source>Mark as read</source>
-        <translation>标记为已读</translation>
-    </message>
-    <message>
-        <source>Mark as unread</source>
-        <translation>标记为未读</translation>
     </message>
     <message>
         <source>Back</source>
@@ -4478,6 +4587,79 @@
     <message>
         <source>Something new</source>
         <translation>有新内容</translation>
+    </message>
+    <message>
+        <source>Approve this device</source>
+        <translation>批准此设备</translation>
+    </message>
+    <message>
+        <source>Signing in…</source>
+        <translation>正在登录…</translation>
+    </message>
+    <message>
+        <source>Sign in</source>
+        <translation>登录</translation>
+    </message>
+    <message>
+        <source>Account</source>
+        <translation>账号</translation>
+    </message>
+</context>
+<context>
+    <name>SidebarComputer</name>
+    <message>
+        <source>%1 is offline</source>
+        <translation>%1 已离线</translation>
+    </message>
+    <message>
+        <source>Collapsed</source>
+        <translation>已折叠</translation>
+    </message>
+    <message>
+        <source>Expanded</source>
+        <translation>已展开</translation>
+    </message>
+    <message>
+        <source>Machine settings</source>
+        <translation>电脑设置</translation>
+    </message>
+</context>
+<context>
+    <name>SidebarInvitation</name>
+    <message>
+        <source>%1 invited you</source>
+        <translation>%1 邀请了你</translation>
+    </message>
+    <message>
+        <source>Join</source>
+        <translation>加入</translation>
+    </message>
+    <message>
+        <source>Not now</source>
+        <translation>暂不</translation>
+    </message>
+</context>
+<context>
+    <name>SidebarList</name>
+    <message>
+        <source>Projects</source>
+        <translation>项目</translation>
+    </message>
+    <message>
+        <source>New project</source>
+        <translation>新建项目</translation>
+    </message>
+    <message>
+        <source>Some projects are not shown.</source>
+        <translation>部分项目未显示。</translation>
+    </message>
+    <message>
+        <source>Unreads</source>
+        <translation>未读</translation>
+    </message>
+    <message>
+        <source>Sessions</source>
+        <translation>会话</translation>
     </message>
     <message>
         <source>%1 on %2</source>
@@ -4504,40 +4686,12 @@
         <translation>关闭会话</translation>
     </message>
     <message>
-        <source>Offline</source>
-        <translation>离线</translation>
+        <source>Mark as read</source>
+        <translation>标记为已读</translation>
     </message>
     <message>
-        <source>Session name</source>
-        <translation>会话名称</translation>
-    </message>
-    <message>
-        <source>Shared by %1</source>
-        <translation>由 %1 共享</translation>
-    </message>
-    <message>
-        <source>Minimize</source>
-        <translation>最小化</translation>
-    </message>
-    <message>
-        <source>Close session</source>
-        <translation>关闭会话</translation>
-    </message>
-    <message>
-        <source>Approve this device</source>
-        <translation>批准此设备</translation>
-    </message>
-    <message>
-        <source>Signing in…</source>
-        <translation>正在登录…</translation>
-    </message>
-    <message>
-        <source>Sign in</source>
-        <translation>登录</translation>
-    </message>
-    <message>
-        <source>Account</source>
-        <translation>账号</translation>
+        <source>Mark as unread</source>
+        <translation>标记为未读</translation>
     </message>
     <message>
         <source>Machine settings</source>
@@ -4568,24 +4722,12 @@
         <translation>详情</translation>
     </message>
     <message>
+        <source>Minimize</source>
+        <translation>最小化</translation>
+    </message>
+    <message>
         <source>Close…</source>
         <translation>关闭…</translation>
-    </message>
-    <message>
-        <source>New branch</source>
-        <translation>新建分支</translation>
-    </message>
-    <message>
-        <source>Branch name</source>
-        <translation>分支名称</translation>
-    </message>
-    <message>
-        <source>The branch gets its own folder, and a session starts there.</source>
-        <translation>该分支会有自己的文件夹，并在其中启动一个会话。</translation>
-    </message>
-    <message>
-        <source>Start</source>
-        <translation>开始</translation>
     </message>
 </context>
 <context>
@@ -4625,6 +4767,62 @@
     <message>
         <source>Quit Kodosi</source>
         <translation>退出 Kodosi</translation>
+    </message>
+</context>
+<context>
+    <name>SidebarProject</name>
+    <message>
+        <source>New messages</source>
+        <translation>新消息</translation>
+    </message>
+</context>
+<context>
+    <name>SidebarRail</name>
+    <message>
+        <source>Show sidebar</source>
+        <translation>显示侧边栏</translation>
+    </message>
+    <message>
+        <source>New (%1)</source>
+        <translation>新建 (%1)</translation>
+    </message>
+    <message>
+        <source>New</source>
+        <translation>新建</translation>
+    </message>
+</context>
+<context>
+    <name>SidebarSection</name>
+    <message>
+        <source>Collapsed</source>
+        <translation>已折叠</translation>
+    </message>
+    <message>
+        <source>Expanded</source>
+        <translation>已展开</translation>
+    </message>
+</context>
+<context>
+    <name>SidebarSession</name>
+    <message>
+        <source>Offline</source>
+        <translation>离线</translation>
+    </message>
+    <message>
+        <source>Session name</source>
+        <translation>会话名称</translation>
+    </message>
+    <message>
+        <source>Shared by %1</source>
+        <translation>由 %1 共享</translation>
+    </message>
+    <message>
+        <source>Minimize</source>
+        <translation>最小化</translation>
+    </message>
+    <message>
+        <source>Close session</source>
+        <translation>关闭会话</translation>
     </message>
 </context>
 <context>
@@ -4895,6 +5093,86 @@
     </message>
 </context>
 <context>
+    <name>TileNote</name>
+    <message>
+        <source>%1 started by hand doesn&apos;t see Kodosi. Start it from Kodosi next time.</source>
+        <translation>手动启动的 %1 无法识别 Kodosi。下次请从 Kodosi 启动。</translation>
+    </message>
+    <message>
+        <source>Dismiss</source>
+        <translation>关闭</translation>
+    </message>
+</context>
+<context>
+    <name>TileNotice</name>
+    <message>
+        <source>Closing</source>
+        <translation>正在关闭</translation>
+    </message>
+    <message>
+        <source>This session is not available</source>
+        <translation>此会话不可用</translation>
+    </message>
+    <message>
+        <source>Offline</source>
+        <translation>离线</translation>
+    </message>
+    <message>
+        <source>The session opens when the connection is back.</source>
+        <translation>连接恢复后，会话就会打开。</translation>
+    </message>
+    <message>
+        <source>The session opens when its computer is back.</source>
+        <translation>电脑重新上线后，会话就会打开。</translation>
+    </message>
+    <message>
+        <source>Open devices</source>
+        <translation>打开设备列表</translation>
+    </message>
+    <message>
+        <source>Try again</source>
+        <translation>重试</translation>
+    </message>
+    <message>
+        <source>Waking…</source>
+        <translation>正在唤醒…</translation>
+    </message>
+    <message>
+        <source>Wake</source>
+        <translation>唤醒</translation>
+    </message>
+</context>
+<context>
+    <name>TrailFold</name>
+    <message>
+        <source>Hide steps</source>
+        <translation>隐藏步骤</translation>
+    </message>
+    <message numerus="yes">
+        <source>All %n steps</source>
+        <translation>
+            <numerusform>全部 %n 步</numerusform>
+        </translation>
+    </message>
+</context>
+<context>
+    <name>TrailHeader</name>
+    <message>
+        <source>Hide the steps</source>
+        <translation>隐藏步骤</translation>
+    </message>
+    <message>
+        <source>Show the steps</source>
+        <translation>显示步骤</translation>
+    </message>
+    <message numerus="yes">
+        <source>%n failed</source>
+        <translation>
+            <numerusform>%n 项失败</numerusform>
+        </translation>
+    </message>
+</context>
+<context>
     <name>UndoAction</name>
     <message>
         <source>Undo</source>
@@ -5134,10 +5412,6 @@
         <translation>%1：已用 %2%</translation>
     </message>
     <message>
-        <source>Could not open the folder.</source>
-        <translation>无法打开文件夹。</translation>
-    </message>
-    <message>
         <source>Default</source>
         <translation>默认</translation>
     </message>
@@ -5185,14 +5459,6 @@
         <source>%1, resets in %2</source>
         <translation>%1，%2后重置</translation>
     </message>
-    <message>
-        <source>Kodosi could not ask for a new account.</source>
-        <translation>Kodosi 无法请求新账号。</translation>
-    </message>
-    <message>
-        <source>Kodosi could not reach this computer.</source>
-        <translation>Kodosi 无法连接到这台电脑。</translation>
-    </message>
 </context>
 <context>
     <name>kodosi::AgentPictures</name>
@@ -5206,30 +5472,54 @@
     </message>
 </context>
 <context>
-    <name>kodosi::AppearanceModel</name>
+    <name>kodosi::Agents</name>
     <message>
-        <source>Appearance was not saved because the selected preference is invalid.</source>
-        <translation>所选偏好无效，因此未保存外观。</translation>
+        <source>Shell</source>
+        <translation>Shell</translation>
     </message>
     <message>
-        <source>Motion settings could not be written. The previous choice remains active.</source>
-        <translation>无法写入动态效果设置。之前的选择仍然有效。</translation>
+        <source>None</source>
+        <translation>无</translation>
     </message>
     <message>
-        <source>Text size settings could not be written. The previous choice remains active.</source>
-        <translation>无法写入文字大小设置。之前的选择仍然有效。</translation>
+        <source>Minimal</source>
+        <translation>最低</translation>
     </message>
     <message>
-        <source>App font settings could not be written. The previous choice remains active.</source>
-        <translation>无法写入应用字体设置。之前的选择仍然有效。</translation>
+        <source>Low</source>
+        <translation>低</translation>
     </message>
     <message>
-        <source>Title settings could not be written. The previous choice remains active.</source>
-        <translation>无法写入标题设置。之前的选择仍然有效。</translation>
+        <source>Medium</source>
+        <translation>中</translation>
     </message>
     <message>
-        <source>Appearance settings could not be written. The previous preference remains active.</source>
-        <translation>无法写入外观设置。之前的偏好仍然有效。</translation>
+        <source>High</source>
+        <translation>高</translation>
+    </message>
+    <message>
+        <source>Extra high</source>
+        <translation>超高</translation>
+    </message>
+    <message>
+        <source>Max</source>
+        <translation>最高</translation>
+    </message>
+    <message>
+        <source>Works in the chat, in a separate conversation.</source>
+        <translation>在聊天中工作，使用单独的对话。</translation>
+    </message>
+    <message>
+        <source>Its own app runs in the terminal.</source>
+        <translation>它自己的应用在终端中运行。</translation>
+    </message>
+    <message>
+        <source>You can switch to the terminal at any time.</source>
+        <translation>你可以随时切换到终端。</translation>
+    </message>
+    <message>
+        <source>You can switch to the chat at any time.</source>
+        <translation>你可以随时切换到聊天。</translation>
     </message>
 </context>
 <context>
@@ -5256,10 +5546,6 @@
             <numerusform>旧版 Kodosi 仍在后台运行 %n 个会话。重启它即可使用更新，这些会话将随之结束。</numerusform>
         </translation>
     </message>
-    <message>
-        <source>Kodosi could not start.</source>
-        <translation>Kodosi 无法启动。</translation>
-    </message>
 </context>
 <context>
     <name>kodosi::BrowserSettingsModel</name>
@@ -5279,7 +5565,7 @@
     </message>
 </context>
 <context>
-    <name>kodosi::CanvasModel</name>
+    <name>kodosi::CanvasFiles</name>
     <message>
         <source>This item kept changing while Kodosi read it.</source>
         <translation>Kodosi 读取时，此内容一直在变化。</translation>
@@ -5290,22 +5576,33 @@
     </message>
 </context>
 <context>
+    <name>kodosi::CommandSink</name>
+    <message>
+        <source>Command</source>
+        <translation>命令</translation>
+    </message>
+    <message>
+        <source>Kodosi is not ready.</source>
+        <translation>Kodosi 尚未就绪。</translation>
+    </message>
+    <message>
+        <source>The command is too large.</source>
+        <translation>命令太大。</translation>
+    </message>
+    <message>
+        <source>Wait for the current operations to finish.</source>
+        <translation>请等待当前操作完成。</translation>
+    </message>
+    <message>
+        <source>%1 failed (%2).</source>
+        <translation>%1 失败（%2）。</translation>
+    </message>
+</context>
+<context>
     <name>kodosi::ConversationHistoryModel</name>
-    <message>
-        <source>Choose a conversation from this folder.</source>
-        <translation>请选择此文件夹中的对话。</translation>
-    </message>
-    <message>
-        <source>The provider returned an unexpected response.</source>
-        <translation>提供商返回了意外的响应。</translation>
-    </message>
     <message>
         <source>The conversation list reached its display limit.</source>
         <translation>对话列表已达到显示上限。</translation>
-    </message>
-    <message>
-        <source>A conversation did not match this folder.</source>
-        <translation>有一个对话与此文件夹不匹配。</translation>
     </message>
 </context>
 <context>
@@ -5365,58 +5662,6 @@
 </context>
 <context>
     <name>kodosi::DesktopSettings</name>
-    <message>
-        <source>Shell</source>
-        <translation>Shell</translation>
-    </message>
-    <message>
-        <source>None</source>
-        <translation>无</translation>
-    </message>
-    <message>
-        <source>Minimal</source>
-        <translation>最低</translation>
-    </message>
-    <message>
-        <source>Low</source>
-        <translation>低</translation>
-    </message>
-    <message>
-        <source>Medium</source>
-        <translation>中</translation>
-    </message>
-    <message>
-        <source>High</source>
-        <translation>高</translation>
-    </message>
-    <message>
-        <source>Extra high</source>
-        <translation>超高</translation>
-    </message>
-    <message>
-        <source>Max</source>
-        <translation>最高</translation>
-    </message>
-    <message>
-        <source>Works in the chat, in a separate conversation.</source>
-        <translation>在聊天中工作，使用单独的对话。</translation>
-    </message>
-    <message>
-        <source>Its own app runs in the terminal.</source>
-        <translation>它自己的应用在终端中运行。</translation>
-    </message>
-    <message>
-        <source>You can switch to the terminal at any time.</source>
-        <translation>你可以随时切换到终端。</translation>
-    </message>
-    <message>
-        <source>You can switch to the chat at any time.</source>
-        <translation>你可以随时切换到聊天。</translation>
-    </message>
-    <message>
-        <source>Choose valid terminal settings.</source>
-        <translation>请选择有效的终端设置。</translation>
-    </message>
     <message>
         <source>Kodosi could not save its settings.</source>
         <translation>Kodosi 无法保存其设置。</translation>
@@ -5541,17 +5786,6 @@
         <source>Use a name of 1 to 128 UTF-8 bytes.</source>
         <translation>请使用 1 到 128 个 UTF-8 字节的名称。</translation>
     </message>
-    <message>
-        <source>Kodosi could not ask for the repositories.</source>
-        <translation>Kodosi 无法获取仓库列表。</translation>
-    </message>
-</context>
-<context>
-    <name>kodosi::ProviderFilesModel</name>
-    <message>
-        <source>The provider returned an unexpected response.</source>
-        <translation>提供商返回了意外的响应。</translation>
-    </message>
 </context>
 <context>
     <name>kodosi::RuntimeBridge</name>
@@ -5562,14 +5796,6 @@
     <message>
         <source>Kodosi is still starting.</source>
         <translation>Kodosi 仍在启动。</translation>
-    </message>
-    <message>
-        <source>The command is too large.</source>
-        <translation>命令太大。</translation>
-    </message>
-    <message>
-        <source>Command</source>
-        <translation>命令</translation>
     </message>
     <message>
         <source>Terminal connection</source>
@@ -5584,28 +5810,12 @@
         <translation>终端断开</translation>
     </message>
     <message>
-        <source>The session subscription is invalid.</source>
-        <translation>会话订阅无效。</translation>
-    </message>
-    <message>
-        <source>The terminal input target is invalid.</source>
-        <translation>终端输入目标无效。</translation>
-    </message>
-    <message>
         <source>Terminal input</source>
         <translation>终端输入</translation>
     </message>
     <message>
-        <source>Kodosi is not ready.</source>
-        <translation>Kodosi 尚未就绪。</translation>
-    </message>
-    <message>
         <source>Kodosi could not start.</source>
         <translation>Kodosi 无法启动。</translation>
-    </message>
-    <message>
-        <source>%1 failed (%2).</source>
-        <translation>%1 失败（%2）。</translation>
     </message>
     <message>
         <source>Kodosi cannot tell if that worked. Check before you try again.</source>
@@ -5615,10 +5825,6 @@
 <context>
     <name>kodosi::SessionActionsModel</name>
     <message>
-        <source>The session link is invalid.</source>
-        <translation>会话链接无效。</translation>
-    </message>
-    <message>
         <source>This session is no longer available.</source>
         <translation>此会话已不可用。</translation>
     </message>
@@ -5627,24 +5833,12 @@
         <translation>请使用 1 到 128 个 UTF-8 字节的名称。</translation>
     </message>
     <message>
-        <source>Choose a supported provider.</source>
-        <translation>请选择受支持的提供商。</translation>
-    </message>
-    <message>
         <source>You cannot do this in the selected session.</source>
         <translation>无法在所选会话中执行此操作。</translation>
     </message>
     <message>
         <source>Sign in before you share a session.</source>
         <translation>共享会话前请先登录。</translation>
-    </message>
-    <message>
-        <source>Too many session links wait to open.</source>
-        <translation>等待打开的会话链接过多。</translation>
-    </message>
-    <message>
-        <source>Sign in to open the linked session.</source>
-        <translation>登录后才能打开链接的会话。</translation>
     </message>
 </context>
 <context>
@@ -5704,65 +5898,6 @@
     <message>
         <source>%1 is offline</source>
         <translation>%1 已离线</translation>
-    </message>
-</context>
-<context>
-    <name>kodosi::SessionChat</name>
-    <message>
-        <source>Approve</source>
-        <translation>批准</translation>
-    </message>
-    <message>
-        <source>Approve, and ask before each change</source>
-        <translation>批准，并在每次更改前询问</translation>
-    </message>
-    <message>
-        <source>Approve, and allow its edits</source>
-        <translation>批准，并允许其更改</translation>
-    </message>
-    <message>
-        <source>Approve, and use the safety check</source>
-        <translation>批准，并使用安全检查</translation>
-    </message>
-    <message>
-        <source>Approve, and ask nothing</source>
-        <translation>批准，并不再询问</translation>
-    </message>
-    <message>
-        <source>Approve, and let helpers work alone</source>
-        <translation>批准，并让助手独立工作</translation>
-    </message>
-    <message>
-        <source>Leave plan mode</source>
-        <translation>退出规划模式</translation>
-    </message>
-    <message>
-        <source>writing</source>
-        <translation>正在写入</translation>
-    </message>
-    <message>
-        <source>waiting</source>
-        <translation>正在等待</translation>
-    </message>
-    <message>
-        <source>retrying</source>
-        <translation>正在重试</translation>
-    </message>
-    <message>
-        <source>compacting</source>
-        <translation>正在压缩对话</translation>
-    </message>
-    <message>
-        <source>thinking</source>
-        <translation>思考中</translation>
-    </message>
-    <message>
-        <source>%1 of %2 tokens</source>
-        <translation>%2 个 token 中的 %1</translation>
-    </message>
-    <message>
-        <source>worked for %1</source>
-        <translation>工作了 %1</translation>
     </message>
 </context>
 <context>
@@ -5926,10 +6061,6 @@
 <context>
     <name>kodosi::TerminalView</name>
     <message>
-        <source>Terminal</source>
-        <translation>终端</translation>
-    </message>
-    <message>
         <source>Terminal updates exceeded their limit. Reconnect this view.</source>
         <translation>终端更新已超出上限。请重新连接此视图。</translation>
     </message>
@@ -5948,10 +6079,6 @@
 </context>
 <context>
     <name>kodosi::Workspace</name>
-    <message>
-        <source>Wait for the current operations to finish.</source>
-        <translation>请等待当前操作完成。</translation>
-    </message>
     <message>
         <source>This version of Kodosi is too old for the server. Update Kodosi.</source>
         <translation>此版本的 Kodosi 太旧，无法连接服务器。请更新 Kodosi。</translation>

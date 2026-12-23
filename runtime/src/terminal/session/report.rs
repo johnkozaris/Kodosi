@@ -210,13 +210,7 @@ impl LocalActor {
         self.check_status_owner(group);
         self.see_program(group);
         let waits = *self.prompt.borrow() && (self.pty.reads_keys() || kodosi_pty::CONSOLE_HOST);
-        if let Some(typed) = &mut self.typed_line {
-            let ended = waits && typed.shell_waited && typed.at.elapsed() >= LINE_STARTS_WITHIN;
-            typed.shell_waited = waits;
-            if ended && self.send(Said::LineEnded).is_ok() {
-                self.typed_line = None;
-            }
-        }
+        self.end_quiet(waits);
         if self.pty.foreground_is_child()
             && let Some(shell) = group
         {
@@ -224,7 +218,7 @@ impl LocalActor {
         }
     }
 
-    fn see_program(&mut self, group: Option<u32>) {
+    pub(super) fn see_program(&mut self, group: Option<u32>) {
         let program = self.program_in(group);
         let prompt = self.at_prompt(program.as_deref());
         let mut before = None;
@@ -240,6 +234,7 @@ impl LocalActor {
         });
         if before.as_deref().is_some_and(crate::agents::is_agent_name) {
             self.resume = None;
+            self.quiet = None;
         }
         self.unheard |= self
             .prompt

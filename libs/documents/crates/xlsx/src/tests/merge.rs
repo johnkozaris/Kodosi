@@ -1,7 +1,7 @@
 use document::RefusedReason;
 
 use super::*;
-use crate::Query;
+use crate::Part;
 
 #[test]
 fn a_look_from_outside_never_takes_the_place_of_one_from_here() {
@@ -38,7 +38,7 @@ fn a_look_from_outside_never_takes_the_place_of_one_from_here() {
 fn a_late_edit_never_lands_on_another_sheet_or_cell() {
     // A tab can have the number of another one as its name.
     let mut open = Open::<Xlsx>::new(&tabs(&[(1, "Data", 2.0), (2, "1", 3.0)]));
-    let place = Xlsx::query_place(open.model(), &Query::read(Some("1!A1")));
+    let place = Xlsx::place_of(open.model(), &Part::named(Some("1!A1")));
     assert_eq!(place.unwrap()["sheet"], "2");
     open.edit(ops(
         json!([{ "op": "renameSheet", "sheet": "1", "name": "Notes" }]),

@@ -33,7 +33,7 @@ export function touched({ createdAt }: PageEntry): Pick<PageEntry, "createdAt" |
   return { createdAt: createdAt || updatedAt, updatedAt };
 }
 
-export function samePage(page: PageEntry, other: PageEntry | undefined): boolean {
+function samePage(page: PageEntry, other: PageEntry | undefined): boolean {
   return page === other || (!!other && !Object.keys(changed(other, page)).length);
 }
 

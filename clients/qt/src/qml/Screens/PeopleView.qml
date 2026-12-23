@@ -1,7 +1,6 @@
 pragma ComponentBehavior: Bound
 import Kodosi 1.0
 import QtQuick
-import QtQuick.Controls.Basic
 import QtQuick.Layouts
 import Kodosi.Models 1.0 as Models
 
@@ -423,24 +422,17 @@ Item {
     }
     BlockPersonDialog { id: blockPerson }
     ReportPersonDialog { id: reportPerson }
-    KDialog {
+    Question {
         id: removeFriend
 
         property string username: ""
         property string fullName: ""
 
         destructive: true
-        standardButtons: Dialog.Ok | Dialog.Cancel
         title: qsTr("Remove %1?").arg(fullName)
-        onOpened: standardButton(Dialog.Ok).text = qsTr("Remove")
+        message: qsTr("You stop sharing sessions with each other, and each of you leaves the projects that the other owns. Kodosi does not undo the commands that they already ran.")
+        action: qsTr("Remove")
 
         onAccepted: Models.People.remove(username)
-
-        PlainLabel {
-            width: 340
-            color: KodosiTheme.inkMuted
-            text: qsTr("You stop sharing sessions with each other, and each of you leaves the projects that the other owns. Kodosi does not undo the commands that they already ran.")
-            wraps: true
-        }
     }
 }

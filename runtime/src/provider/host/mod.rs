@@ -13,7 +13,9 @@ mod tests;
 
 use std::path::{Path, PathBuf};
 
+pub(crate) use codex::shown as codex_shown;
 pub(crate) use decode::claude_prompt;
+pub(crate) use resume::{claude_background, claude_shown, copilot_shown};
 
 use super::*;
 
@@ -99,36 +101,4 @@ pub async fn inspect(
 
 pub fn state_root(home: &Path, provider: Provider) -> Result<PathBuf, String> {
     storage::provider_root(home, provider)
-}
-
-pub(crate) async fn shown_conversation(
-    agent: Agent,
-    root: PathBuf,
-    group: u32,
-    folder: Option<PathBuf>,
-) -> Option<String> {
-    tokio::task::spawn_blocking(move || match agent {
-        Agent::Claude => resume::claude_conversation(&root, group),
-        Agent::Codex => codex::conversation(&root, group, folder.as_deref()),
-        Agent::Copilot => resume::copilot_conversation(&root, group),
-        Agent::Cursor | Agent::Opencode | Agent::Antigravity => None,
-    })
-    .await
-    .ok()
-    .flatten()
-}
-
-pub(crate) async fn claude_background(
-    root: PathBuf,
-    folder: Option<PathBuf>,
-    conversation: String,
-) -> Option<String> {
-    tokio::task::spawn_blocking(move || {
-        folder
-            .and_then(|folder| resume::claude_continuation(&root, &folder, &conversation))
-            .or_else(|| resume::claude_job(&root, &conversation).then_some(conversation))
-    })
-    .await
-    .ok()
-    .flatten()
 }

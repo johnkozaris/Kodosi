@@ -56,9 +56,7 @@ impl Link {
         let state = Arc::clone(&instance.state);
         instance.spawn(async move {
             connect_terminal(&runtime, &state, session, &subscription).await;
-            subscription.retire();
-            lock(&subscription.connected).take();
-            state.remove(session, &subscription);
+            state.ended(session, &subscription);
         })
     }
 

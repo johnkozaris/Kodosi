@@ -65,12 +65,12 @@ fun ProjectTasks(model: AppModel, projectId: String, snapshot: ProjectSnapshot?,
         for (closed in listOf(false, true)) {
             if (closed && tasks.any { it.closed }) {
                 item(key = "closed") {
-                    SectionTitle(stringResource(R.string.closed_tasks), moving())
+                    SectionTitle(stringResource(R.string.closed_tasks), Modifier.moving(this))
                 }
             }
             items(tasks.filter { it.closed == closed }, key = { it.id }) { task ->
                 KodosiCard(
-                    moving().fillMaxWidth(),
+                    Modifier.moving(this).fillMaxWidth(),
                     onClick = { selected = task.id }
                 ) {
                     Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -192,7 +192,7 @@ fun ProjectRepositories(model: AppModel, projectId: String, snapshot: ProjectSna
             EmptyState(stringResource(R.string.no_repositories), symbol = AppSymbol.REPOSITORY)
         }
         items(snapshot?.repositories.orEmpty(), key = { it.id }) { repository ->
-            Box(moving()) {
+            Box(Modifier.moving(this)) {
                 ListLine(repository.name, subtitle = repository.url) {
                     KodosiTextButton(stringResource(R.string.open_page)) { links.open(repository.url) }
                 }

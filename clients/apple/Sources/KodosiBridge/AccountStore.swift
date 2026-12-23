@@ -177,7 +177,7 @@ public final class AccountStore {
     }
 
     public func receiveAuth(_ event: RuntimeEvent) throws {
-        if event.type != "auth.restoring", event.type != "auth.deletion_pending" {
+        if event.type != "auth.restoring", event.type != "auth.deletionPending" {
             restoring = nil
         }
         switch event.type {
@@ -196,7 +196,7 @@ public final class AccountStore {
         case "auth.finalizing":
             stage = .finalizing
             signInPage = nil
-        case "auth.deletion_pending":
+        case "auth.deletionPending":
             let page = event.string("confirmationUri").flatMap(ExternalAuthURL.parse)
             deletion = .confirming(page)
             deletionPage = page

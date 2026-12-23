@@ -36,6 +36,10 @@ impl Account {
         QuietSettings::load(self.root.path())
     }
 
+    async fn hold(&self, quiet: &Arc<QuietSettings>) -> QuietHold {
+        quiet.hold(Some(self.settings.clone())).await.unwrap()
+    }
+
     fn write(&self, text: &str) {
         std::fs::write(&self.settings, text).unwrap();
     }
@@ -49,17 +53,15 @@ impl Account {
     }
 }
 
-async fn let_go(quiet: &Arc<QuietSettings>, terminal: Uuid) {
-    let leaves = |_: &Path, terminals: &mut BTreeSet<Uuid>| terminals.remove(&terminal);
-    quiet.let_go(leaves).await;
+async fn let_go(hold: QuietHold) {
+    hold.quiet.let_go(Some(hold.id)).await;
 }
 
 #[tokio::test]
 async fn a_quiet_copilot_leaves_its_settings_as_they_were() {
     let account = Account::new(SETTINGS_OF_COPILOT);
     let quiet = account.quiet();
-    let terminal = Uuid::now_v7();
-    quiet.hold(terminal, account.settings.clone()).await;
+    let hold = account.hold(&quiet).await;
     assert_eq!(
         account.value(),
         json!({
@@ -72,39 +74,41 @@ async fn a_quiet_copilot_leaves_its_settings_as_they_were() {
             "showToolDurations": false,
         })
     );
-    let_go(&quiet, terminal).await;
+    let_go(hold).await;
     assert_eq!(account.text(), SETTINGS_OF_COPILOT);
 
     std::fs::remove_file(&account.settings).unwrap();
-    quiet.hold(terminal, account.settings.clone()).await;
+    let hold = account.hold(&quiet).await;
     assert_eq!(account.value()["banner"], "never");
-    let_go(&quiet, terminal).await;
+    let_go(hold).await;
     assert!(!account.settings.exists());
 }
 
 #[tokio::test]
 async fn the_last_copilot_restores_only_what_nobody_changed_in_any_order_and_after_a_restart() {
-    let ids @ [a, b, c] = [Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7()];
-    for [first, second, last] in [[a, b, c], [b, c, a], [c, b, a]] {
+    for order in [[0, 1, 2], [1, 2, 0], [2, 1, 0]] {
         for restart in [false, true] {
             let account = Account::new(SETTINGS_OF_COPILOT);
             let quiet = account.quiet();
-            for id in ids {
-                quiet.hold(id, account.settings.clone()).await;
+            let mut holds = [None, None, None];
+            for hold in &mut holds {
+                *hold = Some(account.hold(&quiet).await);
             }
+            let [first, second, last] = order.map(|place| holds[place].take().unwrap());
             let mut edited = account.value();
             edited["banner"] = json!("once");
             edited["footer"]["showQuota"] = json!(true);
             account.write(&edited.to_string());
-            for id in [first, second] {
-                let_go(&quiet, id).await;
+            for hold in [first, second] {
+                let_go(hold).await;
                 assert_eq!(account.value(), edited);
             }
             if restart {
-                drop(quiet);
+                // The host broke off, so this one never lets go.
+                std::mem::forget(last);
                 drop(account.quiet());
             } else {
-                let_go(&quiet, last).await;
+                let_go(last).await;
             }
             let mut expected: Value = serde_json::from_str(SETTINGS_OF_COPILOT).unwrap();
             expected["banner"] = json!("once");
@@ -118,15 +122,11 @@ async fn the_last_copilot_restores_only_what_nobody_changed_in_any_order_and_aft
 async fn a_copilot_that_starts_while_the_last_one_lets_go_stays_quiet() {
     let account = Account::new(SETTINGS_OF_COPILOT);
     let quiet = account.quiet();
-    let terminal = Uuid::now_v7();
-    quiet.hold(terminal, account.settings.clone()).await;
+    let last = account.hold(&quiet).await;
     let busy = lock(&quiet.writing);
-    let released = quiet.let_go(|_, terminals| terminals.remove(&terminal));
-    let held = quiet.hold(terminal, account.settings.clone());
-    let ((), joined, ()) = tokio::join!(released, held, async { drop(busy) });
-    assert!(joined);
+    let ((), next, ()) = tokio::join!(let_go(last), account.hold(&quiet), async { drop(busy) });
     assert_eq!(account.value()["banner"], "never");
-    let_go(&quiet, terminal).await;
+    let_go(next).await;
     assert_eq!(account.text(), SETTINGS_OF_COPILOT);
 }
 
@@ -138,29 +138,25 @@ async fn settings_that_kodosi_could_not_put_back_stay_untouched() {
         &large,
     ] {
         let account = Account::new(settings);
-        let quiet = account.quiet();
-        let terminal = Uuid::now_v7();
-        quiet.hold(terminal, account.settings.clone()).await;
+        let hold = account.hold(&account.quiet()).await;
         assert!(account.text() == settings);
-        let_go(&quiet, terminal).await;
+        let_go(hold).await;
         assert!(account.text() == settings);
     }
     let account = Account::new(SETTINGS_OF_COPILOT);
     let quiet = account.quiet();
     std::fs::create_dir(account.root.path().join(FILE)).unwrap();
-    quiet.hold(Uuid::now_v7(), account.settings.clone()).await;
+    let _hold = account.hold(&quiet).await;
     assert_eq!(account.text(), SETTINGS_OF_COPILOT);
 }
 
 #[tokio::test]
 async fn a_file_that_was_too_large_when_copilot_ended_is_restored_at_the_next_start() {
     let account = Account::new(SETTINGS_OF_COPILOT);
-    let quiet = account.quiet();
-    let terminal = Uuid::now_v7();
-    quiet.hold(terminal, account.settings.clone()).await;
+    let hold = account.hold(&account.quiet()).await;
     let applied = account.text();
     account.write(&format!("{applied}{}", " ".repeat(MOST_BYTES)));
-    let_go(&quiet, terminal).await;
+    let_go(hold).await;
     account.write(&applied);
     drop(account.quiet());
     assert_eq!(account.text(), SETTINGS_OF_COPILOT);
@@ -184,16 +180,14 @@ async fn a_quiet_copilot_leaves_its_folder_its_link_and_the_mode_of_its_settings
     symlink(&real, &linked).unwrap();
     let settings = linked.join(SETTINGS);
     let mode = |path: &Path| std::fs::metadata(path).unwrap().permissions().mode() & 0o777;
-    let quiet = account.quiet();
-    let terminal = Uuid::now_v7();
-    quiet.hold(terminal, settings.clone()).await;
+    let hold = account.quiet().hold(Some(settings.clone())).await.unwrap();
     assert_ne!(
         std::fs::read_to_string(&settings).unwrap(),
         SETTINGS_OF_COPILOT
     );
     assert_eq!((mode(&real), mode(&settings)), (0o755, 0o644));
     assert!(linked.symlink_metadata().unwrap().is_symlink());
-    let_go(&quiet, terminal).await;
+    let_go(hold).await;
     assert_eq!(
         std::fs::read_to_string(&settings).unwrap(),
         SETTINGS_OF_COPILOT

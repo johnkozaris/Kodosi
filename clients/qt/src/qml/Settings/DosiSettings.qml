@@ -1,7 +1,6 @@
 pragma ComponentBehavior: Bound
 import Kodosi 1.0
 import QtQuick
-import QtQuick.Controls.Basic
 import QtQuick.Layouts
 import Kodosi.Models 1.0 as Models
 
@@ -17,6 +16,8 @@ ColumnLayout {
     readonly property var info: Models.Launcher.agents.find(entry => entry.agent === agent) || null
     readonly property var modelSet: agent.length > 0 ? Models.Launcher.models[agent] : undefined
     readonly property var efforts: effortsFor(setup.model)
+    readonly property bool shown: visible
+    readonly property string shownAgent: visible ? agent : ""
     property bool saved: false
 
     function effortsFor(id: var): var {
@@ -32,17 +33,8 @@ ColumnLayout {
     }
 
     spacing: 22
-    onVisibleChanged: {
-        if (!visible)
-            return
-        Models.Launcher.refresh()
-        if (agent.length > 0)
-            Models.Launcher.loadModels(agent)
-    }
-    onAgentChanged: {
-        if (visible && agent.length > 0)
-            Models.Launcher.loadModels(agent)
-    }
+    onShownChanged: if (shown) Models.Launcher.refresh()
+    onShownAgentChanged: if (shownAgent.length > 0) Models.Launcher.loadModels(shownAgent)
 
     Connections {
         function onSaved() {
@@ -229,24 +221,15 @@ ColumnLayout {
         readonly property var usage: memory && editing ? Models.Dosi.memoryUsage(file.text) : null
         property bool editing: false
         readonly property bool loaded: file.loaded
+        readonly property bool shown: visible
 
-        onLoadedChanged: {
-            if (!loaded)
-                editing = false
-        }
-        Component.onCompleted: {
-            editing = file.dirty
-            if (visible)
-                file.load()
-        }
+        onLoadedChanged: if (!loaded) editing = false
+        onShownChanged: if (shown) file.load()
+        Component.onCompleted: editing = file.dirty
 
         Layout.fillWidth: true
         visible: Models.DesktopState.dosiOn
         spacing: 8
-        onVisibleChanged: {
-            if (visible)
-                file.load()
-        }
 
         ListGroup {
             Layout.fillWidth: true

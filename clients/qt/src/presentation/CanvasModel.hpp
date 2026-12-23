@@ -34,7 +34,8 @@ public:
     Q_INVOKABLE void show(const QString& sessionId, const QString& section);
     Q_INVOKABLE void open(const QString& sessionId, const QString& section = {});
     Q_INVOKABLE void showShelf(const QString& sessionId, bool shown);
-    Q_INVOKABLE void saw(const QString& sessionId, const QString& key);
+    /// The canvas comes on the screen or leaves it. What it shows there counts as seen.
+    Q_INVOKABLE void watch(const QString& sessionId, bool shown);
     Q_INVOKABLE void reveal(const QString& sessionId, const QString& key);
     /// Takes what the host announced since the last time. `open` says the canvas is on screen and
     /// `opens` that the app opens it by itself. True asks the caller to show the canvas.
@@ -101,6 +102,8 @@ private:
     quint64 m_started = 0;
     QHash<QString, Canvas> m_canvases;
     QVariantMap m_views;
+    /// How many views on the screen show the canvas of a session.
+    QHash<QString, int> m_watched;
 
     void observe();
     /// Whether the window that an agent worked in went.

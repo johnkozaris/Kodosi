@@ -10,7 +10,7 @@ use uuid::Uuid;
 use super::{MAX_SESSIONS, Runtime, entry, target::Target};
 use crate::{
     EventBody,
-    agents::{Agent, AgentSettings},
+    agents::AgentSettings,
     canvas::{CanvasAnswer, CanvasHandle, CanvasRequest, PipeEnds},
     chat::ChatHandle,
     network::TerminalStatus,
@@ -43,23 +43,15 @@ impl Runtime {
         }
         let other_program = entry.program != before.program;
         if other_program {
-            let ended_quiet = (before.program.as_deref() == Some(Agent::Copilot.name()))
-                .then(|| self.here.launcher.quiet.held_by(id))
-                .flatten();
-            local.conversation.program_changed(
-                entry.program.is_none(),
-                tokio::time::Instant::now(),
-                ended_quiet.clone(),
-            );
-            if ended_quiet.is_some() {
-                self.here.launcher.quiet.release(id);
-            }
+            local
+                .conversation
+                .program_changed(entry.program.is_none(), tokio::time::Instant::now());
             local.terminal.chat.forget_app_plan();
             local
                 .terminal
                 .canvas
                 .desktop
-                .copilot(&self.here.launcher, None);
+                .decide_with(&self.here.launcher, None);
             local.account_folder = None;
             local.changed = AgentSettings::default();
             entry.program_outside = false;
@@ -101,12 +93,6 @@ impl Runtime {
             Said::Agent(change) => {
                 if let Err(error) = self.change_agent_here(id, &change) {
                     tracing::debug!(%id, error = %error.text(), "a change of the agent stays undone");
-                }
-            }
-            Said::LineEnded => {
-                let program = self.local_entry(id).map(|entry| entry.program.as_deref());
-                if program.is_some_and(|program| program != Some(Agent::Copilot.name())) {
-                    self.here.launcher.quiet.release(id);
                 }
             }
             Said::Bell => {

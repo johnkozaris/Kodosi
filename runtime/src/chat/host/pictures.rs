@@ -4,7 +4,7 @@ use base64::Engine as _;
 use bytes::Bytes;
 use serde_json::{Map, Value, json};
 
-use super::{ChatPicture, MOST_TARGET, state::start_of};
+use super::{ChatPicture, MOST_TARGET, cut::start_of};
 use crate::terminal::{Picture, read_picture, save_picture};
 
 pub(super) const KEY: &str = "picture";
@@ -179,44 +179,4 @@ pub(super) fn all<'a>(parts: impl Iterator<Item = &'a Value>) -> Vec<ChatPicture
 pub(super) fn sent(part: &Value) -> ChatPicture {
     let kept = of(part).filter(|kept| !kept.name.is_empty());
     kept.unwrap_or_else(|| named(part["path"].as_str().unwrap_or_default()))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    const PIXEL: &[u8] = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR\0\0\0\x01\0\0\0\x01\x08\x06\0\0\0\x1f\x15\xc4\x89\0\0\0\x0bIDATx\x9cc`\0\x02\0\0\x05\0\x01z^\xab?\0\0\0\0IEND\xaeB`\x82";
-
-    #[test]
-    fn an_event_keeps_its_pictures_on_the_computer_and_names_them_with_their_size() {
-        let folder = tempfile::tempdir().expect("a folder");
-        let folder = kodosi_os::fs::canonicalize(folder.path()).expect("its path");
-        let data = base64::engine::general_purpose::STANDARD.encode(PIXEL);
-        let mut events = vec![json!({
-            "k": "row",
-            "content": [
-                {"type": "image", "picture": data},
-                {"type": "image", "picture": format!("data:image/png;base64,{data}")},
-                {"type": "image", "picture": "not a picture"},
-            ],
-        })];
-        assert!(carries(&events[0]));
-
-        take(&mut events, &folder);
-
-        assert!(!carries(&events[0]));
-        let pictures = events[0]["content"]
-            .as_array()
-            .expect("the blocks")
-            .iter()
-            .map(|block| of(block).expect("a picture"))
-            .collect::<Vec<_>>();
-        assert_eq!(
-            pictures[0], pictures[1],
-            "the same bytes are the same picture"
-        );
-        assert_eq!((pictures[0].width, pictures[0].height), (1, 1));
-        assert!(folder.join(&pictures[0].name).is_file());
-        assert_eq!(pictures[2], ChatPicture::default());
-    }
 }

@@ -1,6 +1,7 @@
 package com.kodosi.mobile.runtime
 
 import android.content.Context
+import androidx.compose.ui.unit.IntSize
 import com.kodosi.mobile.canvas.VideoPipes
 import com.kodosi.mobile.dosi.TalkPlayback
 import com.kodosi.mobile.sessions.detail
@@ -146,8 +147,18 @@ class RuntimeHandle(private val video: VideoPipes) : TerminalRuntime {
     ): Int = link(sessionId, subscriptionId, generation)?.onCheckpoint(nextSequence, rows, cols, console, snapshot)
         ?: Ffi.STALE_SUBSCRIPTION
 
-    fun onVideoFrame(pipe: String, codec: Int, kind: Int, region: FloatArray?, bytes: ByteBuffer): Int =
-        if (video.frame(pipe, codec, kind == Ffi.VIDEO_KEY, region, bytes)) Ffi.VIDEO_TAKEN else Ffi.VIDEO_FAILED
+    fun onVideoFrame(
+        pipe: String,
+        codec: Int,
+        kind: Int,
+        width: Int,
+        height: Int,
+        region: FloatArray?,
+        bytes: ByteBuffer
+    ): Int {
+        val took = video.frame(pipe, codec, IntSize(width, height), kind == Ffi.VIDEO_KEY, region, bytes)
+        return if (took) Ffi.VIDEO_TAKEN else Ffi.VIDEO_FAILED
+    }
 
     fun onVideoMessage(pipe: String, json: ByteArray) = video.message(pipe, json)
 

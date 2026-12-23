@@ -28,7 +28,7 @@ async fn antigravity_runs_for_its_models_only_when_the_person_asks() {
             root.display()
         ),
     );
-    let launcher = Launcher::load(&root, &root, &shell);
+    let launcher = Launcher::load(&root, &root, &shell, false);
 
     assert!(!launcher.models(Agent::Antigravity, false).await.listed);
     assert!(
@@ -182,20 +182,19 @@ fn kodosi_adds_its_approval_once_and_keeps_the_others_of_copilot() {
     );
 }
 
-#[test]
-fn kodosi_leaves_no_plugin_in_antigravity_s_folder_when_it_stops() {
+#[tokio::test]
+async fn kodosi_leaves_no_plugin_in_antigravity_s_folder_when_it_stops() {
     let root = tempfile::tempdir().unwrap();
     let root = kodosi_os::fs::canonicalize(root.path()).unwrap();
-    let notes = root.join("data").join("agents");
-    write_notes(&notes).unwrap();
     let home = root.join("home");
     fs::create_dir_all(&home).unwrap();
     let target = home.join(".gemini/config/plugins/kodosi");
+    let launcher = Launcher::load(&root.join("data"), &home, Path::new("sh"), true);
 
-    mount_antigravity_plugin(&home, &notes, false).unwrap();
+    launcher.settle_in();
     assert!(!home.join(".gemini").exists());
-    mount_antigravity_plugin(&home, &notes, true).unwrap();
+    launcher.prepare_here(Agent::Antigravity, None, None);
     assert!(target.join("hooks.json").is_file());
-    unmount_antigravity_plugin(&home, &notes).unwrap();
+    launcher.clear_up().await;
     assert!(!target.exists());
 }

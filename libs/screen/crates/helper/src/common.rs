@@ -404,6 +404,7 @@ mod tests {
         let frame = stream::Encoded {
             codec: stream::Codec::H264,
             kind: stream::FrameKind::Key,
+            size: [320, 200],
             mark: None,
             region: None,
             detail: None,

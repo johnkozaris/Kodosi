@@ -9,7 +9,7 @@ pub use contract::{
 };
 pub use document::Document;
 pub use format::{
-    Answer, Assets, FileIds, Format, Ordered, Refused, Snapshot, Unreadable, Unwritable, short_hash,
+    Assets, FileIds, Format, Ordered, Query, Refused, Unreadable, Unwritable, short_hash,
 };
 pub use live::{Effect, Input, Live, MOST_HISTORY_BYTES, PipeId, Restored, journal_parts};
 

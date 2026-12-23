@@ -259,8 +259,8 @@ export class Gallery {
       badge.append(icon(sketch ? "pen" : "file"));
       const info = make("span", "target-info");
       info.append(
-        make("span", "target-name", item.name.replace(/\.ink\.svg$/i, "")),
-        make("span", "target-sub", `${item.source} · ${say("Insert")}`),
+        make("span", "target-name clip", item.name.replace(/\.ink\.svg$/i, "")),
+        make("span", "target-sub clip", `${item.source} · ${say("Insert")}`),
       );
       row.append(badge, info);
       row.addEventListener("click", () => this.fetch(item));

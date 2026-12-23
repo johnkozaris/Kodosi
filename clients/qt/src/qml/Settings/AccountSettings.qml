@@ -1,7 +1,6 @@
 pragma ComponentBehavior: Bound
 import Kodosi 1.0
 import QtQuick
-import QtQuick.Controls.Basic
 import QtQuick.Layouts
 import Kodosi.Models 1.0 as Models
 
@@ -118,27 +117,20 @@ ColumnLayout {
     SignOutDialog {
         id: signOutConfirmation
     }
-    KDialog {
+    Question {
         id: deleteConfirmation
 
         destructive: true
-        standardButtons: Dialog.Ok | Dialog.Cancel
         title: qsTr("Delete your Kodosi account?")
-        onOpened: standardButton(Dialog.Ok).text = qsTr("Delete Account")
+        message: [qsTr("Kodosi deletes your devices, friends and sharing. What you wrote in other projects stays there.")]
+            .concat(root.ownedProjects.length > 0
+                ? [qsTr("These projects close for everyone in them: %1.").arg(root.ownedProjects.join(", "))]
+                : [])
+            .concat([qsTr("Your notes stay on this device."),
+                qsTr("The sessions on this computer keep running. You cannot undo this.")])
+            .join("\n\n")
+        action: qsTr("Delete Account")
 
         onAccepted: Models.Account.deleteAccount()
-
-        PlainLabel {
-            color: KodosiTheme.inkMuted
-            text: [qsTr("Kodosi deletes your devices, friends and sharing. What you wrote in other projects stays there.")]
-                .concat(root.ownedProjects.length > 0
-                    ? [qsTr("These projects close for everyone in them: %1.").arg(root.ownedProjects.join(", "))]
-                    : [])
-                .concat([qsTr("Your notes stay on this device."),
-                    qsTr("The sessions on this computer keep running. You cannot undo this.")])
-                .join("\n\n")
-            width: 380
-            wraps: true
-        }
     }
 }

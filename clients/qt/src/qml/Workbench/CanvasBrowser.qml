@@ -420,24 +420,22 @@ Item {
 
                 interval: 4000
             }
-            PlainLabel {
+            Capsule {
                 anchors.top: parent.top
                 anchors.topMargin: 12
                 anchors.horizontalCenter: parent.horizontalCenter
                 width: Math.max(0, Math.min(implicitWidth, parent.width - 24))
-                horizontalAlignment: Text.AlignHCenter
-                wraps: true
-                leftPadding: 16
-                rightPadding: 16
-                topPadding: 9
-                bottomPadding: 9
-                font.pixelSize: KodosiTheme.fontFootnote
-                text: qsTr("If there’s no sound, pause the video and play it again.")
-                opacity: root.live && video.waitingForSound && !soundDelay.running && soundHint.running ? 1 : 0
-                visible: opacity > 0
-                background: Raised { radius: 16; fill: KodosiTheme.lifted; elevation: 2 }
+                shown: root.live && video.waitingForSound && !soundDelay.running && soundHint.running
+                Accessible.name: hint.text
 
-                Behavior on opacity { NumberAnimation { duration: KodosiTheme.motionFade } }
+                Footnote {
+                    id: hint
+
+                    horizontalAlignment: Text.AlignHCenter
+                    wraps: true
+                    text: qsTr("If there’s no sound, pause the video and play it again.")
+                    color: KodosiTheme.ink
+                }
             }
             BrowserMenu {
                 feed: video

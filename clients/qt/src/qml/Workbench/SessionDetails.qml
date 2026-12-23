@@ -1,7 +1,6 @@
 pragma ComponentBehavior: Bound
 import Kodosi 1.0
 import QtQuick
-import QtQuick.Controls.Basic
 import QtQuick.Layouts
 import Kodosi.Models 1.0 as Models
 
@@ -152,24 +151,17 @@ KSheet {
             wraps: true
         }
     }
-    KDialog {
+    Question {
         id: leaveConfirmation
 
         destructive: true
-        standardButtons: Dialog.Ok | Dialog.Cancel
         title: qsTr("Leave %1?").arg(root.session.name || "")
+        message: qsTr("The session keeps running. The owner can share it with you again.")
 
         onAccepted: {
             Models.SessionActions.leave(root.sessionId);
             root.close();
         }
-        onOpened: standardButton(Dialog.Ok).text = qsTr("Leave")
-
-        PlainLabel {
-            color: KodosiTheme.inkMuted
-            text: qsTr("The session keeps running. The owner can share it with you again.")
-            width: 340
-            wraps: true
-        }
+        action: qsTr("Leave")
     }
 }

@@ -1,4 +1,8 @@
-use super::*;
+//! The links in what people and agents write, and the files that an agent names.
+
+use std::{ops::Range, path::Path};
+
+use super::{MOST_TARGET, Run, person::Writer};
 
 #[derive(Clone, PartialEq, Eq)]
 pub(super) enum Target {

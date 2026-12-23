@@ -77,18 +77,11 @@ pub enum Change {
     },
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(
-    tag = "kind",
-    rename_all = "camelCase",
-    rename_all_fields = "camelCase"
-)]
-pub enum Query {
-    Read {
-        #[serde(default)]
-        page: Option<u32>,
-    },
-    Check,
+/// A page by its number, or all of them.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Part {
+    pub page: Option<u32>,
 }
 
 #[derive(Debug, Clone, PartialEq)]

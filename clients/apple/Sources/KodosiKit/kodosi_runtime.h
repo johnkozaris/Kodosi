@@ -205,6 +205,8 @@ typedef struct kodosi_video_region_t {
 typedef struct kodosi_video_frame_t {
   uint8_t codec;
   uint8_t kind;
+  uint16_t width;
+  uint16_t height;
   const struct kodosi_video_region_t *region;
   const uint8_t *data;
   uintptr_t length;

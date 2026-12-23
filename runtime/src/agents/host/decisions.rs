@@ -11,14 +11,29 @@ use super::{
     server::{COPILOT_SERVER, Process},
 };
 
+/// The only agent that has the model.
+const AGENT: Agent = Agent::Copilot;
 const MODEL: &str = "gpt-6-luna-decisions";
 const WAIT: Duration = Duration::from_secs(3);
 const IDLE: Duration = Duration::from_mins(5);
 
+/// The account whose plan has the model.
 #[derive(PartialEq, Eq)]
 pub(crate) enum Account {
     Folder(PathBuf),
     Dosi(Option<String>),
+}
+
+impl Account {
+    /// The account in this folder, if its agent can decide.
+    pub(crate) fn of(agent: Agent, folder: PathBuf) -> Option<Self> {
+        (agent == AGENT).then_some(Self::Folder(folder))
+    }
+
+    /// The account that Dosi picked for its agent, if that can decide.
+    pub(crate) fn of_dosi(agent: Agent, name: Option<String>) -> Option<Self> {
+        (agent == AGENT).then_some(Self::Dosi(name))
+    }
 }
 
 pub(crate) struct Decisions {
@@ -58,7 +73,7 @@ impl Decisions {
 
     async fn open(&self) -> Option<Process> {
         let catalog = self.launcher.known_catalog(false).await;
-        let info = catalog.info(Agent::Copilot).filter(|info| info.installed)?;
+        let info = catalog.info(AGENT).filter(|info| info.installed)?;
         let (shell, home) = (&self.launcher.shell, &self.launcher.home);
         let account = match &self.account {
             Account::Folder(path) => info
@@ -69,10 +84,9 @@ impl Decisions {
             Account::Dosi(None) => info.accounts.first()?,
         };
         let folder = account.folder_in(home)?;
-        let runner = runner(shell, home, Agent::Copilot, account).await?;
-        let runner = runner.with_account(Agent::Copilot, folder.to_str()?);
-        let mut server =
-            Process::start(Agent::Copilot, &runner, home, COPILOT_SERVER, true).ok()?;
+        let runner = runner(shell, home, AGENT, account).await?;
+        let runner = runner.with_account(AGENT, folder.to_str()?);
+        let mut server = Process::start(AGENT, &runner, home, COPILOT_SERVER, true).ok()?;
         let models = server.request("models.list", json!({})).await.ok()?;
         if !authorized(&models) {
             return None;

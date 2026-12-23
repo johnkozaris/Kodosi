@@ -7,7 +7,7 @@ use serde_json::{Value as Json, json};
 use crate::{
     calculate::calculated,
     formula::{MOST_COLUMNS, MOST_ROWS, cell_name, grid_range, parse_cell},
-    model::{Cell, CellChange, Change, Look, Model, Query, Sheet, Value},
+    model::{Cell, CellChange, Change, Look, Model, Part, Sheet, Value},
 };
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -387,74 +387,69 @@ fn sheet_json(sheet: &Sheet, bounds: [u32; 4], worked_out: bool) -> Json {
     json!({ "name": sheet.name, "cells": rows })
 }
 
-pub(crate) fn answer(model: &Model, query: &Query, time: Duration) -> Json {
-    match query {
-        Query::Read { sheet, range } => {
-            let bounds = match range {
-                None => [0, 0, u32::MAX, u32::MAX],
-                Some(name) => {
-                    let Some(bounds) = grid_range(name) else {
-                        return json!({ "sheets": [], "problem": bad_name(name).to_string() });
-                    };
-                    bounds
-                }
+pub(crate) fn read_out(model: &Model, Part { sheet, range }: &Part, time: Duration) -> Json {
+    let bounds = match range {
+        None => [0, 0, u32::MAX, u32::MAX],
+        Some(name) => {
+            let Some(bounds) = grid_range(name) else {
+                return json!({ "sheets": [], "problem": bad_name(name).to_string() });
             };
-            let target = sheet.as_deref().and_then(|name| model.named(name));
-            let included = |known: &&Sheet| {
-                sheet.is_none() || target.is_some_and(|selected| selected.id == known.id)
-            };
-            let needs_results = model
-                .sheets
-                .iter()
-                .filter(included)
-                .any(|sheet| selected(sheet, bounds).any(|(_, cell)| cell.formula.is_some()));
-            let calculation = if needs_results {
-                calculated(model, time)
-            } else {
-                None
-            };
-            let worked_out = !needs_results || calculation.is_some();
-            let current = calculation.as_ref().map_or(model, |result| &*result.model);
-            let sheets: Vec<Json> = current
-                .sheets
-                .iter()
-                .filter(included)
-                .map(|sheet| sheet_json(sheet, bounds, worked_out))
-                .collect();
-            let mut answer = json!({ "sheets": sheets, "date1904": model.dates_from_1904 });
-            if !worked_out {
-                answer["problem"] = json!(
-                    "The formulas could not be worked out in time, so their values are left out."
-                );
-            }
-            answer
+            bounds
         }
-        Query::Check => {
-            let Some(calculation) = calculated(model, time) else {
-                return json!({
-                    "problem": "The formulas could not be worked out in time, so their errors are not known.",
-                });
-            };
-            let errors: Vec<Json> = calculation
-                .model
-                .sheets
-                .iter()
-                .flat_map(|sheet| {
-                    sheet
-                        .cells
-                        .iter()
-                        .filter_map(|((row, column), cell)| match &cell.value {
-                            Some(Value::Error { error }) => Some(json!({
-                                "sheet": sheet.name,
-                                "cell": cell_name(*row, *column),
-                                "error": error,
-                                "formula": cell.formula,
-                            })),
-                            _ => None,
-                        })
-                })
-                .collect();
-            json!({ "errors": errors })
-        }
+    };
+    let target = sheet.as_deref().and_then(|name| model.named(name));
+    let included =
+        |known: &&Sheet| sheet.is_none() || target.is_some_and(|selected| selected.id == known.id);
+    let needs_results = model
+        .sheets
+        .iter()
+        .filter(included)
+        .any(|sheet| selected(sheet, bounds).any(|(_, cell)| cell.formula.is_some()));
+    let calculation = if needs_results {
+        calculated(model, time)
+    } else {
+        None
+    };
+    let worked_out = !needs_results || calculation.is_some();
+    let current = calculation.as_ref().map_or(model, |result| &*result.model);
+    let sheets: Vec<Json> = current
+        .sheets
+        .iter()
+        .filter(included)
+        .map(|sheet| sheet_json(sheet, bounds, worked_out))
+        .collect();
+    let mut answer = json!({ "sheets": sheets, "date1904": model.dates_from_1904 });
+    if !worked_out {
+        answer["problem"] =
+            json!("The formulas could not be worked out in time, so their values are left out.");
     }
+    answer
+}
+
+pub(crate) fn check(model: &Model, time: Duration) -> Json {
+    let Some(calculation) = calculated(model, time) else {
+        return json!({
+            "problem": "The formulas could not be worked out in time, so their errors are not known.",
+        });
+    };
+    let errors: Vec<Json> = calculation
+        .model
+        .sheets
+        .iter()
+        .flat_map(|sheet| {
+            sheet
+                .cells
+                .iter()
+                .filter_map(|((row, column), cell)| match &cell.value {
+                    Some(Value::Error { error }) => Some(json!({
+                        "sheet": sheet.name,
+                        "cell": cell_name(*row, *column),
+                        "error": error,
+                        "formula": cell.formula,
+                    })),
+                    _ => None,
+                })
+        })
+        .collect();
+    json!({ "errors": errors })
 }

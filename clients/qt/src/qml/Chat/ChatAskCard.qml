@@ -69,16 +69,17 @@ Item {
         id: header
 
         property string sign: "hand"
-        property var session: ({})
-        property Look look: KodosiTheme.look
+        /// What the agent asks about, beside its mark.
+        property string iconName: ""
         default property alias title: holder.data
 
+        Layout.fillWidth: true
         spacing: 8
 
         AgentMark {
             size: 20
-            program: root.chat.facts.agent || header.session.program || ""
-            account: header.session.programAccount ?? -1
+            program: root.chat.facts.agent || root.session.program || ""
+            account: root.session.programAccount ?? -1
             working: false
         }
         RowLayout {
@@ -86,11 +87,19 @@ Item {
 
             Layout.fillWidth: true
             spacing: 6
+
+            KIcon {
+                Layout.preferredWidth: KodosiTheme.scaled(15)
+                Layout.preferredHeight: KodosiTheme.scaled(11)
+                visible: header.iconName.length > 0
+                name: header.iconName
+                color: root.look.inkFaint
+            }
         }
         StatusSign {
             session: Models.Sessions.signNamed(header.sign)
             size: 14
-            look: header.look
+            look: root.look
         }
     }
     component AnswerKey: KButton {
@@ -123,18 +132,8 @@ Item {
                 font.pixelSize: KodosiTheme.fontCaption
             }
             Header {
-                Layout.fillWidth: true
-                sign: "hand"
-                session: root.session
-                look: root.look
+                iconName: root.ask.icon || "tools"
 
-                KIcon {
-                    Layout.preferredWidth: KodosiTheme.scaled(15)
-                    Layout.preferredHeight: KodosiTheme.scaled(11)
-                    Layout.alignment: Qt.AlignVCenter
-                    name: root.ask.icon || "tools"
-                    color: root.look.inkFaint
-                }
                 Footnote {
                     Layout.fillWidth: true
                     text: root.ask.title || ""
@@ -259,10 +258,7 @@ Item {
             spacing: 10
 
             Header {
-                Layout.fillWidth: true
                 sign: "question"
-                session: root.session
-                look: root.look
 
                 PlainLabel {
                     Layout.fillWidth: true
@@ -465,17 +461,8 @@ Item {
             spacing: 10
 
             Header {
-                Layout.fillWidth: true
-                sign: "hand"
-                session: root.session
-                look: root.look
+                iconName: "tasks"
 
-                KIcon {
-                    Layout.preferredWidth: KodosiTheme.scaled(15)
-                    Layout.preferredHeight: KodosiTheme.scaled(11)
-                    name: "tasks"
-                    color: root.look.inkFaint
-                }
                 PlainLabel {
                     Layout.fillWidth: true
                     text: qsTr("Plan")

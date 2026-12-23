@@ -4,18 +4,19 @@
 use std::{
     fs, io,
     path::{Path, PathBuf},
+    sync::Arc,
 };
 
 use serde_json::{Value, json};
 
-use super::quiet;
+use super::{Agent, Launch, Launcher, quiet};
 use crate::text::Text;
 
 pub(crate) const CONTEXT: &str = include_str!("../../../skills/kodosi/CONTEXT.md");
 pub(crate) const CONTEXT_VARIABLE: &str = "KODOSI_AGENT_CONTEXT";
-pub(crate) const COPILOT_INSTRUCTIONS: &str = "COPILOT_CUSTOM_INSTRUCTIONS_DIRS";
-pub(crate) const COPILOT_SKILLS: &str = "COPILOT_SKILLS_DIRS";
-pub(crate) const CLAUDE_PLUGINS: &str = "CLAUDE_CODE_PLUGIN_DIRS";
+const COPILOT_INSTRUCTIONS: &str = "COPILOT_CUSTOM_INSTRUCTIONS_DIRS";
+const COPILOT_SKILLS: &str = "COPILOT_SKILLS_DIRS";
+const CLAUDE_PLUGINS: &str = "CLAUDE_CODE_PLUGIN_DIRS";
 pub(super) const OPENCODE_CONFIG: &str = "OPENCODE_CONFIG_CONTENT";
 pub(crate) const SKILL: &str = include_str!("../../../skills/kodosi/SKILL.md");
 pub(crate) const CANVAS_SKILL: &str = include_str!("../../../skills/kodosi-canvas/SKILL.md");
@@ -156,25 +157,26 @@ pub(crate) fn write_notes(folder: &Path) -> io::Result<()> {
     Ok(())
 }
 
-/// The plugin for Claude Code, after those that the person named.
-pub(crate) fn plugin_dirs(notes: &Path) -> Option<String> {
-    let plugin = plugin(notes, PLUGIN, ".claude-plugin/plugin.json")?;
+/// The variables with which the agents of a session find the note and the manuals, after the folders
+/// that the person named.
+pub(crate) fn variables(notes: &Path) -> Vec<(&'static str, String)> {
+    let plugin = plugin(notes, PLUGIN, ".claude-plugin/plugin.json").map(PathBuf::from);
+    let skills = plugin.as_ref().map(|plugin| plugin.join("skills"));
     let separator = if cfg!(windows) { ";" } else { ":" };
-    Some(after(CLAUDE_PLUGINS, separator, &plugin))
-}
-
-/// The manuals for Copilot CLI, after the folders that the person named.
-pub(crate) fn skill_dirs(notes: &Path) -> Option<String> {
-    plugin(notes, PLUGIN, ".claude-plugin/plugin.json")?;
-    let skills = notes.join(PLUGIN).join("skills");
-    Some(after(COPILOT_SKILLS, ",", skills.to_str()?))
-}
-
-fn after(variable: &str, separator: &str, own: &str) -> String {
-    match std::env::var(variable) {
-        Ok(folders) if !folders.is_empty() => format!("{folders}{separator}{own}"),
-        _ => own.to_owned(),
-    }
+    let own = [
+        (COPILOT_INSTRUCTIONS, ",", Some(notes.to_owned())),
+        (CLAUDE_PLUGINS, separator, plugin),
+        (COPILOT_SKILLS, ",", skills),
+    ];
+    let own = own.into_iter().filter_map(|(variable, separator, folder)| {
+        let mut folders = std::env::var(variable).unwrap_or_default();
+        if !folders.is_empty() {
+            folders.push_str(separator);
+        }
+        folders.push_str(folder?.to_str()?);
+        Some((variable, folders))
+    });
+    own.collect()
 }
 
 /// The folder of a plugin that `write_notes` made.
@@ -184,9 +186,10 @@ fn plugin(notes: &Path, name: &str, manifest: &str) -> Option<String> {
     plugin.to_str().filter(|_| made).map(str::to_owned)
 }
 
-pub(crate) fn copilot_arguments(notes: &Path) -> Option<[String; 3]> {
-    let plugin = plugin(notes, COPILOT_PLUGIN, "plugin.json")?;
-    Some(["--plugin-dir".into(), plugin, "--experimental".into()])
+pub(super) fn copilot_words(notes: &Path) -> Vec<String> {
+    let plugin = plugin(notes, COPILOT_PLUGIN, "plugin.json");
+    let words = |plugin| ["--plugin-dir".into(), plugin, "--experimental".into()];
+    plugin.map(words).into_iter().flatten().collect()
 }
 
 pub(super) fn cursor_plugin(notes: &Path) -> Option<String> {
@@ -200,7 +203,7 @@ pub(super) fn opencode_config(notes: &Path) -> Option<String> {
 }
 
 /// Lets Copilot CLI load Kodosi's extension in this folder's repository without a question.
-pub(crate) fn allow_copilot_link(home: &Path, folder: &Path) -> io::Result<()> {
+pub(super) fn allow_copilot_link(home: &Path, folder: &Path) -> io::Result<()> {
     const APPROVALS: &str = "permissions-config.json";
     const APPROVALS_LOCK: &str = "permissions-config.json.transaction.lock";
     let invalid = |message: &str| io::Error::new(io::ErrorKind::InvalidData, message);
@@ -239,7 +242,7 @@ pub(crate) fn allow_copilot_link(home: &Path, folder: &Path) -> io::Result<()> {
 }
 
 /// Why the chat of a Copilot CLI with these settings cannot open.
-pub(crate) fn copilot_chat_note(home: &Path) -> Option<Text> {
+pub(super) fn copilot_chat_note(home: &Path) -> Option<Text> {
     let settings = read_json(&home.join("settings.json"))?;
     let extensions = &settings["extensions"];
     let are_off = match extensions["enabled"].as_bool() {
@@ -257,6 +260,43 @@ pub(crate) fn copilot_chat_note(home: &Path) -> Option<Text> {
             "Copilot CLI turned off Kodosi's extension, so it has no chat. Turn it on in /extensions, then start it again."
         )
     })
+}
+
+impl Launcher {
+    /// Puts the note, the manuals and the plugins beside the agents.
+    pub(crate) fn settle_in(&self) {
+        if let Err(error) = write_notes(&self.notes) {
+            tracing::warn!(%error, "the note for agents was not written");
+        }
+        if let Err(error) = self.mount_plugin(false) {
+            tracing::warn!(%error, "Kodosi's plugin for Antigravity CLI was not linked");
+        }
+    }
+
+    /// Takes back what Kodosi changed in the agents' own folders.
+    pub(crate) async fn clear_up(&self) {
+        self.quiet.release_all().await;
+        if let Err(error) = self.unmount_plugin() {
+            tracing::warn!(%error, "Kodosi's plugin for Antigravity CLI was not removed");
+        }
+    }
+
+    /// Puts into the agent's own folders what it needs before the line starts it in this folder.
+    pub(crate) async fn prepare(self: &Arc<Self>, launch: &Launch, folder: Option<PathBuf>) {
+        let Some((agent, account)) = launch.agent.clone() else {
+            return;
+        };
+        let launcher = Arc::clone(self);
+        let preparing = move || launcher.prepare_here(agent, account.as_deref(), folder.as_deref());
+        drop(tokio::task::spawn_blocking(preparing).await);
+    }
+
+    pub(super) fn prepare_here(&self, agent: Agent, account: Option<&Path>, folder: Option<&Path>) {
+        if let Err(error) = (agent.known().prepare)(self, account, folder) {
+            let agent = agent.label();
+            tracing::warn!(%error, agent, "an agent starts without all that Kodosi has for it");
+        }
+    }
 }
 
 /// The settings of an agent, when they are a file of a usual size.

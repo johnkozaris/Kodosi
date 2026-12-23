@@ -288,7 +288,7 @@ Item {
             }
         }
     }
-    KDialog {
+    Question {
         id: deleteMessage
 
         property string messageId: ""
@@ -300,31 +300,17 @@ Item {
 
         destructive: true
         title: qsTr("Delete this message?")
-        standardButtons: Dialog.Ok | Dialog.Cancel
-        onOpened: standardButton(Dialog.Ok).text = qsTr("Delete message")
+        message: qsTr("Everyone in the project sees that a message was deleted.")
+        action: qsTr("Delete message")
         onAccepted: Models.Projects.act({ type: "deleteMessage", messageId: deleteMessage.messageId })
-
-        PlainLabel {
-            width: 340
-            color: KodosiTheme.inkMuted
-            wraps: true
-            text: qsTr("Everyone in the project sees that a message was deleted.")
-        }
     }
-    KDialog {
+    Question {
         id: clearChat
         destructive: true
         title: qsTr("Clear the chat for you?")
-        standardButtons: Dialog.Ok | Dialog.Cancel
-        onOpened: standardButton(Dialog.Ok).text = qsTr("Clear chat")
+        message: qsTr("The messages up to now disappear from all your devices. Everyone else keeps them.")
+        action: qsTr("Clear chat")
         onAccepted: Models.Projects.act({ type: "clearConversation" })
-
-        PlainLabel {
-            width: 340
-            color: KodosiTheme.inkMuted
-            wraps: true
-            text: qsTr("The messages up to now disappear from all your devices. Everyone else keeps them.")
-        }
     }
     LinkDialog {
         id: linkReview

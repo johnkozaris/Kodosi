@@ -2,7 +2,7 @@ use std::path::Path;
 
 use serde_json::Value;
 
-use super::{Chat, Flag, Known, Mode, ModelLine, PLAIN, Package, Plan};
+use super::{Background, Chat, Flag, Known, Mode, ModelLine, PLAIN, Package, Plan};
 use crate::agents::host::{
     Agent, AgentModels, Output, Permissions, UsageLimit,
     accounts::read_text,
@@ -11,6 +11,7 @@ use crate::agents::host::{
     server::Process,
     usage::{SESSION_MINUTES, WEEK_MINUTES, limit, moment, scope_name},
 };
+use crate::provider::{claude_background, claude_shown};
 
 const QUIET: &str = r#"{"viewMode":"focus","tui":"fullscreen","showThinkingSummaries":false,"spinnerTipsEnabled":false,"showTurnDuration":false,"prefersReducedMotion":true,"feedbackSurveyRate":0,"promptSuggestionEnabled":false}"#;
 const DETAILED: &str = r#"{"viewMode":"verbose","showThinkingSummaries":true}"#;
@@ -104,6 +105,13 @@ pub(super) static KNOWN: Known = Known {
         ..Mode::NONE
     },
     model_line: Some(ModelLine::Apart),
+    resume: Some("--resume"),
+    lists_conversations: true,
+    shown: |account, group, _| claude_shown(account, group),
+    background: Some(Background {
+        word: "attach",
+        session: claude_background,
+    }),
     chat: Chat::Linked,
     questions: &["Switch model?", "Change effort level?"],
     model_named: alias,

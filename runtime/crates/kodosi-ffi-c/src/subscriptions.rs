@@ -49,9 +49,11 @@ impl SubscriptionState {
         call(connected)
     }
 
+    /// From now on nothing calls the app for this view, and it takes no more keys.
     pub(super) fn retire(&self) {
         self.gate.close();
         self.cancel.cancel();
+        lock(&self.connected).take();
     }
 }
 

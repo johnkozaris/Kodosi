@@ -1,8 +1,7 @@
 import { say } from "@notes/words";
 import type { Book } from "./book";
-import { Calendar } from "./calendar";
+import { Calendar, leafOf } from "./calendar";
 import { categoryForm } from "./category";
-import { formatDayHeading } from "./dates";
 import {
   button,
   composingKey,
@@ -64,14 +63,14 @@ export class Sidebar {
     calendar: make("div", "rail-pane"),
   };
   private readonly track = make("div", "seg-track");
-  private readonly searchKey = iconButton("rail-btn", "search", say("Search notes"));
+  private readonly searchKey = iconButton("sign rail-btn", "search", say("Search notes"));
   private readonly categoryKey = button("cat-compact");
   private readonly searchRow = make("div", "rail-search-row");
   private readonly search = make("input", "search-input");
-  private readonly clearKey = iconButton("search-clear", "close", say("Clear search"));
+  private readonly clearKey = iconButton("sign search-clear", "close", say("Clear search"));
   private readonly chips = make("div", "active-chips");
-  private readonly count = make("span", "rail-count");
-  private readonly filterKey = iconButton("rail-foot-btn", "filter", say("Filter notes"));
+  private readonly count = make("span", "rail-count clip");
+  private readonly filterKey = iconButton("sign rail-foot-btn", "filter", say("Filter notes"));
   private readonly notes: NoteList;
   private readonly calendar: Calendar;
 
@@ -124,7 +123,7 @@ export class Sidebar {
       tab.addEventListener("click", () => hooks.modeChanged(mode));
       track.append(tab);
     }
-    tabs.notes.append(make("span", "", say("Notes")));
+    tabs.notes.append(make("span", "clip", say("Notes")));
     track.addEventListener("keydown", (event) => {
       if (event.metaKey || event.ctrlKey || event.altKey || composingKey(event)) return;
       const other = event.target === tabs.notes ? tabs.calendar : tabs.notes;
@@ -146,7 +145,7 @@ export class Sidebar {
       this.showSearch();
       if (this.searching) requestAnimationFrame(() => this.search.focus());
     });
-    const close = iconButton("rail-btn rail-close", "close", say("Close"));
+    const close = iconButton("sign rail-btn rail-close", "close", say("Close"));
     close.addEventListener("click", hooks.close);
     const head = make("div", "rail-head");
     head.append(track, this.searchKey, close);
@@ -156,7 +155,7 @@ export class Sidebar {
   private buildNotes(): HTMLElement[] {
     const actions = make("div", "rail-action-row");
     const newKey = button("new-wide desktop-only");
-    const words = make("span", "new-wide-lhs");
+    const words = make("span", "new-wide-lhs clip");
     words.append(icon("plus"), make("span", "", say("New note")));
     const mac = /Mac|iPhone|iPad/.test(navigator.platform);
     newKey.append(words, make("kbd", "", mac ? "⌘N" : "Ctrl+N"));
@@ -274,7 +273,11 @@ export class Sidebar {
 
   draw(place = this.place): void {
     const { track, tabs, panes } = this;
-    if (place.today !== this.place.today) this.drawTab(place.today);
+    if (place.today !== this.place.today)
+      tabs.calendar.replaceChildren(
+        leafOf(place.today, "tiny"),
+        make("span", "clip", say("Calendar")),
+      );
     this.place = place;
     track.dataset.mode = place.mode;
     for (const mode of ["notes", "calendar"] as const) {
@@ -288,20 +291,16 @@ export class Sidebar {
     else this.drawNotes();
   }
 
-  private drawTab(today: string): void {
-    const { monthShort, number } = formatDayHeading(today);
-    const leaf = make("span", "cal-tiny");
-    leaf.append(make("span", "cal-tiny-month", monthShort), make("span", "cal-tiny-day", number));
-    this.tabs.calendar.replaceChildren(leaf, make("span", "", say("Calendar")));
-  }
-
   private drawNotes(): void {
     const { book, choices, place, found } = this;
     if (this.category && !book.categories.includes(this.category)) this.category = undefined;
     const { category } = this;
     const name = category === undefined ? say("All") : category || say("Uncategorized");
     this.categoryKey.classList.toggle("scoped", category !== undefined);
-    this.categoryKey.replaceChildren(make("span", "cat-compact-label", name), icon("chevronDown"));
+    this.categoryKey.replaceChildren(
+      make("span", "cat-compact-label clip", name),
+      icon("chevronDown"),
+    );
 
     const others = chosen(choices);
     this.filterKey.classList.toggle("active", others.length > 0);
@@ -336,7 +335,7 @@ export class Sidebar {
       key.setAttribute("aria-current", String(picked));
       key.append(
         icon(picked ? "check" : "tag"),
-        make("span", "cat-menu-name", text),
+        make("span", "cat-menu-name clip", text),
         make("span", "cat-menu-count", String(count)),
       );
       key.addEventListener("click", () => {
@@ -347,7 +346,7 @@ export class Sidebar {
       const line = make("div", "cat-menu-row");
       line.append(key);
       if (category) {
-        const remove = iconButton("cat-menu-del", "trash", say("Remove category"));
+        const remove = iconButton("sign cat-menu-del", "trash", say("Remove category"));
         remove.addEventListener("click", () => book.removeCategory(category));
         line.append(remove);
       }

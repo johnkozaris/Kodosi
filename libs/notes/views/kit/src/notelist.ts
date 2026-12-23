@@ -62,7 +62,7 @@ export function chosen(choices: Choices): (keyof Choices)[] {
   return (["date", "content", "sort"] as const).filter((name) => choices[name] !== USUAL[name]);
 }
 
-export interface View {
+interface View {
   readonly today: string;
   readonly leaf: string;
   readonly choices: Choices;
@@ -225,12 +225,12 @@ export class NoteList {
       this.hooks.contextMenu(leaf, event.clientX, event.clientY);
     });
     const actions = make("div", "note-row-actions");
-    const pin = iconButton("row-act", "pin", say("Pin"));
+    const pin = iconButton("sign row-act", "pin", say("Pin"));
     pin.addEventListener("click", () => this.book.pin(leaf));
-    const remove = iconButton("row-act danger", "trash", say("Remove note"));
+    const remove = iconButton("sign row-act danger", "trash", say("Remove note"));
     remove.addEventListener("click", () => this.hooks.removed(leaf));
     actions.append(pin, remove);
-    const more = iconButton("row-more", "more", say("More"));
+    const more = iconButton("sign row-more", "more", say("More"));
     more.setAttribute("aria-haspopup", "menu");
     more.addEventListener("click", () => {
       const { right, bottom } = more.getBoundingClientRect();
@@ -256,7 +256,7 @@ export class NoteList {
     label(row.more, `${say("More")} · ${title}`);
 
     const top = make("div", "note-row-top");
-    const name = make("span", "note-row-title");
+    const name = make("span", "note-row-title clip");
     appendHighlighted(name, title, query);
     top.append(name);
     const signs = make("span", "note-row-signs");
@@ -270,8 +270,8 @@ export class NoteList {
     const sub = make("div", "note-row-sub");
     const time = formatShortTime(at, today);
     if (time) sub.append(make("span", "note-row-time", time));
-    if (page.category && !category) sub.append(make("span", "note-row-cat", page.category));
-    const snippet = make("span", "note-row-snippet");
+    if (page.category && !category) sub.append(make("span", "note-row-cat clip", page.category));
+    const snippet = make("span", "note-row-snippet clip");
     const nothing = said?.hasInk ? say("Drawing") : say("No additional text");
     appendHighlighted(snippet, preview || nothing, query);
     sub.append(snippet);

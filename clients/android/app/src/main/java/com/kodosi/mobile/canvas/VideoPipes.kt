@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.wifi.WifiManager
 import android.os.PowerManager
 import android.util.Log
+import androidx.compose.ui.unit.IntSize
 import com.kodosi.mobile.runtime.CommandSink
 import com.kodosi.mobile.runtime.RuntimeEvent
 import com.kodosi.mobile.runtime.RuntimeHandle
@@ -60,10 +61,10 @@ class VideoPipes(
         power?.addThermalStatusListener { status -> execute { heated(status) } }
     }
 
-    fun frame(pipe: String, codec: Int, key: Boolean, region: FloatArray?, bytes: ByteBuffer): Boolean {
+    fun frame(pipe: String, codec: Int, size: IntSize, key: Boolean, region: FloatArray?, bytes: ByteBuffer): Boolean {
         val feed = watched[pipe] ?: return true
-        val type = VideoCodec.of(codec) ?: return false
-        return feed.frame(pipe, type, key, region?.let { FrameRegion(it[0], it[1], it[2], it[3]) }, bytes)
+        val stream = VideoStream(VideoCodec.of(codec) ?: return false, size)
+        return feed.frame(pipe, stream, key, region?.let { FrameRegion(it[0], it[1], it[2], it[3]) }, bytes)
     }
 
     fun message(pipe: String, json: ByteArray) {
