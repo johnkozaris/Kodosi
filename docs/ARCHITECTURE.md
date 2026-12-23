@@ -24,6 +24,12 @@ The iPhone, iPad, and Android apps embed the runtime's viewer build, which hosts
 closes its connections soon after the app leaves the screen and relies on push notifications until
 the app returns.
 
+The Android app has one `AppModel` for as long as its process lives. It owns a store for each part,
+gives every event to the store that it belongs to, and empties the stores when the account changes.
+Pages draw a store's state and keep only what belongs to the page itself. What a person asks for goes
+on when they leave the page, and its answer is handled where it was asked. `Pages` knows where the
+person is, `Home` draws the places, and `ui/` holds one of each control.
+
 Clients draw what the runtime decides. Rules that must behave the same in every app, such as the
 layout of the main stage, what a device shows of a session's canvas, the view a session opens in,
 how words read as Markdown, what a step of an agent or Dosi says, how a picture is prepared for an
