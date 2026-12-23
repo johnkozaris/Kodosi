@@ -83,14 +83,8 @@ impl Cli {
                             .into(),
                     )
                 })??;
-            let event = match said {
-                FromHost::Event { event } => event,
-                FromHost::Rejected {
-                    request_id: Some(rejected),
-                    message,
-                    ..
-                } if rejected == request_id => return Err(Error::Text(message)),
-                _ => continue,
+            let FromHost::Event { event } = said else {
+                continue;
             };
             if !self.context.observe(&event) {
                 continue;

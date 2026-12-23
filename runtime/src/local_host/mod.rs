@@ -143,19 +143,14 @@ pub enum FromHost<E = Value> {
     Event {
         event: E,
     },
-    #[serde(rename_all = "camelCase")]
-    Rejected {
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        request_id: Option<String>,
-        operation: String,
-        message: Text,
-    },
     /// The client fell behind, so a snapshot follows.
     Resync,
     Stopping,
+    /// The host does not stop.
+    Rejected {
+        message: Text,
+    },
 }
-
-const STOP: &str = "host.stop";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]

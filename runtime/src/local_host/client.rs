@@ -91,9 +91,7 @@ async fn stop_reply<R: AsyncRead + Unpin>(
     loop {
         match read_json(replies).await? {
             FromHost::Stopping => return Ok(()),
-            FromHost::Rejected {
-                operation, message, ..
-            } if operation == STOP => return Err(Error::HostBusy(message)),
+            FromHost::Rejected { message } => return Err(Error::HostBusy(message)),
             said => forward(said),
         }
     }

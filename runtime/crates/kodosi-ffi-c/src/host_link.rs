@@ -297,17 +297,12 @@ async fn serve(
 fn receive(said: FromHost, pending: &Pending, state: &State) {
     match said {
         FromHost::Event { event } => pending.deliver(state, event),
-        FromHost::Rejected {
-            request_id: Some(request),
-            message,
-            ..
-        } => pending.fail(state, &request, message),
         FromHost::Resync => {
             tracing::warn!(
                 "the app fell behind the host's events, so answers in between may come late"
             );
         }
-        FromHost::Rejected { .. } | FromHost::Stopping => {}
+        FromHost::Stopping | FromHost::Rejected { .. } => {}
     }
 }
 

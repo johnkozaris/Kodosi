@@ -253,24 +253,40 @@ async fn stop<W: AsyncWrite + Unpin + Send>(
             Ok(true)
         }
         Err(error) => {
-            reject(writer, None, STOP, error.text()).await?;
+            let message = error.text();
+            write_json(writer, &FromHost::<()>::Rejected { message }).await?;
             Ok(false)
         }
     }
 }
 
-async fn reject<W: AsyncWrite + Unpin + Send>(
-    writer: &mut W,
-    request_id: Option<String>,
-    operation: &str,
-    message: Text,
-) -> Result<()> {
-    let rejected = FromHost::<()>::Rejected {
-        request_id,
-        operation: operation.to_owned(),
-        message,
-    };
-    write_json(writer, &rejected).await
+/// One client that hears the events. The last of them says which account it knows.
+struct Hearer<W> {
+    writer: W,
+    account: (Option<String>, u64),
+}
+
+fn account_of(event: &Event) -> (Option<String>, u64) {
+    (event.account_user_id.clone(), event.account_epoch)
+}
+
+impl<W: AsyncWrite + Unpin + Send> Hearer<W> {
+    async fn hear(&mut self, event: &Event) -> Result<()> {
+        self.account = account_of(event);
+        write_json(&mut self.writer, &FromHost::Event { event }).await
+    }
+
+    /// Answers a command that did not reach the runtime.
+    async fn refuse(&mut self, request: &str, operation: &str, error: &Error) -> Result<()> {
+        let (account_user_id, account_epoch) = self.account.clone();
+        self.hear(&Event {
+            account_user_id,
+            account_epoch,
+            event: EventBody::failed(request, operation, error.text(), None),
+            recipient: None,
+        })
+        .await
+    }
 }
 
 async fn serve_commands(
@@ -294,8 +310,12 @@ async fn serve_commands(
         ..Welcome::default()
     };
     write_json(&mut stream, &welcome).await?;
-    let (reader, mut writer) = stream.into_split();
+    let (reader, writer) = stream.into_split();
     let mut reader = FrameReader::up_to(crate::protocol::MAX_COMMAND_BYTES, reader);
+    let mut client = Hearer {
+        writer,
+        account: snapshot.last().map(account_of).unwrap_or_default(),
+    };
     loop {
         tokio::select! {
             biased;
@@ -303,36 +323,36 @@ async fn serve_commands(
             request=read_json::<_,ClientRequest>(&mut reader)=>{
                 match request? {
                     ClientRequest::Command{mut command}=>{
-                        let request_id=Some(command.command.request_id().to_owned());
+                        let request=command.command.request_id().to_owned();
                         let operation=command.command.operation();
                         if let crate::Command::CanvasDesktop { caller: peer, .. } = &mut command.command {
                             *peer = caller;
                         }
-                        if let Err(error)=runtime.try_send(*command) {
-                            reject(&mut writer,request_id,operation,error.text()).await?;
+                        if let Err(error)=runtime.try_send(*command) && crate::protocol::answers(operation) {
+                            client.refuse(&request,operation,&error).await?;
                         }
                     }
                     ClientRequest::Stop{force,update}=>{
-                        if stop(&mut writer,&runtime,force,update).await? {
+                        if stop(&mut client.writer,&runtime,force,update).await? {
                             return Ok(());
                         }
                     }
                 }
             }
             event=events.recv()=>match event {
-                Ok(event) if event.reaches(runtime.consumer())=>write_event(&mut writer,&event).await?,
+                Ok(event) if event.reaches(runtime.consumer())=>client.hear(&event).await?,
                 Ok(_)=>{}
                 Err(broadcast::error::RecvError::Lagged(skipped))=>{
                     tracing::warn!(skipped, "a client fell behind the host's events, so it starts again from a snapshot");
-                    write_json(&mut writer,&FromHost::<()>::Resync).await?;
+                    write_json(&mut client.writer,&FromHost::<()>::Resync).await?;
                     let (snapshot, receiver) = runtime.observe().await?;
                     events = receiver;
-                    for event in snapshot { write_event(&mut writer,&event).await?; }
+                    for event in snapshot { client.hear(&event).await?; }
                 }
                 Err(broadcast::error::RecvError::Closed)=>return Ok(()),
             },
             event=direct.recv()=>match event {
-                Some(event)=>write_event(&mut writer,&event).await?,
+                Some(event)=>client.hear(&event).await?,
                 None=>return Ok(()),
             },
         }
@@ -374,10 +394,6 @@ async fn serve_video(
             },
         }
     }
-}
-
-async fn write_event<W: AsyncWrite + Unpin + Send>(writer: &mut W, event: &Event) -> Result<()> {
-    write_json(writer, &FromHost::Event { event }).await
 }
 
 type Pending<T> = futures_util::stream::FuturesOrdered<futures_util::future::BoxFuture<'static, T>>;
