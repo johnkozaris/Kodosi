@@ -13,8 +13,8 @@ use std::{
 
 use windows_sys::Win32::{
     Foundation::{
-        ERROR_INVALID_PARAMETER, HANDLE_FLAG_INHERIT, INVALID_HANDLE_VALUE, SetHandleInformation,
-        WAIT_TIMEOUT,
+        ERROR_INVALID_PARAMETER, FILETIME, HANDLE_FLAG_INHERIT, INVALID_HANDLE_VALUE,
+        SetHandleInformation, WAIT_TIMEOUT,
     },
     Security::{TOKEN_DUPLICATE, TOKEN_QUERY},
     System::{
@@ -45,12 +45,7 @@ fn opened(pid: u32) -> std::io::Result<OwnedHandle> {
 pub(super) fn started(pid: u32) -> Option<u64> {
     use windows_sys::Win32::System::Threading::GetProcessTimes;
     let process = opened(pid).ok()?;
-    let (mut created, mut exited, mut kernel, mut user) = (
-        Default::default(),
-        Default::default(),
-        Default::default(),
-        Default::default(),
-    );
+    let [mut created, mut exited, mut kernel, mut user] = [FILETIME::default(); 4];
     // SAFETY: all buffers are valid for their declared sizes; handles stay open during use.
     unsafe {
         if GetProcessTimes(
