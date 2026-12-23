@@ -25,11 +25,11 @@ ColumnLayout {
         ? { provider: agent, directory: directory } : null
     readonly property var installation: Models.ProviderFiles.installation
     readonly property var files: installation.files || []
+    readonly property bool shown: visible
 
     spacing: 18
-    Component.onCompleted: if (visible) Models.Launcher.refresh(false)
     Component.onDestruction: if (inspection) Models.ProviderFiles.reset()
-    onVisibleChanged: if (visible) Models.Launcher.refresh(false)
+    onShownChanged: if (shown) Models.Launcher.refresh(false)
     onInspectionChanged: {
         if (inspection)
             Models.ProviderFiles.inspect(inspection.provider, inspection.directory);

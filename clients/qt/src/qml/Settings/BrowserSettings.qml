@@ -17,13 +17,11 @@ ColumnLayout {
     readonly property var sources: (status.sources ?? []).map(source => source.name)
     readonly property bool busy: Models.BrowserSettings.work.length > 0
     readonly property bool settable: known && !busy
+    readonly property bool shown: visible
 
     spacing: 18
 
-    onVisibleChanged: {
-        if (visible)
-            Models.BrowserSettings.open();
-    }
+    onShownChanged: if (shown) Models.BrowserSettings.open()
 
     ListGroup {
         Layout.fillWidth: true
