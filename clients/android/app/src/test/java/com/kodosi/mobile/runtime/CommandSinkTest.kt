@@ -40,11 +40,8 @@ class CommandSinkTest {
         val requestId = sent.last("project.create").string("requestId")
 
         sink.abandonPending()
-        val failure = pending.await().exceptionOrNull()
-        assertTrue(failure is LostAnswer)
-        assertEquals(TestWords.outcomeUnknown, failure?.message)
-        val late = answer("project.error", requestId, "project.create", """"message":"The name is taken."""")
-        assertEquals(CommandSink.Delivery.CALLER, sink.receive(late))
+        assertEquals(TestWords.outcomeUnknown, pending.await().exceptionOrNull()?.message)
+        assertTrue(sink.receive(refusal(requestId, "project.create", "The name is taken.")))
     }
 
     @Test
@@ -61,14 +58,7 @@ class CommandSinkTest {
         val pending = async(start = CoroutineStart.UNDISPATCHED) { runCatching { sink.request("session.share") } }
         val requestId = sent.last("session.share").string("requestId")
 
-        sink.receive(
-            answer(
-                "session.error",
-                requestId,
-                "session.share",
-                """"message":"You did not allow this.","cause":"declined""""
-            )
-        )
+        sink.receive(refusal(requestId, "session.share", "You did not allow this.", "declined"))
         assertTrue(pending.await().exceptionOrNull() is Refused)
     }
 
@@ -77,14 +67,7 @@ class CommandSinkTest {
         val pending = async(start = CoroutineStart.UNDISPATCHED) { runCatching { sink.request("session.paste") } }
         val requestId = sent.last("session.paste").string("requestId")
 
-        sink.receive(
-            answer(
-                "session.error",
-                requestId,
-                "session.paste",
-                """"message":"Send this in a moment.","cause":"notSent""""
-            )
-        )
+        sink.receive(refusal(requestId, "session.paste", "Send this in a moment.", "notSent"))
         val failure = pending.await().exceptionOrNull()
         assertTrue(failure is NotSent)
         assertEquals("Send this in a moment.", failure?.message)

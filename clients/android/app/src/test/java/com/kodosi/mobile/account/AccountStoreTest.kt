@@ -4,6 +4,7 @@ import com.kodosi.mobile.runtime.SentCommands
 import com.kodosi.mobile.runtime.TestWords
 import com.kodosi.mobile.runtime.event
 import com.kodosi.mobile.runtime.string
+import kotlinx.coroutines.test.TestScope
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -12,7 +13,7 @@ import org.junit.Test
 class AccountStoreTest {
     private val sent = SentCommands()
     private val notices = mutableListOf<String>()
-    private val store = AccountStore(sent.sink, TestWords) {
+    private val store = AccountStore(sent.sink, TestScope(), TestWords) {
         "el"
     }.also { it.notify = { message -> notices += message } }
 

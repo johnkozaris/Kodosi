@@ -5,9 +5,8 @@ import com.kodosi.mobile.runtime.CommandSink
 import com.kodosi.mobile.runtime.InvalidEvent
 import com.kodosi.mobile.runtime.RuntimeEvent
 import com.kodosi.mobile.runtime.RuntimeFailure
-import com.kodosi.mobile.runtime.UuidV7
 import com.kodosi.mobile.runtime.fields
-import com.kodosi.mobile.runtime.string
+import com.kodosi.mobile.runtime.quietly
 import com.kodosi.mobile.runtime.value
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -40,7 +39,6 @@ class SessionStore(private val commands: CommandSink) {
         field = MutableStateFlow(emptyMap())
 
     private val opening = HashMap<String, Any>()
-    private var listing: String? = null
     internal var watching: String? = null
         private set
 
@@ -55,21 +53,14 @@ class SessionStore(private val commands: CommandSink) {
         state.value = SessionsState()
         openResults.value = emptyMap()
         opening.clear()
-        listing = null
         watching = null
     }
 
-    fun receive(event: RuntimeEvent) {
-        when (event.type) {
-            "sessions.snapshot" -> receiveSnapshot(event)
-            "session.result", "session.error" -> settleList(event)
-        }
-    }
-
-    fun list() {
-        val request = UuidV7.generate()
-        listing = request
-        commands.perform("session.list", fields("requestId" to request))
+    /** Asks every computer for its sessions. Only after that does an empty list mean that there are none. */
+    suspend fun list() {
+        val epoch = commands.accountEpoch
+        quietly { commands.request("session.list") }
+        if (epoch == commands.accountEpoch) state.update { it.copy(listed = true) }
     }
 
     fun watch(sessionId: String, shown: Boolean) {
@@ -138,7 +129,8 @@ class SessionStore(private val commands: CommandSink) {
     suspend fun act(operation: String, session: RuntimeSession, extra: Map<String, JsonElement> = emptyMap()) =
         commands.request(operation, target(session) + extra)
 
-    private fun receiveSnapshot(event: RuntimeEvent) {
+    fun receive(event: RuntimeEvent) {
+        if (event.type != "sessions.snapshot") return
         val received = event.value<List<RuntimeSession>>("sessions")
         if (received.distinctBy { it.id }.size != received.size) {
             throw InvalidEvent("a terminal list repeats a terminal")
@@ -146,11 +138,5 @@ class SessionStore(private val commands: CommandSink) {
         val known = state.value.sessions.associateBy(RuntimeSession::id)
         val kept = received.map { session -> known[session.id]?.takeIf { it == session } ?: session }
         state.update { it.copy(sessions = kept, loaded = true) }
-    }
-
-    private fun settleList(event: RuntimeEvent) {
-        if (listing == null || event.string("requestId") != listing) return
-        listing = null
-        state.update { it.copy(listed = true) }
     }
 }

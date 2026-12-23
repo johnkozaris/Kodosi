@@ -245,7 +245,7 @@ class ShareTest {
             val id = seen.last().string("requestId")
             val cause = if (refused) "notSent" else null
             val body = fields("operation" to "dosi.send", "requestId" to id, "cause" to cause)
-            commands.receive(RuntimeEvent(if (refused) "dosi.error" else "dosi.result", "owner", 1, body))
+            commands.receive(RuntimeEvent(if (refused) "command.error" else "command.done", "owner", 1, body))
         }
         val store = DosiStore(commands, this)
         val draft = store.draft

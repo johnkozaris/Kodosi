@@ -59,7 +59,7 @@ class DesktopControlTest {
         """"answer":{"answer":"desktop","state":${RuntimeJson.encodeToString(state)}}"""
 
     private fun TestScope.reply(state: DesktopState, request: JsonObject = sent.last("canvas.request")) {
-        sent.sink.receive(answer("canvas.result", request.string("requestId"), "canvas.request", desktopReply(state)))
+        sent.sink.receive(answer(request.string("requestId"), "canvas.request", desktopReply(state)))
         testScheduler.runCurrent()
     }
 

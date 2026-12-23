@@ -2,7 +2,6 @@ package com.kodosi.mobile.canvas
 
 import com.kodosi.mobile.runtime.CommandSink
 import com.kodosi.mobile.runtime.Ffi
-import com.kodosi.mobile.runtime.LostAnswer
 import com.kodosi.mobile.runtime.RuntimeEvent
 import com.kodosi.mobile.runtime.UuidV7
 import com.kodosi.mobile.runtime.fields
@@ -53,10 +52,8 @@ class DocumentLink(
         try {
             commands.request("document.open", fields("sessionId" to session, "pipe" to opening, "key" to key))
             if (pipe == opening) watch(opening, true)
-        } catch (_: LostAnswer) {
-            // App catch-up renews every link on its owner dispatcher, including
-            // this one. Retrying here too can race a second registration.
         } catch (failure: Exception) {
+            // A newer pipe has taken the place of this one. How it goes is not told here.
             if (pipe == opening) {
                 shut(opening)
                 throw failure

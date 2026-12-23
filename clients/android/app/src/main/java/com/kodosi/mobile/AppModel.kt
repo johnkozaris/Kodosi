@@ -35,7 +35,6 @@ import com.kodosi.mobile.runtime.RuntimeEnvironment
 import com.kodosi.mobile.runtime.RuntimeEvent
 import com.kodosi.mobile.runtime.RuntimeEventFaults
 import com.kodosi.mobile.runtime.RuntimeEventInbox
-import com.kodosi.mobile.runtime.RuntimeFailure
 import com.kodosi.mobile.runtime.RuntimeHandle
 import com.kodosi.mobile.runtime.Words
 import com.kodosi.mobile.runtime.failureOf
@@ -93,7 +92,7 @@ class AppModel(
     val notices: SharedFlow<String>
         field = MutableSharedFlow<String>(extraBufferCapacity = 8)
 
-    val account = AccountStore(commands, words) { AppLanguage.tag(application) }
+    val account = AccountStore(commands, scope, words) { AppLanguage.tag(application) }
     val people = PeopleStore(commands)
     val projects = ProjectStore(commands, scope)
     val sharing = SharingApprovals(commands)
@@ -306,10 +305,14 @@ class AppModel(
 
     fun refresh() {
         if (phase.value != Phase.Ready) return
-        sessions.list()
+        listSessions()
         if (account.state.value.userId == null) return
         commands.perform("auth.refresh")
         refreshAccount()
+    }
+
+    private fun listSessions() {
+        scope.launch(start = CoroutineStart.UNDISPATCHED) { sessions.list() }
     }
 
     private fun refreshAccount() {
@@ -370,18 +373,18 @@ class AppModel(
     fun receive(event: RuntimeEvent) {
         if (event.type.startsWith("notes.")) return notes.receive(event)
         if (!acceptAccount(event)) return
-        val delivery = commands.receive(event)
-        if (event.type.endsWith(".error")) receiveError(event, delivery) else dispatch(event)
+        if (!event.type.startsWith("command.")) return dispatch(event)
+        // Whoever asked hears the answer. A failure that nobody waits for is told here.
+        if (!commands.receive(event) && event.type == "command.error") receiveError(event)
     }
 
-    private fun receiveError(event: RuntimeEvent, delivery: CommandSink.Delivery) {
-        sessions.receive(event)
-        if (delivery != CommandSink.Delivery.APP) return
-        if (event.cause == "declined" || event.cause == "refresh" || event.type == "provider.error") return
+    private fun receiveError(event: RuntimeEvent) {
+        if (event.cause == "declined" || event.cause == "refresh") return
+        val operation = event.string("operation").orEmpty()
         val message = event.string("message") ?: words.didNotWork
-        if (event.type == "auth.error" && !account.state.value.authResolved) {
+        if (operation.startsWith("auth.") && !account.state.value.authResolved) {
             fail(message)
-        } else if (!account.absorb(event, message)) {
+        } else if (!account.absorb(operation, message)) {
             notify(message)
         }
     }
@@ -461,7 +464,7 @@ class AppModel(
             notify(application.getString(R.string.share_sign_in))
         }
         updatePush(force = signedIn)
-        if (required || signedIn) sessions.list()
+        if (required || signedIn) listSessions()
         if (signedIn) refreshAccount()
     }
 
@@ -483,11 +486,7 @@ class AppModel(
             ?.takeIf { account.state.value.isReady && account.state.value.userId == target.account }
         if (!account.state.value.isReady || account.state.value.userId != target.account) return null
         shown()?.let { return it }
-        try {
-            commands.request("session.list")
-        } catch (_: RuntimeFailure) {
-            return null
-        }
+        sessions.list()
         return shown()
     }
 

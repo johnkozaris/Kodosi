@@ -19,7 +19,6 @@ import com.kodosi.mobile.runtime.Ffi
 import com.kodosi.mobile.runtime.RuntimeEvent
 import com.kodosi.mobile.runtime.RuntimeHandle
 import com.kodosi.mobile.runtime.RuntimeJson
-import com.kodosi.mobile.runtime.UuidV7
 import com.kodosi.mobile.runtime.fields
 import com.kodosi.mobile.runtime.string
 import java.io.File
@@ -106,7 +105,9 @@ internal class DosiTalk(
     private var opening: Job? = null
     private var limit: Job? = null
     private var ending = false
-    private var startRequest: String? = null
+
+    /** The runtime was asked to start, so it must hear when the talk ends. */
+    private var asked = false
 
     fun start(computer: DosiComputer, names: List<String>) {
         val runtime = runtime ?: return
@@ -168,20 +169,12 @@ internal class DosiTalk(
 
     fun end() {
         if (phase == Phase.OFF) return
-        if (phase == Phase.ON || startRequest != null) commands.perform("talk.stop")
+        if (asked) commands.perform("talk.stop")
         close()
     }
 
     fun receive(event: RuntimeEvent) {
         when (event.type) {
-            "talk.result" -> {
-                val id = startRequest ?: return
-                if (event.string("operation") == "talk.start" && event.string("requestId") == id) {
-                    startRequest = null
-                    phase = Phase.ON
-                }
-            }
-
             "talk.state" -> {
                 if (phase != Phase.ON) return
                 val next = (event["talk"] as? JsonObject)?.let {
@@ -227,18 +220,16 @@ internal class DosiTalk(
                 if (sound !== device) return@launch
                 if (!routed) return@launch fail(TalkNote.FAILED)
                 runtime.talkSpeaker = device
-                val id = UuidV7.generate()
-                startRequest = id
+                asked = true
                 commands.request(
                     "talk.start",
                     fields(
-                        "requestId" to id,
                         "device" to computer.device,
                         "models" to models.path,
                         "speech" to speech,
                         "languages" to if (speech == null) emptyList() else SpeechAccount.languages()
                     )
-                )
+                ) { phase = Phase.ON }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
@@ -266,7 +257,7 @@ internal class DosiTalk(
 
     private fun close() {
         ending = false
-        startRequest = null
+        asked = false
         computer = null
         opening?.cancel()
         limit?.cancel()

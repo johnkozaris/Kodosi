@@ -30,7 +30,7 @@ class RuntimeEvent(val type: String, val accountUserId: String?, val accountEpoc
 
     operator fun get(key: String): JsonElement? = payload[key]
 
-    /** What a failure means beyond its words: the person said No, nothing was sent, or only a refresh failed. */
+    /** What a failure means beyond its words: a person's No, nothing sent, only a refresh, or no answer in time. */
     val cause: String?
         get() = string("cause")
 

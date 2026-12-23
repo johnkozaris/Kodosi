@@ -8,6 +8,7 @@ import com.kodosi.mobile.runtime.SentCommands
 import com.kodosi.mobile.runtime.answer
 import com.kodosi.mobile.runtime.event
 import com.kodosi.mobile.runtime.flag
+import com.kodosi.mobile.runtime.refusal
 import com.kodosi.mobile.runtime.string
 import com.kodosi.mobile.runtime.testChatStore
 import java.util.Base64
@@ -207,7 +208,7 @@ class ChatFrameTest {
         assertEquals(first, request.string("destination"))
         val requestId = request.string("requestId")
         sent.sink.receive(
-            answer("chat.error", requestId, "chat.send", """"message":"Conversation changed","cause":"notSent"""")
+            refusal(requestId, "chat.send", "Conversation changed", "notSent")
         )
         testScheduler.runCurrent()
         assertEquals("First", chat.draft.words.text.toString())
@@ -622,13 +623,8 @@ class ChatFrameTest {
             """{"snapshot":{"destination":"01927cb7-97ae-727d-a720-751ee686bbc3","revision":1,"state":"working","facts":{},"items":[
                 {"id":"c","at":1,"body":{"kind":"tool","tool":{"name":"shell","kind":"command","state":"running",
                  "detail":{"kind":"command","command":"list","output":"🙂a middle","background":true}}}},
-                {
-                    "id":"p","at":2,"body":{
-                        "kind":"tool","tool":{
-                            "name":"plan","kind":"plan","state":"running","detail":{"kind":"plan","text":"α"}
-                        }
-                    }
-                }
+                {"id":"p","at":2,"body":{"kind":"tool","tool":{"name":"plan","kind":"plan","state":"running",
+                 "detail":{"kind":"plan","text":"α"}}}}
             ]}}"""
         ).snapshot!!
         val update = RuntimeJson.decodeFromString<ChatFrame>(
