@@ -6,7 +6,9 @@
 #include <QKeyEvent>
 
 #include <algorithm>
+#include <array>
 #include <chrono>
+#include <utility>
 
 namespace kodosi {
 namespace {
