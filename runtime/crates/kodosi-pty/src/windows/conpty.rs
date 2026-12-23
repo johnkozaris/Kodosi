@@ -1,7 +1,8 @@
 //! The pseudoconsole that Kodosi brings along.
 
 use std::{
-    io,
+    io::{self, PipeReader, PipeWriter},
+    os::windows::io::AsRawHandle as _,
     path::{Path, PathBuf},
     ptr,
     sync::OnceLock,
@@ -21,7 +22,7 @@ use windows_sys::Win32::{
 use super::wide;
 use crate::{KodosiError, Result};
 
-pub(super) const PSEUDOCONSOLE_GLYPH_WIDTH_GRAPHEMES: u32 = 0x08;
+const PSEUDOCONSOLE_GLYPH_WIDTH_GRAPHEMES: u32 = 0x08;
 
 type CreateFn = unsafe extern "system" fn(COORD, HANDLE, HANDLE, u32, *mut HPCON) -> i32;
 type ResizeFn = unsafe extern "system" fn(HPCON, COORD) -> i32;
@@ -29,14 +30,14 @@ type ReleaseFn = unsafe extern "system" fn(HPCON) -> i32;
 type CloseFn = unsafe extern "system" fn(HPCON);
 
 #[derive(Debug)]
-pub(super) struct Conpty {
-    pub(super) create: CreateFn,
-    pub(super) resize: ResizeFn,
-    pub(super) release: ReleaseFn,
+struct Conpty {
+    create: CreateFn,
+    resize: ResizeFn,
+    release: ReleaseFn,
     close: CloseFn,
 }
 
-pub(super) fn conpty() -> Result<&'static Conpty> {
+fn conpty() -> Result<&'static Conpty> {
     static API: OnceLock<std::result::Result<Conpty, String>> = OnceLock::new();
     API.get_or_init(load_conpty)
         .as_ref()
@@ -99,7 +100,7 @@ fn load_conpty() -> std::result::Result<Conpty, String> {
     }
 }
 
-pub(super) fn hresult(code: i32) -> io::Result<()> {
+fn hresult(code: i32) -> io::Result<()> {
     if code >= 0 {
         return Ok(());
     }
@@ -111,7 +112,7 @@ pub(super) fn hresult(code: i32) -> io::Result<()> {
     })
 }
 
-pub(super) fn size(rows: u16, cols: u16) -> COORD {
+fn size(rows: u16, cols: u16) -> COORD {
     COORD {
         X: i16::try_from(cols.max(1)).unwrap_or(i16::MAX),
         Y: i16::try_from(rows.max(1)).unwrap_or(i16::MAX),
@@ -120,8 +121,43 @@ pub(super) fn size(rows: u16, cols: u16) -> COORD {
 
 #[derive(Debug)]
 pub(super) struct Console {
-    pub(super) api: &'static Conpty,
-    pub(super) handle: HPCON,
+    api: &'static Conpty,
+    handle: HPCON,
+}
+
+impl Console {
+    pub(super) fn open(
+        rows: u16,
+        cols: u16,
+        input: &PipeReader,
+        output: &PipeWriter,
+    ) -> Result<Self> {
+        let api = conpty()?;
+        let mut handle: HPCON = 0;
+        hresult(unsafe {
+            (api.create)(
+                size(rows, cols),
+                input.as_raw_handle(),
+                output.as_raw_handle(),
+                PSEUDOCONSOLE_GLYPH_WIDTH_GRAPHEMES,
+                &raw mut handle,
+            )
+        })?;
+        Ok(Self { api, handle })
+    }
+
+    pub(super) const fn handle(&self) -> HPCON {
+        self.handle
+    }
+
+    pub(super) fn resize(&self, rows: u16, cols: u16) -> io::Result<()> {
+        hresult(unsafe { (self.api.resize)(self.handle, size(rows, cols)) })
+    }
+
+    /// From here on the console ends with the last program in it.
+    pub(super) fn release(&self) {
+        drop(hresult(unsafe { (self.api.release)(self.handle) }));
+    }
 }
 
 impl Drop for Console {
