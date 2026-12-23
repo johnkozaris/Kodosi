@@ -487,3 +487,43 @@ fn a_redaction_takes_notes_values_and_earlier_files_with_it() {
     assert!(assets.get(&before).is_none());
     assert!(assets.get(&hash_from_hex(&model.asset).unwrap()).is_some());
 }
+
+fn on_page(document: &mut Document, number: u32) -> &mut Dictionary {
+    let page = document.get_pages()[&number];
+    document.get_dictionary_mut(page).unwrap()
+}
+
+#[test]
+fn nothing_beside_the_pages_repeats_what_a_redaction_took() {
+    let ways: [(&str, usize, fn(&mut Document, Object, Object)); 1] =
+        [("popup and answers", 3, |document, secret, _| {
+            let ids = [(); 4].map(|()| document.new_object_id());
+            let area = vec![260.into(), 600.into(), 280.into(), 610.into()];
+            let notes = [
+                dictionary! { "Subtype" => "Text", "Contents" => secret.clone(), "Rect" => area },
+                dictionary! { "Subtype" => "Text", "Contents" => secret.clone(), "IRT" => ids[2] },
+                dictionary! { "Subtype" => "Text", "Contents" => secret, "IRT" => ids[0] },
+                dictionary! { "Subtype" => "Popup", "Parent" => ids[0] },
+            ];
+            for (id, note) in ids.into_iter().zip(notes) {
+                document.objects.insert(id, note.into());
+            }
+            on_page(document, 1).set("Annots", ids.map(Object::Reference).to_vec());
+        })];
+    for (way, copies, repeat) in ways {
+        let page = text("secret", 260, 600) + &text("public", 72, 100);
+        let mut document = pdf_of(&[&page, &text("second page", 72, 700)]);
+        document.catalog_mut().unwrap().remove(b"StructTreeRoot");
+        let copy = document.add_object(Stream::new(Dictionary::new(), b"secret".to_vec()));
+        let secret = Object::string_literal("secret");
+        repeat(&mut document, secret, copy.into());
+        document.prune_objects();
+        let file = bytes(document);
+        assert_eq!(count(&file, "secret"), 1 + copies, "{way}");
+        let mut open = Open::<Pdf>::new(&file);
+        open.edit(redaction());
+        let new = open.save(&file);
+        assert_eq!(count(&new, "secret"), 0, "{way}");
+        assert!(text_of(&new, 1).contains("public"), "{way}");
+    }
+}

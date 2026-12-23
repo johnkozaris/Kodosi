@@ -5,8 +5,7 @@ use lopdf::{
     content::{Content, Operation},
 };
 
-use super::{dictionary_of, failed, place::hits, resources_of, unsure, xobject};
-use crate::read::numbers;
+use super::{dictionary_of, failed, resources_of, unsure, xobject};
 
 /// Takes the words out of a mark around something that a redaction removed, because they can repeat it.
 pub(super) fn forget_words(
@@ -167,37 +166,66 @@ pub(super) fn forget_copies(dictionary: &mut Dictionary) {
     }
 }
 
+pub(super) fn is_kind(dictionary: &Dictionary, kind: &[u8]) -> bool {
+    dictionary
+        .get(b"Subtype")
+        .and_then(Object::as_name)
+        .is_ok_and(|known| known == kind)
+}
+
+fn note_of<'d>(document: &'d Document, annotation: &'d Object) -> Option<&'d Dictionary> {
+    document.dereference(annotation).ok()?.1.as_dict().ok()
+}
+
+/// The note that this one belongs to, as its popup or as an answer.
+fn note_before(note: &Dictionary) -> Option<ObjectId> {
+    let way: &[u8] = if is_kind(note, b"Popup") {
+        b"Parent"
+    } else {
+        b"IRT"
+    };
+    note.get(way).ok()?.as_reference().ok()
+}
+
+/// Takes notes off a page and out of the file, with their answers. Gives the objects that they were, or
+/// nothing if every note stays.
 pub(super) fn remove_notes(
     document: &mut Document,
     page: ObjectId,
-    rects: &[[f64; 4]],
-) -> Result<HashSet<ObjectId>, lopdf::Error> {
+    goes: impl Fn(&Document, &Dictionary) -> bool,
+) -> Result<Option<HashSet<ObjectId>>, lopdf::Error> {
     let Ok(annotations) = document.get_dictionary(page)?.get(b"Annots") else {
-        return Ok(HashSet::new());
+        return Ok(None);
     };
-    let (_, annotations) = document.dereference(annotations)?;
-    let mut removed = HashSet::new();
-    let mut kept = Vec::new();
-    for annotation in annotations.as_array()? {
-        let bounds = document
-            .dereference(annotation)
-            .ok()
-            .and_then(|(_, annotation)| annotation.as_dict().ok())
-            .and_then(|annotation| annotation.get(b"Rect").ok())
-            .and_then(|rect| numbers(document, rect))
-            .and_then(|rect| <[f64; 4]>::try_from(rect).ok());
-        if bounds.is_some_and(|bounds| hits(bounds, rects)) {
-            if let Ok(id) = annotation.as_reference() {
-                removed.insert(id);
+    let annotations = document.dereference(annotations)?.1.as_array()?;
+    let goes = |annotation: &Object| {
+        note_of(document, annotation).is_some_and(|note| goes(document, note))
+    };
+    if !annotations.iter().any(goes) {
+        return Ok(None);
+    }
+    let (gone, mut kept): (Vec<_>, Vec<_>) = annotations.iter().cloned().partition(goes);
+    let mut gone: HashSet<_> = gone.iter().flat_map(Object::as_reference).collect();
+    // What belongs to a note can stand beside the page, and would keep it in the file.
+    let mut known = 0;
+    while known < gone.len() {
+        known = gone.len();
+        kept.retain(|annotation| {
+            let before = note_of(document, annotation).and_then(note_before);
+            let goes = before.is_some_and(|note| gone.contains(&note));
+            if goes {
+                gone.extend(annotation.as_reference());
             }
-        } else {
-            kept.push(annotation.clone());
-        }
+            !goes
+        });
+    }
+    for id in &gone {
+        document.objects.insert(*id, Object::Null);
     }
     document
         .get_dictionary_mut(page)?
         .set("Annots", Object::Array(kept));
-    Ok(removed)
+    Ok(Some(gone))
 }
 
 pub(super) fn strip_redacted_metadata(document: &mut Document, removed_annots: &HashSet<ObjectId>) {

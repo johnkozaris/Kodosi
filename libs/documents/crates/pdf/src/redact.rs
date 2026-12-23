@@ -377,8 +377,14 @@ pub(crate) fn redact(file: &[u8], page: ObjectId, rects: &[[f64; 4]]) -> Result<
     forget_copies(dictionary);
     dictionary.set("Resources", resources);
     dictionary.set("Contents", content);
-    let removed_annots = remove_notes(&mut document, page, rects).map_err(failed)?;
-    strip_redacted_metadata(&mut document, &removed_annots);
+    let covered = |document: &Document, note: &Dictionary| {
+        let bounds = note.get(b"Rect").ok();
+        let bounds = bounds.and_then(|bounds| numbers(document, bounds));
+        let bounds = bounds.and_then(|bounds| <[f64; 4]>::try_from(bounds).ok());
+        bounds.is_some_and(|bounds| hits(bounds, rects))
+    };
+    let notes = remove_notes(&mut document, page, covered).map_err(failed)?;
+    strip_redacted_metadata(&mut document, &notes.unwrap_or_default());
     document.prune_objects();
     forget_undrawn(&mut document, &replaced)?;
     let mut bytes = Vec::with_capacity(file.len());
