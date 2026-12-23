@@ -74,16 +74,14 @@ public enum AgentChoiceChange: Equatable, Sendable {
     public var json: JSONValue {
         switch self {
         case let .tab(agent):
-            ["type": "tab", "agent": agent.map(JSONValue.string) ?? .null]
+            ["type": "tab", "agent": agent.map(JSONValue.string)]
         case let .pick(pick):
-            .object([
-                "type": "pick", "agent": .string(pick.agent), "account": pick.account.map(JSONValue.string) ?? .null,
-                "model": pick.model.map(JSONValue.string) ?? .null, "effort": pick.effort.map(JSONValue.string) ?? .null,
-                "context": pick.context.map(JSONValue.string) ?? .null,
-                "permissions": pick.permissions.map { .string($0.rawValue) } ?? .null,
-                "output": pick.output.map { .string($0.rawValue) } ?? .null, "fast": .bool(pick.fast),
-                "chat": .bool(pick.chat),
-            ])
+            [
+                "type": "pick", "agent": .string(pick.agent), "account": pick.account.map(JSONValue.string),
+                "model": pick.model.map(JSONValue.string), "effort": pick.effort.map(JSONValue.string),
+                "context": pick.context.map(JSONValue.string), "permissions": pick.permissions.map { .string($0.rawValue) },
+                "output": pick.output.map { .string($0.rawValue) }, "fast": .bool(pick.fast), "chat": .bool(pick.chat),
+            ]
         case let .view(chat):
             ["type": "view", "chat": .bool(chat)]
         }

@@ -159,7 +159,7 @@ public final class NewSession: Identifiable {
         let words = (agent == nil ? sent.command : sent.prompt).trimmingCharacters(in: .whitespacesAndNewlines)
         let written = words.isEmpty || chatOnly ? nil : words
         var start = agent.flatMap { LaunchPlan(launcher: launcher, agent: $0.agent).start }
-        if chatOnly { start?.chat = true }
+        if chatOnly { start?["chat"] = true }
         let attempt = UUID()
         launch = attempt
         failure = nil
