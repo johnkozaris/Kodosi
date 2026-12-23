@@ -56,9 +56,13 @@ function duplicateOf(said: string | undefined): { detail: string; value: string 
   return { detail: "email", value: "" };
 }
 
-export function LinkAccount(kcContext: Page<"login-idp-link-confirm.ftl">) {
-  const { url, idpAlias, message } = kcContext;
-  const service = (kcContext as { idpDisplayName?: string }).idpDisplayName || idpAlias;
+export function LinkAccount({
+  url,
+  idpAlias,
+  idpDisplayName,
+  message,
+}: Page<"login-idp-link-confirm.ftl">) {
+  const service = idpDisplayName || idpAlias;
   const { detail, value } = duplicateOf(message?.summary);
   const taken = detail === "username" && !!value;
   const link = (
