@@ -232,33 +232,8 @@ fn kodosi_variables(
     ];
     variables.extend(chat);
     variables.extend(session_path().map(|path| ("PATH", path)));
-    if let Some(notes) = notes {
-        variables.extend(
-            copilot_notes(notes).map(|folders| (crate::agents::COPILOT_INSTRUCTIONS, folders)),
-        );
-        variables.extend(
-            crate::agents::plugin_dirs(notes)
-                .map(|folders| (crate::agents::CLAUDE_PLUGINS, folders)),
-        );
-        variables.extend(
-            crate::agents::skill_dirs(notes)
-                .map(|folders| (crate::agents::COPILOT_SKILLS, folders)),
-        );
-    }
+    variables.extend(notes.map(crate::agents::variables).unwrap_or_default());
     variables
-}
-
-fn copilot_notes(folder: &Path) -> Option<String> {
-    let folder = folder.to_str()?;
-    Some(
-        std::env::var(crate::agents::COPILOT_INSTRUCTIONS)
-            .ok()
-            .filter(|folders| !folders.is_empty())
-            .map_or_else(
-                || folder.to_owned(),
-                |folders| format!("{folders},{folder}"),
-            ),
-    )
 }
 
 fn path_with_command(path: &std::ffi::OsStr, folder: &Path) -> Option<String> {

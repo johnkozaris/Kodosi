@@ -14,9 +14,9 @@ use crate::text::Text;
 
 pub(crate) const CONTEXT: &str = include_str!("../../../skills/kodosi/CONTEXT.md");
 pub(crate) const CONTEXT_VARIABLE: &str = "KODOSI_AGENT_CONTEXT";
-pub(crate) const COPILOT_INSTRUCTIONS: &str = "COPILOT_CUSTOM_INSTRUCTIONS_DIRS";
-pub(crate) const COPILOT_SKILLS: &str = "COPILOT_SKILLS_DIRS";
-pub(crate) const CLAUDE_PLUGINS: &str = "CLAUDE_CODE_PLUGIN_DIRS";
+const COPILOT_INSTRUCTIONS: &str = "COPILOT_CUSTOM_INSTRUCTIONS_DIRS";
+const COPILOT_SKILLS: &str = "COPILOT_SKILLS_DIRS";
+const CLAUDE_PLUGINS: &str = "CLAUDE_CODE_PLUGIN_DIRS";
 pub(super) const OPENCODE_CONFIG: &str = "OPENCODE_CONFIG_CONTENT";
 pub(crate) const SKILL: &str = include_str!("../../../skills/kodosi/SKILL.md");
 pub(crate) const CANVAS_SKILL: &str = include_str!("../../../skills/kodosi-canvas/SKILL.md");
@@ -157,25 +157,26 @@ pub(crate) fn write_notes(folder: &Path) -> io::Result<()> {
     Ok(())
 }
 
-/// The plugin for Claude Code, after those that the person named.
-pub(crate) fn plugin_dirs(notes: &Path) -> Option<String> {
-    let plugin = plugin(notes, PLUGIN, ".claude-plugin/plugin.json")?;
+/// The variables with which the agents of a session find the note and the manuals, after the folders
+/// that the person named.
+pub(crate) fn variables(notes: &Path) -> Vec<(&'static str, String)> {
+    let plugin = plugin(notes, PLUGIN, ".claude-plugin/plugin.json").map(PathBuf::from);
+    let skills = plugin.as_ref().map(|plugin| plugin.join("skills"));
     let separator = if cfg!(windows) { ";" } else { ":" };
-    Some(after(CLAUDE_PLUGINS, separator, &plugin))
-}
-
-/// The manuals for Copilot CLI, after the folders that the person named.
-pub(crate) fn skill_dirs(notes: &Path) -> Option<String> {
-    plugin(notes, PLUGIN, ".claude-plugin/plugin.json")?;
-    let skills = notes.join(PLUGIN).join("skills");
-    Some(after(COPILOT_SKILLS, ",", skills.to_str()?))
-}
-
-fn after(variable: &str, separator: &str, own: &str) -> String {
-    match std::env::var(variable) {
-        Ok(folders) if !folders.is_empty() => format!("{folders}{separator}{own}"),
-        _ => own.to_owned(),
-    }
+    let own = [
+        (COPILOT_INSTRUCTIONS, ",", Some(notes.to_owned())),
+        (CLAUDE_PLUGINS, separator, plugin),
+        (COPILOT_SKILLS, ",", skills),
+    ];
+    let own = own.into_iter().filter_map(|(variable, separator, folder)| {
+        let mut folders = std::env::var(variable).unwrap_or_default();
+        if !folders.is_empty() {
+            folders.push_str(separator);
+        }
+        folders.push_str(folder?.to_str()?);
+        Some((variable, folders))
+    });
+    own.collect()
 }
 
 /// The folder of a plugin that `write_notes` made.
