@@ -16,7 +16,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -53,7 +52,6 @@ import com.kodosi.mobile.ui.rememberWork
 
 @Composable
 fun ProjectTasks(model: AppModel, projectId: String, snapshot: ProjectSnapshot?, loading: Boolean) {
-    val scope = rememberCoroutineScope()
     var creating by remember { mutableStateOf(false) }
     var selected by remember { mutableStateOf<String?>(null) }
     var closing by remember { mutableStateOf<ProjectTask?>(null) }
@@ -225,7 +223,6 @@ fun ProjectInfo(model: AppModel, projectId: String, left: () -> Unit) {
     var removing by remember { mutableStateOf<ProjectMember?>(null) }
     var blocking by remember { mutableStateOf<Person?>(null) }
     var reporting by remember { mutableStateOf<Person?>(null) }
-    val scope = rememberCoroutineScope()
     LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
         if (owner) item { KodosiTextButton(stringResource(R.string.rename)) { renaming = true } }
         item { SectionTitle(stringResource(R.string.members)) }

@@ -69,9 +69,11 @@ import com.kodosi.mobile.ui.ListGroup
 import com.kodosi.mobile.ui.ListLine
 import com.kodosi.mobile.ui.Loading
 import com.kodosi.mobile.ui.MenuPicker
+import com.kodosi.mobile.ui.OneLine
 import com.kodosi.mobile.ui.ProgressCaption
 import com.kodosi.mobile.ui.Radius
 import com.kodosi.mobile.ui.RowArrow
+import com.kodosi.mobile.ui.SpacedRow
 import com.kodosi.mobile.ui.TileTint
 import com.kodosi.mobile.ui.Work
 import com.kodosi.mobile.ui.compactIme
@@ -158,11 +160,7 @@ fun NewSessionSheet(model: AppModel, request: NewSessionRequest, dismiss: () -> 
         BackHandler(page != null, ::back)
         Column(Modifier.fillMaxWidth().imePadding().fillMaxHeight(0.94f)) {
             if (!short) {
-                Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
+                SpacedRow(10.dp, Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp)) {
                     Fading(page, Modifier.weight(1f), Alignment.CenterStart, key = { it != null }) { shown ->
                         SheetTitle(
                             when (shown) {
@@ -241,15 +239,9 @@ fun NewSessionSheet(model: AppModel, request: NewSessionRequest, dismiss: () -> 
 
 @Composable
 private fun SheetTitle(title: String, back: (() -> Unit)?) {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+    SpacedRow(10.dp) {
         if (back != null) ActionIcon(AppSymbol.BACK, R.string.back, back)
-        Text(
-            title,
-            style = KodosiType.title,
-            color = KodosiTheme.colors.ink,
-            maxLines = 1,
-            overflow = TextOverflow.MiddleEllipsis
-        )
+        OneLine(title, KodosiType.title, KodosiTheme.colors.ink, cut = TextOverflow.MiddleEllipsis)
     }
 }
 
@@ -432,10 +424,7 @@ private fun ProgramStep(
             val hasPrompt = agent != null && !draft.chatOnly
             if (hasPrompt) {
                 val known = sessions.sessions.firstOrNull { it.hostDeviceId == launcher.computer }
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
+                SpacedRow(12.dp) {
                     val look = shownLook(known?.look ?: TerminalLook.DARK)
                     FirstPrompt(draft.prompt, !work.busy, look, Modifier.weight(2f))
                     if (short) start(Modifier.weight(1f))

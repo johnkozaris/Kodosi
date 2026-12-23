@@ -41,9 +41,11 @@ import com.kodosi.mobile.ui.KodosiType
 import com.kodosi.mobile.ui.LocalScreenRefresh
 import com.kodosi.mobile.ui.MarkActivity
 import com.kodosi.mobile.ui.MenuKey
+import com.kodosi.mobile.ui.OneLine
 import com.kodosi.mobile.ui.Popping
 import com.kodosi.mobile.ui.SegmentOption
 import com.kodosi.mobile.ui.SegmentedPill
+import com.kodosi.mobile.ui.SpacedRow
 import com.kodosi.mobile.ui.StatusSign
 import com.kodosi.mobile.ui.fade
 
@@ -146,13 +148,7 @@ internal fun SessionHeader(
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Crossfade(session.name, Modifier.weight(1f, fill = false), fade(), label = "name") { name ->
-                    Text(
-                        name,
-                        style = KodosiType.headline,
-                        color = colors.ink,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                    OneLine(name, KodosiType.headline, colors.ink)
                 }
                 NameSign(session.helpers.takeIf { it > 0 }) { count ->
                     HelperMarks(session.agent, count, account = session.programAccount)
@@ -171,37 +167,20 @@ internal fun SessionHeader(
             }
             Crossfade(line, animationSpec = fade(), label = "line") { shown ->
                 when (shown) {
-                    is HeaderLine.Caption -> Text(
-                        shown.words,
-                        style = KodosiType.footnote,
-                        color = shown.color,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                    is HeaderLine.Caption -> OneLine(shown.words, KodosiType.footnote, shown.color)
 
-                    is HeaderLine.Place -> Row(
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
+                    is HeaderLine.Place -> SpacedRow(4.dp) {
                         AppIcon(computerSymbol(shown.system), Modifier.size(10.dp), tint = colors.inkFaint)
-                        Text(
-                            shown.host,
-                            style = KodosiType.caption,
-                            color = colors.inkFaint,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f, fill = false)
-                        )
+                        OneLine(shown.host, KodosiType.caption, colors.inkFaint, Modifier.weight(1f, fill = false))
                         shown.folder?.let {
                             AppIcon(AppSymbol.FORWARD, Modifier.size(7.dp), tint = colors.inkFaint)
                             AppIcon(AppSymbol.FOLDER, Modifier.size(10.dp))
-                            Text(
+                            OneLine(
                                 it,
-                                style = KodosiType.caption,
-                                color = colors.inkMuted,
-                                maxLines = 1,
-                                overflow = TextOverflow.MiddleEllipsis,
-                                modifier = Modifier.weight(1f, fill = false)
+                                KodosiType.caption,
+                                colors.inkMuted,
+                                Modifier.weight(1f, fill = false),
+                                cut = TextOverflow.MiddleEllipsis
                             )
                         }
                     }

@@ -4,10 +4,8 @@ import android.Manifest
 import android.speech.SpeechRecognizer
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -44,6 +42,7 @@ import com.kodosi.mobile.ui.KodosiTheme
 import com.kodosi.mobile.ui.KodosiType
 import com.kodosi.mobile.ui.LocalPowerSaving
 import com.kodosi.mobile.ui.MenuKey
+import com.kodosi.mobile.ui.SpacedRow
 import com.kodosi.mobile.ui.WorkingLight
 import com.kodosi.mobile.ui.reducedMotion
 import com.kodosi.mobile.ui.rememberRuntimePermission
@@ -125,11 +124,7 @@ internal fun TakeoverBar(
             if (job != null) microphone = false
         }
     }
-    Row(
-        Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 5.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp)
-    ) {
+    SpacedRow(6.dp, Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 5.dp)) {
         TakeoverMark(live)
         Column(Modifier.weight(1f)) {
             if (!microphone) {

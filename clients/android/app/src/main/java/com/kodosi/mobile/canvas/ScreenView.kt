@@ -4,10 +4,8 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTransformGestures
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -26,7 +24,6 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
@@ -40,7 +37,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -56,6 +52,8 @@ import com.kodosi.mobile.ui.DarkColors
 import com.kodosi.mobile.ui.KodosiMenu
 import com.kodosi.mobile.ui.KodosiTheme
 import com.kodosi.mobile.ui.KodosiType
+import com.kodosi.mobile.ui.OneLine
+import com.kodosi.mobile.ui.SpacedRow
 import com.kodosi.mobile.ui.well
 import kotlin.math.roundToInt
 
@@ -139,11 +137,7 @@ fun ScreenView(
         feed.placement(area.width.toFloat(), area.height.toFloat())
     }
     Column(Modifier.fillMaxSize()) {
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
+        SpacedRow(4.dp, Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp)) {
             if (desktop == null) ScreenSources(feed, Modifier.weight(1f, fill = false))
             if (desktop?.phase == "agent") {
                 Text(
@@ -249,27 +243,19 @@ private fun ScreenSources(feed: ScreenFeed, modifier: Modifier) {
     }
     val chooseLabel = stringResource(R.string.screen_choose)
     Box(modifier) {
-        Row(
+        SpacedRow(
+            6.dp,
             Modifier.heightIn(min = 48.dp).widthIn(max = 280.dp).clip(CircleShape).well(colors, CircleShape)
                 .clickable(role = Role.Button) { choosing = true }
                 .semantics { contentDescription = chooseLabel }
-                .padding(horizontal = 12.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalAlignment = Alignment.CenterVertically
+                .padding(horizontal = 12.dp)
         ) {
             AppIcon(
                 if (shown?.kind == "window") AppSymbol.WINDOW else AppSymbol.DISPLAY,
                 Modifier.size(13.dp),
                 tint = colors.inkMuted
             )
-            Text(
-                name,
-                Modifier.weight(1f, fill = false),
-                style = KodosiType.footnote,
-                color = colors.ink,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+            OneLine(name, KodosiType.footnote, colors.ink, Modifier.weight(1f, fill = false))
             AppIcon(AppSymbol.CHEVRON_DOWN, Modifier.size(10.dp), tint = colors.inkFaint)
         }
         KodosiMenu(choosing, { choosing = false }) {

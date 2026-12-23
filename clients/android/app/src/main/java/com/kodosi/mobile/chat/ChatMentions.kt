@@ -58,7 +58,9 @@ import com.kodosi.mobile.ui.KodosiTheme
 import com.kodosi.mobile.ui.KodosiType
 import com.kodosi.mobile.ui.LinkOpener
 import com.kodosi.mobile.ui.LocalLinkOpener
+import com.kodosi.mobile.ui.OneLine
 import com.kodosi.mobile.ui.Radius
+import com.kodosi.mobile.ui.SpacedRow
 import com.kodosi.mobile.ui.raised
 import com.kodosi.mobile.ui.spokenAction
 import com.kodosi.mobile.ui.tint
@@ -152,7 +154,8 @@ private fun PeerLine(peer: ChatPeer, pick: () -> Unit, handOff: (() -> Unit)?) {
     val handOffWords = stringResource(R.string.chat_hand_off)
     var menu by remember { mutableStateOf(false) }
     Box {
-        Row(
+        SpacedRow(
+            10.dp,
             Modifier.fillMaxWidth().heightIn(min = PeerRow).clip(RoundedCornerShape(Radius.sm))
                 .combinedClickable(
                     onClickLabel = mention,
@@ -163,9 +166,7 @@ private fun PeerLine(peer: ChatPeer, pick: () -> Unit, handOff: (() -> Unit)?) {
                 .semantics {
                     if (handOff != null) customActions = listOf(spokenAction(handOffWords, handOff))
                 }
-                .padding(horizontal = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                .padding(horizontal = 10.dp)
         ) {
             AgentMark(AgentKind.of(peer.agent), 24.dp)
             Text(
@@ -177,14 +178,7 @@ private fun PeerLine(peer: ChatPeer, pick: () -> Unit, handOff: (() -> Unit)?) {
                 overflow = TextOverflow.Ellipsis
             )
             if (peer.place.isNotEmpty()) {
-                Text(
-                    peer.place,
-                    style = PlaceWords,
-                    color = colors.inkFaint,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false)
-                )
+                OneLine(peer.place, PlaceWords, colors.inkFaint, Modifier.weight(1f, fill = false))
             }
         }
         if (handOff != null) {

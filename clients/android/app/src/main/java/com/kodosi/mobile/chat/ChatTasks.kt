@@ -45,6 +45,7 @@ import com.kodosi.mobile.ui.AppSymbol
 import com.kodosi.mobile.ui.KodosiTheme
 import com.kodosi.mobile.ui.KodosiType
 import com.kodosi.mobile.ui.MarkActivity
+import com.kodosi.mobile.ui.OneLine
 import com.kodosi.mobile.ui.Radius
 import com.kodosi.mobile.ui.StatusSign
 import com.kodosi.mobile.ui.Unfolding
@@ -138,13 +139,11 @@ internal fun ChatHelpers(helpers: List<ChatHelper>, agent: AgentKind, modifier: 
         R.string.chat_hide_helpers,
         modifier,
         title = {
-            Text(
+            OneLine(
                 pluralStringResource(R.plurals.chat_helpers, helpers.size, helpers.size),
-                style = KodosiType.footnote,
-                color = KodosiTheme.colors.inkMuted,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f)
+                KodosiType.footnote,
+                KodosiTheme.colors.inkMuted,
+                Modifier.weight(1f)
             )
         }
     ) {
@@ -185,7 +184,13 @@ private fun HelperLine(helper: ChatHelper, agent: AgentKind, says: Boolean, pres
         AgentMark(agent, 18.dp, activity = MarkActivity.WORKING)
         Spacer(Modifier.width(8.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(title, style = KodosiType.footnote, color = colors.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(
+                title,
+                style = KodosiType.footnote,
+                color = colors.ink,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
             if (helper.doing != null || helper.steps > 0) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     helper.doing?.let { step ->
@@ -215,13 +220,7 @@ internal fun HelperStep(step: ChatStep, modifier: Modifier = Modifier) {
     Row(modifier, verticalAlignment = Alignment.CenterVertically) {
         AppIcon(ChatWords.symbol(step.kind), Modifier.size(11.dp), tint = colors.inkFaint)
         Spacer(Modifier.width(6.dp))
-        Text(
-            step.target,
-            style = ChatType.monoCaption,
-            color = colors.inkMuted,
-            maxLines = 1,
-            overflow = TextOverflow.MiddleEllipsis
-        )
+        OneLine(step.target, ChatType.monoCaption, colors.inkMuted, cut = TextOverflow.MiddleEllipsis)
     }
 }
 

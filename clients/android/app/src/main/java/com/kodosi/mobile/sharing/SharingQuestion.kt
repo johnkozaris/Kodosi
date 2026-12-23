@@ -84,6 +84,7 @@ import com.kodosi.mobile.ui.KodosiButton
 import com.kodosi.mobile.ui.KodosiTheme
 import com.kodosi.mobile.ui.KodosiType
 import com.kodosi.mobile.ui.Radius
+import com.kodosi.mobile.ui.SpacedRow
 import com.kodosi.mobile.ui.UndimmedOnPaper
 import com.kodosi.mobile.ui.fade
 import com.kodosi.mobile.ui.raised
@@ -300,15 +301,14 @@ private fun Consent(consent: String, ticked: Boolean, tick: (Boolean) -> Unit) {
     val colors = KodosiTheme.colors
     val touch = rememberTouch()
     val shape = RoundedCornerShape(Radius.md)
-    Row(
+    SpacedRow(
+        12.dp,
         Modifier.fillMaxWidth().testTag("sharing.question.consent")
             .well(colors, shape)
             .ring(touch.focused, shape)
             .toggleable(ticked, touch.source, null, role = Role.Checkbox, onValueChange = tick)
             .defaultMinSize(minHeight = 48.dp)
-            .padding(horizontal = 12.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp)
+            .padding(horizontal = 12.dp, vertical = 10.dp)
     ) {
         TickBox(ticked)
         Text(consent, style = KodosiType.body, color = colors.ink)

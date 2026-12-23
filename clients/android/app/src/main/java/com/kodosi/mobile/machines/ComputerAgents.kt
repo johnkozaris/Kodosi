@@ -3,12 +3,10 @@ package com.kodosi.mobile.machines
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -35,6 +33,7 @@ import com.kodosi.mobile.ui.KodosiType
 import com.kodosi.mobile.ui.ListGroup
 import com.kodosi.mobile.ui.ListLine
 import com.kodosi.mobile.ui.MarkActivity
+import com.kodosi.mobile.ui.SpacedRow
 import com.kodosi.mobile.ui.StatusSign
 
 /** The agents of a computer. What a person starts here goes on when they leave the page. */
@@ -43,11 +42,7 @@ internal fun ComputerAgents(model: AppModel, launcher: Launcher, launched: Launc
     val colors = KodosiTheme.colors
     val tasks = launched.tasks
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Row(
-            Modifier.fillMaxWidth().padding(start = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
+        SpacedRow(8.dp, Modifier.fillMaxWidth().padding(start = 4.dp)) {
             Text(
                 stringResource(R.string.computer_agents),
                 style = KodosiType.subhead,
@@ -158,7 +153,7 @@ private fun TaskKey(@StringRes title: Int, start: () -> Unit) =
 @Composable
 private fun Busy(@StringRes words: Int) {
     val colors = KodosiTheme.colors
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+    SpacedRow(6.dp) {
         BreathingDot(colors.glowOrange)
         Text(stringResource(words), style = KodosiType.footnote, color = colors.inkMuted)
     }

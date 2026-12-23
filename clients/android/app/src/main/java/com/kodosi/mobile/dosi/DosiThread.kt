@@ -67,6 +67,7 @@ import com.kodosi.mobile.ui.KodosiType
 import com.kodosi.mobile.ui.LinkOpener
 import com.kodosi.mobile.ui.LocalLinkOpener
 import com.kodosi.mobile.ui.Radius
+import com.kodosi.mobile.ui.SpacedRow
 import com.kodosi.mobile.ui.moving
 import com.kodosi.mobile.ui.raised
 import com.kodosi.mobile.ui.rememberWork
@@ -229,11 +230,7 @@ private fun LinksOf(computer: String?, content: @Composable () -> Unit) {
 @Composable
 private fun TurnHead(mood: DosiMood, at: Long) {
     val colors = KodosiTheme.colors
-    Row(
-        Modifier.padding(bottom = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
+    SpacedRow(8.dp, Modifier.padding(bottom = 6.dp)) {
         DosiFace(mood, 22.dp, still = true)
         Text(stringResource(R.string.dosi), style = KodosiType.caption, color = colors.inkMuted)
         if (at > 0) Text(ChatWords.time(at), style = KodosiType.caption, color = colors.inkFaint)
@@ -303,7 +300,7 @@ private fun DosiQuestion(model: AppModel, item: DosiItem, asked: DosiBody.Questi
             )
         }
     }
-    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+    SpacedRow(6.dp) {
         KodosiField(
             own,
             modifier = Modifier.weight(1f),

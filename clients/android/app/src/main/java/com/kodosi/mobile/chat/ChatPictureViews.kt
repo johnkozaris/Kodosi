@@ -1,5 +1,6 @@
 package com.kodosi.mobile.chat
 
+import android.graphics.ImageDecoder
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -31,6 +32,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.ContentScale
@@ -45,17 +47,31 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import com.kodosi.mobile.R
+import com.kodosi.mobile.scale
 import com.kodosi.mobile.ui.AppIcon
 import com.kodosi.mobile.ui.AppSymbol
 import com.kodosi.mobile.ui.KodosiTheme
 import com.kodosi.mobile.ui.KodosiType
+import com.kodosi.mobile.ui.OneLine
 import com.kodosi.mobile.ui.Radius
+import com.kodosi.mobile.ui.SpacedRow
 import com.kodosi.mobile.ui.fade
 import com.kodosi.mobile.ui.rememberTouch
 import com.kodosi.mobile.ui.ring
 import com.kodosi.mobile.ui.sinking
 import com.kodosi.mobile.ui.well
+import java.io.File
+import java.io.FileNotFoundException
 import kotlin.math.ceil
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.sqrt
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
 
 internal class ChatPictureSource(val chat: SessionChat, val open: (ChatPicture) -> Unit)
 
@@ -100,9 +116,13 @@ internal fun shownPicture(chat: SessionChat, key: PictureKey): PictureShown {
 }
 
 private val MessageBox = DpSize(240.dp, 180.dp)
+
 private val MessageTile = 88.dp
+
 private val QueuedTile = 24.dp
+
 private val StepBox = DpSize(180.dp, 60.dp)
+
 private val ShownBox = DpSize(320.dp, 240.dp)
 
 private val Thinnest = 24.dp
@@ -161,18 +181,13 @@ internal fun WorkPictures(items: List<ChatItem>, showReferences: Boolean) {
         }
     }
     if (showReferences && references.isNotEmpty()) {
-        Row(
-            Modifier.padding(bottom = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
+        SpacedRow(6.dp, Modifier.padding(bottom = 6.dp)) {
             AppIcon(AppSymbol.PICTURE, Modifier.size(14.dp), tint = colors.inkMuted)
-            Text(
+            OneLine(
                 references.joinToString(" · "),
-                style = ChatType.monoCaption,
-                color = colors.inkMuted,
-                maxLines = 1,
-                overflow = TextOverflow.MiddleEllipsis
+                ChatType.monoCaption,
+                colors.inkMuted,
+                cut = TextOverflow.MiddleEllipsis
             )
         }
     }
@@ -261,4 +276,89 @@ private fun ChatPicture.frame(box: DpSize, tile: Dp): DpSize {
     val own = with(LocalDensity.current) { DpSize(width.toDp(), height.toDp()) }
     val scale = minOf(1f, box.width / own.width, box.height / own.height)
     return DpSize(maxOf(own.width * scale, Thinnest), maxOf(own.height * scale, Thinnest))
+}
+
+internal data class PictureKey(
+    val name: String,
+    val small: Boolean,
+    val width: Int,
+    val height: Int,
+    val fills: Boolean
+)
+
+internal class ChatPictureCache {
+    private val images = LinkedHashMap<PictureKey, ImageBitmap>(16, 0.75f, true)
+    private val decoding = HashMap<PictureKey, CompletableDeferred<ImageBitmap>>()
+    private var bytes = 0L
+
+    fun kept(key: PictureKey): ImageBitmap? = images[key]
+
+    suspend fun image(key: PictureKey, file: suspend () -> File): ImageBitmap = images[key] ?: decoding.shared(key) {
+        val image = try {
+            decode(file(), key)
+        } catch (_: FileNotFoundException) {
+            decode(file(), key)
+        }
+        keep(key, image)
+        image
+    }
+
+    fun clear() {
+        images.clear()
+        bytes = 0
+    }
+
+    private fun keep(key: PictureKey, image: ImageBitmap) {
+        images.put(key, image)?.let { bytes -= it.bytes }
+        bytes += image.bytes
+        val oldest = images.values.iterator()
+        while (bytes > MOST_BYTES && images.size > 1) {
+            bytes -= oldest.next().bytes
+            oldest.remove()
+        }
+    }
+}
+
+private val MOST_BYTES = Runtime.getRuntime().maxMemory() / 8
+
+private const val MOST_PIXELS = 6_000_000f
+
+private val Decoding = Dispatchers.Default.limitedParallelism(2)
+
+private suspend fun decode(file: File, key: PictureKey): ImageBitmap = withContext(Decoding) {
+    ImageDecoder.decodeBitmap(ImageDecoder.createSource(file)) { decoder, info, _ ->
+        val width = info.size.width.toFloat()
+        val height = info.size.height.toFloat()
+        val across = key.width / width
+        val down = key.height / height
+        val shown = if (key.fills) max(across, down) else min(across, down)
+        decoder.scale(info.size, min(shown, sqrt(MOST_PIXELS / (width * height))))
+    }.asImageBitmap()
+}
+
+private val ImageBitmap.bytes: Long get() = width.toLong() * height * 4
+
+private suspend fun <K, T> MutableMap<K, CompletableDeferred<T>>.shared(key: K, work: suspend () -> T): T {
+    while (true) {
+        val running = get(key)
+        if (running == null) {
+            val mine = CompletableDeferred<T>()
+            put(key, mine)
+            val result = try {
+                work()
+            } catch (failure: Throwable) {
+                remove(key)
+                mine.completeExceptionally(failure)
+                throw failure
+            }
+            remove(key)
+            mine.complete(result)
+            return result
+        }
+        try {
+            return running.await()
+        } catch (_: CancellationException) {
+            currentCoroutineContext().ensureActive()
+        }
+    }
 }

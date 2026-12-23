@@ -61,6 +61,7 @@ import com.kodosi.mobile.ui.KodosiMenu
 import com.kodosi.mobile.ui.KodosiTheme
 import com.kodosi.mobile.ui.KodosiType
 import com.kodosi.mobile.ui.Radius
+import com.kodosi.mobile.ui.SpacedRow
 import com.kodosi.mobile.ui.bezel
 import com.kodosi.mobile.ui.litLift
 import com.kodosi.mobile.ui.raised
@@ -319,13 +320,9 @@ private fun RowScope.ModelFace(name: String, effort: String?, levels: List<Strin
 }
 
 @Composable
-internal fun ChatModeLabel(mode: ChatMode, named: Boolean, style: TextStyle, modifier: Modifier = Modifier) {
+internal fun ChatModeLabel(mode: ChatMode, named: Boolean, style: TextStyle) {
     val words = ChatWords.mode(mode)
-    Row(
-        modifier.clearAndSetSemantics { contentDescription = words },
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp)
-    ) {
+    SpacedRow(4.dp, Modifier.clearAndSetSemantics { contentDescription = words }) {
         AppIcon(ChatWords.modeSymbol(mode), Modifier.size(14.dp), tint = LocalContentColor.current)
         if (named) Text(words, style = style, maxLines = 1)
     }

@@ -1,8 +1,10 @@
 package com.kodosi.mobile.onboarding
 
+import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -45,11 +47,13 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kodosi.mobile.R
@@ -63,6 +67,7 @@ import com.kodosi.mobile.ui.AgentMark
 import com.kodosi.mobile.ui.AppIcon
 import com.kodosi.mobile.ui.AppSymbol
 import com.kodosi.mobile.ui.ButtonKind
+import com.kodosi.mobile.ui.ButtonSize
 import com.kodosi.mobile.ui.CodeScanDialog
 import com.kodosi.mobile.ui.CodeScanWords
 import com.kodosi.mobile.ui.ConfirmDialog
@@ -83,6 +88,8 @@ import com.kodosi.mobile.ui.canScanCodes
 import com.kodosi.mobile.ui.fade
 import com.kodosi.mobile.ui.raised
 import com.kodosi.mobile.ui.well
+import java.text.DateFormat
+import java.util.Date
 
 @Composable
 fun OnboardingScreen(account: AccountStore, openSignIn: (String) -> Unit, notes: (() -> Unit)?) {
@@ -114,16 +121,9 @@ fun OnboardingScreen(account: AccountStore, openSignIn: (String) -> Unit, notes:
                         notes
                     )
 
-                    SignInStage.AwaitingBrowser -> Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(22.dp)
-                    ) {
+                    SignInStage.AwaitingBrowser -> Stacked(22.dp) {
                         ProgressCaption(stringResource(R.string.waiting_for_sign_in_page))
-                        KodosiButton(
-                            stringResource(R.string.cancel),
-                            onClick = account::cancelSignIn,
-                            kind = ButtonKind.GHOST
-                        )
+                        CancelKey(R.string.cancel, account::cancelSignIn)
                     }
 
                     SignInStage.Finalizing -> ProgressCaption(stringResource(R.string.signing_in))
@@ -142,24 +142,47 @@ private fun stageKey(stage: SignInStage): String = when (stage) {
     is SignInStage.TrustingDevice -> "trust"
 }
 
+/** One thing below the other, in the middle of the page. */
+@Composable
+private fun Stacked(gap: Dp, content: @Composable ColumnScope.() -> Unit) {
+    Column(Modifier, Arrangement.spacedBy(gap), Alignment.CenterHorizontally, content)
+}
+
+@Composable
+private fun Heading(@StringRes title: Int, @StringRes message: Int, style: TextStyle) {
+    Stacked(12.dp) {
+        Text(stringResource(title), style = style, color = KodosiTheme.colors.ink, textAlign = TextAlign.Center)
+        Explanation(stringResource(message))
+    }
+}
+
+@Composable
+private fun Explanation(words: String) {
+    Text(words, style = KodosiType.callout, color = KodosiTheme.colors.inkMuted, textAlign = TextAlign.Center)
+}
+
+@Composable
+private fun CancelKey(@StringRes title: Int, cancel: () -> Unit) {
+    KodosiButton(stringResource(title), cancel, kind = ButtonKind.GHOST)
+}
+
+@Composable
+private fun WideKey(@StringRes title: Int, kind: ButtonKind = ButtonKind.PRIMARY, onClick: () -> Unit) {
+    KodosiButton(
+        stringResource(title),
+        onClick,
+        Modifier.fillMaxWidth(),
+        kind = kind,
+        size = ButtonSize.LARGE,
+        maxLines = Int.MAX_VALUE
+    )
+}
+
 @Composable
 private fun Welcome(account: AccountStore, failure: String?, starting: Boolean, notes: (() -> Unit)?) {
     val colors = KodosiTheme.colors
-    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(28.dp)) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text(
-                stringResource(R.string.welcome_title),
-                style = KodosiType.large,
-                color = colors.ink,
-                textAlign = TextAlign.Center
-            )
-            Text(
-                stringResource(R.string.welcome_message),
-                style = KodosiType.callout,
-                color = colors.inkMuted,
-                textAlign = TextAlign.Center
-            )
-        }
+    Stacked(28.dp) {
+        Heading(R.string.welcome_title, R.string.welcome_message, KodosiType.large)
         Column(
             verticalArrangement = Arrangement.spacedBy(16.dp),
             modifier = Modifier.fillMaxWidth().raised(colors, RoundedCornerShape(Radius.xl)).padding(20.dp)
@@ -179,7 +202,7 @@ private fun Welcome(account: AccountStore, failure: String?, starting: Boolean, 
             KodosiButton(
                 stringResource(if (starting) R.string.opening_sign_in else R.string.sign_in),
                 onClick = account::signIn,
-                size = com.kodosi.mobile.ui.ButtonSize.LARGE,
+                size = ButtonSize.LARGE,
                 enabled = !starting,
                 modifier = Modifier.fillMaxWidth()
             )
@@ -223,90 +246,41 @@ private fun Feature(title: String, detail: String, mark: @Composable () -> Unit)
 
 @Composable
 private fun TrustThisPhone(account: AccountStore, trust: DeviceTrust) {
-    val colors = KodosiTheme.colors
     var confirmingReset by remember { mutableStateOf(false) }
-    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(24.dp)) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            Text(
-                stringResource(R.string.trust_title),
-                style = KodosiType.title,
-                color = colors.ink,
-                textAlign = TextAlign.Center
-            )
-            Text(
-                stringResource(R.string.trust_message),
-                style = KodosiType.callout,
-                color = colors.inkMuted,
-                textAlign = TextAlign.Center
-            )
-        }
+    Stacked(24.dp) {
+        Heading(R.string.trust_title, R.string.trust_message, KodosiType.title)
         when (trust) {
             DeviceTrust.Choose -> TrustChoices(account, reset = { confirmingReset = true })
 
             DeviceTrust.Requesting -> ProgressCaption(stringResource(R.string.asking_other_devices))
 
-            is DeviceTrust.PendingApproval -> Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(18.dp)
-            ) {
-                Text(
-                    stringResource(R.string.approval_instructions),
-                    style = KodosiType.callout,
-                    color = colors.inkMuted,
-                    textAlign = TextAlign.Center
-                )
+            is DeviceTrust.PendingApproval -> Stacked(18.dp) {
+                Explanation(stringResource(R.string.approval_instructions))
                 if (trust.qr.isNotEmpty()) {
                     val description = stringResource(R.string.device_code_description)
                     ScanCodeCard(Modifier.widthIn(max = 200.dp).fillMaxWidth()) { ScanCode(trust.qr, description) }
                 }
                 VerificationCode(trust.code)
                 ProgressCaption(stringResource(R.string.waiting_for_approval))
-                KodosiButton(
-                    stringResource(R.string.cancel_request),
-                    onClick = account::cancelDeviceApproval,
-                    kind = ButtonKind.GHOST
-                )
+                CancelKey(R.string.cancel_request, account::cancelDeviceApproval)
             }
 
-            DeviceTrust.Joining -> Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(14.dp)
-            ) {
+            DeviceTrust.Joining -> Stacked(14.dp) {
                 ProgressCaption(stringResource(R.string.waiting_for_computer))
-                KodosiButton(
-                    stringResource(R.string.cancel_request),
-                    onClick = account::cancelDeviceApproval,
-                    kind = ButtonKind.GHOST
-                )
+                CancelKey(R.string.cancel_request, account::cancelDeviceApproval)
             }
 
             DeviceTrust.Recovering -> ProgressCaption(stringResource(R.string.checking_recovery_key))
 
             DeviceTrust.Resetting -> ProgressCaption(stringResource(R.string.starting_fresh))
 
-            is DeviceTrust.Waiting -> Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(14.dp)
-            ) {
-                Text(
-                    stringResource(
-                        R.string.start_fresh_wait,
-                        java.text.DateFormat.getDateTimeInstance().format(java.util.Date(trust.readyAtMs))
-                    ),
-                    style = KodosiType.callout,
-                    color = colors.inkMuted
-                )
-                KodosiButton(
-                    stringResource(R.string.cancel_request),
-                    onClick = account::stopReset,
-                    kind = ButtonKind.GHOST
-                )
+            is DeviceTrust.Waiting -> Stacked(14.dp) {
+                val ready = DateFormat.getDateTimeInstance().format(Date(trust.readyAtMs))
+                Explanation(stringResource(R.string.start_fresh_wait, ready))
+                CancelKey(R.string.cancel_request, account::stopReset)
             }
 
-            is DeviceTrust.Failed -> Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(14.dp)
-            ) {
+            is DeviceTrust.Failed -> Stacked(14.dp) {
                 ErrorNote(trust.message, Modifier.fillMaxWidth())
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     KodosiButton(
@@ -337,35 +311,17 @@ private fun TrustChoices(account: AccountStore, reset: () -> Unit) {
     val camera = remember(context) { canScanCodes(context) }
     var entering by remember { mutableStateOf(false) }
     var scanning by remember { mutableStateOf(false) }
-    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        if (camera) {
-            KodosiButton(
-                stringResource(R.string.scan_computer_code),
-                onClick = { scanning = true },
-                size = com.kodosi.mobile.ui.ButtonSize.LARGE,
-                maxLines = Int.MAX_VALUE,
-                modifier = Modifier.fillMaxWidth()
-            )
-        }
-        KodosiButton(
-            stringResource(R.string.approve_from_another_device),
-            onClick = account::requestDeviceApproval,
-            kind = if (camera) ButtonKind.SECONDARY else ButtonKind.PRIMARY,
-            size = com.kodosi.mobile.ui.ButtonSize.LARGE,
-            maxLines = Int.MAX_VALUE,
-            modifier = Modifier.fillMaxWidth()
+    Stacked(12.dp) {
+        if (camera) WideKey(R.string.scan_computer_code) { scanning = true }
+        WideKey(
+            R.string.approve_from_another_device,
+            if (camera) ButtonKind.SECONDARY else ButtonKind.PRIMARY,
+            account::requestDeviceApproval
         )
         if (entering) {
             RecoveryKeyField(account::useRecoveryKey)
         } else {
-            KodosiButton(
-                stringResource(R.string.use_recovery_key),
-                onClick = { entering = true },
-                kind = ButtonKind.SECONDARY,
-                size = com.kodosi.mobile.ui.ButtonSize.LARGE,
-                maxLines = Int.MAX_VALUE,
-                modifier = Modifier.fillMaxWidth()
-            )
+            WideKey(R.string.use_recovery_key, ButtonKind.SECONDARY) { entering = true }
         }
         KodosiButton(
             stringResource(R.string.no_other_device),

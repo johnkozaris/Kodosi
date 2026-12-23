@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -85,7 +84,9 @@ import com.kodosi.mobile.ui.Elevation
 import com.kodosi.mobile.ui.FileIcon
 import com.kodosi.mobile.ui.KodosiTheme
 import com.kodosi.mobile.ui.KodosiType
+import com.kodosi.mobile.ui.OneLine
 import com.kodosi.mobile.ui.Radius
+import com.kodosi.mobile.ui.SpacedRow
 import com.kodosi.mobile.ui.Unfolding
 import com.kodosi.mobile.ui.raised
 import com.kodosi.mobile.ui.reducedMotion
@@ -128,19 +129,14 @@ internal fun CanvasTab(
                 }
             )
         )
-        Row(
-            Modifier.defaultMinSize(minHeight = 48.dp).padding(start = 7.dp, end = 5.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
+        SpacedRow(6.dp, Modifier.defaultMinSize(minHeight = 48.dp).padding(start = 7.dp, end = 5.dp)) {
             icon()
-            Text(
+            OneLine(
                 title,
+                KodosiType.footnote.copy(fontWeight = FontWeight.Medium),
+                if (selected) colors.ink else colors.inkMuted,
                 Modifier.weight(1f, fill = false),
-                style = KodosiType.footnote.copy(fontWeight = FontWeight.Medium),
-                color = if (selected) colors.ink else colors.inkMuted,
-                maxLines = 1,
-                overflow = TextOverflow.MiddleEllipsis
+                cut = TextOverflow.MiddleEllipsis
             )
             close?.let { RemoveKey(closeLabel, enabled, it) }
         }
@@ -197,11 +193,7 @@ internal fun CanvasFilesBar(
         val index = files.indexOfFirst { it.key == selected }
         if (index >= 0) list.keepInView(index)
     }
-    Row(
-        Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 4.dp).selectableGroup(),
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
+    SpacedRow(4.dp, Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 4.dp).selectableGroup()) {
         val label = stringResource(if (shelf) R.string.tabs else R.string.cards)
         Box(
             Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
@@ -346,7 +338,7 @@ private fun CanvasCard(file: CanvasItem, content: ByteArray?, choose: () -> Unit
             )
             val size = android.text.format.Formatter.formatShortFileSize(context, file.bytes)
             val ending = file.name.substringAfterLast('.', "").uppercase()
-            Text(
+            OneLine(
                 if (file.missing) {
                     stringResource(R.string.file_unavailable)
                 } else if (ending.isEmpty()) {
@@ -354,10 +346,8 @@ private fun CanvasCard(file: CanvasItem, content: ByteArray?, choose: () -> Unit
                 } else {
                     "$ending \u00b7 $size"
                 },
-                style = KodosiType.caption,
-                color = colors.inkFaint,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                KodosiType.caption,
+                colors.inkFaint
             )
         }
     }
@@ -459,11 +449,10 @@ fun BoxScope.CanvasArrival(store: CanvasStore, session: RuntimeSession, open: (S
                 },
             contentAlignment = Alignment.Center
         ) {
-            Row(
+            SpacedRow(
+                8.dp,
                 Modifier.height(34.dp).raised(colors, CircleShape, colors.lifted, Elevation.FLOATING)
-                    .padding(start = 11.dp, end = 14.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
+                    .padding(start = 11.dp, end = 14.dp)
             ) {
                 if (item != null) {
                     FileIcon(item.name, item.kind, 20.dp, item.missing)
@@ -471,13 +460,12 @@ fun BoxScope.CanvasArrival(store: CanvasStore, session: RuntimeSession, open: (S
                     val symbol = if (key == "screen") AppSymbol.DISPLAY else AppSymbol.BROWSER
                     AppIcon(symbol, Modifier.size(14.dp), tint = colors.inkMuted)
                 }
-                Text(
+                OneLine(
                     title,
+                    KodosiType.footnote.copy(fontWeight = FontWeight.Medium),
+                    colors.ink,
                     Modifier.widthIn(max = 220.dp),
-                    style = KodosiType.footnote.copy(fontWeight = FontWeight.Medium),
-                    color = colors.ink,
-                    maxLines = 1,
-                    overflow = TextOverflow.MiddleEllipsis
+                    cut = TextOverflow.MiddleEllipsis
                 )
             }
         }

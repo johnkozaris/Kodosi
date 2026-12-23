@@ -3,10 +3,8 @@ package com.kodosi.mobile.ui
 import androidx.compose.animation.animateBounds
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -15,7 +13,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.movableContentOf
@@ -35,7 +32,6 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
@@ -61,11 +57,10 @@ fun SectionDock(items: List<DockItem>, selection: Int, select: (Int) -> Unit) {
             if (item.news && !selected) {
                 BreathingDot(colors.glowOrange, Modifier.align(Alignment.TopEnd).padding(top = 9.dp, end = 7.dp))
             }
-            Row(
+            SpacedRow(
+                6.dp,
                 Modifier.padding(horizontal = 14.dp).alpha(if (item.faint) 0.5f else 1f)
-                    .semantics { if (item.count > 0) stateDescription = item.count.toString() },
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically
+                    .semantics { if (item.count > 0) stateDescription = item.count.toString() }
             ) {
                 AppIcon(
                     item.symbol,
@@ -90,11 +85,7 @@ fun SegmentedPill(options: List<SegmentOption>, selection: Int, symbolic: Boolea
     PillTrack(options.map { it.title }, selection, select, faceHeight = 30.dp) { index, selected ->
         val option = options[index]
         val ink = if (selected) colors.ink else colors.inkMuted
-        Row(
-            Modifier.padding(horizontal = if (symbolic) 13.dp else 12.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
+        SpacedRow(6.dp, Modifier.padding(horizontal = if (symbolic) 13.dp else 12.dp)) {
             option.symbol?.let {
                 AppIcon(it, Modifier.size(if (symbolic) 13.dp else 11.dp), tint = ink, solid = selected)
             }
@@ -104,13 +95,11 @@ fun SegmentedPill(options: List<SegmentOption>, selection: Int, symbolic: Boolea
 }
 
 @Composable
-private fun PillWords(words: String, ink: Color) = Text(
+private fun PillWords(words: String, ink: Color) = OneLine(
     words,
-    Modifier.clearAndSetSemantics {},
-    style = KodosiType.footnote,
-    color = ink,
-    maxLines = 1,
-    overflow = TextOverflow.Ellipsis
+    KodosiType.footnote,
+    ink,
+    Modifier.clearAndSetSemantics {}
 )
 
 /** Keys side by side in a well, with a raised face under the chosen one. */
@@ -130,11 +119,7 @@ private fun PillTrack(
             Modifier.matchParentSize().padding(vertical = (48.dp - faceHeight - 6.dp) / 2).well(colors, CircleShape)
         )
         SlidingFace({ Box(it.raised(colors, CircleShape)) }) { face ->
-            Row(
-                Modifier.padding(horizontal = 3.dp).selectableGroup(),
-                horizontalArrangement = Arrangement.spacedBy(2.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
+            SpacedRow(2.dp, Modifier.padding(horizontal = 3.dp).selectableGroup()) {
                 titles.forEachIndexed { index, title ->
                     val selected = index == selection
                     Box(

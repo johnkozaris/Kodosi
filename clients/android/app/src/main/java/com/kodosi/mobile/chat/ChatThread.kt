@@ -87,6 +87,7 @@ import com.kodosi.mobile.ui.LatestKey
 import com.kodosi.mobile.ui.PersonAvatar
 import com.kodosi.mobile.ui.ProjectMark
 import com.kodosi.mobile.ui.SelectableWords
+import com.kodosi.mobile.ui.SpacedRow
 import com.kodosi.mobile.ui.StatusSign
 import com.kodosi.mobile.ui.compactIme
 import com.kodosi.mobile.ui.copyText
@@ -357,11 +358,7 @@ internal fun MessageKeys(text: String) {
     if (compactIme() && !reads) return
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    Row(
-        Modifier.height(FootHeight).offset(x = FootKeyInset),
-        horizontalArrangement = Arrangement.spacedBy(2.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
+    SpacedRow(2.dp, Modifier.height(FootHeight).offset(x = FootKeyInset)) {
         CopyKey(text, 30.dp)
         ActionIcon(
             if (reads) AppSymbol.STOP else AppSymbol.SPEAKER,
@@ -385,7 +382,7 @@ private fun Said(row: ChatRow.Person, terminals: MentionSessions, hold: () -> Un
         verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
         if (writer != null) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+            SpacedRow(5.dp) {
                 Text(stringResource(R.string.chat_sent_by), style = KodosiType.caption, color = colors.inkFaint)
                 PersonAvatar(writer.name, writer.id, 15.dp)
                 Text(
@@ -450,11 +447,7 @@ private fun Relayed(row: ChatRow.Person, relay: ChatRelay, terminals: MentionSes
                 ) { AgentMark(kind, 13.dp) }
             } else if (relay.count <= 1) {
                 RelayNote(stringResource(R.string.chat_sent_by))
-                Row(
-                    Modifier.heightIn(min = 24.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp)
-                ) {
+                SpacedRow(5.dp, Modifier.heightIn(min = 24.dp)) {
                     PersonAvatar(relay.person, relay.person, 15.dp)
                     Text(
                         relay.person,
@@ -522,14 +515,13 @@ private fun RelayNote(text: String) {
 private fun RelayChip(label: String, faint: Boolean = false, open: (() -> Unit)? = null, mark: @Composable () -> Unit) {
     val colors = KodosiTheme.colors
     val shape = RoundedCornerShape(50)
-    Row(
+    SpacedRow(
+        5.dp,
         Modifier.heightIn(min = 24.dp)
             .raised(colors, shape, fill = colors.raised)
             .clip(shape)
             .then(if (open != null) Modifier.clickable(role = Role.Button, onClick = open) else Modifier)
-            .padding(horizontal = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(5.dp)
+            .padding(horizontal = 8.dp)
     ) {
         mark()
         Text(

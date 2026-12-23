@@ -244,7 +244,7 @@ internal val LocalProseFolder = staticCompositionLocalOf<String?> { null }
 internal val LocalProseShown = staticCompositionLocalOf<List<String>> { emptyList() }
 
 @Composable
-internal fun ChatProse(text: String, live: Boolean, modifier: Modifier = Modifier, writing: ChatWriting? = null) {
+internal fun ChatProse(text: String, live: Boolean, writing: ChatWriting? = null) {
     val folder = LocalProseFolder.current
     val shown = LocalProseShown.current
     val paper = KodosiTheme.colors.paper
@@ -262,7 +262,7 @@ internal fun ChatProse(text: String, live: Boolean, modifier: Modifier = Modifie
     } else {
         rememberBlocks(if (live && paper) stepped(text) else text, folder, shown)
     }
-    Column(modifier) {
+    Column {
         blocks.forEachIndexed { index, block ->
             ProseRow(block, blocks.getOrNull(index - 1), live && index == blocks.lastIndex)
         }

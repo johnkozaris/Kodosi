@@ -28,7 +28,6 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kodosi.mobile.AppModel
@@ -54,9 +53,11 @@ import com.kodosi.mobile.ui.ListGroup
 import com.kodosi.mobile.ui.ListLine
 import com.kodosi.mobile.ui.MarkActivity
 import com.kodosi.mobile.ui.OfflineNote
+import com.kodosi.mobile.ui.OneLine
 import com.kodosi.mobile.ui.PersonAvatar
 import com.kodosi.mobile.ui.ProgressCaption
 import com.kodosi.mobile.ui.ProjectMark
+import com.kodosi.mobile.ui.SpacedRow
 import com.kodosi.mobile.ui.TileTint
 import com.kodosi.mobile.ui.Unfolding
 import com.kodosi.mobile.ui.Work
@@ -81,18 +82,13 @@ fun SharingSheet(model: AppModel, session: RuntimeSession, dismiss: () -> Unit, 
                     activity = if (session.isWorking) MarkActivity.WORKING else MarkActivity.AWAKE
                 )
                 Column(Modifier.weight(1f).padding(start = 11.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(
+                    OneLine(
                         if (session.isOwner) stringResource(R.string.share_session, session.name) else session.name,
-                        style = KodosiType.headline,
-                        color = colors.ink,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.semantics { heading() }
+                        KodosiType.headline,
+                        colors.ink,
+                        Modifier.semantics { heading() }
                     )
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
+                    SpacedRow(4.dp) {
                         AppIcon(AppSymbol.LOCK, Modifier.size(10.dp), tint = colors.inkMuted, solid = true)
                         Text(
                             stringResource(R.string.encrypted_end_to_end),

@@ -12,7 +12,6 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -172,7 +171,6 @@ internal fun RecoveryKeySettings(asks: DeviceAsks) {
 internal fun DeviceQuestions(model: AppModel, account: AccountState, asks: DeviceAsks) {
     val context = LocalContext.current
     val colors = KodosiTheme.colors
-    val scope = rememberCoroutineScope()
     val camera = remember(context) { canScanCodes(context) }
     if (asks.approving) {
         TextEntryDialog(

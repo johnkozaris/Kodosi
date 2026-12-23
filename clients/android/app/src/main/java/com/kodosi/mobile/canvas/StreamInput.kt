@@ -497,8 +497,7 @@ internal abstract class StreamInput(context: Context, private val feed: VideoFee
                 event.x,
                 event.y,
                 dx = -event.getAxisValue(MotionEvent.AXIS_HSCROLL) * 40,
-                dy =
-                    -event.getAxisValue(MotionEvent.AXIS_VSCROLL) * 40,
+                dy = -event.getAxisValue(MotionEvent.AXIS_VSCROLL) * 40,
                 modifiers = modifiers(event.metaState)
             )
             return true

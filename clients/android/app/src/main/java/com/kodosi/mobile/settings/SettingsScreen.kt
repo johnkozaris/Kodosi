@@ -5,7 +5,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -57,6 +56,7 @@ import com.kodosi.mobile.ui.LocalLinkOpener
 import com.kodosi.mobile.ui.PageHeader
 import com.kodosi.mobile.ui.PersonAvatar
 import com.kodosi.mobile.ui.RowArrow
+import com.kodosi.mobile.ui.SpacedRow
 import com.kodosi.mobile.ui.SwitchRow
 import com.kodosi.mobile.ui.TileTint
 import com.kodosi.mobile.ui.raised
@@ -120,17 +120,11 @@ internal fun SettingsScreen(
                     verticalArrangement = Arrangement.spacedBy(14.dp),
                     itemVerticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(14.dp)
-                    ) {
+                    SpacedRow(14.dp) {
                         PersonAvatar(name, own = true, size = 52.dp)
                         Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                             Text(name, style = KodosiType.title, color = colors.ink, maxLines = 2)
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(5.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
+                            SpacedRow(5.dp) {
                                 AppIcon(AppSymbol.LOCK, Modifier.size(11.dp), solid = true)
                                 Text(
                                     stringResource(R.string.encrypted_end_to_end),

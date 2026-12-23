@@ -11,11 +11,9 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -41,7 +39,6 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
@@ -55,8 +52,10 @@ import com.kodosi.mobile.ui.KodosiSpinner
 import com.kodosi.mobile.ui.KodosiTheme
 import com.kodosi.mobile.ui.KodosiType
 import com.kodosi.mobile.ui.LocalPowerSaving
+import com.kodosi.mobile.ui.OneLine
 import com.kodosi.mobile.ui.Popping
 import com.kodosi.mobile.ui.Radius
+import com.kodosi.mobile.ui.SpacedRow
 import com.kodosi.mobile.ui.StatusSign
 import com.kodosi.mobile.ui.copyText
 import com.kodosi.mobile.ui.fade
@@ -126,42 +125,32 @@ internal fun Capsule(text: String, modifier: Modifier = Modifier) {
 
 @Composable
 internal fun WorkingLabel(words: String, modifier: Modifier = Modifier) {
-    Row(
-        modifier,
-        horizontalArrangement = Arrangement.spacedBy(7.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
+    SpacedRow(7.dp, modifier) {
         KodosiSpinner(Modifier.size(14.dp))
         RollingText(words, KodosiType.footnote.copy(fontWeight = FontWeight.SemiBold), KodosiTheme.colors.accentStrong)
     }
 }
 
 @Composable
-internal fun RollingText(
-    text: String,
-    style: TextStyle,
-    color: Color,
-    modifier: Modifier = Modifier,
-    maxLines: Int = 1
-) {
+internal fun RollingText(text: String, style: TextStyle, color: Color) {
     val sliding = snappy<IntOffset>()
     val fading = fade<Float>()
     val sizing = snappy<IntSize>()
     AnimatedContent(
         text,
-        modifier.clipToBounds(),
+        Modifier.clipToBounds(),
         transitionSpec = {
             (slideInVertically(sliding) { it } + fadeIn(fading)) togetherWith
                 (slideOutVertically(sliding) { -it } + fadeOut(fading)) using
                 SizeTransform(clip = true) { _, _ -> sizing }
         },
         label = "rolling text"
-    ) { shown -> Text(shown, style = style, color = color, maxLines = maxLines, overflow = TextOverflow.Ellipsis) }
+    ) { shown -> OneLine(shown, style, color) }
 }
 
 @Composable
-internal fun PoppingSign(form: StatusForm?, size: Dp, modifier: Modifier = Modifier) =
-    Popping(form, modifier) { shown -> if (shown != null) StatusSign(shown, size) }
+internal fun PoppingSign(form: StatusForm?, size: Dp) =
+    Popping(form) { shown -> if (shown != null) StatusSign(shown, size) }
 
 @Composable
 internal fun TypingCursor(modifier: Modifier = Modifier) {
@@ -183,7 +172,7 @@ internal fun TypingCursor(modifier: Modifier = Modifier) {
 }
 
 @Composable
-internal fun WavingHand(cue: Any, size: Dp, modifier: Modifier = Modifier) {
+internal fun WavingHand(cue: Any, size: Dp) {
     val reduced = reducedMotion()
     val turn = remember { Animatable(0f) }
     LaunchedEffect(cue, reduced) {
@@ -203,7 +192,7 @@ internal fun WavingHand(cue: Any, size: Dp, modifier: Modifier = Modifier) {
     StatusSign(
         StatusForm.HAND,
         size,
-        modifier.graphicsLayer {
+        Modifier.graphicsLayer {
             rotationZ = turn.value
             transformOrigin = TransformOrigin(0.5f, 0.9f)
         }

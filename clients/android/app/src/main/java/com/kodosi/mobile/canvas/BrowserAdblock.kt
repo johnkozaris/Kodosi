@@ -6,7 +6,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -33,7 +32,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kodosi.mobile.R
@@ -43,7 +41,9 @@ import com.kodosi.mobile.ui.KodosiMenu
 import com.kodosi.mobile.ui.KodosiSwitch
 import com.kodosi.mobile.ui.KodosiTheme
 import com.kodosi.mobile.ui.KodosiType
+import com.kodosi.mobile.ui.OneLine
 import com.kodosi.mobile.ui.Radius
+import com.kodosi.mobile.ui.SpacedRow
 import com.kodosi.mobile.ui.raised
 import com.kodosi.mobile.ui.rememberTouch
 import com.kodosi.mobile.ui.sinking
@@ -135,10 +135,7 @@ internal fun BrowserAdblockKey(
                 Modifier.width(264.dp).padding(horizontal = 14.dp, vertical = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
+                SpacedRow(10.dp) {
                     Box(
                         Modifier.size(32.dp).clip(RoundedCornerShape(Radius.sm)).background(tileFill),
                         contentAlignment = Alignment.Center
@@ -151,13 +148,7 @@ internal fun BrowserAdblockKey(
                         )
                     }
                     Column(Modifier.weight(1f)) {
-                        Text(
-                            title,
-                            style = KodosiType.footnote.copy(fontWeight = FontWeight.SemiBold),
-                            color = colors.ink,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                        OneLine(title, KodosiType.footnote.copy(fontWeight = FontWeight.SemiBold), colors.ink)
                         Text(
                             status,
                             style = KodosiType.caption,
@@ -166,20 +157,17 @@ internal fun BrowserAdblockKey(
                         )
                     }
                 }
-                Row(
+                SpacedRow(
+                    8.dp,
                     Modifier.fillMaxWidth()
                         .raised(colors, RoundedCornerShape(Radius.md), fill = colors.raised)
-                        .padding(horizontal = 12.dp, vertical = 10.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                        .padding(horizontal = 12.dp, vertical = 10.dp)
                 ) {
-                    Text(
+                    OneLine(
                         toggleLabel,
-                        Modifier.weight(1f),
-                        style = KodosiType.footnote.copy(fontWeight = FontWeight.Medium),
-                        color = colors.ink,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        KodosiType.footnote.copy(fontWeight = FontWeight.Medium),
+                        colors.ink,
+                        Modifier.weight(1f)
                     )
                     KodosiSwitch(
                         checked = if (siteMode) !adblockPaused else adblockEnabled,
@@ -189,11 +177,7 @@ internal fun BrowserAdblockKey(
                 }
                 if (host != null) {
                     Box(Modifier.fillMaxWidth().height(0.5.dp).background(colors.hairline.copy(alpha = 0.6f)))
-                    Row(
-                        Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
+                    SpacedRow(8.dp, Modifier.fillMaxWidth()) {
                         if (adblockEnabled) {
                             Text(
                                 stringResource(R.string.adblock_turn_off),

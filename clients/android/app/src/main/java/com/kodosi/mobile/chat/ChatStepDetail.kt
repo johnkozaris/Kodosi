@@ -29,6 +29,7 @@ import com.kodosi.mobile.ui.AppIcon
 import com.kodosi.mobile.ui.AppSymbol
 import com.kodosi.mobile.ui.KodosiTheme
 import com.kodosi.mobile.ui.KodosiType
+import com.kodosi.mobile.ui.OneLine
 
 internal fun shows(tool: ChatTool): Boolean = tool.detailPictures.isNotEmpty() || when (val detail = tool.detail) {
     is ChatToolDetail.Command -> detail.output.isNotEmpty() || detail.background || detail.command != tool.target
@@ -70,13 +71,12 @@ internal fun StepDetail(id: String, tool: ChatTool, modifier: Modifier = Modifie
                         Modifier.semantics(mergeDescendants = true) { contentDescription = file.path },
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        Text(
+                        OneLine(
                             lastName(file.path),
-                            style = ChatType.monoCaption,
-                            color = colors.inkMuted,
-                            maxLines = 1,
-                            overflow = TextOverflow.MiddleEllipsis,
-                            modifier = Modifier.weight(1f, fill = false)
+                            ChatType.monoCaption,
+                            colors.inkMuted,
+                            Modifier.weight(1f, fill = false),
+                            cut = TextOverflow.MiddleEllipsis
                         )
                         LineCounts(file.added, file.removed)
                     }

@@ -60,6 +60,7 @@ import com.kodosi.mobile.ui.KodosiType
 import com.kodosi.mobile.ui.ProjectMark
 import com.kodosi.mobile.ui.Radius
 import com.kodosi.mobile.ui.SelectableWords
+import com.kodosi.mobile.ui.SpacedRow
 import com.kodosi.mobile.ui.Unfolding
 import com.kodosi.mobile.ui.raised
 
@@ -290,7 +291,7 @@ private fun WellLine(
     style: TextStyle,
     overflow: TextOverflow = TextOverflow.Clip
 ) {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+    SpacedRow(6.dp) {
         AppIcon(symbol, Modifier.size(11.dp), tint = tint)
         Text(
             words,
@@ -443,10 +444,7 @@ internal fun DosiNoticeView(notice: DosiBody.Notice) {
                     .padding(horizontal = 12.dp, vertical = 11.dp),
                 verticalArrangement = Arrangement.spacedBy(7.dp)
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
+                SpacedRow(8.dp) {
                     AppIcon(
                         if (tone == DosiBody.Tone.SIGNIN) AppSymbol.KEY else AppSymbol.WARNING,
                         Modifier.size(14.dp),

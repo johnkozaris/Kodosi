@@ -9,6 +9,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.graphics.ImageBitmap
 import com.kodosi.mobile.canvas.DocumentLink
 import com.kodosi.mobile.runtime.NotSent
+import com.kodosi.mobile.runtime.RuntimeEventFaults
 import com.kodosi.mobile.runtime.RuntimeFailure
 import com.kodosi.mobile.runtime.RuntimeJson
 import com.kodosi.mobile.runtime.UuidV7
@@ -36,8 +37,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 class SessionChat internal constructor(
     private val store: ChatStore,
     val session: String,
-    private val parent: CoroutineScope,
-    private val unreadable: (String) -> Unit
+    private val parent: CoroutineScope
 ) {
     internal val view: StateFlow<ChatView>
         field = MutableStateFlow(ChatView())
@@ -150,7 +150,7 @@ class SessionChat internal constructor(
 
     private fun connect() {
         view.update { it.copy(failure = null, canReopen = false) }
-        val next = store.link(session, KEY)
+        val next = store.links.link(session, KEY)
         link = next
         next.onFrame = { if (link === next) receive(it) }
         next.onNews = news@{ news ->
@@ -366,7 +366,7 @@ class SessionChat internal constructor(
             }
             read
         } catch (failure: IllegalArgumentException) {
-            unreadable(failure.message.orEmpty())
+            RuntimeEventFaults.unreadableChatFrame(failure.message.orEmpty())
             if (!awaitsSnapshot) renew()
             return
         }
