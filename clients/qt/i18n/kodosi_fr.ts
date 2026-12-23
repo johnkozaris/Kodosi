@@ -1359,7 +1359,7 @@
     <name>ChatUsageKey</name>
     <message>
         <source>AI credits: %1</source>
-        <translation>Crédits IA : %1</translation>
+        <translation>Crédits IA&#xa0;: %1</translation>
     </message>
     <message>
         <source>Usage</source>
@@ -1367,7 +1367,7 @@
     </message>
     <message>
         <source>Context: %1% used</source>
-        <translation>Contexte : %1 % utilisé</translation>
+        <translation>Contexte&#xa0;: %1 % utilisé</translation>
     </message>
     <message>
         <source>%1%</source>
@@ -1387,7 +1387,7 @@
     </message>
     <message>
         <source>Limit for this conversation: %1</source>
-        <translation>Limite de cette conversation : %1</translation>
+        <translation>Limite de cette conversation&#xa0;: %1</translation>
     </message>
     <message>
         <source>This conversation</source>
@@ -1691,7 +1691,7 @@
     </message>
     <message>
         <source>On that device, open Settings and choose Add a device.</source>
-        <translation>Sur cet appareil, ouvrez les Réglages et choisissez « Ajouter un appareil ».</translation>
+        <translation>Sur cet appareil, ouvrez les Réglages et choisissez «&#xa0;Ajouter un appareil&#xa0;».</translation>
     </message>
     <message>
         <source>This computer can start fresh after %1. Until then, your other devices can stop it. If you still have one of them, approve this computer with it instead, and keep your friends and projects.</source>
@@ -1743,11 +1743,11 @@
     </message>
     <message>
         <source>Start fresh on this computer?</source>
-        <translation>Repartir de zéro sur cet ordinateur ?</translation>
+        <translation>Repartir de zéro sur cet ordinateur&#xa0;?</translation>
     </message>
     <message>
         <source>Your other devices lose access until you approve them again from this computer. Friends must trust you again, and you make your projects again. When your account has devices, this computer waits a day. If you have another device or a recovery key, cancel and use it: you keep your friends and projects.</source>
-        <translation>Vos autres appareils perdent l&apos;accès jusqu&apos;à ce que vous les approuviez à nouveau depuis cet ordinateur. Vos amis doivent vous refaire confiance, et vous recréez vos projets. Si votre compte a des appareils, cet ordinateur attend un jour. Si vous avez un autre appareil ou une clé de récupération, annulez et utilisez-le : vous gardez vos amis et vos projets.</translation>
+        <translation>Vos autres appareils perdent l&apos;accès jusqu&apos;à ce que vous les approuviez à nouveau depuis cet ordinateur. Vos amis doivent vous refaire confiance, et vous recréez vos projets. Si votre compte a des appareils, cet ordinateur attend un jour. Si vous avez un autre appareil ou une clé de récupération, annulez et utilisez-le&#xa0;: vous gardez vos amis et vos projets.</translation>
     </message>
 </context>
 <context>
@@ -3540,11 +3540,11 @@
     </message>
     <message>
         <source>Delete %1?</source>
-        <translation>Supprimer %1 ?</translation>
+        <translation>Supprimer %1&#xa0;?</translation>
     </message>
     <message>
         <source>Leave %1?</source>
-        <translation>Quitter %1 ?</translation>
+        <translation>Quitter %1&#xa0;?</translation>
     </message>
     <message>
         <source>Kodosi deletes the chat and tasks for everyone. The sessions keep running.</source>
