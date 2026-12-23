@@ -9,8 +9,8 @@ Item {
 
     property var tool: ({})
     readonly property string kind: tool.targetKind || ""
-    readonly property var session: kind === "terminal" && tool.sessionId ? Models.Sessions.presentationForSession(tool.sessionId) : null
-    readonly property var stack: kind === "terminals" ? Models.Sessions.listedSessions.slice(0, 3)
+    readonly property var session: kind === "terminal" ? Identity.session(tool.sessionId || "") : null
+    readonly property var stack: kind === "terminals" ? Identity.sessions(Models.Sessions.ids.slice(0, 3))
         : kind === "projects" ? Models.Projects.projects.slice(0, 3) : []
     readonly property string glyph: kind === "terminal" ? "terminal" : kind === "url" ? "web" : kind === "file" ? "doc"
         : kind === "query" ? "search" : kind === "command" ? "prompt" : tool.icon || "tools"
@@ -21,7 +21,7 @@ Item {
 
     Loader {
         anchors.fill: parent
-        sourceComponent: root.session && root.session.id ? terminal
+        sourceComponent: root.session ? terminal
             : root.kind === "project" ? project
             : root.stack.length > 0 ? pile
             : root.kind === "agent" ? agent : symbol

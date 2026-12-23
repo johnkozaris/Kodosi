@@ -16,7 +16,7 @@ QtObject {
                 list.push({ id: member.userId, name: name, detail: "@" + member.handle, kind: "person", program: "", handle: member.handle || "" })
         }
         for (const id of sessionIds) {
-            const session = Models.Sessions.presentationForSession(id)
+            const session = Models.Sessions.of(id).fields
             if (session.name)
                 list.push({ id: id, name: session.name, detail: session.hostLabel || "", kind: "terminal", program: session.program || "" })
         }

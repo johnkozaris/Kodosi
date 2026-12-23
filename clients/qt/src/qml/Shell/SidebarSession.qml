@@ -9,7 +9,7 @@ import Kodosi.Models 1.0 as Models
 KKey {
     id: root
 
-    required property var session
+    required property string sessionId
     required property bool selected
     required property bool sharedBy
     required property bool renaming
@@ -17,7 +17,7 @@ KKey {
     /// The list arranges itself. The signs appear without their motion then.
     required property bool instant
     required property Flickable view
-    readonly property string sessionId: session.id || ""
+    readonly property var session: Models.Sessions.of(sessionId).fields
     readonly property bool staged: Models.DesktopState.stagedSessionIds.indexOf(sessionId) >= 0
     readonly property var viewers: Identity.viewers(session)
     readonly property bool connected: session.connectionState === "local" || session.connectionState === "connected"

@@ -24,21 +24,8 @@ Flickable {
     readonly property bool projectsFolded: projectsFoldable && Models.DesktopState.projectsCollapsed
     readonly property bool projectsUnread: projectsFolded && (invitations.length > 0 || Models.Projects.unreadProjects.length > 0)
     readonly property var projectsWaitingSession: projectsFolded && !projectsUnread
-        ? Models.Sessions.sessions.find(session => !!session.projectId && session.status !== "closing" && session.needsYou === true) || null
+        ? Identity.sessions([].concat(...Object.values(Models.Sessions.ofProject))).find(session => session.needsYou === true) || null
         : null
-    readonly property var projectWork: {
-        if (projectsFolded)
-            return ({})
-        const work = {}
-        for (const session of Models.Sessions.sessions) {
-            if (!session.projectId)
-                continue
-            const project = work[session.projectId] || (work[session.projectId] = { asks: false, working: false })
-            project.asks = project.asks || session.needsYou === true
-            project.working = project.working || session.working === true
-        }
-        return work
-    }
     property string renamingId: ""
     property Item pillTarget: null
     property var collapsedFolders: ({})
@@ -51,11 +38,10 @@ Flickable {
     signal machinesRequested(string computer)
 
     function landed(sessions: var, landing: var): var {
-        const lifted = sessions.find(session => session.id === landing.sessionId)
-        if (!lifted)
+        if (!sessions.includes(landing.sessionId))
             return sessions
-        const arranged = sessions.filter(session => session !== lifted)
-        arranged.splice(Math.min(landing.place, arranged.length), 0, lifted)
+        const arranged = sessions.filter(id => id !== landing.sessionId)
+        arranged.splice(Math.min(landing.place, arranged.length), 0, landing.sessionId)
         return arranged
     }
     function computerSessions(computer: string): var {
@@ -164,7 +150,6 @@ Flickable {
                 width: parent ? parent.width : 0
                 entry: root.projects[index] || ({})
                 selected: root.selection === "project:" + entry.id
-                work: root.projectWork[entry.id] || ({ asks: false, working: false })
                 approvalSign: root.approvalSign
                 view: root
 
@@ -291,7 +276,7 @@ Flickable {
                                 onClicked: branchPopover.openAt(branchButton, folder.place.directory)
                             }
                             KIconButton {
-                                readonly property string agent: folder.place.likeAgent || ""
+                                readonly property string agent: Models.Sessions.of(folder.place.like || "").fields.program || ""
 
                                 Layout.rightMargin: 2
                                 size: 20
@@ -309,7 +294,7 @@ Flickable {
                                 destructive: true
                                 visible: folder.computer.away === true && folderHover.hovered
                                 Accessible.name: qsTr("Close sessions")
-                                onClicked: closeDialog.askOffline((folder.group.sessions || []).map(session => session.id), folder.computer.name || "")
+                                onClicked: closeDialog.askOffline(folder.group.sessions || [], folder.computer.name || "")
                             }
                         }
                         HoverHandler { id: folderHover }
@@ -348,7 +333,7 @@ Flickable {
                             if (folder.unreads)
                                 return ""
                             const sessionId = drag.getDataAsString("application/x-kodosi-sidebar-session")
-                            return rows.sessions.length > 1 && rows.sessions.some(session => session.id === sessionId) ? sessionId : ""
+                            return rows.sessions.length > 1 && rows.sessions.includes(sessionId) ? sessionId : ""
                         }
                         function settle(): void {
                             rows.settling = true
@@ -376,19 +361,17 @@ Flickable {
                         onExited: rows.settle()
                         onDropped: drop => {
                             const sessionId = rows.dragged(drop)
-                            const ids = sessionId.length > 0
-                                ? root.landed(rows.sessions, { sessionId, place: rows.place(drop.y) }).map(session => session.id)
-                                : []
+                            const ids = sessionId.length > 0 ? root.landed(rows.sessions, { sessionId, place: rows.place(drop.y) }) : []
                             if (ids.length > 0)
                                 drop.accept(Qt.MoveAction)
-                            if (ids.length > 0 && ids.join() !== rows.sessions.map(session => session.id).join()) {
+                            if (ids.length > 0 && ids.join() !== rows.sessions.join()) {
                                 const focused = Array.from({ length: rowRepeater.count }, (_, at) => rowRepeater.itemAt(at)).find(row => row && row.activeFocus)?.sessionId
                                 if (folder.pinned)
                                     Models.DesktopState.arrangePins(ids)
                                 else
                                     Models.Sessions.arrange(folder.place.id, ids)
                                 if (focused)
-                                    Qt.callLater(() => rowRepeater.itemAt(rows.shown.findIndex(session => session.id === focused))?.forceActiveFocus())
+                                    Qt.callLater(() => rowRepeater.itemAt(rows.shown.indexOf(focused))?.forceActiveFocus())
                             }
                             rows.settle()
                         }
@@ -411,9 +394,9 @@ Flickable {
                                     readonly property bool holdsPill: selected && !lifted
 
                                     width: parent ? parent.width : 0
-                                    session: rows.shown[index] || ({})
+                                    sessionId: rows.shown[index] ?? ""
                                     selected: root.selection === "terminal:" + sessionId
-                                    sharedBy: (folder.unreads || folder.pinned) && session.isOwner === false && !!session.ownerName
+                                    sharedBy: (folder?.unreads || folder?.pinned) === true && session.isOwner === false && !!session.ownerName
                                     renaming: root.renamingId === sessionId && sessionId.length > 0
                                     lifted: rows.moving !== null && rows.moving.sessionId === sessionId
                                     instant: rows.shuffling
@@ -529,7 +512,7 @@ Flickable {
         id: terminalMenu
 
         property string sessionId: ""
-        readonly property var session: Models.Sessions.presentationForSession(sessionId)
+        readonly property var session: Models.Sessions.of(sessionId).fields
 
         KMenuItem { text: qsTr("Open"); iconName: "terminal"; onTriggered: Models.SessionActions.activate(terminalMenu.sessionId) }
         KMenuItem {

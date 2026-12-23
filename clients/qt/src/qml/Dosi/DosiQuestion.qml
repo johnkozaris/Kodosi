@@ -9,7 +9,7 @@ Item {
 
     property var row: ({})
     property var picked: []
-    readonly property var session: row.sessionId ? Models.Sessions.presentationForSession(row.sessionId) : null
+    readonly property var session: Identity.session(row.sessionId || "")
     readonly property string words: own.text.trim()
     readonly property var choices: (row.options || []).filter(option => picked.indexOf(option) >= 0)
         .concat(words.length > 0 ? [words] : [])

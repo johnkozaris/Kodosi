@@ -36,6 +36,16 @@ QtObject {
         return member ? (member.displayName || member.handle) : qsTr("Someone")
     }
 
+    /// Null for a session that is in no list.
+    function session(id: string): var {
+        const fields = Models.Sessions.of(id).fields
+        return fields.id ? fields : null
+    }
+
+    function sessions(ids: var): var {
+        return ids.map(id => session(id)).filter(Boolean)
+    }
+
     /// The people who are in a session now, without oneself.
     function viewers(session: var): var {
         return (session.connectedUsers || []).filter(user => user !== Models.Account.userId)

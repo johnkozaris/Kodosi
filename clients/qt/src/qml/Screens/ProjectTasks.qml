@@ -86,7 +86,7 @@ Item {
         readonly property string note: root.presentation["note." + modelData.id] ?? modelData.note ?? ""
         readonly property bool edited: note.trim().length > 0 && note.trim() !== (modelData.note || "").trim()
         readonly property bool mine: !!modelData.assignedTo && modelData.assignedTo === Models.Account.userId
-        readonly property var terminal: modelData.terminalId ? Models.Sessions.sessions.find(session => session.id === modelData.terminalId) || null : null
+        readonly property var terminal: Identity.session(modelData.terminalId || "")
         readonly property var version: modelData.version
         property bool ready: false
 

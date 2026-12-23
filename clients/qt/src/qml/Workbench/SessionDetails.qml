@@ -7,8 +7,8 @@ import Kodosi.Models 1.0 as Models
 KSheet {
     id: root
 
-    property var session: ({})
     property string sessionId: ""
+    readonly property var session: Models.Sessions.of(sessionId).fields
     readonly property bool shareable: session.isOwner === true
     readonly property string sharing: session.projectName ? qsTr("Shared with project %1").arg(session.projectName)
         : (session.sharedWith || []).length === 1 ? qsTr("Shared with %1").arg(Identity.personName(session.sharedWith[0]))
@@ -20,24 +20,13 @@ KSheet {
 
     function openSession(id: string): void {
         sessionId = id;
-        refresh();
         open();
-    }
-    function refresh(): void {
-        session = Models.Sessions.presentationForSession(sessionId);
     }
 
     padding: 20
 
-    Connections {
-        function onChanged() {
-            root.refresh();
-            if (!root.session.id)
-                root.close();
-        }
+    onSessionChanged: if (!session.id) close()
 
-        target: Models.Sessions
-    }
     contentItem: ColumnLayout {
         spacing: 16
 

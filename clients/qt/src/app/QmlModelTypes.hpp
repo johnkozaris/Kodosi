@@ -93,6 +93,13 @@ struct DosiFileForeign {
     QML_UNCREATABLE("Kodosi provides it.")
 };
 
+struct SessionFactsForeign {
+    Q_GADGET
+    QML_FOREIGN(kodosi::SessionFacts)
+    QML_NAMED_ELEMENT(SessionFacts)
+    QML_UNCREATABLE("The sessions of the list have their own.")
+};
+
 struct SessionChatForeign {
     Q_GADGET
     QML_FOREIGN(kodosi::SessionChat)

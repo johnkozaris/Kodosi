@@ -13,10 +13,12 @@ EditorWebView {
     signal newSessionRequested
     readonly property var targets: {
         const list = [];
+        if (!root.up)
+            return list;
         if (Models.Dosi.status.takesMessages)
             list.push({ id: "dosi", name: "Dosi", subtitle: Models.Dosi.status.line, kind: "dosi",
                 state: Models.Dosi.status.state === "working" ? "working" : "idle" });
-        for (const session of Models.Sessions.listedSessions) {
+        for (const session of Identity.sessions(Models.Sessions.ids)) {
             const id = root.target(session);
             if (id.length === 0)
                 continue;
@@ -135,7 +137,7 @@ EditorWebView {
                 bridge.sendAnswered(request, there);
                 return;
             }
-            const session = Models.Sessions.listedSessions.find(entry => root.target(entry) === target);
+            const session = Identity.sessions(Models.Sessions.ids).find(entry => root.target(entry) === target);
             if (!session) {
                 bridge.sendAnswered(request, false);
                 return;

@@ -35,7 +35,7 @@ QJsonArray inOrder(QJsonArray list, const QStringList& ids)
 }
 
 /// The list with these folders of a computer, or these sessions of a folder, in this order.
-QJsonArray arranged(QJsonArray computers, const QStringList& ids)
+QJsonArray rearranged(QJsonArray computers, const QStringList& ids)
 {
     for (auto entry : computers) {
         auto computer = entry.toObject();
@@ -60,15 +60,31 @@ QString withSlashes(QString path)
     return path;
 }
 
-QVariantList fieldsOfAll(const QList<Session>& sessions, auto shown)
+/// Both stand in the same places of the lists, under the same name.
+bool standsAlike(const Session& a, const Session& b)
 {
-    QVariantList fields;
-    for (const auto& session : sessions) {
-        if (shown(session))
-            fields.append(session.fields);
-    }
-    return fields;
+    return a.id == b.id && a.name == b.name && a.projectId == b.projectId && a.ownerUserId == b.ownerUserId && a.isOwner == b.isOwner
+        && a.hidden == b.hidden && a.closing() == b.closing();
 }
+
+/// The ids of the sessions under what `key` says of them. Those without one are left out.
+QVariantMap grouped(const QList<Session>& sessions, auto key)
+{
+    QHash<QString, QStringList> groups;
+    for (const auto& session : sessions) {
+        if (const auto group = key(session); !group.isEmpty())
+            groups[group].append(session.id);
+    }
+    QVariantMap ids;
+    for (const auto& [group, members] : groups.asKeyValueRange())
+        ids.insert(group, members);
+    return ids;
+}
+}
+
+bool SessionFacts::take(const QVariantMap& fields)
+{
+    return std::exchange(m_fields, fields) != fields;
 }
 
 bool Session::local() const
@@ -116,6 +132,7 @@ SessionCatalogModel::SessionCatalogModel(CommandSink& commands, QObject* parent)
         m_dosiCanvases.clear();
         for (const auto& entry : event["canvases"_L1].toArray())
             m_dosiCanvases.append(read(entry.toObject()));
+        tellViews();
         emit dosiCanvasesChanged();
     });
 }
@@ -131,13 +148,8 @@ QVariantList SessionCatalogModel::computers() const
         QVariantList folders;
         for (const auto& entry : listed["folders"_L1].toArray()) {
             auto folder = entry.toObject().toVariantMap();
-            QVariantList sessions;
-            for (const auto& id : folder.value(u"sessionIds"_s).toStringList())
-                sessions.append(presentationForSession(id));
-            const auto* like = session(folder.value(u"like"_s).toString());
-            const auto directory = folder.value(u"directory"_s).toString();
-            folder.insert({ { u"sessions"_s, sessions }, { u"likeAgent"_s, like ? like->program : QString {} },
-                { u"directory"_s, device.isEmpty() ? withSlashes(directory) : directory } });
+            if (device.isEmpty())
+                folder.insert(u"directory"_s, withSlashes(folder.value(u"directory"_s).toString()));
             folders.append(folder);
         }
         if (device.isEmpty())
@@ -161,19 +173,51 @@ QVariantMap SessionCatalogModel::folder(const QString& id) const
     return {};
 }
 
-QVariantList SessionCatalogModel::sessions() const
+QStringList SessionCatalogModel::ids() const
 {
-    return fieldsOfAll(m_sessions, [](const Session&) { return true; });
+    QStringList ids;
+    for (const auto& computer : m_computers) {
+        for (const auto& folder : computer["folders"_L1].toArray()) {
+            for (const auto& id : folder["sessionIds"_L1].toArray())
+                ids.append(id.toString());
+        }
+    }
+    return ids;
 }
 
-QVariantList SessionCatalogModel::listedSessions() const
+QVariantMap SessionCatalogModel::ofProject() const
 {
-    return fieldsOfAll(m_sessions, [](const Session& session) { return !session.hidden && !session.closing(); });
+    return grouped(m_sessions, [](const Session& session) { return session.closing() ? QString {} : session.projectId; });
+}
+
+QVariantMap SessionCatalogModel::ofFriend() const
+{
+    return grouped(m_sessions,
+        [](const Session& session) { return session.isOwner || session.hidden || session.closing() ? QString {} : session.ownerUserId; });
+}
+
+SessionFacts* SessionCatalogModel::of(const QString& id)
+{
+    auto*& facts = m_facts[id];
+    if (!facts) {
+        facts = new SessionFacts(this);
+        if (const auto* found = session(id))
+            facts->take(found->fields);
+    }
+    return facts;
+}
+
+int SessionCatalogModel::localCount() const
+{
+    return static_cast<int>(std::ranges::count_if(m_sessions, &Session::local));
 }
 
 QVariantList SessionCatalogModel::dosiCanvases() const
 {
-    return fieldsOfAll(m_dosiCanvases, [](const Session&) { return true; });
+    QVariantList canvases;
+    for (const auto& session : m_dosiCanvases)
+        canvases.append(session.fields);
+    return canvases;
 }
 
 const Session* SessionCatalogModel::dosiCanvas(const QString& device) const
@@ -214,12 +258,6 @@ QString SessionCatalogModel::ownRestart(const QString& id) const
     const auto found = std::ranges::find_if(
         m_sessions, [&](const Session& session) { return session.restoredFrom == id && session.isOwner; });
     return found == m_sessions.cend() ? QString {} : found->id;
-}
-
-QVariantMap SessionCatalogModel::presentationForSession(const QString& id) const
-{
-    const auto* found = session(id);
-    return found ? found->fields : QVariantMap {};
 }
 
 QStringList SessionCatalogModel::visible() const
@@ -329,6 +367,7 @@ Session SessionCatalogModel::read(const QJsonObject& entry)
         .sharedWith = entry["sharedWith"_L1].toVariant().toStringList(),
         .restoredFrom = text("restoredFrom"_L1),
         .canvas = entry["canvas"_L1].toObject(),
+        .entry = entry,
         .stalled = flag("stalled"_L1),
         .isOwner = flag("isOwner"_L1),
         .attention = flag("attention"_L1),
@@ -405,11 +444,14 @@ QVariantMap SessionCatalogModel::fieldsOf(const Session& session, const QJsonObj
 void SessionCatalogModel::receive(const QJsonObject& event)
 {
     QList<Session> next;
-    for (const auto& entry : event["sessions"_L1].toArray())
-        next.append(read(entry.toObject()));
+    for (const auto& value : event["sessions"_L1].toArray()) {
+        const auto entry = value.toObject();
+        const auto* before = session(idOf(value));
+        next.append(before && before->entry == entry ? *before : read(entry));
+    }
     auto computers = event["computers"_L1].toArray();
     if (!m_arrangement.isEmpty())
-        computers = arranged(computers, m_arrangement);
+        computers = rearranged(computers, m_arrangement);
     QStringList attention;
     QStringList unseen;
     for (const auto& entry : std::as_const(next)) {
@@ -419,13 +461,16 @@ void SessionCatalogModel::receive(const QJsonObject& event)
             unseen.append(entry.id);
     }
     const bool attentionMoved = attention != m_attention || unseen != m_unseen;
-    const bool same = computers == m_computers && std::ranges::equal(m_sessions, next, {}, &Session::fields, &Session::fields);
+    const bool same = computers == m_computers && std::ranges::equal(m_sessions, next, standsAlike);
     const auto counted = m_sessions.size();
     m_sessions = std::move(next);
     m_computers = computers;
     m_complete = event["complete"_L1].toBool();
-    if (!same)
-        publish();
+    if (!same) {
+        m_shown.reset();
+        emit arranged();
+    }
+    tellViews();
     if (attentionMoved) {
         m_attention = std::move(attention);
         m_unseen = std::move(unseen);
@@ -452,8 +497,9 @@ void SessionCatalogModel::arrange(QLatin1StringView operation, QJsonObject field
 {
     const auto before = m_computers;
     m_arrangement = ids;
-    m_computers = arranged(before, ids);
-    publish();
+    m_computers = rearranged(before, ids);
+    m_shown.reset();
+    emit arranged();
     m_commands.ask(operation, std::move(fields), this, [this, ids, before](const CommandSink::Answer& answer) {
         if (m_arrangement != ids)
             return;
@@ -461,15 +507,22 @@ void SessionCatalogModel::arrange(QLatin1StringView operation, QJsonObject field
         if (answer)
             return;
         m_computers = before;
-        publish();
+        m_shown.reset();
+        emit arranged();
         m_commands.report(answer.error());
     });
 }
 
-void SessionCatalogModel::publish()
+void SessionCatalogModel::tellViews()
 {
-    m_shown.reset();
-    emit changed();
+    QList<SessionFacts*> changed;
+    for (const auto& [id, facts] : m_facts.asKeyValueRange()) {
+        const auto* found = session(id);
+        if (facts->take(found ? found->fields : QVariantMap {}))
+            changed.append(facts);
+    }
+    for (auto* facts : std::as_const(changed))
+        emit facts->changed();
 }
 
 void SessionCatalogModel::reset()
@@ -484,7 +537,9 @@ void SessionCatalogModel::reset()
     m_unseen.clear();
     m_complete = false;
     setListed(false);
-    publish();
+    m_shown.reset();
+    emit arranged();
+    tellViews();
     emit forgotten();
     emit sendingChanged();
     emit visibleChanged();

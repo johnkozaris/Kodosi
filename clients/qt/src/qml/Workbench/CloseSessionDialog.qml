@@ -7,7 +7,7 @@ Question {
     property string sessionName: ""
 
     function ask(id: string, name: string): void {
-        const session = Models.Sessions.presentationForSession(id);
+        const session = Models.Sessions.of(id).fields;
         if (session.away) {
             offline.ask([id], session.hostLabel || "");
             return;

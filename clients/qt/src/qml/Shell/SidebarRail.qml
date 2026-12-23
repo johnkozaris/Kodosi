@@ -161,7 +161,7 @@ Item {
                         id: mark
 
                         required property int index
-                        readonly property var session: root.sessions[index] || ({})
+                        readonly property var session: Models.Sessions.of(root.sessions[index] ?? "").fields
                         readonly property bool connected: session.connectionState === "local" || session.connectionState === "connected"
 
                         selected: root.selection === "terminal:" + session.id

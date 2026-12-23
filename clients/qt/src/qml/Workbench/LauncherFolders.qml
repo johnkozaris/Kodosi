@@ -64,7 +64,7 @@ Item {
         const current = pathKey(directory)
         const seen = new Set([pathKey(home)])
         const rows = []
-        const recent = places.recent || Models.Sessions.sessions.filter(session => session.kind === "local")
+        const recent = places.recent || Identity.sessions(Models.Sessions.ids).filter(session => session.kind === "local")
             .map(session => session.workingDirectory || "")
         for (const path of [directory, Models.DesktopSettings.workingDirectory].concat(recent)) {
             const key = pathKey(path)

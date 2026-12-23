@@ -15,9 +15,9 @@ Item {
     /// session stands in one of them only.
     readonly property var groups: {
         const section = Models.DesktopState.unreadSection
-        const listed = Models.Sessions.listedSessions
-        const unreads = listed.filter(session => section.includes(session.id))
-        const pinned = pins.filter(id => !section.includes(id)).map(id => listed.find(session => session.id === id)).filter(Boolean)
+        const listed = Models.Sessions.ids
+        const unreads = listed.filter(id => section.includes(id))
+        const pinned = pins.filter(id => listed.includes(id) && !section.includes(id))
         const groups = []
         if (unreads.length > 0)
             groups.push({ unreads: true, sessions: unreads })
@@ -26,7 +26,7 @@ Item {
         for (const computer of Models.Sessions.computers) {
             const folders = computer.folders.map(folder => ({
                 computer: computer, folder: folder, name: folder.name || "",
-                sessions: folder.sessions.filter(session => !section.includes(session.id) && !pins.includes(session.id))
+                sessions: folder.sessionIds.filter(id => !section.includes(id) && !pins.includes(id))
             })).filter(group => group.sessions.length > 0)
             folders.forEach((group, index) => group.first = index === 0)
             groups.push(...folders)

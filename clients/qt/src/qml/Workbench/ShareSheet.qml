@@ -8,7 +8,9 @@ import Kodosi.Models 1.0 as Models
 KSheet {
     id: root
 
+    /// The session as the person saw it when they chose.
     property var session: ({})
+    readonly property var live: Models.Sessions.of(session.id || "").fields
     property var people: []
     readonly property var originalPeople: session.sharedWith || []
     property string projectId: ""
@@ -41,14 +43,13 @@ KSheet {
         projectId = currentProjectId;
     }
     function openSession(id: string): void {
-        session = Models.Sessions.presentationForSession(id);
+        session = Models.Sessions.of(id).fields;
         if (!session.isOwner)
             return;
         resetChoices();
         open();
     }
     function refresh(): bool {
-        const live = Models.Sessions.presentationForSession(session.id);
         if (!live.isOwner || live.incarnationId !== session.incarnationId || live.ownerUserId !== session.ownerUserId
                 || live.computerId !== session.computerId) {
             close();
@@ -66,6 +67,7 @@ KSheet {
         return people.every(id => originalPeople.includes(id)
             || friends.some(p => p.userId === id && p.identityState !== "changed"));
     }
+    onLiveChanged: if (visible) refresh()
     onFriendsChanged: if (!validAudience()) resetChoices()
     onProjectsChanged: if (!validAudience()) resetChoices()
 
@@ -115,11 +117,6 @@ KSheet {
         }
     }
 
-    Connections {
-        target: Models.Sessions
-        enabled: root.visible
-        function onChanged() { root.refresh() }
-    }
     contentItem: ColumnLayout {
         spacing: 18
 

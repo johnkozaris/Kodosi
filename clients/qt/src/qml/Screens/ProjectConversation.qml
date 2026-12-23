@@ -14,12 +14,6 @@ Item {
     readonly property var content: Models.Projects.content
     readonly property var messages: Models.Projects.messages
     readonly property var confirmed: content.messages || []
-    readonly property var sessionsById: {
-        const map = {};
-        for (const session of Models.Sessions.sessions)
-            map[session.id] = session;
-        return map;
-    }
     readonly property var targets: Mentions.targets(Models.Projects.members, Models.Projects.sessionIds)
     readonly property bool canSend: !Models.Projects.busy && field.text.trim().length > 0
     property bool copied: false
@@ -169,7 +163,7 @@ Item {
                 delegate: ProjectMessageRow {
                     previous: index > 0 ? root.messages[index - 1] : null
                     targets: root.targets
-                    terminal: modelData.terminalId ? root.sessionsById[modelData.terminalId] || null : null
+                    terminal: Identity.session(modelData.terminalId || "")
                     onTerminalRequested: id => root.terminalRequested(id)
                     onLinkActivated: link => linkReview.follow(link, "")
                     onDeleteAsked: deleteMessage.ask(modelData.id)

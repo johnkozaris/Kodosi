@@ -22,7 +22,7 @@ Item {
     property string shownId: ""
     property bool zoomed: false
     required property string sessionId
-    property var session: ({})
+    readonly property var session: Models.Sessions.of(sessionId).fields
     readonly property Look look: KodosiTheme.lookNamed(session.look)
     readonly property string sessionName: session.name || qsTr("Session")
     readonly property bool closing: session.status === "closing"
@@ -100,10 +100,6 @@ Item {
         }
         return !focused;
     }
-    function refreshSession(): void {
-        session = Models.Sessions.presentationForSession(sessionId);
-        reportShown();
-    }
     function reportShown(): void {
         const id = shown && session.id === sessionId ? sessionId : "";
         if (id === shownId)
@@ -132,7 +128,6 @@ Item {
     Accessible.role: Accessible.Pane
 
     Component.onCompleted: {
-        refreshSession();
         componentReady = true;
         bindTerminal();
     }
@@ -144,21 +139,14 @@ Item {
     onSessionIdChanged: {
         if (componentReady) {
             Models.TerminalSurfaces.detach(terminal);
-            refreshSession();
             bindTerminal();
         }
         reportShown();
     }
+    onSessionChanged: reportShown()
     onShownChanged: reportShown()
     onTakesKeysChanged: giveTypedKeys()
 
-    Connections {
-        function onChanged() {
-            root.refreshSession();
-        }
-
-        target: Models.Sessions
-    }
     Connections {
         function onAttachmentReady(surface: Models.TerminalView, id: string) {
             if (surface === terminal && id === root.sessionId)

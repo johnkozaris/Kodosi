@@ -141,7 +141,7 @@ RowLayout {
         id: conversationKey
 
         readonly property var last: (root.content.messages || []).slice(-1)[0] || null
-        readonly property var terminal: last && last.terminalId ? Models.Sessions.presentationForSession(last.terminalId) : ({})
+        readonly property var terminal: Models.Sessions.of(last?.terminalId ?? "").fields
 
         visible: !root.conversation
         implicitHeight: 30

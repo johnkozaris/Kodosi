@@ -11,7 +11,7 @@ Question {
 
     function request(restarting: bool): void {
         restart = restarting;
-        terminals = restarting ? Models.ApplicationLifecycle.restartStops : Models.Sessions.sessions.filter(session => session.kind === "local").length;
+        terminals = restarting ? Models.ApplicationLifecycle.restartStops : Models.Sessions.localCount();
         dosiWorking = Models.Dosi.worksHere;
         if ((terminals === 0 && !dosiWorking) || Models.ApplicationLifecycle.hostForeground)
             finish();

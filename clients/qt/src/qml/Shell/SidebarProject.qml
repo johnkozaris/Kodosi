@@ -11,11 +11,11 @@ KKey {
 
     required property var entry
     required property bool selected
-    /// Whether one of its sessions asks for something or works.
-    required property var work
     required property var approvalSign
     required property Flickable view
     readonly property bool unread: Models.Projects.unreadProjects.indexOf(entry.id) >= 0
+    readonly property var sessions: Identity.sessions(Models.Sessions.ofProject[entry.id] || [])
+    readonly property bool asks: sessions.some(session => session.needsYou === true)
 
     height: 34
     radius: KodosiTheme.radiusMd
@@ -53,12 +53,12 @@ KKey {
         }
         StatusSign {
             Layout.rightMargin: 8
-            visible: !root.unread && root.work.asks
+            visible: !root.unread && root.asks
             session: root.approvalSign
         }
         BreathingDot {
             Layout.rightMargin: 13
-            visible: !root.unread && !root.work.asks && root.work.working
+            visible: !root.unread && !root.asks && root.sessions.some(session => session.working === true)
             size: 6
             color: KodosiTheme.glowOrange
         }

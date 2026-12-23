@@ -17,8 +17,11 @@ ColumnLayout {
     readonly property string shownTerminal: presentation.terminal || ""
     readonly property bool terminalShown: open && shownTerminal.length > 0
         && Models.DesktopState.stagedSessionIds.indexOf(shownTerminal) >= 0 && sessionIds.indexOf(shownTerminal) >= 0
-    readonly property var mine: Models.Sessions.listedSessions.filter(session => session.isOwner === true
-        && session.projectId !== Models.Projects.selectedProjectId)
+    /// One's own sessions outside of this project.
+    readonly property var mine: {
+        const rest = [].concat(...Object.values(Models.Sessions.ofFriend), Models.Sessions.ofProject[Models.Projects.selectedProjectId] || [])
+        return Models.Sessions.ids.filter(id => !rest.includes(id))
+    }
 
     signal inspectSessionRequested(string sessionId)
     signal shareSessionRequested(string sessionId)
@@ -49,12 +52,13 @@ ColumnLayout {
         model: root.mine
 
         KMenuItem {
-            required property var modelData
+            required property string modelData
+            readonly property var session: Models.Sessions.of(modelData).fields
 
-            text: modelData.name
-            agent: modelData.program || ""
+            text: session.name || ""
+            agent: session.program || ""
             iconName: "terminal"
-            onTriggered: Models.SessionActions.attachProject(modelData.id, Models.Projects.selectedProjectId)
+            onTriggered: Models.SessionActions.attachProject(modelData, Models.Projects.selectedProjectId)
         }
     }
 
@@ -133,7 +137,7 @@ ColumnLayout {
 
                         required property int index
                         readonly property string sessionId: root.sessionIds[index] || ""
-                        readonly property var session: Models.Sessions.sessions.find(item => item.id === sessionId) || ({})
+                        readonly property var session: Models.Sessions.of(sessionId).fields
                         readonly property bool selected: root.shownTerminal === sessionId && terminal.active
                         readonly property var viewers: Identity.viewers(session)
                         readonly property Look look: KodosiTheme.lookNamed(session.look)
@@ -330,7 +334,7 @@ ColumnLayout {
                             id: card
 
                             required property string modelData
-                            readonly property var session: Models.Sessions.sessions.find(entry => entry.id === modelData) || ({})
+                            readonly property var session: Models.Sessions.of(modelData).fields
                             readonly property var viewers: Identity.viewers(session)
                             readonly property string summary: Models.DesktopSettings.summaryFirst ? session.summary || "" : ""
 

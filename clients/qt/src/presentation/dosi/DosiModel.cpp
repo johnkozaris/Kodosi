@@ -84,7 +84,7 @@ DosiModel::DosiModel(CommandSink& commands, SessionCatalogModel& sessions, Canva
         if (!m_items.isEmpty())
             rebuild(false);
     };
-    connect(&sessions, &SessionCatalogModel::changed, this, refresh);
+    connect(&sessions, &SessionCatalogModel::arranged, this, refresh);
     connect(&sessions, &SessionCatalogModel::dosiCanvasesChanged, this, refresh);
     connect(&projects, &ProjectsModel::catalogChanged, this, refresh);
     connect(&m_attachments, &DraftAttachments::refused, this, [this](const QString& reason) {

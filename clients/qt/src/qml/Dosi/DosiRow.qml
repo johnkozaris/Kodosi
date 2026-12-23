@@ -81,7 +81,7 @@ Item {
                             id: mark
 
                             required property var modelData
-                            readonly property var session: modelData.kind === "terminal" ? Models.Sessions.presentationForSession(modelData.id) : null
+                            readonly property var session: modelData.kind === "terminal" ? Identity.session(modelData.id) : null
 
                             width: 16
                             height: 16

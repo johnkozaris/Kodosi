@@ -105,13 +105,13 @@ ApplicationWindow {
         if (views.dosiCanvas)
             Models.DesktopState.dosiCanvasShown = false;
         else
-            closeConfirmation.ask(id, Models.Sessions.presentationForSession(id).name || "");
+            closeConfirmation.ask(id, Models.Sessions.of(id).fields.name || "");
     }
     /// Whether a command of Models.Shortcuts can run now.
     function canPerform(command: string): bool {
         const desktop = Models.DesktopState;
         const front = Models.AppState.frontSessionId();
-        const session = Models.Sessions.presentationForSession(front);
+        const session = Models.Sessions.of(front).fields;
         const stage = desktop.activeView === Models.DesktopState.Sessions && !views.dosiCanvas;
         const selected = stage && desktop.selectedSessionId.length > 0;
         const staged = stage && desktop.stagedSessionIds.length > 0;
@@ -145,7 +145,7 @@ ApplicationWindow {
     function perform(command: string, number: int): void {
         const desktop = Models.DesktopState;
         const front = Models.AppState.frontSessionId();
-        const session = Models.Sessions.presentationForSession(front);
+        const session = Models.Sessions.of(front).fields;
         const commands = {
             newTerminal: () => window.openLauncher(""),
             sameAgent: () => Models.SessionActions.createSameAgent(),
@@ -198,7 +198,7 @@ ApplicationWindow {
         close.accepted = false;
         if (Models.Tray.available && !Models.DesktopSettings.keepRunningChosen
                 && !Models.ApplicationLifecycle.hostForeground
-                && Models.Sessions.sessions.some(session => session.kind === "local")) {
+                && Models.Sessions.localCount() > 0) {
             (keepRunningQuestion.made() as KeepRunningQuestion).open();
         } else if (Models.DesktopSettings.keepRunning) {
             window.hide();
