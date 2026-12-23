@@ -182,7 +182,7 @@ struct ProjectsHome: View {
 
     private var facts: String {
         guard !projects.entries.isEmpty else { return "" }
-        let shared = model.sessions.entries.count { $0.projectId != nil && $0.status != .closing }
+        let shared = model.sessions.ofProject.values.reduce(0) { $0 + $1.count }
         return "\(Counted.projects(projects.entries.count)) · " + String(localized: "\(shared) shared sessions")
     }
 

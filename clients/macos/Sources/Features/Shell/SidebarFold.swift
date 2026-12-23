@@ -131,7 +131,7 @@ struct FoldFlights: View {
     var body: some View {
         ZStack(alignment: .topLeading) {
             if !flights.isEmpty {
-                ForEach(deps.listedSessions) { session in
+                ForEach(deps.sessions.shown) { session in
                     if let flight = flights[.session(session.id)] {
                         copy(AgentMark(session: session, size: flight.size, activity: deps.activity(of: session)), flight,
                              lane: lanes[.session(session.id)])
@@ -294,12 +294,27 @@ struct FoldMarks<Item: Identifiable, Mark: View>: View {
     }
 }
 
+struct ProjectFoldMarks: View {
+    @Environment(AppDependencies.self) private var deps
+    @Environment(\.theme) private var theme
+
+    var body: some View {
+        let projects = deps.projects
+        let unread = !projects.invitations.isEmpty || projects.entries.contains(where: \.unread)
+        let sign = unread ? nil : projects.entries.lazy.flatMap { deps.sessions.inProject($0.id) }.first(where: \.needsYou)?.sign
+        FoldMarks(items: projects.entries, unread: unread, sign: sign) { ProjectSigil(key: $0.id, size: 13) }
+            .animation(theme.motion.snappy, value: unread)
+            .animation(theme.motion.snappy, value: sign)
+    }
+}
+
 struct SessionFoldMarks: View {
     @Environment(AppDependencies.self) private var deps
     @Environment(\.theme) private var theme
-    let sessions: [RuntimeSession]
+    let ids: [String]
 
     var body: some View {
+        let sessions = deps.sessions.sessions(ids)
         let sign = (sessions.first(where: \.needsYou) ?? sessions.first { $0.sign != nil })?.sign
         FoldMarks(items: sessions, sign: sign) { session in
             let tint = session.agent.tint(account: session.programAccount)

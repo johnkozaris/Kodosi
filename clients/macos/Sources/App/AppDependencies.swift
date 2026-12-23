@@ -57,7 +57,7 @@ final class AppDependencies: AppCore {
         dosi: dosi,
         terminal: { [weak self] in self?.terminal(named: $0) },
         project: { [weak self] in self?.project(named: $0) },
-        sessions: { [weak self] in self?.listedSessions ?? [] },
+        sessions: { [weak self] in self?.sessions.shown ?? [] },
         projects: { [weak self] in self?.projects.entries ?? [] },
         open: { [weak self] in self?.open($0) },
         show: { [weak self] session, item in
@@ -113,7 +113,7 @@ final class AppDependencies: AppCore {
             CommandSink.didAcceptSynchronously(commands.send("app.presence", ["state": .string(state.rawValue)]))
         }
         self.presence = presence
-        workbench = WorkbenchState(defaults: defaults, canvas: sessions.canvas)
+        workbench = WorkbenchState(defaults: defaults, sessions: sessions)
         self.dosiDictation = dosiDictation
         let listener = CallListener(commands: commands, folder: storageBootstrap.root.appending(path: "listen-models"), defaults: defaults)
         self.listener = listener
@@ -122,7 +122,7 @@ final class AppDependencies: AppCore {
                 && NSApp?.modalWindow == nil && NSApp?.windows.contains(where: { $0.attachedSheet != nil }) != true
         }
         super.init(commands: commands, runtime: runtime, sessions: sessions, dosi: dosi, browser: "system")
-        sessions.changed = { [weak self] before in self?.indexSessions(from: before) }
+        sessions.changed = { [weak self] before in self?.groupUnreads(from: before) }
         sessions.settled = { [weak self] before in self?.sessionsSettled(from: before) }
         workbench.restaged = { [weak self] in self?.sessions.live.reconcile(with: self?.sessions.entries ?? []) }
         workbench.moved = { [weak self] in self?.dismissProblem() }
@@ -275,15 +275,7 @@ final class AppDependencies: AppCore {
     }
 
     func session(_ id: String) -> RuntimeSession? {
-        workbench.session(id)
-    }
-
-    var listedSessions: [RuntimeSession] {
-        sessions.entries.filter { !$0.hidden && $0.status != .closing }
-    }
-
-    func projectSessions(_ projectId: String) -> [RuntimeSession] {
-        sessions.entries.filter { $0.projectId == projectId && $0.status != .closing }
+        sessions.session(id)
     }
 
     @discardableResult

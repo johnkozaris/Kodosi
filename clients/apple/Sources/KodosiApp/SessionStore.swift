@@ -9,11 +9,33 @@ import Observation
 @MainActor
 @Observable
 public final class SessionStore {
-    /// All sessions, in the order of the list. The hidden and the closing ones come last.
-    public private(set) var entries: [RuntimeSession] = [] {
-        didSet { changed(oldValue) }
+    @Observable
+    fileprivate final class Entry {
+        var session: RuntimeSession
+
+        init(_ session: RuntimeSession) {
+            self.session = session
+        }
     }
 
+    /// All sessions, in the order of the list. The hidden and the closing ones come last. They change with each step of an agent, so
+    /// a view reads `session` for the ones that it shows, and `ids`, `ofProject` or `ofPerson` for the rest.
+    public private(set) var entries: [RuntimeSession] = [] {
+        didSet {
+            index()
+            changed(oldValue)
+        }
+    }
+
+    private var known: [String: Entry] = [:]
+    /// The sessions that are not about to end, by their project.
+    public private(set) var ofProject: [String: [String]] = [:]
+    /// The sessions in the list, by their owner.
+    private var ofPerson: [String: [String]] = [:]
+    /// How many sessions wait for the person.
+    public private(set) var calls = 0
+    /// The session of this computer whose agent uses an app now.
+    public private(set) var usingApp: RuntimeSession?
     /// The list as a person sees it.
     public private(set) var computers: [SessionComputer] = []
     /// No session is missing now.
@@ -60,12 +82,52 @@ public final class SessionStore {
         observe()
     }
 
+    /// The sessions in the list, from its first to its last.
+    public var ids: [String] {
+        computers.flatMap(\.sessionIds)
+    }
+
+    public var shown: [RuntimeSession] {
+        sessions(ids)
+    }
+
+    /// Who reads one session here hears of the changes to this one only.
     public func session(_ id: String) -> RuntimeSession? {
-        entries.first { $0.id == id }
+        known[id]?.session
     }
 
     public func sessions(_ ids: [String]) -> [RuntimeSession] {
         ids.compactMap(session)
+    }
+
+    public func inProject(_ id: String) -> [RuntimeSession] {
+        sessions(ofProject[id] ?? [])
+    }
+
+    public func sharedBy(_ friend: String) -> [RuntimeSession] {
+        sessions(ofPerson[friend] ?? [])
+    }
+
+    private func index() {
+        let ids = Set(entries.map(\.id))
+        var next = known.filter { ids.contains($0.key) }
+        for session in entries {
+            if let entry = next[session.id] {
+                if entry.session != session { entry.session = session }
+            } else {
+                next[session.id] = Entry(session)
+            }
+        }
+        if next.count != known.count || next.keys != known.keys { known = next }
+        let running = entries.filter { $0.status != .closing }
+        keep(\.ofProject, running.ids(by: \.projectId))
+        keep(\.ofPerson, running.filter { !$0.hidden }.ids(by: \.ownerUserId))
+        keep(\.calls, entries.count(where: \.needsYou))
+    }
+
+    /// Views that read the value draw again only when it is another one.
+    private func keep<Value: Equatable>(_ value: ReferenceWritableKeyPath<SessionStore, Value>, _ next: Value) {
+        if self[keyPath: value] != next { self[keyPath: value] = next }
     }
 
     public func receive(_ event: RuntimeEvent) throws {
@@ -87,8 +149,8 @@ public final class SessionStore {
             throw RuntimeError.invalidResponse(String(localized: "Kodosi got a session list it cannot read."))
         }
         if sessions != before { entries = sessions }
-        show(arrangement.map(list.computers.arranged) ?? list.computers)
-        if complete != list.complete { complete = list.complete }
+        keep(\.computers, arrangement.map(list.computers.arranged) ?? list.computers)
+        keep(\.complete, list.complete)
         if complete, !listed { listed = true }
         if sessions != before {
             observe()
@@ -98,10 +160,6 @@ public final class SessionStore {
         if complete { completed(sessions) }
     }
 
-    private func show(_ list: [SessionComputer]) {
-        if computers != list { computers = list }
-    }
-
     /// Dosi's canvases belong to sessions that are not in the list.
     public func observe(dosiCanvases canvases: [RuntimeSession]) {
         dosiCanvases = canvases
@@ -109,11 +167,12 @@ public final class SessionStore {
     }
 
     private func observe() {
-        let listed = entries + dosiCanvases
-        let ids = Set(listed.map(\.id))
-        canvas.observe(listed)
+        let all = entries + dosiCanvases
+        let ids = Set(all.map(\.id))
+        canvas.observe(all)
         documentPages.keep(ids)
         chats.keep(ids)
+        keep(\.usingApp, all.first { $0.kind == .local && $0.hasDesktopRun })
     }
 
     public func refresh() async {
@@ -149,12 +208,12 @@ public final class SessionStore {
     private func arrange(_ ids: [String], _ operation: String, _ fields: JSONValue) {
         let before = computers
         arrangement = ids
-        show(before.arranged(ids))
+        keep(\.computers, before.arranged(ids))
         commands.request(operation, fields) { [weak self] result in
             guard let self, arrangement == ids else { return }
             arrangement = nil
             if case let .failure(error) = result {
-                show(before)
+                keep(\.computers, before)
                 commands.report(error)
             }
         }
@@ -204,5 +263,11 @@ public final class SessionStore {
 
     private func act(_ operation: String, on session: RuntimeSession, fields: JSONValue = [:]) {
         commands.attempt { [weak self] in try await self?.mutate(operation, session: session, fields: fields) }
+    }
+}
+
+private extension [RuntimeSession] {
+    func ids(by key: (RuntimeSession) -> String?) -> [String: [String]] {
+        reduce(into: [:]) { groups, session in key(session).map { groups[$0, default: []].append(session.id) } }
     }
 }

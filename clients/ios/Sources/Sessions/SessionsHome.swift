@@ -34,8 +34,9 @@ struct SessionsHome: View {
                         FolderHeader(id: folder.id, name: folder.name ?? directory, newSession: starting(on: computer, in: directory))
                             .cardRow(top: folder.id == computer.folders.first?.id ? 0 : 6, bottom: 0, indent: Self.folderIndent)
                     }
-                    ForEach(store.sessions(folder.sessionIds)) { session in
-                        row(session, indent: folder.directory == nil ? 0 : Self.folderIndent)
+                    ForEach(folder.sessionIds, id: \.self) { id in
+                        OneSession(id) { row($0) }
+                            .cardRow(indent: folder.directory == nil ? 0 : Self.folderIndent)
                     }
                 }
             }
@@ -68,12 +69,7 @@ struct SessionsHome: View {
         }
         .sessionPrompts($prompt)
         .newSessionSheet($newSession)
-        .sensoryFeedback(.impact(weight: .medium), trigger: store.listed ? store.entries.filter(\.needsYou).map(\.id) : nil) { old, new in
-            arrived(old, new)
-        }
-        .sensoryFeedback(.success, trigger: store.listed ? finished : nil) { old, new in
-            arrived(old, new)
-        }
+        .modifier(SessionsFeedback(store: store))
         .accessibilityIdentifier("terminals.home")
         .safeAreaInset(edge: .top, spacing: 0) {
             if !model.pendingShares.isEmpty {
@@ -88,23 +84,13 @@ struct SessionsHome: View {
         computer.canStart ? { newSession = NewSession(model, computer: computer.id, folder: folder) } : nil
     }
 
-    private func arrived(_ old: [String]?, _ new: [String]?) -> Bool {
-        guard let old, let new else { return false }
-        return !Set(new).subtracting(old).isEmpty
-    }
-
-    private var finished: [String] {
-        store.entries.filter { $0.waiting == .done && $0.attention }.map(\.id)
-    }
-
-    private func row(_ session: RuntimeSession, indent: CGFloat) -> some View {
+    private func row(_ session: RuntimeSession) -> some View {
         let identifier = "terminals.row.\(AccessibilityIdentifier.token(session.id))"
         return SessionListCard(
             session: session, sign: session.sign, viewers: model.viewers(of: session), showsOwner: false, showsFolder: false,
         ) {
             openRoute(SessionRoute(sessionId: session.id))
         }
-        .cardRow(indent: indent)
         .swipeActions(edge: .leading) {
             if session.isOwner {
                 Button("Rename", icon: .edit) { prompt = .rename(session) }
@@ -169,6 +155,26 @@ struct SessionsHome: View {
                 EmptyView()
             }
         }
+    }
+}
+
+/// The phone taps when a session calls, and again when one is done.
+private struct SessionsFeedback: ViewModifier {
+    let store: SessionStore
+
+    func body(content: Content) -> some View {
+        content
+            .sensoryFeedback(.impact(weight: .medium), trigger: ids(where: \.needsYou), condition: arrived)
+            .sensoryFeedback(.success, trigger: ids { $0.waiting == .done && $0.attention }, condition: arrived)
+    }
+
+    private func ids(where holds: (RuntimeSession) -> Bool) -> [String]? {
+        store.listed ? store.entries.filter(holds).map(\.id) : nil
+    }
+
+    private func arrived(_ old: [String]?, _ new: [String]?) -> Bool {
+        guard let old, let new else { return false }
+        return !Set(new).subtracting(old).isEmpty
     }
 }
 

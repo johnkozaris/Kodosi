@@ -60,7 +60,7 @@ extension AppModel {
 
     func talkWithDosi() {
         guard inFront, dosiTalk.available, !talkingToWindow, let computer = dosiTalkComputer else { return }
-        let names = ["Dosi", "Kodosi"] + sessions.entries.filter { !$0.hidden }.map(\.name) + projects.entries.map(\.name)
+        let names = ["Dosi", "Kodosi"] + sessions.shown.map(\.name) + projects.entries.map(\.name)
         dosiTalk.begin(with: computer, names: names)
     }
 }

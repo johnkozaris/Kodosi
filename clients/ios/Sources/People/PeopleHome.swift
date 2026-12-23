@@ -145,7 +145,7 @@ struct PeopleHome: View {
             ListHeader(title: "Friends", count: people.friends.count)
                 .cardRow(top: 14, bottom: 2)
             ForEach(people.friends) { friend in
-                FriendListItem(friend: friend, sessions: model.sessions.entries.filter { $0.ownerUserId == friend.userId && !$0.hidden })
+                FriendListItem(friend: friend, sessions: model.sessions.sharedBy(friend.userId))
                     .cardRow(top: 6, bottom: 6)
             }
         }

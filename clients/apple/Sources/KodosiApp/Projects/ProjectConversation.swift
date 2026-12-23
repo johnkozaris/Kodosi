@@ -25,7 +25,7 @@ public struct ProjectConversation: View {
     public var body: some View {
         let targets = ProjectMentions.targets(
             members: app.projects.details[projectId]?.members ?? [],
-            sessions: app.sessions.entries.filter { $0.projectId == projectId },
+            sessions: app.sessions.inProject(projectId),
             userId: app.projects.userId,
         )
         let composer = ProjectComposer(projectId: projectId, targets: targets)

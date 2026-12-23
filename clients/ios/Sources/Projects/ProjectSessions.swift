@@ -12,8 +12,8 @@ struct ProjectSessions: View {
     @State private var newSession: NewSession?
 
     var body: some View {
-        let sessions = model.sessions.entries.filter { $0.projectId == projectId }
-        let mine = model.sessions.entries.filter { $0.isOwner && $0.projectId != projectId && $0.status != .closing }
+        let sessions = model.sessions.inProject(projectId)
+        let mine = model.sessions.shown.filter { $0.isOwner && $0.projectId != projectId }
         let friendOnly = model.projects.friendOnly(in: projectId)
         VStack(spacing: 0) {
             if !friendOnly.isEmpty {

@@ -7,23 +7,23 @@ private let rowSpacing: CGFloat = 2
 
 /// The session list with the two sections of the sidebar above it. A session stands in one place only.
 struct SidebarListing {
-    let unreads: [RuntimeSession]
-    let pinned: [RuntimeSession]
+    let unreads: [String]
+    let pinned: [String]
     let computers: [SessionComputer]
 
     var ids: [String] {
-        unreads.map(\.id) + pinned.map(\.id) + computers.flatMap(\.sessionIds)
+        unreads + pinned + computers.flatMap(\.sessionIds)
     }
 }
 
 extension AppDependencies {
     var sidebarListing: SidebarListing {
         let unread = workbench.unreadSection
-        let pins = workbench.pinnedSessionIds.filter { !unread.contains($0) }
-        let listed = listedSessions
+        let listed = sessions.ids
+        let pins = workbench.pinnedSessionIds.filter { !unread.contains($0) && listed.contains($0) }
         return SidebarListing(
-            unreads: listed.filter { unread.contains($0.id) },
-            pinned: pins.compactMap { id in listed.first { $0.id == id } },
+            unreads: listed.filter(unread.contains),
+            pinned: pins,
             computers: sessions.computers.keeping { !unread.contains($0) && !pins.contains($0) },
         )
     }
@@ -46,32 +46,36 @@ struct ListMove: Equatable {
         return ListMove(id: id, place: min(max(place, 0), count - 1))
     }
 
-    func applied<Item: Identifiable<String>>(to items: [Item]) -> [Item] {
-        guard let lifted = items.first(where: { $0.id == id }) else { return items }
-        var arranged = items.filter { $0.id != id }
-        arranged.insert(lifted, at: min(place, arranged.count))
+    func applied(to ids: [String]) -> [String] {
+        guard ids.contains(id) else { return ids }
+        var arranged = ids.filter { $0 != id }
+        arranged.insert(id, at: min(place, arranged.count))
         return arranged
     }
 
+    func applied(to folders: [SessionFolder]) -> [SessionFolder] {
+        applied(to: folders.map(\.id)).compactMap { id in folders.first { $0.id == id } }
+    }
+
     /// Takes the drop, and says the new order when it is another one.
-    func drop(_ type: UTType, _ info: DropInfo, in items: [some Identifiable<String>], arrange: ([String]) -> Void) {
+    func drop(_ type: UTType, _ info: DropInfo, in ids: [String], arrange: ([String]) -> Void) {
         info.itemProviders(for: [type]).first?.loadDataRepresentation(forTypeIdentifier: type.identifier) { _, _ in }
-        let arranged = applied(to: items).map(\.id)
-        if arranged != items.map(\.id) { arrange(arranged) }
+        let arranged = applied(to: ids)
+        if arranged != ids { arrange(arranged) }
     }
 }
 
 private struct SessionRowStack<Row: View>: View {
     @Environment(\.theme) private var theme
-    let sessions: [RuntimeSession]
+    let sessions: [String]
     let move: ListMove?
     @ContentBuilder let row: (RuntimeSession) -> Row
 
     var body: some View {
         VStack(alignment: .leading, spacing: rowSpacing) {
-            ForEach(move?.applied(to: sessions) ?? sessions) { session in
-                let lifted = move?.id == session.id
-                row(session)
+            ForEach(move?.applied(to: sessions) ?? sessions, id: \.self) { id in
+                let lifted = move?.id == id
+                OneSession(id, row)
                     .opacity(lifted ? 0 : 1)
                     .overlay { DropSlot(radius: Radius.md, shown: lifted) }
                     .transition(AnyTransition.rise)
@@ -82,7 +86,7 @@ private struct SessionRowStack<Row: View>: View {
 }
 
 struct ArrangedRows<Row: View>: View {
-    let sessions: [RuntimeSession]
+    let sessions: [String]
     let arrange: ([String]) -> Void
     @ContentBuilder let row: (RuntimeSession) -> Row
     @State private var move: ListMove?
@@ -97,13 +101,13 @@ struct ArrangedRows<Row: View>: View {
 }
 
 private struct ArrangeDrop: DropDelegate {
-    let sessions: [RuntimeSession]
+    let sessions: [String]
     let height: CGFloat
     @Binding var move: ListMove?
     let arrange: ([String]) -> Void
 
     private var dragged: String? {
-        SessionDrag.current.flatMap { id in SessionDrag.fromSidebar && sessions.count > 1 && sessions.contains { $0.id == id } ? id : nil }
+        SessionDrag.current.flatMap { id in SessionDrag.fromSidebar && sessions.count > 1 && sessions.contains(id) ? id : nil }
     }
 
     func validateDrop(info _: DropInfo) -> Bool {
@@ -167,7 +171,7 @@ struct ArrangedFolders<Header: View, Row: View>: View {
                 VStack(alignment: .leading, spacing: rowSpacing) {
                     header(group, group.id == shown.first?.id)
                     if !isCollapsed {
-                        SessionRowStack(sessions: sessions.sessions(group.sessionIds), move: groupMove, row: row)
+                        SessionRowStack(sessions: group.sessionIds, move: groupMove, row: row)
                             .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(space)) } action: { rowFrames[group.id] = $0 }
                             .transition(AnyTransition.rise)
                     }
@@ -247,9 +251,9 @@ private struct ArrangeFoldersDrop: DropDelegate {
         }
         FolderDrag.end()
         SessionDrag.end()
-        folder?.drop(.kodosiFolder, info, in: namedFolders) { sessions.arrange(folders: $0) }
+        folder?.drop(.kodosiFolder, info, in: namedFolders.map(\.id)) { sessions.arrange(folders: $0) }
         if let session {
-            landing?.drop(.kodosiSession, info, in: sessions.sessions(session.folder.sessionIds)) {
+            landing?.drop(.kodosiSession, info, in: session.folder.sessionIds) {
                 sessions.arrange($0, in: session.folder)
             }
         }

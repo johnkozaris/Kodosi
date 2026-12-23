@@ -153,17 +153,16 @@ final class WorkbenchState {
     private(set) var dosiWidth: CGFloat = Metrics.dosiWidth
 
     private let defaults: UserDefaults
-    private let canvas: CanvasStore
+    private let sessions: SessionStore
     private var accountKey: String?
     @ObservationIgnored private var rule: RuleState<Step>
     @ObservationIgnored private var saved = Saved()
     @ObservationIgnored private var keptShown = false
-    private var known: [String: Session] = [:]
     @ObservationIgnored private var listed: JSONValue?
 
-    init(defaults: UserDefaults, canvas: CanvasStore = CanvasStore(commands: CommandSink())) {
+    init(defaults: UserDefaults, sessions: SessionStore) {
         self.defaults = defaults
-        self.canvas = canvas
+        self.sessions = sessions
         let layout = defaults.string(forKey: "stage.layout").flatMap(StageLayout.init) ?? .single
         rule = RuleState("stage", first: ["layout": .string(layout.rawValue)])
         stage.layout = layout
@@ -294,11 +293,16 @@ final class WorkbenchState {
 
     private func showing(_ id: String) -> JSONValue {
         ["type": "show", "id": .string(id), "origin": origin(of: id),
-         "showsCanvas": .bool(session(id).map(canvas.showsSomething) == true)]
+         "showsCanvas": .bool(showsCanvas(id))]
+    }
+
+    private func showsCanvas(_ id: String) -> Bool {
+        sessions.session(id).map(sessions.canvas.showsSomething) == true
     }
 
     private func origin(of id: String) -> JSONValue {
-        ["owner": session(id)?.ownerUserId.map(JSONValue.string), "host": session(id)?.hostDeviceId.map(JSONValue.string)]
+        let session = sessions.session(id)
+        return ["owner": session?.ownerUserId.map(JSONValue.string), "host": session?.hostDeviceId.map(JSONValue.string)]
     }
 
     func dismissSession(_ id: String) {
@@ -334,7 +338,6 @@ final class WorkbenchState {
     func switchAccount(_ userId: String?) {
         let key = "stage." + (userId.map { Data($0.utf8).base64EncodedString() } ?? "local")
         accountKey = nil
-        known = [:]
         listed = nil
         let origins = defaults.dictionary(forKey: key + ".origins") as? [String: [String: String]] ?? [:]
         step([
@@ -361,41 +364,12 @@ final class WorkbenchState {
         dosiCanvasComputer = nil
     }
 
-    @Observable
-    fileprivate final class Session {
-        var value: RuntimeSession
-
-        init(_ value: RuntimeSession) {
-            self.value = value
-        }
-    }
-
-    func session(_ id: String) -> RuntimeSession? {
-        known[id]?.value
-    }
-
-    func index(_ sessions: [RuntimeSession]) {
-        for session in sessions {
-            if let existing = known[session.id] {
-                if existing.value != session {
-                    existing.value = session
-                }
-            } else {
-                known[session.id] = Session(session)
-            }
-        }
-        if known.count != sessions.count {
-            let ids = Set(sessions.map(\.id))
-            known = known.filter { ids.contains($0.key) }
-        }
-    }
-
-    func setGroupUnreads(_ enabled: Bool, sessions: [RuntimeSession]) {
+    func setGroupUnreads(_ enabled: Bool) {
         guard groupUnreads != enabled else { return }
         groupUnreads = enabled
         defaults.set(enabled, forKey: "sidebar.groupUnreads")
         if enabled {
-            updateUnreads(sessions.unseenIds, viewing: nil)
+            updateUnreads(sessions.entries.unseenIds, viewing: nil)
         } else {
             step(["type": "unreads"])
         }
@@ -406,18 +380,18 @@ final class WorkbenchState {
     }
 
     /// Follows the list of sessions. Answers with those that came back to the stage.
-    func reconcile(_ sessions: [RuntimeSession]) -> [String] {
-        let next = JSONValue.array(sessions.map {
+    func followSessions() -> [String] {
+        let next = JSONValue.array(sessions.entries.map {
             ["id": .string($0.id), "owner": $0.ownerUserId.map(JSONValue.string), "host": $0.hostDeviceId.map(JSONValue.string),
              "local": .bool($0.kind == .local), "hidden": .bool($0.hidden), "restoredFrom": $0.restoredFrom.map(JSONValue.string),
-             "showsCanvas": .bool(canvas.showsSomething($0))]
+             "showsCanvas": .bool(sessions.canvas.showsSomething($0))]
         })
         guard listed != next else { return [] }
         let effects = step(["type": "sessions", "sessions": next])
         listed = next
-        notedOutside.formIntersection(known.keys)
-        dismissedNotes = dismissedNotes.filter { known[$0.key] != nil }
-        closeOverlay { known[$0] == nil }
+        notedOutside = notedOutside.filter { sessions.session($0) != nil }
+        dismissedNotes = dismissedNotes.filter { sessions.session($0.key) != nil }
+        closeOverlay { sessions.session($0) == nil }
         return effects.first { $0.type == .arrived }?.ids ?? []
     }
 
@@ -466,7 +440,7 @@ final class WorkbenchState {
         keptShown = asked["type"] == "keepShown"
         show(step.stage)
         for effect in step.effects where effect.type == .canvasClosed {
-            effect.id.map(canvas.closeCanvas)
+            effect.id.map(sessions.canvas.closeCanvas)
         }
         save(step.saved)
         return step.effects
@@ -505,15 +479,15 @@ extension WorkbenchState {
     }
 
     func openCanvas(_ id: String, at section: CanvasSection? = nil) {
-        if let session = session(id) {
-            canvas.open(session, at: section)
+        if let session = sessions.session(id) {
+            sessions.canvas.open(session, at: section)
         }
         showCanvas(id)
     }
 
     func showCanvas(_ id: String) {
-        if let canvasSessionId, canvasSessionId != id { canvas.stopWatching(canvasSessionId) }
-        step(["type": "canvas", "id": .string(id), "showsCanvas": .bool(session(id).map(canvas.showsSomething) == true)])
+        if let canvasSessionId, canvasSessionId != id { sessions.canvas.stopWatching(canvasSessionId) }
+        step(["type": "canvas", "id": .string(id), "showsCanvas": .bool(showsCanvas(id))])
     }
 
     func hideCanvas() {

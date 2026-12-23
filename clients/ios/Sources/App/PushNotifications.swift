@@ -41,6 +41,7 @@ final class PushNotifications: NSObject, UNUserNotificationCenterDelegate {
 
     @ObservationIgnored private let commands: CommandSink
     @ObservationIgnored private var ready = false
+    @ObservationIgnored private var heard = false
     @ObservationIgnored private var asking = false
     @ObservationIgnored private var names: SessionNames?
     @ObservationIgnored private var lastSettled: (attention: Set<String>, waiting: Int)?
@@ -52,6 +53,8 @@ final class PushNotifications: NSObject, UNUserNotificationCenterDelegate {
     }
 
     func accountChanged(ready: Bool) {
+        guard !heard || self.ready != ready else { return }
+        heard = true
         self.ready = ready
         lastSettled = nil
         if ready {

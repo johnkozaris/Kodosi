@@ -166,7 +166,7 @@ private struct FriendItem: View {
 
     var body: some View {
         let name = friend.personName
-        FriendCard(friend: friend, shared: deps.listedSessions.filter { $0.ownerUserId == friend.userId },
+        FriendCard(friend: friend, shared: deps.sessions.sharedBy(friend.userId),
                    openSession: { deps.activateSession($0.id) }, trust: { deps.people.trust(friend) }, verify: { verifying.toggle() })
         {
             Menu {

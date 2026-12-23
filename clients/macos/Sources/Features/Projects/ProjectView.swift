@@ -96,8 +96,8 @@ struct ProjectHeader: View {
         deps.projects.isOwner(of: projectId)
     }
 
-    private var sessions: [RuntimeSession] {
-        deps.projectSessions(projectId)
+    private var sessions: Int {
+        deps.sessions.ofProject[projectId]?.count ?? 0
     }
 
     var body: some View {
@@ -124,7 +124,7 @@ struct ProjectHeader: View {
                     Text(detail.project.name).appTextStyle(.headline).foregroundStyle(theme.colors.ink).lineLimit(1)
                         .contentTransition(.interpolate)
                 }
-                ProjectFacts(people: detail.members.count, sessions: sessions.count)
+                ProjectFacts(people: detail.members.count, sessions: sessions)
                     .help("Kodosi encrypts everything in this project end to end.")
             }
             .layoutPriority(1)
@@ -204,7 +204,7 @@ struct ProjectHeader: View {
 
     private var dockItems: [DockItem] {
         [
-            DockItem(id: 0, title: String(localized: "Sessions"), symbol: .terminal, count: sessions.count),
+            DockItem(id: 0, title: String(localized: "Sessions"), symbol: .terminal, count: sessions),
             .projectTasks(id: 1, tasks: deps.projects.snapshots[projectId]?.tasks ?? [], fresh: state.fresh.contains(.tasks)),
             DockItem(id: 2, title: String(localized: "Repositories"), symbol: .repository,
                      count: deps.projects.snapshots[projectId]?.repositories.count ?? 0, fresh: state.fresh.contains(.repositories)),

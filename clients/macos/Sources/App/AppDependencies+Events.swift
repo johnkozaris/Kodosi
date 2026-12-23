@@ -128,8 +128,7 @@ extension AppDependencies {
         }
     }
 
-    func indexSessions(from before: [RuntimeSession]) {
-        workbench.index(sessions.entries)
+    func groupUnreads(from before: [RuntimeSession]) {
         guard workbench.groupUnreads else { return }
         let unseen = sessions.entries.unseenIds
         if unseen != before.unseenIds {
@@ -148,7 +147,7 @@ extension AppDependencies {
         for value in received where value.hidden && shown.contains(value.id) {
             dismissSession(value.id)
         }
-        let restored = workbench.reconcile(received)
+        let restored = workbench.followSessions()
         reportScreen()
         restored.forEach(openStaged)
         followCanvas()
@@ -158,7 +157,7 @@ extension AppDependencies {
 
     var shownSessionIds: [String] {
         guard windowShown() else { return [] }
-        return (sessions.entries.map(\.id).filter(isShown) + [viewedDosiCanvas].compactMap(\.self)).sorted()
+        return (workbench.stagedSessionIds.filter { session($0) != nil && isShown($0) } + [viewedDosiCanvas].compactMap(\.self)).sorted()
     }
 
     var frontSessionId: String? {

@@ -62,7 +62,10 @@ final class AppModel: AppCore {
                 if self?.inFront == true { self?.resolveShares() }
             }
         }
-        sessions.settled = { [visits] _ in visits.settle() }
+        sessions.settled = { [visits, push, unowned sessions] _ in
+            visits.settle()
+            push.remember(sessions.entries)
+        }
         visits.changed = { [weak self] in self?.reportScreen() }
         // An old list says nothing about the notifications.
         sessions.completed = { [push] in push.settle($0) }
@@ -231,6 +234,7 @@ final class AppModel: AppCore {
     }
 
     override func signInChanged(from _: AccountState) {
+        push.accountChanged(ready: account.isReady)
         if account.state.step == .signedOut {
             push.opened = nil
             endDosiTalk()

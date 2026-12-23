@@ -52,7 +52,7 @@ struct KodosiDesktopApp: App {
         .defaultLaunchBehavior(.suppressed)
         .commandsRemoved()
         MenuBarExtra(isInserted: .constant(appDelegate.dependencies.settings.keepRunning
-                || appDelegate.dependencies.listener.busy || appDelegate.dependencies.controlledSession != nil))
+                || appDelegate.dependencies.listener.busy || appDelegate.dependencies.sessions.usingApp != nil))
         {
             MenuBarMenu(dependencies: appDelegate.dependencies)
         } label: {
@@ -73,13 +73,6 @@ private struct MenuBarMarkView: View {
     }
 }
 
-extension AppDependencies {
-    var controlledSession: RuntimeSession? {
-        let active = { (session: RuntimeSession) in session.kind == .local && session.hasDesktopRun }
-        return sessions.entries.first(where: active) ?? dosi.canvases.first(where: active)
-    }
-}
-
 private struct MenuBarMenu: View {
     let dependencies: AppDependencies
 
@@ -89,7 +82,7 @@ private struct MenuBarMenu: View {
             Button("Stop listening") { dependencies.listener.stop() }
                 .disabled(dependencies.listener.phase == .stopping)
         }
-        if let session = dependencies.controlledSession {
+        if let session = dependencies.sessions.usingApp {
             let control = dependencies.canvas.desktop(session)
             Divider()
             Text(verbatim: session.name)

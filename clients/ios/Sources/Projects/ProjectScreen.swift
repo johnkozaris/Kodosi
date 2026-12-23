@@ -155,7 +155,7 @@ struct ProjectScreen: View {
         ) { screen.showsInfo = true }
         return (projects.isOwner(of: projectId) ? [invite] : []) + [
             .init(title: "Add a session", symbol: .terminal, tint: TileTint.graphite,
-                  done: model.sessions.entries.contains { $0.projectId == projectId }) { show(.sessions) },
+                  done: model.sessions.ofProject[projectId] != nil) { show(.sessions) },
             .init(title: "Put up a task", symbol: .tasks, tint: TileTint.orange,
                   done: projects.snapshots[projectId]?.tasks.isEmpty == false) { show(.tasks) },
         ]
@@ -167,7 +167,7 @@ struct ProjectScreen: View {
 
     private func dock(sections: [ProjectSection], selection: ProjectSection, select: @escaping (ProjectSection) -> Void) -> some View {
         let state = projects.view(projectId)
-        let sessions = model.sessions.entries.count(where: { $0.projectId == projectId })
+        let sessions = model.sessions.ofProject[projectId]?.count ?? 0
         let items = sections.map { section in
             switch section {
             case .conversation:
@@ -245,7 +245,7 @@ private struct ProjectHeader: View {
 
     var body: some View {
         let people = model.projects.details[project.id]?.members.count
-        let sessions = model.sessions.entries.count(where: { $0.projectId == project.id })
+        let sessions = model.sessions.ofProject[project.id]?.count ?? 0
         HStack(spacing: 9) {
             ProjectSigil(key: project.id, size: 28)
             VStack(alignment: .leading, spacing: 1) {

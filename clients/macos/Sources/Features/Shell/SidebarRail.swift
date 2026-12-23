@@ -43,24 +43,26 @@ struct SidebarRail: View {
                                 .animation(theme.motion.snappy, value: project.unread)
                         }
                     }
-                    if !deps.projects.entries.isEmpty, !deps.listedSessions.isEmpty {
+                    if !deps.projects.entries.isEmpty, !deps.sessions.computers.isEmpty {
                         Capsule().fill(theme.colors.hairline.mix(with: theme.colors.ground, by: 0.3)).frame(width: 18, height: 1).padding(.vertical, 4)
                     }
-                    ForEach(deps.sessions.sessions(deps.sidebarListing.ids)) { session in
-                        railItem(selected: selection == .session(session.id), help: session.name,
-                                 identifier: AccessibilityIdentifier.sidebarSession(session.id))
-                        {
-                            deps.activateSession(session.id)
-                        } content: {
-                            AgentMark(session: session, size: 26, activity: deps.activity(of: session))
-                                .fold(.session(session.id), at: .rail)
-                                .overlay(alignment: .topTrailing) {
-                                    if let sign = session.sign {
-                                        StatusSign(form: sign, size: 9, backing: theme.colors.ground).offset(x: 5, y: -5)
-                                            .transition(AnyTransition.pop)
+                    ForEach(deps.sidebarListing.ids, id: \.self) { id in
+                        OneSession(id) { session in
+                            railItem(selected: selection == .session(id), help: session.name,
+                                     identifier: AccessibilityIdentifier.sidebarSession(id))
+                            {
+                                deps.activateSession(id)
+                            } content: {
+                                AgentMark(session: session, size: 26, activity: deps.activity(of: session))
+                                    .fold(.session(id), at: .rail)
+                                    .overlay(alignment: .topTrailing) {
+                                        if let sign = session.sign {
+                                            StatusSign(form: sign, size: 9, backing: theme.colors.ground).offset(x: 5, y: -5)
+                                                .transition(AnyTransition.pop)
+                                        }
                                     }
-                                }
-                                .animation(theme.motion.snappy, value: session.sign)
+                                    .animation(theme.motion.snappy, value: session.sign)
+                            }
                         }
                     }
                 }

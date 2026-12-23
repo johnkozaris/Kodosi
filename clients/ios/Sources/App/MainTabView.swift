@@ -99,7 +99,6 @@ struct MainTabView: View {
         }
         .onChange(of: narrow) { _, _ in settle() }
         .onChange(of: layout) { _, _ in settle() }
-        .onChange(of: model.sessions.entries, initial: true) { _, sessions in model.push.remember(sessions) }
         .onChange(of: alertTarget, initial: true) { _, target in
             if let target, target == alertTarget { openAlert(target) }
         }
@@ -261,7 +260,7 @@ extension AppModel {
     func calls(_ place: MainTab) -> Int {
         switch place {
         case .sessions:
-            sessions.entries.count(where: \.needsYou)
+            sessions.calls
         case .projects:
             projects.invitations.count + projects.entries.count(where: \.unread)
         case .dosi:

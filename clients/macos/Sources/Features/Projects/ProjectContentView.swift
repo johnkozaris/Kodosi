@@ -45,11 +45,11 @@ private struct ProjectSessions: View {
     private nonisolated static let space = "project.terminals"
 
     private var sessions: [RuntimeSession] {
-        deps.projectSessions(projectId)
+        deps.sessions.inProject(projectId)
     }
 
     private var mine: [RuntimeSession] {
-        deps.listedSessions.filter { $0.isOwner && $0.projectId != projectId }
+        deps.sessions.shown.filter { $0.isOwner && $0.projectId != projectId }
     }
 
     var body: some View {

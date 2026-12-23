@@ -79,7 +79,7 @@ struct ProjectConversationView: View {
             .init(title: "Invite people", symbol: .personAdd, tint: TileTint.blue, done: detail.members.count > 1) {
                 workspace.peopleVisible = true
             },
-            .init(title: "Add a session", symbol: .terminal, tint: TileTint.graphite, done: !deps.projectSessions(projectId).isEmpty) {
+            .init(title: "Add a session", symbol: .terminal, tint: TileTint.graphite, done: deps.sessions.ofProject[projectId] != nil) {
                 deps.openLauncher(projectId: projectId)
             },
             .init(title: copied ? "Copied. Paste it to your agent" : "Bring an agent in", symbol: .agent, tint: TileTint.orange, done: copied,

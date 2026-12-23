@@ -45,7 +45,7 @@ private struct FriendDetailList: View {
     }
 
     private var shared: [RuntimeSession] {
-        model.sessions.entries.filter { $0.ownerUserId == friend.userId && !$0.hidden }
+        model.sessions.sharedBy(friend.userId)
     }
 
     private var projects: [ProjectEntry] {

@@ -10,20 +10,21 @@ extension View {
         } message: {
             Text("Its programs stop.")
         }
-        .offlineChoice(asking.when(session.hostOffline), for: [session])
+        .offlineChoice(asking.when(session.hostOffline), for: [session.id])
     }
 
-    func offlineChoice(_ shown: Binding<Bool>, for sessions: [RuntimeSession]) -> some View {
-        modifier(OfflineChoice(shown: shown, sessions: sessions))
+    func offlineChoice(_ shown: Binding<Bool>, for ids: [String]) -> some View {
+        modifier(OfflineChoice(shown: shown, ids: ids))
     }
 }
 
 private struct OfflineChoice: ViewModifier {
     @Environment(AppDependencies.self) private var deps
     @Binding var shown: Bool
-    let sessions: [RuntimeSession]
+    let ids: [String]
 
     func body(content: Content) -> some View {
+        let sessions = shown ? deps.sessions.sessions(ids) : []
         content.confirmationDialog("\(sessions.first?.hostLabel ?? "") is offline", isPresented: $shown, titleVisibility: .visible) {
             Button("Hide until it's back") { sessions.forEach(deps.sessions.hide) }
                 .keyboardShortcut(.defaultAction)

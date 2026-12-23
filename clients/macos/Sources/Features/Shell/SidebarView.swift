@@ -99,10 +99,10 @@ struct SidebarView: View {
         .animation(theme.motion.soft, value: workbench.dosiOpen)
         .animation(theme.motion.soft, value: workbench.sidebarCollapsed)
         .animation(theme.motion.select, value: selection)
-        .animation(theme.motion.spring, value: deps.listedSessions.map(\.id))
+        .animation(theme.motion.spring, value: deps.sessions.ids)
         .animation(theme.motion.spring, value: deps.projects.invitations.map(\.id))
         .animation(theme.motion.spring, value: deps.projects.entries.map(\.id))
-        .animation(theme.motion.spring, value: deps.listedSessions.map(\.unseen))
+        .animation(theme.motion.spring, value: workbench.unreadSection)
     }
 
     private var header: some View {
@@ -145,8 +145,8 @@ struct SidebarView: View {
                     if !listing.unreads.isEmpty {
                         VStack(alignment: .leading, spacing: 2) {
                             SidebarSectionHeader(title: "Unreads", identifier: "sidebar.unreads")
-                            ForEach(listing.unreads) { session in
-                                SidebarSessionRow(session: session, selected: selection == .session(session.id), pill: pill)
+                            ForEach(listing.unreads, id: \.self) { id in
+                                OneSession(id) { SidebarSessionRow(session: $0, selected: selection == .session(id), pill: pill) }
                                     .transition(AnyTransition.rise)
                             }
                         }
@@ -169,10 +169,6 @@ struct SidebarView: View {
     private var projects: some View {
         let foldable = !deps.projects.entries.isEmpty || !deps.projects.invitations.isEmpty
         let collapsed = foldable && deps.workbench.projectsCollapsed
-        let unread = collapsed && (!deps.projects.invitations.isEmpty || deps.projects.entries.contains(where: \.unread))
-        let waitingSign = collapsed && !unread
-            ? deps.sessions.entries.first { $0.projectId != nil && $0.status != .closing && $0.needsYou }?.sign
-            : nil
         return VStack(alignment: .leading, spacing: 2) {
             SidebarSectionHeader(
                 title: "Projects", identifier: "sidebar.projects", collapsed: foldable ? collapsed : nil,
@@ -182,9 +178,7 @@ struct SidebarView: View {
                     }
                 } : nil,
             ) {
-                if collapsed {
-                    FoldMarks(items: deps.projects.entries, unread: unread, sign: waitingSign) { ProjectSigil(key: $0.id, size: 13) }
-                }
+                if collapsed { ProjectFoldMarks() }
             } accessory: {
                 IconButton(title: "New project", symbol: .add, identifier: "projects.create", size: 22) {
                     if deps.account.isReady {
@@ -195,8 +189,6 @@ struct SidebarView: View {
                 }
                 .disabled(deps.account.signingIn)
             }
-            .animation(theme.motion.snappy, value: unread)
-            .animation(theme.motion.snappy, value: waitingSign)
             .background(alignment: .leading) {
                 if collapsed {
                     projectFoldMarks(deps.projects.entries)
@@ -306,11 +298,7 @@ struct SidebarView: View {
         let menu: SidebarMenu.Form = signedIn ? .filling
             : account.state.step == .signedOut ? .named : .icon
         return VStack(spacing: 2) {
-            if scenePhase == .active, !deps.notesFront, let id = deps.frontSessionId, let session = deps.session(id),
-               session.agent.isAgent, session.working || session.waiting != nil
-            {
-                NotificationOffer()
-            }
+            NotificationOffer()
             if deps.updater.waiting {
                 Button { deps.updater.restart() } label: {
                     HStack(spacing: 10) {
@@ -339,13 +327,20 @@ struct SidebarView: View {
     }
 }
 
-struct NotificationOffer: View {
+/// Offers notifications while an agent works or waits in front of the person.
+private struct NotificationOffer: View {
     @Environment(AppDependencies.self) private var deps
+    @Environment(\.scenePhase) private var scenePhase
     @AppStorage("notifications.offerDismissed") private var dismissed = false
     @State private var status: UNAuthorizationStatus?
 
+    private var fits: Bool {
+        guard scenePhase == .active, !deps.notesFront, let session = deps.frontSessionId.flatMap(deps.session) else { return false }
+        return session.agent.isAgent && (session.working || session.waiting != nil)
+    }
+
     var body: some View {
-        if !dismissed {
+        if !dismissed, fits {
             VStack(spacing: 0) {
                 if status == .notDetermined || status == .denied {
                     HStack(spacing: 4) {

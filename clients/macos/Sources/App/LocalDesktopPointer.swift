@@ -24,7 +24,7 @@ final class LocalDesktopPointer {
     func follow(_ dependencies: AppDependencies) {
         observing = Task { [weak self, visible] in
             for await value in Observations({
-                dependencies.controlledSession.map { session in
+                dependencies.sessions.usingApp.map { session in
                     let control = dependencies.canvas.desktop(session)
                     return (session, control, control.state, visible.barHeight)
                 }

@@ -49,9 +49,6 @@ struct KodosiMobileApp: App {
                     AppDelegate.push = model.push
                     model.start()
                 }
-                .onChange(of: model.account.isReady, initial: true) { _, ready in
-                    model.push.accountChanged(ready: ready)
-                }
                 .onOpenURL { url in
                     if url.scheme == "com.kodosi" {
                         model.account.finishSignIn(with: url)

@@ -22,7 +22,7 @@ struct DosiHome: View {
             dosi: model.dosi,
             terminal: { model.terminal(named: $0) },
             project: { model.project(named: $0) },
-            sessions: { model.sessions.entries.filter { !$0.hidden } },
+            sessions: { model.sessions.shown },
             projects: { model.projects.entries },
             open: open,
             show: { session, item in

@@ -143,7 +143,7 @@ struct CommandPalette: View {
     }
 
     private var terminalItems: [Item] {
-        deps.listedSessions.map { session in
+        deps.sessions.shown.map { session in
             Item(
                 id: "terminal.\(session.id)", group: String(localized: "Sessions"), title: session.name,
                 detail: [session.folderName, session.kind == .remote ? session.hostLabel : nil].compactMap(\.self).joined(separator: " · "),

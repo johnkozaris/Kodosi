@@ -14,11 +14,8 @@ struct SidebarProjectRow: View {
     let pill: Namespace.ID
     @State private var dropping = false
 
-    private var live: [RuntimeSession] {
-        deps.projectSessions(project.id)
-    }
-
     var body: some View {
+        let live = deps.sessions.inProject(project.id)
         Button { deps.openProject(project) } label: {
             HStack(spacing: 9) {
                 ProjectSigil(key: project.id, size: 22).fold(.project(project.id), at: .row)
@@ -115,16 +112,8 @@ struct SidebarFolderHeader: View {
     var underCaption = false
     let toggle: () -> Void
 
-    private var sessions: [RuntimeSession] {
-        deps.sessions.sessions(folder.sessionIds)
-    }
-
     private var branches: Bool {
         computer.deviceId == nil && folder.repository
-    }
-
-    private var newTitle: LocalizedStringKey {
-        folder.like.flatMap(deps.session).map { "New \($0.agent.label) here" } ?? "New session here"
     }
 
     private func start(like: String?) {
@@ -144,7 +133,7 @@ struct SidebarFolderHeader: View {
                 FoldTriangle(collapsed: collapsed)
                 Spacer(minLength: 4)
                 if collapsed {
-                    SessionFoldMarks(sessions: sessions)
+                    SessionFoldMarks(ids: folder.sessionIds)
                         .opacity(showingActions ? 0 : 1)
                 }
             }
@@ -155,8 +144,10 @@ struct SidebarFolderHeader: View {
         .accessibilityIdentifier(identifier)
         .contextMenu {
             if computer.canStart {
-                if folder.like != nil {
-                    Button(newTitle) { start(like: folder.like) }
+                if let like = folder.like {
+                    OneSession(like) { session in
+                        Button("New \(session.agent.label) here") { start(like: like) }
+                    }
                 }
                 Button("New session here") { start(like: nil) }
                 if branches {
@@ -185,7 +176,10 @@ struct SidebarFolderHeader: View {
                             .kodosiPopover(isPresented: $branching, arrowEdge: .trailing) { NewBranchPopover(directory: directory) }
                         }
                         if hovered {
-                            IconButton(title: newTitle, symbol: .add, identifier: "\(identifier).new", size: 20) {
+                            let agent = folder.like.flatMap(deps.session)?.agent.label
+                            IconButton(title: agent.map { "New \($0) here" } ?? "New session here", symbol: .add, identifier: "\(identifier).new",
+                                       size: 20)
+                            {
                                 start(like: folder.like)
                             }
                         }
@@ -198,7 +192,7 @@ struct SidebarFolderHeader: View {
         .contentShape(Rectangle())
         .onHover { hovered = $0 }
         .animation(theme.motion.hover, value: hovered)
-        .offlineChoice($choosingOffline, for: sessions)
+        .offlineChoice($choosingOffline, for: folder.sessionIds)
     }
 }
 
@@ -249,7 +243,7 @@ struct SidebarComputerHeader: View {
                 FoldTriangle(collapsed: collapsed)
                 Spacer(minLength: 4)
                 if collapsed {
-                    SessionFoldMarks(sessions: deps.sessions.sessions(computer.sessionIds))
+                    SessionFoldMarks(ids: computer.sessionIds)
                         .opacity(target == nil ? 1 : 0)
                 }
             }
