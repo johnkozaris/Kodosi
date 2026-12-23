@@ -64,7 +64,8 @@ impl WindowRun {
 }
 
 impl Session {
-    pub(crate) fn copilot(&self, launcher: &Arc<Launcher>, account: Option<Account>) {
+    /// Lets the model of this account find the control that the owner means.
+    pub(crate) fn decide_with(&self, launcher: &Arc<Launcher>, account: Option<Account>) {
         let mut decisions = lock(&self.channel.decisions);
         if decisions.as_ref().map(|known| &known.account) == account.as_ref() {
             return;

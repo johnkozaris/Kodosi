@@ -241,7 +241,7 @@ pub(super) fn allow_copilot_link(home: &Path, folder: &Path) -> io::Result<()> {
 }
 
 /// Why the chat of a Copilot CLI with these settings cannot open.
-pub(crate) fn copilot_chat_note(home: &Path) -> Option<Text> {
+pub(super) fn copilot_chat_note(home: &Path) -> Option<Text> {
     let settings = read_json(&home.join("settings.json"))?;
     let extensions = &settings["extensions"];
     let are_off = match extensions["enabled"].as_bool() {

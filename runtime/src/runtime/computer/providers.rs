@@ -10,7 +10,7 @@ use uuid::Uuid;
 use super::{Runtime, creation::shell};
 use crate::{
     Command, Error, Result,
-    agents::{Agent, AgentSettings, AgentTaskKind, Launcher},
+    agents::{Agent, AgentSettings, AgentTaskKind, Launcher, decisions::Account},
     protocol::{Reply, SessionEntry, SessionStatus},
     provider,
     text::Text,
@@ -58,17 +58,10 @@ impl Runtime {
             );
             let settings = agent.started_with(&foreground.arguments);
             let folder = agent.account_folder(&home, foreground.variable);
-            let note = if agent == Agent::Copilot {
-                folder.as_deref().and_then(|folder| {
-                    let note = crate::agents::copilot_chat_note(folder);
-                    if let Some(note) = &note {
-                        tracing::warn!(%id, folder = %folder.display(), %note, "Copilot CLI chat cannot open");
-                    }
-                    note
-                })
-            } else {
-                None
-            };
+            let note = folder.as_deref().and_then(agent.known().chat_note);
+            if let Some(note) = &note {
+                tracing::warn!(%id, agent = agent.label(), %note, "the chat of an agent cannot open");
+            }
             let account = match &folder {
                 Some(folder) => launcher.account_of(agent, folder).await,
                 None => None,
@@ -95,16 +88,15 @@ impl Runtime {
         else {
             return;
         };
-        let source = found
-            .folder
-            .clone()
-            .filter(|_| agent == Agent::Copilot && !found.outside && found.account.is_some())
-            .map(crate::agents::decisions::Account::Folder);
+        let folder = found.folder.clone();
+        let decides = folder
+            .filter(|_| !found.outside && found.account.is_some())
+            .and_then(|folder| Account::of(agent, folder));
         local
             .terminal
             .canvas
             .desktop
-            .copilot(&self.here.launcher, source);
+            .decide_with(&self.here.launcher, decides);
         local.account_folder = found.folder;
         let settings = local.ran(agent, found.settings.changed(&local.changed));
         local.describe(|record| {
@@ -330,9 +322,7 @@ impl Runtime {
         let mut plans = Vec::new();
         for local in self.here.local.values() {
             let chat = &local.terminal.chat;
-            if local.entry.program.as_deref() == Some(Agent::Antigravity.name()) {
-                plans.extend(chat.app_plan());
-            }
+            plans.extend(chat.app_plan());
             plans.extend(
                 chat.linked()
                     .borrow()

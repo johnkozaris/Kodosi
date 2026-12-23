@@ -19,6 +19,7 @@ use super::{
     server::Process,
     shell_word,
 };
+use crate::text::Text;
 
 mod antigravity;
 mod claude;
@@ -85,6 +86,8 @@ pub(crate) struct Known {
     pub(super) keeps_permissions: fn(&Notes) -> bool,
 
     pub(super) chat: Chat,
+    /// Why its chat cannot open, by the folder of its account.
+    pub chat_note: fn(&Path) -> Option<Text>,
     /// The questions on its screen that a typed line would answer.
     pub questions: &'static [&'static str],
     /// The model of the menu that its chat names so.
@@ -141,6 +144,7 @@ const PLAIN: Known = Known {
     background: None,
     keeps_permissions: |_| false,
     chat: Chat::None,
+    chat_note: |_| None,
     questions: &[],
     model_named: |_| None,
     note_variable: CONTEXT_VARIABLE,

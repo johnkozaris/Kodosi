@@ -110,7 +110,7 @@ impl Runtime {
         );
         canvas
             .desktop
-            .copilot(&self.here.launcher, self.dosi.desktop_decisions());
+            .decide_with(&self.here.launcher, self.dosi.desktop_decisions());
         canvas.restore(self.here.dosi_shown.shown.clone(), id);
         let place = Place::open(id, folder.clone(), canvas, self.changes.clone());
         let mut entry = SessionEntry {

@@ -122,7 +122,7 @@ impl Runtime {
                     .place
                     .canvas
                     .desktop
-                    .copilot(&self.here.launcher, self.dosi.desktop_decisions());
+                    .decide_with(&self.here.launcher, self.dosi.desktop_decisions());
             }
             let version = self.dosi.live_version();
             self.here

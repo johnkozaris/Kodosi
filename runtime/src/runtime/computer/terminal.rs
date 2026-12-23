@@ -51,7 +51,7 @@ impl Runtime {
                 .terminal
                 .canvas
                 .desktop
-                .copilot(&self.here.launcher, None);
+                .decide_with(&self.here.launcher, None);
             local.account_folder = None;
             local.changed = AgentSettings::default();
             entry.program_outside = false;
