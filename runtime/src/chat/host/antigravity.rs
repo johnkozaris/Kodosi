@@ -1,9 +1,6 @@
 mod tools;
 
-use std::{
-    collections::{HashMap, HashSet},
-    sync::Arc,
-};
+use std::{collections::HashSet, sync::Arc};
 
 use base64::Engine as _;
 use serde_json::{Value, json};
@@ -13,8 +10,8 @@ use super::{
     ChatGiven, ChatMode, ChatNote, ChatNow, ChatPicture, ChatTask, ChatTool, MOST_OPTIONS,
     MOST_OUTPUT, MOST_TARGET, MOST_TEXT, TaskState, ToolDetail, ToolKind, ToolState, TurnEnd,
     agent::{
-        Agent, Places, Route, answer, ask_name, failed_note, list, native_command, number,
-        pictured, reasoning, remember, slash, text, visible_content, words,
+        Agent, Items, Places, Route, answer, ask_name, failed_note, for_person, list,
+        native_command, number, parts, pictured, reasoning, slash, text, visible_content, words,
     },
     asks::{Ask, Reply},
     calls::{Calls, outcome},
@@ -46,7 +43,7 @@ pub(super) struct Antigravity {
     conversation: Option<String>,
     starting: bool,
     turn: Option<Turn>,
-    items: HashMap<String, String>,
+    items: Items,
     writing: Option<String>,
     told: Option<String>,
     options: Vec<Value>,
@@ -635,9 +632,7 @@ impl Antigravity {
         }
         self.told = None;
         self.finish_writing(chat);
-        let item = chat.push(at, described(update));
-        remember(&mut self.items, chat, id, item.clone());
-        item
+        self.items.show(chat, id, at, described(update))
     }
 
     fn request(&mut self, chat: &mut Chat, event: &Value, at: u64) {

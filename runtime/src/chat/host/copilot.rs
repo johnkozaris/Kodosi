@@ -10,9 +10,8 @@ use super::{
     MOST_OUTPUT, MOST_STEPS, MOST_TARGET, MOST_TEXT, PlanChoice, TaskState, ToolDetail, ToolKind,
     ToolState, TurnEnd,
     agent::{
-        Agent, Places, Route, answer, failed_note, is_command, list, mcp, mcp_text, native_command,
-        number, pictured, plan_command, reasoning, remember, retract, sources, text, words,
-        writing,
+        Agent, Items, Places, Route, answer, failed_note, is_command, list, mcp, mcp_text,
+        native_command, number, pictured, plan_command, reasoning, sources, text, words, writing,
     },
     asks::{Ask, Reply},
     diff,
@@ -39,10 +38,10 @@ pub(super) struct Copilot {
     stopping: bool,
     turn: Option<Turn>,
     compacting: Option<String>,
-    items: HashMap<String, String>,
-    people: HashMap<String, String>,
-    picture_rows: HashMap<String, String>,
-    thoughts: HashMap<String, String>,
+    items: Items,
+    people: Items,
+    picture_rows: Items,
+    thoughts: Items,
     helpers: HashMap<String, Helper>,
     /// The requests of forms and plans, each with the call that waits for it.
     requests: VecDeque<(String, String)>,
@@ -202,7 +201,7 @@ impl Copilot {
                 // A history event can be redelivered after the extension hands
                 // over to live input. Identical words with a fresh ID are new.
                 let id = text(event, "id");
-                if self.people.contains_key(id) {
+                if self.people.knows(id) {
                     return;
                 }
                 self.turn.get_or_insert_with(|| Turn {
@@ -251,28 +250,16 @@ impl Copilot {
                     }
                 }
             }
-            "assistant.message_start" if !self.items.contains_key(text(data, "messageId")) => {
+            "assistant.message_start" if !self.items.knows(text(data, "messageId")) => {
                 self.now = Some(ChatNow::Writing);
             }
             "assistant.reasoning_delta" => self.thought(chat, data, at, false),
             "assistant.reasoning" => self.thought(chat, data, at, true),
             "assistant.message_delta" => {
-                let id = text(data, "messageId");
-                let more = text(data, "deltaContent");
-                match self.items.get(id) {
-                    Some(item)
-                        if matches!(chat.body(item), Some(ChatBody::Text { live: true, .. })) =>
-                    {
-                        chat.grow(item, more)
-                    }
-                    Some(_) => return,
-                    None if !id.is_empty() && !more.is_empty() => {
-                        let item = chat.push(at, answer(more, true));
-                        remember(&mut self.items, chat, id, item);
-                    }
-                    None => {}
+                let (id, more) = (text(data, "messageId"), text(data, "deltaContent"));
+                if !more.is_empty() && self.items.grow(chat, id, at, more, answer) {
+                    self.now = Some(ChatNow::Writing);
                 }
-                self.now = Some(ChatNow::Writing);
             }
             "assistant.message" => self.message(chat, data, at),
             "tool.execution_start" => self.tool(chat, data, at),
@@ -403,10 +390,10 @@ impl Copilot {
     fn retrying(&mut self, chat: &mut Chat, data: &Value) {
         self.end_searches(chat);
         for id in list(data, "discardedMessageIds").filter_map(Value::as_str) {
-            retract(&mut self.items, chat, id);
+            self.items.retract(chat, id);
         }
         for id in list(data, "discardedReasoningIds").filter_map(Value::as_str) {
-            retract(&mut self.thoughts, chat, id);
+            self.thoughts.retract(chat, id);
         }
         self.now = Some(ChatNow::Retrying);
     }
@@ -534,9 +521,7 @@ impl Copilot {
             chat.queue.rests = false;
             chat.push(at, pictured(said, self.senders.remove(id), pictures))
         };
-        if !id.is_empty() && id.len() <= MOST_TARGET {
-            remember(&mut self.people, chat, id, row);
-        }
+        self.people.remember(chat, id, row);
     }
 
     fn message(&mut self, chat: &mut Chat, data: &Value, at: u64) {
@@ -555,10 +540,9 @@ impl Copilot {
                 chat.finish_text(item);
             }
         } else if empty {
-            retract(&mut self.items, chat, id);
+            self.items.retract(chat, id);
         } else {
-            let item = chat.push(at, answer(said, false));
-            remember(&mut self.items, chat, id, item);
+            self.items.show(chat, id, at, answer(said, false));
         }
         if let Some(item) = self.items.get(id) {
             chat.set_sources(item, at, sources(list(data, "sources")));
@@ -570,42 +554,26 @@ impl Copilot {
 
     fn thought(&mut self, chat: &mut Chat, data: &Value, at: u64, done: bool) {
         let id = text(data, "reasoningId");
-        if id.is_empty() || id.len() > MOST_TARGET {
+        if done {
+            let whole = text(data, "content");
+            self.thoughts.finish(chat, id, at, whole, reasoning);
+            self.now.take_if(|now| *now == ChatNow::Thinking);
             return;
         }
-        let shown = text(data, if done { "content" } else { "deltaContent" });
-        match self.thoughts.get(id) {
-            Some(item) if done && shown.is_empty() => chat.finish_text(item),
-            Some(item) if done => chat.put(item, reasoning(shown, false)),
-            Some(item)
-                if matches!(
-                    chat.body(item),
-                    Some(ChatBody::Reasoning { live: true, .. })
-                ) =>
-            {
-                chat.grow(item, shown)
-            }
-            None if !shown.is_empty() => {
-                let item = chat.push(at, reasoning(shown, !done));
-                remember(&mut self.thoughts, chat, id, item);
-            }
-            _ => return,
-        }
-        if !done {
+        let more = text(data, "deltaContent");
+        if !more.is_empty() && self.thoughts.grow(chat, id, at, more, reasoning) {
             self.now = Some(ChatNow::Thinking);
-        } else if self.now == Some(ChatNow::Thinking) {
-            self.now = None;
         }
     }
 
     fn tool(&mut self, chat: &mut Chat, data: &Value, at: u64) {
         let call = text(data, "toolCallId");
-        if call.is_empty() || self.items.contains_key(call) {
+        if call.is_empty() || self.items.knows(call) {
             return;
         }
-        let item = chat.push(at, described(data, &Places::of(chat)));
-        self.now = Some(ChatNow::Tool { item: item.clone() });
-        remember(&mut self.items, chat, call, item);
+        let tool = described(data, &Places::of(chat));
+        let item = self.items.show(chat, call, at, tool);
+        self.now = Some(ChatNow::Tool { item });
     }
 
     fn complete(&mut self, chat: &mut Chat, data: &Value, at: u64) {
@@ -625,12 +593,10 @@ impl Copilot {
         };
         let drew = tool.name == DRAWS && !matches!(tool.detail, Some(ToolDetail::Mcp { .. }));
         let file_step = matches!(tool.kind, ToolKind::Read | ToolKind::Write | ToolKind::Edit);
-        let (for_person, looked_at): (Vec<_>, Vec<_>) = list(data, "pictures")
-            .map(|got| {
-                let picture = pictures::of(got).unwrap_or_default();
-                (drew || (!file_step && got["shown"] == true), picture)
-            })
-            .partition(|(for_person, _)| *for_person);
+        let (for_person, looked_at) = pictures::split(list(data, "pictures").map(|got| {
+            let picture = pictures::of(got).unwrap_or_default();
+            (drew || (!file_step && got["shown"] == true), picture)
+        }));
         let prompt = if drew {
             tool.target.clone()
         } else {
@@ -681,7 +647,7 @@ impl Copilot {
                 }
                 _ => {}
             }
-            tool.pictures = looked_at.into_iter().map(|(_, picture)| picture).collect();
+            tool.pictures = looked_at;
             if success
                 && (file_step || drew && for_person.is_empty())
                 && let Some(files) = saved_pictures(data, drew)
@@ -701,14 +667,11 @@ impl Copilot {
             }
         });
         if !for_person.is_empty() {
-            let row = chat.push(
-                at,
-                ChatBody::Pictures {
-                    pictures: for_person.into_iter().map(|(_, picture)| picture).collect(),
-                    text: prompt,
-                },
-            );
-            remember(&mut self.picture_rows, chat, call, row);
+            let shown = ChatBody::Pictures {
+                pictures: for_person,
+                text: prompt,
+            };
+            self.picture_rows.show(chat, call, at, shown);
         }
         self.close_finished(chat, Some(call))
     }
@@ -750,7 +713,7 @@ impl Copilot {
                 }
                 _ => None,
             })?;
-        let (call, _) = self.items.iter().find(|(_, shown)| *shown == item)?;
+        let call = self.items.name_of(item)?;
         let asks = chat.asks.iter().any(|ask| ask.call == *call);
         (!asks).then(|| (call.clone(), item.clone()))
     }

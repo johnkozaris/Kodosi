@@ -12,8 +12,8 @@ use super::{
     MOST_QUESTIONS, MOST_QUEUED, MOST_TARGET, MOST_TEXT, PlanChoice, ToolDetail, ToolKind,
     ToolState, TurnEnd,
     agent::{
-        Agent, Places, answer, answers_all, failed_note, list, mcp, mcp_text, number, person,
-        pictured, question, reasoning, sources, text, words,
+        Agent, Places, answer, answers_all, failed_note, list, mcp, mcp_text, number, parts,
+        person, pictured, question, reasoning, sources, text, words,
     },
     asks::{Ask, Fields, Filled, Reply},
     diff,
@@ -68,14 +68,18 @@ struct Ways {
 }
 
 impl Ways {
-    fn started(&mut self, arguments: &[&str]) {
+    /// Claude says what it can do, and how it was started.
+    fn greeted(&mut self, hello: &Value) {
+        self.bypass |= hello["bypass"] == true;
+        self.bypass_off = hello["bypassOff"] == true;
+        self.auto_off = hello["autoOff"] == true;
         let (mut skip, mut allow, mut mode) = (false, false, None);
-        let mut rest = arguments.iter();
+        let mut rest = list(hello, "arguments").filter_map(Value::as_str);
         while let Some(argument) = rest.next() {
-            match *argument {
+            match argument {
                 "--dangerously-skip-permissions" => skip = true,
                 "--allow-dangerously-skip-permissions" => allow = true,
-                "--permission-mode" => mode = rest.next().copied(),
+                "--permission-mode" => mode = rest.next(),
                 other => mode = other.strip_prefix("--permission-mode=").or(mode),
             }
         }
@@ -87,10 +91,9 @@ impl Ways {
         } else {
             mode
         };
-        if let (true, Some(start)) = (
-            self.before_plan.is_empty(),
-            start.filter(|start| *start != "plan"),
-        ) {
+        if self.before_plan.is_empty()
+            && let Some(start) = start.filter(|start| *start != "plan")
+        {
             start.clone_into(&mut self.before_plan);
         }
     }
@@ -274,14 +277,7 @@ impl Claude {
         }
         conversation.clone_into(&mut self.conversation);
         chat.linked = true;
-        self.ways.bypass |= event["bypass"] == true;
-        self.ways.bypass_off = event["bypassOff"] == true;
-        self.ways.auto_off = event["autoOff"] == true;
-        self.ways.started(
-            &list(event, "arguments")
-                .filter_map(Value::as_str)
-                .collect::<Vec<_>>(),
-        );
+        self.ways.greeted(event);
         self.saw_mode(chat, event);
         self.switched(chat, event);
         chat.change_facts(|facts| {
@@ -415,14 +411,11 @@ impl Claude {
             return;
         }
         let words = joined(
-            list(event, "content")
-                .filter(|block| text(block, "type") == "text")
-                .map(|block| text(block, "text")),
+            parts(event, "content", "text").map(|block| text(block, "text")),
             "\n",
             MOST_TEXT,
         );
-        let pictures = list(event, "content")
-            .filter(|block| text(block, "type") == "image")
+        let pictures = parts(event, "content", "image")
             .map(|block| pictures::of(block).unwrap_or_default())
             .collect::<Vec<_>>();
         if !words.is_empty() || !pictures.is_empty() {
@@ -465,8 +458,12 @@ impl Claude {
         if !from_chat && text(origin, "kind") != "composer" {
             return;
         }
-        if from_chat && self.changes.front().is_some_and(|change| change == words) {
-            self.changes.pop_front();
+        if from_chat
+            && self
+                .changes
+                .pop_front_if(|change| change == words)
+                .is_some()
+        {
             return;
         }
         let handed = if from_chat {
@@ -484,8 +481,7 @@ impl Claude {
         if !self.rows.is_new(text(event, "uuid")) {
             return;
         }
-        let words = list(event, "content")
-            .filter(|block| text(block, "type") == "text")
+        let words = parts(event, "content", "text")
             .map(|block| text(block, "text").trim())
             .collect::<Vec<_>>()
             .join("\n");
@@ -785,13 +781,11 @@ impl Claude {
             return;
         };
         let failed = block["is_error"] == true;
-        let output = list(block, "content")
-            .filter(|part| text(part, "type") == "text")
+        let output = parts(block, "content", "text")
             .map(|part| text(part, "text"))
             .collect::<Vec<_>>()
             .join("\n");
-        let got = list(block, "content")
-            .filter(|part| text(part, "type") == "image")
+        let got = parts(block, "content", "image")
             .map(|part| pictures::of(part).unwrap_or_default())
             .collect::<Vec<_>>();
         let stopped = self.turn.as_ref().is_some_and(|turn| turn.stopped);

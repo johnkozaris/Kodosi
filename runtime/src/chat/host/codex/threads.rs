@@ -163,7 +163,7 @@ impl Codex {
                 _ => None,
             })
             .collect::<HashMap<_, _>>();
-        for (provider, shown) in &self.items {
+        for (provider, shown) in self.items.iter() {
             if self.reverted_by.len() >= super::super::MOST_DIALOGUE {
                 break;
             }
@@ -178,7 +178,7 @@ impl Codex {
         chat.return_messages();
         chat.reset();
         self.turn = None;
-        self.items.clear();
+        self.items = Items::default();
         self.last_ended = None;
         self.children.clear();
         self.summary_part = None;
@@ -281,7 +281,7 @@ impl Codex {
     }
 
     pub(super) fn enter_review(&mut self, root: &str) {
-        if root.is_empty() || root.len() > MOST_TARGET || self.retired(root) {
+        if !is_name(root) || self.retired(root) {
             return;
         }
         // The root delivers results, but only its worker accepts turn/interrupt.

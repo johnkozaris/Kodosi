@@ -71,6 +71,21 @@ fn take_in(value: &mut Value, folder: &Path) {
     }
 }
 
+/// The pictures that are for the person, and those that the agent looked at.
+pub(super) fn split(
+    pictures: impl Iterator<Item = (bool, ChatPicture)>,
+) -> (Vec<ChatPicture>, Vec<ChatPicture>) {
+    let (mut for_person, mut looked_at) = (Vec::new(), Vec::new());
+    for (alone, picture) in pictures {
+        if alone {
+            for_person.push(picture);
+        } else {
+            looked_at.push(picture);
+        }
+    }
+    (for_person, looked_at)
+}
+
 pub(super) fn carries(value: &Value) -> bool {
     match value {
         Value::Object(fields) => {

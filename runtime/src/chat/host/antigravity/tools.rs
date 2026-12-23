@@ -76,15 +76,13 @@ pub(super) fn news(tool: &mut ChatTool, update: &Value, places: &Places) {
         .as_str()
         .map(str::to_owned)
         .or_else(|| {
-            let texts = list(update, "content")
-                .filter(|content| text(content, "type") == "content")
+            let texts = parts(update, "content", "content")
                 .filter_map(|content| content.pointer("/content/text").and_then(Value::as_str))
                 .collect::<Vec<_>>();
             (!texts.is_empty()).then(|| texts.join("\n"))
         })
         .map(|printed| command_output(&printed));
-    let change = list(update, "content")
-        .filter(|content| text(content, "type") == "diff")
+    let change = parts(update, "content", "diff")
         .map(|content| {
             let old = content["oldText"].as_str();
             let new = text(content, "newText");
@@ -150,27 +148,13 @@ pub(super) fn content_text(update: &Value) -> Option<&str> {
 }
 
 pub(super) fn pictures_of(update: &Value) -> (Option<Vec<ChatPicture>>, Vec<ChatPicture>) {
-    let Some(content) = update["content"].as_array() else {
+    if !update["content"].is_array() {
         return (None, Vec::new());
-    };
-    let (for_person, looked_at): (Vec<_>, Vec<_>) = content
-        .iter()
-        .filter(|part| text(part, "type") == "content")
-        .map(|part| &part["content"])
-        .filter(|block| text(block, "type") == "image")
-        .map(|block| {
-            let audience = list(&block["annotations"], "audience")
-                .filter_map(Value::as_str)
-                .collect::<Vec<_>>();
-            let alone = audience.contains(&"user") && !audience.contains(&"assistant");
-            (alone, pictures::of(block).unwrap_or_default())
-        })
-        .partition(|(alone, _)| *alone);
-    let pictures = |shown: Vec<(bool, ChatPicture)>| {
-        shown
-            .into_iter()
-            .map(|(_, picture)| picture)
-            .collect::<Vec<_>>()
-    };
-    (Some(pictures(looked_at)), pictures(for_person))
+    }
+    let blocks = parts(update, "content", "content").map(|part| &part["content"]);
+    let shown = blocks.filter(|block| text(block, "type") == "image");
+    let (for_person, looked_at) = pictures::split(
+        shown.map(|block| (for_person(block), pictures::of(block).unwrap_or_default())),
+    );
+    (Some(looked_at), for_person)
 }

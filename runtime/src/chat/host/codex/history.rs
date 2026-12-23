@@ -214,9 +214,7 @@ impl Codex {
 
     fn adopt_history(&mut self, chat: &mut Chat, prior: Self) {
         self.restore_children(chat, prior.children);
-        for (id, shown) in prior.items {
-            remember(&mut self.items, chat, &id, shown);
-        }
+        self.items.adopt(chat, prior.items);
         if self.last_ended.is_none() {
             self.last_ended = prior.last_ended;
         }
