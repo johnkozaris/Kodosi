@@ -1,35 +1,63 @@
+//! What the chat of a session shows, and what its viewers know of it.
+
+mod history;
+mod news;
 mod retention;
 
 use std::collections::{HashMap, HashSet};
 
 use super::{
-    AskBody, ChatAnswer, ChatAsk, ChatBody, ChatChange, ChatChild, ChatClip, ChatCommand,
-    ChatFacts, ChatGiven, ChatHelper, ChatItem, ChatLine, ChatNow, ChatPeer, ChatPerson,
-    ChatPicture, ChatQueued, ChatSetting, ChatSnapshot, ChatSource, ChatState, ChatTask, ChatTool,
-    ChatUpdate, FileChange, MOST_ASKS, MOST_COMMANDS, MOST_OUTPUT, MOST_QUEUED, MOST_SETTINGS,
-    MOST_TARGET, MOST_TASKS, MOST_TEXT, ToolDetail, ToolKind, ToolState,
+    ChatBody, ChatChild, ChatClip, ChatCommand, ChatFacts, ChatGiven, ChatHelper, ChatItem,
+    ChatNote, ChatNow, ChatPeer, ChatPerson, ChatPicture, ChatSetting, ChatSnapshot, ChatSource,
+    ChatState, ChatTask, ChatTool, FileChange, MOST_COMMANDS, MOST_MESSAGE, MOST_OUTPUT,
+    MOST_SETTINGS, MOST_TARGET, MOST_TASKS, MOST_TEXT, ToolDetail, ToolKind, ToolState,
     agent::Places,
+    asks::Asks,
     mention::{Message, picture},
+    queue::{Queue, Waiting},
 };
+use news::News;
 
 const MOST_SIZES: usize = 1024;
 
-// Providers can recycle a request number after a reconnect. Viewers only
-// answer the particular question they saw, by its own unique ID.
-pub(super) struct OpenAsk {
-    pub(super) id: String,
-    pub(super) shown: ChatAsk,
+/// What an agent does, as far as its chat shows it.
+#[derive(Default)]
+pub(super) enum Doing {
+    #[default]
+    Away,
+    Rests,
+    Works(Option<ChatNow>),
 }
 
-impl ChatCommand {
-    pub(super) fn catalog(commands: impl IntoIterator<Item = Self>) -> Vec<Self> {
-        let mut names = HashSet::new();
-        commands
-            .into_iter()
-            .filter(|command| !command.name.is_empty() && names.insert(command.name.clone()))
-            .take(MOST_COMMANDS)
-            .collect()
-    }
+#[derive(Default)]
+pub(super) struct Chat {
+    destination: String,
+    /// Another conversation has another number. The same one can get another destination.
+    pub(super) conversation: u64,
+    /// The agent is there.
+    pub(super) linked: bool,
+    doing: Doing,
+    /// The first revision that shows this turn.
+    turn_since: u64,
+    facts: ChatFacts,
+    items: Vec<ChatItem>,
+    pub(super) asks: Asks,
+    pub(super) queue: Queue,
+    tasks: Vec<ChatTask>,
+    commands: Vec<ChatCommand>,
+    pub(super) settings: Vec<ChatSetting>,
+    pub(super) peers: Vec<ChatPeer>,
+    /// Words left the chat because it is full, so older ones have no room either.
+    pub(super) dialogue_full: bool,
+    // Only used while projecting history: (position among retained rows, position in the live chat).
+    gaps: Vec<(usize, usize)>,
+    made: u64,
+    home: Option<String>,
+    sizes: HashMap<String, (u32, u32)>,
+    /// The chat as its viewers know it. Of the items it only knows what is new to them.
+    told: ChatSnapshot,
+    news: HashMap<String, News>,
+    gone: Vec<String>,
 }
 
 impl ChatBody {
@@ -40,109 +68,22 @@ impl ChatBody {
             _ => None,
         }
     }
+}
 
-    fn affects_activity(&self) -> bool {
-        matches!(self, Self::Tool { tool } if tool.kind == ToolKind::Agent || tool.in_background())
-    }
-
-    fn streaming_text(&mut self, kind: ToolKind) -> Option<&mut String> {
-        let Self::Tool { tool } = self else {
-            return None;
-        };
-        if !tool.state.is_open() {
-            return None;
-        }
-        match (kind, &mut tool.detail) {
-            (ToolKind::Plan, Some(ToolDetail::Plan { text })) => Some(text),
-            (ToolKind::Command, Some(ToolDetail::Command { output, .. })) => Some(output),
-            _ => None,
-        }
+impl From<ChatTool> for ChatBody {
+    fn from(tool: ChatTool) -> Self {
+        let tool = Box::new(tool);
+        Self::Tool { tool }
     }
 }
 
-#[derive(Default)]
-pub(super) struct Activity {
-    helpers: Vec<ChatHelper>,
-    pub(super) background: u32,
-}
-
-impl Activity {
-    pub(super) fn helper_count(&self) -> u8 {
-        u8::try_from(self.helpers.len()).unwrap_or(u8::MAX)
-    }
-
-    fn of(items: &[ChatItem]) -> Self {
-        let mut activity = Self::default();
-        let mut seen = HashSet::new();
-        for item in items {
-            let ChatBody::Tool { tool } = &item.body else {
-                continue;
-            };
-            if tool.state.is_open() && tool.in_background() {
-                activity.background += 1;
-            }
-            if tool.kind != ToolKind::Agent {
-                continue;
-            }
-            if let Some(ToolDetail::Agent { children, .. }) = &tool.detail
-                && !children.is_empty()
-            {
-                for child in children {
-                    if child.state == ToolState::Running && seen.insert(&child.id) {
-                        activity.helpers.push(ChatHelper {
-                            id: format!("child:{}", child.id),
-                            name: if child.name.is_empty() {
-                                child.id.clone()
-                            } else {
-                                child.name.clone()
-                            },
-                            task: child.model.clone(),
-                            steps: 0,
-                            doing: None,
-                            said: child.text.clone(),
-                        });
-                    }
-                }
-            } else if tool.state == ToolState::Running && tool.name != super::codex::DELEGATION {
-                let mut helper = ChatHelper {
-                    id: item.id.clone(),
-                    name: String::new(),
-                    task: tool.target.clone(),
-                    steps: 0,
-                    doing: None,
-                    said: String::new(),
-                };
-                if let Some(ToolDetail::Agent {
-                    name,
-                    steps,
-                    doing,
-                    said,
-                    ..
-                }) = &tool.detail
-                {
-                    helper.name.clone_from(name);
-                    helper.steps = *steps;
-                    helper.doing.clone_from(doing);
-                    helper.said.clone_from(said);
-                }
-                activity.helpers.push(helper);
-            }
-        }
-        activity
+impl From<ChatNote> for ChatBody {
+    fn from(note: ChatNote) -> Self {
+        Self::Note { note }
     }
 }
 
 impl ChatTool {
-    fn end_turn(&mut self, commands_continue: bool) {
-        if let Some(ToolDetail::Command { background, .. }) = &mut self.detail {
-            *background = commands_continue && self.state == ToolState::Running;
-            if *background {
-                return;
-            }
-        }
-        self.state = ToolState::Stopped;
-    }
-
     pub(super) fn new(name: &str, kind: ToolKind, state: ToolState) -> Self {
         Self {
             name: start_of(name, MOST_TARGET).to_owned(),
@@ -166,126 +107,27 @@ impl ChatTool {
             })
         )
     }
-}
 
-impl AskBody {
-    // Permission cards show a command once, in the scrollable detail. A tool's
-    // short display target is never the action a person is asked to approve.
-    pub(super) fn permission(
-        mut tool: ChatTool,
-        command: Option<&str>,
-        always: Option<super::AskAlways>,
-        helper: String,
-    ) -> Option<Self> {
-        if command.is_some()
-            || tool.kind == ToolKind::Command
-            || matches!(tool.detail, Some(ToolDetail::Command { .. }))
-        {
-            let command = match command {
-                Some(command) => command,
-                // A request can refer to an earlier tool call without repeating
-                // the command. A preview near the byte limit may have been cut.
-                None => match &tool.detail {
-                    Some(ToolDetail::Command { command, .. })
-                        if command.len() <= MOST_OUTPUT - 4 =>
-                    {
-                        command
-                    }
-                    _ => return None,
-                },
-            };
-            if command.trim().is_empty() || command.len() > MOST_OUTPUT {
-                return None;
+    fn end_turn(&mut self, commands_continue: bool) {
+        if let Some(ToolDetail::Command { background, .. }) = &mut self.detail {
+            *background = commands_continue && self.state == ToolState::Running;
+            if *background {
+                return;
             }
-            tool.kind = ToolKind::Command;
-            tool.target.clear();
-            tool.detail = Some(ToolDetail::Command {
-                command: command.to_owned(),
-                output: String::new(),
-                background: false,
-            });
         }
-        tool.state = ToolState::Asking;
-        Some(Self::Permission {
-            tool: Box::new(tool),
-            always,
-            helper,
-        })
-    }
-}
-
-#[derive(Default)]
-pub(super) struct Chat {
-    destination: String,
-    pub(super) conversation: u64,
-    revision: u64,
-    turn_since: u64,
-    state: ChatState,
-    now: Option<ChatNow>,
-    published: (ChatState, Option<ChatNow>),
-    facts: ChatFacts,
-    items: Vec<ChatItem>,
-    published_rows: Vec<ChatLine>,
-    first_words: bool,
-    dialogue_full: bool,
-    budget: Option<retention::Budget>,
-    // Only used while projecting history: (position among retained rows, position in the live chat).
-    gaps: Vec<(usize, usize)>,
-    activity: Activity,
-    activity_dirty: bool,
-    asks: Vec<OpenAsk>,
-    returned: usize,
-    queued: Vec<ChatQueued>,
-    tasks: Vec<ChatTask>,
-    commands: Vec<ChatCommand>,
-    settings: Vec<ChatSetting>,
-    peers: Vec<ChatPeer>,
-    changes: Vec<ChatChange>,
-    made: u64,
-    home: Option<String>,
-    sizes: HashMap<String, (u32, u32)>,
-}
-
-pub(super) struct History<'a> {
-    pub(super) chat: Chat,
-    live: &'a [ChatItem],
-}
-
-impl History<'_> {
-    pub(super) fn before(&mut self, id: &str) {
-        if let Some(index) = self.live.iter().position(|item| item.id == id) {
-            self.chat.gaps.push((0, index));
-        }
-    }
-
-    pub(super) fn after(&mut self, id: &str) -> Option<&ChatBody> {
-        self.advance(|item| item.id == id)
-    }
-
-    pub(super) fn after_turn(&mut self) {
-        self.advance(|item| matches!(item.body, ChatBody::Turn { .. }));
-    }
-
-    fn advance(&mut self, matches: impl Fn(&ChatItem) -> bool) -> Option<&ChatBody> {
-        let last = self.chat.gaps.last().map_or(0, |(_, index)| *index);
-        let found = last + self.live[last..].iter().position(matches)?;
-        let mut index = found + 1;
-        if self
-            .live
-            .get(index)
-            .is_some_and(|item| matches!(item.body, ChatBody::Sources { .. }))
-        {
-            index += 1;
-        }
-        self.chat.gaps.push((self.chat.items.len(), index));
-        Some(&self.live[found].body)
+        self.state = ToolState::Stopped;
     }
 }
 
 impl Chat {
     pub(super) fn at_home(home: Option<String>) -> Self {
+        let destination = uuid::Uuid::now_v7().to_string();
         Self {
-            destination: uuid::Uuid::now_v7().to_string(),
+            told: ChatSnapshot {
+                destination: destination.clone(),
+                ..ChatSnapshot::default()
+            },
+            destination,
             home,
             ..Self::default()
         }
@@ -299,222 +141,25 @@ impl Chat {
         &self.destination
     }
 
-    pub(super) fn snapshot(&mut self) -> ChatSnapshot {
-        ChatSnapshot {
-            destination: self.destination.clone(),
-            revision: self.revision,
-            state: self.state,
-            now: self.status().cloned(),
-            facts: self.facts.clone(),
-            items: self.items.clone(),
-            rows: super::rows::rows(&self.items, self.state),
-            asks: self.shown_asks(),
-            queued: self.queued.clone(),
-            tasks: self.tasks.clone(),
-            helpers: self.activity().helpers.clone(),
-            commands: self.commands.clone(),
-            settings: self.settings.clone(),
-            peers: self.peers.clone(),
-        }
+    pub(super) fn items(&self) -> &[ChatItem] {
+        &self.items
     }
 
-    pub(super) fn only_grew(&self) -> bool {
-        self.state == self.published.0
-            && !self.changes.is_empty()
-            && self.changes.iter().all(|change| {
-                matches!(
-                    change,
-                    ChatChange::Text { .. } | ChatChange::ToolText { .. }
-                )
-            })
+    /// The items of the turn that runs, or that ran last, from its end.
+    pub(super) fn this_turn(&self) -> impl Iterator<Item = &ChatItem> {
+        let items = self.items.iter().rev();
+        items.take_while(|item| !matches!(item.body, ChatBody::Turn { .. }))
     }
 
-    pub(super) fn take(&mut self) -> Option<ChatUpdate> {
-        // A streamed reply or a replacement item can grow after its insertion.
-        if !self.changes.is_empty() {
-            self.trim();
-        }
-        let state_changed = self.state != self.published.0;
-        let now = self.status();
-        if self.state != self.published.0 || now != self.published.1.as_ref() {
-            let now = now.cloned();
-            self.published = (self.state, now.clone());
-            self.changes.push(ChatChange::State {
-                state: self.state,
-                now,
-            });
-        }
-        if self.changes.is_empty() {
-            return None;
-        }
-        self.activity();
-        let reshape = std::mem::take(&mut self.first_words)
-            || state_changed
-            || self.changes.iter().any(|change| {
-                matches!(
-                    change,
-                    ChatChange::Item { .. } | ChatChange::Insert { .. } | ChatChange::Remove { .. }
-                )
-            });
-        self.revision += 1;
-        Some(ChatUpdate {
-            revision: self.revision,
-            changes: std::mem::take(&mut self.changes),
-            outline: if reshape {
-                super::rows::outline(&mut self.published_rows, &self.items, self.state)
-            } else {
-                None
-            },
-        })
-    }
-
-    fn name(&mut self, letter: char) -> String {
-        self.made += 1;
-        format!("{letter}{}", self.made)
-    }
-
-    pub(super) fn push(&mut self, at: u64, body: ChatBody) -> String {
-        let id = self.name('i');
-        self.push_named(id.clone(), at, body);
-        id
-    }
-
-    pub(super) fn read_queued(&mut self, id: String, at: u64, body: ChatBody) {
-        self.unqueue(&id);
-        self.push_named(id, at, body);
-    }
-
-    pub(super) fn read_command(&mut self, id: &str, at: u64) {
-        if let Some(item) = self.unqueue(id) {
-            self.push_named(item.id, at, super::agent::person(&item.text, item.by));
-        }
-    }
-
-    // Project history separately so replay cannot answer a question, alter the
-    // queue or close a turn that is still streaming.
-    pub(super) fn restore_history(&mut self, load: impl FnOnce(&mut History<'_>)) {
-        let mut history = History {
-            chat: Self {
-                made: self.made,
-                home: self.home.clone(),
-                facts: self.facts.clone(),
-                ..Self::default()
-            },
-            live: &self.items,
-        };
-        load(&mut history);
-        let chat = history.chat;
-        self.made = chat.made;
-        self.dialogue_full |= chat.dialogue_full;
-        if chat.items.is_empty() {
-            return;
-        }
-
-        // Merge before publishing: the viewer should never receive recovered
-        // rows that the live conversation immediately pushes out of the window.
-        let mut incoming = HashSet::with_capacity(chat.items.len());
-        let mut rows = chat
-            .items
-            .into_iter()
-            .map(|mut item| {
-                incoming.insert(item.id.clone());
-                item.body = self.sized(item.body);
-                item
-            })
-            .collect::<Vec<_>>();
-        for (start, index) in chat.gaps.into_iter().rev().chain([(0, 0)]) {
-            self.items.splice(index..index, rows.drain(start..));
-        }
-        self.activity_dirty = true;
-        self.budget = None;
-        self.trim();
-        // Recovered items are inserted below in their final, possibly compacted form.
-        self.changes.retain(|change| match change {
-            ChatChange::Remove { id }
-            | ChatChange::Item {
-                item: ChatItem { id, .. },
-            } => !incoming.contains(id),
-            _ => true,
-        });
-        let mut index = 0;
-        for group in self
-            .items
-            .chunk_by(|a, b| incoming.contains(&a.id) == incoming.contains(&b.id))
-        {
-            if incoming.contains(&group[0].id) {
-                self.changes.push(ChatChange::Insert {
-                    index: index as u32,
-                    items: group.to_vec(),
-                });
-            }
-            index += group.len();
-        }
-    }
-
-    fn sources_id(parent: &str) -> String {
-        format!("{parent}:sources")
-    }
-
-    pub(super) fn set_sources(&mut self, parent: &str, at: u64, sources: Vec<ChatSource>) {
-        if sources.is_empty() {
-            return;
-        }
-        let Some(index) = self.items.iter().rposition(|row| row.id == parent) else {
-            return;
-        };
-        let id = Self::sources_id(parent);
-        let body = ChatBody::Sources { sources };
-        if index + 1 == self.items.len() {
-            self.push_named(id, at, body);
-        } else if self.items[index + 1].id == id {
-            self.put(&id, body);
-        } else {
-            for (start, _) in &mut self.gaps {
-                if *start > index {
-                    *start += 1;
-                }
-            }
-            let item = ChatItem { id, at, body };
-            self.items.insert(index + 1, item.clone());
-            self.budget = None;
-            self.changes.push(ChatChange::Insert {
-                index: (index + 1) as u32,
-                items: vec![item],
-            });
-            self.trim();
-        }
-    }
-
-    fn push_named(&mut self, id: String, at: u64, body: ChatBody) {
-        if matches!(body, ChatBody::Turn { .. }) {
-            self.turn_since = self.revision + 1;
-        }
-        let item = ChatItem {
-            id,
-            at,
-            body: self.sized(body),
-        };
-        self.activity_dirty |= item.body.affects_activity();
-        if matches!(item.body, ChatBody::Sources { .. }) {
-            self.budget = None;
-        } else if let Some(budget) = &mut self.budget {
-            budget.appended(&item.body);
-        }
-        self.items.push(item.clone());
-        self.changes.push(ChatChange::Item { item });
-        self.trim();
-    }
-
-    pub(super) fn dialogue_full(&self) -> bool {
-        self.dialogue_full
+    /// The items for which `is` holds, by their names.
+    pub(super) fn those(&self, mut is: impl FnMut(&ChatItem) -> bool) -> Vec<String> {
+        let those = self.items.iter().filter(|item| is(item));
+        those.map(|item| item.id.clone()).collect()
     }
 
     pub(super) fn body(&self, id: &str) -> Option<&ChatBody> {
-        self.items
-            .iter()
-            .rev()
-            .find(|item| item.id == id)
-            .map(|item| &item.body)
+        let item = self.items.iter().rev().find(|item| item.id == id);
+        item.map(|item| &item.body)
     }
 
     pub(super) fn tool(&self, id: &str) -> Option<&ChatTool> {
@@ -524,426 +169,197 @@ impl Chat {
         }
     }
 
-    pub(super) fn put(&mut self, id: &str, body: ChatBody) {
-        let body = self.sized(body);
-        let Some(item) = self.items.iter_mut().rev().find(|item| item.id == id) else {
-            return;
-        };
-        if item.body == body {
-            return;
-        }
-        self.activity_dirty |= item.body.affects_activity() || body.affects_activity();
-        item.body = body;
-        let item = item.clone();
-        self.publish(item);
+    pub(super) fn push(&mut self, at: u64, body: impl Into<ChatBody>) -> String {
+        self.made += 1;
+        let id = format!("i{}", self.made);
+        self.push_named(id.clone(), at, body.into());
+        id
     }
 
-    fn publish(&mut self, item: ChatItem) {
-        // Replacement can change a row's category as well as its size.
-        self.budget = None;
-        let id = &item.id;
-        self.changes
-            .retain(|change| !matches!(change, ChatChange::Text { id: text, .. } | ChatChange::ToolText { id: text, .. } if text == id));
-        let earlier = self.changes.iter_mut().find(
-            |change| matches!(change, ChatChange::Item { item: earlier } if &earlier.id == id),
-        );
-        match earlier {
-            Some(change) => *change = ChatChange::Item { item },
-            None => self.changes.push(ChatChange::Item { item }),
+    fn push_named(&mut self, id: String, at: u64, body: ChatBody) {
+        if matches!(body, ChatBody::Turn { .. }) {
+            self.turn_since = self.told.revision + 1;
+        }
+        let body = self.sized(body);
+        self.news.insert(id.clone(), News::New);
+        self.items.push(ChatItem { id, at, body });
+    }
+
+    pub(super) fn put(&mut self, id: &str, body: impl Into<ChatBody>) {
+        let body = self.sized(body.into());
+        let item = self.items.iter_mut().rev().find(|item| item.id == id);
+        if let Some(item) = item.filter(|item| item.body != body) {
+            item.body = body;
+            self.changed(id);
+        }
+    }
+
+    fn change(&mut self, id: &str, change: impl FnOnce(&mut ChatBody)) {
+        if let Some(mut body) = self.body(id).cloned() {
+            change(&mut body);
+            self.put(id, body);
         }
     }
 
     pub(super) fn change_tool(&mut self, id: &str, change: impl FnOnce(&mut ChatTool)) {
-        let Some(mut tool) = self.tool(id).cloned() else {
-            return;
-        };
-        change(&mut tool);
-        self.put(
-            id,
-            ChatBody::Tool {
-                tool: Box::new(tool),
-            },
-        );
+        self.change(id, |body| {
+            if let ChatBody::Tool { tool } = body {
+                change(tool);
+            }
+        });
     }
 
-    pub(super) fn change_children(&mut self, change: impl Fn(&ChatChild) -> Option<ChatChild>) {
-        for index in 0..self.items.len() {
-            let row = &mut self.items[index];
-            let ChatBody::Tool { tool } = &mut row.body else {
-                continue;
-            };
-            let Some(ToolDetail::Agent { children, .. }) = &mut tool.detail else {
-                continue;
-            };
-            let mut changed = false;
-            for child in children {
-                if let Some(next) = change(child) {
-                    *child = next;
-                    changed = true;
+    pub(super) fn change_children(&mut self, change: impl Fn(&mut ChatChild)) {
+        let parents = self.those(|item| match &item.body {
+            ChatBody::Tool { tool } => matches!(tool.detail, Some(ToolDetail::Agent { .. })),
+            _ => false,
+        });
+        for parent in parents {
+            self.change_tool(&parent, |tool| {
+                if let Some(ToolDetail::Agent { children, .. }) = &mut tool.detail {
+                    children.iter_mut().for_each(&change);
                 }
-            }
-            if changed {
-                self.activity_dirty = true;
-                let item = row.clone();
-                self.publish(item);
-            }
+            });
         }
     }
 
     pub(super) fn mcp_progress(&mut self, id: &str, message: &str) {
-        let Some(row) = self.items.iter_mut().rev().find(|row| row.id == id) else {
-            return;
-        };
-        let ChatBody::Tool { tool } = &mut row.body else {
-            return;
-        };
-        let Some(ToolDetail::Mcp { output, .. }) = &mut tool.detail else {
-            return;
-        };
         let progress = super::agent::mcp_text(message);
-        if !tool.state.is_open() || progress.is_empty() || output == progress {
-            return;
-        }
-        progress.clone_into(output);
-        let item = row.clone();
-        self.publish(item);
-    }
-
-    pub(super) fn write_tool(&mut self, id: &str, kind: ToolKind, more: &str) {
-        if more.is_empty() {
-            return;
-        }
-        let Some(item) = self.items.iter_mut().rev().find(|item| item.id == id) else {
-            return;
-        };
-        let Some(preview) = item.body.streaming_text(kind) else {
-            return;
-        };
-        let old = preview.len();
-        let (more, limit, clip) = if kind == ToolKind::Plan {
-            let more = start_of(more, MOST_TEXT.saturating_sub(preview.len()));
-            if more.is_empty() {
-                return;
+        self.change_tool(id, |tool| {
+            if tool.state.is_open()
+                && !progress.is_empty()
+                && let Some(ToolDetail::Mcp { output, .. }) = &mut tool.detail
+            {
+                progress.clone_into(output);
             }
-            self.first_words |= preview.is_empty();
-            preview.push_str(more);
-            (more, MOST_TEXT, None)
-        } else {
-            (more, MOST_OUTPUT, append_output(preview, more))
-        };
-        if let Some(budget) = &mut self.budget {
-            budget.resized(kind != ToolKind::Plan, old, preview.len());
-        }
-
-        let pending = self.changes.iter_mut().rev().find(|change| match change {
-            ChatChange::Item { item } => item.id == id,
-            ChatChange::ToolText { id: earlier, .. } => earlier == id,
-            _ => false,
         });
-        if let Some(ChatChange::Item { item: row }) = pending
-            && let Some(text) = row.body.streaming_text(kind)
-        {
-            if clip.is_some() {
-                text.clone_from(preview);
-            } else {
-                text.push_str(more);
-            }
-            return;
-        }
-        if let Some(ChatChange::ToolText {
-            text,
-            clip: earlier,
-            ..
-        }) = pending
-            && text.len() + more.len() <= limit
-            && earlier
-                .as_ref()
-                .zip(clip.as_ref())
-                .is_none_or(|(a, b)| a.head == b.head)
-        {
-            text.push_str(more);
-            if clip.is_some() {
-                *earlier = clip;
-            } else if let Some(earlier) = earlier {
-                earlier.tail += more.encode_utf16().count() as u32;
-            }
-            return;
-        }
-        let (text, clip) = if pending.is_some() || more.len() > limit {
-            (
-                preview.clone(),
-                Some(ChatClip {
-                    head: 0,
-                    tail: preview.encode_utf16().count() as u32,
-                    separator: String::new(),
-                }),
-            )
-        } else {
-            (more.to_owned(), clip)
-        };
-        let next = ChatChange::ToolText {
-            id: id.to_owned(),
-            text,
-            clip,
-        };
-        match pending {
-            Some(change) => *change = next,
-            None => self.changes.push(next),
-        }
     }
 
-    pub(super) fn write(&mut self, id: &str, more: &str) {
+    pub(super) fn fill_picture(&mut self, id: &str, index: usize, picture: &ChatPicture) {
+        self.change(id, |body| {
+            let slot = body
+                .pictures_mut()
+                .and_then(|pictures| pictures.get_mut(index));
+            if let Some(slot) = slot.filter(|slot| slot.name.is_empty()) {
+                slot.clone_from(picture);
+            }
+        });
+    }
+
+    /// Adds words to a text, or to a plan or what a command prints while they are open.
+    pub(super) fn grow(&mut self, id: &str, more: &str) {
         let Some(item) = self.items.iter_mut().rev().find(|item| item.id == id) else {
             return;
         };
-        let (ChatBody::Text { text, .. } | ChatBody::Reasoning { text, .. }) = &mut item.body
-        else {
-            return;
-        };
-        let room = MOST_TEXT.saturating_sub(text.len());
-        let more = start_of(more, room);
-        if more.is_empty() {
-            return;
-        }
-        self.first_words |= text.is_empty();
-        text.push_str(more);
-        if let Some(budget) = &mut self.budget {
-            budget.resized(
-                matches!(item.body, ChatBody::Reasoning { .. }),
-                0,
-                more.len(),
-            );
-        }
-        let pending = self
-            .changes
-            .iter_mut()
-            .rev()
-            .find_map(|change| match change {
-                ChatChange::Text { id: earlier, text } if earlier == id => Some(text),
-                ChatChange::Item {
-                    item:
-                        ChatItem {
-                            id: earlier,
-                            body: ChatBody::Text { text, .. } | ChatBody::Reasoning { text, .. },
-                            ..
-                        },
-                } if earlier == id => Some(text),
-                _ => None,
-            });
-        if let Some(text) = pending {
-            text.push_str(more);
-        } else {
-            self.changes.push(ChatChange::Text {
-                id: id.to_owned(),
-                text: more.to_owned(),
-            });
-        }
-    }
-
-    pub(super) fn finish_open(
-        &mut self,
-        commands_continue: bool,
-        mut include: impl FnMut(&str, &ChatTool) -> bool,
-    ) {
-        for index in 0..self.items.len() {
-            let item = &mut self.items[index];
-            match &mut item.body {
-                ChatBody::Text { live, .. } | ChatBody::Reasoning { live, .. } if *live => {
-                    *live = false
-                }
-                ChatBody::Tool { tool } if tool.state.is_open() && include(&item.id, tool) => {
-                    self.activity_dirty |= tool.kind == ToolKind::Agent || tool.in_background();
-                    tool.end_turn(commands_continue);
-                    self.activity_dirty |= tool.in_background();
-                }
-                _ => continue,
+        let (more, cut) = match &mut item.body {
+            ChatBody::Text { text, .. } | ChatBody::Reasoning { text, .. } => {
+                (append(text, more), None)
             }
-            let item = item.clone();
-            self.publish(item);
+            ChatBody::Tool { tool } if tool.state.is_open() => match &mut tool.detail {
+                Some(ToolDetail::Plan { text }) => (append(text, more), None),
+                Some(ToolDetail::Command { output, .. }) if !more.is_empty() => {
+                    let clip = append_output(output, more);
+                    (more, Some((output.as_str(), clip)))
+                }
+                _ => return,
+            },
+            _ => return,
+        };
+        if !more.is_empty() {
+            News::grow(&mut self.news, id, more, cut);
         }
     }
 
     pub(super) fn finish_text(&mut self, id: &str) {
-        let Some(item) = self.items.iter_mut().rev().find(|item| item.id == id) else {
-            return;
-        };
-        match &mut item.body {
-            ChatBody::Text { live, .. } | ChatBody::Reasoning { live, .. } if *live => {
-                *live = false
+        self.change(id, |body| {
+            if let ChatBody::Text { live, .. } | ChatBody::Reasoning { live, .. } = body {
+                *live = false;
             }
-            _ => return,
-        }
-        let item = item.clone();
-        self.publish(item);
-    }
-
-    pub(super) fn remove(&mut self, id: &str) {
-        let source = Self::sources_id(id);
-        let removed = self
-            .items
-            .iter()
-            .enumerate()
-            .filter_map(|(i, item)| (item.id == id || item.id == source).then_some(i))
-            .collect();
-        self.remove_rows(removed);
-    }
-
-    pub(super) fn items(&self) -> &[ChatItem] {
-        &self.items
-    }
-
-    pub(super) fn activity(&mut self) -> &Activity {
-        if self.activity_dirty {
-            self.activity_dirty = false;
-            let next = Activity::of(&self.items);
-            if next.helpers != self.activity.helpers {
-                self.changes
-                    .retain(|change| !matches!(change, ChatChange::Helpers { .. }));
-                self.changes.push(ChatChange::Helpers {
-                    helpers: next.helpers.clone(),
-                });
-            }
-            self.activity = next;
-        }
-        &self.activity
-    }
-
-    pub(super) fn count_background_commands(&mut self) {
-        let background = self.activity().background;
-        if self.facts.background != background {
-            self.change_facts(|facts| facts.background = background);
-        }
-    }
-
-    pub(super) fn asks(&self) -> &[OpenAsk] {
-        &self.asks
-    }
-
-    fn shown_asks(&self) -> Vec<ChatAsk> {
-        self.asks.iter().map(|open| open.shown.clone()).collect()
-    }
-
-    pub(super) fn provider_ask(&self, shown: &str, answer: &ChatAnswer) -> Option<&str> {
-        let open = self.asks.iter().find(|open| open.shown.id == shown)?;
-        if matches!(answer, ChatAnswer::Always)
-            && !matches!(
-                open.shown.body,
-                AskBody::Permission {
-                    always: Some(_),
-                    ..
-                }
-            )
-        {
-            return None;
-        }
-        Some(&open.id)
-    }
-
-    pub(super) fn can_ask(&self, id: &str) -> bool {
-        !id.is_empty()
-            && (self.asks.len() < MOST_ASKS || self.asks.iter().any(|open| open.id == id))
-    }
-
-    pub(super) fn ask(&mut self, mut ask: ChatAsk) {
-        debug_assert!(self.can_ask(&ask.id));
-        let id = std::mem::replace(&mut ask.id, uuid::Uuid::now_v7().to_string());
-        self.asks.retain(|open| open.id != id);
-        self.asks.push(OpenAsk { id, shown: ask });
-        self.tell_asks();
-    }
-
-    pub(super) fn close_asks(&mut self, over: impl Fn(&OpenAsk) -> bool) -> Vec<String> {
-        let closed = self
-            .asks
-            .iter()
-            .filter(|ask| over(ask))
-            .map(|ask| ask.id.clone())
-            .collect::<Vec<_>>();
-        if !closed.is_empty() {
-            self.asks.retain(|ask| !closed.contains(&ask.id));
-            self.tell_asks();
-        }
-        closed
-    }
-
-    fn tell_asks(&mut self) {
-        self.changes
-            .retain(|change| !matches!(change, ChatChange::Asks { .. }));
-        self.changes.push(ChatChange::Asks {
-            asks: self.shown_asks(),
         });
     }
 
-    pub(super) fn queued(&self) -> &[ChatQueued] {
-        &self.queued[self.returned..]
-    }
-
-    pub(super) fn has_returned(&self, id: &str) -> bool {
-        self.queued[..self.returned]
-            .iter()
-            .any(|queued| queued.id == id)
-    }
-
-    pub(super) fn queued_command(&self, id: &str) -> bool {
-        self.queued().iter().any(|queued| {
-            queued.id == id && !queued.literal && super::agent::is_command(&queued.said)
-        })
-    }
-
-    pub(super) fn return_pending(&mut self) {
-        // A transcript replay can reset the destination without replacing the conversation.
-        self.conversation += 1;
-        if self.queued().is_empty() {
-            return;
+    /// Ends the words that still grow, and the open steps that `ends` picks. A command can go on
+    /// in the background.
+    pub(super) fn finish_open(
+        &mut self,
+        commands_continue: bool,
+        mut ends: impl FnMut(&str, &ChatTool) -> bool,
+    ) {
+        let open = self.those(|item| match &item.body {
+            ChatBody::Text { live, .. } | ChatBody::Reasoning { live, .. } => *live,
+            ChatBody::Tool { tool } => tool.state.is_open() && ends(&item.id, tool),
+            _ => false,
+        });
+        for id in open {
+            self.finish_text(&id);
+            self.change_tool(&id, |tool| tool.end_turn(commands_continue));
         }
-        let reason = text!("This message was not sent to the new conversation.").to_string();
-        for queued in &mut self.queued[self.returned..] {
-            queued.given = None;
-            queued.starting = false;
-            queued.terminal = false;
-            queued.refused = Some(reason.clone());
-        }
-        self.returned = self.queued.len();
-        self.tell_queued();
     }
 
-    pub(super) fn return_unconfirmed(&mut self, id: &str) {
-        self.return_message(
-            id,
-            text!("Delivery is unconfirmed. Check the conversation before sending again.")
-                .to_string(),
-        );
+    fn sources_id(parent: &str) -> String {
+        format!("{parent}:sources")
     }
 
-    pub(super) fn return_message(&mut self, id: &str, reason: String) {
-        let Some(index) = self.queued().iter().position(|queued| queued.id == id) else {
+    pub(super) fn set_sources(&mut self, parent: &str, at: u64, sources: Vec<ChatSource>) {
+        let Some(index) = self.items.iter().rposition(|item| item.id == parent) else {
             return;
         };
-        // A terminal-only entry may precede the actual delivery. Retire only the handed-off ID.
-        self.queued[self.returned..=self.returned + index].rotate_right(1);
-        self.queued[self.returned].terminal = false;
-        self.returned += 1;
-        self.refuse(id, Some(reason));
-    }
-
-    pub(super) fn is_full(&self) -> bool {
-        self.queued.len() >= MOST_QUEUED
-    }
-
-    pub(super) fn queue(
-        &mut self,
-        message: impl Into<Message>,
-        by: Option<ChatPerson>,
-        pictured: Vec<String>,
-    ) -> Option<String> {
-        self.enqueue(message.into(), by, pictured, false)
-    }
-
-    pub(super) fn queue_prompt(&mut self, text: &str, by: Option<ChatPerson>) -> Option<String> {
-        if text.trim().is_empty() || text.len() > super::MOST_MESSAGE {
-            return None;
+        if sources.is_empty() {
+            return;
         }
-        self.enqueue(text.to_owned().into(), by, Vec::new(), true)
+        let id = Self::sources_id(parent);
+        let body = ChatBody::Sources { sources };
+        let next = index + 1;
+        if self.items.get(next).is_some_and(|item| item.id == id) {
+            self.put(&id, body);
+            return;
+        }
+        for (start, _) in &mut self.gaps {
+            *start += usize::from(*start > index);
+        }
+        self.news.insert(id.clone(), News::New);
+        self.items.insert(next, ChatItem { id, at, body });
+    }
+
+    pub(super) fn remove(&mut self, id: &str) {
+        let sources = Self::sources_id(id);
+        let items = self.items.iter().enumerate();
+        let gone = items.filter(|(_, item)| item.id == id || item.id == sources);
+        let gone = gone.map(|(index, _)| index).collect::<Vec<_>>();
+        self.drop_items(&gone);
+    }
+
+    /// Shows another conversation, or the same one from its start.
+    pub(super) fn reset(&mut self) {
+        self.destination = uuid::Uuid::now_v7().to_string();
+        self.turn_since = self.told.revision + 1;
+        self.items.clear();
+        self.gaps.clear();
+        self.news.clear();
+        self.gone.clear();
+        self.dialogue_full = false;
+        self.asks = Asks::default();
+        self.tasks.clear();
+        self.queue.take_back_all();
+    }
+
+    /// Another conversation takes the place of this one, and what waits is not for it.
+    pub(super) fn return_messages(&mut self) {
+        self.conversation += 1;
+        self.queue.give_back_all();
+    }
+
+    /// The agent is gone, and with it everything that ran.
+    pub(super) fn leave(&mut self) {
+        self.linked = false;
+        self.queue.lose();
+        self.change_children(|child| {
+            if child.state.is_open() {
+                child.state = ToolState::Stopped;
+            }
+        });
+        self.finish_open(false, |_, _| true);
+        self.close_asks(|_| true);
     }
 
     pub(super) fn enqueue(
@@ -953,34 +369,53 @@ impl Chat {
         pictured: Vec<String>,
         literal: bool,
     ) -> Option<String> {
-        if self.is_full() {
-            return None;
-        }
-        let id = self.name('q');
-        let shown = pictured
-            .iter()
+        let mut waiting = Waiting::new(message, by, literal);
+        let pictures = pictured.iter();
+        waiting.shown.pictures = pictures
             .map(|path| self.sized_picture(picture(path)))
             .collect();
-        self.queued.push(ChatQueued {
-            id: id.clone(),
-            text: message.words,
-            mentions: message.mentions,
-            handoff: message.handoff,
-            pictures: shown,
-            files: message.files,
-            said: message.said,
-            literal,
-            pictured,
-            by,
-            refused: None,
-            terminal: false,
-            given: None,
-            starting: false,
-        });
-        self.tell_queued();
-        Some(id)
+        waiting.pictured = pictured;
+        self.queue.add(waiting)
     }
 
+    /// Has the agent hear these words of a person as the next message.
+    pub(super) fn say_next(&mut self, words: &str, by: &ChatPerson) -> bool {
+        let fits = !words.trim().is_empty() && words.len() <= MOST_MESSAGE;
+        if fits {
+            let message = words.to_owned().into();
+            self.queue
+                .add_first(Waiting::new(message, Some(by.clone()), true));
+        }
+        fits
+    }
+
+    /// The agent has a message, and reads it at its next step or in the next turn.
+    pub(super) fn give(&mut self, id: &str, given: ChatGiven) {
+        let starts = given == ChatGiven::Turn && self.state() == ChatState::Idle;
+        self.queue.give(id, given, starts);
+    }
+
+    /// The agent read a message, which becomes part of the conversation under its own name.
+    pub(super) fn read(
+        &mut self,
+        id: &str,
+        at: u64,
+        body: impl FnOnce(Option<ChatPerson>) -> ChatBody,
+    ) {
+        let message = self.queue.remove(id);
+        let body = body(message.and_then(|message| message.shown.by));
+        self.push_named(id.to_owned(), at, body);
+    }
+
+    /// The agent ran a command, which becomes part of the conversation as it was written.
+    pub(super) fn ran(&mut self, id: &str, at: u64) {
+        if let Some(command) = self.queue.remove(id) {
+            let body = super::agent::person(&command.said, command.shown.by);
+            self.push_named(command.shown.id, at, body);
+        }
+    }
+
+    /// Remembers the size of a picture that a person sent. The agent only tells its name.
     pub(super) fn know_size(&mut self, name: String, size: (u32, u32)) {
         if self.sizes.len() >= MOST_SIZES {
             self.sizes.clear();
@@ -999,227 +434,55 @@ impl Chat {
         }
     }
 
+    /// Adds what only this computer can say about an item: its words, the sizes of its pictures
+    /// and where its files are.
     fn sized(&self, mut body: ChatBody) -> ChatBody {
         if let ChatBody::Tool { tool } = &mut body {
+            let same =
+                |file: &FileChange| file.added == 0 && file.removed == 0 && file.lines.is_empty();
             if let Some(ToolDetail::Change { files }) = &mut tool.detail {
                 if tool.state == ToolState::Done
                     && !tool.picture_target.is_empty()
-                    && matches!(files.as_slice(), [file] if file.added == 0 && file.removed == 0 && file.lines.is_empty())
+                    && matches!(files.as_slice(), [file] if same(file))
                 {
                     tool.detail = None;
                 } else {
-                    Self::label_files(files, &Places::of(self));
+                    let places = Places::of(self);
+                    for file in files {
+                        file.display = places.display_path(&file.path);
+                    }
                 }
             }
             tool.say();
         }
-        if let Some(pictures) = body.pictures_mut() {
-            for picture in pictures {
-                *picture = self.sized_picture(std::mem::take(picture));
-            }
+        for picture in body.pictures_mut().into_iter().flatten() {
+            *picture = self.sized_picture(std::mem::take(picture));
         }
         body
     }
 
-    fn label_files(files: &mut [FileChange], places: &Places) -> bool {
-        let mut changed = false;
-        for file in files {
-            let display = places.display_path(&file.path);
-            if file.display != display {
-                file.display = display;
-                changed = true;
-            }
-        }
-        changed
-    }
-
-    pub(super) fn fill_picture(&mut self, id: &str, index: usize, picture: &ChatPicture) {
-        let Some(item) = self.items.iter_mut().rev().find(|item| item.id == id) else {
-            return;
-        };
-        if let Some(slot) = item
-            .body
-            .pictures_mut()
-            .and_then(|pictures| pictures.get_mut(index))
-            && slot.name.is_empty()
-        {
-            slot.clone_from(picture);
-            let updated = item.clone();
-            self.publish(updated);
-        }
-    }
-
-    pub(super) fn unqueue(&mut self, id: &str) -> Option<ChatQueued> {
-        let index = self.queued.iter().position(|queued| queued.id == id)?;
-        let queued = self.queued.remove(index);
-        if index < self.returned {
-            self.returned -= 1;
-        }
-        self.tell_queued();
-        Some(queued)
-    }
-
-    pub(super) fn refuse(&mut self, id: &str, reason: Option<String>) {
-        self.change_queued(id, |queued| {
-            queued.refused = reason;
-            queued.given = None;
-            queued.starting = false;
+    pub(super) fn set_tasks(&mut self, tasks: impl Iterator<Item = ChatTask>) {
+        let tasks = tasks.take(MOST_TASKS).map(|task| ChatTask {
+            text: start_of(&task.text, MOST_TARGET).to_owned(),
+            ..task
         });
-    }
-
-    pub(super) fn in_terminal(&mut self, id: &str) {
-        self.change_queued(id, |queued| {
-            queued.terminal = true;
-            queued.starting = false;
-        });
-    }
-
-    pub(super) fn give(&mut self, id: &str, given: ChatGiven) {
-        let starts = self.state == ChatState::Idle
-            && given == ChatGiven::Turn
-            && self.queued().first().is_some_and(|first| first.id == id)
-            && self
-                .queued()
-                .iter()
-                .skip(1)
-                .all(|next| next.given.is_none());
-        self.change_queued(id, |queued| {
-            queued.given = Some(given);
-            queued.starting = starts && !queued.terminal && queued.refused.is_none();
-        });
-    }
-
-    pub(super) fn take_back(&mut self, id: &str) {
-        self.change_queued(id, |queued| {
-            queued.given = None;
-            queued.starting = false;
-        });
-    }
-
-    pub(super) fn take_back_all(&mut self) {
-        let mut changed = false;
-        for queued in &mut self.queued {
-            if queued.given.is_some() || queued.starting {
-                queued.given = None;
-                queued.starting = false;
-                changed = true;
-            }
-        }
-        if changed {
-            self.tell_queued();
-        }
-    }
-
-    fn change_queued(&mut self, id: &str, change: impl FnOnce(&mut ChatQueued)) {
-        if let Some(queued) = self.queued.iter_mut().find(|queued| queued.id == id) {
-            change(queued);
-            self.tell_queued();
-        }
-    }
-
-    fn tell_queued(&mut self) {
-        self.changes
-            .retain(|change| !matches!(change, ChatChange::Queued { .. }));
-        self.changes.push(ChatChange::Queued {
-            queued: self.queued.clone(),
-        });
-    }
-
-    pub(super) fn set_tasks(&mut self, tasks: impl IntoIterator<Item = ChatTask>) {
-        let tasks = tasks
-            .into_iter()
-            .take(MOST_TASKS)
-            .map(|task| ChatTask {
-                text: start_of(&task.text, MOST_TARGET).to_owned(),
-                ..task
-            })
-            .collect::<Vec<_>>();
-        if tasks == self.tasks {
-            return;
-        }
-        self.tasks = tasks;
-        self.changes
-            .retain(|change| !matches!(change, ChatChange::Tasks { .. }));
-        self.changes.push(ChatChange::Tasks {
-            tasks: self.tasks.clone(),
-        });
+        self.tasks = tasks.collect();
     }
 
     pub(super) fn set_commands(&mut self, commands: impl IntoIterator<Item = ChatCommand>) {
-        let commands = ChatCommand::catalog(commands);
-        if commands == self.commands {
-            return;
-        }
-        self.commands = commands;
-        self.changes
-            .retain(|change| !matches!(change, ChatChange::Commands { .. }));
-        self.changes.push(ChatChange::Commands {
-            commands: self.commands.clone(),
-        });
-    }
-
-    pub(super) fn set_peers(&mut self, peers: Vec<ChatPeer>) {
-        if peers == self.peers {
-            return;
-        }
-        self.peers = peers;
-        self.changes
-            .retain(|change| !matches!(change, ChatChange::Peers { .. }));
-        self.changes.push(ChatChange::Peers {
-            peers: self.peers.clone(),
-        });
-    }
-
-    pub(super) fn settings(&self) -> &[ChatSetting] {
-        &self.settings
+        self.commands = ChatCommand::catalog(commands);
     }
 
     pub(super) fn set_settings(&mut self, settings: impl IntoIterator<Item = ChatSetting>) {
-        let settings = settings
-            .into_iter()
-            .take(MOST_SETTINGS)
-            .map(|mut setting| {
-                setting.refusal = self
-                    .settings
-                    .iter()
-                    .find(|known| known.key == setting.key)
-                    .and_then(|known| known.refusal.clone());
-                setting
-            })
-            .collect::<Vec<_>>();
-        if settings == self.settings {
-            return;
-        }
-        self.settings = settings;
-        self.tell_settings();
-    }
-
-    pub(super) fn change_setting(&mut self, key: &str, change: impl FnOnce(&mut ChatSetting)) {
-        if let Some(setting) = self.settings.iter_mut().find(|setting| setting.key == key) {
-            change(setting);
-            self.tell_settings();
-        }
-    }
-
-    pub(super) fn forget_refusals(&mut self) {
-        if self
-            .settings
-            .iter()
-            .any(|setting| setting.refusal.is_some())
-        {
-            for setting in &mut self.settings {
-                setting.refusal = None;
+        let known = std::mem::take(&mut self.settings);
+        let settings = settings.into_iter().take(MOST_SETTINGS).map(|setting| {
+            let known = known.iter().find(|known| known.key == setting.key);
+            ChatSetting {
+                refusal: known.and_then(|known| known.refusal.clone()),
+                ..setting
             }
-            self.tell_settings();
-        }
-    }
-
-    fn tell_settings(&mut self) {
-        self.changes
-            .retain(|change| !matches!(change, ChatChange::Settings { .. }));
-        self.changes.push(ChatChange::Settings {
-            settings: self.settings.clone(),
         });
+        self.settings = settings.collect();
     }
 
     pub(super) fn facts(&self) -> &ChatFacts {
@@ -1227,60 +490,51 @@ impl Chat {
     }
 
     pub(super) fn change_facts(&mut self, change: impl FnOnce(&mut ChatFacts)) {
-        let mut facts = self.facts.clone();
-        change(&mut facts);
-        if facts == self.facts {
-            return;
-        }
-        let moved = facts.folder != self.facts.folder;
-        self.facts = facts;
-        if moved {
-            let places = Places::of(self);
-            for index in 0..self.items.len() {
-                let item = &mut self.items[index];
-                if let ChatBody::Tool { tool } = &mut item.body
-                    && let Some(ToolDetail::Change { files }) = &mut tool.detail
-                    && Self::label_files(files, &places)
-                {
-                    let changed = item.clone();
-                    self.publish(changed);
-                }
+        let folder = self.facts.folder.clone();
+        change(&mut self.facts);
+        if folder != self.facts.folder {
+            // The files of a step show from the folder.
+            let changes = self.those(|item| match &item.body {
+                ChatBody::Tool { tool } => matches!(tool.detail, Some(ToolDetail::Change { .. })),
+                _ => false,
+            });
+            for id in changes {
+                self.change(&id, |_| {});
             }
         }
-        self.changes
-            .retain(|change| !matches!(change, ChatChange::Facts { .. }));
-        self.changes.push(ChatChange::Facts {
-            facts: Box::new(self.facts.clone()),
-        });
     }
 
+    /// Whether a stop is for the turn that runs, and not for one before it.
     pub(super) fn can_stop(&self, revision: u64) -> bool {
-        matches!(self.state, ChatState::Working | ChatState::Asking)
-            && (self.turn_since..=self.revision).contains(&revision)
+        matches!(self.state(), ChatState::Working | ChatState::Asking)
+            && (self.turn_since..=self.told.revision).contains(&revision)
     }
 
-    pub(super) fn set_state(&mut self, state: ChatState, now: Option<ChatNow>) {
-        if state == self.state && now == self.now {
-            return;
+    pub(super) fn does(&mut self, doing: Doing) {
+        if matches!(self.state(), ChatState::Idle | ChatState::Away) {
+            self.turn_since = self.told.revision + 1;
         }
-        if matches!(self.state, ChatState::Idle | ChatState::Away) {
-            self.turn_since = self.revision + 1;
-        }
-        self.state = state;
-        self.now = now;
+        self.doing = doing;
     }
 
-    fn status(&self) -> Option<&ChatNow> {
-        if !self.asks.is_empty() {
-            return None;
+    fn state(&self) -> ChatState {
+        match self.doing {
+            _ if !self.linked => ChatState::Away,
+            Doing::Away => ChatState::Away,
+            _ if !self.asks.is_empty() => ChatState::Asking,
+            Doing::Works(_) => ChatState::Working,
+            Doing::Rests => ChatState::Idle,
         }
-        if self.state == ChatState::Idle && self.queued.iter().any(|message| message.starting) {
-            return Some(&ChatNow::Waiting);
-        }
-        if self.state != ChatState::Working {
-            return None;
-        }
-        let now = self.now.as_ref().filter(|activity| match activity {
+    }
+
+    /// What the agent does right now, unless its words show it already.
+    fn now(&self) -> Option<&ChatNow> {
+        let now = match (self.state(), &self.doing) {
+            (ChatState::Idle, _) if self.queue.starts_a_turn() => return Some(&ChatNow::Waiting),
+            (ChatState::Working, Doing::Works(now)) => now.as_ref(),
+            _ => return None,
+        };
+        let now = now.filter(|now| match now {
             ChatNow::Tool { item } => self.tool(item).is_some_and(|tool| tool.state.is_open()),
             _ => true,
         });
@@ -1324,39 +578,66 @@ impl Chat {
         now.or(Some(&ChatNow::Thinking))
     }
 
-    pub(super) fn has_reset(&self) -> bool {
-        matches!(self.changes.first(), Some(ChatChange::Reset { .. }))
+    /// The helpers that work now, and how many commands run in the background.
+    pub(super) fn helpers(&self) -> (Vec<ChatHelper>, u32) {
+        let mut helpers = Vec::<ChatHelper>::new();
+        let mut background = 0;
+        for item in &self.items {
+            let ChatBody::Tool { tool } = &item.body else {
+                continue;
+            };
+            background += u32::from(tool.state.is_open() && tool.in_background());
+            let Some(ToolDetail::Agent {
+                name,
+                steps,
+                doing,
+                said,
+                children,
+            }) = &tool.detail
+            else {
+                continue;
+            };
+            for child in children {
+                let id = format!("child:{}", child.id);
+                if child.state != ToolState::Running || helpers.iter().any(|known| known.id == id) {
+                    continue;
+                }
+                let name = Some(&child.name).filter(|name| !name.is_empty());
+                helpers.push(ChatHelper {
+                    id,
+                    name: name.unwrap_or(&child.id).clone(),
+                    task: child.model.clone(),
+                    steps: 0,
+                    doing: None,
+                    said: child.text.clone(),
+                });
+            }
+            if children.is_empty()
+                && tool.state == ToolState::Running
+                && tool.name != super::codex::DELEGATION
+            {
+                helpers.push(ChatHelper {
+                    id: item.id.clone(),
+                    name: name.clone(),
+                    task: tool.target.clone(),
+                    steps: *steps,
+                    doing: doing.clone(),
+                    said: said.clone(),
+                });
+            }
+        }
+        (helpers, background)
     }
+}
 
-    pub(super) fn reset(&mut self) {
-        self.activity = Activity::default();
-        self.activity_dirty = false;
-        self.items.clear();
-        self.budget = None;
-        self.published_rows.clear();
-        self.first_words = false;
-        self.dialogue_full = false;
-        self.gaps.clear();
-        self.asks.clear();
-        self.tasks.clear();
-        self.changes.retain(|change| {
-            matches!(
-                change,
-                ChatChange::Facts { .. }
-                    | ChatChange::Queued { .. }
-                    | ChatChange::Commands { .. }
-                    | ChatChange::Settings { .. }
-                    | ChatChange::Peers { .. }
-            )
-        });
-        self.destination = uuid::Uuid::now_v7().to_string();
-        self.changes.insert(
-            0,
-            ChatChange::Reset {
-                destination: self.destination.clone(),
-            },
-        );
-        self.take_back_all();
+impl ChatCommand {
+    pub(super) fn catalog(commands: impl IntoIterator<Item = Self>) -> Vec<Self> {
+        let mut names = HashSet::new();
+        commands
+            .into_iter()
+            .filter(|command| !command.name.is_empty() && names.insert(command.name.clone()))
+            .take(MOST_COMMANDS)
+            .collect()
     }
 }
 
@@ -1383,6 +664,13 @@ pub(super) fn joined<'a>(
     result
 }
 
+/// Adds what has room, and says what that is.
+fn append<'a>(text: &mut String, more: &'a str) -> &'a str {
+    let more = start_of(more, MOST_TEXT.saturating_sub(text.len()));
+    text.push_str(more);
+    more
+}
+
 const BREAK: &str = "\n…\n";
 
 fn ends(text: &str, budget: usize) -> (&str, &str) {
@@ -1403,8 +691,8 @@ fn append_output(output: &mut String, more: &str) -> Option<ChatClip> {
     }
     let (head, tail) = ends(output, MOST_OUTPUT - BREAK.len());
     let clip = ChatClip {
-        head: head.encode_utf16().count() as u32,
-        tail: tail.encode_utf16().count() as u32,
+        head: news::units(head),
+        tail: news::units(tail),
         separator: BREAK.to_owned(),
     };
     output.replace_range(head.len()..output.len() - tail.len(), BREAK);

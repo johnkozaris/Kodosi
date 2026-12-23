@@ -120,12 +120,7 @@ pub(super) fn described(name: &str, input: &Value, places: &Places) -> ChatTool 
 fn questions(input: &Value) -> Vec<ChatQuestion> {
     list(input, "questions")
         .take(MOST_QUESTIONS)
-        .map(|each| {
-            question(
-                each,
-                each.get("multiSelect").and_then(Value::as_bool) == Some(true),
-            )
-        })
+        .map(|each| question(each, each["multiSelect"] == true))
         .collect()
 }
 

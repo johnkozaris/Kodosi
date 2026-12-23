@@ -120,6 +120,13 @@ keystrokes for the chat, and keeps no copy of a conversation: when a chat links 
 interface reads the agent's own record back. Pictures and files travel with messages and stay on the
 session's computer, and pictures lose their metadata before they leave a device.
 
+One task owns the chat of a session. The agent's link, the people who look at it, and the runtime
+hand it steps, which run in the order they arrive. An adapter for each agent only translates. A
+question holds what the agent hears for each answer, so it is answered once and closes with its
+conversation. A message waits in one queue until the agent has read it. If the agent leaves in
+between, the message returns to its sender as unconfirmed and does not go out again. The host knows
+what the viewers have, and derives each update from that and from the chat as it is.
+
 Each provider reads its own history and live events. The host turns both into an ordered view.
 Dialogue and step previews have separate limits. When previews fill their byte allowance,
 the host releases old optional output before removing steps. An empty preview costs no bytes.

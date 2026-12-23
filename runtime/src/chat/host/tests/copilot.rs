@@ -54,17 +54,13 @@ fn copilot_hears_only_what_a_person_allowed() {
     );
 
     for typed in ["/model gpt-6", "/permissions allow-all"] {
-        assert_eq!(
-            play.agent.change(typed),
-            None,
+        assert!(
+            play.agent.change(typed).is_empty(),
             "it asks its own questions in the terminal"
         );
     }
     let change = play.agent.change("/model --context=long_context");
-    assert_eq!(
-        change.expect("a change")["text"],
-        "/model --context=long_context"
-    );
+    assert_eq!(change[0]["text"], "/model --context=long_context");
 }
 
 #[test]

@@ -3,12 +3,9 @@
 
 use serde_json::{Value, json};
 
-use super::{
-    agent::{Agent, Stop},
-    room::ChatHandle,
-    state::Chat,
-    *,
-};
+use tokio::sync::oneshot;
+
+use super::{agent::Agent, room::ChatHandle, state::Chat, *};
 
 macro_rules! record {
     ($name:literal) => {
@@ -41,7 +38,7 @@ struct Play {
 
 impl Play {
     fn alone(name: &str) -> Self {
-        let mut chat = Chat::at_home(Some("/home/sam".to_owned()));
+        let chat = Chat::at_home(Some("/home/sam".to_owned()));
         Self {
             view: chat.snapshot(),
             chat,
@@ -103,6 +100,8 @@ impl Play {
             } else if let Some(recorded) = line.get("answer") {
                 let answer = answers.next().expect("an answer for each question");
                 assert_eq!(self.answer(answer).as_ref(), Some(&recorded["decision"]));
+            } else if let Some(method) = line["to"].as_str() {
+                self.answered(method, line.clone());
             } else {
                 self.take(line);
             }
@@ -127,7 +126,7 @@ impl Play {
     fn answered(&mut self, method: &str, mut reply: Value) {
         let at = self.open.iter().position(|call| call["m"] == method);
         let call = self.open.remove(at.expect("the agent asked its server"));
-        reply["tag"] = call["tag"].clone();
+        reply["n"] = call["n"].clone();
         self.take(reply);
     }
 
@@ -140,18 +139,21 @@ impl Play {
 
     /// The link of the agent collects what is there for it.
     fn sends(&mut self) -> Vec<Value> {
-        let commands = self.agent.commands(&mut self.chat);
+        self.chat.does(self.agent.does());
+        let commands = if self.chat.linked {
+            self.agent.commands(&mut self.chat)
+        } else {
+            Vec::new()
+        };
+        self.chat.does(self.agent.does());
         self.goes(commands)
     }
 
     fn goes(&mut self, commands: Vec<Value>) -> Vec<Value> {
         self.follow();
-        self.open.extend(
-            commands
-                .iter()
-                .filter(|call| !call["tag"].is_null())
-                .cloned(),
-        );
+        let calls = commands.iter();
+        let calls = calls.filter(|call| call["m"].is_string() && call["n"].is_u64());
+        self.open.extend(calls.cloned());
         self.sent.extend(commands.iter().cloned());
         commands
     }
@@ -165,37 +167,27 @@ impl Play {
             .chat
             .enqueue(words.to_owned().into(), Some(sam()), Vec::new(), literal);
         id.expect("room for a message");
-        self.agent.retry();
         self.sends()
     }
 
-    /// Answers the first question. `None` when it does not take the answer.
+    /// Answers the first question. Gives what the agent hears, or `None` when the question does
+    /// not take the answer.
     fn answer(&mut self, answer: &ChatAnswer) -> Option<Value> {
-        let open = self.chat.asks().first().expect("a question");
-        let id = open.shown.id.clone();
-        let ask = self.chat.provider_ask(&id, answer)?.to_owned();
-        let hears = self
-            .agent
-            .decision(&mut self.chat, &ask, answer, Some(&sam()));
-        if let Some(hears) = &hears {
-            self.agent.answered(&mut self.chat, &ask, hears);
-        }
+        let ask = self.chat.asks.iter().next().expect("a question");
+        let (waits, mut decision) = oneshot::channel();
+        let ask = ask.id.clone();
+        self.chat.asks.wait(&ask, waits);
+        let shown = self.chat.asks.shown().remove(0).id;
+        let taken = self.chat.answer(&shown, answer, &sam());
         self.sends();
-        hears
+        taken
+            .expect("an open question")
+            .then(|| decision.try_recv().unwrap_or_default())
     }
 
     fn stop(&mut self) -> Vec<Value> {
-        let commands = match self.agent.stop(&mut self.chat) {
-            Stop::Command(command) => vec![command],
-            Stop::Decisions(decisions) => {
-                for (ask, decision) in decisions {
-                    self.agent.answered(&mut self.chat, &ask, &decision);
-                }
-                Vec::new()
-            }
-            Stop::Nothing => Vec::new(),
-        };
-        let mut sent = self.goes(commands);
+        let command = self.agent.stop(&mut self.chat);
+        let mut sent = self.goes(command.into_iter().collect());
         sent.extend(self.sends());
         sent
     }
@@ -203,7 +195,7 @@ impl Play {
     /// The link of the agent breaks, and another one takes over.
     fn loses(&mut self) {
         self.agent.lost(&mut self.chat);
-        self.agent.relinked(&mut self.chat);
+        self.agent.relinked();
         self.open.clear();
         self.follow();
     }
@@ -543,7 +535,7 @@ fn a_message_waits_for_its_own_conversation_when_the_agent_comes_back() {
             play.loses();
             let id = play
                 .chat
-                .queue("For the first".to_owned(), None, Vec::new())
+                .enqueue("For the first".to_owned().into(), None, Vec::new(), false)
                 .expect("room");
             let same = session == "first";
             play.greets(session);

@@ -3,9 +3,10 @@ use std::ops::RangeInclusive;
 use serde_json::{Map, Value, json};
 
 use super::{
-    ChatAnswer, ChatOption, ChatPerson, ChatQuestion, MOST_OPTIONS, MOST_QUESTIONS, MOST_TARGET,
+    ChatAnswer, ChatOption, ChatQuestion, MOST_OPTIONS, MOST_QUESTIONS, MOST_TARGET,
     agent::text,
-    state::{Chat, start_of},
+    asks::{Fields, Filled},
+    state::start_of,
 };
 
 pub(super) struct Form(Vec<Field>);
@@ -140,37 +141,32 @@ impl Form {
         }
         Some((questions, Self(fields)))
     }
+}
 
-    pub(super) fn decision(
-        &self,
-        chat: &mut Chat,
-        answer: &ChatAnswer,
-        by: Option<&ChatPerson>,
-    ) -> Option<Value> {
+impl Fields for Form {
+    /// Words instead of an answer count when there is one field that takes them.
+    fn fill(&self, answer: &ChatAnswer) -> Filled {
         let mut content = Map::new();
-        match answer {
-            ChatAnswer::Deny { text: None } => return Some(json!({"action":"decline"})),
-            ChatAnswer::Deny { text: Some(words) } => {
-                if let [field] = self.0.as_slice()
-                    && field.takes_text(words)
-                {
-                    field.answer(std::slice::from_ref(words), &mut content)?;
-                } else {
-                    chat.queue_prompt(words.trim(), by.cloned())?;
-                    return Some(json!({"action":"decline"}));
-                }
+        let fits = match (answer, self.0.as_slice()) {
+            (ChatAnswer::Answers { answers }, fields) if answers.len() == fields.len() => {
+                let mut fields = fields.iter().zip(answers);
+                fields.all(|(field, given)| field.answer(given, &mut content).is_some())
             }
-            ChatAnswer::Answers { answers } if answers.len() == self.0.len() => {
-                for (field, given) in self.0.iter().zip(answers) {
-                    field.answer(given, &mut content)?;
-                }
-            }
-            _ => return None,
+            (ChatAnswer::Deny { text: Some(words) }, [field]) if field.takes_text(words) => field
+                .answer(std::slice::from_ref(words), &mut content)
+                .is_some(),
+            (ChatAnswer::Deny { .. }, _) => return Filled::Not,
+            _ => false,
+        };
+        if fits {
+            Filled::Hears(json!({"action": "accept", "content": content}))
+        } else {
+            Filled::Wrong
         }
-        Some(json!({"action":"accept","content":content}))
     }
 
-    pub(super) fn labels(&self, content: &Value) -> Vec<String> {
+    fn shown(&self, hears: &Value) -> Vec<String> {
+        let content = &hears["content"];
         self.0.iter().map(|field| field.shown(content)).collect()
     }
 }
@@ -195,9 +191,8 @@ impl Kind {
             let mut options = Vec::with_capacity(choices.len());
             for (index, choice) in choices.iter().enumerate() {
                 let value = choice.get("const").unwrap_or(choice);
-                let label = choice
-                    .get("title")
-                    .and_then(Value::as_str)
+                let label = choice["title"]
+                    .as_str()
                     .or_else(|| shape["enumNames"].get(index)?.as_str())
                     .or_else(|| value.as_str())?
                     .trim();

@@ -580,12 +580,6 @@ pub struct ChatQueued {
     pub pictures: Vec<ChatPicture>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub files: Vec<ChatFile>,
-    #[serde(skip)]
-    pub said: String,
-    #[serde(skip)]
-    pub(crate) literal: bool,
-    #[serde(skip)]
-    pub pictured: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub by: Option<ChatPerson>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

@@ -20,7 +20,9 @@ use uuid::Uuid;
 
 use super::{
     agent::ask_name,
-    antigravity::{Antigravity, FORM, SIGN_IN, restore_failure, unanswered},
+    antigravity::{
+        Antigravity, FORM, SIGN_IN, can_reopen, cannot_reopen, is_signed_out, unanswered,
+    },
 };
 use crate::{agents::server::Lines, identity::now_ms, text::Text};
 
@@ -387,13 +389,13 @@ impl Typed {
 
 #[derive(Default)]
 struct Open {
+    /// The methods of the calls that have no answer yet.
     calls: HashMap<u64, String>,
     prompts: Vec<u64>,
     reply: Option<Reply>,
     requests: HashSet<String>,
     forms: HashSet<String>,
     ended: Option<&'static str>,
-    made: u64,
     shown: Option<&'static str>,
 }
 
@@ -493,7 +495,7 @@ async fn relay(
         "folder": std::env::current_dir().ok(),
         "start": start,
     });
-    let refusal = restore_failure(&greeting);
+    let reopens = can_reopen(&greeting);
     let followed = link
         .call("/v1/events", json!({"batch": 1, "events": [greeting]}))
         .await
@@ -502,9 +504,9 @@ async fn relay(
         server.end().await;
         return Err(text!("This session's chat does not take the agent."));
     }
-    if let Some(error) = refusal {
+    if !reopens {
         server.end().await;
-        return Err(error);
+        return Err(cannot_reopen());
     }
     let mut interrupts = signal(SignalKind::interrupt())
         .map_err(|error| Text::plain(format!("The interrupt is not taken: {error}")))?;
@@ -626,11 +628,9 @@ impl Relay {
         if let Some(title) = heard.title {
             write_out(&format!("\x1b]2;{title}\x07"));
         }
-        let event = heard.event?;
-        let refusal = restore_failure(&event);
-        let ended = self.tell(event).await;
-        if let Some(error) = refusal {
-            say(&error);
+        let ended = self.tell(heard.event?).await;
+        if heard.closed {
+            say(&cannot_reopen());
             return Some(Ended::Code(1));
         }
         if ended.is_none() && (heard.began || heard.ended) {
@@ -711,6 +711,8 @@ struct Heard {
     ended: bool,
     refuse: Option<Value>,
     began: bool,
+    /// The conversation does not open again.
+    closed: bool,
     title: Option<String>,
 }
 
@@ -750,10 +752,11 @@ fn hear(open: &mut Open, message: &Value) -> Heard {
             let Some(number) = id.as_u64() else {
                 return Heard::default();
             };
-            let Some(tag) = open.calls.remove(&number) else {
+            let Some(method) = open.calls.remove(&number) else {
                 return Heard::default();
             };
             let mut result = message.get("result").cloned();
+            let error = &message["error"];
             let ended = open
                 .prompts
                 .iter()
@@ -770,17 +773,15 @@ fn hear(open: &mut Open, message: &Value) -> Heard {
                     open.ended = turn_end(result.as_ref());
                     open.prompts.is_empty()
                 });
-            let began = tag.starts_with("session") && result.is_some();
+            let loads = method == "session/load";
+            let failed = result.as_ref().is_none_or(Value::is_null);
             Heard {
-                event: Some(json!({
-                    "k": "reply",
-                    "t": now_ms(),
-                    "tag": tag,
-                    "r": result,
-                    "e": message.get("error"),
-                })),
-                began,
+                began: (loads || method == "session/new") && result.is_some(),
+                closed: loads && failed && !is_signed_out(error),
                 ended,
+                event: Some(
+                    json!({"k": "reply", "t": now_ms(), "n": number, "r": result, "e": error}),
+                ),
                 ..Heard::default()
             }
         }
@@ -835,15 +836,14 @@ fn call(open: &mut Open, command: &Value) -> Value {
     if !command["p"].is_null() {
         message["params"] = command["p"].clone();
     }
-    if command["notify"] == true {
+    let Some(number) = command["n"].as_u64() else {
         return message;
-    }
-    open.made += 1;
-    let tag = command["tag"].as_str().unwrap_or_default().to_owned();
-    if command["m"] == "session/prompt" {
-        open.prompts.push(open.made);
+    };
+    let method = command["m"].as_str().unwrap_or_default();
+    if method == "session/prompt" {
+        open.prompts.push(number);
         open.reply = Some(Reply {
-            prompt: open.made,
+            prompt: number,
             session: command["p"]["sessionId"]
                 .as_str()
                 .unwrap_or_default()
@@ -852,8 +852,8 @@ fn call(open: &mut Open, command: &Value) -> Value {
         });
         open.ended = None;
     }
-    open.calls.insert(open.made, tag);
-    message["id"] = json!(open.made);
+    open.calls.insert(number, method.to_owned());
+    message["id"] = number.into();
     message
 }
 
@@ -997,7 +997,7 @@ mod tests {
             let mut open = Open::default();
             let sent = call(
                 &mut open,
-                &json!({"m":"session/prompt","p":{"sessionId":"reef"},"tag":"prompt:1"}),
+                &json!({"m":"session/prompt","p":{"sessionId":"reef"},"n":1}),
             );
             for text in [
                 "⚠ Individual quota ",
