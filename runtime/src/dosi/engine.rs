@@ -20,7 +20,7 @@ use super::{
 };
 use crate::{
     Error, Result,
-    agents::{self, Agent, AgentChoice, AgentChoiceChange, Launcher},
+    agents::{self, Agent, AgentChoice, AgentChoiceChange},
     steps::{Jobs, Step},
     text::Text,
 };
@@ -31,6 +31,7 @@ mod expression;
 pub(super) mod folder;
 pub(super) mod process;
 mod provider;
+pub(super) mod runners;
 mod saved;
 mod saves;
 mod told;
@@ -41,6 +42,8 @@ mod writing;
 use adapters::per_turn;
 pub(crate) use folder::SKILL;
 use provider::{Key, Process};
+pub(crate) use runners::Installed;
+use runners::{Runners, installed};
 pub(super) use saved::TurnTime;
 use saved::{ProviderConversation, Saved};
 pub(crate) use saves::{WorkspaceEdit, WorkspaceResult, WorkspaceWrite};
@@ -62,55 +65,8 @@ pub(crate) struct Typing {
     pub text: String,
 }
 
-pub(crate) type Answer<T> = futures_util::future::BoxFuture<'static, T>;
-
-pub(crate) trait Runners: Send + Sync {
-    fn installed(&self) -> Answer<Vec<DosiAgent>>;
-    fn runner(
-        &self,
-        agent: Agent,
-        account: String,
-    ) -> Answer<std::result::Result<agents::Runner, String>>;
-}
-
-pub(crate) struct Installed {
-    pub launcher: Arc<Launcher>,
-    pub shell: PathBuf,
-    pub home: PathBuf,
-}
-
-impl Runners for Installed {
-    fn installed(&self) -> Answer<Vec<DosiAgent>> {
-        let launcher = Arc::clone(&self.launcher);
-        Box::pin(async move { installed(&launcher.catalog().await) })
-    }
-
-    fn runner(
-        &self,
-        agent: Agent,
-        account: String,
-    ) -> Answer<std::result::Result<agents::Runner, String>> {
-        let launcher = Arc::clone(&self.launcher);
-        let (shell, home) = (self.shell.clone(), self.home.clone());
-        Box::pin(async move { prepare(&launcher, &shell, &home, agent, &account).await })
-    }
-}
-
 pub(crate) fn off_here() -> Text {
     text!("Dosi is off on this computer. Turn it on in Settings.")
-}
-
-fn installed(catalog: &agents::AgentCatalog) -> Vec<DosiAgent> {
-    AGENTS
-        .into_iter()
-        .map(|agent| DosiAgent {
-            agent,
-            installed: catalog
-                .agents
-                .iter()
-                .any(|info| info.agent == agent && info.installed),
-        })
-        .collect()
 }
 
 pub(crate) struct Engine {
@@ -673,30 +629,4 @@ impl Engine {
             child.end_now();
         }
     }
-}
-
-async fn prepare(
-    launcher: &Arc<Launcher>,
-    shell: &Path,
-    home: &Path,
-    agent: Agent,
-    account: &str,
-) -> std::result::Result<agents::Runner, String> {
-    let find = |catalog: &agents::AgentCatalog| {
-        let info = catalog
-            .agents
-            .iter()
-            .find(|info| info.agent == agent)
-            .filter(|info| info.installed)
-            .ok_or_else(|| format!("{} is not installed on this computer.", agent.label()))?;
-        info.account_named(account).cloned()
-    };
-    let catalog = launcher.known_catalog(false).await;
-    let account = match find(&catalog) {
-        Ok(account) => account,
-        Err(_) => find(&launcher.known_catalog(true).await)?,
-    };
-    agents::runner(shell, home, agent, &account)
-        .await
-        .ok_or_else(|| format!("{} is not installed on this computer.", agent.label()))
 }

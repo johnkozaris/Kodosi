@@ -47,6 +47,8 @@ mod requests;
 #[cfg(unix)]
 mod rig;
 #[cfg(unix)]
+mod stubs;
+#[cfg(unix)]
 mod turns;
 
 fn said(agent: &mut Box<dyn Adapter>, lines: impl IntoIterator<Item = Value>) -> Vec<Event> {
