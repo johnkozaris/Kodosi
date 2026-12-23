@@ -4,8 +4,10 @@ import SwiftUI
 enum CanvasBar {
     #if os(iOS)
         static let key: CGFloat = 40
+        static let close: CGFloat = 22
     #else
         static let key: CGFloat = 26
+        static let close: CGFloat = 16
     #endif
 }
 

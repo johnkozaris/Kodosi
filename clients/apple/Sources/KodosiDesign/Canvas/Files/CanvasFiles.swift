@@ -9,10 +9,8 @@ import SwiftUI
 
 #if os(iOS)
     private let row: CGFloat = 44
-    private let closeKey: CGFloat = 22
 #else
     private let row: CGFloat = 26
-    private let closeKey: CGFloat = 16
 #endif
 
 public struct CanvasFilesEmpty: View {
@@ -147,10 +145,10 @@ public struct CanvasFilesBar<Actions: View>: View {
             .accessibilityIdentifier("canvas.file.\(AccessibilityIdentifier.token(file.key))")
             #if os(iOS)
                 if removable {
-                    RemoveKey(size: closeKey, identifier: identifier, inTab: true) { remove(file) }
+                    RemoveKey(size: CanvasBar.close, identifier: identifier, inTab: true) { remove(file) }
                 }
             #else
-                RemoveKey(size: closeKey, identifier: identifier) { remove(file) }
+                RemoveKey(size: CanvasBar.close, identifier: identifier) { remove(file) }
                     .padding(.horizontal, 5)
                     .opacity(selected || pointed == file.key ? 1 : 0)
             #endif
