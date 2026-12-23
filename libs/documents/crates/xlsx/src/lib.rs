@@ -93,8 +93,13 @@ impl Format for Xlsx {
         merge::can_merge(base, live, outside, changes, since)
     }
 
-    fn write(model: &Model, file: &[u8], _assets: &Assets) -> Result<Vec<u8>, Unwritable> {
-        write::write(model, file, calculate::CALCULATION_TIME)
+    fn write(
+        model: &Model,
+        file: &[u8],
+        since: &[Ordered<Change>],
+        _assets: &Assets,
+    ) -> Result<Vec<u8>, Unwritable> {
+        write::write(model, file, since, calculate::CALCULATION_TIME)
     }
 
     fn query_place(model: &Model, query: &Query) -> Option<serde_json::Value> {

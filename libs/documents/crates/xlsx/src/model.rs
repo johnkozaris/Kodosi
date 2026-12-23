@@ -63,14 +63,6 @@ impl Cell {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct Anchor {
-    pub(crate) tag: &'static str,
-    pub(crate) attribute: &'static str,
-    pub(crate) ranges: String,
-    pub(crate) link: Option<Link>,
-}
-
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) enum Link {
@@ -93,8 +85,8 @@ pub(crate) struct Sheet {
     pub(crate) row_looks: BTreeMap<u32, String>,
     pub(crate) column_looks: BTreeMap<u32, String>,
     pub(crate) column_styles: BTreeMap<u32, u32>,
-    pub(crate) anchors: Vec<Anchor>,
-    pub(crate) moved: bool,
+    /// The cells of each link, as the file writes them.
+    pub(crate) links: Vec<(String, Link)>,
     pub(crate) chart: bool,
 }
 
@@ -120,7 +112,7 @@ impl Frozen {
         self.rows > 0 || self.columns > 0
     }
 
-    pub(crate) fn moved(self, shift: Shift, rows: bool) -> Self {
+    pub(crate) fn moved(self, shift: Shift) -> Self {
         let split = |first: u32, count: u32| -> (u32, u32) {
             let end = first + count;
             if count == 0 || shift.at >= end {
@@ -135,7 +127,7 @@ impl Frozen {
             let count = count.saturating_sub(gone).max(1);
             (end - count, count)
         };
-        if rows {
+        if shift.rows {
             let (top, rows) = split(self.top, self.rows);
             Self { top, rows, ..self }
         } else {
@@ -354,6 +346,18 @@ pub enum Change {
     },
 }
 
+impl Change {
+    /// The lines that come or go, and on which sheet.
+    pub(crate) fn shift(&self) -> Option<(&str, Shift)> {
+        let (sheet, rows, at, count) = match self {
+            Self::Rows { sheet, at, count } => (sheet, true, *at, *count),
+            Self::Columns { sheet, at, count } => (sheet, false, *at, *count),
+            _ => return None,
+        };
+        Some((sheet, Shift { rows, at, count }))
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(
     tag = "kind",
@@ -453,13 +457,9 @@ impl Sheet {
             "hiddenColumns": self.hidden_columns,
             "frozen": self.frozen,
             "links": self
-                .anchors
+                .links
                 .iter()
-                .filter(|anchor| !anchor.ranges.is_empty())
-                .filter_map(|anchor| {
-                    let link = anchor.link.as_ref()?;
-                    Some(json!({ "ranges": anchor.ranges, "to": link }))
-                })
+                .map(|(ranges, link)| json!({ "ranges": ranges, "to": link }))
                 .collect::<Vec<_>>(),
         })
     }

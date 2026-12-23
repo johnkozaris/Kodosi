@@ -12,18 +12,12 @@ use roxmltree::Document;
 use crate::{
     blank, formats,
     formula::{MOST_COLUMNS, parse_cell, parse_range, translate_shared},
-    model::{Anchor, Cell, DefinedName, Frozen, Kept, Link, Look, Model, Sheet, Value},
+    model::{Cell, DefinedName, Frozen, Kept, Link, Look, Model, Sheet, Value},
 };
 
 pub(crate) const WORKBOOK_PART: &str = "xl/workbook.xml";
 pub(crate) const STYLES_PART: &str = "xl/styles.xml";
 const STRINGS_PART: &str = "xl/sharedStrings.xml";
-pub(crate) const ANCHORS: [(&str, &str); 4] = [
-    ("autoFilter", "ref"),
-    ("conditionalFormatting", "sqref"),
-    ("dataValidation", "sqref"),
-    ("hyperlink", "ref"),
-];
 const ROW_FACTS: [&str; 5] = ["r", "spans", "ht", "customHeight", "hidden"];
 const COLUMN_FACTS: [&str; 6] = ["min", "max", "width", "customWidth", "hidden", "style"];
 
@@ -355,23 +349,11 @@ fn read_sheet(
                 .extend(lines.map(|index| (index, look.clone())));
         }
     }
-    sheet.anchors = root
-        .descendants()
-        .filter(Xml::is_element)
-        .filter_map(|element| {
-            let (tag, attribute) = ANCHORS
-                .iter()
-                .find(|(tag, _)| *tag == element.tag_name().name())?;
-            Some(Anchor {
-                tag,
-                attribute,
-                ranges: element.attribute(*attribute)?.to_owned(),
-                link: (*tag == "hyperlink")
-                    .then(|| link_of(element, relations))
-                    .flatten(),
-            })
-        })
-        .collect();
+    if let Some(links) = child(root, "hyperlinks") {
+        sheet.links = children(links, "hyperlink")
+            .filter_map(|link| Some((link.attribute("ref")?.to_owned(), link_of(link, relations)?)))
+            .collect();
+    }
     Ok(sheet)
 }
 

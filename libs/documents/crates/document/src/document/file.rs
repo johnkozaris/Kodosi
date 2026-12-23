@@ -19,8 +19,8 @@ impl<F: Format> Document<F> {
         if changes.is_empty() {
             // Replacing the disk with an older save leaves no edit to broadcast,
             // but that copy no longer contains the current revision.
-            if self.saved_rev == self.rev && saved < self.rev {
-                self.saved_rev = saved;
+            let was_saved = std::mem::replace(&mut self.saved_rev, saved) == self.rev;
+            if was_saved && saved < self.rev {
                 return vec![Effect::FileTaken, Effect::Unsaved];
             }
             return vec![Effect::FileTaken];
@@ -49,6 +49,7 @@ impl<F: Format> Document<F> {
             ));
         }
         self.assets = assets;
+        self.saved_rev = saved;
         self.external = Some(External { saved, model: new });
         effects
     }

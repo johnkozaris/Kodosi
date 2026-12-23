@@ -70,7 +70,12 @@ impl Format for Pdf {
         }
     }
 
-    fn write(model: &Model, _file: &[u8], _assets: &Assets) -> Result<Vec<u8>, Unwritable> {
+    fn write(
+        model: &Model,
+        _file: &[u8],
+        _since: &[Ordered<Change>],
+        _assets: &Assets,
+    ) -> Result<Vec<u8>, Unwritable> {
         Ok(write::current(model)?.into_owned())
     }
 

@@ -258,7 +258,7 @@ fn rewrite(formula: &str, edit: Edit<'_>) -> String {
                             let _ = write!(out, "'{}'!", name.replace('\'', "''"));
                         }
                         None => {
-                            out.push_str("#REF!");
+                            out.push_str(GONE);
                             let (_, end) = word_at(&letters, index);
                             index = end;
                             if letters.get(end) == Some(&':') {
@@ -329,39 +329,44 @@ fn copy_reference(
                 second.write(out);
             }
         }
-        None => out.push_str("#REF!"),
+        None => out.push_str(GONE),
     }
     last
 }
 
+/// Rows or columns that come or go, from this one on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Shift {
+    pub rows: bool,
     pub at: u32,
     pub count: i32,
 }
 
 impl Shift {
+    fn last(self) -> u32 {
+        (if self.rows { MOST_ROWS } else { MOST_COLUMNS }) - 1
+    }
+
+    /// Where a line goes. None if it goes away or falls off the end of the sheet.
     pub(crate) fn line(self, line: u32) -> Option<u32> {
-        if self.count >= 0 {
-            return Some(if line >= self.at {
-                line + self.count.unsigned_abs()
-            } else {
-                line
-            });
-        }
-        let removed = self.count.unsigned_abs();
+        let lines = self.count.unsigned_abs();
         if line < self.at {
             Some(line)
-        } else if line < self.at + removed {
-            None
+        } else if self.count < 0 {
+            (line >= self.at + lines).then(|| line - lines)
         } else {
-            Some(line - removed)
+            Some(line + lines).filter(|line| *line <= self.last())
         }
     }
 
+    /// What is left of some lines. A whole column stays a whole column.
     pub(crate) fn span(self, first: u32, last: u32) -> Option<(u32, u32)> {
+        if first == 0 && last == self.last() {
+            return Some((first, last));
+        }
         if self.count >= 0 {
-            return Some((self.line(first)?, self.line(last)?));
+            let start = self.line(first)?;
+            return Some((start, self.line(last).unwrap_or_else(|| self.last())));
         }
         let removed = self.count.unsigned_abs();
         let start = self
@@ -374,83 +379,59 @@ impl Shift {
     }
 
     /// What is left of a range, which shrinks when some of its lines go.
-    pub(crate) fn range(
-        self,
-        [top, left, bottom, right]: [u32; 4],
-        rows: bool,
-    ) -> Option<[u32; 4]> {
-        if rows {
+    pub(crate) fn range(self, [top, left, bottom, right]: [u32; 4]) -> Option<[u32; 4]> {
+        if self.rows {
             let (top, bottom) = self.span(top, bottom)?;
             return Some([top, left, bottom, right]);
         }
         let (left, right) = self.span(left, right)?;
         Some([top, left, bottom, right])
     }
+
+    /// What is left of a list of ranges, as the file writes it.
+    pub(crate) fn ranges(self, ranges: &str) -> String {
+        ranges
+            .split_whitespace()
+            .map(|range| shift_formula(range, true, "", self))
+            .filter(|range| range != GONE)
+            .collect::<Vec<_>>()
+            .join(" ")
+    }
 }
 
-pub(crate) fn shift_formula(
-    formula: &str,
-    own_sheet: bool,
-    sheet: &str,
-    rows: Option<Shift>,
-    columns: Option<Shift>,
-) -> String {
+/// What Excel writes for cells that are no more.
+const GONE: &str = "#REF!";
+
+pub(crate) fn shift_formula(formula: &str, own_sheet: bool, sheet: &str, shift: Shift) -> String {
     map_references(formula, &|named, first, second| {
         let here = named.map_or(own_sheet, |named| named.eq_ignore_ascii_case(sheet));
         if !here {
             return Some((first, second));
         }
-        let (mut first, mut second) = (first, second);
-        if let Some(shift) = rows {
-            move_axis(
-                shift,
-                &mut first,
-                &mut second,
-                |reference| reference.row,
-                |reference, value| reference.row = value,
-            )?;
-        }
-        if let Some(shift) = columns {
-            move_axis(
-                shift,
-                &mut first,
-                &mut second,
-                |reference| reference.column,
-                |reference, value| reference.column = value,
-            )?;
-        }
-        Some((first, second))
+        let line = |reference: Reference| {
+            if shift.rows {
+                reference.row
+            } else {
+                reference.column
+            }
+        };
+        let at = |mut reference: Reference, line: u32| {
+            if shift.rows {
+                reference.row = Some(line);
+            } else {
+                reference.column = Some(line);
+            }
+            reference
+        };
+        let Some(start) = line(first) else {
+            return Some((first, second));
+        };
+        let Some(second) = second else {
+            return Some((at(first, shift.line(start)?), None));
+        };
+        let (start, end) = shift.span(start, line(second)?)?;
+        Some((at(first, start), Some(at(second, end))))
     })
-}
-
-pub(crate) fn shift_ranges(ranges: &str, shift: Shift, rows: bool) -> String {
-    ranges
-        .split_whitespace()
-        .filter_map(|range| Some(range_name(shift.range(parse_range(range)?, rows)?)))
-        .collect::<Vec<_>>()
-        .join(" ")
-}
-
-fn move_axis(
-    shift: Shift,
-    first: &mut Reference,
-    second: &mut Option<Reference>,
-    get: impl Fn(&Reference) -> Option<u32>,
-    set: impl Fn(&mut Reference, Option<u32>),
-) -> Option<()> {
-    let Some(start) = get(first) else {
-        return Some(());
-    };
-    match second {
-        Some(end) => {
-            let last = get(end)?;
-            let (start, last) = shift.span(start, last)?;
-            set(first, Some(start));
-            set(end, Some(last));
-        }
-        None => set(first, Some(shift.line(start)?)),
-    }
-    Some(())
 }
 
 pub(crate) fn translate_shared(formula: &str, rows: i64, columns: i64) -> String {
@@ -494,9 +475,11 @@ mod tests {
             ("SUM(A1:A9)", 2, -2, "SUM(A1:A7)"),
             ("A3*2", 2, -1, "#REF!*2"),
             ("SUM(A3:A4)", 2, -2, "SUM(#REF!)"),
+            ("SUM(C2:C1048576)", 0, 2, "SUM(C4:C1048576)"),
+            ("SUM(C1:C1048576)", 4, -2, "SUM(C1:C1048576)"),
         ] {
-            let shift = Some(Shift { at, count });
-            let moved = shift_formula(formula, true, "Sheet1", shift, None);
+            let rows = true;
+            let moved = shift_formula(formula, true, "Sheet1", Shift { rows, at, count });
             assert_eq!(moved, expected);
         }
         assert_eq!(translate_shared("A1*$B$1+B$2", 2, 1), "B3*$B$1+C$2");

@@ -36,6 +36,7 @@ pub struct Document<F: Format> {
     log: Vec<Ordered<F::Change>>,
     seqs: HashMap<String, Seq>,
     seats: BTreeMap<PipeId, Seat>,
+    /// The file on the disk has the changes up to here, and later ones that came with it.
     saved_rev: Rev,
     saved_states: Vec<Rev>,
     waits: bool,
@@ -82,7 +83,8 @@ impl<F: Format> Live for Document<F> {
         if self.rev == self.saved_rev {
             return Vec::new();
         }
-        match F::write(&self.model, file, &self.assets) {
+        let at = self.log_index(self.saved_rev).unwrap_or(0);
+        match F::write(&self.model, file, &self.log[at..], &self.assets) {
             Ok(file) => vec![Effect::Write {
                 rev: self.rev,
                 file,
@@ -175,6 +177,7 @@ impl<F: Format> Document<F> {
     ) -> Result<Self, Unreadable> {
         let mut document = Self::start(original, restored.epoch, restored.first_rev, restored.ids)?;
         document.seqs = restored.seqs;
+        let mut taken = (0, 0);
         for record in records {
             let (record, outside) = journal_parts(record);
             if let Some(bytes) = outside {
@@ -189,6 +192,7 @@ impl<F: Format> Document<F> {
                 }
                 let model = F::read(file, &mut document.assets)?;
                 document.external = Some(External { saved, model });
+                taken = (document.rev + 1, saved);
             }
             let changed: Changed = serde_json::from_slice(record)
                 .map_err(|error| Unreadable(format!("the journal is broken: {error}")))?;
@@ -201,6 +205,10 @@ impl<F: Format> Document<F> {
                 ));
             }
             document.remember_save(saved);
+        }
+        let (rev, saved) = taken;
+        if document.saved_rev < rev {
+            document.saved_rev = saved;
         }
         Ok(document)
     }

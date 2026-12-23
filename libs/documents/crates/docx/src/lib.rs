@@ -67,7 +67,12 @@ impl Format for Docx {
         }
     }
 
-    fn write(model: &Model, file: &[u8], assets: &Assets) -> Result<Vec<u8>, Unwritable> {
+    fn write(
+        model: &Model,
+        file: &[u8],
+        _since: &[Ordered<Change>],
+        assets: &Assets,
+    ) -> Result<Vec<u8>, Unwritable> {
         write::write(model, file, assets)
     }
 

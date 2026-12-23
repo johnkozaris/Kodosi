@@ -2,12 +2,13 @@ use std::collections::HashMap;
 
 use package::{
     Edit, Edits, RELATIONSHIPS, Relation, Xml, appended, child, children, escape, relation_id,
-    spliced, tag_name, xml_of,
+    spliced, xml_of,
 };
 use roxmltree::Document;
 
-use super::{new_sheet_xml, place_before};
+use super::{new_sheet_xml, place_before, set_attribute};
 use crate::{
+    formula::parse_cell,
     model::{Model, Sheet},
     read::{WORKBOOK_PART, part_of, without_prefix},
 };
@@ -155,8 +156,14 @@ fn name_edits(model: &Model, root: Xml<'_, '_>, original: impl Iterator<Item = u
     edits
 }
 
-/// The part of each sheet by its number. Another program can name the parts anew when it saves.
-pub(super) fn sheet_parts(package: &mut Edits<'_>) -> Result<HashMap<u32, String>, String> {
+/// A sheet as the file has it. Another program can name the parts anew when it saves.
+pub(super) struct Tab {
+    pub(super) number: u32,
+    pub(super) name: String,
+    pub(super) part: String,
+}
+
+pub(super) fn tabs_of(package: &mut Edits<'_>) -> Result<Vec<Tab>, String> {
     let xml = without_prefix(package.text(WORKBOOK_PART)?);
     let parsed = Document::parse(&xml).map_err(|error| error.to_string())?;
     let list = child(parsed.root_element(), "sheets").ok_or("the workbook has no sheets")?;
@@ -164,10 +171,45 @@ pub(super) fn sheet_parts(package: &mut Edits<'_>) -> Result<HashMap<u32, String
     children(list, "sheet")
         .filter_map(|sheet| {
             let number = sheet.attribute("sheetId")?.parse().ok()?;
+            let name = sheet.attribute("name").unwrap_or_default().to_owned();
             let part = part_of(sheet, &relations).map_err(|error| error.0);
-            Some(part.map(|part| (number, part.to_owned())))
+            Some(part.map(|part| Tab {
+                number,
+                name,
+                part: part.to_owned(),
+            }))
         })
         .collect()
+}
+
+/// Excel takes a file for damaged if its order of calculation names a cell without a formula. It makes
+/// a new one for a file that has none.
+pub(super) fn calculation_order_edit(model: &Model, package: &mut Edits<'_>) -> Result<(), String> {
+    let relations = package.package.relations(WORKBOOK_PART);
+    let mut chains = relations.iter();
+    let Some((id, chain)) = chains.find(|(_, relation)| relation.kind.ends_with("/calcChain"))
+    else {
+        return Ok(());
+    };
+    let xml = package.text(&chain.target)?;
+    let parsed = Document::parse(&xml).map_err(|error| error.to_string())?;
+    let mut number = 0;
+    let mut cells = parsed.root_element().children().filter(Xml::is_element);
+    let is_stale = cells.any(|cell| {
+        // A cell without the number of its sheet is on the one of the cell before it.
+        if let Some(sheet) = cell.attribute("i").and_then(|sheet| sheet.parse().ok()) {
+            number = sheet;
+        }
+        let sheet = model.sheets.iter().find(|sheet| sheet.number == number);
+        let place = cell.attribute("r").and_then(parse_cell);
+        let found = place.and_then(|place| sheet?.cells.get(&place));
+        found.is_none_or(|cell| cell.formula.is_none())
+    });
+    if is_stale {
+        package.unrelate(WORKBOOK_PART, id);
+        package.remove(&chain.target);
+    }
+    Ok(())
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -190,16 +232,12 @@ pub(super) fn recalculation_edit(
     let parsed = Document::parse(&xml).map_err(|error| error.to_string())?;
     let root = parsed.root_element();
     let properties = child(root, "calcPr");
-    let request = properties.and_then(|properties| {
-        properties.attributes().find(|attribute| {
-            attribute.namespace().is_none() && attribute.name() == "fullCalcOnLoad"
-        })
-    });
+    let request = properties.and_then(|properties| properties.attribute_node("fullCalcOnLoad"));
     if request.is_some_and(|request| matches!(request.value(), "1" | "true")) == asked {
         return Ok(());
     }
     let edit = match (properties, request) {
-        (Some(_), Some(request)) if asked => (request.range_value(), "1".to_owned()),
+        (Some(properties), _) if asked => set_attribute(properties, "fullCalcOnLoad", "1"),
         (Some(properties), Some(_)) if properties.attributes().len() == 1 => {
             (properties.range(), String::new())
         }
@@ -207,11 +245,7 @@ pub(super) fn recalculation_edit(
             let start = xml[..request.range().start].trim_end().len();
             (start..request.range().end, String::new())
         }
-        (Some(properties), None) => {
-            let at = properties.range().start + 1 + tag_name(properties).len();
-            (at..at, r#" fullCalcOnLoad="1""#.to_owned())
-        }
-        (None, _) => {
+        _ => {
             let at = place_before(root, AFTER_CALCULATION);
             (at..at, r#"<calcPr fullCalcOnLoad="1"/>"#.to_owned())
         }

@@ -138,7 +138,13 @@ pub trait Format: 'static {
         changes.len()
     }
 
-    fn write(model: &Self::Model, file: &[u8], assets: &Assets) -> Result<Vec<u8>, Unwritable>;
+    /// Writes the document over a file that lacks the changes since then, apart from those that came with it.
+    fn write(
+        model: &Self::Model,
+        file: &[u8],
+        since: &[Ordered<Self::Change>],
+        assets: &Assets,
+    ) -> Result<Vec<u8>, Unwritable>;
 
     fn query_place(_model: &Self::Model, _query: &Self::Query) -> Option<Value> {
         None

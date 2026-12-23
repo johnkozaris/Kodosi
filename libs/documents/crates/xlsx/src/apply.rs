@@ -3,10 +3,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use document::{Ordered, Refused};
 
 use crate::{
-    formula::{
-        MOST_COLUMNS, MOST_ROWS, SheetEdits, Shift, edit_sheets, parse_range, shift_formula,
-        shift_ranges,
-    },
+    formula::{MOST_COLUMNS, MOST_ROWS, SheetEdits, Shift, edit_sheets, shift_formula},
     model::{CellChange, Change, Frozen, Look, Model, Sheet},
     ops,
 };
@@ -41,11 +38,10 @@ fn sheet_with_cells<'m>(sheets: &'m mut [Sheet], id: &str) -> Result<&'m mut She
     Ok(sheet)
 }
 
-fn moves_lines(change: &Change, sheet: &str) -> bool {
+pub(crate) fn moves_lines(change: &Change, sheet: &str) -> bool {
     match change {
-        Change::Rows { sheet: moved, .. } | Change::Columns { sheet: moved, .. } => moved == sheet,
         Change::Group { changes } => changes.iter().any(|change| moves_lines(change, sheet)),
-        _ => false,
+        _ => change.shift().is_some_and(|(moved, _)| moved == sheet),
     }
 }
 
@@ -378,8 +374,11 @@ fn apply_one(model: &mut Model, change: &mut Change) -> Result<(), Refused> {
                 target.column_styles.remove(column);
             }
         }
-        Change::Rows { sheet, at, count } => move_lines(model, sheet, *at, *count, true)?,
-        Change::Columns { sheet, at, count } => move_lines(model, sheet, *at, *count, false)?,
+        Change::Rows { .. } | Change::Columns { .. } => {
+            if let Some((sheet, shift)) = change.shift() {
+                move_lines(model, sheet, shift)?;
+            }
+        }
         Change::AddSheet {
             id,
             name,
@@ -598,63 +597,49 @@ fn set_cell(sheet: &mut Sheet, change: &CellChange) {
     }
 }
 
-fn would_overflow(sheet: &Sheet, rows: bool, limit: u32) -> bool {
-    let (sizes, looks, hidden) = if rows {
-        (&sheet.heights, &sheet.row_looks, &sheet.hidden_rows)
-    } else {
-        (&sheet.widths, &sheet.column_looks, &sheet.hidden_columns)
+/// Whether something that a sheet holds would fall off its end.
+fn would_overflow(sheet: &Sheet, shift: Shift) -> bool {
+    let falls = |row: u32, column: u32| {
+        let line = if shift.rows { row } else { column };
+        shift.count > 0 && shift.line(line).is_none()
     };
-    let outside = |[_, _, bottom, right]: [u32; 4]| (if rows { bottom } else { right }) >= limit;
-    sizes.range(limit..).next().is_some()
-        || looks.range(limit..).next().is_some()
-        || hidden.range(limit..).next().is_some()
-        || (!rows && sheet.column_styles.range(limit..).next().is_some())
+    sheet.cells.keys().any(|&(row, column)| falls(row, column))
         || sheet
-            .cells
-            .keys()
-            .any(|&(r, c)| (if rows { r } else { c }) >= limit)
-        || sheet.merges.iter().copied().any(outside)
-        || sheet
-            .anchors
+            .merges
             .iter()
-            .flat_map(|anchor| anchor.ranges.split_whitespace())
-            .filter_map(parse_range)
-            .any(outside)
+            .any(|&[_, _, bottom, right]| falls(bottom, right))
 }
 
-fn move_lines(model: &mut Model, id: &str, at: u32, count: i32, rows: bool) -> Result<(), Refused> {
-    let limit = if rows { MOST_ROWS } else { MOST_COLUMNS };
-    if count == 0 || at.saturating_add(count.unsigned_abs()) > limit {
+fn move_lines(model: &mut Model, id: &str, shift: Shift) -> Result<(), Refused> {
+    let limit = if shift.rows { MOST_ROWS } else { MOST_COLUMNS };
+    if shift.count == 0 || shift.at.saturating_add(shift.count.unsigned_abs()) > limit {
         return Err(not_there());
     }
-    let shift = Shift { at, count };
     let target = sheet_with_cells(&mut model.sheets, id)?;
-    if count > 0 && would_overflow(target, rows, limit - count.unsigned_abs()) {
+    if would_overflow(target, shift) {
         return Err(not_there());
     }
-    let frozen = target.frozen.moved(shift, rows);
+    let frozen = target.frozen.moved(shift);
     within([frozen.top.saturating_add(frozen.rows)], true)?;
     within([frozen.left.saturating_add(frozen.columns)], false)?;
     let name = target.name.clone();
-    let (row_shift, column_shift) = (rows.then_some(shift), (!rows).then_some(shift));
     for defined in &mut model.names {
-        defined.text = shift_formula(&defined.text, false, &name, row_shift, column_shift);
+        defined.text = shift_formula(&defined.text, false, &name, shift);
     }
     for sheet in &mut model.sheets {
         let own = sheet.id == id;
         for cell in sheet.cells.values_mut() {
-            if let Some(formula) = &cell.formula {
-                cell.formula = Some(shift_formula(formula, own, &name, row_shift, column_shift));
+            if let Some(formula) = &mut cell.formula {
+                *formula = shift_formula(formula, own, &name, shift);
             }
         }
     }
     let sheet = model.sheet_mut(id).ok_or_else(|| no_sheet(id))?;
-    sheet.moved = true;
     let cells = std::mem::take(&mut sheet.cells);
     sheet.cells = cells
         .into_iter()
         .filter_map(|((row, column), cell)| {
-            let key = if rows {
+            let key = if shift.rows {
                 (shift.line(row)?, column)
             } else {
                 (row, shift.line(column)?)
@@ -664,16 +649,17 @@ fn move_lines(model: &mut Model, id: &str, at: u32, count: i32, rows: bool) -> R
         .collect();
     sheet.merges = std::mem::take(&mut sheet.merges)
         .into_iter()
-        .filter_map(|merge| shift.range(merge, rows))
+        .filter_map(|merge| shift.range(merge))
         .filter(|[top, left, bottom, right]| (top, left) != (bottom, right))
         .collect();
-    let (sizes, looks, hidden) = if rows {
+    let (sizes, looks, hidden) = if shift.rows {
         (
             &mut sheet.heights,
             &mut sheet.row_looks,
             &mut sheet.hidden_rows,
         )
     } else {
+        sheet.column_styles = moved_keys(&sheet.column_styles, shift);
         (
             &mut sheet.widths,
             &mut sheet.column_looks,
@@ -682,14 +668,12 @@ fn move_lines(model: &mut Model, id: &str, at: u32, count: i32, rows: bool) -> R
     };
     *sizes = moved_keys(sizes, shift);
     *looks = moved_keys(looks, shift);
-    if !rows {
-        sheet.column_styles = moved_keys(&sheet.column_styles, shift);
-    }
     *hidden = hidden.iter().filter_map(|line| shift.line(*line)).collect();
     sheet.frozen = frozen;
-    for anchor in &mut sheet.anchors {
-        anchor.ranges = shift_ranges(&anchor.ranges, shift, rows);
+    for (ranges, _) in &mut sheet.links {
+        *ranges = shift.ranges(ranges);
     }
+    sheet.links.retain(|(ranges, _)| !ranges.is_empty());
     Ok(())
 }
 

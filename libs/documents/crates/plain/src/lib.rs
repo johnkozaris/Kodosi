@@ -167,7 +167,12 @@ impl Format for Plain {
             .sum()
     }
 
-    fn write(model: &Model, file: &[u8], _assets: &Assets) -> Result<Vec<u8>, Unwritable> {
+    fn write(
+        model: &Model,
+        file: &[u8],
+        _since: &[Ordered<Change>],
+        _assets: &Assets,
+    ) -> Result<Vec<u8>, Unwritable> {
         let (bom, file) = file
             .strip_prefix(BOM)
             .map_or((false, file), |rest| (true, rest));

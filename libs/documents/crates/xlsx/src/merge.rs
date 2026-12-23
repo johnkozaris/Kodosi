@@ -98,7 +98,7 @@ impl<'a> LocalEdits<'a> {
         self.has_number |= matches!(change, Change::Cells { cells, .. }
             if cells.iter().any(|cell| matches!(cell.value, Some(Some(Value::Number(_))))));
         self.sheets.extend(sheet_of(change));
-        if matches!(change, Change::Rows { .. } | Change::Columns { .. }) || changes_tab(change) {
+        if change.shift().is_some() || changes_tab(change) {
             self.moved.extend(sheet_of(change));
         }
         self.layout.extend(layout_of(change));

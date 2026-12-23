@@ -11,7 +11,7 @@ use roxmltree::Document;
 use crate::{
     formula::{cell_name, column_name, parse_cell, parse_range},
     model::{Cell, Sheet, Value},
-    read::{ANCHORS, Words, cell_of, formula_of},
+    read::{Words, cell_of, formula_of},
 };
 
 fn value_xml(cell: &Cell, formula: &str) -> (Option<&'static str>, String) {
@@ -257,44 +257,12 @@ pub(super) fn add_rows(
     });
 }
 
-fn anchor_edits(root: Xml<'_, '_>, sheet: &Sheet) -> Vec<Edit> {
-    let elements = root
-        .descendants()
-        .filter(Xml::is_element)
-        .filter(|element| {
-            ANCHORS.iter().any(|(tag, attribute)| {
-                *tag == element.tag_name().name() && element.has_attribute(*attribute)
-            })
-        });
-    elements
-        .zip(&sheet.anchors)
-        .filter_map(|(element, anchor)| {
-            let old = element.attribute(anchor.attribute)?;
-            if old == anchor.ranges {
-                return None;
-            }
-            if anchor.ranges.is_empty() {
-                return Some((element.range(), String::new()));
-            }
-            let new = xml_of(element).replacen(
-                &format!(r#"{}="{old}""#, anchor.attribute),
-                &format!(r#"{}="{}""#, anchor.attribute, anchor.ranges),
-                1,
-            );
-            Some((element.range(), new))
-        })
-        .collect()
-}
-
 pub(super) fn whole_sheet(xml: &str, sheet: &Sheet) -> Result<String, String> {
     let parsed = Document::parse(xml).map_err(|error| error.to_string())?;
     let root = parsed.root_element();
     let data = child(root, "sheetData").ok_or("the sheet has no data")?;
-    let mut edits = anchor_edits(root, sheet);
-    edits.push((
-        data.range(),
-        format!("<sheetData>{}</sheetData>", rows_xml(sheet)),
-    ));
+    let rows = format!("<sheetData>{}</sheetData>", rows_xml(sheet));
+    let mut edits = vec![(data.range(), rows)];
     if let Some(dimension) = child(root, "dimension") {
         let (rows, columns) = sheet.size();
         let name = format!(

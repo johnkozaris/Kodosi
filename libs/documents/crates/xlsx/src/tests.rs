@@ -14,6 +14,7 @@ use crate::{
 };
 
 mod cells;
+mod follow;
 mod merge;
 #[path = "../../package/testing.rs"]
 mod office;

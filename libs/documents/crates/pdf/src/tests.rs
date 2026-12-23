@@ -163,7 +163,7 @@ fn notes(model: &Model) -> Vec<&str> {
 fn notes_and_values_go_after_each_old_byte() {
     let file = pdf("visible words");
     let mut open = Open::<Pdf>::new(&file);
-    let unedited = Pdf::write(open.model(), &file, &Assets::default()).unwrap();
+    let unedited = Pdf::write(open.model(), &file, &[], &Assets::default()).unwrap();
     assert_eq!(unedited, file);
     open.edit(ops(json!([
         note(1, "Look here", 700.987_654_321),
@@ -316,7 +316,7 @@ fn an_outside_write_and_a_value_from_here_both_stay_unless_they_meet() {
     open.rotate(&new);
     assert!(open.outside(&page_and_field));
     assert_eq!(open.model().fields["name"], "Pat");
-    let unedited = Pdf::write(open.model(), &page_and_field, &Assets::default()).unwrap();
+    let unedited = Pdf::write(open.model(), &page_and_field, &[], &Assets::default()).unwrap();
     assert_eq!(unedited, page_and_field);
     let third = pdf("third version");
     assert!(open.outside(&third));

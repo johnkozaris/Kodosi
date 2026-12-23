@@ -80,7 +80,7 @@ fn words(open: &Open<Pptx>) -> Vec<(String, Vec<String>)> {
 fn an_edit_changes_its_shapes_and_nothing_else() {
     let file = deck();
     let mut open = Open::<Pptx>::new(&file);
-    let unedited = Pptx::write(open.model(), &file, &Assets::default()).unwrap();
+    let unedited = Pptx::write(open.model(), &file, &[], &Assets::default()).unwrap();
     assert_eq!(unedited, file);
     let moved = |shape: &str| json!({ "op": "moveShape", "slide": "256", "shape": shape, "x": 1.0, "y": 2.0 });
     open.edit(ops(json!([

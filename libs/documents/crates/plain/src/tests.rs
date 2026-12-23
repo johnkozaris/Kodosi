@@ -12,7 +12,8 @@ fn read(file: &str) -> Model {
 }
 
 fn saved(model: &Model, file: &str) -> String {
-    String::from_utf8(Plain::write(model, file.as_bytes(), &Assets::default()).unwrap()).unwrap()
+    String::from_utf8(Plain::write(model, file.as_bytes(), &[], &Assets::default()).unwrap())
+        .unwrap()
 }
 
 fn after(file: &str, op: Value) -> String {

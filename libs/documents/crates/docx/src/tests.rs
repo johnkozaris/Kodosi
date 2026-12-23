@@ -111,7 +111,7 @@ const THREE: &str = concat!(
 fn an_edit_changes_its_paragraph_and_nothing_else() {
     let file = docx(THREE);
     let mut open = Open::<Docx>::new(&file);
-    let unedited = Docx::write(open.model(), &file, &Assets::default()).unwrap();
+    let unedited = Docx::write(open.model(), &file, &[], &Assets::default()).unwrap();
     assert_eq!(unedited, file);
     open.edit(op(&open, reworded("Last", "Final")));
     let new = open.save(&file);

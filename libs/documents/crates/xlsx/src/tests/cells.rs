@@ -10,7 +10,7 @@ use crate::Query;
 fn an_edit_changes_its_cell_and_the_results_that_follow_it_and_nothing_else() {
     let file = book();
     let mut open = Open::<Xlsx>::new(&file);
-    let unedited = Xlsx::write(open.model(), &file, &Assets::default()).unwrap();
+    let unedited = Xlsx::write(open.model(), &file, &[], &Assets::default()).unwrap();
     assert_eq!(unedited, file);
     open.edit(ops(json!([set("A2", 10)])));
     let new = save(&mut open, &file);
@@ -100,7 +100,7 @@ fn a_save_without_results_asks_the_program_that_opens_it_for_them() {
         let file = with(&new, &[(SHEET, cells), (WORKBOOK, &workbook(before))]);
         let mut open = Open::<Xlsx>::new(&file);
         open.edit(ops(json!([set("A1", 3)])));
-        let late = crate::write::write(open.model(), &file, Duration::ZERO).unwrap();
+        let late = crate::write::write(open.model(), &file, &[], Duration::ZERO).unwrap();
         assert_eq!(part(&late, WORKBOOK), workbook(asked));
         assert!(part(&late, SHEET).contains("<f>A1*2</f></c>"));
         // An agent does not get the old result for the new one either.
@@ -149,9 +149,11 @@ fn lines_that_move_take_along_what_points_at_them() {
     open.edit(ops(json!([lines("deleteRows", 10, 1)])));
     let shrunk = save(&mut open, &new);
     assert!(part(&shrunk, SHEET).contains(r#"<mergeCell ref="A11:C12"/>"#));
-    // Nothing falls off the end of the sheet.
-    open.edit(ops(json!([look("XFD1:XFD1048576", bold)])));
+    // Many files give a look to every column up to the last one. Only a cell cannot fall off the end.
     let push = ops(json!([lines("insertColumns", 0, 1)]));
+    open.edit(ops(json!([look("XFD1:XFD1048576", bold)])));
+    open.edit(push.clone());
+    open.edit(ops(json!([set("XFD9", 1)])));
     assert_eq!(open.refused(open.rev(), push), RefusedReason::Invalid);
 }
 

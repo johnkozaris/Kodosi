@@ -68,7 +68,12 @@ impl Format for Sheet {
             .collect()
     }
 
-    fn write(model: &Model, _file: &[u8], _assets: &Assets) -> Result<Vec<u8>, Unwritable> {
+    fn write(
+        model: &Model,
+        _file: &[u8],
+        _since: &[Ordered<Change>],
+        _assets: &Assets,
+    ) -> Result<Vec<u8>, Unwritable> {
         serde_json::to_vec(model).map_err(|error| Unwritable(error.to_string()))
     }
 
