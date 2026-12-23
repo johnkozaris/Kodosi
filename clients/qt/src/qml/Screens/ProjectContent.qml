@@ -86,32 +86,17 @@ Item {
                             onDoubleTapped: root.renaming = true
                         }
                     }
-                    KTextField {
+                    RenameField {
                         Layout.fillWidth: true
                         Layout.preferredHeight: 24
                         visible: root.renaming
                         topPadding: 2
                         bottomPadding: 2
-                        leftPadding: 8
                         font.weight: Font.DemiBold
+                        name: root.project.name || ""
                         Accessible.name: qsTr("Project name")
-                        onVisibleChanged: {
-                            if (visible) {
-                                text = root.project.name || "";
-                                forceActiveFocus();
-                                selectAll();
-                            }
-                        }
-                        onAccepted: {
-                            if (text.trim().length > 0 && text.trim() !== root.project.name)
-                                Models.Projects.rename(text);
-                            root.renaming = false;
-                        }
-                        onActiveFocusChanged: {
-                            if (!activeFocus)
-                                root.renaming = false;
-                        }
-                        Keys.onEscapePressed: root.renaming = false
+                        onNamed: name => Models.Projects.rename(name)
+                        onEnded: root.renaming = false
                     }
                     RowLayout {
                         spacing: 5
@@ -553,11 +538,12 @@ Item {
                                                     text: qsTr("Share one of mine")
                                                     font.weight: Font.Medium
                                                 }
-                                                Instantiator {
+                                                MenuItems {
+                                                    menu: addMenu
+                                                    after: 3
                                                     model: root.mine
-                                                    onObjectAdded: (index, item) => addMenu.insertItem(index + 3, item)
-                                                    onObjectRemoved: (index, item) => addMenu.removeItem(item)
-                                                    delegate: KMenuItem {
+
+                                                    KMenuItem {
                                                         required property var modelData
                                                         text: modelData.name
                                                         agent: modelData.program || ""
@@ -663,11 +649,11 @@ Item {
                                     KMenu {
                                         id: mineMenu
 
-                                        Instantiator {
+                                        MenuItems {
+                                            menu: mineMenu
                                             model: root.mine
-                                            onObjectAdded: (index, item) => mineMenu.insertItem(index, item)
-                                            onObjectRemoved: (index, item) => mineMenu.removeItem(item)
-                                            delegate: KMenuItem {
+
+                                            KMenuItem {
                                                 required property var modelData
                                                 text: modelData.name
                                                 iconName: "terminal"

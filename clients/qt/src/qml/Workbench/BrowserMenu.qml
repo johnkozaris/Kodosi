@@ -2,7 +2,6 @@ pragma ComponentBehavior: Bound
 pragma Translator: "CanvasBrowser"
 
 import Kodosi 1.0
-import QtQml
 import Kodosi.Models 1.0 as Models
 
 /// The menu that the page or a list in it asks for.
@@ -35,11 +34,11 @@ KMenu {
             choose();
     }
 
-    Instantiator {
+    MenuItems {
+        menu: root
         model: root.list ? root.list.items : []
-        onObjectAdded: (index, item) => root.insertItem(index, item)
-        onObjectRemoved: (index, item) => root.removeItem(item)
-        delegate: KMenuItem {
+
+        KMenuItem {
             required property var modelData
             required property int index
 

@@ -114,10 +114,6 @@ Item {
     function findInChat(): void {
         (chatView.item as SessionChatView)?.find();
     }
-    function endRename(): void {
-        renaming = false;
-        forceTerminalFocus();
-    }
 
     onShownFaceChanged: Qt.callLater(focusIfFree)
     onChatWritableChanged: if (chatWritable && activeFocus) Qt.callLater(focusIfFree)
@@ -249,32 +245,23 @@ Item {
                         verticalAlignment: Text.AlignVCenter
                     }
                 }
-                KTextField {
+                RenameField {
                     Layout.preferredWidth: Math.min(240, Math.max(140, root.width * 0.35))
                     implicitHeight: KodosiTheme.scaled(24)
                     visible: root.renaming
                     compact: true
-                    leftPadding: 8
+                    name: root.session.name || ""
                     color: root.look.ink
                     selectionColor: root.look.accent
                     selectedTextColor: root.look.accentInk
                     Accessible.name: qsTr("Session name")
-                    onVisibleChanged: {
-                        if (visible) {
-                            text = root.session.name || "";
-                            forceActiveFocus();
-                            selectAll();
-                        }
+                    onNamed: name => Models.SessionActions.rename(root.sessionId, name)
+                    onEnded: {
+                        const hadKeys = activeFocus;
+                        root.renaming = false;
+                        if (hadKeys)
+                            root.forceTerminalFocus();
                     }
-                    onAccepted: {
-                        Models.SessionActions.rename(root.sessionId, text);
-                        root.endRename();
-                    }
-                    onActiveFocusChanged: {
-                        if (!activeFocus && root.renaming)
-                            root.renaming = false;
-                    }
-                    Keys.onEscapePressed: root.endRename()
 
                     background: Rectangle {
                         radius: KodosiTheme.radiusXs

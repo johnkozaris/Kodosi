@@ -381,11 +381,12 @@ Item {
                                 id: filterMenu
 
                                 KMenuItem { text: qsTr("All repositories"); onTriggered: Models.Projects.setPresentation("taskFilter", "") }
-                                Instantiator {
+                                MenuItems {
+                                    menu: filterMenu
+                                    after: 1
                                     model: root.repositories
-                                    onObjectAdded: (index, item) => filterMenu.insertItem(index + 1, item)
-                                    onObjectRemoved: (index, item) => filterMenu.removeItem(item)
-                                    delegate: KMenuItem {
+
+                                    KMenuItem {
                                         required property var modelData
                                         text: modelData.name
                                         iconName: "repository"
@@ -516,11 +517,12 @@ Item {
                                         enabled: issueChoice.chosenRepository !== null
                                         onTriggered: Models.Projects.setPresentation("taskIssueRepository", "")
                                     }
-                                    Instantiator {
+                                    MenuItems {
+                                        menu: issueMenu
+                                        after: 1
                                         model: root.repositories
-                                        onObjectAdded: (index, item) => issueMenu.insertItem(index + 1, item)
-                                        onObjectRemoved: (index, item) => issueMenu.removeItem(item)
-                                        delegate: KMenuItem {
+
+                                        KMenuItem {
                                             required property var modelData
                                             text: modelData.name
                                             iconName: "repository"
