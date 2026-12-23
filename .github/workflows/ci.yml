@@ -98,7 +98,7 @@ jobs:
           changed contracts protocol runtime/build.rs runtime/src/protocol.rs runtime/src/protocol runtime/src/protocol_gen.rs \
             runtime/crates/kodosi-ffi-c runtime/crates/kodosi-protocol-derive \
             libs/desktop/src runtime/src/desktop \
-            runtime/skills runtime/src/cli runtime/src/agents/mod.rs runtime/src/agents/host/plugins.rs runtime/src/dosi/folder.rs \
+            runtime/skills runtime/src/cli runtime/src/agents/mod.rs runtime/src/agents/host/plugins.rs runtime/src/dosi/engine/folder.rs \
             runtime/src/identity/wire_codec.rs runtime/src/network/wire.rs runtime/src/network/wire \
             ':(glob)runtime/src/**/crypto.rs' runtime/src/network/terminal_connections.rs runtime/src/network/terminal_connections \
             ':(glob)runtime/**/tests.rs' ':(glob)runtime/**/*_tests.rs' ':(glob)runtime/**/tests/**' \
@@ -145,12 +145,11 @@ jobs:
           cargo fmt --manifest-path runtime/Cargo.toml --all -- --check
           cargo test --manifest-path libs/desktop/Cargo.toml --locked --all-features
           cargo clippy --manifest-path runtime/Cargo.toml --locked --workspace --lib --bins --tests -- -D warnings
-          cargo clippy --manifest-path runtime/Cargo.toml --locked -p kodosi-runtime -p kodosi-ffi-c --no-default-features --features kodosi-ffi-c/talk --lib --bins --tests -- -D warnings
-          cargo clippy --manifest-path runtime/Cargo.toml --locked -p kodosi-runtime -p kodosi-ffi-c --all-features --lib --bins --tests -- -D warnings
+          cargo clippy --manifest-path runtime/Cargo.toml --locked -p kodosi-runtime -p kodosi-ffi-c --no-default-features --features kodosi-ffi-c/phone --lib --bins --tests -- -D warnings
       - if: github.event_name != 'pull_request' || needs.fast.outputs.contracts == 'true'
         run: cargo test --manifest-path runtime/Cargo.toml --locked --workspace --tests --no-fail-fast
       - if: github.event_name != 'pull_request'
-        run: cargo test --manifest-path runtime/Cargo.toml --locked -p kodosi-runtime -p kodosi-ffi-c --no-default-features --features kodosi-ffi-c/talk --tests --no-fail-fast
+        run: cargo test --manifest-path runtime/Cargo.toml --locked -p kodosi-runtime -p kodosi-ffi-c --no-default-features --features kodosi-ffi-c/phone --tests --no-fail-fast
       - id: tools
         if: &nightly-tools github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
         run: |
@@ -260,37 +259,10 @@ jobs:
           global-json-file: server/backend/global.json
           check-latest: false
           skip-lts-prepass: true
+      # The restore refuses packages with a known fault, because warnings are errors here.
       - if: ${{ !cancelled() }}
-        run: |
-          cd server/backend
-          dotnet restore Kodosi.slnx --locked-mode
-          report=$(dotnet package list --project Kodosi.slnx --vulnerable --include-transitive --format json)
-          python3 -c '
-          import json, sys
-          data = json.loads(sys.argv[1])
-          problems = [
-              f"{p.get('"'"'level'"'"', '"'"'Error'"'"')}: {p.get('"'"'text'"'"', p)}"
-              for p in data.get("problems", [])
-          ]
-          if problems:
-              print("\n".join(problems), file=sys.stderr)
-              sys.exit(1)
-          projects = data.get("projects", [])
-          if not projects:
-              print("dotnet package list returned no projects", file=sys.stderr)
-              sys.exit(1)
-          found = [
-              f"{pkg['"'"'id'"'"']} {pkg.get('"'"'resolvedVersion'"'"', '"'"''"'"')} ({v['"'"'severity'"'"']}: {v['"'"'advisoryurl'"'"']})"
-              for proj in projects
-              for fw in proj.get("frameworks", [])
-              for kind in ("topLevelPackages", "transitivePackages")
-              for pkg in fw.get(kind, [])
-              for v in pkg.get("vulnerabilities", [])
-          ]
-          if found:
-              print("\n".join(found), file=sys.stderr)
-              sys.exit(1)
-          ' "$report"
+        working-directory: server/backend
+        run: dotnet restore Kodosi.slnx --locked-mode -p:NuGetAuditMode=all
 
   windows-vt:
     needs: fast

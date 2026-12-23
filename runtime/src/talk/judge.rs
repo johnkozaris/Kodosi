@@ -1,40 +1,14 @@
+//! What words mean while two may speak: a command to the talk, an echo of Dosi, or the person's own.
+
 use std::ops::Range;
 
 const WORDS_THAT_STOP: usize = 2;
 const WORDS_OF_AN_ECHO: usize = 4;
 const LONGEST_ACKNOWLEDGEMENT: usize = 4;
 
-const ACKNOWLEDGEMENTS: &[&[&str]] = &[
-    &["uh", "huh"],
-    &["i", "see"],
-    &["got", "it"],
-    &["all", "right"],
-    &["thank", "you"],
-    &["makes", "sense"],
-    &["of", "course"],
-    &["go", "on"],
-    &["yeah"],
-    &["yes"],
-    &["yep"],
-    &["yup"],
-    &["ok"],
-    &["okay"],
-    &["right"],
-    &["sure"],
-    &["uhhuh"],
-    &["uh"],
-    &["um"],
-    &["oh"],
-    &["ah"],
-    &["cool"],
-    &["nice"],
-    &["great"],
-    &["good"],
-    &["true"],
-    &["exactly"],
-    &["alright"],
-    &["thanks"],
-];
+const ACKNOWLEDGEMENTS: &str = "uh huh, i see, got it, all right, thank you, makes sense, of course, \
+    go on, yeah, yes, yep, yup, ok, okay, right, sure, uhhuh, uh, um, oh, ah, cool, nice, great, \
+    good, true, exactly, alright, thanks";
 
 const OPENERS: &[&str] = &[
     "wait", "no", "nope", "but", "actually", "hold", "hang", "sorry", "excuse", "hey", "listen",
@@ -49,73 +23,21 @@ pub(super) enum Command {
     Repeat,
 }
 
-const ENDS: &[&[&str]] = &[
-    &["goodbye"],
-    &["good", "bye"],
-    &["bye"],
-    &["bye", "bye"],
-    &["bye", "for", "now"],
-    &["thats", "all"],
-    &["that", "is", "all"],
-    &["thats", "all", "for", "now"],
-    &["that", "is", "all", "for", "now"],
-    &["end", "the", "talk"],
-    &["stop", "the", "talk"],
-    &["stop", "listening"],
-    &["talk", "to", "you", "later"],
-];
+const ENDS: &str = "goodbye, good bye, bye, bye bye, bye for now, thats all, that is all, \
+    thats all for now, that is all for now, end the talk, stop the talk, stop listening, \
+    talk to you later";
+const STOPS: &str = "stop, stop it, stop that, stop talking, quiet, be quiet, shh, shush, enough, \
+    thats enough, never mind, nevermind, cancel, cancel that, forget it";
+const WAITS: &str = "wait, wait a moment, wait a second, hold on, hang on, one moment, one second, \
+    just a moment, just a second, pause";
+const REPEATS: &str = "repeat, repeat that, say that again, say it again, again, once more, \
+    one more time, can you repeat that, could you repeat that, can you say that again, \
+    could you say that again, what, what did you say, what was that, pardon, come again, \
+    i didnt catch that, i did not catch that";
 
-const STOPS: &[&[&str]] = &[
-    &["stop"],
-    &["stop", "it"],
-    &["stop", "that"],
-    &["stop", "talking"],
-    &["quiet"],
-    &["be", "quiet"],
-    &["shh"],
-    &["shush"],
-    &["enough"],
-    &["thats", "enough"],
-    &["never", "mind"],
-    &["nevermind"],
-    &["cancel"],
-    &["cancel", "that"],
-    &["forget", "it"],
-];
-
-const WAITS: &[&[&str]] = &[
-    &["wait"],
-    &["wait", "a", "moment"],
-    &["wait", "a", "second"],
-    &["hold", "on"],
-    &["hang", "on"],
-    &["one", "moment"],
-    &["one", "second"],
-    &["just", "a", "moment"],
-    &["just", "a", "second"],
-    &["pause"],
-];
-
-const REPEATS: &[&[&str]] = &[
-    &["repeat"],
-    &["repeat", "that"],
-    &["say", "that", "again"],
-    &["say", "it", "again"],
-    &["again"],
-    &["once", "more"],
-    &["one", "more", "time"],
-    &["can", "you", "repeat", "that"],
-    &["could", "you", "repeat", "that"],
-    &["can", "you", "say", "that", "again"],
-    &["could", "you", "say", "that", "again"],
-    &["what"],
-    &["what", "did", "you", "say"],
-    &["what", "was", "that"],
-    &["pardon"],
-    &["come", "again"],
-    &["i", "didnt", "catch", "that"],
-    &["i", "did", "not", "catch", "that"],
-];
+fn phrases(list: &str) -> impl Iterator<Item = &str> {
+    list.split(", ")
+}
 
 const POLITE: &[&str] = &["dosi", "please", "okay", "ok", "hey", "thanks", "now"];
 
@@ -143,18 +65,16 @@ pub(super) fn multilingual_command(heard: &str) -> Option<Command> {
 }
 
 fn command_in(said: &[String]) -> Option<Command> {
-    let is = |phrases: &[&[&str]]| phrases.iter().any(|phrase| same(said, phrase));
-    if is(ENDS) {
-        Some(Command::End)
-    } else if is(STOPS) {
-        Some(Command::Stop)
-    } else if is(WAITS) {
-        Some(Command::Wait)
-    } else if is(REPEATS) {
-        Some(Command::Repeat)
-    } else {
-        None
-    }
+    let said = said.join(" ");
+    let commands = [
+        (Command::End, ENDS),
+        (Command::Stop, STOPS),
+        (Command::Wait, WAITS),
+        (Command::Repeat, REPEATS),
+    ];
+    let is = |list| phrases(list).any(|phrase| phrase == said);
+    let known = commands.into_iter().find(|(_, list)| is(list));
+    known.map(|(command, _)| command)
 }
 
 fn bare(words: &[String]) -> &[String] {
@@ -169,17 +89,15 @@ fn bare(words: &[String]) -> &[String] {
     &words[from..to]
 }
 
-fn same(said: &[String], phrase: &[&str]) -> bool {
-    said.len() == phrase.len() && said.iter().zip(phrase).all(|(word, known)| word == known)
+fn begins(text: &str, words: &str) -> bool {
+    let rest = text.strip_prefix(words);
+    rest.is_some_and(|rest| rest.is_empty() || rest.starts_with(' '))
 }
 
 fn begins_command(words: &[String]) -> bool {
-    let said = bare(words);
-    !said.is_empty()
-        && REPEATS.iter().chain(ENDS).any(|phrase| {
-            said.len() <= phrase.len()
-                && said.iter().zip(*phrase).all(|(word, known)| word == known)
-        })
+    let said = bare(words).join(" ");
+    let mut commands = phrases(REPEATS).chain(phrases(ENDS));
+    !said.is_empty() && commands.any(|phrase| begins(phrase, &said))
 }
 
 const NOT_AN_END: &[&str] = &[
@@ -199,7 +117,7 @@ pub(super) fn ending(heard: &str) -> Ending {
     let text = heard.trim_end();
     let all = words(text);
     let said = bare(&all);
-    if command_in(said).is_some() && !same(said, &["what"]) {
+    if command_in(said).is_some() && said != ["what"] {
         Ending::Command
     } else if text.ends_with([',', ':', '-', '\u{2013}', '\u{2014}', '\u{2026}'])
         || text.ends_with("...")
@@ -332,31 +250,17 @@ fn words_at(text: &str) -> Vec<(usize, String)> {
 }
 
 fn is_acknowledgement(words: &[String]) -> bool {
-    if words.len() > LONGEST_ACKNOWLEDGEMENT {
-        return false;
-    }
-    let mut rest = words;
-    while !rest.is_empty() {
-        if is_hum(&rest[0]) {
-            rest = &rest[1..];
-            continue;
-        }
-        let Some(phrase) = ACKNOWLEDGEMENTS
-            .iter()
-            .filter(|phrase| {
-                rest.len() >= phrase.len()
-                    && rest
-                        .iter()
-                        .zip(phrase.iter())
-                        .all(|(word, known)| word == known)
-            })
-            .max_by_key(|phrase| phrase.len())
-        else {
+    let said = words.join(" ");
+    let mut rest = said.as_str();
+    while let Some(first) = rest.split(' ').next().filter(|first| !first.is_empty()) {
+        let known = phrases(ACKNOWLEDGEMENTS).filter(|phrase| begins(rest, phrase));
+        let known = known.max_by_key(|phrase| phrase.len());
+        let Some(phrase) = Some(first).filter(|first| is_hum(first)).or(known) else {
             return false;
         };
-        rest = &rest[phrase.len()..];
+        rest = rest[phrase.len()..].trim_start();
     }
-    true
+    words.len() <= LONGEST_ACKNOWLEDGEMENT
 }
 
 fn is_hum(word: &str) -> bool {

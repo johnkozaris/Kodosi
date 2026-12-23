@@ -1,0 +1,118 @@
+//! What the agent missed of the conversation, for its next message.
+
+use crate::{
+    deeds::{place, step},
+    dosi::{DosiAttachment, DosiBody, DosiItem, DosiTargetKind, DosiTone, conversation::clip},
+    text::Language,
+};
+
+const MAX_ITEMS: usize = 60;
+const MAX_BYTES: usize = 12 * 1024;
+const MAX_LINE: usize = 1200;
+
+pub(in crate::dosi) fn catch_up(items: &[&DosiItem], whole: bool, now: i64) -> Option<String> {
+    let mut lines = Vec::new();
+    let mut bytes = 0;
+    let mut left_out = false;
+    for item in items.iter().rev() {
+        let Some(line) = line(item, now) else {
+            continue;
+        };
+        if lines.len() == MAX_ITEMS || bytes + line.len() > MAX_BYTES {
+            left_out = true;
+            break;
+        }
+        bytes += line.len() + 1;
+        lines.push(line);
+    }
+    if lines.is_empty() {
+        return None;
+    }
+    lines.reverse();
+    let heading = if whole {
+        "Earlier in this conversation with the person, from your other conversations and their other computers:"
+    } else {
+        "Since your last turn, on the person's other computers:"
+    };
+    let mut text = format!("({heading}\n");
+    if left_out {
+        text.push_str(
+            "[Kodosi left out older messages; use `kodosi dosi search` to look further back.]\n",
+        );
+    }
+    text.push_str(&lines.join("\n"));
+    text.push(')');
+    Some(text)
+}
+
+fn line(item: &DosiItem, now: i64) -> Option<String> {
+    let body = match &item.body {
+        DosiBody::Person { text, attachments } => {
+            format!("The person: {}", DosiAttachment::words(text, attachments))
+        }
+        DosiBody::Text { text, .. } => format!("You: {text}"),
+        DosiBody::Reasoning { .. } => return None,
+        DosiBody::Tool { .. } => format!("You {}", item.body.deed()?),
+        DosiBody::Question {
+            question,
+            options,
+            answer,
+            ..
+        } => match answer {
+            Some(answer) if !answer.is_empty() => format!(
+                "You asked: {question} ({}). The person answered: {}",
+                options.join(" / "),
+                answer.join(", ")
+            ),
+            _ => format!("You asked: {question} ({}).", options.join(" / ")),
+        },
+        DosiBody::Notice { tone, text } => match tone {
+            DosiTone::Stopped => "[The person stopped that turn.]".to_owned(),
+            DosiTone::Failed | DosiTone::SignIn => {
+                format!(
+                    "[That turn failed: {}]",
+                    text.as_deref().unwrap_or("no reason")
+                )
+            }
+            DosiTone::Fresh | DosiTone::Unsent => return None,
+        },
+    };
+    Some(clip(&format!("[{}] {body}", age(now, item.at)), MAX_LINE))
+}
+
+fn age(now: i64, at: i64) -> String {
+    let minutes = u64::try_from(now.saturating_sub(at)).unwrap_or_default() / 60_000;
+    match (minutes / 60 / 24, minutes / 60 % 24, minutes % 60) {
+        (0, 0, 0) => "just now".to_owned(),
+        (0, 0, minutes) => format!("{minutes}m ago"),
+        (0, hours, 0) => format!("{hours}h ago"),
+        (0, hours, minutes) => format!("{hours}h {minutes}m ago"),
+        (days, 0, _) => format!("{days}d ago"),
+        (days, hours, _) => format!("{days}d {hours}h ago"),
+    }
+}
+
+impl DosiBody {
+    /// The step in English, for the agent and the command line.
+    pub(crate) fn deed(&self) -> Option<String> {
+        let Self::Tool {
+            action,
+            target,
+            text,
+            ..
+        } = self
+        else {
+            return None;
+        };
+        let place = target.as_ref().and_then(|target| match target.kind {
+            DosiTargetKind::Terminal => Some(format!("the session {}", target.value).into()),
+            DosiTargetKind::Project => Some(format!("the project {}", target.value).into()),
+            kind => place(kind, &target.value),
+        });
+        let step = step(*action, false, place).in_language(Language::English);
+        Some(
+            text.as_ref()
+                .map_or_else(|| step.clone(), |text| format!("{step}: {text}")),
+        )
+    }
+}

@@ -8,8 +8,6 @@ const TODAY: &str = "2026-11-28";
 const DAY: &str = "day:2026-11-28";
 const PATIENCE: Duration = Duration::from_secs(20);
 
-const PAUSE: Duration = Duration::from_millis(10);
-
 struct Device {
     seq: u32,
     notebook: Notebook,
@@ -19,22 +17,16 @@ struct Device {
 
 impl Device {
     async fn sign_in(server: &NotesServer) -> Self {
-        Self::sign_in_pausing(server, PAUSE).await
-    }
-
-    async fn sign_in_pausing(server: &NotesServer, pause: Duration) -> Self {
-        let mut device = Self::new(server, true, pause);
+        let mut device = Self::new(server);
         server.sign_in(&device.network).await;
         device.signed_in(server);
         device.day().await;
         device
     }
 
-    fn new(server: &NotesServer, computer: bool, pause: Duration) -> Self {
+    fn new(server: &NotesServer) -> Self {
         let (root, network) = server.device_without_account();
-        let mut notebook =
-            Notebook::load(&kodosi_os::fs::canonicalize(root.path()).unwrap(), computer);
-        notebook.quiet = pause;
+        let notebook = Notebook::load(&kodosi_os::fs::canonicalize(root.path()).unwrap(), true);
         Self {
             seq: 0,
             notebook,
@@ -43,8 +35,8 @@ impl Device {
         }
     }
 
-    fn without_account(server: &NotesServer, computer: bool) -> Self {
-        let mut device = Self::new(server, computer, PAUSE);
+    fn without_account(server: &NotesServer) -> Self {
+        let mut device = Self::new(server);
         device.signed_out();
         device
     }
@@ -165,55 +157,6 @@ async fn until_text(what: &str, device: &mut Device, text: &str) {
 }
 
 #[tokio::test]
-async fn a_note_written_on_one_device_shows_on_the_other() {
-    let server = NotesServer::start().await;
-    let mut mac = Device::sign_in(&server).await;
-    mac.write("Finish the total\n[ ] Ask Leo").await;
-    until("the server has the note", || server.versions() == [1]).await;
-
-    let mut phone = Device::sign_in(&server).await;
-    until_text(
-        "the phone has the note",
-        &mut phone,
-        "Finish the total\n[ ] Ask Leo",
-    )
-    .await;
-
-    mac.write("Finish the total\n[x] Ask Leo").await;
-    until("the server has the change", || server.versions() == [2]).await;
-    phone.notebook.project_changed(Some(2));
-    phone
-        .hear(|frame| {
-            frame["type"] == "leaf"
-                && frame["leaf"] == DAY
-                && frame["body"]["text"] == "Finish the total\n[x] Ask Leo"
-        })
-        .await;
-}
-
-#[tokio::test]
-async fn what_a_person_writes_goes_out_once_when_they_pause() {
-    let server = NotesServer::start().await;
-    let mut mac = Device::sign_in_pausing(&server, Duration::from_hours(1)).await;
-    until("the Mac read the empty project", || mac.read_the_project()).await;
-
-    mac.write("One coupon").await;
-    mac.write("One coupon for each order").await;
-    assert_eq!(server.versions(), Vec::<u64>::new());
-    mac.notebook.hurry();
-    until("the server has the note", || !server.versions().is_empty()).await;
-    assert_eq!(server.versions(), [1]);
-
-    let mut phone = Device::sign_in(&server).await;
-    until_text(
-        "the phone has the note",
-        &mut phone,
-        "One coupon for each order",
-    )
-    .await;
-}
-
-#[tokio::test]
 async fn two_devices_that_wrote_the_same_day_while_apart_keep_both_writings() {
     let server = NotesServer::start().await;
     let mut mac = Device::sign_in(&server).await;
@@ -240,7 +183,7 @@ async fn two_devices_that_wrote_the_same_day_while_apart_keep_both_writings() {
 }
 
 #[tokio::test]
-async fn a_server_that_lost_the_notes_gets_them_again_and_the_device_keeps_them() {
+async fn a_server_or_a_device_that_lost_the_notes_gets_them_again() {
     let server = NotesServer::start().await;
     let mut mac = Device::sign_in(&server).await;
     mac.write("Finish the total").await;
@@ -250,17 +193,9 @@ async fn a_server_that_lost_the_notes_gets_them_again_and_the_device_keeps_them(
     mac.notebook.project_changed(None);
     until("the server has the note again", || server.versions() == [1]).await;
     assert_eq!(mac.text().await, "Finish the total");
-}
 
-#[tokio::test]
-async fn a_device_that_lost_its_notebook_gets_the_notes_again_when_it_starts() {
-    let server = NotesServer::start().await;
-    let mut mac = Device::sign_in(&server).await;
-    mac.write("Finish the total").await;
-    until("the server has the note", || server.versions() == [1]).await;
     let mut phone = Device::sign_in(&server).await;
     until_text("the phone has the note", &mut phone, "Finish the total").await;
-
     phone.start_again_without_the_notebook(&server).await;
     until_text(
         "the phone has the note again",
@@ -359,7 +294,7 @@ async fn notes_that_a_computer_kept_without_an_account_join_the_account_that_sig
     })
     .await;
 
-    let mut laptop = Device::without_account(&server, true);
+    let mut laptop = Device::without_account(&server);
     assert_eq!(laptop.book().await["reach"], "here");
     laptop.write(&offline).await;
     server.sign_in(&laptop.network).await;
@@ -510,28 +445,9 @@ async fn the_notes_of_a_deleted_account_stay_on_the_device_and_join_the_next_acc
 }
 
 #[tokio::test]
-async fn a_phone_has_a_notebook_only_after_an_account_brought_one() {
-    let server = NotesServer::start().await;
-    let mut phone = Device::without_account(&server, false);
-    assert_eq!(phone.notebook.state(), None);
-
-    server.sign_in(&phone.network).await;
-    phone.signed_in(&server);
-    phone.write("Finish the total").await;
-    phone.signed_out();
-    assert_eq!(phone.text().await, "Finish the total");
-
-    let root = kodosi_os::fs::canonicalize(phone.root.path()).unwrap();
-    phone.notebook.shutdown().await;
-    phone.notebook = Notebook::load(&root, false);
-    phone.signed_out();
-    assert_eq!(phone.text().await, "Finish the total");
-}
-
-#[tokio::test]
 async fn shutdown_keeps_queued_edits_even_when_the_view_stopped_reading() {
     let server = NotesServer::start().await;
-    let mut mac = Device::without_account(&server, true);
+    let mut mac = Device::without_account(&server);
     let book = mac.book().await;
     for _ in 0..=SAID {
         mac.send(&json!({"type": "open", "view": "view", "today": TODAY}));

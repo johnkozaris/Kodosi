@@ -1,7 +1,7 @@
 use super::*;
 
 pub(super) const HISTORY: usize = 20;
-pub(super) const HISTORY_PAGES: usize = 16;
+const HISTORY_PAGES: usize = 16;
 
 impl Codex {
     pub(super) fn completed_items(&mut self, chat: &mut Chat, turn: &Value, at: u64) {
@@ -43,23 +43,43 @@ impl Codex {
         }
     }
 
-    pub(super) fn request_history(&mut self, chat: &Chat, thread: &str) {
-        self.history_pages = 0;
-        self.history_page(chat, thread, None);
-    }
-
-    pub(super) fn history_page(&mut self, chat: &Chat, thread: &str, cursor: Option<&str>) {
-        self.call(
-            &format!("history:{}", chat.destination()),
-            "thread/turns/list",
-            &json!({
-                "threadId": thread,
-                "limit": HISTORY,
-                "cursor": cursor,
-                "itemsView": "full",
-                "sortDirection": "desc",
-            }),
-        );
+    /// Loads a page of the turns before, from the newest one on.
+    pub(super) fn load_history(
+        &mut self,
+        chat: &Chat,
+        thread: &str,
+        page: usize,
+        cursor: Option<&str>,
+    ) {
+        let params = json!({
+            "threadId": thread,
+            "limit": HISTORY,
+            "cursor": cursor,
+            "itemsView": "full",
+            "sortDirection": "desc",
+        });
+        let thread = thread.to_owned();
+        let destination = chat.destination().to_owned();
+        self.calls
+            .ask("thread/turns/list", params, move |codex, chat, _, turns| {
+                if chat.destination() != destination {
+                    return;
+                }
+                if let Ok(turns) = turns {
+                    codex.history(chat, turns, page);
+                    // Full pages keep progress messages that the summary view omits.
+                    let cursor = text(turns, "nextCursor");
+                    if page + 1 < HISTORY_PAGES
+                        && !chat.dialogue_full
+                        && !cursor.is_empty()
+                        && cursor.len() <= MOST_TEXT
+                        && list(turns, "data").next().is_some()
+                    {
+                        return codex.load_history(chat, &thread, page + 1, Some(cursor));
+                    }
+                }
+                codex.reverted_by.clear();
+            });
     }
 
     fn recover_active_turn(&mut self, turns: &[&Value]) {
@@ -106,7 +126,7 @@ impl Codex {
         }
     }
 
-    pub(super) fn history(&mut self, chat: &mut Chat, result: &Value) {
+    fn history(&mut self, chat: &mut Chat, result: &Value, page: usize) {
         let mut prior = Self {
             reverted_by: std::mem::take(&mut self.reverted_by),
             ..Self::default()
@@ -115,15 +135,14 @@ impl Codex {
         let mut finished = Vec::new();
         chat.restore_history(|history| {
             let mut turns = list(result, "data").take(HISTORY).collect::<Vec<_>>();
-            if self.history_pages == 0 {
+            if page == 0 {
                 self.recover_active_turn(&turns);
             }
             while let Some(turn) = turns.pop() {
                 let active = text(turn, "status") == "inProgress";
                 let id = text(turn, "id");
                 if active
-                    && (self.history_pages != 0
-                        || !self.turn.as_ref().is_some_and(|known| known.includes(id)))
+                    && (page != 0 || !self.turn.as_ref().is_some_and(|known| known.includes(id)))
                 {
                     continue;
                 }
@@ -133,10 +152,7 @@ impl Codex {
                 if current && let Some(tail) = &self.command_tail {
                     history.after(tail);
                 }
-                let at = turn["startedAt"]
-                    .as_u64()
-                    .unwrap_or_default()
-                    .saturating_mul(1000);
+                let at = number(turn, "startedAt").saturating_mul(1000);
                 let mut overlap = false;
                 let mut items = list(turn, "items").peekable();
                 while let Some(item) = items.next() {
@@ -181,7 +197,7 @@ impl Codex {
                 let ended = turn["completedAt"]
                     .as_u64()
                     .map_or(at, |seconds| seconds.saturating_mul(1000));
-                stop_open(&mut history.chat);
+                history.chat.finish_open(false, |_, _| true);
                 prior.end_turn(&mut history.chat, turn, ended);
                 prior.last_ended = words(turn, "id");
             }

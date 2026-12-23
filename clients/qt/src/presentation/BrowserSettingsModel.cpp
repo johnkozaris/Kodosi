@@ -1,13 +1,12 @@
 #include "presentation/BrowserSettingsModel.hpp"
-#include "runtime/RuntimeBridge.hpp"
-
-#include <QJsonArray>
-#include <QUuid>
+#include "runtime/CommandSink.hpp"
 
 #include <utility>
 
+using namespace Qt::StringLiterals;
+
 namespace kodosi {
-BrowserSettingsModel::BrowserSettingsModel(CommandDispatcher& commands, QObject* parent)
+BrowserSettingsModel::BrowserSettingsModel(CommandSink& commands, QObject* parent)
     : QObject(parent)
     , m_commands(commands)
 {
@@ -18,157 +17,81 @@ void BrowserSettingsModel::open()
     m_done.clear();
     m_problem.clear();
     emit changed();
-    askStatus();
+    refresh();
 }
 
 void BrowserSettingsModel::refresh()
 {
-    askStatus();
-}
-
-void BrowserSettingsModel::askStatus()
-{
-    m_statusRequest = QUuid::createUuidV7().toString(QUuid::WithoutBraces);
-    const QJsonObject fields { { QStringLiteral("type"), QStringLiteral("browser.status") },
-        { QStringLiteral("requestId"), m_statusRequest } };
-    if (const auto sent = m_commands.send(fields); !sent) {
-        m_statusRequest.clear();
-        m_problem = sent.error().message;
+    if (m_commands.asks(this, "browser.status"_L1))
+        return;
+    m_commands.ask("browser.status"_L1, {}, this, [this](const CommandSink::Answer& answer) {
+        if (answer) {
+            m_status = answer->toVariantMap();
+            if (const auto before = std::exchange(m_checked, {}); !before.isEmpty() && before == m_status.value(u"engine"_s))
+                m_done.insert(u"engine"_s, tr("Up to date"));
+        } else {
+            m_problem = answer.error().message;
+        }
         emit changed();
-    }
+    });
 }
 
-void BrowserSettingsModel::step(const QString& key, const QString& type, QJsonObject fields)
+void BrowserSettingsModel::step(
+    const QString& key, QLatin1StringView type, QJsonObject fields, std::function<void(const QJsonObject&)> done)
 {
     if (!m_work.isEmpty())
         return;
-    m_stepRequest = QUuid::createUuidV7().toString(QUuid::WithoutBraces);
     m_work = key;
+    m_done.remove(key);
     m_problem.clear();
-    fields.insert(QStringLiteral("type"), type);
-    fields.insert(QStringLiteral("requestId"), m_stepRequest);
-    if (const auto sent = m_commands.send(fields); !sent) {
-        m_stepRequest.clear();
-        m_work.clear();
-        m_problem = sent.error().message;
-    }
     emit changed();
+    m_commands.ask(type, std::move(fields), this, [this, done = std::move(done)](const CommandSink::Answer& answer) {
+        m_work.clear();
+        if (answer)
+            done(*answer);
+        else
+            m_problem = answer.error().message;
+        emit changed();
+        // A status from before this step says nothing about it.
+        m_commands.forget(this, "browser.status"_L1);
+        refresh();
+    });
 }
 
 void BrowserSettingsModel::get()
 {
-    if (!m_work.isEmpty())
-        return;
-    m_checked = m_engine;
-    m_done.remove(QStringLiteral("engine"));
-    step(QStringLiteral("engine"), QStringLiteral("browser.get"));
+    step(u"engine"_s, "browser.get"_L1, {},
+        [this, before = m_status.value(u"engine"_s).toString()](const QJsonObject&) { m_checked = before; });
 }
 
 void BrowserSettingsModel::copySignIns(const QString& source, const QString& domain, bool allSites)
 {
-    if (!m_work.isEmpty() || (!allSites && domain.trimmed().isEmpty()))
+    if (!allSites && domain.trimmed().isEmpty())
         return;
-    const auto scope = allSites ? QJsonValue(QStringLiteral("all")) : QJsonValue(QJsonObject { { QStringLiteral("site"), domain } });
-    m_done.remove(source);
-    step(source, QStringLiteral("browser.copy"), { { QStringLiteral("name"), source }, { QStringLiteral("scope"), scope } });
+    const auto scope = allSites ? QJsonValue(u"all"_s) : QJsonValue(QJsonObject { { u"site"_s, domain } });
+    step(source, "browser.copy"_L1, { { u"name"_s, source }, { u"scope"_s, scope } }, [this, source](const QJsonObject& answer) {
+        m_done.insert(source, tr("Copied for %n sites", nullptr, answer["sites"_L1].toInt()));
+    });
 }
 
 void BrowserSettingsModel::forgetSignIns()
 {
-    step(QStringLiteral("forget"), QStringLiteral("browser.forget"));
+    step(u"forget"_s, "browser.forget"_L1, {}, [this](const QJsonObject&) { m_done.clear(); });
 }
 
 void BrowserSettingsModel::removeBrowsingData()
 {
-    step(QStringLiteral("clear"), QStringLiteral("browser.clear"));
+    step(u"clear"_s, "browser.clear"_L1, {}, [this](const QJsonObject&) { m_done = { { u"clear"_s, tr("Removed") } }; });
 }
 
-void BrowserSettingsModel::setPrivacy(
-    bool formPredictions, bool crossSiteCookies, bool adblock, const QStringList& excludedHosts)
+void BrowserSettingsModel::choose(const QVariantMap& choices)
 {
     if (!m_work.isEmpty())
         return;
-    m_formPredictions = formPredictions;
-    m_crossSiteCookies = crossSiteCookies;
-    m_adblock = adblock;
-    m_excludedHosts = excludedHosts;
-    QJsonArray excluded;
-    for (const auto& host : excludedHosts)
-        excluded.append(host);
-    step(QStringLiteral("privacy"), QStringLiteral("browser.set"),
-        { { QStringLiteral("formPredictions"), formPredictions },
-            { QStringLiteral("crossSiteCookies"), crossSiteCookies },
-            { QStringLiteral("adblock"), adblock },
-            { QStringLiteral("excludedHosts"), excluded } });
-}
-
-void BrowserSettingsModel::apply(const QJsonObject& event)
-{
-    const auto request = event.value(QStringLiteral("requestId")).toString();
-    if (request.isEmpty() || (request != m_statusRequest && request != m_stepRequest))
-        return;
-    const auto failed = event.value(QStringLiteral("type")).toString() == QStringLiteral("browser.error");
-    if (failed)
-        m_problem = event.value(QStringLiteral("message")).toString();
-    if (request == m_statusRequest) {
-        m_statusRequest.clear();
-        if (!failed) {
-            m_sources.clear();
-            const auto sources = event.value(QStringLiteral("sources")).toArray();
-            for (const auto& source : sources)
-                m_sources.append(source.toObject().value(QStringLiteral("name")).toString());
-            m_sites = event.value(QStringLiteral("sites")).toInt();
-            m_engine = event.value(QStringLiteral("engine")).toString();
-            const auto getting = event.value(QStringLiteral("getting"));
-            m_getting = getting.isDouble() ? getting.toInt() : -1;
-            m_formPredictions = event.value(QStringLiteral("formPredictions")).toBool();
-            m_crossSiteCookies = event.value(QStringLiteral("crossSiteCookies")).toBool();
-            m_adblock = event.value(QStringLiteral("adblock")).toBool(true);
-            m_excludedHosts.clear();
-            const auto excluded = event.value(QStringLiteral("excludedHosts")).toArray();
-            for (const auto& host : excluded)
-                m_excludedHosts.append(host.toString());
-            m_known = true;
-            if (m_checked && m_work.isEmpty()) {
-                if (!m_checked->isEmpty() && *m_checked == m_engine)
-                    m_done.insert(QStringLiteral("engine"), tr("Up to date"));
-                m_checked.reset();
-            }
-        }
-        emit changed();
-        return;
-    }
-    m_stepRequest.clear();
-    const auto key = std::exchange(m_work, {});
-    const auto operation = event.value(QStringLiteral("operation")).toString();
-    if (failed)
-        m_checked.reset();
-    if (!failed && operation == QStringLiteral("browser.copy")) {
-        m_done.insert(key, tr("Copied for %n sites", nullptr, event.value(QStringLiteral("sites")).toInt()));
-    } else if (!failed && operation != QStringLiteral("browser.get")) {
-        m_done.clear();
-        if (operation == QStringLiteral("browser.clear"))
-            m_done.insert(key, tr("Removed"));
-    }
-    emit changed();
-    askStatus();
-}
-
-void BrowserSettingsModel::abandonPending(const QString& message)
-{
-    for (const auto& id : { m_statusRequest, m_stepRequest }) {
-        if (!id.isEmpty())
-            apply({ { QStringLiteral("type"), QStringLiteral("browser.error") }, { QStringLiteral("requestId"), id },
-                { QStringLiteral("message"), message } });
-    }
-}
-
-void BrowserSettingsModel::reset()
-{
-    m_checked.reset();
-    m_statusRequest.clear();
-    m_stepRequest.clear();
-    m_work.clear();
-    emit changed();
+    m_status.insert(choices);
+    QJsonObject fields;
+    for (const auto& choice : { u"formPredictions"_s, u"crossSiteCookies"_s, u"adblock"_s, u"excludedHosts"_s })
+        fields.insert(choice, QJsonValue::fromVariant(m_status.value(choice)));
+    step(u"privacy"_s, "browser.set"_L1, fields, [this](const QJsonObject&) { m_done.clear(); });
 }
 }

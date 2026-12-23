@@ -11,7 +11,7 @@ cargo ndk --version 2>/dev/null | grep -qxF "cargo-ndk $CARGO_NDK_VERSION" || {
 if [[ ${1:-} == --lint ]]; then
     cd "$kodosi_root/runtime"
     exec cargo ndk --target arm64-v8a --platform "$kodosi_min_sdk" \
-        clippy --locked -p kodosi-runtime -p kodosi-ffi-c --no-default-features --features kodosi-ffi-c/talk --lib -- -D warnings
+        clippy --locked -p kodosi-runtime -p kodosi-ffi-c --no-default-features --features kodosi-ffi-c/phone --lib -- -D warnings
 fi
 
 profile="${1:-dev}"
@@ -32,12 +32,12 @@ if [[ $profile == dist ]]; then
     CARGO_ENCODED_RUSTFLAGS="--remap-path-prefix=$HOME=~" \
         cargo ndk --target arm64-v8a --platform "$kodosi_min_sdk" \
         --output-dir "$out_dir" \
-        rustc --locked -p kodosi-ffi-c --lib --no-default-features --features talk --crate-type cdylib \
+        rustc --locked -p kodosi-ffi-c --lib --no-default-features --features phone --crate-type cdylib \
         --profile dist -- -C link-arg=-Wl,-soname,libkodosi_ffi_c.so
 else
     CARGO_TARGET_DIR="$kodosi_root/runtime/target/lane-android" \
         cargo ndk --target arm64-v8a --platform "$kodosi_min_sdk" \
         --output-dir "$out_dir" \
-        rustc --locked -p kodosi-ffi-c --lib --no-default-features --features talk --crate-type cdylib \
+        rustc --locked -p kodosi-ffi-c --lib --no-default-features --features phone --crate-type cdylib \
         --profile dev -- -C link-arg=-Wl,-soname,libkodosi_ffi_c.so
 fi

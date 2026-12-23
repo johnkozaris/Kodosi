@@ -82,7 +82,7 @@ impl BackendClient {
         });
     }
 
-    #[cfg(not(feature = "host"))]
+    #[cfg(feature = "phone")]
     pub(super) async fn spawn_linked_issues_sync(&self, _: &Credentials, _: Uuid, _: &Snapshot) {}
 
     #[cfg(feature = "host")]

@@ -93,14 +93,6 @@ impl Update {
         self.0[1] == TILE
     }
 
-    pub(crate) fn is_reset(&self) -> bool {
-        self.0[1] == RESET
-    }
-
-    pub(crate) fn changes_pixels(&self) -> bool {
-        self.is_reset() || (self.0[1] == CLEAR && self.0.len() > HEADER)
-    }
-
     fn stamp(&self) -> u32 {
         u32::from_be_bytes([self.0[2], self.0[3], self.0[4], self.0[5]])
     }
@@ -127,17 +119,6 @@ impl Update {
         })
     }
 
-    pub(crate) fn keeps(&self, tile: &Self) -> bool {
-        let Some([x, y, w, h]) = tile.rectangles().next() else {
-            return false;
-        };
-        self.0[1] == CLEAR
-            && self.size() == tile.size()
-            && !self
-                .rectangles()
-                .any(|[a, b, c, d]| a <= x && b <= y && a + c >= x + w && b + d >= y + h)
-    }
-
     pub fn bytes(&self) -> &Bytes {
         &self.0
     }
@@ -153,6 +134,28 @@ impl Update {
             .checked_add(length)
             .filter(|end| *end <= data.len())?;
         Self::decode(data.split_to(end).slice(4..))
+    }
+}
+
+#[cfg(feature = "host")]
+impl Update {
+    pub(crate) fn is_reset(&self) -> bool {
+        self.0[1] == RESET
+    }
+
+    pub(crate) fn changes_pixels(&self) -> bool {
+        self.is_reset() || (self.0[1] == CLEAR && self.0.len() > HEADER)
+    }
+
+    pub(crate) fn keeps(&self, tile: &Self) -> bool {
+        let Some([x, y, w, h]) = tile.rectangles().next() else {
+            return false;
+        };
+        self.0[1] == CLEAR
+            && self.size() == tile.size()
+            && !self
+                .rectangles()
+                .any(|[a, b, c, d]| a <= x && b <= y && a + c >= x + w && b + d >= y + h)
     }
 }
 
@@ -195,7 +198,7 @@ impl Coverage {
     }
 
     pub fn reached(&self, tile: &Update) -> bool {
-        self.size != [0; 2] && crate::flow::precedes(tile.stamp(), self.latest)
+        self.size != [0; 2] && crate::precedes(tile.stamp(), self.latest)
     }
 
     pub fn display(&self, tile: &Update) -> Option<Bytes> {
@@ -204,7 +207,7 @@ impl Coverage {
         }
         let rect @ [x, y, w, h] = tile.rectangles().next()?;
         let cols = self.size[0].div_ceil(BLOCK);
-        let current = |&at: &u32| crate::flow::precedes(at, tile.stamp());
+        let current = |&at: &u32| crate::precedes(at, tile.stamp());
         if rows(cols, rect).all(|row| self.cleared[row].iter().all(current)) {
             return Some(tile.0.clone());
         }

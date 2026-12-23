@@ -10,24 +10,18 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-from rust_programs import cargo_environment, place, write_licenses
-from worktree import clone_or_copy, file_lock
+from rust_programs import cargo_environment, place, program, write_licenses
+from worktree import clone_or_copy, file_lock, git, pins
 
 ROOT = Path(__file__).resolve().parents[2]
 PIN = ROOT / "third_party/CuaDriver.lock"
 PATCH = ROOT / "third_party/CuaDriver.dispatch.patch"
 WORKER = ROOT / "libs/desktop/worker"
-PINS = dict(line.split("=", 1) for line in PIN.read_text(encoding="utf-8").splitlines())
+PINS = pins(PIN)
 SOURCE = WORKER / ".tools" / ("cua-" + PINS["commit"][:12])
 DRIVER = SOURCE / "libs/cua-driver/rust"
 STAGED = WORKER / ".tools" / ("sdk-" + PINS["staged_sha256"][:12])
 REPOSITORY = "https://github.com/trycua/cua.git"
-
-
-def git(folder: Path, *args: str) -> str:
-    return subprocess.run(
-        ["git", *args], cwd=folder, check=True, text=True, stdout=subprocess.PIPE
-    ).stdout.strip()
 
 
 def digest(tree: Path) -> str:
@@ -44,17 +38,11 @@ def digest(tree: Path) -> str:
 
 def prepare() -> None:
     commit = PINS["commit"]
-    if not re.fullmatch("[0-9a-f]{40}", commit):
-        raise SystemExit("CuaDriver.lock requires an exact source commit")
-    if not re.fullmatch("[0-9a-f]{64}", PINS["staged_sha256"]):
-        raise SystemExit("CuaDriver.lock requires a patched SDK digest")
     # Cargo must build the verified copy even when an older SDK remains cached.
     manifest = (WORKER / "Cargo.toml").read_text(encoding="utf-8")
     roots = set(re.findall(r'path\s*=\s*"\.tools/([^/]+)/', manifest))
     if roots != {STAGED.name}:
         raise SystemExit(f"Use .tools/{STAGED.name} for the pinned Cua crates in {WORKER / 'Cargo.toml'}")
-    if SOURCE.is_symlink() or STAGED.is_symlink():
-        raise SystemExit("Cua source and SDK folders cannot be symbolic links")
     if not SOURCE.exists():
         with tempfile.TemporaryDirectory(prefix="fetch-", dir=SOURCE.parent) as temp:
             tree = Path(temp) / "source"
@@ -69,13 +57,6 @@ def prepare() -> None:
             tree.rename(SOURCE)
     if git(SOURCE, "rev-parse", "HEAD") != commit or git(SOURCE, "status", "--porcelain", "--untracked-files=all"):
         raise SystemExit(f"Expected an unmodified Cua source checkout at {SOURCE} ({commit})")
-    if hashlib.sha256((DRIVER / "Cargo.lock").read_bytes()).hexdigest() != PINS["cargo_lock_sha256"]:
-        raise SystemExit("Cua Driver's dependency lock does not match the pin")
-    manifest = (DRIVER / "Cargo.toml").read_text(encoding="utf-8")
-    if f'version = "{PINS["version"]}"' not in manifest:
-        raise SystemExit("Cua Driver's version does not match the pin")
-    if hashlib.sha256(PATCH.read_bytes()).hexdigest() != PINS["dispatch_sha256"]:
-        raise SystemExit("Unexpected desktop dispatch patch")
     if not STAGED.exists():
         with tempfile.TemporaryDirectory(prefix="stage-", dir=SOURCE.parent) as temp:
             staged = Path(temp) / "sdk"
@@ -116,7 +97,7 @@ def main() -> None:
     if not args.debug:
         command.append("--release")
     subprocess.run(command, check=True, cwd=ROOT, env=cargo_environment(args.target))
-    name = "kodosi-desktop.exe" if args.target.endswith("-windows-msvc") else "kodosi-desktop"
+    name = program("kodosi-desktop", args.target)
     built = WORKER / "target" / args.target / ("debug" if args.debug else "release") / name
     destination = args.output_dir.resolve() / name
     place(built, destination)

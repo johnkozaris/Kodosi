@@ -11,8 +11,6 @@ Row {
     required property var session
     required property string sessionId
     required property Look look
-    /// The name the keys' identifiers start with, as the session's tile has it.
-    required property string identifier
     property bool chatting: false
     property bool projectEmbedded: false
     property bool zoomed: false
@@ -41,7 +39,6 @@ Row {
         size: 26
         terminalLook: root.look
         open: actionsMenu.visible
-        objectName: root.identifier + ".actions"
         Accessible.name: qsTr("Actions")
         onClicked: actionsMenu.popup(actionsKey, actionsKey.width - actionsMenu.width, actionsKey.height + 4)
 
@@ -51,7 +48,6 @@ Row {
             chatting: root.chatting
             session: root.session
             sessionId: root.sessionId
-            identifier: root.identifier
             projectEmbedded: root.projectEmbedded
             zoomed: root.zoomed
             canvasWidens: root.canvasWidens
@@ -67,7 +63,6 @@ Row {
         size: 26
         terminalLook: root.look
         destructive: true
-        objectName: root.identifier + ".close"
         Accessible.name: qsTr("Close session")
         onClicked: root.closeRequested()
     }

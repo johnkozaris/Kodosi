@@ -132,7 +132,6 @@ Item {
             visible: root.part > 0.001
             hoverEnabled: true
             cursorShape: Qt.PointingHandCursor
-            objectName: "canvas.terminal"
             Accessible.role: Accessible.Button
             Accessible.name: qsTr("Side by side")
             Accessible.description: qsTr("Shows the session beside its canvas")

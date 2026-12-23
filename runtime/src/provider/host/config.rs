@@ -1,4 +1,10 @@
-use std::path::{Path, PathBuf};
+//! The settings files of a provider, and which of them a person can edit.
+
+use std::{
+    fs,
+    io::ErrorKind,
+    path::{Path, PathBuf},
+};
 
 use super::{ConfigFile, Provider, ProviderInfo};
 
@@ -33,16 +39,13 @@ pub(super) fn inspect(
     let files = paths
         .into_iter()
         .map(|(label, path, allow_edit)| {
-            let metadata = std::fs::metadata(&path);
-            let exists = metadata.as_ref().is_ok_and(std::fs::Metadata::is_file);
+            let found = fs::metadata(&path);
+            let exists = found.as_ref().is_ok_and(fs::Metadata::is_file);
             let readable = exists && kodosi_os::fs::can_read(&path);
-            if metadata
-                .as_ref()
-                .is_err_and(|error| error.kind() != std::io::ErrorKind::NotFound)
-                || (metadata.is_ok() && !readable)
-            {
-                unavailable = true;
-            }
+            unavailable |= match found {
+                Ok(_) => !readable,
+                Err(error) => error.kind() != ErrorKind::NotFound,
+            };
             let editable = readable && allow_edit && kodosi_os::fs::can_write(&path);
             let path = if readable {
                 kodosi_os::fs::canonicalize(&path).unwrap_or(path)

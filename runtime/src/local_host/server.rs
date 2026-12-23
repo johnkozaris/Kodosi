@@ -1,23 +1,80 @@
+use std::{mem::DropGuard, sync::Arc};
+
+use kodosi_os::ipc::Stream;
+use tokio::sync::OwnedSemaphorePermit;
+
 use super::*;
-use std::mem::DropGuard;
 
 const ACCEPT_AGAIN: Duration = Duration::from_millis(100);
 
+/// Serves until it is dropped. `shutdown` also waits until everything has ended.
 pub struct LocalServer {
-    pub(super) cancel: CancellationToken,
-    pub(super) task: Option<tokio::task::JoinHandle<()>>,
+    running: tokio_util::sync::DropGuard,
+    task: tokio::task::JoinHandle<()>,
 }
+
 impl LocalServer {
-    pub async fn shutdown(mut self) {
-        self.cancel.cancel();
-        if let Some(task) = self.task.take() {
-            drop(task.await);
+    pub(super) fn start<F: Future<Output = ()> + Send + 'static>(
+        serve: impl FnOnce(CancellationToken) -> F,
+    ) -> Self {
+        let stop = CancellationToken::new();
+        let task = tokio::spawn(serve(stop.clone()));
+        Self {
+            running: stop.drop_guard(),
+            task,
         }
     }
+
+    pub async fn shutdown(self) {
+        drop(self.running);
+        drop(self.task.await);
+    }
 }
-impl Drop for LocalServer {
-    fn drop(&mut self) {
-        self.cancel.cancel();
+
+/// An endpoint of this data folder that lets in a number of clients at the same time.
+pub(super) struct Door {
+    listener: kodosi_os::ipc::Listener,
+    role: &'static str,
+    places: Arc<Semaphore>,
+    failure: crate::diagnostics::Repeats,
+}
+
+impl Door {
+    pub(super) async fn open(root: &Path, role: &'static str, places: usize) -> Result<Self> {
+        let endpoint = role_endpoint(root, role)?;
+        let listener = kodosi_os::ipc::Listener::bind(&endpoint).await;
+        let listener = listener.map_err(|error| match error.kind() {
+            io::ErrorKind::AddrInUse => Error::HostBusy(Text::plain(format!(
+                "another Kodosi {role} owns this endpoint"
+            ))),
+            _ => local_error(error),
+        })?;
+        Ok(Self {
+            listener,
+            role,
+            places: Arc::new(Semaphore::new(places)),
+            failure: crate::diagnostics::Repeats::new(),
+        })
+    }
+
+    /// The next client that there is a place for. The others find the door closed again.
+    pub(super) async fn client(&mut self) -> (Stream, OwnedSemaphorePermit) {
+        loop {
+            match self.listener.accept().await {
+                Ok(stream) => {
+                    self.failure.worked();
+                    if let Ok(place) = Arc::clone(&self.places).try_acquire_owned() {
+                        return (stream, place);
+                    }
+                }
+                Err(error) => {
+                    if self.failure.new_failure(&error) {
+                        tracing::warn!(%error, endpoint = self.role, "a local endpoint could not accept a client; it tries again");
+                    }
+                    tokio::time::sleep(ACCEPT_AGAIN).await;
+                }
+            }
+        }
     }
 }
 
@@ -35,32 +92,11 @@ pub(super) fn role_endpoint(root: &Path, role: &str) -> Result<kodosi_os::ipc::E
 pub(super) fn lock_root(root: &Path) -> Result<File> {
     let file = kodosi_os::fs::open_private(&root.join("host.lock")).map_err(local_error)?;
     file.try_lock().map_err(|error| {
-        Error::HostBusy(crate::text::Text::plain(format!(
+        Error::HostBusy(Text::plain(format!(
             "Kodosi is already running for this data root: {error}"
         )))
     })?;
     Ok(file)
-}
-
-pub(super) async fn next_client(
-    listener: &mut kodosi_os::ipc::Listener,
-    failure: &mut crate::diagnostics::Repeats,
-    endpoint: &str,
-) -> kodosi_os::ipc::Stream {
-    loop {
-        match listener.accept().await {
-            Ok(stream) => {
-                failure.worked();
-                return stream;
-            }
-            Err(error) => {
-                if failure.new_failure(&error) {
-                    tracing::warn!(%error, endpoint, "a local endpoint could not accept a client; it tries again");
-                }
-                tokio::time::sleep(ACCEPT_AGAIN).await;
-            }
-        }
-    }
 }
 
 pub(super) fn local_error(error: io::Error) -> Error {
@@ -103,66 +139,39 @@ pub async fn serve(
     clients: watch::Sender<usize>,
 ) -> Result<LocalServer> {
     let root = lock.root.clone();
-    let mut listener = kodosi_os::ipc::Listener::bind(&endpoint(&root)?)
-        .await
-        .map_err(|error| {
-            if error.kind() == io::ErrorKind::AddrInUse {
-                Error::HostBusy(crate::text::Text::plain(
-                    "another Kodosi host owns this endpoint",
-                ))
-            } else {
-                local_error(error)
-            }
-        })?;
-    let cancel = CancellationToken::new();
-    let stop = cancel.clone();
-    let identity = root_identity(&root);
-    let clients = std::sync::Arc::new(clients);
-    let task = tokio::spawn(async move {
-        let slots = std::sync::Arc::new(Semaphore::new(MAX_CONNECTIONS));
+    let mut door = Door::open(&root, "host", MAX_CONNECTIONS).await?;
+    let clients = Arc::new(clients);
+    Ok(LocalServer::start(|stop| async move {
+        let identity = root_identity(&root);
         let mut connections = JoinSet::new();
-        let mut failure = crate::diagnostics::Repeats::new();
         loop {
-            tokio::select! {
+            let (stream, place) = tokio::select! {
                 biased;
                 () = stop.cancelled() => break,
-                stream = next_client(&mut listener, &mut failure, "host") => {
-                    let Ok(permit) = std::sync::Arc::clone(&slots).try_acquire_owned() else { continue; };
-                    let handle = runtime.clone(); let expected = identity.clone(); let cancel = stop.child_token();
-                    let folder = root.clone();
-                    clients.send_modify(|count| *count += 1);
-                    let slot = DropGuard::new(std::sync::Arc::clone(&clients), |clients| {
-                        clients.send_modify(|count| *count = count.saturating_sub(1));
-                    });
-                    connections.spawn(async move {
-                        let _permit = permit;
-                        let _slot = slot;
-                        tokio::select! {
-                            biased;
-                            () = cancel.cancelled() => {},
-                            result = serve_connection(stream, handle, expected, cancel.clone(), host, &folder) => {
-                                if let Err(error) = result {
-                                    tracing::debug!(%error, "local client disconnected");
-                                }
-                            }
-                        }
-                    });
-                },
-                _ = connections.join_next(), if !connections.is_empty() => {}
-            }
+                client = door.client() => client,
+                _ = connections.join_next(), if !connections.is_empty() => continue,
+            };
+            clients.send_modify(|count| *count += 1);
+            let counted = DropGuard::new(Arc::clone(&clients), |clients| {
+                clients.send_modify(|count| *count = count.saturating_sub(1));
+            });
+            let (runtime, folder) = (runtime.clone(), root.clone());
+            let (identity, cancel) = (identity.clone(), stop.child_token());
+            connections.spawn(async move {
+                let _held = (place, counted);
+                let served =
+                    serve_connection(stream, runtime, identity, cancel.clone(), host, &folder);
+                if let Some(Err(error)) = cancel.run_until_cancelled(served).await {
+                    tracing::debug!(%error, "local client disconnected");
+                }
+            });
         }
-        stop.cancel();
         while connections.join_next().await.is_some() {}
-        drop(listener);
-    });
-    Ok(LocalServer {
-        cancel,
-        task: Some(task),
-    })
+    }))
 }
 
 async fn serve_connection(
-    mut stream: kodosi_os::ipc::Stream,
+    mut stream: Stream,
     runtime: RuntimeHandle,
     root: String,
     cancel: CancellationToken,
@@ -198,24 +207,18 @@ async fn serve_connection(
         return serve_video(stream, &runtime, pipe, cancel).await;
     }
     let Some(session) = hello.session_id else {
-        let pid = stream.peer_pid();
-        let app = hello.client == ClientKind::App && desktop::belongs_to(folder, pid, "app").await;
+        let pid = kodosi_os::ipc::peer_pid(&stream);
         let caller = pid.and_then(kodosi_os::process::Identity::of);
-        let origin = if app {
-            crate::text::set_language(crate::text::Language::of(&hello.language));
-            ClientKind::App
-        } else {
-            ClientKind::Command
+        // What only the app may ask, the runtime decides by this proof and not by what the client says.
+        let client = match hello.client {
+            ClientKind::App if desktop::belongs_to(folder, pid, "app").await => {
+                crate::text::set_language(crate::text::Language::of(&hello.language));
+                ClientKind::App
+            }
+            _ => ClientKind::Command,
         };
-        return serve_commands(
-            stream,
-            runtime.command_client(origin.into()),
-            cancel,
-            host,
-            app,
-            caller,
-        )
-        .await;
+        let runtime = runtime.command_client(client.into());
+        return serve_commands(stream, runtime, cancel, host, caller).await;
     };
     let subscription = tokio::select! {
         biased;
@@ -226,21 +229,15 @@ async fn serve_connection(
         Ok(value) => value,
         Err(error) => return write_json(&mut stream, &Welcome::refused(&error)).await,
     };
-    let connection = subscription.connection_id;
-    let result = async {
-        let welcome = Welcome {
-            version: VERSION,
-            terminal: Some(TerminalWelcome {
-                incarnation_id: subscription.incarnation_id,
-            }),
-            ..Welcome::default()
-        };
-        write_json(&mut stream, &welcome).await?;
-        serve_terminal(stream, runtime.clone(), session, subscription, cancel).await
-    }
-    .await;
-    runtime.unsubscribe_terminal(session, connection).await;
-    result
+    let welcome = Welcome {
+        version: VERSION,
+        terminal: Some(TerminalWelcome {
+            incarnation_id: subscription.incarnation_id,
+        }),
+        ..Welcome::default()
+    };
+    write_json(&mut stream, &welcome).await?;
+    serve_terminal(stream, runtime, session, subscription, cancel).await
 }
 
 async fn stop<W: AsyncWrite + Unpin + Send>(
@@ -251,28 +248,52 @@ async fn stop<W: AsyncWrite + Unpin + Send>(
 ) -> Result<bool> {
     match runtime.request_host_stop(force, update).await {
         Ok(commit) => {
-            write_json(writer, &json!({"kind":"stopping"})).await?;
+            write_json(writer, &FromHost::<()>::Stopping).await?;
             let _ = commit.send(());
             Ok(true)
         }
         Err(error) => {
             let message = error.text();
-            write_json(
-                writer,
-                &json!({"kind":"rejected","operation":"host.stop","message":message}),
-            )
-            .await?;
+            write_json(writer, &FromHost::<()>::Rejected { message }).await?;
             Ok(false)
         }
     }
 }
 
+/// One client that hears the events. The last of them says which account it knows.
+struct Hearer<W> {
+    writer: W,
+    account: (Option<String>, u64),
+}
+
+fn account_of(event: &Event) -> (Option<String>, u64) {
+    (event.account_user_id.clone(), event.account_epoch)
+}
+
+impl<W: AsyncWrite + Unpin + Send> Hearer<W> {
+    async fn hear(&mut self, event: &Event) -> Result<()> {
+        self.account = account_of(event);
+        write_json(&mut self.writer, &FromHost::Event { event }).await
+    }
+
+    /// Answers a command that did not reach the runtime.
+    async fn refuse(&mut self, request: &str, operation: &str, error: &Error) -> Result<()> {
+        let (account_user_id, account_epoch) = self.account.clone();
+        self.hear(&Event {
+            account_user_id,
+            account_epoch,
+            event: EventBody::failed(request, operation, error.text(), None),
+            recipient: None,
+        })
+        .await
+    }
+}
+
 async fn serve_commands(
-    mut stream: kodosi_os::ipc::Stream,
+    mut stream: Stream,
     runtime: RuntimeHandle,
     cancel: CancellationToken,
     host: HostDescription,
-    app: bool,
     caller: Option<kodosi_os::process::Identity>,
 ) -> Result<()> {
     let (snapshot, mut events) = runtime.observe().await?;
@@ -289,9 +310,12 @@ async fn serve_commands(
         ..Welcome::default()
     };
     write_json(&mut stream, &welcome).await?;
-    let (reader, mut writer) = stream.into_split();
-    let mut reader = FrameReader::new(reader);
-    reader.maximum = crate::protocol::MAX_COMMAND_BYTES;
+    let (reader, writer) = tokio::io::split(stream);
+    let mut reader = FrameReader::up_to(crate::protocol::MAX_COMMAND_BYTES, reader);
+    let mut client = Hearer {
+        writer,
+        account: snapshot.last().map(account_of).unwrap_or_default(),
+    };
     loop {
         tokio::select! {
             biased;
@@ -299,47 +323,43 @@ async fn serve_commands(
             request=read_json::<_,ClientRequest>(&mut reader)=>{
                 match request? {
                     ClientRequest::Command{mut command}=>{
-                        let request_id=command.command.request_id().to_owned();
+                        let request=command.command.request_id().to_owned();
                         let operation=command.command.operation();
-                        if !app && (command.command.desktop_owner_only() || command.command.from_recorder() || command.command.is_speech() || command.command.is_draft()) {
-                            write_json(&mut writer,&json!({"kind":"rejected","requestId":request_id,"operation":operation,"message":"Use the Kodosi app for this action."})).await?;
-                            continue;
-                        }
                         if let crate::Command::CanvasDesktop { caller: peer, .. } = &mut command.command {
                             *peer = caller;
                         }
-                        if let Err(error)=runtime.try_send(*command) {
-                            write_json(&mut writer,&json!({"kind":"rejected","requestId":request_id,"operation":operation,"message":error.text()})).await?;
+                        if let Err(error)=runtime.try_send(*command) && crate::protocol::answers(operation) {
+                            client.refuse(&request,operation,&error).await?;
                         }
                     }
                     ClientRequest::Stop{force,update}=>{
-                        if stop(&mut writer,&runtime,force,update).await? {
+                        if stop(&mut client.writer,&runtime,force,update).await? {
                             return Ok(());
                         }
                     }
                 }
             }
             event=events.recv()=>match event {
-                Ok(event) if event.reaches(runtime.consumer())=>write_event(&mut writer,&event).await?,
+                Ok(event) if event.reaches(runtime.consumer())=>client.hear(&event).await?,
                 Ok(_)=>{}
                 Err(broadcast::error::RecvError::Lagged(skipped))=>{
                     tracing::warn!(skipped, "a client fell behind the host's events, so it starts again from a snapshot");
-                    write_json(&mut writer,&json!({"kind":"resync"})).await?;
+                    write_json(&mut client.writer,&FromHost::<()>::Resync).await?;
                     let (snapshot, receiver) = runtime.observe().await?;
                     events = receiver;
-                    for event in snapshot { write_event(&mut writer,&event).await?; }
+                    for event in snapshot { client.hear(&event).await?; }
                 }
                 Err(broadcast::error::RecvError::Closed)=>return Ok(()),
             },
             event=direct.recv()=>match event {
-                Some(event)=>write_event(&mut writer,&event).await?,
+                Some(event)=>client.hear(&event).await?,
                 None=>return Ok(()),
             },
         }
     }
 }
 async fn serve_video(
-    mut stream: kodosi_os::ipc::Stream,
+    mut stream: Stream,
     runtime: &RuntimeHandle,
     pipe: Uuid,
     cancel: CancellationToken,
@@ -357,7 +377,7 @@ async fn serve_video(
     )
     .await?;
     let crate::video::VideoWatch { mut shown, took } = watch;
-    let (reader, mut writer) = stream.into_split();
+    let (reader, mut writer) = tokio::io::split(stream);
     let mut reader = FrameReader::new(reader);
     loop {
         tokio::select! {
@@ -376,26 +396,17 @@ async fn serve_video(
     }
 }
 
-async fn write_event<W: AsyncWrite + Unpin + Send>(writer: &mut W, event: &Event) -> Result<()> {
-    #[derive(Serialize)]
-    #[serde(tag = "kind", rename = "event")]
-    struct Frame<'a> {
-        event: &'a Event,
-    }
-    write_json(writer, &Frame { event }).await
-}
-
 type Pending<T> = futures_util::stream::FuturesOrdered<futures_util::future::BoxFuture<'static, T>>;
 
 async fn serve_terminal(
-    stream: kodosi_os::ipc::Stream,
+    stream: Stream,
     runtime: RuntimeHandle,
     session: Uuid,
     mut subscription: terminal::Subscription,
     cancel: CancellationToken,
 ) -> Result<()> {
     const PENDING: usize = 32;
-    let (reader, mut writer) = stream.into_split();
+    let (reader, mut writer) = tokio::io::split(stream);
     let mut reader = FrameReader::new(reader);
     write_checkpoint(
         &mut writer,
@@ -407,23 +418,7 @@ async fn serve_terminal(
     let connection = subscription.connection_id;
     let mut admissions = Pending::<Result<()>>::new();
     let mut controls = Pending::<Result<Option<Value>>>::new();
-    let mut refreshing: Option<
-        futures_util::future::BoxFuture<'static, Result<crate::network::CheckpointCut>>,
-    > = None;
-    let mut refresh_wanted = false;
-    let mut refreshes = terminal::RefreshRetry::default();
     loop {
-        if refresh_wanted
-            && refreshing.is_none()
-            && !refreshes.waits()
-            && subscription.can_refresh()
-        {
-            refresh_wanted = false;
-            let handle = runtime.clone();
-            refreshing = Some(Box::pin(async move {
-                handle.terminal_checkpoint(session, connection).await
-            }));
-        }
         tokio::select! {
             biased;
             ()=cancel.cancelled()=>return Ok(()),
@@ -437,11 +432,6 @@ async fn serve_terminal(
                     write_frame(&mut writer,&control_frame(&answer)?).await?;
                 }
             }
-            cut=async { match refreshing.as_mut() { Some(refresh)=>refresh.await, None=>std::future::pending().await } },if refreshing.is_some()=>{
-                refreshing=None;
-                refreshes.answered(session,&mut subscription,cut);
-            }
-            ()=refreshes.due()=>refresh_wanted=true,
             frame=read_frame(&mut reader),if admissions.len()<PENDING && controls.len()<PENDING=>{
                 let bytes=frame?;
                 match bytes.first() {
@@ -455,7 +445,7 @@ async fn serve_terminal(
                         let handle=runtime.clone();
                         controls.push_back(Box::pin(async move {handle.terminal_control(command,connection).await}));
                     }
-                    Some(&REFRESH) if bytes.len()==1=>refresh_wanted=true,
+                    Some(&REFRESH) if bytes.len()==1=>subscription.start_over(),
                     Some(&RESIZE) if bytes.len()==5=>{
                         let cols=u16::from_be_bytes([bytes[1],bytes[2]]);let rows=u16::from_be_bytes([bytes[3],bytes[4]]);
                         if let Err(error)=runtime.resize(session,incarnation,connection,cols,rows).await {
@@ -470,15 +460,14 @@ async fn serve_terminal(
                     write_data(&mut writer, frame.sequence, &frame.bytes).await?;
                 }
                 Some(terminal::Frame::Control(terminal::ControlFrame::Resize{rows,cols,cell,at_sequence}))=>{
-                    write_frame(&mut writer,&resize_frame(rows,cols,cell,at_sequence)?).await?;
+                    let resize=Control::Resize{rows,cols,cell_width_pixels:cell.width,cell_height_pixels:cell.height,at_sequence};
+                    write_frame(&mut writer,&control_frame(&resize)?).await?;
                 }
                 Some(terminal::Frame::Control(terminal::ControlFrame::Snapshot{checkpoint,next_sequence}))=>{
-                    refresh_wanted=false;
-                    refreshes.worked();
                     write_checkpoint(&mut writer, &checkpoint, next_sequence).await?;
                 }
                 Some(terminal::Frame::Control(terminal::ControlFrame::Closed{reason,final_sequence}))=>{
-                    write_frame(&mut writer,&control_frame(&json!({"type":"closed","reason":reason,"finalSequence":final_sequence}))?).await?;
+                    write_frame(&mut writer,&control_frame(&Control::Closed{reason,final_sequence})?).await?;
                     return Ok(());
                 }
                 None=>return Ok(()),

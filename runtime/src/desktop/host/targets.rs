@@ -1,26 +1,34 @@
+//! The windows of this computer and how one is chosen.
+
 use std::hash::BuildHasher as _;
 
 use super::*;
 
-struct WindowEntry {
-    window: DesktopWindow,
+pub(super) struct WindowEntry {
+    pub(super) window: DesktopWindow,
     source: Source,
     process: Identity,
 }
 
+impl WindowEntry {
+    pub(super) fn is(&self, target: &run::Target) -> bool {
+        target.process == self.process && target.binding.target == self.source.identity()
+    }
+}
+
 impl DesktopWindow {
-    fn matches(&self, name: &str) -> bool {
+    pub(super) fn matches(&self, name: &str) -> bool {
         self.title.to_lowercase().contains(name) || self.app.to_lowercase().contains(name)
     }
 }
 
-fn select<'a>(
+pub(super) fn select<'a>(
     windows: impl Iterator<Item = &'a DesktopWindow>,
     name: &str,
-) -> Result<usize, &'static str> {
+) -> Result<usize, Code> {
     let name = name.trim().to_lowercase();
     let mut rank = 0;
-    let mut selected = Err("window_not_found");
+    let mut selected = Err(Code::WindowNotFound);
     for (index, window) in windows.enumerate() {
         let score = if window.key == name {
             4
@@ -39,36 +47,54 @@ fn select<'a>(
             selected = Ok(index);
             rank = score;
         } else if score == rank {
-            selected = Err("ambiguous_window");
+            selected = Err(Code::AmbiguousWindow);
         }
     }
     selected
 }
 
+fn plain(text: &str) -> String {
+    text.chars()
+        .filter(|letter| !letter.is_control())
+        .take(256)
+        .collect()
+}
+
+fn caption(source: &Source) -> String {
+    let (app, title) = (source.app.trim(), source.title.trim());
+    if title.is_empty() {
+        plain(app)
+    } else if app.is_empty() || title == app || title.starts_with(&format!("{app} ")) {
+        plain(title)
+    } else {
+        plain(&format!("{app} - {title}"))
+    }
+}
+
 impl Session {
-    async fn catalog(&self) -> Result<(Listing, Vec<WindowEntry>), &'static str> {
-        let listing = self.host.0.screen.windows().await.ok_or("unsupported")?;
+    pub(super) async fn catalog(&self) -> Result<(Listing, Vec<WindowEntry>), Code> {
+        let listing = self.host.0.screen.windows().await;
+        let listing = listing.ok_or(Code::Unsupported)?;
         #[cfg(target_os = "linux")]
         if listing.login.is_none() {
-            return Err("window_identity_unavailable");
+            return Err(Code::WindowIdentityUnavailable);
         }
         let current = listing.current.borrow();
         if let Some(away) = current.away {
             return Err(match away {
-                screen::link::Away::Locked => "locked",
-                screen::link::Away::Asleep => "asleep",
-                screen::link::Away::AnotherAccount => "another_account",
+                screen::link::Away::Locked => Code::Locked,
+                screen::link::Away::Asleep => Code::Asleep,
+                screen::link::Away::AnotherAccount => Code::AnotherAccount,
             });
         }
         if !current.access.screen {
-            return Err("recording_required");
+            return Err(Code::RecordingRequired);
         }
         if !current.access.input {
-            return Err("accessibility_required");
+            return Err(Code::AccessibilityRequired);
         }
-        let name = |s: &str| s.chars().filter(|c| !c.is_control()).take(256).collect();
-        let mut windows = Vec::new();
         let mut processes = HashMap::new();
+        let mut windows = Vec::new();
         for source in &current.windows {
             if source.native == 0
                 || source.pid == std::process::id()
@@ -77,18 +103,18 @@ impl Session {
             {
                 continue;
             }
-            let Some(process) = *processes
+            let process = processes
                 .entry(source.pid)
-                .or_insert_with(|| Identity::of(source.pid))
-            else {
+                .or_insert_with(|| Identity::of(source.pid));
+            let Some(process) = *process else {
                 continue;
             };
             let key = self.host.0.keys.hash_one((process, source.native));
             windows.push(WindowEntry {
                 window: DesktopWindow {
                     key: format!("@{key:016x}"),
-                    app: name(&source.app),
-                    title: name(&source.title),
+                    app: plain(&source.app),
+                    title: plain(&source.title),
                 },
                 source: source.clone(),
                 process,
@@ -98,9 +124,9 @@ impl Session {
         Ok((listing, windows))
     }
 
-    fn private(&self, caller: Caller) -> bool {
-        !self.closed()
-            && !self.shared()
+    /// Whether this program may use windows through this session at all.
+    pub(super) fn private(&self, caller: Caller) -> bool {
+        self.open()
             && caller.live()
             && match (&self.channel.origin, caller) {
                 (None, Caller::Local(_) | Caller::Takeover) => true,
@@ -109,370 +135,82 @@ impl Session {
             }
     }
 
-    fn bind(&self, run: &mut WindowRun, listing: Listing, entry: WindowEntry) -> Binding {
+    pub(super) fn bind(&self, run: &mut WindowRun, listing: &Listing, entry: &WindowEntry) {
         let mut binding = listing.bind(entry.source.identity());
         if let Some(origin) = &self.channel.origin {
             binding = binding.operated_from(origin.name(&self.host));
         }
-        run.state.window = Some(window_caption(&entry.source));
-        run.target = Some(Target {
+        run.state.window = Some(caption(&entry.source));
+        run.target = Some(run::Target {
             process: entry.process,
             app: None,
-            binding: binding.clone(),
+            binding,
         });
-        binding
     }
 
-    fn install(&self, run: WindowRun) -> Result<(), &'static str> {
+    /// Takes the one place for a window. From here on every way out ends it.
+    pub(super) fn install(&self, run: WindowRun) -> Result<Grant, Code> {
         let mut held = lock(&self.host.0.run);
         if held.is_some() {
-            return Err("busy");
+            return Err(Code::Busy);
         }
         if !self.private(run.program) {
-            return Err("refused");
+            return Err(Code::Refused);
         }
         *lock(&self.channel.ended) = None;
-        run.changed();
+        let grant = run.grant();
         *held = Some(run);
-        Ok(())
+        self.channel.changed();
+        Ok(grant)
     }
 
-    pub(super) async fn open_live(&self, pid: u32, window: u32) -> Result<(), &'static str> {
+    /// The owner takes a window of this computer without an agent.
+    pub(super) async fn open_live(&self, pid: u32, window: u32) -> Result<(), Code> {
         let (listing, entries) = self.catalog().await?;
+        let mut entries = entries.iter();
         let entry = entries
-            .into_iter()
             .find(|entry| entry.process.pid == pid && entry.source.id == window)
-            .ok_or("target_gone")?;
+            .ok_or(Code::TargetGone)?;
         let mut run = WindowRun::new(&self.channel, Caller::Takeover, Uuid::now_v7());
-        let binding = self.bind(&mut run, listing, entry);
-        let id = run.id.clone();
-        let cancel = run.cancellation.clone();
-        self.install(run)?;
-        let abandoned = DropGuard::new((), |()| self.stop_transition(&id, 1, "target_gone"));
-        self.monitor(&id, &binding);
-        let _transition = self.host.0.transitions.lock().await;
-        self.begin(&binding, 1, cancel, false, Some(Viewer::Local))
-            .await?;
-        DropGuard::dismiss(abandoned);
-        Ok(())
+        self.bind(&mut run, &listing, entry);
+        self.enter(run, Some(&Viewer::Local)).await.map(drop)
     }
 
-    fn destination(&self, device: Option<&str>) -> Result<Option<DesktopComputer>, &'static str> {
+    /// Takes a window of this computer into use.
+    pub(super) async fn enter(
+        &self,
+        run: WindowRun,
+        director: Option<&Viewer>,
+    ) -> Result<Grant, Code> {
+        let target = run.target.as_ref().ok_or(Code::TargetGone)?;
+        let binding = target.binding.clone();
+        let grant = self.install(run)?;
+        let abandoned = self.guard(&grant, Code::TargetGone);
+        self.monitor(&grant.run, &binding);
+        let _transition = self.host.0.transitions.lock().await;
+        self.begin(&binding, &grant, false, director).await?;
+        DropGuard::dismiss(abandoned);
+        Ok(grant)
+    }
+
+    /// The computer that a name means, or none for this one.
+    pub(super) fn destination(
+        &self,
+        device: Option<&str>,
+    ) -> Result<Option<DesktopComputer>, Code> {
         let Some(device) = device else {
             return Ok(None);
         };
         if self.channel.origin.is_some() {
-            return Err("refused");
+            return Err(Code::Refused);
         }
-        if device == "here"
-            || self
-                .host
-                .0
-                .network
-                .get()
-                .and_then(BackendClient::identity)
-                .is_some_and(|me| me.device_id == device)
-        {
+        let me = self.host.0.network.get().and_then(BackendClient::identity);
+        if device == "here" || me.is_some_and(|me| me.device_id == device) {
             return Ok(None);
         }
-        lock(&self.host.0.computers)
-            .iter()
-            .find(|c| c.device == device)
-            .cloned()
-            .map(Some)
-            .ok_or("offline")
-    }
-
-    pub(super) async fn use_tool(
-        &self,
-        program: Caller,
-        request: &str,
-        tool: Tool,
-    ) -> Result<Reply, &'static str> {
-        if !self.private(program) || !tool.valid() {
-            return Err("refused");
-        }
-        let (active, route) = {
-            let held = lock(&self.host.0.run);
-            if let Some(run) = held.as_ref() {
-                if !self.same(run) || run.program != program {
-                    return Err("busy");
-                }
-                if run.state.phase != Phase::Agent
-                    && !matches!(tool, Tool::WaitResume {} | Tool::Status {})
-                {
-                    return Err("paused");
-                }
-                if run.inflight && matches!(tool, Tool::Focus { .. }) {
-                    return Err("busy");
-                }
-                (
-                    Some((run.id.clone(), run.state.generation)),
-                    run.route.clone(),
-                )
-            } else {
-                (None, None)
-            }
-        };
-        let no_window = || match *lock(&self.channel.ended) {
-            Some("stopped") => "stopped",
-            _ => "no_window",
-        };
-        let space = route.as_ref().map(|r| r.computer.clone());
-        let destination = |device: Option<&str>| {
-            self.destination(device.or_else(|| space.as_ref().map(|c| c.device.as_str())))
-        };
-        match tool {
-            Tool::Spaces {} if program != Caller::Peer => Ok(Reply::Spaces {
-                computer: space,
-                computers: lock(&self.host.0.computers).clone(),
-            }),
-            Tool::Spaces {} => Err("refused"),
-            Tool::Windows { computer, find } => {
-                let computer = destination(computer.as_deref())?;
-                if let Some(computer) = computer {
-                    let link = match route {
-                        Some(link) if link.computer.device == computer.device => link,
-                        _ => remote::Route::open(self, computer.clone(), Uuid::now_v7()).await?,
-                    };
-                    let mut result = link
-                        .tool(
-                            request,
-                            Tool::Windows {
-                                computer: None,
-                                find,
-                            },
-                        )
-                        .await?;
-                    if let Reply::Windows {
-                        computer: selected, ..
-                    } = &mut result
-                    {
-                        *selected = Some(computer);
-                    }
-                    return Ok(result);
-                }
-                let (_, entries) = self.catalog().await?;
-                if !self.private(program) {
-                    return Err("refused");
-                }
-                let query = find.unwrap_or_default().trim().to_lowercase();
-                let windows = entries
-                    .into_iter()
-                    .map(|e| e.window)
-                    .filter(|w| w.matches(&query))
-                    .take(128)
-                    .collect();
-                Ok(Reply::Windows {
-                    computer: None,
-                    windows,
-                })
-            }
-            Tool::Focus {
-                computer,
-                window,
-                find,
-            } => {
-                let computer = destination(computer.as_deref())?;
-                let id = self
-                    .channel
-                    .origin
-                    .as_ref()
-                    .map_or_else(Uuid::now_v7, |o| o.run);
-                let mut run = WindowRun::new(&self.channel, program, id);
-                if let Some(computer) = computer {
-                    if let Some(current) = &route
-                        && current.computer.device == computer.device
-                    {
-                        let reply = current
-                            .tool(
-                                request,
-                                Tool::Focus {
-                                    computer: None,
-                                    window: window.clone(),
-                                    find: find.clone(),
-                                },
-                            )
-                            .await?;
-                        if !matches!(&reply, Reply::Status { state, .. } if state == "switch") {
-                            return Ok(reply);
-                        }
-                    }
-                    run.state.computer = Some(computer.clone());
-                    run.route = Some(remote::Route::open(self, computer, id).await?);
-                } else {
-                    let (listing, mut entries) = self.catalog().await?;
-                    let index = select(entries.iter().map(|e| &e.window), &window)?;
-                    let entry = entries.swap_remove(index);
-                    if let Some((old, _)) = &active {
-                        let same = lock(&self.host.0.run).as_ref().is_some_and(|r| {
-                            r.id == *old
-                                && r.target.as_ref().is_some_and(|t| {
-                                    t.process == entry.process
-                                        && t.binding.target == entry.source.identity()
-                                })
-                        });
-                        if same {
-                            return self
-                                .execute(
-                                    Writer::Agent(program),
-                                    request,
-                                    old,
-                                    Operation::Inspect { find, image: false },
-                                )
-                                .await;
-                        }
-                        if program == Caller::Peer {
-                            return Ok(Reply::Status {
-                                state: "switch".into(),
-                                result: None,
-                            });
-                        }
-                    }
-                    self.bind(&mut run, listing, entry);
-                }
-                self.release(request, active, route).await?;
-                self.start(run, request, window, find).await
-            }
-            Tool::Release {} => {
-                self.release(request, active, route).await?;
-                Ok(Reply::Status {
-                    state: "released".into(),
-                    result: None,
-                })
-            }
-            _ if let Some(route) = route => route.tool(request, tool).await,
-            Tool::Status {} => {
-                let state = self.state(&Viewer::Local);
-                match state.phase {
-                    Phase::Idle | Phase::Agent => Ok(Reply::Status {
-                        state: if state.run.is_none() {
-                            "idle"
-                        } else {
-                            "active"
-                        }
-                        .into(),
-                        result: state.result,
-                    }),
-                    _ => Err("paused"),
-                }
-            }
-            Tool::WaitResume {} => {
-                let (id, _) = active.ok_or_else(no_window)?;
-                let mut changes = self.subscribe();
-                let wait = async {
-                    loop {
-                        changes.borrow_and_update();
-                        let state = self.state(&Viewer::Local);
-                        if state.run.as_deref() != Some(&id) || state.phase == Phase::Stopping {
-                            return Err("stopped");
-                        }
-                        if state.phase == Phase::Agent {
-                            return Ok(());
-                        }
-                        changes.changed().await.map_err(|_| "stopped")?;
-                    }
-                };
-                timeout(Duration::from_secs(45), wait)
-                    .await
-                    .map_err(|_| "paused")??;
-                self.execute(
-                    Writer::Agent(program),
-                    request,
-                    &id,
-                    Operation::Inspect {
-                        find: None,
-                        image: false,
-                    },
-                )
-                .await
-            }
-            Tool::Use { action } => {
-                let (id, _) = active.ok_or_else(no_window)?;
-                self.execute(Writer::Agent(program), request, &id, action)
-                    .await
-            }
-        }
-    }
-
-    async fn release(
-        &self,
-        request: &str,
-        active: Option<(String, u64)>,
-        route: Option<remote::Route>,
-    ) -> Result<(), &'static str> {
-        let Some((id, generation)) = active else {
-            return Ok(());
-        };
-        let stopped = if let Some(route) = route {
-            match route.tool(request, Tool::Release {}).await? {
-                Reply::Status { state, .. } if state == "released" => {
-                    self.stop(Some(&id), "released")
-                }
-                Reply::Failed { code, .. } if code == "paused" => return Err("paused"),
-                _ => return Err("outcome_unknown"),
-            }
-        } else {
-            Some(
-                self.stop_at(Some(&id), Some(generation), "released")
-                    .ok_or("paused")?,
-            )
-        };
-        if let Some(stopped) = stopped {
-            stopped.cancelled().await;
-        }
-        if *lock(&self.channel.ended) != Some("released") {
-            return Err("outcome_unknown");
-        }
-        Ok(())
-    }
-
-    async fn start(
-        &self,
-        run: WindowRun,
-        request: &str,
-        window: String,
-        find: Option<String>,
-    ) -> Result<Reply, &'static str> {
-        let id = run.id.clone();
-        let program = run.program;
-        let cancel = run.cancellation.clone();
-        let binding = run.target.as_ref().map(|t| t.binding.clone());
-        let route = run.route.clone();
-        self.install(run)?;
-        let abandoned = DropGuard::new((), |()| self.stop_transition(&id, 1, "target_gone"));
-        if let Some(route) = route {
-            let result = route
-                .tool(
-                    request,
-                    Tool::Focus {
-                        window,
-                        find,
-                        computer: None,
-                    },
-                )
-                .await?;
-            if !matches!(result, Reply::Observed { .. }) {
-                return Ok(result);
-            }
-            DropGuard::dismiss(abandoned);
-            return Ok(result);
-        }
-        let binding = binding.ok_or("target_gone")?;
-        self.monitor(&id, &binding);
-        let transition = self.host.0.transitions.lock().await;
-        self.begin(&binding, 1, cancel, false, None).await?;
-        drop(transition);
-        let result = self
-            .execute(
-                Writer::Agent(program),
-                request,
-                &id,
-                Operation::Inspect { find, image: false },
-            )
-            .await?;
-        DropGuard::dismiss(abandoned);
-        Ok(result)
+        let computers = lock(&self.host.0.computers);
+        let computer = computers.iter().find(|computer| computer.device == device);
+        computer.cloned().map(Some).ok_or(Code::Offline)
     }
 }
 
@@ -495,11 +233,11 @@ mod tests {
         ];
         let find = |name| select(windows.iter(), name);
         assert_eq!(find(" draFT "), Ok(2));
-        assert_eq!(find("Editor"), Err("ambiguous_window"));
-        assert_eq!(find("Draft copy"), Err("ambiguous_window"));
-        assert_eq!(find("cop"), Err("ambiguous_window"));
+        assert_eq!(find("Editor"), Err(Code::AmbiguousWindow));
+        assert_eq!(find("Draft copy"), Err(Code::AmbiguousWindow));
+        assert_eq!(find("cop"), Err(Code::AmbiguousWindow));
         assert_eq!(find("@2"), Ok(1));
-        assert_eq!(find("@gone"), Err("window_not_found"));
-        assert_eq!(find("missing"), Err("window_not_found"));
+        assert_eq!(find("@gone"), Err(Code::WindowNotFound));
+        assert_eq!(find("missing"), Err(Code::WindowNotFound));
     }
 }

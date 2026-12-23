@@ -3,8 +3,6 @@ import QtQuick
 import QtQuick.Controls.Basic
 
 Menu {
-    id: root
-
     final property Component mark: null
     final property string hint: ""
     final property bool available: true

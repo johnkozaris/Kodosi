@@ -22,7 +22,7 @@ impl Conversation {
     pub(in crate::dosi) fn foreign_since(&self, seen: u64) -> Vec<&DosiItem> {
         self.shown()
             .filter(|entry| {
-                entry.delivery == Delivery::Sent
+                matches!(entry.delivery, Delivery::Sent)
                     && !entry.mine
                     && entry.sequence.is_some_and(|sequence| sequence > seen)
             })

@@ -2,10 +2,7 @@
 
 use std::collections::BTreeSet;
 
-use crate::{
-    network::TerminalStatus,
-    protocol::{ConnectionState, SessionEntry, SessionKind, SessionStatus},
-};
+use crate::protocol::{ConnectionState, SessionEntry, SessionKind, SessionStatus};
 
 pub(super) fn connected(entry: &SessionEntry) -> bool {
     matches!(
@@ -31,13 +28,6 @@ pub(super) fn reachable(entry: &SessionEntry) -> bool {
         entry.status,
         SessionStatus::Offline | SessionStatus::Reconnecting
     )
-}
-
-pub(super) fn forget_stale_title(entry: &mut SessionEntry, shared: Option<&TerminalStatus>) {
-    if shared.is_some_and(|status| status.program != entry.title_program) {
-        entry.title = None;
-        entry.title_program = None;
-    }
 }
 
 pub(super) fn works(entry: &SessionEntry) -> bool {

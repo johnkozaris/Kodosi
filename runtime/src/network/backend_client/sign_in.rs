@@ -75,7 +75,7 @@ impl BackendClient {
         let profile: Value = self
             .inner
             .http
-            .bearer(Method::GET, "api/me", &tokens.access_token, None)
+            .bearer(Method::GET, "api/me", &tokens.access_token, Value::Null)
             .await?;
         let (reply, answer) = oneshot::channel();
         let asking = SignIn {

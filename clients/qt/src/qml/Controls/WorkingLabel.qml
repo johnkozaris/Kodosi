@@ -25,11 +25,10 @@ RowLayout {
             size: KodosiTheme.scaled(14)
         }
     }
-    PlainLabel {
+    Footnote {
         Layout.fillWidth: true
         text: root.text
         color: root.color
-        font.pixelSize: KodosiTheme.fontFootnote
         font.weight: root.busy ? Font.DemiBold : Font.Normal
         elide: Text.ElideMiddle
         Accessible.ignored: true

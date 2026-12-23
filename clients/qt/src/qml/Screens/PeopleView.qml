@@ -19,9 +19,6 @@ Item {
         handle.clear();
     }
 
-    Accessible.id: objectName
-    objectName: "panel.people"
-
     EmptyState {
         anchors.centerIn: parent
         width: Math.min(420, parent.width - 48)
@@ -39,7 +36,6 @@ Item {
             variant: KButton.Primary
             large: true
             text: Models.Account.signedIn ? qsTr("Approve this device") : qsTr("Sign in")
-            objectName: "panel.people.signIn"
             onClicked: Models.DesktopState.signInRequested()
         }
     }
@@ -58,7 +54,7 @@ Item {
                 Layout.topMargin: 50
                 spacing: 4
                 PlainLabel { text: qsTr("Friends"); font.pixelSize: KodosiTheme.fontLarge; font.weight: Font.DemiBold; font.letterSpacing: -0.6 }
-                PlainLabel { text: qsTr("%n friends", "", root.friends.length); color: KodosiTheme.inkMuted; font.pixelSize: KodosiTheme.fontFootnote }
+                Footnote { text: qsTr("%n friends", "", root.friends.length) }
             }
             RowLayout {
                 Layout.fillWidth: true
@@ -86,10 +82,8 @@ Item {
                             selectionColor: KodosiTheme.accent
                             selectedTextColor: KodosiTheme.accentInk
                             clip: true
-                            Accessible.id: objectName
                             Accessible.name: qsTr("Username or invite")
                             Accessible.role: Accessible.EditableText
-                            objectName: "panel.people.username"
                             onAccepted: root.add()
 
                             PlainLabel { visible: handle.text.length === 0; text: qsTr("Add a friend by username or invite"); color: KodosiTheme.inkFaint }
@@ -98,7 +92,6 @@ Item {
                             compact: true
                             variant: KButton.Primary
                             enabled: handle.text.trim().length > 0
-                            objectName: "panel.peopleView.add-friend"
                             text: qsTr("Add")
 
                             onClicked: root.add()
@@ -106,7 +99,6 @@ Item {
                     }
                 }
                 KButton {
-                    objectName: "panel.peopleView.copy-invite"
                     variant: KButton.Ghost
                     iconName: root.copied ? "check" : "copy"
                     text: root.copied ? qsTr("Copied") : qsTr("Copy my invite")
@@ -127,7 +119,6 @@ Item {
                     ReportReceived {
                         anchors.verticalCenter: parent.verticalCenter
                         shown: reportPerson.received
-                        objectName: "panel.people.report-received"
                     }
                 }
             }
@@ -155,32 +146,28 @@ Item {
                         ColumnLayout {
                             Layout.fillWidth: true
                             spacing: 2
-                            PlainLabel { Layout.fillWidth: true; text: incoming.fullName; font.pixelSize: KodosiTheme.fontHeadline; font.weight: Font.DemiBold; elide: Text.ElideRight }
-                            PlainLabel { Layout.fillWidth: true; text: qsTr("Wants to be your friend"); color: KodosiTheme.inkMuted; font.pixelSize: KodosiTheme.fontFootnote; elide: Text.ElideRight }
+                            PlainLabel { Layout.fillWidth: true; text: incoming.fullName; font.pixelSize: KodosiTheme.fontHeadline; font.weight: Font.DemiBold }
+                            Footnote { Layout.fillWidth: true; text: qsTr("Wants to be your friend") }
                         }
                         KButton {
                             variant: KButton.Primary
-                            objectName: "panel.peopleView.accept" + "." + incoming.modelData.userId
                             text: qsTr("Accept…")
 
                             onClicked: Models.People.accept(incoming.modelData.handle)
                         }
                         KButton {
-                            objectName: "panel.peopleView.decline" + "." + incoming.modelData.userId
                             text: qsTr("Decline")
                             variant: KButton.Ghost
 
                             onClicked: Models.People.decline(incoming.modelData.handle)
                         }
                         KButton {
-                            objectName: "panel.peopleView.block" + "." + incoming.modelData.userId
                             text: qsTr("Block…")
                             variant: KButton.Ghost
 
                             onClicked: blockPerson.ask(incoming.modelData.handle, incoming.fullName)
                         }
                         KButton {
-                            objectName: "panel.peopleView.report" + "." + incoming.modelData.userId
                             text: qsTr("Report…")
                             variant: KButton.Ghost
 
@@ -213,16 +200,13 @@ Item {
                             anchors.verticalCenter: parent.verticalCenter
                             spacing: 6
 
-                            PlainLabel {
-                                color: KodosiTheme.inkMuted
-                                font.pixelSize: KodosiTheme.fontFootnote
+                            Footnote {
                                 text: qsTr("Request sent to %1").arg(outgoing.modelData.displayName || outgoing.modelData.handle)
                             }
                             KIconButton {
                                 Accessible.name: qsTr("Cancel request")
                                 glyph: "close"
                                 size: 22
-                                objectName: "panel.peopleView.cancel-request" + "." + outgoing.modelData.userId
 
                                 onClicked: Models.People.cancel(outgoing.modelData.handle)
                             }
@@ -269,10 +253,10 @@ Item {
                                 ColumnLayout {
                                     Layout.fillWidth: true
                                     spacing: 2
-                                    PlainLabel { Layout.fillWidth: true; text: friend.fullName; font.pixelSize: KodosiTheme.fontHeadline; font.weight: Font.DemiBold; elide: Text.ElideRight }
+                                    PlainLabel { Layout.fillWidth: true; text: friend.fullName; font.pixelSize: KodosiTheme.fontHeadline; font.weight: Font.DemiBold }
                                     RowLayout {
                                         spacing: 6
-                                        PlainLabel { text: "@" + friend.modelData.handle; color: KodosiTheme.inkMuted; font.pixelSize: KodosiTheme.fontFootnote }
+                                        Footnote { text: "@" + friend.modelData.handle }
                                         Tag { visible: friend.modelData.verified === true && !friend.changed; text: qsTr("Verified"); iconName: "verified.fill"; tone: Tag.Ready }
                                         Tag { visible: friend.changed; text: qsTr("Identity changed"); iconName: "exclaim"; tone: Tag.Caution }
                                     }
@@ -286,14 +270,12 @@ Item {
                                     KMenu {
                                         id: menu
                                         KMenuItem {
-                                            objectName: "panel.people.verify." + friend.modelData.userId
                                             text: qsTr("Verify…")
                                             iconName: "verified"
                                             enabled: friend.changed || !friend.modelData.verified
                                             onTriggered: friend.verifying = true
                                         }
                                         KMenuItem {
-                                            objectName: "panel.people.remove." + friend.modelData.userId
                                             text: qsTr("Remove…")
                                             iconName: "person-remove"
                                             destructive: true
@@ -304,14 +286,12 @@ Item {
                                             }
                                         }
                                         KMenuItem {
-                                            objectName: "panel.people.block." + friend.modelData.userId
                                             text: qsTr("Block…")
                                             iconName: "block"
                                             destructive: true
                                             onTriggered: blockPerson.ask(friend.modelData.handle, friend.fullName)
                                         }
                                         KMenuItem {
-                                            objectName: "panel.people.report." + friend.modelData.userId
                                             text: qsTr("Report…")
                                             iconName: "flag"
                                             destructive: true
@@ -325,20 +305,16 @@ Item {
                                 visible: friend.changed
                                 spacing: 8
 
-                                PlainLabel {
-                                    Layout.fillWidth: true
+                                Footnote {
                                     text: friend.modelData.inviteNeeded === true
                                         ? qsTr("Their identity changed. Verify it with a new invite from them.")
                                         : qsTr("Their identity changed. Trust it only if they told you so.")
-                                    color: KodosiTheme.inkMuted
-                                    font.pixelSize: KodosiTheme.fontFootnote
-                                    wrapMode: Text.WordWrap
+                                    wraps: true
                                 }
                                 KButton {
                                     compact: true
                                     variant: KButton.Tinted
                                     visible: friend.modelData.inviteNeeded !== true
-                                    objectName: "panel.people.trust." + friend.modelData.userId
                                     text: qsTr("Trust")
 
                                     onClicked: Models.People.trust(friend.modelData.handle)
@@ -347,7 +323,6 @@ Item {
                                     compact: true
                                     variant: KButton.Tinted
                                     visible: friend.modelData.inviteNeeded === true && !friend.verifying
-                                    objectName: "panel.people.verify-changed." + friend.modelData.userId
                                     text: qsTr("Verify…")
 
                                     onClicked: friend.verifying = true
@@ -363,14 +338,12 @@ Item {
 
                                     Accessible.name: qsTr("Invite of this friend")
                                     Layout.fillWidth: true
-                                    objectName: "panel.people.invite." + friend.modelData.userId
                                     placeholderText: qsTr("Paste the invite they sent you")
                                 }
                                 KButton {
                                     compact: true
                                     variant: KButton.Primary
                                     enabled: friendInvite.text.trim().length > 0
-                                    objectName: "panel.people.verify-invite." + friend.modelData.userId
                                     text: qsTr("Verify")
 
                                     onClicked: {
@@ -406,7 +379,7 @@ Item {
                                                 PlainLabel { text: shared.modelData.name; font.pixelSize: KodosiTheme.fontFootnote; font.weight: Font.Medium }
                                             }
                                         }
-                                        background: Rectangle { radius: 14; color: KodosiTheme.alpha(KodosiTheme.ink, shared.hovered ? 0.1 : 0.06) }
+                                        fill: KodosiTheme.alpha(KodosiTheme.ink, shared.hovered ? 0.1 : 0.06)
                                         onClicked: Models.SessionActions.activate(modelData.id)
                                     }
                                 }
@@ -434,11 +407,10 @@ Item {
                         spacing: 10
 
                         PersonAvatar { name: blocked.modelData.displayName || blocked.modelData.handle; key: blocked.modelData.userId; size: 28 }
-                        PlainLabel { text: blocked.modelData.displayName || blocked.modelData.handle; elide: Text.ElideRight }
-                        PlainLabel { Layout.fillWidth: true; text: "@" + blocked.modelData.handle; color: KodosiTheme.inkMuted; font.pixelSize: KodosiTheme.fontFootnote; elide: Text.ElideRight }
+                        PlainLabel { text: blocked.modelData.displayName || blocked.modelData.handle }
+                        Footnote { Layout.fillWidth: true; text: "@" + blocked.modelData.handle }
                         KButton {
                             compact: true
-                            objectName: "panel.peopleView.unblock" + "." + blocked.modelData.userId
                             text: qsTr("Unblock")
                             variant: KButton.Ghost
 
@@ -476,7 +448,7 @@ Item {
             width: 340
             color: KodosiTheme.inkMuted
             text: qsTr("You stop sharing sessions with each other, and each of you leaves the projects that the other owns. Kodosi does not undo the commands that they already ran.")
-            wrapMode: Text.WordWrap
+            wraps: true
         }
     }
 }

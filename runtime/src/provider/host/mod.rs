@@ -1,3 +1,5 @@
+//! The saved conversations of the agents, as the agents wrote them. Nothing here writes to them.
+
 mod codex;
 mod config;
 mod decode;
@@ -15,6 +17,15 @@ pub(crate) use decode::claude_prompt;
 
 use super::*;
 
+/// Reads files beside the caller. `what` names the work when it breaks off.
+async fn beside<T: Send + 'static>(
+    what: &str,
+    work: impl FnOnce() -> Result<T, String> + Send + 'static,
+) -> Result<T, String> {
+    let done = tokio::task::spawn_blocking(work).await;
+    done.map_err(|error| format!("{what} failed: {error}"))?
+}
+
 pub async fn discover_history(
     state_root: &Path,
     provider: Provider,
@@ -23,25 +34,15 @@ pub async fn discover_history(
     limit: Option<usize>,
     max_bytes: Option<usize>,
 ) -> Result<ConversationListPage, String> {
-    let directory = directory.map(str::to_owned);
     let state_root = state_root.to_owned();
-    let cursor = cursor.map(str::to_owned);
-    tokio::task::spawn_blocking(move || {
-        let directory = directory
-            .as_deref()
-            .map(storage::canonical_directory)
-            .transpose()?;
-        history::discover(
-            &state_root,
-            provider,
-            directory.as_deref(),
-            cursor.as_deref(),
-            limit,
-            max_bytes,
-        )
+    let (directory, cursor) = (directory.map(str::to_owned), cursor.map(str::to_owned));
+    beside("History discovery", move || {
+        let directory = directory.as_deref().map(storage::canonical_directory);
+        let (directory, cursor) = (directory.transpose()?, cursor.as_deref());
+        let folder = directory.as_deref();
+        history::discover(&state_root, provider, folder, cursor, limit, max_bytes)
     })
     .await
-    .map_err(|error| format!("History discovery failed: {error}"))?
 }
 
 pub async fn read(
@@ -56,12 +57,11 @@ pub async fn read(
     let state_root = state_root.to_owned();
     let directory = storage::canonical_directory(working_directory)?;
     let id = storage::conversation_id(native_conversation_id)?;
-    tokio::task::spawn_blocking(move || {
+    beside("Conversation read", move || {
         let file = storage::conversation_file(&state_root, provider, &directory, &id)?;
         read::page(file, provider, before_byte, limit, max_bytes)
     })
     .await
-    .map_err(|error| format!("Conversation read failed: {error}"))?
 }
 
 pub async fn validate_resume(
@@ -73,13 +73,12 @@ pub async fn validate_resume(
     let state_root = state_root.to_owned();
     let directory = storage::canonical_directory(working_directory)?;
     let id = storage::conversation_id(native_conversation_id)?;
-    tokio::task::spawn_blocking(move || {
+    beside("Resume validation", move || {
         let file = storage::conversation_file(&state_root, provider, &directory, &id)?;
         resume::ensure_inactive(&state_root, provider, &directory, &id, file)?;
         Ok(directory)
     })
     .await
-    .map_err(|error| format!("Resume validation failed: {error}"))?
 }
 
 pub async fn inspect(
@@ -89,14 +88,13 @@ pub async fn inspect(
     executable: Option<PathBuf>,
 ) -> Result<ProviderInfo, String> {
     let state_root = state_root.to_owned();
-    let directory = working_directory
-        .map(storage::canonical_directory)
-        .transpose()?;
-    tokio::task::spawn_blocking(move || {
-        config::inspect(&state_root, provider, directory.as_deref(), executable)
+    let directory = working_directory.map(storage::canonical_directory);
+    let directory = directory.transpose()?;
+    beside("Provider configuration inspection", move || {
+        let folder = directory.as_deref();
+        Ok(config::inspect(&state_root, provider, folder, executable))
     })
     .await
-    .map_err(|error| format!("Provider configuration inspection failed: {error}"))
 }
 
 pub fn state_root(home: &Path, provider: Provider) -> Result<PathBuf, String> {

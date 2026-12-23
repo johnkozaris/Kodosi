@@ -7,10 +7,13 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 use super::{
+    account,
     arguments::SESSION,
     friends,
-    link::{Cli, Context, only, referred},
-    print_json, render, this_session,
+    link::{Cli, Context, only, referred, said},
+    print_json,
+    render::{rows, short, text, titled},
+    sessions, this_session,
 };
 use crate::{
     Error, Result,
@@ -189,6 +192,8 @@ pub(super) enum RepoAction {
     },
 }
 
+/// The event that lists them.
+const PROJECTS: &str = "projects.snapshot";
 const INVITATION: &str =
     "The project of the invitation, by the name that `kodosi project list` shows";
 const TASK: &str =
@@ -206,170 +211,85 @@ fn this_agent(context: &Context) -> Option<String> {
 }
 
 pub(super) async fn run(args: Arguments, cli: &mut Cli) -> Result<()> {
-    let command = match &args.action {
-        ProjectAction::List => {
-            let catalog = list(cli).await?;
-            return cli.show(&catalog, &render::projects(&catalog));
-        }
-        ProjectAction::Unshare { session: chosen } => {
-            return share_session(cli, None, chosen.clone()).await;
-        }
-        ProjectAction::Create { name } => Some(json!({"type":"project.create","name":name})),
-        ProjectAction::Accept { name } => {
-            let catalog = list(cli).await?;
-            Some(answer("project.invitation.accept", &catalog, name)?)
-        }
-        ProjectAction::Reject { name } => {
-            let catalog = list(cli).await?;
-            Some(answer("project.invitation.reject", &catalog, name)?)
-        }
-        _ => None,
+    use ProjectAction as Do;
+    let project = match &args.action {
+        Do::List
+        | Do::Create { .. }
+        | Do::Accept { .. }
+        | Do::Reject { .. }
+        | Do::Unshare { .. } => String::new(),
+        _ => resolved(cli, args.project.as_deref()).await?,
     };
-    if let Some(command) = command {
-        return cli.run(command).await;
-    }
-    let project = resolved(cli, args.project.as_deref()).await?;
-    let command = match &args.action {
-        ProjectAction::Context => return show_context(cli, &project).await,
-        ProjectAction::Share { session: chosen } => {
-            return share_session(cli, Some(&project), chosen.clone()).await;
+    let project = project.as_str();
+    let mut done = "Done.";
+    let command = match args.action {
+        Do::List => {
+            refresh(cli).await?;
+            let catalog = cli.context.latest(PROJECTS);
+            return cli.show(catalog, &listed(catalog));
         }
-        ProjectAction::Rename { name } => Some(json!({"type":"project.rename","name":name})),
-        ProjectAction::Show => Some(json!({"type":"project.show"})),
-        ProjectAction::Delete => Some(json!({"type":"project.delete"})),
-        ProjectAction::Leave => Some(json!({"type":"project.leave"})),
-        ProjectAction::Invite { friend } => {
-            let user = friends::id(&friends::list(cli).await?, friend)?;
-            Some(json!({"type":"project.invite","userId":user}))
+        Do::Create { name } => json!({"type":"project.create","name":name}),
+        Do::Rename { name } => json!({"type":"project.rename","projectId":project,"name":name}),
+        Do::Delete => json!({"type":"project.delete","projectId":project}),
+        Do::Invite { friend } => {
+            let user = friends::id(cli, &friend).await?;
+            json!({"type":"project.invite","projectId":project,"userId":user})
         }
-        ProjectAction::RemoveMember { member } => {
-            let user = if Uuid::parse_str(member).is_ok() {
-                member.clone()
-            } else {
-                friends::id(&friends::list(cli).await?, member)?
+        Do::Accept { name } => answer(cli, "project.invitation.accept", &name).await?,
+        Do::Reject { name } => answer(cli, "project.invitation.reject", &name).await?,
+        Do::RemoveMember { member } => {
+            let user = match Uuid::parse_str(&member) {
+                Ok(_) => member,
+                Err(_) => friends::id(cli, &member).await?,
             };
-            Some(json!({"type":"project.removeMember","userId":user}))
+            json!({"type":"project.removeMember","projectId":project,"userId":user})
         }
-        _ => None,
-    };
-    if let Some(mut command) = command {
-        command["projectId"] = json!(project);
-        return cli.run(command).await;
-    }
-    match args.action {
-        ProjectAction::Post { text, agent } => {
+        Do::Leave => json!({"type":"project.leave","projectId":project}),
+        Do::Context => return show_context(cli, project).await,
+        Do::Show => {
+            done = "The Kodosi app shows the project when it is open.";
+            json!({"type":"project.show","projectId":project})
+        }
+        Do::Read { since, before } => {
+            let mut snapshot = content(cli, project, before).await?;
+            if let Some(after) = since {
+                snapshot.messages.retain(|message| message.position > after);
+            }
+            let text = read_text(&snapshot, since, before);
+            return cli.show(&json!(snapshot), &text);
+        }
+        Do::Post { text, agent } => {
             let action = Action::Post {
                 text,
                 agent: agent.or_else(|| this_agent(&cli.context)),
                 terminal_id: this_session(),
             };
-            return act(cli, &project, action).await;
+            return act(cli, project, action).await;
         }
-        ProjectAction::Clear => {
-            return act(cli, &project, Action::ClearConversation).await;
+        Do::DeleteMessage { message } => {
+            let snapshot = content(cli, project, None).await?;
+            let message_id = message_id(&snapshot, &message)?;
+            return act(cli, project, Action::DeleteMessage { message_id }).await;
         }
-        _ => {}
-    }
-    let before = match &args.action {
-        ProjectAction::Read { before, .. } => *before,
-        _ => None,
+        Do::Clear => return act(cli, project, Action::ClearConversation).await,
+        Do::Wait { timeout, after } => return wait(cli, project, after, timeout).await,
+        Do::Share { session } => return share_session(cli, Some(project), session).await,
+        Do::Unshare { session } => return share_session(cli, None, session).await,
+        Do::Task(action) => return tasks(cli, project, action).await,
+        Do::Repo(action) => return repositories(cli, project, action).await,
     };
-    let initial = call(cli, &project, Action::Read { before }).await?;
-    let mut snapshot: Snapshot = serde_json::from_value(initial["content"].clone())?;
-    match args.action {
-        ProjectAction::Read { since, before } => {
-            if let Some(after) = since {
-                snapshot.messages.retain(|message| message.position > after);
-            }
-            let text = read_text(&snapshot, since, before);
-            cli.show(&json!(snapshot), &text)
-        }
-        ProjectAction::Wait { timeout, after } => {
-            wait(cli, &project, &snapshot, after, timeout).await
-        }
-        ProjectAction::DeleteMessage { message } => {
-            let action = Action::DeleteMessage {
-                message_id: message_id(&snapshot, &message)?,
-            };
-            act(cli, &project, action).await
-        }
-        ProjectAction::Task(TaskAction::List { available }) => {
-            show_tasks(cli, &snapshot, available)
-        }
-        ProjectAction::Task(action) => act(cli, &project, task_action(action, &snapshot)?).await,
-        ProjectAction::Repo(action) => repository(cli, action, &project, &snapshot).await,
-        _ => Err(Error::Invalid("Unsupported project action.".into())),
-    }
-}
-
-async fn repository(
-    cli: &mut Cli,
-    action: RepoAction,
-    project: &str,
-    snapshot: &Snapshot,
-) -> Result<()> {
-    let action = match action {
-        RepoAction::List { available: false } => {
-            return cli.show(
-                &json!({"repositories":snapshot.repositories}),
-                &snapshot
-                    .repositories
-                    .iter()
-                    .map(|repo| format!("{}  {}", repo.name, repo.url))
-                    .collect::<Vec<_>>()
-                    .join("\n"),
-            );
-        }
-        RepoAction::List { available: true } => {
-            let choices = repository_choices(cli, project).await?;
-            return show_choices(cli, &addable(choices, snapshot));
-        }
-        RepoAction::Add {
-            repository: Some(name),
-            ..
-        } if !name.contains(':') => chosen(&repository_choices(cli, project).await?, &name)?,
-        RepoAction::Issues { repository } => Action::Issues {
-            repository_id: repo_id(snapshot, &repository)?,
-        },
-        RepoAction::Add {
-            repository,
-            directory,
-            provider,
-        } => {
-            let url = match repository {
-                Some(url) => url,
-                None => {
-                    crate::git::origin(directory.as_deref().unwrap_or(std::path::Path::new(".")))
-                        .await
-                        .ok_or_else(|| {
-                            Error::Invalid(
-                        "Choose a repository URL or a working folder with an origin remote.".into(),
-                    )
-                        })?
-                }
-            };
-            Action::AddRepository { url, provider }
-        }
+    let words = |_: &Value, context: &Context| {
+        account::unapproved(context).unwrap_or_else(|| done.to_owned())
     };
-    act(cli, project, action).await
+    cli.run(command, words).await
 }
 
-async fn act(cli: &mut Cli, project: &str, action: Action) -> Result<()> {
-    let result = call(cli, project, action).await?;
-    if !result["issues"].is_null() {
-        let issues: Vec<Issue> = serde_json::from_value(result["issues"].clone())?;
-        return cli.show(&result["issues"], &issue_lines(&issues));
-    }
-    let suffix = result["result"]["itemId"]
-        .as_str()
-        .map_or_else(String::new, |id| format!(" {}", short_id(id)));
-    cli.show(&result, &format!("Done.{suffix}"))
-}
-
-async fn list(cli: &mut Cli) -> Result<Value> {
+async fn refresh(cli: &mut Cli) -> Result<()> {
     cli.request(json!({"type":"project.list"})).await?;
-    let listed = cli.context.latest.get("projects.snapshot").cloned();
-    listed.ok_or_else(|| Error::Other("Kodosi did not list the projects.".into()))
+    if cli.context.latest(PROJECTS).is_null() {
+        return Err(Error::Other("Kodosi did not list the projects.".into()));
+    }
+    Ok(())
 }
 
 pub(super) async fn id(cli: &mut Cli, reference: &str) -> Result<String> {
@@ -379,59 +299,59 @@ pub(super) async fn id(cli: &mut Cli, reference: &str) -> Result<String> {
 /// The project that a person names, or else the one of this session, from the list that the host
 /// has or from a new one.
 async fn resolved(cli: &mut Cli, reference: Option<&str>) -> Result<String> {
-    let listed = cli.context.latest.get("projects.snapshot");
-    if let Some(Ok(id)) = listed.map(|catalog| resolve(reference, catalog, &cli.context)) {
+    if let Some(Ok(id)) = resolve(reference, &cli.context) {
         return Ok(id);
     }
-    let catalog = list(cli).await?;
-    resolve(reference, &catalog, &cli.context)
+    refresh(cli).await?;
+    resolve(reference, &cli.context).ok_or(Error::Stale)?
 }
 
-fn resolve(reference: Option<&str>, catalog: &Value, context: &Context) -> Result<String> {
+fn resolve(reference: Option<&str>, context: &Context) -> Option<Result<String>> {
+    let projects = context.latest(PROJECTS)["projects"].as_array()?;
     if let Some(reference) = reference {
-        let projects = catalog["projects"].as_array().into_iter().flatten();
         let matches = referred(projects, ("id", "name"), reference);
-        return only(&matches, "project", reference, "kodosi project list").map(str::to_owned);
+        let found = only(&matches, "project", reference, "kodosi project list");
+        return Some(found.map(str::to_owned));
     }
-    if let Some(id) = this_session().and_then(|id| {
-        context
-            .sessions
-            .iter()
-            .find(|session| session["id"].as_str() == Some(&id))
-            .and_then(|session| session["projectId"].as_str())
-            .map(str::to_owned)
-    }) {
-        return Ok(id);
-    }
-    let list = catalog["projects"]
-        .as_array()
-        .ok_or_else(|| Error::Invalid("Create or join a project first.".into()))?;
-    if list.len() != 1 {
-        return Err(Error::Invalid(
+    let here = this_session().and_then(|id| {
+        let mut sessions = context.sessions();
+        sessions.find(|session| session["id"] == *id)?["projectId"].as_str()
+    });
+    let only_one = match projects.as_slice() {
+        [project] => project["id"].as_str(),
+        _ => None,
+    };
+    let found = here.or(only_one).map(str::to_owned).ok_or_else(|| {
+        Error::Invalid(
             "Choose a project with --project, or run this command inside one of its sessions."
                 .into(),
-        ));
-    }
-    list[0]["id"]
-        .as_str()
-        .map(str::to_owned)
-        .ok_or(Error::Stale)
+        )
+    });
+    Some(found)
+}
+
+async fn answer(cli: &mut Cli, operation: &str, reference: &str) -> Result<Value> {
+    refresh(cli).await?;
+    let named = rows(cli.context.latest(PROJECTS), "invitations").filter(|invitation| {
+        let text = |key: &str| invitation[key].as_str().unwrap_or_default();
+        invitation["id"] == reference
+            || refers_to(reference, text("projectId"), text("projectName"))
+    });
+    let matches: Vec<_> = named
+        .filter_map(|invitation| invitation["id"].as_str())
+        .collect();
+    let id = only(&matches, "invitation", reference, "kodosi project list")?;
+    Ok(json!({"type":operation,"invitationId":id}))
 }
 
 async fn show_context(cli: &mut Cli, project: &str) -> Result<()> {
-    let event = cli
-        .request(json!({"type":"project.open","projectId":project}))
-        .await?;
-    let read = call(cli, project, Action::Read { before: None }).await?;
-    let snapshot: Snapshot = serde_json::from_value(read["content"].clone())?;
-    let sessions = cli
-        .context
-        .sessions
-        .iter()
-        .filter(|session| session["projectId"].as_str() == Some(project))
-        .collect::<Vec<_>>();
+    let command = json!({"type":"project.open","projectId":project});
+    let event = cli.request(command).await?;
+    let snapshot = content(cli, project, None).await?;
+    let sessions = cli.context.sessions();
+    let sessions = sessions.filter(|session| session["projectId"] == *project);
     print_json(&json!({
-        "project":event["project"],"members":event["members"],"sessions":sessions,
+        "project":event["project"],"members":event["members"],"sessions":sessions.collect::<Vec<_>>(),
         "currentSessionId":this_session(),"tasks":snapshot.tasks,
         "repositories":snapshot.repositories,"sequence":snapshot.sequence
     }))
@@ -442,44 +362,22 @@ async fn share_session(cli: &mut Cli, project: Option<&str>, chosen: Option<Stri
         .or_else(this_session)
         .ok_or_else(|| Error::Invalid("Choose a session.".into()))?;
     let id = cli.context.session_id(&reference)?;
+    sessions::published(cli, id).await;
     let session = cli.context.session(id)?;
     let mut command = cli.context.for_session("session.attachProject", id)?;
     command["projectId"] = json!(project);
     command["expectedProjectId"] = json!(session["projectId"]);
     command["expectedUserIds"] = json!(session["sharedWith"]);
-    let event = cli.request(command).await?;
-    let text = if project.is_some() {
-        "The session is shared with the project."
-    } else {
-        "The session is no longer shared with a project."
+    let words = match project {
+        Some(_) => "The session is shared with the project.",
+        None => "The session is no longer shared with a project.",
     };
-    cli.show(&event, text)
+    cli.run(command, said(words)).await
 }
 
-fn answer(operation: &str, catalog: &Value, reference: &str) -> Result<Value> {
-    let matches = catalog["invitations"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter(|invitation| {
-            let text = |key: &str| invitation[key].as_str().unwrap_or_default();
-            invitation["id"] == reference
-                || refers_to(reference, text("projectId"), text("projectName"))
-        })
-        .filter_map(|invitation| invitation["id"].as_str())
-        .collect::<Vec<_>>();
-    let id = only(&matches, "invitation", reference, "kodosi project list")?;
-    Ok(json!({"type":operation,"invitationId":id}))
-}
-
-async fn wait(
-    cli: &mut Cli,
-    project: &str,
-    snapshot: &Snapshot,
-    after: Option<u64>,
-    timeout: u64,
-) -> Result<()> {
-    if timeout == 0 || timeout > 3600 {
+async fn wait(cli: &mut Cli, project: &str, after: Option<u64>, seconds: u64) -> Result<()> {
+    let snapshot = content(cli, project, None).await?;
+    if seconds == 0 || seconds > 3600 {
         return Err(Error::Invalid(
             "Use a wait timeout from 1 to 3600 seconds.".into(),
         ));
@@ -488,7 +386,7 @@ async fn wait(
     if snapshot.sequence > after {
         return print_json(&json!(snapshot));
     }
-    let next = tokio::time::timeout(Duration::from_secs(timeout), async {
+    let next = tokio::time::timeout(Duration::from_secs(seconds), async {
         loop {
             let content = cli.until("project.snapshot").await?["content"].take();
             let sequence = content["sequence"].as_u64();
@@ -497,232 +395,265 @@ async fn wait(
                 return Ok::<_, Error>(content);
             }
         }
-    })
-    .await;
-    match next {
-        Ok(value) => print_json(&value?),
+    });
+    match next.await {
+        Ok(content) => print_json(&content?),
         Err(_) => print_json(&json!({
             "projectId": project,
             "sequence": after,
             "timedOut": true,
-            "afterSeconds": timeout,
+            "afterSeconds": seconds,
         })),
     }
 }
 
-fn issue_lines(issues: &[Issue]) -> String {
-    issues
-        .iter()
-        .map(|issue| {
-            let state = if issue.closed { "closed" } else { "open" };
-            format!("#{}  {state}  {}", issue.number, issue.title)
-        })
-        .collect::<Vec<_>>()
-        .join("\n")
-}
-
-fn show_tasks(cli: &Cli, snapshot: &Snapshot, available: bool) -> Result<()> {
-    let tasks = snapshot
-        .tasks
-        .iter()
-        .filter(|task| !available || (!task.closed && task.assigned_to.is_none()))
-        .collect::<Vec<_>>();
-    let text = tasks
-        .iter()
-        .map(|task| {
-            format!(
-                "{}  {}  {}",
-                short_id(&task.id),
-                if task.closed {
+async fn tasks(cli: &mut Cli, project: &str, action: TaskAction) -> Result<()> {
+    let snapshot = content(cli, project, None).await?;
+    let (reference, change, note) = match action {
+        TaskAction::List { available } => {
+            let tasks = snapshot.tasks.iter();
+            let tasks = tasks
+                .filter(|task| !available || (!task.closed && task.assigned_to.is_none()))
+                .collect::<Vec<_>>();
+            let lines = tasks.iter().map(|task| {
+                let state = if task.closed {
                     "done"
                 } else if task.assigned_to.is_some() {
                     "in progress"
                 } else {
                     "up for grabs"
-                },
-                task.title
-            )
-        })
-        .collect::<Vec<_>>()
-        .join("\n");
-    cli.show(&json!({"tasks":tasks}), &text)
-}
-
-fn task_action(action: TaskAction, snapshot: &Snapshot) -> Result<Action> {
-    let (reference, change, note) = match action {
+                };
+                format!("{}  {state}  {}", short_id(&task.id), task.title)
+            });
+            let lines: Vec<_> = lines.collect();
+            return cli.show(&json!({"tasks":tasks}), &lines.join("\n"));
+        }
         TaskAction::Create {
             title,
             description,
             repositories,
             issue,
         } => {
-            return Ok(Action::CreateTask {
+            let id = |reference: &String| repository_id(&snapshot, reference);
+            let action = Action::CreateTask {
                 title,
                 description,
-                repository_ids: repositories
-                    .iter()
-                    .map(|reference| repo_id(snapshot, reference))
-                    .collect::<Result<_>>()?,
+                repository_ids: repositories.iter().map(id).collect::<Result<_>>()?,
                 terminal_id: this_session(),
-                issue_repository_id: issue
-                    .map(|reference| repo_id(snapshot, &reference))
-                    .transpose()?,
-            });
+                issue_repository_id: issue.as_ref().map(id).transpose()?,
+            };
+            return act(cli, project, action).await;
         }
         TaskAction::Import { repository, number } => {
-            return Ok(Action::ImportIssue {
-                repository_id: repo_id(snapshot, &repository)?,
+            let repository_id = repository_id(&snapshot, &repository)?;
+            let action = Action::ImportIssue {
+                repository_id,
                 number,
-            });
+            };
+            return act(cli, project, action).await;
         }
         TaskAction::Claim { task } => (task, TaskChange::Claim, None),
         TaskAction::Release { task } => (task, TaskChange::Release, None),
         TaskAction::Close { task, note } => (task, TaskChange::Close, note),
         TaskAction::Reopen { task } => (task, TaskChange::Reopen, None),
-        TaskAction::List { .. } => return Err(Error::Invalid("Expected a task change.".into())),
     };
-    let tasks = snapshot
-        .tasks
-        .iter()
-        .map(|task| (task.id.as_str(), task.title.as_str()));
+    let tasks = snapshot.tasks.iter();
+    let tasks = tasks.map(|task| (task.id.as_str(), task.title.as_str()));
     let matching = crate::protocol::referred(&reference, tasks);
-    Ok(Action::UpdateTask {
-        task_id: only(&matching, "task", &reference, "kodosi project task list")?.to_owned(),
+    let task = only(&matching, "task", &reference, "kodosi project task list")?;
+    let action = Action::UpdateTask {
+        task_id: task.to_owned(),
         change,
         note,
         terminal_id: this_session(),
-    })
+    };
+    act(cli, project, action).await
+}
+
+async fn repositories(cli: &mut Cli, project: &str, action: RepoAction) -> Result<()> {
+    let action = match action {
+        RepoAction::List { available } => {
+            let linked = content(cli, project, None).await?.repositories;
+            if available {
+                let mut choices = repository_choices(cli, project).await?;
+                choices.repositories.retain(|choice| {
+                    let mut linked = linked.iter();
+                    !linked.any(|own| own.url.eq_ignore_ascii_case(&choice.url))
+                });
+                return cli.show(&json!(choices), &choices_text(&choices));
+            }
+            let lines = linked
+                .iter()
+                .map(|own| format!("{}  {}", own.name, own.url));
+            let lines: Vec<_> = lines.collect();
+            return cli.show(&json!({"repositories":linked}), &lines.join("\n"));
+        }
+        RepoAction::Issues { repository } => {
+            let snapshot = content(cli, project, None).await?;
+            let repository_id = repository_id(&snapshot, &repository)?;
+            Action::Issues { repository_id }
+        }
+        RepoAction::Add {
+            repository: Some(name),
+            ..
+        } if !name.contains(':') => {
+            let choices = repository_choices(cli, project).await?.repositories;
+            let named = choices
+                .iter()
+                .filter(|own| own.name.eq_ignore_ascii_case(&name));
+            let matching: Vec<_> = named.map(|choice| choice.url.as_str()).collect();
+            let list = "kodosi project repo list --available";
+            let url = only(&matching, "repository", &name, list)?.to_owned();
+            Action::AddRepository {
+                url,
+                provider: None,
+            }
+        }
+        RepoAction::Add {
+            repository: Some(url),
+            provider,
+            ..
+        } => Action::AddRepository { url, provider },
+        RepoAction::Add {
+            repository: None,
+            directory,
+            provider,
+        } => {
+            let folder = directory.unwrap_or_else(|| ".".into());
+            let url = crate::git::origin(&folder).await.ok_or_else(|| {
+                Error::Invalid(
+                    "Choose a repository URL or a working folder with an origin remote.".into(),
+                )
+            })?;
+            Action::AddRepository { url, provider }
+        }
+    };
+    act(cli, project, action).await
 }
 
 async fn repository_choices(cli: &mut Cli, project: &str) -> Result<RepositoryList> {
-    let mut answer = cli
-        .request(json!({"type":"repositories.list","projectId":project}))
-        .await?;
+    let command = json!({"type":"repositories.list","projectId":project});
+    let mut answer = cli.request(command).await?;
     Ok(serde_json::from_value(answer["repositories"].take())?)
 }
 
-fn addable(mut list: RepositoryList, snapshot: &Snapshot) -> RepositoryList {
-    list.repositories.retain(|choice| {
-        !snapshot
-            .repositories
-            .iter()
-            .any(|linked| linked.url.eq_ignore_ascii_case(&choice.url))
+fn choices_text(list: &RepositoryList) -> String {
+    let lines = list.repositories.iter().map(|choice| {
+        let private = if choice.private { "  private" } else { "" };
+        format!("{}  {}{private}", choice.name, choice.url)
     });
-    list
-}
-
-fn show_choices(cli: &Cli, list: &RepositoryList) -> Result<()> {
-    let mut lines = list
-        .repositories
-        .iter()
-        .map(|choice| {
-            let private = if choice.private { "  private" } else { "" };
-            format!("{}  {}{private}", choice.name, choice.url)
-        })
-        .collect::<Vec<_>>();
+    let mut lines: Vec<_> = lines.collect();
     if lines.is_empty() {
         lines.push("No repositories to add.".to_owned());
     }
-    match list.github {
-        GitHubState::Ready => {}
-        GitHubState::SignedOut => {
-            lines.push("Run `gh auth login` to list your GitHub repositories too.".to_owned());
-        }
-        GitHubState::Missing => {
-            lines.push("Install GitHub CLI to list your GitHub repositories too.".to_owned());
-        }
-    }
-    cli.show(&json!(list), &lines.join("\n"))
+    let hint = match list.github {
+        GitHubState::Ready => None,
+        GitHubState::SignedOut => Some("Run `gh auth login` to list your GitHub repositories too."),
+        GitHubState::Missing => Some("Install GitHub CLI to list your GitHub repositories too."),
+    };
+    lines.extend(hint.map(str::to_owned));
+    lines.join("\n")
 }
 
-fn chosen(list: &RepositoryList, name: &str) -> Result<Action> {
-    let matching = list
+fn repository_id(snapshot: &Snapshot, reference: &str) -> Result<String> {
+    let named = snapshot
         .repositories
         .iter()
-        .filter(|choice| choice.name.eq_ignore_ascii_case(name))
-        .map(|choice| choice.url.as_str())
-        .collect::<Vec<_>>();
-    let url = only(
-        &matching,
-        "repository",
-        name,
-        "kodosi project repo list --available",
-    )?;
-    Ok(Action::AddRepository {
-        url: url.to_owned(),
-        provider: None,
-    })
+        .filter(|own| refers_to(reference, &own.id, &own.name) || own.url == reference);
+    let matching: Vec<_> = named.map(|own| own.id.as_str()).collect();
+    let list = "kodosi project repo list";
+    only(&matching, "repository", reference, list).map(str::to_owned)
 }
 
-fn repo_id(snapshot: &Snapshot, reference: &str) -> Result<String> {
-    let matching = snapshot
-        .repositories
-        .iter()
-        .filter(|repo| refers_to(reference, &repo.id, &repo.name) || repo.url == reference)
-        .map(|repo| repo.id.as_str())
-        .collect::<Vec<_>>();
-    only(
-        &matching,
-        "repository",
-        reference,
-        "kodosi project repo list",
-    )
-    .map(str::to_owned)
-}
 fn message_id(snapshot: &Snapshot, reference: &str) -> Result<String> {
     if Uuid::parse_str(reference).is_ok() {
         return Ok(reference.to_owned());
     }
-    let messages = snapshot
-        .messages
-        .iter()
-        .map(|message| (message.id.as_str(), ""));
+    let messages = snapshot.messages.iter();
+    let messages = messages.map(|message| (message.id.as_str(), ""));
     let matching = crate::protocol::referred(reference, messages);
     only(&matching, "message", reference, "kodosi project read").map(str::to_owned)
 }
 
 fn read_text(snapshot: &Snapshot, since: Option<u64>, before: Option<u64>) -> String {
-    match (snapshot.messages.is_empty(), since, before) {
-        (false, ..) => chat(snapshot),
-        (true, Some(_), _) => "No newer messages.".to_owned(),
-        (true, None, Some(_)) => "No older messages.".to_owned(),
-        (true, None, None) => "No messages. Post one: kodosi project post <text>".to_owned(),
+    if snapshot.messages.is_empty() {
+        let none = match (since, before) {
+            (Some(_), _) => "No newer messages.",
+            (None, Some(_)) => "No older messages.",
+            (None, None) => "No messages. Post one: kodosi project post <text>",
+        };
+        return none.to_owned();
     }
+    let lines = snapshot.messages.iter().map(|message| {
+        let id = short_id(&message.id);
+        let (author, text) = (&message.author_name, &message.text);
+        match &message.agent {
+            _ if message.deleted => format!("{id}  Message deleted"),
+            Some(agent) => format!("{id}  {author} · {agent}: {text}"),
+            None => format!("{id}  {author}: {text}"),
+        }
+    });
+    lines.collect::<Vec<_>>().join("\n")
 }
 
-fn chat(snapshot: &Snapshot) -> String {
-    snapshot
-        .messages
-        .iter()
-        .map(|message| {
-            let id = short_id(&message.id);
-            if message.deleted {
-                return format!("{id}  Message deleted");
-            }
-            format!(
-                "{id}  {}{}: {}",
-                message.author_name,
-                message
-                    .agent
-                    .as_ref()
-                    .map_or_else(String::new, |agent| format!(" · {agent}")),
-                message.text
-            )
-        })
-        .collect::<Vec<_>>()
-        .join("\n")
+fn listed(catalog: &Value) -> String {
+    let projects = rows(catalog, "projects").map(|project| {
+        let unread = if project["unread"] == true {
+            "new messages"
+        } else {
+            ""
+        };
+        [
+            text(project, "name"),
+            unread.to_owned(),
+            short(project, "id"),
+        ]
+    });
+    let projects = titled(["PROJECT", "", "ID"], projects);
+    let mut lines = vec![
+        projects
+            .unwrap_or_else(|| "No projects. Make one: kodosi project create <name>".to_owned()),
+    ];
+    lines.extend(rows(catalog, "invitations").map(|invitation| {
+        let (inviter, name) = (
+            text(invitation, "inviterName"),
+            text(invitation, "projectName"),
+        );
+        format!("{inviter} invited you to {name}: kodosi project accept \"{name}\"")
+    }));
+    lines.join("\n")
 }
 
-async fn call(cli: &mut Cli, project: &str, action: Action) -> Result<Value> {
-    let result = cli
-        .request(json!({"type":"project.act","projectId":project,"action":action}))
-        .await?;
-    let known = &cli.context.contents;
-    let snapshot = match result.get("content") {
-        Some(page) => page.clone(),
-        None => known.get(project).cloned().unwrap_or_default(),
+async fn act(cli: &mut Cli, project: &str, action: Action) -> Result<()> {
+    let result = call(cli, project, action).await?;
+    if !result["issues"].is_null() {
+        let issues: Vec<Issue> = serde_json::from_value(result["issues"].clone())?;
+        let lines = issues.iter().map(|issue| {
+            let state = if issue.closed { "closed" } else { "open" };
+            format!("#{}  {state}  {}", issue.number, issue.title)
+        });
+        let lines: Vec<_> = lines.collect();
+        return cli.show(&result["issues"], &lines.join("\n"));
+    }
+    let done = match result["result"]["itemId"].as_str() {
+        Some(id) => format!("Done. {}", short_id(id)),
+        None => "Done.".to_owned(),
     };
-    Ok(
-        json!({"content":snapshot,"issues":result.get("issues").cloned().unwrap_or_default(),"result":result}),
-    )
+    cli.show(&result, &done)
+}
+
+async fn content(cli: &mut Cli, project: &str, before: Option<u64>) -> Result<Snapshot> {
+    let mut read = call(cli, project, Action::Read { before }).await?;
+    Ok(serde_json::from_value(read["content"].take())?)
+}
+
+/// What came back, with the content of the project as it is now.
+async fn call(cli: &mut Cli, project: &str, action: Action) -> Result<Value> {
+    let command = json!({"type":"project.act","projectId":project,"action":action});
+    let done = command["action"]["type"].clone();
+    let mut result = cli.request(command).await?;
+    result["action"] = done;
+    let known = || &cli.context.latest(project)["content"];
+    let content = result.get("content").unwrap_or_else(known);
+    Ok(json!({"content":content,"issues":result["issues"],"result":result}))
 }

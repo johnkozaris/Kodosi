@@ -75,13 +75,13 @@ struct EditWindow {
 }
 
 impl Asked {
-    fn edited(&mut self, now: Instant, quiet: Duration) {
+    fn edited(&mut self, now: Instant) {
         let by = self
             .edits
             .map_or_else(|| now + SYNC_WITHIN, |edits| edits.by);
         self.edits = Some(EditWindow {
             by,
-            due: (now + quiet).min(by),
+            due: (now + QUIET).min(by),
         });
     }
 }
@@ -93,7 +93,6 @@ struct Desk {
     asked: Mutex<Asked>,
     news: Notify,
     voice: Voice,
-    quiet: Duration,
     unkept: Mutex<Repeats>,
 }
 
@@ -126,7 +125,6 @@ impl Desk {
     fn open(
         place: Place,
         voice: Voice,
-        quiet: Duration,
         unopened: Arc<Mutex<Repeats>>,
     ) -> io::Result<(Self, oneshot::Receiver<()>)> {
         let (jobs, mut work) = mpsc::unbounded_channel::<Job>();
@@ -170,7 +168,6 @@ impl Desk {
             asked: Mutex::default(),
             news: Notify::new(),
             voice,
-            quiet,
             unkept: Mutex::new(Repeats::new()),
         };
         Ok((desk, ended))
@@ -267,7 +264,6 @@ pub(crate) struct Notebook {
     generation: u64,
     open: Option<Open>,
     unopened: Arc<Mutex<Repeats>>,
-    quiet: Duration,
 }
 
 fn named(name: &str) -> bool {
@@ -304,7 +300,6 @@ impl Notebook {
             generation: 0,
             open: None,
             unopened: Arc::new(Mutex::new(Repeats::new())),
-            quiet: QUIET,
         }
     }
 
@@ -375,7 +370,7 @@ impl Notebook {
             joins,
             before,
         };
-        match Desk::open(place, voice, self.quiet, Arc::clone(&self.unopened)) {
+        match Desk::open(place, voice, Arc::clone(&self.unopened)) {
             Ok((desk, ended)) => {
                 self.kept = Some(name.clone());
                 self.open = Some(Open {
@@ -403,7 +398,7 @@ impl Notebook {
             Ok(answer) => {
                 if answer.changed {
                     desk.unkept().worked();
-                    desk.ask(|asked| asked.edited(Instant::now(), desk.quiet));
+                    desk.ask(|asked| asked.edited(Instant::now()));
                 }
                 desk.voice.answer(answer);
             }

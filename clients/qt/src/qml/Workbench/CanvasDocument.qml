@@ -52,7 +52,11 @@ EditorWebView {
 
         readonly property string view: root.view
         readonly property string language: Models.DesktopSettings.currentLanguage
-        readonly property var preferences: Models.DesktopSettings.viewPreferences[root.view] || ({})
+        readonly property var preferences: {
+            const viewers = Models.DesktopSettings.viewers;
+            return ({ docx: { pages: viewers.documentPages, dark: viewers.darkDocuments }, xlsx: { dark: viewers.darkSheets },
+                pdf: { dark: viewers.darkPdfs } })[root.view] || {};
+        }
         readonly property var look: KodosiTheme.viewLook
 
         signal received(string frame)

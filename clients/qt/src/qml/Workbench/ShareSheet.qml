@@ -88,7 +88,6 @@ KSheet {
             close();
     }
 
-    objectName: "panel.share"
     padding: 20
     widest: 380
     height: Math.min(implicitHeight, parent ? parent.height - 32 : implicitHeight)
@@ -137,17 +136,15 @@ KSheet {
                     text: qsTr("Share %1").arg(root.session.name || "")
                     font.pixelSize: KodosiTheme.fontHeadline
                     font.weight: Font.DemiBold
-                    elide: Text.ElideRight
                 }
                 RowLayout {
                     spacing: 5
                     KIcon { size: KodosiTheme.scaled(11); name: "lock"; solid: true }
-                    PlainLabel { text: qsTr("Encrypted end to end"); color: KodosiTheme.inkMuted; font.pixelSize: KodosiTheme.fontCaption; font.weight: Font.Medium }
+                    Caption { text: qsTr("Encrypted end to end"); color: KodosiTheme.inkMuted; font.weight: Font.Medium }
                 }
             }
             KIconButton {
                 glyph: "close"
-                objectName: "sharing.close"
                 Accessible.name: qsTr("Close")
                 onClicked: root.close()
             }
@@ -157,7 +154,7 @@ KSheet {
             spacing: 8
 
             AvatarStack { userIds: root.here; size: 22; ring: KodosiTheme.lifted }
-            PlainLabel { text: qsTr("Here now"); color: KodosiTheme.inkMuted; font.pixelSize: KodosiTheme.fontFootnote }
+            Footnote { text: qsTr("Here now") }
         }
         KButton {
             Layout.fillWidth: true
@@ -174,7 +171,7 @@ KSheet {
             visible: root.accountReady && root.projects.length > 0
             spacing: 8
 
-            PlainLabel { text: qsTr("A project"); color: KodosiTheme.inkFaint; font.pixelSize: KodosiTheme.fontCaption; font.weight: Font.Medium }
+            Caption { text: qsTr("A project"); font.weight: Font.Medium }
             Choices {
                 id: projectChoices
                 Repeater {
@@ -190,7 +187,6 @@ KSheet {
                         implicitWidth: chipRow.implicitWidth + 16
                         give: 0.96
                         underlined: true
-                        objectName: "sharing.project." + modelData.id
                         Accessible.name: modelData.name
                         Accessible.checkable: true
                         Accessible.checked: selected
@@ -202,7 +198,7 @@ KSheet {
                                 anchors.verticalCenter: parent.verticalCenter
                                 spacing: 7
                                 ProjectSigil { key: chip.modelData.id; size: 18 }
-                                PlainLabel { text: chip.modelData.name; color: chip.selected ? KodosiTheme.ink : KodosiTheme.inkMuted; font.pixelSize: KodosiTheme.fontFootnote; font.weight: Font.Medium }
+                                Footnote { text: chip.modelData.name; color: chip.selected ? KodosiTheme.ink : KodosiTheme.inkMuted; font.weight: Font.Medium }
                                 KIcon { visible: chip.selected; size: KodosiTheme.scaled(12); name: "check"; color: KodosiTheme.accentStrong }
                             }
                         }
@@ -232,7 +228,7 @@ KSheet {
             visible: root.accountReady && root.projectId.length === 0 && root.currentProjectId.length === 0
             spacing: 8
 
-            PlainLabel { text: qsTr("Friends"); color: KodosiTheme.inkFaint; font.pixelSize: KodosiTheme.fontCaption; font.weight: Font.Medium }
+            Caption { text: qsTr("Friends"); font.weight: Font.Medium }
             KButton {
                 visible: root.friends.length === 0
                 iconName: "share"
@@ -261,7 +257,6 @@ KSheet {
                         give: 0.95
                         tip: blocked ? blockedNote : label
                         underlined: true
-                        objectName: "sharing.friend." + modelData.userId
                         Accessible.name: label
                         Accessible.description: blocked ? blockedNote : ""
                         Accessible.checkable: true
@@ -291,16 +286,14 @@ KSheet {
                                 border.color: KodosiTheme.lifted
                                 KIcon { anchors.centerIn: parent; size: 10; name: "check"; color: KodosiTheme.accentInk }
                             }
-                            PlainLabel {
+                            Caption {
                                 anchors.horizontalCenter: parent.horizontalCenter
                                 anchors.bottom: parent.bottom
                                 width: parent.width
                                 horizontalAlignment: Text.AlignHCenter
                                 text: Identity.firstName(friend.fullName)
                                 color: friend.selected ? KodosiTheme.ink : KodosiTheme.inkMuted
-                                font.pixelSize: KodosiTheme.fontCaption
                                 font.weight: Font.Medium
-                                elide: Text.ElideRight
                             }
                         }
                         onClicked: root.toggle(modelData.userId)
@@ -315,16 +308,12 @@ KSheet {
             large: true
             text: root.actionTitle
             enabled: root.canSave
-            objectName: "sharing.save"
             onClicked: root.save()
         }
-        PlainLabel {
-            Layout.fillWidth: true
+        Caption {
             visible: root.accountReady
             text: qsTr("Everyone you share with gets full control of this session.")
-            color: KodosiTheme.inkFaint
-            font.pixelSize: KodosiTheme.fontCaption
-            wrapMode: Text.WordWrap
+            wraps: true
         }
     }
 }

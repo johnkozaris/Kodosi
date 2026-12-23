@@ -2,7 +2,7 @@ import Kodosi 1.0
 import QtQuick
 import QtQuick.Controls.Basic
 
-/// A key without a face. It shows that the keyboard is on it, gives way under a press and says its tip on hover.
+/// A plain key. It shows that the keyboard is on it, gives way under a press and says its tip on hover.
 AbstractButton {
     id: root
 
@@ -15,15 +15,22 @@ AbstractButton {
     property color focusInk: KodosiTheme.accentStrong
     /// Shows the keyboard as a line in the key instead of the ring.
     property bool underlined: false
+    property color fill: "transparent"
 
     hoverEnabled: true
     scale: pressed ? give : 1
-    Accessible.id: objectName
     ToolTip.text: tip
     ToolTip.visible: hovered && tip.length > 0
     ToolTip.delay: Tip.delay
 
     Behavior on scale { NumberAnimation { duration: KodosiTheme.motionHover; easing.type: Easing.OutCubic } }
+
+    background: Rectangle {
+        radius: root.radius
+        color: root.fill
+
+        Behavior on color { ColorAnimation { duration: KodosiTheme.motionHover } }
+    }
 
     Rectangle {
         x: root.leftInset - root.focusGap

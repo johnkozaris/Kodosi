@@ -1,9 +1,13 @@
+use std::borrow::Cow;
+
 use notes::{Answer, Artwork, ArtworkRequest, Reach, ToView};
-use serde_json::{Value, json};
 use uuid::Uuid;
 
-use super::{Runtime, completion::Completion, entry::reachable};
-use crate::canvas::{CanvasAnswer, CanvasItem, CanvasKind, CanvasRequest};
+use super::{Runtime, entry::reachable};
+use crate::{
+    EventBody,
+    canvas::{CanvasAnswer, CanvasItem, CanvasKind, CanvasRequest},
+};
 
 const MOST_CHOICES: usize = 24;
 const MOST_ARTWORK_BYTES: u64 = 160 * 1024;
@@ -57,11 +61,10 @@ impl Runtime {
         (signed.map(|(user, _)| user), reach)
     }
 
-    pub(super) fn notes_state(&self) -> Value {
-        self.notes.state().map_or_else(
-            || json!({"type":"notes.state"}),
-            |notebook| json!({"type":"notes.state","notebook":notebook}),
-        )
+    pub(super) fn notes_state(&self) -> EventBody {
+        EventBody::NotesState {
+            notebook: self.notes.state(),
+        }
     }
 
     pub(super) fn notes_send(&self, notebook: u64, frame: &str) {
@@ -70,7 +73,7 @@ impl Runtime {
 
     pub(super) fn notes_answer(&mut self, answer: Answer) {
         for frame in answer.frames {
-            self.emit(json!({"type":"notes.frame","frame":frame}));
+            self.emit(EventBody::NotesFrame { frame });
         }
         if let Some(request) = answer.artwork {
             self.artwork(request);
@@ -79,8 +82,9 @@ impl Runtime {
 
     fn gallery(&self) -> Vec<Choice> {
         let mut choices = Vec::new();
-        for entry in self.session_entries().chain(self.dosi_canvases()) {
-            if !entry.is_owner || (!entry.dosi && entry.hidden) || !reachable(entry) {
+        let canvases = self.dosi_canvases().into_iter().map(Cow::Owned);
+        for entry in self.session_entries().chain(canvases) {
+            if !entry.is_owner || (!entry.dosi && entry.hidden) || !reachable(&entry) {
                 continue;
             }
             let (Some(canvas), Ok(session)) = (&entry.canvas, Uuid::parse_str(&entry.id)) else {
@@ -141,14 +145,14 @@ impl Runtime {
             return self.artwork_answer(request, None);
         }
         let item = choice.item;
-        let read = target.canvas(CanvasRequest::Read {
+        let read = target.ask(CanvasRequest::Read {
             preview: false,
             key: item.key.clone(),
             revision: item.revision,
             offset: 0,
         });
-        self.spawn(async move {
-            let data = match read.await {
+        let read = async move {
+            match read.await {
                 Ok(CanvasAnswer::Part {
                     kind: CanvasKind::Picture,
                     key,
@@ -165,16 +169,16 @@ impl Runtime {
                     Some(data)
                 }
                 _ => None,
-            };
-            Completion::NoteArtwork {
-                notebook,
-                request,
-                data,
+            }
+        };
+        self.spawn_for_person(read, move |runtime, data| {
+            if runtime.notes.state() == Some(notebook) {
+                runtime.artwork_answer(request, data);
             }
         });
     }
 
-    pub(super) fn artwork_answer(&self, request: ArtworkRequest, data: Option<String>) {
+    fn artwork_answer(&mut self, request: ArtworkRequest, data: Option<String>) {
         let data = data.filter(|_| {
             self.gallery()
                 .iter()
@@ -187,9 +191,9 @@ impl Runtime {
         });
     }
 
-    fn notes_reply(&self, reply: &ToView) {
+    fn notes_reply(&mut self, reply: &ToView) {
         if let Ok(frame) = serde_json::to_string(reply) {
-            self.emit(json!({"type":"notes.frame","frame":frame}));
+            self.emit(EventBody::NotesFrame { frame });
         }
     }
 }

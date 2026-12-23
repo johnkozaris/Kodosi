@@ -273,15 +273,9 @@ async fn host_trusted(
 ) -> Result<()> {
     let current_credentials = network.credentials()?;
     network.check_credentials(credentials)?;
-    let current: SessionDto = network
-        .inner
-        .http
-        .device(
-            Method::GET,
-            &format!("api/sessions/{}", dto.id),
-            &current_credentials,
-            None,
-        )
+    let current: SessionDto = current_credentials
+        .device()
+        .get(&format!("api/sessions/{}", dto.id))
         .await?;
     if current.incarnation_id != dto.incarnation_id {
         return Err(Error::Stale);

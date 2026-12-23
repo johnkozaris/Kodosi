@@ -54,7 +54,6 @@ KSheet {
         open();
     }
 
-    objectName: "panel.machines"
     padding: 0
     widest: listed ? 760 : 520
 
@@ -90,7 +89,6 @@ KSheet {
             KIconButton {
                 Accessible.name: qsTr("Close")
                 glyph: "close"
-                objectName: "panel.machines.close"
 
                 onClicked: root.close()
             }
@@ -159,7 +157,6 @@ KSheet {
                             Accessible.description: modelData.own === true ? "" : modelData.kind || ""
                             Accessible.selected: selected
                             Accessible.onPressAction: row.clicked()
-                            objectName: "panel.machines.machine." + modelData.deviceId
                             width: rows.width
                             height: 44
                             padding: 0
@@ -181,7 +178,6 @@ KSheet {
                                     text: row.modelData.label
                                     color: row.modelData.online === true ? KodosiTheme.ink : KodosiTheme.inkMuted
                                     font.weight: Font.Medium
-                                    elide: Text.ElideRight
                                 }
                                 BreathingDot {
                                     Layout.rightMargin: 12
@@ -196,10 +192,8 @@ KSheet {
                                     color: KodosiTheme.inkFaint
                                 }
                             }
-                            background: Rectangle {
-                                radius: KodosiTheme.radiusLg
-                                color: KodosiTheme.alpha(KodosiTheme.ink, !row.selected && row.hovered ? 0.06 : 0)
-                            }
+                            radius: KodosiTheme.radiusLg
+                            fill: KodosiTheme.alpha(KodosiTheme.ink, !row.selected && row.hovered ? 0.06 : 0)
 
                             onClicked: root.shown = modelData.deviceId
                         }
@@ -242,29 +236,22 @@ KSheet {
                                 text: root.machine.label || ""
                                 font.pixelSize: KodosiTheme.fontTitle
                                 font.weight: Font.DemiBold
-                                elide: Text.ElideRight
                             }
-                            PlainLabel {
+                            Footnote {
                                 Layout.fillWidth: true
                                 visible: text.length > 0
                                 text: root.machine.kind || ""
-                                color: KodosiTheme.inkMuted
-                                font.pixelSize: KodosiTheme.fontFootnote
                             }
                         }
                         BreathingDot {
                             visible: !!root.power.busy
                             color: KodosiTheme.glowOrange
                         }
-                        PlainLabel {
+                        Footnote {
                             visible: !!root.power.busy
                             text: root.power.busy === "testing" ? qsTr("Checking…") : qsTr("Waking…")
-                            color: KodosiTheme.inkMuted
-                            font.pixelSize: KodosiTheme.fontFootnote
-                            objectName: "panel.machines.busy"
                         }
                         KButton {
-                            objectName: "panel.machines.wake"
                             text: qsTr("Wake")
                             variant: KButton.Primary
                             visible: !root.power.busy && root.power.canWake === true && Models.Devices.localDeviceEnrolled
@@ -272,25 +259,17 @@ KSheet {
                             onClicked: Models.Devices.wake(root.machine.deviceId)
                         }
                         KButton {
-                            objectName: "panel.machines.sleep"
                             text: qsTr("Sleep…")
                             visible: root.canSleep
 
                             onClicked: sleep.ask()
                         }
                     }
-                    PlainLabel {
+                    ProblemNote {
                         Layout.fillWidth: true
                         Layout.leftMargin: 22
                         Layout.rightMargin: 22
-                        visible: text.length > 0
                         text: root.power.problem || ""
-                        wrapMode: Text.WordWrap
-                        padding: 10
-                        leftPadding: 12
-                        background: Raised {
-                            radius: KodosiTheme.radiusMd
-                        }
                     }
                     ListGroup {
                         Layout.fillWidth: true
@@ -309,7 +288,6 @@ KSheet {
                             SegmentedPill {
                                 compact: true
                                 enabled: root.own || root.canSleep
-                                identifier: "panel.machines.keepAwake"
                                 options: [
                                     { value: "agents", label: qsTr("While agents work") },
                                     { value: "always", label: qsTr("Always") },
@@ -331,7 +309,6 @@ KSheet {
                             title: qsTr("Wake from sleep")
                             subtitle: root.wake === "blocked" ? root.power.note || "" : ""
                             wholeSubtitle: true
-                            objectName: "panel.machines.wakes"
 
                             StatusSign {
                                 session: root.wake === "tested" ? Models.Sessions.signNamed("done")
@@ -339,7 +316,6 @@ KSheet {
                             }
                             KButton {
                                 compact: true
-                                objectName: "panel.machines.testWake"
                                 text: qsTr("Check…")
                                 visible: root.canSleep && root.power.canTest === true
 
@@ -359,27 +335,21 @@ KSheet {
                             Layout.minimumHeight: 28
                             spacing: 8
 
-                            PlainLabel {
+                            Caption {
                                 Layout.fillWidth: true
                                 Layout.leftMargin: 4
                                 text: qsTr("Agents")
-                                color: KodosiTheme.inkFaint
-                                font.pixelSize: KodosiTheme.fontCaption
                                 font.weight: Font.Medium
                             }
                             BreathingDot {
                                 visible: root.launcher.checkingUpdates === true
                                 color: KodosiTheme.glowOrange
                             }
-                            PlainLabel {
+                            Footnote {
                                 visible: root.launcher.checkingUpdates === true
                                 text: qsTr("Checking…")
-                                color: KodosiTheme.inkMuted
-                                font.pixelSize: KodosiTheme.fontFootnote
-                                objectName: "machines.agents.checking"
                             }
                             KButton {
-                                objectName: "machines.agents.checkUpdates"
                                 compact: true
                                 variant: KButton.Ghost
                                 text: qsTr("Check for updates")
@@ -388,7 +358,6 @@ KSheet {
                                 onClicked: root.launcher.checkUpdates(true)
                             }
                             KButton {
-                                objectName: "machines.agents.updateAll"
                                 compact: true
                                 variant: KButton.Primary
                                 text: qsTr("Update all")
@@ -416,9 +385,8 @@ KSheet {
                                     readonly property bool hasUpdate: installed && updateInfo.updateAvailable === true && updateInfo.canUpdate === true
                                     readonly property bool upToDate: installed && updateInfo.updateAvailable !== true && root.launcher.updatesChecked === true && !!(updateInfo.installedVersion || "") && !!(updateInfo.latestVersion || "")
 
-                                    objectName: "machines.agent." + agentId
                                     minimumHeight: 56
-                                    title: Models.DesktopSettings.agentLabel(agentId)
+                                    title: Models.Agents.label(agentId)
                                     titleColor: (installed || running) ? KodosiTheme.ink : KodosiTheme.inkMuted
                                     monoSubtitle: installed && subtitle.length > 0
                                     subtitle: {
@@ -447,19 +415,15 @@ KSheet {
                                         visible: agentRow.updating
                                         color: KodosiTheme.glowOrange
                                     }
-                                    PlainLabel {
+                                    Footnote {
                                         visible: agentRow.updating
                                         text: qsTr("Updating…")
-                                        color: KodosiTheme.inkMuted
-                                        font.pixelSize: KodosiTheme.fontFootnote
-                                        objectName: "machines.agent." + agentRow.agentId + ".busy"
                                     }
                                     StatusSign {
                                         visible: !agentRow.running && agentRow.upToDate
                                         session: ({ sign: "done", asks: true, signLabel: qsTr("Up to date") })
                                     }
                                     KButton {
-                                        objectName: "machines.agent." + agentRow.agentId + ".update"
                                         compact: true
                                         variant: KButton.Secondary
                                         text: qsTr("Update")
@@ -471,7 +435,6 @@ KSheet {
                                         visible: !agentRow.installed && !agentRow.updating
                                         launcher: root.launcher
                                         agent: agentRow.agentId
-                                        identifier: "machines.agent." + agentRow.agentId
                                     }
                                 }
                             }
@@ -487,9 +450,8 @@ KSheet {
                                 spacing: 10
 
                                 PlainLabel {
-                                    Layout.fillWidth: true
                                     text: failedRow.modelData.message || ""
-                                    wrapMode: Text.WordWrap
+                                    wraps: true
                                     padding: 10
                                     leftPadding: 12
                                     font.pixelSize: KodosiTheme.fontFootnote
@@ -500,7 +462,6 @@ KSheet {
                                 KButton {
                                     readonly property string command: failedRow.modelData.command || ""
 
-                                    objectName: "machines.agent." + (failedRow.modelData.agent || "") + ".retry"
                                     compact: true
                                     variant: KButton.Secondary
                                     text: command.length > 0 ? qsTr("Run in a session") : qsTr("Try again")
@@ -559,7 +520,7 @@ KSheet {
             width: 340
             color: KodosiTheme.inkMuted
             text: [qsTr("Its sessions pause until it wakes."), sleep.warning].filter(part => part.length > 0).join("\n\n")
-            wrapMode: Text.WordWrap
+            wraps: true
         }
     }
     MachineQuestion {
@@ -575,7 +536,7 @@ KSheet {
             width: 340
             color: KodosiTheme.inkMuted
             text: qsTr("Kodosi puts it to sleep, then wakes it.")
-            wrapMode: Text.WordWrap
+            wraps: true
         }
     }
 }

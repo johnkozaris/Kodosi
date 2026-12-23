@@ -26,7 +26,7 @@ KKey {
     readonly property bool unreachable: Identity.unreachable(session) && (session.away === true || !connected)
     readonly property string detail: unreachable ? qsTr("Offline") : session.away ? session.trouble
         : session.activity || (connected ? "" : session.message || session.trouble || "")
-    readonly property string summary: Models.Appearance.summaryFirst && !unreachable ? session.summary || "" : ""
+    readonly property string summary: Models.DesktopSettings.summaryFirst && !unreachable ? session.summary || "" : ""
     readonly property bool signed: sign.form.length > 0
 
     signal renameEnded
@@ -34,7 +34,6 @@ KKey {
 
     height: 38
     radius: KodosiTheme.radiusMd
-    objectName: "sidebar.session." + sessionId
     Accessible.name: session.name || ""
     Accessible.selected: selected
 
@@ -81,7 +80,6 @@ KKey {
                 text: root.summary || root.session.name || ""
                 color: root.selected || root.staged ? KodosiTheme.ink : KodosiTheme.inkMuted
                 font.weight: root.selected ? Font.DemiBold : Font.Medium
-                elide: Text.ElideRight
             }
             Item {
                 id: caption
@@ -99,14 +97,12 @@ KKey {
                     session: root.session
                     color: KodosiTheme.inkFaint
                 }
-                PlainLabel {
+                Caption {
                     id: dot
                     x: place.width + 4
                     anchors.verticalCenter: parent.verticalCenter
                     visible: place.shown && activity.shown
                     text: "\u00b7"
-                    color: KodosiTheme.inkFaint
-                    font.pixelSize: KodosiTheme.fontCaption
                 }
                 ActivityLine {
                     id: activity
@@ -128,7 +124,6 @@ KKey {
             topPadding: 3
             bottomPadding: 3
             leftPadding: 8
-            objectName: root.objectName + ".name"
             Accessible.name: qsTr("Session name")
             onVisibleChanged: {
                 if (visible) {
@@ -190,7 +185,6 @@ KKey {
                 size: 24
                 glyph: "minimize"
                 visible: root.staged
-                objectName: root.objectName + ".minimize"
                 Accessible.name: qsTr("Minimize")
                 onClicked: Models.SessionActions.minimize(root.sessionId)
             }
@@ -199,7 +193,6 @@ KKey {
                 glyph: "close"
                 destructive: true
                 enabled: root.session.canClose === true
-                objectName: root.objectName + ".close"
                 Accessible.name: qsTr("Close session")
                 onClicked: root.closeRequested()
             }

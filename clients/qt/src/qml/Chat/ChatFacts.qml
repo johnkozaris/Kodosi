@@ -21,7 +21,7 @@ Item {
     readonly property string modelName: Models.Chats.modelName(model, models || ({}))
     readonly property var levels: models ? Models.Launcher.efforts(models, model) : []
     readonly property int level: levels.findIndex(option => option.id === facts.effort)
-    readonly property string effortWords: level >= 0 ? Models.DesktopSettings.effortLabel(facts.effort) : facts.effort || ""
+    readonly property string effortWords: level >= 0 ? Models.Agents.effort(facts.effort) : facts.effort || ""
     readonly property string modeWords: (facts.mode || "").length > 0 ? facts.modeLabel || "" : ""
     readonly property bool context: facts.context !== undefined
     readonly property var limit: facts.limit || null
@@ -74,7 +74,6 @@ Item {
     }
 
     implicitHeight: 30
-    objectName: "chat.facts"
 
     Component.onCompleted: {
         if (launcher)
@@ -114,14 +113,13 @@ Item {
             name: mark.icon || "ask"
             color: mark.ink
         }
-        PlainLabel {
+        Footnote {
             id: wordLabel
 
             anchors.verticalCenter: parent.verticalCenter
             visible: mark.named
             text: mark.word
             color: mark.ink
-            font.pixelSize: KodosiTheme.fontFootnote
             font.weight: Font.Medium
             Accessible.ignored: true
         }
@@ -144,12 +142,11 @@ Item {
 
         spacing: 6
 
-        PlainLabel {
+        Footnote {
             anchors.verticalCenter: parent.verticalCenter
             width: Math.min(implicitWidth, 160)
             text: face.name
             color: face.ink
-            font.pixelSize: KodosiTheme.fontFootnote
             font.weight: Font.Medium
             elide: Text.ElideMiddle
         }
@@ -165,12 +162,11 @@ Item {
 
             HoverHandler { id: barsHover }
         }
-        PlainLabel {
+        Footnote {
             anchors.verticalCenter: parent.verticalCenter
             visible: face.level < 0 && face.effort.length > 0
             text: face.effort
             color: face.ink
-            font.pixelSize: KodosiTheme.fontFootnote
             font.weight: Font.Medium
         }
         ModeMark {
@@ -217,8 +213,6 @@ Item {
         }
     }
     component Fact: Item {
-        id: fact
-
         property string tip: ""
         property Look look: KodosiTheme.look
         default property alias marks: markRow.data
@@ -263,24 +257,20 @@ Item {
             anchors.verticalCenter: parent.verticalCenter
             spacing: 2
 
-            PlainLabel {
+            Footnote {
                 text: usageLine.title
                 color: usageLine.look.ink
-                font.pixelSize: KodosiTheme.fontFootnote
             }
-            PlainLabel {
+            Caption {
                 visible: text.length > 0
                 text: usageLine.detail
                 color: usageLine.look.inkMuted
-                font.pixelSize: KodosiTheme.fontCaption
                 font.features: { "tnum": 1 }
             }
         }
     }
 
     Flickable {
-        id: strip
-
         anchors.fill: parent
         contentWidth: grid.implicitWidth
         contentHeight: height
@@ -312,7 +302,6 @@ Item {
                     anchors.verticalCenter: parent.verticalCenter
                     visible: root.model.length > 0 && actions.changesAgent
                     open: actions.visible
-                    objectName: "stage.tile." + root.sessionId + ".chat.model"
                     Accessible.name: qsTr("Model")
                     Accessible.description: [root.modelName, root.effortWords, root.modeWords].filter(part => part.length > 0).join(", ")
                     tip: actions.visible ? "" : keyFace.barsHovered ? root.effortWords : keyFace.modeHovered && !root.named ? root.modeWords : qsTr("Model")
@@ -350,12 +339,9 @@ Item {
                         agentOnly: true
                         session: root.session
                         sessionId: root.sessionId
-                        identifier: "stage.tile." + root.sessionId
                     }
                 }
                 ModelFace {
-                    id: plainFace
-
                     anchors.verticalCenter: parent.verticalCenter
                     visible: root.model.length > 0 && !actions.changesAgent
                     height: 30
@@ -402,7 +388,6 @@ Item {
                     anchors.verticalCenter: parent.verticalCenter
                     visible: root.useShown
                     open: usage.visible
-                    objectName: "chat.usage.key"
                     Accessible.name: qsTr("Usage")
                     Accessible.description: [root.context ? qsTr("Context: %1% used").arg(root.facts.context) : "",
                         root.limit ? root.limit.spoken || "" : "", root.context || root.limit !== null ? root.facts.cost || "" : root.spentWords]
@@ -425,25 +410,23 @@ Item {
                                 look: root.look
                                 limit: ({ used: root.facts.context ?? 0, level: root.facts.contextLevel || "normal" })
                             }
-                            PlainLabel {
+                            Footnote {
                                 id: contextWords
 
                                 anchors.verticalCenter: parent.verticalCenter
                                 visible: root.named
                                 text: qsTr("%1% context").arg(root.facts.context ?? 0)
                                 color: root.levelInk(root.facts.contextLevel || "", usageKey.ink)
-                                font.pixelSize: KodosiTheme.fontFootnote
                                 font.weight: Font.Medium
                                 font.features: { "tnum": 1 }
                             }
-                            PlainLabel {
+                            Footnote {
                                 id: contextPercent
 
                                 anchors.verticalCenter: parent.verticalCenter
                                 visible: !root.named
                                 text: qsTr("%1%").arg(root.facts.context ?? 0)
                                 color: root.levelInk(root.facts.contextLevel || "", usageKey.ink)
-                                font.pixelSize: KodosiTheme.fontFootnote
                                 font.weight: Font.Medium
                                 font.features: { "tnum": 1 }
                             }
@@ -461,35 +444,32 @@ Item {
                                 look: root.look
                                 limit: root.limit
                             }
-                            PlainLabel {
+                            Footnote {
                                 id: limitWords
 
                                 anchors.verticalCenter: parent.verticalCenter
                                 visible: root.named
                                 text: qsTr("%1 %2%").arg(root.limit ? root.limit.window : "").arg(root.limit ? root.limit.used : 0)
                                 color: root.levelInk(root.limit ? root.limit.level : "", usageKey.ink)
-                                font.pixelSize: KodosiTheme.fontFootnote
                                 font.weight: Font.Medium
                                 font.features: { "tnum": 1 }
                             }
-                            PlainLabel {
+                            Footnote {
                                 id: limitPercent
 
                                 anchors.verticalCenter: parent.verticalCenter
                                 visible: !root.named
                                 text: qsTr("%1%").arg(root.limit ? root.limit.used : 0)
                                 color: root.levelInk(root.limit ? root.limit.level : "", usageKey.ink)
-                                font.pixelSize: KodosiTheme.fontFootnote
                                 font.weight: Font.Medium
                                 font.features: { "tnum": 1 }
                             }
                         }
-                        PlainLabel {
+                        Footnote {
                             anchors.verticalCenter: parent.verticalCenter
                             visible: !root.context && root.limit === null
                             text: root.spentWords
                             color: usageKey.ink
-                            font.pixelSize: KodosiTheme.fontFootnote
                             font.weight: Font.Medium
                             font.features: { "tnum": 1 }
                         }
@@ -509,7 +489,6 @@ Item {
                         padding: 14
                         focus: true
                         closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutsideParent
-                        objectName: "chat.usage"
                         onAboutToShow: root.now = Date.now()
 
                         contentItem: Column {
@@ -604,11 +583,10 @@ Item {
                                     border.width: 1.5
                                     border.color: root.look.inkMuted
 
-                                    PlainLabel {
+                                    Caption {
                                         anchors.centerIn: parent
                                         text: "$"
                                         color: root.look.inkMuted
-                                        font.pixelSize: KodosiTheme.fontCaption
                                         font.weight: Font.DemiBold
                                     }
                                 }
@@ -622,7 +600,6 @@ Item {
                     anchors.verticalCenter: parent.verticalCenter
                     visible: root.offersSettings
                     open: settings.visible
-                    objectName: "chat.settings.key"
                     Accessible.name: qsTr("Settings")
                     tip: settings.visible ? "" : qsTr("Settings")
                     marks: KIcon {
@@ -646,7 +623,6 @@ Item {
                         padding: 12
                         focus: true
                         closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutsideParent
-                        objectName: "chat.settings"
                         onAboutToShow: root.chat.askSettings()
 
                         contentItem: ChatSettings {
@@ -656,8 +632,6 @@ Item {
                     }
                 }
                 Fact {
-                    id: backgroundFact
-
                     anchors.verticalCenter: parent.verticalCenter
                     visible: (root.facts.background ?? 0) > 0
                     tip: qsTr("%n commands run in the background", "", root.facts.background ?? 0)
@@ -669,11 +643,10 @@ Item {
                         name: "sync"
                         color: root.look.inkMuted
                     }
-                    PlainLabel {
+                    Footnote {
                         anchors.verticalCenter: parent.verticalCenter
                         text: String(root.facts.background ?? 0)
                         color: root.look.inkMuted
-                        font.pixelSize: KodosiTheme.fontFootnote
                     }
                 }
             }

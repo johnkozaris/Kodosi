@@ -29,14 +29,13 @@ ColumnLayout {
 
             SegmentedPill {
                 compact: true
-                identifier: "settings.appearance"
                 options: [
-                    { value: Models.Appearance.System, label: qsTr("Auto") },
-                    { value: Models.Appearance.Light, label: qsTr("Light"), icon: "sun" },
-                    { value: Models.Appearance.Dark, label: qsTr("Dark"), icon: "moon" }
+                    { value: "system", label: qsTr("Auto") },
+                    { value: "light", label: qsTr("Light"), icon: "sun" },
+                    { value: "dark", label: qsTr("Dark"), icon: "moon" }
                 ]
-                currentValue: Models.Appearance.preference
-                onActivated: value => Models.Appearance.setPreference(value)
+                currentValue: Models.DesktopSettings.appearance
+                onActivated: value => Models.DesktopSettings.appearance = value
             }
         }
         ListRow {
@@ -44,15 +43,14 @@ ColumnLayout {
 
             SegmentedPill {
                 compact: true
-                identifier: "settings.textSize"
                 options: [
-                    { value: Models.Appearance.Small, label: qsTr("Small") },
-                    { value: Models.Appearance.Normal, label: qsTr("Normal") },
-                    { value: Models.Appearance.Large, label: qsTr("Large") },
-                    { value: Models.Appearance.Larger, label: qsTr("Larger") }
+                    { value: "small", label: qsTr("Small") },
+                    { value: "normal", label: qsTr("Normal") },
+                    { value: "large", label: qsTr("Large") },
+                    { value: "larger", label: qsTr("Larger") }
                 ]
-                currentValue: Models.Appearance.textSize
-                onActivated: value => Models.Appearance.setTextSize(value)
+                currentValue: Models.DesktopSettings.textSize
+                onActivated: value => Models.DesktopSettings.textSize = value
             }
         }
         ListRow {
@@ -60,22 +58,20 @@ ColumnLayout {
 
             SegmentedPill {
                 compact: true
-                identifier: "settings.appFont"
                 options: [
-                    { value: Models.Appearance.SystemFont, label: qsTr("System") },
-                    { value: Models.Appearance.KodosiFont, label: "Kodosi" }
+                    { value: "system", label: qsTr("System") },
+                    { value: "kodosi", label: "Kodosi" }
                 ]
-                currentValue: Models.Appearance.appFont
-                onActivated: value => Models.Appearance.setAppFont(value)
+                currentValue: Models.DesktopSettings.appFont
+                onActivated: value => Models.DesktopSettings.appFont = value
             }
         }
         SwitchRow {
             title: qsTr("Reduce motion")
             subtitle: Models.Appearance.systemReducesMotion ? qsTr("On in the system settings") : ""
             enabled: !Models.Appearance.systemReducesMotion
-            identifier: "settings.reduceMotion"
             on: Models.Appearance.reduceMotion
-            onSwitched: wanted => Models.Appearance.setReducesMotion(wanted)
+            onSwitched: wanted => Models.DesktopSettings.reducesMotion = wanted
         }
     }
     ListGroup {
@@ -84,14 +80,11 @@ ColumnLayout {
 
         ListRow {
             title: qsTr("Language")
-            subtitle: Models.DesktopSettings.nextLanguage !== Models.DesktopSettings.currentLanguage
-                ? qsTr("Quit and reopen Kodosi to switch to %1.").arg(Models.DesktopSettings.languageName(Models.DesktopSettings.nextLanguage))
-                : ""
+            subtitle: Models.DesktopSettings.nextLanguage.length > 0
+                ? qsTr("Quit and reopen Kodosi to switch to %1.").arg(Models.DesktopSettings.nextLanguage) : ""
 
             KPicker {
-                objectName: "settings.language"
-                values: [{ value: "", label: qsTr("Same as the system") }].concat(Models.DesktopSettings.languages
-                    .map(entry => ({ value: entry.tag, label: entry.name })))
+                values: [{ value: "", label: qsTr("Same as the system") }].concat(Models.DesktopSettings.languages)
                 current: Models.DesktopSettings.language
                 onPicked: value => Models.DesktopSettings.language = value
             }
@@ -101,13 +94,11 @@ ColumnLayout {
             subtitle: !Models.DesktopSettings.keepRunning ? qsTr("Closing the window quits Kodosi.")
                 : Models.Tray.available ? qsTr("Your sessions keep running, and Kodosi stays in the system tray.")
                 : qsTr("Your sessions keep running. Open Kodosi again to see them.")
-            identifier: "settings.keepRunning"
             on: Models.DesktopSettings.keepRunning
             onSwitched: wanted => Models.DesktopSettings.keepRunning = wanted
         }
         SwitchRow {
             title: qsTr("Group unread sessions below Projects")
-            identifier: "settings.groupUnreads"
             on: Models.DesktopState.groupUnreads
             onSwitched: wanted => Models.DesktopState.groupUnreads = wanted
         }
@@ -117,7 +108,6 @@ ColumnLayout {
                 ? qsTr("The canvas opens when an agent shows or changes something on it, unless you closed it.")
                 : qsTr("You open the canvas yourself. Its keys show what is new.")
             wholeSubtitle: true
-            identifier: "settings.opensCanvas"
             on: Models.DesktopSettings.opensCanvas
             onSwitched: wanted => Models.DesktopSettings.opensCanvas = wanted
         }
@@ -129,7 +119,6 @@ ColumnLayout {
         SwitchRow {
             title: qsTr("Notifications")
             subtitle: qsTr("When an agent needs you, finishes or fails")
-            identifier: "settings.notifies"
             on: Models.DesktopSettings.notifies
             onSwitched: wanted => Models.DesktopSettings.notifies = wanted
         }
@@ -138,7 +127,6 @@ ColumnLayout {
             title: qsTr("Let my other devices see and control this computer")
             subtitle: qsTr("Kodosi shows who is watching and lets you stop it.")
             wholeSubtitle: true
-            identifier: "settings.screen.share"
             on: root.sharing.allowed === true
             onSwitched: wanted => Models.ScreenSharing.allow(wanted)
         }
@@ -149,24 +137,15 @@ ColumnLayout {
 
             KButton {
                 compact: true
-                objectName: "settings.screen.allow"
                 text: qsTr("Allow…")
 
                 onClicked: Models.ScreenSharing.allow(true)
             }
         }
     }
-    PlainLabel {
+    ProblemNote {
         Layout.fillWidth: true
-        visible: root.sharing.available === true && Models.ScreenSharing.problem.length > 0
-        text: Models.ScreenSharing.problem
-        color: KodosiTheme.ink
-        wrapMode: Text.WordWrap
-        padding: 10
-        leftPadding: 12
-        background: Raised {
-            radius: KodosiTheme.radiusMd
-        }
+        text: root.sharing.available === true ? Models.ScreenSharing.problem : ""
     }
     ListGroup {
         Layout.fillWidth: true
@@ -180,7 +159,6 @@ ColumnLayout {
             subtitle: Models.DesktopSettings.updatesAutomatically
                 ? qsTr("Kodosi installs updates while nobody is using it.")
                 : qsTr("Kodosi installs updates when you restart it.")
-            identifier: "settings.updatesAutomatically"
             on: Models.DesktopSettings.updatesAutomatically
             onSwitched: wanted => Models.DesktopSettings.updatesAutomatically = wanted
         }
@@ -203,7 +181,6 @@ ColumnLayout {
 
                         required property var modelData
 
-                        objectName: "panel.settingsView." + modelData.page
                         Accessible.name: modelData.title
                         Accessible.role: Accessible.Link
                         underlined: true

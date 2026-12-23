@@ -26,25 +26,21 @@ ColumnLayout {
         font.pixelSize: KodosiTheme.fontHeadline
         font.weight: Font.DemiBold
         horizontalAlignment: Text.AlignHCenter
-        objectName: root.objectName + ".title"
         text: root.absence === "closing" ? qsTr("Closing") : root.absence === "failed" ? qsTr("This session is not available")
             : root.absence === "unreachable" ? qsTr("Offline") : root.session.trouble || ""
     }
-    PlainLabel {
-        Layout.fillWidth: true
+    Footnote {
         color: root.look.inkMuted
-        font.pixelSize: KodosiTheme.fontFootnote
         horizontalAlignment: Text.AlignHCenter
         text: root.absence === "noAccess" ? root.session.message || "" : root.absence === "failed" ? root.error
             : root.absence === "unreachable" ? qsTr("The session opens when the connection is back.")
             : root.absence === "away" ? root.power.problem || qsTr("The session opens when its computer is back.") : ""
         visible: text.length > 0
-        wrapMode: Text.WordWrap
+        wraps: true
     }
     KButton {
         Layout.alignment: Qt.AlignHCenter
         enabled: !root.asleep || root.power.canWake === true
-        objectName: root.objectName + (root.absence === "noAccess" ? ".devices" : root.asleep ? ".wake" : ".retry")
         terminalLook: root.look
         text: root.absence === "noAccess" ? qsTr("Open devices") : !root.asleep ? qsTr("Try again")
             : root.power.busy === "waking" ? qsTr("Waking…") : qsTr("Wake")

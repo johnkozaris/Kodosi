@@ -190,12 +190,10 @@ Column {
                         width: parent.width
                         spacing: 2
 
-                        PlainLabel {
+                        Caption {
                             width: parent.width
                             text: decision.modelData.question || ""
-                            color: KodosiTheme.inkFaint
-                            font.pixelSize: KodosiTheme.fontCaption
-                            wrapMode: Text.WordWrap
+                            wraps: true
                         }
                         Row {
                             spacing: 5
@@ -206,11 +204,10 @@ Column {
                                 name: decision.modelData.skipped ? "empty" : "check"
                                 color: decision.modelData.skipped ? KodosiTheme.inkFaint : KodosiTheme.ready
                             }
-                            PlainLabel {
+                            Footnote {
                                 anchors.verticalCenter: parent.verticalCenter
                                 text: decision.modelData.answered || ""
                                 color: KodosiTheme.ink
-                                font.pixelSize: KodosiTheme.fontFootnote
                             }
                         }
                     }
@@ -241,13 +238,12 @@ Column {
                             name: fileRow.modelData.action === "write" ? "compose" : "edit"
                             color: KodosiTheme.inkFaint
                         }
-                        PlainLabel {
+                        Caption {
                             anchors.verticalCenter: parent.verticalCenter
                             width: parent.width - 16
                             text: fileRow.modelData.path || ""
                             color: KodosiTheme.ink
                             font.family: "monospace"
-                            font.pixelSize: KodosiTheme.fontCaption
                             elide: Text.ElideLeft
                         }
                     }
@@ -348,12 +344,11 @@ Column {
                     contentItem: RowLayout {
                         spacing: 6
 
-                        PlainLabel {
+                        Caption {
                             Layout.fillWidth: true
                             text: line.step.receipt || ""
                             color: line.step.running || line.failed ? KodosiTheme.ink : KodosiTheme.inkMuted
                             font.family: "monospace"
-                            font.pixelSize: KodosiTheme.fontCaption
                             elide: Text.ElideMiddle
                         }
                         Spinner {
@@ -420,14 +415,12 @@ Column {
                     color: line.step.skipped ? KodosiTheme.inkFaint : KodosiTheme.ready
                 }
             }
-            PlainLabel {
+            Footnote {
                 id: qLabel
                 anchors.verticalCenter: parent.verticalCenter
                 width: parent.width
                 text: (line.step.question || "") + " → " + (line.step.answered || "")
-                color: KodosiTheme.inkMuted
-                font.pixelSize: KodosiTheme.fontFootnote
-                wrapMode: Text.WordWrap
+                wraps: true
             }
         }
     }

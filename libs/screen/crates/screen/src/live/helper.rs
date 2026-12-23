@@ -1,256 +1,211 @@
-use std::{
-    sync::{
-        Arc,
-        atomic::{AtomicU64, Ordering},
-    },
-    time::Duration,
-};
+use std::{collections::VecDeque, time::Duration};
 
-use stream::{
-    EncoderCommand,
-    viewer::{Input, MouseAction},
-};
-use tokio::{io::AsyncWriteExt as _, sync::mpsc};
+use bytes::Bytes;
+use tokio::{io::AsyncWriteExt as _, process::Child};
 
-use super::{Live, capture::reshaped, tokio_now};
+use super::{Live, News, capture::reshaped, tokio_now};
 use crate::{
     host::Writing,
     link::{self, FromHelper, MOST_CLIPBOARD, Message, ToHelper},
+    wire::Motion,
 };
 
-pub(super) const HELPER_MESSAGES: usize = 256;
-pub(super) const QUIT_LIMIT: Duration = Duration::from_secs(2);
+/// The helper takes each message at once, so one that leaves this many waiting hangs.
+const MOST_WAITING: usize = 4096;
+const QUIT_LIMIT: Duration = Duration::from_secs(2);
 
-pub(super) async fn write_commands(
-    mut writer: Writing,
-    mut commands: mpsc::Receiver<ToHelper>,
-    authorized: Arc<AtomicU64>,
-) {
-    let hovering = |command: &ToHelper| matches!(command, ToHelper::Input { input } | ToHelper::WindowInput { input, .. } if input.hover());
-    let retired = |command: &ToHelper| matches!(command, ToHelper::WindowInput { serial, .. } if *serial != authorized.load(Ordering::Acquire));
-    let mut pressed = false;
-    while let Some(mut command) = commands.recv().await {
-        while !pressed && hovering(&command) {
-            let Ok(next) = commands.try_recv() else { break };
-            if !hovering(&next)
-                && !retired(&command)
-                && writer.write_all(&link::json(&command)).await.is_err()
-            {
-                return;
+/// The line to the helper.
+pub(super) struct Line {
+    writer: Writing,
+    child: Option<Child>,
+    waiting: VecDeque<ToHelper>,
+    sending: Bytes,
+}
+
+impl Line {
+    pub(super) fn new(writer: Writing, child: Option<Child>) -> Self {
+        Self {
+            writer,
+            child,
+            waiting: VecDeque::new(),
+            sending: Bytes::new(),
+        }
+    }
+
+    /// `passes` says that the pointer only passes, so the place before it does not count any more.
+    pub(super) fn say(&mut self, message: ToHelper, passes: bool) {
+        let passed = |said: &mut ToHelper| match said {
+            ToHelper::Input { input } | ToHelper::WindowInput { input, .. } => input.hover(),
+            _ => false,
+        };
+        if passes {
+            self.waiting.pop_back_if(passed);
+        }
+        self.waiting.push_back(message);
+    }
+
+    /// The input that is not played yet belongs to someone who lost the window.
+    pub(super) fn take_back(&mut self) {
+        self.waiting
+            .retain(|said| !matches!(said, ToHelper::WindowInput { .. }));
+    }
+
+    pub(super) fn hangs(&self) -> bool {
+        self.waiting.len() > MOST_WAITING
+    }
+
+    /// Writes on where it stopped, also after it was dropped. Says no once the helper is gone.
+    pub(super) async fn write(&mut self) -> bool {
+        if self.sending.is_empty() {
+            let Some(next) = self.waiting.pop_front() else {
+                return std::future::pending().await;
+            };
+            self.sending = link::json(&next);
+        }
+        let written = self.writer.write_buf(&mut self.sending).await;
+        written.is_ok_and(|written| written > 0)
+    }
+
+    pub(super) async fn end(mut self) {
+        let ended = async {
+            while !(self.waiting.is_empty() && self.sending.is_empty()) && self.write().await {}
+            drop(self.writer);
+            if let Some(child) = &mut self.child {
+                drop(child.wait().await);
             }
-            command = next;
-        }
-        if retired(&command) {
-            continue;
-        }
-        match &command {
-            ToHelper::Input {
-                input: Input::Mouse { action, .. },
-            }
-            | ToHelper::WindowInput {
-                input: Input::Mouse { action, .. },
-                ..
-            } => match action {
-                MouseAction::Press => pressed = true,
-                MouseAction::Release => pressed = false,
-                MouseAction::Move | MouseAction::Wheel => {}
-            },
-            ToHelper::Fence { .. } | ToHelper::Stop => pressed = false,
-            _ => {}
-        }
-        if writer.write_all(&link::json(&command)).await.is_err() {
-            return;
-        }
+        };
+        drop(tokio::time::timeout(QUIT_LIMIT, ended).await);
     }
 }
 
 impl Live {
-    pub(super) fn hear(&mut self, message: Message<FromHelper>) -> bool {
-        match message {
+    pub(super) fn hear(&mut self, message: Message<FromHelper>) {
+        let said = match message {
             Message::Frame {
                 generation,
                 picture,
             } => {
-                if self.capture.is_some() && generation == self.generation {
+                if self.shows(generation) {
                     self.frame(picture);
                 }
+                return;
             }
-            Message::Said(said) => match said {
-                FromHelper::Hello { .. } => {}
-                FromHelper::Sources { sources } => {
-                    let before = self.capture;
-                    self.sources = sources;
-                    self.catalog.send_modify(|catalog| {
-                        catalog.windows.clone_from(&self.sources.windows);
-                        catalog.listed = catalog.listed.wrapping_add(1);
-                    });
-                    if let Some((_, target)) = self.pinned
-                        && !self.sources.windows.iter().any(|w| w.identity() == target)
-                    {
-                        return false;
-                    }
-                    for seat in self.seats.values_mut() {
-                        seat.has_sources = false;
-                    }
-                    self.show(self.next_source());
-                    if self.resizing.is_none() && reshaped(before, self.capture) {
-                        self.resizing = before.map(|capture| capture.size);
-                    }
+            Message::Said(said) => said,
+        };
+        match said {
+            FromHelper::Hello { .. } => {}
+            FromHelper::Sources { sources } => {
+                let before = self.capture;
+                self.sources = sources;
+                self.catalog
+                    .send_modify(|catalog| catalog.windows.clone_from(&self.sources.windows));
+                if let Some(bound) = &self.bound
+                    && !self.lists(bound.target)
+                {
+                    self.over = true;
+                    return;
                 }
-                FromHelper::Access { access } => {
-                    self.catalog.send_modify(|catalog| catalog.access = access);
-                    if self.pinned.is_some() && (!access.screen || !access.input) {
-                        return false;
-                    }
-                    let changed = access != self.access;
-                    if self.access.input && !access.input {
-                        self.release_inputs();
-                    }
-                    self.access = access;
-                    for reply in self.access_waiters.drain(..) {
-                        let _ = reply.send(access);
-                    }
-                    if changed {
-                        self.capture_failed_at = None;
-                        self.update_capture();
-                        self.dirty = true;
-                    }
+                for seat in self.seats.values_mut() {
+                    seat.has_sources = false;
                 }
-                FromHelper::Away { away } => {
-                    self.catalog.send_modify(|catalog| catalog.away = away);
-                    if self.pinned.is_some() && away.is_some() {
-                        return false;
-                    }
-                    self.away = away;
-                    self.capture_failed_at = None;
+                self.show(self.next_source());
+                if self.resizing.is_none() && reshaped(before, self.capture) {
+                    self.resizing = before.map(|capture| capture.size);
+                }
+            }
+            FromHelper::Access { access } => {
+                self.catalog.send_modify(|catalog| catalog.access = access);
+                for reply in self.looking.drain(..) {
+                    let _ = reply.send(access);
+                }
+                if self.bound.is_some() && !(access.screen && access.input) {
+                    self.over = true;
+                    return;
+                }
+                if self.access.input && !access.input {
+                    self.release_inputs();
+                }
+                if access != std::mem::replace(&mut self.access, access) {
+                    self.failed_at = None;
                     self.update_capture();
                     self.dirty = true;
                 }
-                FromHelper::Pointer { generation, .. } | FromHelper::Copied { generation, .. }
-                    if self.capture.is_none() || generation != self.generation => {}
-                FromHelper::Pointer { pointer, .. } => {
-                    if self.dirty
-                        || pointer.is_some_and(|next| {
-                            self.pointer.is_none_or(|at| at.shape != next.shape)
-                        })
-                    {
-                        self.pointer = pointer;
-                        self.publish();
-                    } else if self.pointer != pointer {
-                        self.pointer = pointer;
-                        for seat in self.seats.values().filter(|seat| seat.watching) {
-                            seat.mailbox.motion(pointer);
-                        }
-                    }
+            }
+            FromHelper::Away { away } => {
+                self.catalog.send_modify(|catalog| catalog.away = away);
+                if self.bound.is_some() && away.is_some() {
+                    self.over = true;
+                    return;
                 }
-                FromHelper::Shape { shape } => {
-                    self.shapes.remember(shape.id, shape);
+                self.away = away;
+                self.failed_at = None;
+                self.update_capture();
+                self.dirty = true;
+            }
+            FromHelper::Pointer {
+                generation,
+                pointer,
+            } => {
+                if !self.shows(generation) || pointer == self.pointer {
+                    return;
                 }
-                FromHelper::Copied { text, .. } => {
-                    if self.pinned.is_none() && text.len() <= MOST_CLIPBOARD {
-                        self.copied = Some(text);
-                        self.publish();
-                    }
-                }
-                FromHelper::Interrupted | FromHelper::Obstructed => {
-                    if self.pinned.is_some() {
-                        let obstructed = matches!(said, FromHelper::Obstructed);
-                        self.interrupted(!obstructed, obstructed);
-                    }
-                }
-                FromHelper::Fenced { serial, accepted } => {
-                    if serial != self.serial {
-                        return false;
-                    }
-                    let Some(fence) = self.fence.take() else {
-                        return false;
-                    };
-                    if !accepted {
-                        let _ = fence.reply.send(false);
-                        return false;
-                    }
-                    if fence.ending {
-                        self.pinned = None;
-                        self.chosen = false;
-                        self.capture_failed_at = None;
-                        self.show(self.pick());
-                        let _ = fence.reply.send(true);
-                        return true;
-                    }
-                    if let Some((ref name, number, _)) = fence.writer {
-                        let Some(seat) = self
-                            .seats
-                            .get_mut(name)
-                            .filter(|seat| seat.number == number && seat.watching)
-                        else {
-                            let _ = fence.reply.send(false);
-                            return false;
-                        };
-                        seat.fresh_after = self.flow.latest();
-                        seat.fresh = false;
-                        self.take_control(name);
-                        self.update_capture();
-                    }
-                    self.writer = fence.writer;
+                let shape = |pointer: Option<link::Pointer>| pointer.map(|at| at.shape);
+                let moved = shape(pointer).is_none_or(|new| Some(new) == shape(self.pointer));
+                self.pointer = pointer;
+                if self.dirty || !moved {
                     self.publish();
-                    if self.writer.is_some() {
-                        self.authorized.store(serial, Ordering::Release);
-                        self.flow.keyframe_asked(tokio_now());
-                        self.encode(EncoderCommand::Keyframe);
-                    }
-                    let _ = fence.reply.send(true);
+                    return;
                 }
-                FromHelper::Stopped => {
-                    if self.pinned.is_some() {
-                        self.catalog.send_modify(|catalog| catalog.stopped = true);
-                    } else {
-                        (self.calls.stopped)();
-                    }
-                    return false;
-                }
-                FromHelper::Failed {
-                    generation,
-                    problem,
-                } => {
-                    if generation.is_some_and(|id| id != self.generation || self.capture.is_none())
-                    {
-                        return true;
-                    }
-                    if self.failure.as_ref() != Some(&problem) {
-                        (self.calls.problem)(&format!("the screen's capture failed: {problem}"));
-                        self.failure = Some(problem);
-                    }
-                    self.stop_video();
-                    self.capture = None;
-                    self.capture_failed_at = Some(tokio_now());
-                }
-                FromHelper::Unnoticed => (self.calls.problem)(
-                    "nothing on the computer says who watches its screen: its desktop shows no tray and no notifications",
-                ),
-            },
-        }
-        true
-    }
-
-    pub(super) fn say(&mut self, message: ToHelper) {
-        self.pending.push(message);
-    }
-
-    pub(super) async fn flush(&mut self) -> bool {
-        for message in self.pending.drain(..) {
-            match self.helper.try_send(message) {
-                Ok(()) => {}
-                Err(mpsc::error::TrySendError::Closed(_)) => return false,
-                Err(mpsc::error::TrySendError::Full(message)) => {
-                    if !matches!(
-                        tokio::time::timeout(QUIT_LIMIT, self.helper.send(message)).await,
-                        Ok(Ok(()))
-                    ) {
-                        return false;
-                    }
+                for seat in self.seats.values_mut().filter(|seat| seat.watching) {
+                    let given = &mut seat.given;
+                    seat.place.mailbox.put(|news| match news {
+                        Some(News::State(mut state)) => {
+                            state.pointer = pointer;
+                            if pointer.is_none() {
+                                state.take_back_shapes(given);
+                            }
+                            News::State(state)
+                        }
+                        _ => News::Motion(Motion { pointer }),
+                    });
                 }
             }
+            FromHelper::Shape { shape } => self.shapes.remember(shape.id, shape),
+            FromHelper::Copied { generation, text } => {
+                if self.shows(generation) && self.bound.is_none() && text.len() <= MOST_CLIPBOARD {
+                    self.copied = Some(text);
+                    self.publish();
+                }
+            }
+            FromHelper::Interrupted => self.interrupted(true, false),
+            FromHelper::Obstructed => self.interrupted(false, true),
+            FromHelper::Fenced { serial, accepted } => self.fenced(serial, accepted),
+            FromHelper::Stopped => {
+                if self.bound.is_some() {
+                    self.catalog.send_modify(|catalog| catalog.stopped = true);
+                } else {
+                    (self.calls.stopped)();
+                }
+                self.over = true;
+            }
+            FromHelper::Failed {
+                generation,
+                problem,
+            } => {
+                if generation.is_some_and(|generation| !self.shows(generation)) {
+                    return;
+                }
+                if self.failure.as_ref() != Some(&problem) {
+                    (self.calls.problem)(&format!("the screen's capture failed: {problem}"));
+                    self.failure = Some(problem);
+                }
+                self.stop_video();
+                self.capture = None;
+                self.failed_at = Some(tokio_now());
+            }
+            FromHelper::Unnoticed => (self.calls.problem)(
+                "nothing on the computer says who watches its screen: its desktop shows no tray and no notifications",
+            ),
         }
-        true
     }
 }

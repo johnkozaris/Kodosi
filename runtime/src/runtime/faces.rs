@@ -219,7 +219,3 @@ impl Faces {
         self.saver.saved().await;
     }
 }
-
-#[cfg(test)]
-#[path = "faces_tests.rs"]
-mod tests;

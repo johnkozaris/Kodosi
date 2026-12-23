@@ -141,7 +141,7 @@ impl BackendClient {
         let profile: Value = self
             .inner
             .http
-            .bearer(Method::GET, "api/me", &tokens.access_token, None)
+            .bearer(Method::GET, "api/me", &tokens.access_token, Value::Null)
             .await?;
         let user = wire::text(&profile, "id")?.to_owned();
         if self.generation() != expected_generation || self.inner.shutdown.is_cancelled() {
@@ -165,6 +165,7 @@ impl BackendClient {
             return Err(Error::Stale);
         }
         *self.inner.credentials.write().map_err(|_| Error::Closed)? = Some(Credentials {
+            http: Arc::clone(&self.inner.http),
             user_id: user.clone(),
             display_name: profile
                 .get("displayName")
@@ -301,9 +302,9 @@ impl BackendClient {
         if self.inner.renew_connections.load(Ordering::Acquire) {
             let renewed = self.credentials()?;
             if renewed.enrolled {
-                self.inner
-                    .http
-                    .device::<Value>(Method::POST, "api/me/connections/renew", &renewed, None)
+                renewed
+                    .device()
+                    .tell(Method::POST, "api/me/connections/renew", Value::Null)
                     .await?;
             }
             self.inner.renew_connections.store(false, Ordering::Release);
@@ -375,7 +376,7 @@ impl BackendClient {
             .write()
             .map_err(|_| Error::Closed)?
             .take();
-        #[cfg(not(feature = "host"))]
+        #[cfg(feature = "phone")]
         drop(cleanup);
         self.inner.renew_connections.store(false, Ordering::Release);
         state.account_cancel.cancel();
@@ -433,16 +434,15 @@ impl BackendClient {
         let pending = stream::iter(publications.into_values())
             .map(|publication| async move {
                 let info = publication.sharing.read().await.local.clone();
-                self.inner
-                    .http
-                    .device::<Value>(
+                credentials
+                    .device()
+                    .tell(
                         Method::DELETE,
                         &format!(
                             "api/sessions/{}?incarnationId={}",
                             info.session_id, info.incarnation_id
                         ),
-                        credentials,
-                        None,
+                        Value::Null,
                     )
                     .await
             })
@@ -551,10 +551,7 @@ impl BackendClient {
             return false;
         };
         matches!(
-            self.inner
-                .http
-                .bearer::<Value>(Method::GET, "api/me", &credentials.token, None)
-                .await,
+            credentials.person().get::<Value>("api/me").await,
             Err(Error::AccountDeleted)
         )
     }
@@ -565,12 +562,7 @@ impl BackendClient {
             return Ok(Deletion::GaveUp);
         }
         let current = self.credentials()?;
-        match self
-            .inner
-            .http
-            .bearer::<Value>(Method::GET, "api/me", &current.token, None)
-            .await
-        {
+        match current.person().get::<Value>("api/me").await {
             Ok(_) => Ok(Deletion::Waiting),
             Err(Error::AccountDeleted) => {
                 self.sign_in_kept(Err(Error::AccountDeleted)).await?;

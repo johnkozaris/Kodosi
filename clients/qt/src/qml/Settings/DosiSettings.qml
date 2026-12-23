@@ -75,18 +75,15 @@ ColumnLayout {
                 font.pixelSize: KodosiTheme.fontTitle
                 font.weight: Font.DemiBold
             }
-            PlainLabel {
+            Footnote {
                 Layout.fillWidth: true
                 text: qsTr("Your personal assistant in Kodosi")
-                color: KodosiTheme.inkMuted
-                font.pixelSize: KodosiTheme.fontFootnote
             }
         }
         SegmentedPill {
             visible: Models.DesktopState.dosiOn && root.installed.length > 1
             compact: true
-            identifier: "settings.dosi.agent"
-            options: root.installed.map(entry => ({ value: entry, label: Models.DesktopSettings.agentLabel(entry) }))
+            options: root.installed.map(entry => ({ value: entry, label: Models.Agents.label(entry) }))
             currentValue: root.agent
             onActivated: value => Models.Dosi.choose({ type: "tab", agent: value })
         }
@@ -97,7 +94,6 @@ ColumnLayout {
         SwitchRow {
             title: qsTr("Use Dosi")
             subtitle: qsTr("On this computer")
-            identifier: "settings.dosi.on"
             on: Models.DesktopState.dosiOn
             onSwitched: wanted => Models.Dosi.use(wanted)
         }
@@ -111,12 +107,11 @@ ColumnLayout {
             Layout.fillWidth: true
 
             ListRow {
-                title: Models.DesktopSettings.agentLabel(root.agent)
+                title: Models.Agents.label(root.agent)
                 subtitle: qsTr("Account")
                 leading: AgentMark { program: root.agent; size: 28 }
 
                 KPicker {
-                    objectName: "settings.dosi.account"
                     values: [{ value: "", label: qsTr("Default") }].concat((root.info ? root.info.accounts : [])
                         .filter(entry => entry.name !== "default")
                         .map(entry => ({ value: entry.name, label: entry.identity || entry.name })))
@@ -128,7 +123,6 @@ ColumnLayout {
                 title: qsTr("Model")
 
                 KPicker {
-                    objectName: "settings.dosi.model"
                     values: [{ value: "", label: qsTr("The agent's choice") }].concat((root.modelSet ? root.modelSet.models : [])
                         .map(entry => ({ value: entry.id, label: entry.label })))
                     current: root.setup.model || ""
@@ -140,9 +134,8 @@ ColumnLayout {
                 title: qsTr("Effort")
 
                 KPicker {
-                    objectName: "settings.dosi.effort"
                     values: [{ value: "", label: qsTr("The agent's choice") }].concat(root.efforts
-                        .map(entry => ({ value: entry.id, label: Models.DesktopSettings.effortLabel(entry.id) })))
+                        .map(entry => ({ value: entry.id, label: Models.Agents.effort(entry.id) })))
                     current: root.setup.effort || ""
                     onPicked: value => root.choose({ effort: value })
                 }
@@ -154,18 +147,14 @@ ColumnLayout {
             Layout.rightMargin: 4
             spacing: 6
 
-            PlainLabel {
-                Layout.fillWidth: true
+            Caption {
                 text: qsTr("Dosi uses these from your next message.")
-                color: KodosiTheme.inkFaint
-                font.pixelSize: KodosiTheme.fontCaption
-                wrapMode: Text.WordWrap
+                wraps: true
             }
             Row {
                 spacing: 4
                 opacity: root.saved ? 1 : 0
                 scale: root.saved ? 1 : 0.9
-                objectName: "settings.dosi.saved"
 
                 Behavior on opacity { NumberAnimation { duration: KodosiTheme.motionFade; easing.type: Easing.OutCubic } }
                 Behavior on scale { NumberAnimation { duration: KodosiTheme.motionSnappy; easing.type: Easing.OutCubic } }
@@ -176,11 +165,10 @@ ColumnLayout {
                     name: "check"
                     color: KodosiTheme.ready
                 }
-                PlainLabel {
+                Caption {
                     anchors.verticalCenter: parent.verticalCenter
                     text: qsTr("Saved")
                     color: KodosiTheme.ready
-                    font.pixelSize: KodosiTheme.fontCaption
                 }
             }
         }
@@ -198,7 +186,7 @@ ColumnLayout {
 
                 required property var modelData
 
-                title: Models.DesktopSettings.agentLabel(modelData.agent)
+                title: Models.Agents.label(modelData.agent)
                 subtitle: modelData.install || ""
                 leading: AgentMark { program: offer.modelData.agent; size: 28; asleep: true }
 
@@ -206,13 +194,11 @@ ColumnLayout {
                     glyph: "copy"
                     size: 26
                     Accessible.name: qsTr("Copy the command")
-                    objectName: "settings.dosi." + offer.modelData.agent + ".copy"
                     onClicked: Models.DesktopFiles.copyText(offer.modelData.install)
                 }
                 AgentInstallKey {
                     launcher: Models.Launcher
                     agent: offer.modelData.agent
-                    identifier: "settings.dosi." + offer.modelData.agent
                 }
             }
         }
@@ -226,9 +212,8 @@ ColumnLayout {
         PlainLabel {
             required property var modelData
 
-            Layout.fillWidth: true
             text: modelData.message
-            wrapMode: Text.WordWrap
+            wraps: true
             padding: 10
             leftPadding: 12
             font.pixelSize: KodosiTheme.fontFootnote
@@ -240,7 +225,6 @@ ColumnLayout {
 
         required property Models.DosiFile file
         readonly property bool memory: file === Models.Dosi.memory
-        readonly property string identifier: "settings.dosi." + file.name
         readonly property string title: memory ? qsTr("Memory") : qsTr("Instructions")
         readonly property var usage: memory && editing ? Models.Dosi.memoryUsage(file.text) : null
         property bool editing: false
@@ -281,7 +265,6 @@ ColumnLayout {
                         variant: KButton.Ghost
                         text: field.memory ? qsTr("Clear") : qsTr("Use the standard ones")
                         enabled: !field.file.saving
-                        objectName: field.identifier + ".reset"
                         onClicked: field.file.restore()
                     }
                     KButton {
@@ -290,7 +273,6 @@ ColumnLayout {
                         variant: KButton.Primary
                         text: qsTr("Save")
                         enabled: !field.file.saving && (!field.usage || field.usage.valid)
-                        objectName: field.identifier + ".save"
                         onClicked: field.file.save()
                     }
                     KButton {
@@ -298,7 +280,6 @@ ColumnLayout {
                         compact: true
                         text: field.editing ? qsTr("Done") : qsTr("Edit")
                         enabled: field.loaded
-                        objectName: field.identifier + ".edit"
                         onClicked: {
                             field.editing = !field.editing
                             if (field.editing)
@@ -340,14 +321,12 @@ ColumnLayout {
                     font.pixelSize: KodosiTheme.fontFootnote
                     wrapMode: TextEdit.Wrap
                     background: null
-                    objectName: field.identifier
-                    Accessible.id: objectName
                     Accessible.name: field.title
                     onTextChanged: field.file.text = text
                 }
             }
         }
-        PlainLabel {
+        Caption {
             Layout.fillWidth: true
             Layout.leftMargin: 4
             Layout.rightMargin: 4
@@ -358,24 +337,20 @@ ColumnLayout {
                 .arg((field.usage.bytes / 1024).toFixed(1))
                 .arg(field.usage.maxBytes / 1024) : ""
             color: field.usage && !field.usage.valid ? KodosiTheme.danger : KodosiTheme.inkFaint
-            font.pixelSize: KodosiTheme.fontCaption
-            objectName: field.identifier + ".usage"
         }
         RowLayout {
             Layout.fillWidth: true
             visible: field.file.message.length > 0
 
             PlainLabel {
-                Layout.fillWidth: true
                 text: field.file.message
                 color: KodosiTheme.danger
-                wrapMode: Text.WordWrap
+                wraps: true
             }
             KButton {
                 compact: true
                 text: field.file.dirty ? qsTr("Discard edits and reload") : qsTr("Try again")
                 enabled: !field.file.saving
-                objectName: field.identifier + ".reload"
                 onClicked: field.file.load(true)
             }
         }
@@ -395,7 +370,6 @@ ColumnLayout {
                 compact: true
                 text: qsTr("Open")
                 enabled: (root.details.folder || "").length > 0
-                objectName: "settings.dosi.folder"
                 onClicked: Models.DesktopFiles.openPath(root.details.folder)
             }
         }
@@ -407,7 +381,6 @@ ColumnLayout {
                 compact: true
                 text: newChat.actionText
                 enabled: newChat.available
-                objectName: "settings.dosi.renew"
                 onClicked: newChat.open()
 
                 DosiNewChat { id: newChat }

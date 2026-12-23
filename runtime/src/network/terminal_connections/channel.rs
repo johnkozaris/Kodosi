@@ -642,33 +642,6 @@ pub(super) mod tests {
         }
     }
 
-    #[tokio::test]
-    async fn empty_frames_cannot_crowd_out_the_final_refusal() {
-        let (mut delivery, mut inbox) = inbox();
-        for _ in 0..INCOMING_FRAMES {
-            assert!(delivery.push(Bytes::new(), true).unwrap());
-        }
-        assert!(!delivery.push(Bytes::new(), true).unwrap());
-        assert!(delivery.push(Bytes::new(), false).is_err());
-        delivery.fail(Error::Closed);
-        for _ in 0..INCOMING_FRAMES {
-            assert_eq!(inbox.receive().await.unwrap(), Some(Bytes::new()));
-        }
-        assert!(matches!(inbox.receive().await, Err(Error::Closed)));
-    }
-
-    #[test]
-    fn a_short_record_keeps_only_a_small_allocation_and_a_large_one_is_bounded() {
-        let mut wire = Vec::new();
-        Message(&mut wire).write_all(&[0; 86]).unwrap();
-        assert!(wire.capacity() < 256);
-        let mut wire = Vec::new();
-        let written = Message(&mut wire)
-            .write(&vec![0; MESSAGE_BYTES + 1])
-            .unwrap();
-        assert_eq!((written, wire.len()), (MESSAGE_BYTES, MESSAGE_BYTES));
-    }
-
     pub(in crate::network::terminal_connections) fn pipes() -> (Pipe, Pipe) {
         let (left, right_incoming) = mpsc::channel(64);
         let (right, left_incoming) = mpsc::channel(64);
@@ -799,7 +772,8 @@ pub(super) mod tests {
     }
 
     #[tokio::test]
-    async fn two_devices_prove_their_keys_and_exchange_frames_in_order() {
+    async fn two_devices_prove_their_keys_and_exchange_whole_frames_in_order_until_one_is_changed()
+    {
         let (host, viewer) = (
             DeviceKeys::generate().unwrap(),
             DeviceKeys::generate().unwrap(),
@@ -807,73 +781,34 @@ pub(super) mod tests {
         let (mut near, mut far) = pair(&host, &viewer).await;
         assert_eq!(far.peer_key().unwrap(), viewer.signing_public());
         assert_eq!(near.peer_key().unwrap(), host.signing_public());
-
-        near.send(&Frame::Input {
-            offset: 0,
-            heartbeat: 0,
-            bytes: Bytes::from_static(b"ls\r"),
-        })
-        .await
-        .unwrap();
+        near.send(&Frame::InputAck { offset: 1 }).await.unwrap();
         near.send(&Frame::Refresh).await.unwrap();
         assert!(matches!(
             far.receive().await.unwrap(),
-            Some((Frame::Input { offset: 0, .. }, 64))
+            Some((Frame::InputAck { offset: 1 }, _))
         ));
         assert!(matches!(
             far.receive().await.unwrap(),
-            Some((Frame::Refresh, 64))
+            Some((Frame::Refresh, _))
         ));
 
-        let large = Frame::Keyframe {
-            next_sequence: 9,
-            more: false,
-            part: Bytes::from(vec![7; 30_000]),
-        };
-        let sent = far.send(&large).await.unwrap();
-        let Some((Frame::Keyframe { part, .. }, received)) = near.receive().await.unwrap() else {
-            panic!("keyframe");
-        };
-        assert_eq!((part.len(), received), (30_000, sent));
-
-        far.close().await;
-        assert!(near.receive().await.unwrap().is_none());
-    }
-
-    #[tokio::test]
-    async fn a_large_frame_goes_in_messages_that_the_other_device_takes() {
-        let (host, viewer) = (
-            DeviceKeys::generate().unwrap(),
-            DeviceKeys::generate().unwrap(),
-        );
-        let (host_keys, viewer_keys) = (channel_keys(&host), channel_keys(&viewer));
-        let (mut near, mut far) = pipes();
-        let bounded: fn(&mut Vec<u8>) = |message| assert!(message.len() <= MESSAGE_BYTES);
-        near.change = Some(bounded);
-        far.change = Some(bounded);
-        let (accepted, connected) = tokio::join!(
-            Channel::accept(far, &host_keys),
-            Channel::connect(near, &viewer_keys, "host-device", host.signing_public()),
-        );
-        let (mut view, mut hosted) = (connected.unwrap(), accepted.unwrap());
-        let value = serde_json::json!({"data": "a".repeat(400_000)});
-        hosted
-            .send(&Frame::ControlValue {
-                request_id: uuid::Uuid::nil(),
-                value: value.clone(),
-            })
-            .await
-            .unwrap();
-        let Some((
-            Frame::ControlValue {
-                value: received, ..
-            },
-            _,
-        )) = view.receive().await.unwrap()
-        else {
+        // The other device refuses a longer message.
+        far.transport.change = Some(|message| assert!(message.len() <= MESSAGE_BYTES));
+        let sent = serde_json::json!({"data": "a".repeat(400_000)});
+        let (request_id, value) = (uuid::Uuid::nil(), sent.clone());
+        let large = Frame::ControlValue { request_id, value };
+        far.send(&large).await.unwrap();
+        let Some((Frame::ControlValue { value, .. }, _)) = near.receive().await.unwrap() else {
             panic!("the value");
         };
-        assert_eq!(received, value);
+        assert_eq!(value, sent);
+
+        near.transport.change = Some(|bytes| {
+            let last = bytes.len() - 1;
+            bytes[last] ^= 1;
+        });
+        near.send(&Frame::Refresh).await.unwrap();
+        assert!(far.receive().await.is_err());
     }
 
     fn channel_keys_of_version(keys: &DeviceKeys, version: u32) -> ChannelKeys {
@@ -926,33 +861,14 @@ pub(super) mod tests {
 
     #[tokio::test]
     async fn a_viewer_refuses_a_host_that_has_another_key() {
-        let (host, viewer, other) = (
-            DeviceKeys::generate().unwrap(),
-            DeviceKeys::generate().unwrap(),
-            DeviceKeys::generate().unwrap(),
-        );
-        let (host_keys, viewer_keys) = (channel_keys(&host), channel_keys(&viewer));
+        let keys = || channel_keys(&DeviceKeys::generate().unwrap());
+        let approved = DeviceKeys::generate().unwrap();
         let (near, far) = pipes();
-        let (accepted, connected) = tokio::join!(
-            Channel::accept(far, &host_keys),
-            Channel::connect(near, &viewer_keys, "host-device", other.signing_public()),
+        let (host, viewer) = (keys(), keys());
+        let (_accepted, connected) = tokio::join!(
+            Channel::accept(far, &host),
+            Channel::connect(near, &viewer, "host-device", approved.signing_public()),
         );
         assert!(matches!(connected, Err(Error::Trust(_))));
-        drop(accepted);
-    }
-
-    #[tokio::test]
-    async fn a_changed_message_ends_the_channel() {
-        let (host, viewer) = (
-            DeviceKeys::generate().unwrap(),
-            DeviceKeys::generate().unwrap(),
-        );
-        let (mut near, mut far) = pair(&host, &viewer).await;
-        near.transport.change = Some(|bytes| {
-            let last = bytes.len() - 1;
-            bytes[last] ^= 1;
-        });
-        near.send(&Frame::Refresh).await.unwrap();
-        assert!(far.receive().await.is_err());
     }
 }

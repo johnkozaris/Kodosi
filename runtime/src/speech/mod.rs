@@ -1,5 +1,8 @@
+//! Speech through Soniox: what a person says as words, and Dosi's words as sound.
+
 mod listen;
 mod speak;
+mod words;
 
 use std::{fmt, sync::Arc, time::Duration};
 
@@ -26,7 +29,7 @@ pub(crate) use listen::{Input, Recognition, hints, listen};
 pub(crate) use speak::{Synthesis, speak};
 
 const CONNECT: Duration = Duration::from_secs(8);
-#[cfg(feature = "talk")]
+#[cfg(feature = "phone")]
 pub(crate) const ENDPOINT_DELAY: Duration = Duration::from_millis(1500);
 const STT: &str = "stt-rt-v6";
 const TTS: &str = "tts-rt-v2";

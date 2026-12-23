@@ -5,32 +5,78 @@ use std::collections::BTreeSet;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-use super::{Runtime, Scope, completion::Completion};
-#[cfg(feature = "host")]
-use crate::network::SessionSharing;
+use super::{Runtime, Scope};
 use crate::{
-    Command, Error, Result,
+    Command, Error, EventBody, Result,
     network::{BackendEvent, BackendReply, NetworkEvent},
+    protocol::{AuthRequiredReason, DeviceEntry},
 };
 
 /// Changes of the server's list of sessions that are on their way.
 #[derive(Default)]
 pub(super) struct Publications {
-    #[cfg(feature = "host")]
     pub(super) publishing: BTreeSet<Uuid>,
-    #[cfg(feature = "host")]
     pub(super) retiring: BTreeSet<Uuid>,
     pub(super) unpublishing: BTreeSet<Uuid>,
     pub(super) administering: BTreeSet<Uuid>,
 }
 
+/// An event that the network still builds as loose data.
+pub(super) fn typed(mut event: Value) -> Option<EventBody> {
+    let kind = event["type"].as_str().unwrap_or_default();
+    match kind.rsplit_once('.') {
+        Some((_, "error")) => event["type"] = json!("command.error"),
+        Some((_, "result")) => {
+            event["type"] = json!("command.result");
+            // A command that brought nothing back has no reply of its own.
+            if serde_json::from_value::<EventBody>(event.clone()).is_err() {
+                let field = |name: &str| event[name].as_str().unwrap_or_default();
+                return Some(EventBody::done(field("requestId"), field("operation")));
+            }
+        }
+        _ => {}
+    }
+    serde_json::from_value(event)
+        .inspect_err(|error| tracing::error!(%error, "invalid event of the network"))
+        .ok()
+}
+
+/// Takes the projects that the server marks as unread out of its list.
+fn marked_projects(list: &mut Value) -> BTreeSet<String> {
+    let projects = list["projects"].as_array_mut().into_iter().flatten();
+    projects
+        .filter_map(|project| {
+            let marked = project.as_object_mut()?.remove("markedUnread")? == true;
+            marked.then(|| project["id"].as_str().map(str::to_owned))?
+        })
+        .collect()
+}
+
 impl Runtime {
+    /// Keeps the newest list of its kind for an app that starts later.
+    pub(super) fn keep_list(&mut self, list: EventBody) {
+        self.lists.insert(list.kind(), list);
+    }
+
+    pub(super) fn devices(&self) -> &[DeviceEntry] {
+        match self.lists.get("devices.list") {
+            Some(EventBody::DevicesList { devices, .. }) => devices.as_slice(),
+            _ => &[],
+        }
+    }
+
     pub(super) fn network_event(&mut self, reported: BackendEvent) {
-        let event = match reported.event {
+        let mut event = match reported.event {
             NetworkEvent::App(answer) if answer.get("requestId").is_some() => {
-                let kind = answer["type"].as_str();
-                let ends_sign_in = matches!(kind, Some("auth.result" | "auth.error"))
-                    && self.latest_auth.take().is_some();
+                let Some(answer) = typed(answer) else {
+                    return;
+                };
+                let ends_sign_in = matches!(
+                    &answer,
+                    EventBody::CommandDone { operation, .. }
+                        | EventBody::CommandError { operation, .. }
+                        if operation.starts_with("auth.")
+                ) && self.latest_auth.take().is_some();
                 self.emit(answer);
                 if ends_sign_in {
                     self.emit(self.auth_event());
@@ -47,16 +93,28 @@ impl Runtime {
         if self.synchronize_account().is_err() {
             return;
         }
-        if let NetworkEvent::App(event) = &event
-            && event["type"] == "auth.required"
-            && event["reason"] == "accountDeleted"
+        let mut marked = BTreeSet::new();
+        let for_apps = match &mut event {
+            NetworkEvent::App(event) => {
+                marked = marked_projects(event);
+                typed(event.take())
+            }
+            _ => None,
+        };
+        if let Some(EventBody::AuthRequired {
+            reason: AuthRequiredReason::AccountDeleted,
+        }) = for_apps
         {
             self.notes_orphan();
         }
         self.dosi_account(false);
         self.notes_account();
         match event {
-            NetworkEvent::App(event) => self.app_event(event),
+            NetworkEvent::App(_) => {
+                if let Some(event) = for_apps {
+                    self.app_event(event, marked);
+                }
+            }
             NetworkEvent::Sessions(remotes) => self.replace_remotes(remotes),
             #[cfg(feature = "host")]
             NetworkEvent::Sharing(sharing) => self.sharing_changed(sharing),
@@ -67,54 +125,64 @@ impl Runtime {
                 self.person_changed();
             }
             NetworkEvent::Elsewhere(None) => self.attention.lose_elsewhere(),
-            NetworkEvent::Dosi(sequence) => self.dosi_nudge(sequence),
+            NetworkEvent::Dosi(sequence) => self.dosi_chat_mut().nudge(sequence),
             NetworkEvent::Notes(sequence) => self.notes.project_changed(sequence),
             NetworkEvent::Speech => self.speech_refresh(),
         }
     }
 
-    fn app_event(&mut self, event: Value) {
-        let kind = event["type"].as_str().unwrap_or_default().to_owned();
-        let kind = kind.as_str();
-        match kind {
-            "auth.finalizing" | "auth.restoring" => {
+    fn app_event(&mut self, mut event: EventBody, marked: BTreeSet<String>) {
+        match &mut event {
+            EventBody::AuthFinalizing {} | EventBody::AuthRestoring { .. } => {
                 self.latest_auth = Some(event.clone());
             }
-            "auth.required" if event["reason"] == "accountBanned" => {
+            EventBody::AuthRequired {
+                reason: AuthRequiredReason::AccountBanned,
+            } => {
                 self.latest_auth = Some(event.clone());
                 self.person = None;
             }
-            "auth.ready" | "auth.required" | "auth.error" => {
+            EventBody::AuthRequired { .. } => {
                 self.latest_auth = None;
-                self.person = event["displayName"].as_str().map(str::to_owned);
+                self.person = None;
+            }
+            EventBody::AuthReady { display_name, .. } => {
+                self.latest_auth = None;
+                self.person.clone_from(display_name);
+            }
+            EventBody::ProjectsSnapshot {
+                projects,
+                projects_truncated,
+                ..
+            } => {
+                self.take_project_marks(projects, *projects_truncated, marked);
+                self.mark_unread(projects);
             }
             _ => {}
         }
-        let event = if kind == "projects.snapshot" {
-            let event = self.take_project_marks(event);
-            self.with_unread(event)
-        } else {
-            event
-        };
         if matches!(
-            kind,
-            "friends.snapshot"
-                | "devices.list"
-                | "devices.link.snapshot"
-                | "projects.snapshot"
-                | "system.updateRequired"
+            event,
+            EventBody::FriendsSnapshot { .. }
+                | EventBody::DevicesList { .. }
+                | EventBody::DeviceLinksSnapshot { .. }
+                | EventBody::ProjectsSnapshot { .. }
+                | EventBody::SystemUpdateRequired {}
         ) {
-            self.cached_events.insert(kind.to_owned(), event.clone());
+            self.keep_list(event.clone());
         }
-        let content = (kind == "project.snapshot").then(|| event["content"].clone());
-        if kind == "devices.list" {
-            self.devices_listed();
-        }
-        self.emit(event);
-        if let Some(content) = content {
-            #[cfg(feature = "host")]
-            self.note_mentions(&content);
-            self.content_changed(&content);
+        match event {
+            EventBody::DevicesList { .. } => {
+                self.devices_listed();
+                self.emit(event);
+            }
+            EventBody::ProjectSnapshot { content } => {
+                self.emit(EventBody::ProjectSnapshot {
+                    content: content.clone(),
+                });
+                self.note_mentions(&content);
+                self.content_changed(&content);
+            }
+            event => self.emit(event),
         }
     }
 
@@ -127,34 +195,14 @@ impl Runtime {
             });
         }
     }
-
-    #[cfg(feature = "host")]
-    pub(super) fn sharing_changed(&mut self, sharing: SessionSharing) {
-        let id = sharing.session;
-        let Some(local) = self
-            .local
-            .get_mut(&id)
-            .filter(|local| local.terminal.incarnation_id == sharing.incarnation)
-        else {
-            return;
-        };
-        local.entry.shared_with = sharing.shared_with;
-        if !self.publications.administering.contains(&id) {
-            let project = sharing.project.map(|project| project.to_string());
-            local.set_project(id, project, &mut self.mentions);
-        }
-        local.project_sequence = sharing.project_sequence;
-        self.publish_catalog();
-    }
 }
 
 impl Runtime {
     pub(super) fn administer(&mut self, id: Uuid, command: Command) -> Result<()> {
         self.job_capacity()?;
-        let busy = self.publications.administering.contains(&id);
-        #[cfg(feature = "host")]
-        let busy = busy || self.publications.publishing.contains(&id);
-        if busy {
+        if self.publications.administering.contains(&id)
+            || self.publications.publishing.contains(&id)
+        {
             return Err(Error::Busy);
         }
         self.publications.administering.insert(id);
@@ -179,7 +227,9 @@ impl Runtime {
     fn backend_command(&mut self, command: Command, requested: bool, account: Option<String>) {
         let network = self.network.clone();
         let generation = self.scope.network_generation;
-        self.spawn(async move {
+        let scope = self.scope.clone();
+        let asked = command.clone();
+        let work = async move {
             let result = if network.generation() == generation {
                 match serde_json::to_value(&command) {
                     Ok(mut args) => {
@@ -196,12 +246,10 @@ impl Runtime {
             } else {
                 Err(Error::Stale)
             };
-            Completion::BackendClient {
-                command,
-                requested,
-                generation: network.generation(),
-                result,
-            }
+            (network.generation(), result)
+        };
+        self.spawn(work, move |runtime, (generation, result), _| {
+            runtime.network_completed(&scope, &asked, requested, generation, result);
         });
     }
 
@@ -241,7 +289,7 @@ impl Runtime {
                 let later = reply.answered_later;
                 self.network_reply(reply);
                 if matches!(command, Command::RefreshDevices { .. })
-                    && let Some(hosts) = self.cached_events.get("devices.hosts").cloned()
+                    && let Some(hosts) = self.lists.get("devices.hosts").cloned()
                 {
                     self.emit(hosts);
                 }
@@ -262,18 +310,7 @@ impl Runtime {
         let Some(id) = command.session_id().and_then(|id| Uuid::parse_str(id).ok()) else {
             return;
         };
-        #[cfg(feature = "host")]
-        if let Some(local) = self.local.get_mut(&id) {
-            match command {
-                Command::RenameSession { name, .. } => self.rename_here(id, name),
-                Command::ShareSession { .. } => local.wanted = None,
-                Command::AttachSession { project_id, .. } => {
-                    local.set_project(id, project_id.clone(), &mut self.mentions);
-                    local.wanted = None;
-                }
-                _ => {}
-            }
-        }
+        self.changed_here(id, command);
         match command {
             Command::LeaveSession { session_id, .. } | Command::CloseSession { session_id, .. } => {
                 self.drafts.forget(session_id);
@@ -281,8 +318,8 @@ impl Runtime {
                 self.forget_view(id);
             }
             Command::HideSession { .. } => {
-                if let Some(entry) = self.remotes.get_mut(&id) {
-                    entry.hidden = true;
+                if let Some(remote) = self.remotes.get_mut(&id) {
+                    remote.listed.hidden = true;
                 }
             }
             _ => {}

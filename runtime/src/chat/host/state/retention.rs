@@ -1,36 +1,39 @@
-use std::collections::HashSet;
+//! What leaves a long chat.
 
-use super::super::{ChatNote, MOST_DIALOGUE, MOST_STEPS};
-use super::{Chat, ChatBody, ChatChange, ChatItem, ToolDetail, ToolKind, ToolState};
+use std::ops::Range;
+
+use super::super::{MOST_DIALOGUE, MOST_STEPS};
+use super::{Chat, ChatBody, ChatItem, ChatNote, News, ToolDetail, ToolKind, ToolState};
 
 // Step previews are optional detail. Never spend the conversation budget on them.
 const RECENT_STEPS: usize = 40;
-const HISTORY_BYTES_PER_GROUP: usize = 8 * 1024 * 1024;
+const MOST_BYTES: usize = 8 * 1024 * 1024;
 
+/// What leaves first among the steps.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-enum Retention {
+enum Rank {
     Step,
     Preview,
     Highlight,
 }
 
 impl ChatBody {
-    fn step_priority(&self) -> Option<Retention> {
+    fn step(&self) -> Option<Rank> {
         Some(match self {
-            Self::Reasoning { live: false, .. } => Retention::Step,
-            Self::Reasoning { .. } | Self::CanvasFile { .. } => Retention::Highlight,
+            Self::Reasoning { live: false, .. } => Rank::Step,
+            Self::Reasoning { .. } | Self::CanvasFile { .. } => Rank::Highlight,
             Self::Tool { tool } => match &tool.detail {
                 Some(ToolDetail::Plan { .. }) => return None,
                 Some(ToolDetail::Agent { children, .. })
                     if children.iter().any(|child| child.state != ToolState::Done) =>
                 {
-                    Retention::Highlight
+                    Rank::Highlight
                 }
                 _ if tool.state != ToolState::Done || tool.kind == ToolKind::Question => {
-                    Retention::Highlight
+                    Rank::Highlight
                 }
-                _ if !tool.pictures.is_empty() => Retention::Preview,
-                _ => Retention::Step,
+                _ if !tool.pictures.is_empty() => Rank::Preview,
+                _ => Rank::Step,
             },
             _ => return None,
         })
@@ -111,171 +114,123 @@ impl ChatBody {
     }
 }
 
-#[derive(Default, Clone, Copy)]
-pub(super) struct Budget {
-    steps: usize,
-    step_bytes: usize,
-    dialogue: usize,
-    dialogue_bytes: usize,
+/// An item with the sources that belong to it. They stay or leave together.
+struct Group {
+    places: Range<usize>,
+    step: Option<Rank>,
+    bytes: usize,
 }
 
-fn groups(items: &[ChatItem]) -> impl Iterator<Item = &[ChatItem]> {
-    items.chunk_by(|_, item| matches!(item.body, ChatBody::Sources { .. }))
+fn groups(items: &[ChatItem]) -> Vec<Group> {
+    let mut end = 0;
+    items
+        .chunk_by(|_, item| matches!(item.body, ChatBody::Sources { .. }))
+        .map(|group| {
+            let start = end;
+            end += group.len();
+            Group {
+                places: start..end,
+                step: group[0].body.step(),
+                bytes: group.iter().map(|item| item.body.preview_bytes()).sum(),
+            }
+        })
+        .collect()
 }
 
-impl Budget {
-    fn measure(items: &[ChatItem]) -> Self {
-        let mut budget = Self::default();
-        for group in groups(items) {
-            budget.include(
-                &group[0].body,
-                group.iter().map(|item| item.body.preview_bytes()).sum(),
-            );
+#[derive(Default)]
+struct Usage {
+    count: usize,
+    bytes: usize,
+}
+
+impl Usage {
+    fn of(groups: &[Group], steps: bool) -> Self {
+        let mut usage = Self::default();
+        for group in groups.iter().filter(|group| group.step.is_some() == steps) {
+            usage.count += 1;
+            usage.bytes += group.bytes;
         }
-        budget
+        usage
     }
 
-    fn include(&mut self, body: &ChatBody, bytes: usize) {
-        if body.step_priority().is_some() {
-            self.steps += 1;
-            self.step_bytes += bytes;
-        } else {
-            self.dialogue += 1;
-            self.dialogue_bytes += bytes;
-        }
+    fn over(&self, most: usize) -> bool {
+        self.count > most || self.bytes > MOST_BYTES
     }
 
-    pub(super) fn appended(&mut self, body: &ChatBody) {
-        self.include(body, body.preview_bytes());
-    }
-
-    pub(super) fn resized(&mut self, step: bool, old: usize, new: usize) {
-        let total = if step {
-            &mut self.step_bytes
-        } else {
-            &mut self.dialogue_bytes
-        };
-        *total = *total - old + new;
-    }
-
-    fn over_dialogue(&self) -> bool {
-        self.dialogue > MOST_DIALOGUE || self.dialogue_bytes > HISTORY_BYTES_PER_GROUP
-    }
-
-    fn over_steps(&self) -> bool {
-        self.steps > MOST_STEPS || self.step_bytes > HISTORY_BYTES_PER_GROUP
+    fn drop(&mut self, group: Group, gone: &mut Vec<usize>) {
+        self.count -= 1;
+        self.bytes -= group.bytes;
+        gone.extend(group.places);
     }
 }
 
 impl Chat {
     pub(super) fn trim(&mut self) {
-        let mut usage = *self
-            .budget
-            .get_or_insert_with(|| Budget::measure(&self.items));
-        if !usage.over_dialogue() && !usage.over_steps() {
-            return;
-        }
-
-        // Dialogue eviction removes a whole prefix, including any associated steps.
-        // References always travel with their parent.
-        let mut removed = Vec::new();
-        let mut candidates = Vec::new();
-        let mut index = 0;
-        for group in groups(&self.items) {
-            let end = index + group.len();
-            let step = group[0].body.step_priority();
-            let bytes = group
-                .iter()
-                .map(|item| item.body.preview_bytes())
-                .sum::<usize>();
-            if usage.over_dialogue() {
-                self.dialogue_full = true;
-                removed.extend(index..end);
-                if step.is_some() {
-                    usage.steps -= 1;
-                    usage.step_bytes -= bytes;
-                } else {
-                    usage.dialogue -= 1;
-                    usage.dialogue_bytes -= bytes;
-                }
-            } else if let Some(priority) = step {
-                let recent = candidates.len() >= usage.steps.saturating_sub(RECENT_STEPS);
-                candidates.push((recent, priority, index, end, bytes));
-            }
-            index = end;
-        }
-        // A count limit needs whole rows. A byte limit should first discard
-        // optional payloads, and never a read which would free no bytes.
-        candidates.sort_unstable_by_key(|&(recent, rank, index, ..)| (recent, rank, index));
-        for (_, _, index, end, bytes) in candidates.drain(..usage.steps.saturating_sub(MOST_STEPS))
+        let groups = groups(&self.items);
+        let mut steps = Usage::of(&groups, true);
+        let mut dialogue = Usage::of(&groups, false);
+        let mut gone = Vec::new();
+        // Words leave with everything before them, also with the steps.
+        let mut groups = groups.into_iter();
+        while dialogue.over(MOST_DIALOGUE)
+            && let Some(group) = groups.next()
         {
-            removed.extend(index..end);
-            usage.step_bytes -= bytes;
-            usage.steps -= 1;
+            self.dialogue_full = true;
+            let usage = match group.step {
+                Some(_) => &mut steps,
+                None => &mut dialogue,
+            };
+            usage.drop(group, &mut gone);
         }
-        let mut compacted = Vec::new();
-        for (_, _, index, _, bytes) in &mut candidates {
-            if !usage.over_steps() {
-                break;
+        if steps.over(MOST_STEPS) {
+            let mut rest = groups
+                .filter(|group| group.step.is_some())
+                .collect::<Vec<_>>();
+            let recent = rest.len().saturating_sub(RECENT_STEPS);
+            rest[..recent].sort_by_key(|group| group.step);
+            rest[recent..].sort_by_key(|group| group.step);
+            // A count limit needs whole rows. A byte limit should first discard
+            // optional payloads, and never a read which would free no bytes.
+            for group in rest.drain(..steps.count.saturating_sub(MOST_STEPS)) {
+                steps.drop(group, &mut gone);
             }
-            let freed = self.items[*index].body.release_preview();
-            if freed > 0 {
-                usage.step_bytes -= freed;
-                *bytes -= freed;
-                compacted.push(*index);
+            for group in &mut rest {
+                if !steps.over(MOST_STEPS) {
+                    break;
+                }
+                let item = &mut self.items[group.places.start];
+                let freed = item.body.release_preview();
+                if freed > 0 {
+                    steps.bytes -= freed;
+                    group.bytes -= freed;
+                    let id = item.id.clone();
+                    self.changed(&id);
+                }
+            }
+            for group in rest {
+                if steps.over(MOST_STEPS) && group.bytes > 0 {
+                    steps.drop(group, &mut gone);
+                }
             }
         }
-        for (_, _, index, end, bytes) in candidates {
-            if !usage.over_steps() {
-                break;
-            }
-            if bytes > 0 {
-                removed.extend(index..end);
-                usage.step_bytes -= bytes;
-                usage.steps -= 1;
-            }
-        }
-        removed.sort_unstable();
-        for index in compacted {
-            if removed.binary_search(&index).is_err() {
-                self.publish(self.items[index].clone());
-            }
-        }
-        self.remove_rows(removed);
-        self.budget = Some(usage);
+        gone.sort_unstable();
+        self.drop_items(&gone);
     }
 
-    pub(super) fn remove_rows(&mut self, removed: Vec<usize>) {
-        if removed.is_empty() {
-            return;
-        }
-        self.budget = None;
+    /// Removes the items at these places, which are in order.
+    pub(super) fn drop_items(&mut self, places: &[usize]) {
         for (start, _) in &mut self.gaps {
-            *start -= removed.partition_point(|index| *index < *start);
+            *start -= places.partition_point(|place| *place < *start);
         }
         let mut index = 0;
-        let mut next = removed.into_iter().peekable();
-        let mut ids = Vec::new();
+        let mut places = places.iter().peekable();
         self.items.retain(|item| {
-            let discard = next.next_if_eq(&index).is_some();
+            let goes = places.next_if(|place| **place == index).is_some();
             index += 1;
-            if discard {
-                self.activity_dirty |= item.body.affects_activity();
-                ids.push(item.id.clone());
+            if goes && !matches!(self.news.remove(&item.id), Some(News::New)) {
+                self.gone.push(item.id.clone());
             }
-            !discard
+            !goes
         });
-        let gone: HashSet<_> = ids.iter().collect();
-        let history = self
-            .changes
-            .iter()
-            .any(|change| matches!(change, ChatChange::Insert { .. }));
-        self.changes.retain(|change| match change {
-            ChatChange::Item { item } => history || !gone.contains(&item.id),
-            ChatChange::Text { id, .. } | ChatChange::ToolText { id, .. } => !gone.contains(id),
-            _ => true,
-        });
-        self.changes
-            .extend(ids.into_iter().map(|id| ChatChange::Remove { id }));
     }
 }

@@ -58,10 +58,7 @@ Column {
         Accessible.description: detail
         leftPadding: 3
         rightPadding: 3
-        background: Rectangle {
-            radius: KodosiTheme.radiusXs
-            color: key.hovered && key.enabled ? root.look.raised : "transparent"
-        }
+        fill: key.hovered && key.enabled ? root.look.raised : "transparent"
         contentItem: RowLayout {
             id: face
 
@@ -188,16 +185,12 @@ Column {
                         root.held()
                         root.outputOpen = !root.outputOpen
                     }
-                    background: Rectangle {
-                        radius: KodosiTheme.radiusXs
-                        color: detBtn.hovered ? root.look.raised : "transparent"
-                    }
-                    contentItem: PlainLabel {
+                    fill: detBtn.hovered ? root.look.raised : "transparent"
+                    contentItem: Caption {
                         id: detLabel
                         anchors.centerIn: parent
                         text: root.outputOpen ? qsTr("Hide") : qsTr("Details")
                         color: root.look.inkFaint
-                        font.pixelSize: KodosiTheme.fontCaption
                     }
                 }
             }
@@ -261,25 +254,19 @@ Column {
                         Accessible.role: validWeb ? Accessible.Link : Accessible.StaticText
                         Accessible.name: modelData.label || url
                         onClicked: root.linkActivated(url)
-                        background: Rectangle {
-                            radius: KodosiTheme.radiusXs
-                            color: srcRow.hovered && srcRow.validWeb ? root.look.raised : "transparent"
-                        }
+                        fill: srcRow.hovered && srcRow.validWeb ? root.look.raised : "transparent"
                         contentItem: RowLayout {
                             spacing: 8
-                            PlainLabel {
+                            Footnote {
                                 Layout.fillWidth: true
                                 text: srcRow.modelData.label || srcRow.url
                                 color: srcRow.validWeb ? root.look.ink : root.look.inkMuted
-                                font.pixelSize: KodosiTheme.fontFootnote
-                                elide: Text.ElideRight
                             }
-                            PlainLabel {
+                            Caption {
                                 visible: srcRow.host.length > 0
                                 text: srcRow.host
                                 color: root.look.inkFaint
                                 font.family: "monospace"
-                                font.pixelSize: KodosiTheme.fontCaption
                             }
                         }
                     }

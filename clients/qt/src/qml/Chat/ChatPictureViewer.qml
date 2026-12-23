@@ -119,7 +119,6 @@ KPopover {
     modal: true
     focus: true
     closePolicy: Popup.CloseOnEscape
-    objectName: "chat.picture.viewer"
     background: null
 
     onShownChanged: {
@@ -322,13 +321,12 @@ KPopover {
             fill: root.look.lifted
             elevation: 2
 
-            PlainLabel {
+            Footnote {
                 id: place
 
                 anchors.centerIn: parent
                 text: qsTr("%1 of %2", "the place of a picture among the chat's pictures").arg(root.index + 1).arg(root.count)
                 color: root.look.inkMuted
-                font.pixelSize: KodosiTheme.fontFootnote
                 font.features: { "tnum": 1 }
                 Accessible.ignored: true
             }
@@ -359,7 +357,6 @@ KPopover {
                         active: root.copied
                         enabled: root.whole
                         terminalLook: root.look
-                        objectName: "chat.picture.copy"
                         Accessible.name: qsTr("Copy picture")
                         Accessible.description: root.copied ? qsTr("Copied") : ""
                         tip: root.copied ? qsTr("Copied") : qsTr("Copy picture")
@@ -370,7 +367,6 @@ KPopover {
                         size: 32
                         enabled: root.whole
                         terminalLook: root.look
-                        objectName: "chat.picture.save"
                         Accessible.name: qsTr("Save picture…")
                         onClicked: Models.Chats.savePicture(root.chat.sessionId, root.shown)
                     }
@@ -389,7 +385,6 @@ KPopover {
                     glyph: "close"
                     size: 32
                     terminalLook: root.look
-                    objectName: "chat.picture.close"
                     Accessible.name: qsTr("Close")
                     onClicked: root.close()
                 }
@@ -415,7 +410,6 @@ KPopover {
                 size: 36
                 enabled: arrow.back ? root.index > 0 : root.index >= 0 && root.index < root.count - 1
                 terminalLook: root.look
-                objectName: arrow.back ? "chat.picture.previous" : "chat.picture.next"
                 Accessible.name: arrow.back ? qsTr("Previous picture") : qsTr("Next picture")
                 onClicked: root.step(arrow.back ? -1 : 1)
             }
@@ -446,7 +440,7 @@ KPopover {
 
             Behavior on opacity { NumberAnimation { duration: KodosiTheme.motionFade } }
 
-            PlainLabel {
+            Footnote {
                 id: captionWords
 
                 x: 12
@@ -454,11 +448,9 @@ KPopover {
                 width: parent.width - 24
                 text: root.caption
                 color: root.look.inkMuted
-                font.pixelSize: KodosiTheme.fontFootnote
                 horizontalAlignment: Text.AlignHCenter
-                wrapMode: Text.Wrap
+                wraps: true
                 maximumLineCount: 3
-                elide: Text.ElideRight
                 Accessible.ignored: true
             }
         }

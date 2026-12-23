@@ -1,7 +1,6 @@
 #include "app/AppActivation.hpp"
 #include "app/AppLanguage.hpp"
 #include "app/ApplicationLifecycleModel.hpp"
-#include "app/DeepLinkRouter.hpp"
 #include "app/QmlModelTypes.hpp"
 #include "canvas/CanvasImages.hpp"
 #include "canvas/CanvasWeb.hpp"
@@ -13,7 +12,8 @@
 #include "presentation/CanvasDocuments.hpp"
 #include "presentation/chat/ChatImages.hpp"
 #include "presentation/chat/ChatProse.hpp"
-#include "presentation/chat/SessionChat.hpp"
+#include "presentation/chat/SessionChats.hpp"
+#include "presentation/CanvasFiles.hpp"
 #include "presentation/CanvasModel.hpp"
 #include "presentation/ConversationHistoryModel.hpp"
 #include "presentation/DesktopSettings.hpp"
@@ -34,10 +34,10 @@
 #include <kodosi_runtime.h>
 #include <QApplication>
 #include <QDateTime>
-#include <QFontDatabase>
 #include <QProcess>
 #include <QQmlApplicationEngine>
 #include <QRegularExpression>
+#include <QScopeGuard>
 #include <QSettings>
 #include <QSystemTrayIcon>
 #include <QWindow>
@@ -54,31 +54,17 @@
 #include <QQuickWindow>
 #endif
 
+using namespace Qt::StringLiterals;
+using namespace kodosi;
+
 namespace {
 
-class AppClaim final {
-public:
-    AppClaim() = default;
-    AppClaim(const AppClaim&) = delete;
-    AppClaim& operator=(const AppClaim&) = delete;
-    ~AppClaim() { release(); }
-
-    void release()
-    {
-        if (!std::exchange(m_released, true))
-            kodosi_close_app();
-    }
-
-private:
-    bool m_released = false;
-};
-
-QString loadFont(const QString& path)
+/// Does it now and after every change.
+template <typename Sender, typename Signal, typename Apply>
+void follow(const Sender& sender, Signal changed, const QObject& context, Apply apply)
 {
-    const auto families = QFontDatabase::applicationFontFamilies(QFontDatabase::addApplicationFont(path));
-    if (families.isEmpty())
-        qWarning().noquote() << "The app could not load the font" << path;
-    return families.value(0);
+    apply();
+    QObject::connect(&sender, changed, &context, apply);
 }
 
 QString startFailure()
@@ -102,50 +88,46 @@ int main(int argc, char* argv[])
     if (!qEnvironmentVariableIsSet("QT_QPA_PLATFORM"))
         qputenv("QT_QPA_PLATFORM", "windows:altgr");
 #endif
-    kodosi::CanvasWeb::registerScheme();
+    CanvasWeb::registerScheme();
     QApplication app(argc, argv);
     for (const auto* style : { "Regular", "Bold", "Italic", "BoldItalic" })
-        loadFont(QStringLiteral(":/kodosi/fonts/KodosiNFMono-%1.ttf").arg(QLatin1StringView(style)));
+        AppearanceModel::loadFont(u":/kodosi/fonts/KodosiNFMono-%1.ttf"_s.arg(QLatin1StringView(style)));
 #ifdef Q_OS_WIN
     QFont::insertSubstitutions(
-        QStringLiteral("monospace"),
-        {QStringLiteral("Cascadia Mono"), QStringLiteral("Consolas")});
+        u"monospace"_s,
+        {u"Cascadia Mono"_s, u"Consolas"_s});
 #endif
     app.setQuitOnLastWindowClosed(false);
-    QCoreApplication::setOrganizationName(QStringLiteral("Kodosi"));
-    QCoreApplication::setOrganizationDomain(QStringLiteral("kodosi.com"));
-    QCoreApplication::setApplicationName(QStringLiteral("Kodosi"));
+    QCoreApplication::setOrganizationName(u"Kodosi"_s);
+    QCoreApplication::setOrganizationDomain(u"kodosi.com"_s);
+    QCoreApplication::setApplicationName(u"Kodosi"_s);
     QCoreApplication::setApplicationVersion(QStringLiteral(KODOSI_VERSION));
-    kodosi::AppLanguage::install(
-        app, kodosi::AppLanguage::resolved(QSettings().value(QStringLiteral("app/language")).toString()));
-    kodosi_set_language(kodosi::AppLanguage::current().toUtf8().constData());
+    AppLanguage::install(app, QSettings().value(u"app/language"_s).toString());
     const auto executable = QCoreApplication::applicationFilePath();
 #ifdef Q_OS_LINUX
-    QGuiApplication::setDesktopFileName(QStringLiteral("com.kodosi.Kodosi"));
+    QGuiApplication::setDesktopFileName(u"com.kodosi.Kodosi"_s);
 #endif
     std::optional<QSize> windowSize;
-    kodosi::AppActivation launch { .route = {}, .token = kodosi::takeActivationToken(), .appVersion = {} };
+    AppActivation launch { .sessionId = {}, .token = takeActivationToken(), .appVersion = {} };
     const auto arguments = app.arguments();
     for (int i = 1; i < arguments.size(); ++i) {
-        if (arguments[i] == QStringLiteral("--window-size")) {
+        if (arguments[i] == "--window-size"_L1) {
             if (i + 1 >= arguments.size())
                 return EXIT_FAILURE;
             const auto match
-                = QRegularExpression(QStringLiteral("^([0-9]+)x([0-9]+)$")).match(arguments[++i]);
+                = QRegularExpression(u"^([0-9]+)x([0-9]+)$"_s).match(arguments[++i]);
             if (!match.hasMatch() || match.captured(1).toInt() < 820 || match.captured(2).toInt() < 560)
                 return EXIT_FAILURE;
             windowSize = QSize(match.captured(1).toInt(), match.captured(2).toInt());
-        } else if (!arguments[i].startsWith(QLatin1Char('-'))) {
-            if (launch.route)
-                return EXIT_FAILURE;
-            launch.route = kodosi::DeepLinkRouter::parse(arguments[i]);
+        } else if (!arguments[i].startsWith(u'-')) {
+            launch.sessionId = notifiedSession(arguments[i]).value_or(QString {});
         }
     }
 
-    kodosi::AppActivations activations;
-    AppClaim claim;
+    AppActivations activations;
+    auto claim = qScopeGuard([] { kodosi_close_app(); });
     const char* preferences = nullptr;
-    auto role = kodosi_prepare(&kodosi::AppActivations::receive, &activations, &preferences);
+    auto role = kodosi_prepare(&AppActivations::receive, &activations, &preferences);
     if (role == KODOSI_APP_SECONDARY) {
         const auto json = launch.toJson();
         role = kodosi_forward_activation(
@@ -157,7 +139,7 @@ int main(int argc, char* argv[])
         qCritical().noquote() << startFailure();
         return EXIT_FAILURE;
     }
-    const kodosi::QtLogForwarder logs;
+    const QtLogForwarder logs;
     const auto preferencesPath = preferences ? QString::fromUtf8(preferences) : QString();
     const auto settings = [&preferencesPath] {
         if (preferencesPath.isEmpty())
@@ -168,202 +150,127 @@ int main(int argc, char* argv[])
     };
     const auto quietly = [&settings] {
         const auto store = settings();
-        const auto restarted = store->value(QStringLiteral("app/reopensQuietly")).toLongLong();
-        store->remove(QStringLiteral("app/reopensQuietly"));
+        const auto restarted = store->value(u"app/reopensQuietly"_s).toLongLong();
+        store->remove(u"app/reopensQuietly"_s);
         return restarted > 0 && qAbs(QDateTime::currentSecsSinceEpoch() - restarted) < 120;
     }();
-    kodosi::AppLanguage::install(
-        app, kodosi::AppLanguage::resolved(settings()->value(QStringLiteral("app/language")).toString()));
-    kodosi_set_language(kodosi::AppLanguage::current().toUtf8().constData());
-    kodosi::TerminalSessionRegistry terminalSessions;
-    kodosi::RuntimeBridge runtime(terminalSessions);
-    kodosi::ApplicationLifecycleModel lifecycle(runtime);
-    kodosi::SessionCatalogModel sessions;
-    kodosi::DesktopStateModel desktop(settings());
-    desktop.attachSessionCatalog(&sessions);
-    kodosi::DesktopSettings desktopSettings(settings(), QSystemTrayIcon::isSystemTrayAvailable());
-    kodosi::Workspace workspace(runtime, sessions, desktop, desktopSettings);
-    kodosi::CanvasModel canvas(runtime, sessions);
-    kodosi::BrowserSettingsModel browserSettings(runtime);
-    kodosi::ScreenSharingModel screenSharing(runtime);
-    workspace.attachCanvas(canvas);
-    desktop.attachCanvas(&canvas);
-    kodosi::CanvasDocuments documents(runtime, runtime, sessions);
-    kodosi::Notes notes(runtime);
-    kodosi::SessionChats chats(documents, sessions);
-    kodosi::ChatProse prose;
-    kodosi::CanvasWeb canvasWeb(canvas);
-    kodosi::ConversationHistoryModel history(runtime);
-    kodosi::ProviderFilesModel providerFiles(runtime);
-    kodosi::AgentLauncherModel launcher(runtime);
-    kodosi::AppearanceModel appearance(settings());
-    QString kodosiFamily;
-    const QStringList weights { QStringLiteral("Regular"), QStringLiteral("Medium"), QStringLiteral("SemiBold"),
-        QStringLiteral("Bold"), QStringLiteral("Heavy") };
-    for (const auto& weight : weights) {
-        const auto family = loadFont(QStringLiteral(":/kodosi/fonts/KodosiNF-%1.otf").arg(weight));
-        if (kodosiFamily.isEmpty())
-            kodosiFamily = family;
-        if (weight == weights.last())
-            appearance.setInitialsFamily(family);
-    }
-    const auto systemFont = QGuiApplication::font();
-    appearance.setFontFamilies(systemFont.family(), kodosiFamily);
-    const auto applyAppFont = [&appearance, systemFont] {
-        auto font = systemFont;
-        font.setFamily(appearance.fontFamily());
-        QGuiApplication::setFont(font);
-    };
-    applyAppFont();
-    QObject::connect(&appearance, &kodosi::AppearanceModel::appFontChanged, &appearance, applyAppFont);
-    workspace.setTerminalLook(appearance.terminalLook());
-    QObject::connect(&appearance, &kodosi::AppearanceModel::terminalLookChanged, &workspace,
-        [&] { workspace.setTerminalLook(appearance.terminalLook()); });
-    kodosi::ShortcutsModel shortcuts(settings());
-    kodosi::TerminalView::setAppKeys(shortcuts.taken());
-    QObject::connect(&shortcuts, &kodosi::ShortcutsModel::keysChanged, &shortcuts,
-        [&] { kodosi::TerminalView::setAppKeys(shortcuts.taken()); });
-    kodosi::DesktopFileIntegration files;
-    kodosi::SessionTilingLayoutModel tiling;
-    const auto followStage = [&] {
-        tiling.setStage(desktop.stagedSessionIds(), desktop.selectedSessionId(), desktop.stageLayoutMode());
-    };
-    QObject::connect(&desktop, &kodosi::DesktopStateModel::stageChanged, &tiling, followStage);
-    followStage();
+    DesktopSettings desktopSettings(settings(), QSystemTrayIcon::isSystemTrayAvailable());
+    AppLanguage::install(app, desktopSettings.language());
+    TerminalSessionRegistry terminalSessions;
+    RuntimeBridge runtime(terminalSessions);
+    ApplicationLifecycleModel lifecycle(runtime);
+    SessionCatalogModel sessions(runtime);
+    CanvasModel canvas(runtime, sessions);
+    CanvasFiles canvasFiles(runtime, sessions);
+    DesktopStateModel desktop(settings(), sessions, canvas);
+    Workspace workspace(runtime, sessions, canvas, desktop, desktopSettings);
+    BrowserSettingsModel browserSettings(runtime);
+    ScreenSharingModel screenSharing(runtime);
+    CanvasDocuments documents(runtime, runtime, sessions);
+    Notes notes(runtime);
+    SessionChats chats(runtime, documents, sessions);
+    ChatProse prose;
+    CanvasWeb canvasWeb(canvasFiles);
+    ConversationHistoryModel history(runtime);
+    ProviderFilesModel providerFiles(runtime);
+    AgentLauncherModel launcher(runtime);
+    AppearanceModel appearance(desktopSettings);
+    follow(appearance, &AppearanceModel::changed, workspace, [&] { workspace.setTerminalLook(appearance.terminalLook()); });
+    ShortcutsModel shortcuts(settings());
+    follow(shortcuts, &ShortcutsModel::keysChanged, app, [&] { TerminalView::setAppKeys(shortcuts.taken()); });
+    DesktopFileIntegration files;
+    SessionTilingLayoutModel tiling;
+    follow(desktop, &DesktopStateModel::stageChanged, tiling,
+        [&] { tiling.setStage(desktop.stagedSessionIds(), desktop.selectedSessionId(), desktop.stageLayoutMode()); });
     workspace.sessionActions().setStartSize([&] {
         const auto* window = QGuiApplication::focusWindow();
-        return kodosi::TerminalView::startSize(tiling.nextTerminalSize(), desktopSettings.fontFamily(),
-            desktopSettings.fontSize(), desktopSettings.lineHeight(),
-            window != nullptr ? window->devicePixelRatio() : qApp->devicePixelRatio());
+        return TerminalView::startSize(
+            tiling.nextTerminalSize(), desktopSettings.terminal(), window ? window->devicePixelRatio() : qApp->devicePixelRatio());
     });
-    kodosi::SystemNotificationDriver notifications;
-    kodosi::SessionNotifications sessionNotifications(sessions, notifications);
-    sessionNotifications.setNotifies(desktopSettings.notifies());
-    QObject::connect(&desktopSettings, &kodosi::DesktopSettings::settingsChanged, &sessionNotifications,
-        [&] { sessionNotifications.setNotifies(desktopSettings.notifies()); });
-    lifecycle.setUpdatesAutomatically(desktopSettings.updatesAutomatically());
-    QObject::connect(&desktopSettings, &kodosi::DesktopSettings::settingsChanged, &lifecycle,
-        [&] { lifecycle.setUpdatesAutomatically(desktopSettings.updatesAutomatically()); });
-    kodosi::SystemPresenceSource presenceSource;
-    kodosi::PresenceReporter presence(runtime, presenceSource);
+    SystemNotificationDriver notifications;
+    SessionNotifications sessionNotifications(runtime, sessions, notifications);
+    follow(desktopSettings, &DesktopSettings::changed, sessionNotifications, [&] {
+        sessionNotifications.setNotifies(desktopSettings.notifies());
+        lifecycle.setUpdatesAutomatically(desktopSettings.updatesAutomatically());
+    });
+    SystemPresenceSource presenceSource;
+    PresenceReporter presence(runtime, presenceSource);
     lifecycle.setQuietRestartCheck([&presence] { return presence.quietForRestart(); });
     presence.setActive(QGuiApplication::applicationState() == Qt::ApplicationActive);
     QObject::connect(&app, &QGuiApplication::applicationStateChanged, &presence,
         [&](Qt::ApplicationState state) { presence.setActive(state == Qt::ApplicationActive); });
-    kodosi::TerminalSurfaceController surfaces(terminalSessions, runtime, sessions);
-    kodosi::DesktopTray tray(desktopSettings);
-    kodosi::installTerminalAccessibility();
+    TerminalSurfaceController surfaces(terminalSessions, runtime, sessions);
+    DesktopTray tray(desktopSettings);
+    installTerminalAccessibility();
 
-    QObject::connect(&runtime, &kodosi::RuntimeBridge::eventReceived, &app, [&](const QJsonObject& event, quint64 accountEpoch) {
-        const auto type = event.value(QStringLiteral("type")).toString();
-        if (type.startsWith(QStringLiteral("notes."))) {
-            notes.apply(event);
-            return;
-        }
-        presence.apply(event);
-        workspace.apply(event, accountEpoch);
-        sessionNotifications.apply(event);
-        if (type == QStringLiteral("system.restart"))
-            lifecycle.applyRestart(event.value(QStringLiteral("quiet")).toBool(), event.value(QStringLiteral("stops")).toInt());
-        if (type == QStringLiteral("canvas.result") || type == QStringLiteral("canvas.error"))
-            canvas.apply(event);
-        if (type.startsWith(QStringLiteral("document.")))
-            documents.apply(event);
-        if (type == QStringLiteral("chat.result") || type == QStringLiteral("chat.error"))
-            chats.apply(event);
-        if (type.startsWith(QStringLiteral("browser.")))
-            browserSettings.apply(event);
-        if (type.startsWith(QStringLiteral("screen.")))
-            screenSharing.apply(event);
-        if (type == QStringLiteral("provider.result") || type == QStringLiteral("provider.error")) {
-            history.apply(event);
-            providerFiles.apply(event);
-            launcher.apply(event);
-        }
-        if (type == QStringLiteral("folders.result") || type == QStringLiteral("folders.error"))
-            launcher.apply(event);
-    });
-    QObject::connect(&runtime, &kodosi::RuntimeBridge::fellBehind, &app, [&](const QString& message) {
-        workspace.abandonPending(message);
-        canvas.abandonPending(message);
-        browserSettings.abandonPending(message);
-        screenSharing.abandonPending(message);
-        chats.abandonPending(message);
-        history.abandonPending(message);
-        providerFiles.abandonPending(message);
-        launcher.abandonPending(message);
-    });
-    QObject::connect(&runtime, &kodosi::RuntimeBridge::runningChanged, &app, [&](bool running) {
+    QObject::connect(&runtime, &RuntimeBridge::runningChanged, &app, [&](bool running) {
         if (!running) {
             presence.disconnected();
-            workspace.reset();
-            browserSettings.reset();
-            screenSharing.reset();
             notes.reset();
         }
     });
-    QObject::connect(&workspace, &kodosi::Workspace::accountDataCleared, &app, [&] {
+    // The workspace has let the account go by now, so nothing shows what these hold of it.
+    QObject::connect(&runtime, &CommandSink::accountChanged, &app, [&] {
         canvas.reset();
+        canvasFiles.reset();
         chats.reset();
         documents.closeAll();
         history.reset();
         providerFiles.reset();
         launcher.reset();
     });
-    QObject::connect(&workspace, &kodosi::Workspace::hostReady, &app, [&](bool sameAccount) {
-        if (sameAccount) {
-            documents.renewPipes();
-            chats.reopenWatched();
-            notes.renew();
-        }
+    QObject::connect(&workspace, &Workspace::hostReady, &app, [&](int awaySeconds) {
+        presence.connected(awaySeconds);
+        documents.renewPipes();
+        chats.reopenWatched();
+        emit notes.lost();
         launcher.refresh(true);
         launcher.resumeWatching();
     });
-    QObject::connect(&files, &kodosi::DesktopFileIntegration::filesPicked, &workspace, &kodosi::Workspace::addFiles);
-    QObject::connect(&files, &kodosi::DesktopFileIntegration::dosiFilesPicked, &workspace.dosi(), &kodosi::DosiModel::addPicked);
-    QObject::connect(&files, &kodosi::DesktopFileIntegration::noteFilesPicked, &notes, &kodosi::Notes::read);
-    QObject::connect(&canvas, &kodosi::CanvasModel::copyReady, &files, &kodosi::DesktopFileIntegration::saveCopy);
-    QObject::connect(&chats, &kodosi::SessionChats::copyReady, &files, &kodosi::DesktopFileIntegration::saveCopy);
-    QObject::connect(&canvas, &kodosi::CanvasModel::problem, &workspace, &kodosi::Workspace::setError);
+    QObject::connect(&files, &DesktopFileIntegration::failed, &runtime, qOverload<const QString&>(&CommandSink::report));
+    QObject::connect(&files, &DesktopFileIntegration::filesPicked, &workspace, &Workspace::addFiles);
+    QObject::connect(&files, &DesktopFileIntegration::dosiFilesPicked, &workspace.dosi(), &DosiModel::addPicked);
+    QObject::connect(&files, &DesktopFileIntegration::noteFilesPicked, &notes, &Notes::read);
+    QObject::connect(&canvasFiles, &CanvasFiles::copyReady, &files, &DesktopFileIntegration::saveCopy);
+    QObject::connect(&chats, &SessionChats::copyReady, &files, &DesktopFileIntegration::saveCopy);
     // Qt collects garbage in slices. An item that it creates between two slices can lose its properties, and stays empty.
     // Only a new engine reads this, and the programs that the app starts must not get it.
     const bool collectsWhole = !qEnvironmentVariableIsSet("QV4_GC_TIMELIMIT") && qputenv("QV4_GC_TIMELIMIT", "0");
     QQmlApplicationEngine engine;
     if (collectsWhole)
         qunsetenv("QV4_GC_TIMELIMIT");
-    [&engine](auto&... models) { (kodosi::qml::provide(engine, models), ...); }(workspace, workspace.account(),
+    [&engine](auto&... models) { (qml::provide(engine, models), ...); }(workspace, workspace.account(),
         workspace.people(), workspace.devices(), workspace.projects(), workspace.dosi(), workspace.sessionActions(),
         workspace.sharing(), history, providerFiles, launcher, appearance, desktopSettings, desktop, sessions, tiling, files,
-        lifecycle, surfaces, tray, canvas, documents, notes, canvasWeb, shortcuts, chats, prose, browserSettings, screenSharing);
-    auto* chatImages = new kodosi::ChatImages(chats);
-    engine.addImageProvider(QStringLiteral("canvas"), new kodosi::CanvasImages(canvas));
-    engine.addImageProvider(QStringLiteral("chat"), chatImages);
-    QObject::connect(&workspace, &kodosi::Workspace::accountDataCleared, &engine, [chatImages] { chatImages->clear(); });
+        lifecycle, surfaces, tray, canvas, canvasFiles, documents, notes, canvasWeb, shortcuts, chats, prose, browserSettings,
+        screenSharing);
+    auto* chatImages = new ChatImages(chats);
+    engine.addImageProvider(u"canvas"_s, new CanvasImages(canvasFiles));
+    engine.addImageProvider(u"chat"_s, chatImages);
+    QObject::connect(&runtime, &CommandSink::accountChanged, &engine, [chatImages] { chatImages->clear(); });
     QObject::connect(
         &engine, &QQmlApplicationEngine::objectCreationFailed, &app,
         [] { QCoreApplication::exit(EXIT_FAILURE); }, Qt::QueuedConnection);
-    lifecycle.beginInitialStart();
-    engine.loadFromModule(QStringLiteral("Kodosi"), QStringLiteral("Main"));
+    lifecycle.start();
+    engine.loadFromModule(u"Kodosi"_s, u"Main"_s);
     if (engine.rootObjects().isEmpty())
         return EXIT_FAILURE;
     auto* window = qobject_cast<QWindow*>(engine.rootObjects().first());
-    auto* notesWindow = window ? window->findChild<QWindow*>(QStringLiteral("window.notes")) : nullptr;
+    auto* notesWindow = window ? window->findChild<QWindow*>(u"window.notes"_s) : nullptr;
     if (!notesWindow)
         return EXIT_FAILURE;
 #ifdef Q_OS_WIN
     const auto frame = [](QWindow* framed) {
-        auto* frame = new kodosi::WindowFrame(*framed);
+        auto* frame = new WindowFrame(*framed);
         if (auto* quick = qobject_cast<QQuickWindow*>(framed)) {
             frame->setColor(quick->color());
-            QObject::connect(quick, &QQuickWindow::colorChanged, frame, &kodosi::WindowFrame::setColor);
+            QObject::connect(quick, &QQuickWindow::colorChanged, frame, &WindowFrame::setColor);
         }
         return frame;
     };
     frame(window);
     auto* notesFrame = frame(notesWindow);
-    notesFrame->setOnTop(desktop.notesOnTop());
-    QObject::connect(&desktop, &kodosi::DesktopStateModel::notesOnTopChanged, notesFrame,
-        [notesFrame, &desktop] { notesFrame->setOnTop(desktop.notesOnTop()); });
+    follow(desktop, &DesktopStateModel::notesOnTopChanged, *notesFrame, [&, notesFrame] { notesFrame->setOnTop(desktop.notesOnTop()); });
 #endif
     files.setTransientParent(window);
     desktop.attachWindow(window, windowSize);
@@ -371,37 +278,24 @@ int main(int argc, char* argv[])
     files.setNotesWindow(notesWindow);
     if (quietly)
         window->showMinimized();
-    const auto open = [&](const kodosi::AppActivation& activation) {
-        const auto destination = activation.route ? activation.route->destination : std::nullopt;
-        if (destination && destination->notification) {
-            workspace.sessionActions().openNotified(destination->sessionId, activation.token);
-            return;
-        }
+    const auto open = [&](const AppActivation& activation) {
+        if (!activation.sessionId.isEmpty())
+            return workspace.sessionActions().openNotified(activation.sessionId, activation.token);
         desktop.bringToFront(activation.token);
         if (!activation.appVersion.isEmpty())
             lifecycle.offerRestart(activation.appVersion, QStringLiteral(KODOSI_VERSION));
-        if (!activation.route)
-            return;
-        if (destination)
-            workspace.route(*destination);
-        else
-            workspace.setError(kodosi::DeepLinkRouter::userMessage(activation.route->error));
     };
-    QObject::connect(&sessionNotifications, &kodosi::SessionNotifications::sessionRequested, &app,
-        [&](const QString& id, const QString& token) { workspace.sessionActions().openNotified(id, token); });
-    QObject::connect(&workspace, &kodosi::Workspace::showRequested, &app, [&](const QString& id) {
-        if (workspace.sessionActions().activate(id))
-            desktop.answerShowRequest();
-    });
-    QObject::connect(&tray, &kodosi::DesktopTray::openRequested, &app, [&] { desktop.bringToFront(); });
+    QObject::connect(&sessionNotifications, &SessionNotifications::sessionRequested, &workspace.sessionActions(),
+        &SessionActionsModel::openNotified);
+    QObject::connect(&tray, &DesktopTray::openRequested, &app, [&] { desktop.bringToFront(); });
 #ifdef Q_OS_LINUX
-    kodosi::PackageUpdate update(executable);
-    lifecycle.setUpdateCheck([executable] { return kodosi::PackageUpdate::ready(executable); });
-    QObject::connect(&update, &kodosi::PackageUpdate::availabilityChanged, &lifecycle,
-        &kodosi::ApplicationLifecycleModel::setUpdateInstalled);
+    PackageUpdate update(executable);
+    lifecycle.setUpdateCheck([executable] { return PackageUpdate::ready(executable); });
+    QObject::connect(&update, &PackageUpdate::availabilityChanged, &lifecycle,
+        &ApplicationLifecycleModel::setUpdateInstalled);
 #elif defined(Q_OS_WIN)
-    kodosi::PackageUpdate update;
-    QObject::connect(&update, &kodosi::PackageUpdate::staged, &lifecycle,
+    PackageUpdate update;
+    QObject::connect(&update, &PackageUpdate::staged, &lifecycle,
         [&lifecycle] { lifecycle.setUpdateInstalled(true); });
 #endif
     if (!quietly)
@@ -410,11 +304,12 @@ int main(int argc, char* argv[])
     QObject::connect(&app, &QCoreApplication::aboutToQuit, &lifecycle, [&] { lifecycle.stop(); });
     const auto code = app.exec();
     if (lifecycle.restartRequested()) {
-        claim.release();
+        claim.dismiss();
+        kodosi_close_app();
         if (lifecycle.restartsQuietly())
-            settings()->setValue(QStringLiteral("app/reopensQuietly"), QDateTime::currentSecsSinceEpoch());
+            settings()->setValue(u"app/reopensQuietly"_s, QDateTime::currentSecsSinceEpoch());
 #ifdef Q_OS_WIN
-        if (kodosi::PackageUpdate::openAgainAfterExit())
+        if (PackageUpdate::openAgainAfterExit())
             return code;
 #endif
         QProcess::startDetached(executable, {});

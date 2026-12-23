@@ -44,15 +44,11 @@ pub(super) fn display_asleep() -> bool {
     CGDisplayIsAsleep(CGMainDisplayID())
 }
 
-#[derive(Default)]
-pub(super) struct Power {
-    awake: Option<AssertionId>,
-    woken: Option<AssertionId>,
-}
+/// Something that macOS knows of until this is dropped.
+pub(super) struct Assertion(AssertionId);
 
-impl Power {
-    pub(super) fn wake(&mut self) {
-        release(self.woken.take());
+impl Assertion {
+    pub(super) fn someone_is_active() -> Option<Self> {
         let mut id = 0;
         // SAFETY: the name is a valid string and `id` is valid to write.
         let declared = unsafe {
@@ -62,17 +58,10 @@ impl Power {
                 &raw mut id,
             )
         };
-        self.woken = (declared == SUCCESS).then_some(id);
+        (declared == SUCCESS).then_some(Self(id))
     }
 
-    pub(super) fn keep_awake(&mut self, awake: bool) {
-        if !awake {
-            release(self.awake.take());
-            return;
-        }
-        if self.awake.is_some() {
-            return;
-        }
+    pub(super) fn display_stays_on() -> Option<Self> {
         let mut id = 0;
         // SAFETY: the type and the name are valid strings and `id` is valid to write.
         let created = unsafe {
@@ -83,20 +72,13 @@ impl Power {
                 &raw mut id,
             )
         };
-        self.awake = (created == SUCCESS).then_some(id);
+        (created == SUCCESS).then_some(Self(id))
     }
 }
 
-impl Drop for Power {
+impl Drop for Assertion {
     fn drop(&mut self) {
-        release(self.awake.take());
-        release(self.woken.take());
-    }
-}
-
-fn release(id: Option<AssertionId>) {
-    if let Some(id) = id {
         // SAFETY: the helper made the assertion and releases it once.
-        unsafe { IOPMAssertionRelease(id) };
+        unsafe { IOPMAssertionRelease(self.0) };
     }
 }

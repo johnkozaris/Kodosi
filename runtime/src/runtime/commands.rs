@@ -2,32 +2,21 @@
 
 use std::{borrow::Cow, collections::HashSet, path::PathBuf, time::Duration};
 
-use serde_json::json;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
-use super::{Origin, Runtime, completion::Completion, sharing};
-#[cfg(feature = "host")]
-use crate::protocol::SessionStatus;
+use super::{Origin, Runtime, sharing, target::type_line};
 use crate::{
-    Command, CommandEnvelope, Error, Result,
+    Command, CommandEnvelope, Error, EventBody, Result,
     network::TerminalControl,
-    protocol::{AppLifecycle, PowerBusy, SessionEntry, parse_id, same_participants},
-    terminal::Answer,
+    protocol::{AppLifecycle, PowerBusy, Reply, SessionEntry, parse_id, same_participants},
+    terminal::{Answer, SentFile},
 };
-
-#[cfg(feature = "host")]
-mod host;
-#[cfg(not(feature = "host"))]
-mod viewer;
-
-#[cfg(not(feature = "host"))]
-pub(super) use viewer::no_dosi;
 
 const CONVERSATION_WAIT: Duration = Duration::from_secs(10);
 pub(super) const GO_ON: &str = "[Kodosi] Kodosi restarted and resumed this session (any background processes from before the restart have stopped). Continue your work.";
 
-fn run_on_host() -> crate::text::Text {
+pub(super) fn run_on_host() -> crate::text::Text {
     text!("Start a program on the computer that hosts this session.")
 }
 
@@ -66,12 +55,7 @@ impl Runtime {
             | Command::MeetingHeard { .. }
             | Command::MeetingStop { .. }
             | Command::MeetingControl { .. }
-            | Command::MeetingReply { .. } => {
-                #[cfg(feature = "host")]
-                return self.meeting_command(command, consumer, lifetime);
-                #[cfg(not(feature = "host"))]
-                return Err(Error::Invalid("Meetings require the Mac app.".to_owned()));
-            }
+            | Command::MeetingReply { .. } => self.meeting_command(command, consumer, lifetime),
             Command::DisconnectRemote { session_id, .. } => {
                 self.release_view(parse_id(session_id)?, consumer);
                 self.result(command);
@@ -96,15 +80,14 @@ impl Runtime {
                 Ok(())
             }
             Command::Presence { state, .. } => {
-                #[cfg(feature = "host")]
-                self.dosi.check_fresh();
+                self.freshen_dosi();
                 self.attention.present(consumer, *state, lifetime);
                 self.attend();
                 self.result(command);
                 Ok(())
             }
             Command::Resync { .. } => {
-                for mut event in self.snapshot_events()? {
+                for mut event in self.snapshot_events() {
                     event.recipient = Some(consumer);
                     self.send_event(event);
                 }
@@ -131,20 +114,9 @@ impl Runtime {
                     self.result(command);
                 }
             }
-            Command::ListSessionDetails { after, .. } => {
-                let details = self.session_details();
-                let version = self.note_details(&details);
-                let mut value = super::events::answer(command, Ok(()));
-                value["detailsVersion"] = json!(version);
-                if *after != Some(version) {
-                    value["details"] = json!(details);
-                }
-                self.emit(value);
-            }
             Command::SuggestBranch { .. } => {
-                let mut value = super::events::answer(command, Ok(()));
-                value["branch"] = json!(crate::names::new_branch(&self.session_names()));
-                self.emit(value);
+                let branch = crate::names::new_branch(&self.session_names());
+                self.reply(command, Reply::Branch { branch });
             }
             Command::RenameSession { .. } => self.rename(command)?,
             Command::Input { text, enter, .. } => self.send_input(command, text, *enter)?,
@@ -161,7 +133,7 @@ impl Runtime {
                 ..
             } => {
                 let canvas = self.canvas_to_ask(session_id, request.changes_control())?;
-                self.canvas_job(command, canvas.canvas(request.clone()));
+                self.canvas_job(command, canvas.ask(request.clone()));
             }
             Command::CanvasAttach {
                 session_id,
@@ -170,9 +142,10 @@ impl Runtime {
                 ..
             } => {
                 let canvas = self.canvas_to_ask(session_id, false)?;
-                let attached = canvas.attach(PathBuf::from(path), *page);
+                let (path, page) = (PathBuf::from(path), *page);
                 self.canvas_job(command, async move {
-                    let key = attached.await?;
+                    let file = SentFile::read(path, false).await?;
+                    let key = canvas.attach(file, page).await?;
                     Ok(crate::canvas::CanvasAnswer::Attached { key })
                 });
             }
@@ -212,18 +185,22 @@ impl Runtime {
                 if !self.listed(&parse_id(session_id)?) {
                     return Err(Error::NotFound);
                 }
-                self.emit(json!({"type":"session.show", "sessionId":session_id}));
+                self.emit(EventBody::SessionShow {
+                    session_id: session_id.clone(),
+                });
                 self.result(command);
             }
             Command::ShowProject { project_id, .. } => {
-                self.emit(json!({"type":"project.show", "projectId":project_id}));
+                self.emit(EventBody::ProjectShow {
+                    project_id: project_id.clone(),
+                });
                 self.result(command);
             }
             Command::RetryConnection { .. } => {
                 self.network.retry_now();
                 self.retry_views_now();
-                self.dosi_retry_now();
-                self.emit(self.dosi.snapshot());
+                self.dosi.retry_now();
+                self.emit(self.dosi_snapshot());
                 self.result(command);
             }
             Command::Lifecycle {
@@ -239,7 +216,7 @@ impl Runtime {
                 }
                 self.network.resume();
                 self.retry_views_now();
-                self.dosi_retry_now();
+                self.dosi.retry_now();
                 self.result(command);
             }
             Command::NetworkChanged { .. } => {
@@ -247,16 +224,11 @@ impl Runtime {
                 self.wakes.network_changed();
                 self.ask_wakes();
                 self.retry_views_now();
-                self.dosi_retry_now();
+                self.dosi.retry_now();
                 self.result(command);
             }
             command if command.is_dosi() => self.dosi_command(command)?,
-            #[cfg(feature = "talk")]
             command if command.is_talk() => self.talk_command(command)?,
-            #[cfg(not(feature = "talk"))]
-            command if command.is_talk() => {
-                return Err(Error::Invalid("this build has no talk".to_owned()));
-            }
             Command::SeeProject {
                 project_id,
                 position,
@@ -288,7 +260,7 @@ impl Runtime {
                 let entry = self
                     .session_entries()
                     .find(|entry| entry.id == *session_id)
-                    .cloned();
+                    .map(Cow::into_owned);
                 self.faces.pick(
                     self.scope.user.as_deref(),
                     session_id,
@@ -358,12 +330,21 @@ impl Runtime {
             earlier.cancel();
         }
         let command = command.clone();
-        self.spawn(async move {
+        let stays = pausing.clone();
+        let grace = async move {
             tokio::select! {
                 () = pausing.cancelled() => {}
                 () = tokio::time::sleep(BACKGROUND_GRACE) => {}
             }
-            Completion::BackgroundDue { command, pausing }
+        };
+        self.spawn(grace, move |runtime, (), _| {
+            if stays.is_cancelled() {
+                runtime.result(&command);
+            } else {
+                runtime.pausing = None;
+                let paused = runtime.network.pause();
+                runtime.spawn(paused, move |runtime, _, _| runtime.result(&command));
+            }
         });
     }
 
@@ -381,15 +362,18 @@ impl Runtime {
     }
 
     fn session_names(&self) -> HashSet<&str> {
-        let names = self.remotes.values().map(|entry| entry.name.as_str());
-        #[cfg(feature = "host")]
-        let names = names
-            .chain(self.local.values().map(|local| local.entry.name.as_str()))
-            .chain(self.creating.values().filter_map(|command| match command {
-                Command::CreateSession { name, .. } => Some(name.as_str()),
-                _ => None,
-            }));
-        names.collect()
+        let there = self
+            .remotes
+            .values()
+            .map(|remote| remote.listed.name.as_str());
+        there
+            .chain(self.local_entries().map(|entry| entry.name.as_str()))
+            .chain(self.starting_names())
+            .collect()
+    }
+
+    pub(super) fn shown_name(&self) -> String {
+        self.person.clone().unwrap_or_else(|| "Someone".to_owned())
     }
 
     fn read(&mut self, command: &Command, history: bool, conversation: bool) -> Result<()> {
@@ -398,32 +382,20 @@ impl Runtime {
         self.job_capacity()?;
         let target = self.target(id)?;
         let read: Answer<String> = if conversation {
-            #[cfg(feature = "host")]
-            let folders = self.local.get(&id).map_or_else(Vec::new, |local| {
-                vec![
-                    local.files.1.clone(),
-                    crate::terminal::pictures_root(&self.config.data_root).join(id.to_string()),
-                ]
-            });
-            #[cfg(not(feature = "host"))]
-            let folders = Vec::new();
-            let chat = self.canvas_target(id)?.document(
+            let folders = self.picture_folders(id);
+            let chat = self.canvas_target(id)?.open(
+                Uuid::now_v7(),
                 Uuid::now_v7(),
                 crate::chat::CHAT_PIPE.to_owned(),
-                self.person.clone().unwrap_or_else(|| "Someone".to_owned()),
-                self.scope.user.clone(),
-                Uuid::now_v7(),
+                self.shown_name(),
             );
             Box::pin(read_conversation(chat, folders))
         } else {
             target.read(history)
         };
-        let command = command.clone();
-        self.spawn(async move {
-            Completion::Read {
-                command,
-                result: read.await,
-            }
+        self.spawn_for(command, read, |runtime, command, text| {
+            runtime.reply(command, Reply::Read { text });
+            Ok(())
         });
         Ok(())
     }
@@ -435,12 +407,6 @@ impl Runtime {
     ) -> Result<()> {
         let id = self.command_session(command)?;
         self.reachable(id)?;
-        #[cfg(feature = "host")]
-        if self.hosts(&id) {
-            self.change_agent_here(id, change)?;
-            self.result(command);
-            return Ok(());
-        }
         self.job_capacity()?;
         let change = Box::new(change.clone());
         let terminal = self.remote(id).ok_or(Error::NotFound)?;
@@ -464,17 +430,6 @@ impl Runtime {
     fn rename(&mut self, command: &Command) -> Result<()> {
         let id = self.command_session(command)?;
         self.require_owner(id)?;
-        #[cfg(feature = "host")]
-        if self.local.get(&id).is_some_and(|local| !local.published)
-            && !self.publications.publishing.contains(&id)
-        {
-            if let Command::RenameSession { name, .. } = command {
-                self.rename_here(id, name);
-            }
-            self.publish_catalog();
-            self.result(command);
-            return Ok(());
-        }
         self.administer(id, command.clone())
     }
 
@@ -483,7 +438,7 @@ impl Runtime {
             && command
                 .session_id()
                 .and_then(|id| Uuid::parse_str(id).ok())
-                .is_some_and(|id| !self.hosts(&id) && !self.listed.contains_key(&id))
+                .is_some_and(|id| !self.hosts(&id) && !self.remotes.contains_key(&id))
     }
 
     fn end_session(&mut self, command: &Command) -> Result<()> {
@@ -503,16 +458,13 @@ impl Runtime {
             let key = id.to_string();
             let chat = self.session_entries().any(|entry| {
                 entry.id == key
-                    && self.faces.shown(self.scope.user.as_deref(), entry)
+                    && self.faces.shown(self.scope.user.as_deref(), &entry)
                         == crate::terminal::TerminalFace::Chat
             });
             if chat {
                 self.faces.close_chat(&key);
             }
-            #[cfg(feature = "host")]
-            if let Some(local) = self.local.get_mut(&id) {
-                local.entry.status = SessionStatus::Closing;
-            }
+            self.closing_here(id);
             self.publish_catalog();
         }
         self.terminal_job(command, response);
@@ -526,7 +478,7 @@ impl Runtime {
             return self.open_for_action(id, command);
         }
         self.job_capacity()?;
-        let typed = self.target(id)?.type_line(GO_ON.to_owned(), true);
+        let typed = type_line(&self.target(id)?, GO_ON.to_owned(), true);
         self.hold_action(id, command);
         self.terminal_job(command, typed);
         Ok(())
@@ -546,12 +498,11 @@ impl Runtime {
                 self.hold_action(id, command);
                 let request = command.request_id().to_owned();
                 self.attention.told(key, tokio::time::Instant::now());
-                self.spawn(async move {
-                    Completion::Seen {
-                        id,
-                        request,
-                        result: seen.await,
+                self.spawn_for_person(seen, move |runtime, result| {
+                    if let Err(error) = result {
+                        tracing::debug!(%error, "a session did not hear that its person read it");
                     }
+                    runtime.action_finished(id, &request);
                 });
             }
             if self.attention.look_at(key) {
@@ -571,12 +522,6 @@ impl Runtime {
         let id = self.command_session(command)?;
         self.reachable(id)?;
         self.job_capacity()?;
-        #[cfg(feature = "host")]
-        if self.hosts(&id) {
-            let shown = self.changes_shown(id)?;
-            self.terminal_job(command, shown);
-            return Ok(());
-        }
         let Some(terminal) = self.remote(id) else {
             return self.open_for_action(id, command);
         };
@@ -586,13 +531,6 @@ impl Runtime {
         Ok(())
     }
 
-    #[cfg_attr(
-        not(feature = "host"),
-        expect(
-            clippy::needless_pass_by_ref_mut,
-            reason = "only a computer that hosts terminals publishes them"
-        )
-    )]
     pub(super) fn membership_checks(&mut self, command: &Command) -> Result<Uuid> {
         let id = self.command_session(command)?;
         match command {
@@ -609,7 +547,6 @@ impl Runtime {
                 if !same_participants(&session.shared_with, expected_user_ids) {
                     return Err(Error::Refused(sharing_changed()));
                 }
-                #[cfg(feature = "host")]
                 self.require_publication(id)?;
             }
             Command::AttachSession {
@@ -623,7 +560,6 @@ impl Runtime {
                 {
                     return Err(Error::Refused(sharing_changed()));
                 }
-                #[cfg(feature = "host")]
                 self.require_publication(id)?;
             }
             _ => {}
@@ -634,9 +570,7 @@ impl Runtime {
     fn change_membership(&mut self, command: &Command) -> Result<()> {
         let id = self.membership_checks(command)?;
         match command {
-            Command::LeaveSession { .. }
-                if self.hosts(&id) || self.remotes.get(&id).is_some_and(|entry| entry.is_owner) =>
-            {
+            Command::LeaveSession { .. } if self.owned_terminal(id).is_some() => {
                 return Err(Error::Refused(text!("You cannot leave your own session.")));
             }
             Command::HideSession { .. } if self.hosts(&id) => {
@@ -650,7 +584,7 @@ impl Runtime {
         self.administer(id, command.clone())
     }
 
-    fn require_owner(&self, id: Uuid) -> Result<&SessionEntry> {
+    fn require_owner(&self, id: Uuid) -> Result<Cow<'_, SessionEntry>> {
         self.owned_terminal(id)
             .ok_or_else(|| Error::Refused(text!("Only the owner can change this session.")))
     }
@@ -700,6 +634,11 @@ pub(crate) fn sharing_changed() -> crate::text::Text {
 }
 
 impl Runtime {
+    /// Whether a command was meant for another account than the one that is signed in now.
+    pub(super) fn is_stale(&self, envelope: &CommandEnvelope) -> bool {
+        envelope.account_epoch != self.scope.epoch || envelope.account_user_id != self.scope.user
+    }
+
     pub(super) fn command(
         &mut self,
         envelope: &CommandEnvelope,
@@ -720,45 +659,13 @@ impl Runtime {
             self.refuse(command, consumer, &rejected(error));
             return;
         }
-        let stale = envelope.account_epoch != self.scope.epoch
-            || envelope.account_user_id != self.scope.user;
-        let outcome = if stale
-            && !matches!(
-                command,
-                Command::Visible { .. }
-                    | Command::Presence { .. }
-                    | Command::Lifecycle { .. }
-                    | Command::NetworkChanged { .. }
-                    | Command::Resync { .. }
-                    | Command::Look { .. }
-                    | Command::NotesSend { .. }
-            ) {
+        let app_only = command
+            .only_from_the_app()
+            .filter(|_| origin != Origin::App);
+        let outcome = if self.is_stale(envelope) && !command.is_about_the_client() {
             Err(Error::Stale)
-        } else if origin != Origin::App
-            && (command.is_speech()
-                || matches!(
-                    command,
-                    Command::TalkStart {
-                        speech: Some(_),
-                        ..
-                    }
-                ))
-        {
-            Err(Error::Invalid(
-                "Only the app can use speech settings.".into(),
-            ))
-        } else if command.is_draft() && (origin != Origin::App || envelope.computer.is_some()) {
-            Err(Error::Invalid(
-                "Only the app can access chat drafts.".into(),
-            ))
-        } else if origin != Origin::App && command.desktop_owner_only() {
-            Err(Error::Invalid(
-                "Use the Kodosi app to control a window.".to_owned(),
-            ))
-        } else if origin != Origin::App && command.from_recorder() {
-            Err(Error::Invalid(
-                "Only the recording app can write a meeting transcript.".to_owned(),
-            ))
+        } else if let Some(reason) = app_only {
+            Err(Error::Invalid(reason.to_owned()))
         } else {
             let requester = sharing::Requester {
                 consumer,

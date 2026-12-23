@@ -97,7 +97,7 @@ def rust_notices(platform: str, output: Path) -> dict[str, Path]:
         str(output),
     ]
     if platform != "macosx":
-        inventory += ["--no-default-features", "--features", "kodosi-ffi-c/talk"]
+        inventory += ["--no-default-features", "--features", "kodosi-ffi-c/phone"]
     path = f"{Path.home() / '.cargo/bin'}{os.pathsep}{os.environ.get('PATH', '')}"
     if subprocess.run(inventory, stdout=subprocess.DEVNULL, env={**os.environ, "PATH": path}).returncode != 0:
         raise SystemExit("[!] notices: the licenses of the Rust crates could not be collected")

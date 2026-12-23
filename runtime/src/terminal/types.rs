@@ -182,9 +182,10 @@ pub enum TerminalLook {
     Light,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "lowercase")]
 pub enum TerminalFace {
+    #[default]
     Terminal,
     Chat,
 }
@@ -295,7 +296,7 @@ impl TerminalMetadata {
             && self
                 .canvas
                 .as_deref()
-                .is_none_or(crate::canvas::Canvas::is_valid)
+                .is_none_or(crate::protocol::check::Checked::is_valid)
     }
 }
 

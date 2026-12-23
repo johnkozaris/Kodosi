@@ -1,178 +1,202 @@
 #include "presentation/Workspace.hpp"
-#include "runtime/RuntimeBridge.hpp"
 #include "presentation/CanvasModel.hpp"
 #include "presentation/DesktopSettings.hpp"
 #include "presentation/DesktopStateModel.hpp"
 #include "presentation/SessionCatalogModel.hpp"
 
 #include <QJsonArray>
-#include <QStringList>
-#include <QUuid>
 
 #include <utility>
 
+using namespace Qt::StringLiterals;
+
 namespace kodosi {
-namespace {
-QVariantList list(const QJsonObject& object, const char* key)
-{
-    return object.value(QLatin1String(key)).toArray().toVariantList();
-}
 
-QString requestId()
-{
-    return QUuid::createUuidV7().toString(QUuid::WithoutBraces);
-}
-}
-
-Workspace::Workspace(CommandDispatcher& commands, SessionCatalogModel& sessions,
-    DesktopStateModel& desktop, DesktopSettings& settings, QObject* parent)
-    : QObject(parent)
-    , m_commands(commands)
+Workspace::Workspace(CommandSink& commands, SessionCatalogModel& sessions, CanvasModel& canvas, DesktopStateModel& desktop,
+    DesktopSettings& settings)
+    : m_commands(commands)
     , m_sessions(sessions)
+    , m_canvas(canvas)
     , m_desktop(desktop)
     , m_settings(settings)
-    , m_account(*this)
-    , m_people(*this)
-    , m_devices(*this)
-    , m_projects(*this, sessions)
-    , m_sessionActions(*this, sessions, desktop, settings)
-    , m_dosi(*this, sessions)
-    , m_sharing(*this)
+    , m_account(commands)
+    , m_people(commands)
+    , m_devices(commands)
+    , m_projects(commands, sessions, desktop, m_account)
+    , m_sessionActions(commands, sessions, desktop, settings, m_account, m_devices, m_projects)
+    , m_dosi(commands, sessions, canvas, desktop, m_projects, m_sessionActions)
+    , m_sharing(commands, desktop)
 {
+    connect(&commands, &CommandSink::accountChanged, this, &Workspace::forgetAccount);
+    connect(&commands, &CommandSink::failed, this, &Workspace::setError);
+    connect(&desktop, &DesktopStateModel::failed, this, &Workspace::setError);
+    // The next thing that the person does takes the last problem away.
+    connect(&m_projects, &ProjectsModel::asked, this, &Workspace::clearError);
+    connect(&m_sessionActions, &SessionActionsModel::asked, this, &Workspace::clearError);
+    // Only a device that may use the account reads its projects.
+    connect(&m_devices, &DevicesModel::changed, this, [this] {
+        if (!m_devices.localDeviceEnrolled() && !m_projects.selectedProjectId().isEmpty())
+            m_projects.open({});
+    });
+
+    commands.hear("system.ready"_L1, this, [this](const QJsonObject& event) { welcome(event); });
+    commands.hear("system.updateRequired"_L1, this,
+        [this](const QJsonObject&) { setError(tr("This version of Kodosi is too old for the server. Update Kodosi.")); });
+    commands.hear("session.notice"_L1, this, [this](const QJsonObject& event) { setError(event["message"_L1].toString()); });
+    commands.hear("auth.restoring"_L1, this, [this](const QJsonObject& event) {
+        m_account.restore(event);
+        restoreSessions();
+    });
+    commands.hear("auth.ready"_L1, this, [this](const QJsonObject& event) { settle(event); });
+    commands.hear("auth.required"_L1, this, [this](const QJsonObject& event) { settle(event); });
+
     connect(&sessions, &SessionCatalogModel::visibleChanged, this, &Workspace::reportVisible);
     connect(&desktop, &DesktopStateModel::watchingChanged, this, &Workspace::reportVisible);
     connect(&desktop, &DesktopStateModel::onScreenChanged, this, &Workspace::reportVisible);
+
     connect(&m_dosi, &DosiModel::canvasChanged, this, &Workspace::viewDosiCanvas);
     for (const auto signal : { &DesktopStateModel::dosiOpenChanged, &DesktopStateModel::sidebarOpenChanged,
              &DesktopStateModel::onScreenChanged })
         connect(&desktop, signal, this, &Workspace::viewDosiCanvas);
+
+    // One act changes several of these. The canvas follows the place where it ends.
+    connect(&sessions, &SessionCatalogModel::authoritativeSnapshotApplied, this, &Workspace::followCanvas, Qt::QueuedConnection);
+    connect(&sessions, &SessionCatalogModel::visibleChanged, this, &Workspace::followCanvas, Qt::QueuedConnection);
+    connect(&desktop, &DesktopStateModel::activeViewChanged, this, &Workspace::followCanvas, Qt::QueuedConnection);
+    connect(&desktop, &DesktopStateModel::stageChanged, this, &Workspace::followCanvas, Qt::QueuedConnection);
+    connect(&m_projects, &ProjectsModel::selectionChanged, this, &Workspace::followCanvas, Qt::QueuedConnection);
+    connect(&m_projects, &ProjectsModel::presentationChanged, this, &Workspace::followCanvas, Qt::QueuedConnection);
+    connect(&m_dosi, &DosiModel::canvasChanged, this, &Workspace::followDosiCanvas, Qt::QueuedConnection);
+    connect(&desktop, &DesktopStateModel::dosiTakesKeysChanged, this, &Workspace::followDosiCanvas, Qt::QueuedConnection);
 }
 
-bool Workspace::validName(const QString& name)
+void Workspace::setError(const QString& error)
 {
-    return !name.trimmed().isEmpty() && name.trimmed().toUtf8().size() <= 128
-        && !name.contains(QChar::Null);
+    if (error.isEmpty() && m_error.isEmpty())
+        return;
+    m_error = error;
+    emit errorChanged();
 }
 
-QString Workspace::sendRequest(QString type, QJsonObject values)
+void Workspace::forgetAccount()
 {
-    const auto id = requestId();
-    values.insert(QStringLiteral("type"), type);
-    values.insert(QStringLiteral("requestId"), id);
-    const auto result = m_commands.send(values);
-    if (!result) {
-        setError(result.error().message);
-        return {};
-    }
-    return id;
+    const auto now = m_commands.account();
+    if (now == CommandSink::Account {})
+        m_told.reset();
+    m_viewedDosiCanvas.clear();
+    m_people.reset();
+    m_devices.reset();
+    m_projects.reset();
+    m_dosi.reset();
+    m_sharing.reset();
+    m_sessionActions.reset();
+    m_account.reset();
+    m_desktop.switchAccount(now.userId);
+    m_sessions.reset();
+    if (!now.userId.isEmpty())
+        clearError();
 }
 
-bool Workspace::sendUntracked(QString type, QJsonObject values)
+void Workspace::welcome(const QJsonObject& event)
 {
-    return !sendRequest(std::move(type), std::move(values)).isEmpty();
+    m_commands.forget(this, "session.restore"_L1);
+    m_told.emplace();
+    m_sharing.reset();
+    reportLook();
+    reportVisible();
+    emit hostReady(event["awaySeconds"_L1].toInt());
 }
 
-void Workspace::askRestore()
+void Workspace::settle(const QJsonObject& event)
 {
-    if (!m_restored && m_restoreRequest.isEmpty())
-        m_restoreRequest = sendRequest(QStringLiteral("session.restore"));
+    m_account.settle(event);
+    m_devices.setEnrolled(m_account.signedIn() && event["enrolled"_L1].toBool(true));
+    const auto reason = event["reason"_L1].toString();
+    if (reason == "expired"_L1)
+        setError(tr("Your sign-in has ended. Sign in again."));
+    else if (reason == "accountDeleted"_L1)
+        setError(tr("Your Kodosi account is deleted."));
+    else if (reason == "accountBanned"_L1)
+        setError(tr("This account is banned because it tried too many user names. Ask the operator of this Kodosi server to remove the ban."));
+    restoreSessions();
+    refresh();
 }
 
-QString Workspace::sendTracked(PendingDomain domain, QString type, QJsonObject values,
-    QString sessionId, QString projectId, bool quiet, QVariantMap context)
+void Workspace::refresh()
 {
-    if (m_pending.size() >= 32) {
-        setError(tr("Wait for the current operations to finish."));
-        return {};
-    }
-    const auto action = values.value(QStringLiteral("action")).toObject().value(QStringLiteral("type")).toString();
-    const auto id = sendRequest(type, std::move(values));
-    if (id.isEmpty())
-        return {};
-    m_pending.insert(id,
-        { domain, std::move(type), std::move(sessionId), std::move(projectId), action, std::move(context), quiet });
-    notifyBusy();
-    clearError();
-    return id;
+    m_sessions.refresh();
+    if (!m_account.signedIn())
+        return;
+    m_commands.perform("friends.refresh"_L1);
+    m_commands.perform("devices.refresh"_L1);
+    m_commands.perform("project.list"_L1);
+    if (const auto selected = m_projects.selectedProjectId(); !selected.isEmpty())
+        m_projects.open(selected);
 }
 
-void Workspace::notifyBusy()
+void Workspace::restoreSessions()
 {
-    emit m_sessionActions.busyChanged();
-    emit m_projects.busyChanged();
+    if (!m_told || m_told->restored || m_commands.asks(this, "session.restore"_L1))
+        return;
+    m_commands.ask("session.restore"_L1, {}, this, [this](const CommandSink::Answer& answer) {
+        if (!answer)
+            m_commands.report(answer.error());
+        else if (m_told)
+            m_told->restored = true;
+    });
 }
 
 void Workspace::reportVisible()
 {
     const auto visible = std::tuple { m_sessions.visible(), m_desktop.watching(), m_desktop.onScreen() };
-    if (!m_hostReady || m_reportedVisible == visible)
+    if (!m_told || m_told->visible == visible)
         return;
     const auto& [sessionIds, watching, onScreen] = visible;
-    if (sendUntracked(QStringLiteral("session.visible"),
-            { { QStringLiteral("sessionIds"), QJsonArray::fromStringList(sessionIds) },
-                { QStringLiteral("watching"), watching }, { QStringLiteral("onScreen"), onScreen } }))
-        m_reportedVisible = visible;
+    if (m_commands.perform("session.visible"_L1,
+            { { u"sessionIds"_s, QJsonArray::fromStringList(sessionIds) }, { u"watching"_s, watching }, { u"onScreen"_s, onScreen } }))
+        m_told->visible = visible;
 }
 
-void Workspace::setTerminalLook(QString look)
+void Workspace::setTerminalLook(const QString& look)
 {
-    m_terminalLook = std::move(look);
+    m_terminalLook = look;
     reportLook();
 }
 
 void Workspace::reportLook()
 {
-    if (!m_hostReady || m_terminalLook.isEmpty() || m_reportedLook == m_terminalLook)
-        return;
-    if (sendUntracked(QStringLiteral("app.look"), { { QStringLiteral("look"), m_terminalLook } }))
-        m_reportedLook = m_terminalLook;
-}
-
-void Workspace::attachCanvas(CanvasModel& canvas)
-{
-    m_canvas = &canvas;
-    connect(&m_sessions, &SessionCatalogModel::authoritativeSnapshotApplied, this, &Workspace::followCanvas,
-        Qt::QueuedConnection);
-    connect(&m_sessions, &SessionCatalogModel::visibleChanged, this, &Workspace::followCanvas, Qt::QueuedConnection);
-    for (const auto signal : { &DesktopStateModel::activeViewChanged, &DesktopStateModel::stageChanged })
-        connect(&m_desktop, signal, this, &Workspace::followCanvas, Qt::QueuedConnection);
-    connect(&m_projects, &ProjectsModel::selectionChanged, this, &Workspace::followCanvas, Qt::QueuedConnection);
-    connect(&m_projects, &ProjectsModel::presentationChanged, this, &Workspace::followCanvas, Qt::QueuedConnection);
-    connect(&m_dosi, &DosiModel::canvasChanged, this, &Workspace::followDosiCanvas, Qt::QueuedConnection);
-    connect(&m_desktop, &DesktopStateModel::dosiTakesKeysChanged, this, &Workspace::followDosiCanvas, Qt::QueuedConnection);
+    if (m_told && !m_terminalLook.isEmpty() && m_told->look != m_terminalLook
+        && m_commands.perform("app.look"_L1, { { u"look"_s, m_terminalLook } }))
+        m_told->look = m_terminalLook;
 }
 
 QString Workspace::frontSessionId() const
 {
     const auto staged = m_desktop.stagedSessionIds();
-    const auto selected = m_desktop.selectedSessionId();
     QString front;
     if (m_desktop.activeView() == DesktopStateModel::Sessions) {
-        if (staged.contains(selected))
-            front = selected;
-        else if (m_desktop.stageLayoutMode() == DesktopStateModel::Grid && staged.size() == 1)
+        front = m_desktop.selectedSessionId();
+        if (!staged.contains(front) && m_desktop.stageLayoutMode() == DesktopStateModel::Grid && staged.size() == 1)
             front = staged.first();
     } else if (m_desktop.activeView() == DesktopStateModel::Projects) {
         const auto view = m_projects.presentation();
-        const auto shown = view.value(QStringLiteral("terminal")).toString();
-        if (view.value(QStringLiteral("section")).toInt() == 0 && staged.contains(shown)
-            && m_projects.sessionIds().contains(shown))
+        const auto shown = view.value(u"terminal"_s).toString();
+        if (view.value(u"section"_s).toInt() == 0 && m_projects.sessionIds().contains(shown))
             front = shown;
     }
-    return m_sessions.visible().contains(front) ? front : QString {};
+    return staged.contains(front) && m_sessions.visible().contains(front) ? front : QString {};
 }
 
 bool Workspace::shownInProject(const QString& sessionId) const
 {
-    return m_desktop.activeView() == DesktopStateModel::Projects
-        && m_projects.presentation().value(QStringLiteral("terminal")).toString() == sessionId;
+    return m_desktop.activeView() == DesktopStateModel::Projects && m_projects.presentation().value(u"terminal"_s) == sessionId;
 }
 
 void Workspace::openCanvas(const QString& sessionId, const QString& section)
 {
     if (shownInProject(sessionId)) {
-        m_canvas->open(sessionId, section);
-        m_projects.setPresentation(QStringLiteral("showsCanvas"), true);
+        m_canvas.open(sessionId, section);
+        m_projects.setPresentation(u"showsCanvas"_s, true);
     } else {
         m_desktop.openCanvas(sessionId, section);
     }
@@ -181,9 +205,9 @@ void Workspace::openCanvas(const QString& sessionId, const QString& section)
 void Workspace::closeCanvas(const QString& sessionId)
 {
     if (shownInProject(sessionId)) {
-        m_canvas->closeCanvas(sessionId);
-        m_projects.setPresentation(QStringLiteral("showsCanvas"), false);
-        m_projects.setPresentation(QStringLiteral("canvasWide"), false);
+        m_canvas.closeCanvas(sessionId);
+        m_projects.setPresentation(u"showsCanvas"_s, false);
+        m_projects.setPresentation(u"canvasWide"_s, false);
     } else {
         m_desktop.closeCanvas();
     }
@@ -192,16 +216,14 @@ void Workspace::closeCanvas(const QString& sessionId)
 bool Workspace::canvasOpen(const QString& sessionId) const
 {
     if (m_desktop.activeView() == DesktopStateModel::Projects)
-        return shownInProject(sessionId) && m_projects.presentation().value(QStringLiteral("showsCanvas")).toBool();
+        return shownInProject(sessionId) && m_projects.presentation().value(u"showsCanvas"_s).toBool();
     return m_desktop.canvasSessionId() == sessionId;
 }
 
 void Workspace::followCanvas()
 {
     const auto id = frontSessionId();
-    if (id.isEmpty() || !m_canvas)
-        return;
-    if (m_canvas->follow(id, canvasOpen(id), m_settings.opensCanvas()))
+    if (!id.isEmpty() && m_canvas.follow(id, canvasOpen(id), m_settings.opensCanvas()))
         openCanvas(id, {});
 }
 
@@ -209,8 +231,7 @@ void Workspace::viewDosiCanvas()
 {
     const auto canvas = m_dosi.canvas();
     const bool shown = m_desktop.dosiOpen() && m_desktop.sidebarOpen() && m_desktop.onScreen();
-    const auto id = shown && canvas.value(QStringLiteral("kind")).toString() == QStringLiteral("remote")
-        ? canvas.value(QStringLiteral("id")).toString() : QString {};
+    const auto id = shown && canvas.value(u"kind"_s) == u"remote"_s ? canvas.value(u"id"_s).toString() : QString {};
     if (id == m_viewedDosiCanvas)
         return;
     if (const auto old = std::exchange(m_viewedDosiCanvas, id); !old.isEmpty()) {
@@ -219,481 +240,29 @@ void Workspace::viewDosiCanvas()
     }
     if (!id.isEmpty()) {
         m_sessions.setVisible(id, true);
-        m_sessionActions.openRemote(id, true);
+        m_sessionActions.openRemote(id);
     }
 }
 
 void Workspace::followDosiCanvas()
 {
-    const auto id = m_dosi.canvas().value(QStringLiteral("id")).toString();
-    if (id.isEmpty() || !m_canvas || !m_desktop.dosiOpen() || !m_desktop.sidebarOpen() || !m_desktop.onScreen())
+    const auto id = m_dosi.canvas().value(u"id"_s).toString();
+    if (id.isEmpty() || !m_desktop.dosiOpen() || !m_desktop.sidebarOpen() || !m_desktop.onScreen())
         return;
-    if (m_canvas->follow(id, m_desktop.dosiCanvasShown(), m_settings.opensCanvas() && m_desktop.dosiTakesKeys()))
+    if (m_canvas.follow(id, m_desktop.dosiCanvasShown(), m_settings.opensCanvas() && m_desktop.dosiTakesKeys()))
         m_desktop.setDosiCanvasShown(true);
 }
 
 void Workspace::addFiles(const QString& sessionId, const QList<QUrl>& files)
 {
-    if (!m_canvas)
-        return;
     bool sending = false;
     for (const auto& file : files)
-        sending = m_canvas->attach(sessionId, file) || sending;
+        sending = m_canvas.attach(sessionId, file) || sending;
     if (!sending)
         return;
-    if (const auto session = m_sessions.session(sessionId); session && session->dosi)
-        m_canvas->show(sessionId, QStringLiteral("files"));
+    if (const auto* session = m_sessions.session(sessionId); session && session->dosi)
+        m_canvas.show(sessionId, u"files"_s);
     else
-        openCanvas(sessionId, QStringLiteral("files"));
-}
-
-void Workspace::clearError()
-{
-    if (m_error.isEmpty())
-        return;
-    m_error.clear();
-    emit errorChanged();
-}
-
-void Workspace::setError(QString error)
-{
-    m_error = std::move(error);
-    emit errorChanged();
-}
-
-void Workspace::clearAccountData(bool clearLinks, const QString& userId)
-{
-    m_pending.clear();
-    m_restoreRequest.clear();
-    m_viewedDosiCanvas.clear();
-    m_account.setOnline(true);
-    m_people.reset();
-    m_devices.reset();
-    m_projects.reset();
-    m_dosi.reset();
-    m_sharing.reset();
-    m_sessionActions.reset(clearLinks);
-    m_desktop.switchAccount(userId);
-    m_desktop.clearLauncherDraft();
-    m_sessions.resetRuntimeAuthority();
-    emit accountDataCleared();
-    notifyBusy();
-}
-
-void Workspace::abandonPending(const QString& message)
-{
-    m_restoreRequest.clear();
-    const auto epoch = m_account.m_epoch.value_or(0);
-    for (const auto& [id, pending] : QHash(m_pending).asKeyValueRange()) {
-        if (pending.operation == QStringLiteral("project.open"))
-            m_pending.remove(id);
-        else
-            apply(lostAnswer(pending.operation, id, message), epoch);
-    }
-    if (m_people.reporting())
-        apply(lostAnswer(QStringLiteral("friends.report"), m_people.m_reportRequest, message), epoch);
-    if (m_devices.checking())
-        apply(lostAnswer(QStringLiteral("devices.link.check"), m_devices.m_check.request, message), epoch);
-    else
-        m_devices.dropApproval();
-    if (m_devices.m_offerState == QStringLiteral("requesting"))
-        apply(lostAnswer(QStringLiteral("devices.link.offer"), {}, message), epoch);
-    if (!m_projects.m_repositoryRequest.isEmpty())
-        apply(lostAnswer(QStringLiteral("repositories.list"), m_projects.m_repositoryRequest, message), epoch);
-    for (const auto& [id, pending] : QHash(m_dosi.m_pending).asKeyValueRange())
-        apply(lostAnswer(pending.operation, id, message), epoch);
-    m_sessions.forgetArrangement();
-    notifyBusy();
-}
-
-void Workspace::reset()
-{
-    m_hostReady = false;
-    m_reportedVisible.reset();
-    m_reportedLook.clear();
-    clearAccountData(m_account.signedIn(), m_account.m_userId);
-    m_account.reset();
-}
-
-void Workspace::route(const DeepLinkDestination& destination)
-{
-    m_sessionActions.route(destination);
-}
-
-void Workspace::receiveResult(const QString& type, const QJsonObject& event)
-{
-    const auto id = event.value(QStringLiteral("requestId")).toString();
-    const auto found = m_pending.constFind(id);
-    if (found == m_pending.cend() || event.value(QStringLiteral("operation")).toString() != found->operation)
-        return;
-    const auto pending = m_pending.take(id);
-    notifyBusy();
-    if (type == QStringLiteral("project.result") && pending.operation == QStringLiteral("project.act"))
-        m_projects.completeAction(pending.projectId, event, pending.context);
-    if (pending.operation == QStringLiteral("session.suggestBranch"))
-        emit m_sessionActions.branchSuggested(event.value(QStringLiteral("branch")).toString());
-    const auto created = event.value(QStringLiteral("sessionId")).toString();
-    if (pending.operation == QStringLiteral("session.create")) {
-        m_sessionActions.m_typeAhead.expect(id, created);
-        if (!created.isEmpty()) {
-            m_desktop.finishLaunch(id);
-            m_sessionActions.completeCreation(created, pending.projectId);
-        }
-    }
-    if (pending.operation == QStringLiteral("session.attachProject") && !pending.projectId.isEmpty())
-        m_sessionActions.showInProject(pending.sessionId, pending.projectId);
-    if (pending.operation == QStringLiteral("project.open"))
-        m_projects.opened(pending.projectId, event);
-    if (pending.operation == QStringLiteral("project.create")) {
-        m_desktop.setActiveView(DesktopStateModel::Projects);
-        m_projects.open(id);
-        emit m_projects.created(id);
-    }
-    if (pending.operation == QStringLiteral("project.invitation.accept") && !pending.projectId.isEmpty()) {
-        m_desktop.setActiveView(DesktopStateModel::Projects);
-        m_projects.open(pending.projectId);
-    }
-    if (pending.operation == QStringLiteral("project.delete") || pending.operation == QStringLiteral("project.leave"))
-        m_projects.retire(pending.projectId);
-}
-
-void Workspace::apply(const QJsonObject& event, std::uint64_t accountEpoch)
-{
-    const auto type = event.value(QStringLiteral("type")).toString();
-    if (type == QStringLiteral("system.updateRequired")) {
-        setError(tr("This version of Kodosi is too old for the server. Update Kodosi."));
-        return;
-    }
-    if (type == QStringLiteral("system.ready")) {
-        m_hostReady = true;
-        m_restoreRequest.clear();
-        m_restored = false;
-        m_sharing.reset();
-        m_reportedLook.clear();
-        reportLook();
-        m_reportedVisible.reset();
-        reportVisible();
-        emit hostReady(accountEpoch == m_account.m_epoch
-            && event.value(QStringLiteral("accountUserId")).toString() == m_account.m_userId);
-        return;
-    }
-    if (type == QStringLiteral("auth.restoring")) {
-        if (accountEpoch != m_account.m_epoch) {
-            clearAccountData(false, {});
-            m_account.m_epoch = accountEpoch;
-            m_account.m_userId.clear();
-        }
-        askRestore();
-        m_account.m_finalizing = false;
-        m_account.m_restoring = event.value(QStringLiteral("reason")).toString();
-        m_account.receivePlace(event);
-        emit m_account.loginChanged();
-        return;
-    }
-    if (type == QStringLiteral("auth.finalizing")) {
-        const bool fromBrowser = !m_account.m_signInPage.isEmpty();
-        m_account.m_finalizing = true;
-        m_account.m_restoring.clear();
-        m_account.m_signInPage.clear();
-        emit m_account.loginChanged();
-        if (fromBrowser)
-            emit m_account.browserAnswered();
-        return;
-    }
-    if (type == QStringLiteral("auth.ready") || type == QStringLiteral("auth.required")) {
-        m_account.m_finalizing = false;
-        m_account.m_restoring.clear();
-        m_account.endDeletion();
-        const auto user = type == QStringLiteral("auth.ready")
-            ? event.value(QStringLiteral("userId")).toString()
-            : QString {};
-        if (accountEpoch != m_account.m_epoch || user != m_account.m_userId) {
-            clearAccountData(m_account.signedIn(), user);
-            m_account.m_epoch = accountEpoch;
-            m_account.m_userId = user;
-            m_account.m_displayName.clear();
-            if (!user.isEmpty())
-                clearError();
-        }
-        if (const auto name = event.value(QStringLiteral("displayName")).toString(); !name.isEmpty())
-            m_account.m_displayName = name;
-        m_account.receivePlace(event);
-        m_account.m_signInPage.clear();
-        m_devices.setEnrollment(!user.isEmpty() && event.value(QStringLiteral("enrolled")).toBool(true),
-            m_devices.selfDeviceId());
-        if (m_devices.m_enrolled)
-            m_devices.m_notice.clear();
-        else if (!m_projects.selectedProjectId().isEmpty())
-            m_projects.open({});
-        emit m_account.accountChanged();
-        emit m_account.loginChanged();
-        emit m_devices.changed();
-        const auto reason = event.value(QStringLiteral("reason")).toString();
-        if (reason == QStringLiteral("expired"))
-            setError(tr("Your sign-in has ended. Sign in again."));
-        else if (reason == QStringLiteral("accountDeleted"))
-            setError(tr("Your Kodosi account is deleted."));
-        else if (reason == QStringLiteral("accountBanned"))
-            setError(tr("This account is banned because it tried too many user names. Ask the operator of this Kodosi server to remove the ban."));
-        askRestore();
-        m_sessionActions.refresh();
-        m_sessionActions.activatePendingLink();
-        return;
-    }
-    if (type == QStringLiteral("auth.deletion_pending")) {
-        m_account.m_deleting = true;
-        m_account.m_deletionUri = event.value(QStringLiteral("confirmationUri")).toString();
-        emit m_account.deletionChanged();
-        return;
-    }
-    if (type == QStringLiteral("auth.browser")) {
-        m_account.m_finalizing = false;
-        m_account.m_restoring.clear();
-        m_account.m_signInPage = event.value(QStringLiteral("url")).toString();
-        emit m_account.loginChanged();
-        emit m_account.signInPageReady(m_account.m_signInPage);
-        return;
-    }
-    if (type == QStringLiteral("connection.state")) {
-        m_account.setOnline(event.value(QStringLiteral("online")).toBool(true));
-        return;
-    }
-    if (type == QStringLiteral("dosi.canvases")) {
-        m_sessions.applyDosiCanvases(event);
-        return;
-    }
-    if (type.startsWith(QStringLiteral("dosi."))) {
-        m_dosi.apply(type, event);
-        return;
-    }
-    if (type == QStringLiteral("sharing.approval") || type == QStringLiteral("sharing.approvalEnded")) {
-        m_sharing.apply(type, event);
-        return;
-    }
-    if (type == QStringLiteral("session.file")) {
-        m_sessions.receiveFile(event);
-        return;
-    }
-    if (type == QStringLiteral("session.notice")) {
-        setError(event.value(QStringLiteral("message")).toString());
-        return;
-    }
-    if (type == QStringLiteral("session.show")) {
-        emit showRequested(event.value(QStringLiteral("sessionId")).toString());
-        return;
-    }
-    if (type == QStringLiteral("project.show")) {
-        if (const auto id = event.value(QStringLiteral("projectId")).toString(); !id.isEmpty()) {
-            m_desktop.answerShowRequest();
-            m_desktop.setActiveView(DesktopStateModel::Projects);
-            m_projects.open(id);
-        }
-        return;
-    }
-    if (type == QStringLiteral("sessions.snapshot")) {
-        m_sessions.apply(event);
-        m_projects.refreshSessions();
-        return;
-    }
-    if (type == QStringLiteral("friends.result")) {
-        if (event.value(QStringLiteral("operation")).toString() == QStringLiteral("friends.invite"))
-            m_people.receiveInvite(event.value(QStringLiteral("text")).toString());
-        m_people.answerReport(event);
-        return;
-    }
-    if (type == QStringLiteral("friends.snapshot")) {
-        m_people.m_friends = list(event, "friends");
-        m_people.m_incoming = list(event, "incoming");
-        m_people.m_outgoing = list(event, "outgoing");
-        m_people.m_blocked = list(event, "blocked");
-        emit m_people.changed();
-        return;
-    }
-    if (type == QStringLiteral("devices.list")) {
-        m_devices.m_devices = list(event, "devices");
-        m_devices.setEnrollment(event.value(QStringLiteral("localDeviceEnrolled")).toBool(),
-            event.value(QStringLiteral("selfDeviceId")).toString());
-        m_devices.m_notice = m_devices.m_enrolled ? QString {} : event.value(QStringLiteral("notice")).toString();
-        m_devices.m_pendingReset = event.value(QStringLiteral("reset")).toObject().toVariantMap();
-        if (!m_devices.m_enrolled && !m_projects.selectedProjectId().isEmpty())
-            m_projects.open({});
-        emit m_devices.changed();
-        return;
-    }
-    if (type == QStringLiteral("devices.link.snapshot")) {
-        m_devices.m_requests = list(event, "requests");
-        emit m_devices.changed();
-        return;
-    }
-    if (type == QStringLiteral("devices.hosts")) {
-        m_devices.m_hosts = event.value(QStringLiteral("deviceIds")).toVariant().toStringList();
-        emit m_devices.changed();
-        return;
-    }
-    if (type == QStringLiteral("power.state")) {
-        m_devices.m_keepAwake = event.value(QStringLiteral("keepAwake")).toString();
-        m_devices.m_power.clear();
-        for (const auto& value : event.value(QStringLiteral("computers")).toArray()) {
-            const auto computer = value.toObject();
-            m_devices.m_power.insert(computer.value(QStringLiteral("deviceId")).toString(), computer.toVariantMap());
-        }
-        emit m_devices.changed();
-        return;
-    }
-    if (type == QStringLiteral("devices.link.selfResolved")) {
-        m_devices.m_approvalCode.clear();
-        m_devices.m_approvalQr.clear();
-        emit m_devices.changed();
-        sendUntracked(QStringLiteral("devices.refresh"));
-        return;
-    }
-    if (type == QStringLiteral("devices.link.resolved")) {
-        sendUntracked(QStringLiteral("devices.refresh"));
-        return;
-    }
-    if (type == QStringLiteral("devices.link.offerResolved")) {
-        if (m_devices.m_offerState != QStringLiteral("shown"))
-            return;
-        const auto message = event.value(QStringLiteral("message")).toString();
-        if (event.value(QStringLiteral("outcome")).toString() == QStringLiteral("approved")) {
-            m_devices.m_offerState = QStringLiteral("approved");
-            m_devices.m_offerDetail = event.value(QStringLiteral("deviceLabel")).toString();
-        } else {
-            m_devices.m_offerState = message.isEmpty() ? QStringLiteral("ended") : QStringLiteral("failed");
-            m_devices.m_offerDetail = message;
-        }
-        m_devices.m_offerQr.clear();
-        emit m_devices.changed();
-        return;
-    }
-    if (type == QStringLiteral("devices.result")) {
-        const auto operation = event.value(QStringLiteral("operation")).toString();
-        if (operation == QStringLiteral("devices.link.startSelf")) {
-            m_devices.m_approvalCode = event.value(QStringLiteral("code")).toString();
-            m_devices.m_approvalQr = event.value(QStringLiteral("qr")).toVariant().toStringList();
-        } else if (operation == QStringLiteral("devices.link.offer")
-            && m_devices.m_offerState == QStringLiteral("requesting")) {
-            m_devices.m_offerState = QStringLiteral("shown");
-            m_devices.m_offerQr = event.value(QStringLiteral("qr")).toVariant().toStringList();
-        } else if (operation == QStringLiteral("devices.recovery.create"))
-            m_devices.m_newRecoveryKey = event.value(QStringLiteral("key")).toString();
-        else if (operation == QStringLiteral("devices.link.check")) {
-            m_devices.finishCheck(event.value(QStringLiteral("requestId")).toString(),
-                event.value(QStringLiteral("deviceLabel")).toString());
-            return;
-        } else
-            return;
-        emit m_devices.changed();
-        return;
-    }
-    if (type == QStringLiteral("project.snapshot")) {
-        m_projects.applyContent(event.value(QStringLiteral("content")).toObject());
-        return;
-    }
-    if (type == QStringLiteral("projects.snapshot")) {
-        m_projects.applyCatalog(event);
-        return;
-    }
-    if ((type == QStringLiteral("session.result") || type == QStringLiteral("session.error"))
-        && event.value(QStringLiteral("operation")).toString() == QStringLiteral("session.restore")) {
-        if (m_restoreRequest.isEmpty() || m_restoreRequest != event.value(QStringLiteral("requestId")).toString())
-            return;
-        m_restoreRequest.clear();
-        m_restored = type == QStringLiteral("session.result");
-        if (!m_restored)
-            setError(event.value(QStringLiteral("message")).toString());
-        return;
-    }
-    if ((type == QStringLiteral("session.result") || type == QStringLiteral("session.error"))
-        && event.value(QStringLiteral("operation")).toString() == QStringLiteral("session.arrange"))
-        m_sessions.answered(event.value(QStringLiteral("requestId")).toString(), type == QStringLiteral("session.error"));
-    if (type == QStringLiteral("session.result") || type == QStringLiteral("project.result")) {
-        receiveResult(type, event);
-        return;
-    }
-    if (type == QStringLiteral("repositories.result") || type == QStringLiteral("repositories.error")) {
-        if (m_projects.m_repositoryRequest.isEmpty()
-            || m_projects.m_repositoryRequest != event.value(QStringLiteral("requestId")).toString())
-            return;
-        m_projects.m_repositoryRequest.clear();
-        m_projects.m_repositoryChoices = type == QStringLiteral("repositories.result")
-            ? event.value(QStringLiteral("repositories")).toObject().toVariantMap()
-            : QVariantMap { { QStringLiteral("failure"), event.value(QStringLiteral("message")).toString() } };
-        emit m_projects.repositoryChoicesChanged();
-        return;
-    }
-    if (type == QStringLiteral("provider.error") || type == QStringLiteral("folders.error")
-        || type.startsWith(QStringLiteral("canvas.")) || type.startsWith(QStringLiteral("browser."))
-        || type.startsWith(QStringLiteral("document.")) || type.startsWith(QStringLiteral("chat."))
-        || !type.endsWith(QStringLiteral(".error")))
-        return;
-    const auto id = event.value(QStringLiteral("requestId")).toString();
-    if (type == QStringLiteral("project.error")
-        && event.value(QStringLiteral("operation")).toString() == QStringLiteral("project.act")) {
-        if (m_pending.value(id).operation != QStringLiteral("project.act"))
-            return;
-        const auto pending = m_pending.take(id);
-        m_projects.completeAction(pending.projectId, event, pending.context);
-        notifyBusy();
-        return;
-    }
-    if (type == QStringLiteral("friends.error") && m_people.answerReport(event))
-        return;
-
-    // The person said No themselves, or Kodosi tries again by itself.
-    const auto cause = event.value(QStringLiteral("cause")).toString();
-    auto quiet = cause == QStringLiteral("declined") || cause == QStringLiteral("refresh") || type == QStringLiteral("app.error");
-    const auto pendingIt = m_pending.constFind(id);
-    if (pendingIt != m_pending.cend()) {
-        const auto pending = pendingIt.value();
-        quiet = quiet || pending.quiet;
-        if (pending.operation == QStringLiteral("session.openRemote")
-            && m_sessionActions.m_activeLink
-            && m_sessionActions.m_activeLink->sessionId == pending.sessionId) {
-            m_sessionActions.m_activeLink.reset();
-            m_sessionActions.activatePendingLink();
-        }
-        if (pending.operation == QStringLiteral("project.open")
-            && pending.projectId == m_projects.m_selectedId) {
-            m_projects.open({});
-        }
-        if (pending.operation == QStringLiteral("session.close"))
-            m_desktop.cancelClosing(pending.sessionId);
-        if (pending.operation == QStringLiteral("session.create"))
-            m_sessionActions.m_typeAhead.expect(id, {});
-        m_pending.remove(id);
-        notifyBusy();
-    }
-    if (type == QStringLiteral("auth.error")) {
-        // A person who cancels the sign-in needs no notice that it was cancelled.
-        quiet = quiet || std::exchange(m_account.m_cancelling, false);
-        m_account.m_finalizing = false;
-        m_account.m_signInPage.clear();
-        emit m_account.loginChanged();
-        if (event.value(QStringLiteral("operation")).toString() == QStringLiteral("auth.deleteAccount"))
-            m_account.endDeletion();
-    }
-    if (type == QStringLiteral("devices.error")
-        && event.value(QStringLiteral("operation")).toString() == QStringLiteral("devices.link.check")
-        && !m_devices.finishCheck(id, {}))
-        return;
-    if (type == QStringLiteral("devices.error")
-        && event.value(QStringLiteral("operation")).toString() == QStringLiteral("devices.link.offer")
-        && m_devices.m_offerState == QStringLiteral("requesting")) {
-        m_devices.m_offerState = QStringLiteral("failed");
-        m_devices.m_offerDetail = event.value(QStringLiteral("message")).toString();
-        emit m_devices.changed();
-        return;
-    }
-    const auto message = event.value(QStringLiteral("message")).toString();
-    const auto operation = event.value(QStringLiteral("operation")).toString();
-    if (operation == QStringLiteral("session.paste")) {
-        emit m_sessions.sendFailed(event.value(QStringLiteral("sessionId")).toString(), message);
-        return;
-    }
-    if (operation == QStringLiteral("session.list"))
-        m_sessions.fail(message);
-    if (!quiet)
-        setError(message);
+        openCanvas(sessionId, u"files"_s);
 }
 }

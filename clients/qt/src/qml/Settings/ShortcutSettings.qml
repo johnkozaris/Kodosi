@@ -59,17 +59,13 @@ ColumnLayout {
         Layout.fillWidth: true
         spacing: 12
 
-        PlainLabel {
+        Footnote {
             Layout.fillWidth: true
             text: root.note
-            color: KodosiTheme.inkMuted
-            font.pixelSize: KodosiTheme.fontFootnote
-            elide: Text.ElideRight
         }
         KButton {
             compact: true
             enabled: Models.Shortcuts.changed
-            objectName: "panel.settings.keyboard.reset"
             text: qsTr("Reset all")
             onClicked: {
                 root.note = "";
@@ -103,21 +99,17 @@ ColumnLayout {
                         model: row.modelData.keys
 
                         KButton {
-                            id: cap
-
                             required property var modelData
 
                             compact: true
                             variant: root.recordingAction === row.modelData.action && root.recordingKey === modelData.sequence
                                 ? KButton.Tinted : KButton.Secondary
-                            objectName: "panel.settings.keyboard." + row.modelData.action + "." + modelData.sequence
                             text: modelData.label
                             onClicked: root.record(row.modelData.action, modelData.sequence)
                         }
                     }
                     KIconButton {
                         glyph: "add"
-                        objectName: "panel.settings.keyboard." + row.modelData.action + ".add"
                         Accessible.name: qsTr("Add a key for %1").arg(row.modelData.title)
                         onClicked: root.record(row.modelData.action, "")
                     }

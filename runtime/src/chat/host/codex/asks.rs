@@ -5,10 +5,10 @@ impl Codex {
         let Some(item) = self.plan.take() else {
             return;
         };
+        let mut waiting = chat.queue.active().iter();
         if text(turn, "status") != "completed"
             || chat.facts().mode != Some(ChatMode::Plan)
-            || chat.queued().iter().any(|queued| !queued.terminal)
-            || self.said.is_some()
+            || waiting.any(|message| !message.shown.terminal)
         {
             return;
         }
@@ -16,52 +16,46 @@ impl Codex {
         else {
             return;
         };
-        let ask = format!("plan:{item}");
-        if chat.can_ask(&ask) {
+        let id = format!("plan:{item}");
+        if chat.asks.has_room(&id) {
+            let choice = PlanChoice::Go;
             let body = AskBody::Plan {
                 text,
-                choices: vec![PlanChoice::Go],
+                choices: vec![choice],
             };
-            self.asked.open(chat, &ask, Some(item), body, Ask::Plan);
+            chat.ask(Ask {
+                yes: vec![(ChatAnswer::Plan { choice }, Reply::Message(IMPLEMENT))],
+                no: Some(Value::Null),
+                stop: Some(Value::Null),
+                then: [ToolState::Done; 2],
+                ..Ask::new(&id, "", Some(item), body)
+            });
         }
     }
 
-    pub(super) fn close_plan(&mut self, chat: &mut Chat) -> Vec<String> {
-        let Some(plan) = self.asked.find(|ask| matches!(ask, Ask::Plan)) else {
-            return Vec::new();
-        };
-        self.asked
-            .settle(chat, &plan, |_| (ToolState::Done, Vec::new()))
-    }
-
-    fn terminal_question(&mut self, chat: &mut Chat, ask: &str) {
-        self.asked
-            .open(chat, ask, None, AskBody::Terminal, Ask::Terminal);
-    }
-
-    pub(super) fn request(&mut self, chat: &mut Chat, event: &Value) {
+    pub(super) fn request(&self, chat: &mut Chat, event: &Value, at: u64) {
         let Some(ask) = event
             .get("id")
             .and_then(ask_name)
-            .filter(|id| chat.can_ask(id))
+            .filter(|id| chat.asks.has_room(id))
         else {
             return;
         };
-        let params = event.get("p").unwrap_or(&Value::Null);
+        let params = &event["p"];
         if !self.is_ours(params) {
             return;
         }
         let command = match text(event, "m") {
             "item/commandExecution/requestApproval" => Some(text(params, "command")),
             "item/fileChange/requestApproval" => None,
-            "item/tool/requestUserInput" => return self.question(chat, &ask, event, params),
+            "item/tool/requestUserInput" => return questions(chat, &ask, params, at),
             "item/permissions/requestApproval" | "mcpServer/elicitation/request" => {
-                return self.terminal_question(chat, &ask);
+                return terminal_question(chat, &ask);
             }
             _ => return,
         };
         let Some(item) = self.items.get(text(params, "itemId")).cloned() else {
-            return self.terminal_question(chat, &ask);
+            return terminal_question(chat, &ask);
         };
         let offered = params["availableDecisions"].as_array().map(Vec::as_slice);
         if command.is_some()
@@ -72,10 +66,10 @@ impl Codex {
                         || !options.iter().any(|value| value == "cancel")
                 }))
         {
-            return self.terminal_question(chat, &ask);
+            return terminal_question(chat, &ask);
         }
         let Some(tool) = chat.tool(&item).cloned() else {
-            return self.terminal_question(chat, &ask);
+            return terminal_question(chat, &ask);
         };
         let (always, offer) = match command {
             Some(command) => command_offer(offered.unwrap_or_default(), command),
@@ -87,63 +81,81 @@ impl Codex {
         }
         .unzip();
         let Some(body) = AskBody::permission(tool, command, always, String::new()) else {
-            return self.terminal_question(chat, &ask);
+            return terminal_question(chat, &ask);
         };
-        self.asked
-            .open(chat, &ask, Some(item), body, Ask::Approval { offer });
-    }
-
-    fn question(&mut self, chat: &mut Chat, ask: &str, event: &Value, params: &Value) {
-        let given = list(params, "questions")
-            .take(MOST_QUESTIONS + 1)
-            .collect::<Vec<_>>();
-        if given.is_empty()
-            || given.len() > MOST_QUESTIONS
-            || given
-                .iter()
-                .any(|question| question.get("isSecret").and_then(Value::as_bool) == Some(true))
-        {
-            return self.terminal_question(chat, ask);
-        }
-        let questions = given
-            .iter()
-            .map(|each| question(each, false))
-            .collect::<Vec<_>>();
-        let at = event.get("t").and_then(Value::as_u64).unwrap_or_default();
-        let item = chat.push(
-            at,
-            ChatBody::Tool {
-                tool: Box::new(ChatTool {
-                    target: questions[0].question.clone(),
-                    ..ChatTool::new("request_user_input", ToolKind::Question, ToolState::Asking)
-                }),
-            },
-        );
-        let ids = given
-            .iter()
-            .map(|question| text(question, "id").to_owned())
-            .collect();
-        let body = AskBody::Question { questions };
-        self.asked
-            .open(chat, ask, Some(item), body, Ask::Question { ids });
+        let hears = |decision| Reply::Hears(json!({"decision": decision}));
+        let mut yes = vec![(ChatAnswer::Allow, hears(json!("accept")))];
+        yes.extend(offer.map(|offer| (ChatAnswer::Always, hears(offer))));
+        chat.ask(Ask {
+            yes,
+            no: Some(json!({"decision": "cancel"})),
+            stop: Some(json!({"decision": "cancel"})),
+            ..Ask::new(&ask, "", Some(item), body)
+        });
     }
 }
 
-pub(super) fn answers_for(questions: &[String], answer: &ChatAnswer) -> Option<Value> {
-    let given = match answer {
-        ChatAnswer::Answers { answers } if answers_all(answers, questions.len()) => answers.clone(),
-        _ => {
-            let mut given = vec![Vec::new(); questions.len()];
-            given[0] = vec![refusal_words(answer)?.to_owned()];
-            given
-        }
-    };
-    let answers = questions
+/// A question that only the terminal can answer.
+fn terminal_question(chat: &mut Chat, ask: &str) {
+    chat.ask(Ask::new(ask, "", None, AskBody::Terminal));
+}
+
+fn questions(chat: &mut Chat, ask: &str, params: &Value, at: u64) {
+    let given = list(params, "questions")
+        .take(MOST_QUESTIONS + 1)
+        .collect::<Vec<_>>();
+    if given.is_empty()
+        || given.len() > MOST_QUESTIONS
+        || given.iter().any(|question| question["isSecret"] == true)
+    {
+        return terminal_question(chat, ask);
+    }
+    let questions = given
         .iter()
-        .zip(given)
-        .map(|(id, labels)| (id.clone(), json!({"answers": labels})))
-        .collect::<Map<_, _>>();
-    Some(json!({"answers": answers}))
+        .map(|each| question(each, false))
+        .collect::<Vec<_>>();
+    let tool = ChatTool {
+        target: questions[0].question.clone(),
+        ..ChatTool::new("request_user_input", ToolKind::Question, ToolState::Asking)
+    };
+    let item = chat.push(at, tool);
+    let ids = given.iter().map(|question| text(question, "id").to_owned());
+    chat.ask(Ask {
+        fields: Some(Box::new(Questions(ids.collect()))),
+        then: [ToolState::Done; 2],
+        ..Ask::new(ask, "", Some(item), AskBody::Question { questions })
+    });
+}
+
+/// The names of the questions.
+struct Questions(Vec<String>);
+
+impl Fields for Questions {
+    /// Words instead of an answer go to the first question.
+    fn fill(&self, answer: &ChatAnswer) -> Filled {
+        let given = match (answer, refusal_words(answer)) {
+            (ChatAnswer::Answers { answers }, _) if answers_all(answers, self.0.len()) => {
+                answers.clone()
+            }
+            (_, Some(words)) => {
+                let mut given = vec![Vec::new(); self.0.len()];
+                given[0] = vec![words.to_owned()];
+                given
+            }
+            _ => return Filled::Wrong,
+        };
+        let answers = self.0.iter().zip(given);
+        let answers = answers.map(|(id, given)| (id.clone(), json!({"answers": given})));
+        Filled::Hears(json!({"answers": answers.collect::<Map<_, _>>()}))
+    }
+
+    fn shown(&self, hears: &Value) -> Vec<String> {
+        let given = self.0.iter().map(|id| {
+            let given = list(&hears["answers"][id], "answers").filter_map(Value::as_str);
+            given.collect::<Vec<_>>().join(", ")
+        });
+        given.collect()
+    }
 }
 
 fn command_offer(options: &[Value], command: &str) -> Option<(AskAlways, Value)> {

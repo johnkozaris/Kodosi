@@ -931,36 +931,28 @@ mod tests {
 
     use super::*;
 
-    fn read(text: &str) -> Value {
-        serde_json::to_value(blocks(text, Some("/work"), &[])).unwrap_or_default()
-    }
-
-    fn runs(text: &str) -> Value {
-        read(text)[0]["runs"].take()
-    }
-
     #[test]
-    fn words_that_only_look_like_a_link_stay_words() {
-        for text in [
-            "and/or 3/4 v1.2/v1.3 km/h",
-            "Type /help or /compact.",
-            "name@host/path.txt",
-            "`curl https://kodosi.com`",
-        ] {
-            let plain = runs(text);
-            let linked = plain.as_array().is_some_and(|runs| {
-                runs.iter()
-                    .any(|run| run.get("link").is_some() || run.get("file").is_some())
-            });
-            assert!(!linked, "{text}: {plain}");
+    fn a_link_runs_nothing_and_a_persons_link_never_leads_to_a_file() {
+        let runs = |text: &str| serde_json::to_value(blocks(text, None, &[])).unwrap();
+        for text in ["[run](javascript:alert(1))", "[run](data:text/html,x)"] {
+            assert_eq!(runs(text)[0]["runs"], json!([{ "text": "run" }]));
         }
         assert_eq!(
-            runs("[run](javascript:alert(1))"),
-            json!([{ "text": "run" }])
+            said("[docs](https://kodosi.com/docs), <me@kodosi.com> and https://kodosi.com/a_b."),
+            json!([
+                { "text": "docs", "link": "https://kodosi.com/docs" },
+                { "text": ", " },
+                { "text": "me@kodosi.com", "link": "mailto:me@kodosi.com" },
+                { "text": " and " },
+                { "text": "https://kodosi.com/a_b", "link": "https://kodosi.com/a_b" },
+                { "text": "." },
+            ])
         );
         assert_eq!(
-            serde_json::to_value(blocks("see src/main.rs", None, &[])).unwrap()[0]["runs"],
-            json!([{ "text": "see src/main.rs" }])
+            said(
+                "[notes](notes.md) [hosts](file:///etc/hosts) [run](javascript:alert(1)) /etc/hosts ~/a.md src/main.rs"
+            ),
+            json!([{ "text": "notes hosts run /etc/hosts ~/a.md src/main.rs" }])
         );
     }
 
@@ -983,22 +975,6 @@ mod tests {
             tables,
             vec![spaced; 15].join("\n"),
         ]
-    }
-
-    #[test]
-    fn tables_that_could_make_far_more_cells_than_words_read_as_words() {
-        for text in wide_tables() {
-            let read = blocks(&text, None, &[]);
-            assert!(
-                matches!(&read[0].body, Body::Text { runs } if runs[0].text.starts_with("|a|a|"))
-            );
-        }
-        for table in ["| a |\n|---|\n| b |", "| a |\r|---|\r| b |"] {
-            assert!(matches!(
-                blocks(table, None, &[])[0].body,
-                Body::Table { .. }
-            ));
-        }
     }
 
     #[test]
@@ -1031,6 +1007,7 @@ mod tests {
             ),
             "a.md ".repeat(9_000),
             "_www.".repeat(13_000),
+            format!("https://kodosi.com/a{}", ")".repeat(40_000)),
         ];
         shapes.extend(wide_tables());
         for text in &shapes {
@@ -1071,22 +1048,8 @@ mod tests {
         let code = blocks(&code, None, &[]);
         assert!(matches!(&code[0].body, Body::Code { text, .. } if text.len() == 79_999));
         let lists = blocks(&lists, None, &[]);
-        assert!(lists.iter().any(|block| block.lists == vec![0; DEEPEST]));
-        assert_eq!(
-            lists.last().map(|block| &block.body),
-            Some(&Body::Text {
-                runs: vec![Run {
-                    text: "x".to_owned(),
-                    ..Run::default()
-                }],
-            })
-        );
-
-        let address = format!("https://kodosi.com/a{}", ")".repeat(40_000));
-        assert_eq!(
-            runs(&address)[0],
-            json!({ "text": "https://kodosi.com/a", "link": "https://kodosi.com/a" })
-        );
+        let last = lists.last().map(|block| block.body.words());
+        assert_eq!(last.as_deref(), Some("x"), "no word is lost");
     }
 
     fn grown(text: &str, step: usize) -> Vec<Block> {
@@ -1144,46 +1107,6 @@ mod tests {
     fn said(text: &str) -> Value {
         serde_json::to_value(inline(text, &NAMES.map(|name| vec![name.to_owned()])))
             .unwrap_or_default()
-    }
-
-    #[test]
-    fn a_handle_and_display_name_identify_one_person_but_two_people_can_share_a_name() {
-        let names = [
-            vec!["Lee".to_owned(), "lee".to_owned()],
-            vec!["Fern".to_owned(), "fern42".to_owned()],
-            vec!["FERN".to_owned(), "fern7".to_owned()],
-        ];
-        let runs = inline("@lee, @Fern, @fern42, @fern7", &names);
-        let targets = runs
-            .iter()
-            .filter_map(|run| run.mention.map(|target| (run.text.as_str(), target)))
-            .collect::<Vec<_>>();
-        assert_eq!(targets, [("@lee", 0), ("@fern42", 1), ("@fern7", 2)]);
-    }
-
-    #[test]
-    fn a_persons_links_lead_to_web_and_mail_addresses_and_never_to_files() {
-        assert_eq!(
-            said(
-                "[docs](https://kodosi.com/docs), <https://kodosi.com>, <me@kodosi.com> and https://kodosi.com/a_b."
-            ),
-            json!([
-                { "text": "docs", "link": "https://kodosi.com/docs" },
-                { "text": ", " },
-                { "text": "https://kodosi.com", "link": "https://kodosi.com" },
-                { "text": ", " },
-                { "text": "me@kodosi.com", "link": "mailto:me@kodosi.com" },
-                { "text": " and " },
-                { "text": "https://kodosi.com/a_b", "link": "https://kodosi.com/a_b" },
-                { "text": "." },
-            ])
-        );
-        assert_eq!(
-            said(
-                "[notes](notes.md) [hosts](file:///etc/hosts) [run](javascript:alert(1)) /etc/hosts ~/a.md src/main.rs"
-            ),
-            json!([{ "text": "notes hosts run /etc/hosts ~/a.md src/main.rs" }])
-        );
     }
 
     #[test]

@@ -91,7 +91,6 @@ ColumnLayout {
             KButton {
                 compact: true
                 variant: KButton.Primary
-                objectName: "panel.settingsView.reset.stop"
                 text: qsTr("Stop it")
 
                 onClicked: Models.Devices.stopReset()
@@ -123,7 +122,6 @@ ColumnLayout {
                     Accessible.name: qsTr("Remove…")
                     destructive: true
                     glyph: "minus-circle"
-                    objectName: "panel.settingsView.remove" + "." + deviceRow.modelData.deviceId
                     visible: Models.Devices.localDeviceEnrolled && !deviceRow.self
 
                     onClicked: {
@@ -159,7 +157,6 @@ ColumnLayout {
 
             KButton {
                 compact: true
-                objectName: "panel.settingsView.offer-device"
                 text: qsTr("Show a code")
 
                 onClicked: {
@@ -178,7 +175,6 @@ ColumnLayout {
                 Layout.preferredWidth: 180
                 Layout.preferredHeight: 30
                 font.family: "monospace"
-                objectName: "panel.settingsView.code"
                 placeholderText: qsTr("Code")
                 enabled: !Models.Devices.checking
                 onVisibleChanged: if (!visible) clear()
@@ -190,7 +186,6 @@ ColumnLayout {
                 variant: KButton.Primary
                 enabled: !Models.Devices.checking && code.text.trim().length > 0
                 working: Models.Devices.checking
-                objectName: "panel.settingsView.approve-device"
                 text: qsTr("Approve")
 
                 onClicked: {
@@ -211,7 +206,6 @@ ColumnLayout {
 
             KButton {
                 compact: true
-                objectName: "panel.settingsView.recovery-key"
                 text: Models.Devices.hasRecoveryKey ? qsTr("Make a new key…") : qsTr("Make a recovery key")
 
                 onClicked: Models.Devices.hasRecoveryKey ? replaceRecoveryKey.open() : Models.Devices.makeRecoveryKey()
@@ -245,7 +239,6 @@ ColumnLayout {
                     : phase === "ended" || phase === "failed" ? qsTr("Close") : qsTr("Cancel");
         }
 
-        objectName: "panel.settings.offer"
         standardButtons: Dialog.Close
         title: phase === "approved" ? "" : qsTr("Add a phone")
 
@@ -257,13 +250,12 @@ ColumnLayout {
             spacing: 16
 
             PlainLabel {
-                Layout.fillWidth: true
                 Layout.preferredWidth: 340
                 visible: offer.showing
                 color: KodosiTheme.inkMuted
                 horizontalAlignment: Text.AlignHCenter
                 text: qsTr("On the new phone, open Kodosi and sign in. Then choose Scan the code on your computer.")
-                wrapMode: Text.WordWrap
+                wraps: true
             }
             ScanCode {
                 Layout.alignment: Qt.AlignHCenter
@@ -272,15 +264,12 @@ ColumnLayout {
                 visible: offer.showing
                 rows: Models.Devices.offerQr
                 Accessible.name: qsTr("QR code for the new phone")
-                objectName: "panel.settings.offer.qr"
-                Accessible.id: objectName
             }
-            PlainLabel {
+            Footnote {
                 Layout.fillWidth: true
                 Layout.preferredWidth: 340
                 visible: offer.showing
                 color: KodosiTheme.inkFaint
-                font.pixelSize: KodosiTheme.fontFootnote
                 horizontalAlignment: Text.AlignHCenter
                 text: qsTr("Waiting for the phone")
             }
@@ -293,44 +282,36 @@ ColumnLayout {
                 size: 48
             }
             PlainLabel {
-                Accessible.id: objectName
-                Layout.fillWidth: true
                 Layout.preferredWidth: 340
                 visible: offer.phase === "approved" || offer.phase === "ended"
                 font.pixelSize: KodosiTheme.fontHeadline + 2
                 font.weight: Font.DemiBold
                 horizontalAlignment: Text.AlignHCenter
-                objectName: "panel.settings.offer.result"
                 text: offer.phase === "ended" ? qsTr("This code no longer works.")
                     : Models.Devices.offerDetail.length > 0 ? qsTr("%1 is approved.").arg(Models.Devices.offerDetail)
                     : qsTr("The device is approved.")
-                wrapMode: Text.WordWrap
+                wraps: true
             }
             PlainLabel {
-                Layout.fillWidth: true
                 Layout.preferredWidth: 340
                 visible: offer.phase === "approved"
                 color: KodosiTheme.inkMuted
                 horizontalAlignment: Text.AlignHCenter
                 text: qsTr("It can use your sessions and projects now.")
-                wrapMode: Text.WordWrap
+                wraps: true
             }
             PlainLabel {
-                Accessible.id: objectName
-                Layout.fillWidth: true
                 Layout.preferredWidth: 340
                 visible: offer.phase === "failed"
                 color: KodosiTheme.danger
                 horizontalAlignment: Text.AlignHCenter
-                objectName: "panel.settings.offer.error"
                 text: Models.Devices.offerDetail
-                wrapMode: Text.WordWrap
+                wraps: true
             }
             KButton {
                 Layout.alignment: Qt.AlignHCenter
                 visible: offer.phase === "ended" || offer.phase === "failed"
                 variant: KButton.Primary
-                objectName: "panel.settings.offer.again"
                 text: qsTr("Show a new code")
 
                 onClicked: Models.Devices.offer()
@@ -339,7 +320,6 @@ ColumnLayout {
     }
     KDialog {
         visible: root.visible && Models.Devices.checkedLabel.length > 0
-        objectName: "panel.settings.approve.confirmation"
         standardButtons: Dialog.Ok | Dialog.Cancel
         title: qsTr("Approve %1?").arg(Models.Devices.checkedLabel)
 
@@ -351,13 +331,12 @@ ColumnLayout {
             color: KodosiTheme.inkMuted
             text: qsTr("It gets all your sessions, projects and friends. Approve it only if you have that device with you.")
             width: 380
-            wrapMode: Text.WordWrap
+            wraps: true
         }
     }
     KDialog {
         id: replaceRecoveryKey
 
-        objectName: "panel.settings.recovery-key.replace"
         standardButtons: Dialog.Ok | Dialog.Cancel
         title: qsTr("Make a new recovery key?")
 
@@ -368,14 +347,13 @@ ColumnLayout {
             color: KodosiTheme.inkMuted
             text: qsTr("The recovery key that you have now stops working.")
             width: 340
-            wrapMode: Text.WordWrap
+            wraps: true
         }
     }
     KDialog {
         id: newRecoveryKey
 
         closePolicy: Popup.NoAutoClose
-        objectName: "panel.settings.recovery-key.new"
         standardButtons: Dialog.Ok
         title: qsTr("Your recovery key")
 
@@ -387,28 +365,24 @@ ColumnLayout {
             width: 400
 
             PlainLabel {
-                Layout.fillWidth: true
                 color: KodosiTheme.inkMuted
                 text: qsTr("Keep it in a safe place, such as a password manager. It approves a new device when you have no other device. Kodosi does not show it again.")
-                wrapMode: Text.WordWrap
+                wraps: true
             }
             // Selection copy would bypass the sensitive clipboard formats.
             PlainLabel {
-                Accessible.id: objectName
                 Accessible.name: qsTr("Recovery key")
                 Layout.fillWidth: true
                 font.family: "monospace"
                 font.pixelSize: KodosiTheme.scaled(16)
                 font.weight: Font.DemiBold
                 horizontalAlignment: Text.AlignHCenter
-                objectName: "panel.settings.recovery-key.text"
                 text: Models.Devices.newRecoveryKey
                 wrapMode: Text.WrapAnywhere
             }
             KButton {
                 Layout.alignment: Qt.AlignHCenter
                 iconName: root.copied ? "check" : "copy"
-                objectName: "panel.settings.recovery-key.copy"
                 text: root.copied ? qsTr("Copied") : qsTr("Copy")
 
                 onClicked: {
@@ -438,7 +412,7 @@ ColumnLayout {
             text: revoke.removesRecoveryKey ? qsTr("The recovery key stops working. You can make a new one.")
                 : Models.Devices.hasRecoveryKey ? qsTr("It loses access until you approve it again. Kodosi does not undo what it already did. If it was lost or stolen, also make a new recovery key.")
                 : qsTr("It loses access until you approve it again. Kodosi does not undo what it already did.")
-            wrapMode: Text.WordWrap
+            wraps: true
         }
     }
 }

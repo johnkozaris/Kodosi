@@ -1,7 +1,7 @@
 #pragma once
 
 #include "runtime/RuntimeBridge.hpp"
-#include "terminal/GhosttyTerminalKernel.hpp"
+#include "terminal/TerminalInbox.hpp"
 
 #include <functional>
 #include <memory>
@@ -9,34 +9,15 @@
 
 namespace kodosi {
 
-struct TerminalFocusOutcome {
-    bool applied;
-    QString requestId;
-    QString reason;
-};
-
-struct TerminalResizeOutcome {
-    bool applied;
-    QString requestId;
-};
-
 struct TerminalSurfaceIdentity {
     TerminalSubscription subscription;
     std::uint64_t surfaceGeneration;
 };
 
+/// Gives what the runtime sends for a terminal to every view that shows it.
 class TerminalSessionRegistry final : public TerminalEventSink {
 public:
-    struct Listener {
-        std::function<void(GhosttyTerminalKernel::Frame)> frameChanged;
-        std::function<void()> outputChanged;
-        std::function<void(GhosttyTerminalKernel::Failure)> failed;
-        std::function<void(std::int32_t)> connectionCompleted;
-        std::function<void(TerminalFocusOutcome)> focusCompleted;
-        std::function<void(TerminalResizeOutcome)> resizeCompleted;
-        std::function<void(QString)> closed;
-        std::function<void(TerminalClipboardOperations)> clipboard;
-    };
+    using Listener = std::function<void(TerminalEvent)>;
 
     struct SurfaceRegistration {
         /// The registry writes what the runtime sends. The surface asks for everything else itself.

@@ -15,7 +15,6 @@ TextArea {
     textFormat: TextEdit.PlainText
     rightPadding: 10
     background: null
-    Accessible.id: objectName
     onDraftChanged: {
         if (text !== draft) {
             text = draft

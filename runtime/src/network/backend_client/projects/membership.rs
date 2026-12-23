@@ -8,11 +8,7 @@ impl BackendClient {
         if !credentials.enrolled {
             return Ok(json!({"type":"projects.snapshot","projects":[],"invitations":[]}));
         }
-        let mut projects: Value = self
-            .inner
-            .http
-            .device(Method::GET, "api/projects", &credentials, None)
-            .await?;
+        let mut projects: Value = credentials.device().get("api/projects").await?;
         self.learn_hidden(&credentials, &mut projects).await;
         projects["type"] = json!("projects.snapshot");
         Ok(projects)
@@ -100,10 +96,9 @@ impl BackendClient {
             (body, wire::id(args, "projectId").ok())
         };
         let signed = body.as_ref().and_then(|body| body.get("keys")).cloned();
-        let _response: Value = self
-            .inner
-            .http
-            .device(method, &path, &credentials, body)
+        credentials
+            .device()
+            .tell(method, &path, body.unwrap_or_default())
             .await?;
         if let Some(project) = project {
             if let Some(signed) = signed {

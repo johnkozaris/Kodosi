@@ -1,0 +1,725 @@
+use std::{
+    collections::VecDeque,
+    fs,
+    io::{self, Read, Seek, Write},
+    path::{Path, PathBuf},
+};
+
+use same_file::Handle;
+use time::{OffsetDateTime, UtcOffset};
+use tokio_util::sync::CancellationToken;
+use uuid::Uuid;
+
+use crate::{
+    protocol::{ListenSide, ListenWord, Meeting},
+    text::language,
+};
+
+const FOLDER: &str = "calls";
+const MOST_BYTES: u64 = crate::canvas::MOST_PAGE_SOURCE;
+const PAUSE: u32 = 1_500;
+const LONG_LINE: usize = 600;
+const LONGEST_LINE: usize = 1_200;
+const STALLED: u32 = 20_000;
+const ECHO_NEAR: u32 = 700;
+const ECHO_PIECE: usize = 3;
+const ECHO_RECENT: u32 = 60_000;
+const SPEECH_GAP: u32 = 150;
+const SAID: usize = 2_000;
+
+enum Echo {
+    None,
+    Whole,
+    Part(Vec<ListenWord>),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Voice {
+    You,
+    Other(Option<u8>),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Line {
+    pub(crate) start: u32,
+    pub(crate) voice: Voice,
+    pub(crate) text: String,
+}
+
+struct Spoken {
+    voice: Voice,
+    words: Vec<ListenWord>,
+    length: usize,
+}
+
+impl Spoken {
+    fn start(&self) -> u32 {
+        self.words.first().map_or(0, |word| word.start)
+    }
+
+    fn end(&self) -> u32 {
+        self.words.last().map_or(0, |word| word.end)
+    }
+
+    fn line(&self) -> Line {
+        Line {
+            start: self.start(),
+            voice: self.voice,
+            text: self
+                .words
+                .iter()
+                .map(|word| word.text.as_str())
+                .collect::<String>()
+                .trim()
+                .to_owned(),
+        }
+    }
+}
+
+#[derive(Default)]
+struct Side {
+    open: Option<Spoken>,
+    done: VecDeque<Spoken>,
+    last: Option<Voice>,
+    until: u32,
+}
+
+impl Side {
+    fn close(&mut self) {
+        if let Some(open) = self.open.take() {
+            self.done.push_back(open);
+        }
+    }
+
+    fn cut(&mut self, start: u32) {
+        let Some(open) = &mut self.open else {
+            return;
+        };
+        let earlier = open.words.partition_point(|word| word.start < start);
+        if earlier == 0 {
+            return;
+        }
+        let rest = open.words.split_off(earlier);
+        let length = rest.iter().map(|word| word.text.len()).sum();
+        let later = Spoken {
+            voice: open.voice,
+            words: rest,
+            length,
+        };
+        let cut = std::mem::replace(open, later);
+        if open.words.is_empty() {
+            self.open = None;
+        }
+        self.done.push_back(cut);
+    }
+}
+
+#[derive(Default)]
+pub(crate) struct Transcript {
+    you: Side,
+    others: Side,
+    speakers: Vec<u8>,
+    said: VecDeque<(u32, u32, String)>,
+    echoed: Option<u32>,
+}
+
+impl Transcript {
+    fn of_a_room() -> Self {
+        let mut transcript = Self::default();
+        transcript.you.until = u32::MAX;
+        transcript
+    }
+
+    pub(crate) fn hear(
+        &mut self,
+        side: ListenSide,
+        words: Vec<ListenWord>,
+        until: u32,
+    ) -> Vec<Line> {
+        for word in words {
+            if word.text.trim().is_empty() {
+                continue;
+            }
+            let voice = match side {
+                ListenSide::You => Voice::You,
+                ListenSide::Others => match word.speaker {
+                    Some(speaker) => Voice::Other(Some(self.number(speaker))),
+                    None => self.others.last.unwrap_or(Voice::Other(None)),
+                },
+            };
+            if side == ListenSide::Others {
+                for said in plain_words(&word.text) {
+                    self.said.push_back((word.start, word.end, said));
+                }
+                while self.said.len() > SAID {
+                    self.said.pop_front();
+                }
+            }
+            let heard = self.side(side);
+            if heard.open.as_ref().is_some_and(|open| {
+                open.voice != voice || word.start.saturating_sub(open.end()) >= PAUSE
+            }) {
+                heard.close();
+            }
+            heard.last = Some(voice);
+            let ends_sentence = word
+                .text
+                .trim_end()
+                .ends_with(['.', '?', '!', '。', '？', '！']);
+            let open = heard.open.get_or_insert_with(|| Spoken {
+                voice,
+                words: Vec::new(),
+                length: 0,
+            });
+            open.length += word.text.len();
+            open.words.push(word);
+            if open.length >= LONGEST_LINE || (open.length >= LONG_LINE && ends_sentence) {
+                heard.close();
+            }
+        }
+        let heard = self.side(side);
+        heard.until = heard.until.max(until);
+        if let Some(open) = &heard.open {
+            heard.until = heard.until.max(open.end());
+            if heard.until.saturating_sub(open.end()) >= PAUSE {
+                heard.close();
+            }
+        }
+        self.release(false)
+    }
+
+    pub(crate) fn finish(&mut self) -> Vec<Line> {
+        self.you.close();
+        self.others.close();
+        self.release(true)
+    }
+
+    fn side(&mut self, side: ListenSide) -> &mut Side {
+        match side {
+            ListenSide::You => &mut self.you,
+            ListenSide::Others => &mut self.others,
+        }
+    }
+
+    fn number(&mut self, speaker: u8) -> u8 {
+        let place = self
+            .speakers
+            .iter()
+            .position(|known| *known == speaker)
+            .unwrap_or_else(|| {
+                self.speakers.push(speaker);
+                self.speakers.len() - 1
+            });
+        u8::try_from(place + 1).unwrap_or(u8::MAX)
+    }
+
+    fn release(&mut self, all: bool) -> Vec<Line> {
+        let mut lines = Vec::new();
+        loop {
+            let you = self.you.done.front().map(Spoken::start);
+            let others = self.others.done.front().map(Spoken::start);
+            let side = match (you, others) {
+                (None, None) => break,
+                (Some(you), Some(others)) if you < others => ListenSide::You,
+                (Some(_), None) => ListenSide::You,
+                _ => ListenSide::Others,
+            };
+            let (own, other) = match side {
+                ListenSide::You => (&mut self.you, &mut self.others),
+                ListenSide::Others => (&mut self.others, &mut self.you),
+            };
+            let Some(next) = own.done.front() else {
+                break;
+            };
+            let (start, end) = (next.start(), next.end());
+            let stalled = own.until >= end.saturating_add(STALLED);
+            if !all && other.until < end && !stalled {
+                break;
+            }
+            if side == ListenSide::You {
+                match self.echo() {
+                    Echo::None => {}
+                    Echo::Whole => {
+                        self.you.done.pop_front();
+                        continue;
+                    }
+                    Echo::Part(kept) => {
+                        if let Some(line) = self.you.done.front_mut() {
+                            line.length = kept.iter().map(|word| word.text.len()).sum();
+                            line.words = kept;
+                        }
+                        continue;
+                    }
+                }
+            }
+            let other = match side {
+                ListenSide::You => &mut self.others,
+                ListenSide::Others => &mut self.you,
+            };
+            if other.open.as_ref().is_some_and(|open| open.start() < start) {
+                other.cut(start);
+                continue;
+            }
+            if let Some(spoken) = self.side(side).done.pop_front() {
+                lines.push(spoken.line());
+            }
+        }
+        lines
+    }
+
+    fn echo(&mut self) -> Echo {
+        let Some(line) = self.you.done.front() else {
+            return Echo::None;
+        };
+        let heard = |word: &ListenWord| {
+            let mut words = plain_words(&word.text).peekable();
+            words.peek().is_some()
+                && words.all(|plain| {
+                    self.said.iter().any(|(start, _, said)| {
+                        *said == plain && start.abs_diff(word.start) <= ECHO_NEAR
+                    })
+                })
+        };
+        let words = line.words.clone();
+        let matched: Vec<bool> = words.iter().map(heard).collect();
+        let echo: Vec<bool> = (0..words.len())
+            .map(|at| {
+                matched[at]
+                    && (at.checked_sub(1).is_some_and(|before| matched[before])
+                        || matched.get(at + 1).copied().unwrap_or(false))
+            })
+            .chain(std::iter::once(true))
+            .collect();
+        let mut kept = Vec::new();
+        let mut piece = Vec::new();
+        let mut echoed = 0;
+        for (word, end_of_piece) in words
+            .iter()
+            .chain(std::iter::once(&ListenWord {
+                text: String::new(),
+                start: u32::MAX,
+                end: u32::MAX,
+                speaker: None,
+            }))
+            .zip(echo)
+        {
+            if !end_of_piece {
+                piece.push(word.clone());
+                continue;
+            }
+            if word.start != u32::MAX {
+                echoed += 1;
+                self.echoed = Some(word.start);
+            }
+            let sounds = self.echoed.is_some_and(|at| {
+                piece
+                    .last()
+                    .is_some_and(|last| last.end.saturating_sub(at) <= ECHO_RECENT)
+            });
+            if !(sounds && piece.len() <= ECHO_PIECE && self.covered(&piece) >= 5) {
+                kept.append(&mut piece);
+            }
+            piece.clear();
+        }
+        if kept.is_empty() || (echoed * 10 >= words.len() * 4 && self.covered(&kept) >= 8) {
+            Echo::Whole
+        } else if kept.len() == words.len() {
+            Echo::None
+        } else {
+            Echo::Part(kept)
+        }
+    }
+
+    fn covered(&self, words: &[ListenWord]) -> u32 {
+        let (Some(first), Some(last)) = (words.first(), words.last()) else {
+            return 0;
+        };
+        let start = first.start;
+        let end = last.end.max(start.saturating_add(1));
+        if end <= start {
+            return 0;
+        }
+        let mut spans: Vec<(u32, u32)> = self
+            .said
+            .iter()
+            .map(|(said_start, said_end, _)| {
+                (
+                    said_start.saturating_sub(SPEECH_GAP).max(start),
+                    said_end.saturating_add(SPEECH_GAP).min(end),
+                )
+            })
+            .filter(|(from, to)| from < to)
+            .collect();
+        spans.sort_unstable();
+        let (mut covered, mut reached) = (0u64, start);
+        for (from, to) in spans {
+            let from = from.max(reached);
+            if to > from {
+                covered += u64::from(to - from);
+                reached = to;
+            }
+        }
+        u32::try_from(covered * 10 / u64::from(end - start)).unwrap_or(10)
+    }
+}
+
+pub(crate) enum Ended {
+    Empty(PathBuf),
+    Transcript { name: String, notes: bool },
+}
+
+pub(crate) struct Listening {
+    call: Uuid,
+    source: String,
+    since: i64,
+    offset: UtcOffset,
+    path: PathBuf,
+    file: Handle,
+    header: String,
+    name: String,
+    transcript: Transcript,
+    bytes: u64,
+    pending: Vec<u8>,
+    full: bool,
+    notes: bool,
+    app: CancellationToken,
+}
+
+impl Listening {
+    pub(crate) fn start(
+        folder: &Path,
+        source: &str,
+        now: i64,
+        offset_minutes: i16,
+        notes: bool,
+        room: bool,
+        app: CancellationToken,
+    ) -> io::Result<Self> {
+        let offset =
+            UtcOffset::from_whole_seconds(i32::from(offset_minutes) * 60).unwrap_or(UtcOffset::UTC);
+        let at = moment(now, offset);
+        let day = format!(
+            "{:04}-{:02}-{:02}",
+            at.year(),
+            u8::from(at.month()),
+            at.day()
+        );
+        let title = |time: &str| {
+            let (day, time) = (day.clone(), time.to_owned());
+            if room {
+                text!("Meeting {day} {time}", day = day, time = time)
+            } else {
+                text!("Call {day} {time}", day = day, time = time)
+            }
+            .in_language(language())
+        };
+        let hour = format!("{:02}.{:02}", at.hour(), at.minute());
+        let stem: String = title(&hour)
+            .chars()
+            .filter(|character| !matches!(character, '/' | ':' | '\\') && !character.is_control())
+            .collect();
+        let clock = format!("{:02}:{:02}", at.hour(), at.minute());
+        let head = format!("# {}\n\n", title(&clock));
+        let calls = folder.join(FOLDER);
+        let mut free = None;
+        for copy in 1..=99 {
+            let name = if copy == 1 {
+                format!("{stem}.md")
+            } else {
+                format!("{stem} {copy}.md")
+            };
+            match kodosi_os::fs::create_private_log(&calls.join(&name), head.as_bytes()) {
+                Ok(file) => {
+                    free = Some((name, Handle::from_file(file)?));
+                    break;
+                }
+                Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
+                Err(error) => return Err(error),
+            }
+        }
+        let (name, file) =
+            free.ok_or_else(|| io::Error::other("the folder of calls has no free name"))?;
+        Ok(Self {
+            call: Uuid::now_v7(),
+            source: source.to_owned(),
+            since: now,
+            offset,
+            path: kodosi_os::fs::canonicalize(&calls)
+                .unwrap_or(calls)
+                .join(&name),
+            file,
+            name: format!("{FOLDER}/{name}"),
+            transcript: if room {
+                Transcript::of_a_room()
+            } else {
+                Transcript::default()
+            },
+            bytes: head.len() as u64,
+            header: head,
+            pending: Vec::new(),
+            full: false,
+            notes,
+            app,
+        })
+    }
+
+    pub(crate) fn is(&self, call: &str) -> bool {
+        self.call.to_string() == call
+    }
+
+    pub(crate) fn state(&self) -> Meeting {
+        Meeting {
+            call: self.call.to_string(),
+            since: self.since,
+            source: self.source.clone(),
+            file: self.path.to_string_lossy().into_owned(),
+        }
+    }
+
+    pub(crate) fn name(&self) -> &str {
+        &self.name
+    }
+
+    pub(crate) fn id(&self) -> Uuid {
+        self.call
+    }
+
+    pub(crate) fn path(&self) -> &Path {
+        &self.path
+    }
+
+    pub(crate) fn has_lost_its_app(&self) -> bool {
+        self.app.is_cancelled()
+    }
+
+    pub(crate) const fn is_over(&self, now: i64) -> bool {
+        now.saturating_sub(self.since) >= LONGEST || self.full
+    }
+
+    pub(crate) fn hear(
+        &mut self,
+        side: ListenSide,
+        words: Vec<ListenWord>,
+        until: u32,
+    ) -> io::Result<()> {
+        let lines = self.transcript.hear(side, words, until);
+        self.write(&lines, false)
+    }
+
+    pub(crate) fn finish(&mut self) -> io::Result<()> {
+        let lines = self.transcript.finish();
+        self.write(&lines, true)
+    }
+
+    pub(super) fn recover_tail(&self) -> io::Result<Option<PathBuf>> {
+        if self.pending.is_empty() {
+            return Ok(None);
+        }
+        let mut path = self.path.with_extension("md.part");
+        match kodosi_os::fs::write_private_new(&path, &self.pending) {
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
+                path = self.path.with_extension(format!("{}.md.part", self.call));
+                kodosi_os::fs::write_private_new(&path, &self.pending)?;
+            }
+            result => result?,
+        }
+        Ok(Some(path))
+    }
+
+    pub(super) fn displaced(&self) -> bool {
+        match self.goes_on() {
+            Ok(goes_on) => !goes_on,
+            Err(error) => error.kind() == io::ErrorKind::NotFound,
+        }
+    }
+
+    // A person or an agent can correct the transcript while it grows. Many editors put a new file there.
+    fn goes_on(&self) -> io::Result<bool> {
+        let metadata = fs::symlink_metadata(&self.path)?;
+        Ok(metadata.is_file() && metadata.len() > 0)
+    }
+
+    fn header_only(&mut self) -> io::Result<bool> {
+        let file = self.file.as_file_mut();
+        file.rewind()?;
+        let mut bytes = Vec::new();
+        file.take(self.header.len() as u64 + 1)
+            .read_to_end(&mut bytes)?;
+        Ok(bytes == self.header.as_bytes()
+            && self.goes_on()?
+            && Handle::from_path(&self.path)? == self.file)
+    }
+
+    pub(crate) fn close(mut self) -> Ended {
+        let empty = self.bytes == self.header.len() as u64;
+        if empty && self.header_only().unwrap_or(false) {
+            match fs::remove_file(&self.path) {
+                Ok(()) => return Ended::Empty(self.path),
+                Err(error) => tracing::warn!(%error, "the empty transcript of a call stays"),
+            }
+        }
+        let notes = self.notes
+            && !empty
+            && !self.full
+            && self.pending.is_empty()
+            && self.goes_on().unwrap_or(false);
+        Ended::Transcript {
+            name: self.name,
+            notes,
+        }
+    }
+
+    fn write(&mut self, lines: &[Line], finishing: bool) -> io::Result<()> {
+        for line in lines {
+            let voice = match line.voice {
+                Voice::You => text!("You"),
+                Voice::Other(Some(number)) => {
+                    text!("Speaker {number}", number = number.to_string())
+                }
+                Voice::Other(None) => text!("Others"),
+            };
+            let at = moment(
+                self.since.saturating_add(i64::from(line.start)),
+                self.offset,
+            );
+            let clock = format!("{:02}:{:02}:{:02}", at.hour(), at.minute(), at.second());
+            let entry = format!(
+                "**{clock} {}:** {}\n\n",
+                voice.in_language(language()),
+                line.text
+            );
+            if self.bytes + entry.len() as u64 > MOST_BYTES {
+                self.full = true;
+                break;
+            }
+            self.pending.extend_from_slice(entry.as_bytes());
+            self.bytes += entry.len() as u64;
+        }
+        if self.pending.is_empty() && (!finishing || self.bytes == self.header.len() as u64) {
+            return Ok(());
+        }
+        if !self.goes_on()? {
+            return Err(io::Error::other("The transcript changed during recording."));
+        }
+        if Handle::from_path(&self.path)? != self.file {
+            self.file = Handle::from_file(kodosi_os::fs::append_private(&self.path)?)?;
+        }
+        let file = self.file.as_file_mut();
+        while !self.pending.is_empty() {
+            match file.write(&self.pending) {
+                Ok(0) => return Err(io::ErrorKind::WriteZero.into()),
+                Ok(count) => drop(self.pending.drain(..count)),
+                Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+                Err(error) => return Err(error),
+            }
+        }
+        if finishing {
+            file.sync_all()?;
+        }
+        Ok(())
+    }
+}
+
+const LONGEST: i64 = 4 * 60 * 60 * 1000;
+
+fn moment(at: i64, offset: UtcOffset) -> OffsetDateTime {
+    OffsetDateTime::from_unix_timestamp_nanos(i128::from(at) * 1_000_000)
+        .unwrap_or(OffsetDateTime::UNIX_EPOCH)
+        .to_offset(offset)
+}
+
+fn plain_words(text: &str) -> impl Iterator<Item = String> + '_ {
+    text.split(|character: char| !character.is_alphanumeric())
+        .filter(|word| !word.is_empty())
+        .map(str::to_lowercase)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn words(text: &str, start: u32, speaker: Option<u8>) -> Vec<ListenWord> {
+        text.split(' ')
+            .enumerate()
+            .map(|(index, word)| {
+                let at = start + u32::try_from(index).unwrap() * 300;
+                ListenWord {
+                    text: format!(" {word}"),
+                    start: at,
+                    end: at + 250,
+                    speaker,
+                }
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_correction_during_the_call_ends_neither_the_recording_nor_its_notes() {
+        for replaced in [false, true] {
+            let folder = tempfile::tempdir().unwrap();
+            let mut call = Listening::start(
+                folder.path(),
+                "room",
+                0,
+                0,
+                true,
+                true,
+                CancellationToken::new(),
+            )
+            .unwrap();
+            call.hear(ListenSide::Others, words("Ask Jonathan.", 0, Some(0)), 2400)
+                .unwrap();
+            let corrected = fs::read_to_string(call.path())
+                .unwrap()
+                .replace("Jonathan", "Ana");
+            if replaced {
+                let new = call.path().with_extension("new");
+                fs::write(&new, corrected).unwrap();
+                fs::rename(new, call.path()).unwrap();
+            } else {
+                fs::write(call.path(), corrected).unwrap();
+            }
+            call.hear(ListenSide::Others, words("Second.", 3000, Some(0)), 5200)
+                .unwrap();
+            call.finish().unwrap();
+            let transcript = fs::read_to_string(call.path()).unwrap();
+            assert!(transcript.contains("Ask Ana."));
+            assert_eq!(transcript.matches("Second.").count(), 1);
+            assert!(matches!(
+                call.close(),
+                Ended::Transcript { notes: true, .. }
+            ));
+        }
+    }
+
+    #[test]
+    fn a_forced_close_after_truncation_recovers_the_unsaved_tail_without_notes() {
+        let folder = tempfile::tempdir().unwrap();
+        let mut call = Listening::start(
+            folder.path(),
+            "room",
+            0,
+            0,
+            true,
+            true,
+            CancellationToken::new(),
+        )
+        .unwrap();
+        call.hear(ListenSide::Others, words("First.", 0, Some(0)), 2400)
+            .unwrap();
+        fs::write(call.path(), []).unwrap();
+        assert!(
+            call.hear(ListenSide::Others, words("Second.", 3000, Some(0)), 5200)
+                .is_err()
+        );
+        assert!(call.finish().is_err());
+        let recovered = call.recover_tail().unwrap().unwrap();
+        assert_eq!(recovered, call.path().with_extension("md.part"));
+        let part = fs::read_to_string(recovered).unwrap();
+        assert_eq!(part.matches("Second.").count(), 1);
+        assert!(matches!(
+            call.close(),
+            Ended::Transcript { notes: false, .. }
+        ));
+    }
+}
