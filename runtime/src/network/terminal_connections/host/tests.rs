@@ -232,12 +232,12 @@ async fn a_stalled_viewer_replaces_a_resize_backlog_with_an_ordered_snapshot() {
     let mut stream = stream(channel, output, &requests, Uuid::now_v7(), true);
     stream.live = true;
     let resize = |at_sequence| {
-        Ok(PublishedFrame::Resize {
+        Ok(PublishedFrame::Resize(Resize {
             rows: 25,
             cols: 80,
             cell: Default::default(),
             at_sequence,
-        })
+        }))
     };
     stream.published(resize(0));
     stream.published(Ok(PublishedFrame::Raw {
@@ -247,7 +247,7 @@ async fn a_stalled_viewer_replaces_a_resize_backlog_with_an_ordered_snapshot() {
     stream.published(resize(1));
     assert!(matches!(
         stream.next_frame(),
-        Some(Frame::Resize { at_sequence: 0, .. })
+        Some(Frame::Resize(Resize { at_sequence: 0, .. }))
     ));
     assert!(matches!(
         stream.next_frame(),
@@ -258,7 +258,7 @@ async fn a_stalled_viewer_replaces_a_resize_backlog_with_an_ordered_snapshot() {
     ));
     assert!(matches!(
         stream.next_frame(),
-        Some(Frame::Resize { at_sequence: 1, .. })
+        Some(Frame::Resize(Resize { at_sequence: 1, .. }))
     ));
     for _ in 0..stream.window() / size_of::<Waiting>() + 2 {
         stream.published(resize(1));

@@ -35,8 +35,7 @@ impl BackendClient {
     pub(super) async fn device_events(&self) -> Result<Vec<NetworkEvent>> {
         let credentials = self.credentials()?;
         self.settle_offer(&credentials).await;
-        let known = self.pins()?.contains(&credentials.user_id);
-        let devices = if known {
+        let devices = if self.pins()?.contains(&credentials.user_id) {
             match self
                 .fetch_identity(&credentials, &credentials.user_id)
                 .await

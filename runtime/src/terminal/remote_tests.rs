@@ -1,5 +1,5 @@
 use super::*;
-use crate::network::{RemoteSession, TestRemoteRequest, test_remote_connection};
+use crate::network::{RemoteSession, Resize, TestRemoteRequest, test_remote_connection};
 
 fn session() -> RemoteSession {
     RemoteSession {
@@ -114,7 +114,7 @@ async fn resize_after_initial_checkpoint_forces_fresh_capture() {
         .await
         .expect("initial checkpoint");
     updates
-        .send(RemoteUpdate::Resize {
+        .send(RemoteUpdate::Resize(Resize {
             rows: 8,
             cols: 40,
             cell: CellPixels {
@@ -122,7 +122,7 @@ async fn resize_after_initial_checkpoint_forces_fresh_capture() {
                 height: 18,
             },
             at_sequence: 0,
-        })
+        }))
         .await
         .expect("resize invalidating cached checkpoint");
     drain_updates(&updates, &mut receiver).await;

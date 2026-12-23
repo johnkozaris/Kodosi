@@ -196,13 +196,13 @@ pub(super) async fn run(
             tokio::select! {
                 biased;
                 () = publication.refresh.notified() => review(network, publication, &network.credentials()?, &viewers).await?,
+                () = hosted.access_changed.notified() => review(network, publication, &network.credentials()?, &viewers).await?,
                 _ = trust.tick() => review(network, publication, &network.credentials()?, &viewers).await?,
                 Some(_) = tasks.join_next(), if !tasks.is_empty() => {}
                 Ok(()) = shared.status.changed() => {}
                 () = tokio::time::sleep_until(shared.due), if shared.waiting() => shared.send(&hosted),
                 event = hosted.events.recv() => match event.ok_or(Error::Closed)? {
                     HostEvent::Refused(error) => return Err(error),
-                    HostEvent::AccessChanged => review(network, publication, &network.credentials()?, &viewers).await?,
                     HostEvent::Viewer(Visitor { pipe, user, device }) => {
                         if tasks.len() < VIEWERS * 2 {
                             tasks.spawn(viewer(

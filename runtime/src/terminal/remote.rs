@@ -514,12 +514,10 @@ impl RemoteActor {
             Some(RemoteUpdate::Ended(end)) => return Turn::Ended(end),
             Some(RemoteUpdate::Closed(loss)) => return Turn::Failed(loss),
             Some(RemoteUpdate::Raw { sequence, bytes }) => self.screen.output(sequence, bytes),
-            Some(RemoteUpdate::Resize {
-                rows,
-                cols,
-                cell,
-                at_sequence,
-            }) => self.screen.resized(rows, cols, cell, at_sequence),
+            Some(RemoteUpdate::Resize(to)) => {
+                self.screen
+                    .resized(to.rows, to.cols, to.cell, to.at_sequence)
+            }
             Some(RemoteUpdate::Checkpoint {
                 checkpoint,
                 next_sequence,

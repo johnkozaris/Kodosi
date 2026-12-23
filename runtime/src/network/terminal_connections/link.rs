@@ -25,7 +25,6 @@ const WAKE_CHECK: Duration = Duration::from_secs(2);
 )]
 pub(crate) enum HostEvent {
     Refused(Error),
-    AccessChanged,
     Viewer(Visitor),
 }
 
@@ -62,6 +61,7 @@ struct Hosting {
     registration: Uuid,
     incarnation: Uuid,
     events: mpsc::Sender<HostEvent>,
+    access_changed: Arc<Notify>,
     announced: bool,
     status: Option<TerminalStatus>,
 }
@@ -121,6 +121,8 @@ pub(crate) struct Hosted {
     session: Uuid,
     registration: Uuid,
     pub(super) events: mpsc::Receiver<HostEvent>,
+    /// Apart from the events, whose queue can be full.
+    pub(super) access_changed: Arc<Notify>,
 }
 
 #[cfg(feature = "host")]
@@ -241,10 +243,12 @@ impl Link {
     pub(crate) fn host(self: &Arc<Self>, session: Uuid, incarnation: Uuid) -> Hosted {
         let (events, received) = mpsc::channel(128);
         let registration = Uuid::now_v7();
+        let access_changed = Arc::<Notify>::default();
         let hosting = Hosting {
             registration,
             incarnation,
             events,
+            access_changed: Arc::clone(&access_changed),
             announced: false,
             status: None,
         };
@@ -255,6 +259,7 @@ impl Link {
             session,
             registration,
             events: received,
+            access_changed,
         }
     }
 
@@ -518,7 +523,7 @@ impl Link {
             }
             "accessChanged" => {
                 if let Some(hosting) = shared.hosting.get(&wire::id(value, "sessionId")?) {
-                    drop(hosting.events.try_send(HostEvent::AccessChanged));
+                    hosting.access_changed.notify_one();
                 }
             }
             "viewer" => {
