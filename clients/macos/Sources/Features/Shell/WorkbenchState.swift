@@ -39,6 +39,14 @@ final class WorkbenchState {
         case dosi
     }
 
+    /// How a person picks a session.
+    enum Pick {
+        /// With a click in its tile, which decides itself what there gets the keyboard.
+        case tile
+        /// From elsewhere. The session shows as before, or it comes to the stage, to its place there or to the front.
+        case same, moved
+    }
+
     /// What a command asks of a view that is on screen.
     enum Request: Equatable {
         case close(String)
@@ -82,7 +90,7 @@ final class WorkbenchState {
     @ObservationIgnored var restaged: () -> Void = {}
     @ObservationIgnored var moved: () -> Void = {}
     /// Runs when the person picked a session, which is to have the keyboard now.
-    @ObservationIgnored var onPick: (String) -> Void = { _ in }
+    @ObservationIgnored var onPick: (String, Pick) -> Void = { _, _ in }
 
     private(set) var picks = 0
     private var keysReturned = 0
@@ -204,11 +212,12 @@ final class WorkbenchState {
     }
 
     @discardableResult
-    private func pick(_ asked: JSONValue) -> [Step.Effect] {
+    private func pick(_ asked: JSONValue, inTile: Bool = false, moves: Bool = false) -> [Step.Effect] {
         keyboard.stopWriting()
         picks += 1
+        let before = stage
         let effects = step(asked)
-        stage.selected.map(onPick)
+        if let id = stage.selected { onPick(id, inTile ? .tile : moves || stage != before ? .moved : .same) }
         return effects
     }
 
@@ -218,8 +227,8 @@ final class WorkbenchState {
         keysReturned += 1
     }
 
-    func selectSession(_ id: String) {
-        pick(["type": "select", "id": .string(id)])
+    func selectSession(_ id: String, inTile: Bool = false) {
+        pick(["type": "select", "id": .string(id)], inTile: inTile)
     }
 
     func keepShown() {
@@ -282,12 +291,14 @@ final class WorkbenchState {
     func showSession(_ id: String, inProject projectId: String? = nil, picked: Bool = true) -> String? {
         guard hasRoom(for: id) else { return nil }
         listed = nil
-        section = projectId == nil ? .sessions : .projects
+        let place = projectId == nil ? Section.sessions : .projects
+        let moves = section != place || projectId != nil && projectId != selectedProjectId
+        section = place
         if let projectId {
             selectedProjectId = projectId
         }
         if !picked { picks += 1 }
-        let effects = picked ? pick(showing(id)) : step(showing(id))
+        let effects = picked ? pick(showing(id), moves: moves) : step(showing(id))
         return effects.first { $0.type == .madeRoom }?.id
     }
 

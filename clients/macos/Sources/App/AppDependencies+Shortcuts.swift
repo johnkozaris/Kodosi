@@ -17,9 +17,7 @@ extension AppDependencies {
             return false
         }
         workbench.keepShown()
-        guard handleKey(event) else { return waits(event) }
-        typeAhead.interrupt()
-        return true
+        return handleKey(event) || waits(event)
     }
 
     private func handleKey(_ event: NSEvent) -> Bool {
@@ -35,10 +33,15 @@ extension AppDependencies {
         else { return false }
         let inNotes = place == .notes
         guard chord.key != "↩" || !(inNotes || window.firstResponder is NSText) else { return false }
+        typeAhead.interrupt()
         guard canPerform(action) else {
             return action.actsOnStage && (inNotes || workbench.keyboard.stageTakesKeys && (workbench.section != .sessions || showsDosiCanvas))
         }
-        DispatchQueue.main.async { self.perform(action, number: number) }
+        if action.picksSession {
+            perform(action, number: number)
+        } else {
+            DispatchQueue.main.async { self.perform(action, number: number) }
+        }
         return true
     }
 

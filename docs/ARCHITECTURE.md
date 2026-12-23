@@ -38,7 +38,7 @@ starting a session, projects, account and devices, people, notices, and what sta
 The apps add their windows and pages. An answer is handled where the question was asked, and a page shows
 beside it what runs and what failed.
 
-What a person types at a session that they picked, before it can take keys, waits for it. It goes in as a
+What a person types at a session that they picked, before it has the keyboard, waits for it. It goes in as a
 whole or not at all, and the end of a line whose start came too early does not go in either, because half a
 command could still run ([TypeAhead.swift](../clients/apple/Sources/KodosiApp/TypeAhead.swift)).
 

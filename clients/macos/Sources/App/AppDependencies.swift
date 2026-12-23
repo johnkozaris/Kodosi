@@ -87,6 +87,8 @@ final class AppDependencies: AppCore {
     let sessionNotifications: SessionNotifications
     let presence: PresenceReporter
     let typeAhead = TypeAhead<HeldKey>()
+    /// What had the keyboard when the person picked the session that the keys wait for.
+    @ObservationIgnored weak var keysFrom: NSResponder?
     @ObservationIgnored var startsQuickTerminal = false
     /// What the person is about to start, on the start page and over the window.
     @ObservationIgnored private(set) lazy var newSession = NewSession(self)
@@ -127,7 +129,7 @@ final class AppDependencies: AppCore {
         sessions.settled = { [weak self] before in self?.sessionsSettled(from: before) }
         workbench.restaged = { [weak self] in self?.sessions.live.reconcile(with: self?.sessions.entries ?? []) }
         workbench.moved = { [weak self] in self?.dismissProblem() }
-        workbench.onPick = { [weak self] in self?.holdKeys(for: $0) }
+        workbench.onPick = { [weak self] in self?.holdKeys(for: $0, $1) }
         projects.onDeparture = { [weak workbench] projects in
             if let selected = workbench?.selectedProjectId, projects.contains(selected) { workbench?.selectedProjectId = nil }
         }
@@ -321,7 +323,7 @@ final class AppDependencies: AppCore {
             if current.kind == .remote { openRemote(id) }
         } else if account.userId != nil {
             workbench.keyboard.stopWriting()
-            typeAhead.hold(for: id)
+            holdKeys(for: id, .moved)
             // Multiple connections can finish in any order. Only the last choice owns selection.
             deferredSelection = DeferredSelection(id: id, project: projectId, picks: workbench.picks,
                                                   section: workbench.section, selectedProject: workbench.selectedProjectId)
