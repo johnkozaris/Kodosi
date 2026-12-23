@@ -1,5 +1,4 @@
 pragma ComponentBehavior: Bound
-pragma Translator: "AgentLauncher"
 
 import Kodosi 1.0
 import QtQuick
@@ -29,7 +28,7 @@ PickerKey {
         return rows
     }
 
-    visible: choice.installed && (info.accounts.length > 1 || info.addsAccounts === true)
+    visible: choice.installed && (info?.accounts.length > 1 || info?.addsAccounts === true)
     title: choice.accountTitle
     Accessible.name: qsTr("Account")
     tip: open ? "" : [account?.identity, choice.usage?.spoken].filter(part => !!part).join("\n")

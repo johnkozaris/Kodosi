@@ -1,5 +1,4 @@
 pragma ComponentBehavior: Bound
-pragma Translator: "ChatThread"
 
 import Kodosi 1.0
 import QtQuick

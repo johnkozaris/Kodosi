@@ -1,5 +1,4 @@
 pragma ComponentBehavior: Bound
-pragma Translator: "CanvasBrowser"
 
 import Kodosi 1.0
 import Kodosi.Models 1.0 as Models

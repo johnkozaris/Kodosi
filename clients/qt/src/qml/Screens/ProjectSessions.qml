@@ -1,5 +1,4 @@
 pragma ComponentBehavior: Bound
-pragma Translator: "ProjectContent"
 
 import QtQuick
 import QtQuick.Layouts

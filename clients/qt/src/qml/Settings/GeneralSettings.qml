@@ -8,17 +8,11 @@ ColumnLayout {
     id: root
 
     readonly property var sharing: Models.ScreenSharing.sharing
-
-    function refresh(): void {
-        if (visible && Window.active)
-            Models.ScreenSharing.refresh();
-    }
+    readonly property bool looked: visible && Window.active
 
     spacing: 18
 
-    onVisibleChanged: refresh()
-    Window.onActiveChanged: refresh()
-    Component.onCompleted: refresh()
+    onLookedChanged: if (looked) Models.ScreenSharing.refresh()
 
     ListGroup {
         Layout.fillWidth: true
