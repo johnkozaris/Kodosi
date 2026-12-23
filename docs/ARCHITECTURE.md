@@ -153,6 +153,14 @@ runs that clients draw, finds links, paths, and mentions in them, and bounds wha
 
 ## Talking with Dosi
 
+Dosi's chat ([chat.rs](../runtime/src/dosi/chat.rs)) and a talk
+([talk/mod.rs](../runtime/src/talk/mod.rs)) have no task of their own. What happens changes them,
+and they say what they want done: tell the apps, write to the log, read it, speak. The runtime does
+that in one place after each of its steps. A request to another computer is an item of the chat that
+knows how far it got. On a computer the engine ([engine.rs](../runtime/src/dosi/engine.rs)) owns the
+chat, the one turn that runs and the one agent that works on it. Their deadlines are theirs, so
+nothing that was replaced can end or answer what came after it.
+
 The runtime groups Dosi’s work, replies, unanswered questions and canvas files for all viewers.
 A viewer resolves files on its own available canvases and passes only item metadata to the
 grouping function. The result refers to the original items by position, so search, live text and
